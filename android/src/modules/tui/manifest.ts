@@ -20,6 +20,9 @@ export interface TuiWindowState {
   readonly sessionCount: number;
   readonly connectionState: 'disconnected' | 'connecting' | 'connected';
   readonly imeVisible: boolean;
+  readonly copyMode: boolean;
+  readonly showLineNumbers: boolean;
+  readonly showDebugStatus: boolean;
   readonly activeModifierMask: readonly ('ctrl' | 'alt' | 'shift')[];
   readonly sessions: readonly TuiMockSessionDescriptor[];
   readonly lines: readonly string[];
@@ -32,6 +35,10 @@ export type TuiModuleIntent =
   | { readonly type: 'set-connection-state'; readonly state: TuiWindowState['connectionState'] }
   | { readonly type: 'send-command'; readonly command: string }
   | { readonly type: 'send-quick-key'; readonly key: string }
+  | { readonly type: 'trigger-tool'; readonly tool: string; readonly label: string }
+  | { readonly type: 'toggle-copy-mode' }
+  | { readonly type: 'toggle-line-numbers' }
+  | { readonly type: 'toggle-debug-status' }
   | { readonly type: 'clear-output' };
 
 export interface TuiShellProjection {
@@ -41,6 +48,9 @@ export interface TuiShellProjection {
   readonly sessionCount: number;
   readonly connectionState: TuiWindowState['connectionState'];
   readonly imeVisible: boolean;
+  readonly copyMode: boolean;
+  readonly showLineNumbers: boolean;
+  readonly showDebugStatus: boolean;
   readonly activeModifierCount: number;
   readonly activeModifiers: readonly ('ctrl' | 'alt' | 'shift')[];
   readonly sessions: readonly TuiMockSessionDescriptor[];
@@ -57,7 +67,7 @@ const INITIAL_MOCK_LINES: readonly string[] = Object.freeze([
   'zterm v1 modular-shell (M1 Mock TUI)',
   '$ tmux attach -t dev-claude',
   'Connected to mac-studio (mux v2 · sparse-buffer ready)',
-  '提示：点击四角悬浮胶囊唤醒抽屉，点空白处即消隐；平板端可在左上角开启双窗/三窗。',
+  '提示：左下角展开沿用 v1 完整功能的快捷键盘（点空白/Esc/收起即隐藏）；左上角可切换模块、平板分屏与新配置菜单。',
 ]);
 
 export class TuiContractOperator extends BaseModuleOperator<
@@ -76,6 +86,9 @@ export class TuiContractOperator extends BaseModuleOperator<
         sessionCount: DEFAULT_MOCK_SESSIONS.length,
         connectionState: 'connected',
         imeVisible: false,
+        copyMode: false,
+        showLineNumbers: false,
+        showDebugStatus: false,
         activeModifierMask: [],
         sessions: DEFAULT_MOCK_SESSIONS,
         lines: INITIAL_MOCK_LINES,
@@ -87,6 +100,9 @@ export class TuiContractOperator extends BaseModuleOperator<
         sessionCount: state.sessionCount,
         connectionState: state.connectionState,
         imeVisible: state.imeVisible,
+        copyMode: state.copyMode,
+        showLineNumbers: state.showLineNumbers,
+        showDebugStatus: state.showDebugStatus,
         activeModifierCount: state.activeModifierMask.length,
         activeModifiers: state.activeModifierMask,
         sessions: state.sessions,
@@ -148,7 +164,35 @@ export class TuiContractOperator extends BaseModuleOperator<
       case 'send-quick-key':
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
-          lines: [...prev.lines.slice(-40), `[key] injected ${intent.key}`],
+          lines: [...prev.lines.slice(-40), `[key] ${intent.key}`],
+        }));
+        break;
+      case 'trigger-tool':
+        this.updateWindowState(windowId, (prev) => ({
+          ...prev,
+          lines: [...prev.lines.slice(-40), `[tool:${intent.tool}] ${intent.label}`],
+        }));
+        break;
+      case 'toggle-copy-mode':
+        this.updateWindowState(windowId, (prev) => ({
+          ...prev,
+          copyMode: !prev.copyMode,
+          lines: [
+            ...prev.lines.slice(-40),
+            `[tool:copy-mode] ${!prev.copyMode ? '已进入拷贝选择模式' : '已退出拷贝模式'}`,
+          ],
+        }));
+        break;
+      case 'toggle-line-numbers':
+        this.updateWindowState(windowId, (prev) => ({
+          ...prev,
+          showLineNumbers: !prev.showLineNumbers,
+        }));
+        break;
+      case 'toggle-debug-status':
+        this.updateWindowState(windowId, (prev) => ({
+          ...prev,
+          showDebugStatus: !prev.showDebugStatus,
         }));
         break;
       case 'clear-output':
@@ -211,7 +255,8 @@ export function createTuiShellModuleConfig(
           icon: 'command',
           badgeCount:
             projection.activeModifierCount > 0 ? projection.activeModifierCount : undefined,
-          statusTone: projection.activeModifierCount > 0 ? 'active' : 'neutral',
+          statusTone:
+            projection.copyMode || projection.activeModifierCount > 0 ? 'active' : 'neutral',
           visible: true,
         }),
       },

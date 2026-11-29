@@ -347,3 +347,149 @@
   backdrop-filter: blur(12px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
 }
+
+/* v1-style Ergonomic Quick Keyboard Keys inside Ephemeral BL Sheet */
+.zshell-qstrip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 1px;
+}
+
+.zshell-qstrip::-webkit-scrollbar {
+  display: none;
+}
+
+.zshell-qkey {
+  flex-shrink: 0;
+  min-width: 38px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--zshell-border);
+  background: var(--zshell-field);
+  color: var(--zshell-text);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 110ms ease, border-color 110ms ease, transform 90ms ease;
+}
+
+.zshell-qkey:hover {
+  background: var(--zshell-field-hover);
+}
+
+.zshell-qkey:active {
+  transform: scale(0.95);
+}
+
+.zshell-qkey[data-active="true"] {
+  background: var(--zshell-accent-soft);
+  border-color: var(--zshell-accent);
+  color: var(--zshell-accent);
+}
+
+/* Unified Ephemeral Configuration Center */
+.zshell-config-sheet {
+  position: fixed;
+  z-index: 55;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(760px, calc(100vw - 24px));
+  max-height: min(82dvh, 660px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid var(--zshell-border);
+  background: var(--zshell-surface);
+  color: var(--zshell-text);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: var(--zshell-shadow);
+  overflow: hidden;
+  user-select: text;
+}
+
+.zshell-config-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.zshell-config-sheet[data-layout="tablet"] .zshell-config-body {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 14px;
+}
+
+.zshell-config-nav {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+}
+
+.zshell-config-nav::-webkit-scrollbar {
+  display: none;
+}
+
+.zshell-config-sheet[data-layout="tablet"] .zshell-config-nav {
+  flex-direction: column;
+  overflow-x: visible;
+  overflow-y: auto;
+  padding-right: 10px;
+  border-right: 1px solid var(--zshell-border);
+}
+
+.zshell-config-nav-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.zshell-config-sheet[data-layout="tablet"] .zshell-config-nav-btn {
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 9px 11px;
+}
+
+.zshell-config-content {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  min-height: 0;
+  padding-right: 2px;
+}
+
+.zshell-config-card {
+  padding: 12px;
+  border-radius: 13px;
+  border: 1px solid var(--zshell-border);
+  background: var(--zshell-field);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.zshell-config-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}

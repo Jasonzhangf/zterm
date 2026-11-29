@@ -15,6 +15,7 @@ import {
   type ShellGridLayoutId,
   type ShellViewportProfile,
 } from './viewport-profile';
+import { ShellConfigSheet } from './ShellConfigSheet';
 import type { WorkspaceOperator } from './workspace-operator';
 import './unified-four-corner-shell.css';
 
@@ -115,6 +116,7 @@ export function UnifiedFourCornerShell({
     () => viewportOverride ?? readWindowViewport(),
   );
   const [monitorAlertCount, setMonitorAlertCount] = useState(0);
+  const [configOpen, setConfigOpen] = useState(false);
 
   useEffect(() => {
     if (viewportOverride) {
@@ -160,14 +162,21 @@ export function UnifiedFourCornerShell({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && overlayOperator.getSnapshot().activeCorner !== null) {
-        event.preventDefault();
-        overlayOperator.dismiss('escape', workspaceOperator.getSnapshot().focusedWindowId);
+      if (event.key === 'Escape') {
+        if (configOpen) {
+          event.preventDefault();
+          setConfigOpen(false);
+          return;
+        }
+        if (overlayOperator.getSnapshot().activeCorner !== null) {
+          event.preventDefault();
+          overlayOperator.dismiss('escape', workspaceOperator.getSnapshot().focusedWindowId);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [overlayOperator, workspaceOperator]);
+  }, [configOpen, overlayOperator, workspaceOperator]);
 
   const moduleMap = useMemo(() => {
     const map = new Map<DomainModuleId, AnyShellModuleConfig>();
@@ -255,8 +264,11 @@ export function UnifiedFourCornerShell({
   const getOverlaySurfaceStyle = (slot: CornerSlotId): CSSProperties => {
     const geom = viewportProfile.corners[slot];
     const isLeft = slot === 'tl' || slot === 'bl';
+    const isWideQuickBar = slot === 'bl' && focusedConfig.moduleId === 'tui';
     return {
-      width: `min(${geom.maxWidthPx}px, ${geom.maxWidthVw}vw)`,
+      width: isWideQuickBar
+        ? 'min(760px, calc(100vw - 24px))'
+        : `min(${geom.maxWidthPx}px, ${geom.maxWidthVw}vw)`,
       maxHeight: `${geom.maxHeightDvh}dvh`,
       top: geom.anchorOffsetTopPx !== undefined ? `${geom.anchorOffsetTopPx}px` : undefined,
       bottom: geom.anchorOffsetBottomPx !== undefined ? `${geom.anchorOffsetBottomPx}px` : undefined,
@@ -425,19 +437,30 @@ export function UnifiedFourCornerShell({
                   </div>
                 </div>
 
+                <div className="zshell-divider" />
+                <button
+                  type="button"
+                  className="zshell-btn zshell-btn-block"
+                  data-testid="open-config-sheet-btn"
+                  onClick={() => {
+                    overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+                    setConfigOpen(true);
+                  }}
+                >
+                  <span>配置菜单</span>
+                  <span className="zshell-overlay-sub">连接 · 终端 · 串流 · 监控</span>
+                </button>
+
                 {onExitModularShell ? (
-                  <>
-                    <div className="zshell-divider" />
-                    <button
-                      type="button"
-                      className="zshell-btn zshell-btn-block"
-                      data-testid="exit-modular-shell-btn"
-                      onClick={onExitModularShell}
-                    >
-                      <span>返回旧版 v1 界面</span>
-                      <span className="zshell-overlay-sub">对比切换</span>
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    className="zshell-btn zshell-btn-block"
+                    data-testid="exit-modular-shell-btn"
+                    onClick={onExitModularShell}
+                  >
+                    <span>返回旧版 v1 界面</span>
+                    <span className="zshell-overlay-sub">对比切换</span>
+                  </button>
                 ) : null}
               </>
             ) : (
@@ -451,6 +474,23 @@ export function UnifiedFourCornerShell({
               />
             )}
           </aside>
+        </>
+      ) : null}
+
+      {configOpen ? (
+        <>
+          <div
+            className="zshell-overlay-backdrop"
+            data-testid="shell-config-backdrop"
+            onClick={() => setConfigOpen(false)}
+          />
+          <ShellConfigSheet
+            viewportProfile={viewportProfile}
+            themeMode={workspace.themeMode}
+            onThemeChange={(mode) => workspaceOperator.setThemeMode(mode)}
+            onClose={() => setConfigOpen(false)}
+            onExitModularShell={onExitModularShell}
+          />
         </>
       ) : null}
     </div>

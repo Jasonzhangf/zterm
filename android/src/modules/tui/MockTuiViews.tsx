@@ -29,6 +29,8 @@ export function MockTuiStage({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '8px',
           marginBottom: '12px',
           paddingBottom: '8px',
           borderBottom: '1px solid rgba(255,255,255,0.08)',
@@ -39,23 +41,41 @@ export function MockTuiStage({
         <span>
           {projection.activeServerId ?? 'local'} · tmux/{projection.activeSessionId ?? 'detached'}
         </span>
-        <span style={{ color: '#38d47d' }}>MOCK TUI · 0px 常驻栏</span>
+        <span style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
+          {projection.copyMode ? (
+            <span style={{ color: '#f5a623', fontWeight: 700 }}>COPY MODE</span>
+          ) : null}
+          {projection.showLineNumbers ? (
+            <span style={{ color: '#58a6ff' }}>行号 ON</span>
+          ) : null}
+          {projection.showDebugStatus ? (
+            <span style={{ color: '#38d47d' }}>RTT 8ms · rev #42</span>
+          ) : null}
+          <span style={{ color: '#38d47d' }}>MOCK TUI</span>
+        </span>
       </div>
 
       {projection.lines.map((line, index) => (
         <div
           key={`${index}-${line.slice(0, 16)}`}
           style={{
+            display: 'flex',
+            gap: '10px',
             whiteSpace: 'pre-wrap',
             wordBreak: 'break-word',
             color: line.startsWith('$ ')
               ? '#38d47d'
-              : line.startsWith('[key]')
+              : line.startsWith('[key]') || line.startsWith('[tool]')
                 ? '#58a6ff'
                 : '#dbe6f5',
           }}
         >
-          {line}
+          {projection.showLineNumbers ? (
+            <span style={{ color: '#556277', minWidth: '24px', textAlign: 'right', userSelect: 'none' }}>
+              {index + 1}
+            </span>
+          ) : null}
+          <span>{line}</span>
         </div>
       ))}
 
@@ -91,6 +111,18 @@ export function MockTuiStage({
   );
 }
 
+const ROW_1_KEYS = [
+  { id: 'esc', label: 'Esc' },
+  { id: 'backspace', label: '⌫' },
+  { id: 'tab', label: 'Tab' },
+  { id: 'enter', label: '↵' },
+  { id: 'space', label: '␣' },
+  { id: 'continue', label: '继续' },
+  { id: 'paste', label: 'Paste' },
+  { id: 'shift-tab', label: '⇧Tab' },
+  { id: 'shift-enter', label: '⇧↵' },
+] as const;
+
 export function MockTuiCornerPanel({
   slot,
   projection,
@@ -98,6 +130,7 @@ export function MockTuiCornerPanel({
   requestDismiss,
 }: CornerPanelComponentProps<TuiShellProjection, TuiModuleIntent>) {
   const [draft, setDraft] = useState('');
+  const [autoDismissKey, setAutoDismissKey] = useState(false);
 
   if (slot === 'tr') {
     return (
@@ -107,6 +140,14 @@ export function MockTuiCornerPanel({
             <div className="zshell-overlay-title">服务器与 tmux 会话</div>
             <div className="zshell-overlay-sub">点选即切换并自动收起</div>
           </div>
+          <button
+            type="button"
+            className="zshell-btn"
+            style={{ minHeight: '28px', padding: '2px 10px', fontSize: '11.5px' }}
+            onClick={() => requestDismiss('manual')}
+          >
+            收起
+          </button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {projection.sessions.map((item) => {
@@ -142,79 +183,236 @@ export function MockTuiCornerPanel({
   }
 
   if (slot === 'bl') {
-    const modifiers: readonly ('ctrl' | 'alt' | 'shift')[] = ['ctrl', 'alt', 'shift'];
-    const quickKeys = ['ESC', 'TAB', 'Ctrl+C', '↑', '↓', 'tmux split'];
-    const snippets = ['git status -sb', 'pnpm test:v1-modular-shell', 'htop'];
+    const triggerKey = (key: string) => {
+      dispatchIntent({ type: 'send-quick-key', key });
+      if (autoDismissKey) {
+        requestDismiss('commit');
+      }
+    };
+
+    const triggerTool = (tool: string, label: string, dismiss = false) => {
+      dispatchIntent({ type: 'trigger-tool', tool, label });
+      if (dismiss) {
+        requestDismiss('commit');
+      }
+    };
 
     return (
-      <>
+      <div data-testid="tui-quickbar-panel" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
         <div className="zshell-overlay-header">
           <div>
-            <div className="zshell-overlay-title">终端快捷动作</div>
-            <div className="zshell-overlay-sub">修饰键、功能键与常用片段</div>
+            <div className="zshell-overlay-title">快捷键盘（沿用 v1 完整功能）</div>
+            <div className="zshell-overlay-sub">点空白处、按 Esc 或点右侧收起即可隐藏</div>
           </div>
-        </div>
-
-        <div>
-          <div className="zshell-section-label">锁存修饰键</div>
-          <div className="zshell-chip-grid">
-            {modifiers.map((mod) => (
-              <button
-                key={mod}
-                type="button"
-                className="zshell-btn"
-                data-testid={`tui-mod-${mod}`}
-                data-active={projection.activeModifiers.includes(mod) ? 'true' : 'false'}
-                onClick={() => dispatchIntent({ type: 'toggle-modifier', modifier: mod })}
-              >
-                {mod.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <div className="zshell-section-label">快捷按键</div>
-          <div className="zshell-chip-grid">
-            {quickKeys.map((key) => (
-              <button
-                key={key}
-                type="button"
-                className="zshell-btn"
-                onClick={() => dispatchIntent({ type: 'send-quick-key', key })}
-              >
-                {key}
-              </button>
-            ))}
+          <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
             <button
               type="button"
               className="zshell-btn"
-              onClick={() => dispatchIntent({ type: 'clear-output' })}
+              data-active={autoDismissKey ? 'true' : 'false'}
+              style={{ minHeight: '28px', padding: '2px 9px', fontSize: '11.5px' }}
+              onClick={() => setAutoDismissKey((v) => !v)}
             >
-              清屏
+              {autoDismissKey ? '单按即收' : '连按保持'}
+            </button>
+            <button
+              type="button"
+              className="zshell-btn"
+              data-testid="tui-quickbar-collapse-btn"
+              style={{ minHeight: '28px', padding: '2px 10px', fontSize: '11.5px' }}
+              onClick={() => requestDismiss('manual')}
+            >
+              收起 ▾
             </button>
           </div>
         </div>
 
-        <div>
-          <div className="zshell-section-label">一键命令片段</div>
-          <div className="zshell-chip-grid">
-            {snippets.map((cmd) => (
+        {/* Ergonomic v1-style 2-row layout: Left 3x2 D-Pad + Right 2 scrollable action rows */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'auto 1fr',
+            gap: '8px',
+            alignItems: 'stretch',
+          }}
+        >
+          {/* Left 3x2 Core D-Pad Cluster */}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, minmax(40px, 1fr))',
+              gap: '5px',
+              paddingRight: '8px',
+              borderRight: '1px solid var(--zshell-border)',
+            }}
+          >
+            <button
+              type="button"
+              className="zshell-qkey"
+              data-testid="tui-qkey-copy"
+              data-active={projection.copyMode ? 'true' : 'false'}
+              onClick={() => dispatchIntent({ type: 'toggle-copy-mode' })}
+            >
+              拷贝
+            </button>
+            <button
+              type="button"
+              className="zshell-qkey"
+              onClick={() => triggerKey('↑')}
+            >
+              ↑
+            </button>
+            <button
+              type="button"
+              className="zshell-qkey"
+              data-active={projection.imeVisible ? 'true' : 'false'}
+              onClick={() =>
+                dispatchIntent({ type: 'set-ime-visible', visible: !projection.imeVisible })
+              }
+            >
+              键盘
+            </button>
+            <button
+              type="button"
+              className="zshell-qkey"
+              onClick={() => triggerKey('←')}
+            >
+              ←
+            </button>
+            <button
+              type="button"
+              className="zshell-qkey"
+              onClick={() => triggerKey('↓')}
+            >
+              ↓
+            </button>
+            <button
+              type="button"
+              className="zshell-qkey"
+              onClick={() => triggerKey('→')}
+            >
+              →
+            </button>
+          </div>
+
+          {/* Right 2-Row Scrollable Strips */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: 0 }}>
+            {/* Row 1: Keystrokes & Modifiers */}
+            <div className="zshell-qstrip">
+              {ROW_1_KEYS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="zshell-qkey"
+                  data-testid={`tui-qkey-${item.id}`}
+                  onClick={() => triggerKey(item.label)}
+                >
+                  {item.label}
+                </button>
+              ))}
+              {(['ctrl', 'alt'] as const).map((mod) => (
+                <button
+                  key={mod}
+                  type="button"
+                  className="zshell-qkey"
+                  data-testid={`tui-mod-${mod}`}
+                  data-active={projection.activeModifiers.includes(mod) ? 'true' : 'false'}
+                  onClick={() => dispatchIntent({ type: 'toggle-modifier', modifier: mod })}
+                >
+                  {mod.toUpperCase()}
+                </button>
+              ))}
               <button
-                key={cmd}
                 type="button"
-                className="zshell-btn"
-                onClick={() => {
-                  dispatchIntent({ type: 'send-command', command: cmd });
-                  requestDismiss('commit');
-                }}
+                className="zshell-qkey"
+                title="自定义快捷键"
+                onClick={() => triggerTool('shortcut-editor', '打开自定义快捷键编辑器')}
               >
-                {cmd}
+                +
               </button>
-            ))}
+            </div>
+
+            {/* Row 2: Scroll, Clear, Split, File, Image, Sync, Screenshot, Line Numbers, Status */}
+            <div className="zshell-qstrip">
+              <button
+                type="button"
+                className="zshell-qkey"
+                onClick={() => triggerTool('scroll-up', '向上滚动缓冲区')}
+              >
+                ↑滚
+              </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                onClick={() => triggerTool('scroll-down', '向下滚动缓冲区')}
+              >
+                ↓滚
+              </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                onClick={() => dispatchIntent({ type: 'clear-output' })}
+              >
+                清屏
+              </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                data-testid="tui-qtool-file"
+                onClick={() => triggerTool('file-transfer', '打开文件传输抽屉', true)}
+              >
+                文件
+              </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                onClick={() => triggerTool('image-paste', '选择并发送图片', true)}
+              >
+                图片
+              </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                onClick={() => triggerTool('buffer-sync', '强制同步终端缓冲')}
+              >
+                同步
+              </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                data-testid="tui-qtool-screenshot"
+                onClick={() => triggerTool('remote-screenshot', '触发远端窗口截图')}
+              >
+                截图
+              </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                data-testid="tui-qtool-line-numbers"
+                data-active={projection.showLineNumbers ? 'true' : 'false'}
+                onClick={() => dispatchIntent({ type: 'toggle-line-numbers' })}
+              >
+                行号
+              </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                data-testid="tui-qtool-status"
+                data-active={projection.showDebugStatus ? 'true' : 'false'}
+                onClick={() => dispatchIntent({ type: 'toggle-debug-status' })}
+              >
+                状态
+              </button>
+              <button
+                type="button"
+                className="zshell-qkey"
+                onClick={() => triggerTool('schedule', '打开定时任务面板', true)}
+              >
+                定时
+              </button>
+            </div>
           </div>
         </div>
-      </>
+      </div>
     );
   }
 
@@ -234,6 +432,14 @@ export function MockTuiCornerPanel({
           <div className="zshell-overlay-title">命令草稿与输入法条</div>
           <div className="zshell-overlay-sub">提交后立即发送到终端并自动收起</div>
         </div>
+        <button
+          type="button"
+          className="zshell-btn"
+          style={{ minHeight: '28px', padding: '2px 10px', fontSize: '11.5px' }}
+          onClick={() => requestDismiss('manual')}
+        >
+          收起
+        </button>
       </div>
 
       <input

@@ -105,4 +105,28 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
     expect(screen.getByTestId('shell-pane-win-3').getAttribute('data-focused')).toBe('true');
     expect(screen.getByTestId('corner-trigger-tl').textContent).toContain('监控');
   });
+
+  it('exposes full v1-style TUI quickbar actions with explicit collapse and unified ephemeral config center', () => {
+    render(<ModularShellHost viewportOverride={{ widthPx: 1180, heightPx: 820 }} />);
+
+    fireEvent.click(screen.getByTestId('corner-trigger-bl'));
+    expect(screen.getByTestId('tui-quickbar-panel')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('tui-qkey-copy'));
+    fireEvent.click(screen.getByTestId('tui-qtool-line-numbers'));
+    expect(screen.getByTestId('mock-tui-stage').textContent).toContain('COPY MODE');
+    expect(screen.getByTestId('mock-tui-stage').textContent).toContain('行号 ON');
+
+    fireEvent.click(screen.getByTestId('tui-quickbar-collapse-btn'));
+    expect(screen.queryByTestId('tui-quickbar-panel')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    fireEvent.click(screen.getByTestId('open-config-sheet-btn'));
+    expect(screen.getByTestId('shell-config-sheet').getAttribute('data-layout')).toBe('tablet');
+
+    fireEvent.click(screen.getByTestId('config-tab-monitor'));
+    expect(screen.getByTestId('shell-config-sheet').textContent).toContain('OpenWrt');
+
+    fireEvent.click(screen.getByTestId('shell-config-backdrop'));
+    expect(screen.queryByTestId('shell-config-sheet')).toBeNull();
+  });
 });
