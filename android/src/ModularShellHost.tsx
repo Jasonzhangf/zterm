@@ -127,8 +127,16 @@ function ModularShellInner({
 function LiveSessionModularShell({
   onExitModularShell,
   viewportOverride,
-}: Omit<ModularShellHostProps, 'tuiRuntimePortOverride' | 'disableLiveProvider'>) {
-  const tuiRuntimePort = useLiveTuiRuntimePort();
+  bridgeSettings,
+  setBridgeSettings,
+}: Omit<ModularShellHostProps, 'tuiRuntimePortOverride' | 'disableLiveProvider'> & {
+  readonly bridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['settings'];
+  readonly setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
+}) {
+  const tuiRuntimePort = useLiveTuiRuntimePort({
+    bridgeSettings,
+    setBridgeSettings,
+  });
   return (
     <ModularShellInner
       onExitModularShell={onExitModularShell}
@@ -144,7 +152,7 @@ export function ModularShellHost({
   tuiRuntimePortOverride,
   disableLiveProvider,
 }: ModularShellHostProps) {
-  const { settings: bridgeSettings } = useBridgeSettingsStorage();
+  const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
 
   if (disableLiveProvider || tuiRuntimePortOverride) {
     return (
@@ -161,6 +169,8 @@ export function ModularShellHost({
       <LiveSessionModularShell
         onExitModularShell={onExitModularShell}
         viewportOverride={viewportOverride}
+        bridgeSettings={bridgeSettings}
+        setBridgeSettings={setBridgeSettings}
       />
     </SessionProvider>
   );

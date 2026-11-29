@@ -141,6 +141,11 @@ export function MockTuiCornerPanel({
 }: CornerPanelComponentProps<TuiShellProjection, TuiModuleIntent>) {
   const [draft, setDraft] = useState('');
   const [autoDismissKey, setAutoDismissKey] = useState(false);
+  const [showQuickConnect, setShowQuickConnect] = useState(false);
+  const [qcHost, setQcHost] = useState('127.0.0.1');
+  const [qcPort, setQcPort] = useState('3001');
+  const [qcSession, setQcSession] = useState('main');
+  const [qcToken, setQcToken] = useState('');
 
   if (slot === 'tr') {
     return (
@@ -204,9 +209,86 @@ export function MockTuiCornerPanel({
           </div>
         ) : null}
 
-        {projection.liveHosts.length > 0 ? (
-          <div>
-            <div className="zshell-section-label">已保存主机（点击新建真实连接）</div>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' }}>
+            <div className="zshell-section-label" style={{ marginBottom: 0 }}>
+              真实主机（已保存 / 服务器预设 / Relay）
+            </div>
+            <button
+              type="button"
+              className="zshell-btn"
+              data-testid="tui-toggle-quick-connect"
+              style={{ minHeight: '24px', padding: '1px 8px', fontSize: '11px' }}
+              onClick={() => setShowQuickConnect((v) => !v)}
+            >
+              {showQuickConnect ? '取消' : '+ 直连主机'}
+            </button>
+          </div>
+
+          {showQuickConnect ? (
+            <div
+              data-testid="tui-quick-connect-form"
+              style={{ display: 'grid', gap: '6px', marginBottom: '8px', padding: '8px', borderRadius: '10px', background: 'var(--zshell-field)', border: '1px solid var(--zshell-border)' }}
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 78px', gap: '6px' }}>
+                <input
+                  type="text"
+                  className="zshell-input"
+                  placeholder="主机地址 (如 127.0.0.1)"
+                  value={qcHost}
+                  onChange={(e) => setQcHost(e.target.value)}
+                />
+                <input
+                  type="text"
+                  className="zshell-input"
+                  placeholder="端口"
+                  value={qcPort}
+                  onChange={(e) => setQcPort(e.target.value)}
+                />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                <input
+                  type="text"
+                  className="zshell-input"
+                  placeholder="tmux 会话名 (main)"
+                  value={qcSession}
+                  onChange={(e) => setQcSession(e.target.value)}
+                />
+                <input
+                  type="password"
+                  className="zshell-input"
+                  placeholder="Auth Token (可选)"
+                  value={qcToken}
+                  onChange={(e) => setQcToken(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                className="zshell-btn"
+                data-testid="tui-quick-connect-submit"
+                data-active="true"
+                onClick={() => {
+                  const host = qcHost.trim();
+                  if (!host) return;
+                  dispatchIntent({
+                    type: 'quick-connect',
+                    input: {
+                      host,
+                      port: Number(qcPort) || 3001,
+                      sessionName: qcSession.trim() || 'main',
+                      authToken: qcToken.trim() || undefined,
+                    },
+                  });
+                  setShowQuickConnect(false);
+                  requestDismiss('commit');
+                }}
+              >
+                保存并直连
+              </button>
+            </div>
+          ) : null}
+
+          {projection.liveHosts.length > 0 ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               {projection.liveHosts.map((host) => (
                 <button
@@ -220,12 +302,19 @@ export function MockTuiCornerPanel({
                   }}
                 >
                   <span>{host.name}</span>
-                  <span className="zshell-overlay-sub">{host.address}</span>
+                  <span className="zshell-overlay-sub">
+                    {host.source === 'relay' ? 'Relay · ' : ''}
+                    {host.address}
+                  </span>
                 </button>
               ))}
             </div>
-          </div>
-        ) : null}
+          ) : (
+            <div className="zshell-overlay-sub" style={{ padding: '4px 2px', lineHeight: 1.5 }}>
+              当前浏览器端口暂无已保存主机（不同端口的 localStorage 相互隔离）。点右上「+ 直连主机」可立即连接，或在原端口运行即可自动读取既有主机与 Relay 设备。
+            </div>
+          )}
+        </div>
 
         <div>
           <div className="zshell-section-label">演示会话（离线可交互）</div>

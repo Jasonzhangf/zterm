@@ -4,6 +4,15 @@ export interface TuiLiveHostItem {
   readonly hostId: string;
   readonly name: string;
   readonly address: string;
+  readonly source?: 'saved' | 'bridge' | 'relay';
+}
+
+export interface TuiQuickConnectInput {
+  readonly name?: string;
+  readonly host: string;
+  readonly port: number;
+  readonly authToken?: string;
+  readonly sessionName?: string;
 }
 
 export interface TuiLiveSessionItem {
@@ -34,6 +43,7 @@ export interface TuiRuntimePort {
   getSnapshot(): TuiRuntimeSnapshot;
   subscribe(listener: () => void): () => void;
   connectHost(hostId: string): void;
+  quickConnect?(input: TuiQuickConnectInput): void;
   selectSession(sessionId: string): void;
   closeSession(sessionId: string): void;
   reconnectSession(sessionId: string): void;

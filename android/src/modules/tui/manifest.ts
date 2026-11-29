@@ -11,6 +11,7 @@ import {
   resolveQuickKeyVtSequence,
   type TuiLiveHostItem,
   type TuiLiveSessionItem,
+  type TuiQuickConnectInput,
   type TuiRuntimePort,
 } from './tui-runtime-port';
 
@@ -41,6 +42,7 @@ export interface TuiWindowState {
 export type TuiModuleIntent =
   | { readonly type: 'select-session'; readonly serverId: string; readonly sessionId: string }
   | { readonly type: 'connect-host'; readonly hostId: string }
+  | { readonly type: 'quick-connect'; readonly input: TuiQuickConnectInput }
   | { readonly type: 'select-live-session'; readonly sessionId: string }
   | { readonly type: 'close-live-session'; readonly sessionId: string }
   | { readonly type: 'reconnect-live-session'; readonly sessionId: string }
@@ -210,6 +212,12 @@ export class TuiContractOperator extends BaseModuleOperator<
       case 'connect-host':
         if (this.runtimePort) {
           this.runtimePort.connectHost(intent.hostId);
+          this.syncFromRuntimePort();
+        }
+        break;
+      case 'quick-connect':
+        if (this.runtimePort?.quickConnect) {
+          this.runtimePort.quickConnect(intent.input);
           this.syncFromRuntimePort();
         }
         break;
