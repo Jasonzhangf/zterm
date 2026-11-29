@@ -129,4 +129,88 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
     fireEvent.click(screen.getByTestId('shell-config-backdrop'));
     expect(screen.queryByTestId('shell-config-sheet')).toBeNull();
   });
+
+  it('connects to a live TuiRuntimePort, renders live stage, and dispatches exact VT escape sequences', () => {
+    const sentInputs: Array<{ sessionId: string; sequence: string }> = [];
+    const connectedHosts: string[] = [];
+    let activeSessionId: string | null = 'live-sess-1';
+    const listeners = new Set<() => void>();
+
+    const livePort = {
+      getSnapshot: () => ({
+        mode: 'live' as const,
+        hosts: [{ hostId: 'h-mac', name: 'Mac Studio', address: '192.168.1.10:3001' }],
+        sessions: [
+          {
+            sessionId: 'live-sess-1',
+            hostId: 'h-mac',
+            hostName: 'Mac Studio',
+            title: 'main-tmux',
+            status: 'connected' as const,
+          },
+        ],
+        activeSessionId,
+        activeHostName: 'Mac Studio',
+        connectionState: 'connected' as const,
+      }),
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      connectHost: (hostId: string) => {
+        connectedHosts.push(hostId);
+      },
+      selectSession: (sessionId: string) => {
+        activeSessionId = sessionId;
+        listeners.forEach((l) => l());
+      },
+      closeSession: () => undefined,
+      reconnectSession: () => undefined,
+      sendInput: (sessionId: string, sequence: string) => {
+        sentInputs.push({ sessionId, sequence });
+      },
+      renderStage: ({ sessionId, showLineNumbers }: { sessionId: string; showLineNumbers: boolean }) => (
+        <div data-testid="injected-live-terminal-view">
+          LIVE:{sessionId}:LN={String(showLineNumbers)}
+        </div>
+      ),
+    };
+
+    render(
+      <ModularShellHost
+        viewportOverride={{ widthPx: 390, heightPx: 844 }}
+        tuiRuntimePortOverride={livePort}
+      />,
+    );
+
+    expect(screen.getByTestId('injected-live-terminal-view').textContent).toBe(
+      'LIVE:live-sess-1:LN=false',
+    );
+    expect(screen.getByTestId('corner-trigger-tl').textContent).toContain('TUI · 实时');
+
+    // Quickbar Esc + Tab should dispatch exact VT bytes to live session
+    fireEvent.click(screen.getByTestId('corner-trigger-bl'));
+    fireEvent.click(screen.getByTestId('tui-qkey-esc'));
+    fireEvent.click(screen.getByTestId('tui-qkey-tab'));
+    fireEvent.click(screen.getByTestId('tui-qtool-line-numbers'));
+    expect(screen.getByTestId('injected-live-terminal-view').textContent).toBe(
+      'LIVE:live-sess-1:LN=true',
+    );
+
+    // Command bar submits with carriage return
+    fireEvent.click(screen.getByTestId('corner-trigger-br'));
+    fireEvent.change(screen.getByTestId('tui-command-input'), { target: { value: 'ls -la' } });
+    fireEvent.click(screen.getByTestId('tui-send-command-btn'));
+
+    expect(sentInputs).toEqual([
+      { sessionId: 'live-sess-1', sequence: '\x1b' },
+      { sessionId: 'live-sess-1', sequence: '\t' },
+      { sessionId: 'live-sess-1', sequence: 'ls -la\r' },
+    ]);
+
+    // Connect saved host via TR drawer
+    fireEvent.click(screen.getByTestId('corner-trigger-tr'));
+    fireEvent.click(screen.getByTestId('tui-live-host-h-mac'));
+    expect(connectedHosts).toEqual(['h-mac']);
+  });
 });

@@ -7,6 +7,12 @@ import {
   type StageComponentType,
 } from '../../lib/shell-skeleton';
 import { MockTuiCornerPanel, MockTuiStage } from './MockTuiViews';
+import {
+  resolveQuickKeyVtSequence,
+  type TuiLiveHostItem,
+  type TuiLiveSessionItem,
+  type TuiRuntimePort,
+} from './tui-runtime-port';
 
 export interface TuiMockSessionDescriptor {
   readonly serverId: string;
@@ -26,10 +32,18 @@ export interface TuiWindowState {
   readonly activeModifierMask: readonly ('ctrl' | 'alt' | 'shift')[];
   readonly sessions: readonly TuiMockSessionDescriptor[];
   readonly lines: readonly string[];
+  readonly runtimeMode: 'live' | 'mock';
+  readonly liveHosts: readonly TuiLiveHostItem[];
+  readonly liveSessions: readonly TuiLiveSessionItem[];
+  readonly activeLiveSessionId: string | null;
 }
 
 export type TuiModuleIntent =
   | { readonly type: 'select-session'; readonly serverId: string; readonly sessionId: string }
+  | { readonly type: 'connect-host'; readonly hostId: string }
+  | { readonly type: 'select-live-session'; readonly sessionId: string }
+  | { readonly type: 'close-live-session'; readonly sessionId: string }
+  | { readonly type: 'reconnect-live-session'; readonly sessionId: string }
   | { readonly type: 'toggle-modifier'; readonly modifier: 'ctrl' | 'alt' | 'shift' }
   | { readonly type: 'set-ime-visible'; readonly visible: boolean }
   | { readonly type: 'set-connection-state'; readonly state: TuiWindowState['connectionState'] }
@@ -55,6 +69,11 @@ export interface TuiShellProjection {
   readonly activeModifiers: readonly ('ctrl' | 'alt' | 'shift')[];
   readonly sessions: readonly TuiMockSessionDescriptor[];
   readonly lines: readonly string[];
+  readonly runtimeMode: 'live' | 'mock';
+  readonly liveHosts: readonly TuiLiveHostItem[];
+  readonly liveSessions: readonly TuiLiveSessionItem[];
+  readonly activeLiveSessionId: string | null;
+  readonly renderLiveStage?: TuiRuntimePort['renderStage'];
 }
 
 const DEFAULT_MOCK_SESSIONS: readonly TuiMockSessionDescriptor[] = Object.freeze([
@@ -64,10 +83,10 @@ const DEFAULT_MOCK_SESSIONS: readonly TuiMockSessionDescriptor[] = Object.freeze
 ]);
 
 const INITIAL_MOCK_LINES: readonly string[] = Object.freeze([
-  'zterm v1 modular-shell (M1 Mock TUI)',
+  'zterm v1 modular-shell (M2 Live/Mock TUI)',
   '$ tmux attach -t dev-claude',
   'Connected to mac-studio (mux v2 · sparse-buffer ready)',
-  '提示：左下角展开沿用 v1 完整功能的快捷键盘（点空白/Esc/收起即隐藏）；左上角可切换模块、平板分屏与新配置菜单。',
+  '提示：右上角可直接连接已保存的真实 zterm-daemon 主机与会话；未连接时自动保留交互演示模式。',
 ]);
 
 export class TuiContractOperator extends BaseModuleOperator<
@@ -75,24 +94,41 @@ export class TuiContractOperator extends BaseModuleOperator<
   TuiModuleIntent,
   TuiShellProjection
 > {
-  constructor(context: OperatorRuntimeContext) {
+  private readonly runtimePort: TuiRuntimePort | null;
+  private unsubscribePort: (() => void) | null = null;
+
+  constructor(context: OperatorRuntimeContext, runtimePort?: TuiRuntimePort) {
+    const resolvedPort =
+      runtimePort ?? (context.services?.tuiRuntime as TuiRuntimePort | undefined) ?? null;
+
     super({
       operatorId: 'operator.tui',
       moduleId: 'tui',
       eventBus: context.eventBus,
-      createInitialWindowState: () => ({
-        activeServerId: 'mac-studio',
-        activeSessionId: 'dev-claude',
-        sessionCount: DEFAULT_MOCK_SESSIONS.length,
-        connectionState: 'connected',
-        imeVisible: false,
-        copyMode: false,
-        showLineNumbers: false,
-        showDebugStatus: false,
-        activeModifierMask: [],
-        sessions: DEFAULT_MOCK_SESSIONS,
-        lines: INITIAL_MOCK_LINES,
-      }),
+      createInitialWindowState: () => {
+        const snap = resolvedPort?.getSnapshot();
+        const hasLive = Boolean(snap && snap.mode === 'live' && snap.activeSessionId);
+        return {
+          activeServerId: hasLive ? snap!.activeHostName : 'mac-studio',
+          activeSessionId: hasLive ? snap!.activeSessionId : 'dev-claude',
+          sessionCount:
+            snap && snap.mode === 'live'
+              ? Math.max(snap.sessions.length, snap.hosts.length)
+              : DEFAULT_MOCK_SESSIONS.length,
+          connectionState: snap && snap.mode === 'live' ? snap.connectionState : 'connected',
+          imeVisible: false,
+          copyMode: false,
+          showLineNumbers: false,
+          showDebugStatus: false,
+          activeModifierMask: [],
+          sessions: DEFAULT_MOCK_SESSIONS,
+          lines: INITIAL_MOCK_LINES,
+          runtimeMode: snap?.mode ?? 'mock',
+          liveHosts: snap?.hosts ?? [],
+          liveSessions: snap?.sessions ?? [],
+          activeLiveSessionId: snap?.activeSessionId ?? null,
+        };
+      },
       projectWindowState: (windowId, state) => ({
         windowId,
         activeServerId: state.activeServerId,
@@ -107,12 +143,94 @@ export class TuiContractOperator extends BaseModuleOperator<
         activeModifiers: state.activeModifierMask,
         sessions: state.sessions,
         lines: state.lines,
+        runtimeMode: state.runtimeMode,
+        liveHosts: state.liveHosts,
+        liveSessions: state.liveSessions,
+        activeLiveSessionId: state.activeLiveSessionId,
+        renderLiveStage: resolvedPort?.renderStage,
       }),
+    });
+
+    this.runtimePort = resolvedPort;
+  }
+
+  protected onStart(): void {
+    if (!this.runtimePort) return;
+    this.syncFromRuntimePort();
+    this.unsubscribePort = this.runtimePort.subscribe(() => {
+      this.syncFromRuntimePort();
     });
   }
 
+  protected onDispose(): void {
+    if (this.unsubscribePort) {
+      this.unsubscribePort();
+      this.unsubscribePort = null;
+    }
+  }
+
+  private syncFromRuntimePort(): void {
+    if (!this.runtimePort) return;
+    const snap = this.runtimePort.getSnapshot();
+    const targetWindows = this.listWindowIds();
+    const windowIds = targetWindows.length > 0 ? targetWindows : ['win-1'];
+    for (const windowId of windowIds) {
+      this.updateWindowState(windowId, (prev) => {
+        const hasLiveSession = Boolean(snap.mode === 'live' && snap.activeSessionId);
+        const activeLiveItem = snap.sessions.find((s) => s.sessionId === snap.activeSessionId);
+        return {
+          ...prev,
+          runtimeMode: snap.mode,
+          liveHosts: snap.hosts,
+          liveSessions: snap.sessions,
+          activeLiveSessionId: snap.activeSessionId,
+          activeServerId: hasLiveSession
+            ? (activeLiveItem?.hostName ?? snap.activeHostName ?? prev.activeServerId)
+            : prev.activeServerId,
+          activeSessionId: hasLiveSession
+            ? (activeLiveItem?.title ?? snap.activeSessionId)
+            : prev.activeSessionId,
+          sessionCount:
+            snap.mode === 'live' && (snap.sessions.length > 0 || snap.hosts.length > 0)
+              ? snap.sessions.length > 0
+                ? snap.sessions.length
+                : snap.hosts.length
+              : prev.sessions.length,
+          connectionState: hasLiveSession ? snap.connectionState : prev.connectionState,
+        };
+      });
+    }
+  }
+
   protected onIntent(windowId: string, intent: TuiModuleIntent): void {
+    const current = this.getState(windowId);
+    const liveSessionId = current.activeLiveSessionId;
+
     switch (intent.type) {
+      case 'connect-host':
+        if (this.runtimePort) {
+          this.runtimePort.connectHost(intent.hostId);
+          this.syncFromRuntimePort();
+        }
+        break;
+      case 'select-live-session':
+        if (this.runtimePort) {
+          this.runtimePort.selectSession(intent.sessionId);
+          this.syncFromRuntimePort();
+        }
+        break;
+      case 'close-live-session':
+        if (this.runtimePort) {
+          this.runtimePort.closeSession(intent.sessionId);
+          this.syncFromRuntimePort();
+        }
+        break;
+      case 'reconnect-live-session':
+        if (this.runtimePort) {
+          this.runtimePort.reconnectSession(intent.sessionId);
+          this.syncFromRuntimePort();
+        }
+        break;
       case 'select-session':
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
@@ -152,21 +270,31 @@ export class TuiContractOperator extends BaseModuleOperator<
         }));
         break;
       case 'send-command':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          lines: [
-            ...prev.lines.slice(-40),
-            `$ ${intent.command}`,
-            `[mock-exec] ok (${prev.activeServerId ?? 'local'}/${prev.activeSessionId ?? 'shell'})`,
-          ],
-        }));
+        if (this.runtimePort && liveSessionId) {
+          this.runtimePort.sendInput(liveSessionId, `${intent.command}\r`);
+        } else {
+          this.updateWindowState(windowId, (prev) => ({
+            ...prev,
+            lines: [
+              ...prev.lines.slice(-40),
+              `$ ${intent.command}`,
+              `[mock-exec] ok (${prev.activeServerId ?? 'local'}/${prev.activeSessionId ?? 'shell'})`,
+            ],
+          }));
+        }
         break;
-      case 'send-quick-key':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          lines: [...prev.lines.slice(-40), `[key] ${intent.key}`],
-        }));
+      case 'send-quick-key': {
+        const vtSeq = resolveQuickKeyVtSequence(intent.key, current.activeModifierMask);
+        if (this.runtimePort && liveSessionId) {
+          this.runtimePort.sendInput(liveSessionId, vtSeq);
+        } else {
+          this.updateWindowState(windowId, (prev) => ({
+            ...prev,
+            lines: [...prev.lines.slice(-40), `[key] ${intent.key}`],
+          }));
+        }
         break;
+      }
       case 'trigger-tool':
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
@@ -196,16 +324,21 @@ export class TuiContractOperator extends BaseModuleOperator<
         }));
         break;
       case 'clear-output':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          lines: [`[cleared] ${prev.activeServerId ?? 'local'}/${prev.activeSessionId ?? 'shell'}`],
-        }));
+        if (this.runtimePort && liveSessionId) {
+          this.runtimePort.sendInput(liveSessionId, '\x0c');
+        } else {
+          this.updateWindowState(windowId, (prev) => ({
+            ...prev,
+            lines: [`[cleared] ${prev.activeServerId ?? 'local'}/${prev.activeSessionId ?? 'shell'}`],
+          }));
+        }
         break;
     }
   }
 }
 
 export interface CreateTuiModuleConfigOverrides {
+  readonly runtimePort?: TuiRuntimePort;
   readonly StageComponent?: StageComponentType<TuiShellProjection, TuiModuleIntent>;
   readonly CornerPanelComponent?: CornerPanelComponentType<TuiShellProjection, TuiModuleIntent>;
 }
@@ -223,7 +356,7 @@ export function createTuiShellModuleConfig(
         overlayKind: 'popover',
         autoDismissOnCommit: true,
         projectTrigger: (projection) => ({
-          label: 'TUI',
+          label: projection.activeLiveSessionId ? 'TUI · 实时' : 'TUI',
           icon: 'terminal',
           statusTone:
             projection.connectionState === 'connected'
@@ -272,7 +405,7 @@ export function createTuiShellModuleConfig(
         }),
       },
     },
-    createOperator: (context) => new TuiContractOperator(context),
+    createOperator: (context) => new TuiContractOperator(context, overrides.runtimePort),
     StageComponent: overrides.StageComponent ?? MockTuiStage,
     CornerPanelComponent: overrides.CornerPanelComponent ?? MockTuiCornerPanel,
   });

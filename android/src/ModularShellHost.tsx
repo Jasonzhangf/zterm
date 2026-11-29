@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
+import { SessionProvider } from './contexts/SessionContext';
+import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
+import { useLiveTuiRuntimePort } from './LiveTuiRuntimeAdapter';
 import {
   OperatorRegistry,
   resolveShellViewportProfile,
@@ -11,11 +14,13 @@ import {
 } from './lib/shell-skeleton';
 import { createMonitorShellModuleConfig } from './modules/monitor';
 import { createStreamShellModuleConfig } from './modules/stream';
-import { createTuiShellModuleConfig } from './modules/tui';
+import { createTuiShellModuleConfig, type TuiRuntimePort } from './modules/tui';
 
 export interface ModularShellHostProps {
   readonly onExitModularShell?: () => void;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
+  readonly tuiRuntimePortOverride?: TuiRuntimePort;
+  readonly disableLiveProvider?: boolean;
 }
 
 function registerModuleOperators(
@@ -23,6 +28,7 @@ function registerModuleOperators(
   operatorRegistry: OperatorRegistry,
   eventBus: TypedEventBus<ShellControlEventMap>,
   viewportOverride?: { readonly widthPx: number; readonly heightPx: number },
+  tuiRuntimePort?: TuiRuntimePort,
 ): void {
   const getViewportProfile = () =>
     resolveShellViewportProfile({
@@ -39,27 +45,35 @@ function registerModuleOperators(
         mod.createOperator({
           eventBus,
           getViewportProfile,
+          services: tuiRuntimePort ? { tuiRuntime: tuiRuntimePort } : undefined,
         }),
       );
     }
   }
 }
 
-export function ModularShellHost({
+interface ModularShellInnerProps {
+  readonly onExitModularShell?: () => void;
+  readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
+  readonly tuiRuntimePort?: TuiRuntimePort;
+}
+
+function ModularShellInner({
   onExitModularShell,
   viewportOverride,
-}: ModularShellHostProps) {
+  tuiRuntimePort,
+}: ModularShellInnerProps) {
   const [, setRuntimeEpoch] = useState(0);
 
   const runtime = useMemo(() => {
     const eventBus = new TypedEventBus<ShellControlEventMap>();
     const modules: readonly AnyShellModuleConfig[] = [
-      createTuiShellModuleConfig(),
+      createTuiShellModuleConfig({ runtimePort: tuiRuntimePort }),
       createStreamShellModuleConfig(),
       createMonitorShellModuleConfig(),
     ];
     const operatorRegistry = new OperatorRegistry();
-    registerModuleOperators(modules, operatorRegistry, eventBus, viewportOverride);
+    registerModuleOperators(modules, operatorRegistry, eventBus, viewportOverride, tuiRuntimePort);
 
     const workspaceOperator = new WorkspaceOperator({
       eventBus,
@@ -75,7 +89,7 @@ export function ModularShellHost({
       workspaceOperator,
       overlayOperator,
     };
-  }, [viewportOverride]);
+  }, [viewportOverride, tuiRuntimePort]);
 
   useEffect(() => {
     const needsRebind = runtime.modules.some(
@@ -87,6 +101,7 @@ export function ModularShellHost({
         runtime.operatorRegistry,
         runtime.eventBus,
         viewportOverride,
+        tuiRuntimePort,
       );
       setRuntimeEpoch((prev) => prev + 1);
     }
@@ -94,7 +109,7 @@ export function ModularShellHost({
     return () => {
       runtime.operatorRegistry.disposeAll('modular-shell-unmount');
     };
-  }, [runtime, viewportOverride]);
+  }, [runtime, viewportOverride, tuiRuntimePort]);
 
   return (
     <UnifiedFourCornerShell
@@ -106,5 +121,47 @@ export function ModularShellHost({
       viewportOverride={viewportOverride}
       onExitModularShell={onExitModularShell}
     />
+  );
+}
+
+function LiveSessionModularShell({
+  onExitModularShell,
+  viewportOverride,
+}: Omit<ModularShellHostProps, 'tuiRuntimePortOverride' | 'disableLiveProvider'>) {
+  const tuiRuntimePort = useLiveTuiRuntimePort();
+  return (
+    <ModularShellInner
+      onExitModularShell={onExitModularShell}
+      viewportOverride={viewportOverride}
+      tuiRuntimePort={tuiRuntimePort}
+    />
+  );
+}
+
+export function ModularShellHost({
+  onExitModularShell,
+  viewportOverride,
+  tuiRuntimePortOverride,
+  disableLiveProvider,
+}: ModularShellHostProps) {
+  const { settings: bridgeSettings } = useBridgeSettingsStorage();
+
+  if (disableLiveProvider || tuiRuntimePortOverride) {
+    return (
+      <ModularShellInner
+        onExitModularShell={onExitModularShell}
+        viewportOverride={viewportOverride}
+        tuiRuntimePort={tuiRuntimePortOverride}
+      />
+    );
+  }
+
+  return (
+    <SessionProvider bridgeSettings={bridgeSettings}>
+      <LiveSessionModularShell
+        onExitModularShell={onExitModularShell}
+        viewportOverride={viewportOverride}
+      />
+    </SessionProvider>
   );
 }
