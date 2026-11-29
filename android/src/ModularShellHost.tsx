@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { ConnectionConfigSection } from './components/settings/ConnectionConfigSection';
 import { SessionProvider } from './contexts/SessionContext';
 import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import { useLiveTuiRuntimePort } from './LiveTuiRuntimeAdapter';
@@ -10,6 +11,7 @@ import {
   UnifiedFourCornerShell,
   WorkspaceOperator,
   type AnyShellModuleConfig,
+  type LiveTerminalConfigBinding,
   type ShellControlEventMap,
 } from './lib/shell-skeleton';
 import { createMonitorShellModuleConfig } from './modules/monitor';
@@ -56,12 +58,16 @@ interface ModularShellInnerProps {
   readonly onExitModularShell?: () => void;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
   readonly tuiRuntimePort?: TuiRuntimePort;
+  readonly renderConnectionSection?: () => ReactElement;
+  readonly liveTerminalConfig?: LiveTerminalConfigBinding;
 }
 
 function ModularShellInner({
   onExitModularShell,
   viewportOverride,
   tuiRuntimePort,
+  renderConnectionSection,
+  liveTerminalConfig,
 }: ModularShellInnerProps) {
   const [, setRuntimeEpoch] = useState(0);
 
@@ -120,6 +126,8 @@ function ModularShellInner({
       overlayOperator={runtime.overlayOperator}
       viewportOverride={viewportOverride}
       onExitModularShell={onExitModularShell}
+      renderConnectionSection={renderConnectionSection}
+      liveTerminalConfig={liveTerminalConfig}
     />
   );
 }
@@ -133,15 +141,57 @@ function LiveSessionModularShell({
   readonly bridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['settings'];
   readonly setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
 }) {
-  const tuiRuntimePort = useLiveTuiRuntimePort({
+  const { tuiRuntimePort, relayDevices } = useLiveTuiRuntimePort({
     bridgeSettings,
     setBridgeSettings,
   });
+
+  const renderConnectionSection = useCallback(
+    () => (
+      <ConnectionConfigSection
+        settings={bridgeSettings}
+        relayDevices={relayDevices}
+        onSettingsChange={(updater) => {
+          setBridgeSettings(updater);
+        }}
+        onRemoveDefaultServer={() => {
+          setBridgeSettings((current) => ({
+            ...current,
+            targetHost: '',
+            defaultServerId: undefined,
+          }));
+        }}
+        onRelaySettingsChange={(nextRelay) => {
+          setBridgeSettings((current) => ({
+            ...current,
+            traversalRelay: nextRelay,
+          }));
+        }}
+      />
+    ),
+    [bridgeSettings, relayDevices, setBridgeSettings],
+  );
+
+  const liveTerminalConfig = useMemo<LiveTerminalConfigBinding>(
+    () => ({
+      widthMode: bridgeSettings.terminalWidthMode,
+      onWidthModeChange: (mode) => {
+        setBridgeSettings((current) => ({
+          ...current,
+          terminalWidthMode: mode,
+        }));
+      },
+    }),
+    [bridgeSettings.terminalWidthMode, setBridgeSettings],
+  );
+
   return (
     <ModularShellInner
       onExitModularShell={onExitModularShell}
       viewportOverride={viewportOverride}
       tuiRuntimePort={tuiRuntimePort}
+      renderConnectionSection={renderConnectionSection}
+      liveTerminalConfig={liveTerminalConfig}
     />
   );
 }

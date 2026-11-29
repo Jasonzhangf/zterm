@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import {
   ALL_CORNER_SLOTS,
@@ -15,7 +15,7 @@ import {
   type ShellGridLayoutId,
   type ShellViewportProfile,
 } from './viewport-profile';
-import { ShellConfigSheet } from './ShellConfigSheet';
+import { ShellConfigSheet, type LiveTerminalConfigBinding } from './ShellConfigSheet';
 import type { WorkspaceOperator } from './workspace-operator';
 import './unified-four-corner-shell.css';
 
@@ -27,6 +27,8 @@ export interface UnifiedFourCornerShellProps {
   readonly overlayOperator: ShellOverlayOperator;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
   readonly onExitModularShell?: () => void;
+  readonly renderConnectionSection?: () => ReactElement;
+  readonly liveTerminalConfig?: LiveTerminalConfigBinding;
 }
 
 interface PaneStageRendererProps {
@@ -111,6 +113,8 @@ export function UnifiedFourCornerShell({
   overlayOperator,
   viewportOverride,
   onExitModularShell,
+  renderConnectionSection,
+  liveTerminalConfig,
 }: UnifiedFourCornerShellProps) {
   const [viewportSize, setViewportSize] = useState<{ widthPx: number; heightPx: number }>(
     () => viewportOverride ?? readWindowViewport(),
@@ -490,6 +494,8 @@ export function UnifiedFourCornerShell({
             onThemeChange={(mode) => workspaceOperator.setThemeMode(mode)}
             onClose={() => setConfigOpen(false)}
             onExitModularShell={onExitModularShell}
+            renderConnectionSection={renderConnectionSection}
+            liveTerminalConfig={liveTerminalConfig}
           />
         </>
       ) : null}

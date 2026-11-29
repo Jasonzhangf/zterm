@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { TerminalView } from './components/TerminalView';
 import { useSession } from './contexts/SessionContext';
-import type { BridgeSettings } from './lib/bridge-settings';
-import type { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import { useHostStorage } from './hooks/useHostStorage';
 import { useRelayDeviceStream } from './hooks/useRelayDeviceStream';
-import type { Host } from './lib/types';
+import type { BridgeSettings } from './lib/bridge-settings';
+import { projectHomeSavedConnections } from './lib/home-connection-projection';
+import {
+  readPersistedActiveSessionId,
+  readPersistedOpenTabs,
+  resolveHostForPersistedOpenTab,
+} from './lib/open-tab-persistence';
+import type { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
+import type { Host, TraversalRelayDeviceSnapshot } from './lib/types';
 import type { TuiLiveHostItem, TuiRuntimePort, TuiRuntimeSnapshot } from './modules/tui';
 
 export interface LiveTuiRuntimeAdapterOptions {
@@ -13,13 +19,19 @@ export interface LiveTuiRuntimeAdapterOptions {
   readonly setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
 }
 
+export interface LiveTuiRuntimeAdapterResult {
+  readonly tuiRuntimePort: TuiRuntimePort;
+  readonly relayDevices: TraversalRelayDeviceSnapshot[];
+  readonly refreshControlDirectory: () => Promise<void>;
+}
+
 export function useLiveTuiRuntimePort({
   bridgeSettings,
   setBridgeSettings,
-}: LiveTuiRuntimeAdapterOptions): TuiRuntimePort {
+}: LiveTuiRuntimeAdapterOptions): LiveTuiRuntimeAdapterResult {
   const sessionCtx = useSession();
-  const { hosts, upsertHost } = useHostStorage();
-  const { relayDevices } = useRelayDeviceStream({
+  const { hosts, isLoaded: hostsLoaded, upsertHost } = useHostStorage();
+  const { relayDevices, refreshControlDirectory } = useRelayDeviceStream({
     bridgeSettings,
     setBridgeSettings,
   });
@@ -29,95 +41,82 @@ export function useLiveTuiRuntimePort({
   latestCtxRef.current = sessionCtx;
   const latestUpsertHostRef = useRef(upsertHost);
   latestUpsertHostRef.current = upsertHost;
+  const latestBridgeSettingsRef = useRef(bridgeSettings);
+  latestBridgeSettingsRef.current = bridgeSettings;
+  const restoredOnceRef = useRef(false);
 
-  const { mergedHostObjects, mergedHostItems } = useMemo(() => {
-    const hostMap = new Map<string, Host>();
-    const items: TuiLiveHostItem[] = [];
-    const seenEndpoint = new Set<string>();
+  // Use the exact canonical v1 home connection projection (saved hosts + bridge presets + online Relay daemons)
+  const projectedHosts = useMemo(
+    () => projectHomeSavedConnections(hosts, bridgeSettings, relayDevices),
+    [hosts, bridgeSettings, relayDevices],
+  );
 
-    // 1. Saved Host entries (useHostStorage)
-    for (const host of hosts) {
-      hostMap.set(host.id, host);
-      const address = `${host.bridgeHost}:${host.bridgePort}`;
-      seenEndpoint.add(address);
-      items.push({
-        hostId: host.id,
-        name: host.name || host.bridgeHost,
-        address,
-        source: 'saved',
+  const hostMap = useMemo(() => {
+    const map = new Map<string, Host>();
+    for (const host of projectedHosts) {
+      map.set(host.id, host);
+    }
+    return map;
+  }, [projectedHosts]);
+
+  const hostMapRef = useRef(hostMap);
+  hostMapRef.current = hostMap;
+
+  // Auto-restore persisted open tabs once hosts are loaded (matching v1 startup behavior)
+  useEffect(() => {
+    if (!hostsLoaded || restoredOnceRef.current) return;
+    if (sessionCtx.state.sessions.length > 0) {
+      restoredOnceRef.current = true;
+      return;
+    }
+    restoredOnceRef.current = true;
+
+    const persistedTabs = readPersistedOpenTabs();
+    if (persistedTabs.length === 0) return;
+
+    const persistedActiveId = readPersistedActiveSessionId();
+    let targetActiveSessionId: string | null = null;
+
+    for (const tab of persistedTabs) {
+      const resolvedHost = resolveHostForPersistedOpenTab({
+        tab,
+        hosts: projectedHosts,
       });
+      if (!resolvedHost) continue;
+      const createdId = latestCtxRef.current.createSession(
+        {
+          ...resolvedHost,
+          sessionName: tab.sessionName || resolvedHost.sessionName,
+        },
+        {
+          customName: tab.customName,
+        },
+      );
+      if (tab.sessionId === persistedActiveId || targetActiveSessionId === null) {
+        targetActiveSessionId = createdId;
+      }
     }
 
-    // 2. Saved Bridge Server presets (bridgeSettings.servers)
-    for (const server of bridgeSettings.servers ?? []) {
-      const address = `${server.targetHost}:${server.targetPort}`;
-      if (hostMap.has(server.id) || seenEndpoint.has(address)) continue;
-      seenEndpoint.add(address);
-      const synthesized: Host = {
-        id: server.id,
-        createdAt: Date.now(),
-        name: server.name || server.targetHost,
-        bridgeHost: server.targetHost,
-        bridgePort: server.targetPort,
-        daemonHostId: server.relayHostId,
-        sessionName: 'main',
-        authToken: server.authToken,
-        relayHostId: server.relayHostId,
-        relayDeviceId: server.relayDeviceId,
-        authType: 'password',
-        tags: [],
-        pinned: false,
-      };
-      hostMap.set(synthesized.id, synthesized);
-      items.push({
-        hostId: synthesized.id,
-        name: synthesized.name,
-        address,
-        source: 'bridge',
-      });
+    if (targetActiveSessionId) {
+      latestCtxRef.current.switchSession(targetActiveSessionId);
     }
+  }, [hostsLoaded, projectedHosts, bridgeSettings, relayDevices, sessionCtx.state.sessions.length]);
 
-    // 3. Online Relay account directory daemons (useRelayDeviceStream)
-    for (const device of relayDevices) {
-      if (!device.daemon?.connected || !device.daemon.hostId) continue;
-      const relayId = `relay:${device.daemon.hostId}`;
-      if (hostMap.has(relayId)) continue;
-      const primaryEp = device.daemon.endpoints?.[0];
-      const bridgeHost = primaryEp?.host || device.daemon.hostId;
-      const bridgePort = primaryEp?.port || bridgeSettings.targetPort || 3001;
-      const firstSession = device.daemon.sessions?.[0]?.name || 'main';
-      const synthesized: Host = {
-        id: relayId,
-        createdAt: Date.now(),
-        name: device.deviceName || device.daemon.hostId,
-        bridgeHost,
-        bridgePort,
-        daemonHostId: device.daemon.hostId,
-        sessionName: firstSession,
-        relayHostId: device.daemon.hostId,
-        relayDeviceId: device.deviceId,
-        relayEndpointCandidates: device.daemon.endpoints,
-        authType: 'password',
-        tags: [],
-        pinned: false,
-      };
-      hostMap.set(relayId, synthesized);
-      items.push({
-        hostId: relayId,
-        name: synthesized.name,
-        address: `Relay · ${device.daemon.hostId}`,
-        source: 'relay',
-      });
-    }
-
-    return {
-      mergedHostObjects: hostMap,
-      mergedHostItems: Object.freeze(items),
-    };
-  }, [hosts, bridgeSettings.servers, bridgeSettings.targetPort, relayDevices]);
-
-  const hostMapRef = useRef(mergedHostObjects);
-  hostMapRef.current = mergedHostObjects;
+  const mergedHostItems = useMemo<readonly TuiLiveHostItem[]>(() => {
+    return Object.freeze(
+      projectedHosts.map((host) => {
+        const isRelay = Boolean(host.relayHostId || host.relayDeviceId);
+        const isBridge = (host.tags || []).includes('bridge-server');
+        const endpoint = `${host.bridgeHost || host.daemonHostId || host.relayHostId || 'server'}:${host.bridgePort}`;
+        return Object.freeze({
+          hostId: host.id,
+          name: host.name || host.bridgeHost || host.id,
+          address: endpoint,
+          source: isRelay ? ('relay' as const) : isBridge ? ('bridge' as const) : ('saved' as const),
+        });
+      }),
+    );
+  }, [projectedHosts]);
 
   const snapshot = useMemo<TuiRuntimeSnapshot>(() => {
     const sessionItems = sessionCtx.state.sessions.map((s) => ({
@@ -166,7 +165,7 @@ export function useLiveTuiRuntimePort({
     }
   }, [snapshot]);
 
-  return useMemo<TuiRuntimePort>(
+  const tuiRuntimePort = useMemo<TuiRuntimePort>(
     () => ({
       getSnapshot: () => snapshotRef.current,
       subscribe: (listener) => {
@@ -216,6 +215,7 @@ export function useLiveTuiRuntimePort({
       },
       renderStage: ({ sessionId, focused, showLineNumbers, copyMode }) => {
         const ctx = latestCtxRef.current;
+        const settings = latestBridgeSettingsRef.current;
         return (
           <div
             data-testid="live-tui-terminal-stage"
@@ -226,6 +226,8 @@ export function useLiveTuiRuntimePort({
               sessionBufferStore={ctx.getSessionRenderBufferStore()}
               active={focused}
               live={true}
+              themeId={settings.terminalThemeId}
+              widthMode={settings.terminalWidthMode}
               showAbsoluteLineNumbers={showLineNumbers}
               copyModeActive={copyMode}
               onInput={(sid, data) => ctx.sendInput(sid, data)}
@@ -240,4 +242,12 @@ export function useLiveTuiRuntimePort({
     }),
     [],
   );
+
+  return {
+    tuiRuntimePort,
+    relayDevices,
+    refreshControlDirectory: async () => {
+      await refreshControlDirectory('manual');
+    },
+  };
 }

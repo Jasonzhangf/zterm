@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactElement } from 'react';
 import type { ShellViewportProfile } from './viewport-profile';
 import type { ShellThemeMode } from './workspace-operator';
 
@@ -26,7 +26,7 @@ export interface ShellConfigDraft {
 }
 
 const DEFAULT_CONFIG: ShellConfigDraft = {
-  relayAccount: 'relay.codewhisper.cc (已登录)',
+  relayAccount: '未登录 Relay（请在下方登录或添加服务器）',
   routePreference: 'auto',
   terminalWidthMode: 'adaptive-phone',
   terminalFontSize: 13,
@@ -42,12 +42,17 @@ const DEFAULT_CONFIG: ShellConfigDraft = {
 };
 
 const SECTIONS: readonly { id: ConfigSectionId; label: string; hint: string }[] = [
-  { id: 'connection', label: '连接与升级', hint: 'Relay 账号、路由与 OTA' },
+  { id: 'connection', label: '连接与升级', hint: 'Relay 账号、服务器与 OTA' },
   { id: 'terminal', label: '终端 TUI', hint: '列宽、字号与皮肤' },
   { id: 'stream', label: '远程串流', hint: '画质与手势方向' },
   { id: 'monitor', label: '监控探针', hint: 'RCC / 路由器 / VPS' },
   { id: 'system', label: '外观与诊断', hint: '主题、方向锁与日志' },
 ];
+
+export interface LiveTerminalConfigBinding {
+  readonly widthMode: 'adaptive-phone' | 'mirror-fixed';
+  readonly onWidthModeChange: (mode: 'adaptive-phone' | 'mirror-fixed') => void;
+}
 
 export interface ShellConfigSheetProps {
   readonly viewportProfile: ShellViewportProfile;
@@ -55,6 +60,8 @@ export interface ShellConfigSheetProps {
   readonly onThemeChange: (mode: ShellThemeMode) => void;
   readonly onClose: () => void;
   readonly onExitModularShell?: () => void;
+  readonly renderConnectionSection?: () => ReactElement;
+  readonly liveTerminalConfig?: LiveTerminalConfigBinding;
 }
 
 export function ShellConfigSheet({
@@ -63,6 +70,8 @@ export function ShellConfigSheet({
   onThemeChange,
   onClose,
   onExitModularShell,
+  renderConnectionSection,
+  liveTerminalConfig,
 }: ShellConfigSheetProps) {
   const [activeSection, setActiveSection] = useState<ConfigSectionId>('connection');
   const [config, setConfig] = useState<ShellConfigDraft>(DEFAULT_CONFIG);
@@ -72,8 +81,10 @@ export function ShellConfigSheet({
 
   const update = <K extends keyof ShellConfigDraft>(key: K, value: ShellConfigDraft[K]) => {
     setConfig((prev) => ({ ...prev, [key]: value }));
-    setSavedNotice('已实时生效（Mock 本地配置）');
+    setSavedNotice('已实时生效');
   };
+
+  const effectiveWidthMode = liveTerminalConfig?.widthMode ?? config.terminalWidthMode;
 
   return (
     <div
@@ -119,80 +130,66 @@ export function ShellConfigSheet({
 
         <div className="zshell-config-content">
           {activeSection === 'connection' ? (
-            <>
-              <div className="zshell-config-card">
-                <div className="zshell-section-label">Relay 账号与目录</div>
-                <div className="zshell-config-row">
-                  <span>{config.relayAccount}</span>
-                  <span style={{ color: 'var(--zshell-accent)', fontSize: '12px', fontWeight: 700 }}>
-                    在线
-                  </span>
+            renderConnectionSection ? (
+              <div data-testid="live-connection-config-slot">{renderConnectionSection()}</div>
+            ) : (
+              <>
+                <div className="zshell-config-card">
+                  <div className="zshell-section-label">Relay 账号与目录</div>
+                  <div className="zshell-config-row">
+                    <span>{config.relayAccount}</span>
+                  </div>
                 </div>
-              </div>
-
-              <div className="zshell-config-card">
-                <div className="zshell-section-label">首选传输路由</div>
-                <div className="zshell-chip-grid">
-                  {(
-                    [
-                      { id: 'auto', label: '自动择优 (LAN/UDP/Relay)' },
-                      { id: 'lan-first', label: '局域网直连优先' },
-                      { id: 'relay-first', label: 'Relay 中继优先' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      className="zshell-btn"
-                      data-active={config.routePreference === opt.id ? 'true' : 'false'}
-                      onClick={() => update('routePreference', opt.id)}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                <div className="zshell-config-card">
+                  <div className="zshell-section-label">首选传输路由</div>
+                  <div className="zshell-chip-grid">
+                    {(
+                      [
+                        { id: 'auto', label: '自动择优 (LAN/UDP/Relay)' },
+                        { id: 'lan-first', label: '局域网直连优先' },
+                        { id: 'relay-first', label: 'Relay 中继优先' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className="zshell-btn"
+                        data-active={config.routePreference === opt.id ? 'true' : 'false'}
+                        onClick={() => update('routePreference', opt.id)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
-
-              <div className="zshell-config-card">
-                <div className="zshell-section-label">配置同步与版本升级</div>
-                <div className="zshell-chip-grid">
-                  <button
-                    type="button"
-                    className="zshell-btn"
-                    onClick={() => setSavedNotice('已导出配置快照 JSON（Mock）')}
-                  >
-                    导出配置
-                  </button>
-                  <button
-                    type="button"
-                    className="zshell-btn"
-                    onClick={() => setSavedNotice('已检测 OTA：当前为 v0.2.0-alpha.1 (M1)')}
-                  >
-                    检查 OTA 更新
-                  </button>
-                </div>
-              </div>
-            </>
+              </>
+            )
           ) : null}
 
           {activeSection === 'terminal' ? (
             <>
               <div className="zshell-config-card">
-                <div className="zshell-section-label">终端列宽模式</div>
+                <div className="zshell-section-label">终端列宽模式（同步 v1 设置）</div>
                 <div className="zshell-chip-grid">
                   <button
                     type="button"
                     className="zshell-btn"
-                    data-active={config.terminalWidthMode === 'adaptive-phone' ? 'true' : 'false'}
-                    onClick={() => update('terminalWidthMode', 'adaptive-phone')}
+                    data-active={effectiveWidthMode === 'adaptive-phone' ? 'true' : 'false'}
+                    onClick={() => {
+                      update('terminalWidthMode', 'adaptive-phone');
+                      liveTerminalConfig?.onWidthModeChange('adaptive-phone');
+                    }}
                   >
                     手机自适应折行
                   </button>
                   <button
                     type="button"
                     className="zshell-btn"
-                    data-active={config.terminalWidthMode === 'mirror-fixed' ? 'true' : 'false'}
-                    onClick={() => update('terminalWidthMode', 'mirror-fixed')}
+                    data-active={effectiveWidthMode === 'mirror-fixed' ? 'true' : 'false'}
+                    onClick={() => {
+                      update('terminalWidthMode', 'mirror-fixed');
+                      liveTerminalConfig?.onWidthModeChange('mirror-fixed');
+                    }}
                   >
                     镜像固定列宽
                   </button>
