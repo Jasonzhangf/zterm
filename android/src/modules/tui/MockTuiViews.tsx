@@ -6,8 +6,18 @@ import type {
 import type { TuiModuleIntent, TuiShellProjection } from './manifest';
 
 export function MockTuiStage({
+  focused,
   projection,
 }: StageComponentProps<TuiShellProjection, TuiModuleIntent>) {
+  if (projection.activeLiveSessionId && projection.renderLiveStage) {
+    return projection.renderLiveStage({
+      sessionId: projection.activeLiveSessionId,
+      focused,
+      showLineNumbers: projection.showLineNumbers,
+      copyMode: projection.copyMode,
+    });
+  }
+
   return (
     <div
       data-testid="mock-tui-stage"
@@ -138,7 +148,11 @@ export function MockTuiCornerPanel({
         <div className="zshell-overlay-header">
           <div>
             <div className="zshell-overlay-title">服务器与 tmux 会话</div>
-            <div className="zshell-overlay-sub">点选即切换并自动收起</div>
+            <div className="zshell-overlay-sub">
+              {projection.runtimeMode === 'live'
+                ? '支持直连已保存主机或使用演示会话'
+                : '点选即切换并自动收起'}
+            </div>
           </div>
           <button
             type="button"
@@ -149,34 +163,102 @@ export function MockTuiCornerPanel({
             收起
           </button>
         </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          {projection.sessions.map((item) => {
-            const active =
-              projection.activeServerId === item.serverId &&
-              projection.activeSessionId === item.sessionId;
-            return (
-              <button
-                key={`${item.serverId}:${item.sessionId}`}
-                type="button"
-                className="zshell-btn zshell-btn-block"
-                data-testid={`tui-session-${item.sessionId}`}
-                data-active={active ? 'true' : 'false'}
-                onClick={() => {
-                  dispatchIntent({
-                    type: 'select-session',
-                    serverId: item.serverId,
-                    sessionId: item.sessionId,
-                  });
-                  requestDismiss('commit');
-                }}
-              >
-                <span>
-                  {item.serverId} / {item.sessionId}
-                </span>
-                <span className="zshell-overlay-sub">{item.hint}</span>
-              </button>
-            );
-          })}
+
+        {projection.liveSessions.length > 0 ? (
+          <div>
+            <div className="zshell-section-label">实时活跃会话</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {projection.liveSessions.map((item) => {
+                const active = projection.activeLiveSessionId === item.sessionId;
+                return (
+                  <div key={item.sessionId} style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
+                      className="zshell-btn zshell-btn-block"
+                      data-testid={`tui-live-session-${item.sessionId}`}
+                      data-active={active ? 'true' : 'false'}
+                      onClick={() => {
+                        dispatchIntent({ type: 'select-live-session', sessionId: item.sessionId });
+                        requestDismiss('commit');
+                      }}
+                    >
+                      <span>
+                        {item.hostName} / {item.title}
+                      </span>
+                      <span className="zshell-overlay-sub">{item.status}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="zshell-btn"
+                      title="重连会话"
+                      onClick={() =>
+                        dispatchIntent({ type: 'reconnect-live-session', sessionId: item.sessionId })
+                      }
+                    >
+                      重连
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        {projection.liveHosts.length > 0 ? (
+          <div>
+            <div className="zshell-section-label">已保存主机（点击新建真实连接）</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {projection.liveHosts.map((host) => (
+                <button
+                  key={host.hostId}
+                  type="button"
+                  className="zshell-btn zshell-btn-block"
+                  data-testid={`tui-live-host-${host.hostId}`}
+                  onClick={() => {
+                    dispatchIntent({ type: 'connect-host', hostId: host.hostId });
+                    requestDismiss('commit');
+                  }}
+                >
+                  <span>{host.name}</span>
+                  <span className="zshell-overlay-sub">{host.address}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        <div>
+          <div className="zshell-section-label">演示会话（离线可交互）</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            {projection.sessions.map((item) => {
+              const active =
+                !projection.activeLiveSessionId &&
+                projection.activeServerId === item.serverId &&
+                projection.activeSessionId === item.sessionId;
+              return (
+                <button
+                  key={`${item.serverId}:${item.sessionId}`}
+                  type="button"
+                  className="zshell-btn zshell-btn-block"
+                  data-testid={`tui-session-${item.sessionId}`}
+                  data-active={active ? 'true' : 'false'}
+                  onClick={() => {
+                    dispatchIntent({
+                      type: 'select-session',
+                      serverId: item.serverId,
+                      sessionId: item.sessionId,
+                    });
+                    requestDismiss('commit');
+                  }}
+                >
+                  <span>
+                    {item.serverId} / {item.sessionId}
+                  </span>
+                  <span className="zshell-overlay-sub">{item.hint}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </>
     );

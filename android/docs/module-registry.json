@@ -1393,6 +1393,7 @@
         "src/index.css",
         "src/main.tsx",
         "src/ModularShellHost.tsx",
+        "src/LiveTuiRuntimeAdapter.tsx",
         "src/pages/"
       ]
     },
