@@ -5114,6 +5114,26 @@
       "from_module": "daemon.app_messaging",
       "to_module": "shared.control_contract",
       "status": "active"
+    },
+    {
+      "from_module": "client.domain_tui",
+      "to_module": "client.shell_skeleton",
+      "status": "active"
+    },
+    {
+      "from_module": "client.domain_stream",
+      "to_module": "client.shell_skeleton",
+      "status": "active"
+    },
+    {
+      "from_module": "client.domain_monitor",
+      "to_module": "client.shell_skeleton",
+      "status": "active"
+    },
+    {
+      "from_module": "client.domain_monitor",
+      "to_module": "client.monitor_probe",
+      "status": "active"
     }
   ]
 }

@@ -3858,6 +3858,131 @@
         "docs/decisions/2026-10-28-cli-cross-machine-messaging.md",
         "docs/dagpipe/daemon-app-messaging.graph.json"
       ]
+    },
+    {
+      "feature_id": "client.shell_skeleton",
+      "owners": [
+        "src/lib/shell-skeleton/event-bus.ts",
+        "src/lib/shell-skeleton/module-config.ts",
+        "src/lib/shell-skeleton/operator-contract.ts",
+        "src/lib/shell-skeleton/viewport-profile.ts",
+        "src/lib/shell-skeleton/index.ts"
+      ],
+      "allowed_paths": [
+        "src/lib/shell-skeleton/event-bus.ts",
+        "src/lib/shell-skeleton/module-config.ts",
+        "src/lib/shell-skeleton/operator-contract.ts",
+        "src/lib/shell-skeleton/viewport-profile.ts",
+        "src/lib/shell-skeleton/index.ts",
+        "src/lib/shell-skeleton/shell-skeleton.test.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md"
+      ],
+      "forbidden_paths": [
+        "src/modules/tui/",
+        "src/modules/stream/",
+        "src/modules/monitor/",
+        "src/server/",
+        "native/android/"
+      ],
+      "required_gates": [
+        "src/lib/shell-skeleton/shell-skeleton.test.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "truth_sources": [
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md"
+      ]
+    },
+    {
+      "feature_id": "client.domain_tui",
+      "owners": [
+        "src/modules/tui/manifest.ts",
+        "src/modules/tui/index.ts"
+      ],
+      "allowed_paths": [
+        "src/modules/tui/manifest.ts",
+        "src/modules/tui/index.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "docs/design/2026-11-29-v1-modular-refactor-design.md"
+      ],
+      "forbidden_paths": [
+        "src/modules/stream/",
+        "src/modules/monitor/",
+        "src/lib/monitor-probe/",
+        "src/server/"
+      ],
+      "required_gates": [
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "truth_sources": [
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md"
+      ]
+    },
+    {
+      "feature_id": "client.domain_stream",
+      "owners": [
+        "src/modules/stream/manifest.ts",
+        "src/modules/stream/index.ts"
+      ],
+      "allowed_paths": [
+        "src/modules/stream/manifest.ts",
+        "src/modules/stream/index.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "docs/design/2026-11-29-v1-modular-refactor-design.md"
+      ],
+      "forbidden_paths": [
+        "src/modules/tui/",
+        "src/modules/monitor/",
+        "src/lib/monitor-probe/",
+        "src/server/"
+      ],
+      "required_gates": [
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "truth_sources": [
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md"
+      ]
+    },
+    {
+      "feature_id": "client.domain_monitor",
+      "owners": [
+        "src/modules/monitor/manifest.ts",
+        "src/modules/monitor/index.ts",
+        "src/lib/monitor-probe/monitor-types.ts",
+        "src/lib/monitor-probe/mock-monitor-probe.ts",
+        "src/lib/monitor-probe/index.ts"
+      ],
+      "allowed_paths": [
+        "src/modules/monitor/manifest.ts",
+        "src/modules/monitor/index.ts",
+        "src/lib/monitor-probe/monitor-types.ts",
+        "src/lib/monitor-probe/mock-monitor-probe.ts",
+        "src/lib/monitor-probe/index.ts",
+        "src/lib/monitor-probe/monitor-probe.test.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "docs/design/2026-11-29-v1-modular-refactor-design.md"
+      ],
+      "forbidden_paths": [
+        "src/modules/tui/",
+        "src/modules/stream/",
+        "src/server/"
+      ],
+      "required_gates": [
+        "src/lib/monitor-probe/monitor-probe.test.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "truth_sources": [
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md"
+      ]
     }
   ]
 }
