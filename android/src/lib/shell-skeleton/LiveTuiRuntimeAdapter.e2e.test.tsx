@@ -103,38 +103,44 @@ class ProtocolFaithfulMuxWebSocket {
 
     if (type === 'mux-channel-open') {
       const channelId = String(payload.channelId ?? '');
-      this.openChannels.add(channelId);
-      this.sendServerFrame({
-        type: 'mux-channel-opened',
-        payload: {
-          channelId,
-          sessionName: String(payload.sessionName ?? 'default'),
-          backend: 'tmux',
-        },
-      });
+      // Delay mux-channel-opened slightly to reproduce real network latency
+      // between mux-ready and mux-channel-opened (verifies no mux-channel-message
+      // leaks while channel.state === 'opening').
+      setTimeout(() => {
+        if (this.readyState !== ProtocolFaithfulMuxWebSocket.OPEN) return;
+        this.openChannels.add(channelId);
+        this.sendServerFrame({
+          type: 'mux-channel-opened',
+          payload: {
+            channelId,
+            sessionName: String(payload.sessionName ?? 'default'),
+            backend: 'tmux',
+          },
+        });
 
-      const lineText = 'zterm-live-ok$ echo connected';
-      this.sendServerFrame({
-        type: 'mux-channel-message',
-        payload: {
-          channelId,
-          message: {
-            type: 'buffer-sync',
-            payload: {
-              revision: 1,
-              totalLines: 1,
-              startIndex: 0,
-              endIndex: 1,
-              cols: 80,
-              rows: 24,
-              cursorX: lineText.length,
-              cursorY: 0,
-              cursorKeysApp: false,
-              lines: [{ i: 0, t: lineText }],
+        const lineText = 'zterm-live-ok$ echo connected';
+        this.sendServerFrame({
+          type: 'mux-channel-message',
+          payload: {
+            channelId,
+            message: {
+              type: 'buffer-sync',
+              payload: {
+                revision: 1,
+                totalLines: 1,
+                startIndex: 0,
+                endIndex: 1,
+                cols: 80,
+                rows: 24,
+                cursorX: lineText.length,
+                cursorY: 0,
+                cursorKeysApp: false,
+                lines: [{ i: 0, t: lineText }],
+              },
             },
           },
-        },
-      });
+        });
+      }, 30);
       return;
     }
 

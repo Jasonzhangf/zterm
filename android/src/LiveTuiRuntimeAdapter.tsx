@@ -121,8 +121,9 @@ export function useLiveTuiRuntimePort({
 
     if (targetActiveSessionId) {
       latestCtxRef.current.setLiveSessionIds([targetActiveSessionId]);
-      latestCtxRef.current.switchSession(targetActiveSessionId);
-      latestCtxRef.current.resumeActiveSessionTransport(targetActiveSessionId);
+      latestCtxRef.current.switchSession(targetActiveSessionId, {
+        refreshSource: 'explicit-resume',
+      });
     }
   }, [hostsLoaded, projectedHosts, sessionCtx.state.sessions.length]);
 
@@ -289,7 +290,13 @@ export function useLiveTuiRuntimePort({
                       }
                     : undefined
                 }
-                onViewportChange={(sid, range) => ctx.updateSessionViewport(sid, range)}
+                onViewportChange={
+                  isConnected
+                    ? (sid, range) => {
+                        ctx.updateSessionViewport(sid, range);
+                      }
+                    : undefined
+                }
               />
             </div>
 

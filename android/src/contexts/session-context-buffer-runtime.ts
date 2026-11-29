@@ -81,7 +81,11 @@ function readBufferRuntimeSocket(
   sessionId: string,
 ) {
   if (options.daemonConnection) {
-    return options.daemonConnection.readSessionSocket(sessionId);
+    const resource = options.daemonConnection.readSessionResource(sessionId);
+    if (resource.channel && resource.channel.state !== 'open') {
+      return null;
+    }
+    return resource.socket || null;
   }
   const resource = options.readSessionTransportResource?.(sessionId);
   const channelState = resource?.channel?.state;
