@@ -3,6 +3,15 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ModularShellHost } from '../../ModularShellHost';
+import { STORAGE_KEYS } from '../types';
+
+if (typeof globalThis.ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
 
 afterEach(() => {
   cleanup();
@@ -212,5 +221,56 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
     fireEvent.click(screen.getByTestId('corner-trigger-tr'));
     fireEvent.click(screen.getByTestId('tui-live-host-h-mac'));
     expect(connectedHosts).toEqual(['h-mac']);
+  });
+
+  it('restores persisted open tabs under React.StrictMode with real SessionProvider, binds live session, and never leaves a pure black void', async () => {
+    window.localStorage.clear();
+    window.localStorage.setItem(
+      STORAGE_KEYS.HOSTS,
+      JSON.stringify([
+        {
+          id: 'host-mac-studio',
+          createdAt: 1700000000000,
+          name: 'Mac Studio',
+          bridgeHost: '127.0.0.1',
+          bridgePort: 3001,
+          sessionName: 'default',
+          authType: 'password',
+          tags: [],
+          pinned: false,
+        },
+      ]),
+    );
+    window.localStorage.setItem(
+      STORAGE_KEYS.OPEN_TABS,
+      JSON.stringify([
+        {
+          sessionId: 'persisted-tab-1',
+          hostId: 'host-mac-studio',
+          connectionName: 'Mac Studio',
+          bridgeHost: '127.0.0.1',
+          bridgePort: 3001,
+          sessionName: 'default',
+          title: 'default',
+          createdAt: 1700000000000,
+        },
+      ]),
+    );
+    window.localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, 'persisted-tab-1');
+
+    render(
+      <React.StrictMode>
+        <ModularShellHost viewportOverride={{ widthPx: 1280, heightPx: 800 }} />
+      </React.StrictMode>,
+    );
+
+    const liveStage = await screen.findByTestId('live-tui-terminal-stage');
+    expect(liveStage.querySelector('.wterm')).toBeTruthy();
+
+    const banner = await screen.findByTestId('live-tui-connection-banner');
+    expect(banner.textContent).toContain('Mac Studio');
+    expect(banner.textContent).toContain('立即重连');
+
+    window.localStorage.clear();
   });
 });
