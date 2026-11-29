@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>zterm v1-refactor — 统一四角交互与三层模块化架构原型</title>
+  <style>
+    :root {
+      --studio-bg: #0b0d12;
+      --studio-panel: #141821;
+      --studio-border: rgba(255, 255, 255, 0.1);
+      --studio-text: #eef2f7;
+      --studio-muted: #8b95a7;
+      --accent: #38d47d;
+      --accent-soft: rgba(56, 212, 125, 0.14);
+      --blue: #58a6ff;
+      --amber: #f5a623;
+      --danger: #ff6b7a;
+
+      /* Device theme tokens (Dark default) */
+      --dev-bg: #11141a;
+      --dev-surface: rgba(26, 31, 41, 0.88);
+      --dev-surface-solid: #1a1f29;
+      --dev-field: rgba(255, 255, 255, 0.06);
+      --dev-text: #f2f5fa;
+      --dev-muted: #98a2b3;
+      --dev-border: rgba(255, 255, 255, 0.13);
+      --dev-shadow: 0 18px 42px rgba(0, 0, 0, 0.52);
+      --dev-backdrop: rgba(6, 8, 12, 0.45);
+      --dev-pane-bg: #0c0f14;
+      --dev-corner-bg: rgba(28, 33, 44, 0.72);
+    }
+
+    body[data-theme="light"] {
+      --dev-bg: #edf1f5;
+      --dev-surface: rgba(255, 255, 255, 0.92);
+      --dev-surface-solid: #ffffff;
+      --dev-field: rgba(17, 19, 21, 0.055);
+      --dev-text: #111315;
+      --dev-muted: #62676f;
+      --dev-border: rgba(17, 19, 21, 0.12);
+      --dev-shadow: 0 16px 38px rgba(17, 19, 21, 0.14);
+      --dev-backdrop: rgba(17, 19, 21, 0.22);
+      --dev-pane-bg: #f8fafc;
+      --dev-corner-bg: rgba(255, 255, 255, 0.82);
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--studio-bg);
+      color: var(--studio-text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif;
+      overflow: hidden;
+    }
+
+    /* Studio Top Control Bar */
+    .studio-bar {
+      height: 54px;
+      padding: 0 16px;
+      background: var(--studio-panel);
+      border-bottom: 1px solid var(--studio-border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 13px;
+    }
+    .studio-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+    }
+    .studio-badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      border: 1px solid rgba(56, 212, 125, 0.28);
+    }
+    .studio-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .seg-group {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--studio-border);
+      border-radius: 10px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--studio-muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+    }
+    .seg-btn:hover { color: var(--studio-text); }
+    .seg-btn.active {
+      background: rgba(255, 255, 255, 0.13);
+      color: #fff;
+    }
+
+    /* Main Workspace */
+    .studio-stage {
+      height: calc(100vh - 54px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      position: relative;
+      background:
+        radial-gradient(circle at 20% 20%, rgba(56, 212, 125, 0.06), transparent 40%),
+        radial-gradient(circle at 80% 80%, rgba(88, 166, 255, 0.06), transparent 40%),
+        var(--studio-bg);
+    }
+
+    /* Device Frame */
+    .device-frame {
+      position: relative;
+      background: var(--dev-bg);
+      color: var(--dev-text);
+      border-radius: 34px;
+      border: 6px solid #262b36;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255,255,255,0.08);
+      overflow: hidden;
+      transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1), height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+      user-select: none;
+    }
+    .device-frame.phone-portrait  { width: 375px; height: 760px; max-height: calc(100vh - 96px); }
+    .device-frame.phone-landscape { width: 780px; height: 375px; max-width: calc(100vw - 48px); }
+    .device-frame.tablet-portrait { width: 640px; height: 820px; max-height: calc(100vh - 96px); border-radius: 26px; }
+    .device-frame.tablet-landscape{ width: 1060px; height: 680px; max-width: calc(100vw - 48px); max-height: calc(100vh - 96px); border-radius: 26px; }
+
+    /* Center Stage (100% canvas) */
+    .center-stage {
+      position: absolute;
+      inset: 0;
+      padding: 10px;
+      display: grid;
+      gap: 8px;
+      background: var(--dev-bg);
+    }
+    .center-stage.layout-single { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+    .center-stage.layout-split-2 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+    .center-stage.layout-split-2-v { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+    .center-stage.layout-split-3 {
+      grid-template-columns: 1.25fr 1fr;
+      grid-template-rows: 1fr 1fr;
+    }
+    .center-stage.layout-split-3 .pane:first-child { grid-row: 1 / span 2; }
+
+    .pane {
+      position: relative;
+      background: var(--dev-pane-bg);
+      border: 1px solid var(--dev-border);
+      border-radius: 20px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .pane.focused {
+      border-color: rgba(56, 212, 125, 0.48);
+      box-shadow: inset 0 0 0 1px rgba(56, 212, 125, 0.18);
+    }
+    .pane-micro-tag {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 4;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--dev-corner-bg);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--dev-border);
+      color: var(--dev-muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+      opacity: 0.88;
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--accent);
+      display: inline-block;
+    }
+    .dot.blue { background: var(--blue); }
+    .dot.amber { background: var(--amber); }
+    .dot.red { background: var(--danger); }
+
+    /* TUI View */
+    .tui-canvas {
+      flex: 1;
+      padding: 44px 16px 56px;
+      font-family: "JetBrains Mono", "SF Mono", Menlo, monospace;
+      font-size: 12.5px;
+      line-height: 1.55;
+      overflow-y: auto;
+      color: var(--dev-text);
+    }
+    .tui-line { white-space: pre-wrap; word-break: break-all; }
+    .tui-prompt { color: var(--accent); font-weight: 700; }
+    .tui-path { color: var(--blue); }
+    .tui-dim { color: var(--dev-muted); }
+    .tui-warn { color: var(--amber); }
+    .tui-cursor {
+      display: inline-block;
+      width: 8px;
+      height: 15px;
+      background: var(--accent);
+      vertical-align: text-bottom;
+      animation: blink 1.1s infinite;
+    }
+    @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0.15; } }
+
+    /* Streaming View */
+    .stream-canvas {
+      flex: 1;
+      padding: 44px 14px 56px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background:
+        radial-gradient(circle at center, rgba(88, 166, 255, 0.1), transparent 65%),
+        var(--dev-pane-bg);
+    }
+    .stream-window-mock {
+      width: 100%;
+      height: 100%;
+      max-height: 100%;
+      border-radius: 14px;
+      border: 1px solid var(--dev-border);
+      background: #141923;
+      color: #e6edf3;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.32);
+    }
+    .stream-titlebar {
+      height: 30px;
+      padding: 0 12px;
+      background: #1d2432;
+      border-bottom: 1px solid rgba(255,255,255,0.08);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #9fb0c7;
+    }
+    .traffic-lights { display: flex; gap: 6px; }
+    .traffic-lights span { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+    .stream-body {
+      flex: 1;
+      padding: 12px;
+      font-family: "SF Mono", Menlo, monospace;
+      font-size: 11.5px;
+      line-height: 1.5;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .stream-subpane {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 8px;
+      padding: 10px;
+      overflow: hidden;
+    }
+
+    /* Monitoring WebUI View */
+    .monitor-canvas {
+      flex: 1;
+      padding: 46px 14px 58px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .mon-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .mon-card {
+      background: var(--dev-field);
+      border: 1px solid var(--dev-border);
+      border-radius: 16px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .mon-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .mon-metric {
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+    .mon-sub { font-size: 11px; color: var(--dev-muted); }
+    .mon-bar {
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(128,128,128,0.18);
+      overflow: hidden;
+    }
+    .mon-bar > i { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+    .mon-bar.warn > i { background: var(--amber); }
+
+    /* 4-Corner Floating Buttons */
+    .corner-btn {
+      position: absolute;
+      z-index: 20;
+      height: 38px;
+      min-width: 38px;
+      padding: 0 12px;
+      border-radius: 14px;
+      border: 1px solid var(--dev-border);
+      background: var(--dev-corner-bg);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      color: var(--dev-text);
+      font-size: 12.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow: var(--dev-shadow);
+      transition: transform 0.14s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+    .corner-btn:active { transform: scale(0.95); }
+    .corner-btn.active {
+      border-color: var(--accent);
+      background: var(--dev-surface-solid);
+    }
+    .corner-tl { top: 12px; left: 12px; }
+    .corner-tr { top: 12px; right: 12px; }
+    .corner-bl { bottom: 12px; left: 12px; }
+    .corner-br { bottom: 12px; right: 12px; }
+
+    /* Ephemeral Backdrop (Click blank to dismiss) */
+    .ephemeral-backdrop {
+      position: absolute;
+      inset: 0;
+      z-index: 30;
+      background: var(--dev-backdrop);
+      backdrop-filter: blur(2px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+    .ephemeral-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* Ephemeral Popover / Drawer */
+    .ephemeral-panel {
+      position: absolute;
+      z-index: 40;
+      background: var(--dev-surface);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid var(--dev-border);
+      border-radius: 22px;
+      box-shadow: var(--dev-shadow);
+      padding: 14px;
+      width: min(310px, calc(100% - 24px));
+      max-height: calc(100% - 88px);
+      overflow-y: auto;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      animation: popIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .ephemeral-panel.open { display: flex; }
+    .ephemeral-panel.pos-tl { top: 58px; left: 12px; transform-origin: top left; }
+    .ephemeral-panel.pos-tr { top: 58px; right: 12px; transform-origin: top right; }
+    .ephemeral-panel.pos-bl { bottom: 58px; left: 12px; transform-origin: bottom left; }
+    .ephemeral-panel.pos-br { bottom: 58px; right: 12px; transform-origin: bottom right; }
+
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.94) translateY(4px); }
+      to   { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .panel-title {
+      font-size: 12px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--dev-muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .panel-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .panel-item {
+      border: 1px solid var(--dev-border);
+      background: var(--dev-field);
+      color: var(--dev-text);
+      border-radius: 13px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: left;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .panel-item:hover { background: rgba(128,128,128,0.14); }
+    .panel-item.selected {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+    }
+    .panel-sub { font-size: 11px; color: var(--dev-muted); font-weight: 500; }
+
+    .chip-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip-btn {
+      border: 1px solid var(--dev-border);
+      background: var(--dev-field);
+      color: var(--dev-text);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .chip-btn:hover { border-color: var(--accent); }
+
+    .cmd-input-row {
+      display: flex;
+      gap: 6px;
+    }
+    .cmd-input {
+      flex: 1;
+      border: 1px solid var(--dev-border);
+      background: var(--dev-field);
+      color: var(--dev-text);
+      border-radius: 11px;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .cmd-send {
+      border: none;
+      background: var(--accent);
+      color: #07120c;
+      font-weight: 800;
+      border-radius: 11px;
+      padding: 0 12px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+
+    /* Toast feedback inside device */
+    .dev-toast {
+      position: absolute;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      background: var(--dev-surface-solid);
+      border: 1px solid var(--accent);
+      color: var(--dev-text);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: var(--dev-shadow);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+    .dev-toast.show { opacity: 1; }
+
+    /* Architecture Overlay Modal in Studio */
+    .arch-drawer {
+      position: fixed;
+      top: 54px;
+      right: 0;
+      bottom: 0;
+      width: min(440px, 100vw);
+      background: var(--studio-panel);
+      border-left: 1px solid var(--studio-border);
+      z-index: 80;
+      padding: 20px;
+      overflow-y: auto;
+      transform: translateX(100%);
+      transition: transform 0.22s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .arch-drawer.open { transform: translateX(0); }
+    .arch-box {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--studio-border);
+      border-radius: 12px;
+      padding: 12px;
+      font-size: 12.5px;
+      line-height: 1.55;
+    }
+    .arch-box h4 { margin: 0 0 6px; font-size: 13px; color: var(--accent); }
+    .arch-box code {
+      background: rgba(255,255,255,0.08);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 11.5px;
+    }
+  </style>
+</head>
+<body data-theme="dark">
+  <header class="studio-bar">
+    <div class="studio-brand">
+      <span>zterm v1-refactor</span>
+      <span class="studio-badge">UI &amp; 架构交互原型</span>
+    </div>
+    <div class="studio-controls">
+      <div class="seg-group" id="device-group">
+        <button class="seg-btn active" data-device="phone-portrait">📱 手机竖屏</button>
+        <button class="seg-btn" data-device="phone-landscape">📱 手机横屏</button>
+        <button class="seg-btn" data-device="tablet-portrait">📟 平板竖屏</button>
+        <button class="seg-btn" data-device="tablet-landscape">📟 平板横屏</button>
+      </div>
+      <div class="seg-group" id="layout-group" style="display:none;">
+        <button class="seg-btn active" data-layout="single">单窗专注</button>
+        <button class="seg-btn" data-layout="split-2">双窗分屏</button>
+        <button class="seg-btn" data-layout="split-3">三窗全览</button>
+      </div>
+      <div class="seg-group" id="theme-group">
+        <button class="seg-btn active" data-theme="dark">暗色</button>
+        <button class="seg-btn" data-theme="light">亮色</button>
+      </div>
+      <button class="seg-btn" id="arch-toggle" style="border:1px solid var(--studio-border);border-radius:8px;">📐 三层骨架说明</button>
+    </div>
+  </header>
+
+  <main class="studio-stage">
+    <div class="device-frame phone-portrait" id="device-frame">
+      <!-- Center 100% Canvas -->
+      <div class="center-stage layout-single" id="center-stage"></div>
+
+      <!-- 4-Corner Entry Buttons -->
+      <button class="corner-btn corner-tl" id="btn-tl" title="左上角：模块与多窗口入口">
+        <span class="dot" id="tl-dot"></span>
+        <span id="tl-label">TUI</span>
+      </button>
+      <button class="corner-btn corner-tr" id="btn-tr" title="右上角：上下文与资源列表">
+        <span id="tr-label">会话</span>
+      </button>
+      <button class="corner-btn corner-bl" id="btn-bl" title="左下角：快捷工具与动作">
+        <span id="bl-label">工具</span>
+      </button>
+      <button class="corner-btn corner-br" id="btn-br" title="右下角：主控与输入入口">
+        <span id="br-label">⌨ 输入</span>
+      </button>
+
+      <!-- Click-blank-to-dismiss backdrop -->
+      <div class="ephemeral-backdrop" id="backdrop"></div>
+
+      <!-- Ephemeral Corner Panel (Window / Drawer) -->
+      <div class="ephemeral-panel" id="ephemeral-panel"></div>
+
+      <!-- Micro Toast -->
+      <div class="dev-toast" id="dev-toast"></div>
+    </div>
+  </main>
+
+  <!-- Architecture Explanation Drawer -->
+  <aside class="arch-drawer" id="arch-drawer">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:15px;">三层模块化骨架映射</strong>
+      <button class="seg-btn" id="arch-close">关闭 ✕</button>
+    </div>
+    <div class="arch-box">
+      <h4>1. UI 呈现层（当前原型所见）</h4>
+      统一骨架：<code>CornerTrigger × 4</code> + <code>CenterStage</code> + <code>EphemeralOverlay</code>。<br/>
+      手机与平板共用一套交互语言；平板额外启用 <code>MultiWindowGrid</code>，点击窗格切换焦点，四角入口自动绑定当前焦点窗格。所有浮窗点击空白即消失，平时零占用。
+    </div>
+    <div class="arch-box">
+      <h4>2. 中层编排（Event-Driven + Operator + Config）</h4>
+      三个入口模块（<code>TUI</code> / <code>Streaming</code> / <code>Monitoring</code>）通过声明式配置注册自己的四角 Operator。<br/>
+      事件流：<code>UI Intent → EventBus → Module Operator → Immutable Projection → UI</code>。模块间零直接 import，完全解耦。
+    </div>
+    <div class="arch-box">
+      <h4>3. 底层原子能力（Atomic Capabilities）</h4>
+      <ul>
+        <li><b>TUI 原子模块</b>：Transport Mux、SparseBuffer、TerminalRenderer、ReliableInput、FileTransfer</li>
+        <li><b>串流原子模块</b>：WebRTC Receiver、QualityController、DirectTouch Mapper</li>
+        <li><b>监控原子模块</b>：RCC/Router/VPS Health Probe、WebUI Bridge、Alert Evaluator（Mock 先行）</li>
+      </ul>
+    </div>
+  </aside>
+
+  <script>
+    const state = {
+      device: 'phone-portrait',
+      tabletLayout: 'single', // single | split-2 | split-3
+      focusedPaneIdx: 0,
+      panes: ['tui', 'monitor', 'stream'], // module ids
+      openCorner: null, // 'tl' | 'tr' | 'bl' | 'br' | null
+      tuiLines: [
+        { type: 'prompt', text: 'jason@mac-studio ~/code/zterm (main) $ ' },
+        { type: 'cmd', text: 'tmux ls' },
+        { type: 'out', text: 'main: 2 windows (created Sun Nov 29 01:02:11 2026) [attached]' },
+        { type: 'out', text: 'deploy-vps: 1 windows (created Sat Nov 28 19:40:03 2026)' },
+        { type: 'prompt', text: 'jason@mac-studio ~/code/zterm (main) $ ' },
+        { type: 'cmd', text: 'pnpm --dir android run test:feature-registry' },
+        { type: 'dim', text: '✓ module-import-graph-truth (142 files verified)' },
+        { type: 'dim', text: '✓ resource-registry-truth (all boundaries intact)' },
+        { type: 'prompt', text: 'jason@mac-studio ~/code/zterm (main) $ ' },
+      ],
+      activeSession: 'main · mac-studio',
+      activeStreamWindow: 'iTerm2 · build-server',
+      streamQuality: 'smooth',
+      activeMonitorNode: 'all',
+    };
+
+    const MODULE_META = {
+      tui:     { name: 'TUI',     dot: '',      tr: '会话', bl: '工具', br: '⌨ 输入' },
+      stream:  { name: '串流',    dot: 'blue',  tr: '窗口', bl: '触控', br: '🎮 遥控' },
+      monitor: { name: '监控',    dot: 'amber', tr: '节点', bl: '诊断', br: '⟳ 巡检' },
+    };
+
+    const frame = document.getElementById('device-frame');
+    const stage = document.getElementById('center-stage');
+    const backdrop = document.getElementById('backdrop');
+    const panel = document.getElementById('ephemeral-panel');
+    const toastEl = document.getElementById('dev-toast');
+
+    function isTablet() {
+      return state.device.startsWith('tablet');
+    }
+
+    function getVisiblePaneCount() {
+      if (!isTablet()) return 1;
+      if (state.tabletLayout === 'split-2') return 2;
+      if (state.tabletLayout === 'split-3') return 3;
+      return 1;
+    }
+
+    function getFocusedModule() {
+      return state.panes[state.focusedPaneIdx] || 'tui';
+    }
+
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1800);
+    }
+
+    function renderPaneContent(mod, idx) {
+      if (mod === 'tui') {
+        const linesHtml = state.tuiLines.map((l, i) => {
+          const isLast = i === state.tuiLines.length - 1;
+          if (l.type === 'prompt') {
+            return `<span class="tui-prompt">jason@mac-studio</span> <span class="tui-path">~/zterm</span> $ ${isLast ? '<span class="tui-cursor"></span>' : ''}`;
+          }
+          if (l.type === 'cmd') return `<span>${l.text}</span>\n`;
+          if (l.type === 'dim') return `<div class="tui-line tui-dim">${l.text}</div>`;
+          return `<div class="tui-line">${l.text}</div>`;
+        }).join('');
+        return `
+          <div class="pane-micro-tag"><span class="dot"></span>TUI · ${state.activeSession}</div>
+          <div class="tui-canvas">${linesHtml}</div>
+        `;
+      }
+      if (mod === 'stream') {
+        return `
+          <div class="pane-micro-tag"><span class="dot blue"></span>串流 · ${state.activeStreamWindow} · ${state.streamQuality}</div>
+          <div class="stream-canvas">
+            <div class="stream-window-mock">
+              <div class="stream-titlebar">
+                <div class="traffic-lights">
+                  <span style="background:#ff5f56"></span>
+                  <span style="background:#ffbd2e"></span>
+                  <span style="background:#27c93f"></span>
+                </div>
+                <span>WebRTC · 60fps · 18ms</span>
+              </div>
+              <div class="stream-body">
+                <div class="stream-subpane">
+                  <div style="color:#58a6ff;font-weight:700;margin-bottom:6px;">[Pane 1] Vite Dev Server</div>
+                  <div style="color:#8b949e;">VITE v6.1.0 ready in 184 ms</div>
+                  <div style="color:#38d47d;">➜ Local: http://localhost:5173/</div>
+                  <div style="color:#8b949e;margin-top:8px;">hmr update /src/App.tsx</div>
+                </div>
+                <div class="stream-subpane">
+                  <div style="color:#f5a623;font-weight:700;margin-bottom:6px;">[Pane 2] Android Logcat</div>
+                  <div style="color:#8b949e;">I/ZtermService: mux-ping ok (14ms)</div>
+                  <div style="color:#8b949e;">I/WebRTC: ice pair lan-direct</div>
+                  <div style="color:#38d47d;">I/Render: 0 dropped frames</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="pane-micro-tag"><span class="dot amber"></span>监控 WebUI (Mock) · RCC / Router / VPS</div>
+        <div class="monitor-canvas">
+          <div class="mon-grid">
+            <div class="mon-card">
+              <div class="mon-card-head"><span>RCC 核心网关</span><span class="dot"></span></div>
+              <div class="mon-metric">99.98%</div>
+              <div class="mon-sub">在线 · RTT 11ms · 隧道正常</div>
+              <div class="mon-bar"><i style="width:24%"></i></div>
+            </div>
+            <div class="mon-card">
+              <div class="mon-card-head"><span>OpenWrt 主路由</span><span class="dot"></span></div>
+              <div class="mon-metric">18% CPU</div>
+              <div class="mon-sub">WAN 412 Mbps ↑↓ · 温度 49°C</div>
+              <div class="mon-bar"><i style="width:18%"></i></div>
+            </div>
+            <div class="mon-card">
+              <div class="mon-card-head"><span>Tokyo VPS-01</span><span class="dot amber"></span></div>
+              <div class="mon-metric">76% MEM</div>
+              <div class="mon-sub">负载 1.84 · WireGuard 活跃</div>
+              <div class="mon-bar warn"><i style="width:76%"></i></div>
+            </div>
+            <div class="mon-card">
+              <div class="mon-card-head"><span>SG Edge VPS-02</span><span class="dot"></span></div>
+              <div class="mon-metric">32ms</div>
+              <div class="mon-sub">磁盘 41% · 零丢包</div>
+              <div class="mon-bar"><i style="width:41%"></i></div>
+            </div>
+          </div>
+          <div class="mon-card" style="margin-top:2px;">
+            <div class="mon-card-head"><span>最近事件流 (EventBus Mock)</span><span class="mon-sub">仅监控模块可见</span></div>
+            <div class="mon-sub">• [01:05:12] VPS-01 内存使用超过 75% 软阈值</div>
+            <div class="mon-sub">• [01:02:40] RCC Relay 与 Router WireGuard 握手刷新成功</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStage() {
+      const count = getVisiblePaneCount();
+      if (state.focusedPaneIdx >= count) state.focusedPaneIdx = 0;
+
+      stage.className = 'center-stage';
+      if (count === 1) stage.classList.add('layout-single');
+      else if (count === 2) stage.classList.add(state.device === 'tablet-portrait' ? 'layout-split-2-v' : 'layout-split-2');
+      else stage.classList.add('layout-split-3');
+
+      stage.innerHTML = '';
+      for (let i = 0; i < count; i++) {
+        const mod = state.panes[i];
+        const pane = document.createElement('div');
+        pane.className = 'pane' + (i === state.focusedPaneIdx && count > 1 ? ' focused' : '');
+        pane.innerHTML = renderPaneContent(mod, i);
+        pane.addEventListener('click', () => {
+          if (state.openCorner) return; // backdrop handles dismiss
+          if (state.focusedPaneIdx !== i) {
+            state.focusedPaneIdx = i;
+            renderStage();
+            renderCorners();
+            showToast(`焦点已切换至：${MODULE_META[mod].name} 窗口`);
+          }
+        });
+        stage.appendChild(pane);
+      }
+    }
+
+    function renderCorners() {
+      const mod = getFocusedModule();
+      const meta = MODULE_META[mod];
+      document.getElementById('tl-label').textContent = meta.name;
+      const dot = document.getElementById('tl-dot');
+      dot.className = 'dot' + (meta.dot ? ' ' + meta.dot : '');
+      document.getElementById('tr-label').textContent = meta.tr;
+      document.getElementById('bl-label').textContent = meta.bl;
+      document.getElementById('br-label').textContent = meta.br;
+
+      ['tl', 'tr', 'bl', 'br'].forEach(c => {
+        document.getElementById('btn-' + c).classList.toggle('active', state.openCorner === c);
+      });
+    }
+
+    function closePanel() {
+      state.openCorner = null;
+      backdrop.classList.remove('open');
+      panel.classList.remove('open');
+      renderCorners();
+    }
+
+    function openCornerPanel(corner) {
+      if (state.openCorner === corner) {
+        closePanel();
+        return;
+      }
+      state.openCorner = corner;
+      backdrop.classList.add('open');
+      panel.className = `ephemeral-panel open pos-${corner}`;
+
+      const mod = getFocusedModule();
+      let html = '';
+
+      if (corner === 'tl') {
+        html += `<div class="panel-title"><span>独立模块入口 (零耦合)</span><span>焦点 #${state.focusedPaneIdx + 1}</span></div>`;
+        html += `<div class="panel-list">
+          ${['tui', 'stream', 'monitor'].map(m => `
+            <button class="panel-item ${mod === m ? 'selected' : ''}" data-switch-mod="${m}">
+              <div>
+                <div>${MODULE_META[m].name} 模块</div>
+                <div class="panel-sub">${m === 'tui' ? '终端 / tmux / 文件传输' : m === 'stream' ? '远程窗口 WebRTC 串流' : 'RCC / 路由 / VPS 健康 WebUI'}</div>
+              </div>
+              <span>${mod === m ? '当前' : '进入 →'}</span>
+            </button>
+          `).join('')}
+        </div>`;
+        if (isTablet()) {
+          html += `<div class="panel-title" style="margin-top:4px;"><span>平板多窗口编排</span></div>
+          <div class="chip-row">
+            <button class="chip-btn" data-tablet-layout="single">单窗</button>
+            <button class="chip-btn" data-tablet-layout="split-2">双窗分屏</button>
+            <button class="chip-btn" data-tablet-layout="split-3">三窗全览</button>
+          </div>`;
+        }
+      } else if (corner === 'tr') {
+        if (mod === 'tui') {
+          html += `<div class="panel-title"><span>TUI 会话抽屉</span><span>用完即走</span></div>
+          <div class="panel-list">
+            ${['main · mac-studio', 'deploy-vps · tokyo', 'herdr-agent · local'].map(s => `
+              <button class="panel-item ${state.activeSession === s ? 'selected' : ''}" data-pick-session="${s}">
+                <span>${s}</span><span class="panel-sub">${state.activeSession === s ? '活跃' : '切换'}</span>
+              </button>
+            `).join('')}
+          </div>`;
+        } else if (mod === 'stream') {
+          html += `<div class="panel-title"><span>远程窗口 Picker</span><span>画质: ${state.streamQuality}</span></div>
+          <div class="panel-list">
+            ${['iTerm2 · build-server', 'Chrome · Preview', 'Xcode · Simulator'].map(w => `
+              <button class="panel-item ${state.activeStreamWindow === w ? 'selected' : ''}" data-pick-win="${w}">
+                <span>${w}</span><span class="panel-sub">60fps</span>
+              </button>
+            `).join('')}
+          </div>
+          <div class="chip-row">
+            <button class="chip-btn" data-quality="smooth">Smooth 优先</button>
+            <button class="chip-btn" data-quality="quality">Quality 高清</button>
+          </div>`;
+        } else {
+          html += `<div class="panel-title"><span>监控节点 (Mock)</span></div>
+          <div class="panel-list">
+            <button class="panel-item selected" data-toast="已聚焦：全部节点"><span>全部节点 (4)</span><span class="panel-sub">正常 3 / 警告 1</span></button>
+            <button class="panel-item" data-toast="已聚焦：RCC 核心网关"><span>RCC 核心网关</span><span class="panel-sub">11ms</span></button>
+            <button class="panel-item" data-toast="已聚焦：OpenWrt 主路由"><span>OpenWrt 主路由</span><span class="panel-sub">412 Mbps</span></button>
+            <button class="panel-item" data-toast="已聚焦：Tokyo VPS-01"><span>Tokyo VPS-01</span><span class="panel-sub">MEM 76%</span></button>
+          </div>`;
+        }
+      } else if (corner === 'bl') {
+        if (mod === 'tui') {
+          html += `<div class="panel-title"><span>TUI 快捷工具</span><span>点击即注入并收起</span></div>
+          <div class="chip-row">
+            <button class="chip-btn" data-inject="git status">git status</button>
+            <button class="chip-btn" data-inject="Ctrl+C">Ctrl+C</button>
+            <button class="chip-btn" data-inject="ESC">ESC</button>
+            <button class="chip-btn" data-inject="TAB">TAB</button>
+            <button class="chip-btn" data-toast="打开文件传输抽屉 (TUI 独立能力)">📁 文件</button>
+            <button class="chip-btn" data-toast="触发远程截图">📸 截图</button>
+          </div>`;
+        } else if (mod === 'stream') {
+          html += `<div class="panel-title"><span>串流手势与剪贴板</span></div>
+          <div class="chip-row">
+            <button class="chip-btn" data-toast="已切换：Direct Touch 1x">Direct Touch</button>
+            <button class="chip-btn" data-toast="已切换：本地缩放平移锁定">缩放锁定</button>
+            <button class="chip-btn" data-toast="已同步剪贴板到远端窗口">📋 同步剪贴板</button>
+          </div>`;
+        } else {
+          html += `<div class="panel-title"><span>监控一键诊断 (Mock)</span></div>
+          <div class="chip-row">
+            <button class="chip-btn" data-toast="Ping 全部隧道完成：平均 19ms">Ping 巡检</button>
+            <button class="chip-btn" data-toast="已导出健康快照">导出快照</button>
+            <button class="chip-btn" data-toast="已静默 VPS-01 告警 1 小时">静默告警</button>
+          </div>`;
+        }
+      } else if (corner === 'br') {
+        if (mod === 'tui') {
+          html += `<div class="panel-title"><span>命令输入 / 键盘入口</span></div>
+          <div class="cmd-input-row">
+            <input class="cmd-input" id="tui-cmd-input" placeholder="输入命令并回车发送..." />
+            <button class="cmd-send" id="tui-cmd-send">发送</button>
+          </div>
+          <div class="panel-sub">发送后浮窗自动收起，保持中央 100% 终端视野。</div>`;
+        } else if (mod === 'stream') {
+          html += `<div class="panel-title"><span>远程键鼠控制</span></div>
+          <div class="chip-row">
+            <button class="chip-btn" data-toast="已唤起系统键盘透传至远端">⌨ 透传键盘</button>
+            <button class="chip-btn" data-toast="已发送 Cmd+V">⌘V 粘贴</button>
+            <button class="chip-btn" data-toast="已释放串流连接">⏹ 停止串流</button>
+          </div>`;
+        } else {
+          html += `<div class="panel-title"><span>监控全局控制</span></div>
+          <div class="chip-row">
+            <button class="chip-btn" data-toast="已刷新 RCC / Router / VPS 指标">⟳ 立即刷新</button>
+            <button class="chip-btn" data-toast="轮询间隔已设为 5s">5s 轮询</button>
+          </div>`;
+        }
+      }
+
+      panel.innerHTML = html;
+      bindPanelEvents();
+      renderCorners();
+    }
+
+    function bindPanelEvents() {
+      panel.querySelectorAll('[data-switch-mod]').forEach(el => {
+        el.addEventListener('click', () => {
+          const nextMod = el.getAttribute('data-switch-mod');
+          state.panes[state.focusedPaneIdx] = nextMod;
+          closePanel();
+          renderStage();
+          renderCorners();
+          showToast(`已切换至 ${MODULE_META[nextMod].name} 模块`);
+        });
+      });
+      panel.querySelectorAll('[data-tablet-layout]').forEach(el => {
+        el.addEventListener('click', () => {
+          state.tabletLayout = el.getAttribute('data-tablet-layout');
+          syncLayoutButtons();
+          closePanel();
+          renderStage();
+          renderCorners();
+        });
+      });
+      panel.querySelectorAll('[data-pick-session]').forEach(el => {
+        el.addEventListener('click', () => {
+          state.activeSession = el.getAttribute('data-pick-session');
+          closePanel();
+          renderStage();
+          showToast(`已切换会话：${state.activeSession}`);
+        });
+      });
+      panel.querySelectorAll('[data-pick-win]').forEach(el => {
+        el.addEventListener('click', () => {
+          state.activeStreamWindow = el.getAttribute('data-pick-win');
+          closePanel();
+          renderStage();
+        });
+      });
+      panel.querySelectorAll('[data-quality]').forEach(el => {
+        el.addEventListener('click', () => {
+          state.streamQuality = el.getAttribute('data-quality');
+          closePanel();
+          renderStage();
+          showToast(`串流画质：${state.streamQuality}`);
+        });
+      });
+      panel.querySelectorAll('[data-inject]').forEach(el => {
+        el.addEventListener('click', () => {
+          const seq = el.getAttribute('data-inject');
+          state.tuiLines.pop();
+          state.tuiLines.push({ type: 'cmd', text: seq });
+          state.tuiLines.push({ type: 'dim', text: `[injected ${seq}]` });
+          state.tuiLines.push({ type: 'prompt', text: '' });
+          closePanel();
+          renderStage();
+        });
+      });
+      panel.querySelectorAll('[data-toast]').forEach(el => {
+        el.addEventListener('click', () => {
+          const msg = el.getAttribute('data-toast');
+          closePanel();
+          showToast(msg);
+        });
+      });
+      const sendBtn = document.getElementById('tui-cmd-send');
+      const cmdInput = document.getElementById('tui-cmd-input');
+      if (sendBtn && cmdInput) {
+        const submit = () => {
+          const val = cmdInput.value.trim();
+          if (!val) return;
+          state.tuiLines.pop();
+          state.tuiLines.push({ type: 'cmd', text: val });
+          state.tuiLines.push({ type: 'out', text: `ok: executed "${val}"` });
+          state.tuiLines.push({ type: 'prompt', text: '' });
+          closePanel();
+          renderStage();
+        };
+        sendBtn.addEventListener('click', submit);
+        cmdInput.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+        setTimeout(() => cmdInput.focus(), 40);
+      }
+    }
+
+    function syncLayoutButtons() {
+      const layoutGroup = document.getElementById('layout-group');
+      layoutGroup.style.display = isTablet() ? 'inline-flex' : 'none';
+      layoutGroup.querySelectorAll('.seg-btn').forEach(b => {
+        b.classList.toggle('active', b.getAttribute('data-layout') === state.tabletLayout);
+      });
+    }
+
+    ['tl', 'tr', 'bl', 'br'].forEach(c => {
+      document.getElementById('btn-' + c).addEventListener('click', () => openCornerPanel(c));
+    });
+    backdrop.addEventListener('click', closePanel);
+
+    document.getElementById('device-group').querySelectorAll('.seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.getElementById('device-group').querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.device = btn.getAttribute('data-device');
+        frame.className = 'device-frame ' + state.device;
+        if (state.device === 'tablet-landscape' && state.tabletLayout === 'single') {
+          state.tabletLayout = 'split-2';
+        }
+        syncLayoutButtons();
+        closePanel();
+        renderStage();
+        renderCorners();
+      });
+    });
+
+    document.getElementById('layout-group').querySelectorAll('.seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.tabletLayout = btn.getAttribute('data-layout');
+        syncLayoutButtons();
+        closePanel();
+        renderStage();
+        renderCorners();
+      });
+    });
+
+    document.getElementById('theme-group').querySelectorAll('.seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.getElementById('theme-group').querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.body.setAttribute('data-theme', btn.getAttribute('data-theme'));
+      });
+    });
+
+    document.getElementById('arch-toggle').addEventListener('click', () => {
+      document.getElementById('arch-drawer').classList.toggle('open');
+    });
+    document.getElementById('arch-close').addEventListener('click', () => {
+      document.getElementById('arch-drawer').classList.remove('open');
+    });
+
+    renderStage();
+    renderCorners();
+  </script>
+</body>
+</html>
