@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ModularShellHost } from '../../ModularShellHost';
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
+  it('renders full-screen TUI stage with 4 floating corner triggers and dismisses overlays on blank backdrop click or Escape', () => {
+    render(<ModularShellHost viewportOverride={{ widthPx: 390, heightPx: 844 }} />);
+
+    expect(screen.getByTestId('unified-four-corner-shell').getAttribute('data-viewport-mode')).toBe(
+      'phone-portrait',
+    );
+    expect(screen.getByTestId('mock-tui-stage')).toBeTruthy();
+    expect(screen.getByTestId('corner-trigger-tl')).toBeTruthy();
+    expect(screen.getByTestId('corner-trigger-tr')).toBeTruthy();
+    expect(screen.getByTestId('corner-trigger-bl')).toBeTruthy();
+    expect(screen.getByTestId('corner-trigger-br')).toBeTruthy();
+    expect(screen.queryByTestId('shell-overlay-surface')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tr'));
+    expect(screen.getByTestId('shell-overlay-surface').getAttribute('data-slot')).toBe('tr');
+    fireEvent.click(screen.getByTestId('shell-overlay-backdrop'));
+    expect(screen.queryByTestId('shell-overlay-surface')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('corner-trigger-bl'));
+    expect(screen.getByTestId('shell-overlay-surface').getAttribute('data-slot')).toBe('bl');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('shell-overlay-surface')).toBeNull();
+  });
+
+  it('auto-dismisses corner drawers on commit and switches zero-coupled modules cleanly', async () => {
+    const onExit = vi.fn();
+    render(
+      <ModularShellHost
+        viewportOverride={{ widthPx: 390, heightPx: 844 }}
+        onExitModularShell={onExit}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tr'));
+    fireEvent.click(screen.getByTestId('tui-session-api-server'));
+    expect(screen.queryByTestId('shell-overlay-surface')).toBeNull();
+    expect(screen.getByTestId('corner-trigger-tr').textContent).toContain('api-server');
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    fireEvent.click(screen.getByTestId('switch-module-stream'));
+    expect(screen.queryByTestId('shell-overlay-surface')).toBeNull();
+    expect(screen.getByTestId('mock-stream-stage')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    fireEvent.click(screen.getByTestId('switch-module-monitor'));
+    expect(screen.getByTestId('mock-monitor-stage')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('corner-trigger-bl'));
+    fireEvent.click(screen.getByTestId('monitor-ping-rcc'));
+    const diagBanner = await screen.findByTestId('monitor-diagnostic-banner');
+    expect(diagBanner.textContent).toContain('rcc-main');
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    fireEvent.click(screen.getByTestId('exit-modular-shell-btn'));
+    expect(onExit).toHaveBeenCalledTimes(1);
+  });
+
+  it('supports tablet landscape 3-pane split (1+2) and rebinds 4 corner triggers when tapping another pane', () => {
+    render(<ModularShellHost viewportOverride={{ widthPx: 1180, heightPx: 820 }} />);
+
+    expect(screen.getByTestId('unified-four-corner-shell').getAttribute('data-viewport-mode')).toBe(
+      'tablet-landscape',
+    );
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    fireEvent.click(screen.getByTestId('switch-layout-1+2'));
+    expect(screen.queryByTestId('shell-overlay-surface')).toBeNull();
+
+    expect(screen.getByTestId('shell-center-stage').getAttribute('data-layout')).toBe('1+2');
+    expect(screen.getByTestId('mock-tui-stage')).toBeTruthy();
+    expect(screen.getByTestId('mock-stream-stage')).toBeTruthy();
+    expect(screen.getByTestId('mock-monitor-stage')).toBeTruthy();
+
+    expect(screen.getByTestId('corner-trigger-tl').textContent).toContain('TUI');
+
+    fireEvent.pointerDown(screen.getByTestId('shell-pane-win-3'));
+    expect(screen.getByTestId('shell-pane-win-3').getAttribute('data-focused')).toBe('true');
+    expect(screen.getByTestId('corner-trigger-tl').textContent).toContain('监控');
+  });
+});

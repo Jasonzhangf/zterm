@@ -1,0 +1,349 @@
+.zshell-root {
+  --zshell-bg: #0c0f14;
+  --zshell-pane-bg: #10141c;
+  --zshell-surface: rgba(24, 29, 39, 0.92);
+  --zshell-surface-solid: #181d27;
+  --zshell-corner-bg: rgba(24, 29, 39, 0.78);
+  --zshell-field: rgba(255, 255, 255, 0.07);
+  --zshell-field-hover: rgba(255, 255, 255, 0.12);
+  --zshell-text: #f2f5fa;
+  --zshell-muted: #98a2b3;
+  --zshell-border: rgba(255, 255, 255, 0.13);
+  --zshell-shadow: 0 18px 44px rgba(0, 0, 0, 0.54);
+  --zshell-backdrop: rgba(6, 8, 12, 0.44);
+  --zshell-accent: #38d47d;
+  --zshell-accent-soft: rgba(56, 212, 125, 0.16);
+  --zshell-blue: #58a6ff;
+  --zshell-blue-soft: rgba(88, 166, 255, 0.16);
+  --zshell-amber: #f5a623;
+  --zshell-amber-soft: rgba(245, 166, 35, 0.16);
+  --zshell-danger: #ff6b7a;
+  --zshell-danger-soft: rgba(255, 107, 122, 0.16);
+
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--zshell-bg);
+  color: var(--zshell-text);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", sans-serif;
+  overflow: hidden;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.zshell-root[data-theme="light"] {
+  --zshell-bg: #e9eef4;
+  --zshell-pane-bg: #f8fafc;
+  --zshell-surface: rgba(255, 255, 255, 0.94);
+  --zshell-surface-solid: #ffffff;
+  --zshell-corner-bg: rgba(255, 255, 255, 0.84);
+  --zshell-field: rgba(17, 19, 21, 0.06);
+  --zshell-field-hover: rgba(17, 19, 21, 0.11);
+  --zshell-text: #111315;
+  --zshell-muted: #5c6470;
+  --zshell-border: rgba(17, 19, 21, 0.12);
+  --zshell-shadow: 0 16px 38px rgba(17, 19, 21, 0.16);
+  --zshell-backdrop: rgba(17, 19, 21, 0.22);
+  --zshell-accent: #1ea85c;
+  --zshell-accent-soft: rgba(30, 168, 92, 0.14);
+  --zshell-blue: #2563eb;
+  --zshell-blue-soft: rgba(37, 99, 235, 0.13);
+  --zshell-amber: #d97706;
+  --zshell-amber-soft: rgba(217, 119, 6, 0.14);
+  --zshell-danger: #dc2626;
+  --zshell-danger-soft: rgba(220, 38, 38, 0.14);
+}
+
+.zshell-stage-grid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: 6px;
+  background: var(--zshell-bg);
+}
+
+.zshell-stage-grid[data-layout="1x1"] {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+  gap: 0;
+}
+
+.zshell-stage-grid[data-layout="1x2"] {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr 1fr;
+  padding: 6px;
+}
+
+.zshell-stage-grid[data-layout="2x1"] {
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr;
+  padding: 6px;
+}
+
+.zshell-stage-grid[data-layout="1+2"] {
+  grid-template-columns: 1.15fr 0.85fr;
+  grid-template-rows: 1fr 1fr;
+  padding: 6px;
+}
+
+.zshell-stage-grid[data-layout="1+2"] .zshell-pane:first-child {
+  grid-row: 1 / span 2;
+}
+
+.zshell-pane {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--zshell-pane-bg);
+  transition: box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.zshell-stage-grid:not([data-layout="1x1"]) .zshell-pane {
+  border-radius: 14px;
+  border: 1.5px solid var(--zshell-border);
+}
+
+.zshell-stage-grid:not([data-layout="1x1"]) .zshell-pane[data-focused="true"] {
+  border-color: var(--zshell-accent);
+  box-shadow: 0 0 0 1px var(--zshell-accent-soft);
+}
+
+.zshell-pane-focus-chip {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--zshell-corner-bg);
+  color: var(--zshell-muted);
+  border: 1px solid var(--zshell-border);
+  backdrop-filter: blur(12px);
+  pointer-events: none;
+}
+
+.zshell-pane[data-focused="true"] .zshell-pane-focus-chip {
+  color: var(--zshell-accent);
+  border-color: rgba(56, 212, 125, 0.35);
+}
+
+.zshell-corner-trigger {
+  position: fixed;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--zshell-border);
+  background: var(--zshell-corner-bg);
+  color: var(--zshell-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  transition: opacity 150ms ease, transform 120ms ease, border-color 150ms ease, background 150ms ease;
+}
+
+.zshell-corner-trigger:hover,
+.zshell-corner-trigger[data-active="true"] {
+  opacity: 1 !important;
+  border-color: var(--zshell-accent);
+  background: var(--zshell-surface-solid);
+}
+
+.zshell-corner-trigger:active {
+  transform: scale(0.96);
+}
+
+.zshell-corner-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--zshell-muted);
+}
+
+.zshell-corner-dot[data-tone="ok"] {
+  background: var(--zshell-accent);
+  box-shadow: 0 0 8px var(--zshell-accent);
+}
+
+.zshell-corner-dot[data-tone="active"] {
+  background: var(--zshell-blue);
+  box-shadow: 0 0 8px var(--zshell-blue);
+}
+
+.zshell-corner-dot[data-tone="warn"] {
+  background: var(--zshell-amber);
+  box-shadow: 0 0 8px var(--zshell-amber);
+}
+
+.zshell-corner-dot[data-tone="danger"] {
+  background: var(--zshell-danger);
+  box-shadow: 0 0 8px var(--zshell-danger);
+}
+
+.zshell-corner-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--zshell-accent-soft);
+  color: var(--zshell-accent);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.zshell-corner-badge[data-tone="danger"] {
+  background: var(--zshell-danger-soft);
+  color: var(--zshell-danger);
+}
+
+.zshell-overlay-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  background: var(--zshell-backdrop);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+.zshell-overlay-surface {
+  position: fixed;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid var(--zshell-border);
+  background: var(--zshell-surface);
+  color: var(--zshell-text);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: var(--zshell-shadow);
+  overflow-y: auto;
+  user-select: text;
+}
+
+.zshell-overlay-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--zshell-border);
+}
+
+.zshell-overlay-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.zshell-overlay-sub {
+  font-size: 11px;
+  color: var(--zshell-muted);
+}
+
+.zshell-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--zshell-muted);
+  margin-bottom: 6px;
+}
+
+.zshell-chip-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.zshell-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--zshell-border);
+  background: var(--zshell-field);
+  color: var(--zshell-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.zshell-btn:hover {
+  background: var(--zshell-field-hover);
+}
+
+.zshell-btn[data-active="true"] {
+  background: var(--zshell-accent-soft);
+  border-color: var(--zshell-accent);
+  color: var(--zshell-accent);
+}
+
+.zshell-btn-block {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+}
+
+.zshell-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--zshell-border);
+  background: var(--zshell-field);
+  color: var(--zshell-text);
+  font-size: 13px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  outline: none;
+}
+
+.zshell-input:focus {
+  border-color: var(--zshell-accent);
+}
+
+.zshell-divider {
+  height: 1px;
+  background: var(--zshell-border);
+  margin: 2px 0;
+}
+
+.zshell-legacy-enter-pill {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  right: 12px;
+  z-index: 9999;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 212, 125, 0.45);
+  background: rgba(16, 20, 28, 0.86);
+  color: #38d47d;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}

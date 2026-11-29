@@ -1,0 +1,456 @@
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import type { CSSProperties } from 'react';
+import type { ShellControlEventMap, TypedEventBus } from './event-bus';
+import {
+  ALL_CORNER_SLOTS,
+  validateShellModuleConfig,
+  type AnyShellModuleConfig,
+  type CornerSlotId,
+  type DomainModuleId,
+} from './module-config';
+import type { ModuleOperator, OperatorRegistry } from './operator-contract';
+import type { ShellOverlayOperator } from './overlay-operator';
+import {
+  resolveShellViewportProfile,
+  type ShellGridLayoutId,
+  type ShellViewportProfile,
+} from './viewport-profile';
+import type { WorkspaceOperator } from './workspace-operator';
+import './unified-four-corner-shell.css';
+
+export interface UnifiedFourCornerShellProps {
+  readonly modules: readonly AnyShellModuleConfig[];
+  readonly eventBus: TypedEventBus<ShellControlEventMap>;
+  readonly operatorRegistry: OperatorRegistry;
+  readonly workspaceOperator: WorkspaceOperator;
+  readonly overlayOperator: ShellOverlayOperator;
+  readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
+  readonly onExitModularShell?: () => void;
+}
+
+interface PaneStageRendererProps {
+  readonly config: AnyShellModuleConfig;
+  readonly operator: ModuleOperator<unknown, unknown, unknown>;
+  readonly windowId: string;
+  readonly focused: boolean;
+  readonly showFocusChip: boolean;
+  readonly viewportProfile: ShellViewportProfile;
+  readonly onFocus: (windowId: string) => void;
+}
+
+function PaneStageRenderer({
+  config,
+  operator,
+  windowId,
+  focused,
+  showFocusChip,
+  viewportProfile,
+  onFocus,
+}: PaneStageRendererProps) {
+  const projection = useSyncExternalStore(
+    (listener) => operator.subscribe(listener),
+    () => operator.getProjection(windowId),
+  );
+
+  const dispatchIntent = useCallback(
+    (intent: unknown) => {
+      void operator.handleIntent(windowId, intent);
+    },
+    [operator, windowId],
+  );
+
+  const StageComponent = config.StageComponent;
+
+  return (
+    <section
+      className="zshell-pane"
+      data-testid={`shell-pane-${windowId}`}
+      data-module={config.moduleId}
+      data-focused={focused ? 'true' : 'false'}
+      onPointerDown={() => onFocus(windowId)}
+    >
+      {showFocusChip ? (
+        <div className="zshell-pane-focus-chip">
+          {config.displayName} · {focused ? '当前焦点' : '点按聚焦'}
+        </div>
+      ) : null}
+      <StageComponent
+        windowId={windowId}
+        focused={focused}
+        projection={projection}
+        viewportProfile={viewportProfile}
+        dispatchIntent={dispatchIntent}
+      />
+    </section>
+  );
+}
+
+const GRID_LAYOUT_LABELS: Record<ShellGridLayoutId, string> = {
+  '1x1': '单窗全屏',
+  '1x2': '上下双窗',
+  '2x1': '左右双窗',
+  '1+2': '三窗工作台',
+};
+
+function readWindowViewport(): { widthPx: number; heightPx: number } {
+  if (typeof window === 'undefined') {
+    return { widthPx: 390, heightPx: 844 };
+  }
+  return {
+    widthPx: window.innerWidth || 390,
+    heightPx: window.innerHeight || 844,
+  };
+}
+
+export function UnifiedFourCornerShell({
+  modules,
+  eventBus,
+  operatorRegistry,
+  workspaceOperator,
+  overlayOperator,
+  viewportOverride,
+  onExitModularShell,
+}: UnifiedFourCornerShellProps) {
+  const [viewportSize, setViewportSize] = useState<{ widthPx: number; heightPx: number }>(
+    () => viewportOverride ?? readWindowViewport(),
+  );
+  const [monitorAlertCount, setMonitorAlertCount] = useState(0);
+
+  useEffect(() => {
+    if (viewportOverride) {
+      setViewportSize(viewportOverride);
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    const handleResize = () => setViewportSize(readWindowViewport());
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [viewportOverride]);
+
+  const workspace = useSyncExternalStore(
+    workspaceOperator.subscribe,
+    workspaceOperator.getSnapshot,
+  );
+
+  const overlay = useSyncExternalStore(
+    overlayOperator.subscribe,
+    overlayOperator.getSnapshot,
+  );
+
+  const viewportProfile = useMemo(
+    () =>
+      resolveShellViewportProfile({
+        widthPx: viewportSize.widthPx,
+        heightPx: viewportSize.heightPx,
+        splitActive: workspace.gridLayout !== '1x1',
+      }),
+    [viewportSize.widthPx, viewportSize.heightPx, workspace.gridLayout],
+  );
+
+  useEffect(() => {
+    workspaceOperator.syncViewport(viewportProfile);
+  }, [workspaceOperator, viewportProfile]);
+
+  useEffect(() => {
+    return eventBus.subscribeTopic('monitor/alert-raised', () => {
+      setMonitorAlertCount((prev) => prev + 1);
+    });
+  }, [eventBus]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && overlayOperator.getSnapshot().activeCorner !== null) {
+        event.preventDefault();
+        overlayOperator.dismiss('escape', workspaceOperator.getSnapshot().focusedWindowId);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [overlayOperator, workspaceOperator]);
+
+  const moduleMap = useMemo(() => {
+    const map = new Map<DomainModuleId, AnyShellModuleConfig>();
+    for (const mod of modules) {
+      const check = validateShellModuleConfig(mod);
+      if (check.valid) {
+        map.set(mod.moduleId, mod);
+      }
+    }
+    return map;
+  }, [modules]);
+
+  const focusedWindow =
+    workspace.visibleWindows.find((w) => w.windowId === workspace.focusedWindowId) ??
+    workspace.visibleWindows[0];
+
+  const focusedConfig = moduleMap.get(focusedWindow.moduleId) ?? modules[0];
+  const focusedOperator = operatorRegistry.hasOperator(focusedConfig.moduleId)
+    ? operatorRegistry.getOperator(focusedConfig.moduleId)
+    : undefined;
+
+  const focusedProjection = useSyncExternalStore(
+    (listener) => (focusedOperator ? focusedOperator.subscribe(listener) : () => undefined),
+    () => (focusedOperator ? focusedOperator.getProjection(focusedWindow.windowId) : null),
+  );
+
+  const handleFocusWindow = useCallback(
+    (windowId: string) => {
+      workspaceOperator.focusWindow(windowId);
+    },
+    [workspaceOperator],
+  );
+
+  const handleSwitchModule = useCallback(
+    (moduleId: DomainModuleId) => {
+      workspaceOperator.switchFocusedModule(moduleId);
+      if (moduleId === 'monitor') {
+        setMonitorAlertCount(0);
+      }
+      overlayOperator.dismiss('module-switch', focusedWindow.windowId);
+    },
+    [workspaceOperator, overlayOperator, focusedWindow.windowId],
+  );
+
+  const handleSelectLayout = useCallback(
+    (layout: ShellGridLayoutId) => {
+      workspaceOperator.setGridLayout(layout, viewportProfile);
+      overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+    },
+    [workspaceOperator, overlayOperator, viewportProfile, focusedWindow.windowId],
+  );
+
+  const dispatchFocusedIntent = useCallback(
+    (intent: unknown) => {
+      void focusedOperator?.handleIntent(focusedWindow.windowId, intent);
+    },
+    [focusedOperator, focusedWindow.windowId],
+  );
+
+  const requestDismiss = useCallback(
+    (reason: 'commit' | 'manual' = 'manual') => {
+      overlayOperator.dismiss(
+        reason === 'commit' ? 'commit-auto-dismiss' : 'trigger-toggle',
+        focusedWindow.windowId,
+      );
+    },
+    [overlayOperator, focusedWindow.windowId],
+  );
+
+  const getCornerTriggerStyle = (slot: CornerSlotId): CSSProperties => {
+    const isTop = slot === 'tl' || slot === 'tr';
+    const isLeft = slot === 'tl' || slot === 'bl';
+    const edgePx = viewportProfile.corners[slot].anchorOffsetHorizontalPx;
+    const topPx = viewportProfile.safeArea.top + (viewportProfile.formFactor === 'tablet' ? 14 : 12);
+    return {
+      height: `${viewportProfile.triggerPillHeightPx}px`,
+      opacity: overlay.activeCorner === slot ? 1 : viewportProfile.idleTriggerOpacity,
+      top: isTop ? `${topPx}px` : undefined,
+      bottom: isTop ? undefined : `${viewportProfile.bottomTriggerLiftPx}px`,
+      left: isLeft ? `${edgePx}px` : undefined,
+      right: isLeft ? undefined : `${edgePx}px`,
+    };
+  };
+
+  const getOverlaySurfaceStyle = (slot: CornerSlotId): CSSProperties => {
+    const geom = viewportProfile.corners[slot];
+    const isLeft = slot === 'tl' || slot === 'bl';
+    return {
+      width: `min(${geom.maxWidthPx}px, ${geom.maxWidthVw}vw)`,
+      maxHeight: `${geom.maxHeightDvh}dvh`,
+      top: geom.anchorOffsetTopPx !== undefined ? `${geom.anchorOffsetTopPx}px` : undefined,
+      bottom: geom.anchorOffsetBottomPx !== undefined ? `${geom.anchorOffsetBottomPx}px` : undefined,
+      left: isLeft ? `${geom.anchorOffsetHorizontalPx}px` : undefined,
+      right: isLeft ? undefined : `${geom.anchorOffsetHorizontalPx}px`,
+    };
+  };
+
+  const activeSlot = overlay.activeCorner;
+  const FocusedCornerPanel = focusedConfig.CornerPanelComponent;
+
+  return (
+    <div
+      className="zshell-root"
+      data-testid="unified-four-corner-shell"
+      data-theme={workspace.themeMode}
+      data-viewport-mode={viewportProfile.mode}
+    >
+      <main
+        className="zshell-stage-grid"
+        data-testid="shell-center-stage"
+        data-layout={workspace.gridLayout}
+      >
+        {workspace.visibleWindows.map((win) => {
+          const modCfg = moduleMap.get(win.moduleId);
+          const op =
+            modCfg && operatorRegistry.hasOperator(modCfg.moduleId)
+              ? operatorRegistry.getOperator(modCfg.moduleId)
+              : undefined;
+          if (!modCfg || !op) return null;
+          return (
+            <PaneStageRenderer
+              key={win.windowId}
+              config={modCfg}
+              operator={op}
+              windowId={win.windowId}
+              focused={win.windowId === focusedWindow.windowId}
+              showFocusChip={workspace.visibleWindows.length > 1}
+              viewportProfile={viewportProfile}
+              onFocus={handleFocusWindow}
+            />
+          );
+        })}
+      </main>
+
+      {ALL_CORNER_SLOTS.map((slot) => {
+        const slotCfg = focusedConfig.corners[slot];
+        const trigger = slotCfg.projectTrigger(focusedProjection);
+        if (!trigger.visible) return null;
+        const badgeCount =
+          slot === 'tl' && focusedConfig.moduleId !== 'monitor' && monitorAlertCount > 0
+            ? monitorAlertCount
+            : trigger.badgeCount;
+        const badgeTone =
+          slot === 'tl' && focusedConfig.moduleId !== 'monitor' && monitorAlertCount > 0
+            ? 'danger'
+            : trigger.statusTone;
+        return (
+          <button
+            key={slot}
+            type="button"
+            className="zshell-corner-trigger"
+            data-testid={`corner-trigger-${slot}`}
+            data-slot={slot}
+            data-active={activeSlot === slot ? 'true' : 'false'}
+            style={getCornerTriggerStyle(slot)}
+            onClick={() => overlayOperator.toggleCorner(slot, focusedWindow.windowId)}
+          >
+            <span className="zshell-corner-dot" data-tone={trigger.statusTone ?? 'neutral'} />
+            <span>{trigger.label}</span>
+            {typeof badgeCount === 'number' && badgeCount > 0 ? (
+              <span className="zshell-corner-badge" data-tone={badgeTone ?? 'ok'}>
+                {badgeCount}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+
+      {activeSlot !== null ? (
+        <>
+          <div
+            className="zshell-overlay-backdrop"
+            data-testid="shell-overlay-backdrop"
+            onClick={() => overlayOperator.dismiss('backdrop-dismiss', focusedWindow.windowId)}
+          />
+          <aside
+            className="zshell-overlay-surface"
+            data-testid="shell-overlay-surface"
+            data-slot={activeSlot}
+            style={getOverlaySurfaceStyle(activeSlot)}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {activeSlot === 'tl' ? (
+              <>
+                <div className="zshell-overlay-header">
+                  <div>
+                    <div className="zshell-overlay-title">工作台与模块切换</div>
+                    <div className="zshell-overlay-sub">
+                      {viewportProfile.mode} · 焦点窗口 {focusedWindow.windowId}
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="zshell-section-label">平级入口模块（零耦合）</div>
+                  <div className="zshell-chip-grid">
+                    {modules.map((mod) => (
+                      <button
+                        key={mod.moduleId}
+                        type="button"
+                        className="zshell-btn"
+                        data-testid={`switch-module-${mod.moduleId}`}
+                        data-active={focusedConfig.moduleId === mod.moduleId ? 'true' : 'false'}
+                        onClick={() => handleSwitchModule(mod.moduleId)}
+                      >
+                        {mod.displayName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {viewportProfile.allowedGridLayouts.length > 1 ? (
+                  <div>
+                    <div className="zshell-section-label">平板多窗编排</div>
+                    <div className="zshell-chip-grid">
+                      {viewportProfile.allowedGridLayouts.map((layoutId) => (
+                        <button
+                          key={layoutId}
+                          type="button"
+                          className="zshell-btn"
+                          data-testid={`switch-layout-${layoutId}`}
+                          data-active={workspace.gridLayout === layoutId ? 'true' : 'false'}
+                          onClick={() => handleSelectLayout(layoutId)}
+                        >
+                          {GRID_LAYOUT_LABELS[layoutId]} ({layoutId})
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                <div>
+                  <div className="zshell-section-label">界面外观</div>
+                  <div className="zshell-chip-grid">
+                    <button
+                      type="button"
+                      className="zshell-btn"
+                      data-testid="theme-dark-btn"
+                      data-active={workspace.themeMode === 'dark' ? 'true' : 'false'}
+                      onClick={() => workspaceOperator.setThemeMode('dark')}
+                    >
+                      暗色模式
+                    </button>
+                    <button
+                      type="button"
+                      className="zshell-btn"
+                      data-testid="theme-light-btn"
+                      data-active={workspace.themeMode === 'light' ? 'true' : 'false'}
+                      onClick={() => workspaceOperator.setThemeMode('light')}
+                    >
+                      浅色模式
+                    </button>
+                  </div>
+                </div>
+
+                {onExitModularShell ? (
+                  <>
+                    <div className="zshell-divider" />
+                    <button
+                      type="button"
+                      className="zshell-btn zshell-btn-block"
+                      data-testid="exit-modular-shell-btn"
+                      onClick={onExitModularShell}
+                    >
+                      <span>返回旧版 v1 界面</span>
+                      <span className="zshell-overlay-sub">对比切换</span>
+                    </button>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <FocusedCornerPanel
+                windowId={focusedWindow.windowId}
+                slot={activeSlot}
+                projection={focusedProjection}
+                viewportProfile={viewportProfile}
+                dispatchIntent={dispatchFocusedIntent}
+                requestDismiss={requestDismiss}
+              />
+            )}
+          </aside>
+        </>
+      ) : null}
+    </div>
+  );
+}
