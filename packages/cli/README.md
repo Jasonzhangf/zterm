@@ -1,7 +1,39 @@
 # ZTerm CLI
 
-`@jsonstudio/zterm-cli` provides the `zterm` command for connecting to an existing
-ZTerm daemon session and managing the local daemon installation.
+`@jsonstudio/zterm-cli` provides the `zterm` command for connecting to remote ZTerm
+daemon sessions, executing non-interactive commands, managing remote tmux sessions,
+and installing the bundled Agent Skill (`zterm-cli`).
+
+## Quick Start (Installed Package)
+
+```sh
+# 1. Install bundled zterm-cli Agent Skill (for Antigravity / Codex / ~/.agents)
+zterm skill install
+
+# 2. Login to Relay & inspect online machines, IPs, OS/terminal capabilities, and slots
+zterm login
+zterm list
+
+# 3. Non-interactive slot binding (unlimited slots >= 1)
+zterm slot set 2 --device opwrt-1 --session main --alias opwrt-1
+
+# 4. Non-interactive remote command execution (returns stdout + real exit code)
+zterm exec 2 -- uname -a
+zterm exec --device coder2 --session main --timeout 15000 -- "hostname && ls -la"
+
+# 5. Remote tmux session CRUD
+zterm session list --device coder2
+zterm session create --device coder2 work-tab --cwd ~/code
+zterm session rename --device coder2 work-tab work-v2
+zterm session delete --device coder2 work-v2
+```
+
+For offline installation from a packed tarball:
+
+```sh
+npm install -g ./jsonstudio-zterm-cli-0.1.6.tgz
+zterm skill install
+```
 
 ## Current status
 
@@ -655,7 +687,7 @@ semantics.
 |---|---|---|
 | `invalid_slot` | A slot number is not an integer from 1 through 20. | Use `zterm slot set 1` through `20`. |
 | `slot_not_found` | The requested slot has no saved binding. | Configure that slot first. |
-| `no_slots` | No slot bindings exist for no-argument selection. | Run `zterm slot set <1..20>`. |
+| `no_slots` | No slot bindings exist for no-argument selection. | Run `zterm slot set <slot>`. |
 | `auth_required` or `auth_invalid` | No usable CLI login exists, or the server rejected it. | Run `zterm login` and select the slot again only if its identity changed. |
 | `slot_changed` | Another process changed the same slot during configuration. | Re-run `zterm slot set` and review the newer binding. |
 | `session_not_found` or `session_identity_mismatch` | The saved stable session no longer matches the daemon catalog. | Reconfigure the slot explicitly. The CLI does not create or rename a replacement session. |

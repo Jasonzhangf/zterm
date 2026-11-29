@@ -16,8 +16,12 @@ import {
   type StoredCliAuth,
 } from './commands/auth.js';
 import {
+  matchServerChoice,
+  matchSessionChoice,
   resolveSlotCommand,
   selectSlotCommand,
+  serverChoices,
+  sessionChoices,
   slotDisplayLabel,
   slotListCommand,
   slotRenameCommand,
@@ -25,6 +29,7 @@ import {
   type SlotConnection,
   type SlotConnectionFactory,
   type SlotPreviewRenderer,
+  type SlotServerChoice,
   type SlotSessionTarget,
 } from './commands/slots.js';
 import {
@@ -38,6 +43,12 @@ import {
 } from './daemon-management.js';
 import { createNodePrompts, type PromptPort } from './prompts.js';
 import { createRendererWindow } from './renderer-window.js';
+import { runExecSession } from './exec-session.js';
+import {
+  installSkill,
+  readBundledSkill,
+  type SkillInstallTarget,
+} from './commands/skill.js';
 import { upgradeCli } from './release.js';
 import { APP_HELP, runAppCommand } from './commands/app-messaging.js';
 import type {
@@ -46,6 +57,10 @@ import type {
   SlotSyncScope,
 } from './slot-store.js';
 import { runTerminalSession } from './terminal-session.js';
+import type {
+  RelayAccountDirectory,
+  RelayEndpointCandidate,
+} from '../../shared/src/connection/relay-directory.js';
 import type {
   TerminalSessionCatalog,
   TerminalSnapshotResultPayload,
@@ -60,17 +75,25 @@ const CLI_VERSION = typeof __ZTERM_CLI_VERSION__ === 'string'
   : '0.0.0';
 
 const HELP = `用法：
-  zterm <1..20>
+  zterm <slot>
   zterm
+  zterm list
+  zterm exec <slot|--device <nameOrId>> [--session <name>] [--timeout <ms>] [--] <command...>
+  zterm session list <slot|--device <nameOrId>>
+  zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]
+  zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>
+  zterm session delete <slot|--device <nameOrId>> <sessionName>
+  zterm skill install [--target all|agents|gemini|codex|project] [--dir <path>]
+  zterm skill show
   zterm login [--from-config]
   zterm logout
   zterm slot list
-  zterm slot rename <1..20> <name>
-  zterm slot pull <1..20>
+  zterm slot rename <slot> <name>
+  zterm slot pull <slot>
   zterm slot pull --all
-  zterm slot push <1..20>
+  zterm slot push <slot>
   zterm slot push --all
-  zterm slot set <1..20> [--width-mode adaptive-phone|mirror-fixed]
+  zterm slot set <slot> [--device <nameOrId>] [--session <name>] [--alias <name>] [--width-mode adaptive-phone|mirror-fixed]
   zterm upgrade [--registry <url>]
   zterm daemon install [--version <version>] [--registry <url>]
   zterm daemon status
@@ -82,48 +105,73 @@ const HELP = `用法：
 
 const SLOT_HELP = `用法：
   zterm slot list
-  zterm slot rename <1..20> <name>
-  zterm slot pull <1..20>
+  zterm slot rename <slot> <name>
+  zterm slot pull <slot>
   zterm slot pull --all
-  zterm slot push <1..20>
+  zterm slot push <slot>
   zterm slot push --all
-  zterm slot set <1..20> [--width-mode adaptive-phone|mirror-fixed]
+  zterm slot set <slot> [--device <nameOrId>] [--session <name>] [--alias <name>] [--width-mode adaptive-phone|mirror-fixed]
   zterm slot --help
 `;
 
+const EXEC_HELP = `用法：
+  zterm exec <slot> [--session <name>] [--timeout <ms>] [--] <command...>
+  zterm exec --device <nameOrId> [--session <name>] [--timeout <ms>] [--] <command...>
+
+非交互式在远端会话执行命令，输出 stdout 并返回命令真实退出码（超时默认 30000ms，返回 124）。
+`;
+
+const SESSION_HELP = `用法：
+  zterm session list <slot|--device <nameOrId>>
+  zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]
+  zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>
+  zterm session delete <slot|--device <nameOrId>> <sessionName>
+
+在远端机器上查看、创建、重命名或删除 session（tmux）。
+`;
+
+const SKILL_HELP = `用法：
+  zterm skill install [--target all|agents|gemini|codex|project] [--dir <path>]
+  zterm skill show
+
+安装或查看随 @jsonstudio/zterm-cli 自带的 zterm-cli Agent Skill。
+默认 --target all 会写入 ~/.agents/skills/zterm-cli/、~/.gemini/config/skills/zterm-cli/ 与 ~/.codex/skills/zterm-cli/。
+`;
+
 const SLOT_LIST_HELP = `用法：
+  zterm list
   zterm slot list
 
-列出本地已配置的槽位。每行显示槽位号、可选别名，以及机器 / session。
-槽位号即为启动值，backend、宽度和精确身份保存在绑定中，不重复显示。
+列出本地已配置的槽位（slot >= 1，无上限）；已登录时同时显示 Relay 上所有设备的在线状态、IP/endpoint、session 以及槽位绑定关系。
+可用 zterm slot rename <slot> <name> 为槽位设置或修改本地别名。
 `;
 
 const SLOT_RENAME_HELP = `用法：
-  zterm slot rename <1..20> <name>
+  zterm slot rename <slot> <name>
 
 只修改本地槽位别名，不修改绑定的机器或 session，也不需要登录。
 名称包含空格时请使用引号，例如：zterm slot rename 1 "工作台"。
 `;
 
 const SLOT_PULL_HELP = `用法：
-  zterm slot pull <1..20>
+  zterm slot pull <slot>
   zterm slot pull --all
 
-pull <1..20>  用云端槽位 N 替换本地槽位 N。
-pull --all    用当前账号的云端配置替换该账号的本地槽位；
-              删除该账号在云端不存在的本地槽位。
-              已配置的空云端列表会清空该账号的本地槽位。
+pull <slot>  用云端槽位 N 替换本地槽位 N。
+pull --all   用当前账号的云端配置替换该账号的本地槽位；
+             删除该账号在云端不存在的本地槽位。
+             已配置的空云端列表会清空该账号的本地槽位。
 尚未配置云端列表时，pull 不修改本地配置。
 同步只复制别名、绑定和宽度设置，不复制登录信息，也不连接或创建 session。
 `;
 
 const SLOT_PUSH_HELP = `用法：
-  zterm slot push <1..20>
+  zterm slot push <slot>
   zterm slot push --all
 
-push <1..20>  用本地槽位 N 替换当前账号的云端槽位 N，保留其他云端槽位。
-push --all    用当前账号的本地槽位替换该账号全部云端槽位；
-              空本地列表会清空该账号的云端槽位。
+push <slot>  用本地槽位 N 替换当前账号的云端槽位 N，保留其他云端槽位。
+push --all   用当前账号的本地槽位替换该账号全部云端槽位；
+             空本地列表会清空该账号的云端槽位。
 同步只复制别名、绑定和宽度设置，不复制登录信息，也不连接或创建 session。
 `;
 
@@ -150,6 +198,7 @@ export interface MainOptions {
   daemonStatus?: typeof getDaemonStatus;
   daemonConfig?: typeof getDaemonConfig;
   runTerminal?: typeof runTerminalSession;
+  runExec?: typeof runExecSession;
 }
 
 interface MainContext {
@@ -166,6 +215,7 @@ interface MainContext {
   daemonStatus: typeof getDaemonStatus;
   daemonConfig: typeof getDaemonConfig;
   runTerminal: typeof runTerminalSession;
+  runExec: typeof runExecSession;
 }
 
 interface UsageError {
@@ -207,7 +257,7 @@ function isUsageError(value: unknown): value is UsageError {
 function parseSlot(value: string | undefined): number | undefined {
   if (!value || !/^\d+$/.test(value)) return undefined;
   const parsed = Number(value);
-  return Number.isSafeInteger(parsed) ? parsed : undefined;
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
 }
 
 function optionValue(args: string[], name: string): string | undefined | UsageError {
@@ -313,7 +363,7 @@ function exactServer(
     throw new MainCommandError(
       'server_identity_changed',
       '槽位绑定的服务器已变化或不再可从当前账号访问。',
-      '请重新运行 zterm slot set <1..20>。',
+      '请重新运行 zterm slot set <slot>。',
     );
   }
   return device;
@@ -333,7 +383,7 @@ function validateBinding(binding: CliSlotBinding) {
     throw new MainCommandError(
       'slot_invalid',
       '槽位绑定缺少完整的账号、服务器或 session 身份。',
-      '请重新运行 zterm slot set <1..20>。',
+      '请重新运行 zterm slot set <slot>。',
     );
   }
 }
@@ -549,17 +599,119 @@ async function runLogout(args: string[], context: MainContext): Promise<number> 
   return commandExitCode(result);
 }
 
+function formatDeviceEndpoints(endpoints: readonly RelayEndpointCandidate[]): string {
+  const formatted: string[] = [];
+  const seen = new Set<string>();
+  for (const endpoint of endpoints) {
+    let label: string = endpoint.kind;
+    if (endpoint.host) {
+      label = `${endpoint.kind}:${endpoint.host}${endpoint.port ? `:${endpoint.port}` : ''}`;
+    } else if (endpoint.wsUrl) {
+      label = `${endpoint.kind}:${endpoint.wsUrl}`;
+    }
+    if (!seen.has(label)) {
+      seen.add(label);
+      formatted.push(label);
+    }
+  }
+  return formatted.length > 0 ? formatted.join(', ') : '-';
+}
+
+async function loadBestEffortDirectory(
+  context: MainContext,
+): Promise<RelayAccountDirectory | undefined> {
+  try {
+    const auth = await readStoredCliAuth(context.store, context.signal);
+    if (!auth) return undefined;
+    return await context.accountClient.directory(
+      { relayBaseUrl: auth.relayBaseUrl, accessToken: auth.accessToken },
+      context.signal,
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+function findDeviceForSlot(
+  entry: SlotListEntry,
+  directory: RelayAccountDirectory,
+) {
+  return directory.devices.find(
+    (device) =>
+      device.deviceId === entry.binding.server.deviceId ||
+      (device.daemon !== null &&
+        device.daemon.hostId === entry.binding.server.daemonHostId),
+  );
+}
+
 function printSlotList(
   slots: readonly SlotListEntry[],
   stdout: Writable,
+  directory?: RelayAccountDirectory,
 ) {
-  if (slots.length === 0) {
-    writeLine(stdout, '没有已配置的槽位。');
-    writeLine(stdout, '请运行 zterm slot set <1..20> 配置槽位。');
+  if (!directory) {
+    if (slots.length === 0) {
+      writeLine(stdout, '没有已配置的槽位。');
+      writeLine(stdout, '请运行 zterm slot set <slot> 配置槽位。');
+      return;
+    }
+    for (const entry of slots) {
+      writeLine(stdout, slotDisplayLabel(entry));
+    }
     return;
   }
-  for (const entry of slots) {
-    writeLine(stdout, slotDisplayLabel(entry));
+
+  writeLine(stdout, '已配置槽位：');
+  if (slots.length === 0) {
+    writeLine(stdout, '  （无，可运行 zterm slot set <slot> 配置槽位）');
+  } else {
+    for (const entry of slots) {
+      const device = findDeviceForSlot(entry, directory);
+      if (!device) {
+        writeLine(stdout, `  ${slotDisplayLabel(entry)} [未在 Relay 目录中找到]`);
+        continue;
+      }
+      const status = device.daemon
+        ? (device.daemon.presence.connected ? 'online' : 'offline')
+        : 'no-daemon';
+      const ips = device.daemon ? formatDeviceEndpoints(device.daemon.endpoints) : '-';
+      writeLine(stdout, `  ${slotDisplayLabel(entry)} [${status} | ${ips}]`);
+    }
+  }
+
+  writeLine(stdout, '');
+  writeLine(stdout, `Relay 设备 (${directory.user.username})：`);
+  if (directory.devices.length === 0) {
+    writeLine(stdout, '  （暂无已注册设备）');
+    return;
+  }
+  for (const device of directory.devices) {
+    const daemonStatus = device.daemon
+      ? (device.daemon.presence.connected ? 'daemon:online' : 'daemon:offline')
+      : 'daemon:none';
+    const clientStatus = device.client.connected ? 'client:online' : 'client:offline';
+    const ips = device.daemon ? formatDeviceEndpoints(device.daemon.endpoints) : '-';
+    const boundSlots = slots.filter(
+      (entry) =>
+        entry.binding.server.deviceId === device.deviceId ||
+        (device.daemon !== null &&
+          entry.binding.server.daemonHostId === device.daemon.hostId),
+    );
+    const slotSummary = boundSlots.length > 0
+      ? boundSlots
+          .map((entry) =>
+            entry.binding.alias ? `${entry.slot}(${entry.binding.alias})` : `${entry.slot}`,
+          )
+          .join(', ')
+      : '未绑定';
+    const sessions =
+      device.daemon && device.daemon.sessions.length > 0
+        ? device.daemon.sessions.map((session) => session.name).join(', ')
+        : '-';
+    writeLine(
+      stdout,
+      `  - ${device.deviceName} (${device.deviceId}) | ${daemonStatus}, ${clientStatus} | ip: ${ips} | slots: ${slotSummary} | sessions: ${sessions}`,
+    );
   }
 }
 
@@ -572,13 +724,13 @@ function syncScopeFromArgs(
   args: readonly string[],
 ): SlotSyncScope | UsageError {
   const usageMessage = direction === 'pull'
-    ? 'zterm slot pull <1..20> 或 zterm slot pull --all'
-    : 'zterm slot push <1..20> 或 zterm slot push --all';
+    ? 'zterm slot pull <slot> 或 zterm slot pull --all'
+    : 'zterm slot push <slot> 或 zterm slot push --all';
   if (args.length === 1 && args[0] === '--all') return { kind: 'all' };
   if (args.length !== 1) return usageFailure(usageMessage);
   const slot = parseSlot(args[0]);
-  if (slot === undefined || slot < 1 || slot > 20) {
-    return usageFailure('槽位编号必须是 1 到 20 的整数。');
+  if (slot === undefined || slot < 1) {
+    return usageFailure('槽位编号必须是大于等于 1 的整数。');
   }
   return { kind: 'one', slot };
 }
@@ -658,11 +810,11 @@ async function runSlotRename(
   context: MainContext,
 ): Promise<number> {
   const slot = parseSlot(args[0]);
-  if (slot === undefined || slot < 1 || slot > 20) {
-    return usage(context.stderr, 'zterm slot rename <1..20> <name>');
+  if (slot === undefined || slot < 1) {
+    return usage(context.stderr, 'zterm slot rename <slot> <name>');
   }
   if (args.length !== 2) {
-    return usage(context.stderr, 'zterm slot rename <1..20> <name>');
+    return usage(context.stderr, 'zterm slot rename <slot> <name>');
   }
   const result = await slotRenameCommand({
     store: context.store,
@@ -686,6 +838,32 @@ async function runSlotRename(
   return commandExitCode(result);
 }
 
+async function runSlotList(
+  args: readonly string[],
+  context: MainContext,
+): Promise<number> {
+  if (hasHelp(args)) {
+    write(context.stdout, SLOT_LIST_HELP);
+    return 0;
+  }
+  if (args.length !== 0) return usage(context.stderr, 'zterm slot list');
+  const result = await slotListCommand({
+    store: context.store,
+    signal: context.signal,
+  });
+  if (result.kind === 'ok') {
+    const directory = await loadBestEffortDirectory(context);
+    printSlotList(result.value.slots, context.stdout, directory);
+    return 0;
+  }
+  if (result.kind === 'cancelled') {
+    writeLine(context.stderr, '读取槽位已取消。');
+    return 130;
+  }
+  printCommandFailure(result, context.stderr);
+  return commandExitCode(result);
+}
+
 async function runSlot(args: string[], context: MainContext): Promise<number> {
   const [subcommand, ...rest] = args;
   if (subcommand === undefined) {
@@ -699,25 +877,7 @@ async function runSlot(args: string[], context: MainContext): Promise<number> {
   }
 
   if (subcommand === 'list') {
-    if (hasHelp(rest)) {
-      write(context.stdout, SLOT_LIST_HELP);
-      return 0;
-    }
-    if (rest.length !== 0) return usage(context.stderr, 'zterm slot list');
-    const result = await slotListCommand({
-      store: context.store,
-      signal: context.signal,
-    });
-    if (result.kind === 'ok') {
-      printSlotList(result.value.slots, context.stdout);
-      return 0;
-    }
-    if (result.kind === 'cancelled') {
-      writeLine(context.stderr, '读取槽位已取消。');
-      return 130;
-    }
-    printCommandFailure(result, context.stderr);
-    return commandExitCode(result);
+    return runSlotList(rest, context);
   }
 
   if (subcommand === 'rename') {
@@ -746,9 +906,10 @@ async function runSlot(args: string[], context: MainContext): Promise<number> {
   }
   const slot = parseSlot(rest[0]);
   if (slot === undefined) {
-    return usage(context.stderr, '槽位编号必须是 1 到 20 的整数。');
+    return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
   }
-  const widthValue = optionValue(rest.slice(1), '--width-mode');
+  const optionArgs = rest.slice(1);
+  const widthValue = optionValue(optionArgs, '--width-mode');
   if (isUsageError(widthValue)) {
     return usage(context.stderr, widthValue.usageMessage);
   }
@@ -759,9 +920,28 @@ async function runSlot(args: string[], context: MainContext): Promise<number> {
   ) {
     return usage(context.stderr, '--width-mode 仅支持 adaptive-phone 或 mirror-fixed。');
   }
-  const optionArgs = rest.slice(1);
-  if (optionArgs.length !== (widthValue === undefined ? 0 : 2)) {
-    return usage(context.stderr, 'zterm slot set <1..20> [--width-mode adaptive-phone|mirror-fixed]');
+  const deviceValue = optionValue(optionArgs, '--device');
+  if (isUsageError(deviceValue)) {
+    return usage(context.stderr, deviceValue.usageMessage);
+  }
+  const sessionValue = optionValue(optionArgs, '--session');
+  if (isUsageError(sessionValue)) {
+    return usage(context.stderr, sessionValue.usageMessage);
+  }
+  const aliasValue = optionValue(optionArgs, '--alias');
+  if (isUsageError(aliasValue)) {
+    return usage(context.stderr, aliasValue.usageMessage);
+  }
+  const expectedLength =
+    (widthValue === undefined ? 0 : 2)
+    + (deviceValue === undefined ? 0 : 2)
+    + (sessionValue === undefined ? 0 : 2)
+    + (aliasValue === undefined ? 0 : 2);
+  if (optionArgs.length !== expectedLength) {
+    return usage(
+      context.stderr,
+      'zterm slot set <slot> [--device <nameOrId>] [--session <name>] [--alias <name>] [--width-mode adaptive-phone|mirror-fixed]',
+    );
   }
 
   const result = await slotSetCommand({
@@ -775,6 +955,9 @@ async function runSlot(args: string[], context: MainContext): Promise<number> {
     renderPreview: (snapshot, target) =>
       renderSnapshotPreview(snapshot, target, context.stdout),
     slot,
+    ...(deviceValue === undefined ? {} : { device: deviceValue }),
+    ...(sessionValue === undefined ? {} : { session: sessionValue }),
+    ...(aliasValue === undefined ? {} : { alias: aliasValue }),
     ...(widthValue === undefined ? {} : { widthMode: widthValue }),
     signal: context.signal,
   });
@@ -885,10 +1068,412 @@ async function runDaemon(args: string[], context: MainContext): Promise<number> 
   return usage(context.stderr, 'zterm daemon install|status|config');
 }
 
+function runSkill(args: string[], context: MainContext): number {
+  if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
+    write(context.stdout, SKILL_HELP);
+    return 0;
+  }
+  const [subcommand, ...rest] = args;
+  if (subcommand === 'show') {
+    if (rest.length !== 0) return usage(context.stderr, 'zterm skill show');
+    write(context.stdout, readBundledSkill());
+    return 0;
+  }
+  if (subcommand !== 'install') {
+    return usage(context.stderr, 'zterm skill install|show');
+  }
+  if (hasHelp(rest)) {
+    write(context.stdout, SKILL_HELP);
+    return 0;
+  }
+  const targetValue = optionValue(rest, '--target');
+  if (isUsageError(targetValue)) return usage(context.stderr, targetValue.usageMessage);
+  if (
+    targetValue !== undefined
+    && targetValue !== 'all'
+    && targetValue !== 'agents'
+    && targetValue !== 'gemini'
+    && targetValue !== 'codex'
+    && targetValue !== 'project'
+  ) {
+    return usage(context.stderr, '--target 仅支持 all|agents|gemini|codex|project。');
+  }
+  const dirValue = optionValue(rest, '--dir');
+  if (isUsageError(dirValue)) return usage(context.stderr, dirValue.usageMessage);
+  const expectedLen = (targetValue === undefined ? 0 : 2) + (dirValue === undefined ? 0 : 2);
+  if (rest.length !== expectedLen) {
+    return usage(context.stderr, 'zterm skill install [--target all|agents|gemini|codex|project] [--dir <path>]');
+  }
+
+  const result = installSkill({
+    ...(targetValue === undefined ? {} : { target: targetValue as SkillInstallTarget }),
+    ...(dirValue === undefined ? {} : { projectDir: dirValue }),
+  });
+  for (const path of result.installedPaths) {
+    writeLine(context.stdout, `已安装 zterm-cli skill：${path}`);
+  }
+  for (const path of result.skippedSymlinks) {
+    writeLine(context.stdout, `已跳过符号链接目录（与主目录共用）：${path}`);
+  }
+  return 0;
+}
+
 function usage(stderr: Writable, detail: string): number {
   writeLine(stderr, `用法错误：${detail}`);
   writeLine(stderr, '运行 zterm --help 查看完整命令。');
   return 2;
+}
+
+async function resolveRemoteTarget(
+  target: { slot?: number; device?: string },
+  context: MainContext,
+): Promise<{
+  account: AuthenticatedAccount;
+  server: SlotServerChoice;
+  boundBinding?: CliSlotBinding;
+} | { errorExitCode: number }> {
+  let boundBinding: CliSlotBinding | undefined;
+  if (target.slot !== undefined) {
+    const resolved = await resolveSlotCommand({
+      store: context.store,
+      slot: target.slot,
+      signal: context.signal,
+    });
+    if (resolved.kind !== 'ok') {
+      if (resolved.kind === 'cancelled') {
+        writeLine(context.stderr, '读取槽位已取消。');
+        return { errorExitCode: 130 };
+      }
+      printCommandFailure(resolved, context.stderr);
+      return { errorExitCode: commandExitCode(resolved) };
+    }
+    boundBinding = resolved.value.binding;
+  }
+
+  const auth = await readStoredCliAuth(context.store, context.signal);
+  if (!auth) {
+    writeLine(context.stderr, '尚未登录或本机登录态缺少服务器配置。');
+    writeLine(context.stderr, '请先运行 zterm login。');
+    return { errorExitCode: 1 };
+  }
+
+  const account = await refreshAuthenticatedAccount(auth, context.accountClient, context.signal);
+  const servers = serverChoices(account.directory);
+
+  if (target.device !== undefined) {
+    const matched = matchServerChoice(servers, target.device);
+    if (matched.kind === 'error') {
+      writeLine(context.stderr, matched.message);
+      writeLine(context.stderr, '请运行 zterm list 查看可用设备名称或 deviceId。');
+      return { errorExitCode: 1 };
+    }
+    return { account, server: matched.server, boundBinding };
+  }
+
+  if (boundBinding) {
+    const matchedById = servers.find(
+      (s) =>
+        s.deviceId === boundBinding.server.deviceId
+        && s.daemonHostId === boundBinding.server.daemonHostId,
+    );
+    if (!matchedById) {
+      writeLine(context.stderr, '槽位绑定的服务器已变化或当前不可从账号访问。');
+      writeLine(context.stderr, '请运行 zterm list 或重新运行 zterm slot set <slot>。');
+      return { errorExitCode: 1 };
+    }
+    return { account, server: matchedById, boundBinding };
+  }
+
+  writeLine(context.stderr, '请指定 <slot> 或 --device <nameOrId>。');
+  return { errorExitCode: 2 };
+}
+
+function splitTargetArgs(
+  args: readonly string[],
+  usageText: string,
+): { slot?: number; device?: string; rest: string[] } | UsageError {
+  if (args.length === 0) return usageFailure(usageText);
+  if (args[0] === '--device') {
+    if (!args[1] || args[1].startsWith('--')) return usageFailure(usageText);
+    return { device: args[1], rest: args.slice(2) };
+  }
+  const slot = parseSlot(args[0]);
+  if (slot === undefined) return usageFailure(usageText);
+  return { slot, rest: args.slice(1) };
+}
+
+async function runSession(args: string[], context: MainContext): Promise<number> {
+  if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
+    write(context.stdout, SESSION_HELP);
+    return 0;
+  }
+  const [subcommand, ...rest] = args;
+  const action = subcommand === 'rm' || subcommand === 'kill' ? 'delete' : subcommand;
+  if (action !== 'list' && action !== 'create' && action !== 'rename' && action !== 'delete') {
+    return usage(context.stderr, 'zterm session list|create|rename|delete ...');
+  }
+  if (hasHelp(rest)) {
+    write(context.stdout, SESSION_HELP);
+    return 0;
+  }
+
+  const parsedTarget = splitTargetArgs(
+    rest,
+    `zterm session ${action} <slot|--device <nameOrId>>${
+      action === 'list'
+        ? ''
+        : action === 'rename'
+          ? ' <sessionName> <nextSessionName>'
+          : ' <sessionName>'
+    }`,
+  );
+  if (isUsageError(parsedTarget)) return usage(context.stderr, parsedTarget.usageMessage);
+
+  let sessionName: string | undefined;
+  let nextSessionName: string | undefined;
+  let cwd: string | undefined;
+  if (action === 'list') {
+    if (parsedTarget.rest.length !== 0) {
+      return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>>');
+    }
+  } else if (action === 'create') {
+    sessionName = parsedTarget.rest[0];
+    if (!sessionName || sessionName.startsWith('--')) {
+      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]');
+    }
+    const cwdOption = optionValue(parsedTarget.rest.slice(1), '--cwd');
+    if (isUsageError(cwdOption)) return usage(context.stderr, cwdOption.usageMessage);
+    cwd = cwdOption;
+    if (parsedTarget.rest.slice(1).length !== (cwd === undefined ? 0 : 2)) {
+      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]');
+    }
+  } else if (action === 'rename') {
+    sessionName = parsedTarget.rest[0];
+    nextSessionName = parsedTarget.rest[1];
+    if (
+      !sessionName
+      || sessionName.startsWith('--')
+      || !nextSessionName
+      || nextSessionName.startsWith('--')
+      || parsedTarget.rest.length !== 2
+    ) {
+      return usage(
+        context.stderr,
+        'zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>',
+      );
+    }
+  } else {
+    sessionName = parsedTarget.rest[0];
+    if (!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length !== 1) {
+      return usage(context.stderr, 'zterm session delete <slot|--device <nameOrId>> <sessionName>');
+    }
+  }
+
+  const resolved = await resolveRemoteTarget(parsedTarget, context);
+  if ('errorExitCode' in resolved) return resolved.errorExitCode;
+
+  const connection = await context.connectionFactory(
+    resolved.account,
+    {
+      deviceId: resolved.server.deviceId,
+      daemonHostId: resolved.server.daemonHostId,
+    },
+    context.signal,
+  );
+
+  try {
+    const result = action === 'list'
+      ? await connection.listSessions({}, context.signal)
+      : action === 'create'
+        ? await connection.createSession({ sessionName: sessionName!, ...(cwd ? { cwd } : {}) }, context.signal)
+        : action === 'rename'
+          ? await connection.renameSession(
+              { sessionName: sessionName!, nextSessionName: nextSessionName! },
+              context.signal,
+            )
+          : await connection.killSession({ sessionName: sessionName! }, context.signal);
+
+    if (action === 'create') {
+      writeLine(context.stdout, `已创建 session：${sessionName}`);
+    } else if (action === 'rename') {
+      writeLine(context.stdout, `已重命名 session：${sessionName} -> ${nextSessionName}`);
+    } else if (action === 'delete') {
+      writeLine(context.stdout, `已删除 session：${sessionName}`);
+    }
+    const catalog = sessionChoices(sessionCatalog(result));
+    if (catalog.length === 0) {
+      if (result.sessions.length === 0) {
+        writeLine(context.stdout, '（无活跃 session）');
+      } else {
+        for (const name of result.sessions) {
+          writeLine(context.stdout, `  - ${name}`);
+        }
+      }
+    } else {
+      for (const session of catalog) {
+        writeLine(context.stdout, `  - ${session.name} (${session.backend}, ${session.stableId})`);
+      }
+    }
+    return 0;
+  } finally {
+    try {
+      await connection.close('session-command-complete');
+    } catch {
+      // Best-effort close.
+    }
+  }
+}
+
+async function runExec(args: string[], context: MainContext): Promise<number> {
+  if (args.length === 0 || hasHelp(args)) {
+    write(context.stdout, EXEC_HELP);
+    return 0;
+  }
+
+  let slot: number | undefined;
+  let device: string | undefined;
+  let sessionQuery: string | undefined;
+  let timeoutMs: number | undefined;
+  const commandParts: string[] = [];
+
+  let i = 0;
+  while (i < args.length) {
+    const arg = args[i]!;
+    if (arg === '--') {
+      commandParts.push(...args.slice(i + 1));
+      break;
+    }
+    if (arg === '--device') {
+      const next = args[i + 1];
+      if (!next) return usage(context.stderr, 'zterm exec --device <nameOrId> ...');
+      device = next;
+      i += 2;
+      continue;
+    }
+    if (arg === '--session') {
+      const next = args[i + 1];
+      if (!next) return usage(context.stderr, 'zterm exec ... --session <name> ...');
+      sessionQuery = next;
+      i += 2;
+      continue;
+    }
+    if (arg === '--timeout') {
+      const next = args[i + 1];
+      const parsed = next ? Number(next) : Number.NaN;
+      if (!Number.isInteger(parsed) || parsed <= 0) {
+        return usage(context.stderr, '--timeout 必须是正整数（毫秒）。');
+      }
+      timeoutMs = parsed;
+      i += 2;
+      continue;
+    }
+    if (arg.startsWith('--')) {
+      return usage(context.stderr, `未知选项：${arg}`);
+    }
+    if (slot === undefined && device === undefined && /^\d+$/.test(arg)) {
+      const parsedSlot = parseSlot(arg);
+      if (parsedSlot === undefined) {
+        return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
+      }
+      slot = parsedSlot;
+      i += 1;
+      continue;
+    }
+    commandParts.push(...args.slice(i));
+    break;
+  }
+
+  const command = commandParts.join(' ').trim();
+  if ((slot === undefined && device === undefined) || !command) {
+    return usage(
+      context.stderr,
+      'zterm exec <slot|--device <nameOrId>> [--session <name>] [--timeout <ms>] [--] <command...>',
+    );
+  }
+
+  const resolved = await resolveRemoteTarget({ slot, device }, context);
+  if ('errorExitCode' in resolved) return resolved.errorExitCode;
+
+  const connection = await context.connectionFactory(
+    resolved.account,
+    {
+      deviceId: resolved.server.deviceId,
+      daemonHostId: resolved.server.daemonHostId,
+    },
+    context.signal,
+  );
+
+  let selectedSession: CliSlotBinding['session'];
+  if (sessionQuery !== undefined || resolved.boundBinding === undefined) {
+    let sessions: SlotSessionTarget[];
+    try {
+      sessions = sessionChoices(sessionCatalog(await connection.listSessions({}, context.signal)));
+    } catch (error) {
+      try {
+        await connection.close('exec-list-failed');
+      } catch {}
+      throw error;
+    }
+    if (sessions.length === 0) {
+      try {
+        await connection.close('exec-no-sessions');
+      } catch {}
+      writeLine(context.stderr, '目标机器没有可用 session，请先用 zterm session create 创建。');
+      return 1;
+    }
+    if (sessionQuery !== undefined) {
+      const matched = matchSessionChoice(sessions, sessionQuery);
+      if (matched.kind === 'error') {
+        try {
+          await connection.close('exec-session-not-found');
+        } catch {}
+        writeLine(context.stderr, matched.message);
+        return 1;
+      }
+      selectedSession = matched.session;
+    } else if (sessions.length === 1) {
+      selectedSession = sessions[0]!;
+    } else {
+      try {
+        await connection.close('exec-session-ambiguous');
+      } catch {}
+      writeLine(
+        context.stderr,
+        `目标机器存在多个 session（${sessions.map((s) => s.name).join(', ')}），请使用 --session <name> 指定。`,
+      );
+      return 2;
+    }
+  } else {
+    selectedSession = resolved.boundBinding.session;
+  }
+
+  const execBinding: CliSlotBinding = {
+    account: {
+      relayBaseUrl: resolved.account.relayBaseUrl,
+      userId: resolved.account.user.id,
+    },
+    server: {
+      deviceId: resolved.server.deviceId,
+      daemonHostId: resolved.server.daemonHostId,
+      displayName: resolved.server.displayName,
+    },
+    session: selectedSession,
+    widthMode: 'mirror-fixed',
+  };
+
+  const result = await context.runExec({
+    binding: execBinding,
+    connection,
+    command,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    stdout: context.stdout,
+    stderr: context.stderr,
+    signal: context.signal,
+  });
+  if (result.message) {
+    writeLine(context.stderr, result.message);
+  }
+  return result.exitCode;
 }
 
 async function dispatch(argv: string[], context: MainContext): Promise<number> {
@@ -920,10 +1505,10 @@ async function dispatch(argv: string[], context: MainContext): Promise<number> {
   }
 
   if (/^\d+$/.test(command)) {
-    if (args.length > 0) return usage(context.stderr, 'zterm <1..20>');
+    if (args.length > 0) return usage(context.stderr, 'zterm <slot>');
     const slot = parseSlot(command);
     if (slot === undefined) {
-      return usage(context.stderr, '槽位编号必须是 1 到 20 的整数。');
+      return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
     }
     const resolved = await resolveSlotCommand({
       store: context.store,
@@ -942,6 +1527,14 @@ async function dispatch(argv: string[], context: MainContext): Promise<number> {
   }
 
   switch (command) {
+    case 'list':
+      return runSlotList(args, context);
+    case 'exec':
+      return runExec(args, context);
+    case 'session':
+      return runSession(args, context);
+    case 'skill':
+      return runSkill(args, context);
     case 'login':
       return runLogin(args, context);
     case 'logout':
@@ -984,6 +1577,7 @@ export async function runMain(
     daemonStatus: options.daemonStatus ?? getDaemonStatus,
     daemonConfig: options.daemonConfig ?? getDaemonConfig,
     runTerminal: options.runTerminal ?? runTerminalSession,
+    runExec: options.runExec ?? runExecSession,
   };
 
   try {

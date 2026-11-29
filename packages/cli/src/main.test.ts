@@ -279,7 +279,8 @@ describe('zterm public main contract', () => {
       stderr: stderr.stream,
       signal: new AbortController().signal,
     })).resolves.toBe(0);
-    expect(stdout.read()).toContain('zterm <1..20>');
+    expect(stdout.read()).toContain('zterm <slot>');
+    expect(stdout.read()).toContain('zterm list');
     expect(stdout.read()).toContain('zterm daemon install');
     expect(stderr.read()).toBe('');
 
@@ -295,11 +296,11 @@ describe('zterm public main contract', () => {
   });
 
   it('rejects an invalid numbered slot with usage exit code 2', async () => {
-    const { homeDir, store } = testStore();
+    const { store } = testStore();
     const stdout = outputCapture();
     const stderr = outputCapture();
 
-    const exitCode = await runMain(['21'], {
+    const exitCode = await runMain(['0'], {
       store,
       stdout: stdout.stream,
       stderr: stderr.stream,
@@ -308,7 +309,67 @@ describe('zterm public main contract', () => {
 
     expect(exitCode).toBe(2);
     expect(stdout.read()).toBe('');
-    expect(stderr.read()).toContain('槽位编号必须是 1 到 20 的整数');
+    expect(stderr.read()).toContain('槽位编号必须是大于等于 1 的整数');
+  });
+
+  it('lists slots and Relay devices with IPs and bindings via zterm list', async () => {
+    const { store } = testStore();
+    await seedSlots(store, {
+      '21': slotFor(21, { alias: 'router' }),
+    });
+    const fetchImpl = vi.fn(async () => jsonResponse({
+      user: { id: 'user-1', username: 'jason' },
+      directory: {
+        schemaVersion: 1,
+        user: { id: 'user-1', username: 'jason' },
+        updatedAt: '2026-10-20T00:00:00.000Z',
+        devices: [
+          {
+            deviceId: 'device-21',
+            deviceName: 'coder2 | Ubuntu 22.04 x64 | tmux | 0.1.6',
+            platform: 'linux',
+            appVersion: '0.1.6',
+            client: { connected: false, lastSeenAt: '2026-10-20T00:00:00.000Z' },
+            daemon: {
+              hostId: 'daemon-21',
+              version: '0.1.6',
+              presence: { connected: true, lastSeenAt: '2026-10-20T00:00:00.000Z' },
+              endpoints: [
+                {
+                  id: 'ts',
+                  kind: 'tailscale',
+                  host: '100.77.236.86',
+                  port: 4312,
+                  authRequired: true,
+                  lastSeenAt: '2026-10-20T00:00:00.000Z',
+                },
+              ],
+              sessions: [{ name: 'main', updatedAt: '2026-10-20T00:00:00.000Z' }],
+              lastPublishedAt: '2026-10-20T00:00:00.000Z',
+            },
+          },
+        ],
+      },
+    }));
+    const stdout = outputCapture();
+    const stderr = outputCapture();
+
+    const exitCode = await runMain(['list'], {
+      store,
+      accountClient: new AccountClient(fetchImpl),
+      stdout: stdout.stream,
+      stderr: stderr.stream,
+      signal: new AbortController().signal,
+    });
+
+    expect(exitCode).toBe(0);
+    expect(stderr.read()).toBe('');
+    const out = stdout.read();
+    expect(out).toContain('槽位 21 · router');
+    expect(out).toContain('online | tailscale:100.77.236.86:4312');
+    expect(out).toContain('coder2 | Ubuntu 22.04 x64 | tmux | 0.1.6');
+    expect(out).toContain('slots: 21(router)');
+    expect(out).toContain('sessions: main');
   });
 
   it('lists an empty local slot store without login or a config write', async () => {
@@ -840,9 +901,9 @@ describe('zterm public main contract', () => {
       throw new Error('unexpected network request');
     });
     const cases: Array<[string[], RegExp]> = [
-      [['slot', '--help'], /zterm slot rename <1\.\.20> <name>/],
+      [['slot', '--help'], /zterm slot rename <slot> <name>/],
       [['slot', 'list', '--help'], /zterm slot list/],
-      [['slot', 'rename', '--help'], /zterm slot rename <1\.\.20> <name>/],
+      [['slot', 'rename', '--help'], /zterm slot rename <slot> <name>/],
       [['slot', 'pull', '--help'], /zterm slot pull --all/],
       [['slot', 'push', '--help'], /zterm slot push --all/],
     ];
@@ -961,7 +1022,7 @@ describe('zterm public main contract', () => {
     for (const args of [
       ['slot', 'rename'],
       ['slot', 'rename', '1'],
-      ['slot', 'rename', '21', 'x'],
+      ['slot', 'rename', '0', 'x'],
       ['slot', 'rename', '1', 'two', 'words'],
     ]) {
       const stdout = outputCapture();
@@ -1160,7 +1221,7 @@ describe('zterm public main contract', () => {
       ['slot', 'push', '--all', '--all'],
       ['slot', 'pull', '1', '2'],
       ['slot', 'pull', '0'],
-      ['slot', 'push', '21'],
+      ['slot', 'push', '0'],
       ['slot', 'pull', '1.5'],
       ['slot', 'push', 'abc'],
       ['slot', 'pull', '1', 'extra'],
@@ -1308,5 +1369,230 @@ describe('zterm public main contract', () => {
       })).resolves.toBe(1);
       expect(stderr.read()).toContain('云端没有槽位 1');
     }
+  });
+
+  it('supports non-interactive zterm slot set with --device, --session, and --alias', async () => {
+    const { homeDir, store } = testStore();
+    await seedSlots(store, {});
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/me')) {
+        return jsonResponse({ user: { id: 'user-1', username: 'jason' } });
+      }
+      return jsonResponse({
+        user: { id: 'user-1', username: 'jason' },
+        directory: {
+          schemaVersion: 1,
+          user: { id: 'user-1', username: 'jason' },
+          updatedAt: '2026-10-20T00:00:00.000Z',
+          devices: [
+            {
+              deviceId: 'opwrt-1',
+              deviceName: 'opwrt-1 | OpenWrt x86_64 | ash | lite-0.1.6',
+              platform: 'linux',
+              appVersion: '0.1.6',
+              client: { connected: false, lastSeenAt: '2026-10-20T00:00:00.000Z' },
+              daemon: {
+                hostId: 'opwrt-1',
+                version: '0.1.6',
+                presence: { connected: true, lastSeenAt: '2026-10-20T00:00:00.000Z' },
+                endpoints: [],
+                sessions: [{ name: 'main', updatedAt: '2026-10-20T00:00:00.000Z' }],
+                lastPublishedAt: '2026-10-20T00:00:00.000Z',
+              },
+            },
+          ],
+        },
+      });
+    });
+    const fakeConnection = {
+      listSessions: vi.fn(async () => ({
+        sessions: ['main'],
+        sessionCatalog: [{ name: 'main', backend: 'tmux', stableId: 'stable-opwrt-main' }],
+      })),
+      readSnapshot: vi.fn(),
+      close: vi.fn(),
+    };
+    const stdout = outputCapture();
+    const stderr = outputCapture();
+
+    const exitCode = await runMain(
+      ['slot', 'set', '2', '--device', 'opwrt-1', '--session', 'main', '--alias', 'opwrt-1'],
+      {
+        store,
+        accountClient: new AccountClient(fetchImpl),
+        connectionFactory: (async () => fakeConnection as unknown as Awaited<ReturnType<typeof import('./application-connection.js').createApplicationConnection>>),
+        stdout: stdout.stream,
+        stderr: stderr.stream,
+        signal: new AbortController().signal,
+      },
+    );
+
+    expect(exitCode).toBe(0);
+    expect(stderr.read()).toBe('');
+    expect(stdout.read()).toContain('已保存槽位 2');
+    expect(configSlots(homeDir)['2']).toMatchObject({
+      alias: 'opwrt-1',
+      server: { deviceId: 'opwrt-1', daemonHostId: 'opwrt-1' },
+      session: { backend: 'tmux', stableId: 'stable-opwrt-main', name: 'main' },
+    });
+  });
+
+  it('supports zterm session list, create, delete and zterm exec', async () => {
+    const { store } = testStore();
+    await seedSlots(store, {
+      '2': {
+        ...slotFor(2, { alias: 'coder2', name: 'main' }),
+        server: {
+          deviceId: 'coder2',
+          daemonHostId: 'coder2',
+          displayName: 'coder2 | Ubuntu 22.04 x64 | tmux | 0.1.6',
+        },
+      },
+    });
+    const fetchImpl = vi.fn(async () => jsonResponse({
+      user: { id: 'user-1', username: 'jason' },
+      directory: {
+        schemaVersion: 1,
+        user: { id: 'user-1', username: 'jason' },
+        updatedAt: '2026-10-20T00:00:00.000Z',
+        devices: [
+          {
+            deviceId: 'coder2',
+            deviceName: 'coder2 | Ubuntu 22.04 x64 | tmux | 0.1.6',
+            platform: 'linux',
+            appVersion: '0.1.6',
+            client: { connected: false, lastSeenAt: '2026-10-20T00:00:00.000Z' },
+            daemon: {
+              hostId: 'coder2',
+              version: '0.1.6',
+              presence: { connected: true, lastSeenAt: '2026-10-20T00:00:00.000Z' },
+              endpoints: [],
+              sessions: [{ name: 'main', updatedAt: '2026-10-20T00:00:00.000Z' }],
+              lastPublishedAt: '2026-10-20T00:00:00.000Z',
+            },
+          },
+        ],
+      },
+    }));
+    const fakeConn = {
+      listSessions: vi.fn(async () => ({
+        sessions: ['main', 'work'],
+        sessionCatalog: [
+          { name: 'main', backend: 'tmux', stableId: 's-main' },
+          { name: 'work', backend: 'tmux', stableId: 's-work' },
+        ],
+      })),
+      createSession: vi.fn(async () => ({
+        sessions: ['main', 'work'],
+        sessionCatalog: [
+          { name: 'main', backend: 'tmux', stableId: 's-main' },
+          { name: 'work', backend: 'tmux', stableId: 's-work' },
+        ],
+      })),
+      killSession: vi.fn(async () => ({
+        sessions: ['main'],
+        sessionCatalog: [{ name: 'main', backend: 'tmux', stableId: 's-main' }],
+      })),
+      renameSession: vi.fn(async () => ({
+        sessions: ['main', 'work-v2'],
+        sessionCatalog: [
+          { name: 'main', backend: 'tmux', stableId: 's-main' },
+          { name: 'work-v2', backend: 'tmux', stableId: 's-work' },
+        ],
+      })),
+      close: vi.fn(),
+    };
+
+    const createOut = outputCapture();
+    await expect(runMain(['session', 'create', '--device', 'coder2', 'work', '--cwd', '/tmp'], {
+      store,
+      accountClient: new AccountClient(fetchImpl),
+      connectionFactory: (async () => fakeConn as unknown as Awaited<ReturnType<typeof import('./application-connection.js').createApplicationConnection>>),
+      stdout: createOut.stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(fakeConn.createSession).toHaveBeenCalledWith(
+      { sessionName: 'work', cwd: '/tmp' },
+      expect.any(AbortSignal),
+    );
+    expect(createOut.read()).toContain('已创建 session：work');
+
+    const renameOut = outputCapture();
+    await expect(runMain(['session', 'rename', '--device', 'coder2', 'work', 'work-v2'], {
+      store,
+      accountClient: new AccountClient(fetchImpl),
+      connectionFactory: (async () => fakeConn as unknown as Awaited<ReturnType<typeof import('./application-connection.js').createApplicationConnection>>),
+      stdout: renameOut.stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(fakeConn.renameSession).toHaveBeenCalledWith(
+      { sessionName: 'work', nextSessionName: 'work-v2' },
+      expect.any(AbortSignal),
+    );
+    expect(renameOut.read()).toContain('已重命名 session：work -> work-v2');
+
+    const delOut = outputCapture();
+    await expect(runMain(['session', 'delete', '--device', 'coder2', 'work'], {
+      store,
+      accountClient: new AccountClient(fetchImpl),
+      connectionFactory: (async () => fakeConn as unknown as Awaited<ReturnType<typeof import('./application-connection.js').createApplicationConnection>>),
+      stdout: delOut.stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(fakeConn.killSession).toHaveBeenCalledWith(
+      { sessionName: 'work' },
+      expect.any(AbortSignal),
+    );
+    expect(delOut.read()).toContain('已删除 session：work');
+
+    const runExecMock = vi.fn(async (opts: Parameters<typeof import('./exec-session.js').runExecSession>[0]) => {
+      opts.stdout.write('ok\n');
+      return { exitCode: 0 };
+    });
+    const execOut = outputCapture();
+    await expect(runMain(['exec', '2', '--session', 'work', '--timeout', '5000', '--', 'echo', 'ok'], {
+      store,
+      accountClient: new AccountClient(fetchImpl),
+      connectionFactory: (async () => fakeConn as unknown as Awaited<ReturnType<typeof import('./application-connection.js').createApplicationConnection>>),
+      runExec: runExecMock,
+      stdout: execOut.stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(runExecMock).toHaveBeenCalledWith(expect.objectContaining({
+      command: 'echo ok',
+      timeoutMs: 5000,
+      binding: expect.objectContaining({
+        session: { backend: 'tmux', stableId: 's-work', name: 'work' },
+      }),
+    }));
+    expect(execOut.read()).toBe('ok\n');
+  });
+
+  it('shows and installs the bundled zterm-cli skill into a project directory', async () => {
+    const { homeDir, store } = testStore();
+    const showOut = outputCapture();
+    await expect(runMain(['skill', 'show'], {
+      store,
+      stdout: showOut.stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(showOut.read()).toContain('name: zterm-cli');
+
+    const installOut = outputCapture();
+    await expect(runMain(['skill', 'install', '--target', 'project', '--dir', homeDir], {
+      store,
+      stdout: installOut.stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(installOut.read()).toContain('已安装 zterm-cli skill');
+    const installed = readFileSync(`${homeDir}/.agents/skills/zterm-cli/SKILL.md`, 'utf8');
+    expect(installed).toContain('zterm session rename');
   });
 });
