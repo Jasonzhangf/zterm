@@ -13,6 +13,7 @@ import {
   type ShellModuleConfig,
   type StageComponentType,
 } from '../../lib/shell-skeleton';
+import { MockMonitorCornerPanel, MockMonitorStage } from './MockMonitorViews';
 
 export type MonitorViewMode = 'cards-overview' | 'webui-embed';
 
@@ -174,13 +175,6 @@ export class MonitorContractOperator extends BaseModuleOperator<
   }
 }
 
-const EmptyMonitorStage: StageComponentType<MonitorShellProjection, MonitorModuleIntent> = () =>
-  null;
-const EmptyMonitorCornerPanel: CornerPanelComponentType<
-  MonitorShellProjection,
-  MonitorModuleIntent
-> = () => null;
-
 export interface CreateMonitorModuleConfigOverrides {
   readonly probe?: MonitorProbePort;
   readonly StageComponent?: StageComponentType<MonitorShellProjection, MonitorModuleIntent>;
@@ -257,7 +251,7 @@ export function createMonitorShellModuleConfig(
       },
     },
     createOperator: (context) => new MonitorContractOperator(context, overrides.probe),
-    StageComponent: overrides.StageComponent ?? EmptyMonitorStage,
-    CornerPanelComponent: overrides.CornerPanelComponent ?? EmptyMonitorCornerPanel,
+    StageComponent: overrides.StageComponent ?? MockMonitorStage,
+    CornerPanelComponent: overrides.CornerPanelComponent ?? MockMonitorCornerPanel,
   });
 }

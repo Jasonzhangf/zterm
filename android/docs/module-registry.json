@@ -1392,6 +1392,7 @@
         "src/lib/workspace-persistence.ts",
         "src/index.css",
         "src/main.tsx",
+        "src/ModularShellHost.tsx",
         "src/pages/"
       ]
     },
