@@ -82,63 +82,49 @@ export function useLiveTuiRuntimePort({
     sessionCtx.setLiveSessionIds(activeId ? [activeId] : []);
   }, [sessionCtx.state.activeSessionId, sessionCtx.setLiveSessionIds]);
 
-  // 2. Auto-restore persisted open tabs once hosts are loaded, and ensure active session connects (StrictMode-safe)
+  // 2. Auto-restore persisted open tabs once hosts are loaded using v1 cold-restore -> resumeActiveSessionTransport
   useEffect(() => {
-    if (!hostsLoaded) return;
-
-    if (!restoredOnceRef.current && sessionCtx.state.sessions.length === 0) {
+    if (!hostsLoaded || restoredOnceRef.current) return;
+    if (sessionCtx.state.sessions.length > 0) {
       restoredOnceRef.current = true;
-      const persistedTabs = readPersistedOpenTabs();
-      if (persistedTabs.length > 0) {
-        const persistedActiveId = readPersistedActiveSessionId();
-        let targetActiveSessionId: string | null = null;
+      return;
+    }
+    restoredOnceRef.current = true;
 
-        for (const tab of persistedTabs) {
-          const resolvedHost = resolveHostForPersistedOpenTab({
-            tab,
-            hosts: projectedHosts,
-          });
-          if (!resolvedHost) continue;
-          const createdId = latestCtxRef.current.createSession(
-            {
-              ...resolvedHost,
-              sessionName: tab.sessionName || resolvedHost.sessionName,
-            },
-            {
-              customName: tab.customName,
-              connect: true,
-            },
-          );
-          if (tab.sessionId === persistedActiveId || targetActiveSessionId === null) {
-            targetActiveSessionId = createdId;
-          }
-        }
+    const persistedTabs = readPersistedOpenTabs();
+    if (persistedTabs.length === 0) return;
 
-        if (targetActiveSessionId) {
-          latestCtxRef.current.setLiveSessionIds([targetActiveSessionId]);
-          latestCtxRef.current.switchSession(targetActiveSessionId, {
-            refreshSource: 'explicit-resume',
-          });
-        }
-        return;
+    const persistedActiveId = readPersistedActiveSessionId();
+    let targetActiveSessionId: string | null = null;
+
+    for (const tab of persistedTabs) {
+      const resolvedHost = resolveHostForPersistedOpenTab({
+        tab,
+        hosts: projectedHosts,
+      });
+      if (!resolvedHost) continue;
+      const createdId = latestCtxRef.current.createSession(
+        {
+          ...resolvedHost,
+          sessionName: tab.sessionName || resolvedHost.sessionName,
+        },
+        {
+          sessionId: tab.sessionId,
+          customName: tab.customName,
+          connect: false,
+        },
+      );
+      if (tab.sessionId === persistedActiveId || targetActiveSessionId === null) {
+        targetActiveSessionId = createdId;
       }
     }
 
-    // StrictMode remount recovery: if active session was torn down during dev cleanup, resume its transport
-    const activeId = sessionCtx.state.activeSessionId;
-    if (activeId) {
-      const activeSession = sessionCtx.state.sessions.find((s) => s.id === activeId);
-      if (activeSession && activeSession.state === 'disconnected') {
-        latestCtxRef.current.setLiveSessionIds([activeId]);
-        latestCtxRef.current.reconnectSession(activeId);
-      }
+    if (targetActiveSessionId) {
+      latestCtxRef.current.setLiveSessionIds([targetActiveSessionId]);
+      latestCtxRef.current.switchSession(targetActiveSessionId);
+      latestCtxRef.current.resumeActiveSessionTransport(targetActiveSessionId);
     }
-  }, [
-    hostsLoaded,
-    projectedHosts,
-    sessionCtx.state.sessions,
-    sessionCtx.state.activeSessionId,
-  ]);
+  }, [hostsLoaded, projectedHosts, sessionCtx.state.sessions.length]);
 
   const mergedHostItems = useMemo<readonly TuiLiveHostItem[]>(() => {
     return Object.freeze(
@@ -217,7 +203,7 @@ export function useLiveTuiRuntimePort({
         if (!host) return;
         const createdId = latestCtxRef.current.createSession(host, { connect: true });
         latestCtxRef.current.setLiveSessionIds([createdId]);
-        latestCtxRef.current.switchSession(createdId, { refreshSource: 'explicit-resume' });
+        latestCtxRef.current.switchSession(createdId);
       },
       quickConnect: (input) => {
         const cleanHost = input.host.trim();
@@ -239,11 +225,15 @@ export function useLiveTuiRuntimePort({
         latestUpsertHostRef.current(hostObj);
         const createdId = latestCtxRef.current.createSession(hostObj, { connect: true });
         latestCtxRef.current.setLiveSessionIds([createdId]);
-        latestCtxRef.current.switchSession(createdId, { refreshSource: 'explicit-resume' });
+        latestCtxRef.current.switchSession(createdId);
       },
       selectSession: (sessionId) => {
         latestCtxRef.current.setLiveSessionIds([sessionId]);
         latestCtxRef.current.switchSession(sessionId, { refreshSource: 'explicit-resume' });
+        const target = latestCtxRef.current.state.sessions.find((s) => s.id === sessionId);
+        if (target && (target.state === 'disconnected' || target.state === 'error' || target.state === 'closed')) {
+          latestCtxRef.current.resumeActiveSessionTransport(sessionId);
+        }
       },
       closeSession: (sessionId) => {
         latestCtxRef.current.closeSession(sessionId);
@@ -259,8 +249,9 @@ export function useLiveTuiRuntimePort({
         const ctx = latestCtxRef.current;
         const settings = latestBridgeSettingsRef.current;
         const activeSession = ctx.state.sessions.find((s) => s.id === sessionId);
+        const isConnected = activeSession?.state === 'connected';
         const fontSize = resolveFontSizePx(settings.terminalFontSize);
-        const showStatusBanner = Boolean(activeSession && activeSession.state !== 'connected');
+        const showStatusBanner = Boolean(activeSession && !isConnected);
 
         return (
           <div
@@ -280,16 +271,24 @@ export function useLiveTuiRuntimePort({
                 sessionBufferStore={ctx.getSessionRenderBufferStore()}
                 active={focused}
                 live={true}
-                allowDomFocus={focused}
+                allowDomFocus={focused && isConnected}
                 fontSize={fontSize}
                 themeId={settings.terminalThemeId}
                 widthMode={settings.terminalWidthMode}
                 showAbsoluteLineNumbers={showLineNumbers}
                 copyModeActive={copyMode}
-                onInput={(sid, data) => ctx.sendInput(sid, data)}
-                onResize={(sid, cols, rows) => {
-                  ctx.sendTerminalResize(sid, cols, rows);
+                onInput={(sid, data) => {
+                  if (isConnected) {
+                    ctx.sendInput(sid, data);
+                  }
                 }}
+                onResize={
+                  isConnected
+                    ? (sid, cols, rows) => {
+                        ctx.sendTerminalResize(sid, cols, rows);
+                      }
+                    : undefined
+                }
                 onViewportChange={(sid, range) => ctx.updateSessionViewport(sid, range)}
               />
             </div>
