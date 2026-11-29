@@ -302,10 +302,11 @@ export function UnifiedFourCornerShell({
         })}
       </main>
 
-      {ALL_CORNER_SLOTS.map((slot) => {
-        const slotCfg = focusedConfig.corners[slot];
-        const trigger = slotCfg.projectTrigger(focusedProjection);
-        if (!trigger.visible) return null;
+      {focusedProjection !== null
+        ? ALL_CORNER_SLOTS.map((slot) => {
+            const slotCfg = focusedConfig.corners[slot];
+            const trigger = slotCfg.projectTrigger(focusedProjection);
+            if (!trigger.visible) return null;
         const badgeCount =
           slot === 'tl' && focusedConfig.moduleId !== 'monitor' && monitorAlertCount > 0
             ? monitorAlertCount
@@ -334,7 +335,8 @@ export function UnifiedFourCornerShell({
             ) : null}
           </button>
         );
-      })}
+      })
+        : null}
 
       {activeSlot !== null ? (
         <>

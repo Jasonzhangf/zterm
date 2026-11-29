@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ModularShellHost } from '../../ModularShellHost';
@@ -8,6 +9,23 @@ afterEach(() => {
 });
 
 describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
+  it('survives React.StrictMode double mount/cleanup/remount without losing operators or crashing', () => {
+    render(
+      <React.StrictMode>
+        <ModularShellHost viewportOverride={{ widthPx: 1180, heightPx: 820 }} />
+      </React.StrictMode>,
+    );
+
+    expect(screen.getByTestId('mock-tui-stage')).toBeTruthy();
+    expect(screen.getByTestId('corner-trigger-tl').textContent).toContain('TUI');
+    expect(screen.getByTestId('corner-trigger-tr').textContent).toContain('dev-claude');
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    expect(screen.getByTestId('shell-overlay-surface').getAttribute('data-slot')).toBe('tl');
+    fireEvent.click(screen.getByTestId('switch-module-monitor'));
+    expect(screen.getByTestId('mock-monitor-stage')).toBeTruthy();
+  });
+
   it('renders full-screen TUI stage with 4 floating corner triggers and dismisses overlays on blank backdrop click or Escape', () => {
     render(<ModularShellHost viewportOverride={{ widthPx: 390, heightPx: 844 }} />);
 

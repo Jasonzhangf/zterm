@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   OperatorRegistry,
   resolveShellViewportProfile,
@@ -18,25 +18,22 @@ export interface ModularShellHostProps {
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
 }
 
-export function ModularShellHost({
-  onExitModularShell,
-  viewportOverride,
-}: ModularShellHostProps) {
-  const runtime = useMemo(() => {
-    const eventBus = new TypedEventBus<ShellControlEventMap>();
-    const modules: readonly AnyShellModuleConfig[] = [
-      createTuiShellModuleConfig(),
-      createStreamShellModuleConfig(),
-      createMonitorShellModuleConfig(),
-    ];
-    const operatorRegistry = new OperatorRegistry();
-    const getViewportProfile = () =>
-      resolveShellViewportProfile({
-        widthPx: viewportOverride?.widthPx ?? (typeof window !== 'undefined' ? window.innerWidth : 390),
-        heightPx: viewportOverride?.heightPx ?? (typeof window !== 'undefined' ? window.innerHeight : 844),
-      });
+function registerModuleOperators(
+  modules: readonly AnyShellModuleConfig[],
+  operatorRegistry: OperatorRegistry,
+  eventBus: TypedEventBus<ShellControlEventMap>,
+  viewportOverride?: { readonly widthPx: number; readonly heightPx: number },
+): void {
+  const getViewportProfile = () =>
+    resolveShellViewportProfile({
+      widthPx:
+        viewportOverride?.widthPx ?? (typeof window !== 'undefined' ? window.innerWidth : 390),
+      heightPx:
+        viewportOverride?.heightPx ?? (typeof window !== 'undefined' ? window.innerHeight : 844),
+    });
 
-    for (const mod of modules) {
+  for (const mod of modules) {
+    if (!operatorRegistry.hasOperator(mod.moduleId)) {
       operatorRegistry.register(
         mod.moduleId,
         mod.createOperator({
@@ -45,6 +42,24 @@ export function ModularShellHost({
         }),
       );
     }
+  }
+}
+
+export function ModularShellHost({
+  onExitModularShell,
+  viewportOverride,
+}: ModularShellHostProps) {
+  const [, setRuntimeEpoch] = useState(0);
+
+  const runtime = useMemo(() => {
+    const eventBus = new TypedEventBus<ShellControlEventMap>();
+    const modules: readonly AnyShellModuleConfig[] = [
+      createTuiShellModuleConfig(),
+      createStreamShellModuleConfig(),
+      createMonitorShellModuleConfig(),
+    ];
+    const operatorRegistry = new OperatorRegistry();
+    registerModuleOperators(modules, operatorRegistry, eventBus, viewportOverride);
 
     const workspaceOperator = new WorkspaceOperator({
       eventBus,
@@ -63,11 +78,23 @@ export function ModularShellHost({
   }, [viewportOverride]);
 
   useEffect(() => {
+    const needsRebind = runtime.modules.some(
+      (mod) => !runtime.operatorRegistry.hasOperator(mod.moduleId),
+    );
+    if (needsRebind) {
+      registerModuleOperators(
+        runtime.modules,
+        runtime.operatorRegistry,
+        runtime.eventBus,
+        viewportOverride,
+      );
+      setRuntimeEpoch((prev) => prev + 1);
+    }
     void runtime.operatorRegistry.startAll();
     return () => {
       runtime.operatorRegistry.disposeAll('modular-shell-unmount');
     };
-  }, [runtime]);
+  }, [runtime, viewportOverride]);
 
   return (
     <UnifiedFourCornerShell
