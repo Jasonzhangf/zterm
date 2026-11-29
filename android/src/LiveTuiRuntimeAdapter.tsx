@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { TerminalView } from './components/TerminalView';
 import { useSession } from './contexts/SessionContext';
 import { useHostStorage } from './hooks/useHostStorage';
 import { useRelayDeviceStream } from './hooks/useRelayDeviceStream';
-import type { BridgeSettings } from './lib/bridge-settings';
+import {
+  TERMINAL_FONT_SIZE_OPTIONS,
+  type BridgeSettings,
+} from './lib/bridge-settings';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import {
   readPersistedActiveSessionId,
@@ -17,6 +20,7 @@ import type { TuiLiveHostItem, TuiRuntimePort, TuiRuntimeSnapshot } from './modu
 export interface LiveTuiRuntimeAdapterOptions {
   readonly bridgeSettings: BridgeSettings;
   readonly setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
+  readonly latestSessionHostsRef?: MutableRefObject<Host[] | undefined>;
 }
 
 export interface LiveTuiRuntimeAdapterResult {
@@ -25,9 +29,15 @@ export interface LiveTuiRuntimeAdapterResult {
   readonly refreshControlDirectory: () => Promise<void>;
 }
 
+function resolveFontSizePx(sizeKey: BridgeSettings['terminalFontSize']): number {
+  const found = TERMINAL_FONT_SIZE_OPTIONS.find((opt) => opt.id === sizeKey);
+  return found?.pixels ?? 13;
+}
+
 export function useLiveTuiRuntimePort({
   bridgeSettings,
   setBridgeSettings,
+  latestSessionHostsRef,
 }: LiveTuiRuntimeAdapterOptions): LiveTuiRuntimeAdapterResult {
   const sessionCtx = useSession();
   const { hosts, isLoaded: hostsLoaded, upsertHost } = useHostStorage();
@@ -51,6 +61,10 @@ export function useLiveTuiRuntimePort({
     [hosts, bridgeSettings, relayDevices],
   );
 
+  if (latestSessionHostsRef) {
+    latestSessionHostsRef.current = projectedHosts;
+  }
+
   const hostMap = useMemo(() => {
     const map = new Map<string, Host>();
     for (const host of projectedHosts) {
@@ -62,45 +76,69 @@ export function useLiveTuiRuntimePort({
   const hostMapRef = useRef(hostMap);
   hostMapRef.current = hostMap;
 
-  // Auto-restore persisted open tabs once hosts are loaded (matching v1 startup behavior)
+  // 1. Always bind activeSessionId into SessionContext.setLiveSessionIds so daemon buffer-sync streams body frames
   useEffect(() => {
-    if (!hostsLoaded || restoredOnceRef.current) return;
-    if (sessionCtx.state.sessions.length > 0) {
+    const activeId = sessionCtx.state.activeSessionId;
+    sessionCtx.setLiveSessionIds(activeId ? [activeId] : []);
+  }, [sessionCtx.state.activeSessionId, sessionCtx.setLiveSessionIds]);
+
+  // 2. Auto-restore persisted open tabs once hosts are loaded, and ensure active session connects (StrictMode-safe)
+  useEffect(() => {
+    if (!hostsLoaded) return;
+
+    if (!restoredOnceRef.current && sessionCtx.state.sessions.length === 0) {
       restoredOnceRef.current = true;
-      return;
-    }
-    restoredOnceRef.current = true;
+      const persistedTabs = readPersistedOpenTabs();
+      if (persistedTabs.length > 0) {
+        const persistedActiveId = readPersistedActiveSessionId();
+        let targetActiveSessionId: string | null = null;
 
-    const persistedTabs = readPersistedOpenTabs();
-    if (persistedTabs.length === 0) return;
+        for (const tab of persistedTabs) {
+          const resolvedHost = resolveHostForPersistedOpenTab({
+            tab,
+            hosts: projectedHosts,
+          });
+          if (!resolvedHost) continue;
+          const createdId = latestCtxRef.current.createSession(
+            {
+              ...resolvedHost,
+              sessionName: tab.sessionName || resolvedHost.sessionName,
+            },
+            {
+              customName: tab.customName,
+              connect: true,
+            },
+          );
+          if (tab.sessionId === persistedActiveId || targetActiveSessionId === null) {
+            targetActiveSessionId = createdId;
+          }
+        }
 
-    const persistedActiveId = readPersistedActiveSessionId();
-    let targetActiveSessionId: string | null = null;
-
-    for (const tab of persistedTabs) {
-      const resolvedHost = resolveHostForPersistedOpenTab({
-        tab,
-        hosts: projectedHosts,
-      });
-      if (!resolvedHost) continue;
-      const createdId = latestCtxRef.current.createSession(
-        {
-          ...resolvedHost,
-          sessionName: tab.sessionName || resolvedHost.sessionName,
-        },
-        {
-          customName: tab.customName,
-        },
-      );
-      if (tab.sessionId === persistedActiveId || targetActiveSessionId === null) {
-        targetActiveSessionId = createdId;
+        if (targetActiveSessionId) {
+          latestCtxRef.current.setLiveSessionIds([targetActiveSessionId]);
+          latestCtxRef.current.switchSession(targetActiveSessionId, {
+            refreshSource: 'explicit-resume',
+          });
+        }
+        return;
       }
     }
 
-    if (targetActiveSessionId) {
-      latestCtxRef.current.switchSession(targetActiveSessionId);
+    // StrictMode remount recovery: if active session was torn down during dev cleanup, resume its transport
+    const activeId = sessionCtx.state.activeSessionId;
+    if (activeId) {
+      const activeSession = sessionCtx.state.sessions.find((s) => s.id === activeId);
+      if (activeSession && activeSession.state === 'disconnected') {
+        latestCtxRef.current.setLiveSessionIds([activeId]);
+        latestCtxRef.current.reconnectSession(activeId);
+      }
     }
-  }, [hostsLoaded, projectedHosts, bridgeSettings, relayDevices, sessionCtx.state.sessions.length]);
+  }, [
+    hostsLoaded,
+    projectedHosts,
+    sessionCtx.state.sessions,
+    sessionCtx.state.activeSessionId,
+  ]);
 
   const mergedHostItems = useMemo<readonly TuiLiveHostItem[]>(() => {
     return Object.freeze(
@@ -177,8 +215,9 @@ export function useLiveTuiRuntimePort({
       connectHost: (hostId) => {
         const host = hostMapRef.current.get(hostId);
         if (!host) return;
-        const createdId = latestCtxRef.current.createSession(host);
-        latestCtxRef.current.switchSession(createdId);
+        const createdId = latestCtxRef.current.createSession(host, { connect: true });
+        latestCtxRef.current.setLiveSessionIds([createdId]);
+        latestCtxRef.current.switchSession(createdId, { refreshSource: 'explicit-resume' });
       },
       quickConnect: (input) => {
         const cleanHost = input.host.trim();
@@ -198,16 +237,19 @@ export function useLiveTuiRuntimePort({
           pinned: false,
         };
         latestUpsertHostRef.current(hostObj);
-        const createdId = latestCtxRef.current.createSession(hostObj);
-        latestCtxRef.current.switchSession(createdId);
+        const createdId = latestCtxRef.current.createSession(hostObj, { connect: true });
+        latestCtxRef.current.setLiveSessionIds([createdId]);
+        latestCtxRef.current.switchSession(createdId, { refreshSource: 'explicit-resume' });
       },
       selectSession: (sessionId) => {
+        latestCtxRef.current.setLiveSessionIds([sessionId]);
         latestCtxRef.current.switchSession(sessionId, { refreshSource: 'explicit-resume' });
       },
       closeSession: (sessionId) => {
         latestCtxRef.current.closeSession(sessionId);
       },
       reconnectSession: (sessionId) => {
+        latestCtxRef.current.setLiveSessionIds([sessionId]);
         latestCtxRef.current.reconnectSession(sessionId);
       },
       sendInput: (sessionId, sequence) => {
@@ -216,26 +258,87 @@ export function useLiveTuiRuntimePort({
       renderStage: ({ sessionId, focused, showLineNumbers, copyMode }) => {
         const ctx = latestCtxRef.current;
         const settings = latestBridgeSettingsRef.current;
+        const activeSession = ctx.state.sessions.find((s) => s.id === sessionId);
+        const fontSize = resolveFontSizePx(settings.terminalFontSize);
+        const showStatusBanner = Boolean(activeSession && activeSession.state !== 'connected');
+
         return (
           <div
             data-testid="live-tui-terminal-stage"
-            style={{ width: '100%', height: '100%', position: 'relative' }}
+            style={{
+              width: '100%',
+              height: '100%',
+              position: 'relative',
+              display: 'flex',
+              flexDirection: 'column',
+              background: '#0d1117',
+            }}
           >
-            <TerminalView
-              sessionId={sessionId}
-              sessionBufferStore={ctx.getSessionRenderBufferStore()}
-              active={focused}
-              live={true}
-              themeId={settings.terminalThemeId}
-              widthMode={settings.terminalWidthMode}
-              showAbsoluteLineNumbers={showLineNumbers}
-              copyModeActive={copyMode}
-              onInput={(sid, data) => ctx.sendInput(sid, data)}
-              onResize={(sid, cols, rows) => {
-                ctx.sendTerminalResize(sid, cols, rows);
-              }}
-              onViewportChange={(sid, range) => ctx.updateSessionViewport(sid, range)}
-            />
+            <div style={{ flex: 1, minHeight: 0, width: '100%', position: 'relative' }}>
+              <TerminalView
+                sessionId={sessionId}
+                sessionBufferStore={ctx.getSessionRenderBufferStore()}
+                active={focused}
+                live={true}
+                allowDomFocus={focused}
+                fontSize={fontSize}
+                themeId={settings.terminalThemeId}
+                widthMode={settings.terminalWidthMode}
+                showAbsoluteLineNumbers={showLineNumbers}
+                copyModeActive={copyMode}
+                onInput={(sid, data) => ctx.sendInput(sid, data)}
+                onResize={(sid, cols, rows) => {
+                  ctx.sendTerminalResize(sid, cols, rows);
+                }}
+                onViewportChange={(sid, range) => ctx.updateSessionViewport(sid, range)}
+              />
+            </div>
+
+            {showStatusBanner && activeSession ? (
+              <div
+                data-testid="live-tui-connection-banner"
+                style={{
+                  position: 'absolute',
+                  top: '50%',
+                  left: '50%',
+                  transform: 'translate(-50%, -50%)',
+                  zIndex: 15,
+                  padding: '12px 16px',
+                  borderRadius: '14px',
+                  border: '1px solid var(--zshell-border)',
+                  background: 'var(--zshell-surface)',
+                  color: 'var(--zshell-text)',
+                  backdropFilter: 'blur(16px)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  gap: '8px',
+                  maxWidth: 'min(360px, 88vw)',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontSize: '13px', fontWeight: 700 }}>
+                  {activeSession.connectionName || activeSession.bridgeHost} ·{' '}
+                  {activeSession.sessionName || activeSession.title}
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--zshell-muted)' }}>
+                  状态：{activeSession.state}
+                  {activeSession.lastConnectStage ? ` (${activeSession.lastConnectStage})` : ''}
+                  {activeSession.lastError ? ` · ${activeSession.lastError}` : ''}
+                </div>
+                <button
+                  type="button"
+                  className="zshell-btn"
+                  data-active="true"
+                  onClick={() => {
+                    ctx.setLiveSessionIds([sessionId]);
+                    ctx.reconnectSession(sessionId);
+                  }}
+                >
+                  立即重连
+                </button>
+              </div>
+            ) : null}
           </div>
         );
       },

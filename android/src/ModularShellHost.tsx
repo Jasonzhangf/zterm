@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { ConnectionConfigSection } from './components/settings/ConnectionConfigSection';
 import { SessionProvider } from './contexts/SessionContext';
 import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import { useLiveTuiRuntimePort } from './LiveTuiRuntimeAdapter';
+import type { Host } from './lib/types';
 import {
   OperatorRegistry,
   resolveShellViewportProfile,
@@ -137,13 +138,16 @@ function LiveSessionModularShell({
   viewportOverride,
   bridgeSettings,
   setBridgeSettings,
+  latestSessionHostsRef,
 }: Omit<ModularShellHostProps, 'tuiRuntimePortOverride' | 'disableLiveProvider'> & {
   readonly bridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['settings'];
   readonly setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
+  readonly latestSessionHostsRef: MutableRefObject<Host[] | undefined>;
 }) {
   const { tuiRuntimePort, relayDevices } = useLiveTuiRuntimePort({
     bridgeSettings,
     setBridgeSettings,
+    latestSessionHostsRef,
   });
 
   const renderConnectionSection = useCallback(
@@ -203,6 +207,7 @@ export function ModularShellHost({
   disableLiveProvider,
 }: ModularShellHostProps) {
   const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
+  const latestSessionHostsRef = useRef<Host[] | undefined>(undefined);
 
   if (disableLiveProvider || tuiRuntimePortOverride) {
     return (
@@ -215,12 +220,16 @@ export function ModularShellHost({
   }
 
   return (
-    <SessionProvider bridgeSettings={bridgeSettings}>
+    <SessionProvider
+      bridgeSettings={bridgeSettings}
+      latestSessionHostsRef={latestSessionHostsRef}
+    >
       <LiveSessionModularShell
         onExitModularShell={onExitModularShell}
         viewportOverride={viewportOverride}
         bridgeSettings={bridgeSettings}
         setBridgeSettings={setBridgeSettings}
+        latestSessionHostsRef={latestSessionHostsRef}
       />
     </SessionProvider>
   );
