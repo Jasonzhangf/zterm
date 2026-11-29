@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
+import { TERMINAL_THEME_OPTIONS } from '@zterm/shared/terminal/theme';
 import { ConnectionConfigSection } from './components/settings/ConnectionConfigSection';
 import { SessionProvider } from './contexts/SessionContext';
+import { useAppUpdate } from './hooks/useAppUpdate';
 import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
+import { useConfigExport } from './hooks/useConfigExport';
+import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
+import { useLiveStreamRuntimePort } from './LiveStreamRuntimeAdapter';
 import { useLiveTuiRuntimePort } from './LiveTuiRuntimeAdapter';
+import {
+  TERMINAL_FONT_SIZE_OPTIONS,
+  TERMINAL_SHELL_SKIN_OPTIONS,
+  type BridgeSettings,
+} from './lib/bridge-settings';
 import type { Host } from './lib/types';
 import {
   OperatorRegistry,
@@ -15,8 +25,12 @@ import {
   type LiveTerminalConfigBinding,
   type ShellControlEventMap,
 } from './lib/shell-skeleton';
+import {
+  createLiveMonitorProbeAdapter,
+  type MonitorProbePort,
+} from './lib/monitor-probe';
 import { createMonitorShellModuleConfig } from './modules/monitor';
-import { createStreamShellModuleConfig } from './modules/stream';
+import { createStreamShellModuleConfig, type StreamRuntimePort } from './modules/stream';
 import { createTuiShellModuleConfig, type TuiRuntimePort } from './modules/tui';
 
 export interface ModularShellHostProps {
@@ -32,6 +46,8 @@ function registerModuleOperators(
   eventBus: TypedEventBus<ShellControlEventMap>,
   viewportOverride?: { readonly widthPx: number; readonly heightPx: number },
   tuiRuntimePort?: TuiRuntimePort,
+  streamRuntimePort?: StreamRuntimePort,
+  monitorProbe?: MonitorProbePort,
 ): void {
   const getViewportProfile = () =>
     resolveShellViewportProfile({
@@ -41,6 +57,11 @@ function registerModuleOperators(
         viewportOverride?.heightPx ?? (typeof window !== 'undefined' ? window.innerHeight : 844),
     });
 
+  const services: Record<string, unknown> = {};
+  if (tuiRuntimePort) services.tuiRuntime = tuiRuntimePort;
+  if (streamRuntimePort) services.streamRuntime = streamRuntimePort;
+  if (monitorProbe) services.monitorProbe = monitorProbe;
+
   for (const mod of modules) {
     if (!operatorRegistry.hasOperator(mod.moduleId)) {
       operatorRegistry.register(
@@ -48,7 +69,7 @@ function registerModuleOperators(
         mod.createOperator({
           eventBus,
           getViewportProfile,
-          services: tuiRuntimePort ? { tuiRuntime: tuiRuntimePort } : undefined,
+          services: Object.keys(services).length > 0 ? services : undefined,
         }),
       );
     }
@@ -59,6 +80,9 @@ interface ModularShellInnerProps {
   readonly onExitModularShell?: () => void;
   readonly viewportOverride?: { readonly widthPx: number; readonly heightPx: number };
   readonly tuiRuntimePort?: TuiRuntimePort;
+  readonly streamRuntimePort?: StreamRuntimePort;
+  readonly monitorProbe?: MonitorProbePort;
+  readonly onVisibleModulesChange?: (hasStream: boolean, hasTui: boolean) => void;
   readonly renderConnectionSection?: () => ReactElement;
   readonly liveTerminalConfig?: LiveTerminalConfigBinding;
 }
@@ -67,6 +91,9 @@ function ModularShellInner({
   onExitModularShell,
   viewportOverride,
   tuiRuntimePort,
+  streamRuntimePort,
+  monitorProbe,
+  onVisibleModulesChange,
   renderConnectionSection,
   liveTerminalConfig,
 }: ModularShellInnerProps) {
@@ -76,11 +103,19 @@ function ModularShellInner({
     const eventBus = new TypedEventBus<ShellControlEventMap>();
     const modules: readonly AnyShellModuleConfig[] = [
       createTuiShellModuleConfig({ runtimePort: tuiRuntimePort }),
-      createStreamShellModuleConfig(),
-      createMonitorShellModuleConfig(),
+      createStreamShellModuleConfig({ runtimePort: streamRuntimePort }),
+      createMonitorShellModuleConfig({ probe: monitorProbe }),
     ];
     const operatorRegistry = new OperatorRegistry();
-    registerModuleOperators(modules, operatorRegistry, eventBus, viewportOverride, tuiRuntimePort);
+    registerModuleOperators(
+      modules,
+      operatorRegistry,
+      eventBus,
+      viewportOverride,
+      tuiRuntimePort,
+      streamRuntimePort,
+      monitorProbe,
+    );
 
     const workspaceOperator = new WorkspaceOperator({
       eventBus,
@@ -96,7 +131,7 @@ function ModularShellInner({
       workspaceOperator,
       overlayOperator,
     };
-  }, [viewportOverride, tuiRuntimePort]);
+  }, [viewportOverride, tuiRuntimePort, streamRuntimePort]);
 
   useEffect(() => {
     const needsRebind = runtime.modules.some(
@@ -109,14 +144,24 @@ function ModularShellInner({
         runtime.eventBus,
         viewportOverride,
         tuiRuntimePort,
+        streamRuntimePort,
       );
       setRuntimeEpoch((prev) => prev + 1);
     }
     void runtime.operatorRegistry.startAll();
+    const notifyVisibleModules = () => {
+      const visibleWindows = runtime.workspaceOperator.getSnapshot().visibleWindows;
+      const hasStream = visibleWindows.some((w) => w.moduleId === 'stream');
+      const hasTui = visibleWindows.some((w) => w.moduleId === 'tui');
+      onVisibleModulesChange?.(hasStream, hasTui);
+    };
+    notifyVisibleModules();
+    const unsubLayout = runtime.workspaceOperator.subscribe(notifyVisibleModules);
     return () => {
+      unsubLayout();
       runtime.operatorRegistry.disposeAll('modular-shell-unmount');
     };
-  }, [runtime, viewportOverride, tuiRuntimePort]);
+  }, [runtime, viewportOverride, tuiRuntimePort, streamRuntimePort, onVisibleModulesChange]);
 
   return (
     <UnifiedFourCornerShell
@@ -144,11 +189,51 @@ function LiveSessionModularShell({
   readonly setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
   readonly latestSessionHostsRef: MutableRefObject<Host[] | undefined>;
 }) {
-  const { tuiRuntimePort, relayDevices } = useLiveTuiRuntimePort({
+  const { tuiRuntimePort, relayDevices, renderAccessoryOverlays } = useLiveTuiRuntimePort({
     bridgeSettings,
     setBridgeSettings,
     latestSessionHostsRef,
   });
+  const { streamRuntimePort, setHasVisibleStreamPane } = useLiveStreamRuntimePort();
+
+  const latestMonitorConfigRef = useRef({
+    bridgeSettings,
+    relayDevices,
+  });
+  latestMonitorConfigRef.current = { bridgeSettings, relayDevices };
+
+  const monitorProbe = useMemo(
+    () =>
+      createLiveMonitorProbeAdapter({
+        getConfig: () => {
+          const ms = latestMonitorConfigRef.current.bridgeSettings.monitorSettings;
+          return {
+            rccHealthUrl: ms?.rccHealthUrl,
+            routerNodes: ms?.routerNodes ?? [
+              { id: 'router-primary', name: 'OpenWrt 路由器' },
+            ],
+            vpsNodes: ms?.vpsNodes ?? [{ id: 'vps-primary', name: 'VPS 边缘节点' }],
+            enableCrossModuleAlertBadge: ms?.enableCrossModuleAlertBadge ?? true,
+            pollIntervalSec: ms?.pollIntervalSec ?? 15,
+          };
+        },
+        getRelaySnapshot: () => {
+          const { bridgeSettings: bs, relayDevices: devices } = latestMonitorConfigRef.current;
+          const online = devices.filter((d) => d.daemon.connected);
+          return {
+            relayConfigured: Boolean(bs.traversalRelay?.wsHostUrl?.trim()),
+            onlineDeviceCount: online.length,
+            totalDeviceCount: devices.length,
+            avgRttMs: 0,
+          };
+        },
+      }),
+    [],
+  );
+
+  const screenOrientationLock = useScreenOrientationLock();
+  const { exporting, importing, exportConfig, importConfig } = useConfigExport();
+  const { checking: updateChecking, updateStage, checkForUpdates } = useAppUpdate();
 
   const renderConnectionSection = useCallback(
     () => (
@@ -176,6 +261,23 @@ function LiveSessionModularShell({
     [bridgeSettings, relayDevices, setBridgeSettings],
   );
 
+  const fontSizeOptions = useMemo(
+    () => TERMINAL_FONT_SIZE_OPTIONS.map((o) => ({ id: o.id, label: o.label, pixels: o.pixels })),
+    [],
+  );
+  const themeOptions = useMemo(
+    () => TERMINAL_THEME_OPTIONS.map((t) => ({ id: t.id, label: t.name })),
+    [],
+  );
+  const shellSkinOptions = useMemo(
+    () =>
+      TERMINAL_SHELL_SKIN_OPTIONS.filter((o) => o.id !== 'blue').map((o) => ({
+        id: o.id,
+        label: o.label,
+      })),
+    [],
+  );
+
   const liveTerminalConfig = useMemo<LiveTerminalConfigBinding>(
     () => ({
       widthMode: bridgeSettings.terminalWidthMode,
@@ -185,18 +287,129 @@ function LiveSessionModularShell({
           terminalWidthMode: mode,
         }));
       },
+      fontSize: bridgeSettings.terminalFontSize,
+      fontSizeOptions,
+      onFontSizeChange: (size) => {
+        setBridgeSettings((current) => ({
+          ...current,
+          terminalFontSize: size as BridgeSettings['terminalFontSize'],
+        }));
+      },
+      themeId: bridgeSettings.terminalThemeId,
+      themeOptions,
+      onThemeIdChange: (themeId) => {
+        setBridgeSettings((current) => ({
+          ...current,
+          terminalThemeId: themeId as BridgeSettings['terminalThemeId'],
+        }));
+      },
+      shellSkin: bridgeSettings.terminalShellSkin,
+      shellSkinOptions,
+      onShellSkinChange: (skin) => {
+        setBridgeSettings((current) => ({
+          ...current,
+          terminalShellSkin: skin as BridgeSettings['terminalShellSkin'],
+        }));
+      },
+      orientationLock: Boolean(screenOrientationLock.lockedOrientation),
+      onOrientationLockChange: () => {
+        screenOrientationLock.requestOrientationSwitch();
+      },
+      onExportConfig: () => {
+        void exportConfig();
+      },
+      onImportConfig: () => {
+        void importConfig();
+      },
+      configTransferBusy: exporting || importing,
+      appUpdateStatus: updateChecking
+        ? '检查中...'
+        : updateStage && updateStage !== 'idle'
+          ? `OTA: ${updateStage}`
+          : '检查 OTA 更新',
+      onCheckAppUpdate: () => {
+        void checkForUpdates();
+      },
+      monitorRccEndpoint: bridgeSettings.monitorSettings?.rccHealthUrl ?? '',
+      monitorRouterUrl: bridgeSettings.monitorSettings?.routerNodes?.[0]?.webUiUrl ?? '',
+      monitorVpsEndpoint: bridgeSettings.monitorSettings?.vpsNodes?.[0]?.metricsUrl ?? '',
+      monitorAlertBadge: bridgeSettings.monitorSettings?.enableCrossModuleAlertBadge ?? true,
+      onMonitorConfigChange: (patch) => {
+        setBridgeSettings((current) => {
+          const prev = current.monitorSettings ?? {
+            enableCrossModuleAlertBadge: true,
+            pollIntervalSec: 15 as const,
+          };
+          return {
+            ...current,
+            monitorSettings: {
+              ...prev,
+              ...(patch.rccHealthUrl !== undefined ? { rccHealthUrl: patch.rccHealthUrl } : {}),
+              ...(patch.routerWebUiUrl !== undefined
+                ? {
+                    routerNodes: [
+                      {
+                        id: 'router-primary',
+                        name: 'OpenWrt 路由器',
+                        webUiUrl: patch.routerWebUiUrl,
+                        metricsUrl: patch.routerWebUiUrl,
+                      },
+                    ],
+                  }
+                : {}),
+              ...(patch.vpsMetricsUrl !== undefined
+                ? {
+                    vpsNodes: [
+                      {
+                        id: 'vps-primary',
+                        name: 'VPS 边缘节点',
+                        metricsUrl: patch.vpsMetricsUrl,
+                      },
+                    ],
+                  }
+                : {}),
+              ...(patch.enableCrossModuleAlertBadge !== undefined
+                ? { enableCrossModuleAlertBadge: patch.enableCrossModuleAlertBadge }
+                : {}),
+            },
+          };
+        });
+      },
     }),
-    [bridgeSettings.terminalWidthMode, setBridgeSettings],
+    [
+      bridgeSettings.terminalFontSize,
+      bridgeSettings.terminalShellSkin,
+      bridgeSettings.terminalThemeId,
+      bridgeSettings.terminalWidthMode,
+      checkForUpdates,
+      exportConfig,
+      exporting,
+      fontSizeOptions,
+      importConfig,
+      importing,
+      screenOrientationLock,
+      setBridgeSettings,
+      shellSkinOptions,
+      themeOptions,
+      updateChecking,
+      updateStage,
+    ],
   );
 
   return (
-    <ModularShellInner
-      onExitModularShell={onExitModularShell}
-      viewportOverride={viewportOverride}
-      tuiRuntimePort={tuiRuntimePort}
-      renderConnectionSection={renderConnectionSection}
-      liveTerminalConfig={liveTerminalConfig}
-    />
+    <>
+      <ModularShellInner
+        onExitModularShell={onExitModularShell}
+        viewportOverride={viewportOverride}
+        tuiRuntimePort={tuiRuntimePort}
+        streamRuntimePort={streamRuntimePort}
+        monitorProbe={monitorProbe}
+        onVisibleModulesChange={setHasVisibleStreamPane}
+        renderConnectionSection={renderConnectionSection}
+        liveTerminalConfig={liveTerminalConfig}
+      />
+      {renderAccessoryOverlays()}
+    </>
   );
 }
 

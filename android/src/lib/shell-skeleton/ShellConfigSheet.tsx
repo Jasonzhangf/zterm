@@ -52,6 +52,32 @@ const SECTIONS: readonly { id: ConfigSectionId; label: string; hint: string }[] 
 export interface LiveTerminalConfigBinding {
   readonly widthMode: 'adaptive-phone' | 'mirror-fixed';
   readonly onWidthModeChange: (mode: 'adaptive-phone' | 'mirror-fixed') => void;
+  readonly fontSize?: string;
+  readonly fontSizeOptions?: readonly { readonly id: string; readonly label: string; readonly pixels: number }[];
+  readonly onFontSizeChange?: (size: string) => void;
+  readonly themeId?: string;
+  readonly themeOptions?: readonly { readonly id: string; readonly label: string }[];
+  readonly onThemeIdChange?: (themeId: string) => void;
+  readonly shellSkin?: string;
+  readonly shellSkinOptions?: readonly { readonly id: string; readonly label: string }[];
+  readonly onShellSkinChange?: (skin: string) => void;
+  readonly orientationLock?: boolean;
+  readonly onOrientationLockChange?: (locked: boolean) => void;
+  readonly onExportConfig?: () => void;
+  readonly onImportConfig?: () => void;
+  readonly configTransferBusy?: boolean;
+  readonly appUpdateStatus?: string;
+  readonly onCheckAppUpdate?: () => void;
+  readonly monitorRccEndpoint?: string;
+  readonly monitorRouterUrl?: string;
+  readonly monitorVpsEndpoint?: string;
+  readonly monitorAlertBadge?: boolean;
+  readonly onMonitorConfigChange?: (patch: {
+    rccHealthUrl?: string;
+    routerWebUiUrl?: string;
+    vpsMetricsUrl?: string;
+    enableCrossModuleAlertBadge?: boolean;
+  }) => void;
 }
 
 export interface ShellConfigSheetProps {
@@ -197,44 +223,105 @@ export function ShellConfigSheet({
               </div>
 
               <div className="zshell-config-card">
-                <div className="zshell-section-label">终端字号 ({config.terminalFontSize}px)</div>
+                <div className="zshell-section-label">
+                  终端字号 (
+                  {liveTerminalConfig?.fontSizeOptions
+                    ? liveTerminalConfig.fontSizeOptions.find((o) => o.id === liveTerminalConfig.fontSize)?.label ??
+                      liveTerminalConfig.fontSize
+                    : `${config.terminalFontSize}px`}
+                  )
+                </div>
                 <div className="zshell-chip-grid">
-                  {[11, 12, 13, 14, 16, 18].map((sz) => (
-                    <button
-                      key={sz}
-                      type="button"
-                      className="zshell-btn"
-                      data-active={config.terminalFontSize === sz ? 'true' : 'false'}
-                      onClick={() => update('terminalFontSize', sz)}
-                    >
-                      {sz}px
-                    </button>
-                  ))}
+                  {liveTerminalConfig?.fontSizeOptions
+                    ? liveTerminalConfig.fontSizeOptions.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className="zshell-btn"
+                          data-testid={`config-font-size-${opt.id}`}
+                          data-active={liveTerminalConfig.fontSize === opt.id ? 'true' : 'false'}
+                          onClick={() => {
+                            liveTerminalConfig.onFontSizeChange?.(opt.id);
+                            setSavedNotice('已实时生效');
+                          }}
+                        >
+                          {opt.label} ({opt.pixels}px)
+                        </button>
+                      ))
+                    : [11, 12, 13, 14, 16, 18].map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          className="zshell-btn"
+                          data-active={config.terminalFontSize === sz ? 'true' : 'false'}
+                          onClick={() => update('terminalFontSize', sz)}
+                        >
+                          {sz}px
+                        </button>
+                      ))}
                 </div>
               </div>
 
               <div className="zshell-config-card">
                 <div className="zshell-section-label">终端配色皮肤</div>
                 <div className="zshell-chip-grid">
-                  {(
-                    [
-                      { id: 'classic-dark', label: 'Classic Dark' },
-                      { id: 'pencil-light', label: 'Pencil Light' },
-                      { id: 'cobalt2', label: 'Cobalt2' },
-                    ] as const
-                  ).map((skin) => (
-                    <button
-                      key={skin.id}
-                      type="button"
-                      className="zshell-btn"
-                      data-active={config.terminalSkin === skin.id ? 'true' : 'false'}
-                      onClick={() => update('terminalSkin', skin.id)}
-                    >
-                      {skin.label}
-                    </button>
-                  ))}
+                  {liveTerminalConfig?.themeOptions
+                    ? liveTerminalConfig.themeOptions.map((theme) => (
+                        <button
+                          key={theme.id}
+                          type="button"
+                          className="zshell-btn"
+                          data-testid={`config-theme-${theme.id}`}
+                          data-active={liveTerminalConfig.themeId === theme.id ? 'true' : 'false'}
+                          onClick={() => {
+                            liveTerminalConfig.onThemeIdChange?.(theme.id);
+                            setSavedNotice('已实时生效');
+                          }}
+                        >
+                          {theme.label}
+                        </button>
+                      ))
+                    : (
+                        [
+                          { id: 'classic-dark', label: 'Classic Dark' },
+                          { id: 'pencil-light', label: 'Pencil Light' },
+                          { id: 'cobalt2', label: 'Cobalt2' },
+                        ] as const
+                      ).map((skin) => (
+                        <button
+                          key={skin.id}
+                          type="button"
+                          className="zshell-btn"
+                          data-active={config.terminalSkin === skin.id ? 'true' : 'false'}
+                          onClick={() => update('terminalSkin', skin.id)}
+                        >
+                          {skin.label}
+                        </button>
+                      ))}
                 </div>
               </div>
+
+              {liveTerminalConfig?.shellSkinOptions ? (
+                <div className="zshell-config-card">
+                  <div className="zshell-section-label">终端外壳皮肤</div>
+                  <div className="zshell-chip-grid">
+                    {liveTerminalConfig.shellSkinOptions.map((skin) => (
+                      <button
+                        key={skin.id}
+                        type="button"
+                        className="zshell-btn"
+                        data-active={liveTerminalConfig.shellSkin === skin.id ? 'true' : 'false'}
+                        onClick={() => {
+                          liveTerminalConfig.onShellSkinChange?.(skin.id);
+                          setSavedNotice('已实时生效');
+                        }}
+                      >
+                        {skin.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </>
           ) : null}
 
@@ -294,8 +381,13 @@ export function ShellConfigSheet({
                 <input
                   type="text"
                   className="zshell-input"
-                  value={config.monitorRccEndpoint}
-                  onChange={(e) => update('monitorRccEndpoint', e.target.value)}
+                  data-testid="config-monitor-rcc-url"
+                  placeholder="https://relay.example.com/health"
+                  value={liveTerminalConfig?.monitorRccEndpoint ?? config.monitorRccEndpoint}
+                  onChange={(e) => {
+                    update('monitorRccEndpoint', e.target.value);
+                    liveTerminalConfig?.onMonitorConfigChange?.({ rccHealthUrl: e.target.value });
+                  }}
                 />
               </div>
               <div className="zshell-config-card">
@@ -303,8 +395,13 @@ export function ShellConfigSheet({
                 <input
                   type="text"
                   className="zshell-input"
-                  value={config.monitorRouterUrl}
-                  onChange={(e) => update('monitorRouterUrl', e.target.value)}
+                  data-testid="config-monitor-router-url"
+                  placeholder="http://192.168.1.1"
+                  value={liveTerminalConfig?.monitorRouterUrl ?? config.monitorRouterUrl}
+                  onChange={(e) => {
+                    update('monitorRouterUrl', e.target.value);
+                    liveTerminalConfig?.onMonitorConfigChange?.({ routerWebUiUrl: e.target.value });
+                  }}
                 />
               </div>
               <div className="zshell-config-card">
@@ -312,8 +409,13 @@ export function ShellConfigSheet({
                 <input
                   type="text"
                   className="zshell-input"
-                  value={config.monitorVpsEndpoint}
-                  onChange={(e) => update('monitorVpsEndpoint', e.target.value)}
+                  data-testid="config-monitor-vps-url"
+                  placeholder="https://vps.example.com/health"
+                  value={liveTerminalConfig?.monitorVpsEndpoint ?? config.monitorVpsEndpoint}
+                  onChange={(e) => {
+                    update('monitorVpsEndpoint', e.target.value);
+                    liveTerminalConfig?.onMonitorConfigChange?.({ vpsMetricsUrl: e.target.value });
+                  }}
                 />
               </div>
               <div className="zshell-config-card">
@@ -322,10 +424,24 @@ export function ShellConfigSheet({
                   <button
                     type="button"
                     className="zshell-btn"
-                    data-active={config.monitorAlertBadge ? 'true' : 'false'}
-                    onClick={() => update('monitorAlertBadge', !config.monitorAlertBadge)}
+                    data-active={
+                      (liveTerminalConfig?.monitorAlertBadge ?? config.monitorAlertBadge)
+                        ? 'true'
+                        : 'false'
+                    }
+                    onClick={() => {
+                      const next = !(
+                        liveTerminalConfig?.monitorAlertBadge ?? config.monitorAlertBadge
+                      );
+                      update('monitorAlertBadge', next);
+                      liveTerminalConfig?.onMonitorConfigChange?.({
+                        enableCrossModuleAlertBadge: next,
+                      });
+                    }}
                   >
-                    {config.monitorAlertBadge ? '已开启' : '已关闭'}
+                    {(liveTerminalConfig?.monitorAlertBadge ?? config.monitorAlertBadge)
+                      ? '已开启'
+                      : '已关闭'}
                   </button>
                 </div>
               </div>
@@ -362,13 +478,56 @@ export function ShellConfigSheet({
                   <button
                     type="button"
                     className="zshell-btn"
-                    data-active={config.orientationLock ? 'true' : 'false'}
-                    onClick={() => update('orientationLock', !config.orientationLock)}
+                    data-active={
+                      (liveTerminalConfig?.orientationLock ?? config.orientationLock) ? 'true' : 'false'
+                    }
+                    onClick={() => {
+                      const next = !(liveTerminalConfig?.orientationLock ?? config.orientationLock);
+                      update('orientationLock', next);
+                      liveTerminalConfig?.onOrientationLockChange?.(next);
+                    }}
                   >
-                    {config.orientationLock ? '已锁定' : '跟随系统'}
+                    {(liveTerminalConfig?.orientationLock ?? config.orientationLock) ? '已锁定' : '跟随系统'}
                   </button>
                 </div>
               </div>
+
+              {liveTerminalConfig?.onExportConfig || liveTerminalConfig?.onImportConfig ? (
+                <div className="zshell-config-card">
+                  <div className="zshell-section-label">配置导入导出 & OTA 更新</div>
+                  <div className="zshell-chip-grid">
+                    {liveTerminalConfig.onExportConfig ? (
+                      <button
+                        type="button"
+                        className="zshell-btn"
+                        disabled={liveTerminalConfig.configTransferBusy}
+                        onClick={liveTerminalConfig.onExportConfig}
+                      >
+                        导出配置
+                      </button>
+                    ) : null}
+                    {liveTerminalConfig.onImportConfig ? (
+                      <button
+                        type="button"
+                        className="zshell-btn"
+                        disabled={liveTerminalConfig.configTransferBusy}
+                        onClick={liveTerminalConfig.onImportConfig}
+                      >
+                        导入配置
+                      </button>
+                    ) : null}
+                    {liveTerminalConfig.onCheckAppUpdate ? (
+                      <button
+                        type="button"
+                        className="zshell-btn"
+                        onClick={liveTerminalConfig.onCheckAppUpdate}
+                      >
+                        {liveTerminalConfig.appUpdateStatus || '检查 OTA 更新'}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
 
               <div className="zshell-config-card">
                 <div className="zshell-config-row">

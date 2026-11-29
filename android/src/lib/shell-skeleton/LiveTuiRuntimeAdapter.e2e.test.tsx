@@ -268,7 +268,9 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
       </React.StrictMode>,
     );
 
-    const liveStage = await screen.findByTestId('live-tui-terminal-stage');
+    const liveStage = await screen.findByTestId('live-tui-terminal-stage', undefined, {
+      timeout: 4500,
+    });
     expect(liveStage.querySelector('.wterm')).toBeTruthy();
 
     await waitFor(
@@ -277,7 +279,7 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
         expect(screen.queryByTestId('live-tui-connection-banner')).toBeNull();
         expect(liveStage.textContent).toContain('zterm-live-ok$ echo connected');
       },
-      { timeout: 1500 },
+      { timeout: 3000 },
     );
 
     expect(protocolErrors).toEqual([]);

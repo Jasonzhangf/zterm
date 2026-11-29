@@ -5159,6 +5159,11 @@
       "from_module": "client.app_shell",
       "to_module": "client.dom_renderer",
       "status": "active"
+    },
+    {
+      "from_module": "client.app_shell",
+      "to_module": "client.monitor_probe",
+      "status": "active"
     }
   ]
 }

@@ -1394,6 +1394,7 @@
         "src/main.tsx",
         "src/ModularShellHost.tsx",
         "src/LiveTuiRuntimeAdapter.tsx",
+        "src/LiveStreamRuntimeAdapter.tsx",
         "src/pages/"
       ]
     },

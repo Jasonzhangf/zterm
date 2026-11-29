@@ -32,22 +32,40 @@ export interface TuiRuntimeSnapshot {
   readonly connectionState: 'disconnected' | 'connecting' | 'connected';
 }
 
+export type TuiToolActionId =
+  | 'scroll-up'
+  | 'scroll-down'
+  | 'file-transfer'
+  | 'image-paste'
+  | 'buffer-sync'
+  | 'remote-screenshot'
+  | 'schedule'
+  | 'shortcut-editor';
+
 export interface TuiStageRenderInput {
+  readonly windowId?: string;
   readonly sessionId: string;
   readonly focused: boolean;
   readonly showLineNumbers: boolean;
   readonly copyMode: boolean;
+  readonly showDebugStatus?: boolean;
 }
 
 export interface TuiRuntimePort {
   getSnapshot(): TuiRuntimeSnapshot;
   subscribe(listener: () => void): () => void;
   connectHost(hostId: string): void;
+  openSessionPicker?(hostId?: string): void;
   quickConnect?(input: TuiQuickConnectInput): void;
-  selectSession(sessionId: string): void;
+  selectSession(sessionId: string, windowId?: string): void;
   closeSession(sessionId: string): void;
   reconnectSession(sessionId: string): void;
   sendInput(sessionId: string, sequence: string): void;
+  getDraft?(sessionId: string): string;
+  setDraft?(sessionId: string, draft: string): void;
+  executeTool?(sessionId: string, toolId: TuiToolActionId): void;
+  setImeVisible?(sessionId: string, visible: boolean): void;
+  setVisibleLiveSessionIds?(sessionIds: readonly string[]): void;
   readonly renderStage?: (input: TuiStageRenderInput) => ReactElement | null;
 }
 

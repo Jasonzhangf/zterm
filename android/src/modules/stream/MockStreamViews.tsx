@@ -10,9 +10,19 @@ import type {
 } from './manifest';
 
 export function MockStreamStage({
+  focused,
   projection,
   dispatchIntent,
 }: StageComponentProps<StreamShellProjection, StreamModuleIntent>) {
+  if (projection.connectionReady && projection.targetWindowId && projection.renderLiveStage) {
+    return projection.renderLiveStage({
+      windowId: projection.windowId,
+      focused,
+      touchMode: projection.touchMode,
+      zoomScale: projection.zoomScale,
+    });
+  }
+
   return (
     <div
       data-testid="mock-stream-stage"
@@ -116,6 +126,17 @@ export function MockStreamCornerPanel({
             <div className="zshell-overlay-title">远端窗口与画质</div>
             <div className="zshell-overlay-sub">选择窗口后自动收起抽屉</div>
           </div>
+          {projection.connectionReady ? (
+            <button
+              type="button"
+              className="zshell-btn"
+              data-testid="stream-refresh-targets-btn"
+              style={{ minHeight: '28px', padding: '2px 10px', fontSize: '11.5px' }}
+              onClick={() => dispatchIntent({ type: 'refresh-targets' })}
+            >
+              刷新
+            </button>
+          ) : null}
         </div>
 
         <div>

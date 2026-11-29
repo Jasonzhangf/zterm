@@ -186,18 +186,19 @@ if (typeof window !== 'undefined') {
 const SHELL_MODE_STORAGE_KEY = 'zterm.v1.shell_mode';
 
 function resolveInitialShellMode(): 'legacy' | 'modular' {
-  if (typeof window === 'undefined') return 'legacy';
+  if (typeof window === 'undefined') return 'modular';
   try {
     const params = new URLSearchParams(window.location.search);
     const queryMode = params.get('shell');
-    if (queryMode === 'modular') return 'modular';
     if (queryMode === 'legacy') return 'legacy';
+    if (queryMode === 'modular') return 'modular';
     const stored = window.localStorage.getItem(SHELL_MODE_STORAGE_KEY);
+    if (stored === 'legacy') return 'legacy';
     if (stored === 'modular') return 'modular';
   } catch {
     // ignore storage/url errors
   }
-  return 'legacy';
+  return 'modular';
 }
 
 function ShellModeBootstrap() {
@@ -225,7 +226,7 @@ function ShellModeBootstrap() {
         data-testid="enter-modular-shell-btn"
         onClick={() => switchShellMode('modular')}
       >
-        体验新架构 M1
+        返回新版壳
       </button>
     </>
   );

@@ -65,6 +65,13 @@ export interface MonitorPingDiagnosticResult {
   readonly checkedAtMs: number;
 }
 
+export interface MonitorWebUiTarget {
+  readonly id: string;
+  readonly name: string;
+  readonly category: Exclude<MonitorNodeCategory, 'all'>;
+  readonly webUiUrl: string;
+}
+
 export interface InfraHealthSnapshot {
   readonly capturedAtMs: number;
   readonly overallHealth: MonitorHealthLevel;
@@ -72,6 +79,7 @@ export interface InfraHealthSnapshot {
   readonly routers: readonly RouterNodeHealth[];
   readonly vpsNodes: readonly VpsNodeHealth[];
   readonly alerts: readonly MonitorAlertEvent[];
+  readonly webUiTargets?: readonly MonitorWebUiTarget[];
 }
 
 export type MonitorFaultScenario =

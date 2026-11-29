@@ -7,10 +7,13 @@ import {
   type StageComponentType,
 } from '../../lib/shell-skeleton';
 import { MockStreamCornerPanel, MockStreamStage } from './MockStreamViews';
+import type {
+  StreamQualityPreset,
+  StreamRuntimePort,
+  StreamTouchRoutingMode,
+} from './stream-runtime-port';
 
-export type StreamQualityPreset = 'smooth' | 'balanced' | 'quality';
-
-export type StreamTouchRoutingMode = 'direct-1x' | 'local-pan-zoom';
+export type { StreamQualityPreset, StreamTouchRoutingMode };
 
 export interface StreamMockTargetDescriptor {
   readonly targetWindowId: string;
@@ -29,11 +32,15 @@ export interface StreamWindowState {
   readonly zoomScale: 1 | 1.25 | 1.5;
   readonly lastInputSummary: string;
   readonly availableTargets: readonly StreamMockTargetDescriptor[];
+  readonly runtimeMode: 'live' | 'mock';
+  readonly connectionReady: boolean;
+  readonly renderLiveStage?: StreamRuntimePort['renderStage'];
 }
 
 export type StreamModuleIntent =
   | { readonly type: 'attach-target'; readonly targetWindowId: string; readonly targetTitle: string }
   | { readonly type: 'detach-target' }
+  | { readonly type: 'refresh-targets' }
   | { readonly type: 'set-quality'; readonly preset: StreamQualityPreset }
   | { readonly type: 'set-touch-mode'; readonly mode: StreamTouchRoutingMode }
   | { readonly type: 'set-remote-keyboard'; readonly active: boolean }
@@ -53,6 +60,9 @@ export interface StreamShellProjection {
   readonly zoomScale: 1 | 1.25 | 1.5;
   readonly lastInputSummary: string;
   readonly availableTargets: readonly StreamMockTargetDescriptor[];
+  readonly runtimeMode: 'live' | 'mock';
+  readonly connectionReady: boolean;
+  readonly renderLiveStage?: StreamRuntimePort['renderStage'];
 }
 
 const DEFAULT_STREAM_TARGETS: readonly StreamMockTargetDescriptor[] = Object.freeze([
@@ -66,52 +76,142 @@ export class StreamContractOperator extends BaseModuleOperator<
   StreamModuleIntent,
   StreamShellProjection
 > {
-  constructor(context: OperatorRuntimeContext) {
+  private readonly runtimePort: StreamRuntimePort | null;
+  private unsubscribePort: (() => void) | null = null;
+  private unsubscribeLayout: (() => void) | null = null;
+
+  constructor(context: OperatorRuntimeContext, runtimePort?: StreamRuntimePort) {
+    const resolvedPort =
+      runtimePort ?? (context.services?.streamRuntime as StreamRuntimePort | undefined) ?? null;
+
     super({
       operatorId: 'operator.stream',
       moduleId: 'stream',
       eventBus: context.eventBus,
-      createInitialWindowState: () => ({
-        targetWindowId: 'win-vscode',
-        targetTitle: 'VS Code — zterm',
-        streamStatus: 'streaming',
-        qualityPreset: 'smooth',
-        touchMode: 'direct-1x',
-        remoteKeyboardActive: false,
-        fps: 60,
-        zoomScale: 1,
-        lastInputSummary: 'ready (WebRTC mock loopback)',
-        availableTargets: DEFAULT_STREAM_TARGETS,
-      }),
-      projectWindowState: (windowId, state) => ({
-        windowId,
-        targetWindowId: state.targetWindowId,
-        targetTitle: state.targetTitle,
-        streamStatus: state.streamStatus,
-        qualityPreset: state.qualityPreset,
-        touchMode: state.touchMode,
-        remoteKeyboardActive: state.remoteKeyboardActive,
-        fps: state.fps,
-        zoomScale: state.zoomScale,
-        lastInputSummary: state.lastInputSummary,
-        availableTargets: state.availableTargets,
-      }),
+      createInitialWindowState: () => {
+        const snap = resolvedPort?.getSnapshot();
+        const isLive = Boolean(snap && snap.mode === 'live' && snap.connectionReady);
+        return {
+          targetWindowId: isLive ? null : 'win-vscode',
+          targetTitle: isLive ? null : 'VS Code — zterm',
+          streamStatus: isLive ? 'idle' : 'streaming',
+          qualityPreset: 'smooth',
+          touchMode: 'direct-1x',
+          remoteKeyboardActive: false,
+          fps: isLive ? 0 : 60,
+          zoomScale: 1,
+          lastInputSummary: isLive ? 'ready (live WebRTC)' : 'ready (WebRTC mock loopback)',
+          availableTargets:
+            snap && snap.availableTargets.length > 0
+              ? snap.availableTargets
+              : DEFAULT_STREAM_TARGETS,
+          runtimeMode: snap?.mode ?? 'mock',
+          connectionReady: snap?.connectionReady ?? false,
+        };
+      },
+      projectWindowState: (windowId, state) => {
+        const snap = resolvedPort?.getSnapshot();
+        return {
+          windowId,
+          targetWindowId: state.targetWindowId,
+          targetTitle: state.targetTitle,
+          streamStatus: state.streamStatus,
+          qualityPreset: state.qualityPreset,
+          touchMode: state.touchMode,
+          remoteKeyboardActive: state.remoteKeyboardActive,
+          fps: state.fps,
+          zoomScale: state.zoomScale,
+          lastInputSummary: state.lastInputSummary,
+          availableTargets: state.availableTargets,
+          runtimeMode: snap?.mode ?? 'mock',
+          connectionReady: snap?.connectionReady ?? false,
+          renderLiveStage: resolvedPort?.renderStage,
+        };
+      },
     });
+
+    this.runtimePort = resolvedPort;
+  }
+
+  protected onStart(): void {
+    if (!this.runtimePort) return;
+    this.syncFromRuntimePort();
+    this.unsubscribePort = this.runtimePort.subscribe(() => {
+      this.syncFromRuntimePort();
+    });
+    this.unsubscribeLayout =
+      this.eventBus?.subscribeAll((event) => {
+        if (event.topic === 'shell/grid-layout-changed') {
+          this.syncFromRuntimePort();
+        }
+      }) ?? null;
+  }
+
+  protected onDispose(): void {
+    if (this.unsubscribePort) {
+      this.unsubscribePort();
+      this.unsubscribePort = null;
+    }
+    if (this.unsubscribeLayout) {
+      this.unsubscribeLayout();
+      this.unsubscribeLayout = null;
+    }
+  }
+
+  private syncFromRuntimePort(): void {
+    if (!this.runtimePort) return;
+    const snap = this.runtimePort.getSnapshot();
+    const targetWindows = this.listWindowIds();
+    const windowIds = targetWindows.length > 0 ? targetWindows : ['win-1'];
+    for (const windowId of windowIds) {
+      const active = snap.activeStreamByWindow[windowId];
+      this.updateWindowState(windowId, (prev) => ({
+        ...prev,
+        availableTargets:
+          snap.mode === 'live' && snap.connectionReady
+            ? snap.availableTargets
+            : snap.availableTargets.length > 0
+              ? snap.availableTargets
+              : prev.availableTargets,
+        targetWindowId: active ? active.targetWindowId : snap.connectionReady ? null : prev.targetWindowId,
+        targetTitle: active ? active.targetTitle : snap.connectionReady ? null : prev.targetTitle,
+        streamStatus: active ? active.status : snap.connectionReady ? 'idle' : prev.streamStatus,
+        fps: active ? active.fps : snap.connectionReady ? 0 : prev.fps,
+      }));
+    }
   }
 
   protected onIntent(windowId: string, intent: StreamModuleIntent): void {
+    const current = this.getState(windowId);
+    const liveReady = Boolean(this.runtimePort && this.runtimePort.getSnapshot().connectionReady);
+
     switch (intent.type) {
+      case 'refresh-targets':
+        if (this.runtimePort) {
+          void this.runtimePort.refreshTargets();
+        }
+        break;
       case 'attach-target':
+        if (liveReady && this.runtimePort) {
+          void this.runtimePort.startWindowStream(
+            windowId,
+            intent.targetWindowId,
+            current.qualityPreset,
+          );
+        }
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
           targetWindowId: intent.targetWindowId,
           targetTitle: intent.targetTitle,
-          streamStatus: 'streaming',
+          streamStatus: liveReady ? 'negotiating' : 'streaming',
           fps: prev.qualityPreset === 'quality' ? 45 : 60,
           lastInputSummary: `attached ${intent.targetTitle}`,
         }));
         break;
       case 'detach-target':
+        if (this.runtimePort) {
+          void this.runtimePort.stopWindowStream(windowId);
+        }
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
           targetWindowId: null,
@@ -122,6 +222,9 @@ export class StreamContractOperator extends BaseModuleOperator<
         }));
         break;
       case 'set-quality':
+        if (liveReady && this.runtimePort) {
+          void this.runtimePort.setStreamQuality(windowId, intent.preset);
+        }
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
           qualityPreset: intent.preset,
@@ -150,12 +253,22 @@ export class StreamContractOperator extends BaseModuleOperator<
         }));
         break;
       case 'simulate-touch':
+        if (liveReady && this.runtimePort) {
+          this.runtimePort.sendTouchEvent(windowId, {
+            kind: 'tap',
+            normalizedX: Math.max(0, Math.min(1, intent.xPct / 100)),
+            normalizedY: Math.max(0, Math.min(1, intent.yPct / 100)),
+          });
+        }
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
           lastInputSummary: `touch (${intent.xPct}%, ${intent.yPct}%) [${prev.touchMode}]`,
         }));
         break;
       case 'send-remote-text':
+        if (liveReady && this.runtimePort) {
+          this.runtimePort.sendKeyInput(windowId, intent.text);
+        }
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
           remoteKeyboardActive: true,
@@ -167,6 +280,7 @@ export class StreamContractOperator extends BaseModuleOperator<
 }
 
 export interface CreateStreamModuleConfigOverrides {
+  readonly runtimePort?: StreamRuntimePort;
   readonly StageComponent?: StageComponentType<StreamShellProjection, StreamModuleIntent>;
   readonly CornerPanelComponent?: CornerPanelComponentType<StreamShellProjection, StreamModuleIntent>;
 }
@@ -229,7 +343,7 @@ export function createStreamShellModuleConfig(
         }),
       },
     },
-    createOperator: (context) => new StreamContractOperator(context),
+    createOperator: (context) => new StreamContractOperator(context, overrides.runtimePort),
     StageComponent: overrides.StageComponent ?? MockStreamStage,
     CornerPanelComponent: overrides.CornerPanelComponent ?? MockStreamCornerPanel,
   });

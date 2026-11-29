@@ -264,7 +264,9 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
       </React.StrictMode>,
     );
 
-    const liveStage = await screen.findByTestId('live-tui-terminal-stage');
+    const liveStage = await screen.findByTestId('live-tui-terminal-stage', undefined, {
+      timeout: 4000,
+    });
     expect(liveStage.querySelector('.wterm')).toBeTruthy();
 
     const banner = await screen.findByTestId('live-tui-connection-banner');

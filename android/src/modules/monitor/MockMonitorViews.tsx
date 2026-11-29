@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { MonitorNodeCategory } from '../../lib/monitor-probe';
 import type {
   CornerPanelComponentProps,
@@ -20,12 +21,16 @@ export function MockMonitorStage({
   projection,
   dispatchIntent,
 }: StageComponentProps<MonitorShellProjection, MonitorModuleIntent>) {
+  const [selectedWebUiId, setSelectedWebUiId] = useState<string | null>(null);
   const { snapshot, categoryFilter, viewMode, lastDiagnostic } = projection;
   const showRcc = categoryFilter === 'all' || categoryFilter === 'rcc';
   const showRouter = categoryFilter === 'all' || categoryFilter === 'router';
   const showVps = categoryFilter === 'all' || categoryFilter === 'vps';
 
   if (viewMode === 'webui-embed') {
+    const targets = snapshot.webUiTargets ?? [];
+    const activeTarget = targets.find((t) => t.id === selectedWebUiId) ?? targets[0] ?? null;
+
     return (
       <div
         data-testid="mock-monitor-stage"
@@ -34,38 +39,103 @@ export function MockMonitorStage({
           height: '100%',
           padding: '62px 16px 64px',
           boxSizing: 'border-box',
-          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '10px',
           background: '#0d121a',
           color: '#e6eefc',
         }}
       >
         <div
           style={{
-            maxWidth: '860px',
-            margin: '0 auto',
-            borderRadius: '14px',
-            border: '1px solid rgba(255,255,255,0.12)',
-            background: 'rgba(20, 26, 36, 0.92)',
-            padding: '16px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '8px',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
-            <strong>节点原生 WebUI 承载视图（Mock 占位）</strong>
-            <span style={{ fontSize: '12px', color: healthColor(snapshot.overallHealth) }}>
-              整体健康：{snapshot.overallHealth.toUpperCase()}
-            </span>
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <strong style={{ fontSize: '14px' }}>受控 WebUI 视图</strong>
+            {targets.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className="zshell-btn"
+                data-active={activeTarget?.id === t.id ? 'true' : 'false'}
+                style={{ minHeight: '28px', padding: '2px 10px', fontSize: '12px' }}
+                onClick={() => setSelectedWebUiId(t.id)}
+              >
+                {t.name}
+              </button>
+            ))}
           </div>
-          <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#98a2b3', lineHeight: 1.6 }}>
-            M4 实装阶段将在此处安全承载 RCC / OpenWrt / VPS 健康监控 WebUI，与 TUI、串流模块完全隔离。
-          </p>
-          <button
-            type="button"
-            className="zshell-btn"
-            onClick={() => dispatchIntent({ type: 'set-view-mode', viewMode: 'cards-overview' })}
-          >
-            切回聚合健康总览卡片
-          </button>
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+            {activeTarget ? (
+              <a
+                href={activeTarget.webUiUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="zshell-btn"
+                style={{ minHeight: '28px', padding: '2px 10px', fontSize: '12px', textDecoration: 'none' }}
+              >
+                新标签页打开 ↗
+              </a>
+            ) : null}
+            <button
+              type="button"
+              className="zshell-btn"
+              style={{ minHeight: '28px', padding: '2px 10px', fontSize: '12px' }}
+              onClick={() => dispatchIntent({ type: 'set-view-mode', viewMode: 'cards-overview' })}
+            >
+              返回指标卡片
+            </button>
+          </div>
         </div>
+
+        {activeTarget ? (
+          <iframe
+            data-testid="monitor-webui-iframe"
+            title={`WebUI - ${activeTarget.name}`}
+            src={activeTarget.webUiUrl}
+            sandbox="allow-scripts allow-same-origin allow-forms"
+            style={{
+              flex: 1,
+              width: '100%',
+              borderRadius: '12px',
+              border: '1px solid rgba(255,255,255,0.14)',
+              background: '#ffffff',
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              maxWidth: '860px',
+              margin: '0 auto',
+              borderRadius: '14px',
+              border: '1px solid rgba(255,255,255,0.12)',
+              background: 'rgba(20, 26, 36, 0.92)',
+              padding: '16px',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '12px' }}>
+              <strong>未配置节点 WebUI 地址</strong>
+              <span style={{ fontSize: '12px', color: healthColor(snapshot.overallHealth) }}>
+                整体健康：{snapshot.overallHealth.toUpperCase()}
+              </span>
+            </div>
+            <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#98a2b3', lineHeight: 1.6 }}>
+              请在左上角「TL → 配置菜单 → 监控探针」中填写 OpenWrt / VPS 的 http(s):// WebUI 地址，即可在此安全沙箱内嵌查看。
+            </p>
+            <button
+              type="button"
+              className="zshell-btn"
+              onClick={() => dispatchIntent({ type: 'set-view-mode', viewMode: 'cards-overview' })}
+            >
+              切回聚合健康总览卡片
+            </button>
+          </div>
+        )}
       </div>
     );
   }

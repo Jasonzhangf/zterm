@@ -11,10 +11,12 @@ export function MockTuiStage({
 }: StageComponentProps<TuiShellProjection, TuiModuleIntent>) {
   if (projection.activeLiveSessionId && projection.renderLiveStage) {
     return projection.renderLiveStage({
+      windowId: projection.windowId,
       sessionId: projection.activeLiveSessionId,
       focused,
       showLineNumbers: projection.showLineNumbers,
       copyMode: projection.copyMode,
+      showDebugStatus: projection.showDebugStatus,
     });
   }
 
@@ -202,11 +204,37 @@ export function MockTuiCornerPanel({
                     >
                       重连
                     </button>
+                    <button
+                      type="button"
+                      className="zshell-btn"
+                      title="关闭标签"
+                      onClick={() =>
+                        dispatchIntent({ type: 'close-live-session', sessionId: item.sessionId })
+                      }
+                    >
+                      关闭
+                    </button>
                   </div>
                 );
               })}
             </div>
           </div>
+        ) : null}
+
+        {projection.canOpenSessionPicker ? (
+          <button
+            type="button"
+            className="zshell-btn zshell-btn-block"
+            data-testid="tui-open-session-picker"
+            data-active="true"
+            onClick={() => {
+              dispatchIntent({ type: 'open-session-picker' });
+              requestDismiss('commit');
+            }}
+          >
+            <span>+ 浏览 / 新建远端 tmux 会话</span>
+            <span className="zshell-overlay-sub">Picker</span>
+          </button>
         ) : null}
 
         <div>
@@ -588,8 +616,15 @@ export function MockTuiCornerPanel({
   }
 
   // slot === 'br'
+  const effectiveDraft = projection.runtimeMode === 'live' ? projection.draft : draft;
+  const handleDraftChange = (nextValue: string) => {
+    setDraft(nextValue);
+    if (projection.runtimeMode === 'live') {
+      dispatchIntent({ type: 'set-draft', draft: nextValue });
+    }
+  };
   const handleSubmit = () => {
-    const trimmed = draft.trim();
+    const trimmed = effectiveDraft.trim();
     if (!trimmed) return;
     dispatchIntent({ type: 'send-command', command: trimmed });
     setDraft('');
@@ -618,8 +653,8 @@ export function MockTuiCornerPanel({
         className="zshell-input"
         data-testid="tui-command-input"
         placeholder="输入命令（例如 ls -la 或 claude）"
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        value={effectiveDraft}
+        onChange={(event) => handleDraftChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
             event.preventDefault();

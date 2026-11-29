@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createMockMonitorProbeAdapter } from './index';
+import { createLiveMonitorProbeAdapter, createMockMonitorProbeAdapter } from './index';
 import { createMonitorShellModuleConfig } from '../../modules/monitor';
 import { resolveShellViewportProfile, TypedEventBus } from '../shell-skeleton';
 
@@ -65,5 +65,50 @@ describe('monitor-probe / MockMonitorProbeAdapter & MonitorContractOperator', ()
 
     operator.dispose('test-done');
     probe.dispose();
+  });
+
+  it('LiveMonitorProbeAdapter reports degraded for unconfigured nodes and critical for unreachable HTTP endpoints', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn(async (url: RequestInfo | URL) => {
+      const target = String(url);
+      if (target.includes('healthy')) {
+        return new Response(JSON.stringify({ cpuPct: 22, memPct: 45, load1m: 0.4 }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      throw new Error('ECONNREFUSED');
+    }) as typeof fetch;
+
+    try {
+      const probe = createLiveMonitorProbeAdapter({
+        getConfig: () => ({
+          rccHealthUrl: 'http://127.0.0.1:9999/healthy',
+          routerNodes: [{ id: 'r1', name: 'OpenWrt', webUiUrl: 'http://192.168.1.1' }],
+          vpsNodes: [{ id: 'v1', name: 'VPS-HK', metricsUrl: 'http://10.0.0.2/fail' }],
+          enableCrossModuleAlertBadge: true,
+          pollIntervalSec: 15,
+        }),
+        getRelaySnapshot: () => ({
+          relayConfigured: true,
+          onlineDeviceCount: 2,
+          totalDeviceCount: 2,
+          avgRttMs: 18,
+        }),
+      });
+
+      const snap = await probe.refreshNow();
+      expect(snap.rccNodes[0]?.health).toBe('healthy');
+      expect(snap.routers[0]?.health).toBe('degraded');
+      expect(snap.vpsNodes[0]?.health).toBe('critical');
+      expect(snap.overallHealth).toBe('critical');
+      expect(snap.alerts.some((a) => a.nodeId === 'v1')).toBe(true);
+      expect(snap.webUiTargets).toHaveLength(1);
+      expect(snap.webUiTargets?.[0]?.webUiUrl).toBe('http://192.168.1.1');
+
+      probe.dispose();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });
