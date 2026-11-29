@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useCallback, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { ModularShellHost } from './ModularShellHost';
 import { installInputModalityRuntime } from './components/ambient/input-modality-runtime';
 import { writeTextToClipboard } from './pages/terminal-copy-selection';
 import './index.css';
@@ -182,10 +183,59 @@ if (typeof window !== 'undefined') {
   console.log('[zterm:boot]', 'main.tsx loaded', 'window.innerWidth=', window.innerWidth);
 }
 
+const SHELL_MODE_STORAGE_KEY = 'zterm.v1.shell_mode';
+
+function resolveInitialShellMode(): 'legacy' | 'modular' {
+  if (typeof window === 'undefined') return 'modular';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const queryMode = params.get('shell');
+    if (queryMode === 'legacy') return 'legacy';
+    if (queryMode === 'modular') return 'modular';
+    const stored = window.localStorage.getItem(SHELL_MODE_STORAGE_KEY);
+    if (stored === 'legacy') return 'legacy';
+    if (stored === 'modular') return 'modular';
+  } catch {
+    // ignore storage/url errors
+  }
+  return 'modular';
+}
+
+function ShellModeBootstrap() {
+  const [shellMode, setShellMode] = useState<'legacy' | 'modular'>(resolveInitialShellMode);
+
+  const switchShellMode = useCallback((next: 'legacy' | 'modular') => {
+    setShellMode(next);
+    try {
+      window.localStorage.setItem(SHELL_MODE_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  if (shellMode === 'modular') {
+    return <ModularShellHost onExitModularShell={() => switchShellMode('legacy')} />;
+  }
+
+  return (
+    <>
+      <App />
+      <button
+        type="button"
+        className="zshell-legacy-enter-pill"
+        data-testid="enter-modular-shell-btn"
+        onClick={() => switchShellMode('modular')}
+      >
+        返回新版壳
+      </button>
+    </>
+  );
+}
+
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <RootErrorBoundary>
-      <App />
+      <ShellModeBootstrap />
     </RootErrorBoundary>
   </React.StrictMode>
 );

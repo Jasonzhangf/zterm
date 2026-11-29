@@ -110,6 +110,22 @@ export interface BridgeSettings {
   traversalRelay?: TraversalRelayClientSettings;
   traversalPathPriority?: ('lan' | 'tailscale' | 'ipv6' | 'ipv4' | 'rtc-direct' | 'rtc-relay')[];
   sessionDrawerFilter?: SessionDrawerFilterSettings;
+  monitorSettings?: MonitorSettings;
+}
+
+export interface MonitorEndpointNode {
+  id: string;
+  name: string;
+  metricsUrl?: string;
+  webUiUrl?: string;
+}
+
+export interface MonitorSettings {
+  rccHealthUrl?: string;
+  routerNodes?: MonitorEndpointNode[];
+  vpsNodes?: MonitorEndpointNode[];
+  enableCrossModuleAlertBadge: boolean;
+  pollIntervalSec: 0 | 5 | 15 | 30;
 }
 
 const MIN_TERMINAL_CACHE_LINES = 200;
@@ -704,6 +720,33 @@ export function normalizeBridgeSettings(input: unknown): BridgeSettings {
   const sessionDrawerFilter = normalizeSessionDrawerFilterSettings(
     (candidate as { sessionDrawerFilter?: unknown }).sessionDrawerFilter,
   );
+  const rawMonitor = (candidate as { monitorSettings?: unknown }).monitorSettings;
+  const monitorSettings: MonitorSettings | undefined =
+    rawMonitor && typeof rawMonitor === 'object'
+      ? {
+          rccHealthUrl:
+            typeof (rawMonitor as Record<string, unknown>).rccHealthUrl === 'string'
+              ? ((rawMonitor as Record<string, unknown>).rccHealthUrl as string).trim() || undefined
+              : undefined,
+          routerNodes: Array.isArray((rawMonitor as Record<string, unknown>).routerNodes)
+            ? ((rawMonitor as Record<string, unknown>).routerNodes as MonitorEndpointNode[])
+            : undefined,
+          vpsNodes: Array.isArray((rawMonitor as Record<string, unknown>).vpsNodes)
+            ? ((rawMonitor as Record<string, unknown>).vpsNodes as MonitorEndpointNode[])
+            : undefined,
+          enableCrossModuleAlertBadge:
+            typeof (rawMonitor as Record<string, unknown>).enableCrossModuleAlertBadge === 'boolean'
+              ? ((rawMonitor as Record<string, unknown>).enableCrossModuleAlertBadge as boolean)
+              : true,
+          pollIntervalSec:
+            (rawMonitor as Record<string, unknown>).pollIntervalSec === 0 ||
+            (rawMonitor as Record<string, unknown>).pollIntervalSec === 5 ||
+            (rawMonitor as Record<string, unknown>).pollIntervalSec === 15 ||
+            (rawMonitor as Record<string, unknown>).pollIntervalSec === 30
+              ? ((rawMonitor as Record<string, unknown>).pollIntervalSec as 0 | 5 | 15 | 30)
+              : 15,
+        }
+      : undefined;
 
   return {
     targetHost,
@@ -728,5 +771,6 @@ export function normalizeBridgeSettings(input: unknown): BridgeSettings {
     traversalRelay: normalizeTraversalRelayClientSettings((candidate as { traversalRelay?: unknown }).traversalRelay),
     traversalPathPriority,
     ...(sessionDrawerFilter ? { sessionDrawerFilter } : {}),
+    ...(monitorSettings ? { monitorSettings } : {}),
   };
 }

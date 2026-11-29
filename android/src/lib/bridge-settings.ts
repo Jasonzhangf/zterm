@@ -17,6 +17,8 @@ import {
   upsertBridgeServer,
   type BridgeServerPreset,
   type BridgeSettings,
+  type MonitorEndpointNode,
+  type MonitorSettings,
   type SessionDrawerFilterSettings,
   type TerminalFontSize,
   type TerminalShellSkin,
@@ -42,7 +44,7 @@ export {
   upsertBridgeServer,
   canonicalizeBridgeServerPresets,
 };
-export type { BridgeServerPreset, BridgeSettings, SessionDrawerFilterSettings, TerminalFontSize, TerminalShellSkin, TerminalSessionGroupLayoutMode, TraversalRelayClientSettings };
+export type { BridgeServerPreset, BridgeSettings, MonitorEndpointNode, MonitorSettings, SessionDrawerFilterSettings, TerminalFontSize, TerminalShellSkin, TerminalSessionGroupLayoutMode, TraversalRelayClientSettings };
 export {
   DEFAULT_TRAVERSAL_PATH_PRIORITY,
   normalizeTraversalPathPriority,

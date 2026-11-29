@@ -1392,6 +1392,9 @@
         "src/lib/workspace-persistence.ts",
         "src/index.css",
         "src/main.tsx",
+        "src/ModularShellHost.tsx",
+        "src/LiveTuiRuntimeAdapter.tsx",
+        "src/LiveStreamRuntimeAdapter.tsx",
         "src/pages/"
       ]
     },
@@ -3019,7 +3022,8 @@
         "src/lib/edge-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/feature-registry-truth.test.ts"
+        "src/lib/feature-registry-truth.test.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts"
       ]
     },
     {
@@ -3703,6 +3707,198 @@
       "status": "active",
       "owned_paths": [
         "packages/shared/src/connection/app-protocol.ts"
+      ]
+    },
+    {
+      "module_id": "client.shell_skeleton",
+      "runtime_side": "client",
+      "level": 1,
+      "parent_module_id": "client.runtime",
+      "owner_feature": "client.shell_skeleton",
+      "responsibility": "Own the v1 modular refactor Layer-2 control-plane TypedEventBus, ModuleOperator base contract, 4-corner ShellModuleConfig validator, and mobile/tablet portrait/landscape ShellViewportProfile resolver; zero coupling to domain modules or daemon transport.",
+      "owned_resources": [
+        "resource.client_shell_skeleton"
+      ],
+      "consumed_resources": [],
+      "pending_resources": [],
+      "public_interfaces": [
+        "src/lib/shell-skeleton/index.ts"
+      ],
+      "forbidden_resources": [
+        "resource.client_domain_tui",
+        "resource.client_domain_stream",
+        "resource.client_domain_monitor",
+        "resource.mirror_store",
+        "resource.daemon_process"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
+        "docs/modules/project-modules.md"
+      ],
+      "required_gates": [
+        "src/lib/shell-skeleton/shell-skeleton.test.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "status": "active",
+      "owned_paths": [
+        "src/lib/shell-skeleton/"
+      ]
+    },
+    {
+      "module_id": "client.monitor_probe",
+      "runtime_side": "client",
+      "level": 1,
+      "parent_module_id": "client.runtime",
+      "owner_feature": "client.domain_monitor",
+      "responsibility": "Own the Layer-1 infrastructure health probe port (MonitorProbePort), RCC/Router/VPS snapshot schemas, and deterministic MockMonitorProbeAdapter for mock-first phased delivery.",
+      "owned_resources": [
+        "resource.client_monitor_probe"
+      ],
+      "consumed_resources": [],
+      "pending_resources": [],
+      "public_interfaces": [
+        "src/lib/monitor-probe/index.ts"
+      ],
+      "forbidden_resources": [
+        "resource.client_domain_tui",
+        "resource.client_domain_stream",
+        "resource.mirror_store",
+        "resource.terminal_channel",
+        "resource.client_sparse_buffer"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
+        "docs/modules/project-modules.md"
+      ],
+      "required_gates": [
+        "src/lib/monitor-probe/monitor-probe.test.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "status": "active",
+      "owned_paths": [
+        "src/lib/monitor-probe/"
+      ]
+    },
+    {
+      "module_id": "client.domain_tui",
+      "runtime_side": "client",
+      "level": 1,
+      "parent_module_id": "client.runtime",
+      "owner_feature": "client.domain_tui",
+      "responsibility": "Own the standalone TUI entry module declarative 4-corner ShellModuleConfig and TuiContractOperator with zero direct or indirect coupling to stream or monitor modules.",
+      "owned_resources": [
+        "resource.client_domain_tui"
+      ],
+      "consumed_resources": [
+        "resource.client_shell_skeleton"
+      ],
+      "pending_resources": [],
+      "public_interfaces": [
+        "src/modules/tui/index.ts"
+      ],
+      "forbidden_resources": [
+        "resource.client_domain_stream",
+        "resource.client_domain_monitor",
+        "resource.client_monitor_probe",
+        "resource.daemon_process"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
+        "docs/modules/project-modules.md"
+      ],
+      "required_gates": [
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "status": "active",
+      "owned_paths": [
+        "src/modules/tui/"
+      ]
+    },
+    {
+      "module_id": "client.domain_stream",
+      "runtime_side": "client",
+      "level": 1,
+      "parent_module_id": "client.runtime",
+      "owner_feature": "client.domain_stream",
+      "responsibility": "Own the standalone remote-window streaming entry module declarative 4-corner ShellModuleConfig and StreamContractOperator with zero direct or indirect coupling to tui or monitor modules.",
+      "owned_resources": [
+        "resource.client_domain_stream"
+      ],
+      "consumed_resources": [
+        "resource.client_shell_skeleton"
+      ],
+      "pending_resources": [],
+      "public_interfaces": [
+        "src/modules/stream/index.ts"
+      ],
+      "forbidden_resources": [
+        "resource.client_domain_tui",
+        "resource.client_domain_monitor",
+        "resource.client_monitor_probe",
+        "resource.daemon_process"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
+        "docs/modules/project-modules.md"
+      ],
+      "required_gates": [
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "status": "active",
+      "owned_paths": [
+        "src/modules/stream/"
+      ]
+    },
+    {
+      "module_id": "client.domain_monitor",
+      "runtime_side": "client",
+      "level": 1,
+      "parent_module_id": "client.runtime",
+      "owner_feature": "client.domain_monitor",
+      "responsibility": "Own the standalone RCC/Router/VPS WebUI health monitor entry module declarative 4-corner ShellModuleConfig and MonitorContractOperator with zero coupling to tui or stream modules.",
+      "owned_resources": [
+        "resource.client_domain_monitor"
+      ],
+      "consumed_resources": [
+        "resource.client_shell_skeleton",
+        "resource.client_monitor_probe"
+      ],
+      "pending_resources": [],
+      "public_interfaces": [
+        "src/modules/monitor/index.ts"
+      ],
+      "forbidden_resources": [
+        "resource.client_domain_tui",
+        "resource.client_domain_stream",
+        "resource.terminal_channel",
+        "resource.client_sparse_buffer"
+      ],
+      "canonical_docs": [
+        "docs/design/2026-11-29-v1-modular-refactor-design.md",
+        "docs/goals/2026-11-29-v1-modular-refactor-plan.md",
+        "docs/modules/project-modules.md"
+      ],
+      "required_gates": [
+        "src/lib/monitor-probe/monitor-probe.test.ts",
+        "src/lib/domain-zero-coupling-truth.test.ts",
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "status": "active",
+      "owned_paths": [
+        "src/modules/monitor/"
       ]
     }
   ]
