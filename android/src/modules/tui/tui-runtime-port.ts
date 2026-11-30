@@ -40,6 +40,7 @@ export type TuiToolActionId =
   | 'buffer-sync'
   | 'remote-screenshot'
   | 'schedule'
+  | 'tab-manager'
   | 'shortcut-editor';
 
 export interface TuiStageRenderInput {

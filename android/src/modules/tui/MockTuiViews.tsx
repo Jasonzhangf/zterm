@@ -173,7 +173,30 @@ export function MockTuiCornerPanel({
 
         {projection.liveSessions.length > 0 ? (
           <div>
-            <div className="zshell-section-label">实时活跃会话</div>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                marginBottom: '6px',
+              }}
+            >
+              <div className="zshell-section-label" style={{ marginBottom: 0 }}>
+                实时活跃会话
+              </div>
+              <button
+                type="button"
+                className="zshell-btn"
+                data-testid="tui-open-tab-manager"
+                style={{ minHeight: '24px', padding: '1px 8px', fontSize: '11px' }}
+                onClick={() => {
+                  dispatchIntent({ type: 'trigger-tool', tool: 'tab-manager', label: '管理标签' });
+                  requestDismiss('commit');
+                }}
+              >
+                管理标签
+              </button>
+            </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
               {projection.liveSessions.map((item) => {
                 const active = projection.activeLiveSessionId === item.sessionId;

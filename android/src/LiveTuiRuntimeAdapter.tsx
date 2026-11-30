@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
 import { TerminalView } from './components/TerminalView';
 import { FileTransferSheet } from './components/terminal/FileTransferSheet';
+import { RemoteScreenshotSheet } from './components/terminal/RemoteScreenshotSheet';
 import { SessionScheduleSheet } from './components/terminal/SessionScheduleSheet';
+import { TabManagerSheet } from './components/terminal/TabManagerSheet';
 import { TmuxSessionPickerSheet } from './components/tmux/TmuxSessionPickerSheet';
 import { useSession } from './contexts/SessionContext';
 import { useHostStorage } from './hooks/useHostStorage';
@@ -26,6 +29,11 @@ import {
   resolveHostForPersistedOpenTab,
 } from './lib/open-tab-persistence';
 import { openTerminalPage, type AppPageState } from './lib/page-state';
+import {
+  createRemoteScreenshotPreviewRuntime,
+  persistRemoteScreenshotCaptureRuntime,
+  type RemoteScreenshotPreviewState,
+} from './lib/remote-screenshot-preview-runtime';
 import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-browser-session-port';
 import type { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import type { Host, TraversalRelayDeviceSnapshot } from './lib/types';
@@ -67,7 +75,7 @@ export function useLiveTuiRuntimePort({
     setBridgeSettings,
   });
   const { quickActions } = useQuickActionStorage();
-  const { shortcutActions } = useShortcutActionStorage();
+  const { shortcutActions, setShortcutActions } = useShortcutActionStorage();
   const shortcutFrequencyStorage = useShortcutFrequencyStorage();
   const {
     drafts: sessionDrafts,
@@ -87,13 +95,21 @@ export function useLiveTuiRuntimePort({
   const [visibleLiveIds, setVisibleLiveIds] = useState<string[]>([]);
   const [fileTransferSessionId, setFileTransferSessionId] = useState<string | null>(null);
   const [scheduleSessionId, setScheduleSessionId] = useState<string | null>(null);
-  const [screenshotPreview, setScreenshotPreview] = useState<{
-    sessionId: string;
-    dataUrl: string;
-    width?: number;
-    height?: number;
-  } | null>(null);
+  const [tabManagerOpen, setTabManagerOpen] = useState(false);
+  const [shortcutEditorOpen, setShortcutEditorOpen] = useState(false);
+  const [newShortcutLabel, setNewShortcutLabel] = useState('');
+  const [newShortcutText, setNewShortcutText] = useState('');
+  const remoteScreenshotPreviewRuntimeRef = useRef(createRemoteScreenshotPreviewRuntime());
+  const [remoteScreenshotPreview, setRemoteScreenshotPreview] =
+    useState<RemoteScreenshotPreviewState | null>(null);
   const [toolError, setToolError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const runtime = remoteScreenshotPreviewRuntimeRef.current;
+    return () => {
+      runtime.dispose();
+    };
+  }, []);
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const pendingImageSessionIdRef = useRef<string | null>(null);
@@ -474,26 +490,39 @@ export function useLiveTuiRuntimePort({
       case 'buffer-sync':
         ctx.resumeActiveSessionTransport(sessionId);
         break;
-      case 'remote-screenshot':
+      case 'remote-screenshot': {
+        const started = remoteScreenshotPreviewRuntimeRef.current.beginRequest();
+        const requestEpoch = started.requestEpoch;
+        setRemoteScreenshotPreview(started.state);
         void ctx
-          .requestRemoteScreenshot(sessionId)
-          .then((result) => {
-            if (!result.dataBase64) {
-              setToolError('远端截图为空');
-              return;
-            }
-            setScreenshotPreview({
-              sessionId,
-              dataUrl: `data:${result.mimeType || 'image/png'};base64,${result.dataBase64}`,
-            });
+          .requestRemoteScreenshot(sessionId, (progress) => {
+            setRemoteScreenshotPreview((current) =>
+              remoteScreenshotPreviewRuntimeRef.current.applyProgress(current, requestEpoch, progress),
+            );
+          })
+          .then((capture) => {
+            if (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(requestEpoch)) return;
+            setRemoteScreenshotPreview((current) =>
+              remoteScreenshotPreviewRuntimeRef.current.markTransferComplete(current, requestEpoch, capture),
+            );
+            setRemoteScreenshotPreview((current) =>
+              remoteScreenshotPreviewRuntimeRef.current.completeCapture(current, requestEpoch, capture),
+            );
           })
           .catch((error: unknown) => {
-            setToolError(error instanceof Error ? error.message : String(error));
+            if (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(requestEpoch)) return;
+            setRemoteScreenshotPreview((current) =>
+              remoteScreenshotPreviewRuntimeRef.current.failCapture(current, requestEpoch, error),
+            );
           });
         break;
+      }
       case 'schedule':
         ctx.requestScheduleList(sessionId);
         setScheduleSessionId(sessionId);
+        break;
+      case 'tab-manager':
+        setTabManagerOpen(true);
         break;
       case 'scroll-up':
         ctx.sendInput(sessionId, '\x1b[5~');
@@ -502,6 +531,7 @@ export function useLiveTuiRuntimePort({
         ctx.sendInput(sessionId, '\x1b[6~');
         break;
       case 'shortcut-editor':
+        setShortcutEditorOpen(true);
         break;
     }
   }, []);
@@ -615,6 +645,12 @@ export function useLiveTuiRuntimePort({
                 fontSize={fontSize}
                 themeId={settings.terminalThemeId}
                 widthMode={settings.terminalWidthMode}
+                onWidthModeChange={(_sid, nextMode) => {
+                  setBridgeSettings((current) => ({
+                    ...current,
+                    terminalWidthMode: nextMode,
+                  }));
+                }}
                 showAbsoluteLineNumbers={showLineNumbers}
                 copyModeActive={copyMode}
                 onInput={(sid, data) => {
@@ -832,41 +868,184 @@ export function useLiveTuiRuntimePort({
           />
         ) : null}
 
-        {screenshotPreview ? (
+        <RemoteScreenshotSheet
+          state={remoteScreenshotPreview}
+          onSave={() => {
+            if (
+              !remoteScreenshotPreview?.previewDataUrl ||
+              !remoteScreenshotPreview.rawDataBase64 ||
+              remoteScreenshotPreview.phase !== 'preview-ready'
+            ) {
+              return;
+            }
+            setRemoteScreenshotPreview((current) =>
+              remoteScreenshotPreviewRuntimeRef.current.beginSave(current),
+            );
+            void persistRemoteScreenshotCaptureRuntime({
+              fileName: remoteScreenshotPreview.fileName,
+              dataBase64: remoteScreenshotPreview.rawDataBase64,
+              directory: Directory.ExternalStorage,
+              mkdir: Filesystem.mkdir,
+              writeFile: Filesystem.writeFile,
+            })
+              .then(() => {
+                setRemoteScreenshotPreview(
+                  remoteScreenshotPreviewRuntimeRef.current.closePreview(),
+                );
+              })
+              .catch((error: unknown) => {
+                setRemoteScreenshotPreview((current) =>
+                  remoteScreenshotPreviewRuntimeRef.current.restorePreviewReady(current),
+                );
+                setToolError(error instanceof Error ? error.message : '保存远程截图失败');
+              });
+          }}
+          onDiscard={() => {
+            setRemoteScreenshotPreview(remoteScreenshotPreviewRuntimeRef.current.closePreview());
+          }}
+        />
+
+        <TabManagerSheet
+          open={tabManagerOpen}
+          sessions={terminalSessions.map((session) => ({
+            id: session.id,
+            bridgeHost: session.bridgeHost,
+            bridgePort: session.bridgePort,
+            sessionName: session.sessionName,
+            customName: session.customName,
+            resolvedPath: session.resolvedPath,
+            resolvedRelayTransport: session.resolvedRelayTransport,
+          }))}
+          activeSessionId={terminalActiveSession?.id ?? null}
+          onClose={() => setTabManagerOpen(false)}
+          onSwitchSession={(id) => {
+            handleSwitchSessionWithHistory(id);
+            setTabManagerOpen(false);
+          }}
+          onRenameSession={handleRenameSession}
+          onCloseSession={handleCloseSession}
+          onMoveSession={sessionCtx.moveSession}
+          onOpenQuickTabPicker={() => {
+            setTabManagerOpen(false);
+            handleOpenQuickTabPicker();
+          }}
+        />
+
+        {shortcutEditorOpen ? (
           <div
-            data-testid="live-tui-screenshot-modal"
+            data-testid="live-tui-shortcut-editor-modal"
             style={{
               position: 'fixed',
               inset: 0,
               zIndex: 600,
-              background: 'rgba(6, 9, 14, 0.78)',
+              background: 'rgba(6, 9, 14, 0.72)',
               display: 'flex',
-              flexDirection: 'column',
               alignItems: 'center',
               justifyContent: 'center',
               padding: '20px',
-              gap: '12px',
             }}
-            onClick={() => setScreenshotPreview(null)}
+            onClick={() => setShortcutEditorOpen(false)}
           >
-            <img
-              src={screenshotPreview.dataUrl}
-              alt="Remote screenshot"
+            <div
               style={{
-                maxWidth: '92vw',
-                maxHeight: '78vh',
-                borderRadius: '12px',
+                width: 'min(420px, 92vw)',
+                maxHeight: '80vh',
+                overflowY: 'auto',
+                borderRadius: '16px',
                 border: '1px solid var(--zshell-border)',
+                background: 'var(--zshell-surface)',
+                color: 'var(--zshell-text)',
+                padding: '16px',
+                display: 'grid',
+                gap: '12px',
               }}
               onClick={(e) => e.stopPropagation()}
-            />
-            <button
-              type="button"
-              className="zshell-btn"
-              onClick={() => setScreenshotPreview(null)}
             >
-              关闭截图预览
-            </button>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div style={{ fontWeight: 700, fontSize: '15px' }}>快捷指令编辑</div>
+                <button
+                  type="button"
+                  className="zshell-btn"
+                  onClick={() => setShortcutEditorOpen(false)}
+                >
+                  关闭
+                </button>
+              </div>
+              <div style={{ display: 'grid', gap: '6px' }}>
+                {shortcutActions.map((item) => (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '8px',
+                      padding: '6px 10px',
+                      borderRadius: '10px',
+                      background: 'var(--zshell-field)',
+                    }}
+                  >
+                    <span style={{ fontSize: '13px', fontWeight: 600 }}>{item.label}</span>
+                    <button
+                      type="button"
+                      className="zshell-btn"
+                      style={{ minHeight: '26px', padding: '2px 8px', fontSize: '11px' }}
+                      onClick={() => {
+                        setShortcutActions(
+                          shortcutActions.filter((candidate) => candidate.id !== item.id),
+                        );
+                      }}
+                    >
+                      删除
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '6px' }}>
+                <input
+                  type="text"
+                  className="zshell-input"
+                  placeholder="名称 (如 ls)"
+                  value={newShortcutLabel}
+                  onChange={(e) => setNewShortcutLabel(e.target.value)}
+                />
+                <input
+                  type="text"
+                  className="zshell-input"
+                  placeholder="发送序列"
+                  value={newShortcutText}
+                  onChange={(e) => setNewShortcutText(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="zshell-btn"
+                  data-active="true"
+                  onClick={() => {
+                    const label = newShortcutLabel.trim();
+                    const sequence = newShortcutText;
+                    if (!label || !sequence) return;
+                    const maxOrder = shortcutActions.reduce(
+                      (max, candidate) => Math.max(max, candidate.order),
+                      0,
+                    );
+                    setShortcutActions([
+                      ...shortcutActions,
+                      {
+                        id: `custom-${Date.now()}`,
+                        label,
+                        sequence: `${sequence}\r`,
+                        order: maxOrder + 1,
+                        row: 'top-scroll',
+                      },
+                    ]);
+                    setNewShortcutLabel('');
+                    setNewShortcutText('');
+                  }}
+                >
+                  添加
+                </button>
+              </div>
+            </div>
           </div>
         ) : null}
 
@@ -917,6 +1096,8 @@ export function useLiveTuiRuntimePort({
       handleSaveServerGroupSelection,
       handleSelectCleanSession,
       handleSwitchSessionWithHistory,
+      newShortcutLabel,
+      newShortcutText,
       openTabState.activeSessionId,
       openTabState.tabs,
       pickerInitialSessions,
@@ -924,13 +1105,17 @@ export function useLiveTuiRuntimePort({
       pickerTarget,
       projectedHosts,
       quickActions,
+      remoteScreenshotPreview,
       scheduleSession,
       scheduleSessionId,
       scheduleState,
-      screenshotPreview,
       sessionCtx,
+      setShortcutActions,
       shortcutActions,
+      shortcutEditorOpen,
+      tabManagerOpen,
       terminalActiveSession?.id,
+      terminalSessions,
       toolError,
     ],
   );

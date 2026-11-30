@@ -73,6 +73,42 @@ function StreamVideoSurface({
         justifyContent: 'center',
         touchAction: touchMode === 'direct-1x' ? 'none' : 'pan-x pan-y pinch-zoom',
       }}
+      onPointerMove={(event) => {
+        if (touchMode !== 'direct-1x' || event.buttons === 0) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const normalizedX = Math.max(
+          0,
+          Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)),
+        );
+        const normalizedY = Math.max(
+          0,
+          Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)),
+        );
+        onSendTouch(windowId, {
+          kind: 'move',
+          normalizedX,
+          normalizedY,
+        });
+      }}
+      onWheel={(event) => {
+        if (touchMode !== 'direct-1x') return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        const normalizedX = Math.max(
+          0,
+          Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)),
+        );
+        const normalizedY = Math.max(
+          0,
+          Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)),
+        );
+        onSendTouch(windowId, {
+          kind: 'scroll',
+          normalizedX,
+          normalizedY,
+          deltaX: Math.round(event.deltaX),
+          deltaY: Math.round(event.deltaY),
+        });
+      }}
       onClick={(event) => {
         if (touchMode !== 'direct-1x') return;
         const rect = event.currentTarget.getBoundingClientRect();
@@ -318,17 +354,28 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
               normalizedX: payload.normalizedX,
               normalizedY: payload.normalizedY,
             }
-          : {
-              kind: 'pointer',
-              phase: 'move',
-              pointerId: 1,
-              button: 'none',
-              buttons: 0,
-              x,
-              y,
-              normalizedX: payload.normalizedX,
-              normalizedY: payload.normalizedY,
-            },
+          : payload.kind === 'scroll'
+            ? {
+                kind: 'scroll',
+                unit: 'pixel',
+                x,
+                y,
+                normalizedX: payload.normalizedX,
+                normalizedY: payload.normalizedY,
+                deltaX: payload.deltaX ?? 0,
+                deltaY: payload.deltaY ?? 0,
+              }
+            : {
+                kind: 'pointer',
+                phase: 'move',
+                pointerId: 1,
+                button: 'none',
+                buttons: 0,
+                x,
+                y,
+                normalizedX: payload.normalizedX,
+                normalizedY: payload.normalizedY,
+              },
     });
   }, []);
 
