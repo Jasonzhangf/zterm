@@ -21,7 +21,7 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
   it('survives React.StrictMode double mount/cleanup/remount without losing operators or crashing', () => {
     render(
       <React.StrictMode>
-        <ModularShellHost viewportOverride={{ widthPx: 1180, heightPx: 820 }} />
+        <ModularShellHost disableLiveProvider viewportOverride={{ widthPx: 1180, heightPx: 820 }} />
       </React.StrictMode>,
     );
 
@@ -36,7 +36,7 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
   });
 
   it('renders full-screen TUI stage with 4 floating corner triggers and dismisses overlays on blank backdrop click or Escape', () => {
-    render(<ModularShellHost viewportOverride={{ widthPx: 390, heightPx: 844 }} />);
+    render(<ModularShellHost disableLiveProvider viewportOverride={{ widthPx: 390, heightPx: 844 }} />);
 
     expect(screen.getByTestId('unified-four-corner-shell').getAttribute('data-viewport-mode')).toBe(
       'phone-portrait',
@@ -63,6 +63,7 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
     const onExit = vi.fn();
     render(
       <ModularShellHost
+        disableLiveProvider
         viewportOverride={{ widthPx: 390, heightPx: 844 }}
         onExitModularShell={onExit}
       />,
@@ -93,7 +94,7 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
   });
 
   it('supports tablet landscape 3-pane split (1+2) and rebinds 4 corner triggers when tapping another pane', () => {
-    render(<ModularShellHost viewportOverride={{ widthPx: 1180, heightPx: 820 }} />);
+    render(<ModularShellHost disableLiveProvider viewportOverride={{ widthPx: 1180, heightPx: 820 }} />);
 
     expect(screen.getByTestId('unified-four-corner-shell').getAttribute('data-viewport-mode')).toBe(
       'tablet-landscape',
@@ -116,7 +117,7 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
   });
 
   it('exposes full v1-style TUI quickbar actions with explicit collapse and unified ephemeral config center', () => {
-    render(<ModularShellHost viewportOverride={{ widthPx: 1180, heightPx: 820 }} />);
+    render(<ModularShellHost disableLiveProvider viewportOverride={{ widthPx: 1180, heightPx: 820 }} />);
 
     fireEvent.click(screen.getByTestId('corner-trigger-bl'));
     expect(screen.getByTestId('tui-quickbar-panel')).toBeTruthy();

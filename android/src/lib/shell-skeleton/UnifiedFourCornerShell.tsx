@@ -500,14 +500,33 @@ export function UnifiedFourCornerShell({
                 ) : null}
               </>
             ) : (
-              <FocusedCornerPanel
-                windowId={focusedWindow.windowId}
-                slot={activeSlot}
-                projection={focusedProjection}
-                viewportProfile={viewportProfile}
-                dispatchIntent={dispatchFocusedIntent}
-                requestDismiss={requestDismiss}
-              />
+              <>
+                <FocusedCornerPanel
+                  windowId={focusedWindow.windowId}
+                  slot={activeSlot}
+                  projection={focusedProjection}
+                  viewportProfile={viewportProfile}
+                  dispatchIntent={dispatchFocusedIntent}
+                  requestDismiss={requestDismiss}
+                />
+                {activeSlot === 'tr' ? (
+                  <>
+                    <div className="zshell-divider" />
+                    <button
+                      type="button"
+                      className="zshell-btn zshell-btn-block"
+                      data-testid="tr-open-config-sheet-btn"
+                      onClick={() => {
+                        overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+                        setConfigOpen(true);
+                      }}
+                    >
+                      <span>配置、选路与 OTA</span>
+                      <span className="zshell-overlay-sub">Relay · 路由 · 终端</span>
+                    </button>
+                  </>
+                ) : null}
+              </>
             )}
           </aside>
         </>

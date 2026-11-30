@@ -8,6 +8,7 @@ import type { TuiModuleIntent, TuiShellProjection } from './manifest';
 export function MockTuiStage({
   focused,
   projection,
+  dispatchIntent,
 }: StageComponentProps<TuiShellProjection, TuiModuleIntent>) {
   if (projection.activeLiveSessionId && projection.renderLiveStage) {
     return projection.renderLiveStage({
@@ -18,6 +19,84 @@ export function MockTuiStage({
       copyMode: projection.copyMode,
       showDebugStatus: projection.showDebugStatus,
     });
+  }
+
+  if (projection.runtimeMode === 'live' && projection.renderLiveStage) {
+    return (
+      <div
+        data-testid="live-tui-launcher-stage"
+        style={{
+          width: '100%',
+          height: '100%',
+          padding: '64px 16px 72px',
+          boxSizing: 'border-box',
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#0d1117',
+          color: '#e6eefc',
+        }}
+      >
+        <div
+          style={{
+            width: 'min(100%, 520px)',
+            borderRadius: '16px',
+            border: '1px solid var(--zshell-border, rgba(255,255,255,0.12))',
+            background: 'var(--zshell-surface, rgba(20, 26, 38, 0.92))',
+            padding: '18px',
+            display: 'grid',
+            gap: '12px',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: '16px', fontWeight: 800 }}>选择主机或新建终端会话</div>
+            <div style={{ marginTop: '4px', fontSize: '12.5px', color: 'var(--zshell-muted, #8b9bb4)' }}>
+              点击下方主机直连，或点右上角（主机/选路/配置）与左上角（串流/监控/分屏）。
+            </div>
+          </div>
+
+          {projection.canOpenSessionPicker ? (
+            <button
+              type="button"
+              className="zshell-btn zshell-btn-block"
+              data-testid="launcher-open-session-picker"
+              data-active="true"
+              onClick={() => dispatchIntent({ type: 'open-session-picker' })}
+            >
+              <span>+ 浏览 / 新建远端 tmux 会话</span>
+              <span className="zshell-overlay-sub">Picker</span>
+            </button>
+          ) : null}
+
+          {projection.liveHosts.length > 0 ? (
+            <div style={{ display: 'grid', gap: '6px' }}>
+              <div className="zshell-section-label">可用主机</div>
+              {projection.liveHosts.map((host) => (
+                <button
+                  key={host.hostId}
+                  type="button"
+                  className="zshell-btn zshell-btn-block"
+                  data-testid={`launcher-host-${host.hostId}`}
+                  onClick={() => dispatchIntent({ type: 'connect-host', hostId: host.hostId })}
+                >
+                  <span>
+                    {host.source === 'relay' ? '[Relay] ' : host.source === 'bridge' ? '[Bridge] ' : ''}
+                    {host.name}
+                  </span>
+                  <span className="zshell-overlay-sub">{host.address}</span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: '12.5px', color: 'var(--zshell-muted, #8b9bb4)' }}>
+              暂无已保存主机，请点击右上角「TR」或左上角「TL → 配置菜单」添加服务器或登录 Relay。
+            </div>
+          )}
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -642,7 +721,7 @@ export function MockTuiCornerPanel({
   const effectiveDraft = projection.runtimeMode === 'live' ? projection.draft : draft;
   const handleDraftChange = (nextValue: string) => {
     setDraft(nextValue);
-    if (projection.runtimeMode === 'live') {
+    if (projection.runtimeMode === 'live' && projection.renderLiveStage) {
       dispatchIntent({ type: 'set-draft', draft: nextValue });
     }
   };

@@ -23,6 +23,89 @@ export function MockStreamStage({
     });
   }
 
+  if (projection.connectionReady || projection.availableTargets.length === 0) {
+    return (
+      <div
+        data-testid="live-stream-target-picker"
+        style={{
+          width: '100%',
+          height: '100%',
+          padding: '64px 16px 72px',
+          boxSizing: 'border-box',
+          overflowY: 'auto',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          background: '#06090f',
+          color: '#e6eefc',
+        }}
+      >
+        <div
+          style={{
+            width: 'min(100%, 520px)',
+            borderRadius: '16px',
+            border: '1px solid var(--zshell-border, rgba(255,255,255,0.12))',
+            background: 'var(--zshell-surface, rgba(20, 26, 38, 0.92))',
+            padding: '18px',
+            display: 'grid',
+            gap: '12px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div>
+              <div style={{ fontSize: '16px', fontWeight: 800 }}>
+                {projection.connectionReady ? '选择远端串流窗口' : '尚未连接主机 Daemon'}
+              </div>
+              <div style={{ marginTop: '4px', fontSize: '12.5px', color: 'var(--zshell-muted, #8b9bb4)' }}>
+                {projection.connectionReady
+                  ? '点击下方桌面窗口即可建立 WebRTC 串流。'
+                  : '请先在 TUI 窗口或右上角连接一台主机，再刷新可串流窗口。'}
+              </div>
+            </div>
+            {projection.connectionReady ? (
+              <button
+                type="button"
+                className="zshell-btn"
+                data-testid="stage-stream-refresh-btn"
+                onClick={() => dispatchIntent({ type: 'refresh-targets' })}
+              >
+                刷新
+              </button>
+            ) : null}
+          </div>
+
+          {projection.connectionReady && projection.availableTargets.length > 0 ? (
+            <div style={{ display: 'grid', gap: '6px' }}>
+              {projection.availableTargets.map((target) => (
+                <button
+                  key={target.targetWindowId}
+                  type="button"
+                  className="zshell-btn zshell-btn-block"
+                  data-testid={`stage-stream-target-${target.targetWindowId}`}
+                  onClick={() =>
+                    dispatchIntent({
+                      type: 'attach-target',
+                      targetWindowId: target.targetWindowId,
+                      targetTitle: target.title,
+                    })
+                  }
+                >
+                  <span>{target.title}</span>
+                  <span className="zshell-overlay-sub">{target.resolution}</span>
+                </button>
+              ))}
+            </div>
+          ) : projection.connectionReady ? (
+            <div style={{ fontSize: '12.5px', color: 'var(--zshell-muted, #8b9bb4)' }}>
+              暂未发现可串流窗口，请点击右上角「刷新」重试。
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       data-testid="mock-stream-stage"
@@ -140,7 +223,9 @@ export function MockStreamCornerPanel({
         </div>
 
         <div>
-          <div className="zshell-section-label">可串流窗口（Mock）</div>
+          <div className="zshell-section-label">
+            {projection.connectionReady ? '可串流窗口' : '可串流窗口（Mock）'}
+          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {projection.availableTargets.map((target) => (
               <button

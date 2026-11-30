@@ -444,6 +444,20 @@ function LiveSessionModularShell({
           autoCheckOnLaunch: enabled,
         }));
       },
+      transportMode: bridgeSettings.transportMode,
+      onTransportModeChange: (mode) => {
+        setBridgeSettings((current) => ({
+          ...current,
+          transportMode: mode,
+        }));
+      },
+      traversalPathPriority: bridgeSettings.traversalPathPriority,
+      onTraversalPathPriorityChange: (priority) => {
+        setBridgeSettings((current) => ({
+          ...current,
+          traversalPathPriority: priority,
+        }));
+      },
       monitorRccEndpoint: bridgeSettings.monitorSettings?.rccHealthUrl ?? '',
       monitorRouterUrl: bridgeSettings.monitorSettings?.routerNodes?.[0]?.webUiUrl ?? '',
       monitorVpsEndpoint: bridgeSettings.monitorSettings?.vpsNodes?.[0]?.metricsUrl ?? '',
@@ -495,6 +509,8 @@ function LiveSessionModularShell({
       bridgeSettings.terminalShellSkin,
       bridgeSettings.terminalThemeId,
       bridgeSettings.terminalWidthMode,
+      bridgeSettings.transportMode,
+      bridgeSettings.traversalPathPriority,
       checkForUpdates,
       exportConfig,
       exporting,

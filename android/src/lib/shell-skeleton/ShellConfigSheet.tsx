@@ -75,6 +75,12 @@ export interface LiveTerminalConfigBinding {
   readonly onRollbackAppUpdate?: () => void;
   readonly appUpdateAutoCheck?: boolean;
   readonly onAppUpdateAutoCheckChange?: (enabled: boolean) => void;
+  readonly transportMode?: 'auto' | 'websocket' | 'webrtc';
+  readonly onTransportModeChange?: (mode: 'auto' | 'websocket' | 'webrtc') => void;
+  readonly traversalPathPriority?: readonly ('lan' | 'tailscale' | 'ipv6' | 'ipv4' | 'rtc-direct' | 'rtc-relay')[];
+  readonly onTraversalPathPriorityChange?: (
+    priority: ('lan' | 'tailscale' | 'ipv6' | 'ipv4' | 'rtc-direct' | 'rtc-relay')[],
+  ) => void;
   readonly monitorRccEndpoint?: string;
   readonly monitorRouterUrl?: string;
   readonly monitorVpsEndpoint?: string;
@@ -164,7 +170,83 @@ export function ShellConfigSheet({
         <div className="zshell-config-content">
           {activeSection === 'connection' ? (
             renderConnectionSection ? (
-              <div data-testid="live-connection-config-slot">{renderConnectionSection()}</div>
+              <>
+                {liveTerminalConfig?.onTransportModeChange ? (
+                  <div className="zshell-config-card" data-testid="config-route-card">
+                    <div className="zshell-section-label">传输与选路策略</div>
+                    <div className="zshell-chip-grid" style={{ marginBottom: 8 }}>
+                      {(
+                        [
+                          { id: 'auto', label: '自动选路' },
+                          { id: 'websocket', label: 'WebSocket' },
+                          { id: 'webrtc', label: 'WebRTC' },
+                        ] as const
+                      ).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="zshell-btn"
+                          data-testid={`config-transport-${item.id}`}
+                          data-active={
+                            (liveTerminalConfig.transportMode ?? 'auto') === item.id ? 'true' : 'false'
+                          }
+                          onClick={() => liveTerminalConfig.onTransportModeChange?.(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    {liveTerminalConfig.onTraversalPathPriorityChange ? (
+                      <>
+                        <div className="zshell-section-label">选路优先级</div>
+                        <div className="zshell-chip-grid">
+                          {(
+                            [
+                              {
+                                id: 'lan',
+                                label: 'LAN 优先 (默认)',
+                                order: ['lan', 'tailscale', 'ipv6', 'ipv4', 'rtc-direct', 'rtc-relay'],
+                              },
+                              {
+                                id: 'tailscale',
+                                label: 'Tailscale 优先',
+                                order: ['tailscale', 'lan', 'ipv6', 'ipv4', 'rtc-direct', 'rtc-relay'],
+                              },
+                              {
+                                id: 'rtc-direct',
+                                label: 'RTC 直连优先',
+                                order: ['rtc-direct', 'lan', 'tailscale', 'ipv6', 'ipv4', 'rtc-relay'],
+                              },
+                              {
+                                id: 'rtc-relay',
+                                label: 'Relay 中继优先',
+                                order: ['rtc-relay', 'rtc-direct', 'tailscale', 'lan', 'ipv6', 'ipv4'],
+                              },
+                            ] as const
+                          ).map((preset) => {
+                            const currentFirst = liveTerminalConfig.traversalPathPriority?.[0] ?? 'lan';
+                            return (
+                              <button
+                                key={preset.id}
+                                type="button"
+                                className="zshell-btn"
+                                data-testid={`config-route-preset-${preset.id}`}
+                                data-active={currentFirst === preset.id ? 'true' : 'false'}
+                                onClick={() =>
+                                  liveTerminalConfig.onTraversalPathPriorityChange?.([...preset.order])
+                                }
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+                ) : null}
+                <div data-testid="live-connection-config-slot">{renderConnectionSection()}</div>
+              </>
             ) : (
               <>
                 <div className="zshell-config-card">
