@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { TERMINAL_THEME_OPTIONS } from '@zterm/shared/terminal/theme';
 import { ConnectionConfigSection } from './components/settings/ConnectionConfigSection';
-import { SessionProvider } from './contexts/SessionContext';
+import { SessionProvider, useSession } from './contexts/SessionContext';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import { useConfigExport } from './hooks/useConfigExport';
 import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
 import { useLiveStreamRuntimePort } from './LiveStreamRuntimeAdapter';
 import { useLiveTuiRuntimePort } from './LiveTuiRuntimeAdapter';
+import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/app-update';
+import { buildAppUpdateManifestCandidates } from './lib/app-update-relay-manifest';
+import { APP_VERSION } from './lib/app-version';
 import {
   TERMINAL_FONT_SIZE_OPTIONS,
   TERMINAL_SHELL_SKIN_OPTIONS,
@@ -233,7 +236,45 @@ function LiveSessionModularShell({
 
   const screenOrientationLock = useScreenOrientationLock();
   const { exporting, importing, exportConfig, importConfig } = useConfigExport();
-  const { checking: updateChecking, updateStage, checkForUpdates } = useAppUpdate();
+  const { getActiveSession } = useSession();
+  const activeSession = getActiveSession();
+  const appUpdateRouteRef = useRef<AppUpdateRouteSnapshot | undefined>(undefined);
+  const appUpdateManifestCandidatesRef = useRef<AppUpdateManifestCandidate[]>([]);
+  appUpdateRouteRef.current = activeSession
+    ? {
+        resolvedPath: activeSession.resolvedPath || null,
+        resolvedRelayTransport: activeSession.resolvedRelayTransport || null,
+        resolvedEndpoint: activeSession.resolvedEndpoint || null,
+      }
+    : undefined;
+  appUpdateManifestCandidatesRef.current = buildAppUpdateManifestCandidates(bridgeSettings);
+
+  const {
+    checking: updateChecking,
+    installing: updateInstalling,
+    updateStage,
+    lastError: updateError,
+    latestManifest,
+    availableManifest,
+    hasNewVersion,
+    applyRelayManifestSource,
+    checkForUpdates,
+    dismissAvailableManifest,
+    skipCurrentVersion,
+    ignoreUntilManualCheck,
+    startUpdate,
+  } = useAppUpdate({
+    getActiveSessionRoute: () => appUpdateRouteRef.current,
+    getManifestCandidates: () => appUpdateManifestCandidatesRef.current,
+  });
+
+  useEffect(() => {
+    const wsHostUrl = bridgeSettings.traversalRelay?.wsHostUrl?.trim() || '';
+    if (!wsHostUrl) {
+      return;
+    }
+    applyRelayManifestSource(wsHostUrl);
+  }, [applyRelayManifestSource, bridgeSettings.traversalRelay?.wsHostUrl]);
 
   const renderConnectionSection = useCallback(
     () => (
@@ -324,11 +365,17 @@ function LiveSessionModularShell({
       configTransferBusy: exporting || importing,
       appUpdateStatus: updateChecking
         ? '检查中...'
-        : updateStage && updateStage !== 'idle'
-          ? `OTA: ${updateStage}`
-          : '检查 OTA 更新',
+        : hasNewVersion && latestManifest
+          ? `发现新版本 ${latestManifest.versionName}`
+          : updateStage && updateStage !== 'idle'
+            ? `OTA: ${updateStage}`
+            : '检查 OTA 更新',
+      appUpdateDetail: latestManifest
+        ? `当前 ${APP_VERSION} · 远端 ${latestManifest.versionName} (${latestManifest.versionCode})`
+        : `当前版本 ${APP_VERSION}`,
+      appUpdateError: updateError,
       onCheckAppUpdate: () => {
-        void checkForUpdates();
+        void checkForUpdates({ manual: true });
       },
       monitorRccEndpoint: bridgeSettings.monitorSettings?.rccHealthUrl ?? '',
       monitorRouterUrl: bridgeSettings.monitorSettings?.routerNodes?.[0]?.webUiUrl ?? '',
@@ -385,13 +432,16 @@ function LiveSessionModularShell({
       exportConfig,
       exporting,
       fontSizeOptions,
+      hasNewVersion,
       importConfig,
       importing,
+      latestManifest,
       screenOrientationLock,
       setBridgeSettings,
       shellSkinOptions,
       themeOptions,
       updateChecking,
+      updateError,
       updateStage,
     ],
   );
@@ -409,6 +459,107 @@ function LiveSessionModularShell({
         liveTerminalConfig={liveTerminalConfig}
       />
       {renderAccessoryOverlays()}
+      {availableManifest ? (
+        <div
+          data-testid="modular-ota-update-modal"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 300,
+            backgroundColor: 'var(--zterm-sheet-overlay, rgba(8, 12, 18, 0.54))',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+          }}
+        >
+          <div
+            style={{
+              width: 'min(420px, calc(100vw - 24px))',
+              borderRadius: '20px',
+              backgroundColor: 'var(--zterm-settings-surface, #161b26)',
+              color: 'var(--zterm-settings-text, #eef2ff)',
+              border: '1px solid var(--zterm-settings-border, rgba(255,255,255,0.14))',
+              boxShadow: '0 20px 60px rgba(0, 0, 0, 0.45)',
+              padding: '20px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>发现新版本</div>
+              <div style={{ marginTop: '6px', fontSize: '13px', lineHeight: 1.5, opacity: 0.78 }}>
+                当前版本 {APP_VERSION}，可下载并调起系统安装。
+              </div>
+            </div>
+
+            <div
+              style={{
+                borderRadius: '14px',
+                backgroundColor: 'var(--zterm-settings-field, rgba(255,255,255,0.06))',
+                padding: '12px 14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '4px',
+              }}
+            >
+              <div style={{ fontSize: '14px', fontWeight: 700 }}>
+                Remote: {availableManifest.versionName}
+              </div>
+              <div style={{ fontSize: '12px', opacity: 0.72 }}>
+                versionCode {availableManifest.versionCode}
+              </div>
+              {availableManifest.notes.map((item, index) => (
+                <div key={`${item}-${index}`} style={{ fontSize: '13px' }}>
+                  - {item}
+                </div>
+              ))}
+            </div>
+
+            {updateError ? (
+              <div style={{ fontSize: '13px', lineHeight: 1.5, color: '#f87171' }}>
+                {updateError}
+              </div>
+            ) : null}
+
+            <div style={{ display: 'grid', gap: '8px' }}>
+              <button
+                type="button"
+                className="zshell-btn"
+                data-active="true"
+                disabled={updateInstalling}
+                onClick={() => {
+                  void startUpdate(availableManifest);
+                }}
+              >
+                {updateInstalling ? '准备安装…' : '立即升级'}
+              </button>
+              <button
+                type="button"
+                className="zshell-btn"
+                onClick={() => skipCurrentVersion(availableManifest)}
+              >
+                跳过当前版本
+              </button>
+              <button
+                type="button"
+                className="zshell-btn"
+                onClick={ignoreUntilManualCheck}
+              >
+                仅手动检查时提醒
+              </button>
+              <button
+                type="button"
+                className="zshell-btn"
+                onClick={dismissAvailableManifest}
+              >
+                稍后再说
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }

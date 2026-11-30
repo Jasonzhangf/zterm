@@ -67,6 +67,8 @@ export interface LiveTerminalConfigBinding {
   readonly onImportConfig?: () => void;
   readonly configTransferBusy?: boolean;
   readonly appUpdateStatus?: string;
+  readonly appUpdateDetail?: string;
+  readonly appUpdateError?: string | null;
   readonly onCheckAppUpdate?: () => void;
   readonly monitorRccEndpoint?: string;
   readonly monitorRouterUrl?: string;
@@ -520,12 +522,26 @@ export function ShellConfigSheet({
                       <button
                         type="button"
                         className="zshell-btn"
+                        data-testid="shell-check-ota-btn"
                         onClick={liveTerminalConfig.onCheckAppUpdate}
                       >
                         {liveTerminalConfig.appUpdateStatus || '检查 OTA 更新'}
                       </button>
                     ) : null}
                   </div>
+                  {liveTerminalConfig.appUpdateDetail ? (
+                    <div className="zshell-overlay-sub" style={{ marginTop: 6 }}>
+                      {liveTerminalConfig.appUpdateDetail}
+                    </div>
+                  ) : null}
+                  {liveTerminalConfig.appUpdateError ? (
+                    <div
+                      className="zshell-overlay-sub"
+                      style={{ marginTop: 4, color: 'var(--zterm-settings-danger, #f87171)' }}
+                    >
+                      {liveTerminalConfig.appUpdateError}
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
 
