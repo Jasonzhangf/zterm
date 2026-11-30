@@ -236,7 +236,7 @@ export function MockTuiCornerPanel({
             <div className="zshell-overlay-title">服务器与 tmux 会话</div>
             <div className="zshell-overlay-sub">
               {projection.runtimeMode === 'live'
-                ? '支持直连已保存主机或使用演示会话'
+                ? '管理活跃会话、直连主机或新建 tmux 会话'
                 : '点选即切换并自动收起'}
             </div>
           </div>
@@ -446,39 +446,41 @@ export function MockTuiCornerPanel({
           )}
         </div>
 
-        <div>
-          <div className="zshell-section-label">演示会话（离线可交互）</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            {projection.sessions.map((item) => {
-              const active =
-                !projection.activeLiveSessionId &&
-                projection.activeServerId === item.serverId &&
-                projection.activeSessionId === item.sessionId;
-              return (
-                <button
-                  key={`${item.serverId}:${item.sessionId}`}
-                  type="button"
-                  className="zshell-btn zshell-btn-block"
-                  data-testid={`tui-session-${item.sessionId}`}
-                  data-active={active ? 'true' : 'false'}
-                  onClick={() => {
-                    dispatchIntent({
-                      type: 'select-session',
-                      serverId: item.serverId,
-                      sessionId: item.sessionId,
-                    });
-                    requestDismiss('commit');
-                  }}
-                >
-                  <span>
-                    {item.serverId} / {item.sessionId}
-                  </span>
-                  <span className="zshell-overlay-sub">{item.hint}</span>
-                </button>
-              );
-            })}
+        {projection.runtimeMode !== 'live' ? (
+          <div>
+            <div className="zshell-section-label">演示会话（离线可交互）</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {projection.sessions.map((item) => {
+                const active =
+                  !projection.activeLiveSessionId &&
+                  projection.activeServerId === item.serverId &&
+                  projection.activeSessionId === item.sessionId;
+                return (
+                  <button
+                    key={`${item.serverId}:${item.sessionId}`}
+                    type="button"
+                    className="zshell-btn zshell-btn-block"
+                    data-testid={`tui-session-${item.sessionId}`}
+                    data-active={active ? 'true' : 'false'}
+                    onClick={() => {
+                      dispatchIntent({
+                        type: 'select-session',
+                        serverId: item.serverId,
+                        sessionId: item.sessionId,
+                      });
+                      requestDismiss('commit');
+                    }}
+                  >
+                    <span>
+                      {item.serverId} / {item.sessionId}
+                    </span>
+                    <span className="zshell-overlay-sub">{item.hint}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        ) : null}
       </>
     );
   }
