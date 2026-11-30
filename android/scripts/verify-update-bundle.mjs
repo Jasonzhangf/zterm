@@ -52,7 +52,12 @@ const releaseManifest = readJson(releaseManifestPath);
 const buildMeta = readJson(buildMetaPath);
 const packageJson = readJson(resolve(projectRoot, 'package.json'));
 const expectedBuildNumber = Number(buildMeta.buildNumber);
-const expectedVersionName = buildDisplayVersion(packageJson.version, expectedBuildNumber);
+const expectedVersionName = buildDisplayVersion(
+  packageJson.version,
+  expectedBuildNumber,
+  false,
+  typeof buildMeta.versionSuffix === 'string' ? buildMeta.versionSuffix : '',
+);
 const expectedVersionCode = computeNormalVersionCode(expectedBuildNumber);
 
 for (const key of ['versionName', 'versionCode', 'apkUrl', 'sha256', 'size']) {

@@ -7,6 +7,11 @@ const projectRoot = resolve(import.meta.dirname, '..');
 const inputPath = resolve(projectRoot, process.argv[2] || 'dist');
 const buildNumber = Number.parseInt(process.argv[3] || '', 10);
 const packageJson = JSON.parse(readFileSync(resolve(projectRoot, 'package.json'), 'utf8'));
+const buildMetaPath = resolve(projectRoot, '.build-meta.json');
+const buildMeta = existsSync(buildMetaPath)
+  ? JSON.parse(readFileSync(buildMetaPath, 'utf8'))
+  : {};
+const displaySuffix = typeof buildMeta.versionSuffix === 'string' ? buildMeta.versionSuffix : '';
 
 if (!Number.isSafeInteger(buildNumber) || buildNumber < 1000) {
   throw new Error(`invalid Android build number: ${process.argv[3] || '(missing)'}`);
@@ -43,7 +48,12 @@ function readAssetContents(path) {
   };
 }
 
-const expectedVersionName = buildDisplayVersion(packageJson.version, buildNumber);
+const expectedVersionName = buildDisplayVersion(
+  packageJson.version,
+  buildNumber,
+  false,
+  displaySuffix,
+);
 const expectedVersionCode = String(computeNormalVersionCode(buildNumber));
 const { files, contents } = readAssetContents(inputPath);
 if (files.length === 0) {

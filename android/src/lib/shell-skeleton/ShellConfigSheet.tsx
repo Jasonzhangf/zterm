@@ -70,6 +70,11 @@ export interface LiveTerminalConfigBinding {
   readonly appUpdateDetail?: string;
   readonly appUpdateError?: string | null;
   readonly onCheckAppUpdate?: () => void;
+  readonly appUpdateRollbackLabel?: string | null;
+  readonly appUpdateRollingBack?: boolean;
+  readonly onRollbackAppUpdate?: () => void;
+  readonly appUpdateAutoCheck?: boolean;
+  readonly onAppUpdateAutoCheckChange?: (enabled: boolean) => void;
   readonly monitorRccEndpoint?: string;
   readonly monitorRouterUrl?: string;
   readonly monitorVpsEndpoint?: string;
@@ -526,6 +531,33 @@ export function ShellConfigSheet({
                         onClick={liveTerminalConfig.onCheckAppUpdate}
                       >
                         {liveTerminalConfig.appUpdateStatus || '检查 OTA 更新'}
+                      </button>
+                    ) : null}
+                    {liveTerminalConfig.onRollbackAppUpdate && liveTerminalConfig.appUpdateRollbackLabel ? (
+                      <button
+                        type="button"
+                        className="zshell-btn"
+                        data-testid="shell-rollback-ota-btn"
+                        disabled={liveTerminalConfig.appUpdateRollingBack}
+                        onClick={liveTerminalConfig.onRollbackAppUpdate}
+                      >
+                        {liveTerminalConfig.appUpdateRollingBack
+                          ? '正在回退…'
+                          : liveTerminalConfig.appUpdateRollbackLabel}
+                      </button>
+                    ) : null}
+                    {liveTerminalConfig.onAppUpdateAutoCheckChange ? (
+                      <button
+                        type="button"
+                        className="zshell-btn"
+                        data-active={liveTerminalConfig.appUpdateAutoCheck ? 'true' : 'false'}
+                        onClick={() =>
+                          liveTerminalConfig.onAppUpdateAutoCheckChange?.(
+                            !liveTerminalConfig.appUpdateAutoCheck,
+                          )
+                        }
+                      >
+                        {liveTerminalConfig.appUpdateAutoCheck ? '启动自动检查: 开' : '启动自动检查: 关'}
                       </button>
                     ) : null}
                   </div>

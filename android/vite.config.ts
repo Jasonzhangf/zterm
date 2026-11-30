@@ -11,12 +11,17 @@ const envBuildNumber = process.env.ZTERM_BUILD_NUMBER
   ? Number.parseInt(process.env.ZTERM_BUILD_NUMBER, 10)
   : undefined;
 const buildMeta = existsSync(buildMetaPath)
-  ? (JSON.parse(readFileSync(buildMetaPath, 'utf-8')) as { buildNumber?: number })
+  ? (JSON.parse(readFileSync(buildMetaPath, 'utf-8')) as { buildNumber?: number; versionSuffix?: string })
   : { buildNumber: 1000 };
 const appBuildNumber = String(
   Math.max(1000, Math.floor(envBuildNumber ?? buildMeta.buildNumber ?? 1000)),
 ).padStart(4, '0');
-const appDisplayVersion = buildDisplayVersion(pkg.version, Number.parseInt(appBuildNumber, 10));
+const appDisplayVersion = buildDisplayVersion(
+  pkg.version,
+  Number.parseInt(appBuildNumber, 10),
+  false,
+  typeof buildMeta.versionSuffix === 'string' ? buildMeta.versionSuffix : '',
+);
 const isVitest = process.env.VITEST === 'true';
 const appVersionCode = computeNormalVersionCode(Number.parseInt(appBuildNumber, 10));
 const enableSourcemap = process.env.ZTERM_BUILD_SOURCEMAP === 'true';

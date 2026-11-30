@@ -22,8 +22,8 @@ export function computeRollbackVersionCode(normalVersionCode) {
   return versionCode;
 }
 
-export function buildDisplayVersion(version, buildNumber, rollback = false) {
-  return `${version}.${String(buildNumber).padStart(4, '0')}${rollback ? '.1' : ''}`;
+export function buildDisplayVersion(version, buildNumber, rollback = false, displaySuffix = '') {
+  return `${version}.${String(buildNumber).padStart(4, '0')}${displaySuffix}${rollback ? '.1' : ''}`;
 }
 
 export { contract as appVersionContract };

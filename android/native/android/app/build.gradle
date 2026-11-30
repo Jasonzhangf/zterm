@@ -26,9 +26,10 @@ while (semverParts.size() < 3) {
     semverParts << 0
 }
 def appVersionName = String.valueOf(packageJson.version)
+def displaySuffix = buildMeta.versionSuffix ? String.valueOf(buildMeta.versionSuffix) : ''
 def buildNumber = Math.max(1000, Integer.parseInt(String.valueOf(buildMeta.buildNumber)))
 def rollbackVariant = providers.gradleProperty('ztermRollbackVariant').orNull == 'true'
-def appDisplayVersion = "${appVersionName}.${String.format('%04d', buildNumber)}${rollbackVariant ? '.1' : ''}"
+def appDisplayVersion = "${appVersionName}.${String.format('%04d', buildNumber)}${displaySuffix}${rollbackVariant ? '.1' : ''}"
 def normalVersionCode = Integer.parseInt(String.valueOf(appVersionContract.version_code_epoch)) +
     (buildNumber * Integer.parseInt(String.valueOf(appVersionContract.normal_slot_stride)))
 def appVersionCode = normalVersionCode + (rollbackVariant

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import {
   ALL_CORNER_SLOTS,
@@ -180,6 +182,36 @@ export function UnifiedFourCornerShell({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, [configOpen, overlayOperator, workspaceOperator]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    let active = true;
+    let handle: { remove: () => Promise<void> } | null = null;
+    void Promise.resolve(
+      CapacitorApp.addListener('backButton', () => {
+        if (!active) return;
+        if (configOpen) {
+          setConfigOpen(false);
+          return;
+        }
+        if (overlayOperator.getSnapshot().activeCorner !== null) {
+          overlayOperator.dismiss('escape', workspaceOperator.getSnapshot().focusedWindowId);
+        }
+      }),
+    )
+      .then((listener) => {
+        if (active) {
+          handle = listener;
+        } else {
+          void listener.remove().catch(() => {});
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      void handle?.remove().catch(() => {});
+    };
   }, [configOpen, overlayOperator, workspaceOperator]);
 
   const moduleMap = useMemo(() => {

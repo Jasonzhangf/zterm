@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import { TERMINAL_THEME_OPTIONS } from '@zterm/shared/terminal/theme';
 import { ConnectionConfigSection } from './components/settings/ConnectionConfigSection';
 import { SessionProvider, useSession } from './contexts/SessionContext';
 import { useAppUpdate } from './hooks/useAppUpdate';
+import { useAttachmentNotifications } from './hooks/useAttachmentNotifications';
 import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import { useConfigExport } from './hooks/useConfigExport';
+import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
 import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
 import { useLiveStreamRuntimePort } from './LiveStreamRuntimeAdapter';
 import { useLiveTuiRuntimePort } from './LiveTuiRuntimeAdapter';
@@ -236,7 +240,51 @@ function LiveSessionModularShell({
 
   const screenOrientationLock = useScreenOrientationLock();
   const { exporting, importing, exportConfig, importConfig } = useConfigExport();
-  const { getActiveSession } = useSession();
+  const {
+    state: sessionState,
+    getActiveSession,
+    getPendingAttachments,
+    setActiveBodySubscriptionSuppressed,
+    setLiveSessionIds,
+  } = useSession();
+  const [appForegroundActive, setAppForegroundActive] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : document.visibilityState !== 'hidden',
+  );
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const syncVisibility = () => {
+      setAppForegroundActive(document.visibilityState !== 'hidden');
+    };
+    document.addEventListener('visibilitychange', syncVisibility);
+    let active = true;
+    let stateHandle: { remove: () => Promise<void> } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      void Promise.resolve(
+        CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+          if (active) setAppForegroundActive(isActive);
+        }),
+      )
+        .then((listener) => {
+          if (active) stateHandle = listener;
+          else void listener.remove().catch(() => {});
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', syncVisibility);
+      void stateHandle?.remove().catch(() => {});
+    };
+  }, []);
+
+  useAttachmentNotifications({ getPendingAttachments });
+  useBackgroundLiveSessionHandoff({
+    appForegroundActive,
+    liveSessionIds: sessionState.liveSessionIds || [],
+    setActiveBodySubscriptionSuppressed,
+    setLiveSessionIds,
+  });
+
   const activeSession = getActiveSession();
   const appUpdateRouteRef = useRef<AppUpdateRouteSnapshot | undefined>(undefined);
   const appUpdateManifestCandidatesRef = useRef<AppUpdateManifestCandidate[]>([]);
@@ -250,19 +298,24 @@ function LiveSessionModularShell({
   appUpdateManifestCandidatesRef.current = buildAppUpdateManifestCandidates(bridgeSettings);
 
   const {
+    preferences: updatePreferences,
     checking: updateChecking,
     installing: updateInstalling,
+    isRollingBack,
     updateStage,
     lastError: updateError,
     latestManifest,
     availableManifest,
+    rollbackToPreviousEntry,
     hasNewVersion,
+    setPreferences: setUpdatePreferences,
     applyRelayManifestSource,
     checkForUpdates,
     dismissAvailableManifest,
     skipCurrentVersion,
     ignoreUntilManualCheck,
     startUpdate,
+    rollbackToPreviousVersion,
   } = useAppUpdate({
     getActiveSessionRoute: () => appUpdateRouteRef.current,
     getManifestCandidates: () => appUpdateManifestCandidatesRef.current,
@@ -377,6 +430,20 @@ function LiveSessionModularShell({
       onCheckAppUpdate: () => {
         void checkForUpdates({ manual: true });
       },
+      appUpdateRollbackLabel: rollbackToPreviousEntry
+        ? `回退旧版 (${rollbackToPreviousEntry.sourceVersionName || rollbackToPreviousEntry.versionName})`
+        : null,
+      appUpdateRollingBack: isRollingBack,
+      onRollbackAppUpdate: () => {
+        void rollbackToPreviousVersion();
+      },
+      appUpdateAutoCheck: updatePreferences.autoCheckOnLaunch,
+      onAppUpdateAutoCheckChange: (enabled) => {
+        setUpdatePreferences((current) => ({
+          ...current,
+          autoCheckOnLaunch: enabled,
+        }));
+      },
       monitorRccEndpoint: bridgeSettings.monitorSettings?.rccHealthUrl ?? '',
       monitorRouterUrl: bridgeSettings.monitorSettings?.routerNodes?.[0]?.webUiUrl ?? '',
       monitorVpsEndpoint: bridgeSettings.monitorSettings?.vpsNodes?.[0]?.metricsUrl ?? '',
@@ -435,13 +502,18 @@ function LiveSessionModularShell({
       hasNewVersion,
       importConfig,
       importing,
+      isRollingBack,
       latestManifest,
+      rollbackToPreviousEntry,
+      rollbackToPreviousVersion,
       screenOrientationLock,
       setBridgeSettings,
+      setUpdatePreferences,
       shellSkinOptions,
       themeOptions,
       updateChecking,
       updateError,
+      updatePreferences.autoCheckOnLaunch,
       updateStage,
     ],
   );

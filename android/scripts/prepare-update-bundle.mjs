@@ -53,7 +53,7 @@ const daemonUpdatesDir = explicitDaemonUpdatesDir
   : resolve(homedir(), '.zterm/updates');
 const latestAliasName = 'zterm-latest-debug.apk';
 const updateApkNamePattern = /^zterm-(.+)\.apk$/u;
-const updateApkBuildPattern = /^zterm-(.+?)\.(\d+)(?:\.1)?\.apk$/u;
+const updateApkBuildPattern = /^zterm-(.+?)\.(\d+)[A-Za-z]?(?:\.1)?\.apk$/u;
 const retentionBuildsEnvName = 'ZTERM_UPDATE_RETENTION_BUILDS';
 const defaultRetentionBuilds = 3;
 
@@ -154,15 +154,16 @@ rmSync(resolve(outputDir, latestAliasName), { force: true });
 rmSync(resolve(releaseDistDir, latestAliasName), { force: true });
 rmSync(resolve(daemonUpdatesDir, latestAliasName), { force: true });
 
+const displaySuffix = typeof buildMeta.versionSuffix === 'string' ? buildMeta.versionSuffix : '';
 const buildNumber = Math.max(1000, Number.parseInt(String(buildMeta.buildNumber || 1000), 10));
-const versionName = buildDisplayVersion(packageJson.version, buildNumber);
+const versionName = buildDisplayVersion(packageJson.version, buildNumber, false, displaySuffix);
 const versionCode = computeNormalVersionCode(buildNumber);
 const targetApkName = `zterm-${versionName}.apk`;
 const targetApkPath = resolve(outputDir, targetApkName);
 const latestAliasPath = resolve(outputDir, latestAliasName);
 const releaseVersionedApkPath = resolve(releaseDistDir, targetApkName);
 const releaseLatestAliasPath = resolve(releaseDistDir, latestAliasName);
-const rollbackVersionName = buildDisplayVersion(packageJson.version, buildNumber, true);
+const rollbackVersionName = buildDisplayVersion(packageJson.version, buildNumber, true, displaySuffix);
 const rollbackVersionCode = computeRollbackVersionCode(versionCode);
 const rollbackApkName = `zterm-${rollbackVersionName}.apk`;
 const publishedRollbackApkPath = resolve(outputDir, rollbackApkName);
@@ -293,7 +294,50 @@ console.log(`- daemon updates dir: ${daemonUpdatesDir}`);
 console.log(`- versionName: ${versionName}`);
 console.log(`- versionCode: ${versionCode}`);
 
+function ensureRollbackApkInOutput(entry) {
+  if (!entry || !entry.apkUrl) {
+    return null;
+  }
+  const fileName = basename(entry.apkUrl);
+  const outputTarget = resolve(outputDir, fileName);
+  if (existsSync(outputTarget)) {
+    return entry;
+  }
+  const daemonSource = resolve(daemonUpdatesDir, fileName);
+  if (existsSync(daemonSource)) {
+    copyFileSync(daemonSource, outputTarget);
+    return entry;
+  }
+  return null;
+}
+
+function isBaselineRelease(version) {
+  return typeof version === 'string' && version.length > 0 && !/[A-Za-z]/u.test(version);
+}
+
 function resolvePreviousRollback(candidate) {
+  if (displaySuffix) {
+    const daemonManifestPath = resolve(daemonUpdatesDir, 'latest.json');
+    if (existsSync(daemonManifestPath)) {
+      try {
+        const daemonManifest = JSON.parse(readFileSync(daemonManifestPath, 'utf8'));
+        if (isBaselineRelease(daemonManifest?.versionName)) {
+          const synced = ensureRollbackApkInOutput(daemonManifest.preparedRollback);
+          if (synced) {
+            return synced;
+          }
+        }
+      } catch {
+        // Ignore malformed external manifest and fall back to local candidate.
+      }
+    }
+    if (isBaselineRelease(candidate?.rollbackToPrevious?.sourceVersionName)) {
+      const preserved = ensureRollbackApkInOutput(candidate.rollbackToPrevious);
+      if (preserved) {
+        return preserved;
+      }
+    }
+  }
   if (!candidate || candidate.versionName === versionName) {
     return null;
   }

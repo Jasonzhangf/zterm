@@ -49,6 +49,9 @@ function readBuildMeta() {
         typeof parsed.buildNumber === 'number' && Number.isFinite(parsed.buildNumber)
           ? Math.max(DEFAULT_BUILD_NUMBER, Math.floor(parsed.buildNumber))
           : DEFAULT_BUILD_NUMBER,
+      ...(typeof parsed.versionSuffix === 'string' && parsed.versionSuffix
+        ? { versionSuffix: parsed.versionSuffix }
+        : {}),
     };
   } catch {
     return {
@@ -71,6 +74,7 @@ try {
     const current = readBuildMeta();
     const next = {
       buildNumber: current.buildNumber + 1,
+      ...(current.versionSuffix ? { versionSuffix: current.versionSuffix } : {}),
     };
 
     writeFileSync(BUILD_META_PATH, `${JSON.stringify(next, null, 2)}\n`);
