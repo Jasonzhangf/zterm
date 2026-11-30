@@ -32,8 +32,23 @@ export default defineConfig({
     __APP_PACKAGE_NAME__: JSON.stringify(appPackageName),
   },
   resolve: {
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@': resolve(__dirname, 'src'),
+      ...(isVitest
+        ? {
+            react: resolve(__dirname, 'node_modules/react'),
+            'react-dom': resolve(__dirname, 'node_modules/react-dom'),
+            ...(existsSync(resolve(__dirname, '../node_modules/@testing-library/react'))
+              ? {
+                  '@testing-library/react': resolve(
+                    __dirname,
+                    '../node_modules/@testing-library/react',
+                  ),
+                }
+              : {}),
+          }
+        : {}),
     },
     extensions: ['.ts', '.tsx', '.mjs', '.js', '.mts', '.jsx', '.json'],
   },
