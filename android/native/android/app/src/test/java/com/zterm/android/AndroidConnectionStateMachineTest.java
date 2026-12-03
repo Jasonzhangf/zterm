@@ -64,6 +64,33 @@ public class AndroidConnectionStateMachineTest {
     }
 
     @Test
+    public void channelReopenReplacesClosedSnapshotOnTheSameGeneration() {
+        AndroidConnectionStateMachine machine = new AndroidConnectionStateMachine(null);
+        machine.dispatch(AndroidConnectionServiceEvent.bindTarget(target("daemon-a")), 1);
+        machine.dispatch(AndroidConnectionServiceEvent.transportOpening("gen-1"), 2);
+        machine.dispatch(AndroidConnectionServiceEvent.muxReady(
+            "gen-1", "{\"version\":1}"), 3);
+        machine.dispatch(AndroidConnectionServiceEvent.channelOpened(
+            "gen-1", "channel-a", "shell", "first-identity", 4), 4);
+        machine.dispatch(AndroidConnectionServiceEvent.channelOpened(
+            "gen-1", "channel-b", "sibling", 5), 5);
+        machine.dispatch(AndroidConnectionServiceEvent.channelClosed(
+            "gen-1", "channel-a", "no_body_demand"), 6);
+        assertEquals(AndroidConnectionServiceSnapshot.Channel.State.CLOSED,
+            machine.readSnapshot().channels.get(0).state);
+
+        assertTrue(machine.dispatch(AndroidConnectionServiceEvent.channelOpened(
+            "gen-1", "channel-a", "shell", "current-identity", 7), 7));
+        AndroidConnectionServiceSnapshot snapshot = machine.readSnapshot();
+        assertEquals("gen-1", snapshot.generation);
+        assertEquals(2, snapshot.channels.size());
+        assertEquals(AndroidConnectionServiceSnapshot.Channel.State.OPEN, snapshot.channels.get(0).state);
+        assertEquals("current-identity", snapshot.channels.get(0).stableId);
+        assertEquals("channel-b", snapshot.channels.get(1).channelId);
+        assertEquals(AndroidConnectionServiceSnapshot.Channel.State.OPEN, snapshot.channels.get(1).state);
+    }
+
+    @Test
     public void threeMissesRetireExactlyOneGenerationAndStaleEventsCannotMutateSnapshot() {
         AndroidConnectionStateMachine machine = new AndroidConnectionStateMachine(null);
         machine.dispatch(AndroidConnectionServiceEvent.bindTarget(target("daemon-a")), 1);
