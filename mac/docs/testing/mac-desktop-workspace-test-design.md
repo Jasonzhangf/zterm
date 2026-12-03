@@ -15,7 +15,7 @@ Use it with:
 
 The packaged renderer uses the shared Rust focus operator during tab selection and active pane/tab projection. Check that a missing explicit tab leaves focus where it was and that an unavailable saved focus recovers to the first candidate. The workspace store still owns the window-scoped record.
 
-Save Workspace and Restore Workspace use the shared profile codec. Verify persisted split direction, ratio, terminal target and selected pane after a fresh renderer launch. A missing host must leave the current workbench available.
+Save Workspace and Restore Workspace use the shared profile codec. Verify persisted split direction, ratio, terminal target and selected pane after a fresh renderer launch. Save two populated panes, narrow the window below the shared two-column breakpoint, reach each pane from the compact selector, and widen the window to recover the layout. Remove a saved local tmux target, restore, and check the error and the current terminal. A missing host or local session must leave the current workbench available.
 
 The + Tab flow first selects a type and then a saved terminal host. Back and Cancel leave the current pane and runtime intact. Selecting a target already in the workbench focuses its tab and retains its runtime.
 

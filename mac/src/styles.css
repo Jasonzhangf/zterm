@@ -1389,6 +1389,17 @@ button {
   background: #05070b;
 }
 
+.mac-compact-panes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 8px;
+}
+
+.mac-compact-panes [aria-pressed="true"] {
+  border-color: #648ad5;
+}
+
 .mac-terminal-meta {
   display: flex;
   align-items: center;

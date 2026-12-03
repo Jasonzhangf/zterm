@@ -49,14 +49,25 @@ export function exportMacWorkbenchProfile(record: MacWorkspaceRecord, hosts: rea
   };
 }
 
-export function restoreMacWorkbenchProfile(profile: WorkspaceProfile, hosts: readonly Host[]): MacWorkbenchState {
+export async function restoreMacWorkbenchProfile(
+  profile: WorkspaceProfile,
+  hosts: readonly Host[],
+  listLocalTmuxSessions: () => Promise<string[]>,
+): Promise<MacWorkbenchState> {
+  const usesLocalTmux = profile.panes.some((pane) => pane.tabs.some((tab) => tab.target.type === 'local-tmux'));
+  const localSessions = usesLocalTmux ? new Set(await listLocalTmuxSessions()) : undefined;
   const panes = profile.panes.map((pane) => ({
     id: pane.id,
     size: 1 / profile.panes.length,
     activeTabId: pane.activeTabId,
     tabs: pane.tabs.map(({ id, title, target }): MacWorkbenchTab => {
       if (target.type === 'empty') return { id, title, kind: 'empty' };
-      if (target.type === 'local-tmux') return { ...createLocalTmuxTab(target.sessionName), id, title };
+      if (target.type === 'local-tmux') {
+        if (!localSessions?.has(target.sessionName)) {
+          throw new Error(`Local tmux session “${target.sessionName}” is unavailable.`);
+        }
+        return { ...createLocalTmuxTab(target.sessionName), id, title };
+      }
       const host = hosts.find((candidate) => candidate.id === target.hostId);
       if (!host) throw new Error(`Add the saved host for “${title}” before restoring this workspace.`);
       if (target.backend === 'herdr' || host.terminalBackend === 'herdr') {

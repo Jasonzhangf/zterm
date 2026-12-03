@@ -16,7 +16,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacAppShell } from './MacAppShell';
-import { openConnectionInWorkbench, splitActivePaneRight, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
+import { openConnectionInWorkbench, openLocalTmuxInWorkbench, splitActivePaneRight, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
 import { buildBridgeServerPresetIdentityId } from '@zterm/shared';
 import { WORKSPACE_PROFILE_KEY, type WorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import {
@@ -221,7 +221,7 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(container.querySelectorAll('[data-testid="pane-stage-frame"]').length).toBe(2);
   });
 
-  it('saves and restores a split workspace with the tab session selected on its host', () => {
+  it('saves and restores a split workspace with the tab session selected on its host', async () => {
     const opening = openConnectionInWorkbench(createInitialWorkbenchState(), makeTarget('chosen-session'), {
       persistedHostId: 'h1',
     });
@@ -240,10 +240,25 @@ describe('MacAppShell layout (red baseline)', () => {
 
     const restoredView = renderShell(createInitialWorkbenchState());
     fireEvent.click(restoredView.getByRole('button', { name: 'Restore Workspace' }));
-    expect(restoredView.getByText('Workspace restored.')).toBeTruthy();
+    expect(await restoredView.findByText('Workspace restored.')).toBeTruthy();
     expect(restoredView.getAllByTestId('pane-stage-frame')).toHaveLength(2);
     expect(restoredView.container.querySelector('[data-pane-active="true"]'))
       ?.toHaveAttribute('data-pane-id', split.workspace.activePaneId);
+  });
+
+  it('keeps the current workbench when a saved local tmux target is missing', async () => {
+    const saved = renderShell(openLocalTmuxInWorkbench(createInitialWorkbenchState(), 'missing-local-tmux'));
+    fireEvent.click(saved.getByRole('button', { name: 'Save Workspace' }));
+    expect(saved.getByText('Workspace saved.')).toBeTruthy();
+    saved.unmount();
+
+    const current = openLocalTmuxInWorkbench(createInitialWorkbenchState(), 'current-local-tmux');
+    const view = renderShell(current);
+    fireEvent.click(view.getByRole('button', { name: 'Restore Workspace' }));
+    expect(await view.findByText(/Local tmux session .missing-local-tmux. is unavailable/)).toBeTruthy();
+    expect(view.container.querySelector('[data-pane-active="true"]'))
+      ?.toHaveAttribute('data-pane-id', current.workspace.activePaneId);
+    expect(releaseRuntimeMock).not.toHaveBeenCalledWith('local-tmux:current-local-tmux');
   });
 
   it('Split 按钮在 4 panes 时禁用', () => {

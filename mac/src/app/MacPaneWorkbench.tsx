@@ -14,7 +14,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MacTerminalView, PaneStage, PaneTabs, resolvePaneProfile, resizePaneRatio } from '@zterm/shared';
+import { MacTerminalView, PaneStage, PaneTabs, resolveLayoutProfile, resolvePaneProfile, resizePaneRatio } from '@zterm/shared';
 import type {
   BridgeSettings,
   Host,
@@ -179,6 +179,7 @@ function MacTerminalPane({
 interface MacPaneTreeNodeProps {
   node: SplitTreeNode<MacWorkbenchTab>;
   activePaneId: string;
+  compact: boolean;
   panes: WorkspacePane<MacWorkbenchTab>[];
   hosts: Host[];
   platform: PanePlatform;
@@ -197,6 +198,7 @@ interface MacPaneTreeNodeProps {
 function MacPaneTreeNode({
   node,
   activePaneId,
+  compact,
   panes,
   hosts,
   platform,
@@ -249,6 +251,8 @@ function MacPaneTreeNode({
   const isRow = node.direction === 'row';
   const firstPct = `${(node.ratio * 100).toFixed(3)}%`;
   const secondPct = `${((1 - node.ratio) * 100).toFixed(3)}%`;
+  const firstHidden = compact && !listSplitTreePaneIds(node.first).includes(activePaneId);
+  const secondHidden = compact && !listSplitTreePaneIds(node.second).includes(activePaneId);
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     const container = containerRef.current;
@@ -289,11 +293,13 @@ function MacPaneTreeNode({
     >
       <div
         data-testid={`mac-pane-child-${node.first.id}`}
-        style={{ flex: `0 0 ${firstPct}`, display: 'flex', minHeight: 0, minWidth: 0, overflow: 'hidden' }}
+        hidden={firstHidden}
+        style={{ flex: compact ? 1 : `0 0 ${firstPct}`, display: firstHidden ? 'none' : 'flex', minHeight: 0, minWidth: 0, overflow: 'hidden' }}
       >
         <MacPaneTreeNode
           node={node.first}
           activePaneId={activePaneId}
+          compact={compact}
           panes={panes}
           hosts={hosts}
           platform={platform}
@@ -312,6 +318,7 @@ function MacPaneTreeNode({
       <div
         className="mac-pane-divider"
         data-testid={`mac-pane-divider-${node.id}`}
+        hidden={compact}
         style={{
           flex: '0 0 2px',
           cursor: isRow ? 'col-resize' : 'row-resize',
@@ -324,11 +331,13 @@ function MacPaneTreeNode({
       />
       <div
         data-testid={`mac-pane-child-${node.second.id}`}
-        style={{ flex: `1 1 ${secondPct}`, display: 'flex', minHeight: 0, minWidth: 0, overflow: 'hidden' }}
+        hidden={secondHidden}
+        style={{ flex: compact ? 1 : `1 1 ${secondPct}`, display: secondHidden ? 'none' : 'flex', minHeight: 0, minWidth: 0, overflow: 'hidden' }}
       >
         <MacPaneTreeNode
           node={node.second}
           activePaneId={activePaneId}
+          compact={compact}
           panes={panes}
           hosts={hosts}
           platform={platform}
@@ -363,9 +372,17 @@ export function MacPaneWorkbench({
   splitVisible,
   runtimeRegistry,
 }: MacPaneWorkbenchProps) {
-  const profile = resolvePaneProfile({ platform, splitVisible });
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
+  const compact = splitVisible && resolveLayoutProfile({ width: windowWidth }).columns === 1;
+  const profile = resolvePaneProfile({ platform, splitVisible: splitVisible && !compact });
   const [contextMenu, setContextMenu] = useState<MacPaneContextMenuState | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const updateWidth = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -516,6 +533,22 @@ export function MacPaneWorkbench({
 
   return (
     <>
+      {compact && (
+        <nav className="mac-compact-panes" aria-label="Workspace panes">
+          {workbench.workspace.panes.map((pane, index) => (
+            <button
+              key={pane.id}
+              className="mac-secondary-button"
+              type="button"
+              data-testid={`mac-narrow-pane-${pane.id}`}
+              aria-pressed={pane.id === workbench.workspace.activePaneId}
+              onClick={() => handleActivatePane(pane.id)}
+            >
+              P{paneIndexLookup.get(pane.id) ?? index + 1} · {pane.tabs.find((tab) => tab.id === pane.activeTabId)?.title ?? 'New tab'}
+            </button>
+          ))}
+        </nav>
+      )}
       {renderTreeMode ? (
         <div
           data-testid="mac-pane-workbench-tree"
@@ -524,6 +557,7 @@ export function MacPaneWorkbench({
           <MacPaneTreeNode
             node={workbench.paneTreeRoot!}
             activePaneId={workbench.workspace.activePaneId}
+            compact={compact}
             panes={workbench.workspace.panes}
             hosts={hosts}
             platform={platform}
@@ -543,8 +577,8 @@ export function MacPaneWorkbench({
       {!renderTreeMode ? (
         <PaneStage
           platform={platform}
-          splitVisible={splitVisible}
-          slots={slots}
+          splitVisible={splitVisible && !compact}
+          slots={compact ? slots.filter((slot) => slot.isActive) : slots}
           onActivatePane={handleActivatePane}
           onPaneRatioChange={(event) => {
             setWorkbench((prev) => ({

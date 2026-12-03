@@ -232,6 +232,9 @@ export function MacAppShell(props: MacAppShellProps) {
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
   const [newTabOpen, setNewTabOpen] = useState(false);
   const [workspaceProfileStatus, setWorkspaceProfileStatus] = useState('');
+  const [restoringProfile, setRestoringProfile] = useState(false);
+  const workbenchRef = useRef(workbench);
+  workbenchRef.current = workbench;
   const [serverLiveSessions, setServerLiveSessions] = useState<Record<string, MacServerDirectoryLiveSessionSnapshot>>({});
   const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, MacServerDirectoryRefreshState>>({});
   // notify test observer of setWorkbench ref
@@ -436,7 +439,7 @@ export function MacAppShell(props: MacAppShellProps) {
     setWorkbench((current) => setLauncherOpen(current, false));
   };
 
-  const handleWorkspaceProfile = (action: 'save' | 'restore') => {
+  const handleWorkspaceProfile = async (action: 'save' | 'restore') => {
     try {
       if (action === 'save') {
         const record = createWorkspaceRecordFromWorkbenchState(workbench, { windowId, hosts });
@@ -448,11 +451,21 @@ export function MacAppShell(props: MacAppShellProps) {
           setWorkspaceProfileStatus('Save a workspace before restoring it.');
           return;
         }
-        setWorkbench(restoreMacWorkbenchProfile(profile, hosts));
+        setRestoringProfile(true);
+        const restored = await restoreMacWorkbenchProfile(profile, hosts, () => {
+          if (!window.ztermMac?.localTmux) throw new Error('Local tmux is unavailable.');
+          return window.ztermMac.localTmux.listSessions();
+        });
+        if (workbenchRef.current !== workbench) {
+          throw new Error('The current workspace changed while restoring it. Try Restore Workspace again.');
+        }
+        setWorkbench(restored);
         setWorkspaceProfileStatus('Workspace restored.');
       }
     } catch (error) {
       setWorkspaceProfileStatus(error instanceof Error ? error.message : 'Workspace action failed.');
+    } finally {
+      if (action === 'restore') setRestoringProfile(false);
     }
   };
 
@@ -498,10 +511,10 @@ export function MacAppShell(props: MacAppShellProps) {
         >
           ⎘ Split
         </button>
-        <button className="mac-secondary-button" type="button" onClick={() => handleWorkspaceProfile('save')}>
+        <button className="mac-secondary-button" type="button" disabled={restoringProfile} onClick={() => handleWorkspaceProfile('save')}>
           Save Workspace
         </button>
-        <button className="mac-secondary-button" type="button" onClick={() => handleWorkspaceProfile('restore')}>
+        <button className="mac-secondary-button" type="button" disabled={restoringProfile} onClick={() => handleWorkspaceProfile('restore')}>
           Restore Workspace
         </button>
         {workspaceProfileStatus && <span role="status">{workspaceProfileStatus}</span>}
