@@ -1699,6 +1699,11 @@ button {
   gap: 16px;
 }
 
+.mac-new-tab-dialog {
+  width: min(440px, 100%);
+  overflow-y: auto;
+}
+
 .mac-launcher-header h2,
 .mac-launcher-header p {
   margin: 0;

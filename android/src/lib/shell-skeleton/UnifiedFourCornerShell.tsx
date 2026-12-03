@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
+import { TerminalTabWizard, type TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import {
   ALL_CORNER_SLOTS,
@@ -33,6 +34,7 @@ export interface UnifiedFourCornerShellProps {
     save(layout: ShellGridLayoutId): void;
     restore(): ShellGridLayoutId | undefined;
   };
+  readonly newTerminalTab?: TerminalTabWizardEntry;
 }
 
 interface PaneStageRendererProps {
@@ -120,6 +122,7 @@ export function UnifiedFourCornerShell({
   renderConnectionSection,
   liveTerminalConfig,
   workspaceProfile,
+  newTerminalTab,
 }: UnifiedFourCornerShellProps) {
   const [viewportSize, setViewportSize] = useState<{ widthPx: number; heightPx: number }>(
     () => viewportOverride ?? readWindowViewport(),
@@ -127,6 +130,7 @@ export function UnifiedFourCornerShell({
   const [monitorAlertCount, setMonitorAlertCount] = useState(0);
   const [configOpen, setConfigOpen] = useState(false);
   const [workspaceProfileStatus, setWorkspaceProfileStatus] = useState('');
+  const [newTabOpen, setNewTabOpen] = useState(false);
 
   useEffect(() => {
     if (viewportOverride) {
@@ -148,6 +152,10 @@ export function UnifiedFourCornerShell({
     overlayOperator.subscribe,
     overlayOperator.getSnapshot,
   );
+
+  useEffect(() => {
+    if (overlay.activeCorner !== 'tl') setNewTabOpen(false);
+  }, [overlay.activeCorner]);
 
   const viewportProfile = useMemo(
     () =>
@@ -389,7 +397,17 @@ export function UnifiedFourCornerShell({
             style={getOverlaySurfaceStyle(activeSlot)}
             onClick={(event) => event.stopPropagation()}
           >
-            {activeSlot === 'tl' ? (
+            {activeSlot === 'tl' && newTabOpen && newTerminalTab ? (
+              <TerminalTabWizard
+                {...newTerminalTab}
+                locale="zh"
+                buttonClassName="zshell-btn"
+                onClose={(outcome) => {
+                  setNewTabOpen(false);
+                  if (outcome === 'opened') overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+                }}
+              />
+            ) : activeSlot === 'tl' ? (
               <>
                 <div className="zshell-overlay-header">
                   <div>
@@ -399,6 +417,16 @@ export function UnifiedFourCornerShell({
                     </div>
                   </div>
                 </div>
+
+                {newTerminalTab && focusedConfig.moduleId === 'tui' && (
+                  <button
+                    type="button"
+                    className="zshell-btn zshell-btn-block"
+                    onClick={() => setNewTabOpen(true)}
+                  >
+                    新建 Tab
+                  </button>
+                )}
 
                 <div>
                   <div className="zshell-section-label">平级入口模块（零耦合）</div>

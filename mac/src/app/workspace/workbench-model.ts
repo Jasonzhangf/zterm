@@ -365,6 +365,20 @@ export function openConnectionInWorkbench(
   );
 }
 
+export function openMacWorkbenchTarget(
+  state: MacWorkbenchState,
+  target: EditableHost,
+  hostId: string,
+  hosts: Host[],
+): MacWorkbenchState {
+  const runtimeKey = buildConnectionRuntimeKey(target, hostId);
+  for (const pane of state.workspace.panes) {
+    const openTab = pane.tabs.find((tab) => resolveTabRuntimeKey(tab, hosts) === runtimeKey);
+    if (openTab) return activateTab(state, openTab.id, pane.id);
+  }
+  return openConnectionInWorkbench(setLauncherOpen(state, false), target, { persistedHostId: hostId });
+}
+
 export function openLocalTmuxInWorkbench(
   state: MacWorkbenchState,
   sessionName: string,

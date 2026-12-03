@@ -1,0 +1,28 @@
+.zterm-new-tab-wizard {
+  display: grid;
+  gap: 10px;
+}
+
+.zterm-new-tab-wizard :is(h2, h3, p) {
+  margin: 0;
+}
+
+.zterm-new-tab-wizard h2 {
+  font-size: 1.05rem;
+}
+
+.zterm-new-tab-wizard h3 {
+  font-size: 0.875rem;
+}
+
+.zterm-new-tab-wizard > button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-height: 36px;
+}
+
+.zterm-new-tab-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

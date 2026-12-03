@@ -4000,6 +4000,11 @@
   "import_edges_description": "Module-level import allowlist derived from the real src import graph. Gate: src/lib/module-import-graph-truth.test.ts. Every cross-module import edge in code must appear here, and every entry here must exist in code (lockstep both directions). status=pending_removal marks a known violation that must trend to zero; adding new pending_removal entries requires an explicit decision doc.",
   "import_edges": [
     {
+      "from_module": "client.shell_skeleton",
+      "to_module": "shared.pane_layout",
+      "status": "active"
+    },
+    {
       "from_module": "client.app_shell",
       "to_module": "client.connection_home",
       "status": "active"

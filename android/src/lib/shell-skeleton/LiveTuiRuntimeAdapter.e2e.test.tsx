@@ -244,6 +244,17 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
           tags: [],
           pinned: false,
         },
+        {
+          id: 'saved-lab',
+          createdAt: 1700000000000,
+          name: 'Lab',
+          bridgeHost: '127.0.0.1',
+          bridgePort: 3002,
+          sessionName: 'new-tab-target',
+          authType: 'password',
+          tags: [],
+          pinned: false,
+        },
       ]),
     );
     window.localStorage.setItem(
@@ -352,5 +363,36 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
     ))).toBe(true));
     expect(screen.getByText('工作台已恢复。')).toBeTruthy();
     expect(screen.getByTestId('shell-center-stage').getAttribute('data-layout')).toBe('2x1');
+
+    fireEvent.click(screen.getByRole('button', { name: '新建 Tab' }));
+    fireEvent.click(screen.getByRole('button', { name: '终端' }));
+    expect(screen.getByText('选择主机')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    expect(screen.getByText('选择类型')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '取消' }));
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('persisted-tab-1');
+
+    function chooseLab() {
+      fireEvent.click(screen.getByRole('button', { name: '新建 Tab' }));
+      fireEvent.click(screen.getByRole('button', { name: '终端' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Lab · new-tab-target' }));
+    }
+    chooseLab();
+    const readTabs = () => JSON.parse(localStorage.getItem(STORAGE_KEYS.OPEN_TABS) || '[]');
+    await waitFor(() => expect(readTabs()).toHaveLength(3));
+    const newTab = readTabs().find((tab: { sessionName: string }) => tab.sessionName === 'new-tab-target');
+    expect(newTab.hostId).toBe('saved-lab');
+    await waitFor(() => expect(receivedClientFrames.some((frame) => (
+      frame.type === 'mux-channel-open'
+      && (frame.payload as { sessionName?: string }).sessionName === 'new-tab-target'
+    ))).toBe(true));
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    chooseLab();
+    expect(readTabs()).toHaveLength(3);
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe(newTab.sessionId);
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    fireEvent.click(screen.getByRole('button', { name: '保存工作台' }));
+    expect(screen.getByText('工作台已保存。')).toBeTruthy();
   });
 });

@@ -271,13 +271,13 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
 
   const openDraftAsSession = useCallback((
     draft: HostDraft,
-    options?: { rememberName?: string; activate?: boolean; navigate?: boolean; sessionId?: string },
+    options?: { rememberName?: string; activate?: boolean; navigate?: boolean; sessionId?: string; savedHost?: Pick<Host, 'id' | 'createdAt'> },
   ) => {
     rememberBridgeTarget(normalizeBridgeTarget(draft), options?.rememberName || draft.name || draft.bridgeHost);
-    const sessionHost = buildTransientHostFromDraft({
-      ...draft,
-      lastConnected: Date.now(),
-    });
+    const routeDraft = { ...draft, lastConnected: Date.now() };
+    const sessionHost = options?.savedHost
+      ? { ...routeDraft, id: options.savedHost.id, createdAt: options.savedHost.createdAt }
+      : buildTransientHostFromDraft(routeDraft);
     const shouldActivate = options?.activate !== false;
     runtimeDebug('app.session.open-draft', {
       requestedSessionId: options?.sessionId || null,
@@ -381,11 +381,12 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     );
   }, [bridgeSettingsRef, sessionsRef, terminalActiveSessionIdRef]);
 
-  const handleQuickConnectDraft = useCallback((draft: HostDraft, rememberName?: string, options?: { activate?: boolean; navigate?: boolean }) => {
+  const handleQuickConnectDraft = useCallback((draft: HostDraft, rememberName?: string, options?: { activate?: boolean; navigate?: boolean; savedHost?: Pick<Host, 'id' | 'createdAt'> }) => {
     const opened = openDraftAsSession(draft, {
       rememberName,
       activate: options?.activate !== false,
       navigate: options?.navigate !== false,
+      savedHost: options?.savedHost,
     });
     if (pickerScopePaneId) {
       onSessionsOpenedInPane?.([opened.sessionId], pickerScopePaneId);
@@ -923,10 +924,13 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         target,
         reusableSession.sessionName,
       );
-      const routeHost = buildTransientHostFromDraft({
+      const reboundDraft = {
         ...routeDraft,
         lastConnected: Date.now(),
-      });
+      };
+      const routeHost = existingSessionName === reusableSession.sessionName
+        ? { ...reboundDraft, id: host.id, createdAt: host.createdAt }
+        : buildTransientHostFromDraft(reboundDraft);
       const reboundSessionId = createSession(routeHost, {
         activate: false,
         sessionId: reusableSession.id,
@@ -995,7 +999,9 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       void (async () => {
         try {
           const draft = buildDraftFromTmuxSession(hosts, bridgeSettingsRef.current.servers, target, existingSessionName);
-          handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId);
+          handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId, {
+            savedHost: host,
+          });
         } catch (error) {
           onError?.(error instanceof Error ? error.message : String(error));
         }

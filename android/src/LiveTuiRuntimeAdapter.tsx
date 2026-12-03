@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { Capacitor } from '@capacitor/core';
+import type { TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
 import {
   loadWorkspaceProfile,
   saveWorkspaceProfile,
@@ -60,6 +61,7 @@ export interface LiveTuiRuntimeAdapterResult {
     save(gridLayout: WorkspaceGridLayout): void;
     restore(): WorkspaceGridLayout | undefined;
   };
+  readonly newTerminalTab: TerminalTabWizardEntry;
 }
 
 function resolveFontSizePx(sizeKey: BridgeSettings['terminalFontSize']): number {
@@ -154,6 +156,7 @@ export function useLiveTuiRuntimePort({
 
   const hostMapRef = useRef(hostMap);
   hostMapRef.current = hostMap;
+  const newTabHosts = hosts.filter((host) => host.sessionName.trim());
 
   const {
     openTabState,
@@ -744,11 +747,12 @@ export function useLiveTuiRuntimePort({
     ? sessionCtx.getSessionScheduleState(scheduleSessionId)
     : undefined;
 
+  const resolveProfileHost = (id: string) => hostMap.get(id) ?? hosts.find((host) => host.id === id);
   const saveProfile = (gridLayout: WorkspaceGridLayout) => {
     if (!openTabState.activeSessionId) throw new Error('打开一个终端会话后再保存工作台。');
     const paneId = 'terminal-pane';
     const tabs = openTabState.tabs.map((tab, index): WorkspaceProfile['panes'][number]['tabs'][number] => {
-      if (!hostMap.has(tab.hostId)) {
+      if (!resolveProfileHost(tab.hostId)) {
         throw new Error(`请先保存「${tab.connectionName}」的连接配置。`);
       }
       return {
@@ -780,7 +784,7 @@ export function useLiveTuiRuntimePort({
     const [pane] = profile.panes;
     const resolved = pane.tabs.map(({ id, title, target }) => {
       if (target.type !== 'remote-tui') throw new Error(`当前 Android 终端无法恢复「${title}」。`);
-      const host = hostMap.get(target.hostId);
+      const host = resolveProfileHost(target.hostId);
       if (!host) throw new Error(`请先添加「${title}」使用的主机，再恢复工作台。`);
       return {
         id, title,
@@ -1025,5 +1029,14 @@ export function useLiveTuiRuntimePort({
     refreshControlDirectory,
     renderAccessoryOverlays,
     workspaceProfile: { save: saveProfile, restore: restoreProfile },
+    newTerminalTab: {
+      hosts: newTabHosts,
+      openHost: (hostId) => {
+        const host = newTabHosts.find((candidate) => candidate.id === hostId);
+        if (!host) return false;
+        handleOpenSavedConnection(host);
+        return true;
+      },
+    },
   };
 }

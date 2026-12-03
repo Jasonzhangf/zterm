@@ -39,6 +39,7 @@ export default function workspaceCore() {
         const module = new WebAssembly.Module(bytes);
         const instance = new WebAssembly.Instance(module);
         export const resolveWorkspaceFocus = instance.exports.resolve_workspace_focus;
+        export const stepWorkspaceNewTab = instance.exports.step_workspace_new_tab;
         const core = instance.exports;
         export function canonicalizeWorkspaceProfile(input) {
           const encoded = new TextEncoder().encode(input);

@@ -86,6 +86,7 @@ interface ModularShellInnerProps {
   readonly renderConnectionSection?: () => ReactElement;
   readonly liveTerminalConfig?: LiveTerminalConfigBinding;
   readonly workspaceProfile?: LiveTuiRuntimeAdapterResult['workspaceProfile'];
+  readonly newTerminalTab?: LiveTuiRuntimeAdapterResult['newTerminalTab'];
 }
 
 function ModularShellInner({
@@ -98,6 +99,7 @@ function ModularShellInner({
   renderConnectionSection,
   liveTerminalConfig,
   workspaceProfile,
+  newTerminalTab,
 }: ModularShellInnerProps) {
   const [, setRuntimeEpoch] = useState(0);
 
@@ -177,6 +179,7 @@ function ModularShellInner({
       renderConnectionSection={renderConnectionSection}
       liveTerminalConfig={liveTerminalConfig}
       workspaceProfile={workspaceProfile}
+      newTerminalTab={newTerminalTab}
     />
   );
 }
@@ -192,7 +195,7 @@ function LiveSessionModularShell({
   readonly setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
   readonly latestSessionHostsRef: MutableRefObject<Host[] | undefined>;
 }) {
-  const { tuiRuntimePort, relayDevices, renderAccessoryOverlays, workspaceProfile } = useLiveTuiRuntimePort({
+  const { tuiRuntimePort, relayDevices, renderAccessoryOverlays, workspaceProfile, newTerminalTab } = useLiveTuiRuntimePort({
     bridgeSettings,
     setBridgeSettings,
     latestSessionHostsRef,
@@ -411,6 +414,7 @@ function LiveSessionModularShell({
         renderConnectionSection={renderConnectionSection}
         liveTerminalConfig={liveTerminalConfig}
         workspaceProfile={workspaceProfile}
+        newTerminalTab={newTerminalTab}
       />
       {renderAccessoryOverlays()}
     </>

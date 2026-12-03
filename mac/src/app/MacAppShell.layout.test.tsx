@@ -7,13 +7,13 @@
  * - 单 pane mode → [data-testid="pane-stage-single"]
  * - split mode → [data-testid="pane-stage-split"]
  * - 顶栏 Split 按钮在 pane 数 >= 4 时禁用
- * - 顶栏 + Tab 按钮触发 setWorkbench appendEmptyTab
+ * - 顶栏 + Tab 经类型和主机选择打开工作台 Tab
  * - active pane state 在 split mode 下从 workbench.workspace.activePaneId 读取
  *
  * mac-2 接入 shared 后会转绿。
  */
 
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacAppShell } from './MacAppShell';
 import { openConnectionInWorkbench, splitActivePaneRight, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
@@ -398,11 +398,29 @@ describe('MacAppShell layout (red baseline)', () => {
         updateHost={vi.fn()}
       />,
     );
-    fireEvent.click(Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.includes('+ Tab'))!);
+    const readWorkspace = () => JSON.parse(window.localStorage.getItem(`${MAC_WORKSPACE_STORAGE_PREFIX}window-a`) || '{}');
+    fireEvent.click(screen.getByRole('button', { name: '+ Tab' }));
+    expect(screen.getByText('Choose a type')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
+    expect(screen.getByText('Choose a host')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(readWorkspace().panes[0].tabs).toHaveLength(1);
+    expect(readWorkspace().panes[0].tabs[0].kind).toBe('empty');
 
-    const stored = JSON.parse(window.localStorage.getItem(`${MAC_WORKSPACE_STORAGE_PREFIX}window-a`) || '{}');
+    function openSavedHost() {
+      fireEvent.click(screen.getByRole('button', { name: '+ Tab' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
+      fireEvent.click(screen.getByRole('button', { name: 'host-a · host-a' }));
+    }
+    openSavedHost();
+    const savedTabId = readWorkspace().panes[0].tabs[0].id;
+    openSavedHost();
+
+    const stored = readWorkspace();
     expect(stored.windowId).toBe('window-a');
-    expect(stored.panes[0].tabs.length).toBe(2);
+    expect(stored.panes[0].tabs).toHaveLength(1);
+    expect(stored.panes[0].tabs[0]).toMatchObject({ serverId: 'h1', sessionName: 'host-a', id: savedTabId });
     expect(stored.panes[0].tabs.every((tab: { runtimeState?: unknown }) => tab.runtimeState === undefined)).toBe(true);
     expect(window.localStorage.getItem(LEGACY_SHELL_WORKSPACE_STORAGE_KEY)).toBeNull();
   });

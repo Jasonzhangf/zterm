@@ -17,6 +17,8 @@ The packaged renderer uses the shared Rust focus operator during tab selection a
 
 Save Workspace and Restore Workspace use the shared profile codec. Verify persisted split direction, ratio, terminal target and selected pane after a fresh renderer launch. A missing host must leave the current workbench available.
 
+The + Tab flow first selects a type and then a saved terminal host. Back and Cancel leave the current pane and runtime intact. Selecting a target already in the workbench focuses its tab and retains its runtime.
+
 ```text
 MAC-00-AppEntry
 -> MAC-01-DesktopBootstrap

@@ -11,6 +11,7 @@ import {
   type PanePlatform,
 } from '@zterm/shared';
 import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
+import { TerminalTabWizard } from '@zterm/shared/workspace/terminal-tab-wizard';
 import { ConnectionLauncher } from '../components/ConnectionLauncher';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
@@ -29,11 +30,11 @@ import {
 } from './server-directory/MacServerDirectory';
 import { MacServerDirectoryRail } from './server-directory/MacServerDirectoryRail';
 import {
-  appendEmptyTab,
   createInitialWorkbenchState,
   listWorkbenchRuntimeKeys,
   openConnectionInWorkbench,
   openLocalTmuxInWorkbench,
+  openMacWorkbenchTarget,
   resolveActiveTab,
   resolveLocalTmuxSessionName,
   resolveTabTarget,
@@ -229,6 +230,7 @@ export function MacAppShell(props: MacAppShellProps) {
     return createInitialWorkbenchForWindow(windowId, hosts, props.__initialWorkbench);
   });
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
+  const [newTabOpen, setNewTabOpen] = useState(false);
   const [workspaceProfileStatus, setWorkspaceProfileStatus] = useState('');
   const [serverLiveSessions, setServerLiveSessions] = useState<Record<string, MacServerDirectoryLiveSessionSnapshot>>({});
   const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, MacServerDirectoryRefreshState>>({});
@@ -319,6 +321,16 @@ export function MacAppShell(props: MacAppShellProps) {
     const target = toEditableHost(host);
     rememberTarget(target);
     setWorkbench((current) => openConnectionInWorkbench(current, target, { persistedHostId: host.id, append }));
+  };
+
+  const newTabHosts = hosts.filter((host) => host.terminalBackend !== 'herdr' && host.sessionName.trim());
+  const openSavedTabHost = (hostId: string) => {
+    const host = newTabHosts.find((candidate) => candidate.id === hostId);
+    if (!host) return false;
+    const target = toEditableHost(host);
+    rememberTarget(target);
+    setWorkbench((current) => openMacWorkbenchTarget(current, target, host.id, hosts));
+    return true;
   };
 
   const handleOpenLocalTmuxSession = (sessionName: string, append: boolean) => {
@@ -461,7 +473,7 @@ export function MacAppShell(props: MacAppShellProps) {
         </div>
         <div className="mac-header-actions">
           <span className="mac-endpoint-pill">{endpointLabel}</span>
-          <button className="mac-secondary-button" type="button" onClick={() => setWorkbench((current) => appendEmptyTab(current))}>
+          <button className="mac-secondary-button" type="button" onClick={() => setNewTabOpen(true)}>
             + Tab
           </button>
           <button className="mac-secondary-button" type="button" onClick={handleCreateWindow}>
@@ -515,6 +527,28 @@ export function MacAppShell(props: MacAppShellProps) {
         </section>
       </main>
 
+      {newTabOpen && (
+        <div className="mac-launcher-backdrop" onClick={() => setNewTabOpen(false)}>
+          <section
+            className="mac-launcher mac-new-tab-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="New Tab"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setNewTabOpen(false);
+            }}
+          >
+            <TerminalTabWizard
+              hosts={newTabHosts}
+              locale="en"
+              buttonClassName="mac-secondary-button"
+              openHost={openSavedTabHost}
+              onClose={() => setNewTabOpen(false)}
+            />
+          </section>
+        </div>
+      )}
       <ConnectionLauncher
         open={workbench.launcherOpen}
         hosts={hosts}
