@@ -34,6 +34,7 @@ import {
   resolveLocalTmuxSessionName,
   resolveTabRuntimeKey,
   resolveTabTarget,
+  activateTab,
   closeTab,
   moveTabToPane,
   beginPendingSessionReplacement,
@@ -399,20 +400,7 @@ export function MacPaneWorkbench({
   }, [contextMenu, workbench.workspace.panes]);
 
   const handleSelectTab = useCallback((paneId: string, tabId: string) => {
-    setWorkbench((prev) => {
-      const paneIndex = prev.workspace.panes.findIndex((p) => p.id === paneId);
-      if (paneIndex < 0) return prev;
-      return {
-        ...prev,
-        workspace: {
-          ...prev.workspace,
-          panes: prev.workspace.panes.map((p, i) =>
-            i === paneIndex ? { ...p, activeTabId: tabId } : p,
-          ),
-          activePaneId: paneId,
-        },
-      };
-    });
+    setWorkbench((prev) => activateTab(prev, tabId, paneId));
   }, [setWorkbench]);
 
   const handleCloseTab = useCallback((paneId: string, tabId: string) => {

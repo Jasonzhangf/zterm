@@ -66,6 +66,8 @@
 
 ## Ownership
 
+- V1 工作台焦点选择由共享 Rust 算子执行。输入是按界面顺序排列的可选项及请求焦点。显式激活无效时返回无可激活项，恢复时在请求焦点失效后选择第一项，空列表没有焦点。Mac workbench 和 Android open-tab owner 将本地标识绑定到该算子。工作台记录、pane tree、会话与连接对象由各自现有 owner 持有。
+
 - `src/lib/layout-profile.ts`
   - 统一根据 container / window / capabilities 输出 layout profile。
 

@@ -227,7 +227,7 @@ afterEach(() => {
 });
 
 describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () => {
-  it('connects to mux daemon under React.StrictMode without mux_unknown_channel, renders live terminal content, and sends input', async () => {
+  it('restores the selected tab through mux under React.StrictMode and sends input on its channel', async () => {
     window.localStorage.clear();
     window.localStorage.setItem(
       STORAGE_KEYS.HOSTS,
@@ -258,9 +258,19 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
           title: 'default',
           createdAt: 1700000000000,
         },
+        {
+          sessionId: 'persisted-tab-2',
+          hostId: 'host-mac-studio',
+          connectionName: 'Mac Studio',
+          bridgeHost: '127.0.0.1',
+          bridgePort: 3001,
+          sessionName: 'workbench',
+          title: 'workbench',
+          createdAt: 1700000000001,
+        },
       ]),
     );
-    window.localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, 'persisted-tab-1');
+    window.localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, 'persisted-tab-2');
 
     render(
       <React.StrictMode>
@@ -283,6 +293,11 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
     );
 
     expect(protocolErrors).toEqual([]);
+    const selectedChannel = receivedClientFrames
+      .filter((frame) => frame.type === 'mux-channel-open')
+      .map((frame) => frame.payload as { channelId: string; sessionName: string })
+      .find((payload) => payload.sessionName === 'workbench');
+    expect(selectedChannel?.channelId).toBe('channel:persisted-tab-2');
 
     fireEvent.click(screen.getByTestId('corner-trigger-br'));
     fireEvent.change(screen.getByTestId('tui-command-input'), { target: { value: 'pwd' } });
@@ -292,9 +307,9 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
       const hasPwd = receivedClientFrames.some((f) => {
         if (f.type !== 'mux-channel-message') return false;
         const p = f.payload as
-          | { message?: { type?: string; payload?: string | { data?: string } } }
+          | { channelId?: string; message?: { type?: string; payload?: string | { data?: string } } }
           | undefined;
-        if (p?.message?.type !== 'input') return false;
+        if (!p || p.channelId !== selectedChannel?.channelId || p.message?.type !== 'input') return false;
         const inputPayload = p.message.payload;
         return inputPayload === 'pwd\r' || (typeof inputPayload === 'object' && inputPayload?.data === 'pwd\r');
       });

@@ -221,6 +221,7 @@ describe('Mac workbench pane state', () => {
     const pane = state.workspace.panes[0];
     state = activateTab(state, pane.tabs[0].id);
     expect(state.workspace.panes[0].activeTabId).toBe(pane.tabs[0].id);
+    expect(activateTab(state, 'stale-tab')).toBe(state);
   });
 
   it('setLauncherOpen toggles launcher state without touching panes', () => {

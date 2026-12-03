@@ -13,6 +13,8 @@ Use it with:
 
 ## Lifecycle Under Test
 
+The packaged renderer uses the shared Rust focus operator during tab selection and active pane/tab projection. Check that a missing explicit tab leaves focus where it was and that an unavailable saved focus recovers to the first candidate. The workspace store still owns the window-scoped record.
+
 ```text
 MAC-00-AppEntry
 -> MAC-01-DesktopBootstrap

@@ -50,6 +50,7 @@ const SHARED_V2_SOURCE_FILES = [
   'packages/shared/src/terminal/plugin-ui-slot.ts',
   'packages/shared/src/terminal/plugin-ui-slot-registry.ts',
   'packages/shared/src/connection/app-protocol.ts',
+  'packages/shared/src/workspace/workspace-focus.ts',
 ] as const;
 
 const SHARED_PACKAGE_EXPORT_ALIASES = new Map([

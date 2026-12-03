@@ -504,6 +504,8 @@ daemon server
 
 ## Connection / Session 真源
 
+- 恢复已有 Tab 时，从连接配置解析当前 daemon 地址和凭据，从 Tab 记录读取已选终端目标。主机配置的默认会话名只用于尚未选定目标的打开请求。
+
 ### Host（连接配置）
 
 - `name`

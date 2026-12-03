@@ -1,9 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import workspaceCore from '../scripts/vite-workspace-core';
 
 export default defineConfig({
   base: './',
-  plugins: [react()],
+  plugins: [react(), workspaceCore()],
   server: {
     host: '127.0.0.1',
     port: 5174,

@@ -391,7 +391,7 @@ export function resolveHostForPersistedOpenTab(options: {
       bridgeHost: existingHost.bridgeHost || tab.bridgeHost,
       bridgePort: existingHost.bridgePort || tab.bridgePort,
       daemonHostId: existingHost.daemonHostId || tab.daemonHostId || existingHost.relayHostId,
-      sessionName: existingHost.sessionName || tab.sessionName,
+      sessionName: tab.sessionName,
       terminalBackend: existingHost.terminalBackend || tab.terminalBackend || 'tmux',
       authToken: existingHost.authToken || tab.authToken,
       autoCommand: existingHost.autoCommand || tab.autoCommand,

@@ -1,3 +1,4 @@
+import { selectWorkspaceFocus } from '@zterm/shared/workspace/workspace-focus';
 import type { PersistedOpenTab, Session } from './types';
 import {
   buildPersistedOpenTabFromSession,
@@ -83,13 +84,10 @@ export function normalizeOpenTabIntentState(
   activeSessionId: string | null,
 ): OpenTabIntentState {
   const dedupedTabs = dedupePersistedOpenTabs(tabs);
-  const normalizedActiveSessionId =
-    activeSessionId && dedupedTabs.some((tab) => tab.sessionId === activeSessionId)
-      ? activeSessionId
-      : dedupedTabs[0]?.sessionId || null;
   return {
     tabs: dedupedTabs,
-    activeSessionId: normalizedActiveSessionId,
+    activeSessionId: selectWorkspaceFocus(dedupedTabs, (tab) => tab.sessionId, activeSessionId, 'restore')
+      ?.sessionId || null,
   };
 }
 
@@ -454,9 +452,9 @@ export function derivePersistedOpenTabRestorePlan(
   return {
     kind: 'restore',
     tabs: currentState.tabs,
-    activeSessionId: currentState.activeSessionId && currentState.tabs.some((tab) => tab.sessionId === currentState.activeSessionId)
-      ? currentState.activeSessionId
-      : currentState.tabs[0]?.sessionId || null,
+    activeSessionId: selectWorkspaceFocus(
+      currentState.tabs, (tab) => tab.sessionId, currentState.activeSessionId, 'restore',
+    )?.sessionId || null,
   };
 }
 
@@ -464,12 +462,8 @@ export function resolveRequestedOpenTabActiveSessionId(
   tabs: Array<Pick<PersistedOpenTab, 'sessionId'>>,
   requestedActiveSessionId?: string,
 ) {
-  const normalizedRequested =
-    typeof requestedActiveSessionId === 'string' && requestedActiveSessionId.trim()
-      ? requestedActiveSessionId.trim()
-      : '';
-  if (normalizedRequested && tabs.some((tab) => tab.sessionId === normalizedRequested)) {
-    return normalizedRequested;
-  }
-  return tabs[0]?.sessionId || null;
+  const normalizedRequested = typeof requestedActiveSessionId === 'string'
+    ? requestedActiveSessionId.trim()
+    : undefined;
+  return selectWorkspaceFocus(tabs, (tab) => tab.sessionId, normalizedRequested, 'restore')?.sessionId || null;
 }

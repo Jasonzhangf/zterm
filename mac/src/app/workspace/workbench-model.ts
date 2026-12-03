@@ -16,7 +16,6 @@ import {
   listSplitTreePaneIds,
   removePaneFromWorkspace,
   resizeSplitTreeNode,
-  resolveActiveTab as resolveActiveWorkspaceTab,
   setActivePane,
   splitTreePane,
   updateWorkspacePane,
@@ -27,6 +26,7 @@ import {
 } from '@zterm/shared';
 import { MAX_WORKSPACE_PANES } from '@zterm/shared';
 import type { EditableHost, Host } from '@zterm/shared';
+import { selectWorkspaceFocus } from '@zterm/shared/workspace/workspace-focus';
 import {
   buildLocalTmuxMacRuntimeKey,
   buildRemoteMacRuntimeKey,
@@ -212,12 +212,14 @@ export function setLauncherOpen(state: MacWorkbenchState, launcherOpen: boolean)
   };
 }
 
-export function activateTab(state: MacWorkbenchState, tabId: string): MacWorkbenchState {
+export function activateTab(state: MacWorkbenchState, tabId: string, paneId?: string): MacWorkbenchState {
   for (const pane of state.workspace.panes) {
-    if (pane.tabs.some((tab) => tab.id === tabId)) {
+    if (paneId !== undefined && pane.id !== paneId) continue;
+    const selectedTab = selectWorkspaceFocus(pane.tabs, (tab) => tab.id, tabId, 'activate');
+    if (selectedTab) {
       const next = updateWorkspacePane(state.workspace, pane.id, (currentPane) => ({
         ...currentPane,
-        activeTabId: tabId,
+        activeTabId: selectedTab.id,
       }));
       return withWorkspaceProjection(state, setActivePane(next, pane.id));
     }
@@ -529,7 +531,9 @@ export function moveTabToPane(
 }
 
 export function resolveActiveTab(state: MacWorkbenchState): MacWorkbenchTab | null {
-  return resolveActiveWorkspaceTab(state.workspace);
+  const { panes, activePaneId } = state.workspace;
+  const pane = selectWorkspaceFocus(panes, (candidate) => candidate.id, activePaneId, 'restore');
+  return pane ? selectWorkspaceFocus(pane.tabs, (tab) => tab.id, pane.activeTabId, 'restore') : null;
 }
 
 export function resolveTabTarget(tab: MacWorkbenchTab | null | undefined, hosts: Host[]) {

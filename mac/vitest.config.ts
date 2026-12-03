@@ -3,11 +3,12 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import workspaceCore from '../scripts/vite-workspace-core';
 
 const sharedSrc = path.resolve(__dirname, '../packages/shared/src');
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), workspaceCore()],
   resolve: {
     alias: [
       // Force @zterm/shared to resolve from source so internal `export * from "./layout/profile"`

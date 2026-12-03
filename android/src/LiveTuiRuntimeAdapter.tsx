@@ -20,6 +20,7 @@ import {
   type BridgeSettings,
 } from './lib/bridge-settings';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
+import { resolveRequestedOpenTabActiveSessionId } from './lib/open-tab-intent';
 import {
   readPersistedActiveSessionId,
   readPersistedOpenTabs,
@@ -299,7 +300,7 @@ export function useLiveTuiRuntimePort({
 
     const persistedActiveId = initialPersistedRestoreRef.current?.activeSessionId ?? null;
     const restoredTabs: typeof persistedTabs = [];
-    let targetActiveSessionId: string | null = null;
+    let remappedActiveSessionId: string | undefined;
 
     for (const tab of persistedTabs) {
       const resolvedHost = resolveHostForPersistedOpenTab({
@@ -308,10 +309,7 @@ export function useLiveTuiRuntimePort({
       });
       if (!resolvedHost) continue;
       const createdId = latestCtxRef.current.createSession(
-        {
-          ...resolvedHost,
-          sessionName: tab.sessionName.trim(),
-        },
+        resolvedHost,
         {
           sessionId: tab.sessionId,
           customName: tab.customName,
@@ -322,12 +320,13 @@ export function useLiveTuiRuntimePort({
         ...tab,
         sessionId: createdId,
       });
-      if (tab.sessionId === persistedActiveId || targetActiveSessionId === null) {
-        targetActiveSessionId = createdId;
+      if (tab.sessionId === persistedActiveId) {
+        remappedActiveSessionId = createdId;
       }
     }
 
-    if (restoredTabs.length > 0 && targetActiveSessionId) {
+    const targetActiveSessionId = resolveRequestedOpenTabActiveSessionId(restoredTabs, remappedActiveSessionId);
+    if (targetActiveSessionId) {
       applyOpenTabState(
         {
           tabs: restoredTabs,

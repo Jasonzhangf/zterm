@@ -342,6 +342,8 @@ owning entry points; they do not replace the legacy TypeScript runtime.
 - `runDagpipePhase5ShellLifecycle`: `src/hooks/useOpenTabRestoreRuntimeSync.ts`
   cold restore path.
 - `runDagpipePhase5PreviewLattice`: `src/pages/TerminalPage.tsx`.
+
+The production open-tab owner resolves focus through the shared V1 Rust workspace operator before emitting its session intent. `normalizeOpenTabIntentState` and modular cold restore pass their ordered tab candidates and requested id via the WASM binding. The Phase 5 graph still projects the already resolved session id and retains its existing input and result.
 - `runDagpipePhase6Control`, `runDagpipePhase6Composition`: `src/App.tsx`.
 - `runDagpipePhase6ConfigExport`, `runDagpipePhase6ConfigImport`:
   `src/hooks/useConfigExport.ts`.

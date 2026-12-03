@@ -4411,6 +4411,11 @@
     },
     {
       "from_module": "client.session_runtime",
+      "to_module": "shared.pane_layout",
+      "status": "active"
+    },
+    {
+      "from_module": "client.session_runtime",
       "to_module": "shared.terminal_types",
       "status": "active"
     },
