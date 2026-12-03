@@ -543,6 +543,10 @@ describe('useSessionOpenActions explicit-open truth', () => {
     act(() => {
       expect(result.current.handleOpenSavedConnection(savedHost)).toBe(true);
     });
+    expect(harness.spies.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ id: savedHost.id }),
+      expect.objectContaining({ sessionId: 'persisted-closed-tab', connect: false }),
+    );
     expect(harness.refs.openTabStateRef.current).toEqual({
       tabs: [expect.objectContaining({ sessionId: 'persisted-closed-tab', hostId: savedHost.id })],
       activeSessionId: 'persisted-closed-tab',
@@ -874,6 +878,7 @@ describe('useSessionOpenActions explicit-open truth', () => {
       }),
       {
         activate: false,
+        connect: false,
         sessionId: 'runtime:mac-studio:zterm',
         createdAt: 10,
         customName: 'Main Shell',

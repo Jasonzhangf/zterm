@@ -933,6 +933,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         : buildTransientHostFromDraft(reboundDraft);
       const reboundSessionId = createSession(routeHost, {
         activate: false,
+        connect: false,
         sessionId: reusableSession.id,
         createdAt: reusableSession.createdAt,
         customName: reusableSession.customName,
