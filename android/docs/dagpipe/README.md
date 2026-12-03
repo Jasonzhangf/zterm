@@ -281,12 +281,6 @@ Android client boundaries frozen by these graphs:
   JS-owned socket uses a fresh routing ID and removes the retired reverse lookup.
   Service-owned replay keeps its existing IDs. Admission permits subscription;
   connected/first body and physical recovery remain with their existing owners.
-- Android native channel acknowledgement projection belongs to
-  `AndroidConnectionServiceTransportSocket` on the Android connection-service
-  graph. A later explicit open of an already projected channel uses the
-  native service's matching acknowledgement to settle the new local open
-  intent. Repeated snapshots and unsolicited duplicate events are deduplicated
-  within the current physical generation.
 - A recoverable logical close first settles any pending open intent. For a
   settled current exact channel, teardown keeps its current channel/generation
   guard, and `no_body_demand` remains business idle. Active/live demand uses the

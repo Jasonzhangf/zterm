@@ -227,7 +227,7 @@ describe('AndroidConnectionServiceTransportSocket', () => {
     ]);
   });
 
-  it('projects a new requested open acknowledgment once after deduplicating the initial snapshot and event', async () => {
+  it('does not duplicate a channel opened event already recovered from the same snapshot', async () => {
     const { listeners, add } = listenerMock();
     plugin.addListener.mockImplementation(add);
     const snapshot = {
@@ -250,37 +250,18 @@ describe('AndroidConnectionServiceTransportSocket', () => {
     socket.onopen = vi.fn();
     socket.onmessage = (event) => messages.push(String(event.data));
     await Promise.resolve();
-    const acknowledgement = {
+    listeners.get('androidConnectionChannelOpened')?.({
       kind: 'channel-opened',
       targetKey: target.targetKey,
       generation: snapshot.generation,
       channelId: 'channel-dedupe',
       sessionName: 'shell',
       snapshot,
-    };
-    listeners.get('androidConnectionChannelOpened')?.(acknowledgement);
+    });
 
     expect(messages.map((message) => JSON.parse(message).type)).toEqual([
       'mux-ready',
       'mux-channel-opened',
-    ]);
-    socket.send(JSON.stringify({
-      type: 'mux-channel-open',
-      payload: { channelId: 'channel-dedupe', sessionName: 'shell' },
-    }));
-    listeners.get('androidConnectionChannelOpened')?.({
-      ...acknowledgement,
-      snapshot: {
-        ...snapshot,
-        channels: [{ channelId: 'channel-dedupe', state: 'open', sessionName: 'retired-shell' }],
-      },
-    });
-    expect(messages).toHaveLength(2);
-    listeners.get('androidConnectionChannelOpened')?.(acknowledgement);
-    listeners.get('androidConnectionChannelOpened')?.(acknowledgement);
-
-    expect(messages.map((message) => JSON.parse(message).type)).toEqual([
-      'mux-ready', 'mux-channel-opened', 'mux-channel-opened',
     ]);
   });
 

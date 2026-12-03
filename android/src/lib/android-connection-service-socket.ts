@@ -70,7 +70,6 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
   private readySnapshot: AndroidConnectionServiceSnapshot | null = null;
   private readyChannelIds = new Set<string>();
   private projectedChannelIds = new Set<string>();
-  private readonly pendingChannelReopens = new Map<string, { sessionName: string; stableId?: string }>();
   private projectedChannelsGeneration: string | null = null;
   private openProjectionScheduled = false;
 
@@ -192,7 +191,6 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
   }
 
   private clearProjectedChannels(reason: string, code: string) {
-    this.pendingChannelReopens.clear();
     const channelIds = Array.from(this.projectedChannelIds);
     if (channelIds.length === 0) {
       this.readyChannelIds.clear();
@@ -236,13 +234,6 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
     if (!command) {
       this.reportFailure(`unsupported terminal channel frame: ${parsed.type}`, { authFailure: false });
       return;
-    }
-    if (command.type === 'open-channel' && this.projectedChannelIds.has(command.channelId)) {
-      const stableId = command.options?.expectedSessionIdentity;
-      this.pendingChannelReopens.set(command.channelId, {
-        sessionName: command.sessionName,
-        ...(typeof stableId === 'string' ? { stableId } : {}),
-      });
     }
     void Promise.resolve(sendAndroidConnectionCommand({ ...command, targetKey: this.targetKey })).catch((error) => {
       if (this.disposed) {
@@ -441,19 +432,11 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
       (channel) => channel.channelId === event.channelId && channel.state === 'open',
     );
     if (!currentChannel) return;
-    const sessionName = currentChannel.sessionName || event.sessionName;
-    const reopen = this.pendingChannelReopens.get(event.channelId);
-    if (reopen && reopen.sessionName === sessionName && (
-      reopen.stableId === undefined || reopen.stableId === currentChannel.stableId
-    )) {
-      this.pendingChannelReopens.delete(event.channelId);
-      this.projectedChannelIds.delete(event.channelId);
-    }
     this.readyChannelIds.add(event.channelId);
     this.projectChannelOpened(
       event.generation,
       event.channelId,
-      sessionName,
+      currentChannel.sessionName || event.sessionName,
       event.snapshot,
       currentChannel.stableId,
     );
@@ -486,7 +469,6 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
   }
 
   private dispatchProjectedChannelClosed(channelId: string, reason: string, code?: string) {
-    this.pendingChannelReopens.delete(channelId);
     this.readyChannelIds.delete(channelId);
     this.projectedChannelIds.delete(channelId);
     this.onmessage?.({
