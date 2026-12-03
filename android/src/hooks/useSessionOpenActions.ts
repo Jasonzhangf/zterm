@@ -917,7 +917,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     setPickerMode(null);
     setPickerScopePaneId(null);
 
-    const activateReusableSession = (reusableSession: Session) => {
+    const activateReusableSession = (reusableSession: Pick<Session, 'id' | 'sessionName' | 'createdAt' | 'customName'>) => {
       const routeDraft = buildDraftFromTmuxSession(
         hosts,
         bridgeSettingsRef.current.servers,
@@ -997,6 +997,14 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
 
     if (existingSessionName) {
       try {
+        const existingTab = openTabStateRef.current.tabs.find((tab) => (
+          (tab.terminalBackend || 'tmux') === (target.terminalBackend || 'tmux')
+          && sessionSemanticReuseMatch(tab, { ...target, sessionName: existingSessionName })
+        ));
+        if (existingTab) {
+          activateReusableSession({ ...existingTab, id: existingTab.sessionId });
+          return true;
+        }
         const draft = buildDraftFromTmuxSession(hosts, bridgeSettingsRef.current.servers, target, existingSessionName);
         handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId, {
           savedHost: host,

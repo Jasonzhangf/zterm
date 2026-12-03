@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKSPACE_PROFILE_KEY, type WorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { ModularShellHost } from '../../ModularShellHost';
 import { STORAGE_KEYS } from '../types';
@@ -351,7 +351,25 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
 
     target.hostId = 'host-mac-studio';
     profile.panes[0].activeTabId = 'tab-1';
+    profile.panes[0].tabs[0].title = 'Saved tab title';
     localStorage.setItem(WORKSPACE_PROFILE_KEY, JSON.stringify(profile));
+    const previousTabList = localStorage.getItem(STORAGE_KEYS.OPEN_TABS);
+    for (const key of [STORAGE_KEYS.OPEN_TABS, STORAGE_KEYS.ACTIVE_SESSION]) {
+      const setItem = localStorage.setItem;
+      const blockedWrite = vi.spyOn(localStorage, 'setItem').mockImplementation(function (this: Storage, name, value) {
+        if (name === key) throw new Error('test legacy tab write failed');
+        return setItem.call(this, name, value);
+      });
+      try {
+        fireEvent.click(screen.getByRole('button', { name: '恢复工作台' }));
+      } finally {
+        blockedWrite.mockRestore();
+      }
+      expect(screen.getByText(/test legacy tab write failed/)).toBeTruthy();
+      expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBe(previousTabList);
+      expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('persisted-tab-2');
+      expect(liveStage.textContent).toContain('zterm-live-ok$ echo connected');
+    }
     fireEvent.click(screen.getByTestId('switch-layout-1x1'));
     expect(screen.getByTestId('shell-center-stage').getAttribute('data-layout')).toBe('1x1');
     fireEvent.click(screen.getByTestId('corner-trigger-tl'));
@@ -363,6 +381,10 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
     ))).toBe(true));
     expect(screen.getByText('工作台已恢复。')).toBeTruthy();
     expect(screen.getByTestId('shell-center-stage').getAttribute('data-layout')).toBe('2x1');
+    fireEvent.click(screen.getByTestId('corner-trigger-tr'));
+    expect(screen.getByTestId('tui-live-session-persisted-tab-1').textContent).toContain('Saved tab title');
+    fireEvent.click(screen.getByRole('button', { name: '收起' }));
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
 
     fireEvent.click(screen.getByRole('button', { name: '新建 Tab' }));
     fireEvent.click(screen.getByRole('button', { name: '终端' }));

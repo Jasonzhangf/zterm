@@ -37,7 +37,7 @@ import {
 import { openTerminalPage, type AppPageState } from './lib/page-state';
 import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-browser-session-port';
 import type { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
-import type { Host, TraversalRelayDeviceSnapshot } from './lib/types';
+import type { Host, Session, TraversalRelayDeviceSnapshot } from './lib/types';
 import { ImeAnchor } from './plugins/ImeAnchorPlugin';
 import type {
   TuiLiveHostItem,
@@ -796,29 +796,51 @@ export function useLiveTuiRuntimePort({
       };
     });
     const ctx = latestCtxRef.current;
-    const unmatched = new Set(openTabState.tabs);
-    const restoredTabs = resolved.map(({ title, host }) => {
-      const existing = [...unmatched].find((tab) => (
-        tab.hostId === host.id && tab.bridgeHost === host.bridgeHost && tab.bridgePort === host.bridgePort
-        && tab.sessionName === host.sessionName && (tab.terminalBackend ?? 'tmux') === host.terminalBackend
-        && ctx.state.sessions.some((session) => session.id === tab.sessionId)
-      ));
-      if (existing) unmatched.delete(existing);
-      const customName = title === host.sessionName ? undefined : title;
-      const sessionId = existing?.sessionId ?? ctx.createSession(host, { customName, connect: false });
-      return buildPersistedOpenTabFromHostSession({
-        host, sessionId, customName, createdAt: existing?.createdAt ?? Date.now(),
+    const runtimeSessions = new Map(ctx.state.sessions.map((session) => [session.id, session]));
+    const unmatched = new Set(openTabState.tabs
+      .map((tab) => runtimeSessions.get(tab.sessionId))
+      .filter((session): session is Session => session !== undefined));
+    const reused: Array<{ host: Host; session: Session; customName?: string }> = [];
+    const staged: string[] = [];
+    let activeSessionId: string;
+    let reservedSessionIds: Set<string>;
+    try {
+      const restoredTabs = resolved.map(({ title, host }) => {
+        const daemonHostId = host.daemonHostId || host.relayHostId;
+        const reusable = [...unmatched].find((session) => session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort
+          && session.sessionName === host.sessionName && (session.terminalBackend ?? 'tmux') === host.terminalBackend
+          && (!daemonHostId || session.daemonHostId === daemonHostId)
+          && (session.authToken || '') === (host.authToken || ''));
+        const customName = title === host.sessionName ? undefined : title;
+        const sessionId = reusable?.id ?? ctx.createSession(host, { customName, connect: false });
+        const resolvedHost = { ...host, daemonHostId: daemonHostId || reusable?.daemonHostId };
+        if (reusable) {
+          unmatched.delete(reusable);
+          reused.push({ host: resolvedHost, session: reusable, customName });
+        } else {
+          staged.push(sessionId);
+        }
+        return buildPersistedOpenTabFromHostSession({
+          host: resolvedHost, sessionId, customName, createdAt: reusable?.createdAt ?? Date.now(),
+        });
       });
-    });
-    const activeIndex = resolved.findIndex((tab) => tab.id === pane.activeTabId);
-    const activeSessionId = restoredTabs[activeIndex].sessionId;
-    const reservedSessionIds = new Set(restoredTabs.map((tab) => tab.sessionId));
-    applyOpenTabState({ tabs: restoredTabs, activeSessionId }, { markExplicitTruth: true });
-    for (const session of ctx.state.sessions) {
-      if (!reservedSessionIds.has(session.id)) ctx.closeSession(session.id);
+      const activeIndex = resolved.findIndex((tab) => tab.id === pane.activeTabId);
+      activeSessionId = restoredTabs[activeIndex].sessionId;
+      reservedSessionIds = new Set(restoredTabs.map((tab) => tab.sessionId));
+      applyOpenTabState({ tabs: restoredTabs, activeSessionId }, { requirePersistence: true });
+    } catch (error) {
+      for (const sessionId of staged) ctx.closeSession(sessionId);
+      throw error;
+    }
+    for (const { host, session, customName } of reused) {
+      ctx.createSession(host, { sessionId: session.id, connect: false });
+      if (customName !== session.customName) ctx.renameSession(session.id, customName ?? '');
     }
     ctx.setLiveSessionIds([activeSessionId]);
     ctx.switchSession(activeSessionId, { refreshSource: 'explicit-resume' });
+    for (const session of ctx.state.sessions) {
+      if (!reservedSessionIds.has(session.id)) ctx.closeSession(session.id);
+    }
     return profile.gridLayout;
   };
 

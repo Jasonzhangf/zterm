@@ -528,6 +528,27 @@ describe('useSessionOpenActions explicit-open truth', () => {
     });
   });
 
+  it('activates the existing logical tab for a named target with no live transport', () => {
+    const savedHost = {
+      id: 'saved-a', createdAt: 1, name: 'Saved A', bridgeHost: '127.0.0.1', bridgePort: 3333,
+      sessionName: 'work-a', authType: 'password' as const, tags: [], pinned: false,
+    };
+    const harness = createOptions();
+    harness.refs.openTabStateRef.current = normalizeOpenTabIntentState([{
+      sessionId: 'persisted-closed-tab', hostId: 'prior-host', connectionName: savedHost.name,
+      bridgeHost: savedHost.bridgeHost, bridgePort: savedHost.bridgePort, sessionName: savedHost.sessionName, createdAt: 1,
+    }], null);
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+
+    act(() => {
+      expect(result.current.handleOpenSavedConnection(savedHost)).toBe(true);
+    });
+    expect(harness.refs.openTabStateRef.current).toEqual({
+      tabs: [expect.objectContaining({ sessionId: 'persisted-closed-tab', hostId: savedHost.id })],
+      activeSessionId: 'persisted-closed-tab',
+    });
+  });
+
   it('opens the first remote tmux session for a Home server row without saved session history', async () => {
     const harness = createOptions();
     fetchTmuxSessionsMock.mockResolvedValueOnce(['zterm', 'agentpi']);
