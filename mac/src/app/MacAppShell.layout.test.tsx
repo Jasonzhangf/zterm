@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacAppShell } from './MacAppShell';
 import { openConnectionInWorkbench, splitActivePaneRight, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
 import { buildBridgeServerPresetIdentityId } from '@zterm/shared';
+import { WORKSPACE_PROFILE_KEY, type WorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import {
   LEGACY_SHELL_WORKSPACE_STORAGE_KEY,
   MAC_WORKSPACE_STORAGE_PREFIX,
@@ -218,6 +219,31 @@ describe('MacAppShell layout (red baseline)', () => {
     const { container } = renderShell(state);
     expect(container.querySelector('[data-testid="pane-stage-split"]')).toBeTruthy();
     expect(container.querySelectorAll('[data-testid="pane-stage-frame"]').length).toBe(2);
+  });
+
+  it('saves and restores a split workspace with the tab session selected on its host', () => {
+    const opening = openConnectionInWorkbench(createInitialWorkbenchState(), makeTarget('chosen-session'), {
+      persistedHostId: 'h1',
+    });
+    const split = splitActivePaneRight(opening);
+    const savedView = renderShell(split);
+    fireEvent.click(savedView.getByRole('button', { name: 'Save Workspace' }));
+    expect(savedView.getByText('Workspace saved.')).toBeTruthy();
+    const saved = localStorage.getItem(WORKSPACE_PROFILE_KEY)!;
+    const profile = JSON.parse(saved) as WorkspaceProfile;
+    expect(profile.layout).toMatchObject({ type: 'split', direction: 'row' });
+    expect(profile.panes[0].tabs[0].target).toEqual({
+      type: 'remote-tui', hostId: 'h1', sessionName: 'chosen-session',
+    });
+    expect(saved).not.toContain('authToken');
+    savedView.unmount();
+
+    const restoredView = renderShell(createInitialWorkbenchState());
+    fireEvent.click(restoredView.getByRole('button', { name: 'Restore Workspace' }));
+    expect(restoredView.getByText('Workspace restored.')).toBeTruthy();
+    expect(restoredView.getAllByTestId('pane-stage-frame')).toHaveLength(2);
+    expect(restoredView.container.querySelector('[data-pane-active="true"]'))
+      ?.toHaveAttribute('data-pane-id', split.workspace.activePaneId);
   });
 
   it('Split 按钮在 4 panes 时禁用', () => {

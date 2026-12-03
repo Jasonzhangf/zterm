@@ -1,4 +1,8 @@
 pub mod workspace;
+pub mod workspace_profile;
+
+#[cfg(target_arch = "wasm32")]
+mod workspace_profile_wasm;
 
 #[cfg(target_arch = "wasm32")]
 #[no_mangle]

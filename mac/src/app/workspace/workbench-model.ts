@@ -48,6 +48,7 @@ export interface MacWorkbenchTab extends WorkspaceTab {
   title: string;
   runtimeKey?: MacRuntimeKey;
   persistedHostId?: string;
+  sessionName?: string;
   draftTarget?: EditableHost;
   localSessionName?: string;
 }
@@ -177,6 +178,7 @@ export function createConnectionTab(target: EditableHost, persistedHostId?: stri
     title: buildConnectionTitle(target),
     runtimeKey: buildConnectionRuntimeKey(target, persistedHostId),
     persistedHostId,
+    sessionName: target.sessionName,
     draftTarget: { ...target },
   };
 }
@@ -547,7 +549,7 @@ export function resolveTabTarget(tab: MacWorkbenchTab | null | undefined, hosts:
         name: persisted.name,
         bridgeHost: persisted.bridgeHost,
         bridgePort: persisted.bridgePort,
-        sessionName: persisted.sessionName,
+        sessionName: tab.sessionName ?? tab.draftTarget?.sessionName ?? persisted.sessionName,
         authToken: persisted.authToken,
         authType: persisted.authType,
         password: persisted.password,
@@ -636,11 +638,12 @@ function tabRecordToWorkbenchTab(tab: MacTabRecord, hosts: Host[]): MacWorkbench
     title: tab.title,
     runtimeKey: tab.runtimeKey,
     persistedHostId: tab.serverId,
+    sessionName: tab.sessionName,
     draftTarget: persistedHost ? {
       name: persistedHost.name,
       bridgeHost: persistedHost.bridgeHost,
       bridgePort: persistedHost.bridgePort,
-      sessionName: persistedHost.sessionName,
+      sessionName: tab.sessionName ?? persistedHost.sessionName,
       authToken: persistedHost.authToken,
       authType: persistedHost.authType,
       password: persistedHost.password,

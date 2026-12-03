@@ -1,0 +1,87 @@
+import type { Host, SplitTreeNode } from '@zterm/shared';
+import type { WorkspaceProfile, WorkspaceProfileLayout } from '@zterm/shared/workspace/workspace-profile';
+import {
+  createConnectionTab,
+  createLocalTmuxTab,
+  type MacWorkbenchState,
+  type MacWorkbenchTab,
+} from './workbench-model';
+import type { MacPaneTreeNode, MacWorkspaceRecord } from './workspace-store';
+
+function saveLayout(node: MacPaneTreeNode): WorkspaceProfileLayout {
+  if (node.type === 'leaf') return { type: 'pane', paneId: node.pane.id };
+  return {
+    type: 'split',
+    direction: node.direction,
+    ratio: node.ratio,
+    first: saveLayout(node.first),
+    second: saveLayout(node.second),
+  };
+}
+
+export function exportMacWorkbenchProfile(record: MacWorkspaceRecord, hosts: readonly Host[]): WorkspaceProfile {
+  return {
+    kind: 'zterm.workspace-profile',
+    schemaVersion: 2,
+    activePaneId: record.activePaneId,
+    layout: saveLayout(record.paneTreeRoot),
+    panes: record.panes.map((pane) => ({
+      id: pane.id,
+      activeTabId: pane.activeTabId,
+      tabs: pane.tabs.map((tab): WorkspaceProfile['panes'][number]['tabs'][number] => {
+        const { id, title } = tab;
+        if (tab.kind === 'empty') return { id, title, target: { type: 'empty' } };
+        if (tab.kind === 'local-tmux') {
+          return { id, title, target: { type: 'local-tmux', sessionName: tab.localSessionName ?? '' } };
+        }
+        const host = hosts.find((candidate) => candidate.id === tab.serverId);
+        if (!host) throw new Error(`Save the host for “${title}” before saving this workspace.`);
+        if (host.terminalBackend === 'herdr') {
+          throw new Error(`The Mac workbench supports saving tmux targets. “${title}” uses Herdr.`);
+        }
+        return {
+          id,
+          title,
+          target: { type: 'remote-tui', hostId: host.id, sessionName: tab.sessionName ?? '', backend: host.terminalBackend },
+        };
+      }),
+    })),
+  };
+}
+
+export function restoreMacWorkbenchProfile(profile: WorkspaceProfile, hosts: readonly Host[]): MacWorkbenchState {
+  const panes = profile.panes.map((pane) => ({
+    id: pane.id,
+    size: 1 / profile.panes.length,
+    activeTabId: pane.activeTabId,
+    tabs: pane.tabs.map(({ id, title, target }): MacWorkbenchTab => {
+      if (target.type === 'empty') return { id, title, kind: 'empty' };
+      if (target.type === 'local-tmux') return { ...createLocalTmuxTab(target.sessionName), id, title };
+      const host = hosts.find((candidate) => candidate.id === target.hostId);
+      if (!host) throw new Error(`Add the saved host for “${title}” before restoring this workspace.`);
+      if (target.backend === 'herdr' || host.terminalBackend === 'herdr') {
+        throw new Error(`The Mac workbench supports restoring tmux targets. “${title}” uses Herdr.`);
+      }
+      return { ...createConnectionTab({ ...host, sessionName: target.sessionName }, host.id), id, title };
+    }),
+  }));
+  const panesById = new Map(panes.map((pane) => [pane.id, pane]));
+  const restoreLayout = (node: WorkspaceProfileLayout, path: string): SplitTreeNode<MacWorkbenchTab> => {
+    if (node.type === 'pane') {
+      return { type: 'leaf', id: path, pane: panesById.get(node.paneId)! };
+    }
+    return {
+      type: 'split',
+      id: path,
+      direction: node.direction,
+      ratio: node.ratio,
+      first: restoreLayout(node.first, `${path}-1`),
+      second: restoreLayout(node.second, `${path}-2`),
+    };
+  };
+  return {
+    workspace: { panes, activePaneId: profile.activePaneId },
+    paneTreeRoot: restoreLayout(profile.layout, 'profile-root'),
+    launcherOpen: false,
+  };
+}

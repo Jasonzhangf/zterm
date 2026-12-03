@@ -15,6 +15,8 @@ Use it with:
 
 The packaged renderer uses the shared Rust focus operator during tab selection and active pane/tab projection. Check that a missing explicit tab leaves focus where it was and that an unavailable saved focus recovers to the first candidate. The workspace store still owns the window-scoped record.
 
+Save Workspace and Restore Workspace use the shared profile codec. Verify persisted split direction, ratio, terminal target and selected pane after a fresh renderer launch. A missing host must leave the current workbench available.
+
 ```text
 MAC-00-AppEntry
 -> MAC-01-DesktopBootstrap

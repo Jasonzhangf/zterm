@@ -1662,7 +1662,7 @@
       "level": 1,
       "parent_module_id": "shared.contract",
       "owner_feature": "terminal.session_group_layout",
-      "responsibility": "Own shared phone and desktop pane layout profiles and ordered workspace focus selection.",
+      "responsibility": "Own shared pane layout, ordered workspace focus selection and the Rust-backed workspace profile interface.",
       "owned_resources": [],
       "consumed_resources": [
         "resource.ui_projection"
@@ -1671,6 +1671,7 @@
       "public_interfaces": [
         "packages/shared/src/react/pane-profile.ts",
         "packages/shared/src/workspace/workspace-focus.ts",
+        "packages/shared/src/workspace/workspace-profile.ts",
         "src/lib/session-group-viewport.ts",
         "src/lib/terminal-layout-profile.ts"
       ],
@@ -1692,6 +1693,7 @@
       "owned_paths": [
         "packages/shared/src/react/pane-profile.ts",
         "packages/shared/src/workspace/workspace-focus.ts",
+        "packages/shared/src/workspace/workspace-profile.ts",
         "src/lib/session-group-viewport.ts",
         "src/lib/terminal-layout-profile.ts"
       ]

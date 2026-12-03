@@ -2,6 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { WORKSPACE_PROFILE_KEY, type WorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { ModularShellHost } from '../../ModularShellHost';
 import { STORAGE_KEYS } from '../types';
 
@@ -315,5 +316,41 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
       });
       expect(hasPwd).toBe(true);
     });
+
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    fireEvent.click(screen.getByTestId('switch-layout-2x1'));
+    expect(screen.getByTestId('shell-center-stage').getAttribute('data-layout')).toBe('2x1');
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    fireEvent.click(screen.getByRole('button', { name: '保存工作台' }));
+    expect(screen.getByText('工作台已保存。')).toBeTruthy();
+    const saved = localStorage.getItem(WORKSPACE_PROFILE_KEY)!;
+    const profile = JSON.parse(saved) as WorkspaceProfile;
+    expect(profile.panes[0].activeTabId).toBe('tab-2');
+    expect(profile.gridLayout).toBe('2x1');
+    expect(saved).not.toContain('persisted-tab');
+    expect(saved).not.toContain('authToken');
+
+    const target = profile.panes[0].tabs[0].target;
+    if (target.type !== 'remote-tui') throw new Error('Expected saved terminal tab');
+    target.hostId = 'missing-host';
+    localStorage.setItem(WORKSPACE_PROFILE_KEY, JSON.stringify(profile));
+    fireEvent.click(screen.getByRole('button', { name: '恢复工作台' }));
+    expect(screen.getByText(/请先添加.*使用的主机/)).toBeTruthy();
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('persisted-tab-2');
+
+    target.hostId = 'host-mac-studio';
+    profile.panes[0].activeTabId = 'tab-1';
+    localStorage.setItem(WORKSPACE_PROFILE_KEY, JSON.stringify(profile));
+    fireEvent.click(screen.getByTestId('switch-layout-1x1'));
+    expect(screen.getByTestId('shell-center-stage').getAttribute('data-layout')).toBe('1x1');
+    fireEvent.click(screen.getByTestId('corner-trigger-tl'));
+    fireEvent.click(screen.getByRole('button', { name: '恢复工作台' }));
+    await waitFor(() => expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('persisted-tab-1'));
+    await waitFor(() => expect(receivedClientFrames.some((frame) => (
+      frame.type === 'mux-channel-open'
+      && (frame.payload as { sessionName?: string }).sessionName === 'default'
+    ))).toBe(true));
+    expect(screen.getByText('工作台已恢复。')).toBeTruthy();
+    expect(screen.getByTestId('shell-center-stage').getAttribute('data-layout')).toBe('2x1');
   });
 });

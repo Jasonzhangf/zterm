@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { Capacitor } from '@capacitor/core';
+import {
+  loadWorkspaceProfile,
+  saveWorkspaceProfile,
+  type WorkspaceGridLayout,
+  type WorkspaceProfile,
+} from '@zterm/shared/workspace/workspace-profile';
 import { TerminalView } from './components/TerminalView';
 import { FileTransferSheet } from './components/terminal/FileTransferSheet';
 import { SessionScheduleSheet } from './components/terminal/SessionScheduleSheet';
@@ -22,6 +28,7 @@ import {
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import { resolveRequestedOpenTabActiveSessionId } from './lib/open-tab-intent';
 import {
+  buildPersistedOpenTabFromHostSession,
   readPersistedActiveSessionId,
   readPersistedOpenTabs,
   resolveHostForPersistedOpenTab,
@@ -49,6 +56,10 @@ export interface LiveTuiRuntimeAdapterResult {
   readonly relayDevices: TraversalRelayDeviceSnapshot[];
   readonly refreshControlDirectory: (reason: string) => Promise<boolean>;
   readonly renderAccessoryOverlays: () => ReactElement;
+  readonly workspaceProfile: {
+    save(gridLayout: WorkspaceGridLayout): void;
+    restore(): WorkspaceGridLayout | undefined;
+  };
 }
 
 function resolveFontSizePx(sizeKey: BridgeSettings['terminalFontSize']): number {
@@ -733,6 +744,80 @@ export function useLiveTuiRuntimePort({
     ? sessionCtx.getSessionScheduleState(scheduleSessionId)
     : undefined;
 
+  const saveProfile = (gridLayout: WorkspaceGridLayout) => {
+    if (!openTabState.activeSessionId) throw new Error('打开一个终端会话后再保存工作台。');
+    const paneId = 'terminal-pane';
+    const tabs = openTabState.tabs.map((tab, index): WorkspaceProfile['panes'][number]['tabs'][number] => {
+      if (!hostMap.has(tab.hostId)) {
+        throw new Error(`请先保存「${tab.connectionName}」的连接配置。`);
+      }
+      return {
+        id: `tab-${index + 1}`,
+        title: tab.customName || tab.sessionName,
+        target: {
+          type: 'remote-tui',
+          hostId: tab.hostId,
+          sessionName: tab.sessionName,
+          backend: tab.terminalBackend,
+        },
+      };
+    });
+    const activeIndex = openTabState.tabs.findIndex((tab) => tab.sessionId === openTabState.activeSessionId);
+    saveWorkspaceProfile(window.localStorage, {
+      kind: 'zterm.workspace-profile',
+      schemaVersion: 2,
+      activePaneId: paneId,
+      layout: { type: 'pane', paneId },
+      panes: [{ id: paneId, tabs, activeTabId: tabs[activeIndex].id }],
+      gridLayout,
+    });
+  };
+
+  const restoreProfile = () => {
+    const profile = loadWorkspaceProfile(window.localStorage);
+    if (!profile) throw new Error('请先保存工作台。');
+    if (profile.layout.type !== 'pane') throw new Error('当前 Android 终端支持恢复单窗工作台。');
+    const [pane] = profile.panes;
+    const resolved = pane.tabs.map(({ id, title, target }) => {
+      if (target.type !== 'remote-tui') throw new Error(`当前 Android 终端无法恢复「${title}」。`);
+      const host = hostMap.get(target.hostId);
+      if (!host) throw new Error(`请先添加「${title}」使用的主机，再恢复工作台。`);
+      return {
+        id, title,
+        host: {
+          ...host,
+          sessionName: target.sessionName,
+          terminalBackend: target.backend ?? host.terminalBackend ?? 'tmux',
+        },
+      };
+    });
+    const ctx = latestCtxRef.current;
+    const unmatched = new Set(openTabState.tabs);
+    const restoredTabs = resolved.map(({ title, host }) => {
+      const existing = [...unmatched].find((tab) => (
+        tab.hostId === host.id && tab.bridgeHost === host.bridgeHost && tab.bridgePort === host.bridgePort
+        && tab.sessionName === host.sessionName && (tab.terminalBackend ?? 'tmux') === host.terminalBackend
+        && ctx.state.sessions.some((session) => session.id === tab.sessionId)
+      ));
+      if (existing) unmatched.delete(existing);
+      const customName = title === host.sessionName ? undefined : title;
+      const sessionId = existing?.sessionId ?? ctx.createSession(host, { customName, connect: false });
+      return buildPersistedOpenTabFromHostSession({
+        host, sessionId, customName, createdAt: existing?.createdAt ?? Date.now(),
+      });
+    });
+    const activeIndex = resolved.findIndex((tab) => tab.id === pane.activeTabId);
+    const activeSessionId = restoredTabs[activeIndex].sessionId;
+    const reservedSessionIds = new Set(restoredTabs.map((tab) => tab.sessionId));
+    applyOpenTabState({ tabs: restoredTabs, activeSessionId }, { markExplicitTruth: true });
+    for (const session of ctx.state.sessions) {
+      if (!reservedSessionIds.has(session.id)) ctx.closeSession(session.id);
+    }
+    ctx.setLiveSessionIds([activeSessionId]);
+    ctx.switchSession(activeSessionId, { refreshSource: 'explicit-resume' });
+    return profile.gridLayout;
+  };
+
   const renderAccessoryOverlays = useCallback(
     () => (
       <>
@@ -939,5 +1024,6 @@ export function useLiveTuiRuntimePort({
     relayDevices,
     refreshControlDirectory,
     renderAccessoryOverlays,
+    workspaceProfile: { save: saveProfile, restore: restoreProfile },
   };
 }

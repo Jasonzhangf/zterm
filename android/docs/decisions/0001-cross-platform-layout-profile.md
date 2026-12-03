@@ -67,6 +67,7 @@
 ## Ownership
 
 - V1 工作台焦点选择由共享 Rust 算子执行。输入是按界面顺序排列的可选项及请求焦点。显式激活无效时返回无可激活项，恢复时在请求焦点失效后选择第一项，空列表没有焦点。Mac workbench 和 Android open-tab owner 将本地标识绑定到该算子。工作台记录、pane tree、会话与连接对象由各自现有 owner 持有。
+- 用户显式保存的 V1 工作台配置使用 Rust 定义的 `zterm.workspace-profile`。它包含分屏树、已选 Tab、主机及会话引用，可选 shell 布局偏好。平台保管存储位置、运行态与凭据。恢复前先解析完整配置并解析全部目标，目标缺失或不受支持时报告失败，原工作台继续可用。现有启动恢复沿用本地记录。
 
 - `src/lib/layout-profile.ts`
   - 统一根据 container / window / capabilities 输出 layout profile。

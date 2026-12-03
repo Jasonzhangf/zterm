@@ -27,7 +27,10 @@ export default function workspaceCore() {
     },
     async load(this: { addWatchFile(path: string): void }, id: string) {
       if (id !== resolvedId) return;
-      for (const source of ['Cargo.toml', 'Cargo.lock', 'src/lib.rs', 'src/workspace.rs']) {
+      for (const source of [
+        'Cargo.toml', 'Cargo.lock', 'src/lib.rs', 'src/workspace.rs',
+        'src/workspace_profile.rs', 'src/workspace_profile_wasm.rs',
+      ]) {
         this.addWatchFile(join(crateDir, source));
       }
       const wasm = await buildWorkspaceCore();
@@ -36,6 +39,23 @@ export default function workspaceCore() {
         const module = new WebAssembly.Module(bytes);
         const instance = new WebAssembly.Instance(module);
         export const resolveWorkspaceFocus = instance.exports.resolve_workspace_focus;
+        const core = instance.exports;
+        export function canonicalizeWorkspaceProfile(input) {
+          const encoded = new TextEncoder().encode(input);
+          const pointer = core.workspace_profile_prepare(encoded.length);
+          if (pointer === 0) throw new Error('Workspace profile is too large.');
+          try {
+            new Uint8Array(core.memory.buffer, pointer, encoded.length).set(encoded);
+            const length = core.workspace_profile_canonicalize();
+            const output = new TextDecoder().decode(
+              new Uint8Array(core.memory.buffer, core.workspace_profile_output(), Math.abs(length)),
+            );
+            if (length < 0) throw new Error(output);
+            return output;
+          } finally {
+            core.workspace_profile_prepare(0);
+          }
+        }
       `;
     },
   };

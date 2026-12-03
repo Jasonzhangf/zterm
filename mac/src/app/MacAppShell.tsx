@@ -10,6 +10,7 @@ import {
   type Host,
   type PanePlatform,
 } from '@zterm/shared';
+import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { ConnectionLauncher } from '../components/ConnectionLauncher';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
@@ -49,6 +50,7 @@ import {
   type MacRuntimeKey,
   type MacWorkspaceStore,
 } from './workspace/workspace-store';
+import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspace/workbench-profile';
 
 interface MacAppShellProps {
   windowId?: string;
@@ -227,6 +229,7 @@ export function MacAppShell(props: MacAppShellProps) {
     return createInitialWorkbenchForWindow(windowId, hosts, props.__initialWorkbench);
   });
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
+  const [workspaceProfileStatus, setWorkspaceProfileStatus] = useState('');
   const [serverLiveSessions, setServerLiveSessions] = useState<Record<string, MacServerDirectoryLiveSessionSnapshot>>({});
   const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, MacServerDirectoryRefreshState>>({});
   // notify test observer of setWorkbench ref
@@ -421,6 +424,26 @@ export function MacAppShell(props: MacAppShellProps) {
     setWorkbench((current) => setLauncherOpen(current, false));
   };
 
+  const handleWorkspaceProfile = (action: 'save' | 'restore') => {
+    try {
+      if (action === 'save') {
+        const record = createWorkspaceRecordFromWorkbenchState(workbench, { windowId, hosts });
+        saveWorkspaceProfile(window.localStorage, exportMacWorkbenchProfile(record, hosts));
+        setWorkspaceProfileStatus('Workspace saved.');
+      } else {
+        const profile = loadWorkspaceProfile(window.localStorage);
+        if (!profile) {
+          setWorkspaceProfileStatus('Save a workspace before restoring it.');
+          return;
+        }
+        setWorkbench(restoreMacWorkbenchProfile(profile, hosts));
+        setWorkspaceProfileStatus('Workspace restored.');
+      }
+    } catch (error) {
+      setWorkspaceProfileStatus(error instanceof Error ? error.message : 'Workspace action failed.');
+    }
+  };
+
   const endpointLabel = activeTarget
     ? formatBridgeEndpoint({ bridgeHost: activeTarget.bridgeHost, bridgePort: activeTarget.bridgePort })
     : formatBridgeEndpoint({ bridgeHost: bridgeSettings.targetHost || 'not-set', bridgePort: bridgeSettings.targetPort || 3333 });
@@ -463,6 +486,13 @@ export function MacAppShell(props: MacAppShellProps) {
         >
           ⎘ Split
         </button>
+        <button className="mac-secondary-button" type="button" onClick={() => handleWorkspaceProfile('save')}>
+          Save Workspace
+        </button>
+        <button className="mac-secondary-button" type="button" onClick={() => handleWorkspaceProfile('restore')}>
+          Restore Workspace
+        </button>
+        {workspaceProfileStatus && <span role="status">{workspaceProfileStatus}</span>}
       </div>
 
       <main className="mac-workspace-main">

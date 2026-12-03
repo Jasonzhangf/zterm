@@ -29,6 +29,10 @@ export interface UnifiedFourCornerShellProps {
   readonly onExitModularShell?: () => void;
   readonly renderConnectionSection?: () => ReactElement;
   readonly liveTerminalConfig?: LiveTerminalConfigBinding;
+  readonly workspaceProfile?: {
+    save(layout: ShellGridLayoutId): void;
+    restore(): ShellGridLayoutId | undefined;
+  };
 }
 
 interface PaneStageRendererProps {
@@ -115,12 +119,14 @@ export function UnifiedFourCornerShell({
   onExitModularShell,
   renderConnectionSection,
   liveTerminalConfig,
+  workspaceProfile,
 }: UnifiedFourCornerShellProps) {
   const [viewportSize, setViewportSize] = useState<{ widthPx: number; heightPx: number }>(
     () => viewportOverride ?? readWindowViewport(),
   );
   const [monitorAlertCount, setMonitorAlertCount] = useState(0);
   const [configOpen, setConfigOpen] = useState(false);
+  const [workspaceProfileStatus, setWorkspaceProfileStatus] = useState('');
 
   useEffect(() => {
     if (viewportOverride) {
@@ -283,6 +289,21 @@ export function UnifiedFourCornerShell({
 
   const activeSlot = overlay.activeCorner;
   const FocusedCornerPanel = focusedConfig.CornerPanelComponent;
+  const handleWorkspaceProfile = (action: 'save' | 'restore') => {
+    if (!workspaceProfile) return;
+    try {
+      if (action === 'save') {
+        workspaceProfile.save(workspace.requestedGridLayout);
+        setWorkspaceProfileStatus('工作台已保存。');
+      } else {
+        const layout = workspaceProfile.restore();
+        if (layout) workspaceOperator.setGridLayout(layout, viewportProfile);
+        setWorkspaceProfileStatus('工作台已恢复。');
+      }
+    } catch (error) {
+      setWorkspaceProfileStatus(error instanceof Error ? error.message : '工作台操作失败。');
+    }
+  };
 
   return (
     <div
@@ -440,6 +461,20 @@ export function UnifiedFourCornerShell({
                     </button>
                   </div>
                 </div>
+
+                {workspaceProfile && focusedConfig.moduleId === 'tui' ? (
+                  <div>
+                    <div className="zshell-chip-grid">
+                      <button type="button" className="zshell-btn" onClick={() => handleWorkspaceProfile('save')}>
+                        保存工作台
+                      </button>
+                      <button type="button" className="zshell-btn" onClick={() => handleWorkspaceProfile('restore')}>
+                        恢复工作台
+                      </button>
+                    </div>
+                    {workspaceProfileStatus && <p role="status">{workspaceProfileStatus}</p>}
+                  </div>
+                ) : null}
 
                 <div className="zshell-divider" />
                 <button
