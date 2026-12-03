@@ -221,6 +221,14 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(container.querySelectorAll('[data-testid="pane-stage-frame"]').length).toBe(2);
   });
 
+  it('shows the active local tmux session in the header without a remote endpoint', () => {
+    const state = openLocalTmuxInWorkbench(createInitialWorkbenchState(), 'local-work');
+    const { container } = renderShell(state);
+    const header = container.querySelector('.mac-shell-header')!;
+    expect(header.textContent).toContain('Local tmux · local-work');
+    expect(header.querySelector('.mac-endpoint-pill')).toBeNull();
+  });
+
   it('saves and restores a split workspace with the tab session selected on its host', async () => {
     const opening = openConnectionInWorkbench(createInitialWorkbenchState(), makeTarget('chosen-session'), {
       persistedHostId: 'h1',
@@ -402,13 +410,17 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(window.localStorage.getItem(`${MAC_WORKSPACE_STORAGE_PREFIX}window-a`)).toBeNull();
     cleanup();
 
+    const bridgeSettings = makeBridgeSettings();
+    const setBridgeSettings = vi.fn()
+      .mockReturnValueOnce({ ok: false, error: new Error('bridge settings write failed'), persistedKeys: [] })
+      .mockReturnValue({ ok: true, settings: bridgeSettings, persistedKeys: [] });
     render(
       <MacAppShell
         windowId="window-a"
         hosts={[makeHost('h1', 'host-a')]}
         isLoaded={true}
-        bridgeSettings={makeBridgeSettings()}
-        setBridgeSettings={vi.fn() as any}
+        bridgeSettings={bridgeSettings}
+        setBridgeSettings={setBridgeSettings}
         addHost={vi.fn() as any}
         updateHost={vi.fn()}
       />,
@@ -429,6 +441,9 @@ describe('MacAppShell layout (red baseline)', () => {
       fireEvent.click(screen.getByRole('button', { name: 'host-a · host-a' }));
     }
     openSavedHost();
+    expect(screen.getByRole('status').textContent).toContain('bridge settings write failed');
+    expect(readWorkspace().panes[0].tabs[0].kind).toBe('empty');
+    fireEvent.click(screen.getByRole('button', { name: 'host-a · host-a' }));
     const savedTabId = readWorkspace().panes[0].tabs[0].id;
     openSavedHost();
 

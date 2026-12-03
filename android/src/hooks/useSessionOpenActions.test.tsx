@@ -491,6 +491,16 @@ describe('useSessionOpenActions explicit-open truth', () => {
       pinned: false,
     };
 
+    harness.spies.setBridgeSettings.mockReturnValueOnce({
+      ok: false, error: new Error('bridge settings write failed'), persistedKeys: [],
+    });
+    act(() => {
+      expect(result.current.handleOpenSavedConnection(savedHost)).toBe(false);
+    });
+    expect(harness.spies.onError).toHaveBeenCalledWith('bridge settings write failed');
+    expect(harness.spies.createSession).not.toHaveBeenCalled();
+    expect(harness.refs.openTabStateRef.current.tabs).toEqual([]);
+
     harness.spies.createSession.mockImplementationOnce(() => { throw new Error('session creation failed'); });
     act(() => {
       expect(result.current.handleOpenSavedConnection(savedHost)).toBe(false);

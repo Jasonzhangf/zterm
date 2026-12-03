@@ -42,6 +42,9 @@
 
 ### Layout / Pane Stage
 
+- `src/lib/shell-skeleton/UnifiedFourCornerShell.tsx`
+  - 四角触发按钮与浮层依据 viewport profile 和 WebView 安全区定位。
+
 - `src/lib/layout-profile.ts`
   - 唯一 layout resolver
   - 根据容器尺寸 / 平台能力输出 `phone-single` / `phone-vertical-split` / `tablet-2pane` / `desktop-3pane`

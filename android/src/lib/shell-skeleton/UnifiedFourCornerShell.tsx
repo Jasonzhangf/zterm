@@ -111,6 +111,19 @@ function readWindowViewport(): { widthPx: number; heightPx: number } {
   };
 }
 
+function cornerPosition(
+  slot: CornerSlotId,
+  verticalPx: number,
+  horizontalPx: number,
+): CSSProperties {
+  const verticalEdge = slot === 'tl' || slot === 'tr' ? 'top' : 'bottom';
+  const horizontalEdge = slot === 'tl' || slot === 'bl' ? 'left' : 'right';
+  return {
+    [verticalEdge]: `calc(${verticalPx}px + env(safe-area-inset-${verticalEdge}, 0px))`,
+    [horizontalEdge]: `calc(${horizontalPx}px + env(safe-area-inset-${horizontalEdge}, 0px))`,
+  };
+}
+
 export function UnifiedFourCornerShell({
   modules,
   eventBus,
@@ -266,32 +279,26 @@ export function UnifiedFourCornerShell({
 
   const getCornerTriggerStyle = (slot: CornerSlotId): CSSProperties => {
     const isTop = slot === 'tl' || slot === 'tr';
-    const isLeft = slot === 'tl' || slot === 'bl';
-    const edgePx = viewportProfile.corners[slot].anchorOffsetHorizontalPx;
-    const topPx = viewportProfile.safeArea.top + (viewportProfile.formFactor === 'tablet' ? 14 : 12);
     return {
+      ...cornerPosition(
+        slot,
+        isTop ? viewportProfile.topTriggerOffsetPx : viewportProfile.bottomTriggerLiftPx,
+        viewportProfile.corners[slot].anchorOffsetHorizontalPx,
+      ),
       height: `${viewportProfile.triggerPillHeightPx}px`,
       opacity: overlay.activeCorner === slot ? 1 : viewportProfile.idleTriggerOpacity,
-      top: isTop ? `${topPx}px` : undefined,
-      bottom: isTop ? undefined : `${viewportProfile.bottomTriggerLiftPx}px`,
-      left: isLeft ? `${edgePx}px` : undefined,
-      right: isLeft ? undefined : `${edgePx}px`,
     };
   };
 
   const getOverlaySurfaceStyle = (slot: CornerSlotId): CSSProperties => {
     const geom = viewportProfile.corners[slot];
-    const isLeft = slot === 'tl' || slot === 'bl';
     const isWideQuickBar = slot === 'bl' && focusedConfig.moduleId === 'tui';
     return {
+      ...cornerPosition(slot, geom.anchorOffsetVerticalPx, geom.anchorOffsetHorizontalPx),
       width: isWideQuickBar
         ? 'min(760px, calc(100vw - 24px))'
         : `min(${geom.maxWidthPx}px, ${geom.maxWidthVw}vw)`,
       maxHeight: `${geom.maxHeightDvh}dvh`,
-      top: geom.anchorOffsetTopPx !== undefined ? `${geom.anchorOffsetTopPx}px` : undefined,
-      bottom: geom.anchorOffsetBottomPx !== undefined ? `${geom.anchorOffsetBottomPx}px` : undefined,
-      left: isLeft ? `${geom.anchorOffsetHorizontalPx}px` : undefined,
-      right: isLeft ? undefined : `${geom.anchorOffsetHorizontalPx}px`,
     };
   };
 

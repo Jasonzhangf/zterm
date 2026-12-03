@@ -244,7 +244,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
   }) => { sessionId: string; host: Host }) | null>(null);
 
 
-  const rememberBridgeTarget = useCallback((target: BridgeTarget, name?: string) => {
+  const rememberBridgeTarget = useCallback((target: BridgeTarget, name?: string, requirePersistence = false) => {
     const result = setBridgeSettings((current) =>
       upsertBridgeServer(current, {
         name: name || target.bridgeHost,
@@ -257,6 +257,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     );
     if (!result || !result.ok) {
       const error = result?.error || new Error('桥接设置持久化未返回结果');
+      if (requirePersistence) throw error;
       onError?.(error instanceof Error ? error.message : String(error));
     }
   }, [onError, setBridgeSettings]);
@@ -273,7 +274,11 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     draft: HostDraft,
     options?: { rememberName?: string; activate?: boolean; navigate?: boolean; sessionId?: string; savedHost?: Pick<Host, 'id' | 'createdAt'> },
   ) => {
-    rememberBridgeTarget(normalizeBridgeTarget(draft), options?.rememberName || draft.name || draft.bridgeHost);
+    rememberBridgeTarget(
+      normalizeBridgeTarget(draft),
+      options?.rememberName || draft.name || draft.bridgeHost,
+      Boolean(options?.savedHost),
+    );
     const routeDraft = { ...draft, lastConnected: Date.now() };
     const sessionHost = options?.savedHost
       ? { ...routeDraft, id: options.savedHost.id, createdAt: options.savedHost.createdAt }

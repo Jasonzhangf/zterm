@@ -3873,6 +3873,7 @@
         "src/lib/shell-skeleton/module-config.ts",
         "src/lib/shell-skeleton/operator-contract.ts",
         "src/lib/shell-skeleton/viewport-profile.ts",
+        "src/lib/shell-skeleton/UnifiedFourCornerShell.tsx",
         "src/lib/shell-skeleton/index.ts",
         "src/lib/shell-skeleton/shell-skeleton.test.ts",
         "src/lib/domain-zero-coupling-truth.test.ts",

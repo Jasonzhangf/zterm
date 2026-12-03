@@ -6,6 +6,7 @@ import {
   setDefaultBridgeServer,
   upsertBridgeServer,
   type BridgeSettings,
+  type BridgeSettingsWriteResult,
   type EditableHost,
   type Host,
   type PanePlatform,
@@ -58,7 +59,7 @@ interface MacAppShellProps {
   hosts: Host[];
   isLoaded: boolean;
   bridgeSettings: BridgeSettings;
-  setBridgeSettings: Dispatch<SetStateAction<BridgeSettings>>;
+  setBridgeSettings: (next: SetStateAction<BridgeSettings>) => BridgeSettingsWriteResult;
   addHost: (host: EditableHost) => Host;
   updateHost: (id: string, updates: Partial<EditableHost>) => void;
   /**
@@ -309,7 +310,7 @@ export function MacAppShell(props: MacAppShellProps) {
   }, [activeRuntimeKey, liveRuntimeKeys, runtimeRegistry]);
 
   const rememberTarget = (target: EditableHost) => {
-    setBridgeSettings((current) => {
+    return setBridgeSettings((current) => {
       const next = upsertBridgeServer(current, {
         name: target.name,
         targetHost: target.bridgeHost,
@@ -331,7 +332,8 @@ export function MacAppShell(props: MacAppShellProps) {
     const host = newTabHosts.find((candidate) => candidate.id === hostId);
     if (!host) return false;
     const target = toEditableHost(host);
-    rememberTarget(target);
+    const saved = rememberTarget(target);
+    if (!saved.ok) throw saved.error;
     setWorkbench((current) => openMacWorkbenchTarget(current, target, host.id, hosts));
     return true;
   };
@@ -469,6 +471,12 @@ export function MacAppShell(props: MacAppShellProps) {
     }
   };
 
+  const localSessionName = activeRuntimeEnsureTarget?.kind === 'local-tmux'
+    ? activeRuntimeEnsureTarget.sessionName
+    : undefined;
+  const activeSessionLabel = localSessionName
+    ? `Local tmux · ${localSessionName}`
+    : activeTarget ? formatBridgeSessionTarget(activeTarget) : 'No active session';
   const endpointLabel = activeTarget
     ? formatBridgeEndpoint({ bridgeHost: activeTarget.bridgeHost, bridgePort: activeTarget.bridgePort })
     : formatBridgeEndpoint({ bridgeHost: bridgeSettings.targetHost || 'not-set', bridgePort: bridgeSettings.targetPort || 3333 });
@@ -482,10 +490,10 @@ export function MacAppShell(props: MacAppShellProps) {
       <header className="mac-shell-header">
         <div>
           <strong>ZTerm Mac Rewrite</strong>
-          <span>{activeTarget ? formatBridgeSessionTarget(activeTarget) : 'No active session'}</span>
+          <span>{activeSessionLabel}</span>
         </div>
         <div className="mac-header-actions">
-          <span className="mac-endpoint-pill">{endpointLabel}</span>
+          {!localSessionName && <span className="mac-endpoint-pill">{endpointLabel}</span>}
           <button className="mac-secondary-button" type="button" onClick={() => setNewTabOpen(true)}>
             + Tab
           </button>
