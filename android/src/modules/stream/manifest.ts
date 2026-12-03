@@ -31,6 +31,8 @@ export interface StreamWindowState {
   readonly fps: number;
   readonly zoomScale: 1 | 1.25 | 1.5;
   readonly lastInputSummary: string;
+  readonly operationBusy: boolean;
+  readonly operationError: string;
   readonly availableTargets: readonly StreamMockTargetDescriptor[];
   readonly runtimeMode: 'live' | 'mock';
   readonly connectionReady: boolean;
@@ -59,6 +61,8 @@ export interface StreamShellProjection {
   readonly fps: number;
   readonly zoomScale: 1 | 1.25 | 1.5;
   readonly lastInputSummary: string;
+  readonly operationBusy: boolean;
+  readonly operationError: string;
   readonly availableTargets: readonly StreamMockTargetDescriptor[];
   readonly runtimeMode: 'live' | 'mock';
   readonly connectionReady: boolean;
@@ -101,6 +105,8 @@ export class StreamContractOperator extends BaseModuleOperator<
           fps: isLive ? 0 : 60,
           zoomScale: 1,
           lastInputSummary: isLive ? 'ready (live WebRTC)' : 'ready (WebRTC mock loopback)',
+          operationBusy: false,
+          operationError: '',
           availableTargets:
             snap && snap.availableTargets.length > 0
               ? snap.availableTargets
@@ -122,6 +128,8 @@ export class StreamContractOperator extends BaseModuleOperator<
           fps: state.fps,
           zoomScale: state.zoomScale,
           lastInputSummary: state.lastInputSummary,
+          operationBusy: state.operationBusy,
+          operationError: state.operationError,
           availableTargets: state.availableTargets,
           runtimeMode: snap?.mode ?? 'mock',
           connectionReady: snap?.connectionReady ?? false,
@@ -176,12 +184,27 @@ export class StreamContractOperator extends BaseModuleOperator<
         targetWindowId: active ? active.targetWindowId : snap.connectionReady ? null : prev.targetWindowId,
         targetTitle: active ? active.targetTitle : snap.connectionReady ? null : prev.targetTitle,
         streamStatus: active ? active.status : snap.connectionReady ? 'idle' : prev.streamStatus,
+        qualityPreset: active?.qualityPreset ?? prev.qualityPreset,
         fps: active ? active.fps : snap.connectionReady ? 0 : prev.fps,
       }));
     }
   }
 
-  protected onIntent(windowId: string, intent: StreamModuleIntent): void {
+  private async runStreamOperation(windowId: string, operation: () => Promise<void>): Promise<void> {
+    this.updateWindowState(windowId, (prev) => ({ ...prev, operationBusy: true, operationError: '' }));
+    try {
+      await operation();
+    } catch (error) {
+      this.updateWindowState(windowId, (prev) => ({
+        ...prev,
+        operationError: error instanceof Error ? error.message : String(error),
+      }));
+    } finally {
+      this.updateWindowState(windowId, (prev) => ({ ...prev, operationBusy: false }));
+    }
+  }
+
+  protected onIntent(windowId: string, intent: StreamModuleIntent): void | Promise<void> {
     const current = this.getState(windowId);
     const liveReady = Boolean(this.runtimePort && this.runtimePort.getSnapshot().connectionReady);
 
@@ -193,11 +216,11 @@ export class StreamContractOperator extends BaseModuleOperator<
         break;
       case 'attach-target':
         if (liveReady && this.runtimePort) {
-          void this.runtimePort.startWindowStream(
-            windowId,
-            intent.targetWindowId,
-            current.qualityPreset,
-          );
+          if (current.operationBusy) return;
+          const runtime = this.runtimePort;
+          return this.runStreamOperation(windowId, () => (
+            runtime.startWindowStream(windowId, intent.targetWindowId, current.qualityPreset)
+          ));
         }
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
@@ -209,8 +232,10 @@ export class StreamContractOperator extends BaseModuleOperator<
         }));
         break;
       case 'detach-target':
-        if (this.runtimePort) {
-          void this.runtimePort.stopWindowStream(windowId);
+        if (liveReady && this.runtimePort) {
+          if (current.operationBusy) return;
+          const runtime = this.runtimePort;
+          return this.runStreamOperation(windowId, () => runtime.stopWindowStream(windowId));
         }
         this.updateWindowState(windowId, (prev) => ({
           ...prev,
@@ -222,8 +247,10 @@ export class StreamContractOperator extends BaseModuleOperator<
         }));
         break;
       case 'set-quality':
-        if (liveReady && this.runtimePort) {
-          void this.runtimePort.setStreamQuality(windowId, intent.preset);
+        if (liveReady && this.runtimePort && current.targetWindowId) {
+          if (current.operationBusy) return;
+          const runtime = this.runtimePort;
+          return this.runStreamOperation(windowId, () => runtime.setStreamQuality(windowId, intent.preset));
         }
         this.updateWindowState(windowId, (prev) => ({
           ...prev,

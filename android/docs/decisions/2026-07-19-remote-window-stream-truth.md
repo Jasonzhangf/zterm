@@ -6,6 +6,8 @@ This decision defines the first architecture contract for remote desktop window 
 
 ## Product Contract
 
+四角串流入口沿用 daemon 的调质和停流协议。画质变更使用开流的 media plan 版本和递增 revision，收到应用回执后才更新选中档位。显式停止串流以 daemon 的资源释放回执为准。
+
 Remote window stream starts from the Android floating entry. The old floating quick entry may be hidden or repurposed while this feature is under construction. Tapping the floating entry opens a picker:
 
 1. Choose a remote app/window.

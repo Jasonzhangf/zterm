@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { getRemoteWindowMediaPlanV2Contract } from '@zterm/shared/connection/protocol';
 import { useSession } from './contexts/SessionContext';
 import {
   buildRemoteWindowKeyInputEventsFromSequence,
@@ -23,6 +24,8 @@ interface LiveWindowStreamRecord {
   readonly target: RemoteWindowStreamTargetManifest;
   readonly mediaStream: MediaStream | null;
 }
+
+const STREAM_MEDIA_PLAN = getRemoteWindowMediaPlanV2Contract('single-focus');
 
 function mapPresetToPreference(preset: StreamQualityPreset): RemoteWindowVideoPreference {
   if (preset === 'quality') return 'quality';
@@ -149,6 +152,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
   targetsRef.current = targets;
   const windowStreamsRef = useRef<Record<string, LiveWindowStreamRecord>>(windowStreams);
   windowStreamsRef.current = windowStreams;
+  const qualityRevisionRef = useRef(0);
 
   const anchorSession = useMemo(
     () =>
@@ -195,17 +199,18 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
   const stopWindowStream = useCallback(async (windowId: string) => {
     const current = windowStreamsRef.current[windowId];
     if (!current) return;
+    const anchor = anchorSessionRef.current;
+    if (!anchor) throw new Error('串流连接已断开，无法确认远端资源已释放。');
+    const { cleanup } = await latestCtxRef.current.stopRemoteWindowStream(anchor.id, current.session.streamId);
+    if (cleanup.status !== 'released') {
+      throw new Error(cleanup.errors[0]?.message || '远端未确认释放串流资源。');
+    }
     setWindowStreams((prev) => {
+      if (prev[windowId]?.session.streamId !== current.session.streamId) return prev;
       const next = { ...prev };
       delete next[windowId];
       return next;
     });
-    const anchor = anchorSessionRef.current;
-    if (anchor) {
-      await latestCtxRef.current
-        .stopRemoteWindowStream(anchor.id, current.session.streamId)
-        .catch(() => {});
-    }
   }, []);
 
   const startWindowStream = useCallback(
@@ -267,20 +272,23 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
     async (windowId: string, preset: StreamQualityPreset) => {
       const anchor = anchorSessionRef.current;
       const current = windowStreamsRef.current[windowId];
-      if (!anchor || !current) return;
+      if (!anchor || !current) throw new Error('当前没有可调节画质的串流。');
       const videoProfile = buildRemoteWindowVideoProfile(mapPresetToPreference(preset));
-      await latestCtxRef.current.updateRemoteWindowStreamQuality(anchor.id, {
+      const result = await latestCtxRef.current.updateRemoteWindowStreamQuality(anchor.id, {
         streamId: current.session.streamId,
         targetId: current.target.streamTargetId,
         streamGroupId: current.session.streamId,
-        mediaPlan: 'single-focus',
-        mediaPlanVersion: 1,
-        revision: 1,
+        mediaPlan: STREAM_MEDIA_PLAN.id,
+        mediaPlanVersion: STREAM_MEDIA_PLAN.version,
+        revision: ++qualityRevisionRef.current,
         videoProfile,
       });
+      if (result.status !== 'applied') {
+        throw new Error(result.error?.message || '远端未确认完整应用画质设置。');
+      }
       setWindowStreams((prev) => {
         const existing = prev[windowId];
-        if (!existing) return prev;
+        if (existing?.session.streamId !== current.session.streamId) return prev;
         return {
           ...prev,
           [windowId]: {
