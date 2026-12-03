@@ -22,7 +22,7 @@ interface TerminalTabWizardProps extends TerminalTabWizardEntry {
 }
 
 const Step = { Type: 0, Host: 1, Opened: 2, Cancelled: 3 } as const;
-const Action = { Terminal: 0, Host: 1, Back: 2, Cancel: 3, HostUnavailable: 4 } as const;
+const Action = { Terminal: 0, HostCommitted: 1, Back: 2, Cancel: 3 } as const;
 type WizardStep = (typeof Step)[keyof typeof Step];
 type WizardAction = (typeof Action)[keyof typeof Action];
 
@@ -30,12 +30,12 @@ const labels = {
   en: {
     title: 'New Tab', type: 'Choose a type', host: 'Choose a host', terminal: 'Terminal',
     back: 'Back', cancel: 'Cancel', empty: 'Save a host with a terminal session to continue.',
-    unavailable: 'This host is no longer available. Choose another saved host.',
+    openFailed: 'Could not open this terminal. Try again or choose another saved host.',
   },
   zh: {
     title: '新建 Tab', type: '选择类型', host: '选择主机', terminal: '终端',
     back: '返回', cancel: '取消', empty: '请先保存一台已指定终端会话的主机。',
-    unavailable: '这台主机已不可用，请选择其他已保存主机。',
+    openFailed: '无法打开此终端。请重试或选择其他已保存主机。',
   },
 };
 
@@ -43,7 +43,7 @@ export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, on
   const copy = labels[locale];
   const [step, setStep] = useState<WizardStep>(Step.Type);
   const currentStep = useRef<WizardStep>(Step.Type);
-  const [hostUnavailable, setHostUnavailable] = useState(false);
+  const [openError, setOpenError] = useState('');
 
   function dispatch(action: WizardAction) {
     const next = stepWorkspaceNewTab(currentStep.current, action);
@@ -54,13 +54,19 @@ export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, on
   }
 
   function chooseHost(hostId: string) {
-    if (dispatch(Action.Host) !== Step.Opened) return;
-    if (openHost(hostId)) {
-      onClose('opened');
+    if (currentStep.current !== Step.Host) return;
+    let accepted: boolean;
+    try {
+      accepted = openHost(hostId);
+    } catch (error) {
+      setOpenError(error instanceof Error ? `${copy.openFailed} ${error.message}` : copy.openFailed);
       return;
     }
-    dispatch(Action.HostUnavailable);
-    setHostUnavailable(true);
+    if (!accepted) {
+      setOpenError(copy.openFailed);
+      return;
+    }
+    if (dispatch(Action.HostCommitted) === Step.Opened) onClose('opened');
   }
 
   function cancel() {
@@ -92,13 +98,13 @@ export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, on
             </button>
           ))}
           {hosts.length === 0 && <p>{copy.empty}</p>}
-          {hostUnavailable && <p role="status">{copy.unavailable}</p>}
+          {openError && <p role="status">{openError}</p>}
         </>
       ) : null}
       <div className="zterm-new-tab-actions">
         {step === Step.Host && (
           <button type="button" className={buttonClassName} onClick={() => {
-            setHostUnavailable(false);
+            setOpenError('');
             dispatch(Action.Back);
           }}>
             {copy.back}

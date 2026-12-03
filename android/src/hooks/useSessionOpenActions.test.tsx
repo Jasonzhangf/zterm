@@ -471,7 +471,7 @@ describe('useSessionOpenActions explicit-open truth', () => {
     }));
   });
 
-  it('opens a saved direct connection session from Home without opening the picker', async () => {
+  it('reports whether a named saved connection committed without opening the picker', () => {
     const harness = createOptions();
     harness.spies.createSession.mockReturnValue('runtime:mac-studio:zterm');
     const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
@@ -491,10 +491,15 @@ describe('useSessionOpenActions explicit-open truth', () => {
       pinned: false,
     };
 
-    await act(async () => {
-      result.current.handleOpenSavedConnection(savedHost);
-      await Promise.resolve();
-      await Promise.resolve();
+    harness.spies.createSession.mockImplementationOnce(() => { throw new Error('session creation failed'); });
+    act(() => {
+      expect(result.current.handleOpenSavedConnection(savedHost)).toBe(false);
+    });
+    expect(harness.spies.onError).toHaveBeenCalledWith('session creation failed');
+    expect(harness.refs.openTabStateRef.current.tabs).toEqual([]);
+
+    act(() => {
+      expect(result.current.handleOpenSavedConnection(savedHost)).toBe(true);
     });
 
     expect(createTmuxSessionMock).not.toHaveBeenCalled();

@@ -1034,8 +1034,7 @@ export function useLiveTuiRuntimePort({
       openHost: (hostId) => {
         const host = newTabHosts.find((candidate) => candidate.id === hostId);
         if (!host) return false;
-        handleOpenSavedConnection(host);
-        return true;
+        return handleOpenSavedConnection(host) === true;
       },
     },
   };

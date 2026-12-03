@@ -149,7 +149,7 @@ export interface SessionOpenActionsResult {
   pickerInitialSessions: string[];
   pickerScopePaneId: string | null;
   handleAddNew: () => void;
-  handleOpenSavedConnection: (host: Host) => void;
+  handleOpenSavedConnection: (host: Host) => boolean | void;
   handleOpenQuickTabPicker: (paneId?: string, hostKey?: string, createOptions?: QuickTabCreateOptions) => void;
   handleOpenSingleTmuxSession: (target: BridgeTarget, sessionName: string) => void;
   handleOpenMultipleTmuxSessions: (target: BridgeTarget, sessionNames: string[]) => void;
@@ -991,22 +991,21 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       );
       if (reusableSession) {
         activateReusableSession(reusableSession);
-        return;
+        return true;
       }
     }
 
     if (existingSessionName) {
-      void (async () => {
-        try {
-          const draft = buildDraftFromTmuxSession(hosts, bridgeSettingsRef.current.servers, target, existingSessionName);
-          handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId, {
-            savedHost: host,
-          });
-        } catch (error) {
-          onError?.(error instanceof Error ? error.message : String(error));
-        }
-      })();
-      return;
+      try {
+        const draft = buildDraftFromTmuxSession(hosts, bridgeSettingsRef.current.servers, target, existingSessionName);
+        handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId, {
+          savedHost: host,
+        });
+        return true;
+      } catch (error) {
+        onError?.(error instanceof Error ? error.message : String(error));
+        return false;
+      }
     }
 
     void (async () => {

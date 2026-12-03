@@ -2,6 +2,7 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TerminalTabWizard } from '@zterm/shared/workspace/terminal-tab-wizard';
 import { ModularShellHost } from '../../ModularShellHost';
 import { STORAGE_KEYS } from '../types';
 
@@ -18,6 +19,35 @@ afterEach(() => {
 });
 
 describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
+  it('lets the user retry or cancel when the new-tab action fails before accepting a tab', () => {
+    const openHost = vi.fn()
+      .mockImplementationOnce(() => { throw new Error('local open failed'); })
+      .mockReturnValueOnce(false)
+      .mockReturnValue(true);
+    const close = vi.fn();
+    render(<TerminalTabWizard
+      hosts={[{ id: 'saved', name: 'Saved Host', sessionName: 'work' }]}
+      openHost={openHost}
+      onClose={close}
+      locale="zh"
+      buttonClassName=""
+    />);
+
+    fireEvent.click(screen.getByRole('button', { name: '终端' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Saved Host · work' }));
+    expect(screen.getByRole('status').textContent).toContain('无法打开');
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: '取消' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '返回' }));
+    fireEvent.click(screen.getByRole('button', { name: '终端' }));
+    expect(screen.queryByRole('status')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Saved Host · work' }));
+    expect(screen.getByRole('status').textContent).toContain('无法打开');
+    fireEvent.click(screen.getByRole('button', { name: 'Saved Host · work' }));
+    expect(close).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledWith('opened');
+  });
+
   it('survives React.StrictMode double mount/cleanup/remount without losing operators or crashing', () => {
     render(
       <React.StrictMode>

@@ -29,10 +29,9 @@ pub enum NewTabStep {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum NewTabAction {
     ChooseTerminal,
-    ChooseHost,
+    HostCommitted,
     Back,
     Cancel,
-    HostUnavailable,
 }
 
 pub fn step_new_tab(step: NewTabStep, action: NewTabAction) -> NewTabStep {
@@ -40,10 +39,9 @@ pub fn step_new_tab(step: NewTabStep, action: NewTabAction) -> NewTabStep {
     use NewTabStep as Step;
     match (step, action) {
         (Step::Type, Action::ChooseTerminal) => Step::Host,
-        (Step::Host, Action::ChooseHost) => Step::Opened,
+        (Step::Host, Action::HostCommitted) => Step::Opened,
         (Step::Host, Action::Back) => Step::Type,
         (Step::Type | Step::Host, Action::Cancel) => Step::Cancelled,
-        (Step::Opened, Action::HostUnavailable) => Step::Host,
         _ => step,
     }
 }

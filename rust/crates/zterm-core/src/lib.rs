@@ -35,10 +35,9 @@ pub extern "C" fn step_workspace_new_tab(step: u32, action: u32) -> u32 {
     };
     let action = match action {
         0 => Action::ChooseTerminal,
-        1 => Action::ChooseHost,
+        1 => Action::HostCommitted,
         2 => Action::Back,
         3 => Action::Cancel,
-        4 => Action::HostUnavailable,
         _ => return current as u32,
     };
     step_new_tab(current, action) as u32
