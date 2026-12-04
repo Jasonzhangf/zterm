@@ -61,6 +61,12 @@ impl MediaBridge {
             .ok()
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
+            .or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(|dir| dir.join(bin_name)))
+                    .filter(|p| p.exists())
+            })
             .unwrap_or_else(|| zterm_dir.join("bin").join(bin_name));
 
         let port = std::env::var("ZTERM_MEDIA_RS_PORT")
