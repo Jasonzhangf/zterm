@@ -60,10 +60,12 @@ function resolvePreferredServerName(host: Host, relayDevices: TraversalRelayDevi
   if (formattedName && !isIpLikeServerLabel(formattedName)) {
     return formattedName;
   }
+  const bridgeHostTrimmed = host.bridgeHost.trim();
   const matchedDevice = relayDevices.find((device) => (
     (host.daemonHostId && device.daemon?.hostId === host.daemonHostId)
     || (host.relayHostId && device.daemon?.hostId === host.relayHostId)
     || (host.relayDeviceId && device.deviceId === host.relayDeviceId)
+    || (bridgeHostTrimmed && (device.daemon?.endpoints || []).some((ep) => ep.host?.trim() === bridgeHostTrimmed))
   ));
   if (matchedDevice?.deviceName?.trim()) {
     return matchedDevice.deviceName.trim();
@@ -72,7 +74,22 @@ function resolvePreferredServerName(host: Host, relayDevices: TraversalRelayDevi
   if (daemonLabel && !isIpLikeServerLabel(daemonLabel)) {
     return daemonLabel;
   }
-  return formattedName || host.bridgeHost.trim() || 'server';
+  return formattedName || bridgeHostTrimmed || 'server';
+}
+
+function isTransientStreamCatalogError(message: string): boolean {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes('socket=missing')
+    || lower.includes('channel=closed')
+    || lower.includes('requires an open daemon connection')
+    || lower.includes('not connected')
+    || lower.includes('closed')
+    || lower.includes('timeout')
+    || lower.includes('timed out')
+    || lower.includes('network')
+    || lower.includes('econn')
+  );
 }
 
 const NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: RemoteWindowNetworkPolicy; label: string }> = [
@@ -454,6 +471,7 @@ export function ConnectionsPage({
   const [selectedStreamTarget, setSelectedStreamTarget] = useState<{ key: string; label: string; host: Host | null; sessionId: string | null } | null>(null);
   const autoEnterStreamRef = useRef(false);
   const streamLoadGenRef = useRef(0);
+  const streamRetryTimerRef = useRef<number | null>(null);
   const [streamTargetsBySession, setStreamTargetsBySession] = useState<Record<string, RemoteWindowStreamTargetManifest[]>>({});
   const [streamTargetsLoading, setStreamTargetsLoading] = useState(false);
   const [streamTargetsError, setStreamTargetsError] = useState<string | null>(null);
@@ -503,7 +521,11 @@ export function ConnectionsPage({
         )) || null;
         byKey.set(key, {
           key,
-          label: session.connectionName || getSessionLabel(session),
+          label: matchedHost
+            ? resolvePreferredServerName(matchedHost, relayDevices)
+            : (session.connectionName && !isIpLikeServerLabel(session.connectionName)
+              ? session.connectionName
+              : getSessionLabel(session)),
           sessionId: session.id,
           host: matchedHost,
         });
@@ -523,7 +545,7 @@ export function ConnectionsPage({
       )) || null;
       byKey.set(key, {
         key,
-        label: matchedHost ? (formatServerDisplayLabel(matchedHost.name) || matchedHost.name) : device.deviceName,
+        label: matchedHost ? resolvePreferredServerName(matchedHost, relayDevices) : device.deviceName,
         sessionId: null,
         host: matchedHost,
       });
@@ -762,7 +784,7 @@ export function ConnectionsPage({
           return;
         }
       }
-      void loadStreamTargets(machine.sessionId);
+      void loadStreamTargets(machine.sessionId, 0, machine.host);
     } else if (machine.host && onPrepareStreamHost) {
       triggerPrepareStreamHost(machine);
     }
@@ -796,13 +818,29 @@ export function ConnectionsPage({
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
   }, [autoResumeStream, lastStreamSession, matchedLastStreamMachine]);
 
-  const loadStreamTargets = async (sessionId: string) => {
+  useEffect(() => () => {
+    if (streamRetryTimerRef.current !== null) {
+      window.clearTimeout(streamRetryTimerRef.current);
+      streamRetryTimerRef.current = null;
+    }
+  }, []);
+
+  const loadStreamTargets = async (
+    sessionId: string,
+    attempt = 0,
+    ownerHostOverride?: Host | null,
+  ) => {
     if (!onRequestStreamTargets) {
       return;
     }
-    const reqGen = ++streamLoadGenRef.current;
+    if (streamRetryTimerRef.current !== null) {
+      window.clearTimeout(streamRetryTimerRef.current);
+      streamRetryTimerRef.current = null;
+    }
+    const reqGen = attempt === 0 ? ++streamLoadGenRef.current : streamLoadGenRef.current;
     setStreamTargetsLoading(true);
     setStreamTargetsError(null);
+    let scheduledRetry = false;
     try {
       const response = await onRequestStreamTargets(sessionId);
       if (streamLoadGenRef.current !== reqGen) {
@@ -830,9 +868,38 @@ export function ConnectionsPage({
       if (streamLoadGenRef.current !== reqGen) {
         return;
       }
-      setStreamTargetsError(error instanceof Error ? error.message : '读取可串流窗口失败');
+      const rawMessage = error instanceof Error ? error.message : '读取可串流窗口失败';
+      const maxAutoRetries = 6;
+      if (isTransientStreamCatalogError(rawMessage) && attempt < maxAutoRetries) {
+        const ownerHost = ownerHostOverride ?? resolvedStreamMachine?.host ?? matchedLastStreamMachine?.host ?? null;
+        let nextSessionId = sessionId;
+        if (attempt === 0 && ownerHost && onPrepareStreamHost) {
+          try {
+            const prepared = onPrepareStreamHost(ownerHost);
+            if (typeof prepared === 'string' && prepared.trim()) {
+              nextSessionId = prepared.trim();
+            }
+          } catch {
+            // Keep retrying with existing sessionId while transport recovers.
+          }
+        }
+        const retryDelaysMs = [350, 600, 1000, 1200, 1500, 1500];
+        const delayMs = retryDelaysMs[attempt] ?? 1500;
+        scheduledRetry = true;
+        streamRetryTimerRef.current = window.setTimeout(() => {
+          streamRetryTimerRef.current = null;
+          if (streamLoadGenRef.current !== reqGen) return;
+          void loadStreamTargets(nextSessionId, attempt + 1, ownerHost);
+        }, delayMs);
+        return;
+      }
+      setStreamTargetsError(
+        isTransientStreamCatalogError(rawMessage)
+          ? '连接恢复超时，请点击「刷新」重试'
+          : rawMessage,
+      );
     } finally {
-      if (streamLoadGenRef.current === reqGen) {
+      if (streamLoadGenRef.current === reqGen && !scheduledRetry) {
         setStreamTargetsLoading(false);
       }
     }
@@ -1161,7 +1228,7 @@ export function ConnectionsPage({
           >
             <div style={{ minWidth: 0, flex: '1 1 auto' }}>
               <div style={{ fontSize: '13px', fontWeight: 850, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {lastStreamSession.machineLabel} · {lastStreamSession.title.split(' - ')[0].slice(0, 18)}
+                {matchedLastStreamMachine.label} · {lastStreamSession.title.split(' - ')[0].slice(0, 18)}
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
@@ -1257,7 +1324,7 @@ export function ConnectionsPage({
                               setStreamConnectError(null);
                               if (machine.sessionId) {
                                 setSelectedStreamTarget(machine);
-                                void loadStreamTargets(machine.sessionId);
+                                void loadStreamTargets(machine.sessionId, 0, machine.host);
                               } else if (machine.host && onPrepareStreamHost) {
                                 triggerPrepareStreamHost(machine);
                               } else {
@@ -1596,7 +1663,7 @@ export function ConnectionsPage({
                         </span>
                         <span style={{ marginTop: '8px', display: 'flex', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
                           <HomeBadge>{hostBadge}</HomeBadge>
-                          {routeProbeLabel ? <HomeBadge>{routeProbeLabel}</HomeBadge> : (relayAvailable ? <HomeBadge>自动线路</HomeBadge> : null)}
+                          {routeProbeLabel ? <HomeBadge>{routeProbeLabel}</HomeBadge> : (relayAvailable && hostBadge !== '自动线路' ? <HomeBadge>自动线路</HomeBadge> : null)}
                           {serverStreamable ? <HomeBadge>可串流</HomeBadge> : null}
                           {loadBadgeText ? <HomeBadge>{loadBadgeText}</HomeBadge> : null}
                           {isFrequent ? <HomeBadge>{isPinned ? '常用' : `常用 · ${usage?.count ?? 0}次`}</HomeBadge> : null}
