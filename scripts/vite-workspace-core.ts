@@ -36,12 +36,44 @@ export default function workspaceCore() {
       const wasm = await buildWorkspaceCore();
       return `
         const bytes = Uint8Array.from(atob(${JSON.stringify(wasm.toString('base64'))}), ch => ch.charCodeAt(0));
-        const module = new WebAssembly.Module(bytes);
-        const instance = new WebAssembly.Instance(module);
-        export const resolveWorkspaceFocus = instance.exports.resolve_workspace_focus;
-        export const stepWorkspaceNewTab = instance.exports.step_workspace_new_tab;
-        const core = instance.exports;
+        let coreInstance = null;
+        let asyncInitPromise = null;
+        if (typeof WebAssembly !== 'undefined' && typeof WebAssembly.instantiate === 'function') {
+          asyncInitPromise = WebAssembly.instantiate(bytes).then((res) => {
+            coreInstance = res.instance;
+            return coreInstance;
+          }).catch(() => null);
+        }
+        function tryGetCoreExports() {
+          if (coreInstance) return coreInstance.exports;
+          try {
+            const module = new WebAssembly.Module(bytes);
+            coreInstance = new WebAssembly.Instance(module);
+            return coreInstance.exports;
+          } catch {
+            return null;
+          }
+        }
+        function getCoreExports() {
+          const core = tryGetCoreExports();
+          if (core) return core;
+          throw new Error('zterm-workspace-core WebAssembly module is still initializing.');
+        }
+        export function resolveWorkspaceFocus(candidateCount, requestedIndex, restore) {
+          const core = tryGetCoreExports();
+          if (core) {
+            return core.resolve_workspace_focus(candidateCount, requestedIndex, restore);
+          }
+          const count = Number(candidateCount) | 0;
+          const req = Number(requestedIndex) | 0;
+          if (req >= 0 && req < count) return req;
+          return restore && count > 0 ? 0 : -1;
+        }
+        export function stepWorkspaceNewTab(...args) {
+          return getCoreExports().step_workspace_new_tab(...args);
+        }
         export function canonicalizeWorkspaceProfile(input) {
+          const core = getCoreExports();
           const encoded = new TextEncoder().encode(input);
           const pointer = core.workspace_profile_prepare(encoded.length);
           if (pointer === 0) throw new Error('Workspace profile is too large.');
@@ -57,6 +89,7 @@ export default function workspaceCore() {
             core.workspace_profile_prepare(0);
           }
         }
+        export const workspaceCoreReady = asyncInitPromise;
       `;
     },
   };

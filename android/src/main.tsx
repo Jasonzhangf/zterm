@@ -1,10 +1,11 @@
-import React, { useCallback, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
-import { ModularShellHost } from './ModularShellHost';
 import { installInputModalityRuntime } from './components/ambient/input-modality-runtime';
 import { writeTextToClipboard } from './pages/terminal-copy-selection';
 import './index.css';
+
+const LazyModularShellHost = lazy(() => import('./ModularShellHost').then((m) => ({ default: m.ModularShellHost })));
 
 installInputModalityRuntime();
 
@@ -214,7 +215,11 @@ function ShellModeBootstrap() {
   }, []);
 
   if (shellMode === 'modular') {
-    return <ModularShellHost onExitModularShell={() => switchShellMode('legacy')} />;
+    return (
+      <Suspense fallback={null}>
+        <LazyModularShellHost onExitModularShell={() => switchShellMode('legacy')} />
+      </Suspense>
+    );
   }
 
   return (
