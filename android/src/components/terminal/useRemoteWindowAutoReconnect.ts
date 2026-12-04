@@ -109,7 +109,9 @@ export function useRemoteWindowAutoReconnect({
       const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
       // Opening Android's photo/file picker keeps the live WebRTC stream intact;
       // never tear down and refresh the screen on picker return.
-      if (pickerSuppressed || (healthyStreaming && awayMs < 15_000)) {
+      // For real backgrounding (>= 1.5s away), Android suspends UDP/ICE sockets,
+      // so recreate the peer immediately instead of waiting 10-15s for ICE timeout.
+      if (pickerSuppressed || (healthyStreaming && awayMs < 1_500)) {
         return;
       }
       if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
@@ -124,6 +126,38 @@ export function useRemoteWindowAutoReconnect({
       }
     }
   }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        if (backgroundedAtRef.current === null) {
+          backgroundedAtRef.current = Date.now();
+        }
+        return;
+      }
+      if (document.visibilityState === 'visible' && backgroundedAtRef.current !== null) {
+        const awayMs = Date.now() - backgroundedAtRef.current;
+        backgroundedAtRef.current = null;
+        const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
+        const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
+        if (pickerSuppressed || (healthyStreaming && awayMs < 1_500)) {
+          return;
+        }
+        if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
+          if (sessionTransportReady) {
+            pendingForegroundRestartRef.current = false;
+            setReconnectAttempt(0);
+            handleRetryFailedStream(false);
+          } else {
+            pendingForegroundRestartRef.current = true;
+          }
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state, suppressForegroundRestartUntilRef]);
 
   useEffect(() => {
     const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
