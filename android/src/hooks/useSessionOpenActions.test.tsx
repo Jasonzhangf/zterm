@@ -293,6 +293,130 @@ describe('useSessionOpenActions explicit-open truth', () => {
     );
   });
 
+  it('preserves Rex backend and exact identity when materializing a drawer catalog session', () => {
+    const harness = createOptions();
+    harness.spies.createSession.mockReturnValue('runtime:daemon-a:shared-rex');
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+
+    act(() => {
+      result.current.handleOpenGroupSession({
+        bridgeHost: '100.127.23.27',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-a',
+        relayHostId: 'daemon-a',
+        terminalBackend: 'rex',
+        expectedSessionIdentity: 'rex:pane/a+b 雪',
+        authToken: 'token-a',
+      } as any, 'shared', { activate: false, navigate: false });
+    });
+
+    expect(harness.spies.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        daemonHostId: 'daemon-a',
+        terminalBackend: 'rex',
+        expectedSessionIdentity: 'rex:pane/a+b 雪',
+        sessionName: 'shared',
+      }),
+      expect.objectContaining({ activate: false }),
+    );
+    expect(harness.spies.applyOpenTabState).toHaveBeenCalledWith(
+      expect.objectContaining({ tabs: expect.arrayContaining([expect.objectContaining({
+        terminalBackend: 'rex', expectedSessionIdentity: 'rex:pane/a+b 雪',
+      })]) }),
+      undefined,
+    );
+  });
+
+  it('keeps qualified Rex catalog entries and their opaque identities during refresh', () => {
+    const harness = createOptions();
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+
+    act(() => {
+      result.current.handleRemoteSessionsRefreshed({
+        bridgeHost: '100.127.23.27',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-a',
+        relayHostId: 'daemon-a',
+      } as any, ['shared', 'tmux-main'], {
+        sessionNames: ['shared', 'tmux-main'],
+        sessionCatalog: [
+          { name: 'shared', backend: 'rex', stableId: 'rex:pane/a+b 雪' },
+          { name: 'tmux-main', backend: 'tmux' },
+        ],
+      });
+    });
+
+    expect(harness.spies.setSessionGroupSelection).toHaveBeenCalledWith(expect.objectContaining({
+      terminalBackend: 'rex',
+      sessionNames: ['shared'],
+      sessionIdentityByName: { shared: 'rex:pane/a+b 雪' },
+    }));
+    expect(harness.spies.setSessionGroupSelection).toHaveBeenCalledWith(expect.objectContaining({
+      terminalBackend: 'tmux',
+      sessionNames: ['tmux-main'],
+    }));
+    expect(harness.spies.pruneSessionGroupSelectionToRemoteTruth).toHaveBeenCalledWith(
+      expect.objectContaining({ terminalBackend: 'herdr' }), [], [],
+    );
+  });
+
+  it('rejects Rex remote rename before sending management or changing local state', async () => {
+    const manageTmuxSessionsOnOpenTransport = vi.fn(async () => ['shared']);
+    const harness = createOptions({
+      sessions: [{
+        id: 'rex-session',
+        hostId: 'host-rex',
+        connectionName: 'Rex',
+        bridgeHost: '100.127.23.27',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-a',
+        sessionName: 'shared',
+        terminalBackend: 'rex',
+        expectedSessionIdentity: 'rex:pane-a',
+        state: 'connected',
+        createdAt: 1,
+      }],
+      manageTmuxSessionsOnOpenTransport,
+    });
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+
+    await expect(result.current.handleRenameRemoteSession('rex-session', 'renamed'))
+      .rejects.toThrow(/Rex.*rename/i);
+    expect(manageTmuxSessionsOnOpenTransport).not.toHaveBeenCalled();
+    expect(harness.spies.renameRemoteSession).not.toHaveBeenCalled();
+  });
+
+  it('rejects Rex remote close before stopping a local channel', async () => {
+    const manageTmuxSessionsOnOpenTransport = vi.fn(async () => ['shared']);
+    const harness = createOptions({
+      sessions: [{
+        id: 'rex-session',
+        hostId: 'host-rex',
+        connectionName: 'Rex',
+        bridgeHost: '100.127.23.27',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-a',
+        sessionName: 'shared',
+        terminalBackend: 'rex',
+        expectedSessionIdentity: 'rex:pane-a',
+        state: 'connected',
+        createdAt: 1,
+      }],
+      manageTmuxSessionsOnOpenTransport,
+    });
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+
+    await expect(result.current.handleCloseGroupSession({
+      bridgeHost: '100.127.23.27',
+      bridgePort: 3333,
+      daemonHostId: 'daemon-a',
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane-a',
+    } as any, 'shared')).rejects.toThrow(/Rex.*close|close.*Rex/i);
+    expect(harness.spies.closeSession).not.toHaveBeenCalled();
+    expect(manageTmuxSessionsOnOpenTransport).not.toHaveBeenCalled();
+  });
+
   it('preserves drawer route-aware target truth when materializing a remote group session', () => {
     const relayEndpointCandidates = [{
       id: 'relay-rtc:daemon-a',

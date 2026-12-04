@@ -25,6 +25,7 @@ description: "zterm Mac 客户端开发工作流 - Electron 壳、terminal rende
    `android/docs/decisions/0001-cross-platform-layout-profile.md`
    `android/docs/architecture.md`
    `android/docs/dev-workflow.md`
+   `.agents/skills/remote-window-streaming-operators/SKILL.md`（涉及远程窗口串流时必读）
    `mac/MEMORY.md`
 5. 本 `SKILL.md`
 ```

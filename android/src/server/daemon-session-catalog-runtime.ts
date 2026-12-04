@@ -5,7 +5,7 @@ import type {
   TerminalTransportServerFrame,
 } from '@zterm/shared/protocol';
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type {
@@ -18,7 +18,11 @@ import {
   readDaemonSessionObservations,
   type DaemonProcessGroupObservation,
 } from './daemon-session-agent-status-runtime';
-import { buildTmuxSessionStableId } from './terminal-source-adapter';
+import {
+  buildRexSessionStableId,
+  buildTmuxSessionStableId,
+  parseTerminalSessionStableId,
+} from './terminal-source-adapter';
 
 export interface DaemonSessionCatalogDeps {
   listTmuxSessions: (backend?: TerminalSessionBackendKind) => string[];
@@ -40,6 +44,16 @@ export interface DaemonSessionCatalogDeps {
    * identify the host-wide CEO session (`role: 'ceo').
    */
   runCollabCeoStatus?: () => Promise<unknown>;
+  /**
+   * Optional reader for `~/.collab/identity-map.json` used to map Rex
+   * `rex:v1` block identities to Collab `agent_id`s.
+   */
+  readCollabIdentityMap?: () => unknown;
+  /**
+   * Optional async metadata warmer (for example, Rex block `pwd` warming) run
+   * before catalog enumeration so `listSessions()` stays non-blocking.
+   */
+  warmBackendMetadata?: () => Promise<void>;
   /**
    * Called after the collab-only cadence resample commits a new resident
    * snapshot so the server can republish the relay directory. This keeps the
@@ -106,6 +120,7 @@ function stripAmbiguousObservations(entries: readonly TerminalSessionCatalogEntr
 
 interface CollabWorkerProjection extends TerminalSessionCollabProjection {
   workerId?: string;
+  transportKind: 'tmux' | 'rex';
   endpoint?: string;
   namespace: string;
 }
@@ -159,6 +174,85 @@ function parseCollabCeoStatus(raw: unknown): CollabCeoStatus | null {
   };
 }
 
+interface CollabRexSlotBinding {
+  agentId: string;
+  stableId: string;
+  sessionId: string;
+  blockId: string;
+  projectScope: string;
+  displayName: string;
+}
+
+function parseCollabRexSlots(raw: unknown): CollabRexSlotBinding[] {
+  if (!raw || typeof raw !== 'object') {
+    return [];
+  }
+  const slots = (raw as { slots?: unknown }).slots;
+  const list = Array.isArray(slots)
+    ? slots
+    : (slots && typeof slots === 'object' ? Object.values(slots) : []);
+  const bindings: CollabRexSlotBinding[] = [];
+  for (const slot of list) {
+    if (!slot || typeof slot !== 'object') continue;
+    const record = slot as {
+      identity_status?: unknown;
+      identity_key?: { project_scope?: unknown; name?: unknown };
+      current?: {
+        binding?: { agent_id?: unknown };
+        transport?: {
+          kind?: unknown;
+          rex_endpoint?: {
+            instance_id?: unknown;
+            session_id?: unknown;
+            block_id?: unknown;
+          };
+        };
+      };
+    };
+    if (record.identity_status !== 'active' && record.identity_status !== 'registered') continue;
+    if (record.current?.transport?.kind !== 'rex') continue;
+    const agentId = typeof record.current.binding?.agent_id === 'string'
+      ? record.current.binding.agent_id.trim()
+      : '';
+    const ep = record.current.transport.rex_endpoint;
+    const instanceId = typeof ep?.instance_id === 'string' ? ep.instance_id.trim() : '';
+    const sessionId = typeof ep?.session_id === 'string' ? ep.session_id.trim() : '';
+    const blockId = typeof ep?.block_id === 'string' ? ep.block_id.trim() : '';
+    const projectScope = typeof record.identity_key?.project_scope === 'string'
+      ? record.identity_key.project_scope.trim()
+      : '';
+    const displayName = typeof record.identity_key?.name === 'string'
+      ? record.identity_key.name.trim()
+      : '';
+    if (!agentId || !instanceId || !sessionId || !blockId) continue;
+    try {
+      bindings.push({
+        agentId,
+        stableId: buildRexSessionStableId({ instanceId, sessionId, blockId }),
+        sessionId,
+        blockId,
+        projectScope,
+        displayName,
+      });
+    } catch {
+      // Ignore malformed identity-map slot entries.
+    }
+  }
+  return bindings;
+}
+
+function readCollabIdentityMapDefault(): unknown {
+  const filePath = join(homedir(), '.collab', 'identity-map.json');
+  if (!existsSync(filePath)) {
+    return null;
+  }
+  try {
+    return JSON.parse(readFileSync(filePath, 'utf8')) as unknown;
+  } catch {
+    return null;
+  }
+}
+
 interface TmuxSessionIdentity {
   sessionId: string;
   name: string;
@@ -193,16 +287,19 @@ function parseCollabWorkers(raw: unknown): CollabWorkerProjection[] {
       agent_state?: unknown;
       transport?: { kind?: unknown; endpoint?: unknown; namespace?: unknown };
     };
-    if (worker.transport?.kind !== 'tmux') {
+    const transportKind = worker.transport?.kind === 'tmux' || worker.transport?.kind === 'rex'
+      ? worker.transport.kind
+      : null;
+    if (!transportKind) {
       continue;
     }
-    const namespace = typeof worker.transport.namespace === 'string'
+    const namespace = typeof worker.transport?.namespace === 'string'
       ? worker.transport.namespace.trim()
       : '';
     const displayName = typeof worker.display_name === 'string'
       ? worker.display_name.trim()
       : '';
-    if (!namespace || !displayName) {
+    if ((transportKind === 'tmux' && !namespace) || !displayName) {
       continue;
     }
     const role = worker.role === 'ceo' || worker.role === 'master' || worker.role === 'worker'
@@ -214,6 +311,7 @@ function parseCollabWorkers(raw: unknown): CollabWorkerProjection[] {
     parsed.push({
       role,
       displayName,
+      transportKind,
       namespace,
       ...(typeof worker.id === 'string' && worker.id.trim()
         ? { workerId: worker.id.trim() }
@@ -221,7 +319,7 @@ function parseCollabWorkers(raw: unknown): CollabWorkerProjection[] {
       ...(typeof worker.agent_state === 'string' && worker.agent_state.trim()
         ? { agentState: worker.agent_state.trim() }
         : {}),
-      ...(typeof worker.transport.endpoint === 'string' && worker.transport.endpoint.trim()
+      ...(typeof worker.transport?.endpoint === 'string' && worker.transport.endpoint.trim()
         ? { endpoint: worker.transport.endpoint.trim() }
         : {}),
     });
@@ -454,6 +552,10 @@ export function createDaemonSessionCatalogRuntime(
     });
   }
 
+  function nativeRexKey(entry: TerminalSessionCatalogEntry): string {
+    return `rex:${entry.stableId ?? `name:${entry.name}`}`;
+  }
+
   function attachCollabProjection(
     entries: TerminalSessionCatalogEntry[],
     projection: Map<string, TerminalSessionCollabProjection>,
@@ -464,6 +566,15 @@ export function createDaemonSessionCatalogRuntime(
     // cached name key no longer identifies one native target.
     const ambiguousNames = findAmbiguousTmuxNames(entries);
     return entries.map((entry) => {
+      if (entry.backend === 'rex') {
+        if (!entry.stableId) {
+          return withoutCollab(entry);
+        }
+        const collab = projection.get(nativeRexKey(entry));
+        return collab
+          ? { ...withoutCollab(entry), collab: { ...collab } }
+          : withoutCollab(entry);
+      }
       if (entry.backend !== 'tmux') {
         return withoutCollab(entry);
       }
@@ -542,8 +653,36 @@ export function createDaemonSessionCatalogRuntime(
         return null;
       };
 
-      const cwdByName = new Map<string, string>();
+      const rexEntriesByStableId = new Map<string, TerminalSessionCatalogEntry>();
+      const rexEntriesBySessionBlock = new Map<string, TerminalSessionCatalogEntry>();
       for (const entry of entries) {
+        if (entry.backend === 'rex' && entry.stableId) {
+          rexEntriesByStableId.set(entry.stableId, entry);
+          const parsed = parseTerminalSessionStableId(entry.stableId);
+          if (parsed?.backend === 'rex') {
+            rexEntriesBySessionBlock.set(`${parsed.sessionId}\u0000${parsed.blockId}`, entry);
+          }
+        }
+      }
+      const rexSlotByAgentId = new Map<string, { slot: CollabRexSlotBinding; entry: TerminalSessionCatalogEntry }>();
+      if (rexEntriesByStableId.size > 0) {
+        const readIdentityMap = deps.readCollabIdentityMap || readCollabIdentityMapDefault;
+        for (const slot of parseCollabRexSlots(readIdentityMap())) {
+          const matchedEntry = rexEntriesByStableId.get(slot.stableId)
+            || rexEntriesBySessionBlock.get(`${slot.sessionId}\u0000${slot.blockId}`);
+          if (matchedEntry) {
+            rexSlotByAgentId.set(slot.agentId, { slot, entry: matchedEntry });
+          }
+        }
+      }
+
+      const cwdByName = new Map<string, string>();
+      const rexCwds = new Set<string>();
+      for (const entry of entries) {
+        if (entry.backend === 'rex' && entry.cwd?.trim()) {
+          rexCwds.add(entry.cwd.trim());
+          continue;
+        }
         if (
           entry.backend !== 'tmux'
           || !entry.cwd?.trim()
@@ -553,24 +692,26 @@ export function createDaemonSessionCatalogRuntime(
         }
         cwdByName.set(entry.name, entry.cwd.trim());
       }
-      if (cwdByName.size === 0 || !deps.runTmuxAsyncAcrossSockets) {
+      if ((cwdByName.size === 0 || !deps.runTmuxAsyncAcrossSockets) && rexSlotByAgentId.size === 0) {
         // No way to observe this round: publish nothing rather than reuse an
         // obsolete classification.
         return { projection: new Map(), ok: false };
       }
 
       let identities: TmuxSessionIdentity[] = [];
-      try {
-        const listed = await deps.runTmuxAsyncAcrossSockets([
-          'list-sessions',
-          '-F',
-          '#{session_id}\t#{session_name}\t#{socket_path}\t#{pid}\t#{session_created}',
-        ]);
-        identities = parseTmuxSessionIdentities(listed.stdout);
-      } catch {
-        identities = [];
+      if (cwdByName.size > 0 && deps.runTmuxAsyncAcrossSockets) {
+        try {
+          const listed = await deps.runTmuxAsyncAcrossSockets([
+            'list-sessions',
+            '-F',
+            '#{session_id}\t#{session_name}\t#{socket_path}\t#{pid}\t#{session_created}',
+          ]);
+          identities = parseTmuxSessionIdentities(listed.stdout);
+        } catch {
+          identities = [];
+        }
       }
-      if (identities.length === 0) {
+      if (identities.length === 0 && rexSlotByAgentId.size === 0) {
         return { projection: new Map(), ok: false };
       }
       const identitiesByKey = new Map<string, TmuxSessionIdentity>();
@@ -592,7 +733,11 @@ export function createDaemonSessionCatalogRuntime(
           ceoStatus = null;
         }
       }
-      const sessionCwds = new Set(cwdByName.values());
+      const sessionCwds = new Set([
+        ...cwdByName.values(),
+        ...rexCwds,
+        ...[...rexSlotByAgentId.values()].map(({ slot }) => slot.projectScope).filter(Boolean),
+      ]);
       const uniqueCwds = [
         ...new Set([
           ...sessionCwds,
@@ -624,6 +769,36 @@ export function createDaemonSessionCatalogRuntime(
           return;
         }
         for (const worker of parseCollabWorkers(raw)) {
+          if (worker.transportKind === 'rex') {
+            const matched = worker.workerId ? rexSlotByAgentId.get(worker.workerId) : undefined;
+            const rexEntry = matched?.entry;
+            if (!rexEntry || (rexEntry.cwd?.trim() && failedCwds.has(rexEntry.cwd.trim()))) {
+              continue;
+            }
+            const isCeoWorker = Boolean(
+              ceoStatus && (
+                (ceoStatus.workerId && worker.workerId === ceoStatus.workerId)
+                || (
+                  ceoStatus.name
+                  && worker.displayName === ceoStatus.name
+                  && (
+                    cwd === ceoStatus.workspace
+                    || cwd === ceoStatus.defaultWorkspace
+                    || (rexEntry.cwd?.trim() && rexEntry.cwd.trim() === ceoStatus.defaultWorkspace)
+                  )
+                )
+              ),
+            );
+            const key = nativeRexKey(rexEntry);
+            const group = observationsByNativeKey.get(key) || [];
+            group.push({
+              role: isCeoWorker ? 'ceo' : worker.role,
+              displayName: worker.displayName,
+              ...(worker.agentState ? { agentState: worker.agentState } : {}),
+            });
+            observationsByNativeKey.set(key, group);
+            continue;
+          }
           // A supplied endpoint is authoritative: without a socket-qualified
           // match the target is unknown, so never fall back to a same-namespace
           // session on a different tmux socket.
@@ -745,6 +920,11 @@ export function createDaemonSessionCatalogRuntime(
       return refreshInFlight.then(() => read(backend), () => read(backend));
     }
     refreshInFlight = (async () => {
+      try {
+        await deps.warmBackendMetadata?.();
+      } catch {
+        // Keep catalog enumeration resilient when metadata warming fails.
+      }
       let entries: TerminalSessionCatalogEntry[];
       if (detectedEntries) {
         entries = detectedEntries;

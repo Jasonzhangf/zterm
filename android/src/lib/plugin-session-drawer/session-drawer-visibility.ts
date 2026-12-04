@@ -17,6 +17,7 @@ export interface SessionDrawerFilterConfig {
   version: 2;
   mode: SessionDrawerFilterMode;
   hiddenSessionNames: string[];
+  hiddenHostKeys?: string[];
 }
 
 export const DEFAULT_SESSION_DRAWER_FILTER_CONFIG: SessionDrawerFilterConfig = {
@@ -74,12 +75,14 @@ export function normalizeSessionDrawerFilterConfig(value: unknown): SessionDrawe
     : {};
   // Legacy v1 configs carried manual role name lists. Those lists are no
   // longer authoritative, and only hidden session names survive migration.
+  const hiddenHostKeys = normalizeNameList(candidate.hiddenHostKeys);
   return {
     version: 2,
     mode: normalizeMode(
       typeof candidate.mode === 'string' ? candidate.mode : undefined,
     ),
     hiddenSessionNames: normalizeNameList(candidate.hiddenSessionNames),
+    ...(hiddenHostKeys.length > 0 ? { hiddenHostKeys } : {}),
   };
 }
 
@@ -164,6 +167,49 @@ export function restoreAllHiddenSessions(config: SessionDrawerFilterConfig): Ses
     ...normalizeSessionDrawerFilterConfig(config),
     hiddenSessionNames: [],
   };
+}
+
+export function hideHostKey(
+  config: SessionDrawerFilterConfig,
+  hostKey: string,
+): SessionDrawerFilterConfig {
+  const normalized = normalizeSessionDrawerFilterConfig(config);
+  const key = hostKey.trim();
+  const current = normalized.hiddenHostKeys ?? [];
+  if (!key || current.includes(key)) {
+    return normalized;
+  }
+  return {
+    ...normalized,
+    hiddenHostKeys: [...current, key],
+  };
+}
+
+export function restoreHiddenHostKey(
+  config: SessionDrawerFilterConfig,
+  hostKey: string,
+): SessionDrawerFilterConfig {
+  const normalized = normalizeSessionDrawerFilterConfig(config);
+  const key = hostKey.trim();
+  const current = normalized.hiddenHostKeys ?? [];
+  if (!key || !current.includes(key)) {
+    return normalized;
+  }
+  const next = current.filter((item) => item !== key);
+  if (next.length === 0) {
+    const { hiddenHostKeys: _omitted, ...rest } = normalized;
+    return rest;
+  }
+  return {
+    ...normalized,
+    hiddenHostKeys: next,
+  };
+}
+
+export function restoreAllHiddenHosts(config: SessionDrawerFilterConfig): SessionDrawerFilterConfig {
+  const normalized = normalizeSessionDrawerFilterConfig(config);
+  const { hiddenHostKeys: _omitted, ...rest } = normalized;
+  return rest;
 }
 
 export function filterSessionsByDrawerVisibility<T>(

@@ -13,6 +13,7 @@ import {
   mergeRuntimeSessionsIntoOpenTabIntentState,
   moveOpenTabIntentSession,
   normalizeOpenTabIntentState,
+  openTabIntentStatesEqual,
   renameOpenTabIntentSession,
   renameRemoteOpenTabIntentSession,
   resolveRestoredOpenTabIntentState,
@@ -619,5 +620,32 @@ describe('open-tab intent truth', () => {
       new Set(),
     );
     expect(afterMerge.tabs.map((tab) => tab.sessionId)).toEqual(['session-rcc', 'session-rcc2']);
+  });
+
+  it('preserves and compares the Rex exact identity in open-tab intent truth', () => {
+    const bootstrapped = buildBootstrapOpenTabIntentStateFromSessions([
+      makeSession('rex-session', {
+        sessionName: 'shared',
+        terminalBackend: 'rex',
+        expectedSessionIdentity: 'rex:pane/a+b 雪',
+      }),
+    ], 'rex-session');
+
+    expect(bootstrapped.tabs[0]).toEqual(expect.objectContaining({
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane/a+b 雪',
+    }));
+    expect(materializeOpenTabRuntimeSessions(bootstrapped.tabs, [])[0]).toEqual(expect.objectContaining({
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane/a+b 雪',
+    }));
+    const closed = deriveCloseOpenTabIntent(bootstrapped, 'rex-session');
+    expect(closed.closedReuseKeyVariants).toEqual(expect.arrayContaining([
+      'bridge:100.127.23.27::3333::session:shared::backend:rex::identity:rex%3Apane%2Fa%2Bb%20%E9%9B%AA',
+    ]));
+    expect(openTabIntentStatesEqual(bootstrapped, {
+      ...bootstrapped,
+      tabs: [{ ...bootstrapped.tabs[0]!, expectedSessionIdentity: 'rex:pane-new' }],
+    })).toBe(false);
   });
 });

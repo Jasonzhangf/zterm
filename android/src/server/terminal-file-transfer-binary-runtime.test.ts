@@ -464,6 +464,7 @@ describe('terminal-file-transfer-binary-runtime', () => {
         name: 'proof.png',
         mimeType: 'image/png',
         bytes: 5,
+        imagePngBase64: 'cG5n',
       },
     );
     expect(sentMessages).toContainEqual({
@@ -513,6 +514,57 @@ describe('terminal-file-transfer-binary-runtime', () => {
         type: 'image-pasted',
         payload: { name: 'proof.png', mimeType: 'image/png', bytes: 5 },
       });
+    });
+  });
+
+  it('writes clipboardOnly text/plain uploads directly to clipboard without sips or terminal paste input', () => {
+    uploadDir = mkdtempSync(join(tmpdir(), 'zterm-clipboard-text-'));
+    const sentMessages: ServerMessage[] = [];
+    const enqueueBackendInput = vi.fn();
+    const runCommand = makeRunCommandStub();
+    const session = makeSession();
+    const runtime = createTerminalFileTransferBinaryRuntime({
+      uploadDir,
+      downloadsDir: uploadDir,
+      wtermHomeDir: uploadDir,
+      platform: 'darwin',
+      sendMessage: (_session, msg) => sentMessages.push(msg),
+      getSessionMirror: () => null,
+      scheduleMirrorLiveSync: vi.fn(),
+      enqueueBackendInput,
+      readTmuxPaneCurrentPath: vi.fn(() => uploadDir!),
+      runCommand,
+      captureRemoteScreenshot: vi.fn(async ({ outputPath }) => ({ outputPath })),
+      logTimePrefix: () => '2026-07-20 00:00:00',
+    });
+
+    const data = Buffer.from('hello-clipboard-text', 'utf8');
+    runtime.handleFileUploadStart(session, {
+      requestId: 'req-clip-text',
+      targetDir: 'zterm-paste-staging',
+      fileName: 'req-clip-text.bin',
+      fileSize: data.length,
+      chunkCount: 1,
+      pasteImage: {
+        name: 'clipboard.txt',
+        mimeType: 'text/plain',
+        clipboardOnly: true,
+        pasteSequence: '\x16',
+      },
+    });
+    runtime.handleFileUploadChunk(session, {
+      requestId: 'req-clip-text',
+      chunkIndex: 0,
+      dataBase64: data.toString('base64'),
+    });
+    runtime.handleFileUploadEnd(session, { requestId: 'req-clip-text' });
+    runtime.handlePasteImageFromUpload(session, { requestId: 'req-clip-text' });
+
+    expect(enqueueBackendInput).not.toHaveBeenCalled();
+    expect(runCommand).not.toHaveBeenCalledWith('sips', expect.anything());
+    expect(sentMessages).toContainEqual({
+      type: 'image-pasted',
+      payload: { name: 'clipboard.txt', mimeType: 'text/plain', bytes: data.length },
     });
   });
 });

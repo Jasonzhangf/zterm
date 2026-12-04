@@ -26,6 +26,7 @@ description: zterm Windows Electron 客户端与 WezTerm daemon 开发闭环，�
 
 - `win/` 只拥有 Electron 窗口、preload、Windows 平台适配、iTerm2 风格 sidebar/workspace/statusbar 目标 UI、桌面组合和打包。
 - 复用 shared transport、sparse buffer、renderer；禁止复制 daemon、mirror、renderer、Mac IPC 或 local tmux。
+- 涉及远程窗口串流时必读 `.agents/skills/remote-window-streaming-operators/SKILL.md`，直接消费 `@zterm/shared` 的码率折算、ABR/基线 RTT、playout buffer 与编解码排序算子，禁止在 `win/` 中重写第三套串流策略。
 - daemon backend 变更仍由 `daemon.windows_wezterm_backend` owner 处理。
 - DAGPipe 当前真源是 `android/docs/dagpipe/windows-remote-access-client.graph.json`；旧 Windows function map / mainline map / shell manifest 已删除，不再作为 owner 真源。
 

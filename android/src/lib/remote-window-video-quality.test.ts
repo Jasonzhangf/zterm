@@ -122,12 +122,12 @@ describe('remote-window-video-quality', () => {
 
   it('caps the total bitrate at the explicit user Mbps cap without raising the default', () => {
     expect(REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS).toBe(0.5);
-    expect(REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS).toBe(25);
+    expect(REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS).toBe(30);
     expect(resolveRemoteWindowVideoCapBps(null)).toBeNull();
     expect(resolveRemoteWindowVideoCapBps(0.5)).toBe(500_000);
-    expect(resolveRemoteWindowVideoCapBps(25)).toBe(25_000_000);
+    expect(resolveRemoteWindowVideoCapBps(30)).toBe(30_000_000);
     expect(resolveRemoteWindowVideoCapBps(0.4)).toBeNull();
-    expect(resolveRemoteWindowVideoCapBps(25.1)).toBeNull();
+    expect(resolveRemoteWindowVideoCapBps(30.1)).toBeNull();
 
     expect(buildRemoteWindowVideoProfile('smooth', {
       maxBitrateCapBps: resolveRemoteWindowVideoCapBps(3),
@@ -200,7 +200,7 @@ describe('remote-window-video-quality', () => {
     const storage = makeStorage();
     const target = makeTarget(640, 360, { windowId: 'auto-window', title: 'Auto Window' });
     expect(readRemoteWindowVideoQualitySettings(target, storage)).toMatchObject({
-      preference: 'smooth',
+      preference: 'quality',
       maxBitrateCapMbps: null,
       maxFrameRateFps: 30,
     });
@@ -215,8 +215,8 @@ describe('remote-window-video-quality', () => {
       .toBeGreaterThanOrEqual(REMOTE_WINDOW_VIDEO_BITRATE_BOUNDS.quality.minBps);
   });
 
-  it('defaults to the bounded smooth profile and keeps coverage telemetry independent', () => {
-    expect(resolveDefaultRemoteWindowVideoPreference(makeTarget(1920, 1080))).toBe('smooth');
+  it('defaults to the bounded quality profile and keeps coverage telemetry independent', () => {
+    expect(resolveDefaultRemoteWindowVideoPreference(makeTarget(1920, 1080))).toBe('quality');
     expect(buildRemoteWindowVideoProfile('smooth')).toEqual({
       preference: 'smooth',
       maxBitrateBps: 3_000_000,
@@ -652,16 +652,37 @@ describe('remote-window-video-quality', () => {
     expect(renderOnly).toMatchObject({ cause: 'render', reason: 'baseline' });
     expect(renderOnly.profile).toMatchObject({ maxBitrateBps: 8_000_000, maxCaptureWidth: 1920 });
 
+    const latencyBaseline = resolveRemoteWindowVideoAdaptiveDecision({
+      preference: 'quality',
+      ...KNOWN_CAPS,
+      sample: lossSample(500, { receivedPacketLossRatio: 0, rttMs: 40 }),
+    });
+    expect(latencyBaseline).toMatchObject({ cause: 'none', reason: 'baseline' });
+
     const latencyOnly = resolveRemoteWindowVideoAdaptiveDecision({
       preference: 'quality',
       ...KNOWN_CAPS,
-      sample: lossSample(1_000, { receivedPacketLossRatio: 0, rttMs: 360 }),
+      previous: latencyBaseline.state,
+      sample: lossSample(1_000, { receivedPacketLossRatio: 0, rttMs: 200 }),
     });
     expect(latencyOnly).toMatchObject({ cause: 'latency', reason: 'baseline' });
     expect(latencyOnly.profile).toMatchObject({
       maxBitrateBps: 8_000_000,
       maxCaptureWidth: 1920,
     });
+
+    const steadyCrossOcean1 = resolveRemoteWindowVideoAdaptiveDecision({
+      preference: 'quality',
+      ...KNOWN_CAPS,
+      sample: lossSample(1_000, { receivedPacketLossRatio: 0, rttMs: 320 }),
+    });
+    const steadyCrossOcean2 = resolveRemoteWindowVideoAdaptiveDecision({
+      preference: 'quality',
+      ...KNOWN_CAPS,
+      previous: steadyCrossOcean1.state,
+      sample: lossSample(2_000, { receivedPacketLossRatio: 0, rttMs: 355 }),
+    });
+    expect(steadyCrossOcean2).toMatchObject({ cause: 'none', reason: 'baseline' });
 
     const clean = resolveRemoteWindowVideoAdaptiveDecision({
       preference: 'quality',

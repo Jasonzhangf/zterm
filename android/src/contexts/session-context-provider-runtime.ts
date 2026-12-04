@@ -28,6 +28,10 @@ import type {
 import { createSessionAttachmentStore } from '../lib/session-attachment-store';
 import { createSessionAttachmentFetchRuntime } from '../lib/session-attachment-fetch-runtime';
 import { createImagePasteWaiterRuntime } from './session-context-transfer-runtime';
+import {
+  createVirtualMicClientController,
+  type VirtualMicClientController,
+} from '../lib/virtual-mic/virtual-mic-client';
 import { buildDefaultDeviceId } from '../lib/traversal-relay-client';
 import type { SessionAttachmentStore } from '../lib/session-attachment-store';
 import type { SessionAttachmentFetchRuntime } from '../lib/session-attachment-fetch-runtime';
@@ -79,7 +83,19 @@ export function useSessionProviderRuntime(options: {
   const tmuxTargetRequestsRef = useRef<SessionTmuxTargetRequestStore>(new Map());
   const activeBodySubscriptionSuppressedRef = useRef(false);
   const remoteScreenshotRuntimeRef = useRef(createRemoteScreenshotRuntime());
-  const remoteWindowReceiverRuntimeRef = useRef(createRemoteWindowReceiverRuntime());
+  const remoteWindowReceiverRuntimeRef = useRef(createRemoteWindowReceiverRuntime({
+    onConnectionLost: ({ streamId, reason }) => {
+      remoteWindowReceiverRuntimeRef.current.stopStream(streamId);
+      remoteWindowMessageRuntimeRef.current?.dispatch({
+        type: 'remote-window-stream-status',
+        payload: {
+          streamId,
+          phase: 'stopped',
+          error: `WebRTC connection lost (${reason})`,
+        },
+      } as any);
+    },
+  }));
   const remoteWindowMessageRuntimeRef = useRef(createRemoteWindowMessageRuntime({
     onStreamIceCandidate: (payload) => remoteWindowReceiverRuntimeRef.current.addIceCandidate(payload),
     onStreamStatus: (payload) => {
@@ -121,6 +137,7 @@ export function useSessionProviderRuntime(options: {
     attachmentStore: attachmentStoreRef.current,
     deviceId,
   }));
+  const virtualMicControllerRef = useRef<VirtualMicClientController>(createVirtualMicClientController());
   const handleSocketServerMessageRef = useRef<HandleSocketServerMessageFn | null>(null);
 
   useEffect(() => () => {
@@ -167,6 +184,7 @@ export function useSessionProviderRuntime(options: {
       handleSocketServerMessageRef,
       attachmentStoreRef,
       attachmentFetchRuntimeRef,
+      virtualMicControllerRef,
     },
   };
 }

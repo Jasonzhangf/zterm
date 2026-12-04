@@ -14,7 +14,11 @@ import {
   type BridgeTarget,
 } from '@zterm/shared';
 
-const CLIENT_PING_INTERVAL_MS = 30000;
+const CLIENT_PING_INTERVAL_MS = 10000;
+const CLIENT_PONG_TIMEOUT_MS = 25000;
+const RECONNECT_BACKOFF_BASE_MS = 1000;
+const RECONNECT_BACKOFF_MAX_MS = 15000;
+const MAX_RECONNECT_ATTEMPTS = 20;
 const REMOTE_SCREENSHOT_TIMEOUT_MS = 30000;
 
 interface PendingRemoteScreenshot {
@@ -76,6 +80,7 @@ export interface BridgeTransportController {
   requestRemoteScreenshot: (opts: RemoteScreenshotRequestOptions) => boolean;
   sendRawJson: (message: unknown) => boolean;
   onFileTransferMessage: (handler: (msg: unknown) => void) => () => void;
+  onServerMessage: (handler: (msg: BridgeServerMessage) => void) => () => void;
 }
 
 const EMPTY_CONNECTION_STATE: TerminalConnectionState = {
@@ -134,6 +139,9 @@ export function createBridgeTransportController(): BridgeTransportController {
   let ws: WebSocket | null = null;
   let connectionToken = 0;
   let heartbeatId: number | null = null;
+  let reconnectTimerId: number | null = null;
+  let reconnectAttempts = 0;
+  let lastConnectArgs: { host: EditableHost | Host; handlers?: { onServerMessage?: (message: BridgeServerMessage) => void } } | null = null;
   let lastPongAt = 0;
   let viewport = { cols: 80, rows: 24 };
   let activityMode: BridgeStreamMode = 'active';
@@ -181,8 +189,16 @@ export function createBridgeTransportController(): BridgeTransportController {
     }
   };
 
+  const clearReconnectTimer = () => {
+    if (reconnectTimerId) {
+      window.clearTimeout(reconnectTimerId);
+      reconnectTimerId = null;
+    }
+  };
+
   const closeSocket = (incrementToken = false) => {
     clearHeartbeat();
+    clearReconnectTimer();
     if (incrementToken) {
       connectionToken += 1;
     }
@@ -202,6 +218,8 @@ export function createBridgeTransportController(): BridgeTransportController {
   };
 
   const disconnect = () => {
+    lastConnectArgs = null;
+    reconnectAttempts = 0;
     closeSocket(true);
     setScheduleState(buildEmptyScheduleState(''));
     setState(createIdleConnectionState());
@@ -211,14 +229,11 @@ export function createBridgeTransportController(): BridgeTransportController {
     activityMode = mode;
   };
 
-  return {
-    getState: () => state,
-    getScheduleState: () => scheduleState,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    connect: (host, handlers) => {
+  const connectInternal = (
+    host: EditableHost | Host,
+    handlers: { onServerMessage?: (message: BridgeServerMessage) => void } | undefined,
+    isReconnect: boolean,
+  ) => {
       const normalizedTarget = normalizeTarget(host);
       if (!normalizedTarget.bridgeHost) {
         setState((current) => ({ ...current, status: 'error', error: '先填写 bridge host 再连接。' }));
@@ -229,6 +244,10 @@ export function createBridgeTransportController(): BridgeTransportController {
         return;
       }
 
+      lastConnectArgs = { host, handlers };
+      if (!isReconnect) {
+        reconnectAttempts = 0;
+      }
       closeSocket(true);
       const token = connectionToken;
       const bridgeTarget: BridgeTarget = {
@@ -273,6 +292,7 @@ export function createBridgeTransportController(): BridgeTransportController {
           if (token !== connectionToken) {
             return;
           }
+          reconnectAttempts = 0;
           setState((current) => ({
             ...current,
             status: 'connected',
@@ -319,6 +339,21 @@ export function createBridgeTransportController(): BridgeTransportController {
               error: closeReason,
             };
           });
+          const isAuthClose = closeReason.toLowerCase().includes('unauthorized') || closeReason.includes('4001');
+          if (!isAuthClose && lastConnectArgs && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+            const delay = Math.min(
+              RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
+              RECONNECT_BACKOFF_MAX_MS,
+            );
+            reconnectAttempts += 1;
+            const args = lastConnectArgs;
+            clearReconnectTimer();
+            reconnectTimerId = window.setTimeout(() => {
+              reconnectTimerId = null;
+              if (token !== connectionToken || !lastConnectArgs) return;
+              connectInternal(args.host, args.handlers, true);
+            }, delay);
+          }
         },
         onMessage: (message) => {
           if (token !== connectionToken) {
@@ -409,6 +444,17 @@ export function createBridgeTransportController(): BridgeTransportController {
           }
         },
       });
+  };
+
+  return {
+    getState: () => state,
+    getScheduleState: () => scheduleState,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    connect: (host, handlers) => {
+      connectInternal(host, handlers, false);
     },
     disconnect,
     setActivityMode,
@@ -499,6 +545,10 @@ export function createBridgeTransportController(): BridgeTransportController {
       // Store for later use via onServerMessage
       fileTransferHandlers.add(wrappedHandler);
       return () => { fileTransferHandlers.delete(wrappedHandler); };
+    },
+    onServerMessage: (handler: (msg: BridgeServerMessage) => void) => {
+      fileTransferHandlers.add(handler);
+      return () => { fileTransferHandlers.delete(handler); };
     },
     dispose: () => {
       pendingRemoteScreenshots.forEach((pending) => {

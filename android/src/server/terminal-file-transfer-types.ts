@@ -54,7 +54,12 @@ export interface TerminalFileTransferRuntimeDeps {
   pasteImageToRemoteWindow?: (
     session: TerminalSession,
     target: NonNullable<PasteImageStartPayload['pasteTarget']>,
-    image: { name: string; mimeType: string; bytes: number },
+    image: { name: string; mimeType: string; bytes: number; imagePngBase64?: string },
+  ) => Promise<void> | void;
+  pastePathToRemoteWindow?: (
+    session: TerminalSession,
+    target: { kind: 'remote-window'; streamId: string; targetId: string },
+    pathText: string,
   ) => Promise<void> | void;
   captureRemoteScreenshot: (options: RemoteScreenshotCaptureOptions) => Promise<{ outputPath: string }>;
   logTimePrefix: () => string;

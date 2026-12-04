@@ -206,6 +206,7 @@ export function createSessionRuntime(options: {
       || (options.host.daemonHostId || options.host.relayHostId || undefined) !== existingSession.daemonHostId
       || resolvedSessionName !== existingSession.sessionName
       || (options.host.terminalBackend || 'tmux') !== (existingSession.terminalBackend || 'tmux')
+      || options.host.expectedSessionIdentity !== existingSession.expectedSessionIdentity
       || options.host.authToken !== existingSession.authToken
       || options.host.autoCommand !== existingSession.autoCommand
       || (options.createOptions?.customName?.trim() && (
@@ -260,6 +261,7 @@ export function createSessionRuntime(options: {
     daemonHostId: options.host.daemonHostId || options.host.relayHostId,
     sessionName: resolvedSessionName,
     terminalBackend: options.host.terminalBackend || 'tmux',
+    expectedSessionIdentity: options.host.expectedSessionIdentity,
     authToken: options.host.authToken,
     autoCommand: options.host.autoCommand,
     title: options.createOptions?.customName?.trim() || resolvedSessionName,
@@ -503,6 +505,7 @@ export function reconnectSessionRuntime(options: {
     bridgePort: current!.bridgePort,
     sessionName: current!.sessionName,
     terminalBackend: current!.terminalBackend || 'tmux',
+    expectedSessionIdentity: current!.expectedSessionIdentity,
     authToken: current!.authToken,
     authType: 'password',
     tags: [],

@@ -1,0 +1,239 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { BridgeServerMessage, RemoteWindowStreamTargetManifest } from '@zterm/shared';
+import { MacRemoteWindowClient } from './MacRemoteWindowClient';
+
+function makeTarget(id: string, kind: 'desktop' | 'app-window'): RemoteWindowStreamTargetManifest {
+  return {
+    streamTargetId: id,
+    inputTarget: { kind: kind === 'desktop' ? 'desktop-display' : 'macos-window', targetId: id },
+    inputRoute: 'os-event',
+    focusPolicy: 'bring-to-focus',
+    videoTarget: {
+      kind: kind as RemoteWindowStreamTargetManifest['videoTarget']['kind'],
+      pid: kind === 'desktop' ? 0 : 42,
+      windowId: id,
+      appBundleId: kind === 'desktop' ? undefined : 'com.apple.TextEdit',
+      ownerName: kind === 'desktop' ? 'Display' : 'TextEdit',
+      title: id,
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 1280, height: 800 },
+    },
+  };
+}
+
+describe('MacRemoteWindowClient', () => {
+  beforeEach(() => {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.clear();
+    }
+  });
+
+  it('requests targets, defaults to fullscreen desktop stream, and switches to single app window', () => {
+    let listener: ((msg: BridgeServerMessage) => void) | null = null;
+    const sent: Array<Record<string, unknown>> = [];
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg as Record<string, unknown>);
+        return true;
+      },
+      onServerMessage: (fn) => {
+        listener = fn;
+        return () => {
+          listener = null;
+        };
+      },
+    });
+
+    client.requestTargets();
+    expect(sent[0]?.type).toBe('remote-window-targets-request');
+
+    const desktop = makeTarget('desktop-1', 'desktop');
+    const app = makeTarget('app-1', 'app-window');
+    listener?.({
+      type: 'remote-window-targets-response',
+      payload: { requestId: 'r1', targets: [app, desktop] },
+    } as unknown as BridgeServerMessage);
+
+    expect(client.getSnapshot().activeTarget?.streamTargetId).toBe('desktop-1');
+    const startReq = sent.find((m) => m.type === 'remote-window-stream-start-v2-request') as { payload?: { target?: { streamTargetId?: string }; mediaPlanVersion?: number } } | undefined;
+    expect(startReq?.payload?.mediaPlanVersion).toBe(2);
+    expect(startReq?.payload?.target?.streamTargetId).toBe('desktop-1');
+
+    client.startStream(app, { width: 1280, height: 800 });
+    expect(client.getSnapshot().activeTarget?.streamTargetId).toBe('app-1');
+    expect(sent.some((m) => m.type === 'remote-window-stream-stop-request')).toBe(true);
+
+    client.setQualityPreset('sharp', { width: 1280, height: 800 });
+    expect(sent.some((m) => m.type === 'remote-window-stream-quality-request')).toBe(true);
+
+    client.sendInput({
+      kind: 'click',
+      pointerId: 1,
+      button: 'left',
+      clickCount: 1,
+      moveCursor: true,
+      x: 100,
+      y: 200,
+      normalizedX: 0.25,
+      normalizedY: 0.25,
+    }, 'reliable');
+    const inputMsg = sent.find((m) => m.type === 'remote-window-input');
+    expect(inputMsg).toBeTruthy();
+
+    client.dispose();
+  });
+
+  it('waits for zero-arg subscribe() connection transition and starts native 4K desktop stream in sharp preset', () => {
+    let serverListener: ((msg: BridgeServerMessage) => void) | null = null;
+    const connListeners = new Set<() => void>();
+    let connStatus: 'connecting' | 'connected' | 'error' = 'connecting';
+    const sent: Array<Record<string, unknown>> = [];
+
+    const client = new MacRemoteWindowClient({
+      getState: () => ({ connection: { status: connStatus } }),
+      subscribe: (fn) => {
+        connListeners.add(fn);
+        return () => connListeners.delete(fn);
+      },
+      sendRawJson: (msg) => {
+        sent.push(msg as Record<string, unknown>);
+        return connStatus === 'connected';
+      },
+      onServerMessage: (fn) => {
+        serverListener = fn;
+        return () => { serverListener = null; };
+      },
+    });
+
+    // Starting while still connecting must not throw or send prematurely
+    client.startOrWaitForConnection();
+    expect(client.getSnapshot().phase).toBe('loading-targets');
+    expect(sent.length).toBe(0);
+
+    // Transition to connected with zero-argument listener callback (matching TerminalRuntimeController)
+    connStatus = 'connected';
+    connListeners.forEach((fn) => fn());
+    expect(sent[0]?.type).toBe('remote-window-targets-request');
+
+    const desktop = makeTarget('desktop-1', 'desktop');
+    serverListener?.({
+      type: 'remote-window-targets-response',
+      payload: { requestId: 'r1', targets: [desktop] },
+    } as unknown as BridgeServerMessage);
+
+    const startReq = sent.find((m) => m.type === 'remote-window-stream-start-v2-request') as {
+      payload?: { videoProfile?: { maxCaptureWidth: number; maxCaptureHeight: number; maxBitrateBps: number; preferredCodec?: string; keyframeIntervalSec?: number } };
+    } | undefined;
+    expect(startReq?.payload?.videoProfile).toMatchObject({
+      maxCaptureWidth: 3840,
+      maxCaptureHeight: 2160,
+      maxBitrateBps: 1_234_568,
+      preferredCodec: 'h264',
+      keyframeIntervalSec: 6,
+    });
+    client.updateVideoOptions({ qualityPreset: 'sharp', maxBitrateBps: null, keyframeIntervalSec: null, preferredCodec: null }, { width: 900, height: 650 });
+    const qualityReq = sent.find((m) => m.type === 'remote-window-stream-quality-request') as {
+      payload?: { videoProfile?: { maxCaptureWidth: number; maxCaptureHeight: number; maxBitrateBps: number; preferredCodec?: string; keyframeIntervalSec?: number } };
+    } | undefined;
+    expect(qualityReq?.payload?.videoProfile).toMatchObject({
+      maxCaptureWidth: 3840,
+      maxCaptureHeight: 2160,
+      maxBitrateBps: 2_716_049,
+      preferredCodec: 'h264',
+      keyframeIntervalSec: 10,
+    });
+    client.dispose();
+  });
+
+  it('surfaces transport connection error instead of hanging in loading-targets', () => {
+    const connListeners = new Set<() => void>();
+    let connStatus: 'connecting' | 'error' = 'connecting';
+    const client = new MacRemoteWindowClient({
+      getState: () => ({ connection: { status: connStatus, error: 'bridge unreachable' } }),
+      subscribe: (fn) => {
+        connListeners.add(fn);
+        return () => connListeners.delete(fn);
+      },
+      sendRawJson: () => false,
+    });
+
+    client.startOrWaitForConnection();
+    expect(client.getSnapshot().phase).toBe('loading-targets');
+    connStatus = 'error';
+    connListeners.forEach((fn) => fn());
+    expect(client.getSnapshot()).toMatchObject({ phase: 'error', error: 'bridge unreachable' });
+    client.dispose();
+  });
+
+  it('auto-recovers silently without takeover prompt when daemon stops stream', () => {
+    let serverListener: ((msg: BridgeServerMessage) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+      onServerMessage: (fn) => {
+        serverListener = fn;
+        return () => { serverListener = null; };
+      },
+    });
+
+    const desktop = makeTarget('desktop-1', 'desktop');
+    client.startStream(desktop, { width: 1920, height: 1080 });
+    const streamId = client.getSnapshot().streamId;
+    expect(streamId).toBeTruthy();
+
+    serverListener?.({
+      type: 'remote-window-stream-status',
+      payload: { streamId, phase: 'stopped', message: 'remote_window_takeover' },
+    } as unknown as BridgeServerMessage);
+
+    expect(client.getSnapshot()).toMatchObject({
+      phase: 'connecting',
+      streamId: null,
+      occupied: false,
+      error: '',
+    });
+    client.dispose();
+  });
+
+  it('uses transport.selectedCandidatePairId so stats do not jump between succeeded IPv6 and Tailscale pairs', async () => {
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+    });
+    const fakeStats = new Map<string, Record<string, unknown>>([
+      ['transport-1', { id: 'transport-1', type: 'transport', selectedCandidatePairId: 'pair-ts' }],
+      ['pair-ts', {
+        id: 'pair-ts',
+        type: 'candidate-pair',
+        state: 'succeeded',
+        nominated: true,
+        currentRoundTripTime: 0.014,
+        localCandidateId: 'cand-local-ts',
+        remoteCandidateId: 'cand-remote-ts',
+      }],
+      ['pair-v6', {
+        id: 'pair-v6',
+        type: 'candidate-pair',
+        state: 'succeeded',
+        nominated: false,
+        currentRoundTripTime: 0.042,
+        localCandidateId: 'cand-local-v6',
+        remoteCandidateId: 'cand-remote-v6',
+      }],
+      ['cand-local-ts', { id: 'cand-local-ts', type: 'local-candidate', address: '100.86.84.63', candidateType: 'host' }],
+      ['cand-remote-ts', { id: 'cand-remote-ts', type: 'remote-candidate', address: '100.66.1.82', candidateType: 'host' }],
+      ['cand-local-v6', { id: 'cand-local-v6', type: 'local-candidate', address: 'fd7a:115c:a1e0::1', candidateType: 'host' }],
+      ['cand-remote-v6', { id: 'cand-remote-v6', type: 'remote-candidate', address: 'fd7a:115c:a1e0::2', candidateType: 'host' }],
+    ]);
+    (client as unknown as { pc: { getStats: () => Promise<typeof fakeStats> } }).pc = {
+      getStats: async () => fakeStats,
+    };
+
+    const stats = await client.getNetworkStats();
+    expect(stats).toMatchObject({
+      localIp: '100.86.84.63',
+      remoteIp: '100.66.1.82',
+      pathLabel: 'Tailscale',
+      rttMs: 14,
+    });
+    expect(client.getConnectionHistory()[0]?.detail).toContain('Tailscale');
+    client.dispose();
+  });
+});

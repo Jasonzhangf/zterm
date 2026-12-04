@@ -96,11 +96,17 @@ export function buildMacRendererLoadTarget(options: {
 
 export function createMacWindowMenuTemplate(actions: {
   newWindow(): void;
+  newTab?(): void;
 }): MenuItemConstructorOptions[] {
   return [
     {
       label: 'File',
       submenu: [
+        ...(actions.newTab ? [{
+          label: 'New Tab',
+          accelerator: 'CmdOrCtrl+T',
+          click: actions.newTab,
+        }] : []),
         {
           label: 'New Window',
           accelerator: 'CmdOrCtrl+N',
@@ -211,6 +217,7 @@ export function createMacWindowManager(options: CreateMacWindowManagerOptions): 
       ...createMainWindowOptions(),
       webPreferences: {
         preload: options.preloadPath,
+        webviewTag: true,
       },
     });
     windows.set(windowId, window);

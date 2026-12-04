@@ -70,22 +70,22 @@ export function RemoteWindowTargetPicker({
         boxShadow: 'none', backdropFilter: 'none',
       } : {}),
     }}>
-      {embedded ? <div data-testid="remote-window-embedded-picker-header" style={{ ...styles.panelHeader, paddingTop: 'calc(env(safe-area-inset-top, 0px) + 10px)' }}>
-        <div>
+      {embedded ? <div data-testid="remote-window-embedded-picker-header" style={{ ...styles.panelHeader, padding: '8px 12px' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
           <div style={styles.panelTitle}>{browserOnly ? '浏览器窗口' : '远程窗口'}</div>
           <div style={styles.panelSubtitle}>
             {phase === 'targetEnumerating'
-              ? '正在读取窗口列表'
+              ? '读取中...'
               : `${visibleTargets.length} 个目标${catalogRefreshing ? ' · 更新中' : ''}`}
           </div>
         </div>
         <AmbientButton type="button" aria-label="关闭远程窗口选择" onClick={onClose} style={styles.headerIconButton}>×</AmbientButton>
-      </div> : <div style={styles.panelHeader}>
-        <div>
+      </div> : <div style={{ ...styles.panelHeader, padding: '8px 12px' }}>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
           <div style={styles.panelTitle}>{browserOnly ? '浏览器窗口' : '远程窗口'}</div>
           <div style={styles.panelSubtitle}>
             {phase === 'targetEnumerating'
-              ? '正在读取窗口列表'
+              ? '读取中...'
               : `${visibleTargets.length} 个目标${catalogRefreshing ? ' · 更新中' : ''}`}
           </div>
         </div>
@@ -99,7 +99,7 @@ export function RemoteWindowTargetPicker({
             刷新
           </AmbientButton>
           <AmbientButton type="button" aria-label="关闭远程窗口选择" onClick={onClose} style={styles.headerIconButton}>
-            x
+            ×
           </AmbientButton>
         </div>
       </div>}
@@ -107,7 +107,7 @@ export function RemoteWindowTargetPicker({
         <div data-testid="remote-window-picker-error" style={styles.errorBox}>{errorMessage}</div>
       ) : null}
       {phase === 'pickerOpen' && visibleTargets.length === 0 ? <RemoteWindowPickerErrors errors={errors} /> : null}
-      <div style={{ ...styles.targetList, ...(embedded ? { flex: 1, maxHeight: 'none' } : {}) }}>
+      <div style={{ ...styles.targetList, padding: 8, gap: 6, ...(embedded ? { flex: 1, maxHeight: 'none' } : {}) }}>
         {phase === 'targetEnumerating' ? (
           <div data-testid="remote-window-picker-loading" style={styles.emptyState}>读取中</div>
         ) : visibleTargets.length === 0 ? (

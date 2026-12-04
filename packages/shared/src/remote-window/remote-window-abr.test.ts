@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import {
+  createRemoteWindowAbrState,
+  isBaselineRelativeRttSpike,
+  resolvePreferredVideoCodecOrder,
+  stepRemoteWindowAbr,
+  updateBaselineRttMs,
+} from './remote-window-abr';
+
+describe('remote-window-abr shared operators', () => {
+  it('tracks baseline RTT and avoids false congestion on steady cross-ocean links', () => {
+    let baseline = updateBaselineRttMs(null, 290);
+    expect(baseline).toBe(290);
+    baseline = updateBaselineRttMs(baseline, 320);
+    expect(baseline).toBe(290);
+    expect(isBaselineRelativeRttSpike(320, baseline)).toBe(false);
+    expect(isBaselineRelativeRttSpike(420, baseline)).toBe(true);
+  });
+
+  it('steps FPS down on sustained congestion and lengthens GOP on stable zero-loss links', () => {
+    let state = createRemoteWindowAbrState();
+    const first = stepRemoteWindowAbr(state, {
+      packetLossPct: 4.5,
+      rttMs: 40,
+      targetBitrateBps: 10_000_000,
+      targetFps: 30,
+      baseGopSec: 6,
+      userLockedGop: false,
+    });
+    expect(first.action).toBe('none');
+    const second = stepRemoteWindowAbr(first.state, {
+      packetLossPct: 4.5,
+      rttMs: 40,
+      targetBitrateBps: 10_000_000,
+      targetFps: 30,
+      baseGopSec: 6,
+      userLockedGop: false,
+    });
+    expect(second.action).toBe('congestion');
+    expect(second.nextFps).toBe(24);
+    expect(second.nextGopSec).toBe(4);
+
+    // Steady cross-ocean 300ms RTT with 0% loss recovers and never throttles
+    state = createRemoteWindowAbrState();
+    for (let i = 0; i < 10; i += 1) {
+      const res = stepRemoteWindowAbr(state, {
+        packetLossPct: 0,
+        rttMs: 300 + (i % 3) * 10,
+        targetBitrateBps: 10_000_000,
+        targetFps: 30,
+        baseGopSec: 4,
+        userLockedGop: false,
+      });
+      state = res.state;
+      expect(res.action).not.toBe('congestion');
+    }
+    expect(state.adaptedGopSec).toBe(8);
+  });
+
+  it('resolves preferred video codec ordering consistently across platforms', () => {
+    expect(resolvePreferredVideoCodecOrder('h264')[0]).toBe('H264');
+    expect(resolvePreferredVideoCodecOrder('hevc')[0]).toBe('H265');
+    expect(resolvePreferredVideoCodecOrder('auto')).toEqual(['H265', 'HEVC', 'VP9', 'AV1', 'H264', 'VP8']);
+  });
+});

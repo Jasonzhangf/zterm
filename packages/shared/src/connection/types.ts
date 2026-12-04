@@ -1,4 +1,5 @@
 import type { RelayEndpointCandidate } from './relay-directory';
+import type { TerminalBackendKind } from './protocol';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config.ts';
 
 export const TERMINAL_BUFFER_SYNC_MESSAGE_MAX_BYTES = 128_000;
@@ -15,7 +16,9 @@ export interface Host {
   bridgePort: number;
   daemonHostId?: string;
   sessionName: string;
-  terminalBackend?: 'tmux' | 'herdr';
+  terminalBackend?: TerminalBackendKind;
+  /** Opaque catalog identity. It is only valid with Rex existing-only opens. */
+  expectedSessionIdentity?: string;
   authToken?: string;
   relayHostId?: string;
   relayDeviceId?: string;
@@ -32,6 +35,22 @@ export interface Host {
   pinned: boolean;
   lastConnected?: number;
   autoCommand?: string;
+  hostPlatform?: string;
+  hostAppVersion?: string;
+}
+
+export function supportsRemoteWindowHost(
+  host: Pick<Host, 'hostPlatform' | 'hostAppVersion' | 'tags'>,
+): boolean {
+  const platform = (host.hostPlatform || '').trim().toLowerCase();
+  const appVersion = (host.hostAppVersion || '').trim().toLowerCase();
+  if (appVersion.startsWith('lite-') || host.tags?.includes('lite')) {
+    return false;
+  }
+  if (platform.includes('openwrt')) {
+    return false;
+  }
+  return true;
 }
 
 export type EditableHost = Omit<Host, 'id' | 'createdAt'>;
@@ -165,6 +184,7 @@ export const STORAGE_KEYS = {
   SAVED_TAB_LISTS: 'zterm:saved-tab-lists',
   QUICK_ACTIONS: 'zterm:quick-actions',
   SHORTCUT_ACTIONS: 'zterm:shortcut-actions',
+  REMOTE_WINDOW_SHORTCUT_ACTIONS: 'zterm:remote-window-shortcut-actions',
   SESSION_DRAFTS: 'zterm:session-drafts',
   WEBDAV_CONFIG: 'zterm:webdav-config',
   COMMAND_HISTORY: 'zterm:command-history',

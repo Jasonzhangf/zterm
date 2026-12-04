@@ -1,9 +1,24 @@
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Capacitor } from '@capacitor/core';
 import { RemoteWindowIcon } from './remote-window-icons';
 import { styles } from './remote-window-overlay-styles';
-import type { RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
+import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import { AmbientButton } from '../ambient';
+
+function readRemoteWindowSafeTopPx(isAndroid: boolean): number {
+  if (typeof window === 'undefined') return isAndroid ? 16 : 0;
+  const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
+  const cssSafeTopRaw = typeof document !== 'undefined' && document.documentElement
+    ? window.getComputedStyle(document.documentElement).getPropertyValue('--zterm-native-safe-top')
+    : '';
+  const cssSafeTop = Number.parseFloat(cssSafeTopRaw || '');
+  return Math.max(
+    isAndroid ? 16 : 0,
+    Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0,
+    Number.isFinite(cssSafeTop) ? Math.round(cssSafeTop) : 0,
+  );
+}
 
 interface RemoteWindowMoreAnchor {
   top: number;
@@ -45,6 +60,29 @@ export interface RemoteWindowLockedToolbarProps {
   onToggleAppSwitch: () => void;
   onToggleInputMode: () => void;
   onToggleMore: () => void;
+  isDesktopTarget?: boolean;
+  windowPreviewActive?: boolean;
+  displayOrientation?: 'portrait' | 'landscape' | 'follow-device';
+  fullscreenDisplayMode?: 'fit' | 'fill';
+  onToggleWindowPreview?: () => void;
+  onLongPressWindowPreview?: () => void;
+  onSwitchToDesktop?: () => void;
+  onToggleOrientation?: () => void;
+  onToggleDisplayMode?: () => void;
+  onSelectDisplayMode?: (mode: 'fit' | 'fill') => void;
+  resizePolicy?: import('./remote-window-overlay-helpers').RemoteWindowResizePolicy;
+  onSelectResizePolicy?: (policy: import('./remote-window-overlay-helpers').RemoteWindowResizePolicy) => void;
+  onSelectInputMode?: (mode: 'mouse' | 'touch') => void;
+  bitrateTier?: RemoteWindowBitrateTier;
+  fontScalePreset?: import('./remote-window-canvas-profile').RemoteWindowFontScalePreset;
+  onSelectFontScalePreset?: (preset: import('./remote-window-canvas-profile').RemoteWindowFontScalePreset) => void;
+  virtualMicActive?: boolean;
+  virtualMicPending?: boolean;
+  onToggleVirtualMic?: () => void;
+  zoomScale?: number;
+  onToggleZoom?: () => void;
+  onCycleQualityDirection?: () => void;
+  onSelectQualityDirection?: (tier: RemoteWindowBitrateTier) => void;
   streamDebugInfo?: RemoteWindowStreamDebugInfo | null;
   passivePreview?: boolean;
 }
@@ -63,15 +101,38 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   screenshotBusy,
   screenshotButtonStyle,
   streamStatusText,
-  targetKindLabel,
+  targetKindLabel: _targetKindLabel,
   onClose,
   onFullscreen,
-  onRequestKeyboard,
+  onRequestKeyboard: _onRequestKeyboard,
   onScreenshot,
   onShrink,
   onToggleAppSwitch,
   onToggleInputMode,
   onToggleMore,
+  isDesktopTarget = false,
+  windowPreviewActive = false,
+  displayOrientation: _displayOrientation = 'follow-device',
+  fullscreenDisplayMode = 'fit',
+  onToggleWindowPreview,
+  onLongPressWindowPreview,
+  onSwitchToDesktop: _onSwitchToDesktop,
+  onToggleOrientation: _onToggleOrientation,
+  onToggleDisplayMode,
+  onSelectDisplayMode,
+  resizePolicy = 'resize-remote-ppi',
+  onSelectResizePolicy,
+  onSelectInputMode,
+  bitrateTier = 'good',
+  fontScalePreset = 'medium',
+  onSelectFontScalePreset,
+  virtualMicActive = false,
+  virtualMicPending = false,
+  onToggleVirtualMic,
+  zoomScale: _zoomScale = 1,
+  onToggleZoom: _onToggleZoom,
+  onCycleQualityDirection,
+  onSelectQualityDirection,
   passivePreview = false,
 }, ref) {
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -83,6 +144,51 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
       ref.current = node;
     }
   }, [ref]);
+  const previewLongPressTimerRef = useRef<number | null>(null);
+  const previewLongPressTriggeredRef = useRef(false);
+  const clearPreviewLongPress = useCallback(() => {
+    if (previewLongPressTimerRef.current !== null) {
+      window.clearTimeout(previewLongPressTimerRef.current);
+      previewLongPressTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => clearPreviewLongPress, [clearPreviewLongPress]);
+  const [openMenu, setOpenMenu] = useState<{ kind: 'quality' | 'display' | 'font-scale' | 'input'; top: number; left: number } | null>(null);
+  const isAndroidPlatform = Capacitor.getPlatform() === 'android';
+  const [nativeSafeTopPx, setNativeSafeTopPx] = useState<number>(() => readRemoteWindowSafeTopPx(isAndroidPlatform));
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncSafeTop = () => {
+      setNativeSafeTopPx(readRemoteWindowSafeTopPx(isAndroidPlatform));
+    };
+    syncSafeTop();
+    window.addEventListener('zterm-safe-area-change', syncSafeTop);
+    const t1 = window.setTimeout(syncSafeTop, 400);
+    const t2 = window.setTimeout(syncSafeTop, 1200);
+    return () => {
+      window.removeEventListener('zterm-safe-area-change', syncSafeTop);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isAndroidPlatform]);
+  const toggleAnchoredMenu = useCallback((kind: 'quality' | 'display' | 'font-scale' | 'input', target: HTMLElement) => {
+    setOpenMenu((current) => {
+      if (current?.kind === kind) return null;
+      const rect = target.getBoundingClientRect();
+      const maxLeft = typeof window !== 'undefined' ? Math.max(8, window.innerWidth - 148) : rect.left;
+      return { kind, top: Math.round(rect.bottom + 4), left: Math.max(8, Math.min(Math.round(rect.left), maxLeft)) };
+    });
+  }, []);
+  useEffect(() => {
+    if (!openMenu) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const el = event.target as HTMLElement | null;
+      if (el?.closest?.('[data-testid="remote-window-toolbar-dropdown"]')) return;
+      setOpenMenu(null);
+    };
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
+  }, [openMenu]);
   const [moreAnchor, setMoreAnchor] = useState<RemoteWindowMoreAnchor | null>(null);
   const measureMoreAnchor = useCallback(() => {
     const node = rootRef.current;
@@ -106,14 +212,14 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   // Re-measure on every render (drag updates the overlay transform) and on
   // viewport scroll/resize.
   useLayoutEffect(() => {
-    if (!moreOpen) {
+    if (!moreOpen && !appSwitchOpen) {
       setMoreAnchor((current) => (current === null ? current : null));
       return;
     }
     measureMoreAnchor();
   });
   useEffect(() => {
-    if (!moreOpen) {
+    if (!moreOpen && !appSwitchOpen) {
       return;
     }
     window.addEventListener('resize', measureMoreAnchor);
@@ -122,12 +228,62 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
       window.removeEventListener('resize', measureMoreAnchor);
       window.removeEventListener('scroll', measureMoreAnchor, true);
     };
-  }, [moreOpen, measureMoreAnchor]);
+  }, [appSwitchOpen, moreOpen, measureMoreAnchor]);
+  const isCornerFullscreen = mode === 'fullscreen' && !passivePreview;
+  const cornerPillStyle: CSSProperties = {
+    pointerEvents: 'auto',
+    borderRadius: 999,
+    border: '1px solid rgba(255, 255, 255, 0.14)',
+    background: 'rgba(24, 29, 39, 0.84)',
+    backdropFilter: 'blur(16px)',
+    WebkitBackdropFilter: 'blur(16px)',
+    boxShadow: '0 6px 20px rgba(0, 0, 0, 0.32)',
+    padding: '3px 6px',
+  };
   return (
-    <div ref={setRootRef} data-testid="remote-window-locked-toolbar" style={styles.lockedToolbar}>
-      <div {...dragHandleProps} data-testid="remote-window-drag-handle" style={styles.lockedTopBar}>
-        <div style={styles.lockedTitle}>
-            <span style={styles.targetKind}>{targetKindLabel}</span>
+    <div
+      ref={setRootRef}
+      data-testid="remote-window-locked-toolbar"
+      style={isCornerFullscreen ? {
+        ...styles.lockedToolbar,
+        position: 'absolute',
+        top: `calc(max(${nativeSafeTopPx}px, var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 6px)`,
+        left: 8,
+        right: 8,
+        background: 'transparent',
+        borderBottom: 'none',
+        pointerEvents: 'none',
+      } : styles.lockedToolbar}
+    >
+      <div {...dragHandleProps} data-testid="remote-window-drag-handle" style={isCornerFullscreen ? { ...styles.lockedTopBar, padding: 0, gap: 8 } : styles.lockedTopBar}>
+        {mode === 'floating' && !passivePreview ? (
+          <span
+            data-testid="remote-window-floating-drag-handle"
+            aria-label="拖动浮窗"
+            title="按住拖动浮窗"
+            style={{
+              flex: '0 0 auto',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 24,
+              height: 30,
+              borderRadius: 6,
+              border: '1px solid var(--zterm-panel-border)',
+              background: 'rgba(24, 34, 48, 0.85)',
+              color: 'rgba(243, 246, 251, 0.85)',
+              fontSize: 13,
+              fontWeight: 900,
+              letterSpacing: -1,
+              cursor: 'grab',
+              touchAction: 'none',
+              userSelect: 'none',
+            }}
+          >
+            ⋮⋮
+          </span>
+        ) : null}
+        <div style={isCornerFullscreen ? { ...styles.lockedTitle, ...cornerPillStyle, flex: '0 1 auto', maxWidth: '42%' } : styles.lockedTitle}>
           <span style={styles.activeAppSwitch}>
             <AmbientButton
               type="button"
@@ -136,101 +292,301 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               aria-haspopup="listbox"
               aria-expanded={appSwitchOpen ? 'true' : 'false'}
               onClick={onToggleAppSwitch}
-              style={styles.activeAppSwitchButton}
+              style={isCornerFullscreen ? { ...styles.activeAppSwitchButton, border: 'none', background: 'transparent', color: '#f2f5fa' } : styles.activeAppSwitchButton}
             >
-              {activeTitle}
+              {isCornerFullscreen ? (
+                <span
+                  data-testid="remote-window-corner-dot"
+                  style={{
+                    display: 'inline-block',
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    marginRight: 6,
+                    background: streamStatusText.includes('已连接') ? '#38d47d' : '#f5a623',
+                    boxShadow: streamStatusText.includes('已连接') ? '0 0 8px #38d47d' : '0 0 8px #f5a623',
+                  }}
+                />
+              ) : null}
+              {activeTitle} ▾
             </AmbientButton>
-            {appSwitchOpen ? appSwitchContent : null}
           </span>
         </div>
-        <div data-testid="remote-window-primary-actions" style={styles.lockedPrimaryActions}>
+        <div data-testid="remote-window-primary-actions" style={isCornerFullscreen ? { ...styles.lockedPrimaryActions, ...cornerPillStyle, minWidth: 0, maxWidth: '100%', overflow: 'hidden' } : { ...styles.lockedPrimaryActions, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: '1 1 auto', minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }}>
+          {mode === 'fullscreen' && !passivePreview ? <div data-testid="remote-window-control-strip" data-no-drag="true" style={styles.lockedControlStrip}>
+            <div data-testid="remote-window-input-group" style={styles.lockedControlGroup}>
+              <span
+                data-testid="remote-window-input-mode"
+                aria-label={inputSupported ? '输入状态：可操作' : '输入状态：只读'}
+                style={{ display: 'none' }}
+              >
+                {inputSupported ? '可操作' : '只读'}
+              </span>
+              <AmbientButton
+                type="button"
+                data-testid="remote-window-input-mode-toggle"
+                data-no-drag="true"
+                aria-label={inputMode === 'touch' ? '选择输入模式（当前触控）' : '选择输入模式（当前鼠标）'}
+                aria-expanded={openMenu?.kind === 'input' ? 'true' : undefined}
+                onClick={(e) => {
+                  if (onSelectInputMode) toggleAnchoredMenu('input', e.currentTarget);
+                  else onToggleInputMode();
+                }}
+                style={inputMode === 'touch' ? styles.headerModeButtonActive : styles.headerModeButton}
+                title="选择输入模式：鼠标 / 触控"
+              >
+                {inputMode === 'touch' ? '触控' : '鼠标'}
+              </AmbientButton>
+            </div>
+            <div data-testid="remote-window-tool-group" style={styles.lockedControlGroup}>
+              <AmbientButton
+                type="button"
+                data-no-drag="true"
+                aria-label="截屏远程窗口"
+                aria-busy={screenshotBusy ? 'true' : undefined}
+                disabled={screenshotBusy}
+                onClick={onScreenshot}
+                style={screenshotButtonStyle}
+                title="截取当前窗口"
+              >
+                <RemoteWindowIcon name="screenshot" />
+              </AmbientButton>
+            </div>
+          </div> : null}
           {mode === 'fullscreen' ? (
-            <AmbientButton type="button" aria-label="缩小远程窗口" onClick={onShrink} style={styles.headerIconButton}>
-              <RemoteWindowIcon name="minimize" />
+            <AmbientButton type="button" data-testid="remote-window-floating-toggle" aria-label="打开浮窗" onClick={onShrink} style={styles.headerModeButton} title="打开浮窗（应用最小化时保持前台悬浮）">
+              浮窗
             </AmbientButton>
           ) : (
-            <AmbientButton type="button" aria-label="全屏远程窗口" onClick={onFullscreen} style={styles.headerIconButton}>
-              <RemoteWindowIcon name="fullscreen" />
+            <AmbientButton type="button" data-testid="remote-window-floating-toggle" aria-label="关闭浮窗" onClick={onFullscreen} style={{ ...styles.headerModeButtonActive, gap: 4 }} title="放大回到全屏">
+              <RemoteWindowIcon name="fullscreen" size={14} /> <span>放大</span>
             </AmbientButton>
           )}
-          {/* The local exit lives in the persistent top bar so the control strip
-              stays one compact row on narrow viewports and the exit is always
-              reachable without scrolling the strip. */}
+          {mode === 'fullscreen' && isDesktopTarget && onToggleWindowPreview ? (
+            <AmbientButton
+              type="button"
+              data-no-drag="true"
+              data-testid="remote-window-preview-windows-button"
+              aria-label="窗口框选预览"
+              onPointerDown={() => {
+                previewLongPressTriggeredRef.current = false;
+                clearPreviewLongPress();
+                if (!onLongPressWindowPreview) return;
+                previewLongPressTimerRef.current = window.setTimeout(() => {
+                  previewLongPressTriggeredRef.current = true;
+                  previewLongPressTimerRef.current = null;
+                  onLongPressWindowPreview();
+                }, 450);
+              }}
+              onPointerUp={clearPreviewLongPress}
+              onPointerCancel={clearPreviewLongPress}
+              onClick={() => {
+                if (previewLongPressTriggeredRef.current) {
+                  previewLongPressTriggeredRef.current = false;
+                  return;
+                }
+                onToggleWindowPreview();
+              }}
+              style={windowPreviewActive ? styles.headerModeButtonActive : styles.headerModeButton}
+              title="单击框选焦点应用，长按直接切窗口"
+            >
+              框选
+            </AmbientButton>
+          ) : null}
+          {mode === 'fullscreen' && onToggleVirtualMic ? (
+            <AmbientButton
+              type="button"
+              data-no-drag="true"
+              data-testid="remote-window-virtual-mic-toggle"
+              aria-label={virtualMicActive ? '关闭麦克风' : '打开麦克风'}
+              aria-pressed={virtualMicActive}
+              disabled={virtualMicPending}
+              onClick={onToggleVirtualMic}
+              style={virtualMicActive ? styles.headerModeButtonActive : styles.headerModeButton}
+              title={virtualMicActive ? '点击关闭麦克风' : '点击打开麦克风'}
+            >
+              {virtualMicPending ? '麦·连' : virtualMicActive ? '麦·开' : '麦克风'}
+            </AmbientButton>
+          ) : null}
+          {mode === 'fullscreen' && (onSelectQualityDirection || onCycleQualityDirection) ? (
+            <AmbientButton
+              type="button"
+              data-no-drag="true"
+              data-testid="remote-window-quality-direction-toggle"
+              aria-label="选择画质优化方向"
+              aria-expanded={openMenu?.kind === 'quality' ? 'true' : undefined}
+              onClick={(e) => {
+                if (onSelectQualityDirection) toggleAnchoredMenu('quality', e.currentTarget);
+                else onCycleQualityDirection?.();
+              }}
+              style={bitrateTier === 'ultra-good' || bitrateTier === 'smooth' ? styles.headerModeButtonActive : styles.headerModeButton}
+              title="选择优化方向：最高质量 / 自适应 / 最快速度"
+            >
+              {bitrateTier === 'ultra-good' ? '最高质量' : bitrateTier === 'smooth' ? '最快速度' : '自适应'}
+            </AmbientButton>
+          ) : null}
+          {mode === 'fullscreen' && onSelectFontScalePreset ? (
+            <AmbientButton
+              type="button"
+              data-no-drag="true"
+              data-testid="remote-window-font-scale-toggle"
+              aria-label={`选择串流字号档位（当前${fontScalePreset === 'small' ? '小' : fontScalePreset === 'large' ? '大' : '中'}）`}
+              aria-expanded={openMenu?.kind === 'font-scale' ? 'true' : undefined}
+              onClick={(e) => toggleAnchoredMenu('font-scale', e.currentTarget)}
+              style={fontScalePreset !== 'medium' ? styles.headerModeButtonActive : styles.headerModeButton}
+              title="选择统一基准分辨率字号档位：小 / 中 / 大"
+            >
+              {`字号·${fontScalePreset === 'small' ? '小' : fontScalePreset === 'large' ? '大' : '中'}`}
+            </AmbientButton>
+          ) : null}
+          {mode === 'fullscreen' && (onSelectDisplayMode || onToggleDisplayMode) ? (
+            <AmbientButton
+              type="button"
+              data-no-drag="true"
+              data-testid="remote-window-display-mode-toggle"
+              aria-label={fullscreenDisplayMode === 'fill' ? '选择画面显示模式（当前铺满）' : '选择画面显示模式（当前适应）'}
+              aria-expanded={openMenu?.kind === 'display' ? 'true' : undefined}
+              onClick={(e) => {
+                if (onSelectDisplayMode) toggleAnchoredMenu('display', e.currentTarget);
+                else onToggleDisplayMode?.();
+              }}
+              style={fullscreenDisplayMode === 'fill' ? styles.headerModeButtonActive : styles.headerModeButton}
+              title="选择显示模式：适应 / 铺满"
+            >
+              {fullscreenDisplayMode === 'fill' ? '铺满' : '适应'}
+            </AmbientButton>
+          ) : null}
+          {mode === 'fullscreen' ? (
+            <AmbientButton
+              type="button"
+              data-no-drag="true"
+              data-testid="remote-window-more-toggle"
+              aria-label="更多远程窗口控制"
+              aria-expanded={moreOpen ? 'true' : 'false'}
+              onClick={onToggleMore}
+              style={moreOpen ? styles.headerIconButtonBusy : styles.headerIconButton}
+              title="更多串流设置"
+            >
+              <RemoteWindowIcon name="more" />
+            </AmbientButton>
+          ) : null}
+          </div>
           <AmbientButton
             type="button"
             data-no-drag="true"
             data-testid="remote-window-exit-stream"
             aria-label="退出串流"
             onClick={onClose}
-            style={styles.exitStreamButton}
+            style={{ ...styles.exitStreamButton, flexShrink: 0 }}
             title="退出串流"
           >
-            退出串流
+            ×
           </AmbientButton>
         </div>
       </div>
-      <div data-testid="remote-window-control-strip" data-no-drag="true" style={styles.lockedControlStrip}>
-        <div data-testid="remote-window-input-group" style={styles.lockedControlGroup}>
-          <span
-            data-testid="remote-window-input-mode"
-            aria-label={inputSupported ? '输入状态：可操作' : '输入状态：只读'}
-            style={styles.inputModeBadge}
-          >
-            {inputSupported ? '可操作' : '只读'}
-          </span>
-          {!passivePreview ? <AmbientButton
-            type="button"
-            data-testid="remote-window-input-mode-toggle"
-            data-no-drag="true"
-            aria-label={inputMode === 'touch' ? '切换为鼠标模式' : '切换为触控模式'}
-            onClick={onToggleInputMode}
-            style={inputMode === 'touch' ? styles.headerModeButtonActive : styles.headerModeButton}
-            title={inputMode === 'touch' ? '切换为鼠标模式' : '切换为触控模式'}
-          >
-            {inputMode === 'touch' ? '触控' : '鼠标'}
-          </AmbientButton> : null}
+      {mode === 'fullscreen' ? (
+        <div data-testid="remote-window-toolbar-status" role="status" style={{ display: 'none' }}>
+          <span>{streamStatusText}</span>
+          <span data-testid="remote-window-gesture-guide" data-mode={mode} style={styles.gestureGuideInline}>{gestureGuide}</span>
         </div>
-        <div data-testid="remote-window-tool-group" style={styles.lockedControlGroup}>
-          <AmbientButton
-            type="button"
-            data-no-drag="true"
-            aria-label="截屏远程窗口"
-            aria-busy={screenshotBusy ? 'true' : undefined}
-            disabled={screenshotBusy}
-            onClick={onScreenshot}
-            style={screenshotButtonStyle}
-            title="截取当前窗口"
-          >
-            <RemoteWindowIcon name="screenshot" />
-          </AmbientButton>
-          {!passivePreview ? <AmbientButton
-            type="button"
-            data-no-drag="true"
-            aria-label="调起远程窗口键盘"
-            onClick={onRequestKeyboard}
-            style={styles.headerIconButton}
-            title="打开键盘"
-          >
-            <RemoteWindowIcon name="keyboard" />
-          </AmbientButton> : null}
-          <AmbientButton
-            type="button"
-            data-no-drag="true"
-            data-testid="remote-window-more-toggle"
-            aria-label="更多远程窗口控制"
-            aria-expanded={moreOpen ? 'true' : 'false'}
-            onClick={onToggleMore}
-            style={moreOpen ? styles.headerIconButtonBusy : styles.headerIconButton}
-            title="更多串流设置"
-          >
-            <RemoteWindowIcon name="more" />
-          </AmbientButton>
-        </div>
-      </div>
-      <div data-testid="remote-window-toolbar-status" role="status" style={styles.compactStatusLine}>
-        {mode === 'fullscreen' ? <span>{streamStatusText}</span> : null}
-        <span data-testid="remote-window-gesture-guide" data-mode={mode} style={styles.gestureGuideInline}>{gestureGuide}</span>
-      </div>
+      ) : null}
+      {appSwitchOpen && moreAnchor && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              data-testid="remote-window-app-switch-portal"
+              data-no-drag="true"
+              style={{
+                ...styles.morePanelPortal,
+                top: moreAnchor.top,
+                left: moreAnchor.left,
+                width: Math.min(340, moreAnchor.width),
+                zIndex: 420,
+              } as CSSProperties}
+            >
+              {appSwitchContent}
+            </div>,
+            document.body,
+          )
+        : appSwitchOpen
+          ? appSwitchContent
+          : null}
+      {openMenu && typeof document !== 'undefined'
+        ? createPortal(
+            <div
+              data-testid="remote-window-toolbar-dropdown"
+              data-no-drag="true"
+              style={{
+                position: 'fixed',
+                top: openMenu.top,
+                left: openMenu.left,
+                minWidth: 136,
+                padding: 4,
+                borderRadius: 10,
+                background: 'rgba(18, 25, 36, 0.96)',
+                border: '1px solid var(--zterm-panel-border)',
+                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 2,
+                zIndex: 430,
+              }}
+            >
+              {(openMenu.kind === 'quality'
+                ? [
+                    { key: 'ultra-good', label: '最高质量', active: bitrateTier === 'ultra-good', onPick: () => onSelectQualityDirection?.('ultra-good') },
+                    { key: 'good', label: '自适应', active: bitrateTier === 'good' || bitrateTier === 'ok', onPick: () => onSelectQualityDirection?.('good') },
+                    { key: 'smooth', label: '最快速度', active: bitrateTier === 'smooth', onPick: () => onSelectQualityDirection?.('smooth') },
+                  ]
+                : openMenu.kind === 'font-scale'
+                  ? [
+                      { key: 'font-small', label: '小（高密视野）', active: fontScalePreset === 'small', onPick: () => onSelectFontScalePreset?.('small') },
+                      { key: 'font-medium', label: '中（默认均衡）', active: fontScalePreset === 'medium', onPick: () => onSelectFontScalePreset?.('medium') },
+                      { key: 'font-large', label: '大（大字清晰）', active: fontScalePreset === 'large', onPick: () => onSelectFontScalePreset?.('large') },
+                    ]
+                : openMenu.kind === 'display'
+                  ? [
+                      { key: 'fit', label: '适应（完整显示）', active: fullscreenDisplayMode !== 'fill', onPick: () => onSelectDisplayMode?.('fit') },
+                      { key: 'fill', label: '铺满容器', active: fullscreenDisplayMode === 'fill', onPick: () => onSelectDisplayMode?.('fill') },
+                      ...(onSelectResizePolicy ? [
+                        { key: 'resize-ppi', label: '窗口：PPI 自适应字号', active: resizePolicy === 'resize-remote-ppi', onPick: () => onSelectResizePolicy('resize-remote-ppi') },
+                        { key: 'resize-height', label: '窗口：只改高度（原分辨率）', active: resizePolicy === 'resize-remote', onPick: () => onSelectResizePolicy('resize-remote') },
+                      ] : []),
+                    ]
+                  : [
+                      { key: 'mouse', label: '鼠标模式', active: inputMode !== 'touch', onPick: () => onSelectInputMode?.('mouse') },
+                      { key: 'touch', label: '触控模式', active: inputMode === 'touch', onPick: () => onSelectInputMode?.('touch') },
+                    ]
+              ).map((item) => (
+                <AmbientButton
+                  key={item.key}
+                  type="button"
+                  data-testid={`remote-window-menu-option-${item.key}`}
+                  onClick={() => { item.onPick(); setOpenMenu(null); }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    padding: '7px 10px',
+                    borderRadius: 7,
+                    border: 'none',
+                    background: item.active ? 'var(--zterm-skeu-material-active)' : 'transparent',
+                    color: item.active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text, #f1f5f9)',
+                    fontSize: 12,
+                    fontWeight: item.active ? 600 : 500,
+                    textAlign: 'left',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span>{item.label}</span>
+                  <span>{item.active ? '✓' : ''}</span>
+                </AmbientButton>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
       {moreOpen && moreAnchor && typeof document !== 'undefined'
         ? createPortal(
             <div

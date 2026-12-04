@@ -19,40 +19,26 @@ function sourceFiles(path: string): string[] {
 }
 
 describe('remote window architecture boundary truth', () => {
-  it('keeps one daemon canvas-layout builder and no client layout builder', () => {
+  it('keeps no client layout builder and routes media through rust-media-bridge', () => {
     const files = sourceFiles('src');
     const builders = files.filter((path) => read(path).includes('function buildRemoteWindowCanvasLayoutV1'));
-    expect(builders).toEqual(['src/server/remote-window-canvas-layout.ts']);
+    expect(builders).toEqual([]);
     expect(read('src/components/terminal/RemoteWindowOverlayController.tsx')).not.toContain('buildRemoteWindowCanvasLayout');
     expect(read('src/lib/remote-window-overlay-runtime.ts')).not.toContain('buildRemoteWindowCanvasLayout');
   });
 
-  it('locks gateway composition to dedicated layout, quality, capture, input, and session owners', () => {
-    const gateway = read('src/server/remote-window-stream-daemon.ts');
-    for (const owner of [
-      './remote-window-canvas-layout',
-      './remote-window-catalog-runtime',
-      './remote-window-quality',
-      './remote-window-capture',
-      './remote-window-input-helper',
-      './remote-window-input-policy',
-      './remote-window-stream-session',
-    ]) {
-      expect(gateway).toContain(owner);
-    }
-    expect(gateway).toContain('releaseRemoteWindowStreamSessionResources');
-    expect(gateway).toContain('validateRemoteWindowInputPayload');
-    expect(gateway).toContain('createRemoteWindowCatalogRuntime');
-    expect(gateway).not.toContain('remote window click input coordinates are invalid');
-    expect(gateway).not.toContain('remote window gesture input contract is invalid');
-    expect(gateway).not.toContain('targetCatalogRefreshes');
-    expect(gateway).not.toContain('listTargetsLive');
+  it('locks daemon remote-window forwarding to rust-media-bridge and catalog runtime', () => {
+    const bridge = read('src/server/rust-media-bridge.ts');
+    expect(bridge).toContain('tryForwardToRustMediaService');
+    expect(bridge).toContain('zterm-media-rs');
+    const msgRuntime = read('src/server/terminal-message-runtime.ts');
+    expect(msgRuntime).toContain('remoteWindowCatalogRuntime');
+    expect(msgRuntime).toContain('remote_window_engine_unavailable');
   });
 
-  it('forbids SDP rewrite while allowing standard sender-owned offer negotiation', () => {
-    const gateway = read('src/server/remote-window-stream-daemon.ts');
-    expect(gateway).toContain('peerConnection.setRemoteDescription');
-    expect(gateway).not.toMatch(/offer\.sdp\.(?:replace|split)|rewrite.*sdp|fallbackOffer/i);
+  it('forbids SDP rewrite in daemon media bridge', () => {
+    const bridge = read('src/server/rust-media-bridge.ts');
+    expect(bridge).not.toMatch(/offer\.sdp\.(?:replace|split)|rewrite.*sdp|fallbackOffer/i);
   });
 
   it('keeps active runtime free of design-only raw/encode resources', () => {
@@ -66,7 +52,7 @@ describe('remote window architecture boundary truth', () => {
       'src/components/terminal/RemoteWindowOverlayController.tsx',
       'src/components/terminal/useRemoteWindowPlayback.ts',
       'src/components/terminal/useRemoteWindowCompositeCanvas.ts',
-      'src/server/remote-window-stream-daemon.ts',
+      'src/server/rust-media-bridge.ts',
     ]) {
       expect(read(path)).not.toContain('console.log');
     }

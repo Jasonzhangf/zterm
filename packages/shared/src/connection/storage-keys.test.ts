@@ -14,6 +14,7 @@ const FROZEN_KEY_VALUES: Record<string, string> = {
   SAVED_TAB_LISTS: 'zterm:saved-tab-lists',
   QUICK_ACTIONS: 'zterm:quick-actions',
   SHORTCUT_ACTIONS: 'zterm:shortcut-actions',
+  REMOTE_WINDOW_SHORTCUT_ACTIONS: 'zterm:remote-window-shortcut-actions',
   SESSION_DRAFTS: 'zterm:session-drafts',
   WEBDAV_CONFIG: 'zterm:webdav-config',
   COMMAND_HISTORY: 'zterm:command-history',

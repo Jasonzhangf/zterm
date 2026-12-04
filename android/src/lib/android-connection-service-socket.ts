@@ -11,6 +11,7 @@ import {
 import type { BridgeTransportSocket, BridgeSocketCloseLike, BridgeSocketMessageLike } from './traversal/types';
 import type { AndroidConnectionServiceSnapshot } from './android-connection-service-snapshot';
 import { matchesAndroidConnectionServiceTargetRoute, type AndroidConnectionServiceTarget } from './android-connection-service-commands';
+import { isRecord, mapFrameToCommand, readCommandChannelId } from './connection-service/mux-frame-codec';
 
 /**
  * BridgeTransportSocket projection for the native AndroidConnectionService.
@@ -380,6 +381,7 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
     }
     if (snapshot.state === 'backoff-reconnect') {
       const hadReadyGeneration = Boolean(this.readyGeneration);
+      const hadPendingGeneration = Boolean(this.pendingGeneration);
       if (snapshot.generation && this.readyGeneration && snapshot.generation !== this.readyGeneration) return;
       this.clearProjectedChannels('service-reconnect', 'native_reconnect');
       this.readyState = WebSocket.CLOSED;
@@ -395,7 +397,7 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
       this.readyChannelIds.clear();
       this.projectedChannelIds.clear();
       this.projectedChannelsGeneration = null;
-      if (hadReadyGeneration) {
+      if (hadReadyGeneration || hadPendingGeneration) {
         this.onclose?.({ code: 1000, reason: 'service-reconnect' });
       }
     }
@@ -586,109 +588,4 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
       }
     });
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-function readCommandChannelId(command: NonNullable<ReturnType<typeof mapFrameToCommand>>) {
-  return 'channelId' in command && typeof command.channelId === 'string' && command.channelId
-    ? command.channelId
-    : null;
-}
-
-function mapFrameToCommand(frame: Record<string, unknown>) {
-  switch (frame.type) {
-    case 'mux-channel-open': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
-      const sessionName = typeof payload.sessionName === 'string' ? payload.sessionName : '';
-      if (!channelId || !sessionName) {
-        return null;
-      }
-      const options = collectMuxChannelOpenOptions(payload);
-      return {
-        type: 'open-channel' as const,
-        channelId,
-        sessionName,
-        ...(options ? { options } : {}),
-      };
-    }
-    case 'mux-channel-message': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
-      if (!channelId || !isRecord(payload.message)) {
-        return null;
-      }
-      return {
-        type: 'channel-message' as const,
-        channelId,
-        message: payload.message,
-      };
-    }
-    case 'mux-channel-binary': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
-      const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
-      if (!channelId || !dataBase64) {
-        return null;
-      }
-      return {
-        type: 'channel-binary' as const,
-        channelId,
-        dataBase64,
-      };
-    }
-    case 'mux-channel-close': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
-      if (!channelId) {
-        return null;
-      }
-      return {
-        type: 'close-channel' as const,
-        channelId,
-        reason: typeof payload.reason === 'string' && payload.reason ? payload.reason : 'user-close',
-      };
-    }
-    case 'mux-target-message': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      if (!isRecord(payload.message)) return null;
-      return {
-        type: 'target-message' as const,
-        ...(typeof payload.requestId === 'string' && payload.requestId ? { requestId: payload.requestId } : {}),
-        message: payload.message,
-      };
-    }
-    default:
-      return null;
-  }
-}
-
-// The mux `mux-channel-open` payload carries its channel options inline
-// (`bodySubscribed`, geometry, backend, autoCommand). The native command shape
-// groups them under `options`, and the native channel-open frame replays that
-// group verbatim. Dropping the group silently strips body demand, requested
-// width and backend from every channel-open, so the daemon releases the mirror
-// with `no_body_demand` and the session never reaches `connected`.
-const MUX_CHANNEL_OPEN_OPTION_KEYS = [
-  'backend',
-  'expectedSessionIdentity',
-  'existingOnly',
-  'cols',
-  'rows',
-  'widthMode',
-  'autoCommand',
-  'bodySubscribed',
-] as const;
-
-function collectMuxChannelOpenOptions(payload: Record<string, unknown>) {
-  const options: Record<string, unknown> = {};
-  for (const key of MUX_CHANNEL_OPEN_OPTION_KEYS) {
-    if (payload[key] !== undefined) {
-      options[key] = payload[key];
-    }
-  }
-  return Object.keys(options).length > 0 ? options : null;
 }

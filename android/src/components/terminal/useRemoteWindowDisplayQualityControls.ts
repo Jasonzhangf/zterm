@@ -5,16 +5,20 @@ import {
   type RemoteWindowVideoQualitySettings,
 } from '../../lib/remote-window-video-quality';
 import {
+  readRemoteWindowAudioEnabled,
   readRemoteWindowDisplayOrientation,
+  readRemoteWindowResizePolicy,
   readRemoteWindowVideoQualitySettings,
+  writeRemoteWindowAudioEnabled,
   writeRemoteWindowDisplayOrientation,
+  writeRemoteWindowResizePolicy,
   writeRemoteWindowVideoQualitySettings,
 } from './remote-window-overlay-storage';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
-import type { RemoteWindowOrientationPolicy } from './remote-window-overlay-helpers';
+import type { RemoteWindowOrientationPolicy, RemoteWindowResizePolicy } from './remote-window-overlay-helpers';
 
 const DEFAULT_QUALITY_SETTINGS: RemoteWindowVideoQualitySettings = {
-  preference: 'smooth',
+  preference: 'quality',
   maxBitrateCapMbps: null,
   maxFrameRateFps: 30,
 };
@@ -22,6 +26,10 @@ const DEFAULT_QUALITY_SETTINGS: RemoteWindowVideoQualitySettings = {
 export interface RemoteWindowDisplayQualityControls {
   displayOrientation: RemoteWindowOrientationPolicy;
   displayOrientationRef: { readonly current: RemoteWindowOrientationPolicy };
+  resizePolicy: RemoteWindowResizePolicy;
+  setResizePolicy: (policy: RemoteWindowResizePolicy) => void;
+  audioEnabled: boolean;
+  setAudioEnabled: (enabled: boolean) => void;
   qualitySettings: RemoteWindowVideoQualitySettings;
   maxBitrateCapBps: number | null;
   setDisplayOrientation: (orientation: RemoteWindowOrientationPolicy) => void;
@@ -40,6 +48,12 @@ export function useRemoteWindowDisplayQualityControls(
   const { target } = options;
   const [displayOrientation, setDisplayOrientationState] = useState<RemoteWindowOrientationPolicy>(
     () => readRemoteWindowDisplayOrientation(),
+  );
+  const [resizePolicy, setResizePolicyState] = useState<RemoteWindowResizePolicy>(
+    () => readRemoteWindowResizePolicy(),
+  );
+  const [audioEnabled, setAudioEnabledState] = useState<boolean>(
+    () => readRemoteWindowAudioEnabled(),
   );
   const [qualitySettings, setQualitySettings] = useState<RemoteWindowVideoQualitySettings>(
     () => target ? readRemoteWindowVideoQualitySettings(target) : DEFAULT_QUALITY_SETTINGS,
@@ -67,6 +81,16 @@ export function useRemoteWindowDisplayQualityControls(
     ? null
     : resolveRemoteWindowVideoCapBps(qualitySettings.maxBitrateCapMbps);
 
+  const setResizePolicy = useCallback((policy: RemoteWindowResizePolicy) => {
+    setResizePolicyState(policy);
+    writeRemoteWindowResizePolicy(policy);
+  }, []);
+
+  const setAudioEnabled = useCallback((enabled: boolean) => {
+    setAudioEnabledState(enabled);
+    writeRemoteWindowAudioEnabled(enabled);
+  }, []);
+
   const setDisplayOrientation = useCallback((orientation: RemoteWindowOrientationPolicy) => {
     displayOrientationRef.current = orientation;
     setDisplayOrientationState(orientation);
@@ -86,6 +110,10 @@ export function useRemoteWindowDisplayQualityControls(
   return {
     displayOrientation,
     displayOrientationRef,
+    resizePolicy,
+    setResizePolicy,
+    audioEnabled,
+    setAudioEnabled,
     qualitySettings,
     maxBitrateCapBps,
     setDisplayOrientation,

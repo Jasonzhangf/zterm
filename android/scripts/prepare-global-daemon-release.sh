@@ -25,9 +25,6 @@ SHA_PATH="${ARCHIVE_PATH}.sha256"
 NODE_PTY_SOURCE="${ROOT_DIR}/node_modules/node-pty"
 NATIVE_DAEMON_SOURCE="${ROOT_DIR}/scripts/native/zterm-daemon.swift"
 NATIVE_DAEMON_BIN="${SUPPORT_DIR}/zterm-daemon"
-REMOTE_WINDOW_CAPTURE_SOURCE="${ROOT_DIR}/src/server/remote-window-screen-capture-script.ts"
-REMOTE_WINDOW_CAPTURE_EXTRACTOR="${ROOT_DIR}/scripts/native/extract-remote-window-capture-swift.mjs"
-REMOTE_WINDOW_CAPTURE_SWIFT="${RELEASE_DIST_DIR}/.remote-window-capture.swift"
 TERMINAL_CONFIG_COMMAND_SOURCE="${ROOT_DIR}/src/server/terminal-config-command.ts"
 
 resolve_node_package_dir() {
@@ -156,13 +153,16 @@ stage_native_daemon_binary() {
     return 1
   fi
   mkdir -p "${SUPPORT_DIR}"
-  if [[ -x "${NATIVE_DAEMON_BIN}" && "${NATIVE_DAEMON_BIN}" -nt "${NATIVE_DAEMON_SOURCE}" && "${NATIVE_DAEMON_BIN}" -nt "${REMOTE_WINDOW_CAPTURE_SOURCE}" ]]; then
-    return 0
+  if [[ ! -x "${NATIVE_DAEMON_BIN}" || "${NATIVE_DAEMON_SOURCE}" -nt "${NATIVE_DAEMON_BIN}" ]]; then
+    swiftc -parse-as-library -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" -o "${NATIVE_DAEMON_BIN}" \
+      -target "${TARGET_ARCH}-apple-macosx${MACOS_DEPLOYMENT_TARGET}"
+    chmod +x "${NATIVE_DAEMON_BIN}"
   fi
-  "${NODE_BIN}" "${REMOTE_WINDOW_CAPTURE_EXTRACTOR}" "${REMOTE_WINDOW_CAPTURE_SOURCE}" "${REMOTE_WINDOW_CAPTURE_SWIFT}"
-  swiftc -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" "${REMOTE_WINDOW_CAPTURE_SWIFT}" -o "${NATIVE_DAEMON_BIN}" \
-    -target "${TARGET_ARCH}-apple-macosx${MACOS_DEPLOYMENT_TARGET}"
-  chmod +x "${NATIVE_DAEMON_BIN}"
+  local rust_manifest="${ROOT_DIR}/../rust/Cargo.toml"
+  local rust_target_dir="${ROOT_DIR}/../rust/target"
+  MACOSX_DEPLOYMENT_TARGET="${MACOS_DEPLOYMENT_TARGET}" cargo build --locked --release \
+    --manifest-path "${rust_manifest}" --target-dir "${rust_target_dir}" -p zterm-media-rs
+  install -m 755 "${rust_target_dir}/release/zterm-media-rs" "${SUPPORT_DIR}/zterm-media-rs"
 }
 
 stage_terminal_config_command() {
@@ -197,6 +197,7 @@ RUNTIME_STATE_DIR="${WTERM_HOME}/run"
 UPLOAD_DIR="${WTERM_HOME}/uploads"
 DOWNLOADS_DIR="${HOME}/Downloads/zterm"
 RUNTIME_DIR="${PACKAGE_ROOT}/runtime"
+export ZTERM_MEDIA_RS_BIN="${PACKAGE_ROOT}/support/zterm-media-rs"
 DAEMON_PID_FILE="${RUNTIME_STATE_DIR}/zterm-daemon.pid"
 DIRECT_RUNNER="${WTERM_BIN_DIR}/zterm-daemon-run"
 LAUNCH_RUNNER="${WTERM_BIN_DIR}/zterm-daemon-launchd-run"
@@ -599,6 +600,7 @@ write_launch_agent() {
 set -euo pipefail
 cd "${HOME}"
 export PATH="${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export ZTERM_MEDIA_RS_BIN="${ZTERM_MEDIA_RS_BIN}"
 chmod +x ${STAGED_NODE_PTY_HELPER_GLOB} 2>/dev/null || true
 exec env -u TMUX -u TMUX_PANE ZTERM_ITERM2_PYTHON="${ITERM2_PYTHON_BIN}" ZTERM_DAEMON_NATIVE="${NATIVE_DAEMON_BIN}" ZTERM_DAGPIPE_NATIVE="${DAGPIPE_NATIVE_BIN}" "${NODE_BIN}" "${STAGED_DAEMON_ENTRY}"
 RUNNER
@@ -649,6 +651,7 @@ if [[ "\${RECENT_LAUNCHES:-0}" -ge 5 ]]; then
 fi
 cd "${HOME}"
 export PATH="${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export ZTERM_MEDIA_RS_BIN="${ZTERM_MEDIA_RS_BIN}"
 chmod +x ${STAGED_NODE_PTY_HELPER_GLOB} 2>/dev/null || true
 child_pid=""
 terminate_child() {
@@ -1077,6 +1080,7 @@ const runtimeComponents = [
   `runtime/node_modules/@roamhq/wrtc-${targetOs}-${targetArch}/wrtc.node`,
   'support/zterm-daemon.sh',
   'support/zterm-daemon',
+  'support/zterm-media-rs',
   'support/terminal-config-command.cjs',
 ];
 if (targetOs === 'win32') {
@@ -1129,6 +1133,7 @@ normalize_release_tree_metadata() {
   chmod 0755 \
     "${release_tree}/bin/install-global.sh" \
     "${release_tree}/support/zterm-daemon" \
+    "${release_tree}/support/zterm-media-rs" \
     "${release_tree}/support/zterm-daemon.sh" \
     "${release_tree}/support/terminal-config-command.cjs"
   find "${release_tree}" -exec touch -h -t 200001010000 {} +
@@ -1184,7 +1189,6 @@ if [[ "${1:-}" == "--stage-platform-support" ]]; then
   RUNTIME_DIR="${RELEASE_DIR}/runtime"
   SUPPORT_DIR="${RELEASE_DIR}/support"
   NATIVE_DAEMON_BIN="${SUPPORT_DIR}/zterm-daemon"
-  REMOTE_WINDOW_CAPTURE_SWIFT="${RELEASE_DIR}/.remote-window-capture.swift"
   mkdir -p "${RUNTIME_DIR}" "${SUPPORT_DIR}"
   stage_native_daemon_binary
   stage_terminal_config_command

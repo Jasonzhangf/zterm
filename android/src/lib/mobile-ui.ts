@@ -79,3 +79,42 @@ export function resolveSettingsTheme(shellSkin: string | undefined): SettingsThe
     isDark: false,
   };
 }
+
+export const REMOTE_WINDOW_NETWORK_POLICY_STORAGE_KEY =
+  'zterm:remote-window:network-policy-v1';
+export type RemoteWindowNetworkPolicy = 'auto' | 'weak-net-stable' | 'high-quality';
+
+export function readStoredNetworkPolicy(): RemoteWindowNetworkPolicy {
+  if (typeof window === 'undefined') return 'auto';
+  const stored = window.localStorage.getItem(REMOTE_WINDOW_NETWORK_POLICY_STORAGE_KEY);
+  if (stored === 'weak-net-stable' || stored === 'high-quality' || stored === 'auto') {
+    return stored;
+  }
+  return 'auto';
+}
+
+export function writeStoredNetworkPolicy(policy: RemoteWindowNetworkPolicy) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(REMOTE_WINDOW_NETWORK_POLICY_STORAGE_KEY, policy);
+}
+
+export function applyNetworkPolicyToVideoProfile<T extends { maxBitrateBps: number; maxFrameRateFps: number; preference?: string }>(
+  profile: T,
+  policy: RemoteWindowNetworkPolicy,
+): T {
+  if (policy === 'weak-net-stable') {
+    return {
+      ...profile,
+      maxBitrateBps: Math.min(profile.maxBitrateBps, 2_500_000),
+      maxFrameRateFps: Math.min(profile.maxFrameRateFps, 15),
+      ...(profile.preference !== undefined ? { preference: 'smooth' } : {}),
+    };
+  }
+  if (policy === 'high-quality') {
+    return {
+      ...profile,
+      ...(profile.preference !== undefined ? { preference: 'quality' } : {}),
+    };
+  }
+  return profile;
+}

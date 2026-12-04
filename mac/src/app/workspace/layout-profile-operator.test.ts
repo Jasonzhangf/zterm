@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { createInitialWorkbenchState, createRemoteStreamTab, openConnectionInWorkbench } from '../workbench';
+import {
+  applyMacLayoutProfileToWorkbench,
+  computeRestorableLayoutSignature,
+  DEFAULT_MAC_APP_PREFERENCES,
+  deleteMacLayoutProfile,
+  extractRestorableItems,
+  resolveDefaultMacLayoutProfile,
+  resolvePausedTabIds,
+  setDefaultMacLayoutProfile,
+  shouldPromptStartupRestore,
+  upsertMacLayoutProfile,
+} from './layout-profile-operator';
+import { openRemoteStreamAsAppTab } from './pane-dock-operator';
+
+const SAMPLE_HOST = {
+  id: 'h1',
+  name: 'Mac Studio',
+  bridgeHost: '100.64.0.1',
+  bridgePort: 3333,
+  sessionName: 'main',
+  authToken: 'tok',
+  authType: 'password' as const,
+  tags: [],
+  pinned: false,
+};
+
+describe('layout-profile-operator', () => {
+  it('saves multiple layout profiles, switches default, and restores workbench tabs', () => {
+    let wb = createInitialWorkbenchState();
+    wb = openConnectionInWorkbench(wb, SAMPLE_HOST, { persistedHostId: 'h1' });
+    const first = upsertMacLayoutProfile([], '默认开发', wb);
+    expect(first.profiles).toHaveLength(1);
+    expect(first.saved.isDefault).toBe(true);
+
+    const wb2 = openRemoteStreamAsAppTab(wb, SAMPLE_HOST, [SAMPLE_HOST], 'h1');
+    const second = upsertMacLayoutProfile(first.profiles, '串流双标签', wb2);
+    expect(second.profiles).toHaveLength(2);
+    expect(second.profiles[1]!.appTabs).toHaveLength(2);
+
+    const switched = setDefaultMacLayoutProfile(second.profiles, second.saved.id);
+    const resolved = resolveDefaultMacLayoutProfile(switched, DEFAULT_MAC_APP_PREFERENCES);
+    expect(resolved?.id).toBe(second.saved.id);
+
+    const restored = applyMacLayoutProfileToWorkbench(createInitialWorkbenchState(), resolved!);
+    expect(restored.appTabs).toHaveLength(2);
+
+    const afterDelete = deleteMacLayoutProfile(switched, second.saved.id);
+    expect(afterDelete).toHaveLength(1);
+    expect(afterDelete[0]!.isDefault).toBe(true);
+  });
+
+  it('extracts restorable TUI and stream items with per-type and remembered defaults', () => {
+    let wb = createInitialWorkbenchState();
+    wb = openConnectionInWorkbench(wb, SAMPLE_HOST, { persistedHostId: 'h1' });
+    wb = openRemoteStreamAsAppTab(wb, SAMPLE_HOST, [SAMPLE_HOST], 'h1');
+
+    const items = extractRestorableItems(wb, [SAMPLE_HOST], DEFAULT_MAC_APP_PREFERENCES);
+    expect(items).toHaveLength(2);
+    const tui = items.find((i) => i.kind === 'connection')!;
+    const stream = items.find((i) => i.kind === 'remote-stream')!;
+    expect(tui.defaultChecked).toBe(true);
+    expect(stream.defaultChecked).toBe(false);
+
+    const paused = resolvePausedTabIds(items, new Set([tui.tabId]));
+    expect(paused.has(tui.tabId)).toBe(false);
+    expect(paused.has(stream.tabId)).toBe(true);
+
+    const streamTab = createRemoteStreamTab(SAMPLE_HOST, 'h1');
+    expect(streamTab.kind).toBe('remote-stream');
+
+    // First launch (no confirmed signature) -> prompts
+    expect(shouldPromptStartupRestore(items, DEFAULT_MAC_APP_PREFERENCES)).toBe(true);
+    // After user confirms and remembers -> unchanged layout skips prompt
+    const sig = computeRestorableLayoutSignature(items);
+    const confirmedPrefs = { ...DEFAULT_MAC_APP_PREFERENCES, lastConfirmedLayoutSignature: sig };
+    expect(shouldPromptStartupRestore(items, confirmedPrefs)).toBe(false);
+    // If layout changes (e.g. only 1 item now) -> prompts again
+    expect(shouldPromptStartupRestore([tui], confirmedPrefs)).toBe(true);
+  });
+});

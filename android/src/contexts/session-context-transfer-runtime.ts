@@ -34,9 +34,10 @@ interface RuntimeDebugFn {
 
 const TRANSFER_BINARY_CHUNK_BYTES = 16 * 1024;
 
-function createImageUploadAckRuntime(subscribe?: (
-  handler: (message: FileTransferMessage) => void,
-) => () => void) {
+function createImageUploadAckRuntime(
+  subscribe?: (handler: (message: FileTransferMessage) => void) => () => void,
+  requestId?: string,
+) {
   if (!subscribe) {
     throw new Error('image upload progress subscription is required');
   }
@@ -61,6 +62,9 @@ function createImageUploadAckRuntime(subscribe?: (
   }
 
   const unsubscribe = subscribe((message) => {
+    if (requestId && 'payload' in message && message.payload && 'requestId' in message.payload && message.payload.requestId !== requestId) {
+      return;
+    }
     if (message.type === 'file-upload-progress') {
       acknowledgedChunks = Math.max(acknowledgedChunks, message.payload.chunkIndex);
       for (const waiter of Array.from(waiters)) {
@@ -97,10 +101,20 @@ function createImageUploadAckRuntime(subscribe?: (
         waiters.add(waiter);
       });
     },
-    getAcknowledgedChunks: () => acknowledgedChunks,
+    getAcknowledgedChunks: () => (error ? null : acknowledgedChunks),
+    getError: () => error,
     isComplete: () => complete,
     dispose: unsubscribe,
   };
+}
+
+function encodeBytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const step = 0x4000;
+  for (let i = 0; i < bytes.length; i += step) {
+    binary += String.fromCharCode(...bytes.subarray(i, Math.min(i + step, bytes.length)));
+  }
+  return btoa(binary);
 }
 
 function readFileChunkBase64(file: Blob, offset: number, length: number) {
@@ -311,6 +325,16 @@ export async function ensureSessionReadyForPasteRuntime(options: {
   if (!session) {
     throw new Error('Active session no longer exists');
   }
+  const startedAt = Date.now();
+  const initialResource = options.daemonConnection.readSessionResource(sessionId) || null;
+  if (initialResource?.terminalSocket?.readyState === WebSocket.CONNECTING) {
+    const resumeGraceDeadline = startedAt + Math.min(1200, options.timeoutMs);
+    while (Date.now() < resumeGraceDeadline) {
+      await new Promise((resolve) => window.setTimeout(resolve, 100));
+      const resumed = readSocket();
+      if (resumed) return resumed;
+    }
+  }
   const resource = options.daemonConnection.readSessionResource(sessionId) || null;
   const physicalOpen = resource?.terminalSocket?.readyState === WebSocket.OPEN;
   if (options.requestReopen && physicalOpen) {
@@ -318,7 +342,6 @@ export async function ensureSessionReadyForPasteRuntime(options: {
   } else if (options.requestReconnect) {
     options.requestReconnect(sessionId, 'transfer transport unavailable');
   }
-  const startedAt = Date.now();
   while (Date.now() - startedAt < options.timeoutMs) {
     await new Promise((resolve) => window.setTimeout(resolve, 120));
     const socket = readSocket();
@@ -327,10 +350,66 @@ export async function ensureSessionReadyForPasteRuntime(options: {
   throw new Error('Transfer transport did not recover before timeout');
 }
 
+async function tryDirectHttpRemoteTransfer(options: {
+  session: Session | null | undefined;
+  mode: 'paste-image' | 'clipboard-image' | 'attach-file' | 'downloads-reveal';
+  file: File;
+  pasteTarget?: PasteImageStartPayload['pasteTarget'] | AttachFileStartPayload['pasteTarget'];
+}): Promise<boolean> {
+  const { session, mode, file, pasteTarget } = options;
+  if (
+    !session
+    || !session.bridgeHost
+    || !Number.isFinite(session.bridgePort)
+    || session.bridgePort <= 0
+    || session.resolvedPath === 'rtc-relay'
+    || typeof fetch !== 'function'
+  ) {
+    return false;
+  }
+  const host = session.bridgeHost.includes(':') && !session.bridgeHost.startsWith('[')
+    ? `[${session.bridgeHost}]`
+    : session.bridgeHost;
+  const url = new URL('/api/v1/remote-transfer', `http://${host}:${session.bridgePort}`);
+  url.searchParams.set('mode', mode);
+  url.searchParams.set('name', file.name || (mode === 'attach-file' ? 'attachment' : 'upload.png'));
+  url.searchParams.set('mimeType', file.type || 'application/octet-stream');
+  if (session.authToken) {
+    url.searchParams.set('token', session.authToken);
+  }
+  if (pasteTarget?.kind === 'remote-window') {
+    if (pasteTarget.streamId) url.searchParams.set('streamId', pasteTarget.streamId);
+    if (pasteTarget.targetId) url.searchParams.set('targetId', pasteTarget.targetId);
+    if ('pasteShortcut' in pasteTarget && pasteTarget.pasteShortcut) url.searchParams.set('pasteShortcut', pasteTarget.pasteShortcut);
+  }
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), {
+      method: 'POST',
+      body: file,
+    });
+  } catch {
+    return false;
+  }
+  if (response.ok) {
+    return true;
+  }
+  let errorMessage = `HTTP transfer failed (${response.status})`;
+  try {
+    const body = await response.json() as { message?: string };
+    if (body?.message) errorMessage = body.message;
+  } catch {
+    // ignore JSON parse failure
+  }
+  throw new Error(errorMessage);
+}
+
 export async function sendImagePasteRuntime(options: {
   sessionId: string;
   file: File;
+  clipboardOnly?: boolean;
   pasteTarget?: PasteImageStartPayload['pasteTarget'];
+  sessions?: Session[];
   imagePasteWaiterRuntime: ImagePasteWaiterRuntime;
   imagePasteResultTimeoutMs?: number;
   ensureSessionReadyForPaste: (sessionId: string, timeoutMs?: number) => Promise<BridgeTransportSocket>;
@@ -345,6 +424,15 @@ export async function sendImagePasteRuntime(options: {
   }
   if (options.file.size <= 0) {
     throw new Error('Image must contain at least 1 byte');
+  }
+  const targetSession = options.sessions?.find((item) => item.id === targetSessionId) || null;
+  if (await tryDirectHttpRemoteTransfer({
+    session: targetSession,
+    mode: options.clipboardOnly ? 'clipboard-image' : 'paste-image',
+    file: options.file,
+    pasteTarget: options.pasteTarget,
+  })) {
+    return;
   }
   if (isDagpipeNativeCapable()) {
     const uploadGate = await runDagpipePhase3Upload({
@@ -365,12 +453,16 @@ export async function sendImagePasteRuntime(options: {
     name: options.file.name || 'upload',
     mimeType: options.file.type || 'application/octet-stream',
     byteLength: options.file.size,
+    ...(options.clipboardOnly ? { clipboardOnly: true } : {}),
     ...(options.pasteTarget
       ? { pasteTarget: options.pasteTarget }
       : { pasteSequence: '\x16' }),
   };
   const totalChunks = Math.max(1, Math.ceil(options.file.size / FILE_TRANSFER_WIRE_CHUNK_BYTES));
-  const acks = createImageUploadAckRuntime(options.subscribeFileTransferMessages);
+  const acks = createImageUploadAckRuntime(options.subscribeFileTransferMessages, requestId);
+  const preloadedBytes = typeof options.file.arrayBuffer === 'function'
+    ? new Uint8Array(await options.file.arrayBuffer())
+    : null;
 
   try {
     let ws = await options.ensureSessionReadyForPaste(targetSessionId);
@@ -388,19 +480,26 @@ export async function sendImagePasteRuntime(options: {
 
     await sendBoundedFileUploadChunks({
       totalChunks,
-      readChunk: (chunkIndex) => readFileChunkBase64(
-        options.file,
-        chunkIndex * FILE_TRANSFER_WIRE_CHUNK_BYTES,
-        FILE_TRANSFER_WIRE_CHUNK_BYTES,
-      ),
+      readChunk: (chunkIndex) => {
+        const offset = chunkIndex * FILE_TRANSFER_WIRE_CHUNK_BYTES;
+        if (preloadedBytes) {
+          return Promise.resolve(encodeBytesToBase64(preloadedBytes.subarray(offset, offset + FILE_TRANSFER_WIRE_CHUNK_BYTES)));
+        }
+        return readFileChunkBase64(options.file, offset, FILE_TRANSFER_WIRE_CHUNK_BYTES);
+      },
       sendChunk: async (chunkIndex, dataBase64) => {
         ws = await options.ensureSessionReadyForPaste(targetSessionId);
+        let backpressureWaitMs = 0;
+        while (typeof ws.bufferedAmount === 'number' && ws.bufferedAmount > 192 * 1024 && backpressureWaitMs < 400) {
+          await new Promise((resolve) => window.setTimeout(resolve, 20));
+          backpressureWaitMs += 20;
+        }
         options.sendSocketPayload(targetSessionId, ws, JSON.stringify({
           type: 'file-upload-chunk',
           payload: { requestId, chunkIndex, dataBase64 },
         } satisfies ClientMessage));
       },
-      waitForProgress: (minimum) => acks.waitForProgress(minimum, 10_000),
+      waitForProgress: (minimum) => acks.waitForProgress(minimum, 20_000),
       resume: {
         maxAttempts: 8,
         delayMs: 3_000,
@@ -430,6 +529,8 @@ export async function sendImagePasteRuntime(options: {
 export async function sendFileAttachRuntime(options: {
   sessionId: string;
   file: File;
+  pasteTarget?: AttachFileStartPayload['pasteTarget'];
+  sessions?: Session[];
   ensureSessionReadyForPaste: (sessionId: string, timeoutMs?: number) => Promise<BridgeTransportSocket>;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }) {
@@ -437,13 +538,25 @@ export async function sendFileAttachRuntime(options: {
   if (!targetSessionId) {
     throw new Error('No target session for file attach');
   }
+  const targetSession = options.sessions?.find((item) => item.id === targetSessionId) || null;
+  if (await tryDirectHttpRemoteTransfer({
+    session: targetSession,
+    mode: options.pasteTarget?.kind === 'downloads-reveal' ? 'downloads-reveal' : 'attach-file',
+    file: options.file,
+    pasteTarget: options.pasteTarget,
+  })) {
+    return;
+  }
   if (isDagpipeNativeCapable()) {
+    const attachmentUuid = typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : `${Date.now().toString(16).padStart(8, '0').slice(-8)}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
     const attachmentGate = await runDagpipePhase3Attachment({
       execution_id: 'client-file-attach',
       attempt_id: '1',
       inputs: {
         'arc.attachment_delivery_request': {
-          attachmentId: options.file.name || targetSessionId,
+          attachmentId: `att_${attachmentUuid}`,
           targetDeviceId: targetSessionId,
         },
         'arc.attachment_policy': { allowDelivery: true },
@@ -460,6 +573,7 @@ export async function sendFileAttachRuntime(options: {
     name: options.file.name || 'attachment',
     mimeType: options.file.type || 'application/octet-stream',
     byteLength: fileBuffer.byteLength,
+    ...(options.pasteTarget ? { pasteTarget: options.pasteTarget } : {}),
   };
 
   options.sendSocketPayload(targetSessionId, ws, JSON.stringify({

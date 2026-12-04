@@ -1,0 +1,220 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
+import {
+  reduceRemoteWindowRecoveryDecision,
+} from './remote-window-recovery-state';
+
+export interface UseRemoteWindowAutoReconnectOptions {
+  state: RemoteWindowOverlayState;
+  activeSessionId?: string | null;
+  sessionTransportReady?: boolean;
+  appForegroundActive?: boolean;
+  suppressForegroundRestartUntilRef?: { current: number };
+  onRetryTarget: (
+    target: RemoteWindowStreamTargetManifest,
+    targets: RemoteWindowStreamTargetManifest[],
+    options?: { ephemeralSmoothFallback?: boolean },
+  ) => void;
+}
+
+export function useRemoteWindowAutoReconnect({
+  state,
+  activeSessionId,
+  sessionTransportReady = true,
+  appForegroundActive,
+  suppressForegroundRestartUntilRef,
+  onRetryTarget,
+}: UseRemoteWindowAutoReconnectOptions) {
+  const [reconnectAttempt, setReconnectAttempt] = useState(0);
+  const [waitingForNetworkOnline, setWaitingForNetworkOnline] = useState(false);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const prevTransportReadyRef = useRef(sessionTransportReady);
+  const prevForegroundActiveRef = useRef(appForegroundActive !== false);
+  const backgroundedAtRef = useRef<number | null>(null);
+  const pendingForegroundRestartRef = useRef(false);
+
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const handleRetryFailedStream = useCallback((fallbackToSmooth = false) => {
+    if (state.phase !== 'targetLocked' || !activeSessionId?.trim()) {
+      return;
+    }
+    clearReconnectTimer();
+    setWaitingForNetworkOnline(false);
+    onRetryTarget(state.target, state.targets, {
+      ephemeralSmoothFallback: fallbackToSmooth,
+    });
+  }, [activeSessionId, clearReconnectTimer, onRetryTarget, state]);
+
+  const autoReconnectSuppressed = state.phase === 'targetLocked'
+    && state.streamStatus === 'error'
+    && Boolean(
+      state.streamErrorMessage?.includes('已被其他设备')
+      || state.streamErrorMessage?.includes('正在被其他设备')
+      || state.streamErrorMessage?.includes('remote_window_stream_occupied')
+      || state.streamErrorMessage?.includes('remote_window_takeover'),
+    );
+  const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
+
+  useEffect(() => {
+    clearReconnectTimer();
+    if (autoReconnectSuppressed) {
+      setWaitingForNetworkOnline(false);
+      return undefined;
+    }
+    const decision = reduceRemoteWindowRecoveryDecision({
+      type: 'sync',
+      locked: state.phase === 'targetLocked',
+      streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
+      foregroundActive: appForegroundActive !== false,
+      hasSession: Boolean(activeSessionId?.trim()),
+      transportReady: sessionTransportReady,
+      online: typeof navigator === 'undefined' || navigator.onLine !== false,
+      attempt: reconnectAttempt,
+    });
+    if (decision.resetAttempt) {
+      setReconnectAttempt(0);
+    }
+    setWaitingForNetworkOnline(decision.phase === 'awaiting-online');
+    const delayMs = decision.delayMs ?? (decision.phase === 'exhausted' ? 5_000 : null);
+    if (delayMs === null) {
+      return;
+    }
+    reconnectTimerRef.current = window.setTimeout(() => {
+      reconnectTimerRef.current = null;
+      setReconnectAttempt((attempt) => attempt + 1);
+      handleRetryFailedStream(decision.fallbackToSmooth || decision.phase === 'exhausted');
+    }, delayMs);
+    return () => clearReconnectTimer();
+  }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, reconnectAttempt, sessionTransportReady, state]);
+
+  useEffect(() => {
+    const isForeground = appForegroundActive !== false;
+    const wasForeground = prevForegroundActiveRef.current;
+    prevForegroundActiveRef.current = isForeground;
+    if (!isForeground && wasForeground) {
+      backgroundedAtRef.current = Date.now();
+      return;
+    }
+    if (isForeground && !wasForeground) {
+      const awayMs = backgroundedAtRef.current !== null ? Date.now() - backgroundedAtRef.current : 0;
+      backgroundedAtRef.current = null;
+      const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
+      const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
+      // Opening Android's photo/file picker keeps the live WebRTC stream intact;
+      // never tear down and refresh the screen on picker return.
+      if (pickerSuppressed || (healthyStreaming && awayMs < 15_000)) {
+        return;
+      }
+      if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
+        if (sessionTransportReady) {
+          pendingForegroundRestartRef.current = false;
+          setReconnectAttempt(0);
+          handleRetryFailedStream(false);
+        } else {
+          // Wait for sessionTransportReady to flip true, then immediately recreate stream.
+          pendingForegroundRestartRef.current = true;
+        }
+      }
+    }
+  }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state]);
+
+  useEffect(() => {
+    const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
+    prevTransportReadyRef.current = sessionTransportReady;
+    if (!becameReady || autoReconnectSuppressed) return;
+    const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
+    if (pickerSuppressed && state.phase === 'targetLocked' && state.streamStatus === 'streaming') {
+      pendingForegroundRestartRef.current = false;
+      return;
+    }
+    if (
+      state.phase === 'targetLocked'
+      && appForegroundActive !== false
+      && activeSessionId?.trim()
+      && (pendingForegroundRestartRef.current || state.streamStatus === 'streaming')
+    ) {
+      // Transport just recovered from offline/background: recreate WebRTC peer immediately
+      // instead of waiting for stale ICE sockets to time out.
+      pendingForegroundRestartRef.current = false;
+      setWaitingForNetworkOnline(false);
+      setReconnectAttempt(0);
+      handleRetryFailedStream(false);
+      return;
+    }
+    const decision = reduceRemoteWindowRecoveryDecision({
+      type: 'transport-ready',
+      locked: state.phase === 'targetLocked',
+      streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
+      foregroundActive: appForegroundActive !== false,
+      hasSession: Boolean(activeSessionId?.trim()),
+      transportReady: sessionTransportReady,
+    });
+    if (!decision.retryNow) return;
+    setWaitingForNetworkOnline(false);
+    if (decision.resetAttempt) {
+      setReconnectAttempt(0);
+    }
+    handleRetryFailedStream(decision.fallbackToSmooth);
+  }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (autoReconnectSuppressed) {
+        return;
+      }
+      if (
+        state.phase === 'targetLocked'
+        && appForegroundActive !== false
+        && activeSessionId?.trim()
+        && sessionTransportReady
+        && state.streamStatus === 'streaming'
+      ) {
+        setWaitingForNetworkOnline(false);
+        setReconnectAttempt(0);
+        handleRetryFailedStream(false);
+        return;
+      }
+      const decision = reduceRemoteWindowRecoveryDecision({
+        type: 'online',
+        locked: state.phase === 'targetLocked',
+        streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
+        foregroundActive: appForegroundActive !== false,
+        hasSession: Boolean(activeSessionId?.trim()),
+        transportReady: sessionTransportReady,
+      });
+      if (!decision.retryNow) {
+        return;
+      }
+      setWaitingForNetworkOnline(false);
+      if (decision.resetAttempt) {
+        setReconnectAttempt(0);
+      }
+      handleRetryFailedStream(decision.fallbackToSmooth);
+    };
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state]);
+
+  // Keep auto-reconnect silent so no blocking manual reconnect prompt pops up after 10s;
+  // user can always exit via the fixed top-right close button.
+  const silentRetryActive = isErrorOrWaiting;
+
+  const reconnectStatusText = isErrorOrWaiting
+    ? waitingForNetworkOnline
+      ? '网络已断开，等待网络恢复后自动重连...'
+      : `正在自动重连 (${reconnectAttempt + 1})...`
+    : null;
+
+  return {
+    handleRetryFailedStream,
+    reconnectStatusText,
+    silentRetryActive,
+  };
+}

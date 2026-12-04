@@ -12,6 +12,7 @@ import type {
   BridgeClientMessage,
   BridgeServerMessage,
   RemoteWindowStreamCleanupResult,
+  TerminalBackendKind,
   TerminalSessionCollabProjection,
 } from '@zterm/shared/protocol';
 import type {
@@ -229,7 +230,8 @@ export interface Session {
   bridgePort: number;        // 当前连接的 bridge port
   daemonHostId?: string;     // daemon 稳定身份；同一 tmux daemon 不因 transport path 改变
   sessionName: string;       // 当前 attach 的 tmux session
-  terminalBackend?: 'tmux' | 'herdr';
+  terminalBackend?: TerminalBackendKind;
+  expectedSessionIdentity?: string;
   authToken?: string;
   autoCommand?: string;
   title: string;             // 动态标题（来自 tmux / 远端 terminal）
@@ -393,7 +395,7 @@ export interface SessionGroupHistory {
   bridgeHost: string;
   bridgePort: number;
   daemonHostId?: string;
-  terminalBackend?: 'tmux' | 'herdr';
+  terminalBackend?: TerminalBackendKind;
   authToken?: string;
   relayEndpointCandidates?: RelayEndpointCandidate[];
   sessionNames: string[];
@@ -401,6 +403,8 @@ export interface SessionGroupHistory {
   sessionCwdByName?: Record<string, string>;
   /** daemon-owned Collab projection keyed by backend-qualified session name */
   sessionCollabByName?: Record<string, TerminalSessionCollabProjection>;
+  /** daemon-owned opaque stable identity keyed by backend-qualified session name */
+  sessionIdentityByName?: Record<string, string>;
   /**
    * When true, the current authoritative catalog carried no Collab roles and
    * any previously stored `sessionCollabByName` must be cleared. An omitted
@@ -420,7 +424,8 @@ export interface PersistedOpenTab {
   bridgePort: number;
   daemonHostId?: string;
   sessionName: string;
-  terminalBackend?: 'tmux' | 'herdr';
+  terminalBackend?: TerminalBackendKind;
+  expectedSessionIdentity?: string;
   authToken?: string;
   autoCommand?: string;
   customName?: string;

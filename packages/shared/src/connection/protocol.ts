@@ -75,6 +75,7 @@ export interface FileDownloadRequestPayload {
   remotePath: string;
   fileName: string;
   totalBytes: number;
+  startChunkIndex?: number;
 }
 
 export interface FileUploadStartPayload {
@@ -83,6 +84,8 @@ export interface FileUploadStartPayload {
   fileName: string;
   fileSize: number;
   chunkCount: number;
+  resume?: boolean;
+  revealInFileManager?: boolean;
   pasteImage?: PasteImageUploadMetadata;
 }
 
@@ -416,6 +419,9 @@ export interface RemoteWindowVideoProfile {
   interactionActive: boolean;
   overviewMaxBitrateBps: number;
   overviewMaxFrameRateFps: number;
+  preferredCodec?: 'auto' | 'h264' | 'hevc' | 'vp9' | 'vp8' | 'av1';
+  keyframeIntervalSec?: number;
+  cursorMode?: 'both' | 'local-only' | 'remote-only';
 }
 
 export interface RemoteWindowStreamGroupBudget {
@@ -451,11 +457,14 @@ export interface RemoteWindowStreamStartRequestPayload {
 export interface RemoteWindowStreamStartRequestV2Payload {
   requestId: string;
   streamId: string;
+  clientInstanceId?: string;
+  takeover?: boolean;
   purpose?: RemoteWindowStreamPurpose;
   mediaPlan: RemoteWindowStreamMediaPlan;
   mediaPlanVersion: 2;
   target: RemoteWindowStreamTargetManifest;
   iceServers?: Array<Record<string, unknown>>;
+  iceTransportPolicy?: 'all' | 'relay';
   videoProfile: RemoteWindowVideoProfile;
 }
 
@@ -750,6 +759,7 @@ export interface RemoteWindowStreamQualityRequestPayload {
   purpose?: RemoteWindowStreamPurpose;
   targetId: string;
   videoProfile: RemoteWindowVideoProfile;
+  audioEnabled?: boolean;
 }
 
 export interface RemoteWindowStreamQualityResultPayload {
@@ -814,6 +824,10 @@ export interface RemoteWindowInputEventPayload {
         y: number;
         normalizedX: number;
         normalizedY: number;
+        shiftKey?: boolean;
+        altKey?: boolean;
+        ctrlKey?: boolean;
+        metaKey?: boolean;
       }
     | {
         kind: 'click';
@@ -862,6 +876,8 @@ export interface RemoteWindowInputEventPayload {
       }
     | {
         kind: 'window-resize';
+        x?: number;
+        y?: number;
         width: number;
         height: number;
       }
@@ -990,11 +1006,13 @@ export interface PasteImageStartPayload {
   name: string;
   mimeType: string;
   byteLength: number;
+  clipboardOnly?: boolean;
   pasteSequence?: string;
   pasteTarget?: {
     kind: 'remote-window';
     streamId: string;
     targetId: string;
+    pasteShortcut?: 'cmd+v' | 'ctrl+v';
   };
 }
 
@@ -1002,11 +1020,13 @@ export interface PasteImagePayload {
   name: string;
   mimeType: string;
   dataBase64: string;
+  clipboardOnly?: boolean;
   pasteSequence?: string;
   pasteTarget?: {
     kind: 'remote-window';
     streamId: string;
     targetId: string;
+    pasteShortcut?: 'cmd+v' | 'ctrl+v';
   };
 }
 
@@ -1014,11 +1034,21 @@ export interface AttachFileStartPayload {
   name: string;
   mimeType: string;
   byteLength: number;
+  pasteTarget?:
+    | {
+        kind: 'remote-window';
+        streamId: string;
+        targetId: string;
+      }
+    | {
+        kind: 'downloads-reveal';
+      };
 }
 
 export interface PasteImageUploadMetadata {
   name: string;
   mimeType: string;
+  clipboardOnly?: boolean;
   pasteSequence?: string;
   pasteTarget?: {
     kind: 'remote-window';
@@ -1114,6 +1144,13 @@ export type BridgeClientMessage =
   | { type: 'attachment-history-query'; payload: { deviceId: string } }
   | { type: 'attachment-asset-request'; payload: AttachmentAssetRequestPayload }
   | { type: 'attachment-receipt'; payload: AttachmentReceiptPayload }
+  | { type: 'virtual-mic-start'; payload: VirtualMicStartPayload }
+  | { type: 'virtual-mic-stop' }
+  | { type: 'virtual-mic-audio'; payload: VirtualMicAudioPayload }
+  | { type: 'virtual-mic-ptt-down'; payload: { pttKey: VirtualMicPttKey } }
+  | { type: 'virtual-mic-ptt-up' }
+  | { type: 'remote-clipboard-set'; payload: { text?: string; imagePngBase64?: string } }
+  | { type: 'remote-clipboard-get'; payload: { requestId: string; lastSignature?: string } }
   | { type: 'ping' }
   | { type: 'close' };
 
@@ -1203,7 +1240,9 @@ export type BridgeServerControlMessage =
   | { type: 'pong' }
   | { type: 'pending-attachments'; payload: PendingAttachmentsPayload }
   | { type: 'attachment-history'; payload: AttachmentHistoryPayload }
-  | { type: 'attachment-asset-data'; payload: AttachmentAssetDataPayload };
+  | { type: 'attachment-asset-data'; payload: AttachmentAssetDataPayload }
+  | { type: 'virtual-mic-state'; payload: VirtualMicStatePayload }
+  | { type: 'remote-clipboard-data'; payload: { requestId?: string; signature: string; text?: string; imagePngBase64?: string; unchanged?: boolean } };
 
 export type BridgeServerMessage = BridgeBufferMessage | BridgeServerControlMessage;
 
@@ -1278,6 +1317,47 @@ export type TerminalMuxErrorCode =
   | 'mux_duplicate_channel'
   | 'mux_channel_closed';
 
+export interface TerminalVirtualMicCapabilities {
+  supported: boolean;
+  backend: 'blackhole' | 'coreaudio' | 'wasapi' | 'none';
+  deviceName?: string;
+  sampleRate: number;
+  channels: 1;
+}
+
+export type VirtualMicPttKey =
+  | 'fn'
+  | 'right-ctrl'
+  | 'right-option'
+  | 'right-command'
+  | 'left-ctrl'
+  | 'left-option'
+  | 'f5'
+  | 'space';
+
+export interface VirtualMicStartPayload {
+  codec: 'pcm_s16le';
+  sampleRate: number;
+  channels: 1;
+  pttKey?: VirtualMicPttKey;
+}
+
+export interface VirtualMicAudioPayload {
+  seq: number;
+  dataBase64: string;
+}
+
+export interface VirtualMicStatePayload {
+  active: boolean;
+  ownerSelf: boolean;
+  backend?: 'blackhole' | 'coreaudio' | 'wasapi' | 'none';
+  deviceName?: string;
+  sampleRate?: number;
+  pttActive?: boolean;
+  pttKey?: VirtualMicPttKey;
+  error?: string;
+}
+
 export interface TerminalMuxCapabilities {
   version: typeof TERMINAL_MUX_PROTOCOL_VERSION;
   channelEnvelope: true;
@@ -1292,6 +1372,7 @@ export interface TerminalMuxCapabilities {
     version: 1;
     idleTimeoutMs: number;
   };
+  virtualMic?: TerminalVirtualMicCapabilities;
 }
 
 export interface PendingAttachmentsPayload {
@@ -1341,7 +1422,14 @@ export type TerminalMuxTargetClientMessageType =
   | 'attachment-history-query'
   | 'attachment-asset-request'
   | 'attachment-receipt'
-  | 'terminal-snapshot-request';
+  | 'terminal-snapshot-request'
+  | 'virtual-mic-start'
+  | 'virtual-mic-stop'
+  | 'virtual-mic-audio'
+  | 'virtual-mic-ptt-down'
+  | 'virtual-mic-ptt-up'
+  | 'remote-clipboard-set'
+  | 'remote-clipboard-get';
 
 export type TerminalBackendKind = 'tmux' | 'herdr' | 'rex';
 export type TerminalSessionBackendKind = TerminalBackendKind;
@@ -1404,7 +1492,9 @@ export type TerminalMuxTargetServerMessageType =
   | 'pending-attachments'
   | 'attachment-history'
   | 'attachment-asset-data'
-  | 'terminal-snapshot-result';
+  | 'terminal-snapshot-result'
+  | 'virtual-mic-state'
+  | 'remote-clipboard-data';
 
 export type TerminalMuxTargetServerMessage = Extract<
   BridgeServerMessage,
@@ -1446,6 +1536,13 @@ export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES: readonly TerminalMuxTarge
   'attachment-asset-request',
   'attachment-receipt',
   'terminal-snapshot-request',
+  'virtual-mic-start',
+  'virtual-mic-stop',
+  'virtual-mic-audio',
+  'virtual-mic-ptt-down',
+  'virtual-mic-ptt-up',
+  'remote-clipboard-set',
+  'remote-clipboard-get',
 ] as const;
 
 export const TERMINAL_MUX_LEGACY_CLIENT_MESSAGE_TYPES: readonly TerminalMuxLegacyClientMessageType[] = [
@@ -1974,4 +2071,52 @@ export function validateTerminalMuxChannelEnvelope(
     };
   }
   return { ok: true, channelId };
+}
+
+export function resolveSessionDisplayBackend(input: {
+  terminalBackend?: TerminalBackendKind | null;
+  expectedSessionIdentity?: string | null;
+  sessionName?: string | null;
+}): TerminalBackendKind {
+  if (input.terminalBackend === 'rex' || input.terminalBackend === 'herdr') {
+    return input.terminalBackend;
+  }
+  const stableId = input.expectedSessionIdentity?.trim() || '';
+  if (stableId.startsWith('rex:v1:')) return 'rex';
+  if (stableId.startsWith('herdr:v1:')) return 'herdr';
+  const name = input.sessionName?.trim() || '';
+  if (name.startsWith('rex-') && /-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(name)) {
+    return 'rex';
+  }
+  return input.terminalBackend || 'tmux';
+}
+
+export function formatSessionDisplayTitle(input: {
+  sessionName: string;
+  customName?: string | null;
+  title?: string | null;
+  terminalBackend?: TerminalBackendKind | null;
+  expectedSessionIdentity?: string | null;
+  collab?: { displayName?: string | null } | null;
+}): string {
+  const custom = input.customName?.trim();
+  if (custom) return custom;
+  const rawName = input.sessionName.trim();
+  const backend = resolveSessionDisplayBackend(input);
+  if (backend !== 'rex') {
+    return input.title?.trim() || rawName;
+  }
+  const collabName = input.collab?.displayName?.trim();
+  const blockMatch = rawName.match(/^rex-(.+)-([0-9a-f]{8})(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i);
+  const shortId = blockMatch?.[2]?.slice(0, 4) || '';
+  if (collabName) {
+    return shortId ? `${collabName} · ${shortId}` : collabName;
+  }
+  const body = (blockMatch ? blockMatch[1] : rawName.replace(/^rex-/u, ''))
+    .replace(/-Window-[0-9a-f]{8}(?=-|$)/iu, '')
+    .replace(/-Terminal(?=-|$)/iu, '')
+    .replace(/-shell$/iu, '')
+    .trim();
+  const cleanBody = body || rawName;
+  return shortId ? `${cleanBody} (${shortId})` : cleanBody;
 }

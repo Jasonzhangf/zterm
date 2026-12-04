@@ -460,7 +460,7 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
     );
 
     fireEvent.contextMenu(container.querySelector('[data-tab-id]')!, { clientX: 100, clientY: 200 });
-    fireEvent.click(container.querySelector('[data-testid="mac-pane-context-menu"] button')!);
+    fireEvent.click(container.querySelector('[data-testid="mac-pane-change-session"]')!);
 
     expect(nextWorkbench.workspace.activePaneId).toBe(pane.id);
     expect(nextWorkbench.launcherOpen).toBe(true);
@@ -499,5 +499,70 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
 
     expect(nextWorkbench.workspace.panes.find((pane) => pane.id === firstPane.id)?.tabs.map((tab) => tab.title)).toEqual(['a']);
     expect(nextWorkbench.workspace.panes.find((pane) => pane.id === secondPane.id)?.tabs.map((tab) => tab.title)).toContain('b');
+  });
+
+  it('supports full-panel and drag-rectangle region screenshot actions with clipboard-first and optional Downloads/ZTerm save', async () => {
+    const captureRect = vi.fn().mockResolvedValue({ ok: true, pngBase64: 'ZmFrZQ==', width: 200, height: 120 });
+    const saveToDownloads = vi.fn().mockResolvedValue({ ok: true, filePath: '/Users/test/Downloads/ZTerm/zterm-panel-1.png' });
+    const origZtermMac = (window as unknown as { ztermMac?: unknown }).ztermMac;
+    const origRaf = window.requestAnimationFrame;
+    (window as unknown as { ztermMac?: unknown }).ztermMac = { panelScreenshot: { captureRect, saveToDownloads } };
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      cb(0);
+      return 1;
+    }) as typeof window.requestAnimationFrame;
+
+    try {
+      let workbench: MacWorkbenchState = createInitialWorkbenchState();
+      workbench = openConnectionInWorkbench(workbench, makeTarget('dev'));
+      const pane = workbench.workspace.panes[0]!;
+      const { container } = render(
+        <MacPaneWorkbench
+          workbench={workbench}
+          setWorkbench={vi.fn()}
+          hosts={[]}
+          platform="desktop"
+          splitVisible={false}
+          runtimeRegistry={makeRuntimeRegistryStub()}
+          bridgeSettings={makeBridgeSettings()}
+        />,
+      );
+
+      const surface = container.querySelector('.mac-terminal-surface') as HTMLElement;
+      surface.getBoundingClientRect = () => ({ left: 10, top: 20, right: 410, bottom: 320, width: 400, height: 300, x: 10, y: 20, toJSON: () => ({}) });
+
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-trigger-${pane.id}"]`)!);
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-full-${pane.id}"]`)!);
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-cancel-${pane.id}"]`)!);
+      expect(captureRect).not.toHaveBeenCalled();
+
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-trigger-${pane.id}"]`)!);
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-full-${pane.id}"]`)!);
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-confirm-${pane.id}"]`)!);
+      await vi.waitFor(() => {
+        expect(captureRect).toHaveBeenCalledWith({ x: 10, y: 20, width: 400, height: 300 });
+        expect(container.querySelector(`[data-testid="mac-pane-shot-save-prompt-${pane.id}"]`)).toBeTruthy();
+      });
+      expect(saveToDownloads).not.toHaveBeenCalled();
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-save-${pane.id}"]`)!);
+      await vi.waitFor(() => {
+        expect(saveToDownloads).toHaveBeenCalledWith('ZmFrZQ==');
+      });
+
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-trigger-${pane.id}"]`)!);
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-region-${pane.id}"]`)!);
+      const overlay = container.querySelector(`[data-testid="mac-pane-shot-overlay-${pane.id}"]`)!;
+      fireEvent.mouseDown(overlay, { clientX: 50, clientY: 70 });
+      fireEvent.mouseMove(overlay, { clientX: 250, clientY: 190 });
+      fireEvent.mouseUp(overlay);
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-confirm-${pane.id}"]`)!);
+
+      await vi.waitFor(() => {
+        expect(captureRect).toHaveBeenCalledWith({ x: 50, y: 70, width: 200, height: 120 });
+      });
+    } finally {
+      (window as unknown as { ztermMac?: unknown }).ztermMac = origZtermMac;
+      window.requestAnimationFrame = origRaf;
+    }
   });
 });

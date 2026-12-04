@@ -102,6 +102,12 @@ export function useRemoteWindowCatalog({
     setState((current) => applyRemoteWindowTargetCatalogSnapshot(current, payload));
   }, [setState]);
 
+  const refreshActiveCatalog = useCallback(async (sessionId: string) => {
+    const payload = await requestFreshTargets(sessionId);
+    applyActivePayload(payload);
+    return payload;
+  }, [applyActivePayload, requestFreshTargets]);
+
   const openPicker = useCallback(() => {
     clearWatchdog();
     onOpenPicker();
@@ -148,27 +154,35 @@ export function useRemoteWindowCatalog({
       ));
     }, REMOTE_WINDOW_CATALOG_UI_TIMEOUT_MS);
 
-    const requestPromise = requestFreshTargets(targetSessionId);
-    void requestPromise.then((payload) => {
-      clearWatchdog(started.requestEpoch);
-      setCatalogRefreshing(false);
-      setState((current) => applyRemoteWindowTargetCatalog(
-        current,
-        started.requestEpoch,
-        payload,
-      ));
-    }).catch((error) => {
-      console.log(`[remote-window-picker] catalog request failed: ${error instanceof Error ? error.message : String(error)}`);
-      clearWatchdog(started.requestEpoch);
-      setCatalogRefreshing(false);
-      setState((current) => (
-        canProjectCachedCatalog
-        && current.phase === 'pickerOpen'
-        && current.requestEpoch === started.requestEpoch
-          ? { ...current, errorMessage: error instanceof Error ? error.message : String(error) }
-          : failRemoteWindowTargetCatalog(current, started.requestEpoch, error)
-      ));
-    });
+    const runAttempt = (attempt: number) => {
+      const requestPromise = requestFreshTargets(targetSessionId);
+      void requestPromise.then((payload) => {
+        clearWatchdog(started.requestEpoch);
+        setCatalogRefreshing(false);
+        setState((current) => applyRemoteWindowTargetCatalog(
+          current,
+          started.requestEpoch,
+          payload,
+        ));
+      }).catch((error) => {
+        if (attempt === 0 && !canProjectCachedCatalog) {
+          console.log(`[remote-window-picker] catalog request attempt 1 failed, retrying: ${error instanceof Error ? error.message : String(error)}`);
+          window.setTimeout(() => runAttempt(1), 600);
+          return;
+        }
+        console.log(`[remote-window-picker] catalog request failed: ${error instanceof Error ? error.message : String(error)}`);
+        clearWatchdog(started.requestEpoch);
+        setCatalogRefreshing(false);
+        setState((current) => (
+          canProjectCachedCatalog
+          && current.phase === 'pickerOpen'
+          && current.requestEpoch === started.requestEpoch
+            ? { ...current, errorMessage: error instanceof Error ? error.message : String(error) }
+            : failRemoteWindowTargetCatalog(current, started.requestEpoch, error)
+        ));
+      });
+    };
+    runAttempt(0);
   }, [activeSessionId, clearWatchdog, onOpenPicker, rememberPayload, requestFreshTargets, requestTargets, setState, state]);
 
   const resetCatalog = useCallback(() => {
@@ -236,6 +250,7 @@ export function useRemoteWindowCatalog({
     catalogRefreshing,
     openPicker,
     requestFreshTargets,
+    refreshActiveCatalog,
     rememberTarget,
     resetCatalog,
   };

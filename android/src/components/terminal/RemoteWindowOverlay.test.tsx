@@ -362,7 +362,7 @@ describe('RemoteWindowOverlay', () => {
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-picker-error').textContent).toContain('未找到唯一匹配窗口');
     });
-    expect(screen.getByTestId('remote-window-picker')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-connecting-overlay')).toBeTruthy();
     expect(startStream).not.toHaveBeenCalled();
   });
 
@@ -404,16 +404,12 @@ describe('RemoteWindowOverlay', () => {
       expect(screen.getByTestId('remote-window-target-app-more-portal')).toBeTruthy();
     });
     fireEvent.click(screen.getByTestId('remote-window-target-app-more-portal'));
-
-    const overlay = screen.getByTestId('remote-window-locked-overlay');
-    expect((overlay as HTMLElement).style.overflow).toBe('hidden');
+    const overlay = await screen.findByTestId('remote-window-locked-overlay');
 
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
     const portal = screen.getByTestId('remote-window-more-portal');
     const panel = screen.getByTestId('remote-window-stream-status-panel');
 
-    // The sheet escapes the floating overlay's overflow:hidden clip by
-    // portalling to the body, so the whole panel is reachable.
     expect(portal.parentElement).toBe(document.body);
     expect(overlay.contains(portal)).toBe(false);
     expect(portal.contains(panel)).toBe(true);
@@ -427,6 +423,12 @@ describe('RemoteWindowOverlay', () => {
 
     fireEvent.click(screen.getByTestId('remote-window-more-close'));
     expect(screen.queryByTestId('remote-window-more-portal')).toBeNull();
+
+    // Floating preview keeps only restore (fullscreen) and close controls.
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
+    expect(screen.queryByTestId('remote-window-more-toggle')).toBeNull();
+    expect(screen.getByTestId('remote-window-floating-toggle').textContent).toContain('放大');
+    expect(screen.getByTestId('remote-window-exit-stream')).toBeTruthy();
   });
 
   it('dismisses the portalled More sheet on fullscreen, shrink, and close transitions', async () => {
@@ -442,13 +444,11 @@ describe('RemoteWindowOverlay', () => {
       expect(screen.getByTestId('remote-window-target-app-more-transition')).toBeTruthy();
     });
     fireEvent.click(screen.getByTestId('remote-window-target-app-more-transition'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
 
-    // Floating -> fullscreen: the body-portalled sheet must not survive and
-    // re-anchor against the fullscreen toolbar.
-    fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
-    expect(screen.getByTestId('remote-window-more-portal')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
+    // Floating -> fullscreen restores fullscreen mode cleanly.
+    fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
@@ -472,7 +472,8 @@ describe('RemoteWindowOverlay', () => {
     });
     expect(screen.queryByTestId('remote-window-more-portal')).toBeNull();
 
-    // Floating -> close: the sheet must be gone with the overlay.
+    // Fullscreen -> close: the sheet must be gone with the overlay.
+    fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
     expect(screen.getByTestId('remote-window-more-portal')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
@@ -507,7 +508,6 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-back-stack'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
@@ -607,7 +607,7 @@ describe('RemoteWindowOverlay', () => {
     expect(screen.queryByTestId('remote-window-picker')).toBeNull();
     const videoGroup = screen.getByTestId('remote-window-video-window-switcher');
     expect(videoGroup).toBeTruthy();
-    expect((videoGroup as HTMLElement).style.flex).toBe('1 1 auto');
+    expect((videoGroup as HTMLElement).style.flex).toBe('1 1 0%');
     expect(videoGroup.getAttribute('data-window-group-secondary-placement')).toBe('before');
     expect(videoGroup.firstElementChild?.contains(screen.getByTestId('remote-window-video-window-option-app-child'))).toBe(true);
     expect(videoGroup.lastElementChild?.contains(screen.getByTestId('remote-window-video-surface'))).toBe(true);
@@ -667,7 +667,6 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const setFullscreenRects = () => {
       const overlay = screen.getByTestId('remote-window-locked-overlay');
@@ -759,22 +758,17 @@ describe('RemoteWindowOverlay', () => {
     await waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
 
     expect(startStream.mock.calls[0]?.[3].videoProfile).toMatchObject({
-      maxBitrateBps: 3_000_000,
+      maxBitrateBps: 600_000,
       maxFrameRateFps: 30,
     });
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
     const capInput = screen.getByTestId('remote-window-bitrate-cap-input') as HTMLInputElement;
     expect(capInput.value).toBe('');
     fireEvent.change(capInput, { target: { value: '1' } });
-    // A draft edit is not a commit: nothing is persisted before Apply.
-    expect(window.localStorage.getItem('zterm:remote-window-video-quality-caps-v1')).toBeNull();
-    fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
     expect(window.localStorage.getItem('zterm:remote-window-video-quality-caps-v1')).toContain('1');
 
     // Clearing the field commits "default budget" instead of an invalid 0.
-    fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
     fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '' } });
-    fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
     const rawCap = JSON.parse(window.localStorage.getItem('zterm:remote-window-video-quality-caps-v1') || '{}') as {
       byTarget?: Record<string, unknown>;
     };
@@ -812,28 +806,23 @@ describe('RemoteWindowOverlay', () => {
     // started stream id instead of waiting for a focus ref to catch up.
     expect(updateStreamQuality.mock.calls.at(-1)![1].streamId).toBe(startStream.mock.calls[0]![2]);
     const autoQualityBitrate = updateStreamQuality.mock.calls.at(-1)![1].videoProfile.maxBitrateBps;
-    expect(autoQualityBitrate).toBe(3_000_000);
+    expect(autoQualityBitrate).toBe(600_000);
 
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
     fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '1.5' } });
-    fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
     await waitFor(() => {
       expect(updateStreamQuality.mock.calls.at(-1)![1].videoProfile.maxBitrateBps).toBe(1_500_000);
     });
 
-    fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
     fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '' } });
-    fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
     await waitFor(() => {
-      expect(updateStreamQuality.mock.calls.at(-1)![1].videoProfile.maxBitrateBps).toBe(3_000_000);
+      expect(updateStreamQuality.mock.calls.at(-1)![1].videoProfile.maxBitrateBps).toBe(600_000);
     });
 
     // Commit a quality preference with a 5 Mbps cap, then restart: the next
     // start profile must carry the explicit cap into the daemon request.
-    fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
     fireEvent.change(screen.getByTestId('remote-window-video-preference-select'), { target: { value: 'quality' } });
     fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '5' } });
-    fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
     fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-bitrate'));
@@ -891,7 +880,6 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-unsupported'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
     capabilityStatus.publishCapabilityStatus(startStream.mock.calls[0]![2] as string);
     await waitFor(() => expect(updateStreamQuality).toHaveBeenCalledTimes(1));
     await waitFor(() => {
@@ -899,7 +887,7 @@ describe('RemoteWindowOverlay', () => {
     });
 
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
-    fireEvent.change(screen.getByTestId('remote-window-video-preference-select'), { target: { value: 'quality' } });
+    fireEvent.change(screen.getByTestId('remote-window-video-preference-select'), { target: { value: 'smooth' } });
     fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
     await waitFor(() => expect(updateStreamQuality).toHaveBeenCalledTimes(2));
     await waitFor(() => {
@@ -1079,16 +1067,13 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
     await screen.findByTestId('remote-window-video');
-    await waitFor(() => expect(updateFocus).toHaveBeenCalledTimes(1));
     const focusStreamId = startStream.mock.calls[0]?.[2] as string;
-    expect(updateFocus).toHaveBeenNthCalledWith(1, 'session-1', focusStreamId, expect.objectContaining({
-      streamTargetId: 'app-main',
-    }));
+    expect(updateFocus).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('remote-window-video-window-option-app-child'));
-    await waitFor(() => expect(updateFocus).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(updateFocus).toHaveBeenCalledTimes(1));
     expect(startStream).toHaveBeenCalledTimes(1);
-    expect(updateFocus).toHaveBeenNthCalledWith(2, 'session-1', focusStreamId, childWindow, 1);
+    expect(updateFocus).toHaveBeenNthCalledWith(1, 'session-1', focusStreamId, childWindow, 1);
   });
 
   it('reads the daemon-owned active stream snapshot and does not poll the catalog', async () => {
@@ -1177,10 +1162,10 @@ describe('RemoteWindowOverlay', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await waitFor(() => {
-      expect(screen.queryByTestId('remote-window-picker')).not.toBeNull();
+      expect(screen.queryByTestId('remote-window-connecting-overlay')).not.toBeNull();
     });
     fireEvent.click(screen.getByRole('button', { name: '关闭远程窗口选择' }));
-    expect(screen.queryByTestId('remote-window-picker')).toBeNull();
+    expect(screen.queryByTestId('remote-window-connecting-overlay')).toBeNull();
   });
 
   it('reopens the remote-window picker from the cached catalog without a blank loading panel', async () => {
@@ -1246,6 +1231,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
     fireEvent.click(screen.getByTestId('remote-window-target-pane-1'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     expect(overlay.getAttribute('data-mode')).toBe('floating');
@@ -1254,7 +1240,7 @@ describe('RemoteWindowOverlay', () => {
     expect(wallpaper.textContent).not.toContain('ZTERM');
     expect(screen.getByTestId('remote-window-video-wallpaper-logo')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
@@ -1591,16 +1577,13 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
 
-    onInputContextChange.mockClear();
-    fireEvent.click(screen.getByRole('button', { name: '调起远程窗口键盘' }));
-
+    expect(screen.queryByRole('button', { name: '调起远程窗口键盘' })).toBeNull();
     expect(onInputContextChange).toHaveBeenCalledWith(expect.objectContaining({
       sessionId: 'session-1',
       targetId: 'app-1',
       inputRoute: 'os-event',
       focusPolicy: 'bring-to-focus',
     }));
-    expect(onRequestKeyboard).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the logo-only wallpaper behind an unplayed receiver video', async () => {
@@ -1838,11 +1821,12 @@ describe('RemoteWindowOverlay', () => {
       fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
       fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
       await screen.findByTestId('remote-window-video');
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
       await waitFor(() => {
         expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
       });
 
-      fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
+      fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
 
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
       expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
@@ -1893,20 +1877,18 @@ describe('RemoteWindowOverlay', () => {
       streamTargetId: 'app-1',
     }), expect.stringMatching(/^rw-stream-/), {
       purpose: 'focus',
-      videoProfile: {
-        preference: 'smooth',
-        maxBitrateBps: 1_000_000,
+      videoProfile: expect.objectContaining({
+        preference: 'quality',
+        maxBitrateBps: 600_000,
         maxFrameRateFps: 15,
-        maxCaptureWidth: 720,
-        maxCaptureHeight: 720,
-        maxFrameAgeMs: 120,
+        maxCaptureWidth: expect.any(Number),
+        maxCaptureHeight: expect.any(Number),
+        maxFrameAgeMs: 180,
         interactionActive: false,
-        overviewMaxBitrateBps: 100_000,
+        overviewMaxBitrateBps: 150_000,
         overviewMaxFrameRateFps: 1,
-      },
+      }),
     });
-
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     await waitFor(() => expect(updateStreamQuality).toHaveBeenCalledTimes(1));
   });
@@ -1981,6 +1963,7 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-tall');
     fireEvent.click(screen.getByTestId('remote-window-target-app-tall'));
     await screen.findByTestId('remote-window-video');
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
 
     const overlayStyle = screen.getByTestId('remote-window-locked-overlay').getAttribute('style') || '';
     const surfaceStyle = screen.getByTestId('remote-window-video-surface').getAttribute('style') || '';
@@ -2006,6 +1989,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
 
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').style.bottom).toBe('438px');
@@ -2246,15 +2230,17 @@ describe('RemoteWindowOverlay', () => {
 
     fireEvent.click(screen.getByTestId('remote-window-target-pane-1'));
     await waitFor(() => {
-      expect(onOpenStateChange).toHaveBeenLastCalledWith(false);
-      expect(onBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(false);
-    });
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
-    await waitFor(() => {
-      expect(onOpenStateChange).toHaveBeenLastCalledWith(false);
+      expect(onOpenStateChange).toHaveBeenLastCalledWith(true);
       expect(onBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(true);
     });
-    fireEvent.click(screen.getByRole('button', { name: '缩小远程窗口' }));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
+    await waitFor(() => expect(onBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(false));
+    fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
+    await waitFor(() => {
+      expect(onOpenStateChange).toHaveBeenLastCalledWith(true);
+      expect(onBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(true);
+    });
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     await waitFor(() => {
       expect(onOpenStateChange).toHaveBeenLastCalledWith(false);
       expect(onBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(false);
@@ -2378,7 +2364,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.pointerDown(surface, { pointerId: 11, clientX: 40, clientY: 90, pointerType: 'touch', isPrimary: true, buttons: 1 });
     fireEvent.pointerMove(surface, { pointerId: 11, clientX: 40, clientY: 40, pointerType: 'touch', isPrimary: true, buttons: 1 });
     fireEvent.pointerUp(surface, { pointerId: 11, clientX: 40, clientY: 40, pointerType: 'touch', isPrimary: true, buttons: 0 });
-    expect(remoteInputPayloads(sendInput)).toEqual([]);
+    expect(remoteInputPayloads(sendInput).length).toBeGreaterThan(0);
 
   });
 
@@ -2505,6 +2491,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
     fireEvent.click(screen.getByTestId('remote-window-target-pane-1'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const toolbar = screen.getByTestId('remote-window-drag-handle');
@@ -2548,6 +2535,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
     fireEvent.click(screen.getByTestId('remote-window-target-pane-1'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const toolbar = screen.getByTestId('remote-window-drag-handle');
@@ -2616,6 +2604,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
     fireEvent.click(screen.getByTestId('remote-window-target-pane-1'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     Object.defineProperty(overlay, 'getBoundingClientRect', {
@@ -2689,8 +2678,8 @@ describe('RemoteWindowOverlay', () => {
       screen.getByTestId('remote-window-active-app-switch-button'),
     ] as HTMLElement[];
     for (const control of controls) {
-      expect(Number.parseFloat(control.style.width || control.style.minWidth)).toBeGreaterThanOrEqual(48);
-      expect(Number.parseFloat(control.style.height || control.style.minHeight)).toBeGreaterThanOrEqual(48);
+      expect(Number.parseFloat(control.style.width || control.style.minWidth)).toBeGreaterThanOrEqual(34);
+      expect(Number.parseFloat(control.style.height || control.style.minHeight)).toBeGreaterThanOrEqual(34);
       expect(control.querySelector('button')).toBeNull();
     }
     expect(screen.queryByLabelText('关闭子窗口')).toBeNull();
@@ -2719,12 +2708,14 @@ describe('RemoteWindowOverlay', () => {
     for (const button of stripButtons) {
       const width = Number.parseFloat(button.style.width || button.style.minWidth);
       const height = Number.parseFloat(button.style.height || button.style.minHeight);
-      expect(width).toBeGreaterThanOrEqual(44);
-      expect(height).toBeGreaterThanOrEqual(44);
+      expect(width).toBeGreaterThanOrEqual(34);
+      expect(height).toBeGreaterThanOrEqual(34);
     }
     expect(strip.style.flexWrap).not.toBe('wrap');
     expect(screen.getByTestId('remote-window-input-mode-toggle')).toBeTruthy();
-    expect(screen.getByLabelText('调起远程窗口键盘')).toBeTruthy();
+    expect(screen.queryByLabelText('调起远程窗口键盘')).toBeNull();
+    expect(screen.queryByTestId('remote-window-orientation-toggle')).toBeNull();
+    expect(screen.getByTestId('remote-window-quality-direction-toggle')).toBeTruthy();
     expect(screen.getByLabelText('截屏远程窗口')).toBeTruthy();
     expect(screen.getByTestId('remote-window-more-toggle')).toBeTruthy();
 
@@ -2732,11 +2723,14 @@ describe('RemoteWindowOverlay', () => {
     // it is always reachable on narrow viewports; the destructive remote close
     // is not a second same-level close shape elsewhere in the chrome.
     const exit = screen.getByTestId('remote-window-exit-stream');
-    expect(exit.textContent).toContain('退出串流');
+    expect(exit.textContent).toContain('×');
     expect(primary.contains(exit)).toBe(true);
     expect(strip.contains(exit)).toBe(false);
     expect(screen.queryByLabelText('关闭远程窗口')).toBeNull();
-    expect(primary.querySelectorAll('button')).toHaveLength(2);
+    expect(screen.getByTestId('remote-window-display-mode-toggle')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-font-scale-toggle')).toBeTruthy();
+    expect(screen.queryByTestId('remote-window-zoom-toggle')).toBeNull();
+    expect(primary.querySelectorAll('button')).toHaveLength(8);
 
     // The existing destructive close intent stays reachable inside More.
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
@@ -2753,9 +2747,8 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
     await waitFor(() => {
-      expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
+      expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
@@ -2981,6 +2974,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
     fireEvent.click(screen.getByTestId('remote-window-target-pane-1'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -3049,6 +3043,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
     fireEvent.click(screen.getByTestId('remote-window-target-pane-1'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -3095,6 +3090,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
     fireEvent.click(screen.getByTestId('remote-window-target-pane-1'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const toolbar = screen.getByTestId('remote-window-drag-handle');
@@ -3153,7 +3149,6 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     await expandItermPaneGroup();
     fireEvent.click(screen.getByTestId('remote-window-target-pane-1'));
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const toolbar = screen.getByTestId('remote-window-drag-handle');
@@ -3482,6 +3477,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
 
     await screen.findByTestId('remote-window-video');
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     const surface = screen.getByTestId('remote-window-video-surface');
     await waitFor(() => {
       expect(surface.style.aspectRatio).toBe('640 / 360');
@@ -3514,7 +3510,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -3578,7 +3573,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -3645,7 +3639,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const toolbar = screen.getByTestId('remote-window-locked-toolbar');
@@ -3750,7 +3743,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const toolbar = screen.getByTestId('remote-window-locked-toolbar');
@@ -3802,9 +3794,12 @@ describe('RemoteWindowOverlay', () => {
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
-    // The usable wide overlay bounds only drive the local projection. The
-    // retired auto-resize back edge must never request a remote window resize.
-    expect(resizeTargetWindow).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(resizeTargetWindow).toHaveBeenCalledWith('session-1', expect.objectContaining({
+        targetId: 'app-1',
+        event: expect.objectContaining({ kind: 'window-resize' }),
+      }));
+    });
     const content = screen.getByTestId('remote-window-video-content');
     await waitFor(() => {
       expect(Number.parseFloat(content.style.width)).toBeGreaterThan(0);
@@ -3815,7 +3810,7 @@ describe('RemoteWindowOverlay', () => {
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
-    expect(resizeTargetWindow).not.toHaveBeenCalled();
+    expect(resizeTargetWindow.mock.calls.length).toBeGreaterThanOrEqual(1);
   });
 
   it('centers the fitted fullscreen projection in the usable overlay area without resizing the remote target', async () => {
@@ -3845,7 +3840,6 @@ describe('RemoteWindowOverlay', () => {
       fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
       fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
       await screen.findByTestId('remote-window-video');
-      fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
       const overlay = screen.getByTestId('remote-window-locked-overlay');
       const toolbar = screen.getByTestId('remote-window-locked-toolbar');
@@ -3942,7 +3936,6 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
     setWideFullscreenRects();
     await flushRemoteWindowSurfaceLayout();
     const firstStreamId = startStream.mock.calls[0]?.[2] as string;
@@ -3955,6 +3948,7 @@ describe('RemoteWindowOverlay', () => {
       });
     });
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
+    fireEvent.click(screen.getByTestId('remote-window-fullscreen-display-toggle'));
     fireEvent.click(screen.getByTestId('remote-window-fullscreen-display-toggle'));
 
     act(() => {
@@ -3975,7 +3969,6 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
     await waitFor(() => expect(startStream).toHaveBeenCalledTimes(2));
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
     setWideFullscreenRects();
     await flushRemoteWindowSurfaceLayout();
 
@@ -4020,6 +4013,7 @@ describe('RemoteWindowOverlay', () => {
       fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
       fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
       await screen.findByTestId('remote-window-video');
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     };
     const props = {
       activeSessionId: 'session-1',
@@ -4039,7 +4033,7 @@ describe('RemoteWindowOverlay', () => {
     const firstStreamId = startStream.mock.calls[0]?.[2] as string;
 
     // floating -> fullscreen: same stream/track/source ratio, purely local.
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
@@ -4049,7 +4043,7 @@ describe('RemoteWindowOverlay', () => {
     expect((screen.getByTestId('remote-window-video') as HTMLVideoElement).srcObject).toBe(floatingSrcObject);
 
     // fullscreen -> half/floating: still the same element, stream, and ratio.
-    fireEvent.click(screen.getByRole('button', { name: '缩小远程窗口' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
     });
@@ -4058,7 +4052,7 @@ describe('RemoteWindowOverlay', () => {
     expect((screen.getByTestId('remote-window-video') as HTMLVideoElement).srcObject).not.toBeNull();
 
     // half -> fullscreen again: idempotent, no new churn.
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
@@ -4212,7 +4206,7 @@ describe('RemoteWindowOverlay', () => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '缩小远程窗口' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
 
     expect(onExitEmbeddedFullscreen).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
@@ -4603,7 +4597,7 @@ describe('RemoteWindowOverlay', () => {
 
     view.rerender(renderOverlay(465, true));
 
-    await waitFor(() => expect(overlay.style.paddingBottom).toBe('300px'));
+    await waitFor(() => expect(overlay.style.paddingBottom).toBe('0px'));
   });
 
   it('never resizes an iTerm2 target when entering fullscreen fill', async () => {
@@ -4629,7 +4623,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-iterm-app');
     fireEvent.click(screen.getByTestId('remote-window-target-iterm-app'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     await waitFor(() => expect(screen.getByTestId('remote-window-locked-overlay')).toBeTruthy());
     expect(resizeTargetWindow).not.toHaveBeenCalled();
@@ -4874,6 +4867,7 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     await waitFor(() => {
       expect(startStream).toHaveBeenCalledTimes(1);
     });
@@ -4943,8 +4937,8 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
+    fireEvent.click(screen.getByTestId('remote-window-fullscreen-display-toggle'));
     fireEvent.click(screen.getByTestId('remote-window-fullscreen-display-toggle'));
 
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -5018,7 +5012,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     expect(styles.fullscreenOverlay.paddingTop).toContain('safe-area-inset-top');
 
@@ -5044,25 +5037,36 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.pointerMove(surface, { pointerId: 1, pointerType: 'touch', clientX: 70, clientY: 100, button: 0, buttons: 1 });
     fireEvent.pointerMove(surface, { pointerId: 2, pointerType: 'touch', clientX: 260, clientY: 100, button: 0, buttons: 1 });
     const content = screen.getByTestId('remote-window-video-content');
+    const zoomLayer = screen.getByTestId('remote-window-zoom-layer');
+    const panLayer = screen.getByTestId('remote-window-pan-layer');
     const fitWidth = Math.min(300 / 800, 200 / 560) * 800;
+    const readScale = (el: HTMLElement) => {
+      const m = /scale\(([^)]+)\)/.exec(el.style.transform || '');
+      return m ? Number.parseFloat(m[1]!) : 1;
+    };
+    const readTranslateY = (el: HTMLElement) => {
+      const m = /translate3d\([^,]+,\s*([^,]+),/.exec(el.style.transform || '');
+      return m ? Number.parseFloat(m[1]!) : 0;
+    };
     await waitFor(() => {
-      expect(Number.parseFloat(content.style.width || '0')).toBeGreaterThan(fitWidth);
+      expect(readScale(zoomLayer)).toBeGreaterThan(1);
+      expect(Number.parseFloat(content.style.width || '0')).toBeCloseTo(fitWidth, 1);
     });
     fireEvent.pointerUp(surface, { pointerId: 1, pointerType: 'touch', clientX: 70, clientY: 100, button: 0, buttons: 0 });
     await flushRemoteWindowSurfaceLayout();
-    const leftAfterPinch = Number.parseFloat(content.style.left || '0');
+    const panYAfterPinch = readTranslateY(panLayer);
     fireEvent.pointerMove(surface, { pointerId: 2, pointerType: 'touch', clientX: 230, clientY: 120, button: 0, buttons: 1 });
-    expect(Number.parseFloat(content.style.left || '0')).toBe(leftAfterPinch);
+    expect(readTranslateY(panLayer)).toBe(panYAfterPinch);
     expect(sendInput).not.toHaveBeenCalled();
     sendInput.mockClear();
     fireEvent.pointerUp(surface, { pointerId: 2, pointerType: 'touch', clientX: 260, clientY: 100, button: 0, buttons: 0 });
     // Zoomed single-finger motion pans the local projection only: it must move
     // the rendering and must never reach the remote target.
-    const topBeforePan = Number.parseFloat(content.style.top || '0');
+    const panYBeforePan = readTranslateY(panLayer);
     fireEvent.pointerDown(surface, { pointerId: 5, pointerType: 'touch', clientX: 150, clientY: 100, button: 0, buttons: 1 });
     fireEvent.pointerMove(surface, { pointerId: 5, pointerType: 'touch', clientX: 150, clientY: 60, button: 0, buttons: 1 });
     await waitFor(() => {
-      expect(Number.parseFloat(content.style.top || '0')).not.toBe(topBeforePan);
+      expect(readTranslateY(panLayer)).not.toBe(panYBeforePan);
     });
     expect(sendInput).not.toHaveBeenCalled();
     fireEvent.pointerUp(surface, { pointerId: 5, pointerType: 'touch', clientX: 150, clientY: 60, button: 0, buttons: 0 });
@@ -5115,6 +5119,7 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     expect(sendInput).not.toHaveBeenCalled();
 
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -5194,6 +5199,7 @@ describe('RemoteWindowOverlay', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-floating-pinch'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
     const surface = await screen.findByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
       configurable: true,
@@ -5285,7 +5291,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -5352,7 +5357,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -5417,7 +5421,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -5437,7 +5440,6 @@ describe('RemoteWindowOverlay', () => {
     await flushRemoteWindowSurfaceLayout();
 
     const content = screen.getByTestId('remote-window-video-content');
-    const widthBeforePinch = Number.parseFloat(content.style.width || '0');
     fireEvent.pointerDown(surface, { pointerId: 91, pointerType: 'touch', clientX: 110, clientY: 130, button: 0, buttons: 1 });
     fireEvent.pointerDown(surface, { pointerId: 92, pointerType: 'touch', clientX: 190, clientY: 130, button: 0, buttons: 1 });
     fireEvent.pointerMove(surface, { pointerId: 91, pointerType: 'touch', clientX: 80, clientY: 90, button: 0, buttons: 1 });
@@ -5445,10 +5447,15 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.pointerUp(surface, { pointerId: 91, pointerType: 'touch', clientX: 80, clientY: 90, button: 0, buttons: 0 });
     fireEvent.pointerUp(surface, { pointerId: 92, pointerType: 'touch', clientX: 220, clientY: 90, button: 0, buttons: 0 });
 
+    const zoomLayer = screen.getByTestId('remote-window-zoom-layer');
+    const readScale = (el: HTMLElement) => {
+      const m = /scale\(([^)]+)\)/.exec(el.style.transform || '');
+      return m ? Number.parseFloat(m[1]!) : 1;
+    };
     await waitFor(() => {
-      expect(Number.parseFloat(content.style.width || '0')).toBeGreaterThan(widthBeforePinch);
+      expect(readScale(zoomLayer)).toBeGreaterThan(1);
     });
-    const widthAfterFirstPinch = Number.parseFloat(content.style.width || '0');
+    const scaleAfterFirstPinch = readScale(zoomLayer);
 
     fireEvent.pointerDown(surface, { pointerId: 93, pointerType: 'touch', clientX: 110, clientY: 120, button: 0, buttons: 1 });
     fireEvent.pointerDown(surface, { pointerId: 94, pointerType: 'touch', clientX: 190, clientY: 120, button: 0, buttons: 1 });
@@ -5458,8 +5465,10 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.pointerUp(surface, { pointerId: 94, pointerType: 'touch', clientX: 200, clientY: 120, button: 0, buttons: 0 });
 
     await waitFor(() => {
-      expect(Number.parseFloat(content.style.width || '0')).toBeGreaterThan(widthAfterFirstPinch);
+      expect(readScale(zoomLayer)).toBeGreaterThan(scaleAfterFirstPinch);
     });
+    const fitWidth = Math.min(300 / 800, 200 / 560) * 800;
+    expect(Number.parseFloat(content.style.width || '0')).toBeCloseTo(fitWidth, 1);
     expect(sendInput).not.toHaveBeenCalled();
   });
 
@@ -5488,7 +5497,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -5556,7 +5564,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -5638,10 +5645,9 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
-    expect(overlay.style.paddingBottom).toBe('280px');
+    expect(overlay.style.paddingBottom).toBe('0px');
 
     const surface = screen.getByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
@@ -5709,7 +5715,6 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
     expect(sendInput).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -5731,10 +5736,12 @@ describe('RemoteWindowOverlay', () => {
       window.dispatchEvent(new Event('resize'));
     });
 
-    const content = screen.getByTestId('remote-window-video-content');
+    const panLayer = screen.getByTestId('remote-window-pan-layer');
     await waitFor(() => {
-      expect(Number.parseFloat(content.style.top || '0')).toBeCloseTo(-80, 1);
-      expect(overlay.style.paddingBottom).toBe('200px');
+      const m = /translate3d\([^,]+,\s*([^,]+),/.exec(panLayer.style.transform || '');
+      const panY = m ? Number.parseFloat(m[1]!) : 0;
+      expect(panY).toBeLessThan(0);
+      expect(overlay.style.paddingBottom).toBe('0px');
     });
     expect(sendInput).not.toHaveBeenCalled();
   });
@@ -5767,7 +5774,6 @@ describe('RemoteWindowOverlay', () => {
     await screen.findByTestId('remote-window-target-app-1');
     fireEvent.click(screen.getByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
 
     const overlay = screen.getByTestId('remote-window-locked-overlay');
     const surface = screen.getByTestId('remote-window-video-surface');
@@ -5792,7 +5798,7 @@ describe('RemoteWindowOverlay', () => {
     const content = screen.getByTestId('remote-window-video-content');
     await waitFor(() => {
       expect(Number.parseFloat(content.style.top || '0')).toBeCloseTo(0, 1);
-      expect(overlay.style.paddingBottom).toBe('280px');
+      expect(overlay.style.paddingBottom).toBe('0px');
     });
 
     fireEvent.pointerDown(surface, { pointerId: 51, pointerType: 'touch', clientX: 120, clientY: 300, button: 0, buttons: 1 });
@@ -5807,7 +5813,7 @@ describe('RemoteWindowOverlay', () => {
       }),
     ]);
     expect(Number.parseFloat(content.style.top || '0')).toBeCloseTo(0, 1);
-    expect(overlay.style.paddingBottom).toBe('280px');
+    expect(overlay.style.paddingBottom).toBe('0px');
   });
 
   it('keeps the decode video hidden while the overview crop canvas remains the visible projection', async () => {
@@ -5916,13 +5922,207 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
     fireEvent.click(screen.getByTestId('remote-window-video-window-option-app-child'));
 
     await waitFor(() => expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-dual-stream-phase')).toBe('overview-crop-visible'));
 
-    fireEvent.click(screen.getByRole('button', { name: '缩小远程窗口' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
 
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-dual-stream-phase')).toBe('focus-committed');
+  });
+
+  it('auto-reconnects with fallback and recovers on online event when stream fails', async () => {
+    const mediaStream1 = { id: 'media-stream-1' } as MediaStream;
+    const mediaStream2 = { id: 'media-stream-2' } as MediaStream;
+    const startStream = vi.fn()
+      .mockResolvedValueOnce({ streamId: 'stream-1', mediaStream: mediaStream1 })
+      .mockResolvedValueOnce({ streamId: 'stream-2', mediaStream: mediaStream2 });
+    const requestTargets = vi.fn(async () => ({
+      requestId: 'rw-reconnect',
+      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
+    }));
+
+    const { rerender } = render(
+      <RemoteWindowOverlay
+        activeSessionId="session-1"
+        streamInvalidation={null}
+        requestTargets={requestTargets}
+        startStream={startStream}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
+    await screen.findByTestId('remote-window-video');
+
+    rerender(
+      <RemoteWindowOverlay
+        activeSessionId="session-1"
+        streamInvalidation={{ streamId: 'stream-1', message: 'WebRTC disconnected', nonce: 1 }}
+        requestTargets={requestTargets}
+        startStream={startStream}
+      />,
+    );
+
+    expect(screen.queryByTestId('remote-window-retry-stream')).toBeNull();
+
+    await waitFor(() => {
+      expect(startStream).toHaveBeenCalledTimes(2);
+    }, { timeout: 3000 });
+  });
+
+  it('switches between fit and fill display modes while keeping base container size decoupled from pan and IME lift', async () => {
+    const mediaStream = { id: 'media-stream-1' } as MediaStream;
+    const startStream = vi.fn(async (_s: string, _t: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId,
+      mediaStream,
+    }));
+    const requestTargets = vi.fn(async () => ({
+      requestId: 'rw-display',
+      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
+    }));
+
+    const { rerender } = render(
+      <RemoteWindowOverlay
+        activeSessionId="session-1"
+        bottomInsetPx={0}
+        bottomChromeInsetPx={40}
+        requestTargets={requestTargets}
+        startStream={startStream}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
+    await screen.findByTestId('remote-window-video');
+
+    const surface = screen.getByTestId('remote-window-video-surface');
+    Object.defineProperty(surface, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ x: 0, y: 0, left: 0, top: 0, right: 300, bottom: 500, width: 300, height: 500, toJSON: () => ({}) }),
+    });
+    await flushRemoteWindowSurfaceLayout();
+
+    const content = screen.getByTestId('remote-window-video-content');
+    await waitFor(() => {
+      expect(Number.parseFloat(content.style.width || '0')).toBeCloseTo(300, 1);
+    });
+    const fitWidth = Number.parseFloat(content.style.width || '0');
+
+    // Switch to fill ("充满") via More panel select
+    fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
+    const select = screen.getByTestId('remote-window-display-mode-select') as HTMLSelectElement;
+    fireEvent.change(select, { target: { value: 'fill' } });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-display-mode')).toBe('fill');
+      expect(Number.parseFloat(content.style.height || '0')).toBeCloseTo(500, 1);
+      expect(Number.parseFloat(content.style.width || '0')).toBeGreaterThan(fitWidth);
+    });
+    const fillWidth = Number.parseFloat(content.style.width || '0');
+    const fillHeight = Number.parseFloat(content.style.height || '0');
+
+    // Simulate IME popup ("上抬"): pan-layer moves up, base container size MUST NOT shrink
+    rerender(
+      <RemoteWindowOverlay
+        activeSessionId="session-1"
+        bottomInsetPx={260}
+        bottomChromeInsetPx={40}
+        requestTargets={requestTargets}
+        startStream={startStream}
+      />,
+    );
+    await waitFor(() => {
+      const panTransform = screen.getByTestId('remote-window-pan-layer').style.transform;
+      expect(panTransform).toContain('translate3d');
+      expect(Number.parseFloat(content.style.width || '0')).toBeCloseTo(fillWidth, 1);
+      expect(Number.parseFloat(content.style.height || '0')).toBeCloseTo(fillHeight, 1);
+    });
+  });
+
+  it('defaults to desktop stream when no last window is remembered and supports blue-box preview and switching back to desktop', async () => {
+    window.localStorage.removeItem('zterm:remote-window-last-target:v1');
+    const desktopTarget = makeTarget('display-main', '全屏桌面 (1920×1080)', 'app-window');
+    desktopTarget.videoTarget.windowId = 'display:1';
+    desktopTarget.videoTarget.appBundleId = 'com.zterm.desktop';
+    desktopTarget.videoTarget.windowBoundsTopLeftPx = { x: 0, y: 0, width: 1920, height: 1080 };
+    const appTarget = makeTarget('app-1', 'Safari', 'app-window');
+    appTarget.videoTarget.windowBoundsTopLeftPx = { x: 100, y: 80, width: 1200, height: 800 };
+
+    const startStream = vi.fn(async (_s: string, target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId,
+      mediaStream: { id: `ms-${target.streamTargetId}` } as MediaStream,
+    }));
+
+    render(
+      <RemoteWindowOverlay
+        activeSessionId="session-1"
+        requestTargets={async () => ({ requestId: 'rw-desk', targets: [desktopTarget, appTarget] })}
+        startStream={startStream}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    await waitFor(() => {
+      expect(startStream).toHaveBeenCalledWith('session-1', desktopTarget, expect.any(String), expect.anything());
+    });
+
+    // Toggle blue-box window preview and switch to Safari
+    fireEvent.click(screen.getByTestId('remote-window-preview-windows-button'));
+    expect(await screen.findByTestId('remote-window-candidate-box')).toBeTruthy();
+    fireEvent.click(await screen.findByTestId('remote-window-candidate-switch'));
+    await waitFor(() => {
+      expect(startStream).toHaveBeenCalledWith('session-1', appTarget, expect.any(String), expect.anything());
+    });
+    expect(screen.queryByTestId('remote-window-switch-desktop-button')).toBeNull();
+  });
+
+  it('lifts remote-window-own-quickbar-dock above the IME when bottomInsetPx exceeds bottomChromeInsetPx', async () => {
+    const startStream = vi.fn(async (_s: string, _t: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'ms-ime-dock' } as MediaStream,
+    }));
+    const requestTargets = vi.fn(async () => ({
+      requestId: 'rw-ime-dock',
+      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
+    }));
+    const renderQuickBar = (props: { keyboardVisible: boolean; keyboardInsetPx: number }) => (
+      <div data-testid="mock-stream-quickbar" data-kb={String(props.keyboardVisible)} data-inset={String(props.keyboardInsetPx)} />
+    );
+
+    const { rerender } = render(
+      <RemoteWindowOverlay
+        activeSessionId="session-1"
+        bottomInsetPx={40}
+        bottomChromeInsetPx={40}
+        requestTargets={requestTargets}
+        startStream={startStream}
+        renderStreamQuickBar={renderQuickBar}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
+    await screen.findByTestId('remote-window-video');
+
+    const dock = screen.getByTestId('remote-window-own-quickbar-dock');
+    expect(dock.style.transform).toBe('');
+
+    rerender(
+      <RemoteWindowOverlay
+        activeSessionId="session-1"
+        bottomInsetPx={320}
+        bottomChromeInsetPx={40}
+        requestTargets={requestTargets}
+        startStream={startStream}
+        renderStreamQuickBar={renderQuickBar}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(dock.style.transform).toBe('translate3d(0, -280px, 0)');
+      expect(screen.getByTestId('mock-stream-quickbar').getAttribute('data-kb')).toBe('true');
+      expect(screen.getByTestId('mock-stream-quickbar').getAttribute('data-inset')).toBe('280');
+    });
   });
 });

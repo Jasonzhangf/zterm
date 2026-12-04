@@ -39,6 +39,10 @@ export interface MacServerDirectoryServer {
   targetHost: string;
   targetPort: number;
   authToken?: string;
+  pinned: boolean;
+  isOnline: boolean;
+  lastConnected: number;
+  primaryHostId?: string;
   refreshState?: MacServerDirectoryRefreshState;
   sessions: MacServerDirectorySession[];
 }
@@ -230,19 +234,34 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
   const refreshStates = input.refreshStates || {};
   const servers = collectServers(input.bridgeSettings, input.hosts).map((server): MacServerDirectoryServer => {
     const identity = describeBridgePresetIdentity(server);
+    const matchingHosts = input.hosts.filter((host) => serverFromHost(host).id === server.id);
+    const pinned = matchingHosts.some((host) => Boolean(host.pinned));
+    const isOnline = refreshStates[server.id]?.status === 'ready'
+      || matchingHosts.some((host) => host.tags?.includes('online'))
+      || !matchingHosts.some((host) => host.tags?.includes('offline'));
+    const lastConnected = matchingHosts.reduce((max, host) => Math.max(max, host.lastConnected || 0), 0);
+    const primaryHost = matchingHosts.find((host) => host.name?.trim()) ?? matchingHosts[0];
     const savedSessions = collectSavedSessions(server.id, input.hosts, openSessionKeys);
     const projectedLiveSessions = collectLiveSessions(server.id, liveSessions, openSessionKeys);
     return {
       id: server.id,
-      name: server.name || server.targetHost,
+      name: (server.name && server.name !== server.targetHost ? server.name : primaryHost?.name?.trim()) || server.targetHost,
       endpointLabel: formatBridgeEndpoint({ bridgeHost: server.targetHost, bridgePort: server.targetPort }),
       daemonLabel: identity.daemonLabel,
       targetHost: server.targetHost,
       targetPort: server.targetPort,
       authToken: server.authToken,
+      pinned,
+      isOnline,
+      lastConnected,
+      primaryHostId: primaryHost?.id,
       refreshState: refreshStates[server.id],
       sessions: mergeSessions(savedSessions, projectedLiveSessions),
     };
+  }).sort((left, right) => {
+    if (left.pinned !== right.pinned) return left.pinned ? -1 : 1;
+    const byName = left.name.localeCompare(right.name);
+    return byName !== 0 ? byName : left.id.localeCompare(right.id);
   });
   const selectedServerId = input.selectedServerId && servers.some((server) => server.id === input.selectedServerId)
     ? input.selectedServerId
@@ -253,6 +272,106 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
     servers,
     selectedServerId,
   };
+}
+
+const MAC_SERVER_THUMB_PREFIX = 'zterm:mac-host-thumb:v1:';
+
+export function readMacServerThumb(hostKey: string): string | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage || !hostKey) return null;
+    return window.localStorage.getItem(`${MAC_SERVER_THUMB_PREFIX}${hostKey}`);
+  } catch {
+    return null;
+  }
+}
+
+export function writeMacServerThumb(hostKey: string, dataUrl: string): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage || !hostKey || !dataUrl) return;
+    window.localStorage.setItem(`${MAC_SERVER_THUMB_PREFIX}${hostKey}`, dataUrl);
+    window.dispatchEvent(new Event('zterm-mac-host-thumb-change'));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export type MacNetworkPolicy = 'auto' | 'weak-net-stable' | 'high-quality';
+export const MAC_NETWORK_POLICY_STORAGE_KEY = 'zterm:remote-window:network-policy-v1';
+
+export function readMacNetworkPolicy(): MacNetworkPolicy {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'auto';
+    const stored = window.localStorage.getItem(MAC_NETWORK_POLICY_STORAGE_KEY);
+    if (stored === 'weak-net-stable' || stored === 'high-quality' || stored === 'auto') {
+      return stored;
+    }
+    return 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function writeMacNetworkPolicy(policy: MacNetworkPolicy): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(MAC_NETWORK_POLICY_STORAGE_KEY, policy);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export interface MacHostActiveStreamSummary {
+  streamId: string;
+  targetId: string;
+  targetTitle: string;
+  tier: string;
+  relayOnly: boolean;
+  bitrateBps: number;
+  fps: number;
+}
+
+export interface MacHostHealthMediaLoad {
+  rttMs: number;
+  onlineClients: number;
+  activeEncoders: number;
+  activeStreamsCount: number;
+  totalOutboundMbps: number;
+  maxUplinkMbps: number;
+  activeStreams: MacHostActiveStreamSummary[];
+}
+
+export async function fetchMacHostHealthMediaLoad(
+  host: string,
+  port: number,
+  timeoutMs = 1500,
+): Promise<MacHostHealthMediaLoad | null> {
+  const trimmedHost = host.trim();
+  if (!trimmedHost || typeof fetch !== 'function') return null;
+  const startedAt = Date.now();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`http://${trimmedHost}:${port || 3333}/health`, {
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { mediaLoad?: Partial<MacHostHealthMediaLoad> };
+    const ml = data?.mediaLoad;
+    if (!ml) return null;
+    return {
+      rttMs: Math.max(1, Date.now() - startedAt),
+      onlineClients: Number(ml.onlineClients ?? 0),
+      activeEncoders: Number(ml.activeEncoders ?? 0),
+      activeStreamsCount: Number(ml.activeStreamsCount ?? 0),
+      totalOutboundMbps: Number(ml.totalOutboundMbps ?? 0),
+      maxUplinkMbps: Number(ml.maxUplinkMbps ?? 24),
+      activeStreams: Array.isArray(ml.activeStreams) ? ml.activeStreams : [],
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function resolveMacServerDirectoryOpenIntent(

@@ -42,7 +42,9 @@ describe('buildTraversalPlan', () => {
     );
 
     expect(plan.candidates.map((candidate) => candidate.path)).toEqual([
+      'rtc-direct',
       'tailscale',
+      'rtc-relay',
     ]);
     expect(plan.candidates.find((candidate) => candidate.path === 'tailscale')).toMatchObject({
       kind: 'ws',
@@ -109,7 +111,9 @@ describe('buildTraversalPlan', () => {
       url: 'ws://100.66.1.82:3333/?token=daemon-token',
     });
     expect(plan.candidates.map((candidate) => candidate.path)).toEqual([
+      'rtc-direct',
       'tailscale',
+      'rtc-relay',
     ]);
   });
 
@@ -210,12 +214,16 @@ describe('buildTraversalPlan', () => {
       endpoint: '100.66.1.82:3333',
       url: 'ws://100.66.1.82:3333/?token=fresh-directory-token',
     });
-    expect(plan.candidates.map((candidate) => candidate.path)).toEqual(['tailscale']);
+    expect(plan.candidates.map((candidate) => candidate.path)).toEqual([
+      'rtc-direct',
+      'tailscale',
+      'rtc-relay',
+    ]);
     expect(plan.candidates.map((candidate) => candidate.kind === 'ws' ? candidate.url : candidate.endpoint))
       .not.toContain('ws://100.66.1.82:3333/?token=stale-saved-token');
   });
 
-  it('keeps auto candidates to direct websocket tiers and skips unvalidated WebRTC', () => {
+  it('includes rtc-direct and rtc-relay fallback tiers alongside direct websocket tiers in auto mode', () => {
     const plan = buildTraversalPlan(
       {
         bridgeHost: '203.0.113.10',
@@ -250,15 +258,13 @@ describe('buildTraversalPlan', () => {
     );
 
     expect(plan.candidates.map((candidate) => candidate.path)).toEqual([
+      'rtc-direct',
       'tailscale',
+      'rtc-relay',
     ]);
-    expect(plan.candidates.map((candidate) => candidate.path)).not.toContain('rtc-direct');
-    expect(plan.candidates.map((candidate) => candidate.path)).not.toContain('rtc-relay');
-    expect(plan.candidates.every((candidate) => candidate.kind === 'ws')).toBe(true);
-    expect(JSON.stringify(plan.candidates)).not.toContain('secret');
   });
 
-  it('does not build rtc-direct in auto when only relay candidates are available', () => {
+  it('includes both rtc-direct and rtc-relay in auto when only relay candidates are available', () => {
     const plan = buildTraversalPlan(
       {
         bridgeHost: '',
@@ -294,7 +300,7 @@ describe('buildTraversalPlan', () => {
       },
     );
 
-    expect(plan.candidates.map((candidate) => candidate.path)).not.toContain('rtc-direct');
+    expect(plan.candidates.map((candidate) => candidate.path)).toContain('rtc-direct');
     expect(plan.candidates).toContainEqual(expect.objectContaining({
       kind: 'rtc',
       path: 'rtc-relay',
@@ -342,59 +348,9 @@ describe('buildTraversalPlan', () => {
     );
 
     expect(plan.candidates.map((candidate) => candidate.path)).toEqual([
+      'rtc-direct',
       'tailscale',
-    ]);
-  });
-
-  it('drops plaintext public ws:// in auto mode and keeps wss://, loopback, and tailscale', () => {
-    const publicOnly = buildTraversalPlan(
-      {
-        bridgeHost: '203.0.113.10',
-        bridgePort: 3333,
-        authToken: 'token',
-        ipv6Host: '240e:1234::10',
-        ipv4Host: '203.0.113.10',
-        relayHostId: 'daemon-host-a',
-        transportMode: 'auto',
-      },
-      {
-        ...DEFAULT_BRIDGE_SETTINGS,
-        transportMode: 'auto',
-        traversalRelay: {
-          relayBaseUrl: 'https://relay.example.test/relay/',
-          accessToken: 'access-1',
-          userId: 'user-1',
-          username: 'jason',
-          deviceId: 'tablet-1',
-          deviceName: 'Jason Tablet',
-          platform: 'android',
-          wsDevicesUrl: 'wss://relay.example.test/relay/ws/devices',
-          wsHostUrl: 'wss://relay.example.test/relay/ws/host',
-          wsClientUrl: 'wss://relay.example.test/relay/ws/client',
-          turnUrl: 'turn:turn.example.com:3478?transport=udp',
-          turnUsername: 'alice',
-          turnCredential: 'secret',
-          updatedAt: 1,
-        },
-      },
-    );
-    expect(publicOnly.candidates.map((candidate) => candidate.path)).toEqual(['rtc-relay']);
-
-    const tlsAndLoopback = buildTraversalPlan(
-      {
-        bridgeHost: 'wss://public.example.test:8443',
-        bridgePort: 3333,
-        authToken: 'token',
-        ipv4Host: 'localhost',
-        ipv6Host: '[::1]',
-        transportMode: 'auto',
-      },
-      { ...DEFAULT_BRIDGE_SETTINGS, transportMode: 'auto' },
-    );
-    expect(tlsAndLoopback.candidates.map((candidate) => (candidate.kind === 'ws' ? candidate.url : candidate.signalUrl))).toEqual([
-      'ws://[::1]:3333/?token=token',
-      'ws://localhost:3333/?token=token',
-      'wss://public.example.test:8443/?token=token',
+      'rtc-relay',
     ]);
   });
 

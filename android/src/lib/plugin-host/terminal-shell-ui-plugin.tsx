@@ -3,7 +3,11 @@ import type { PluginContext, PluginInstance } from '@zterm/shared/terminal/plugi
 import { TerminalConnectionStatusStrip } from '../../pages/TerminalConnectionStatusStrip';
 import { TerminalPageCopyMenu } from '../../pages/TerminalPageCopyMenu';
 import { TerminalStageShell } from '../../pages/TerminalPageStageShell';
-import { TerminalNetworkBanner, TerminalQuickBarShell } from '../../pages/terminal-page-shell-ui';
+import {
+  TerminalNetworkBanner,
+  TerminalQuickBarShell,
+  TerminalReconnectDialog,
+} from '../../pages/terminal-page-shell-ui';
 import {
   TERMINAL_SHELL_UI_SLOT_ID,
   type TerminalShellUiProps,
@@ -13,6 +17,7 @@ export function renderTerminalShellUi(props: TerminalShellUiProps): ReactNode {
   return (
     <>
       <TerminalNetworkBanner {...props.networkBanner} />
+      {props.reconnectDialog ? <TerminalReconnectDialog {...props.reconnectDialog} /> : null}
       <div
         style={{
           flex: 1,

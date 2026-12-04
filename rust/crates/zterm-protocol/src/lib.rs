@@ -1,0 +1,450 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamRect {
+    #[serde(default)]
+    pub x: f64,
+    #[serde(default)]
+    pub y: f64,
+    #[serde(default)]
+    pub width: f64,
+    #[serde(default)]
+    pub height: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowVideoTarget {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub pid: i32,
+    #[serde(default)]
+    pub window_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app_bundle_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub owner_name: Option<String>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub window_bounds_top_left_px: RemoteWindowStreamRect,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowInputTarget {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub target_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamTargetManifest {
+    #[serde(default)]
+    pub stream_target_id: String,
+    #[serde(default)]
+    pub input_target: Option<RemoteWindowInputTarget>,
+    #[serde(default)]
+    pub input_route: String,
+    #[serde(default)]
+    pub focus_policy: String,
+    #[serde(default)]
+    pub video_target: RemoteWindowVideoTarget,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowVideoProfile {
+    pub preference: String,
+    pub max_bitrate_bps: u32,
+    pub max_frame_rate_fps: u32,
+    pub max_capture_width: u32,
+    pub max_capture_height: u32,
+    pub max_frame_age_ms: u32,
+    pub interaction_active: bool,
+    pub overview_max_bitrate_bps: u32,
+    pub overview_max_frame_rate_fps: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preferred_codec: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keyframe_interval_sec: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor_mode: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+enum StringOrVec {
+    One(String),
+    Many(Vec<String>),
+}
+
+fn deserialize_ice_urls<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    match Option::<StringOrVec>::deserialize(deserializer)? {
+        None => Ok(Vec::new()),
+        Some(StringOrVec::One(s)) => Ok(if s.trim().is_empty() { vec![] } else { vec![s] }),
+        Some(StringOrVec::Many(v)) => Ok(v.into_iter().filter(|s| !s.trim().is_empty()).collect()),
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowIceServer {
+    #[serde(default, deserialize_with = "deserialize_ice_urls")]
+    pub urls: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamStartRequestV2Payload {
+    pub request_id: String,
+    pub stream_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_instance_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub takeover: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    pub media_plan: String,
+    pub media_plan_version: u8,
+    pub target: RemoteWindowStreamTargetManifest,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ice_servers: Vec<RemoteWindowIceServer>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ice_transport_policy: Option<String>,
+    pub video_profile: RemoteWindowVideoProfile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamRtcDescription {
+    #[serde(rename = "type")]
+    pub sdp_type: String,
+    pub sdp: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamMediaBinding {
+    pub role: String,
+    pub epoch: u32,
+    pub media_stream_id: String,
+    pub track_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamCaptureInfo {
+    pub source: String,
+    pub frame_width: u32,
+    pub frame_height: u32,
+    pub frame_rate: u32,
+    pub target_kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamTransportInfo {
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamOfferPayload {
+    pub request_id: String,
+    pub stream_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    pub media_plan: String,
+    pub media_plan_version: u8,
+    pub target_id: String,
+    pub offer: RemoteWindowStreamRtcDescription,
+    pub media_bindings: Vec<RemoteWindowStreamMediaBinding>,
+    pub capture: RemoteWindowStreamCaptureInfo,
+    pub transport: RemoteWindowStreamTransportInfo,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamAnswerV2Payload {
+    pub request_id: String,
+    pub stream_id: String,
+    pub media_plan_version: u8,
+    pub answer: RemoteWindowStreamRtcDescription,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamIceCandidate {
+    pub candidate: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sdp_mid: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sdp_m_line_index: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username_fragment: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamIceCandidatePayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    pub stream_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    pub candidate: RemoteWindowStreamIceCandidate,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamQualityRequestPayload {
+    pub request_id: String,
+    pub stream_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub media_plan: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+    pub video_profile: RemoteWindowVideoProfile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowStreamStopRequestPayload {
+    pub request_id: String,
+    pub stream_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub purpose: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum RemoteWindowInputEvent {
+    Focus,
+    #[serde(rename_all = "camelCase")]
+    Pointer {
+        phase: String,
+        pointer_id: i32,
+        button: String,
+        buttons: i32,
+        x: f64,
+        y: f64,
+        normalized_x: f64,
+        normalized_y: f64,
+        #[serde(default)]
+        shift_key: Option<bool>,
+        #[serde(default)]
+        alt_key: Option<bool>,
+        #[serde(default)]
+        ctrl_key: Option<bool>,
+        #[serde(default)]
+        meta_key: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Click {
+        pointer_id: i32,
+        button: String,
+        x: f64,
+        y: f64,
+        normalized_x: f64,
+        normalized_y: f64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        click_count: Option<u8>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        move_cursor: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Scroll {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        phase: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        gesture_id: Option<String>,
+        unit: String,
+        delta_x: f64,
+        delta_y: f64,
+        x: f64,
+        y: f64,
+        normalized_x: f64,
+        normalized_y: f64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        move_cursor: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Key {
+        phase: String,
+        key: String,
+        code: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        repeat: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        shift_key: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        alt_key: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ctrl_key: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        meta_key: Option<bool>,
+    },
+    #[serde(rename_all = "camelCase")]
+    WindowResize {
+        width: f64,
+        height: f64,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowInputEventPayload {
+    pub stream_id: String,
+    pub target_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delivery_kind: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sampled_at_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deadline_ms: Option<u64>,
+    pub event: RemoteWindowInputEvent,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteClipboardSetPayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_png_base64: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteClipboardGetPayload {
+    pub request_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_signature: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteClipboardDataPayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    pub signature: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_png_base64: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unchanged: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualMicStartPayload {
+    pub codec: String,
+    pub sample_rate: u32,
+    pub channels: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualMicAudioPayload {
+    pub seq: u64,
+    pub data_base64: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VirtualMicStatePayload {
+    pub active: bool,
+    pub owner_self: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backend: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sample_rate: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrips_start_v2_and_input_events() {
+        let json = r#"{
+          "requestId": "req-1",
+          "streamId": "stream-1",
+          "clientInstanceId": "mac-abc",
+          "takeover": true,
+          "purpose": "focus",
+          "mediaPlan": "single-focus",
+          "mediaPlanVersion": 2,
+          "target": {
+            "streamTargetId": "desktop-0",
+            "inputTarget": { "kind": "desktop-display", "targetId": "desktop-0" },
+            "inputRoute": "os-event",
+            "focusPolicy": "bring-to-focus",
+            "videoTarget": {
+              "kind": "desktop",
+              "pid": 0,
+              "windowId": "1",
+              "title": "全屏桌面",
+              "windowBoundsTopLeftPx": { "x": 0, "y": 0, "width": 1920, "height": 1080 }
+            }
+          },
+          "videoProfile": {
+            "preference": "quality",
+            "maxBitrateBps": 16000000,
+            "maxFrameRateFps": 30,
+            "maxCaptureWidth": 3840,
+            "maxCaptureHeight": 2160,
+            "maxFrameAgeMs": 120,
+            "interactionActive": true,
+            "overviewMaxBitrateBps": 1500000,
+            "overviewMaxFrameRateFps": 6,
+            "preferredCodec": "h264",
+            "keyframeIntervalSec": 6
+          }
+        }"#;
+        let parsed: RemoteWindowStreamStartRequestV2Payload = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.takeover, Some(true));
+        assert_eq!(parsed.video_profile.preferred_codec.as_deref(), Some("h264"));
+
+        let input_json = r#"{
+          "streamId": "stream-1",
+          "targetId": "desktop-0",
+          "deliveryKind": "action",
+          "sampledAtMs": 1000,
+          "deadlineMs": 9000,
+          "event": {
+            "kind": "key",
+            "phase": "down",
+            "key": "你好世界",
+            "code": "",
+            "text": "你好世界"
+          }
+        }"#;
+        let input: RemoteWindowInputEventPayload = serde_json::from_str(input_json).unwrap();
+        match input.event {
+            RemoteWindowInputEvent::Key { text, .. } => assert_eq!(text.as_deref(), Some("你好世界")),
+            _ => panic!("expected key event"),
+        }
+    }
+}

@@ -34,13 +34,16 @@ export function exportMacWorkbenchProfile(record: MacWorkspaceRecord, hosts: rea
         if (tab.kind === 'local-tmux') {
           return { id, title, target: { type: 'local-tmux', sessionName: tab.localSessionName ?? '' } };
         }
+        if (tab.kind === 'web') {
+          throw new Error(`“${title}”是浏览器标签，请使用 Mac 布局 Profile 保存。`);
+        }
         const host = hosts.find((candidate) => candidate.id === tab.serverId);
         if (!host) throw new Error(`Save the host for “${title}” before saving this workspace.`);
         if (tab.kind === 'remote-stream') {
           return { id, title, target: { type: 'remote-stream', hostId: host.id, sessionName: tab.sessionName ?? '' } };
         }
-        if (host.terminalBackend === 'herdr') {
-          throw new Error(`The Mac workbench supports saving tmux targets. “${title}” uses Herdr.`);
+        if (host.terminalBackend === 'herdr' || host.terminalBackend === 'rex') {
+          throw new Error(`“${title}” uses ${host.terminalBackend}, which the Mac shared workspace does not support.`);
         }
         return {
           id,
@@ -73,8 +76,8 @@ export async function restoreMacWorkbenchProfile(
       }
       const host = hosts.find((candidate) => candidate.id === target.hostId);
       if (!host) throw new Error(`Add the saved host for “${title}” before restoring this workspace.`);
-      if ((target.type === 'remote-tui' && target.backend === 'herdr') || host.terminalBackend === 'herdr') {
-        throw new Error(`The Mac workbench supports restoring tmux targets. “${title}” uses Herdr.`);
+      if (target.type === 'remote-tui' && (target.backend === 'herdr' || host.terminalBackend === 'herdr' || host.terminalBackend === 'rex')) {
+        throw new Error(`“${title}” uses a terminal backend the Mac shared workspace cannot restore.`);
       }
       return {
         ...createConnectionTab({ ...host, sessionName: target.sessionName }, host.id, target.type === 'remote-stream' ? 'remote-stream' : 'connection'),

@@ -99,6 +99,7 @@ export const SHORTCUT_PRESETS: ShortcutPreset[] = [
   { label: 'Paste', sequence: '\x16', kind: 'text', row: 'bottom-scroll' },
   { label: 'S-Tab', sequence: '\x1b[Z', kind: 'text', row: 'bottom-scroll' },
   { label: 'S-Enter', sequence: '\n', kind: 'text', row: 'bottom-scroll' },
+  { label: '同意', sequence: '同意\r', kind: 'text', row: 'bottom-scroll' },
 ];
 
 export const SHORTCUT_KEYBOARD_TOKENS: ShortcutToken[] = [
@@ -136,6 +137,7 @@ export const SHORTCUT_KEYBOARD_TOKENS: ShortcutToken[] = [
 
 export const SHORTCUT_COMMON_TOKENS: ShortcutToken[] = [
   { label: '继续', sequence: '继续执行\r', kind: 'text' },
+  { label: '同意', sequence: '同意\r', kind: 'text' },
   { label: 'Cmd+V', sequence: '\x16', kind: 'text' },
   { label: 'Bksp', sequence: '\x7f', kind: 'key' },
   { label: 'Esc', sequence: '\x1b', kind: 'key' },

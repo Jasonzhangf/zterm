@@ -752,6 +752,9 @@ export function useLiveTuiRuntimePort({
     if (!openTabState.activeSessionId) throw new Error('打开一个终端会话后再保存工作台。');
     const paneId = 'terminal-pane';
     const tabs = openTabState.tabs.map((tab, index): WorkspaceProfile['panes'][number]['tabs'][number] => {
+      if (tab.terminalBackend === 'rex') {
+        throw new Error('共享工作台暂不支持保存需要稳定身份的 Rex 会话。');
+      }
       if (!resolveProfileHost(tab.hostId)) {
         throw new Error(`请先保存「${tab.connectionName}」的连接配置。`);
       }
@@ -786,6 +789,9 @@ export function useLiveTuiRuntimePort({
       if (target.type !== 'remote-tui') throw new Error(`当前 Android 终端无法恢复「${title}」。`);
       const host = resolveProfileHost(target.hostId);
       if (!host) throw new Error(`请先添加「${title}」使用的主机，再恢复工作台。`);
+      if (!target.backend && host.terminalBackend === 'rex') {
+        throw new Error(`共享工作台缺少「${title}」的 Rex 稳定会话身份。`);
+      }
       return {
         id, title,
         host: {

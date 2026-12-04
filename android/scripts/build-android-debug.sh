@@ -91,6 +91,9 @@ if [[ "$PUBLISH_RELAY" == "true" ]]; then
   curl -fsS "$RELAY_MANIFEST_URL" \
     | node "$SCRIPT_DIR/verify-update-manifest-version.mjs" "$NORMAL_VERSION_CODE"
   curl -fsSI "${RELAY_MANIFEST_URL%/latest.json}/$NORMAL_APK_NAME" >/dev/null
+  if [[ -x "$ROOT_DIR/../scripts/prune-relay-updates.sh" ]]; then
+    bash "$ROOT_DIR/../scripts/prune-relay-updates.sh"
+  fi
   echo "[build-android-debug] Relay update channel published"
 else
   echo "[build-android-debug] Relay update channel skipped (set ZTERM_PUBLISH_RELAY=true to publish)"

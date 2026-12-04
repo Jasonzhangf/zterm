@@ -588,14 +588,16 @@ export function createReliableInputQueue(
       return;
     }
 
-    const oldestSent = activeItems.find((item) => item.state === 'sent') ?? null;
-    if (oldestSent && oldestSent.sentAt !== null) {
-      const ageMs = Math.max(0, now() - oldestSent.sentAt);
+    for (const sentItem of activeItems) {
+      if (sentItem.state !== 'sent' || sentItem.sentAt === null) {
+        continue;
+      }
+      const ageMs = Math.max(0, now() - sentItem.sentAt);
       if (ageMs >= ackTimeoutMs) {
         const decision = applyPolicy({
           kind: 'timeout',
-          item: toSnapshot(oldestSent),
-        }, oldestSent);
+          item: toSnapshot(sentItem),
+        }, sentItem);
         if (closed) {
           return;
         }

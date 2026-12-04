@@ -1,16 +1,25 @@
 package com.zterm.android;
 
+import android.app.PictureInPictureParams;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+import android.util.Rational;
 import android.view.View;
+import android.view.Window;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
 
 /**
@@ -21,6 +30,10 @@ public class MainActivity extends BridgeActivity {
     private static final String PREFS_NAME = "zterm_webview_cache_version";
     private static final String PREF_VERSION_CODE = "versionCode";
     private boolean webViewCacheUpgradePending;
+    private int nativeSafeTopPx = 0;
+    private boolean remoteWindowPipEligible = false;
+    private int pipAspectWidth = 16;
+    private int pipAspectHeight = 9;
 
 
     @Override
@@ -42,14 +55,39 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(DagpipeCorePlugin.class);
         registerPlugin(ScreenOrientationPlugin.class);
         registerPlugin(NetworkIdentityPlugin.class);
+        registerPlugin(VirtualMicAudioPlugin.class);
+        registerPlugin(RemoteWindowPipPlugin.class);
         super.onCreate(savedInstanceState);
         Log.i(TAG, "onCreate()");
+        Window window = getWindow();
+        if (window != null) {
+            window.setNavigationBarColor(0xFF0B0F17);
+            window.setStatusBarColor(0xFF0B0F17);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.setNavigationBarContrastEnforced(false);
+            }
+            WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+            if (controller != null) {
+                controller.setAppearanceLightNavigationBars(false);
+                controller.setAppearanceLightStatusBars(false);
+            }
+        }
         if (getBridge() != null && getBridge().getWebView() != null) {
             final WebView wv = getBridge().getWebView();
             if (webViewCacheUpgradePending) {
                 wv.clearCache(true);
                 wv.reload();
                 webViewCacheUpgradePending = false;
+                wv.postDelayed(() -> {
+                    if (nativeSafeTopPx > 0) {
+                        injectNativeSafeTopPx(wv, nativeSafeTopPx);
+                    }
+                }, 600L);
+                wv.postDelayed(() -> {
+                    if (nativeSafeTopPx > 0) {
+                        injectNativeSafeTopPx(wv, nativeSafeTopPx);
+                    }
+                }, 1600L);
             }
             wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
             wv.setVerticalScrollBarEnabled(false);
@@ -83,7 +121,30 @@ public class MainActivity extends BridgeActivity {
                     return true;
                 }
             });
+            ViewCompat.setOnApplyWindowInsetsListener(wv, (v, windowInsets) -> {
+                Insets sysBars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.statusBars() | WindowInsetsCompat.Type.displayCutout());
+                float density = getResources().getDisplayMetrics().density;
+                int topCssPx = density > 0f ? Math.round(sysBars.top / density) : 0;
+                if (topCssPx != nativeSafeTopPx) {
+                    nativeSafeTopPx = topCssPx;
+                    injectNativeSafeTopPx(wv, topCssPx);
+                }
+                return windowInsets;
+            });
+            ViewCompat.requestApplyInsets(wv);
         }
+    }
+
+    private void injectNativeSafeTopPx(WebView wv, int topCssPx) {
+        if (wv == null || topCssPx <= 0) {
+            return;
+        }
+        String script = "window.__ztermNativeSafeTopPx=" + topCssPx
+            + ";if(document.documentElement){document.documentElement.style.setProperty('--zterm-native-safe-top','"
+            + topCssPx + "px');}"
+            + "window.dispatchEvent(new Event('zterm-safe-area-change'));";
+        wv.post(() -> wv.evaluateJavascript(script, null));
     }
 
     private long readCurrentVersionCode() throws PackageManager.NameNotFoundException {
@@ -148,7 +209,94 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         Log.i(TAG, "onResume()");
         if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().postInvalidateOnAnimation();
+            WebView wv = getBridge().getWebView();
+            wv.postInvalidateOnAnimation();
+            if (nativeSafeTopPx > 0) {
+                injectNativeSafeTopPx(wv, nativeSafeTopPx);
+                wv.postDelayed(() -> {
+                    if (nativeSafeTopPx > 0) {
+                        injectNativeSafeTopPx(wv, nativeSafeTopPx);
+                    }
+                }, 400L);
+            }
+        }
+    }
+
+    public void setRemoteWindowPipState(boolean enabled, int width, int height) {
+        this.remoteWindowPipEligible = enabled;
+        this.pipAspectWidth = Math.max(1, width);
+        this.pipAspectHeight = Math.max(1, height);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            try {
+                PictureInPictureParams.Builder builder = new PictureInPictureParams.Builder()
+                    .setAspectRatio(buildClampedPipRatio(this.pipAspectWidth, this.pipAspectHeight))
+                    .setAutoEnterEnabled(enabled);
+                setPictureInPictureParams(builder.build());
+            } catch (Throwable t) {
+                Log.w(TAG, "setPictureInPictureParams failed", t);
+            }
+        }
+    }
+
+    private Rational buildClampedPipRatio(int width, int height) {
+        double ratio = (double) Math.max(1, width) / (double) Math.max(1, height);
+        if (ratio < 0.42) {
+            return new Rational(42, 100);
+        }
+        if (ratio > 2.38) {
+            return new Rational(238, 100);
+        }
+        return new Rational(Math.max(1, width), Math.max(1, height));
+    }
+
+    @Override
+    public void onUserLeaveHint() {
+        super.onUserLeaveHint();
+        if (!remoteWindowPipEligible || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return;
+        }
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            return;
+        }
+        if (isInPictureInPictureMode()) {
+            return;
+        }
+        try {
+            PictureInPictureParams params = new PictureInPictureParams.Builder()
+                .setAspectRatio(buildClampedPipRatio(pipAspectWidth, pipAspectHeight))
+                .build();
+            enterPictureInPictureMode(params);
+        } catch (Throwable t) {
+            Log.w(TAG, "enterPictureInPictureMode failed", t);
+        }
+    }
+
+    @Override
+    public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            WebView wv = getBridge().getWebView();
+            if (!isInPictureInPictureMode) {
+                wv.onResume();
+                wv.resumeTimers();
+            }
+            String script = "window.__ztermPipActive=" + (isInPictureInPictureMode ? "true" : "false") + ";"
+                + "window.dispatchEvent(new CustomEvent('zterm-pip-change',{detail:{active:"
+                + (isInPictureInPictureMode ? "true" : "false") + "}}));";
+            wv.post(() -> wv.evaluateJavascript(script, null));
+        }
+    }
+
+    @Override
+    public void onPause() {
+        super.onPause();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode()) {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                WebView wv = getBridge().getWebView();
+                wv.onResume();
+                wv.resumeTimers();
+            }
         }
     }
 

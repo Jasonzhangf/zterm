@@ -9,6 +9,47 @@ contextBridge.exposeInMainWorld('ztermMac', {
   windowManager: {
     createWindow: () => ipcRenderer.invoke('zterm:window:create'),
   },
+  panelScreenshot: {
+    captureRect: (rect: { x: number; y: number; width: number; height: number }) =>
+      ipcRenderer.invoke('zterm:panel:capture-screenshot', { rect }),
+    saveToDownloads: (pngBase64: string, fileName?: string) =>
+      ipcRenderer.invoke('zterm:panel:save-screenshot', { pngBase64, fileName }),
+  },
+  clipboard: {
+    readText: () => ipcRenderer.invoke('zterm:clipboard:read-text'),
+    writeText: (text: string) => ipcRenderer.invoke('zterm:clipboard:write-text', text),
+    readImagePngBase64: () => ipcRenderer.invoke('zterm:clipboard:read-image-png'),
+    writeImagePngBase64: (base64: string) => ipcRenderer.invoke('zterm:clipboard:write-image-png', base64),
+  },
+  media: {
+    askMicrophoneAccess: () => ipcRenderer.invoke('zterm:media:ask-microphone'),
+  },
+  appUpdate: {
+    getInfo: () => ipcRenderer.invoke('zterm:app-update:get-info'),
+    checkForUpdates: (options?: { manifestUrl?: string }) => ipcRenderer.invoke('zterm:app-update:check', options),
+    installUpdate: (packageUrl: string) => ipcRenderer.invoke('zterm:app-update:install', { packageUrl }),
+    onProgress: (listener: (progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => {
+      const handler = (_event: unknown, progress: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => {
+        listener(progress);
+      };
+      ipcRenderer.on('zterm:app-update:progress', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:app-update:progress', handler);
+      };
+    },
+  },
+  remoteWindow: {
+    setShortcutCapture: (active: boolean) => ipcRenderer.send('zterm:remote-window:capture-shortcuts', active),
+    onInterceptedKey: (listener: (payload: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => void) => {
+      const handler = (_event: unknown, payload: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => {
+        listener(payload);
+      };
+      ipcRenderer.on('zterm:remote-window:intercepted-key', handler);
+      return () => {
+        ipcRenderer.removeListener('zterm:remote-window:intercepted-key', handler);
+      };
+    },
+  },
   fileSystem: {
     readdir: (dirPath: string) => ipcRenderer.invoke('zterm:fs:readdir', { dirPath }),
     saveFile: (dirPath: string, fileName: string, dataBase64: string) =>

@@ -745,7 +745,7 @@ describe('zterm daemon service script truth gates', () => {
     const stageBody = block(script, 'stage_native_daemon_binary() {', 1000, 'release packager');
     const normalizeBody = block(script, 'normalize_release_tree_metadata() {', 1000, 'release packager');
 
-    expect(stageBody).toContain('swiftc -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" "${REMOTE_WINDOW_CAPTURE_SWIFT}" -o "${NATIVE_DAEMON_BIN}"');
+    expect(stageBody).toContain('swiftc -parse-as-library -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" -o "${NATIVE_DAEMON_BIN}"');
     expect(script).not.toContain('ZTerm Remote Capture');
     expect(script).not.toContain('ZTERM_DAEMON_CAPTURE_NATIVE');
     expect(script).not.toContain('zterm-remote-window-capture');
@@ -895,7 +895,7 @@ describe('zterm daemon service script truth gates', () => {
 
     expect(stageRuntimeBody).toContain('DAGPIPE_PROFILE=release bash "${ROOT_DIR}/scripts/build-dagpipe-native.sh"');
     expect(stageRuntimeBody).toContain('cp "${ROOT_DIR}/native/dagpipe/index.node" "${RUNTIME_DIR}/dagpipe.node"');
-    expect(stageNativeBody).toContain('swiftc -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" "${REMOTE_WINDOW_CAPTURE_SWIFT}" -o "${NATIVE_DAEMON_BIN}"');
+    expect(stageNativeBody).toContain('swiftc -parse-as-library -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" -o "${NATIVE_DAEMON_BIN}"');
     expect(releaseScript.indexOf('stage_native_daemon_binary')).toBeLessThan(releaseScript.indexOf('write_support_script'));
     expect(releaseScript.lastIndexOf('stage_runtime')).toBeLessThan(releaseScript.lastIndexOf('stage_native_daemon_binary'));
     expect(sourceScript).not.toContain('ZTERM_DAGPIPE_NATIVE');

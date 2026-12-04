@@ -27,14 +27,10 @@ function readPersistedPageState(options?: { allowTerminal?: boolean }): AppPageS
     if (parsed.kind === 'terminal' && options?.allowTerminal) {
       return openTerminalPage();
     }
-    if (parsed.kind === 'settings') {
-      return openSettingsPage();
-    }
-    if (parsed.kind === 'connection-properties') {
-      return openConnectionPropertiesPage({
-        hostId: typeof parsed.hostId === 'string' ? parsed.hostId : undefined,
-        draft: parsed.draft && typeof parsed.draft === 'object' ? parsed.draft : undefined,
-      });
+    // Never cold-start into Settings or Connection Properties after restart/OTA;
+    // always return to the main Connections/Stream entry screen.
+    if (parsed.kind === 'settings' || parsed.kind === 'connection-properties') {
+      return openConnectionsPage();
     }
   } catch (error) {
     console.error('[App] Failed to restore page state:', error);
@@ -56,6 +52,7 @@ interface UseAppPageStateOptions {
 
 export interface AppPageStateResult {
   pageState: AppPageState;
+  hadPersistedTerminalPage: boolean;
   setPageState: Dispatch<SetStateAction<AppPageState>>;
   editingHost: Host | undefined;
   editingDraft: Partial<Omit<Host, 'id' | 'createdAt'>> | undefined;
@@ -79,6 +76,19 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     syncSavedHostToServerPreset,
   } = options;
 
+  const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
+  if (initialPersistedTerminalPageRef.current === null) {
+    initialPersistedTerminalPageRef.current = (() => {
+      if (typeof window === 'undefined') return false;
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE);
+        const parsed = raw ? (JSON.parse(raw) as { kind?: unknown } | null) : null;
+        return parsed?.kind === 'terminal';
+      } catch {
+        return false;
+      }
+    })();
+  }
   const initialActiveSessionOwnsTerminal = sessions.some((session) => session.id === runtimeActiveSessionId);
   const [pageState, setPageState] = useState<AppPageState>(() => {
     return readPersistedPageState({ allowTerminal: initialActiveSessionOwnsTerminal });
@@ -130,7 +140,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
 
     restoredRouteHandledRef.current = true;
     const persistedPage = readPersistedPageState({ allowTerminal: true });
-    if (persistedPage.kind === 'terminal') {
+    if (persistedPage.kind === 'terminal' || initialPersistedTerminalPageRef.current) {
       setPageState(openTerminalPage());
       ensureTerminalPageVisible();
       return;
@@ -195,6 +205,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
 
   return {
     pageState,
+    hadPersistedTerminalPage: initialPersistedTerminalPageRef.current,
     setPageState,
     editingHost,
     editingDraft,

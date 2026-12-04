@@ -1,0 +1,14 @@
+[package]
+name = "zterm-webrtc"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bytes.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+webrtc = "0.12"
+zterm-capture-vt = { path = "../zterm-capture-vt" }
+zterm-protocol = { path = "../zterm-protocol" }

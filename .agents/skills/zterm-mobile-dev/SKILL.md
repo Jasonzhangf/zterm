@@ -9,6 +9,7 @@ description: "审计、开发和验证 zterm Android 客户端；按当前架构
 
 - 仓库相对路径均以 zterm 根目录解释；从本 skill 到根目录为 `../../..`。
 - 最新架构目标：[runtime-memory-truth](../../../android/docs/decisions/2026-09-05-runtime-memory-truth.md)。记忆入口：[memory/index.md](../../../android/memory/index.md)；按条目 source_refs 核对实现。目标不是已交付状态。
+- 涉及远程窗口串流开发或重构时，必读 [remote-window-streaming-operators](../remote-window-streaming-operators/SKILL.md)，所有码率折算、基线 RTT、playout buffer 与编解码排序直接复用 `@zterm/shared` 算子。
 - 本 skill 的旧功能规格、状态机和经验只辅助定位；产品/协议/owner 不在此重复冻结。对应真源为 spec、architecture、shared protocol、registry 与上述最新 decision。
 - 纯审计或文档修复：只做读源、真实界面观察、文档/链接/命令校验与 review；不因此构建 APK、修改 buildNumber、安装或发布。
 - UI 解耦审计追踪 `App -> slot -> component/controller -> business owner`；检查状态归属和实际 I/O，不能用 slot wrapper 的无 import 测试证明下游纯投影。

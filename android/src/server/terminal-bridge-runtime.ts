@@ -246,7 +246,7 @@ export function createTerminalBridgeRuntime(
     if (deps.requiredAuthToken && providedToken !== deps.requiredAuthToken) {
       ws.send(JSON.stringify({ type: 'error', payload: { message: 'Unauthorized bridge token', code: 'unauthorized' } }));
       ws.close(4001, 'unauthorized');
-      console.warn(`[${deps.logTimePrefix()}] unauthorized websocket from ${request.socket.remoteAddress || 'unknown'}`);
+      console.warn(`[${deps.logTimePrefix()}] unauthorized websocket from ${request.socket.remoteAddress || 'unknown'} hasToken=${Boolean(providedToken)} tokenLen=${providedToken?.length ?? 0} path=${request.url?.split('?')[0] ?? '/'}`);
       return;
     }
 

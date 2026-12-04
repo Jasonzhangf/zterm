@@ -68,6 +68,8 @@ export function openTabIntentStatesEqual(
       || leftTab.bridgePort !== rightTab.bridgePort
       || (leftTab.daemonHostId || '') !== (rightTab.daemonHostId || '')
       || leftTab.sessionName !== rightTab.sessionName
+      || leftTab.terminalBackend !== rightTab.terminalBackend
+      || leftTab.expectedSessionIdentity !== rightTab.expectedSessionIdentity
       || (leftTab.authToken || '') !== (rightTab.authToken || '')
       || (leftTab.autoCommand || '') !== (rightTab.autoCommand || '')
       || (leftTab.customName || '') !== (rightTab.customName || '')
@@ -94,7 +96,7 @@ export function normalizeOpenTabIntentState(
 export function buildBootstrapOpenTabIntentStateFromSessions(
   sessions: Array<Pick<
     Session,
-    'id' | 'hostId' | 'connectionName' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'authToken' | 'autoCommand' | 'customName' | 'createdAt'
+    'id' | 'hostId' | 'connectionName' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity' | 'authToken' | 'autoCommand' | 'customName' | 'createdAt'
   >>,
   runtimeActiveSessionId: string | null,
 ): OpenTabIntentState {
@@ -116,6 +118,7 @@ export function materializeOpenTabRuntimeSessions(
     daemonHostId: tab.daemonHostId,
     sessionName: tab.sessionName,
     terminalBackend: tab.terminalBackend || 'tmux',
+    expectedSessionIdentity: tab.expectedSessionIdentity,
     authToken: tab.authToken,
     autoCommand: tab.autoCommand,
     title: tab.customName?.trim() || tab.sessionName,
@@ -133,7 +136,7 @@ export function deriveRuntimeOpenTabSyncDecision(options: {
   currentState: OpenTabIntentState;
   runtimeSessions: Array<Pick<
     Session,
-    'id' | 'hostId' | 'connectionName' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'authToken' | 'autoCommand' | 'customName' | 'createdAt'
+    'id' | 'hostId' | 'connectionName' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity' | 'authToken' | 'autoCommand' | 'customName' | 'createdAt'
   >>;
   runtimeActiveSessionId: string | null;
   restoredTabsHandled: boolean;
@@ -355,7 +358,7 @@ export function closeOpenTabIntentSession(
   options?: {
     runtimeActiveSessionId?: string | null;
     nextActiveCandidateSessionIds?: string[];
-    runtimeSessions?: Array<Pick<Session, 'id' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'authToken'>>;
+    runtimeSessions?: Array<Pick<Session, 'id' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity' | 'authToken'>>;
   },
 ): OpenTabIntentState {
   const nextTabs = currentState.tabs.filter((tab) => tab.sessionId !== sessionId);
@@ -381,7 +384,7 @@ export function deriveCloseOpenTabIntent(
   options?: {
     runtimeActiveSessionId?: string | null;
     nextActiveCandidateSessionIds?: string[];
-    runtimeSessions?: Array<Pick<Session, 'id' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'authToken'>>;
+    runtimeSessions?: Array<Pick<Session, 'id' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity' | 'authToken'>>;
   },
 ): CloseOpenTabIntentResult {
   const targetSession = options?.runtimeSessions?.find((session) => session.id === sessionId) || null;
@@ -394,6 +397,8 @@ export function deriveCloseOpenTabIntent(
           bridgeHost: targetTab.bridgeHost,
           bridgePort: targetTab.bridgePort,
           sessionName: targetTab.sessionName,
+          terminalBackend: targetTab.terminalBackend,
+          expectedSessionIdentity: targetTab.expectedSessionIdentity,
         })
       : []),
     ...(targetSession
@@ -402,6 +407,8 @@ export function deriveCloseOpenTabIntent(
           bridgeHost: targetSession.bridgeHost,
           bridgePort: targetSession.bridgePort,
           sessionName: targetSession.sessionName,
+          terminalBackend: targetSession.terminalBackend,
+          expectedSessionIdentity: targetSession.expectedSessionIdentity,
         })
       : []),
   ])];
@@ -413,6 +420,8 @@ export function deriveCloseOpenTabIntent(
           bridgeHost: closedReuseKeySource.bridgeHost,
           bridgePort: closedReuseKeySource.bridgePort,
           sessionName: closedReuseKeySource.sessionName,
+          terminalBackend: closedReuseKeySource.terminalBackend,
+          expectedSessionIdentity: closedReuseKeySource.expectedSessionIdentity,
         })
       : null,
     closedReuseKeyVariants,

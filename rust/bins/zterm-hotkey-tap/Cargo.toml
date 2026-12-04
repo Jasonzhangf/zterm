@@ -1,0 +1,9 @@
+[package]
+name = "zterm-hotkey-tap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "zterm-hotkey-tap"
+path = "src/main.rs"

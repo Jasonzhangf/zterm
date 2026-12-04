@@ -1,0 +1,92 @@
+/**
+ * Headless last-decoded-frame retention buffer for Remote Window streaming (`client.remote_window_overlay`).
+ * Preserves the latest verified frame per target key across transient WebRTC disconnects,
+ * stream invalidations, and reconnect handoffs until explicit user close or target switch.
+ */
+
+export interface FrozenFrameEntry {
+  readonly targetKey: string;
+  readonly width: number;
+  readonly height: number;
+  readonly capturedAtMs: number;
+  readonly canvas: HTMLCanvasElement | null;
+}
+
+export class RemoteWindowFrozenFrameBuffer {
+  private entries = new Map<string, FrozenFrameEntry>();
+
+  captureFromCanvas(
+    targetKey: string,
+    source: HTMLCanvasElement,
+    width: number,
+    height: number,
+    nowMs = Date.now(),
+  ): boolean {
+    if (!targetKey || width <= 0 || height <= 0) {
+      return false;
+    }
+    const existing = this.entries.get(targetKey);
+    const backingCanvas = existing?.canvas
+      ?? (typeof document !== 'undefined' ? document.createElement('canvas') : null);
+    if (backingCanvas) {
+      if (backingCanvas.width !== width || backingCanvas.height !== height) {
+        backingCanvas.width = width;
+        backingCanvas.height = height;
+      }
+      const ctx = backingCanvas.getContext('2d');
+      if (ctx) {
+        try {
+          ctx.drawImage(source, 0, 0, width, height);
+        } catch {
+          return false;
+        }
+      }
+    }
+    this.entries.set(targetKey, {
+      targetKey,
+      width,
+      height,
+      capturedAtMs: nowMs,
+      canvas: backingCanvas,
+    });
+    return true;
+  }
+
+  paintToCanvas(targetKey: string, destination: HTMLCanvasElement): boolean {
+    const entry = this.entries.get(targetKey);
+    if (!entry || !entry.canvas || entry.width <= 0 || entry.height <= 0) {
+      return false;
+    }
+    if (destination.width !== entry.width || destination.height !== entry.height) {
+      destination.width = entry.width;
+      destination.height = entry.height;
+    }
+    const ctx = destination.getContext('2d');
+    if (!ctx) {
+      return false;
+    }
+    try {
+      ctx.drawImage(entry.canvas, 0, 0, entry.width, entry.height);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  hasFrame(targetKey: string): boolean {
+    return this.entries.has(targetKey);
+  }
+
+  getFrameSize(targetKey: string): { width: number; height: number } | null {
+    const entry = this.entries.get(targetKey);
+    return entry ? { width: entry.width, height: entry.height } : null;
+  }
+
+  clear(targetKey: string): void {
+    this.entries.delete(targetKey);
+  }
+
+  clearAll(): void {
+    this.entries.clear();
+  }
+}

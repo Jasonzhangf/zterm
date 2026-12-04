@@ -26,6 +26,7 @@ const Step = { Type: 0, Host: 1, Opened: 2, Cancelled: 3, StreamHost: 4 } as con
 const Action = { Terminal: 0, HostCommitted: 1, Back: 2, Cancel: 3, Stream: 4 } as const;
 type WizardStep = (typeof Step)[keyof typeof Step];
 type WizardAction = (typeof Action)[keyof typeof Action];
+export { Step as TerminalTabWizardStep, Action as TerminalTabWizardAction, stepWorkspaceNewTab };
 
 const labels = {
   en: {

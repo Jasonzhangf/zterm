@@ -1313,8 +1313,7 @@
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
         "src/lib/remote-window-quality-controller.ts",
-        "src/contexts/session-context-remote-window-runtime.ts",
-        "src/server/remote-window-stream-daemon.ts"
+        "src/contexts/session-context-remote-window-runtime.ts"
       ],
       "forbidden_callers": [
         "src/components/terminal/RemoteWindowOverlay.tsx"
@@ -1334,8 +1333,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/contexts/session-context-remote-window-runtime.test.ts",
-        "src/server/remote-window-quality.test.ts"
+        "src/contexts/session-context-remote-window-runtime.test.ts"
       ],
       "status": "design"
     },
@@ -1465,8 +1463,7 @@
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
         "src/lib/remote-window-message-runtime.ts",
-        "src/contexts/session-context-remote-window-runtime.ts",
-        "src/server/remote-window-stream-daemon.ts"
+        "src/contexts/session-context-remote-window-runtime.ts"
       ],
       "forbidden_callers": [
         "src/components/terminal/RemoteWindowOverlay.tsx"
@@ -1486,8 +1483,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/contexts/session-context-remote-window-runtime.test.ts",
-        "src/server/remote-window-input-policy.test.ts"
+        "src/contexts/session-context-remote-window-runtime.test.ts"
       ],
       "status": "design"
     },
@@ -1502,8 +1498,7 @@
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
         "src/lib/remote-window-touch-action-runtime.ts",
-        "src/contexts/session-context-remote-window-runtime.ts",
-        "src/server/remote-window-stream-daemon.ts"
+        "src/contexts/session-context-remote-window-runtime.ts"
       ],
       "forbidden_callers": [
         "src/components/terminal/RemoteWindowOverlay.tsx"
@@ -1525,8 +1520,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/remote-window-touch-action-runtime.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts"
+        "src/lib/remote-window-touch-action-runtime.test.ts"
       ],
       "status": "active",
       "forbidden_caller_notes": [
@@ -1543,8 +1537,6 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/server/remote-window-stream-daemon.ts",
-        "src/server/remote-window-stream-session.ts",
         "src/server/server.ts"
       ],
       "forbidden_callers": [
@@ -1567,8 +1559,7 @@
         "daemon_mainline:RemoteWindowStream->RemoteWindowCapture"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
     },
@@ -2420,8 +2411,7 @@
       ],
       "required_gates": [
         "src/lib/edge-registry-truth.test.ts",
-        "src/lib/remote-window-message-runtime.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts"
+        "src/lib/remote-window-message-runtime.test.ts"
       ],
       "status": "active"
     },
@@ -3819,8 +3809,7 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/server/remote-window-stream-daemon.ts",
-        "src/server/remote-window-capture.ts"
+        "src/server/rust-media-bridge.ts"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -3840,9 +3829,7 @@
         "daemon_mainline:RemoteWindowStream->RemoteWindowCaptureBackpressure"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/server/remote-window-capture.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "design"
     },
@@ -3856,8 +3843,7 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/server/remote-window-stream-daemon.ts",
-        "src/server/remote-window-input-helper.ts"
+        "src/server/rust-media-bridge.ts"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -3877,9 +3863,7 @@
         "daemon_mainline:RemoteWindowInputDelivery->RemoteWindowInput"
       ],
       "required_gates": [
-        "src/lib/edge-registry-truth.test.ts",
-        "src/server/remote-window-input-policy.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "design"
     },
@@ -3893,8 +3877,7 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/server/remote-window-stream-daemon.ts",
-        "src/server/remote-window-canvas-layout.ts"
+        "src/server/rust-media-bridge.ts"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -3914,8 +3897,6 @@
         "daemon_mainline:RemoteWindowStream->RemoteWindowCanvasLayout"
       ],
       "required_gates": [
-        "src/server/remote-window-canvas-layout.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts",
         "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
@@ -3930,9 +3911,7 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/server/remote-window-stream-daemon.ts",
-        "src/server/remote-window-quality.ts",
-        "src/server/remote-window-capture.ts"
+        "src/server/rust-media-bridge.ts"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -3952,8 +3931,6 @@
         "daemon_mainline:RemoteWindowStream->RemoteWindowQuality"
       ],
       "required_gates": [
-        "src/server/remote-window-quality.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts",
         "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
@@ -3968,9 +3945,7 @@
       "relation_status": "direct",
       "owner_feature": "desktop.remote_window_stream",
       "allowed_callers": [
-        "src/server/remote-window-stream-daemon.ts",
-        "src/server/remote-window-quality.ts",
-        "src/server/remote-window-capture.ts"
+        "src/server/rust-media-bridge.ts"
       ],
       "forbidden_callers": [
         "src/components/**",
@@ -3990,8 +3965,6 @@
         "daemon_mainline:RemoteWindowStream->RemoteWindowQuality"
       ],
       "required_gates": [
-        "src/server/remote-window-quality.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts",
         "src/lib/edge-registry-truth.test.ts"
       ],
       "status": "active"
@@ -4851,11 +4824,6 @@
       "status": "active"
     },
     {
-      "from_module": "daemon.remote_window_stream",
-      "to_module": "shared.terminal_types",
-      "status": "active"
-    },
-    {
       "from_module": "daemon.input_queue",
       "to_module": "daemon.runtime",
       "status": "active"
@@ -5081,16 +5049,6 @@
       "status": "active"
     },
     {
-      "from_module": "daemon.remote_window_stream",
-      "to_module": "daemon.dagpipe_bridge",
-      "status": "active"
-    },
-    {
-      "from_module": "client.connection_service",
-      "to_module": "client.runtime",
-      "status": "active"
-    },
-    {
       "from_module": "client.connection_service",
       "to_module": "client.connection_home",
       "status": "active"
@@ -5123,6 +5081,26 @@
     {
       "from_module": "daemon.app_messaging",
       "to_module": "shared.control_contract",
+      "status": "active"
+    },
+    {
+      "from_module": "client.virtual_mic",
+      "to_module": "client.runtime",
+      "status": "active"
+    },
+    {
+      "from_module": "client.session_runtime",
+      "to_module": "client.virtual_mic",
+      "status": "active"
+    },
+    {
+      "from_module": "client.input_runtime",
+      "to_module": "client.virtual_mic",
+      "status": "active"
+    },
+    {
+      "from_module": "client.app_shell",
+      "to_module": "client.virtual_mic",
       "status": "active"
     },
     {

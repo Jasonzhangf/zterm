@@ -246,13 +246,19 @@ export function createTerminalFileTransferListRuntime(
       : cacheEntry.entries.filter((entry) => !entry.name.startsWith('.'));
   }
 
-  function sendFileDownloadBuffer(session: TerminalSession, requestId: string, fileName: string, fileBuffer: Buffer) {
+  function sendFileDownloadBuffer(
+    session: TerminalSession,
+    requestId: string,
+    fileName: string,
+    fileBuffer: Buffer,
+    startChunkIndex = 0,
+  ) {
     const totalChunks = Math.ceil(fileBuffer.length / FILE_CHUNK_SIZE);
     // The transport identity captured at dispatch time is the request's
     // physical destination. A retired/rotated transport must not receive a
     // late chunk from this request.
     const requestTransportId = session.transportId;
-    let index = 0;
+    let index = Math.max(0, Math.min(totalChunks, Math.floor(startChunkIndex || 0)));
     let cancelled = false;
     let waitTimer: ReturnType<typeof setTimeout> | null = null;
     // Hysteresis: once the high watermark is crossed, hold until the physical
@@ -574,7 +580,7 @@ export function createTerminalFileTransferListRuntime(
       }
 
       const fileBuffer = readFileSync(remotePath);
-      sendFileDownloadBuffer(session, requestId, fileName, fileBuffer);
+      sendFileDownloadBuffer(session, requestId, fileName, fileBuffer, payload.startChunkIndex);
     } catch (error) {
       deps.sendMessage(session, {
         type: 'file-download-error',

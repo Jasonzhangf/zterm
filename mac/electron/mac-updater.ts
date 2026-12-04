@@ -1,0 +1,323 @@
+import { app } from 'electron';
+import { execFile } from 'node:child_process';
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
+
+export const MAC_DEFAULT_LOCAL_MANIFEST_URL = 'http://127.0.0.1:3333/updates/mac-latest.json';
+export const MAC_DEFAULT_STUDIO_MANIFEST_URL = 'http://100.66.1.82:3333/updates/mac-latest.json';
+export const MAC_DEFAULT_RELAY_MANIFEST_URL = 'https://relay.codewhisper.cc:18443/relay/updates/mac-latest.json';
+
+export interface MacUpdateManifest {
+  platform: string;
+  versionName: string;
+  versionCode: number;
+  packageUrl: string;
+  publishedAt?: string;
+  releaseNotes?: string;
+}
+
+export interface MacAppVersionInfo {
+  versionName: string;
+  buildNumber: number;
+  versionCode: number;
+  appBundlePath: string | null;
+}
+
+export interface MacUpdateCheckResult {
+  status: 'up-to-date' | 'update-available' | 'error';
+  currentVersionName: string;
+  currentVersionCode: number;
+  manifestUrl?: string;
+  latest?: MacUpdateManifest & { resolvedPackageUrl: string };
+  error?: string;
+}
+
+export interface MacUpdateProgress {
+  phase: 'downloading' | 'extracting' | 'installing';
+  receivedBytes?: number;
+  totalBytes?: number;
+  percent?: number;
+}
+
+export function computeMacVersionCode(buildNumber: number): number {
+  return 1_100_000_000 + Math.max(0, Math.floor(buildNumber)) * 10;
+}
+
+export function resolveCurrentMacAppBundlePath(): string | null {
+  const execPath = process.execPath;
+  const marker = '.app/Contents/MacOS/';
+  const idx = execPath.indexOf(marker);
+  if (idx > 0) {
+    return execPath.slice(0, idx + 4);
+  }
+  return null;
+}
+
+export function getMacAppVersionInfo(): MacAppVersionInfo {
+  let version = app.getVersion() || '0.1.0';
+  let buildNumber = 1;
+  try {
+    const pkgPath = join(app.getAppPath(), 'package.json');
+    if (existsSync(pkgPath)) {
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as { version?: string; ztermBuildNumber?: number };
+      if (pkg.version) version = pkg.version;
+      if (typeof pkg.ztermBuildNumber === 'number' && Number.isFinite(pkg.ztermBuildNumber)) {
+        buildNumber = pkg.ztermBuildNumber;
+      }
+    }
+  } catch {
+    // fallback to defaults
+  }
+  return {
+    versionName: `${version}.${buildNumber}`,
+    buildNumber,
+    versionCode: computeMacVersionCode(buildNumber),
+    appBundlePath: resolveCurrentMacAppBundlePath(),
+  };
+}
+
+function resolvePackageUrl(manifestUrl: string, packageUrl: string): string {
+  try {
+    return new URL(packageUrl, manifestUrl).toString();
+  } catch {
+    return packageUrl;
+  }
+}
+
+interface ProbedManifest {
+  priority: number;
+  url: string;
+  manifest: MacUpdateManifest & { resolvedPackageUrl: string };
+}
+
+async function probeManifestUrl(url: string, timeoutMs: number, priority: number): Promise<ProbedManifest | { error: string }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) {
+      return { error: `HTTP ${res.status} (${url})` };
+    }
+    const manifest = (await res.json()) as Partial<MacUpdateManifest>;
+    if (
+      typeof manifest.versionCode !== 'number'
+      || typeof manifest.versionName !== 'string'
+      || typeof manifest.packageUrl !== 'string'
+      || !manifest.packageUrl
+    ) {
+      return { error: `Invalid mac-latest.json (${url})` };
+    }
+    return {
+      priority,
+      url,
+      manifest: {
+        platform: manifest.platform || 'darwin-arm64',
+        versionName: manifest.versionName,
+        versionCode: manifest.versionCode,
+        packageUrl: manifest.packageUrl,
+        publishedAt: manifest.publishedAt,
+        releaseNotes: manifest.releaseNotes,
+        resolvedPackageUrl: resolvePackageUrl(url, manifest.packageUrl),
+      },
+    };
+  } catch (error) {
+    clearTimeout(timer);
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+export async function checkForMacUpdates(options: {
+  manifestUrl?: string;
+  timeoutMs?: number;
+} = {}): Promise<MacUpdateCheckResult> {
+  const info = getMacAppVersionInfo();
+  const baseTimeout = options.timeoutMs ?? 6000;
+  // Probe local / LAN studio / Relay in parallel; prefer higher versionCode,
+  // and on equal versionCode prefer faster local/LAN channel over public Relay.
+  const entries: Array<{ url: string; timeoutMs: number; priority: number }> = [];
+  if (options.manifestUrl?.trim()) {
+    entries.push({ url: options.manifestUrl.trim(), timeoutMs: baseTimeout, priority: 0 });
+  }
+  entries.push(
+    { url: MAC_DEFAULT_LOCAL_MANIFEST_URL, timeoutMs: Math.min(baseTimeout, 1000), priority: 1 },
+    { url: MAC_DEFAULT_STUDIO_MANIFEST_URL, timeoutMs: Math.min(baseTimeout, 2000), priority: 2 },
+    { url: MAC_DEFAULT_RELAY_MANIFEST_URL, timeoutMs: baseTimeout, priority: 3 },
+  );
+
+  const results = await Promise.all(
+    entries.map((entry) => probeManifestUrl(entry.url, entry.timeoutMs, entry.priority)),
+  );
+  const valid: ProbedManifest[] = [];
+  let lastError = '无法连接到更新服务器';
+  for (const r of results) {
+    if ('manifest' in r) {
+      valid.push(r);
+    } else {
+      lastError = r.error;
+    }
+  }
+
+  if (valid.length === 0) {
+    return {
+      status: 'error',
+      currentVersionName: info.versionName,
+      currentVersionCode: info.versionCode,
+      error: lastError,
+    };
+  }
+
+  valid.sort((a, b) => {
+    if (b.manifest.versionCode !== a.manifest.versionCode) {
+      return b.manifest.versionCode - a.manifest.versionCode;
+    }
+    return a.priority - b.priority;
+  });
+  const best = valid[0];
+  if (best.manifest.versionCode > info.versionCode) {
+    return {
+      status: 'update-available',
+      currentVersionName: info.versionName,
+      currentVersionCode: info.versionCode,
+      manifestUrl: best.url,
+      latest: best.manifest,
+    };
+  }
+  return {
+    status: 'up-to-date',
+    currentVersionName: info.versionName,
+    currentVersionCode: info.versionCode,
+    manifestUrl: best.url,
+    latest: best.manifest,
+  };
+}
+
+async function downloadFileWithProgress(
+  url: string,
+  destPath: string,
+  onProgress?: (progress: MacUpdateProgress) => void,
+): Promise<void> {
+  const controller = new AbortController();
+  const STALL_TIMEOUT_MS = 30_000;
+  let stallTimer = setTimeout(() => controller.abort(new Error('下载超时（30秒无数据）')), STALL_TIMEOUT_MS);
+  const resetStallTimer = () => {
+    clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => controller.abort(new Error('下载超时（30秒无数据）')), STALL_TIMEOUT_MS);
+  };
+
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(`下载更新包失败: HTTP ${res.status}`);
+    }
+    const totalBytes = Number(res.headers.get('content-length') || '0') || undefined;
+    onProgress?.({ phase: 'downloading', receivedBytes: 0, totalBytes, percent: 0 });
+
+    if (!res.body) {
+      const bytes = Buffer.from(await res.arrayBuffer());
+      await new Promise<void>((resolveWrite, rejectWrite) => {
+        const ws = createWriteStream(destPath);
+        ws.on('error', rejectWrite);
+        ws.on('finish', resolveWrite);
+        ws.end(bytes);
+      });
+      onProgress?.({ phase: 'downloading', receivedBytes: bytes.length, totalBytes: bytes.length, percent: 100 });
+      return;
+    }
+
+    const reader = res.body.getReader();
+    const ws = createWriteStream(destPath);
+    let receivedBytes = 0;
+    let lastEmitAt = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        resetStallTimer();
+        if (value && value.byteLength > 0) {
+          receivedBytes += value.byteLength;
+          if (!ws.write(Buffer.from(value.buffer, value.byteOffset, value.byteLength))) {
+            await new Promise<void>((resolveDrain, rejectDrain) => {
+              ws.once('drain', resolveDrain);
+              ws.once('error', rejectDrain);
+            });
+          }
+          const now = Date.now();
+          if (now - lastEmitAt >= 200) {
+            lastEmitAt = now;
+            const percent = totalBytes ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : undefined;
+            onProgress?.({ phase: 'downloading', receivedBytes, totalBytes, percent });
+          }
+        }
+      }
+      await new Promise<void>((resolveEnd, rejectEnd) => {
+        ws.on('error', rejectEnd);
+        ws.on('finish', resolveEnd);
+        ws.end();
+      });
+      onProgress?.({ phase: 'downloading', receivedBytes, totalBytes: totalBytes ?? receivedBytes, percent: 100 });
+    } catch (err) {
+      ws.destroy();
+      throw err;
+    }
+  } finally {
+    clearTimeout(stallTimer);
+  }
+}
+
+export async function installMacUpdate(
+  packageUrl: string,
+  onProgress?: (progress: MacUpdateProgress) => void,
+): Promise<{ ok: boolean; error?: string }> {
+  const tempRoot = mkdtempSync(join(app.getPath('temp'), 'zterm-mac-update-'));
+  try {
+    const archivePath = join(tempRoot, 'update.tar.gz');
+    await downloadFileWithProgress(packageUrl, archivePath, onProgress);
+
+    onProgress?.({ phase: 'extracting' });
+    const extractDir = join(tempRoot, 'extracted');
+    mkdirSync(extractDir, { recursive: true });
+    await execFileAsync('tar', ['-xzf', archivePath, '-C', extractDir]);
+
+    const extractedApp = join(extractDir, 'ZTerm.app');
+    if (!existsSync(extractedApp)) {
+      throw new Error('更新包内未找到 ZTerm.app');
+    }
+
+    onProgress?.({ phase: 'installing' });
+    const targetApp = resolveCurrentMacAppBundlePath() || join(homedir(), 'Applications', 'ZTerm.app');
+    const parentDir = dirname(targetApp);
+    mkdirSync(parentDir, { recursive: true });
+
+    const backupApp = join(parentDir, `.ZTerm.app.bak-${Date.now()}`);
+    if (existsSync(targetApp)) {
+      renameSync(targetApp, backupApp);
+    }
+    try {
+      await execFileAsync('ditto', [extractedApp, targetApp]);
+      try {
+        await execFileAsync('xattr', ['-cr', targetApp]);
+      } catch {
+        // ignore xattr failures
+      }
+      rmSync(backupApp, { recursive: true, force: true });
+    } catch (err) {
+      if (existsSync(backupApp) && !existsSync(targetApp)) {
+        renameSync(backupApp, targetApp);
+      }
+      throw err;
+    }
+
+    app.relaunch({ execPath: resolve(targetApp, 'Contents', 'MacOS', 'ZTerm') });
+    app.exit(0);
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
+}

@@ -432,7 +432,9 @@ describe('remote-window-touch-action-runtime', () => {
     });
     expect(up.nextState.mode).toBe('idle');
     expect(up.localEffect).toEqual({ kind: 'local-pan-end', pointerId: 9, moved: false });
-    expect(up.remoteEvents).toEqual([]);
+    expect(up.remoteEvents).toEqual([
+      expect.objectContaining({ kind: 'click', button: 'left', pointerId: 9 }),
+    ]);
   });
 
   it('routes zoomed single-finger movement to an implicit local pan with zero remote scroll', () => {

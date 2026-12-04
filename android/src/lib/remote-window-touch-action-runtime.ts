@@ -957,6 +957,24 @@ export function resolveRemoteWindowTouchPointerUpRuntime(options: {
   }
 
   if (state.mode === 'localPan' && state.pointerId === pointer.pointerId) {
+    if (!state.moved) {
+      return {
+        nextState: idle,
+        remoteEvents: buildClickAtPointEvents({
+          pointerId: state.pointerId,
+          clientX: pointer.clientX,
+          clientY: pointer.clientY,
+          geometry,
+          button: 'left',
+        }),
+        localEffect: {
+          kind: 'local-pan-end',
+          pointerId: state.pointerId,
+          moved: false,
+        },
+        consumed: true,
+      };
+    }
     return withLocalEffect(
       idle,
       {

@@ -1,0 +1,88 @@
+{
+  "id": "android.quickbar_mode_config",
+  "version": "0.1",
+  "inputs": [
+    {
+      "id": "arc.request",
+      "schema": "Object"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "dagpipe.extract.arc.surface_mode",
+      "operator": "dagpipe.request.extract",
+      "operator_version": "0.1",
+      "inputs": ["arc.request"],
+      "output": { "id": "arc.surface_mode", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    },
+    {
+      "id": "dagpipe.extract.arc.shortcut_storage",
+      "operator": "dagpipe.request.extract",
+      "operator_version": "0.1",
+      "inputs": ["arc.request"],
+      "output": { "id": "arc.shortcut_storage", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    },
+    {
+      "id": "resolve_mode_shortcut_catalog",
+      "operator": "client.input_runtime.resolve_mode_shortcut_catalog",
+      "operator_version": "0.1",
+      "inputs": ["arc.surface_mode", "arc.shortcut_storage"],
+      "output": { "id": "arc.mode_catalog", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "TUI mode reads/writes STORAGE_KEYS.SHORTCUT_ACTIONS (VT sequences across top-scroll/bottom-scroll); RemoteWindow stream mode reads/writes STORAGE_KEYS.REMOTE_WINDOW_SHORTCUT_ACTIONS (GUI key combos + text actions)."
+    },
+    {
+      "id": "render_mode_shortcut_editor",
+      "operator": "client.quickbar_ui.render_mode_shortcut_editor",
+      "operator_version": "0.1",
+      "inputs": ["arc.surface_mode", "arc.mode_catalog"],
+      "output": { "id": "arc.editor_state", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "When remoteWindowMode=true, shortcut editor shows streaming-only list and GUI key composer (Command/Option/Ctrl/Shift + A-Z/0-9/F1-F12/Nav/Del/Home/End/PgUp/PgDn + text phrases); when false, shows TUI two-row VT composer."
+    },
+    {
+      "id": "dispatch_mode_shortcut_input",
+      "operator": "client.input_runtime.dispatch_mode_shortcut_input",
+      "operator_version": "0.1",
+      "inputs": ["arc.surface_mode", "arc.mode_catalog", "arc.editor_state"],
+      "output": { "id": "arc.input_dispatch", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "Streaming GUI key combos dispatch via onSendRemoteKeyboardInput; streaming text phrases and TUI sequences dispatch via onSendSequence."
+    },
+    {
+      "id": "dagpipe.collect.arc.input_dispatch",
+      "operator": "dagpipe.result.collect",
+      "operator_version": "0.1",
+      "inputs": ["arc.input_dispatch"],
+      "output": { "id": "arc.result", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    }
+  ],
+  "edges": [
+    { "from": "dagpipe.extract.arc.surface_mode", "to": "resolve_mode_shortcut_catalog", "arc_id": "arc.surface_mode" },
+    { "from": "dagpipe.extract.arc.shortcut_storage", "to": "resolve_mode_shortcut_catalog", "arc_id": "arc.shortcut_storage" },
+    { "from": "dagpipe.extract.arc.surface_mode", "to": "render_mode_shortcut_editor", "arc_id": "arc.surface_mode" },
+    { "from": "resolve_mode_shortcut_catalog", "to": "render_mode_shortcut_editor", "arc_id": "arc.mode_catalog" },
+    { "from": "dagpipe.extract.arc.surface_mode", "to": "dispatch_mode_shortcut_input", "arc_id": "arc.surface_mode" },
+    { "from": "resolve_mode_shortcut_catalog", "to": "dispatch_mode_shortcut_input", "arc_id": "arc.mode_catalog" },
+    { "from": "render_mode_shortcut_editor", "to": "dispatch_mode_shortcut_input", "arc_id": "arc.editor_state" },
+    { "from": "dispatch_mode_shortcut_input", "to": "dagpipe.collect.arc.input_dispatch", "arc_id": "arc.input_dispatch" }
+  ],
+  "outputs": [
+    "arc.result"
+  ]
+}

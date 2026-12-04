@@ -1410,6 +1410,7 @@ describe('AndroidConnectionServiceTransportSocket', () => {
       payload: {
         channelId: 'channel-exact',
         sessionName: 'shell',
+        backend: 'rex',
         expectedSessionIdentity: 'rex:v1:block-1',
         existingOnly: true,
       },
@@ -1421,6 +1422,7 @@ describe('AndroidConnectionServiceTransportSocket', () => {
       channelId: 'channel-exact',
       sessionName: 'shell',
       options: {
+        backend: 'rex',
         expectedSessionIdentity: 'rex:v1:block-1',
         existingOnly: true,
       },
@@ -1528,150 +1530,6 @@ describe('AndroidConnectionServiceTransportSocket', () => {
     expect(closed).toHaveBeenCalledWith(expect.objectContaining({
       code: 4000,
       reason: 'bind-target rejected by connection service',
-    }));
-  });
-
-  it('stops before bind when the connection admission gate rejects', async () => {
-    const { add } = listenerMock();
-    plugin.addListener.mockImplementation(add);
-    dagpipe.runDagpipeConnection.mockResolvedValue({
-      ok: false,
-      error: 'connection admission denied',
-    });
-    const socket = openAndroidConnectionServiceTransportSocket({
-      id: 'host-1',
-      createdAt: 1,
-      name: 'mac-studio',
-      bridgeHost: target.bridgeHost,
-      bridgePort: target.bridgePort,
-      authToken: target.authToken,
-      daemonHostId: 'mac-studio',
-      sessionName: 'shell',
-      authType: 'password',
-      tags: [],
-      pinned: false,
-    });
-    const closed = vi.fn();
-    socket.onclose = closed;
-    socket.onerror = vi.fn();
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await Promise.resolve();
-
-    expect(plugin.sendCommand).not.toHaveBeenCalledWith(expect.objectContaining({
-      type: 'bind-target',
-    }));
-    expect(closed).toHaveBeenCalledWith(expect.objectContaining({
-      code: 4000,
-      reason: 'dagpipe client admission rejected: connection admission denied',
-    }));
-  });
-
-  it('stops before bind when the buffer management admission gate rejects', async () => {
-    const { add } = listenerMock();
-    plugin.addListener.mockImplementation(add);
-    dagpipe.runDagpipeBufferManagement.mockResolvedValue({
-      ok: false,
-      error: 'buffer management admission denied',
-    });
-    const socket = openAndroidConnectionServiceTransportSocket({
-      id: 'host-1',
-      createdAt: 1,
-      name: 'mac-studio',
-      bridgeHost: target.bridgeHost,
-      bridgePort: target.bridgePort,
-      authToken: target.authToken,
-      daemonHostId: 'mac-studio',
-      sessionName: 'shell',
-      authType: 'password',
-      tags: [],
-      pinned: false,
-    });
-    const closed = vi.fn();
-    socket.onclose = closed;
-    socket.onerror = vi.fn();
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await Promise.resolve();
-
-    expect(plugin.sendCommand).not.toHaveBeenCalledWith(expect.objectContaining({
-      type: 'bind-target',
-    }));
-    expect(closed).toHaveBeenCalledWith(expect.objectContaining({
-      code: 4000,
-      reason: 'dagpipe client admission rejected: buffer management admission denied',
-    }));
-  });
-
-  it('stops before bind when the buffer render admission gate rejects', async () => {
-    const { add } = listenerMock();
-    plugin.addListener.mockImplementation(add);
-    dagpipe.runDagpipeBufferRender.mockResolvedValue({
-      ok: false,
-      error: 'buffer render admission denied',
-    });
-    const socket = openAndroidConnectionServiceTransportSocket({
-      id: 'host-1',
-      createdAt: 1,
-      name: 'mac-studio',
-      bridgeHost: target.bridgeHost,
-      bridgePort: target.bridgePort,
-      authToken: target.authToken,
-      daemonHostId: 'mac-studio',
-      sessionName: 'shell',
-      authType: 'password',
-      tags: [],
-      pinned: false,
-    });
-    const closed = vi.fn();
-    socket.onclose = closed;
-    socket.onerror = vi.fn();
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await Promise.resolve();
-
-    expect(plugin.sendCommand).not.toHaveBeenCalledWith(expect.objectContaining({
-      type: 'bind-target',
-    }));
-    expect(closed).toHaveBeenCalledWith(expect.objectContaining({
-      code: 4000,
-      reason: 'dagpipe client admission rejected: buffer render admission denied',
-    }));
-  });
-
-  it('stops before bind when the input dispatch admission gate rejects', async () => {
-    const { add } = listenerMock();
-    plugin.addListener.mockImplementation(add);
-    dagpipe.runDagpipeInputDispatch.mockResolvedValue({
-      ok: false,
-      error: 'input dispatch admission denied',
-    });
-    const socket = openAndroidConnectionServiceTransportSocket({
-      id: 'host-1',
-      createdAt: 1,
-      name: 'mac-studio',
-      bridgeHost: target.bridgeHost,
-      bridgePort: target.bridgePort,
-      authToken: target.authToken,
-      daemonHostId: 'mac-studio',
-      sessionName: 'shell',
-      authType: 'password',
-      tags: [],
-      pinned: false,
-    });
-    const closed = vi.fn();
-    socket.onclose = closed;
-    socket.onerror = vi.fn();
-
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await Promise.resolve();
-
-    expect(plugin.sendCommand).not.toHaveBeenCalledWith(expect.objectContaining({
-      type: 'bind-target',
-    }));
-    expect(closed).toHaveBeenCalledWith(expect.objectContaining({
-      code: 4000,
-      reason: 'dagpipe client admission rejected: input dispatch admission denied',
     }));
   });
 

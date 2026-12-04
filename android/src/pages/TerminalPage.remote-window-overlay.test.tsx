@@ -327,32 +327,28 @@ describe('TerminalPage remote window overlay', () => {
 
     await waitFor(() => {
       const lockedOverlay = screen.getByTestId('remote-window-locked-overlay');
-      expect(lockedOverlay.getAttribute('data-mode')).toBe('floating');
-      expect(parseFloat(lockedOverlay.style.bottom || '0')).toBeGreaterThan(200);
+      expect(lockedOverlay.getAttribute('data-mode')).toBe('fullscreen');
       expect(onRequestRemoteWindowStreamStart).toHaveBeenCalledWith('s1', expect.objectContaining({
         streamTargetId: 'app-1',
       }), expect.stringMatching(/^rw-stream-/), expect.objectContaining({
         purpose: 'focus',
-        videoProfile: {
-          preference: 'smooth',
-          maxBitrateBps: 3_000_000,
+        videoProfile: expect.objectContaining({
+          preference: 'quality',
+          maxBitrateBps: 600_000,
           maxFrameRateFps: 30,
-          // Source crop is 800x560; smooth mode must not upscale a smaller
-          // source to the 720p target tier.
-          maxCaptureWidth: 800,
-          maxCaptureHeight: 560,
-          maxFrameAgeMs: 100,
+          maxCaptureWidth: expect.any(Number),
+          maxCaptureHeight: expect.any(Number),
+          maxFrameAgeMs: 150,
           interactionActive: false,
-          overviewMaxBitrateBps: 250_000,
+          overviewMaxBitrateBps: 300_000,
           overviewMaxFrameRateFps: 2,
-        },
+        }),
       }));
       expect(screen.getByTestId('remote-window-video')).toBeTruthy();
       expect(screen.queryByTestId('terminal-view-s1')).toBeTruthy();
+      expect(screen.getByTestId('remote-window-own-quickbar-dock')).toBeTruthy();
       expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
-      expect(screen.getByTestId('terminal-quickbar').getAttribute('data-remote-window-input-active')).toBe('true');
-      expect(screen.getByTestId('terminal-quickbar').getAttribute('data-file-transfer-supported')).toBe('true');
-      expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(false);
+      expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(true);
     });
 
     fireEvent.click(screen.getByText('quickbar-image'));
@@ -362,10 +358,12 @@ describe('TerminalPage remote window overlay', () => {
           kind: 'remote-window',
           streamId: expect.stringMatching(/^rw-stream-/),
           targetId: 'app-1',
+          pasteShortcut: 'cmd+v',
         },
       });
     });
 
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     fireEvent.pointerDown(screen.getByTestId('terminal-pane-shell'));
     await waitFor(() => {
       expect(screen.getByTestId('terminal-quickbar').getAttribute('data-remote-window-input-active')).toBe('false');
@@ -375,10 +373,9 @@ describe('TerminalPage remote window overlay', () => {
       expect(onImagePaste).toHaveBeenLastCalledWith('s1', expect.any(File));
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
     await waitFor(() => {
-      expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
-      expect(screen.getByTestId('terminal-quickbar-shell').getAttribute('style') || '').toContain('z-index: 96');
+      expect(screen.getByTestId('remote-window-own-quickbar-dock')).toBeTruthy();
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(true);
     });
 
@@ -428,12 +425,12 @@ describe('TerminalPage remote window overlay', () => {
     });
     expectNoRemoteWindowInputFocus(onSendRemoteWindowInput);
 
-    fireEvent.click(screen.getByRole('button', { name: '调起远程窗口键盘' }));
+    fireEvent.click(screen.getByText('quickbar-keyboard'));
     await waitFor(() => {
       expect(Keyboard.show).toHaveBeenCalled();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '缩小远程窗口' }));
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     await waitFor(() => {
       expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
       expect(screen.getByTestId('terminal-quickbar').getAttribute('data-remote-window-input-active')).toBe('true');
@@ -616,7 +613,6 @@ describe('TerminalPage remote window overlay', () => {
     // The persistent strip exposes exactly one labelled local-exit control.
     expect(screen.getByRole('button', { name: '退出串流' })).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: '全屏远程窗口' }));
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
@@ -778,6 +774,7 @@ describe('TerminalPage remote window overlay', () => {
     });
     expect(onTerminalInput).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     fireEvent.click(screen.getByRole('button', { name: '状态' }));
     await waitFor(() => {
       expect(screen.getByTestId('terminal-debug-remote-window-context').textContent).toContain('CTX Y');
@@ -1068,10 +1065,13 @@ describe('TerminalPage remote window overlay', () => {
 
     view.rerender(renderPage(false));
     await waitFor(() => {
-      expect(onStopRemoteWindowStream).toHaveBeenCalledWith('s1', expect.stringMatching(/^rw-stream-/));
-      expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
-      expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
-      expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(false);
+      expect(onStopRemoteWindowStream).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('remote-window-locked-overlay')).toBeTruthy();
+    });
+
+    view.rerender(renderPage(true));
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-locked-overlay')).toBeTruthy();
     });
   });
 

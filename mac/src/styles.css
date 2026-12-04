@@ -1065,8 +1065,8 @@ button {
   height: 100%;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  gap: 4px;
+  padding: 4px 6px;
 }
 
 .mac-shell-loading {
@@ -1145,6 +1145,20 @@ button {
   border: 0;
   cursor: pointer;
   font: inherit;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.mac-primary-button:focus-visible,
+.mac-secondary-button:focus-visible,
+.mac-chip-button:focus-visible,
+.mac-tab-button:focus-visible,
+.mac-tab-close:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 1.5px solid rgba(226, 232, 240, 0.42);
+  outline-offset: 1px;
 }
 
 .mac-primary-button,
@@ -1156,40 +1170,69 @@ button {
 }
 
 .mac-primary-button {
-  color: #f7fbff;
-  background: linear-gradient(180deg, #6487d2, #4869ad);
+  color: #f1f5f9;
+  border: 1px solid rgba(226, 232, 240, 0.32);
+  background: rgba(226, 232, 240, 0.1);
+}
+
+.mac-primary-button:hover {
+  background: rgba(226, 232, 240, 0.16);
+  border-color: rgba(226, 232, 240, 0.46);
 }
 
 .mac-secondary-button,
 .mac-chip-button {
-  color: #dce6f5;
-  border: 1px solid rgba(170, 188, 214, 0.14);
-  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.mac-secondary-button:hover,
+.mac-chip-button:hover {
+  color: #f1f5f9;
+  border-color: rgba(148, 163, 184, 0.32);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .mac-tab-strip {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 6px;
-  border-radius: 14px;
+  gap: 6px;
+  min-height: 34px;
+  padding: 3px 8px;
+  border-radius: 8px;
   border: 1px solid rgba(170, 188, 214, 0.1);
   background: rgba(9, 13, 22, 0.9);
   overflow-x: auto;
+  flex-shrink: 0;
+}
+
+.mac-shell-header.mac-tab-strip {
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 8px;
+}
+
+.mac-shell-header.mac-tab-strip span {
+  display: inline;
+  margin-top: 0;
+  color: inherit;
 }
 
 .mac-workspace-main {
   flex: 1;
   min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(168px, 220px) minmax(0, 1fr);
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
   gap: 6px;
-  padding: 0 6px 6px;
+  padding: 0;
 }
 
 .mac-server-rail {
-  min-width: 0;
+  flex: 0 0 210px;
+  width: 210px;
+  min-width: 180px;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1379,6 +1422,7 @@ button {
 
 .mac-terminal-stage {
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1429,30 +1473,6 @@ button {
   overflow: hidden;
   border: 0;
   background: #05070b;
-}
-
-.mac-stream-stage:not([hidden]) {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-}
-
-.mac-stream-controls {
-  flex-wrap: wrap;
-}
-
-.mac-stream-status:not(:empty) {
-  padding: 0.35rem 0.65rem;
-}
-
-.mac-stream-stage video {
-  display: block;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  object-fit: contain;
 }
 
 [data-pane-active="true"] .mac-terminal-surface {
@@ -1732,11 +1752,6 @@ button {
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-}
-
-.mac-new-tab-dialog {
-  width: min(440px, 100%);
-  overflow-y: auto;
 }
 
 .mac-launcher-header h2,

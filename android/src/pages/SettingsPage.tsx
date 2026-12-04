@@ -25,6 +25,12 @@ import type {
   SettingsUpdateUiSlot,
 } from '../lib/plugin-settings-update/settings-update-contract';
 import { ConnectionConfigSection } from '../components/settings/ConnectionConfigSection';
+import type { VirtualMicPttKey } from '@zterm/shared/protocol';
+import {
+  VIRTUAL_MIC_PTT_KEY_OPTIONS,
+  readStoredVirtualMicPttKey,
+  writeStoredVirtualMicPttKey,
+} from '../lib/virtual-mic/virtual-mic-ptt-config';
 import {
   AmbientButton,
   AmbientInput,
@@ -42,7 +48,7 @@ import {
   writeRemoteWindowVideoPreferenceGlobalDefault,
 } from '../lib/remote-window-video-quality';
 import type { RemoteWindowVideoPreference, TraversalRelayDeviceSnapshot } from '../lib/types';
-import { buildAppUpdateManifestCandidates, isTailscaleManifestCandidate } from '../lib/app-update-relay-manifest';
+import { buildAppUpdateManifestCandidates, pickPreferredTailscaleManifestCandidate } from '../lib/app-update-relay-manifest';
 import type { BridgeSettingsWriteResult } from '@zterm/shared';
 import type { AppUpdatePreferencesWriteResult } from '../lib/app-update-runtime';
 import {
@@ -93,27 +99,57 @@ function ToggleGlyph({ checked }: { checked: boolean }) {
   );
 }
 
+type SettingsCategoryId = 'all' | 'connection' | 'terminal' | 'input' | 'remote-window' | 'system';
+
+const SETTINGS_CATEGORIES: Array<{ id: SettingsCategoryId; label: string }> = [
+  { id: 'all', label: '全部' },
+  { id: 'connection', label: '连接' },
+  { id: 'terminal', label: '终端外观' },
+  { id: 'input', label: '输入语音' },
+  { id: 'remote-window', label: '远程窗口' },
+  { id: 'system', label: '系统诊断' },
+];
+
 function SettingsGroup({
   title,
+  subtitle,
+  badge,
   defaultOpen = false,
+  forceOpen,
   children,
 }: {
   title: string;
+  subtitle?: string;
+  badge?: string;
   defaultOpen?: boolean;
+  forceOpen?: boolean;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const isOpen = forceOpen ? true : open;
 
   return (
     <details
       className="zterm-settings-group"
       data-testid="settings-group"
-      data-state={open ? 'open' : 'closed'}
-      open={open}
+      data-state={isOpen ? 'open' : 'closed'}
+      open={isOpen}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary>
-        <span>{title}</span>
+        <span style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
+          <span style={{ fontSize: '15px', fontWeight: 750 }}>{title}</span>
+          {subtitle ? (
+            <span style={{ fontSize: '12px', fontWeight: 400, opacity: 0.72, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {subtitle}
+            </span>
+          ) : null}
+        </span>
+        {badge ? (
+          <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)', color: 'var(--zterm-settings-accent)', whiteSpace: 'nowrap', marginRight: '6px' }}>
+            {badge}
+          </span>
+        ) : null}
         <svg aria-hidden="true" className="zterm-settings-chevron" fill="none" height="20" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="20">
           <path d="m9 6 6 6-6 6" />
         </svg>
@@ -123,9 +159,11 @@ function SettingsGroup({
   );
 }
 
+const EMPTY_RELAY_DEVICES: TraversalRelayDeviceSnapshot[] = [];
+
 export function SettingsPage({
   settings,
-  relayDevices = [],
+  relayDevices = EMPTY_RELAY_DEVICES,
   currentVersionName,
   currentVersionCode,
   updatePreferences,
@@ -171,6 +209,7 @@ export function SettingsPage({
   ));
   const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin'>> | null>(null);
   const updateDraftEditedRef = useRef(false);
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('all');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const settingsTheme = useMemo(() => resolveSettingsTheme(draft.terminalShellSkin), [draft.terminalShellSkin]);
   const terminalShellSkinOptions = TERMINAL_SHELL_SKIN_OPTIONS.filter((option) => option.id !== 'blue');
@@ -188,7 +227,10 @@ export function SettingsPage({
     };
   }, [saveState]);
   const defaultServer = useMemo(() => getDefaultBridgeServer(draft), [draft]);
-  const manifestCandidates = useMemo(() => buildAppUpdateManifestCandidates(draft), [draft]);
+  const manifestCandidates = useMemo(
+    () => buildAppUpdateManifestCandidates(draft, relayDevices),
+    [draft, relayDevices],
+  );
   useEffect(() => {
     setUpdateDraft((current) => {
       if (updateDraftEditedRef.current) {
@@ -196,11 +238,11 @@ export function SettingsPage({
       }
       if (
         current.manifestUrl.trim()
-        && current.manifestSource === 'user-saved'
+        && (current.manifestSource === 'user-saved' || current.explicitlySelected)
       ) {
         return current;
       }
-      const tailscaleManifest = manifestCandidates.find(isTailscaleManifestCandidate);
+      const tailscaleManifest = pickPreferredTailscaleManifestCandidate(manifestCandidates);
       const relayManifest = manifestCandidates.find((candidate) => candidate.manifestSource === 'relay-injected');
       const preferredManifest = tailscaleManifest || relayManifest;
       return preferredManifest
@@ -280,7 +322,7 @@ export function SettingsPage({
           position: 'sticky',
           top: 0,
           zIndex: 10,
-          padding: `${mobileTheme.safeArea.top} ${settingsViewportPadding} 18px`,
+          padding: `max(${mobileTheme.safeArea.top}, 36px) ${settingsViewportPadding} 16px`,
           backgroundColor: `color-mix(in srgb, ${settingsTheme.background} 94%, transparent)`,
           backdropFilter: 'blur(14px)',
           display: 'flex',
@@ -320,8 +362,34 @@ export function SettingsPage({
         </AmbientButton>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: `${settingsViewportPadding} ${settingsViewportPadding} 32px`, width: '100%', boxSizing: 'border-box', minWidth: 0 }}>
-        <SettingsGroup title="连接与升级" defaultOpen>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: `12px ${settingsViewportPadding} 32px`, width: '100%', boxSizing: 'border-box', minWidth: 0 }}>
+        <nav aria-label="设置分类" style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '2px', scrollbarWidth: 'none' }}>
+          {SETTINGS_CATEGORIES.map((category) => {
+            const selected = activeCategory === category.id;
+            return (
+              <AmbientButton
+                key={category.id}
+                type="button"
+                variant="settings-segment"
+                selected={selected}
+                aria-pressed={selected}
+                onClick={() => setActiveCategory(category.id)}
+                style={{ flex: '0 0 auto', minHeight: '34px', padding: '0 12px', fontSize: '12px', fontWeight: 700, borderRadius: '999px' }}
+              >
+                {category.label}
+              </AmbientButton>
+            );
+          })}
+        </nav>
+
+        {(activeCategory === 'all' || activeCategory === 'connection') ? (
+        <SettingsGroup
+          title="连接与升级"
+          subtitle={`${draft.servers.length} 台服务器 · 版本 ${currentVersionName}`}
+          badge={hasNewVersion ? '有新版本' : undefined}
+          defaultOpen
+          forceOpen={activeCategory === 'connection'}
+        >
           {renderSettingsUpdate ? renderSettingsUpdate({
             currentVersionName,
             currentVersionCode,
@@ -350,7 +418,6 @@ export function SettingsPage({
             rollbackToPreviousEntry,
             onRollbackToPrevious,
           }) : null}
-
           <ConnectionConfigSection
             settings={draft}
             relayDevices={relayDevices}
@@ -361,31 +428,74 @@ export function SettingsPage({
             onRelaySettingsChange={handleRelaySettingsChange}
           />
         </SettingsGroup>
+        ) : null}
 
-        <SettingsGroup title="终端" defaultOpen>
+        {(activeCategory === 'all' || activeCategory === 'terminal') ? (
+        <SettingsGroup
+          title="终端与外观"
+          subtitle={`${draft.terminalWidthMode === 'adaptive-phone' ? '适应手机屏宽' : '保持远端宽度'} · 缓存 ${draft.terminalCacheLines} 行`}
+          defaultOpen
+          forceOpen={activeCategory === 'terminal'}
+        >
+        <TerminalThemeSection
+          terminalThemeId={draft.terminalThemeId}
+          onSelectTheme={(themeId) => {
+            if (onTerminalThemeChange) {
+              livePreviewPatchRef.current = { terminalThemeId: themeId };
+            }
+            setDraft((current) => ({ ...current, terminalThemeId: themeId }));
+            onTerminalThemeChange?.(themeId);
+          }}
+        />
 
         <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>终端缓存</SettingsSectionTitle>
-          <div>
-            <label htmlFor="settings-terminal-cache-lines" style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>
-              缓存行数
-            </label>
-            <AmbientInput
-              id="settings-terminal-cache-lines"
-              type="number"
-              min={200}
-              max={DEFAULT_TERMINAL_CACHE_LINES}
-              value={draft.terminalCacheLines}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  terminalCacheLines: Math.min(
-                    DEFAULT_TERMINAL_CACHE_LINES,
-                    Math.max(200, Number.parseInt(event.target.value, 10) || current.terminalCacheLines),
-                  ),
-                }))
-              }
-            />
+          <SettingsSectionTitle>终端字号</SettingsSectionTitle>
+          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
+            选择终端正文显示字号，当前默认字号为最小。
+          </div>
+          <AmbientSelect
+            aria-label="终端字号"
+            data-testid="settings-terminal-font-size"
+            value={draft.terminalFontSize}
+            onChange={(event) => setDraft((current) => ({
+              ...current,
+              terminalFontSize: event.currentTarget.value as BridgeSettings['terminalFontSize'],
+            }))}
+          >
+            {TERMINAL_FONT_SIZE_OPTIONS.map((option) => (
+              <option key={option.id} value={option.id} style={{ background: '#182230', color: '#f3f6fb' }}>{option.label}</option>
+            ))}
+          </AmbientSelect>
+        </div>
+
+        <div style={settingsSectionStyle()}>
+          <SettingsSectionTitle>终端外壳外观</SettingsSectionTitle>
+          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
+            这里单独控制顶部栏、快捷栏和终端外壳，不改变终端 ANSI 颜色。默认跟主页保持白灰配色。
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(118px, 100%), 1fr))', gap: '10px' }}>
+            {terminalShellSkinOptions.map((option) => {
+              const active = draft.terminalShellSkin === option.id;
+              return (
+                <AmbientButton
+                  key={option.id}
+                  variant="settings-skin-option"
+                  selected={active}
+                  onClick={() => {
+                    if (onTerminalShellSkinChange) {
+                      livePreviewPatchRef.current = { terminalShellSkin: option.id };
+                    }
+                    setDraft((current) => ({ ...current, terminalShellSkin: option.id }));
+                    onTerminalShellSkinChange?.(option.id);
+                  }}
+                >
+                  <div style={{ fontSize: '15px', fontWeight: 850 }}>{option.label}</div>
+                  <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: settingsTheme.muted }}>
+                    {option.description}
+                  </div>
+                </AmbientButton>
+              );
+            })}
           </div>
         </div>
 
@@ -438,27 +548,59 @@ export function SettingsPage({
           </div>
         </div>
 
-        </SettingsGroup>
-
-        <SettingsGroup title="诊断与输入">
-
         <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>调试日志（daemon）</SettingsSectionTitle>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            打开后，客户端会临时通过当前已连接的会话 WebSocket 上送 runtime debug 日志到 daemon，默认 10 分钟后自动停止。关闭后立即停止上送。
+          <SettingsSectionTitle>终端缓存</SettingsSectionTitle>
+          <div>
+            <label htmlFor="settings-terminal-cache-lines" style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>
+              缓存行数
+            </label>
+            <AmbientInput
+              id="settings-terminal-cache-lines"
+              type="number"
+              min={200}
+              max={DEFAULT_TERMINAL_CACHE_LINES}
+              value={draft.terminalCacheLines}
+              onChange={(event) =>
+                setDraft((current) => ({
+                  ...current,
+                  terminalCacheLines: Math.min(
+                    DEFAULT_TERMINAL_CACHE_LINES,
+                    Math.max(200, Number.parseInt(event.target.value, 10) || current.terminalCacheLines),
+                  ),
+                }))
+              }
+            />
           </div>
-          <AmbientButton
-            variant="settings-toggle"
-            selected={runtimeDebugEnabled}
-            onClick={() => {
-              const nextEnabled = !runtimeDebugEnabled;
-              setRuntimeDebugEnabled(nextEnabled);
-              setRuntimeDebugEnabledState(nextEnabled);
-            }}
-          >
-            <ToggleGlyph checked={runtimeDebugEnabled} />
-            调试日志（daemon）{runtimeDebugEnabled ? '已开启' : '已关闭'}
-          </AmbientButton>
+        </div>
+        </SettingsGroup>
+        ) : null}
+
+        {(activeCategory === 'all' || activeCategory === 'input') ? (
+        <SettingsGroup
+          title="输入与语音"
+          subtitle={draft.shortcutSmartSort ? '智能排序已开启' : '按默认顺序排列快捷键'}
+          forceOpen={activeCategory === 'input'}
+        >
+        <div style={settingsSectionStyle()}>
+          <SettingsSectionTitle>语音输入快捷键</SettingsSectionTitle>
+          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
+            长按快捷栏上方的「按住语音输入」按钮时，在远端电脑同时按住该快捷键以触发系统/输入法语音听写。
+          </div>
+          <div style={{ marginTop: '12px' }}>
+            <AmbientSelect
+              aria-label="语音输入快捷键"
+              defaultValue={readStoredVirtualMicPttKey()}
+              onChange={(event) => {
+                writeStoredVirtualMicPttKey(event.currentTarget.value as VirtualMicPttKey);
+              }}
+            >
+              {VIRTUAL_MIC_PTT_KEY_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id} style={{ background: '#182230', color: '#f3f6fb' }}>
+                  {opt.label}
+                </option>
+              ))}
+            </AmbientSelect>
+          </div>
         </div>
 
         <div style={settingsSectionStyle()}>
@@ -476,11 +618,15 @@ export function SettingsPage({
           </AmbientButton>
         </div>
         </SettingsGroup>
+        ) : null}
 
-        <SettingsGroup title="远程窗口">
-
+        {(activeCategory === 'all' || activeCategory === 'remote-window') ? (
+        <SettingsGroup
+          title="远程窗口"
+          subtitle={`${remoteWindowVideoPreference === 'smooth' ? '流畅优先' : '清晰优先'} · 滚动 ${remoteScrollFraction === 1 ? '整屏' : `${Math.round(remoteScrollFraction * 100)}%`}`}
+          forceOpen={activeCategory === 'remote-window'}
+        >
         <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>远程窗口</SettingsSectionTitle>
           <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
             串流画质与触控滚动偏好，作用于后续远程窗口会话。
           </div>
@@ -494,7 +640,7 @@ export function SettingsPage({
             }}
           >
             {REMOTE_WINDOW_VIDEO_PREFERENCES.map((preference) => (
-              <option key={preference} value={preference}>
+              <option key={preference} value={preference} style={{ background: '#182230', color: '#f3f6fb' }}>
                 {preference === 'smooth' ? '流畅优先' : '清晰优先'}
               </option>
             ))}
@@ -511,7 +657,7 @@ export function SettingsPage({
             }}
           >
             {[0.125, 0.25, 0.5, 1].map((fraction) => (
-              <option key={fraction} value={fraction}>
+              <option key={fraction} value={fraction} style={{ background: '#182230', color: '#f3f6fb' }}>
                 {fraction === 1 ? '整屏' : `${Math.round(fraction * 100)}%`}
               </option>
             ))}
@@ -532,71 +678,34 @@ export function SettingsPage({
           </AmbientButton>
         </div>
         </SettingsGroup>
+        ) : null}
 
-        <SettingsGroup title="外观">
-
-        <TerminalThemeSection
-          terminalThemeId={draft.terminalThemeId}
-          onSelectTheme={(themeId) => {
-            if (onTerminalThemeChange) {
-              livePreviewPatchRef.current = { terminalThemeId: themeId };
-            }
-            setDraft((current) => ({ ...current, terminalThemeId: themeId }));
-            onTerminalThemeChange?.(themeId);
-          }}
-        />
-
-        <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>终端字号</SettingsSectionTitle>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            选择终端正文显示字号，当前默认字号为最小。
+        {(activeCategory === 'all' || activeCategory === 'system') ? (
+        <SettingsGroup
+          title="系统与诊断"
+          subtitle={runtimeDebugEnabled ? '调试日志已开启' : '调试日志已关闭'}
+          forceOpen={activeCategory === 'system'}
+        >
+          <div style={settingsSectionStyle()}>
+            <SettingsSectionTitle>调试日志（daemon）</SettingsSectionTitle>
+            <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
+              打开后，客户端会临时通过当前已连接的会话 WebSocket 上送 runtime debug 日志到 daemon，默认 10 分钟后自动停止。关闭后立即停止上送。
+            </div>
+            <AmbientButton
+              variant="settings-toggle"
+              selected={runtimeDebugEnabled}
+              onClick={() => {
+                const nextEnabled = !runtimeDebugEnabled;
+                setRuntimeDebugEnabled(nextEnabled);
+                setRuntimeDebugEnabledState(nextEnabled);
+              }}
+            >
+              <ToggleGlyph checked={runtimeDebugEnabled} />
+              调试日志（daemon）{runtimeDebugEnabled ? '已开启' : '已关闭'}
+            </AmbientButton>
           </div>
-          <AmbientSelect
-            aria-label="终端字号"
-            data-testid="settings-terminal-font-size"
-            value={draft.terminalFontSize}
-            onChange={(event) => setDraft((current) => ({
-              ...current,
-              terminalFontSize: event.currentTarget.value as BridgeSettings['terminalFontSize'],
-            }))}
-          >
-            {TERMINAL_FONT_SIZE_OPTIONS.map((option) => (
-              <option key={option.id} value={option.id}>{option.label}</option>
-            ))}
-          </AmbientSelect>
-        </div>
-
-        <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>终端外壳外观</SettingsSectionTitle>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            这里单独控制顶部栏、快捷栏和终端外壳，不改变终端 ANSI 颜色。默认跟主页保持白灰配色。
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(118px, 100%), 1fr))', gap: '10px' }}>
-            {terminalShellSkinOptions.map((option) => {
-              const active = draft.terminalShellSkin === option.id;
-              return (
-                <AmbientButton
-                  key={option.id}
-                  variant="settings-skin-option"
-                  selected={active}
-                  onClick={() => {
-                    if (onTerminalShellSkinChange) {
-                      livePreviewPatchRef.current = { terminalShellSkin: option.id };
-                    }
-                    setDraft((current) => ({ ...current, terminalShellSkin: option.id }));
-                    onTerminalShellSkinChange?.(option.id);
-                  }}
-                >
-                  <div style={{ fontSize: '15px', fontWeight: 850 }}>{option.label}</div>
-                  <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: settingsTheme.muted }}>
-                    {option.description}
-                  </div>
-                </AmbientButton>
-              );
-            })}
-          </div>
-        </div>
         </SettingsGroup>
+        ) : null}
 
       </div>
     </div>

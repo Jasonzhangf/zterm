@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/zterm-protocol",
+  "crates/zterm-capture-vt",
+  "crates/zterm-input",
+  "crates/zterm-clipboard",
+  "crates/zterm-virtual-mic",
+  "crates/zterm-webrtc",
+  "bins/zterm-media-rs",
+  "bins/zterm-hotkey-tap",
+]
+exclude = ["patches/webrtc-dtls", "crates/zterm-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1.0"
+base64 = "0.22"
+bytes = "1.7"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "1.0"
+tokio = { version = "1.40", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[patch.crates-io]
+webrtc-dtls = { path = "patches/webrtc-dtls" }

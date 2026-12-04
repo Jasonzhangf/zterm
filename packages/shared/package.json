@@ -12,7 +12,6 @@
     "./workspace/workspace-focus": "./src/workspace/workspace-focus.ts",
     "./workspace/workspace-profile": "./src/workspace/workspace-profile.ts",
     "./workspace/terminal-tab-wizard": "./src/workspace/terminal-tab-wizard.tsx",
-    "./workspace/stream-input-point": "./src/workspace/stream-input-point.ts",
     "./connection/traversal": "./src/connection/traversal/index.ts",
     "./connection/traversal/*": "./src/connection/traversal/*.ts",
     "./connection/protocol": "./src/connection/protocol.ts",
@@ -60,7 +59,8 @@
     "./terminal/debug-contract": "./src/terminal/debug-contract.ts",
     "./domain/session-domain": "./src/domain/session-domain.ts",
     "./domain/session-route-projection": "./src/domain/session-route-projection.ts",
-    "./domain/persistence-settings-projection": "./src/domain/persistence-settings-projection.ts"
+    "./domain/persistence-settings-projection": "./src/domain/persistence-settings-projection.ts",
+    "./ui/minimal-icons": "./src/ui/minimal-icons.ts"
   },
   "peerDependencies": {
     "react": "^19.0.0"

@@ -116,6 +116,21 @@ const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
   );
 });
 
+const TerminalReconnectDialog = ReactMemo(function TerminalReconnectDialog({
+  visible: _visible,
+  onRetry: _onRetry,
+  onOpenConnections: _onOpenConnections,
+}: {
+  visible: boolean;
+  onRetry?: () => void;
+  onOpenConnections?: () => void;
+}) {
+  // Reconnect runs automatically in the background; never block the user with a
+  // modal dialog asking whether to reconnect after 10s.
+  return null;
+});
+
 export type TerminalQuickBarShellProps = ComponentProps<typeof TerminalQuickBarShell>;
 export type TerminalNetworkBannerProps = ComponentProps<typeof TerminalNetworkBanner>;
-export { TerminalQuickBarShell, TerminalNetworkBanner };
+export type TerminalReconnectDialogProps = ComponentProps<typeof TerminalReconnectDialog>;
+export { TerminalQuickBarShell, TerminalNetworkBanner, TerminalReconnectDialog };

@@ -2263,7 +2263,7 @@
       "resource_type": "daemon_control_resource",
       "identity": "Daemon-owned per-lane bounded latest capture/conversion state, capture timestamp, maximum frame age, queue depth, and drop accounting",
       "owner_feature": "desktop.remote_window_stream",
-      "truth_store": "src/server/remote-window-stream-daemon.ts + src/server/remote-window-capture.ts",
+      "truth_store": "src/server/rust-media-bridge.ts + rust/bins/zterm-media-rs",
       "allowed_operations": [
         "offer_captured_frame",
         "replace_pending_latest_frame",
@@ -2292,8 +2292,6 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "src/server/remote-window-capture.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts",
         "docs/testing/remote-window-stream-test-design.md"
       ],
       "canonical_docs": [
@@ -2308,7 +2306,7 @@
       "resource_type": "daemon_control_resource",
       "identity": "Daemon-owned reliable sequence dedupe and ACK/NACK plus bounded continuous latest/merge admission before the persistent macOS input helper",
       "owner_feature": "desktop.remote_window_stream",
-      "truth_store": "src/server/remote-window-input-helper.ts + src/server/remote-window-stream-daemon.ts",
+      "truth_store": "src/server/rust-media-bridge.ts + rust/bins/zterm-media-rs",
       "allowed_operations": [
         "admit_reliable_action",
         "dedupe_reliable_sequence",
@@ -2339,8 +2337,6 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "src/server/remote-window-input-policy.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts",
         "docs/testing/remote-window-stream-test-design.md"
       ],
       "canonical_docs": [
@@ -2586,9 +2582,7 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/remote-window-canvas-layout.test.ts",
-        "src/server/remote-window-quality.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",

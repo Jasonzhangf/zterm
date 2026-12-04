@@ -742,6 +742,8 @@
         "src/server/herdr-process-transport.test.ts",
         "src/server/server.herdr-selection-truth.test.ts",
         "src/server/wezterm-backend.ts",
+        "src/server/windows-mirror-appserver.ts",
+        "src/server/windows-mirror-backend.ts",
         "src/server/herdr-frame-canonicalizer.ts",
         "src/server/herdr-frame-canonicalizer.test.ts"
       ]
@@ -1087,6 +1089,7 @@
       "status": "active",
       "owned_paths": [
         "src/server/rtc-bridge.ts",
+        "src/server/rust-media-bridge.ts",
         "src/server/terminal-attach-token-runtime.ts",
         "src/server/terminal-message-runtime.ts",
         "src/server/terminal-mux-channel-runtime.ts",
@@ -1251,6 +1254,7 @@
         "src/server/file-transfer-path.ts",
         "src/server/remote-screenshot-daemon.ts",
         "src/server/remote-screenshot.ts",
+        "src/server/reveal-file-on-host.ts",
         "src/server/terminal-file-transfer-binary-runtime.ts",
         "src/server/terminal-file-transfer-list-runtime.ts",
         "src/server/terminal-file-transfer-message-runtime.ts",
@@ -1281,7 +1285,7 @@
         "resource.remote_window_input_delivery_daemon"
       ],
       "public_interfaces": [
-        "src/server/remote-window-stream-daemon.ts"
+        "src/server/rust-media-bridge.ts"
       ],
       "forbidden_resources": [
         "resource.mirror_store",
@@ -1298,35 +1302,16 @@
         "docs/testing/remote-window-canvas-pipeline-test-design.md"
       ],
       "required_gates": [
-        "src/lib/module-registry-truth.test.ts",
-        "src/server/remote-window-stream-daemon.test.ts",
-        "src/server/remote-window-capture.test.ts",
-        "src/server/remote-window-input-policy.test.ts"
+        "src/lib/module-registry-truth.test.ts"
       ],
       "status": "active",
       "owned_paths": [
-        "src/server/remote-window-stream-daemon.ts",
-        "src/server/remote-window-scripts.ts",
         "src/server/remote-window-support.ts",
         "src/server/remote-window-catalog.ts",
         "src/server/remote-window-catalog-runtime.ts",
         "src/server/remote-window-catalog-runtime.test.ts",
-        "src/server/remote-window-input-helper.ts",
-        "src/server/remote-window-input-policy.ts",
-        "src/server/remote-window-input-policy.test.ts",
-        "src/server/remote-window-capture.ts",
-        "src/server/remote-window-canvas-layout.ts",
-        "src/server/remote-window-canvas-layout.test.ts",
-        "src/server/remote-window-quality.ts",
-        "src/server/remote-window-quality.test.ts",
-        "src/server/remote-window-stream-session.ts",
-        "src/server/remote-window-stream-session.test.ts",
-        "src/server/remote-window-stream-daemon-helpers.ts",
-        "src/server/remote-window-video-profile-test-fixture.ts",
         "src/server/remote-window-app-window-catalog-script.ts",
         "src/server/remote-window-iterm2-catalog-script.ts",
-        "src/server/remote-window-input-script.ts",
-        "src/server/remote-window-screen-capture-script.ts",
         "src/server/macos-swift-script.ts",
         "src/server/macos-swift-script.test.ts"
       ]
@@ -2325,12 +2310,17 @@
       "status": "active",
       "owned_paths": [
         "src/components/terminal/TerminalQuickBar.tsx",
+        "src/components/terminal/RemoteWindowQuickBarBody.tsx",
+        "src/components/terminal/RemoteWindowShortcutEditorOverlay.tsx",
         "src/components/terminal/terminal-quickbar-helpers.tsx",
         "src/components/terminal/terminal-quickbar-shell-guards.ts",
         "src/hooks/useQuickActionStorage.ts",
+        "src/hooks/useRemoteWindowShortcutStorage.ts",
         "src/hooks/useShortcutActionStorage.test.tsx",
         "src/hooks/useShortcutActionStorage.ts",
         "src/hooks/useShortcutFrequencyStorage.ts",
+        "src/lib/remote-window-shortcut-actions.ts",
+        "src/lib/remote-window-shortcut-actions.test.ts",
         "src/lib/key-sequence.ts",
         "src/plugins/ScreenOrientationPlugin.ts",
         "src/plugins/PickedImageUriPlugin.ts",
@@ -2469,7 +2459,10 @@
       "public_interfaces": [
         "src/components/terminal/RemoteWindowOverlay.tsx",
         "src/components/terminal/RemoteWindowOverlayController.tsx",
+        "src/components/terminal/RemoteWindowBottomDocks.tsx",
         "src/lib/remote-window-overlay-runtime.ts",
+        "src/lib/remote-window-frozen-frame-buffer.ts",
+        "src/lib/remote-window-frozen-frame-buffer.test.ts",
         "src/lib/remote-window-touch-action-runtime.ts"
       ],
       "forbidden_resources": [
@@ -2497,11 +2490,15 @@
       "owned_paths": [
         "src/components/terminal/RemoteWindowOverlay.tsx",
         "src/components/terminal/RemoteWindowOverlayController.tsx",
+        "src/components/terminal/useRemoteWindowSurfaceInput.ts",
+        "src/components/terminal/RemoteWindowBottomDocks.tsx",
         "src/components/terminal/draggable-bubble-shared.ts",
         "src/contexts/session-context-remote-window-runtime.ts",
         "src/lib/remote-window-input-mapping.ts",
         "src/lib/remote-window-message-runtime.ts",
         "src/lib/remote-window-overlay-runtime.ts",
+        "src/lib/remote-window-frozen-frame-buffer.ts",
+        "src/lib/remote-window-frozen-frame-buffer.test.ts",
         "src/lib/remote-window-receiver-runtime.ts",
         "src/lib/remote-window-touch-action-runtime.ts",
         "src/lib/remote-window-video-quality.ts",
@@ -2509,8 +2506,10 @@
         "src/lib/remote-window-quality-controller.test.ts",
         "src/components/terminal/remote-window-overlay-constants.ts",
         "src/components/terminal/remote-window-overlay-storage.ts",
+        "src/components/terminal/remote-window-canvas-profile.ts",
         "src/components/terminal/remote-window-overlay-helpers.ts",
         "src/components/terminal/remote-window-overlay-styles.ts",
+        "src/components/terminal/remote-window-virtual-mouse.tsx",
         "src/components/terminal/useRemoteWindowLockedPortal.ts",
         "src/components/terminal/useRemoteWindowBackNavigation.ts",
         "src/components/terminal/remote-window-icons.tsx",
@@ -2521,6 +2520,7 @@
         "src/components/terminal/RemoteWindowAppSwitch.tsx",
         "src/components/terminal/RemoteWindowAppSwitch.test.tsx",
         "src/components/terminal/RemoteWindowMorePanel.tsx",
+        "src/components/terminal/RemoteWindowNetworkHud.tsx",
         "src/components/terminal/RemoteWindowMorePanel.test.tsx",
         "src/components/terminal/RemoteWindowCompositeStrip.tsx",
         "src/components/terminal/RemoteWindowVideoContent.tsx",
@@ -2537,14 +2537,16 @@
         "src/components/terminal/useRemoteWindowCatalog.test.tsx",
         "src/components/terminal/useRemoteWindowForegroundReentry.ts",
         "src/components/terminal/useRemoteWindowViewport.ts",
+        "src/components/terminal/useRemoteWindowAutoReconnect.ts",
+        "src/components/terminal/remote-window-recovery-state.ts",
+        "src/components/terminal/remote-window-recovery-state.test.ts",
+        "src/components/terminal/RemoteWindowDesktopCandidateLayer.tsx",
         "src/components/terminal/useRemoteWindowViewport.test.tsx",
         "src/components/terminal/useRemoteWindowFocusSwitch.ts",
         "src/components/terminal/useRemoteWindowFocusSwitch.test.tsx",
         "src/components/terminal/useRemoteWindowScreenshot.ts",
         "src/components/terminal/useRemoteWindowScreenshot.test.tsx",
-        "src/components/terminal/useRemoteWindowSelectionAdmission.ts",
-        "src/server/remote-window-layout-planner.ts",
-        "src/server/remote-window-layout-planner.test.ts"
+        "src/components/terminal/useRemoteWindowSelectionAdmission.ts"
       ]
     },
     {
@@ -3508,6 +3510,7 @@
         "src/lib/android-connection-service-snapshot.ts",
         "src/lib/android-connection-service-factory.ts",
         "src/lib/android-connection-service-socket.ts",
+        "src/lib/connection-service/mux-frame-codec.ts",
         "src/plugins/AndroidConnectionServicePlugin.ts",
         "src/contexts/android-connection-service-runtime.ts",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionService.java",
@@ -3713,6 +3716,71 @@
       "status": "active",
       "owned_paths": [
         "packages/shared/src/connection/app-protocol.ts"
+      ]
+    },
+    {
+      "module_id": "daemon.virtual_mic",
+      "runtime_side": "daemon",
+      "level": 1,
+      "parent_module_id": "daemon.runtime",
+      "owner_feature": "mainline_source.daemon",
+      "responsibility": "Own daemon-side virtual microphone lease, jitter/underrun boundary, and OS virtual audio sink lifecycle.",
+      "owned_resources": [],
+      "consumed_resources": [
+        "resource.daemon_process",
+        "resource.transport_target"
+      ],
+      "pending_resources": [],
+      "public_interfaces": [
+        "src/server/rust-media-bridge.ts"
+      ],
+      "forbidden_resources": [
+        "resource.open_tab",
+        "resource.active_session",
+        "resource.renderer_window",
+        "resource.ui_projection"
+      ],
+      "canonical_docs": [
+        "docs/dagpipe/daemon-virtual-mic.graph.json",
+        "docs/modules/project-modules.md"
+      ],
+      "required_gates": [
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "status": "active",
+      "owned_paths": []
+    },
+    {
+      "module_id": "client.virtual_mic",
+      "runtime_side": "client",
+      "level": 1,
+      "parent_module_id": "client.runtime",
+      "owner_feature": "mainline_source.android",
+      "responsibility": "Own client-side microphone capture lifecycle, permission coordination, and mux target audio streaming.",
+      "owned_resources": [],
+      "consumed_resources": [
+        "resource.transport_target"
+      ],
+      "pending_resources": [],
+      "public_interfaces": [
+        "src/lib/virtual-mic/virtual-mic-client.ts"
+      ],
+      "forbidden_resources": [
+        "resource.tmux_session",
+        "resource.mirror_store"
+      ],
+      "canonical_docs": [
+        "docs/dagpipe/daemon-virtual-mic.graph.json",
+        "docs/modules/project-modules.md"
+      ],
+      "required_gates": [
+        "src/lib/module-registry-truth.test.ts",
+        "src/lib/module-import-graph-truth.test.ts"
+      ],
+      "status": "active",
+      "owned_paths": [
+        "src/lib/virtual-mic/"
       ]
     },
     {

@@ -11,6 +11,7 @@ import {
 } from '@zterm/shared/terminal/performance-trace';
 import { DebugPermissionService } from '@zterm/shared/terminal/debug-contract';
 import { validateAttachmentId, type AttachmentDeliveryRuntime, type AttachmentAsset } from './attachment-delivery-runtime';
+import { fetchRustMediaStatus, type RustMediaStatusSnapshot } from './rust-media-bridge';
 
 const ATTACHMENT_HTTP_BODY_MAX_BYTES = 44 * 1024 * 1024;
 const DEBUG_HTTP_BODY_MAX_BYTES = 512 * 1024;
@@ -40,6 +41,15 @@ export interface TerminalHttpRuntimeDeps {
   logTimePrefix: (date?: Date) => string;
   attachmentDeliveryRuntime?: AttachmentDeliveryRuntime;
   resolveFileTransferDownloadPath?: (requestedPath: string) => string;
+  handleRemoteTransfer?: (input: {
+    mode: 'paste-image' | 'clipboard-image' | 'attach-file' | 'downloads-reveal';
+    fileName: string;
+    mimeType: string;
+    bytes: Buffer;
+    pasteShortcut?: 'cmd+v' | 'ctrl+v';
+    streamId?: string;
+    targetId?: string;
+  }) => Promise<{ path?: string; bytes: number }>;
   connections: Map<string, { deviceId?: string; transport: TerminalSessionTransport }>;
   sendTransportMessage: (transport: TerminalSessionTransport | null | undefined, message: TerminalTransportServerFrame) => void;
 }
@@ -143,11 +153,12 @@ export function createTerminalHttpRuntime(deps: TerminalHttpRuntimeDeps): Termin
     return mirror.bufferStartIndex + mirror.bufferLines.length;
   }
 
-  function buildRuntimeHealthSnapshot(request: IncomingMessage) {
+  function buildRuntimeHealthSnapshot(request: IncomingMessage, mediaStatus: RustMediaStatusSnapshot | null = null) {
     const requestHost = request.headers.host || `${deps.host}:${deps.port}`;
     const memoryUsage = process.memoryUsage();
     const subscriberEntries = Array.from(deps.sessions.values());
     const mirrorEntries = Array.from(deps.mirrors.values());
+    const onlineClients = deps.connections?.size ?? subscriberEntries.filter((subscriber) => Boolean(subscriber.transport)).length;
     return {
       ok: true,
       wsUrl: `ws://${requestHost}`,
@@ -171,6 +182,14 @@ export function createTerminalHttpRuntime(deps: TerminalHttpRuntimeDeps): Termin
         total: mirrorEntries.length,
         ready: mirrorEntries.filter((mirror) => mirror.lifecycle === 'ready').length,
         subscribers: mirrorEntries.reduce((sum, mirror) => sum + mirror.subscribers.size, 0),
+      },
+      mediaLoad: {
+        onlineClients,
+        activeEncoders: mediaStatus?.activeEncoders ?? 0,
+        activeStreamsCount: mediaStatus?.activeStreamsCount ?? 0,
+        totalOutboundMbps: mediaStatus?.totalOutboundMbps ?? 0,
+        maxUplinkMbps: mediaStatus?.maxUplinkMbps ?? 24,
+        activeStreams: mediaStatus?.activeStreams ?? [],
       },
     };
   }
@@ -225,14 +244,14 @@ export function createTerminalHttpRuntime(deps: TerminalHttpRuntimeDeps): Termin
     return false;
   }
 
-  function readRequestBody(request: IncomingMessage) {
+  function readRequestBody(request: IncomingMessage, maxBytes = ATTACHMENT_HTTP_BODY_MAX_BYTES) {
     return new Promise<Buffer>((resolve, reject) => {
       const chunks: Buffer[] = [];
       let receivedBytes = 0;
       request.on('data', (chunk: Buffer | string) => {
         const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
         receivedBytes += data.byteLength;
-        if (receivedBytes > ATTACHMENT_HTTP_BODY_MAX_BYTES) {
+        if (receivedBytes > maxBytes) {
           reject(new Error('attachment request body exceeds limit'));
           return;
         }
@@ -494,6 +513,45 @@ export function createTerminalHttpRuntime(deps: TerminalHttpRuntimeDeps): Termin
       return;
     }
 
+    if (url.pathname === '/api/v1/remote-transfer') {
+      if (!ensureFileDownloadAuthorized(request, response, url)) {
+        return;
+      }
+      if (request.method !== 'POST') {
+        serveJson(response, { message: 'method not allowed' }, 405);
+        return;
+      }
+      if (!deps.handleRemoteTransfer) {
+        serveJson(response, { message: 'remote transfer is unavailable' }, 501);
+        return;
+      }
+      try {
+        const modeParam = url.searchParams.get('mode')?.trim() || 'paste-image';
+        const mode = modeParam === 'clipboard-image' || modeParam === 'attach-file' || modeParam === 'downloads-reveal'
+          ? modeParam
+          : 'paste-image';
+        const fileName = url.searchParams.get('name')?.trim() || (mode === 'attach-file' || mode === 'downloads-reveal' ? 'attachment' : 'upload.png');
+        const mimeType = url.searchParams.get('mimeType')?.trim() || 'application/octet-stream';
+        const pasteShortcut = url.searchParams.get('pasteShortcut') === 'ctrl+v' ? 'ctrl+v' : 'cmd+v';
+        const streamId = url.searchParams.get('streamId')?.trim() || undefined;
+        const targetId = url.searchParams.get('targetId')?.trim() || undefined;
+        const bytes = await readRequestBody(request, 64 * 1024 * 1024);
+        const result = await deps.handleRemoteTransfer({
+          mode,
+          fileName,
+          mimeType,
+          bytes,
+          pasteShortcut,
+          streamId,
+          targetId,
+        });
+        serveJson(response, { ok: true, ...result });
+      } catch (error) {
+        serveJson(response, { message: error instanceof Error ? error.message : String(error) }, 400);
+      }
+      return;
+    }
+
     if (url.pathname === '/api/v1/files/download') {
       if (!ensureFileDownloadAuthorized(request, response, url)) {
         return;
@@ -524,7 +582,8 @@ export function createTerminalHttpRuntime(deps: TerminalHttpRuntimeDeps): Termin
     }
 
     if (url.pathname === '/health') {
-      serveJson(response, buildRuntimeHealthSnapshot(request));
+      const mediaStatus = await fetchRustMediaStatus();
+      serveJson(response, buildRuntimeHealthSnapshot(request, mediaStatus));
       return;
     }
 

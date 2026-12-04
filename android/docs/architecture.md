@@ -80,6 +80,7 @@
   - `mirror-fixed` 下只允许裁切已有列 truth + 横向平移 renderer window
   - `mirror-fixed` 下 viewport / IME / safe-area / shell 宽度变化不得回写 daemon mirror / tmux 宽度
 - `mirror-fixed` 下左右滑切 tab 仍由 shell interaction owner 负责；当前 mobile 端若没有独立 horizontal pan 手势链占用，swipe 必须保持可用，不得出现无交互出口的禁用态
+- Android session-open target is backend-qualified. A Rex drawer selection keeps the catalog's opaque `stableId` unchanged through history, draft, runtime Host, persisted open tab, and restore; the existing `client.session_runtime` / `client.terminal_channel_mux` path sends `{ backend: 'rex', expectedSessionIdentity, existingOnly: true }`. Missing or stale identity fails through the existing open error path with no name-only or tmux create/open fallback. This does not change physical transport identity. Rex remote create/rename/kill remain unsupported; closing a local tab only releases its client channel and subscription.
 - Android Shell：Capacitor、通知、后台服务
 - Server：本地 Mac/PC 上的 tmux → WebSocket 桥接；只维护 tmux canonical buffer / mirror / transport connection / daemon 自身文件与调度真源，不持有任何客户端状态机
 - Herdr source adapter 是唯一显式 history/live 分层例外：官方 `pane read recent` 的 tail history 与 canonical frame 的 live visible tail 只在 adapter 内合并成一个 `TerminalSourceMirrorSnapshot`；`daemon.mirror_writer` 通过 `daemon.source_adapter` 消费单一 adapter readback，禁止再拆第二语义或把 1000 行 history 放进 33ms capture loop

@@ -29,45 +29,45 @@ function renderPanel(overrides: Partial<Parameters<typeof RemoteWindowMorePanel>
   return { onQualityApply, onDismiss };
 }
 
-describe('RemoteWindowMorePanel draft transaction', () => {
-  it('applies the three draft values as one intent and dismisses once', () => {
-    const { onQualityApply, onDismiss } = renderPanel();
+describe('RemoteWindowMorePanel live quality apply', () => {
+  it('applies quality preference, bitrate cap, and frame rate immediately on change', () => {
+    const { onQualityApply } = renderPanel();
 
     fireEvent.change(screen.getByTestId('remote-window-video-preference-select'), { target: { value: 'quality' } });
-    fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '12.5' } });
-    fireEvent.change(screen.getByTestId('remote-window-max-frame-rate-select'), { target: { value: '60' } });
-    // Editing a draft must not emit an intent or persist anything.
-    expect(onQualityApply).not.toHaveBeenCalled();
+    expect(onQualityApply).toHaveBeenLastCalledWith({
+      preference: 'quality',
+      maxBitrateCapMbps: null,
+      maxFrameRateFps: 30,
+    });
 
-    fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
-    expect(onQualityApply).toHaveBeenCalledTimes(1);
-    expect(onQualityApply).toHaveBeenCalledWith({
+    fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '12.5' } });
+    expect(onQualityApply).toHaveBeenLastCalledWith({
+      preference: 'quality',
+      maxBitrateCapMbps: 12.5,
+      maxFrameRateFps: 30,
+    });
+
+    fireEvent.change(screen.getByTestId('remote-window-max-frame-rate-select'), { target: { value: '60' } });
+    expect(onQualityApply).toHaveBeenLastCalledWith({
       preference: 'quality',
       maxBitrateCapMbps: 12.5,
       maxFrameRateFps: 60,
     });
-    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  it('reverts every draft on Cancel with zero apply intent', () => {
-    const { onQualityApply, onDismiss } = renderPanel();
-    fireEvent.change(screen.getByTestId('remote-window-video-preference-select'), { target: { value: 'quality' } });
-    fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '12.5' } });
-    fireEvent.change(screen.getByTestId('remote-window-max-frame-rate-select'), { target: { value: '60' } });
-
+  it('resets drafts to committed settings on Cancel', () => {
+    const { onDismiss } = renderPanel();
+    fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '31' } });
     fireEvent.click(screen.getByTestId('remote-window-quality-cancel'));
-    expect(onQualityApply).not.toHaveBeenCalled();
     expect(onDismiss).toHaveBeenCalledTimes(1);
-    expect((screen.getByTestId('remote-window-video-preference-select') as HTMLSelectElement).value).toBe('smooth');
     expect((screen.getByTestId('remote-window-bitrate-cap-input') as HTMLInputElement).value).toBe('');
-    expect((screen.getByTestId('remote-window-max-frame-rate-select') as HTMLSelectElement).value).toBe('30');
   });
 
   it('disables Apply and surfaces a range hint for an out-of-range Mbps cap', () => {
     const { onQualityApply } = renderPanel();
-    fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '26' } });
+    fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '31' } });
     expect((screen.getByTestId('remote-window-quality-apply') as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('请输入 0.5-25 Mbps')).toBeTruthy();
+    expect(screen.getByText('请输入 0.5-30 Mbps')).toBeTruthy();
 
     fireEvent.click(screen.getByTestId('remote-window-quality-apply'));
     expect(onQualityApply).not.toHaveBeenCalled();
@@ -102,9 +102,9 @@ describe('RemoteWindowMorePanel draft transaction', () => {
     expect((screen.getByTestId('remote-window-video-preference-select') as HTMLSelectElement).value).toBe('quality');
   });
 
-  it('keeps the orientation select out of floating mode and the fullscreen action hidden', () => {
+  it('keeps the orientation select available and the fullscreen display toggle hidden in floating mode', () => {
     renderPanel({ fullscreen: false });
-    expect(screen.queryByTestId('remote-window-display-orientation-select')).toBeNull();
+    expect(screen.getByTestId('remote-window-display-orientation-select')).toBeTruthy();
     expect(screen.queryByTestId('remote-window-fullscreen-display-toggle')).toBeNull();
   });
 

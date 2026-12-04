@@ -1,0 +1,14 @@
+{
+  "id": "remote.window_recovery", "version": "0.1",
+  "inputs": [{"id":"arc.recovery_signal","schema":"Object"}],
+  "nodes": [
+    {"id":"classify_recovery_trigger","operator":"client.remote_window_overlay.classify_recovery_trigger","operator_version":"0.1","inputs":["arc.recovery_signal"],"output":{"id":"arc.recovery_trigger","schema":"Object"},"input_selector":{"include":[],"exclude":[],"predicate":null},"output_selector":{"include":[],"exclude":[],"predicate":null},"iterator":"Whole"},
+    {"id":"plan_recovery_action","operator":"client.remote_window_overlay.plan_recovery_action","operator_version":"0.1","inputs":["arc.recovery_trigger"],"output":{"id":"arc.recovery_plan","schema":"Object"},"input_selector":{"include":[],"exclude":[],"predicate":null},"output_selector":{"include":[],"exclude":[],"predicate":null},"iterator":"Whole"},
+    {"id":"settle_recovery_transition","operator":"client.remote_window_overlay.settle_recovery_transition","operator_version":"0.1","inputs":["arc.recovery_plan"],"output":{"id":"arc.recovery_decision","schema":"Object"},"input_selector":{"include":[],"exclude":[],"predicate":null},"output_selector":{"include":[],"exclude":[],"predicate":null},"iterator":"Whole"}
+  ],
+  "edges": [
+    {"from":"classify_recovery_trigger","to":"plan_recovery_action","arc_id":"arc.recovery_trigger"},
+    {"from":"plan_recovery_action","to":"settle_recovery_transition","arc_id":"arc.recovery_plan"}
+  ],
+  "outputs": ["arc.recovery_decision"]
+}

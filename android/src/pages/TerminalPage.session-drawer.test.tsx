@@ -2652,6 +2652,57 @@ describe('TerminalPage portrait session drawer', () => {
     );
   });
 
+  it('passes the selected Rex backend and exact identity to the existing open owner', async () => {
+    const anchor = makeSession('anchor');
+    anchor.daemonHostId = 'daemon-other';
+    const onOpenDrawerRemoteSession = vi.fn();
+
+    render(
+      <TerminalPage
+        sessions={[anchor]}
+        sessionGroups={[{
+          id: 'daemon:daemon-a::backend:rex',
+          name: 'Daemon A Rex',
+          bridgeHost: '100.127.23.27',
+          bridgePort: 3333,
+          daemonHostId: 'daemon-a',
+          terminalBackend: 'rex',
+          sessionNames: ['shared'],
+          sessionIdentityByName: { shared: 'rex:pane/a+b 雪' },
+          lastOpenedAt: 1,
+        }]}
+        activeSession={anchor}
+        onSwitchSession={vi.fn()}
+        onMoveSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onCloseSession={vi.fn()}
+        onOpenConnections={vi.fn()}
+        onOpenQuickTabPicker={vi.fn()}
+        onOpenDrawerRemoteSession={onOpenDrawerRemoteSession}
+        quickActions={[]}
+        shortcutActions={[]}
+        sessionDraft=""
+      />,
+    );
+
+    const edgeSurface = document.querySelector('[data-testid^="terminal-swipe-surface-"][data-swipe-enabled="true"]') as HTMLElement;
+    fireEvent.touchStart(edgeSurface, { touches: [{ clientX: 4, clientY: 206 }] });
+    fireEvent.touchMove(edgeSurface, { touches: [{ clientX: 236, clientY: 206 }], cancelable: true });
+    fireEvent.touchEnd(edgeSurface, { changedTouches: [{ clientX: 236, clientY: 206 }] });
+
+    const row = await screen.findByTestId('terminal-session-drawer-select-remote:daemon:daemon-a::backend:rex::session:shared');
+    fireEvent.click(row);
+
+    expect(onOpenDrawerRemoteSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        terminalBackend: 'rex',
+        expectedSessionIdentity: 'rex:pane/a+b 雪',
+        daemonHostId: 'daemon-a',
+      }),
+      'shared',
+    );
+  });
+
   it('projects a remote-only drawer session into the center viewport after materialization', async () => {
     const currentSession = makeSession('s1');
     currentSession.daemonHostId = 'daemon-a';
@@ -3906,9 +3957,9 @@ it('routes a Herdr remote drawer close through the typed backend target', async 
   });
   fireEvent.touchEnd(surface, { changedTouches: [{ clientX: 236, clientY: 206 }] });
 
-  const herdrRow = await screen.findByTestId('terminal-session-drawer-row-remote:daemon:daemon-a::session:herdr-only');
+  const herdrRow = await screen.findByTestId('terminal-session-drawer-row-remote:daemon:daemon-a::backend:herdr::session:herdr-only');
   await waitFor(() => expect(within(herdrRow).getByText('herdr-only')).toBeTruthy());
-  fireEvent.click(screen.getByTestId('terminal-session-drawer-more-remote:daemon:daemon-a::session:herdr-only'));
+  fireEvent.click(screen.getByTestId('terminal-session-drawer-more-remote:daemon:daemon-a::backend:herdr::session:herdr-only'));
   fireEvent.click(screen.getByTestId('terminal-session-drawer-slot-menu-close'));
   fireEvent.click(await screen.findByTestId('zterm-dialog-confirm'));
 
@@ -3918,10 +3969,75 @@ it('routes a Herdr remote drawer close through the typed backend target', async 
       bridgeHost: '100.127.23.27',
       bridgePort: 3333,
       daemonHostId: 'daemon-a',
-      terminalBackend: 'tmux',
+      terminalBackend: 'herdr',
     }),
     'herdr-only',
   );
+});
+
+describe('Rex drawer local close', () => {
+  afterEach(() => {
+    cleanup();
+    localStorage.clear();
+  });
+
+  it('closes the local client tab for a Rex row without invoking remote close', async () => {
+    const sessions = [makeSession('rex-session')];
+    sessions[0]!.sessionName = 'shared';
+    sessions[0]!.daemonHostId = 'daemon-a';
+    sessions[0]!.terminalBackend = 'rex';
+    sessions[0]!.expectedSessionIdentity = 'rex:pane/a';
+    const onCloseSession = vi.fn();
+    const onCloseDrawerRemoteSession = vi.fn();
+
+    render(
+      <TerminalPage
+        sessions={sessions}
+        sessionGroups={[{
+          id: 'daemon:daemon-a::backend:rex',
+          name: 'Daemon A',
+          bridgeHost: '100.127.23.27',
+          bridgePort: 3333,
+          daemonHostId: 'daemon-a',
+          sessionNames: ['shared', 'remote-rex'],
+          sessionIdentityByName: { shared: 'rex:pane/a', 'remote-rex': 'rex:pane/b' },
+          lastOpenedAt: 1,
+          terminalBackend: 'rex',
+        }]}
+        activeSession={sessions[0]}
+        onSwitchSession={vi.fn()}
+        onMoveSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onCloseSession={onCloseSession}
+        onOpenConnections={vi.fn()}
+        onOpenQuickTabPicker={vi.fn()}
+        onOpenDrawerRemoteSession={vi.fn()}
+        onCloseDrawerRemoteSession={onCloseDrawerRemoteSession}
+        onResize={vi.fn()}
+        onTerminalInput={vi.fn()}
+        onTerminalViewportChange={vi.fn()}
+        quickActions={[]}
+        shortcutActions={[]}
+        sessionDraft=""
+      />,
+    );
+
+    const swipeSurface = document.querySelector('[data-testid^="terminal-swipe-surface-"][data-swipe-enabled="true"]') as HTMLElement;
+    expect(swipeSurface).toBeTruthy();
+    fireEvent.touchStart(swipeSurface, { touches: [{ clientX: 56, clientY: 200 }] });
+    fireEvent.touchMove(swipeSurface, { touches: [{ clientX: 236, clientY: 206 }], cancelable: true });
+    fireEvent.touchEnd(swipeSurface, { changedTouches: [{ clientX: 236, clientY: 206 }] });
+
+    await screen.findByTestId('terminal-session-drawer-row-rex-session');
+    fireEvent.click(screen.getByTestId('terminal-session-drawer-more-remote:daemon:daemon-a::backend:rex::session:remote-rex'));
+    expect(screen.queryByTestId('terminal-session-drawer-slot-menu-close')).toBeNull();
+    fireEvent.click(screen.getByTestId('terminal-session-drawer-slot-menu-scrim'));
+    fireEvent.click(screen.getByTestId('terminal-session-drawer-more-rex-session'));
+    fireEvent.click(screen.getByTestId('terminal-session-drawer-slot-menu-close'));
+
+    expect(onCloseSession).toHaveBeenCalledWith('rex-session', 'terminal-session-drawer-close-button');
+    expect(onCloseDrawerRemoteSession).not.toHaveBeenCalled();
+  });
 });
 
 it('surfaces the Herdr backend label in the close dialog and keeps the dialog on the shared theme tokens', async () => {
@@ -3971,14 +4087,14 @@ it('surfaces the Herdr backend label in the close dialog and keeps the dialog on
   });
   fireEvent.touchEnd(surface, { changedTouches: [{ clientX: 236, clientY: 206 }] });
 
-  fireEvent.click(screen.getByTestId('terminal-session-drawer-more-remote:daemon:daemon-a::session:herdr-only'));
+  fireEvent.click(screen.getByTestId('terminal-session-drawer-more-remote:daemon:daemon-a::backend:herdr::session:herdr-only'));
   fireEvent.click(screen.getByTestId('terminal-session-drawer-slot-menu-close'));
 
   const dialog = await screen.findByTestId('zterm-dialog');
   const dialogMessage = screen.getByTestId('zterm-dialog-message').textContent || '';
-  expect(dialogMessage).not.toContain('Herdr');
+  expect(dialogMessage).toContain('Herdr');
   expect(dialogMessage).toContain('herdr-only');
-  expect(dialogMessage).toMatch(/tmux session/);
+  expect(dialogMessage).toMatch(/Herdr session/);
   // Theme tokens are used (not bespoke hex / raw rgba).
   const dialogStyle = dialog.getAttribute('style') || '';
   expect(dialogStyle).toContain('var(--zterm-');

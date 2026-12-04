@@ -7,7 +7,7 @@
  * - 单 pane mode → [data-testid="pane-stage-single"]
  * - split mode → [data-testid="pane-stage-split"]
  * - 顶栏 Split 按钮在 pane 数 >= 4 时禁用
- * - 顶栏 + Tab 经类型和主机选择打开工作台 Tab
+ * - 顶栏 + Tab 按钮触发 setWorkbench appendEmptyTab
  * - active pane state 在 split mode 下从 workbench.workspace.activePaneId 读取
  *
  * mac-2 接入 shared 后会转绿。
@@ -16,9 +16,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacAppShell } from './MacAppShell';
-import { openConnectionInWorkbench, openLocalTmuxInWorkbench, splitActivePaneRight, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
+import { openConnectionInWorkbench, splitActivePaneRight, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
 import { buildBridgeServerPresetIdentityId } from '@zterm/shared';
-import { WORKSPACE_PROFILE_KEY, type WorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import {
   LEGACY_SHELL_WORKSPACE_STORAGE_KEY,
   MAC_WORKSPACE_STORAGE_PREFIX,
@@ -221,54 +220,6 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(container.querySelectorAll('[data-testid="pane-stage-frame"]').length).toBe(2);
   });
 
-  it('shows the active local tmux session in the header without a remote endpoint', () => {
-    const state = openLocalTmuxInWorkbench(createInitialWorkbenchState(), 'local-work');
-    const { container } = renderShell(state);
-    const header = container.querySelector('.mac-shell-header')!;
-    expect(header.textContent).toContain('Local tmux · local-work');
-    expect(header.querySelector('.mac-endpoint-pill')).toBeNull();
-  });
-
-  it('saves and restores a split workspace with the tab session selected on its host', async () => {
-    const opening = openConnectionInWorkbench(createInitialWorkbenchState(), makeTarget('chosen-session'), {
-      persistedHostId: 'h1',
-    });
-    const split = splitActivePaneRight(opening);
-    const savedView = renderShell(split);
-    fireEvent.click(savedView.getByRole('button', { name: 'Save Workspace' }));
-    expect(savedView.getByText('Workspace saved.')).toBeTruthy();
-    const saved = localStorage.getItem(WORKSPACE_PROFILE_KEY)!;
-    const profile = JSON.parse(saved) as WorkspaceProfile;
-    expect(profile.layout).toMatchObject({ type: 'split', direction: 'row' });
-    expect(profile.panes[0].tabs[0].target).toEqual({
-      type: 'remote-tui', hostId: 'h1', sessionName: 'chosen-session',
-    });
-    expect(saved).not.toContain('authToken');
-    savedView.unmount();
-
-    const restoredView = renderShell(createInitialWorkbenchState());
-    fireEvent.click(restoredView.getByRole('button', { name: 'Restore Workspace' }));
-    expect(await restoredView.findByText('Workspace restored.')).toBeTruthy();
-    expect(restoredView.getAllByTestId('pane-stage-frame')).toHaveLength(2);
-    expect(restoredView.container.querySelector('[data-pane-active="true"]'))
-      ?.toHaveAttribute('data-pane-id', split.workspace.activePaneId);
-  });
-
-  it('keeps the current workbench when a saved local tmux target is missing', async () => {
-    const saved = renderShell(openLocalTmuxInWorkbench(createInitialWorkbenchState(), 'missing-local-tmux'));
-    fireEvent.click(saved.getByRole('button', { name: 'Save Workspace' }));
-    expect(saved.getByText('Workspace saved.')).toBeTruthy();
-    saved.unmount();
-
-    const current = openLocalTmuxInWorkbench(createInitialWorkbenchState(), 'current-local-tmux');
-    const view = renderShell(current);
-    fireEvent.click(view.getByRole('button', { name: 'Restore Workspace' }));
-    expect(await view.findByText(/Local tmux session .missing-local-tmux. is unavailable/)).toBeTruthy();
-    expect(view.container.querySelector('[data-pane-active="true"]'))
-      ?.toHaveAttribute('data-pane-id', current.workspace.activePaneId);
-    expect(releaseRuntimeMock).not.toHaveBeenCalledWith('local-tmux:current-local-tmux');
-  });
-
   it('Split 按钮在 4 panes 时禁用', () => {
     let state = createInitialWorkbenchState();
     state = openConnectionInWorkbench(state, makeTarget('a'));
@@ -410,49 +361,39 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(window.localStorage.getItem(`${MAC_WORKSPACE_STORAGE_PREFIX}window-a`)).toBeNull();
     cleanup();
 
-    const bridgeSettings = makeBridgeSettings();
-    const setBridgeSettings = vi.fn()
-      .mockReturnValueOnce({ ok: false, error: new Error('bridge settings write failed'), persistedKeys: [] })
-      .mockReturnValue({ ok: true, settings: bridgeSettings, persistedKeys: [] });
     render(
       <MacAppShell
         windowId="window-a"
         hosts={[makeHost('h1', 'host-a')]}
         isLoaded={true}
-        bridgeSettings={bridgeSettings}
-        setBridgeSettings={setBridgeSettings}
+        bridgeSettings={makeBridgeSettings()}
+        setBridgeSettings={vi.fn() as any}
         addHost={vi.fn() as any}
         updateHost={vi.fn()}
       />,
     );
-    const readWorkspace = () => JSON.parse(window.localStorage.getItem(`${MAC_WORKSPACE_STORAGE_PREFIX}window-a`) || '{}');
-    fireEvent.click(screen.getByRole('button', { name: '+ Tab' }));
-    expect(screen.getByText('Choose a type')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
-    expect(screen.getByText('Choose a host')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(readWorkspace().panes[0].tabs).toHaveLength(1);
-    expect(readWorkspace().panes[0].tabs[0].kind).toBe('empty');
+    fireEvent.click(document.querySelector('[data-testid="mac-app-tab-add"]')!);
 
-    function openSavedHost() {
-      fireEvent.click(screen.getByRole('button', { name: '+ Tab' }));
-      fireEvent.click(screen.getByRole('button', { name: 'Terminal' }));
-      fireEvent.click(screen.getByRole('button', { name: 'host-a · host-a' }));
-    }
-    openSavedHost();
-    expect(screen.getByRole('status').textContent).toContain('bridge settings write failed');
-    expect(readWorkspace().panes[0].tabs[0].kind).toBe('empty');
-    fireEvent.click(screen.getByRole('button', { name: 'host-a · host-a' }));
-    const savedTabId = readWorkspace().panes[0].tabs[0].id;
-    openSavedHost();
-
-    const stored = readWorkspace();
+    const stored = JSON.parse(window.localStorage.getItem(`${MAC_WORKSPACE_STORAGE_PREFIX}window-a`) || '{}');
     expect(stored.windowId).toBe('window-a');
-    expect(stored.panes[0].tabs).toHaveLength(1);
-    expect(stored.panes[0].tabs[0]).toMatchObject({ serverId: 'h1', sessionName: 'host-a', id: savedTabId });
+    expect(document.querySelectorAll('[data-testid^="mac-app-tab-"]').length).toBeGreaterThanOrEqual(3); // 2 app tabs + add button
     expect(stored.panes[0].tabs.every((tab: { runtimeState?: unknown }) => tab.runtimeState === undefined)).toBe(true);
     expect(window.localStorage.getItem(LEGACY_SHELL_WORKSPACE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('restores a shared workspace into the current app tab while retaining the other app tab', async () => {
+    renderShell(createInitialWorkbenchState());
+    fireEvent.click(screen.getByTestId('mac-settings-button'));
+    fireEvent.click(screen.getByRole('button', { name: '保存当前标签页为共享工作台' }));
+    expect(screen.getByRole('status').textContent).toContain('已保存');
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(screen.getByTestId('mac-app-tab-add'));
+    const otherTabs = document.querySelectorAll('[data-testid^="mac-app-tab-"]').length;
+    expect(otherTabs).toBeGreaterThanOrEqual(3);
+    fireEvent.click(screen.getByTestId('mac-settings-button'));
+    fireEvent.click(screen.getByRole('button', { name: '恢复共享工作台到当前标签页' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已恢复'));
+    expect(document.querySelectorAll('[data-testid^="mac-app-tab-"]').length).toBe(otherTabs);
   });
 
   it('routes New Window button through the Mac window owner IPC bridge', () => {

@@ -432,4 +432,4 @@ registry bindings pass together.
 - Positive tests cover one-lane and two-lane capability facts plus focus/overview `capture-started`; negative tests cover request validation, media-plan mismatch, offer application, and focus capture failure stages. Status/error facts stay on the control side-channel and never enter SDP, track metadata, or media frames.
 ## V1 four-corner stream input
 
-On a packaged client, click the center of a decoded stream whose host window origin is nonzero. The AppKit fixture must receive mouseDown and mouseUp for that exact window. Click a letterboxed area and verify that it emits no remote input. Mac and Android use the same Rust stream-coordinate projection after mapping into the displayed video.
+On a packaged client, click the center of a decoded stream whose host window origin is nonzero. The AppKit fixture must receive mouseDown and mouseUp for that exact window. Click a letterboxed area and verify that it emits no remote input. Mac and Android share rendered-video normalization. The Rust media engine resolves normalized coordinates against the current host window.

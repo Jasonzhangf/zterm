@@ -5,12 +5,17 @@ import {
   clampFullscreenViewport,
   initialFullscreenDisplayMode,
   initialFullscreenViewport,
+  resolveAspectRect,
   resolveRemoteWindowDisplaySourceSize,
   type FullscreenDisplayMode,
   type FullscreenViewportState,
   type SurfaceSize,
 } from './remote-window-overlay-helpers';
 import type { RemoteWindowCompositeCanvasSlot } from './useRemoteWindowCompositeCanvas';
+import {
+  readRemoteWindowFullscreenDisplayMode,
+  writeRemoteWindowFullscreenDisplayMode,
+} from './remote-window-overlay-storage';
 
 export interface RemoteWindowViewportDebugSnapshot {
   event: string;
@@ -29,6 +34,9 @@ export interface UseRemoteWindowViewportOptions {
   floatingOverlayRef: RefObject<HTMLDivElement | null>;
   bottomInsetPx: number;
   bottomChromeInsetPx: number;
+  quickBarDockRef?: RefObject<HTMLDivElement | null>;
+  extraBottomDockHeightPx?: number;
+  preImePaddingBottomPx?: number;
   onResetGestures: () => void;
 }
 
@@ -40,11 +48,27 @@ export function useRemoteWindowViewport({
   floatingOverlayRef,
   bottomInsetPx,
   bottomChromeInsetPx,
+  quickBarDockRef,
+  extraBottomDockHeightPx = 0,
+  preImePaddingBottomPx = 0,
   onResetGestures,
 }: UseRemoteWindowViewportOptions) {
   const [surfaceSize, setSurfaceSize] = useState<SurfaceSize | null>(null);
+  const [quickBarHeightPx, setQuickBarHeightPx] = useState(0);
+  const lockedBaseSurfaceSizeRef = useRef<SurfaceSize | null>(null);
+  const lockedPaddingBottomRef = useRef<number>(0);
+  const imeLiftActive = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
+  if (!imeLiftActive && surfaceSize) {
+    lockedBaseSurfaceSizeRef.current = surfaceSize;
+    lockedPaddingBottomRef.current = Math.max(0, Math.round(preImePaddingBottomPx));
+  }
+  const baseSurfaceSize = imeLiftActive && lockedBaseSurfaceSizeRef.current
+    ? lockedBaseSurfaceSizeRef.current
+    : surfaceSize;
   const [fullscreenViewport, setFullscreenViewportState] = useState<FullscreenViewportState>(initialFullscreenViewport);
-  const [fullscreenDisplayMode, setFullscreenDisplayModeState] = useState<FullscreenDisplayMode>(initialFullscreenDisplayMode);
+  const [fullscreenDisplayMode, setFullscreenDisplayModeState] = useState<FullscreenDisplayMode>(
+    () => readRemoteWindowFullscreenDisplayMode(),
+  );
   const [viewportDebugSnapshot, setViewportDebugSnapshot] = useState<RemoteWindowViewportDebugSnapshot | null>(null);
   const fullscreenViewportRef = useRef(fullscreenViewport);
   const fullscreenDisplayModeRef = useRef<FullscreenDisplayMode>(fullscreenDisplayMode);
@@ -147,10 +171,25 @@ export function useRemoteWindowViewport({
   const setFullscreenDisplayMode = useCallback((next: FullscreenDisplayMode) => {
     fullscreenDisplayModeRef.current = next;
     setFullscreenDisplayModeState(next);
+    writeRemoteWindowFullscreenDisplayMode(next);
   }, []);
 
+  const bottomInsetPxRef = useRef(bottomInsetPx);
+  bottomInsetPxRef.current = bottomInsetPx;
+  const imeLiftActiveRef = useRef(imeLiftActive);
+  imeLiftActiveRef.current = imeLiftActive;
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const receiverFrameSizeRef = useRef(receiverFrameSize);
+  receiverFrameSizeRef.current = receiverFrameSize;
+  const lockedPhase = state.phase;
+  const lockedMode = state.phase === 'targetLocked' ? state.mode : null;
+  const lockedTargetId = state.phase === 'targetLocked' ? state.target.streamTargetId : '';
+  const receiverFrameW = receiverFrameSize?.width ?? 0;
+  const receiverFrameH = receiverFrameSize?.height ?? 0;
+
   useLayoutEffect(() => {
-    if (state.phase !== 'targetLocked') {
+    if (lockedPhase !== 'targetLocked') {
       setSurfaceSize(null);
       return;
     }
@@ -160,6 +199,8 @@ export function useRemoteWindowViewport({
     }
     const viewport = window.visualViewport;
     const update = (event = 'layout') => {
+      const currentState = stateRef.current;
+      if (currentState.phase !== 'targetLocked') return;
       const rect = surface.getBoundingClientRect();
       const formatRect = (value: { left: number; top: number; width: number; height: number } | null) => (
         value ? `${Math.round(value.left)},${Math.round(value.top)} ${Math.round(value.width)}x${Math.round(value.height)}` : '-'
@@ -181,21 +222,32 @@ export function useRemoteWindowViewport({
       setSurfaceSize((current) => (
         current && current.width === next.width && current.height === next.height ? current : next
       ));
+      const imeActiveNow = imeLiftActiveRef.current;
+      if (!imeActiveNow) {
+        lockedBaseSurfaceSizeRef.current = next;
+      }
+      const effectiveBaseSurface = imeActiveNow && lockedBaseSurfaceSizeRef.current
+        ? lockedBaseSurfaceSizeRef.current
+        : next;
       const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
-        state.target,
-        receiverFrameSize,
+        currentState.target,
+        receiverFrameSizeRef.current,
         focusedWindowSlotRef.current,
       );
-      const displayMode = state.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode;
+      const displayMode = currentState.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode;
       const clamped = clampFullscreenViewport(
         fullscreenViewportRef.current,
-        next,
+        effectiveBaseSurface,
         displaySourceSize,
         displayMode,
-        bottomInsetPx,
+        bottomInsetPxRef.current,
       );
       fullscreenViewportRef.current = clamped;
-      setFullscreenViewportState(clamped);
+      setFullscreenViewportState((prev) => (
+        prev.scale === clamped.scale && prev.panX === clamped.panX && prev.panY === clamped.panY
+          ? prev
+          : clamped
+      ));
     };
     update('layout');
     let repaintFrame = 0;
@@ -224,7 +276,7 @@ export function useRemoteWindowViewport({
       viewport?.removeEventListener('resize', handleResize);
       viewport?.removeEventListener('scroll', handleResize);
     };
-  }, [bottomInsetPx, floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, receiverFrameSize, state, videoSurfaceRef]);
+  }, [floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, lockedMode, lockedPhase, lockedTargetId, receiverFrameH, receiverFrameW, videoSurfaceRef]);
 
   useEffect(() => () => {
     if (pendingViewportFrameRef.current !== null) {
@@ -234,16 +286,102 @@ export function useRemoteWindowViewport({
     pendingViewportRef.current = null;
   }, []);
 
+  const lockedStreamKey = state.phase === 'targetLocked'
+    ? `${state.target.streamTargetId}:${state.streamId ?? ''}`
+    : '';
   useEffect(() => {
-    if (state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !surfaceSize) {
+    lastAutoImePanRef.current = null;
+    if (!lockedStreamKey) return;
+    const reset = { scale: 1, panX: 0, panY: 0 };
+    fullscreenViewportRef.current = reset;
+    setFullscreenViewportState(reset);
+    const rect = videoSurfaceRef.current?.getBoundingClientRect();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      setSurfaceSize((current) => (
+        current && current.width === rect.width && current.height === rect.height
+          ? current
+          : { width: rect.width, height: rect.height }
+      ));
+    }
+  }, [lockedStreamKey, videoSurfaceRef]);
+
+  const lockedStreamStatus = state.phase === 'targetLocked' ? state.streamStatus : null;
+  useEffect(() => {
+    if (state.phase !== 'targetLocked') return;
+    const rect = videoSurfaceRef.current?.getBoundingClientRect();
+    if (rect && rect.width > 0 && rect.height > 0) {
+      setSurfaceSize((current) => (
+        current && current.width === rect.width && current.height === rect.height
+          ? current
+          : { width: rect.width, height: rect.height }
+      ));
+    }
+  }, [fullscreenDisplayMode, lockedStreamStatus, receiverFrameSize, state.phase, videoSurfaceRef]);
+
+  useLayoutEffect(() => {
+    const dock = quickBarDockRef?.current;
+    if (state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !dock) {
+      setQuickBarHeightPx(0);
+      return;
+    }
+    const measure = () => {
+      const next = Math.max(0, Math.round(dock.getBoundingClientRect().height));
+      setQuickBarHeightPx((prev) => (prev === next ? prev : next));
+    };
+    measure();
+    if (typeof ResizeObserver === 'function') {
+      const observer = new ResizeObserver(measure);
+      observer.observe(dock);
+      return () => observer.disconnect();
+    }
+    return undefined;
+  }, [quickBarDockRef, state.phase, state.phase === 'targetLocked' ? state.mode : null]);
+
+  useEffect(() => {
+    const effectiveSurfaceSize = baseSurfaceSize ?? surfaceSize;
+    if (state.phase !== 'targetLocked' || state.mode !== 'fullscreen' || !effectiveSurfaceSize) {
       lastAutoImePanRef.current = null;
       return;
     }
     const safeBottomInsetPx = Math.max(0, Math.round(bottomInsetPx));
     const safeChromeInsetPx = Math.max(0, Math.min(safeBottomInsetPx, Math.round(bottomChromeInsetPx)));
-    const keyboardLiftPx = safeBottomInsetPx - safeChromeInsetPx;
-    if (safeBottomInsetPx <= 0 || safeChromeInsetPx <= 0 || keyboardLiftPx <= 0) {
+    const keyboardLiftPx = safeBottomInsetPx > safeChromeInsetPx
+      ? Math.max(0, safeBottomInsetPx - safeChromeInsetPx)
+      : 0;
+    // When IME is closed, fullscreenOverlay physical paddingBottom already
+    // reserves exact space for the quickbar/input docks; applying quickBarHeightPx
+    // here as a second panY lift causes a ~90px empty gap above the quickbar.
+    const safeQuickBarHeightPx = keyboardLiftPx > 0
+      ? Math.max(0, Math.round(quickBarHeightPx), Math.round(extraBottomDockHeightPx))
+      : 0;
+    const totalLiftPx = keyboardLiftPx + safeQuickBarHeightPx;
+    if (totalLiftPx <= 0) {
+      const prevAutoPan = lastAutoImePanRef.current;
       lastAutoImePanRef.current = null;
+      const shouldResetPanY = (prevAutoPan && Math.abs(fullscreenViewportRef.current.panY - prevAutoPan.panY) <= 1)
+        || fullscreenViewportRef.current.scale <= 1.01;
+      const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
+        state.target,
+        receiverFrameSize,
+        focusedWindowSlotRef.current,
+      );
+      const restored = clampFullscreenViewport(
+        shouldResetPanY
+          ? { ...fullscreenViewportRef.current, panX: fullscreenViewportRef.current.scale <= 1.01 ? 0 : fullscreenViewportRef.current.panX, panY: 0 }
+          : fullscreenViewportRef.current,
+        effectiveSurfaceSize,
+        displaySourceSize,
+        fullscreenDisplayMode,
+        0,
+      );
+      if (
+        restored.panX !== fullscreenViewportRef.current.panX
+        || restored.panY !== fullscreenViewportRef.current.panY
+        || restored.scale !== fullscreenViewportRef.current.scale
+      ) {
+        fullscreenViewportRef.current = restored;
+        setFullscreenViewportState(restored);
+      }
       return;
     }
     const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
@@ -256,12 +394,22 @@ export function useRemoteWindowViewport({
       fullscreenDisplayMode,
       displaySourceSize.width,
       displaySourceSize.height,
-      surfaceSize.width,
-      surfaceSize.height,
+      effectiveSurfaceSize.width,
+      effectiveSurfaceSize.height,
       safeBottomInsetPx,
       safeChromeInsetPx,
+      safeQuickBarHeightPx,
     ].join('|');
-    const requestedPanY = -safeChromeInsetPx;
+    const baseRect = resolveAspectRect(effectiveSurfaceSize, displaySourceSize, fullscreenDisplayMode);
+    // `effectiveSurfaceSize.height` was measured before the IME opened while
+    // `lockedPaddingBottomRef.current` was applied as `paddingBottom` on
+    // `fullscreenOverlay`. Add it back before subtracting `totalLiftPx` so the
+    // quickbar/dock height is not subtracted twice when the IME opens.
+    const unpaddedSurfaceHeight = effectiveSurfaceSize.height + lockedPaddingBottomRef.current;
+    const visibleBottomPx = unpaddedSurfaceHeight - totalLiftPx;
+    const overlapPx = Math.max(0, Math.round(baseRect.top + baseRect.height - visibleBottomPx));
+    const effectiveLiftAllowancePx = Math.max(0, totalLiftPx - lockedPaddingBottomRef.current);
+    const requestedPanY = overlapPx > 0 ? -Math.min(overlapPx, effectiveLiftAllowancePx) : 0;
     const current = fullscreenViewportRef.current;
     const lastAutoPan = lastAutoImePanRef.current;
     const manualPanActive = lastAutoPan
@@ -272,15 +420,15 @@ export function useRemoteWindowViewport({
     }
     const clamped = clampFullscreenViewport(
       { ...current, panY: requestedPanY },
-      surfaceSize,
+      effectiveSurfaceSize,
       displaySourceSize,
       fullscreenDisplayMode,
-      safeBottomInsetPx,
+      effectiveLiftAllowancePx,
     );
     lastAutoImePanRef.current = { key: autoKey, panY: clamped.panY };
     fullscreenViewportRef.current = clamped;
     setFullscreenViewportState(clamped);
-  }, [bottomChromeInsetPx, bottomInsetPx, focusedWindowSlotRef, fullscreenDisplayMode, receiverFrameSize, state, surfaceSize]);
+  }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, quickBarHeightPx, receiverFrameSize, state, surfaceSize]);
 
   return {
     commitFullscreenViewport,
@@ -292,6 +440,7 @@ export function useRemoteWindowViewport({
     resetFullscreenViewport,
     setFullscreenDisplayMode,
     setFullscreenViewport,
+    baseSurfaceSize,
     surfaceSize,
     viewportDebugSnapshot,
   };

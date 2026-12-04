@@ -131,7 +131,7 @@ describe('useSessionHistoryStorage daemon-first truth', () => {
     ]);
   });
 
-  it('normalizes legacy Herdr groups into one tmux group for the same daemon and endpoint', () => {
+  it('keeps Herdr groups separate from tmux for the same daemon and endpoint', () => {
     const { result } = renderHook(() => useSessionHistoryStorage());
 
     act(() => {
@@ -153,11 +153,8 @@ describe('useSessionHistoryStorage daemon-first truth', () => {
       });
     });
 
-    expect(result.current.sessionGroups).toHaveLength(1);
-    expect(result.current.sessionGroups[0]).toEqual(expect.objectContaining({
-      terminalBackend: 'tmux',
-      sessionNames: ['shared'],
-    }));
+    expect(result.current.sessionGroups).toHaveLength(2);
+    expect(result.current.sessionGroups.map((group) => group.terminalBackend).sort()).toEqual(['herdr', 'tmux']);
   });
 
   it('collapses old bridge-only group and later daemon-owned group for the same endpoint into one server truth', () => {
@@ -583,5 +580,49 @@ describe('useSessionHistoryStorage daemon-first truth', () => {
         sessionNames: ['other'],
       }),
     ]);
+  });
+
+  it('keeps Rex and tmux groups separate and preserves the Rex identity map', () => {
+    const { result } = renderHook(() => useSessionHistoryStorage());
+
+    act(() => {
+      result.current.setSessionGroupSelection({
+        name: 'Daemon A tmux',
+        bridgeHost: '100.64.0.10',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-host-a',
+        terminalBackend: 'tmux',
+        sessionNames: ['shared'],
+      });
+      result.current.setSessionGroupSelection({
+        name: 'Daemon A Rex',
+        bridgeHost: '100.64.0.10',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-host-a',
+        terminalBackend: 'rex',
+        sessionNames: ['shared'],
+        sessionIdentityByName: { shared: 'rex:pane/a+b 雪' },
+      });
+    });
+
+    expect(result.current.sessionGroups).toHaveLength(2);
+    expect(result.current.sessionGroups).toEqual(expect.arrayContaining([
+      expect.objectContaining({ terminalBackend: 'tmux', sessionNames: ['shared'] }),
+      expect.objectContaining({
+        terminalBackend: 'rex',
+        sessionNames: ['shared'],
+        sessionIdentityByName: { shared: 'rex:pane/a+b 雪' },
+      }),
+    ]));
+  });
+
+  it('retains the selected opaque identity when marking a Rex group entered', () => {
+    const { result } = renderHook(() => useSessionHistoryStorage());
+    act(() => result.current.markSessionGroupEntered({
+      name: 'Rex', bridgeHost: '100.64.0.10', bridgePort: 3333,
+      daemonHostId: 'daemon-host-a', terminalBackend: 'rex',
+      expectedSessionIdentity: ' rex:pane/a+b 雪 ',
+    }, 'shared'));
+    expect(result.current.sessionGroups[0]?.sessionIdentityByName).toEqual({ shared: ' rex:pane/a+b 雪 ' });
   });
 });

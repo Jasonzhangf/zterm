@@ -30,7 +30,6 @@ export default function workspaceCore() {
       for (const source of [
         'Cargo.toml', 'Cargo.lock', 'src/lib.rs', 'src/workspace.rs',
         'src/workspace_profile.rs', 'src/workspace_profile_wasm.rs',
-        'src/stream_input.rs',
       ]) {
         this.addWatchFile(join(crateDir, source));
       }
@@ -41,7 +40,6 @@ export default function workspaceCore() {
         const instance = new WebAssembly.Instance(module);
         export const resolveWorkspaceFocus = instance.exports.resolve_workspace_focus;
         export const stepWorkspaceNewTab = instance.exports.step_workspace_new_tab;
-        export const projectRemoteStreamAxis = instance.exports.project_remote_stream_axis;
         const core = instance.exports;
         export function canonicalizeWorkspaceProfile(input) {
           const encoded = new TextEncoder().encode(input);

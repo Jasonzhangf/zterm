@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import {
   persistOpenTabsState,
+  readPersistedOpenTabsState,
   clearLegacyTabListAndTombstoneStorage,
   resolveHostForPersistedOpenTab,
 } from '../lib/open-tab-persistence';
@@ -18,7 +19,7 @@ import { openTerminalPage, type AppPageState } from '../lib/page-state';
 import { runtimeDebug } from '../lib/runtime-debug';
 import type { OpenTabRuntimeSwitchReason } from '../lib/open-tab-runtime-switch';
 import type { BridgeSettings } from '../lib/bridge-settings';
-import type { Host, PersistedOpenTab, Session, SessionGroupHistory, TraversalRelayDeviceSnapshot } from '../lib/types';
+import { STORAGE_KEYS, type Host, type PersistedOpenTab, type Session, type SessionGroupHistory, type TraversalRelayDeviceSnapshot } from '../lib/types';
 import { useOpenTabLifecycleEffects, type OpenTabAuditReason } from './useOpenTabLifecycleEffects';
 import { useOpenTabRestoreRuntimeSync } from './useOpenTabRestoreRuntimeSync';
 import { useOpenTabSessionActions } from './useOpenTabSessionActions';
@@ -128,6 +129,7 @@ export interface OpenTabRuntimeRefs {
   terminalActiveSessionIdRef: MutableRefObject<string | null>;
   ensureTerminalPageVisibleRef: MutableRefObject<() => void>;
   renameSessionRef: MutableRefObject<(sessionId: string, name: string) => void>;
+  suppressAutoTerminalNavigationRef: MutableRefObject<boolean>;
 }
 
 interface ApplyOpenTabOptions {
@@ -188,8 +190,46 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   } = options;
   const networkIdentity = options.networkIdentity;
 
-  const persistedOpenTabsBootstrapRef = useRef({ tabs: [] as PersistedOpenTab[], hasStoredValue: false });
+  const persistedOpenTabsBootstrapRef = useRef<{
+    tabs: PersistedOpenTab[];
+    activeSessionId: string | null;
+    hasStoredValue: boolean;
+  } | null>(null);
+  if (persistedOpenTabsBootstrapRef.current === null) {
+    let restoreFromTerminalPage = false;
+    let activeSessionId: string | null = null;
+    if (typeof window !== 'undefined') {
+      try {
+        const rawPage = localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE);
+        const parsedPage = rawPage ? (JSON.parse(rawPage) as { kind?: unknown } | null) : null;
+        restoreFromTerminalPage = parsedPage?.kind === 'terminal';
+        if (restoreFromTerminalPage) {
+          const rawActive = localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION);
+          activeSessionId = rawActive?.trim() || null;
+        }
+      } catch {
+        restoreFromTerminalPage = false;
+      }
+    }
+    if (restoreFromTerminalPage) {
+      const persisted = readPersistedOpenTabsState();
+      persistedOpenTabsBootstrapRef.current = {
+        tabs: persisted.tabs,
+        activeSessionId,
+        hasStoredValue: persisted.hasStoredValue,
+      };
+    } else {
+      persistedOpenTabsBootstrapRef.current = {
+        tabs: [],
+        activeSessionId: null,
+        hasStoredValue: false,
+      };
+    }
+  }
   useEffect(() => {
+    if (persistedOpenTabsBootstrapRef.current?.hasStoredValue) {
+      return;
+    }
     const result = clearLegacyTabListAndTombstoneStorage();
     if (!result.ok) {
       runtimeDebug('open-tabs.persistence.legacy-migration-failed', {
@@ -198,11 +238,11 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     }
   }, []);
   const [openTabState, setOpenTabState] = useState(() => normalizeOpenTabIntentState(
-    persistedOpenTabsBootstrapRef.current.tabs,
-    null,
+    persistedOpenTabsBootstrapRef.current!.tabs,
+    persistedOpenTabsBootstrapRef.current!.activeSessionId,
   ));
   const openTabStateRef = useRef(openTabState);
-  const hasPersistedOpenTabsTruthRef = useRef(persistedOpenTabsBootstrapRef.current.hasStoredValue);
+  const hasPersistedOpenTabsTruthRef = useRef(persistedOpenTabsBootstrapRef.current!.hasStoredValue);
   const closedOpenTabSessionIdsRef = useRef(new Set<string>());
   const closedOpenTabReuseKeysRef = useRef(new Set<string>());
   const pendingMaterializedOpenTabSessionIdsRef = useRef(new Set<string>());
@@ -215,6 +255,7 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   const hostsRef = useRef(hosts);
   const ensureTerminalPageVisibleRef = useRef<() => void>(() => undefined);
   const renameSessionRef = useRef(renameSession);
+  const suppressAutoTerminalNavigationRef = useRef(false);
   const remoteOpenTabAuditTokenRef = useRef(0);
   const connectedSessionIdsRef = useRef<Set<string>>(new Set(
     sessions
@@ -320,7 +361,7 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
         pendingMaterializedOpenTabSessionIdsRef.current.add(nextActiveSessionId);
       }
     }
-    if (nextActiveSessionId !== runtimeActiveSessionIdRef.current) {
+    if (nextActiveSessionId !== runtimeActiveSessionIdRef.current || switchReason === 'explicit-resume') {
       switchSession(nextActiveSessionId, {
         refreshSource: switchReason === 'explicit-resume' ? 'explicit-resume' : 'active-reentry',
       });
@@ -508,6 +549,10 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     if (!openTabState.activeSessionId) {
       return;
     }
+    if (suppressAutoTerminalNavigationRef.current) {
+      suppressAutoTerminalNavigationRef.current = false;
+      return;
+    }
     ensureTerminalPageVisible();
   }, [ensureTerminalPageVisible, openTabState.activeSessionId]);
 
@@ -561,6 +606,7 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     terminalActiveSessionIdRef,
     ensureTerminalPageVisibleRef,
     renameSessionRef,
+    suppressAutoTerminalNavigationRef,
   }), []);
 
   return {

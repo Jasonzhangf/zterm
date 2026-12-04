@@ -1,0 +1,873 @@
+mod encoder_pool;
+mod input_dispatch;
+mod stream_start;
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+use axum::routing::get;
+use axum::{Json, Router};
+use encoder_pool::{
+    reconcile_shared_encoder, release_stream_owner, ActiveStreamOwner, AppState, EncodingDemand,
+};
+use futures_util::{SinkExt, StreamExt};
+use input_dispatch::{handle_remote_input_envelope, make_ptt_key_event, map_ptt_key};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use stream_start::handle_start_v2;
+use tokio::sync::{mpsc, Mutex};
+use zterm_input::InputExecutor;
+use zterm_protocol::{
+    RemoteClipboardDataPayload, RemoteClipboardGetPayload, RemoteClipboardSetPayload,
+    RemoteWindowInputEventPayload, RemoteWindowStreamAnswerV2Payload,
+    RemoteWindowStreamIceCandidatePayload, RemoteWindowStreamQualityRequestPayload,
+    RemoteWindowStreamStartRequestV2Payload, RemoteWindowStreamStopRequestPayload,
+    VirtualMicAudioPayload, VirtualMicStartPayload,
+};
+use zterm_virtual_mic::VirtualMicManager;
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "zterm_media_rs=info,zterm_webrtc=info,webrtc=warn".into()),
+        )
+        .init();
+
+    let port: u16 = std::env::var("ZTERM_MEDIA_RS_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3334);
+    let allow_unauthenticated_dev = std::env::args().any(|a| a == "--allow-unauthenticated-dev");
+    let ipc_token = std::env::var("ZTERM_MEDIA_IPC_TOKEN")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    if ipc_token.is_none() && !allow_unauthenticated_dev {
+        anyhow::bail!("ZTERM_MEDIA_IPC_TOKEN is required (pass --allow-unauthenticated-dev only for local dev)");
+    }
+
+    let state = Arc::new(AppState {
+        next_conn_id: AtomicU64::new(1),
+        next_epoch: AtomicU64::new(1),
+        ipc_token,
+        active_streams: Mutex::new(HashMap::new()),
+        shared_encoders: Mutex::new(HashMap::new()),
+        shared_encoder_applied: Mutex::new(HashMap::new()),
+        original_window_bounds: Mutex::new(HashMap::new()),
+        last_written_clipboard_sig: std::sync::Mutex::new(None),
+        last_written_clipboard_change_count: std::sync::Mutex::new(None),
+        input: InputExecutor::spawn(),
+        vmic: VirtualMicManager::new(),
+    });
+
+    let has_auth = state.ipc_token.is_some();
+    let app = Router::new()
+        .route("/api/health", get(health))
+        .route("/api/status", get(status))
+        .route("/ws", get(ws_handler))
+        .route("/", get(ws_handler))
+        .with_state(state);
+
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    tracing::info!(%addr, auth = %has_auth, "zterm-media-rs listening");
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+async fn health() -> impl IntoResponse {
+    Json(json!({
+        "ok": true,
+        "engine": "rust-vt",
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+}
+
+#[cfg(target_os = "macos")]
+async fn close_native_window(pid: i32, window_id: u32) -> (&'static str, Option<&'static str>) {
+    match tokio::task::spawn_blocking(move || zterm_input::close_app_window(pid, window_id)).await {
+        Ok(Ok(Some(true))) => ("closed", None),
+        Ok(Ok(Some(false))) => ("not_closed", None),
+        Ok(Ok(None)) => ("unverified", Some("Native window observation is unavailable")),
+        Ok(Err(error)) => ("failed", Some(error)),
+        Err(_) => ("failed", Some("Native window close task did not complete")),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn close_native_window(_pid: i32, _window_id: u32) -> (&'static str, Option<&'static str>) {
+    ("unsupported", Some("Exact app-window close is unavailable on this platform"))
+}
+
+async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let max_uplink_mbps = encoder_pool::host_max_uplink_mbps();
+    let applied_snapshot: HashMap<encoder_pool::EncoderKey, EncodingDemand> = {
+        state.shared_encoder_applied.lock().await.clone()
+    };
+    let active_encoders = {
+        state.shared_encoders.lock().await.len()
+    };
+    let total_outbound_bps: u64 = applied_snapshot
+        .values()
+        .map(|d| d.bitrate_bps as u64)
+        .sum();
+    let total_outbound_mbps = ((total_outbound_bps as f64) / 1_000_000.0 * 10.0).round() / 10.0;
+    let active_streams: Vec<Value> = {
+        let guard = state.active_streams.lock().await;
+        guard
+            .iter()
+            .map(|(stream_id, active)| {
+                let effective_bps = applied_snapshot
+                    .get(&active.encoder_key)
+                    .map(|d| d.bitrate_bps)
+                    .unwrap_or(active.demand.bitrate_bps);
+                json!({
+                    "streamId": stream_id,
+                    "targetId": active.target_id,
+                    "targetTitle": active.target_title,
+                    "targetPid": active.encoder_key.target_pid,
+                    "targetWindowId": active.encoder_key.target_window_id,
+                    "tier": active.encoder_key.tier.as_str(),
+                    "relayOnly": active.relay_only,
+                    "bitrateBps": effective_bps,
+                    "fps": active.demand.fps,
+                    "width": active.canvas_width,
+                    "height": active.canvas_height,
+                })
+            })
+            .collect()
+    };
+    Json(json!({
+        "ok": true,
+        "activeEncoders": active_encoders,
+        "activeStreamsCount": active_streams.len(),
+        "totalOutboundMbps": total_outbound_mbps,
+        "maxUplinkMbps": max_uplink_mbps,
+        "activeStreams": active_streams,
+    }))
+}
+
+async fn ws_handler(
+    ws: WebSocketUpgrade,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    State(state): State<Arc<AppState>>,
+) -> impl IntoResponse {
+    if headers.get("origin").and_then(|v| v.to_str().ok()).is_some_and(|v| !v.trim().is_empty()) {
+        tracing::warn!("rejecting cross-origin zterm-media-rs websocket connection");
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    if let Some(expected) = state.ipc_token.as_deref() {
+        let provided = query
+            .get("token")
+            .map(String::as_str)
+            .or_else(|| headers.get("x-zterm-ipc-token").and_then(|v| v.to_str().ok()));
+        if provided != Some(expected) {
+            tracing::warn!("rejecting unauthorized zterm-media-rs websocket connection");
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+    }
+    ws.on_upgrade(move |socket| handle_socket(socket, state))
+}
+
+async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
+    let conn_id = state.next_conn_id.fetch_add(1, Ordering::Relaxed);
+    tracing::info!(conn_id, "ws client connected");
+    let conn_owner_key = format!("ws-{conn_id}");
+    let mut held_ptt_key: Option<(String, String)> = None;
+    let (mut ws_sink, mut ws_stream) = socket.split();
+    let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Value>();
+
+    let writer = tokio::spawn(async move {
+        while let Some(val) = out_rx.recv().await {
+            let Ok(text) = serde_json::to_string(&val) else {
+                continue;
+            };
+            if ws_sink.send(Message::Text(text.into())).await.is_err() {
+                break;
+            }
+        }
+    });
+
+    while let Some(Ok(msg)) = ws_stream.next().await {
+        let Message::Text(text) = msg else {
+            continue;
+        };
+        let Ok(envelope) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let Some(msg_type) = envelope.get("type").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let payload = envelope.get("payload").cloned().unwrap_or(Value::Null);
+
+        match msg_type {
+            "remote-window-stream-start-v2-request" => {
+                match serde_json::from_value::<RemoteWindowStreamStartRequestV2Payload>(payload) {
+                    Ok(req) => handle_start_v2(conn_id, req, &state, &out_tx).await,
+                    Err(err) => {
+                        tracing::error!(%err, "failed to deserialize start-v2 payload");
+                    }
+                }
+            }
+            "remote-window-stream-answer-v2" => {
+                match serde_json::from_value::<RemoteWindowStreamAnswerV2Payload>(payload) {
+                    Ok(ans) => {
+                        tracing::info!(stream_id = %ans.stream_id, "received answer-v2");
+                        let guard = state.active_streams.lock().await;
+                        if let Some(active) = guard.get(&ans.stream_id) {
+                            if let Err(err) = active.webrtc.set_answer(&ans.answer.sdp).await {
+                                tracing::warn!(%err, "set_answer failed");
+                            } else {
+                                tracing::info!(stream_id = %ans.stream_id, "set_answer ok");
+                            }
+                        }
+                    }
+                    Err(err) => tracing::error!(%err, "failed to deserialize answer-v2 payload"),
+                }
+            }
+            "remote-window-stream-ice-candidate" => {
+                if let Ok(cand) = serde_json::from_value::<RemoteWindowStreamIceCandidatePayload>(payload) {
+                    let guard = state.active_streams.lock().await;
+                    if let Some(active) = guard.get(&cand.stream_id) {
+                        let _ = active.webrtc.add_ice_candidate(cand.candidate).await;
+                    }
+                }
+            }
+            "remote-window-stream-quality-request" => {
+                if let Ok(q) = serde_json::from_value::<RemoteWindowStreamQualityRequestPayload>(payload) {
+                    let encoder_key = {
+                        let mut guard = state.active_streams.lock().await;
+                        if let Some(active) = guard.get_mut(&q.stream_id) {
+                            let max_bps = if active.relay_only {
+                                encoder_pool::RELAY_MAX_BITRATE_BPS
+                            } else {
+                                30_000_000
+                            };
+                            let demand = EncodingDemand {
+                                bitrate_bps: q
+                                    .video_profile
+                                    .max_bitrate_bps
+                                    .clamp(encoder_pool::MIN_ENCODER_BITRATE_BPS, max_bps),
+                                fps: q.video_profile.max_frame_rate_fps.clamp(1, 60),
+                                gop: q.video_profile.keyframe_interval_sec.unwrap_or(6).clamp(1, 30),
+                                shows_cursor: matches!(
+                                    q.video_profile.cursor_mode.as_deref(),
+                                    Some("both") | Some("remote-only")
+                                ),
+                            };
+                            active.demand = demand;
+                            Some(active.encoder_key)
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(key) = encoder_key {
+                        reconcile_shared_encoder(key, &state).await;
+                    }
+                }
+            }
+            "remote-window-stream-switch-target" | "remote-window-stream-update-focus" => {
+                let request_id = payload
+                    .get("requestId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let stream_id = payload
+                    .get("streamId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let target_id = payload
+                    .get("targetId")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| {
+                        payload
+                            .get("target")
+                            .and_then(|t| t.get("streamTargetId"))
+                            .and_then(|v| v.as_str())
+                    })
+                    .unwrap_or("")
+                    .to_string();
+                let target_pid = payload
+                    .get("targetPid")
+                    .and_then(|v| v.as_i64())
+                    .or_else(|| {
+                        payload
+                            .get("target")
+                            .and_then(|t| t.get("videoTarget"))
+                            .and_then(|vt| vt.get("pid"))
+                            .and_then(|v| v.as_i64())
+                    })
+                    .unwrap_or(0) as i32;
+                let target_window_id = payload
+                    .get("targetWindowId")
+                    .and_then(|v| {
+                        v.as_u64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+                    })
+                    .or_else(|| {
+                        payload
+                            .get("target")
+                            .and_then(|t| t.get("videoTarget"))
+                            .and_then(|vt| vt.get("windowId"))
+                            .and_then(|v| {
+                                v.as_u64()
+                                    .or_else(|| v.as_str().and_then(|s| s.parse::<u64>().ok()))
+                            })
+                    })
+                    .unwrap_or(0) as u32;
+                let logical_w = payload.get("logicalWidth").and_then(|v| v.as_f64());
+                let logical_h = payload.get("logicalHeight").and_then(|v| v.as_f64());
+
+                let mut switched = false;
+                let mut reason = "stream_not_found";
+                let old_encoder_key = {
+                    let guard = state.active_streams.lock().await;
+                    guard
+                        .get(&stream_id)
+                        .filter(|a| a.owner_conn_id == conn_id)
+                        .map(|a| a.encoder_key)
+                };
+
+                if let Some(old_key) = old_encoder_key {
+                    let new_key = encoder_pool::EncoderKey {
+                        target_pid,
+                        target_window_id,
+                        codec_id: old_key.codec_id,
+                        tier: old_key.tier,
+                    };
+                    let cap_opt = {
+                        let mut encoders = state.shared_encoders.lock().await;
+                        // Evict any zero-subscriber stale entry at new_key so switching back to a
+                        // previously visited APP never fails with shared_encoder.
+                        if old_key != new_key {
+                            let stale_new = encoders
+                                .get(&new_key)
+                                .is_some_and(|c| c.subscriber_count() == 0);
+                            if stale_new {
+                                encoders.remove(&new_key);
+                                state.shared_encoder_applied.lock().await.remove(&new_key);
+                            }
+                        }
+                        if let Some(cap) = encoders.get(&old_key) {
+                            if cap.subscriber_count() <= 1 && (old_key == new_key || !encoders.contains_key(&new_key)) {
+                                let moved = encoders.remove(&old_key).unwrap();
+                                encoders.insert(new_key, Arc::clone(&moved));
+                                let mut applied = state.shared_encoder_applied.lock().await;
+                                if let Some(d) = applied.remove(&old_key) {
+                                    applied.insert(new_key, d);
+                                }
+                                Some(moved)
+                            } else {
+                                reason = "shared_encoder";
+                                None
+                            }
+                        } else {
+                            reason = "encoder_not_found";
+                            None
+                        }
+                    };
+
+                    if let Some(cap) = cap_opt {
+                        {
+                            let mut guard = state.active_streams.lock().await;
+                            if let Some(active) = guard.get_mut(&stream_id) {
+                                active.encoder_key = new_key;
+                            }
+                        }
+
+                        // Restore previous window bounds in background if it was resized.
+                        if old_key != new_key && old_key.target_pid > 0 && old_key.target_window_id > 0 {
+                            let prev_orig = state
+                                .original_window_bounds
+                                .lock()
+                                .await
+                                .remove(&(old_key.target_pid, old_key.target_window_id));
+                            if let Some((ow, oh)) = prev_orig {
+                                let old_pid = old_key.target_pid;
+                                tokio::spawn(async move {
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        zterm_input::resize_app_window(old_pid, ow, oh)
+                                    })
+                                    .await;
+                                });
+                            }
+                        }
+
+                        // Save new window original bounds and adapt to unified logical aspect ratio.
+                        if target_pid > 0 && target_window_id > 0 {
+                            if let (Some(lw), Some(lh)) = (logical_w, logical_h) {
+                                if lw >= 320.0 && lh >= 240.0 {
+                                    let win_key = (target_pid, target_window_id);
+                                    let already_saved = state
+                                        .original_window_bounds
+                                        .lock()
+                                        .await
+                                        .contains_key(&win_key);
+                                    if !already_saved {
+                                        let wid = target_window_id;
+                                        if let Some((_, _, orig_w, orig_h)) =
+                                            tokio::task::spawn_blocking(move || {
+                                                zterm_input::get_window_bounds(wid)
+                                            })
+                                            .await
+                                            .ok()
+                                            .flatten()
+                                        {
+                                            state
+                                                .original_window_bounds
+                                                .lock()
+                                                .await
+                                                .entry(win_key)
+                                                .or_insert((orig_w, orig_h));
+                                        }
+                                    }
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        zterm_input::resize_app_window(target_pid, lw, lh)
+                                    })
+                                    .await;
+                                }
+                            }
+                        }
+
+                        // Focus new APP window before switching capture filter so WindowServer keeps it active.
+                        if target_pid > 0 {
+                            let _ = tokio::task::spawn_blocking(move || {
+                                zterm_input::focus_app_window(target_pid)
+                            })
+                            .await;
+                        }
+                        cap.switch_target(target_pid, target_window_id);
+                        cap.force_keyframe();
+                        let cap_delayed = Arc::clone(&cap);
+                        tokio::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_millis(180)).await;
+                            cap_delayed.force_keyframe();
+                        });
+                        switched = true;
+                        reason = "ok";
+                        tracing::info!(
+                            conn_id,
+                            stream_id = %stream_id,
+                            old_pid = old_key.target_pid,
+                            old_win = old_key.target_window_id,
+                            target_pid,
+                            target_window_id,
+                            "hot-switched stream target on locked canvas without WebRTC reconnect"
+                        );
+                    }
+                }
+
+                let _ = out_tx.send(serde_json::json!({
+                    "type": "remote-window-stream-switched",
+                    "payload": {
+                        "requestId": request_id,
+                        "streamId": stream_id,
+                        "targetId": target_id,
+                        "targetPid": target_pid,
+                        "targetWindowId": target_window_id,
+                        "switched": switched,
+                        "reason": reason,
+                    }
+                }));
+            }
+            "remote-window-stream-stop-request" => {
+                if let Ok(stop) = serde_json::from_value::<RemoteWindowStreamStopRequestPayload>(payload) {
+                    let removed = {
+                        let mut guard = state.active_streams.lock().await;
+                        if guard.get(&stop.stream_id).is_some_and(|a| a.owner_conn_id == conn_id) {
+                            guard.remove(&stop.stream_id)
+                        } else {
+                            None
+                        }
+                    };
+                    let cleanup_status = if removed.is_some() { "released" } else { "absent" };
+                    if let Some(removed) = removed {
+                        release_stream_owner(removed, &state).await;
+                    }
+                    let mut status_payload = serde_json::json!({
+                        "requestId": stop.request_id,
+                        "streamId": stop.stream_id,
+                        "phase": "stopped",
+                        "cleanup": {
+                            "status": cleanup_status,
+                            "remainingResources": [],
+                            "errors": [],
+                        },
+                    });
+                    if let Some(purpose) = stop.purpose {
+                        status_payload["purpose"] = serde_json::json!(purpose);
+                    }
+                    let _ = out_tx.send(serde_json::json!({
+                        "type": "remote-window-stream-status",
+                        "payload": status_payload,
+                    }));
+                }
+            }
+            "remote-window-close-request" => {
+                let request_id = payload.get("requestId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let session_id = payload.get("sessionId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let stream_id = payload.get("streamId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let target_id = payload.get("targetId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let target = {
+                    let streams = state.active_streams.lock().await;
+                    streams.get(&stream_id)
+                        .filter(|stream| stream.owner_conn_id == conn_id && stream.target_id == target_id)
+                        .map(|stream| (stream.encoder_key.target_pid, stream.encoder_key.target_window_id, stream.epoch))
+                };
+                let (status, error) = match target {
+                    Some((pid, window_id, _)) if pid > 0 && window_id > 0 => close_native_window(pid, window_id).await,
+                    Some(_) => ("unsupported", Some("This stream does not address an app window")),
+                    None => ("failed", Some("The connection does not own the requested stream target")),
+                };
+                if let Some((_, _, epoch)) = target.filter(|_| status == "closed") {
+                    let removed = {
+                        let mut streams = state.active_streams.lock().await;
+                        if streams.get(&stream_id).is_some_and(|stream| stream.epoch == epoch) {
+                            streams.remove(&stream_id)
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(removed) = removed {
+                        release_stream_owner(removed, &state).await;
+                    }
+                }
+                let mut response = json!({
+                    "requestId": request_id,
+                    "sessionId": session_id,
+                    "streamId": stream_id,
+                    "targetId": target_id,
+                    "status": status,
+                });
+                if let Some(error) = error {
+                    response["error"] = json!(error);
+                }
+                let _ = out_tx.send(json!({ "type": "remote-window-close-result", "payload": response }));
+            }
+            "remote-clipboard-paste" => {
+                let image_b64 = payload.get("imagePngBase64").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let text = payload.get("text").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let paste_shortcut = payload.get("pasteShortcut").and_then(|v| v.as_str()).unwrap_or("cmd+v").to_string();
+                let stream_id = payload.get("streamId").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let (target_pid, target_window_id) = {
+                    let guard = state.active_streams.lock().await;
+                    stream_id
+                        .as_deref()
+                        .and_then(|sid| guard.get(sid))
+                        .or_else(|| guard.values().find(|a| a.encoder_key.target_pid > 0))
+                        .map(|a| (a.encoder_key.target_pid, a.encoder_key.target_window_id))
+                        .unwrap_or((0, 0))
+                };
+                tracing::info!(
+                    stream_id = ?stream_id,
+                    target_pid,
+                    target_window_id,
+                    has_image = image_b64.is_some(),
+                    has_text = text.is_some(),
+                    paste_shortcut = %paste_shortcut,
+                    "handling remote-clipboard-paste"
+                );
+                let state_clone = Arc::clone(&state);
+                tokio::task::spawn_blocking(move || {
+                    if target_pid > 0 {
+                        zterm_input::ensure_text_input_focused(target_pid, target_window_id);
+                        std::thread::sleep(std::time::Duration::from_millis(80));
+                    }
+                    if let Some(b64) = image_b64 {
+                        let sig = zterm_clipboard::image_signature(&b64);
+                        match zterm_clipboard::write_png_base64(&b64) {
+                            Ok(true) => {
+                                let cc = zterm_clipboard::change_count();
+                                *state_clone.last_written_clipboard_sig.lock().unwrap() = Some(sig);
+                                *state_clone.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
+                            }
+                            Ok(false) => {
+                                tracing::warn!(b64_len = b64.len(), "remote-clipboard-paste write_png_base64 returned false");
+                            }
+                            Err(err) => {
+                                tracing::warn!(error = %err, b64_len = b64.len(), "remote-clipboard-paste write_png_base64 failed");
+                            }
+                        }
+                    } else if let Some(txt) = text {
+                        state_clone.input.inject(zterm_protocol::RemoteWindowInputEvent::Key {
+                            phase: "down".to_string(),
+                            key: txt.clone(),
+                            code: String::new(),
+                            text: Some(txt),
+                            repeat: None,
+                            shift_key: None,
+                            alt_key: None,
+                            ctrl_key: None,
+                            meta_key: None,
+                        });
+                        return;
+                    }
+                    let use_ctrl = paste_shortcut == "ctrl+v";
+                    state_clone.input.inject(zterm_protocol::RemoteWindowInputEvent::Key {
+                        phase: "down".to_string(),
+                        key: "v".to_string(),
+                        code: "KeyV".to_string(),
+                        text: None,
+                        repeat: None,
+                        shift_key: Some(false),
+                        alt_key: Some(false),
+                        ctrl_key: Some(use_ctrl),
+                        meta_key: Some(!use_ctrl),
+                    });
+                    std::thread::sleep(std::time::Duration::from_millis(25));
+                    state_clone.input.inject(zterm_protocol::RemoteWindowInputEvent::Key {
+                        phase: "up".to_string(),
+                        key: "v".to_string(),
+                        code: "KeyV".to_string(),
+                        text: None,
+                        repeat: None,
+                        shift_key: Some(false),
+                        alt_key: Some(false),
+                        ctrl_key: Some(use_ctrl),
+                        meta_key: Some(!use_ctrl),
+                    });
+                });
+            }
+            "remote-window-input" => {
+                if let Ok(input_payload) = serde_json::from_value::<RemoteWindowInputEventPayload>(payload) {
+                    let seq = envelope
+                        .get("control")
+                        .and_then(|c| c.get("sequence"))
+                        .and_then(|s| s.as_str())
+                        .map(|s| s.to_string());
+                    handle_remote_input_envelope(&state, &out_tx, input_payload, seq).await;
+                }
+            }
+            "remote-clipboard-set" => {
+                if let Ok(clip) = serde_json::from_value::<RemoteClipboardSetPayload>(payload) {
+                    let state_clone = Arc::clone(&state);
+                    tokio::task::spawn_blocking(move || {
+                        let current_cc = zterm_clipboard::change_count();
+                        if let Some(b64) = clip.image_png_base64 {
+                            let sig = zterm_clipboard::image_signature(&b64);
+                            {
+                                let last_sig = state_clone.last_written_clipboard_sig.lock().unwrap();
+                                let last_cc = state_clone.last_written_clipboard_change_count.lock().unwrap();
+                                if last_sig.as_deref() == Some(sig.as_str()) && *last_cc == Some(current_cc) {
+                                    return;
+                                }
+                            }
+                            match zterm_clipboard::write_png_base64(&b64) {
+                                Ok(true) => {
+                                    let cc = zterm_clipboard::change_count();
+                                    *state_clone.last_written_clipboard_sig.lock().unwrap() = Some(sig);
+                                    *state_clone.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
+                                    tracing::info!(b64_len = b64.len(), change_count = cc, "remote-clipboard-set wrote png image");
+                                }
+                                Ok(false) => {
+                                    tracing::warn!(b64_len = b64.len(), "remote-clipboard-set write_png_base64 returned false");
+                                }
+                                Err(err) => {
+                                    tracing::warn!(error = %err, b64_len = b64.len(), "remote-clipboard-set write_png_base64 failed");
+                                }
+                            }
+                        } else if let Some(text) = clip.text {
+                            let sig = zterm_clipboard::text_signature(&text);
+                            {
+                                let last_sig = state_clone.last_written_clipboard_sig.lock().unwrap();
+                                let last_cc = state_clone.last_written_clipboard_change_count.lock().unwrap();
+                                if last_sig.as_deref() == Some(sig.as_str()) && *last_cc == Some(current_cc) {
+                                    return;
+                                }
+                            }
+                            if zterm_clipboard::write_text(&text) {
+                                let cc = zterm_clipboard::change_count();
+                                *state_clone.last_written_clipboard_sig.lock().unwrap() = Some(sig);
+                                *state_clone.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
+                                tracing::info!(text_len = text.len(), change_count = cc, "remote-clipboard-set wrote text");
+                            } else {
+                                tracing::warn!(text_len = text.len(), "remote-clipboard-set write_text returned false");
+                            }
+                        }
+                    });
+                }
+            }
+            "remote-clipboard-get" => {
+                if let Ok(req) = serde_json::from_value::<RemoteClipboardGetPayload>(payload) {
+                    let tx = out_tx.clone();
+                    let state_clone = Arc::clone(&state);
+                    tokio::task::spawn_blocking(move || {
+                        if zterm_clipboard::is_transient_paste_active() {
+                            let last_written = state_clone.last_written_clipboard_sig.lock().unwrap().clone();
+                            let _ = tx.send(json!({
+                                "type": "remote-clipboard-data",
+                                "payload": RemoteClipboardDataPayload {
+                                    request_id: Some(req.request_id),
+                                    signature: last_written.unwrap_or_default(),
+                                    text: None,
+                                    image_png_base64: None,
+                                    unchanged: Some(true),
+                                },
+                            }));
+                            return;
+                        }
+                        let current_cc = zterm_clipboard::change_count();
+                        let last_written = state_clone.last_written_clipboard_sig.lock().unwrap().clone();
+                        let last_written_cc = *state_clone.last_written_clipboard_change_count.lock().unwrap();
+                        if last_written_cc.is_some() && last_written_cc == Some(current_cc) {
+                            let _ = tx.send(json!({
+                                "type": "remote-clipboard-data",
+                                "payload": RemoteClipboardDataPayload {
+                                    request_id: Some(req.request_id),
+                                    signature: last_written.unwrap_or_default(),
+                                    text: None,
+                                    image_png_base64: None,
+                                    unchanged: Some(true),
+                                },
+                            }));
+                            return;
+                        }
+                        if let Some(b64) = zterm_clipboard::read_png_base64() {
+                            let sig = zterm_clipboard::image_signature(&b64);
+                            if req.last_signature.as_deref() == Some(sig.as_str()) || last_written.as_deref() == Some(sig.as_str()) {
+                                let _ = tx.send(json!({
+                                    "type": "remote-clipboard-data",
+                                    "payload": RemoteClipboardDataPayload {
+                                        request_id: Some(req.request_id),
+                                        signature: sig,
+                                        text: None,
+                                        image_png_base64: None,
+                                        unchanged: Some(true),
+                                    },
+                                }));
+                                return;
+                            }
+                            let _ = tx.send(json!({
+                                "type": "remote-clipboard-data",
+                                "payload": RemoteClipboardDataPayload {
+                                    request_id: Some(req.request_id),
+                                    signature: sig,
+                                    text: None,
+                                    image_png_base64: Some(b64),
+                                    unchanged: None,
+                                },
+                            }));
+                            return;
+                        }
+                        if let Some(text) = zterm_clipboard::read_text() {
+                            let sig = zterm_clipboard::text_signature(&text);
+                            if req.last_signature.as_deref() == Some(sig.as_str()) || last_written.as_deref() == Some(sig.as_str()) {
+                                let _ = tx.send(json!({
+                                    "type": "remote-clipboard-data",
+                                    "payload": RemoteClipboardDataPayload {
+                                        request_id: Some(req.request_id),
+                                        signature: sig,
+                                        text: None,
+                                        image_png_base64: None,
+                                        unchanged: Some(true),
+                                    },
+                                }));
+                                return;
+                            }
+                            let _ = tx.send(json!({
+                                "type": "remote-clipboard-data",
+                                "payload": RemoteClipboardDataPayload {
+                                    request_id: Some(req.request_id),
+                                    signature: sig,
+                                    text: Some(text),
+                                    image_png_base64: None,
+                                    unchanged: None,
+                                },
+                            }));
+                        }
+                    });
+                }
+            }
+            "virtual-mic-start" => {
+                if let Ok(req) = serde_json::from_value::<VirtualMicStartPayload>(payload) {
+                    let vmic_state = state.vmic.start(&conn_owner_key, req.sample_rate);
+                    let _ = out_tx.send(json!({
+                        "type": "virtual-mic-state",
+                        "payload": vmic_state,
+                    }));
+                }
+            }
+            "virtual-mic-audio" => {
+                if let Ok(audio) = serde_json::from_value::<VirtualMicAudioPayload>(payload) {
+                    state.vmic.push_audio_base64(&conn_owner_key, &audio.data_base64);
+                }
+            }
+            "virtual-mic-stop" => {
+                if let Some((key, code)) = held_ptt_key.take() {
+                    state.input.inject(make_ptt_key_event("up", key, code));
+                }
+                let vmic_state = state.vmic.stop(&conn_owner_key);
+                let _ = out_tx.send(json!({
+                    "type": "virtual-mic-state",
+                    "payload": vmic_state,
+                }));
+            }
+            "virtual-mic-ptt-down" => {
+                let ptt_key = payload
+                    .get("pttKey")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("right-option");
+                let (key, code) = map_ptt_key(ptt_key);
+                held_ptt_key = Some((key.clone(), code.clone()));
+                state.input.inject(make_ptt_key_event("down", key, code));
+            }
+            "virtual-mic-ptt-up" => {
+                if let Some((key, code)) = held_ptt_key.take() {
+                    state.input.inject(make_ptt_key_event("up", key, code));
+                }
+            }
+            "remote-audio-start" => {
+                let guard = state.active_streams.lock().await;
+                for active in guard.values() {
+                    if active.owner_conn_id == conn_id {
+                        active.remote_audio_enabled.store(true, Ordering::Relaxed);
+                        let _ = out_tx.send(json!({
+                            "type": "remote-audio-state",
+                            "payload": { "active": true, "sampleRate": 24000 },
+                        }));
+                    }
+                }
+            }
+            "remote-audio-stop" => {
+                let guard = state.active_streams.lock().await;
+                for active in guard.values() {
+                    if active.owner_conn_id == conn_id {
+                        active.remote_audio_enabled.store(false, Ordering::Relaxed);
+                        let _ = out_tx.send(json!({
+                            "type": "remote-audio-state",
+                            "payload": { "active": false, "sampleRate": 24000 },
+                        }));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // Cleanup on WebSocket disconnect
+    if let Some((key, code)) = held_ptt_key.take() {
+        state.input.inject(make_ptt_key_event("up", key, code));
+    }
+    state.vmic.stop(&conn_owner_key);
+    let owned: Vec<ActiveStreamOwner> = {
+        let mut guard = state.active_streams.lock().await;
+        let ids: Vec<String> = guard
+            .iter()
+            .filter(|(_, v)| v.owner_conn_id == conn_id)
+            .map(|(k, _)| k.clone())
+            .collect();
+        ids.into_iter().filter_map(|id| guard.remove(&id)).collect()
+    };
+    for removed in owned {
+        release_stream_owner(removed, &state).await;
+    }
+    writer.abort();
+}

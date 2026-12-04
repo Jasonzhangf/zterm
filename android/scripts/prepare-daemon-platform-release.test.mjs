@@ -77,7 +77,7 @@ test('stages Darwin payload and delegates the formal Darwin runner adapter', () 
     const adapter = join(fixture, 'adapter.sh');
     writeFileSync(
       adapter,
-      `#!/usr/bin/env bash\nset -euo pipefail\n[[ "$1" == "--stage-platform-support" ]]\nmkdir -p "$2/support"\nprintf '%s\\n' formal-runner > "$2/support/zterm-daemon.sh"\nprintf '%s\\n' formal-helper > "$2/support/zterm-daemon"\nprintf '%s\\n' formal-config > "$2/support/terminal-config-command.cjs"\n`,
+      `#!/usr/bin/env bash\nset -euo pipefail\n[[ "$1" == "--stage-platform-support" ]]\nmkdir -p "$2/support"\nprintf '%s\\n' formal-runner > "$2/support/zterm-daemon.sh"\nprintf '%s\\n' formal-helper > "$2/support/zterm-daemon"\nprintf '%s\\n' formal-media > "$2/support/zterm-media-rs"\nprintf '%s\\n' formal-config > "$2/support/terminal-config-command.cjs"\n`,
       { mode: 0o755 },
     );
     const { stagePlatformSupport } = await loadStageModule();
@@ -91,6 +91,7 @@ test('stages Darwin payload and delegates the formal Darwin runner adapter', () 
     });
     assert.ok(existsSync(join(outputDir, 'support', 'zterm-daemon.sh')));
     assert.ok(existsSync(join(outputDir, 'support', 'zterm-daemon')));
+    assert.equal(readFileSync(join(outputDir, 'support', 'zterm-media-rs'), 'utf8').trim(), 'formal-media');
     assert.match(
       readFileSync(join(outputDir, 'support', 'zterm-daemon.sh'), 'utf8'),
       /formal-runner/,

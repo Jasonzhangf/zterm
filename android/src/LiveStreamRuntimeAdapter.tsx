@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { getRemoteWindowMediaPlanV2Contract } from '@zterm/shared/connection/protocol';
-import { normalizeStreamVideoPoint, projectStreamInputPoint } from '@zterm/shared/workspace/stream-input-point';
+import { resolveRemoteWindowNormalizedPoint, resolveRemoteWindowSourceRect, resolveRenderedMediaContentRect } from '@zterm/shared';
 import { useSession } from './contexts/SessionContext';
 import {
   buildRemoteWindowKeyInputEventsFromSequence,
@@ -80,12 +80,20 @@ function StreamVideoSurface({
         touchAction: touchMode === 'direct-1x' ? 'none' : 'pan-x pan-y pinch-zoom',
       }}
       onClick={(event) => {
-        if (touchMode !== 'direct-1x' || !videoRef.current) return;
-        const point = normalizeStreamVideoPoint(videoRef.current, event.clientX, event.clientY);
+        const video = videoRef.current;
+        if (touchMode !== 'direct-1x' || !video?.videoWidth || !video.videoHeight) return;
+        const rect = video.getBoundingClientRect();
+        const contentRect = resolveRenderedMediaContentRect(rect, rect, video.videoWidth, video.videoHeight);
+        if (!contentRect) return;
+        const point = resolveRemoteWindowNormalizedPoint(
+          rect, contentRect, { x: 0, y: 0, width: video.videoWidth, height: video.videoHeight },
+          event.clientX, event.clientY,
+        );
         if (!point) return;
         onSendTouch(windowId, {
           kind: 'tap',
-          ...point,
+          normalizedX: point.normalizedX,
+          normalizedY: point.normalizedY,
         });
       }}
     >
@@ -197,7 +205,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
     const anchor = anchorSessionRef.current;
     if (!anchor) throw new Error('串流连接已断开，无法确认远端资源已释放。');
     const { cleanup } = await latestCtxRef.current.stopRemoteWindowStream(anchor.id, current.session.streamId);
-    if (cleanup.status !== 'released') {
+    if (cleanup.status !== 'released' && cleanup.status !== 'absent') {
       throw new Error(cleanup.errors[0]?.message || '远端未确认释放串流资源。');
     }
     setWindowStreams((prev) => {
@@ -305,12 +313,13 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
     const anchor = anchorSessionRef.current;
     const current = windowStreamsRef.current[windowId];
     if (!anchor || !current) return;
-    const { videoTarget } = current.target;
-    const rect = videoTarget.cropRectTopLeftPx ?? videoTarget.windowBoundsTopLeftPx;
-    const point = projectStreamInputPoint(
-      { ...rect, ...current.canvasLayout?.canvasSize }, payload.normalizedX, payload.normalizedY,
-    );
-    if (!point) return;
+    const source = resolveRemoteWindowSourceRect(current.target);
+    const point = {
+      x: source.x + payload.normalizedX * source.width,
+      y: source.y + payload.normalizedY * source.height,
+      normalizedX: payload.normalizedX,
+      normalizedY: payload.normalizedY,
+    };
     latestCtxRef.current.sendRemoteWindowInput(anchor.id, {
       streamId: current.session.streamId,
       targetId: current.target.streamTargetId,

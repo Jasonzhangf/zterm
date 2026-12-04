@@ -1,8 +1,10 @@
+import type { TerminalBackendKind } from '../connection/protocol.ts';
+
 export const sessionIdBrand = Symbol('zterm.session-id');
 
 export type SessionId = string & { readonly [sessionIdBrand]: true };
 
-export type TerminalBackend = 'tmux' | 'herdr';
+export type TerminalBackend = TerminalBackendKind;
 
 export interface SessionTargetIdentity {
   readonly backend: TerminalBackend;

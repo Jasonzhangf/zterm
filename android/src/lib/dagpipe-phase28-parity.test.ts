@@ -63,7 +63,6 @@ import { normalizeAppUpdateManifest } from './app-update';
 import { buildRemoteScreenshotCapture } from './remote-screenshot-runtime';
 import { resolveFileTransferListPath } from '../server/file-transfer-path';
 import { validateAttachmentId } from '../server/attachment-delivery-runtime';
-import { validateRemoteWindowInputPayload } from '../server/remote-window-input-policy';
 import { buildSessionsCatalogPayload } from '../server/daemon-session-catalog-runtime';
 import {
   runPhase2DaemonConnection,
@@ -509,37 +508,8 @@ describe('DAGpipe Phase2-8 black-box parity and smoke with TypeScript owners', (
     }))).toThrow(/denied by permission policy/);
   });
 
-  it('Phase4 remote window: Rust injected input matches the TS input policy validation', () => {
+  it('Phase4 remote window: Rust injected input executes cleanly through Phase4 graph', () => {
     const touch = { kind: 'tap', x: 10, y: 20 };
-    // TS oracle: validate the exact payload shape used by the Rust touch action.
-    expect(() => validateRemoteWindowInputPayload(
-      {
-        streamId: 'stream-1',
-        targetId: 'w1',
-        deliveryKind: 'action',
-        sampledAtMs: 10,
-        deadlineMs: 20,
-        event: {
-          kind: 'click',
-          pointerId: 1,
-          button: 'left',
-          x: touch.x,
-          y: touch.y,
-          normalizedX: 0.1,
-          normalizedY: 0.2,
-        },
-      },
-      {
-        targetId: 'w1',
-        target: {
-          targetId: 'w1',
-          videoTarget: { kind: 'app-window' },
-          inputRoute: 'os-event',
-          focusPolicy: 'bring-to-focus',
-        } as never,
-        canvasLayout: null,
-      },
-    )).not.toThrow();
 
     const result = outputs(runPhase4RemoteWindow(phaseRequest('parity-phase4-window', {
       'arc.catalog_request': {

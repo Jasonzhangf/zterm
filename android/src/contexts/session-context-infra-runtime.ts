@@ -448,10 +448,17 @@ export function buildTraversalSocketForHostRuntime(options: {
   };
 
   const daemonHostId = options.host.daemonHostId?.trim() || options.host.relayHostId?.trim() || '';
+  const bridgeHost = options.host.bridgeHost?.trim().toLowerCase() || '';
+  const hasDirectLanOrLocalRoute = bridgeHost === 'localhost'
+    || bridgeHost === '127.0.0.1'
+    || bridgeHost.startsWith('10.')
+    || bridgeHost.startsWith('192.168.')
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(bridgeHost);
   if (
     !daemonHostId
     || !options.bridgeSettings.traversalRelay?.accessToken?.trim()
     || !hasRelayRouteEvidence(options.host)
+    || hasDirectLanOrLocalRoute
   ) {
     return openConfirmedTransport();
   }
