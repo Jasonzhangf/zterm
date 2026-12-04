@@ -24,6 +24,8 @@ RELAY_SSH_KEY="${ZTERM_RELAY_SSH_KEY:-$HOME/.ssh/claw.pem}"
 RELAY_UPDATES_DIR="${ZTERM_RELAY_UPDATES_DIR:-/var/lib/zterm-traversal-relay/updates}"
 RELAY_MANIFEST_URL="${ZTERM_RELAY_MANIFEST_URL:-https://relay.codewhisper.cc:18443/relay/updates/latest.json}"
 PUBLISH_RELAY="${ZTERM_PUBLISH_RELAY:-false}"
+ANDROID_ABI_FILTERS="${ZTERM_ANDROID_ABI_FILTERS:-arm64-v8a}"
+BUILD_UNIVERSAL_APK="${ZTERM_BUILD_UNIVERSAL_APK:-false}"
 
 cleanup() {
   rm -rf "$APK_WORK_DIR"
@@ -50,15 +52,25 @@ npx cap sync android
 node ./scripts/verify-web-assets-version.mjs native/android/app/src/main/assets/public "$BUILD_NUMBER"
 cd "$ROOT_DIR/native/android"
 ./gradlew :capacitor-cordova-android-plugins:parseDebugLocalResources
-./gradlew :capacitor-cordova-android-plugins:processDebugManifest assembleDebug
+./gradlew :capacitor-cordova-android-plugins:processDebugManifest assembleDebug "-PztermAbiFilters=$ANDROID_ABI_FILTERS"
 node "$ROOT_DIR/scripts/verify-web-assets-version.mjs" "$ROOT_DIR/native/android/app/build/outputs/apk/debug/app-debug.apk" "$BUILD_NUMBER"
 cp "$APK_PATH" "$NORMAL_APK_PATH"
-./gradlew :app:assembleDebug -PztermRollbackVariant=true
+./gradlew :app:assembleDebug -PztermRollbackVariant=true "-PztermAbiFilters=$ANDROID_ABI_FILTERS"
 cp "$APK_PATH" "$ROLLBACK_APK_PATH"
 unzip -l "$NORMAL_APK_PATH" > "$APK_CONTENTS_PATH"
 if ! grep -Fq 'lib/arm64-v8a/libzterm_dagpipe.so' "$APK_CONTENTS_PATH"; then
   echo "[build-android-debug] missing native libzterm_dagpipe.so in APK" >&2
   exit 1
+fi
+if [[ "$ANDROID_ABI_FILTERS" == "arm64-v8a" ]] && grep -Eq 'lib/(x86|x86_64|armeabi-v7a)/' "$APK_CONTENTS_PATH"; then
+  echo "[build-android-debug] unexpected non-arm64-v8a native libs in default APK" >&2
+  exit 1
+fi
+if [[ "$BUILD_UNIVERSAL_APK" == "true" ]]; then
+  PACKAGE_VERSION_UNIVERSAL="$(node -p "JSON.parse(require('fs').readFileSync('$ROOT_DIR/package.json', 'utf8')).version")"
+  ./gradlew :app:assembleDebug -PztermAbiFilters=universal
+  mkdir -p "$ROOT_DIR/update-dist"
+  cp "$APK_PATH" "$ROOT_DIR/update-dist/zterm-${PACKAGE_VERSION_UNIVERSAL}.${BUILD_NUMBER}-universal.apk"
 fi
 cp "$NORMAL_APK_PATH" "$APK_PATH"
 
