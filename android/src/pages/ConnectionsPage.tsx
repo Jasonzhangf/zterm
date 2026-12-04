@@ -1106,58 +1106,6 @@ export function ConnectionsPage({
         </header>
 
         <div
-          role="tablist"
-          aria-label="入口方向"
-          data-testid="home-entry-mode-tabs"
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: '8px',
-            padding: '4px',
-            borderRadius: '14px',
-            border: '1px solid var(--zterm-panel-border)',
-            background: 'var(--zterm-panel-surface)',
-          }}
-        >
-          <AmbientButton
-            type="button"
-            role="tab"
-            aria-selected={entryMode === 'tui'}
-            data-testid="home-entry-mode-tui"
-            onClick={() => setEntryMode('tui')}
-            style={{
-              height: '38px',
-              borderRadius: '10px',
-              border: entryMode === 'tui' ? '1px solid var(--zterm-panel-accent-border)' : '1px solid transparent',
-              background: entryMode === 'tui' ? 'var(--zterm-panel-active)' : 'transparent',
-              color: entryMode === 'tui' ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
-              fontWeight: 900,
-              fontSize: '14px',
-            }}
-          >
-            终端 (TUI)
-          </AmbientButton>
-          <AmbientButton
-            type="button"
-            role="tab"
-            aria-selected={entryMode === 'stream'}
-            data-testid="home-entry-mode-stream"
-            onClick={() => setEntryMode('stream')}
-            style={{
-              height: '38px',
-              borderRadius: '10px',
-              border: entryMode === 'stream' ? '1px solid var(--zterm-panel-accent-border)' : '1px solid transparent',
-              background: entryMode === 'stream' ? 'var(--zterm-panel-active)' : 'transparent',
-              color: entryMode === 'stream' ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
-              fontWeight: 900,
-              fontSize: '14px',
-            }}
-          >
-            {streamableMachines.length > 0 ? `串流 (${streamableMachines.length})` : '串流'}
-          </AmbientButton>
-        </div>
-
-        <div
           data-testid="home-network-policy-bar"
           style={{
             display: 'flex',
@@ -1386,17 +1334,31 @@ export function ConnectionsPage({
                 {resolvedStreamMachine ? (
                   <>
                 <div style={sectionHeaderStyle}>
-                  <h2 style={sectionTitleStyle}>串流选项</h2>
-                  {resolvedStreamSessionId ? (
+                  <h2 style={sectionTitleStyle}>
+                    {resolvedStreamMachine ? `串流选项 · ${resolvedStreamMachine.label}` : '串流选项'}
+                  </h2>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {resolvedStreamSessionId ? (
+                      <AmbientButton
+                        type="button"
+                        data-testid="stream-entry-refresh-targets"
+                        onClick={() => { void loadStreamTargets(resolvedStreamSessionId); }}
+                        style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
+                      >
+                        {streamTargetsLoading ? '加载中…' : '刷新'}
+                      </AmbientButton>
+                    ) : null}
                     <AmbientButton
                       type="button"
-                      data-testid="stream-entry-refresh-targets"
-                      onClick={() => { void loadStreamTargets(resolvedStreamSessionId); }}
-                      style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
+                      onClick={() => {
+                        setEntryMode('tui');
+                        setSelectedStreamTarget(null);
+                      }}
+                      style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700 }}
                     >
-                      {streamTargetsLoading ? '加载中…' : '刷新'}
+                      收起
                     </AmbientButton>
-                  ) : null}
+                  </div>
                 </div>
                 {streamTargetsError ? (
                   <div style={{ fontSize: '12px', color: 'var(--zterm-settings-danger)' }}>{streamTargetsError}</div>
@@ -1452,7 +1414,7 @@ export function ConnectionsPage({
             )}
           </section>
         ) : null}
-        {entryMode === 'tui' && orderedActiveSessions.length > 0 ? (
+        {orderedActiveSessions.length > 0 ? (
           <section aria-labelledby="active-connections-title" style={{ display: 'grid', gap: '10px' }}>
             <div style={sectionHeaderStyle}>
               <h2 id="active-connections-title" style={sectionTitleStyle}>活跃会话</h2>
@@ -1538,19 +1500,13 @@ export function ConnectionsPage({
         ) : null}
 
         {(() => {
-          const isHostStreamable = (host: Host) => streamableMachines.some((machine) => (
-            machine.host?.id === host.id
-            || (host.daemonHostId && machine.key === host.daemonHostId)
-          ));
-          const visibleSavedConnections = entryMode === 'stream'
-            ? orderedSavedConnections.filter(isHostStreamable)
-            : orderedSavedConnections;
+          const visibleSavedConnections = orderedSavedConnections;
           return (
             <section aria-labelledby="saved-connections-title" style={{ display: 'grid', gap: '10px' }}>
               <div style={sectionHeaderStyle}>
                 <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', minWidth: 0 }}>
                   <h2 id="saved-connections-title" style={sectionTitleStyle}>
-                    {entryMode === 'stream' ? '可串流服务器' : '服务器'}
+                    服务器
                   </h2>
                   <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
                     {visibleSavedConnections.length}
@@ -1650,8 +1606,8 @@ export function ConnectionsPage({
                     <AmbientButton
                       variant="saved-open"
                       data-testid="saved-connection-open"
-                      aria-label={entryMode === 'stream' ? `串流 ${displayName}` : `打开 ${displayName}`}
-                      onClick={() => entryMode === 'stream' ? handleSelectStreamServer(host) : handleOpenServerWithUsage(host)}
+                      aria-label={`打开 ${displayName}`}
+                      onClick={() => handleOpenServerWithUsage(host)}
                     >
                       <ServerGlyph label={displayName} />
                       <span style={{ minWidth: 0 }}>
@@ -1698,24 +1654,62 @@ export function ConnectionsPage({
                         >
                           别名
                         </AmbientButton>
-                        <span
-                          style={{
-                            width: '28px',
-                            height: '28px',
-                            borderRadius: '10px',
-                            display: 'grid',
-                            placeItems: 'center',
-                            backgroundColor: 'var(--zterm-settings-field)',
-                            color: mobileTheme.colors.lightMuted,
-                            fontSize: '18px',
-                            lineHeight: 1,
-                          }}
-                          aria-hidden="true"
-                        >
-                          ›
-                        </span>
                       </span>
                     </AmbientButton>
+                    <div
+                      data-testid="saved-connection-entry-actions"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '0 14px 12px',
+                      }}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <AmbientButton
+                        type="button"
+                        data-testid="saved-connection-open-tui"
+                        aria-label={`终端 ${displayName}`}
+                        onClick={() => handleOpenServerWithUsage(host)}
+                        style={{
+                          flex: '1 1 0',
+                          minHeight: '34px',
+                          padding: '0 12px',
+                          borderRadius: '10px',
+                          fontSize: '13px',
+                          fontWeight: 850,
+                          border: '1px solid var(--zterm-panel-border)',
+                          background: 'var(--zterm-panel-active)',
+                          color: 'var(--zterm-panel-text)',
+                        }}
+                      >
+                        TUI 终端
+                      </AmbientButton>
+                      {serverStreamable ? (
+                        <AmbientButton
+                          type="button"
+                          data-testid="saved-connection-open-stream"
+                          aria-label={`串流 ${displayName}`}
+                          onClick={() => {
+                            setEntryMode('stream');
+                            handleSelectStreamServer(host);
+                          }}
+                          style={{
+                            flex: '1 1 0',
+                            minHeight: '34px',
+                            padding: '0 12px',
+                            borderRadius: '10px',
+                            fontSize: '13px',
+                            fontWeight: 850,
+                            border: '1px solid var(--zterm-panel-accent-border)',
+                            background: 'var(--zterm-panel-active)',
+                            color: 'var(--zterm-panel-accent)',
+                          }}
+                        >
+                          远程串流
+                        </AmbientButton>
+                      ) : null}
+                    </div>
                     {healthLoad && healthLoad.activeStreams.length > 0 ? (
                       <div
                         data-testid="server-active-streams-strip"
