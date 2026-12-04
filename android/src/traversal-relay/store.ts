@@ -13,11 +13,13 @@ import { dirname } from 'path';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
 import {
   normalizeRelayEndpointCandidates,
+  normalizeRelayRegisteredApps,
   normalizeRelayTmuxSessionSnapshots,
   type RelayAccountDirectory,
   type RelayDirectoryDaemon,
   type RelayDirectoryDevice,
   type RelayEndpointCandidate,
+  type RelayRegisteredApp,
   type RelayTmuxSessionSnapshot,
 } from '@zterm/shared/relay-directory';
 
@@ -31,6 +33,8 @@ export interface TraversalRelayUserRecord {
 
 export interface TraversalRelayTokenRecord {
   token: string;
+  refreshToken?: string;
+  expiresAt?: string;
   userId: string;
   createdAt: string;
   lastUsedAt: string;
@@ -55,6 +59,7 @@ export interface TraversalRelayDeviceRecord {
   daemonDirectoryPublishedAt: string;
   daemonEndpoints: RelayEndpointCandidate[];
   daemonSessions: RelayTmuxSessionSnapshot[];
+  daemonApps?: RelayRegisteredApp[];
 }
 
 export interface TraversalRelayStoreData {
@@ -156,6 +161,7 @@ function cloneStoreData(data: TraversalRelayStoreData): TraversalRelayStoreData 
       ...device,
       daemonEndpoints: device.daemonEndpoints.map((endpoint) => ({ ...endpoint })),
       daemonSessions: device.daemonSessions.map((session) => ({ ...session })),
+      ...(device.daemonApps ? { daemonApps: device.daemonApps.map((app) => ({ ...app, capabilities: [...app.capabilities] })) } : {}),
     })),
     machines: data.machines.map((machine) => ({ ...machine })),
   };
@@ -301,6 +307,9 @@ function toDirectoryDevice(record: TraversalRelayDeviceRecord): RelayDirectoryDe
         },
         endpoints: daemonConnected ? record.daemonEndpoints.map((endpoint) => ({ ...endpoint })) : [],
         sessions: daemonConnected ? record.daemonSessions.map((session) => ({ ...session })) : [],
+        ...(daemonConnected && record.daemonApps && record.daemonApps.length > 0
+          ? { apps: record.daemonApps.map((app) => ({ ...app, capabilities: [...app.capabilities] })) }
+          : {}),
         lastPublishedAt: record.daemonDirectoryPublishedAt || record.daemonLastSeenAt,
       }
     : null;
@@ -579,8 +588,11 @@ export class TraversalRelayStore {
       throw new Error('invalid username or password');
     }
     const now = stableNow();
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
     const tokenRecord: TraversalRelayTokenRecord = {
       token: randomHex(24),
+      refreshToken: randomHex(24),
+      expiresAt,
       userId: user.id,
       createdAt: now,
       lastUsedAt: now,
@@ -591,6 +603,52 @@ export class TraversalRelayStore {
       return {
         result: {
           token: tokenRecord.token,
+          refreshToken: tokenRecord.refreshToken!,
+          expiresAt,
+          user: toPublicUser(user),
+        },
+        commit: true,
+      };
+    });
+  }
+
+  public refreshToken(refreshToken: string) {
+    const normalized = refreshToken.trim();
+    if (!normalized) {
+      throw new Error('refreshToken is required');
+    }
+    const existing = this.data.tokens.find(
+      (entry) => !entry.revokedAt && (entry.refreshToken === normalized || entry.token === normalized),
+    );
+    if (!existing) {
+      throw new Error('invalid refresh token');
+    }
+    const user = this.data.users.find((entry) => entry.id === existing.userId);
+    if (!user) {
+      throw new Error('invalid refresh token');
+    }
+    const now = stableNow();
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const nextRecord: TraversalRelayTokenRecord = {
+      token: randomHex(24),
+      refreshToken: randomHex(24),
+      expiresAt,
+      userId: user.id,
+      createdAt: now,
+      lastUsedAt: now,
+    };
+    return this.commitCandidate((candidate) => {
+      const old = candidate.tokens.find((entry) => entry.token === existing.token);
+      if (old) {
+        old.revokedAt = now;
+      }
+      candidate.tokens.push({ ...nextRecord });
+      candidate.tokens = pruneTokensPerUser(candidate.tokens);
+      return {
+        result: {
+          token: nextRecord.token,
+          refreshToken: nextRecord.refreshToken!,
+          expiresAt,
           user: toPublicUser(user),
         },
         commit: true,
@@ -665,6 +723,7 @@ export class TraversalRelayStore {
     daemonVersion?: string;
     endpoints?: RelayEndpointCandidate[];
     sessions?: RelayTmuxSessionSnapshot[];
+    apps?: RelayRegisteredApp[];
     publishedAt?: string;
   }) {
     const hostId = options.hostId.trim();
@@ -690,6 +749,10 @@ export class TraversalRelayStore {
         .map((endpoint) => ({ ...endpoint }));
       device.daemonSessions = normalizeRelayTmuxSessionSnapshots(options.sessions, publishedAt)
         .map((session) => ({ ...session }));
+      if (options.apps !== undefined) {
+        device.daemonApps = normalizeRelayRegisteredApps(options.apps, publishedAt)
+          .map((app) => ({ ...app, capabilities: [...app.capabilities] }));
+      }
       return { result: toDirectoryDevice(device), commit: true };
     });
   }

@@ -41,12 +41,26 @@ export interface RelayTmuxSessionSnapshot {
   updatedAt: string;
 }
 
+export type RelayRegisteredAppStatus = 'online' | 'busy' | 'degraded' | 'offline';
+
+export interface RelayRegisteredApp {
+  appId: string;
+  instanceId: string;
+  version: string;
+  protocolVersion: number;
+  status: RelayRegisteredAppStatus;
+  capabilities: string[];
+  metadata?: Record<string, unknown>;
+  updatedAt: string;
+}
+
 export interface RelayDirectoryDaemon {
   hostId: string;
   version: string;
   presence: RelayPresence;
   endpoints: RelayEndpointCandidate[];
   sessions: RelayTmuxSessionSnapshot[];
+  apps?: RelayRegisteredApp[];
   lastPublishedAt: string;
 }
 
@@ -72,6 +86,7 @@ export interface RelayAccountDirectory {
 export interface RelayDirectoryUpdatePayload {
   endpoints?: RelayEndpointCandidate[];
   sessions?: RelayTmuxSessionSnapshot[];
+  apps?: RelayRegisteredApp[];
   publishedAt?: string;
 }
 
@@ -171,11 +186,61 @@ function validateSessionSnapshot(value: unknown) {
   }
 }
 
+const RELAY_REGISTERED_APP_STATUSES = new Set<RelayRegisteredAppStatus>([
+  'online',
+  'busy',
+  'degraded',
+  'offline',
+]);
+
+function validateRegisteredApp(value: unknown) {
+  const app = requireControlObject(value, 'registered app');
+  rejectUnknownFields(
+    app,
+    new Set(['appId', 'instanceId', 'version', 'protocolVersion', 'status', 'capabilities', 'metadata', 'updatedAt']),
+    'registered app',
+  );
+  if (typeof app.appId !== 'string' || !app.appId.trim()) {
+    throw new Error('registered app appId is required');
+  }
+  if (typeof app.instanceId !== 'string' || !app.instanceId.trim()) {
+    throw new Error('registered app instanceId is required');
+  }
+  if (typeof app.version !== 'string' || !app.version.trim()) {
+    throw new Error('registered app version is required');
+  }
+  if (
+    typeof app.protocolVersion !== 'number'
+    || !Number.isInteger(app.protocolVersion)
+    || app.protocolVersion < 1
+  ) {
+    throw new Error('registered app protocolVersion must be a positive integer');
+  }
+  if (
+    typeof app.status !== 'string'
+    || !RELAY_REGISTERED_APP_STATUSES.has(app.status as RelayRegisteredAppStatus)
+  ) {
+    throw new Error(`unsupported registered app status: ${String(app.status || '')}`);
+  }
+  if (!Array.isArray(app.capabilities) || !app.capabilities.every((c) => typeof c === 'string')) {
+    throw new Error('registered app capabilities must be a string array');
+  }
+  if (
+    app.metadata !== undefined
+    && (app.metadata === null || typeof app.metadata !== 'object' || Array.isArray(app.metadata))
+  ) {
+    throw new Error('registered app metadata must be an object');
+  }
+  if (typeof app.updatedAt !== 'string' || !app.updatedAt.trim()) {
+    throw new Error('registered app updatedAt is required');
+  }
+}
+
 export function validateRelayDirectoryUpdatePayload(
   value: unknown,
 ): value is RelayDirectoryUpdatePayload {
   const payload = requireControlObject(value, 'relay directory update');
-  rejectUnknownFields(payload, new Set(['endpoints', 'sessions', 'publishedAt']), '');
+  rejectUnknownFields(payload, new Set(['endpoints', 'sessions', 'apps', 'publishedAt']), '');
   if (payload.endpoints !== undefined) {
     if (!Array.isArray(payload.endpoints)) {
       throw new Error('relay directory endpoints must be an array');
@@ -187,6 +252,12 @@ export function validateRelayDirectoryUpdatePayload(
       throw new Error('relay directory sessions must be an array');
     }
     payload.sessions.forEach(validateSessionSnapshot);
+  }
+  if (payload.apps !== undefined) {
+    if (!Array.isArray(payload.apps)) {
+      throw new Error('relay directory apps must be an array');
+    }
+    payload.apps.forEach(validateRegisteredApp);
   }
   if (payload.publishedAt !== undefined && (typeof payload.publishedAt !== 'string' || !payload.publishedAt.trim())) {
     throw new Error('relay directory publishedAt must be a non-empty string');
@@ -286,4 +357,80 @@ export function normalizeRelayTmuxSessionSnapshots(input: unknown, now: string):
     });
   }
   return sessions;
+}
+
+export function normalizeRelayRegisteredApps(input: unknown, now: string): RelayRegisteredApp[] {
+  if (!Array.isArray(input)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const apps: RelayRegisteredApp[] = [];
+  for (const item of input) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      continue;
+    }
+    const candidate = item as Partial<RelayRegisteredApp>;
+    const appId = asString(candidate.appId);
+    const instanceId = asString(candidate.instanceId);
+    if (!appId || !instanceId) {
+      continue;
+    }
+    const key = `${appId}:${instanceId}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    const status: RelayRegisteredAppStatus =
+      candidate.status && RELAY_REGISTERED_APP_STATUSES.has(candidate.status)
+        ? candidate.status
+        : 'online';
+    const capabilities = Array.isArray(candidate.capabilities)
+      ? [...new Set(candidate.capabilities.map((c) => asString(c)).filter(Boolean))]
+      : [];
+    apps.push({
+      appId,
+      instanceId,
+      version: asString(candidate.version) || '0.0.0',
+      protocolVersion: asPositiveInteger(candidate.protocolVersion) ?? 1,
+      status,
+      capabilities,
+      ...(candidate.metadata && typeof candidate.metadata === 'object' && !Array.isArray(candidate.metadata)
+        ? { metadata: { ...candidate.metadata } }
+        : {}),
+      updatedAt: asString(candidate.updatedAt) || now,
+    });
+  }
+  return apps;
+}
+
+export function filterRelayDirectoryByAppId(
+  directory: RelayAccountDirectory,
+  appId?: string | null,
+): RelayAccountDirectory {
+  const normalizedAppId = asString(appId);
+  if (!normalizedAppId) {
+    return directory;
+  }
+  const filteredDevices = directory.devices
+    .map<RelayDirectoryDevice | null>((device) => {
+      if (!device.daemon) {
+        return null;
+      }
+      const matchingApps = (device.daemon.apps ?? []).filter((app) => app.appId === normalizedAppId);
+      if (matchingApps.length === 0) {
+        return null;
+      }
+      return {
+        ...device,
+        daemon: {
+          ...device.daemon,
+          apps: matchingApps,
+        },
+      };
+    })
+    .filter((device): device is RelayDirectoryDevice => device !== null);
+  return {
+    ...directory,
+    devices: filteredDevices,
+  };
 }

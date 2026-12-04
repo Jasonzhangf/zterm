@@ -518,6 +518,7 @@
       ],
       "status": "active",
       "owned_paths": [
+        "src/server/daemon-public-v1-runtime.ts",
         "src/server/launch-agent-plist.ts",
         "src/server/server.ts",
         "src/server/terminal-core-support.ts",

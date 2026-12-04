@@ -1,0 +1,115 @@
+# ZTerm Interconnect Public API (v1)
+
+ZTerm exposes its Account Center, Relay Directory, and local `zterm-daemon` as a standard multi-app interconnect platform (`HTTP + SSE`, no `zterm` CLI subprocess required). External applications such as `humanagent-rs` (`appId: "humanagent"`) share one ZTerm account, device directory, and transport layer alongside ZTerm (`appId: "zterm"`).
+
+## 1. Local Daemon Discovery (`~/.zterm/daemon-runtime.json`)
+
+When `zterm-daemon` starts, it atomically writes `~/.zterm/daemon-runtime.json` with mode `0600` (overridable via `ZTERM_DAEMON_RUNTIME_PATH`):
+
+```json
+{
+  "baseUrl": "http://127.0.0.1:3333",
+  "wsUrl": "ws://127.0.0.1:3333",
+  "localToken": "<bearer-token>",
+  "deviceId": "mac-studio",
+  "daemonHostId": "mac-studio",
+  "protocolVersion": 1,
+  "pid": 12345,
+  "updatedAt": "2026-12-04T12:00:00.000Z"
+}
+```
+
+All `/v1/*` requests require `Authorization: Bearer <localToken>` (or `?token=<localToken>` for SSE clients that cannot set headers).
+
+## 2. Cloud Account Center REST API
+
+- `POST /api/auth/login`
+  - Request: `{ "username": "jason", "password": "...", "appId": "humanagent", "clientName": "humanagent-rs" }`
+  - Response: `{ "ok": true, "accessToken": "...", "refreshToken": "...", "expiresAt": "...", "user": { "id", "username" }, "ws": { ... }, "turn": { ... }, "directory": { ... } }`
+- `POST /api/auth/refresh`
+  - Request: `{ "refreshToken": "..." }`
+  - Response: Rotates and returns fresh `{ "ok": true, "accessToken", "refreshToken", "expiresAt", "user", "ws", "turn", "directory" }`.
+- `POST /api/auth/logout` (Bearer auth)
+- `GET /api/auth/me` (Bearer auth)
+- `GET /api/directory?appId=<appId>` (Bearer auth)
+  - Returns `schemaVersion: 1` `RelayAccountDirectory`, optionally filtered to devices with matching `daemon.apps[]` entries.
+
+## 3. Local Daemon `/v1/*` HTTP + SSE Endpoints
+
+| Endpoint | Method | Purpose |
+| --- | --- | --- |
+| `/v1/health` | `GET` | Daemon liveness, `deviceId`, `daemonHostId`, online `appsCount`, `loggedIn`. |
+| `/v1/auth/status` | `GET` | Shared local login state (`loggedIn`, `user`, `relayBaseUrl`, `relayConnected`, `expiresAt`). Never exposes password. |
+| `/v1/auth/login` | `POST` | Log in via Relay Account Center and share session across all apps on this machine. |
+| `/v1/auth/logout` | `POST` | Revoke Relay token and clear shared local login state. |
+| `/v1/apps/register` | `POST` | Register an app instance (`appId`, `instanceId`, `version`, `protocolVersion`, `status`, `capabilities`, `metadata`, `leaseTtlMs`). |
+| `/v1/apps/heartbeat` | `POST` | Renew app lease and update `status` / `metadata`. Unrenewed leases transition to `offline`. |
+| `/v1/apps/{appId}/{instanceId}` | `DELETE` | Unregister an app instance. |
+| `/v1/directory?appId=<id>` | `GET` | Discover machines and registered app instances across the account (filtered by `appId`). |
+| `/v1/messages/send` | `POST` | Send a cross-machine message envelope (`sourceAppId`, `targetAppId`, `topic`, `contentType`, `body`, `correlationId`, `deliveryMode`, `ttlMs`). |
+| `/v1/messages/stream?appId=<id>` | `GET` (SSE) | Strictly isolated per-`appId` inbound stream. Replays unconsumed durable messages on connect/reconnect and emits `message`, `delivery_status`, `ttl_expired`, `auth_required`, `link_state`. |
+| `/v1/messages/{messageId}/ack` | `POST` | Acknowledge receipt of an inbound message. |
+| `/v1/messages/{messageId}/consume` | `POST` | Mark an inbound message consumed (prevents replay on reconnect). |
+| `/v1/messages/{messageId}/status` | `GET` | Inspect exact delivery state of an outbound or inbound message. |
+
+## 4. Delivery & Offline Semantics
+
+| Status | Meaning | `fail_fast` | `durable_queue` |
+| --- | --- | --- | --- |
+| `delivered` | Target daemon online and `targetAppId` online; persisted in target inbox. | Returns immediately. | Returns immediately. |
+| `target_app_offline` | Target daemon online, but no online `targetAppId` registered. | Returns immediately (`queued: false`). | Persists in peer durable inbox (`queued: true`); auto-delivers when `targetAppId` registers online. |
+| `peer_unreachable` | Target machine offline or all routes unreachable. | Returns immediately (`queued: false`). | Persists in local durable outbox (`queued: true`); auto-retries with the same `messageId` when peer recovers. |
+| `resultUnknown` | Link dropped while awaiting ACK. | Preserves `messageId` for `/status` or idempotent retry. | Preserves `messageId` and retries idempotently. |
+| `ttl_expired` | Exceeded `ttlMs` before delivery. | N/A | Drops from outbox and emits SSE `event: ttl_expired` to `sourceAppId`. |
+| `auth_invalid` | Access token rejected. | Attempts `refreshToken`; emits SSE `event: auth_required` on failure. | Attempts `refreshToken`; emits SSE `event: auth_required` on failure. |
+
+## 5. End-to-End `curl` Walkthrough
+
+```bash
+# 1. Read local daemon discovery file
+RUNTIME=~/.zterm/daemon-runtime.json
+BASE_URL=$(jq -r .baseUrl "$RUNTIME")
+TOKEN=$(jq -r .localToken "$RUNTIME")
+
+# 2. Check health & login state
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/health"
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/auth/status"
+
+# 3. Log in once for all local apps
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"username":"jason","password":"<password>","appId":"humanagent"}' \
+  "$BASE_URL/v1/auth/login"
+
+# 4. Register appId="humanagent" with 60s lease
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"appId":"humanagent","instanceId":"ha-1","version":"0.1.0","protocolVersion":1,"capabilities":["ticket.v1","comm.v1"],"leaseTtlMs":60000}' \
+  "$BASE_URL/v1/apps/register"
+
+# 5. Discover remote machines running humanagent
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/directory?appId=humanagent"
+
+# 6. Subscribe to strictly isolated inbound SSE stream
+curl -N -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/stream?appId=humanagent"
+
+# 7. Send cross-machine JSON envelope
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "targetDeviceId": "peer-device-id",
+    "envelope": {
+      "sourceAppId": "humanagent",
+      "targetAppId": "humanagent",
+      "topic": "ticket.create",
+      "contentType": "application/json",
+      "body": { "ticketId": "T-100", "title": "sync workspace" },
+      "correlationId": "corr-100",
+      "deliveryMode": "durable_queue",
+      "ttlMs": 60000
+    }
+  }' \
+  "$BASE_URL/v1/messages/send"
+
+# 8. Ack, consume, and query status
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/ack"
+curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/consume"
+curl -fsS -H "Authorization: Bearer $TOKEN" "$BASE_URL/v1/messages/<messageId>/status"
+```

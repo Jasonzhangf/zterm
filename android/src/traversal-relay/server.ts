@@ -5,8 +5,10 @@ import { basename, dirname, join, resolve } from 'path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { randomUUID } from 'crypto';
 import {
+  filterRelayDirectoryByAppId,
   validateRelayDirectoryUpdatePayload,
   type RelayEndpointCandidate,
+  type RelayRegisteredApp,
   type RelayTmuxSessionSnapshot,
 } from '@zterm/shared/relay-directory';
 import {
@@ -58,6 +60,7 @@ interface RelayHostEnvelope {
   directory?: {
     endpoints?: RelayEndpointCandidate[];
     sessions?: RelayTmuxSessionSnapshot[];
+    apps?: RelayRegisteredApp[];
     publishedAt?: string;
   };
 }
@@ -565,10 +568,18 @@ function buildHealthTurnSnapshot() {
   };
 }
 
-function buildAuthPayload(request: IncomingMessage, user: TraversalRelayPublicUser, accessToken?: string) {
+function buildAuthPayload(
+  request: IncomingMessage,
+  user: TraversalRelayPublicUser,
+  accessToken?: string,
+  refreshToken?: string,
+  expiresAt?: string,
+) {
   return {
     ok: true,
     accessToken,
+    ...(refreshToken ? { refreshToken } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
     user,
     devices: store.listDevices(user.id),
     directory: store.getAccountDirectory(user.id),
@@ -948,11 +959,30 @@ async function handleHttpRequest(request: IncomingMessage, response: ServerRespo
 
   if (request.method === 'POST' && pathname === routePath('/api/auth/login')) {
     try {
-      const body = await readJsonBody<{ username?: string; password?: string }>(request);
+      const body = await readJsonBody<{ username?: string; password?: string; appId?: string; clientName?: string }>(request);
       const login = store.login(asString(body.username), asString(body.password));
-      serveJson(response, buildAuthPayload(request, login.user, login.token));
+      serveJson(response, buildAuthPayload(request, login.user, login.token, login.refreshToken, login.expiresAt));
     } catch (error) {
       serveJson(response, { ok: false, message: error instanceof Error ? error.message : String(error) }, 401);
+    }
+    return;
+  }
+
+  if (request.method === 'POST' && pathname === routePath('/api/auth/refresh')) {
+    try {
+      const body = await readJsonBody<{ refreshToken?: string }>(request).catch(() => ({} as { refreshToken?: string }));
+      const rawToken = asString(body.refreshToken) || extractBearerAccessToken(request);
+      if (!rawToken) {
+        throw new ApiRouteError(401, 'auth_invalid', 'refreshToken is required');
+      }
+      const refreshed = store.refreshToken(rawToken);
+      serveJson(response, buildAuthPayload(request, refreshed.user, refreshed.token, refreshed.refreshToken, refreshed.expiresAt));
+    } catch (error) {
+      if (error instanceof ApiRouteError) {
+        handleApiRouteError(response, error);
+      } else {
+        serveJson(response, { ok: false, code: 'auth_invalid', message: error instanceof Error ? error.message : String(error) }, 401);
+      }
     }
     return;
   }
@@ -1236,10 +1266,12 @@ async function handleHttpRequest(request: IncomingMessage, response: ServerRespo
       serveJson(response, { ok: false, message: 'unauthorized' }, 401);
       return;
     }
+    const appId = asString(url.searchParams.get('appId'));
+    const directory = filterRelayDirectoryByAppId(store.getAccountDirectory(user.id), appId || null);
     serveJson(response, {
       ok: true,
       user,
-      directory: store.getAccountDirectory(user.id),
+      directory,
     });
     return;
   }
@@ -1608,6 +1640,7 @@ function registerHost(ws: WebSocket, request: IncomingMessage, url: URL) {
           daemonVersion,
           endpoints: envelope.directory?.endpoints,
           sessions: envelope.directory?.sessions,
+          apps: envelope.directory?.apps,
           publishedAt: envelope.directory?.publishedAt,
         });
         broadcastDevices(user.id);

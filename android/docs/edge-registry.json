@@ -5064,6 +5064,11 @@
       "status": "active"
     },
     {
+      "from_module": "daemon.runtime_entry",
+      "to_module": "shared.app_protocol",
+      "status": "active"
+    },
+    {
       "from_module": "daemon.app_gateway",
       "to_module": "daemon.app_messaging",
       "status": "active"
