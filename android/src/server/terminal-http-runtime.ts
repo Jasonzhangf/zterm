@@ -12,6 +12,7 @@ import {
 import { DebugPermissionService } from '@zterm/shared/terminal/debug-contract';
 import { validateAttachmentId, type AttachmentDeliveryRuntime, type AttachmentAsset } from './attachment-delivery-runtime';
 import { fetchRustMediaStatus, type RustMediaStatusSnapshot } from './rust-media-bridge';
+import type { DaemonPublicV1Runtime } from './daemon-public-v1-runtime';
 
 const ATTACHMENT_HTTP_BODY_MAX_BYTES = 44 * 1024 * 1024;
 const DEBUG_HTTP_BODY_MAX_BYTES = 512 * 1024;
@@ -52,6 +53,7 @@ export interface TerminalHttpRuntimeDeps {
   }) => Promise<{ path?: string; bytes: number }>;
   connections: Map<string, { deviceId?: string; transport: TerminalSessionTransport }>;
   sendTransportMessage: (transport: TerminalSessionTransport | null | undefined, message: TerminalTransportServerFrame) => void;
+  publicV1Runtime?: DaemonPublicV1Runtime;
 }
 
 export interface TerminalHttpRuntime {
@@ -414,6 +416,11 @@ export function createTerminalHttpRuntime(deps: TerminalHttpRuntimeDeps): Termin
 
     const origin = resolveRequestOrigin(request);
     const url = new URL(request.url || '/', origin);
+
+    if (deps.publicV1Runtime && url.pathname.startsWith('/v1/')) {
+      const handled = await deps.publicV1Runtime.handleHttpRequest(request, response, url);
+      if (handled) return;
+    }
 
     if (deps.attachmentDeliveryRuntime && (url.pathname === '/api/v1/attachments' || url.pathname === '/api/v1/attachments/images' || url.pathname.startsWith('/api/v1/attachments/'))) {
       if (!ensureAttachmentAuthorized(request, response, url)) return;

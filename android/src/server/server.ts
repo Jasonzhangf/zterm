@@ -52,6 +52,7 @@ import { createTerminalAttachmentMessageRuntime } from './terminal-attachment-me
 import { createTerminalChannelMuxRuntime } from './terminal-channel-mux-runtime';
 import { createDaemonInputQueueRuntime } from './daemon-input-queue-runtime';
 import { createTerminalHttpRuntime } from './terminal-http-runtime';
+import { createDaemonPublicV1Runtime } from './daemon-public-v1-runtime';
 import { resolveFileTransferListPath } from './file-transfer-path';
 import { createAttachmentDeliveryRuntime } from './attachment-delivery-runtime';
 import {
@@ -652,7 +653,19 @@ terminalScheduleRuntime = createTerminalScheduleRuntime({
 });
 const { scheduleEngine, sendScheduleStateToSession } = terminalScheduleRuntime;
 
+const daemonPublicV1Runtime = createDaemonPublicV1Runtime({
+  baseUrl: `http://127.0.0.1:${PORT}`,
+  wsUrl: `ws://127.0.0.1:${PORT}`,
+  localToken: REQUIRED_AUTH_TOKEN,
+  deviceId: DAEMON_CONFIG.daemonHostId || 'local-daemon',
+  daemonHostId: DAEMON_CONFIG.daemonHostId || 'local-daemon',
+  deviceName: DAEMON_CONFIG.daemonHostId || 'local-daemon',
+  platform: process.platform,
+  appVersion: APP_UPDATE_VERSION_NAME || '0.1.6',
+});
+
 const terminalHttpRuntime = createTerminalHttpRuntime({
+  publicV1Runtime: daemonPublicV1Runtime,
   host: HOST,
   port: PORT,
   daemonHostId: DAEMON_CONFIG.daemonHostId,

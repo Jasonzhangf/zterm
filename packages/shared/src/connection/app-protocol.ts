@@ -17,6 +17,10 @@ export const APP_MAX_INBOX_BYTES = 2 * 1024 * 1024 * 1024;
 export const APP_STREAM_OUTBOUND_QUEUE_BYTES = 4 * 1024 * 1024;
 export const APP_ACKED_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const APP_SERVER_NAME = 'zterm.app';
+export const DEFAULT_APP_ID = 'zterm';
+
+export type AppMessageContentType = 'application/json' | 'text/plain';
+export type AppMessageDeliveryMode = 'fail_fast' | 'durable_queue';
 
 export type AppRole = 'local' | 'peer';
 
@@ -41,6 +45,10 @@ export type AppErrorCode =
   | 'invalid_state'
   | 'slow_consumer'
   | 'unreachable'
+  | 'peer_unreachable'
+  | 'target_app_offline'
+  | 'ttl_expired'
+  | 'auth_invalid'
   | 'result_unknown'
   | 'source_changed'
   | 'storage_error'
@@ -132,6 +140,13 @@ export interface AppSendMessagePayload {
   target?: AppTarget;
   subject: string;
   body: string;
+  sourceAppId?: string;
+  targetAppId?: string;
+  topic?: string;
+  contentType?: AppMessageContentType;
+  correlationId?: string;
+  deliveryMode?: AppMessageDeliveryMode;
+  ttlMs?: number;
 }
 
 export interface AppFileMetadata {
@@ -217,6 +232,13 @@ export interface AppInboundMessagePayload {
   receiverDaemonHostId: string;
   subject: string;
   body: string;
+  sourceAppId?: string;
+  targetAppId?: string;
+  topic?: string;
+  contentType?: AppMessageContentType;
+  correlationId?: string;
+  deliveryMode?: AppMessageDeliveryMode;
+  ttlMs?: number;
   state: AppRecordState;
   receivedAt: string;
 }
@@ -539,6 +561,29 @@ export function validateAppClientFrame(value: unknown): AppClientFrame {
       return { type: 'app-hello', payload: validateAppHello(payload) };
     case 'app-send-message': {
       const body = validateMessageBody(payload.body);
+      const sourceAppId = typeof payload.sourceAppId === 'string' && payload.sourceAppId.trim()
+        ? payload.sourceAppId.trim()
+        : undefined;
+      const targetAppId = typeof payload.targetAppId === 'string' && payload.targetAppId.trim()
+        ? payload.targetAppId.trim()
+        : undefined;
+      const topic = typeof payload.topic === 'string' && payload.topic.trim()
+        ? payload.topic.trim()
+        : undefined;
+      const contentType: AppMessageContentType | undefined =
+        payload.contentType === 'application/json' || payload.contentType === 'text/plain'
+          ? payload.contentType
+          : undefined;
+      const correlationId = typeof payload.correlationId === 'string' && payload.correlationId.trim()
+        ? payload.correlationId.trim()
+        : undefined;
+      const deliveryMode: AppMessageDeliveryMode | undefined =
+        payload.deliveryMode === 'fail_fast' || payload.deliveryMode === 'durable_queue'
+          ? payload.deliveryMode
+          : undefined;
+      const ttlMs = typeof payload.ttlMs === 'number' && Number.isFinite(payload.ttlMs) && payload.ttlMs > 0
+        ? Math.floor(payload.ttlMs)
+        : undefined;
       return {
         type: 'app-send-message',
         payload: {
@@ -547,6 +592,13 @@ export function validateAppClientFrame(value: unknown): AppClientFrame {
           subject: requiredString(payload.subject, 'subject', 'send-message'),
           body,
           target: optionalAppTarget(payload.target, 'send-message'),
+          ...(sourceAppId ? { sourceAppId } : {}),
+          ...(targetAppId ? { targetAppId } : {}),
+          ...(topic ? { topic } : {}),
+          ...(contentType ? { contentType } : {}),
+          ...(correlationId ? { correlationId } : {}),
+          ...(deliveryMode ? { deliveryMode } : {}),
+          ...(ttlMs ? { ttlMs } : {}),
         },
       };
     }
