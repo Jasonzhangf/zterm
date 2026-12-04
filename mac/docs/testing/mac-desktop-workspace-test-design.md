@@ -13,6 +13,16 @@ Use it with:
 
 ## Lifecycle Under Test
 
+The packaged renderer uses the shared Rust focus operator during tab selection and active pane/tab projection. Check that a missing explicit tab leaves focus where it was and that an unavailable saved focus recovers to the first candidate. The workspace store still owns the window-scoped record.
+
+Save Workspace and Restore Workspace use the shared profile codec. Verify persisted split direction, ratio, terminal target and selected pane after a fresh renderer launch. Save two populated panes, narrow the window below the shared two-column breakpoint, reach each pane from the compact selector, and widen the window to recover the layout. Remove a saved local tmux target, restore, and check the error and the current terminal. A missing host or local session must leave the current workbench available.
+
+The + Tab flow first selects a type and then a saved terminal host. Back and Cancel leave the current pane and runtime intact. Selecting a target already in the workbench focuses its tab and retains its runtime.
+
+For Stream, open a saved host through + Tab and select a window from the remote catalog. Verify that a video frame decodes, that switching to a terminal and back retains the stream, and that Stop reports the daemon cleanup result. Reopen a saved profile and verify that the saved host resolves with its current credentials.
+
+The MAC-23 client keeps the stream identity until a stop result for the current stop request reports `released`. Failed, absent, missing or unverified cleanup and timeouts tear down local playback and keep Retry Stop available for that same stream. A stale request or another stream cannot settle the current stop. The public client and DOM regressions in `remote-window/MacRemoteWindow.test.tsx` cover these transitions. The stage captures admitted pointer gestures and sends one matching up using the last valid picture point on outside up, cancellation or lost capture. New letterbox gestures stay local. Installed host drag/release and post-stop terminal input remain runtime acceptance checks; controlled DOM tests do not replace them.
+
 ```text
 MAC-00-AppEntry
 -> MAC-01-DesktopBootstrap

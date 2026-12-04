@@ -65,6 +65,8 @@ export interface MacRemoteWindowControlCenterProps {
   onSendKeyTap?: (key: string, mods?: { metaKey?: boolean; shiftKey?: boolean; code?: string }) => void;
   onOpenFileTransfer?: () => void;
   onRefreshTargets: () => void;
+  onStopStream?: () => void;
+  onStartStream?: () => void;
 }
 
 export function MacRemoteWindowControlCenter({
@@ -88,6 +90,8 @@ export function MacRemoteWindowControlCenter({
   onSendKeyTap,
   onOpenFileTransfer,
   onRefreshTargets,
+  onStopStream,
+  onStartStream,
 }: MacRemoteWindowControlCenterProps) {
   return (
     <div
@@ -106,6 +110,16 @@ export function MacRemoteWindowControlCenter({
       }}
     >
       <strong style={{ fontSize: 13 }}>控制中心（画质 · 网络 · 工具）</strong>
+
+      {onStopStream && snapshot.streamId && (
+        <button type="button" className="mac-secondary-button" disabled={snapshot.phase === 'stopping'} onClick={onStopStream}>
+          {snapshot.phase === 'cleanup-pending' ? '重试停止' : '停止串流'}
+        </button>
+      )}
+      {onStartStream && snapshot.phase === 'stopped' && snapshot.activeTarget && (
+        <button type="button" className="mac-secondary-button" onClick={onStartStream}>开始串流</button>
+      )}
+      {snapshot.phase === 'cleanup-pending' && <p role="status">{snapshot.error}</p>}
 
       <label style={ROW_STYLE}>
         <span>画质预设（保持原生分辨率）</span>

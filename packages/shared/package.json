@@ -9,6 +9,9 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./workspace/workspace-focus": "./src/workspace/workspace-focus.ts",
+    "./workspace/workspace-profile": "./src/workspace/workspace-profile.ts",
+    "./workspace/terminal-tab-wizard": "./src/workspace/terminal-tab-wizard.tsx",
     "./connection/traversal": "./src/connection/traversal/index.ts",
     "./connection/traversal/*": "./src/connection/traversal/*.ts",
     "./connection/protocol": "./src/connection/protocol.ts",

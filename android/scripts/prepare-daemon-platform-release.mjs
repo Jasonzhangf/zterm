@@ -343,6 +343,7 @@ function stageDarwinAdapter({
     for (const component of [
       'zterm-daemon.sh',
       'zterm-daemon',
+      'zterm-media-rs',
       'terminal-config-command.cjs',
     ]) {
       const source = requireFile(join(stagedSupport, component), `Darwin adapter ${component}`);
@@ -415,7 +416,7 @@ export function platformRuntimeComponents(targetOs, targetArch) {
     'support/terminal-config-command.cjs',
   ];
   if (targetOs === 'darwin') {
-    runtimeComponents.push('support/zterm-daemon.sh', 'support/zterm-daemon');
+    runtimeComponents.push('support/zterm-daemon.sh', 'support/zterm-daemon', 'support/zterm-media-rs');
   } else if (targetOs === 'linux') {
     runtimeComponents.push('support/zterm-daemon.sh');
   } else if (targetOs === 'win32') {

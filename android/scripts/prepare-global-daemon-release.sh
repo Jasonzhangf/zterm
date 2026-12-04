@@ -12,6 +12,7 @@ NODE_BIN="$(command -v node)"
 PACKAGE_VERSION="$(node -p "require('${ROOT_DIR}/package.json').version")"
 TARGET_OS="darwin"
 TARGET_ARCH="$(uname -m)"
+MACOS_DEPLOYMENT_TARGET="15.0"
 RELEASE_NAME="zterm-daemon-${PACKAGE_VERSION}-${TARGET_OS}-${TARGET_ARCH}"
 RELEASE_DIST_DIR="${ROOT_DIR}/release-dist"
 RELEASE_DIR="${RELEASE_DIST_DIR}/${RELEASE_NAME}"
@@ -153,20 +154,15 @@ stage_native_daemon_binary() {
   fi
   mkdir -p "${SUPPORT_DIR}"
   if [[ ! -x "${NATIVE_DAEMON_BIN}" || "${NATIVE_DAEMON_SOURCE}" -nt "${NATIVE_DAEMON_BIN}" ]]; then
-    swiftc -parse-as-library -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" -o "${NATIVE_DAEMON_BIN}"
+    swiftc -parse-as-library -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" -o "${NATIVE_DAEMON_BIN}" \
+      -target "${TARGET_ARCH}-apple-macosx${MACOS_DEPLOYMENT_TARGET}"
     chmod +x "${NATIVE_DAEMON_BIN}"
   fi
   local rust_manifest="${ROOT_DIR}/../rust/Cargo.toml"
-  local rust_media_bin="${ROOT_DIR}/../rust/target/release/zterm-media-rs"
-  if [[ -f "${rust_manifest}" ]]; then
-    if [[ ! -x "${rust_media_bin}" ]] && command -v cargo >/dev/null 2>&1; then
-      cargo build --release --manifest-path "${rust_manifest}" -p zterm-media-rs
-    fi
-    if [[ -x "${rust_media_bin}" ]]; then
-      cp "${rust_media_bin}" "${SUPPORT_DIR}/zterm-media-rs"
-      chmod +x "${SUPPORT_DIR}/zterm-media-rs"
-    fi
-  fi
+  local rust_target_dir="${ROOT_DIR}/../rust/target"
+  MACOSX_DEPLOYMENT_TARGET="${MACOS_DEPLOYMENT_TARGET}" cargo build --locked --release \
+    --manifest-path "${rust_manifest}" --target-dir "${rust_target_dir}" -p zterm-media-rs
+  install -m 755 "${rust_target_dir}/release/zterm-media-rs" "${SUPPORT_DIR}/zterm-media-rs"
 }
 
 stage_terminal_config_command() {
@@ -201,6 +197,7 @@ RUNTIME_STATE_DIR="${WTERM_HOME}/run"
 UPLOAD_DIR="${WTERM_HOME}/uploads"
 DOWNLOADS_DIR="${HOME}/Downloads/zterm"
 RUNTIME_DIR="${PACKAGE_ROOT}/runtime"
+export ZTERM_MEDIA_RS_BIN="${PACKAGE_ROOT}/support/zterm-media-rs"
 DAEMON_PID_FILE="${RUNTIME_STATE_DIR}/zterm-daemon.pid"
 DIRECT_RUNNER="${WTERM_BIN_DIR}/zterm-daemon-run"
 LAUNCH_RUNNER="${WTERM_BIN_DIR}/zterm-daemon-launchd-run"
@@ -603,6 +600,7 @@ write_launch_agent() {
 set -euo pipefail
 cd "${HOME}"
 export PATH="${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export ZTERM_MEDIA_RS_BIN="${ZTERM_MEDIA_RS_BIN}"
 chmod +x ${STAGED_NODE_PTY_HELPER_GLOB} 2>/dev/null || true
 exec env -u TMUX -u TMUX_PANE ZTERM_ITERM2_PYTHON="${ITERM2_PYTHON_BIN}" ZTERM_DAEMON_NATIVE="${NATIVE_DAEMON_BIN}" ZTERM_DAGPIPE_NATIVE="${DAGPIPE_NATIVE_BIN}" "${NODE_BIN}" "${STAGED_DAEMON_ENTRY}"
 RUNNER
@@ -653,6 +651,7 @@ if [[ "\${RECENT_LAUNCHES:-0}" -ge 5 ]]; then
 fi
 cd "${HOME}"
 export PATH="${HOME}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+export ZTERM_MEDIA_RS_BIN="${ZTERM_MEDIA_RS_BIN}"
 chmod +x ${STAGED_NODE_PTY_HELPER_GLOB} 2>/dev/null || true
 child_pid=""
 terminate_child() {
@@ -1081,6 +1080,7 @@ const runtimeComponents = [
   `runtime/node_modules/@roamhq/wrtc-${targetOs}-${targetArch}/wrtc.node`,
   'support/zterm-daemon.sh',
   'support/zterm-daemon',
+  'support/zterm-media-rs',
   'support/terminal-config-command.cjs',
 ];
 if (targetOs === 'win32') {
@@ -1133,6 +1133,7 @@ normalize_release_tree_metadata() {
   chmod 0755 \
     "${release_tree}/bin/install-global.sh" \
     "${release_tree}/support/zterm-daemon" \
+    "${release_tree}/support/zterm-media-rs" \
     "${release_tree}/support/zterm-daemon.sh" \
     "${release_tree}/support/terminal-config-command.cjs"
   find "${release_tree}" -exec touch -h -t 200001010000 {} +

@@ -595,7 +595,7 @@ describe('useSessionOpenActions explicit-open truth', () => {
     }));
   });
 
-  it('opens a saved direct connection session from Home without opening the picker', async () => {
+  it('reports whether a named saved connection committed without opening the picker', () => {
     const harness = createOptions();
     harness.spies.createSession.mockReturnValue('runtime:mac-studio:zterm');
     const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
@@ -615,10 +615,25 @@ describe('useSessionOpenActions explicit-open truth', () => {
       pinned: false,
     };
 
-    await act(async () => {
-      result.current.handleOpenSavedConnection(savedHost);
-      await Promise.resolve();
-      await Promise.resolve();
+    harness.spies.setBridgeSettings.mockReturnValueOnce({
+      ok: false, error: new Error('bridge settings write failed'), persistedKeys: [],
+    });
+    act(() => {
+      expect(result.current.handleOpenSavedConnection(savedHost)).toBe(false);
+    });
+    expect(harness.spies.onError).toHaveBeenCalledWith('bridge settings write failed');
+    expect(harness.spies.createSession).not.toHaveBeenCalled();
+    expect(harness.refs.openTabStateRef.current.tabs).toEqual([]);
+
+    harness.spies.createSession.mockImplementationOnce(() => { throw new Error('session creation failed'); });
+    act(() => {
+      expect(result.current.handleOpenSavedConnection(savedHost)).toBe(false);
+    });
+    expect(harness.spies.onError).toHaveBeenCalledWith('session creation failed');
+    expect(harness.refs.openTabStateRef.current.tabs).toEqual([]);
+
+    act(() => {
+      expect(result.current.handleOpenSavedConnection(savedHost)).toBe(true);
     });
 
     expect(createTmuxSessionMock).not.toHaveBeenCalled();
@@ -644,6 +659,31 @@ describe('useSessionOpenActions explicit-open truth', () => {
         sessionName: 'zterm',
       })],
       activeSessionId: 'runtime:mac-studio:zterm',
+    });
+  });
+
+  it('activates the existing logical tab for a named target with no live transport', () => {
+    const savedHost = {
+      id: 'saved-a', createdAt: 1, name: 'Saved A', bridgeHost: '127.0.0.1', bridgePort: 3333,
+      sessionName: 'work-a', authType: 'password' as const, tags: [], pinned: false,
+    };
+    const harness = createOptions();
+    harness.refs.openTabStateRef.current = normalizeOpenTabIntentState([{
+      sessionId: 'persisted-closed-tab', hostId: 'prior-host', connectionName: savedHost.name,
+      bridgeHost: savedHost.bridgeHost, bridgePort: savedHost.bridgePort, sessionName: savedHost.sessionName, createdAt: 1,
+    }], null);
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+
+    act(() => {
+      expect(result.current.handleOpenSavedConnection(savedHost)).toBe(true);
+    });
+    expect(harness.spies.createSession).toHaveBeenCalledWith(
+      expect.objectContaining({ id: savedHost.id }),
+      expect.objectContaining({ sessionId: 'persisted-closed-tab', connect: false }),
+    );
+    expect(harness.refs.openTabStateRef.current).toEqual({
+      tabs: [expect.objectContaining({ sessionId: 'persisted-closed-tab', hostId: savedHost.id })],
+      activeSessionId: 'persisted-closed-tab',
     });
   });
 
@@ -972,6 +1012,7 @@ describe('useSessionOpenActions explicit-open truth', () => {
       }),
       {
         activate: false,
+        connect: false,
         sessionId: 'runtime:mac-studio:zterm',
         createdAt: 10,
         customName: 'Main Shell',

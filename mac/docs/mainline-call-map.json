@@ -88,7 +88,7 @@
           "id": "MAC-07-PaneTreeUpdate",
           "label": "Pane tree update",
           "owner_feature": "mac.workspace_store",
-          "entrypoint": "splitMacWorkspacePane / moveMacWorkspaceTab / resizeMacWorkspacePanes",
+          "entrypoint": "splitMacWorkspacePane / moveMacWorkspaceTab / resizeMacWorkspacePanes / activateTab in workbench-model.ts",
           "status": "anchored"
         },
         {
@@ -176,6 +176,13 @@
           "status": "anchored smoke-only"
         },
         {
+          "id": "MAC-23-RemoteWindowStream",
+          "label": "Remote window stream",
+          "owner_feature": "mac.remote_window_stream",
+          "entrypoint": "MacRemoteWindowStage in mac/src/app/remote-window/MacRemoteWindowStage.tsx",
+          "status": "anchored"
+        },
+        {
           "id": "SharedPaneProfile",
           "label": "packages/shared/src/react/pane-profile.ts#resolvePaneProfile"
         },
@@ -189,6 +196,18 @@
         }
       ],
       "edges": [
+        {
+          "edge_id": "MAC-EDGE-0031",
+          "from": "MAC-08-RuntimeEnsure",
+          "to": "MAC-23-RemoteWindowStream",
+          "owner_feature": "mac.remote_window_stream",
+          "caller": "MacPaneWorkbench in mac/src/app/MacPaneWorkbench.tsx",
+          "callee": "MacRemoteWindowStage and MacRemoteWindowClient in mac/src/app/remote-window/",
+          "semantic_input": "saved bridge target and explicit stream intents",
+          "semantic_output": "decoded video, input feedback, and host stop acknowledgement",
+          "status": "anchored",
+          "verification_gates": ["packaged New Tab remote desktop stream smoke"]
+        },
         {
           "edge_id": "MAC-EDGE-0001",
           "from": "MAC-00-AppEntry",

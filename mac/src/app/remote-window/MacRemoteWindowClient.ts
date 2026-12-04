@@ -104,7 +104,7 @@ function classifyIcePathLabel(
 }
 
 export interface MacRemoteWindowSessionSnapshot {
-  phase: 'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'error';
+  phase: 'idle' | 'loading-targets' | 'connecting' | 'streaming' | 'stopping' | 'cleanup-pending' | 'stopped' | 'error';
   targets: RemoteWindowStreamTargetManifest[];
   activeTarget: RemoteWindowStreamTargetManifest | null;
   streamId: string | null;
@@ -152,6 +152,7 @@ export class MacRemoteWindowClient {
   private transport: MacRemoteWindowTransportPort;
   private unsubscribeTransport: (() => void) | null = null;
   private unsubscribeConnection: (() => void) | null = null;
+  private stopRequest: { requestId: string; timer: ReturnType<typeof setTimeout> } | null = null;
   private pc: RTCPeerConnection | null = null;
   private inputChannel: RTCDataChannel | null = null;
   private fastInputChannel: RTCDataChannel | null = null;
@@ -336,7 +337,8 @@ export class MacRemoteWindowClient {
     surfaceSize: { width: number; height: number },
     options?: { takeover?: boolean },
   ) {
-    this.stopStream();
+    if (this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') return;
+    this.stopStream(false);
     const streamId = `mac-rw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const requestId = `mac-rw-start-${Date.now()}`;
     const videoProfile = this.buildProfile(surfaceSize);
@@ -699,7 +701,12 @@ export class MacRemoteWindowClient {
     }
   }
 
-  stopStream() {
+  stopStream(confirmCleanup = true) {
+    if (confirmCleanup && this.stopRequest) return;
+    if (this.stopRequest) {
+      clearTimeout(this.stopRequest.timer);
+      this.stopRequest = null;
+    }
     if (this.retryTimer !== null) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -730,14 +737,31 @@ export class MacRemoteWindowClient {
       this.pc = null;
     }
     if (streamId && activeTarget) {
-      this.transport.sendRawJson({
+      const requestId = `mac-rw-stop-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      if (confirmCleanup) {
+        this.setSnapshot({ phase: 'stopping', mediaStream: null, error: '' });
+        const timer = setTimeout(() => {
+          this.stopRequest = null;
+          this.setSnapshot({ phase: 'cleanup-pending', error: '远端尚未确认释放串流资源。' });
+        }, 12000);
+        this.stopRequest = { requestId, timer };
+      }
+      const sent = this.transport.sendRawJson({
         type: 'remote-window-stream-stop-request',
         payload: {
-          requestId: `mac-rw-stop-${Date.now()}`,
+          requestId,
           streamId,
           targetId: activeTarget.streamTargetId,
         },
       });
+      if (confirmCleanup) {
+        if (!sent && this.stopRequest) {
+          clearTimeout(this.stopRequest.timer);
+          this.stopRequest = null;
+          this.setSnapshot({ phase: 'cleanup-pending', error: '停止请求发送失败，请重试。' });
+        }
+        return;
+      }
     }
     this.setSnapshot({
       phase: this.snapshot.targets.length > 0 ? 'idle' : this.snapshot.phase,
@@ -749,7 +773,7 @@ export class MacRemoteWindowClient {
   dispose() {
     this.unsubscribeConnection?.();
     this.unsubscribeConnection = null;
-    this.stopStream();
+    this.stopStream(false);
     this.unsubscribeTransport?.();
     this.unsubscribeTransport = null;
     this.listeners.clear();
@@ -762,12 +786,13 @@ export class MacRemoteWindowClient {
       const nextTarget = this.snapshot.activeTarget
         ? targets.find((t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId) ?? resolveDefaultRemoteWindowTarget(targets)
         : resolveDefaultRemoteWindowTarget(targets);
+      const explicitlyStopped = this.snapshot.phase === 'stopped';
       this.setSnapshot({
-        phase: this.snapshot.streamId ? this.snapshot.phase : 'idle',
+        phase: this.snapshot.streamId || explicitlyStopped ? this.snapshot.phase : 'idle',
         targets,
         activeTarget: nextTarget,
       });
-      if (nextTarget && !this.snapshot.streamId) {
+      if (nextTarget && !this.snapshot.streamId && !explicitlyStopped) {
         this.startStream(nextTarget, { width: 1920, height: 1080 });
       }
       return;
@@ -777,7 +802,8 @@ export class MacRemoteWindowClient {
       const streamId = String(typed.payload?.streamId || '');
       const offerRequestId = String(typed.payload?.requestId || '');
       const offer = typed.payload?.offer as RTCSessionDescriptionInit | undefined;
-      if (!streamId || streamId !== this.snapshot.streamId || !offer) {
+      if (!streamId || streamId !== this.snapshot.streamId || !offer
+        || this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') {
         return;
       }
       try {
@@ -931,6 +957,22 @@ export class MacRemoteWindowClient {
       const streamId = String(typed.payload?.streamId || '');
       const phase = String(typed.payload?.phase || '');
       if (streamId && streamId === this.snapshot.streamId && phase === 'stopped') {
+        if (this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') {
+          const pending = this.stopRequest;
+          if (!pending || typed.payload?.requestId !== pending.requestId) return;
+          clearTimeout(pending.timer);
+          this.stopRequest = null;
+          const cleanup = typed.payload?.cleanup as { status?: string; errors?: Array<{ message: string }> } | undefined;
+          if (cleanup?.status === 'released' || cleanup?.status === 'absent') {
+            this.setSnapshot({ phase: 'stopped', streamId: null, error: '' });
+          } else {
+            this.setSnapshot({
+              phase: 'cleanup-pending',
+              error: cleanup?.errors?.[0]?.message || '远端尚未确认释放串流资源。',
+            });
+          }
+          return;
+        }
         const rawMsg = String(typed.payload?.message || '');
         if (this.pc) {
           this.pc.close();

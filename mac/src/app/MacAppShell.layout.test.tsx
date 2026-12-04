@@ -13,7 +13,7 @@
  * mac-2 接入 shared 后会转绿。
  */
 
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacAppShell } from './MacAppShell';
 import { openConnectionInWorkbench, splitActivePaneRight, createInitialWorkbenchState, type MacWorkbenchState } from './workbench';
@@ -379,6 +379,21 @@ describe('MacAppShell layout (red baseline)', () => {
     expect(document.querySelectorAll('[data-testid^="mac-app-tab-"]').length).toBeGreaterThanOrEqual(3); // 2 app tabs + add button
     expect(stored.panes[0].tabs.every((tab: { runtimeState?: unknown }) => tab.runtimeState === undefined)).toBe(true);
     expect(window.localStorage.getItem(LEGACY_SHELL_WORKSPACE_STORAGE_KEY)).toBeNull();
+  });
+
+  it('restores a shared workspace into the current app tab while retaining the other app tab', async () => {
+    renderShell(createInitialWorkbenchState());
+    fireEvent.click(screen.getByTestId('mac-settings-button'));
+    fireEvent.click(screen.getByRole('button', { name: '保存当前标签页为共享工作台' }));
+    expect(screen.getByRole('status').textContent).toContain('已保存');
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }));
+    fireEvent.click(screen.getByTestId('mac-app-tab-add'));
+    const otherTabs = document.querySelectorAll('[data-testid^="mac-app-tab-"]').length;
+    expect(otherTabs).toBeGreaterThanOrEqual(3);
+    fireEvent.click(screen.getByTestId('mac-settings-button'));
+    fireEvent.click(screen.getByRole('button', { name: '恢复共享工作台到当前标签页' }));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('已恢复'));
+    expect(document.querySelectorAll('[data-testid^="mac-app-tab-"]').length).toBe(otherTabs);
   });
 
   it('routes New Window button through the Mac window owner IPC bridge', () => {

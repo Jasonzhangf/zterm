@@ -10,7 +10,7 @@ members = [
   "bins/zterm-media-rs",
   "bins/zterm-hotkey-tap",
 ]
-exclude = ["patches/webrtc-dtls"]
+exclude = ["patches/webrtc-dtls", "crates/zterm-core"]
 
 [workspace.package]
 version = "0.1.0"

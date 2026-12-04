@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { Capacitor } from '@capacitor/core';
+import type { TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
+import {
+  loadWorkspaceProfile,
+  saveWorkspaceProfile,
+  type WorkspaceGridLayout,
+  type WorkspaceProfile,
+} from '@zterm/shared/workspace/workspace-profile';
 import { TerminalView } from './components/TerminalView';
 import { FileTransferSheet } from './components/terminal/FileTransferSheet';
 import { SessionScheduleSheet } from './components/terminal/SessionScheduleSheet';
@@ -20,7 +27,9 @@ import {
   type BridgeSettings,
 } from './lib/bridge-settings';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
+import { resolveRequestedOpenTabActiveSessionId } from './lib/open-tab-intent';
 import {
+  buildPersistedOpenTabFromHostSession,
   readPersistedActiveSessionId,
   readPersistedOpenTabs,
   resolveHostForPersistedOpenTab,
@@ -28,7 +37,7 @@ import {
 import { openTerminalPage, type AppPageState } from './lib/page-state';
 import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-browser-session-port';
 import type { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
-import type { Host, TraversalRelayDeviceSnapshot } from './lib/types';
+import type { Host, Session, TraversalRelayDeviceSnapshot } from './lib/types';
 import { ImeAnchor } from './plugins/ImeAnchorPlugin';
 import type {
   TuiLiveHostItem,
@@ -48,6 +57,11 @@ export interface LiveTuiRuntimeAdapterResult {
   readonly relayDevices: TraversalRelayDeviceSnapshot[];
   readonly refreshControlDirectory: (reason: string) => Promise<boolean>;
   readonly renderAccessoryOverlays: () => ReactElement;
+  readonly workspaceProfile: {
+    save(gridLayout: WorkspaceGridLayout): void;
+    restore(): WorkspaceGridLayout | undefined;
+  };
+  readonly newTerminalTab: TerminalTabWizardEntry;
 }
 
 function resolveFontSizePx(sizeKey: BridgeSettings['terminalFontSize']): number {
@@ -142,6 +156,7 @@ export function useLiveTuiRuntimePort({
 
   const hostMapRef = useRef(hostMap);
   hostMapRef.current = hostMap;
+  const newTabHosts = hosts.filter((host) => host.sessionName.trim());
 
   const {
     openTabState,
@@ -299,7 +314,7 @@ export function useLiveTuiRuntimePort({
 
     const persistedActiveId = initialPersistedRestoreRef.current?.activeSessionId ?? null;
     const restoredTabs: typeof persistedTabs = [];
-    let targetActiveSessionId: string | null = null;
+    let remappedActiveSessionId: string | undefined;
 
     for (const tab of persistedTabs) {
       const resolvedHost = resolveHostForPersistedOpenTab({
@@ -308,10 +323,7 @@ export function useLiveTuiRuntimePort({
       });
       if (!resolvedHost) continue;
       const createdId = latestCtxRef.current.createSession(
-        {
-          ...resolvedHost,
-          sessionName: tab.sessionName.trim(),
-        },
+        resolvedHost,
         {
           sessionId: tab.sessionId,
           customName: tab.customName,
@@ -322,12 +334,13 @@ export function useLiveTuiRuntimePort({
         ...tab,
         sessionId: createdId,
       });
-      if (tab.sessionId === persistedActiveId || targetActiveSessionId === null) {
-        targetActiveSessionId = createdId;
+      if (tab.sessionId === persistedActiveId) {
+        remappedActiveSessionId = createdId;
       }
     }
 
-    if (restoredTabs.length > 0 && targetActiveSessionId) {
+    const targetActiveSessionId = resolveRequestedOpenTabActiveSessionId(restoredTabs, remappedActiveSessionId);
+    if (targetActiveSessionId) {
       applyOpenTabState(
         {
           tabs: restoredTabs,
@@ -734,6 +747,103 @@ export function useLiveTuiRuntimePort({
     ? sessionCtx.getSessionScheduleState(scheduleSessionId)
     : undefined;
 
+  const resolveProfileHost = (id: string) => hostMap.get(id) ?? hosts.find((host) => host.id === id);
+  const saveProfile = (gridLayout: WorkspaceGridLayout) => {
+    if (!openTabState.activeSessionId) throw new Error('打开一个终端会话后再保存工作台。');
+    const paneId = 'terminal-pane';
+    const tabs = openTabState.tabs.map((tab, index): WorkspaceProfile['panes'][number]['tabs'][number] => {
+      if (tab.terminalBackend === 'rex') {
+        throw new Error('共享工作台暂不支持保存需要稳定身份的 Rex 会话。');
+      }
+      if (!resolveProfileHost(tab.hostId)) {
+        throw new Error(`请先保存「${tab.connectionName}」的连接配置。`);
+      }
+      return {
+        id: `tab-${index + 1}`,
+        title: tab.customName || tab.sessionName,
+        target: {
+          type: 'remote-tui',
+          hostId: tab.hostId,
+          sessionName: tab.sessionName,
+          backend: tab.terminalBackend,
+        },
+      };
+    });
+    const activeIndex = openTabState.tabs.findIndex((tab) => tab.sessionId === openTabState.activeSessionId);
+    saveWorkspaceProfile(window.localStorage, {
+      kind: 'zterm.workspace-profile',
+      schemaVersion: 2,
+      activePaneId: paneId,
+      layout: { type: 'pane', paneId },
+      panes: [{ id: paneId, tabs, activeTabId: tabs[activeIndex].id }],
+      gridLayout,
+    });
+  };
+
+  const restoreProfile = () => {
+    const profile = loadWorkspaceProfile(window.localStorage);
+    if (!profile) throw new Error('请先保存工作台。');
+    if (profile.layout.type !== 'pane') throw new Error('当前 Android 终端支持恢复单窗工作台。');
+    const [pane] = profile.panes;
+    const resolved = pane.tabs.map(({ id, title, target }) => {
+      if (target.type !== 'remote-tui') throw new Error(`当前 Android 终端无法恢复「${title}」。`);
+      const host = resolveProfileHost(target.hostId);
+      if (!host) throw new Error(`请先添加「${title}」使用的主机，再恢复工作台。`);
+      if (!target.backend && host.terminalBackend === 'rex') {
+        throw new Error(`共享工作台缺少「${title}」的 Rex 稳定会话身份。`);
+      }
+      return {
+        id, title,
+        host: {
+          ...host,
+          sessionName: target.sessionName,
+          terminalBackend: target.backend ?? host.terminalBackend ?? 'tmux',
+        },
+      };
+    });
+    const ctx = latestCtxRef.current;
+    const runtimeSessions = new Map(ctx.state.sessions.map((session) => [session.id, session]));
+    const unmatched = new Set(openTabState.tabs
+      .map((tab) => runtimeSessions.get(tab.sessionId))
+      .filter((session): session is Session => session !== undefined));
+    // Planning is deliberately resource-free: even connect:false registers a
+    // shared target and can replace the current route's authentication facts.
+    const planned = resolved.map(({ title, host }) => {
+      const daemonHostId = host.daemonHostId || host.relayHostId;
+      const reusable = [...unmatched].find((session) => session.sessionName === host.sessionName
+        && (session.terminalBackend ?? 'tmux') === host.terminalBackend
+        && ctx.isSessionTransportRouteCompatible(session.id, host));
+      if (reusable) unmatched.delete(reusable);
+      const customName = title === host.sessionName ? undefined : title;
+      const sessionId = reusable?.id ?? `session-${crypto.randomUUID()}`;
+      const resolvedHost = { ...host, daemonHostId: daemonHostId || reusable?.daemonHostId };
+      return {
+        host: resolvedHost, reusable, customName,
+        tab: buildPersistedOpenTabFromHostSession({
+          host: resolvedHost, sessionId, customName, createdAt: reusable?.createdAt ?? Date.now(),
+        }),
+      };
+    });
+    const restoredTabs = planned.map(({ tab }) => tab);
+    const activeIndex = resolved.findIndex((tab) => tab.id === pane.activeTabId);
+    const activeSessionId = restoredTabs[activeIndex].sessionId;
+    const reservedSessionIds = new Set(restoredTabs.map((tab) => tab.sessionId));
+    applyOpenTabState({ tabs: restoredTabs, activeSessionId }, { requirePersistence: true });
+
+    for (const { host } of planned) ctx.prepareSessionTransportRoute(host);
+    // Close stale channels before replacements can reuse the same target.
+    for (const session of ctx.state.sessions) {
+      if (!reservedSessionIds.has(session.id)) ctx.closeSession(session.id);
+    }
+    for (const { host, tab, reusable, customName } of planned) {
+      ctx.createSession(host, { sessionId: tab.sessionId, customName, createdAt: tab.createdAt, connect: false });
+      if (reusable && customName !== reusable.customName) ctx.renameSession(reusable.id, customName ?? '');
+    }
+    ctx.setLiveSessionIds([activeSessionId]);
+    ctx.switchSession(activeSessionId, { refreshSource: 'explicit-resume' });
+    return profile.gridLayout;
+  };
+
   const renderAccessoryOverlays = useCallback(
     () => (
       <>
@@ -940,5 +1050,14 @@ export function useLiveTuiRuntimePort({
     relayDevices,
     refreshControlDirectory,
     renderAccessoryOverlays,
+    workspaceProfile: { save: saveProfile, restore: restoreProfile },
+    newTerminalTab: {
+      hosts: newTabHosts,
+      openHost: (hostId) => {
+        const host = newTabHosts.find((candidate) => candidate.id === hostId);
+        if (!host) return false;
+        return handleOpenSavedConnection(host) === true;
+      },
+    },
   };
 }

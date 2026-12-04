@@ -40,6 +40,7 @@ const REQUIRED_FEATURE_IDS = [
   'mac.server_directory',
   'mac.quick_connect',
   'mac.terminal_pane',
+  'mac.remote_window_stream',
   'mac.file_browser_core',
   'mac.file_browser_ui',
   'mac.platform_fs',

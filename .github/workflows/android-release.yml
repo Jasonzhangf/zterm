@@ -47,6 +47,10 @@ jobs:
       - name: Install tmux
         run: brew install tmux
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

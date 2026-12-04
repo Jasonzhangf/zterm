@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Host } from './types';
 import {
   buildTransportRouteCandidateKey,
+  isSessionTransportRouteCompatible,
+  retireIncompatibleTargetTransport,
   buildTransportTargetKey,
   clearSessionSupersededSockets,
   createSessionTransportRuntimeStore,
@@ -116,6 +118,25 @@ describe('session transport runtime store', () => {
     expect(buildTransportRouteCandidateKey(relayAware)).not.toBe(buildTransportRouteCandidateKey(directOnly));
   });
 
+  it('ignores cross-path ordering and display metadata when comparing routes', () => {
+    const [firstLan, secondLan] = ['192.168.50.10', '192.168.50.11'].map(host => ({
+      id: `lan:${host}`, kind: 'lan' as const, host, port: 3333,
+      authRequired: true, lastSeenAt: '2026-12-03T00:00:00Z',
+    }));
+    const tailscale = { ...firstLan, id: 'tailscale', kind: 'tailscale' as const, host: '100.64.0.1' };
+    const host = makeHost({ daemonHostId: 'studio', relayEndpointCandidates: [firstLan, tailscale, secondLan] });
+    const reordered = {
+      ...host,
+      name: 'Renamed host',
+      relayEndpointCandidates: [tailscale, firstLan, secondLan].map(candidate => ({
+        ...candidate, lastSeenAt: '2026-12-03T01:00:00Z',
+      })),
+    };
+
+    expect(buildTransportRouteCandidateKey(reordered)).toBe(buildTransportRouteCandidateKey(host));
+    expect(host.relayEndpointCandidates).toEqual([firstLan, tailscale, secondLan]);
+  });
+
   it('does not reuse a direct target runtime for an explicit WebRTC session', () => {
     const directTarget = makeHost({
       daemonHostId: 'mac-studio',
@@ -198,6 +219,47 @@ describe('session transport runtime store', () => {
     expect(getSessionTransportTargetKey(store, 'session-1')).toBe(targetKey);
     expect(getTargetTransportRuntime(store, targetKey)?.routeCandidateKey).not.toBe(routeKey);
     expect(getTargetTransportRuntime(store, targetKey)?.routeGeneration).toBe(1);
+  });
+
+  it('retires changed-credential physical resources without putting credentials in target identity', () => {
+    const store = createSessionTransportRuntimeStore();
+    const host = makeHost({ daemonHostId: 'stable-daemon' });
+    upsertSessionTransportRuntime(store, 'session-1', host);
+    const targetKey = getSessionTransportTargetKey(store, 'session-1')!;
+    const socket = makeSocket('old-auth');
+    setTargetTerminalTransport(store, targetKey, socket as any);
+    setTargetControlTransport(store, targetKey, socket as any);
+    setSessionTargetTerminalMuxReady(store, 'session-1', true);
+    ensureSessionTerminalChannel(store.terminalChannels, 'session-1');
+    updateSessionTerminalChannelState(store.terminalChannels, 'session-1', 'open');
+    const changed = { ...host, authToken: 'new-token' };
+    const retired = vi.fn();
+    expect(isSessionTransportRouteCompatible(store, 'session-1', changed)).toBe(false);
+    retireIncompatibleTargetTransport(store, changed, retired);
+    expect(retired).toHaveBeenCalledWith(targetKey);
+    expect(socket.closeCalls).toBe(1);
+    expect(getSessionTargetTerminalTransport(store, 'session-1')).toBeNull();
+    expect(getSessionTargetControlTransport(store, 'session-1')).toBeNull();
+    expect(getSessionTargetTerminalMuxReady(store, 'session-1')).toBe(false);
+    expect(getSessionTerminalChannel(store.terminalChannels, 'session-1')?.state).toBe('closed');
+    expect(buildTransportTargetKey(changed)).toBe(targetKey);
+    expect(getSessionTransportHost(store, 'session-1')?.authToken).toBe('token-a');
+  });
+
+  it('leaves compatible route resources and directory-only freshness changes untouched', () => {
+    const store = createSessionTransportRuntimeStore();
+    const host = makeHost({ daemonHostId: 'stable-daemon' });
+    upsertSessionTransportRuntime(store, 'session-1', host);
+    const key = getSessionTransportTargetKey(store, 'session-1')!;
+    const socket = makeSocket('healthy');
+    setTargetTerminalTransport(store, key, socket as any);
+    const retired = vi.fn();
+    const renamedHost = { ...host, name: 'New title' };
+    expect(isSessionTransportRouteCompatible(store, 'session-1', renamedHost)).toBe(true);
+    retireIncompatibleTargetTransport(store, renamedHost, retired);
+    expect(retired).not.toHaveBeenCalled();
+    expect(socket.closeCalls).toBe(0);
+    expect(getTargetTerminalTransport(store, key)).toBe(socket);
   });
 
   it('groups same-target sessions under one target runtime while keeping per-session runtime truth', () => {

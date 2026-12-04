@@ -22,6 +22,8 @@ interface HostActiveStreamSummary {
 }
 
 interface HostHealthMediaLoad {
+  probedHost: string;
+  routeKind: 'lan' | 'tailscale' | 'public';
   rttMs: number;
   onlineClients: number;
   activeEncoders: number;
@@ -29,6 +31,48 @@ interface HostHealthMediaLoad {
   totalOutboundMbps: number;
   maxUplinkMbps: number;
   activeStreams: HostActiveStreamSummary[];
+}
+
+function isPrivateLanIpv4Host(raw: string | null | undefined): boolean {
+  const host = (raw || '').trim().replace(/^https?:\/\//i, '').replace(/^wss?:\/\//i, '').split('/')[0]!.split(':')[0]!;
+  return /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
+}
+
+function isTailscaleHost(raw: string | null | undefined): boolean {
+  const host = (raw || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/^wss?:\/\//i, '').split('/')[0]!.split(':')[0]!;
+  return /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || host.endsWith('.ts.net');
+}
+
+function isIpLikeServerLabel(label: string | null | undefined): boolean {
+  const trimmed = (label || '').trim();
+  if (!trimmed) return true;
+  return /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(trimmed) || /^\[?[0-9a-f:]+\]?(:\d+)?$/i.test(trimmed);
+}
+
+function classifyDirectRouteKind(host: string): 'lan' | 'tailscale' | 'public' {
+  if (isTailscaleHost(host)) return 'tailscale';
+  if (isPrivateLanIpv4Host(host)) return 'lan';
+  return 'public';
+}
+
+function resolvePreferredServerName(host: Host, relayDevices: TraversalRelayDeviceSnapshot[]): string {
+  const formattedName = formatServerDisplayLabel(host.name) || host.name.trim();
+  if (formattedName && !isIpLikeServerLabel(formattedName)) {
+    return formattedName;
+  }
+  const matchedDevice = relayDevices.find((device) => (
+    (host.daemonHostId && device.daemon?.hostId === host.daemonHostId)
+    || (host.relayHostId && device.daemon?.hostId === host.relayHostId)
+    || (host.relayDeviceId && device.deviceId === host.relayDeviceId)
+  ));
+  if (matchedDevice?.deviceName?.trim()) {
+    return matchedDevice.deviceName.trim();
+  }
+  const daemonLabel = formatServerDisplayLabel(host.daemonHostId || host.relayHostId || '');
+  if (daemonLabel && !isIpLikeServerLabel(daemonLabel)) {
+    return daemonLabel;
+  }
+  return formattedName || host.bridgeHost.trim() || 'server';
 }
 
 const NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: RemoteWindowNetworkPolicy; label: string }> = [
@@ -257,9 +301,43 @@ function getSessionStateColor(state: ConnectionsHomeActiveSession['state']) {
   return mobileTheme.colors.lightMuted;
 }
 
-function getHostEndpoint(host: Host) {
-  const bridgeHost = host.bridgeHost.trim() || host.daemonHostId?.trim() || host.relayHostId?.trim() || 'server';
-  return `${bridgeHost}:${host.bridgePort}`;
+function getHostEndpoint(
+  host: Host,
+  healthLoad?: HostHealthMediaLoad | null,
+  activeSession?: ConnectionsHomeActiveSession | null,
+) {
+  const port = host.bridgePort || 3333;
+  if (activeSession?.state === 'connected') {
+    if (activeSession.resolvedEndpoint?.trim()) {
+      return activeSession.resolvedEndpoint.trim();
+    }
+  }
+  if (healthLoad?.probedHost) {
+    return `${healthLoad.probedHost}:${port}`;
+  }
+  const bridgeHost = host.bridgeHost.trim();
+  const tailscaleCandidate = host.tailscaleHost?.trim()
+    || (host.relayEndpointCandidates || []).find((c) => c.kind === 'tailscale' && c.host?.trim())?.host?.trim()
+    || '';
+  const publicIpv4Candidate = host.ipv4Host?.trim() && !isPrivateLanIpv4Host(host.ipv4Host)
+    ? host.ipv4Host.trim()
+    : '';
+  // When away from LAN (no LAN health reply) and the stored bridgeHost is a private LAN IP,
+  // prefer Tailscale / public IP / Relay identity instead of showing an unreachable LAN IP.
+  if (bridgeHost && isPrivateLanIpv4Host(bridgeHost)) {
+    if (tailscaleCandidate) {
+      return `${tailscaleCandidate}:${port}`;
+    }
+    if (publicIpv4Candidate) {
+      return `${publicIpv4Candidate}:${port}`;
+    }
+    if (hasRelayRtcCandidate(host)) {
+      const id = host.daemonHostId?.trim() || host.relayHostId?.trim();
+      return id ? `Relay · ${id}` : 'Relay 自动线路';
+    }
+  }
+  const fallbackHost = bridgeHost || tailscaleCandidate || publicIpv4Candidate || host.daemonHostId?.trim() || host.relayHostId?.trim() || 'server';
+  return `${fallbackHost}:${port}`;
 }
 
 function getHostBadge(host: Host) {
@@ -546,47 +624,66 @@ export function ConnectionsPage({
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof fetch !== 'function') return undefined;
-    const probeableHosts = savedConnections.filter((h) => Boolean(h.bridgeHost?.trim()));
-    if (probeableHosts.length === 0) return undefined;
+    if (savedConnections.length === 0) return undefined;
     let cancelled = false;
+    const probeSingleCandidate = async (candidateHost: string, port: number): Promise<HostHealthMediaLoad | null> => {
+      const startedAt = Date.now();
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 1500);
+      try {
+        const res = await fetch(`http://${candidateHost}:${port}/health`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as {
+          mediaLoad?: Partial<HostHealthMediaLoad>;
+        };
+        const ml = data?.mediaLoad;
+        if (!ml) return null;
+        return {
+          probedHost: candidateHost,
+          routeKind: classifyDirectRouteKind(candidateHost),
+          rttMs: Math.max(1, Date.now() - startedAt),
+          onlineClients: Number(ml.onlineClients ?? 0),
+          activeEncoders: Number(ml.activeEncoders ?? 0),
+          activeStreamsCount: Number(ml.activeStreamsCount ?? 0),
+          totalOutboundMbps: Number(ml.totalOutboundMbps ?? 0),
+          maxUplinkMbps: Number(ml.maxUplinkMbps ?? 24),
+          activeStreams: Array.isArray(ml.activeStreams) ? ml.activeStreams : [],
+        };
+      } catch {
+        return null;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    };
     const probeAll = async () => {
       const updates: Record<string, HostHealthMediaLoad> = {};
       await Promise.all(
-        probeableHosts.map(async (host) => {
-          const bridgeHost = host.bridgeHost?.trim();
+        savedConnections.map(async (host) => {
           const bridgePort = host.bridgePort || 3333;
-          if (!bridgeHost) return;
-          const startedAt = Date.now();
-          const controller = new AbortController();
-          const timer = window.setTimeout(() => controller.abort(), 1500);
-          try {
-            const res = await fetch(`http://${bridgeHost}:${bridgePort}/health`, {
-              signal: controller.signal,
-            });
-            if (!res.ok) return;
-            const data = (await res.json()) as {
-              mediaLoad?: Partial<HostHealthMediaLoad>;
-            };
-            const ml = data?.mediaLoad;
-            if (!ml) return;
-            updates[host.id] = {
-              rttMs: Math.max(1, Date.now() - startedAt),
-              onlineClients: Number(ml.onlineClients ?? 0),
-              activeEncoders: Number(ml.activeEncoders ?? 0),
-              activeStreamsCount: Number(ml.activeStreamsCount ?? 0),
-              totalOutboundMbps: Number(ml.totalOutboundMbps ?? 0),
-              maxUplinkMbps: Number(ml.maxUplinkMbps ?? 24),
-              activeStreams: Array.isArray(ml.activeStreams) ? ml.activeStreams : [],
-            };
-          } catch {
-            // Host not directly reachable on LAN/Tailscale; relay badge still applies.
-          } finally {
-            window.clearTimeout(timer);
+          const candidateSet = new Set<string>();
+          if (host.bridgeHost?.trim()) candidateSet.add(host.bridgeHost.trim());
+          if (host.tailscaleHost?.trim()) candidateSet.add(host.tailscaleHost.trim());
+          if (host.ipv4Host?.trim()) candidateSet.add(host.ipv4Host.trim());
+          for (const c of host.relayEndpointCandidates || []) {
+            if ((c.kind === 'lan' || c.kind === 'tailscale') && c.host?.trim()) {
+              candidateSet.add(c.host.trim());
+            }
           }
+          const candidates = Array.from(candidateSet);
+          if (candidates.length === 0) return;
+          const results = await Promise.all(
+            candidates.map((cand) => probeSingleCandidate(cand, bridgePort)),
+          );
+          const reachable = results.filter((r): r is HostHealthMediaLoad => r !== null);
+          if (reachable.length === 0) return;
+          reachable.sort((a, b) => a.rttMs - b.rttMs);
+          updates[host.id] = reachable[0]!;
         }),
       );
-      if (!cancelled && Object.keys(updates).length > 0) {
-        setHostHealthByKey((prev) => ({ ...prev, ...updates }));
+      if (!cancelled) {
+        setHostHealthByKey(updates);
       }
     };
     void probeAll();
@@ -1445,9 +1542,15 @@ export function ConnectionsPage({
                 const usage = serverUsage[prefKey];
                 const isPinned = Boolean(host.pinned || usage?.pinned);
                 const isFrequent = isPinned || (usage?.count ?? 0) >= 3;
-                const rawLabel = formatServerDisplayLabel(host.name) || host.name;
+                const rawLabel = resolvePreferredServerName(host, relayDevices);
                 const displayName = alias || rawLabel;
-                const endpoint = getHostEndpoint(host);
+                const healthLoad = hostHealthByKey[host.id];
+                const matchedActiveSession = orderedActiveSessions.find((session) => (
+                  (host.daemonHostId && session.daemonHostId === host.daemonHostId)
+                  || (host.relayHostId && session.daemonHostId === host.relayHostId)
+                  || (host.bridgeHost && session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort)
+                )) || null;
+                const endpoint = getHostEndpoint(host, healthLoad, matchedActiveSession);
                 const hostBadge = getHostBadge(host);
                 const relayAvailable = hasRelayRtcCandidate(host);
                 const isEditingAlias = editingAliasKey === prefKey;
@@ -1455,7 +1558,9 @@ export function ConnectionsPage({
                   machine.host?.id === host.id
                   || (host.daemonHostId && machine.key === host.daemonHostId)
                 ));
-                const healthLoad = hostHealthByKey[host.id];
+                const routeProbeLabel = healthLoad
+                  ? `${healthLoad.routeKind === 'tailscale' ? 'Tailscale' : healthLoad.routeKind === 'lan' ? '局域网' : '公网'} ${healthLoad.rttMs}ms`
+                  : null;
                 const loadBadgeText = healthLoad
                   ? `${healthLoad.onlineClients}端在线 · ${healthLoad.activeEncoders}路编码${healthLoad.totalOutboundMbps > 0 ? ` · ${healthLoad.totalOutboundMbps}/${healthLoad.maxUplinkMbps}M` : ''}`
                   : null;
@@ -1491,7 +1596,7 @@ export function ConnectionsPage({
                         </span>
                         <span style={{ marginTop: '8px', display: 'flex', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
                           <HomeBadge>{hostBadge}</HomeBadge>
-                          {healthLoad ? <HomeBadge>{`直连 ${healthLoad.rttMs}ms`}</HomeBadge> : (relayAvailable ? <HomeBadge>自动线路</HomeBadge> : null)}
+                          {routeProbeLabel ? <HomeBadge>{routeProbeLabel}</HomeBadge> : (relayAvailable ? <HomeBadge>自动线路</HomeBadge> : null)}
                           {serverStreamable ? <HomeBadge>可串流</HomeBadge> : null}
                           {loadBadgeText ? <HomeBadge>{loadBadgeText}</HomeBadge> : null}
                           {isFrequent ? <HomeBadge>{isPinned ? '常用' : `常用 · ${usage?.count ?? 0}次`}</HomeBadge> : null}

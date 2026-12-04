@@ -12,6 +12,7 @@ zterm/
 ├── mac/                  # Mac desktop client
 ├── win/                  # Windows desktop client
 ├── packages/shared/      # zterm-owned shared contracts, projection helpers, and UI primitives
+├── rust/crates/          # Shared V1 Rust operators
 ├── assets/               # Shared product assets used by app clients
 ├── scripts/              # Repository-level maintenance gates
 ├── .agents/              # Project-local agent skills
@@ -52,6 +53,8 @@ pnpm --dir win run type-check
 Android app and daemon work starts in `android/`. The canonical Android workflow is documented in `android/README.md`, `android/docs/architecture.md`, and `android/docs/dev-workflow.md`.
 
 Mac and Windows desktop work starts in `mac/` and `win/` respectively. Shared app contracts and reusable UI/runtime projection helpers live in `packages/shared/`.
+
+Android and Mac renderer builds and tests that exercise workspace focus require Rust with the `wasm32-unknown-unknown` target. Install it with `rustup target add wasm32-unknown-unknown`. Vite builds the shared operator from source when a consumer imports it.
 
 ## Runtime Dependencies
 

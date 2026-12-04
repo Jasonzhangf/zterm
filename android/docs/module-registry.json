@@ -1647,7 +1647,7 @@
       "level": 1,
       "parent_module_id": "shared.contract",
       "owner_feature": "terminal.session_group_layout",
-      "responsibility": "Own shared phone and desktop pane layout profiles consumed by platform shell projections.",
+      "responsibility": "Own shared pane layout and the Rust-backed workspace focus, profile and new-tab interfaces.",
       "owned_resources": [],
       "consumed_resources": [
         "resource.ui_projection"
@@ -1655,6 +1655,9 @@
       "pending_resources": [],
       "public_interfaces": [
         "packages/shared/src/react/pane-profile.ts",
+        "packages/shared/src/workspace/workspace-focus.ts",
+        "packages/shared/src/workspace/workspace-profile.ts",
+        "packages/shared/src/workspace/terminal-tab-wizard.tsx",
         "src/lib/session-group-viewport.ts",
         "src/lib/terminal-layout-profile.ts"
       ],
@@ -1675,6 +1678,9 @@
       "status": "active",
       "owned_paths": [
         "packages/shared/src/react/pane-profile.ts",
+        "packages/shared/src/workspace/workspace-focus.ts",
+        "packages/shared/src/workspace/workspace-profile.ts",
+        "packages/shared/src/workspace/terminal-tab-wizard.tsx",
         "src/lib/session-group-viewport.ts",
         "src/lib/terminal-layout-profile.ts"
       ]

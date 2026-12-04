@@ -30,6 +30,9 @@ interface MacSettingsMenuProps {
   preferences: MacAppPreferences;
   relayUsername: string | null;
   onSaveProfile: (name: string) => void;
+  onSharedWorkspace?: (action: 'save' | 'restore') => void;
+  sharedWorkspaceStatus?: string;
+  restoringSharedWorkspace?: boolean;
   onRestoreProfile: (profileId: string) => void;
   onSetDefaultProfile: (profileId: string) => void;
   onDeleteProfile: (profileId: string) => void;
@@ -47,6 +50,9 @@ export function MacSettingsMenu({
   preferences,
   relayUsername,
   onSaveProfile,
+  onSharedWorkspace,
+  sharedWorkspaceStatus,
+  restoringSharedWorkspace,
   onRestoreProfile,
   onSetDefaultProfile,
   onDeleteProfile,
@@ -118,6 +124,13 @@ export function MacSettingsMenu({
         {/* Section 1: Layout Profiles */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
           <span style={{ fontWeight: 600, color: '#93c5fd' }}>布局 Profile（多版本保存与恢复）</span>
+          {onSharedWorkspace && (
+            <div>
+              <button type="button" className="mac-secondary-button" disabled={restoringSharedWorkspace} onClick={() => onSharedWorkspace('save')}>保存当前标签页为共享工作台</button>
+              <button type="button" className="mac-secondary-button" disabled={restoringSharedWorkspace} onClick={() => onSharedWorkspace('restore')}>恢复共享工作台到当前标签页</button>
+              {sharedWorkspaceStatus && <p role="status">{sharedWorkspaceStatus}</p>}
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 6 }}>
             <input
               type="text"

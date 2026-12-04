@@ -431,6 +431,7 @@ function writePayloadPackage(stagingRoot, spec, releaseDir, version, release) {
   for (const relativePath of [
     'support/zterm-daemon.sh',
     'support/zterm-daemon',
+    'support/zterm-media-rs',
     'support/windows/zterm-daemon.ps1',
   ]) {
     if (release.runtimeComponents.includes(relativePath)) {

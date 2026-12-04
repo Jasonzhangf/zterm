@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   REMOTE_WINDOW_QUALITY_PRESETS,
   RemoteAudioPlaybackController,
@@ -104,6 +104,11 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   const [remoteAudioActive, setRemoteAudioActive] = useState<boolean>(false);
   const [hostLoad, setHostLoad] = useState<MacHostHealthMediaLoad | null>(null);
   const lastPointerMoveSentRef = useRef(0);
+  const activeRemotePointerRef = useRef<{
+    pointerId: number;
+    button: 'left' | 'middle' | 'right';
+    point: NonNullable<ReturnType<typeof resolveRemoteWindowNormalizedPoint>>;
+  } | null>(null);
   const wheelGestureRef = useRef<{ id: string; timer: number | null }>({ id: '', timer: null });
   const [stageFocused, setStageFocused] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
@@ -378,6 +383,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     if (open && snapshot.phase === 'streaming') {
       imeInputRef.current?.focus({ preventScroll: true });
     }
+    if (snapshot.phase !== 'streaming') activeRemotePointerRef.current = null;
   }, [open, snapshot.phase]);
 
   useEffect(() => {
@@ -877,6 +883,27 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     );
   };
 
+  const releaseRemotePointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const pointer = activeRemotePointerRef.current;
+    if (!pointer || pointer.pointerId !== event.pointerId) return;
+    activeRemotePointerRef.current = null;
+    clientRef.current?.sendInput({
+      kind: 'pointer',
+      phase: 'up',
+      pointerId: pointer.pointerId,
+      button: pointer.button,
+      buttons: 0,
+      shiftKey: event.shiftKey,
+      altKey: event.altKey,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      ...(event.type === 'pointerup' ? mapPointerPoint(event.clientX, event.clientY) ?? pointer.point : pointer.point),
+    }, 'reliable');
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
   const handleSelectTarget = (target: RemoteWindowStreamTargetManifest) => {
     clientRef.current?.startStream(target, getSurfaceSize());
   };
@@ -1245,6 +1272,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           }}
           onSyncClipboardNow={() => void syncLocalClipboardOnce(true)}
           onRefreshTargets={() => clientRef.current?.requestTargets()}
+          onStopStream={() => clientRef.current?.stopStream()}
+          onStartStream={() => {
+            if (snapshot.activeTarget) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize());
+          }}
         />
       ) : null}
 
@@ -1311,6 +1342,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
             onSendKeyTap={(key, mods) => clientRef.current?.sendKeyTap(key, mods)}
             onOpenFileTransfer={() => { setControlCenterOpen(false); setFileTransferOpen(true); }}
             onRefreshTargets={() => clientRef.current?.requestTargets()}
+            onStopStream={() => clientRef.current?.stopStream()}
+            onStartStream={() => {
+              if (snapshot.activeTarget) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize());
+            }}
           />
         ) : null}
 
@@ -1340,7 +1375,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           }
         }}
         onPointerDown={(e) => {
-          if (snapshot.phase !== 'streaming') return;
+          if (snapshot.phase !== 'streaming' || activeRemotePointerRef.current) return;
           e.preventDefault();
           const rect = e.currentTarget.getBoundingClientRect();
           const anchorLeft = Math.max(8, Math.min(Math.max(8, rect.width - 24), Math.round(e.clientX - rect.left)));
@@ -1354,6 +1389,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           const pt = mapPointerPoint(e.clientX, e.clientY);
           if (!pt) return;
           const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
+          activeRemotePointerRef.current = { pointerId: e.pointerId, button, point: pt };
           try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
           if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
             for (const modCode of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']) {
@@ -1379,6 +1415,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           if (now - lastPointerMoveSentRef.current < 16) return;
           const pt = mapPointerPoint(e.clientX, e.clientY);
           if (!pt) return;
+          const active = activeRemotePointerRef.current;
+          if (active?.pointerId === e.pointerId) active.point = pt;
           lastPointerMoveSentRef.current = now;
           const button = (e.buttons & 2) ? 'right' : (e.buttons & 4) ? 'middle' : 'left';
           clientRef.current?.sendInput({
@@ -1394,25 +1432,9 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
             ...pt,
           }, 'continuous');
         }}
-        onPointerUp={(e) => {
-          if (snapshot.phase !== 'streaming') return;
-          const pt = mapPointerPoint(e.clientX, e.clientY);
-          if (!pt) return;
-          const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
-          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-          clientRef.current?.sendInput({
-            kind: 'pointer',
-            phase: 'up',
-            pointerId: e.pointerId || 1,
-            button,
-            buttons: e.buttons,
-            shiftKey: e.shiftKey,
-            altKey: e.altKey,
-            ctrlKey: e.ctrlKey,
-            metaKey: e.metaKey,
-            ...pt,
-          }, 'reliable');
-        }}
+        onPointerUp={releaseRemotePointer}
+        onPointerCancel={releaseRemotePointer}
+        onLostPointerCapture={releaseRemotePointer}
         onContextMenu={(e) => {
           if (e.shiftKey) {
             return;

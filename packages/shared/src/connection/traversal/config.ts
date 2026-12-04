@@ -105,7 +105,7 @@ function normalizeSignalUrl(raw: string, authToken?: string) {
   return parsed.toString();
 }
 
-function buildIceServers(settings: TraversalSettingsSource): TraversalIceServer[] {
+export function buildTurnIceServers(settings: TraversalSettingsSource): TraversalIceServer[] {
   const turnUrl = settings.traversalRelay?.turnUrl?.trim() || settings.turnServerUrl?.trim() || '';
   if (!turnUrl) {
     return [];
@@ -124,7 +124,7 @@ const PUBLIC_UDP_HOLE_PUNCH_STUN_HOSTS: readonly string[] = [
   'stun:stun.cloudflare.com:3478',
 ];
 
-function buildDirectIceServers(settings: TraversalSettingsSource): TraversalIceServer[] {
+export function buildDirectIceServers(settings: TraversalSettingsSource): TraversalIceServer[] {
   const servers: TraversalIceServer[] = [];
   const turnUrl = settings.traversalRelay?.turnUrl?.trim() || settings.turnServerUrl?.trim() || '';
   if (turnUrl) {
@@ -376,7 +376,7 @@ export function buildTraversalPlan(
       || directoryRtcDirectEndpoint?.relayHostId?.trim()
       || directoryRelayEndpoint?.relayHostId?.trim()
       || '';
-    const relayIceServers = buildIceServers(settings);
+    const relayIceServers = buildTurnIceServers(settings);
     const directIceServers = buildDirectIceServers(settings);
     const signalUrl = normalizeSignalUrl(
       relaySignalUrl || target.signalUrl?.trim() || settings.signalUrl?.trim() || '',

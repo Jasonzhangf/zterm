@@ -132,6 +132,13 @@ export interface OpenTabRuntimeRefs {
   suppressAutoTerminalNavigationRef: MutableRefObject<boolean>;
 }
 
+interface ApplyOpenTabOptions {
+  preserveActiveSessionId?: string | null;
+  switchRuntime?: OpenTabRuntimeSwitchReason;
+  markExplicitTruth?: boolean;
+  requirePersistence?: boolean;
+}
+
 export interface OpenTabRuntimeResult {
   openTabState: {
     tabs: PersistedOpenTab[];
@@ -144,7 +151,7 @@ export interface OpenTabRuntimeResult {
   runtimeRefs: OpenTabRuntimeRefs;
   applyOpenTabState: (
     nextState: { tabs: PersistedOpenTab[]; activeSessionId: string | null },
-    options?: { preserveActiveSessionId?: string | null; switchRuntime?: OpenTabRuntimeSwitchReason; markExplicitTruth?: boolean },
+    options?: ApplyOpenTabOptions,
   ) => { tabs: PersistedOpenTab[]; activeSessionId: string | null };
   handleSwitchSession: (sessionId: string) => void;
   handleMoveSession: (sessionId: string, toIndex: number) => void;
@@ -296,21 +303,22 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   const persistExplicitOpenTabs = useCallback((
     tabs: PersistedOpenTab[],
     activeSessionId: string | null,
-    persistOptions?: { markExplicitTruth?: boolean },
+    persistOptions?: Pick<ApplyOpenTabOptions, 'markExplicitTruth' | 'requirePersistence'>,
   ) => {
     const nextState = normalizeOpenTabIntentState(tabs, activeSessionId);
+    const persistResult = persistOpenTabsState(nextState.tabs, nextState.activeSessionId);
+    if (!persistResult.ok) {
+      if (persistOptions?.requirePersistence) throw persistResult.error;
+      runtimeDebug('open-tabs.persistence.write-failed', {
+        error: persistResult.error instanceof Error ? persistResult.error.message : String(persistResult.error),
+      });
+    }
     if (!openTabIntentStatesEqual(openTabStateRef.current, nextState)) {
       setOpenTabState(nextState);
     }
     openTabStateRef.current = nextState;
     if (persistOptions?.markExplicitTruth !== false) {
       hasPersistedOpenTabsTruthRef.current = true;
-    }
-    const persistResult = persistOpenTabsState(nextState.tabs, nextState.activeSessionId);
-    if (!persistResult.ok) {
-      runtimeDebug('open-tabs.persistence.write-failed', {
-        error: persistResult.error instanceof Error ? persistResult.error.message : String(persistResult.error),
-      });
     }
     return nextState;
   }, []);
@@ -373,32 +381,20 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     }
   }, [createSession, resumeActiveSessionTransport, switchSession]);
 
-  const persistAndSwitchExplicitOpenTabs = useCallback((
-    tabs: PersistedOpenTab[],
-    activeSessionId: string | null,
-    switchReason: OpenTabRuntimeSwitchReason,
-  ) => {
-    const nextState = persistExplicitOpenTabs(tabs, activeSessionId);
-    requestRuntimeActiveSessionSwitch(nextState.activeSessionId, switchReason);
-    return nextState;
-  }, [persistExplicitOpenTabs, requestRuntimeActiveSessionSwitch]);
-
   const applyOpenTabState = useCallback((nextState: {
     tabs: PersistedOpenTab[];
     activeSessionId: string | null;
-  }, persistOptions?: {
-    preserveActiveSessionId?: string | null;
-    switchRuntime?: OpenTabRuntimeSwitchReason;
-    markExplicitTruth?: boolean;
-  }) => {
+  }, persistOptions?: ApplyOpenTabOptions) => {
     const normalizedActiveSessionId = nextState.activeSessionId ?? persistOptions?.preserveActiveSessionId ?? null;
-    if (persistOptions?.switchRuntime) {
-      return persistAndSwitchExplicitOpenTabs(nextState.tabs, normalizedActiveSessionId, persistOptions.switchRuntime);
-    }
-    return persistExplicitOpenTabs(nextState.tabs, normalizedActiveSessionId, {
-      markExplicitTruth: persistOptions?.markExplicitTruth,
+    const committed = persistExplicitOpenTabs(nextState.tabs, normalizedActiveSessionId, {
+      markExplicitTruth: persistOptions?.switchRuntime ? true : persistOptions?.markExplicitTruth,
+      requirePersistence: persistOptions?.requirePersistence,
     });
-  }, [persistAndSwitchExplicitOpenTabs, persistExplicitOpenTabs]);
+    if (persistOptions?.switchRuntime) {
+      requestRuntimeActiveSessionSwitch(committed.activeSessionId, persistOptions.switchRuntime);
+    }
+    return committed;
+  }, [persistExplicitOpenTabs, requestRuntimeActiveSessionSwitch]);
 
   const applyClosedOpenTabIntent = useCallback((sessionId: string, closeOptions?: {
     runtimeActiveSessionId?: string | null;

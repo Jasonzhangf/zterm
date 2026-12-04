@@ -211,6 +211,7 @@ export function createEmptyMacTab(id = createId('tab')): MacTabRecord {
 
 export function createRemoteMacTab(options: {
   id?: string;
+  kind?: 'remote' | 'remote-stream';
   title?: string;
   serverId: string;
   sessionName: string;
@@ -219,7 +220,7 @@ export function createRemoteMacTab(options: {
   const serverId = options.serverId.trim();
   return {
     id: options.id ?? createId('tab'),
-    kind: 'remote',
+    kind: options.kind ?? 'remote',
     title: options.title?.trim() || sessionName || serverId || 'Remote session',
     serverId,
     sessionName,

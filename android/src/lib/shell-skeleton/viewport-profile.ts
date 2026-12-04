@@ -34,8 +34,7 @@ export interface CornerOverlayPresentation {
   readonly maxWidthPx: number;
   readonly maxWidthVw: number;
   readonly maxHeightDvh: number;
-  readonly anchorOffsetTopPx?: number;
-  readonly anchorOffsetBottomPx?: number;
+  readonly anchorOffsetVerticalPx: number;
   readonly anchorOffsetHorizontalPx: number;
 }
 
@@ -54,6 +53,7 @@ export interface ShellViewportProfile {
   readonly idleTriggerOpacity: number;
   readonly safeArea: ShellSafeAreaInsets;
   readonly keyboardHeightPx: number;
+  readonly topTriggerOffsetPx: number;
   readonly bottomTriggerLiftPx: number;
   readonly paneProfile: PaneProfile;
   readonly corners: Readonly<Record<CornerSlotId, CornerOverlayPresentation>>;
@@ -140,6 +140,7 @@ export function resolveShellViewportProfile(
     const isTop = slot === 'tl' || slot === 'tr';
     const isLeft = slot === 'tl' || slot === 'bl';
     const horizontalInset = isLeft ? safeArea.left : safeArea.right;
+    const verticalAnchorPx = (isTop ? topAnchorPx : bottomTriggerLiftPx) + triggerPillHeightPx;
 
     if (mode === 'phone-portrait') {
       return Object.freeze({
@@ -148,8 +149,7 @@ export function resolveShellViewportProfile(
         maxWidthPx: Math.max(280, widthPx - 24),
         maxWidthVw: 94,
         maxHeightDvh: isTop ? 62 : 55,
-        anchorOffsetTopPx: isTop ? topAnchorPx + triggerPillHeightPx + 8 : undefined,
-        anchorOffsetBottomPx: isTop ? undefined : bottomTriggerLiftPx + triggerPillHeightPx + 8,
+        anchorOffsetVerticalPx: verticalAnchorPx + 8,
         anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
       });
     }
@@ -161,8 +161,7 @@ export function resolveShellViewportProfile(
         maxWidthPx: 320,
         maxWidthVw: 48,
         maxHeightDvh: 78,
-        anchorOffsetTopPx: isTop ? topAnchorPx + triggerPillHeightPx + 6 : undefined,
-        anchorOffsetBottomPx: isTop ? undefined : bottomTriggerLiftPx + triggerPillHeightPx + 6,
+        anchorOffsetVerticalPx: verticalAnchorPx + 6,
         anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
       });
     }
@@ -174,8 +173,7 @@ export function resolveShellViewportProfile(
       maxWidthPx: tabletCardWidthPx,
       maxWidthVw: mode === 'tablet-landscape' ? 40 : 52,
       maxHeightDvh: 68,
-      anchorOffsetTopPx: isTop ? topAnchorPx + triggerPillHeightPx + 10 : undefined,
-      anchorOffsetBottomPx: isTop ? undefined : bottomTriggerLiftPx + triggerPillHeightPx + 10,
+      anchorOffsetVerticalPx: verticalAnchorPx + 10,
       anchorOffsetHorizontalPx: horizontalInset + edgeMarginPx,
     });
   };
@@ -195,6 +193,7 @@ export function resolveShellViewportProfile(
     idleTriggerOpacity: 0.78,
     safeArea,
     keyboardHeightPx,
+    topTriggerOffsetPx: topAnchorPx,
     bottomTriggerLiftPx,
     paneProfile,
     corners: Object.freeze({

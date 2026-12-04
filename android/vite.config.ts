@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import workspaceCore from '../scripts/vite-workspace-core';
 import { resolve } from 'path';
 import { buildDisplayVersion, computeNormalVersionCode } from './scripts/app-version.mjs';
 
@@ -23,7 +24,7 @@ const enableSourcemap = process.env.ZTERM_BUILD_SOURCEMAP === 'true';
 
 export default defineConfig({
   root: __dirname,
-  plugins: [react()],
+  plugins: [react(), workspaceCore()],
   define: {
     __APP_VERSION__: JSON.stringify(appDisplayVersion),
     __APP_BASE_VERSION__: JSON.stringify(pkg.version),

@@ -35,10 +35,10 @@ export interface RemoteWindowRecoveryDecision {
 
 export const REMOTE_WINDOW_RECOVERY_MAX_ERROR_ATTEMPTS = 5;
 export const REMOTE_WINDOW_RECOVERY_MAX_STUCK_ATTEMPTS = 3;
-export const REMOTE_WINDOW_RECOVERY_STUCK_TIMEOUT_MS = 8_000;
+export const REMOTE_WINDOW_RECOVERY_STUCK_TIMEOUT_MS = 3_500;
 export const REMOTE_WINDOW_SILENT_RETRY_ATTEMPTS = 3;
 export const REMOTE_WINDOW_SILENT_RETRY_GRACE_MS = 10_000;
-const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [300, 1000, 2000, 4000, 8000] as const;
+const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [100, 500, 1500, 3000, 5000] as const;
 
 export function isRemoteWindowStuckStartStatus(streamStatus: string | null): boolean {
   return (

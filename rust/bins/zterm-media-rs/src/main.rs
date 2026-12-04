@@ -89,6 +89,22 @@ async fn health() -> impl IntoResponse {
     }))
 }
 
+#[cfg(target_os = "macos")]
+async fn close_native_window(pid: i32, window_id: u32) -> (&'static str, Option<&'static str>) {
+    match tokio::task::spawn_blocking(move || zterm_input::close_app_window(pid, window_id)).await {
+        Ok(Ok(Some(true))) => ("closed", None),
+        Ok(Ok(Some(false))) => ("not_closed", None),
+        Ok(Ok(None)) => ("unverified", Some("Native window observation is unavailable")),
+        Ok(Err(error)) => ("failed", Some(error)),
+        Err(_) => ("failed", Some("Native window close task did not complete")),
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn close_native_window(_pid: i32, _window_id: u32) -> (&'static str, Option<&'static str>) {
+    ("unsupported", Some("Exact app-window close is unavailable on this platform"))
+}
+
 async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let max_uplink_mbps = encoder_pool::host_max_uplink_mbps();
     let applied_snapshot: HashMap<encoder_pool::EncoderKey, EncodingDemand> = {
@@ -472,6 +488,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             None
                         }
                     };
+                    let cleanup_status = if removed.is_some() { "released" } else { "absent" };
                     if let Some(removed) = removed {
                         release_stream_owner(removed, &state).await;
                     }
@@ -479,6 +496,11 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         "requestId": stop.request_id,
                         "streamId": stop.stream_id,
                         "phase": "stopped",
+                        "cleanup": {
+                            "status": cleanup_status,
+                            "remainingResources": [],
+                            "errors": [],
+                        },
                     });
                     if let Some(purpose) = stop.purpose {
                         status_payload["purpose"] = serde_json::json!(purpose);
@@ -491,46 +513,44 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
             }
             "remote-window-close-request" => {
                 let request_id = payload.get("requestId").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                let session_id = payload.get("sessionId").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let stream_id = payload.get("streamId").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let target_id = payload.get("targetId").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let target_pid = payload.get("targetPid").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
-                let removed = {
-                    let mut guard = state.active_streams.lock().await;
-                    if !stream_id.is_empty() && guard.get(&stream_id).is_some_and(|a| a.owner_conn_id == conn_id) {
-                        guard.remove(&stream_id)
-                    } else {
-                        None
+                let target = {
+                    let streams = state.active_streams.lock().await;
+                    streams.get(&stream_id)
+                        .filter(|stream| stream.owner_conn_id == conn_id && stream.target_id == target_id)
+                        .map(|stream| (stream.encoder_key.target_pid, stream.encoder_key.target_window_id, stream.epoch))
+                };
+                let (status, error) = match target {
+                    Some((pid, window_id, _)) if pid > 0 && window_id > 0 => close_native_window(pid, window_id).await,
+                    Some(_) => ("unsupported", Some("This stream does not address an app window")),
+                    None => ("failed", Some("The connection does not own the requested stream target")),
+                };
+                if let Some((_, _, epoch)) = target.filter(|_| status == "closed") {
+                    let removed = {
+                        let mut streams = state.active_streams.lock().await;
+                        if streams.get(&stream_id).is_some_and(|stream| stream.epoch == epoch) {
+                            streams.remove(&stream_id)
+                        } else {
+                            None
+                        }
+                    };
+                    if let Some(removed) = removed {
+                        release_stream_owner(removed, &state).await;
                     }
-                };
-                let effective_pid = if target_pid > 0 {
-                    target_pid
-                } else {
-                    removed.as_ref().map(|r| r.encoder_key.target_pid).unwrap_or(0)
-                };
-                if let Some(removed) = removed {
-                    release_stream_owner(removed, &state).await;
                 }
-                let status = if effective_pid > 0 {
-                    let closed = tokio::task::spawn_blocking(move || {
-                        std::process::Command::new("kill")
-                            .args(["-TERM", &effective_pid.to_string()])
-                            .status()
-                            .map(|s| s.success())
-                            .unwrap_or(false)
-                    }).await.unwrap_or(false);
-                    if closed { "closed" } else { "not_closed" }
-                } else {
-                    "unsupported"
-                };
-                let _ = out_tx.send(json!({
-                    "type": "remote-window-close-result",
-                    "payload": {
-                        "requestId": request_id,
-                        "streamId": stream_id,
-                        "targetId": target_id,
-                        "status": status,
-                    },
-                }));
+                let mut response = json!({
+                    "requestId": request_id,
+                    "sessionId": session_id,
+                    "streamId": stream_id,
+                    "targetId": target_id,
+                    "status": status,
+                });
+                if let Some(error) = error {
+                    response["error"] = json!(error);
+                }
+                let _ = out_tx.send(json!({ "type": "remote-window-close-result", "payload": response }));
             }
             "remote-clipboard-paste" => {
                 let image_b64 = payload.get("imagePngBase64").and_then(|v| v.as_str()).map(|s| s.to_string());

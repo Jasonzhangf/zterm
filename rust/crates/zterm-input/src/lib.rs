@@ -2,7 +2,7 @@
 mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::{
-    dom_code_to_macos_keycode, ensure_text_input_focused, focus_app_window, get_window_bounds,
+    close_app_window, dom_code_to_macos_keycode, ensure_text_input_focused, focus_app_window, get_window_bounds,
     remember_clicked_input_box, resize_app_window, InputCommand, InputExecutor,
 };
 

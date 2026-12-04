@@ -16,7 +16,6 @@ import {
   listSplitTreePaneIds,
   removePaneFromWorkspace,
   resizeSplitTreeNode,
-  resolveActiveTab as resolveActiveWorkspaceTab,
   setActivePane,
   splitTreePane,
   updateWorkspacePane,
@@ -27,6 +26,7 @@ import {
 } from '@zterm/shared';
 import { MAX_WORKSPACE_PANES } from '@zterm/shared';
 import type { EditableHost, Host } from '@zterm/shared';
+import { selectWorkspaceFocus } from '@zterm/shared/workspace/workspace-focus';
 import {
   buildLocalTmuxMacRuntimeKey,
   buildRemoteMacRuntimeKey,
@@ -48,6 +48,7 @@ export interface MacWorkbenchTab extends WorkspaceTab {
   title: string;
   runtimeKey?: MacRuntimeKey;
   persistedHostId?: string;
+  sessionName?: string;
   draftTarget?: EditableHost;
   localSessionName?: string;
   webUrl?: string;
@@ -234,13 +235,14 @@ export function createEmptyTab(): MacWorkbenchTab {
   };
 }
 
-export function createConnectionTab(target: EditableHost, persistedHostId?: string): MacWorkbenchTab {
+export function createConnectionTab(target: EditableHost, persistedHostId?: string, kind: 'connection' | 'remote-stream' = 'connection'): MacWorkbenchTab {
   return {
     id: createId('tab'),
-    kind: 'connection',
-    title: buildConnectionTitle(target),
+    kind,
+    title: kind === 'remote-stream' ? `Stream · ${target.name || target.bridgeHost}` : buildConnectionTitle(target),
     runtimeKey: buildConnectionRuntimeKey(target, persistedHostId),
     persistedHostId,
+    sessionName: target.sessionName,
     draftTarget: { ...target },
   };
 }
@@ -303,12 +305,14 @@ export function setLauncherOpen(state: MacWorkbenchState, launcherOpen: boolean)
   };
 }
 
-export function activateTab(state: MacWorkbenchState, tabId: string): MacWorkbenchState {
+export function activateTab(state: MacWorkbenchState, tabId: string, paneId?: string): MacWorkbenchState {
   for (const pane of state.workspace.panes) {
-    if (pane.tabs.some((tab) => tab.id === tabId)) {
+    if (paneId !== undefined && pane.id !== paneId) continue;
+    const selectedTab = selectWorkspaceFocus(pane.tabs, (tab) => tab.id, tabId, 'activate');
+    if (selectedTab) {
       const next = updateWorkspacePane(state.workspace, pane.id, (currentPane) => ({
         ...currentPane,
-        activeTabId: tabId,
+        activeTabId: selectedTab.id,
       }));
       return withWorkspaceProjection(state, setActivePane(next, pane.id));
     }
@@ -413,9 +417,9 @@ export function closeTab(state: MacWorkbenchState, tabId: string): MacWorkbenchS
 export function openConnectionInWorkbench(
   state: MacWorkbenchState,
   target: EditableHost,
-  options?: { persistedHostId?: string; append?: boolean; paneId?: string },
+  options?: { persistedHostId?: string; append?: boolean; paneId?: string; kind?: 'remote-stream' },
 ): MacWorkbenchState {
-  const newTab = createConnectionTab(target, options?.persistedHostId);
+  const newTab = createConnectionTab(target, options?.persistedHostId, options?.kind);
   if (!options?.append) {
     // Reuse existing connection tab for the same host/session instead of creating duplicate tabs
     for (const pane of state.workspace.panes) {
@@ -846,7 +850,9 @@ export function moveTabToPane(
 }
 
 export function resolveActiveTab(state: MacWorkbenchState): MacWorkbenchTab | null {
-  return resolveActiveWorkspaceTab(state.workspace);
+  const { panes, activePaneId } = state.workspace;
+  const pane = selectWorkspaceFocus(panes, (candidate) => candidate.id, activePaneId, 'restore');
+  return pane ? selectWorkspaceFocus(pane.tabs, (tab) => tab.id, pane.activeTabId, 'restore') : null;
 }
 
 export function resolveTabTarget(tab: MacWorkbenchTab | null | undefined, hosts: Host[]) {
@@ -860,7 +866,7 @@ export function resolveTabTarget(tab: MacWorkbenchTab | null | undefined, hosts:
         name: persisted.name,
         bridgeHost: persisted.bridgeHost,
         bridgePort: persisted.bridgePort,
-        sessionName: persisted.sessionName,
+        sessionName: tab.sessionName ?? tab.draftTarget?.sessionName ?? persisted.sessionName,
         authToken: persisted.authToken,
         authType: persisted.authType,
         password: persisted.password,
@@ -963,11 +969,12 @@ function tabRecordToWorkbenchTab(tab: MacTabRecord, hosts: Host[]): MacWorkbench
     title: tab.title,
     runtimeKey: tab.runtimeKey,
     persistedHostId: tab.serverId,
+    sessionName: tab.sessionName,
     draftTarget: persistedHost ? {
       name: persistedHost.name,
       bridgeHost: persistedHost.bridgeHost,
       bridgePort: persistedHost.bridgePort,
-      sessionName: persistedHost.sessionName,
+      sessionName: tab.sessionName ?? persistedHost.sessionName,
       authToken: persistedHost.authToken,
       authType: persistedHost.authType,
       password: persistedHost.password,
@@ -1005,15 +1012,13 @@ function workbenchTabToRecord(tab: MacWorkbenchTab, hosts: Host[]): MacTabRecord
   const target = resolveTabTarget(tab, hosts);
   const serverId = tab.persistedHostId || (target ? endpointServerId(target) : tab.runtimeKey || tab.id);
   const sessionName = target?.sessionName || tab.title;
-  return {
-    ...createRemoteMacTab({
-      id: tab.id,
-      title: tab.title,
-      serverId,
-      sessionName,
-    }),
+  return createRemoteMacTab({
+    id: tab.id,
     kind: tab.kind === 'remote-stream' ? 'remote-stream' : 'remote',
-  };
+    title: tab.title,
+    serverId,
+    sessionName,
+  });
 }
 
 export function createWorkbenchStateFromWorkspaceRecord(

@@ -275,13 +275,26 @@ export function persistOpenTabsState(tabs: PersistedOpenTab[], activeSessionId: 
   }
 
   try {
+    const previousTabs = localStorage.getItem(STORAGE_KEYS.OPEN_TABS);
     if (tabs.length === 0) {
       localStorage.removeItem(STORAGE_KEYS.OPEN_TABS);
-      return persistActiveSessionId(null);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify(tabs));
     }
-    localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify(tabs));
-    const activeSessionResult = persistActiveSessionId(activeSessionId);
+    const activeSessionResult = persistActiveSessionId(tabs.length === 0 ? null : activeSessionId);
     if (!activeSessionResult.ok) {
+      try {
+        if (previousTabs === null) {
+          localStorage.removeItem(STORAGE_KEYS.OPEN_TABS);
+        } else {
+          localStorage.setItem(STORAGE_KEYS.OPEN_TABS, previousTabs);
+        }
+      } catch (rollbackError) {
+        return {
+          ok: false,
+          error: new AggregateError([activeSessionResult.error, rollbackError], '无法写入当前工作台，也无法还原此前的 Tab 记录。'),
+        };
+      }
       return activeSessionResult;
     }
     return { ok: true };
@@ -410,7 +423,7 @@ export function resolveHostForPersistedOpenTab(options: {
       bridgeHost: existingHost.bridgeHost || tab.bridgeHost,
       bridgePort: existingHost.bridgePort || tab.bridgePort,
       daemonHostId: existingHost.daemonHostId || tab.daemonHostId || existingHost.relayHostId,
-      sessionName: existingHost.sessionName || tab.sessionName,
+      sessionName: tab.sessionName,
       terminalBackend: tab.terminalBackend || existingHost.terminalBackend || 'tmux',
       expectedSessionIdentity: tab.expectedSessionIdentity,
       authToken: existingHost.authToken || tab.authToken,

@@ -46,7 +46,7 @@ let nextSpawnAllowedAt = 0;
 
 function resolveRustMediaBinPath(): string {
   const name = process.platform === 'win32' ? 'zterm-media-rs.exe' : 'zterm-media-rs';
-  return join(homedir(), '.zterm', 'bin', name);
+  return process.env.ZTERM_MEDIA_RS_BIN || join(homedir(), '.zterm', 'bin', name);
 }
 
 function ensureRustMediaChildProcess(port: number): void {

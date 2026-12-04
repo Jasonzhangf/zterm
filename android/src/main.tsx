@@ -186,7 +186,7 @@ if (typeof window !== 'undefined') {
 const SHELL_MODE_STORAGE_KEY = 'zterm.v1.shell_mode';
 
 function resolveInitialShellMode(): 'legacy' | 'modular' {
-  if (typeof window === 'undefined') return 'modular';
+  if (typeof window === 'undefined') return 'legacy';
   try {
     const params = new URLSearchParams(window.location.search);
     const queryMode = params.get('shell');
@@ -198,7 +198,7 @@ function resolveInitialShellMode(): 'legacy' | 'modular' {
   } catch {
     // ignore storage/url errors
   }
-  return 'modular';
+  return 'legacy';
 }
 
 function ShellModeBootstrap() {

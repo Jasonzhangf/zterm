@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactElement } from 'react';
+import { TerminalTabWizard, type TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
 import type { ShellControlEventMap, TypedEventBus } from './event-bus';
 import {
   ALL_CORNER_SLOTS,
@@ -29,6 +30,11 @@ export interface UnifiedFourCornerShellProps {
   readonly onExitModularShell?: () => void;
   readonly renderConnectionSection?: () => ReactElement;
   readonly liveTerminalConfig?: LiveTerminalConfigBinding;
+  readonly workspaceProfile?: {
+    save(layout: ShellGridLayoutId): void;
+    restore(): ShellGridLayoutId | undefined;
+  };
+  readonly newTerminalTab?: TerminalTabWizardEntry;
 }
 
 interface PaneStageRendererProps {
@@ -105,6 +111,19 @@ function readWindowViewport(): { widthPx: number; heightPx: number } {
   };
 }
 
+function cornerPosition(
+  slot: CornerSlotId,
+  verticalPx: number,
+  horizontalPx: number,
+): CSSProperties {
+  const verticalEdge = slot === 'tl' || slot === 'tr' ? 'top' : 'bottom';
+  const horizontalEdge = slot === 'tl' || slot === 'bl' ? 'left' : 'right';
+  return {
+    [verticalEdge]: `calc(${verticalPx}px + env(safe-area-inset-${verticalEdge}, 0px))`,
+    [horizontalEdge]: `calc(${horizontalPx}px + env(safe-area-inset-${horizontalEdge}, 0px))`,
+  };
+}
+
 export function UnifiedFourCornerShell({
   modules,
   eventBus,
@@ -115,12 +134,16 @@ export function UnifiedFourCornerShell({
   onExitModularShell,
   renderConnectionSection,
   liveTerminalConfig,
+  workspaceProfile,
+  newTerminalTab,
 }: UnifiedFourCornerShellProps) {
   const [viewportSize, setViewportSize] = useState<{ widthPx: number; heightPx: number }>(
     () => viewportOverride ?? readWindowViewport(),
   );
   const [monitorAlertCount, setMonitorAlertCount] = useState(0);
   const [configOpen, setConfigOpen] = useState(false);
+  const [workspaceProfileStatus, setWorkspaceProfileStatus] = useState('');
+  const [newTabOpen, setNewTabOpen] = useState(false);
 
   useEffect(() => {
     if (viewportOverride) {
@@ -142,6 +165,10 @@ export function UnifiedFourCornerShell({
     overlayOperator.subscribe,
     overlayOperator.getSnapshot,
   );
+
+  useEffect(() => {
+    if (overlay.activeCorner !== 'tl') setNewTabOpen(false);
+  }, [overlay.activeCorner]);
 
   const viewportProfile = useMemo(
     () =>
@@ -252,37 +279,46 @@ export function UnifiedFourCornerShell({
 
   const getCornerTriggerStyle = (slot: CornerSlotId): CSSProperties => {
     const isTop = slot === 'tl' || slot === 'tr';
-    const isLeft = slot === 'tl' || slot === 'bl';
-    const edgePx = viewportProfile.corners[slot].anchorOffsetHorizontalPx;
-    const topPx = viewportProfile.safeArea.top + (viewportProfile.formFactor === 'tablet' ? 14 : 12);
     return {
+      ...cornerPosition(
+        slot,
+        isTop ? viewportProfile.topTriggerOffsetPx : viewportProfile.bottomTriggerLiftPx,
+        viewportProfile.corners[slot].anchorOffsetHorizontalPx,
+      ),
       height: `${viewportProfile.triggerPillHeightPx}px`,
       opacity: overlay.activeCorner === slot ? 1 : viewportProfile.idleTriggerOpacity,
-      top: isTop ? `${topPx}px` : undefined,
-      bottom: isTop ? undefined : `${viewportProfile.bottomTriggerLiftPx}px`,
-      left: isLeft ? `${edgePx}px` : undefined,
-      right: isLeft ? undefined : `${edgePx}px`,
     };
   };
 
   const getOverlaySurfaceStyle = (slot: CornerSlotId): CSSProperties => {
     const geom = viewportProfile.corners[slot];
-    const isLeft = slot === 'tl' || slot === 'bl';
     const isWideQuickBar = slot === 'bl' && focusedConfig.moduleId === 'tui';
     return {
+      ...cornerPosition(slot, geom.anchorOffsetVerticalPx, geom.anchorOffsetHorizontalPx),
       width: isWideQuickBar
         ? 'min(760px, calc(100vw - 24px))'
         : `min(${geom.maxWidthPx}px, ${geom.maxWidthVw}vw)`,
       maxHeight: `${geom.maxHeightDvh}dvh`,
-      top: geom.anchorOffsetTopPx !== undefined ? `${geom.anchorOffsetTopPx}px` : undefined,
-      bottom: geom.anchorOffsetBottomPx !== undefined ? `${geom.anchorOffsetBottomPx}px` : undefined,
-      left: isLeft ? `${geom.anchorOffsetHorizontalPx}px` : undefined,
-      right: isLeft ? undefined : `${geom.anchorOffsetHorizontalPx}px`,
     };
   };
 
   const activeSlot = overlay.activeCorner;
   const FocusedCornerPanel = focusedConfig.CornerPanelComponent;
+  const handleWorkspaceProfile = (action: 'save' | 'restore') => {
+    if (!workspaceProfile) return;
+    try {
+      if (action === 'save') {
+        workspaceProfile.save(workspace.requestedGridLayout);
+        setWorkspaceProfileStatus('工作台已保存。');
+      } else {
+        const layout = workspaceProfile.restore();
+        if (layout) workspaceOperator.setGridLayout(layout, viewportProfile);
+        setWorkspaceProfileStatus('工作台已恢复。');
+      }
+    } catch (error) {
+      setWorkspaceProfileStatus(error instanceof Error ? error.message : '工作台操作失败。');
+    }
+  };
 
   return (
     <div
@@ -368,7 +404,17 @@ export function UnifiedFourCornerShell({
             style={getOverlaySurfaceStyle(activeSlot)}
             onClick={(event) => event.stopPropagation()}
           >
-            {activeSlot === 'tl' ? (
+            {activeSlot === 'tl' && newTabOpen && newTerminalTab ? (
+              <TerminalTabWizard
+                {...newTerminalTab}
+                locale="zh"
+                buttonClassName="zshell-btn"
+                onClose={(outcome) => {
+                  setNewTabOpen(false);
+                  if (outcome === 'opened') overlayOperator.dismiss('commit-auto-dismiss', focusedWindow.windowId);
+                }}
+              />
+            ) : activeSlot === 'tl' ? (
               <>
                 <div className="zshell-overlay-header">
                   <div>
@@ -378,6 +424,16 @@ export function UnifiedFourCornerShell({
                     </div>
                   </div>
                 </div>
+
+                {newTerminalTab && focusedConfig.moduleId === 'tui' && (
+                  <button
+                    type="button"
+                    className="zshell-btn zshell-btn-block"
+                    onClick={() => setNewTabOpen(true)}
+                  >
+                    新建 Tab
+                  </button>
+                )}
 
                 <div>
                   <div className="zshell-section-label">平级入口模块（零耦合）</div>
@@ -440,6 +496,20 @@ export function UnifiedFourCornerShell({
                     </button>
                   </div>
                 </div>
+
+                {workspaceProfile && focusedConfig.moduleId === 'tui' ? (
+                  <div>
+                    <div className="zshell-chip-grid">
+                      <button type="button" className="zshell-btn" onClick={() => handleWorkspaceProfile('save')}>
+                        保存工作台
+                      </button>
+                      <button type="button" className="zshell-btn" onClick={() => handleWorkspaceProfile('restore')}>
+                        恢复工作台
+                      </button>
+                    </div>
+                    {workspaceProfileStatus && <p role="status">{workspaceProfileStatus}</p>}
+                  </div>
+                ) : null}
 
                 <div className="zshell-divider" />
                 <button

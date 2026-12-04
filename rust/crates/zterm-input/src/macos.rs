@@ -66,6 +66,7 @@ extern "C" {
     fn CFArrayGetCount(the_array: *const c_void) -> isize;
     fn CFArrayGetValueAtIndex(the_array: *const c_void, idx: isize) -> *const c_void;
     fn CFDictionaryGetValue(the_dict: *const c_void, key: *const c_void) -> *const c_void;
+    fn CFNumberGetValue(number: *const c_void, number_type: i32, value: *mut c_void) -> bool;
 }
 
 #[repr(C)]
@@ -123,6 +124,98 @@ pub fn get_window_bounds(window_id: u32) -> Option<(f64, f64, f64, f64)> {
         }
         CFRelease(list);
         result
+    }
+}
+
+fn observe_exact_window(pid: i32, window_id: u32) -> Option<bool> {
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW, window_id);
+        if list.is_null() {
+            return None;
+        }
+        let mut present = Some(false);
+        for index in 0..CFArrayGetCount(list) {
+            let window = CFArrayGetValueAtIndex(list, index);
+            let read_number = |name: &[u8]| -> Option<i64> {
+                let key = cf_str(name);
+                let item = CFDictionaryGetValue(window, key);
+                CFRelease(key);
+                let mut number = 0i64;
+                (!item.is_null() && CFNumberGetValue(item, 4, (&mut number as *mut i64).cast()))
+                    .then_some(number)
+            };
+            match (read_number(b"kCGWindowNumber\0"), read_number(b"kCGWindowOwnerPID\0")) {
+                (Some(id), Some(owner)) if id == i64::from(window_id) => {
+                    present = Some(owner == i64::from(pid));
+                    break;
+                }
+                (Some(_), Some(_)) => {}
+                _ => present = None,
+            }
+        }
+        CFRelease(list);
+        present
+    }
+}
+
+/// Close one captured app window via Accessibility and confirm its native identity disappeared.
+pub fn close_app_window(pid: i32, window_id: u32) -> Result<Option<bool>, &'static str> {
+    match observe_exact_window(pid, window_id) {
+        Some(false) => return Err("The captured window is no longer available"),
+        None => return Ok(None),
+        Some(true) => {}
+    }
+    let bounds = get_window_bounds(window_id).ok_or("The captured window has no usable bounds")?;
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return Err("The captured app is unavailable");
+        }
+        let attr = cf_str(b"AXWindows\0");
+        let mut windows = std::ptr::null();
+        let result = AXUIElementCopyAttributeValue(app, attr, &mut windows);
+        CFRelease(attr);
+        CFRelease(app);
+        if result != 0 || windows.is_null() {
+            return Err("Accessibility could not inspect the captured app windows");
+        }
+        let mut matching_windows = (0..CFArrayGetCount(windows))
+            .map(|index| CFArrayGetValueAtIndex(windows, index))
+            .filter(|window| {
+                ax_element_rect((*window).cast_mut()).is_some_and(|rect| {
+                    let (x, y, width, height) = rect;
+                    (x - bounds.0).abs() <= 1.0 && (y - bounds.1).abs() <= 1.0
+                        && (width - bounds.2).abs() <= 1.0 && (height - bounds.3).abs() <= 1.0
+                })
+            });
+        let result = match (matching_windows.next(), matching_windows.next()) {
+            (Some(window), None) if observe_exact_window(pid, window_id) == Some(true) => {
+                let attr = cf_str(b"AXCloseButton\0");
+                let mut button = std::ptr::null();
+                let copied = AXUIElementCopyAttributeValue(window.cast_mut(), attr, &mut button);
+                CFRelease(attr);
+                if copied != 0 || button.is_null() {
+                    Err("The captured window has no accessible close button")
+                } else {
+                    let action = cf_str(b"AXPress\0");
+                    let pressed = AXUIElementPerformAction(button.cast_mut(), action);
+                    CFRelease(action);
+                    CFRelease(button);
+                    if pressed == 0 { Ok(()) } else { Err("Accessibility could not close the captured window") }
+                }
+            }
+            _ => Err("Accessibility could not identify a unique captured window"),
+        };
+        CFRelease(windows);
+        result?;
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1200);
+    loop {
+        match observe_exact_window(pid, window_id) {
+            Some(false) => return Ok(Some(true)),
+            observed if std::time::Instant::now() >= deadline => return Ok(observed.map(|_| false)),
+            _ => std::thread::sleep(std::time::Duration::from_millis(80)),
+        }
     }
 }
 

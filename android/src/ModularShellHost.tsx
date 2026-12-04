@@ -7,7 +7,7 @@ import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import { useConfigExport } from './hooks/useConfigExport';
 import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
 import { useLiveStreamRuntimePort } from './LiveStreamRuntimeAdapter';
-import { useLiveTuiRuntimePort } from './LiveTuiRuntimeAdapter';
+import { useLiveTuiRuntimePort, type LiveTuiRuntimeAdapterResult } from './LiveTuiRuntimeAdapter';
 import {
   TERMINAL_FONT_SIZE_OPTIONS,
   TERMINAL_SHELL_SKIN_OPTIONS,
@@ -85,6 +85,8 @@ interface ModularShellInnerProps {
   readonly onVisibleModulesChange?: (hasStream: boolean, hasTui: boolean) => void;
   readonly renderConnectionSection?: () => ReactElement;
   readonly liveTerminalConfig?: LiveTerminalConfigBinding;
+  readonly workspaceProfile?: LiveTuiRuntimeAdapterResult['workspaceProfile'];
+  readonly newTerminalTab?: LiveTuiRuntimeAdapterResult['newTerminalTab'];
 }
 
 function ModularShellInner({
@@ -96,6 +98,8 @@ function ModularShellInner({
   onVisibleModulesChange,
   renderConnectionSection,
   liveTerminalConfig,
+  workspaceProfile,
+  newTerminalTab,
 }: ModularShellInnerProps) {
   const [, setRuntimeEpoch] = useState(0);
 
@@ -174,6 +178,8 @@ function ModularShellInner({
       onExitModularShell={onExitModularShell}
       renderConnectionSection={renderConnectionSection}
       liveTerminalConfig={liveTerminalConfig}
+      workspaceProfile={workspaceProfile}
+      newTerminalTab={newTerminalTab}
     />
   );
 }
@@ -189,7 +195,7 @@ function LiveSessionModularShell({
   readonly setBridgeSettings: ReturnType<typeof useBridgeSettingsStorage>['setSettings'];
   readonly latestSessionHostsRef: MutableRefObject<Host[] | undefined>;
 }) {
-  const { tuiRuntimePort, relayDevices, renderAccessoryOverlays } = useLiveTuiRuntimePort({
+  const { tuiRuntimePort, relayDevices, renderAccessoryOverlays, workspaceProfile, newTerminalTab } = useLiveTuiRuntimePort({
     bridgeSettings,
     setBridgeSettings,
     latestSessionHostsRef,
@@ -407,6 +413,8 @@ function LiveSessionModularShell({
         onVisibleModulesChange={setHasVisibleStreamPane}
         renderConnectionSection={renderConnectionSection}
         liveTerminalConfig={liveTerminalConfig}
+        workspaceProfile={workspaceProfile}
+        newTerminalTab={newTerminalTab}
       />
       {renderAccessoryOverlays()}
     </>

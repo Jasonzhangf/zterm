@@ -6,10 +6,13 @@ import {
   setDefaultBridgeServer,
   upsertBridgeServer,
   type BridgeSettings,
+  type BridgeSettingsWriteResult,
   type EditableHost,
   type Host,
   type PanePlatform,
 } from '@zterm/shared';
+import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
+import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspace/workbench-profile';
 import { ConnectionLauncher } from '../components/ConnectionLauncher';
 import { FileTransferSheet } from '../components/FileTransferSheet';
 import { MacFileBrowserPanel } from './file-browser/MacFileBrowserPanel';
@@ -100,7 +103,7 @@ interface MacAppShellProps {
   hosts: Host[];
   isLoaded: boolean;
   bridgeSettings: BridgeSettings;
-  setBridgeSettings: Dispatch<SetStateAction<BridgeSettings>>;
+  setBridgeSettings: (next: SetStateAction<BridgeSettings>) => BridgeSettingsWriteResult;
   addHost: (host: EditableHost) => Host;
   updateHost: (id: string, updates: Partial<EditableHost>) => void;
   /**
@@ -340,6 +343,10 @@ export function MacAppShell(props: MacAppShellProps) {
     return shouldPromptStartupRestore(items, prefs) ? items : [];
   });
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
+  const [sharedWorkspaceStatus, setSharedWorkspaceStatus] = useState('');
+  const [restoringSharedWorkspace, setRestoringSharedWorkspace] = useState(false);
+  const workbenchRef = useRef(workbench);
+  workbenchRef.current = workbench;
   const [relayLoginOpen, setRelayLoginOpen] = useState(false);
   const [relayAccount, setRelayAccount] = useState<MacRelayAccountState | null>(() => readMacRelayAccount());
   const [appTabMenu, setAppTabMenu] = useState<{ appTabId: string; left: number; top: number } | null>(null);
@@ -471,7 +478,7 @@ export function MacAppShell(props: MacAppShellProps) {
   }, [activeRuntimeKey, liveRuntimeKeys, runtimeRegistry]);
 
   const rememberTarget = (target: EditableHost) => {
-    setBridgeSettings((current) => {
+    return setBridgeSettings((current) => {
       const next = upsertBridgeServer(current, {
         name: target.name,
         targetHost: target.bridgeHost,
@@ -555,7 +562,8 @@ export function MacAppShell(props: MacAppShellProps) {
 
   const handleBindPaneHost = (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => {
     const target = toEditableHost(host);
-    rememberTarget(target);
+    const persisted = rememberTarget(target);
+    if (persisted?.ok === false) throw persisted.error;
     if (mode === 'remote-stream' || mode === 'web') {
       setWorkbench((current) => setPaneContentTab(
         current,
@@ -620,6 +628,37 @@ export function MacAppShell(props: MacAppShellProps) {
     saveMacAppTabsLayout(windowId, workbench);
     setLayoutSavedToast(true);
     window.setTimeout(() => setLayoutSavedToast(false), 2000);
+  };
+
+  const handleSharedWorkspace = async (action: 'save' | 'restore') => {
+    try {
+      if (action === 'save') {
+        const record = createWorkspaceRecordFromWorkbenchState(workbench, { windowId, hosts });
+        saveWorkspaceProfile(window.localStorage, exportMacWorkbenchProfile(record, hosts));
+        setSharedWorkspaceStatus('已保存当前应用标签页的共享工作台。');
+        return;
+      }
+      const profile = loadWorkspaceProfile(window.localStorage);
+      if (!profile) {
+        setSharedWorkspaceStatus('还没有已保存的共享工作台。');
+        return;
+      }
+      setRestoringSharedWorkspace(true);
+      const restored = await restoreMacWorkbenchProfile(profile, hosts, () => {
+        if (!window.ztermMac?.localTmux) throw new Error('Local tmux is unavailable.');
+        return window.ztermMac.localTmux.listSessions();
+      });
+      if (workbenchRef.current !== workbench) {
+        throw new Error('当前工作台在恢复期间已更改。');
+      }
+      const next = { ...workbench, ...restored };
+      setWorkbench({ ...next, ...ensureAppTabs(next) });
+      setSharedWorkspaceStatus('已恢复当前应用标签页的共享工作台。');
+    } catch (error) {
+      setSharedWorkspaceStatus(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (action === 'restore') setRestoringSharedWorkspace(false);
+    }
   };
 
   const handleRestoreLayoutProfile = (profileId: string) => {
@@ -1111,6 +1150,9 @@ export function MacAppShell(props: MacAppShellProps) {
         preferences={appPreferences}
         relayUsername={relayAccount?.username ?? null}
         onSaveProfile={handleSaveLayoutProfile}
+        onSharedWorkspace={handleSharedWorkspace}
+        sharedWorkspaceStatus={sharedWorkspaceStatus}
+        restoringSharedWorkspace={restoringSharedWorkspace}
         onRestoreProfile={handleRestoreLayoutProfile}
         onSetDefaultProfile={(profileId) => {
           const next = setDefaultMacLayoutProfile(layoutProfiles, profileId);

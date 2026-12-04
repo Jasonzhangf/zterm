@@ -281,6 +281,10 @@ Android client boundaries frozen by these graphs:
   JS-owned socket uses a fresh routing ID and removes the retired reverse lookup.
   Service-owned replay keeps its existing IDs. Admission permits subscription;
   connected/first body and physical recovery remain with their existing owners.
+- A native channel-open acknowledgement updates the current channel row in
+  `AndroidConnectionStateMachine`. Reopening a channel ID in the same physical
+  generation replaces its closed row with the acknowledged open state and
+  identity. WebView projects that current native snapshot.
 - A recoverable logical close first settles any pending open intent. For a
   settled current exact channel, teardown keeps its current channel/generation
   guard, and `no_body_demand` remains business idle. Active/live demand uses the
@@ -342,6 +346,12 @@ owning entry points; they do not replace the legacy TypeScript runtime.
 - `runDagpipePhase5ShellLifecycle`: `src/hooks/useOpenTabRestoreRuntimeSync.ts`
   cold restore path.
 - `runDagpipePhase5PreviewLattice`: `src/pages/TerminalPage.tsx`.
+
+The production open-tab owner resolves focus through the shared V1 Rust workspace operator before emitting its session intent. `normalizeOpenTabIntentState` and modular cold restore pass their ordered tab candidates and requested id via the WASM binding. The Phase 5 graph still projects the already resolved session id and retains its existing input and result.
+
+Explicit TUI workspace save and restore use the same core's profile codec from the default modular shell. Save snapshots the already resolved tab and layout intent. Restore validates the whole saved record and resolves its host references before submitting a replacement tab set and the selected session to the open-tab owner. It shares that owner's session lifecycle path. Connection configuration import/export keeps the existing Phase 6 graph.
+
+The new-tab wizard sits before `arc.open_tab_intent`. It resolves one choice of saved TUI host or terminates without an open request. The Android live TUI adapter delegates successful requests to the existing saved-host action, including its exact open-session reuse path.
 - `runDagpipePhase6Control`, `runDagpipePhase6Composition`: `src/App.tsx`.
 - `runDagpipePhase6ConfigExport`, `runDagpipePhase6ConfigImport`:
   `src/hooks/useConfigExport.ts`.

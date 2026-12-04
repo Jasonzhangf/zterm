@@ -47,7 +47,7 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       attempt: 0,
     })).toMatchObject({
       phase: 'stuck-wait',
-      delayMs: 10_000,
+      delayMs: 3_500,
       fallbackToSmooth: true,
     });
 
@@ -105,7 +105,7 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       attempt: 0,
     })).toMatchObject({
       phase: 'backoff-scheduled',
-      delayMs: 1000,
+      delayMs: 100,
       fallbackToSmooth: false,
     });
 

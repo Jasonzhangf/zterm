@@ -33,7 +33,7 @@
 跨模块长期边界先看 `docs/modules/project-modules.md`。机器门禁是 `docs/module-registry.json` 和 `docs/edge-registry.json`。任何跨 daemon/client/shared/relay/release/observability 的重构，必须先补资源、模块、边，再补 function map / mainline call map，最后改 runtime。代码级 import 边界由 `src/lib/module-import-graph-truth.test.ts` 强制：每个 src 源文件必须恰好归属一个模块（`owned_paths`），每条跨模块 import 必须命中 `edge-registry.json` 的 `import_edges`；该 gate 已接入 `test:feature-registry`、CI 与 `prebuild`。
 
 - UI/App：页面、表单、列表、终端布局
-- Layout/Presentation Shell：layout profile、pane 编排、safe-area / density token
+- Layout/Presentation Shell：layout profile、pane 编排、safe-area / density token。四角控件与浮层的安全区取自 WebView。
 - Storage：主机配置与运行态持久化
 - Session/Transport：WebSocket、tmux bridge 会话状态
 - Session/Transport 不变量：
@@ -504,6 +504,8 @@ daemon server
 - UI shell 只移动容器；IME 不得进入 buffer / render 真相链
 
 ## Connection / Session 真源
+
+- 恢复已有 Tab 时，从连接配置解析当前 daemon 地址和凭据，从 Tab 记录读取已选终端目标。主机配置的默认会话名只用于尚未选定目标的打开请求。
 
 ### Host（连接配置）
 

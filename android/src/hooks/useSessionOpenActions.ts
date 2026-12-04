@@ -152,7 +152,7 @@ export interface SessionOpenActionsResult {
   pickerInitialSessions: string[];
   pickerScopePaneId: string | null;
   handleAddNew: () => void;
-  handleOpenSavedConnection: (host: Host) => void;
+  handleOpenSavedConnection: (host: Host) => boolean | void;
   handlePrepareStreamHost: (host: Host) => string;
   handleOpenQuickTabPicker: (paneId?: string, hostKey?: string, createOptions?: QuickTabCreateOptions) => void;
   handleOpenSingleTmuxSession: (target: BridgeTarget, sessionName: string) => void;
@@ -248,7 +248,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
   }) => { sessionId: string; host: Host }) | null>(null);
 
 
-  const rememberBridgeTarget = useCallback((target: BridgeTarget, name?: string) => {
+  const rememberBridgeTarget = useCallback((target: BridgeTarget, name?: string, requirePersistence = false) => {
     const result = setBridgeSettings((current) =>
       upsertBridgeServer(current, {
         name: name || target.bridgeHost,
@@ -261,6 +261,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     );
     if (!result || !result.ok) {
       const error = result?.error || new Error('桥接设置持久化未返回结果');
+      if (requirePersistence) throw error;
       onError?.(error instanceof Error ? error.message : String(error));
     }
   }, [onError, setBridgeSettings]);
@@ -275,13 +276,17 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
 
   const openDraftAsSession = useCallback((
     draft: HostDraft,
-    options?: { rememberName?: string; activate?: boolean; navigate?: boolean; sessionId?: string },
+    options?: { rememberName?: string; activate?: boolean; navigate?: boolean; sessionId?: string; savedHost?: Pick<Host, 'id' | 'createdAt'> },
   ) => {
-    rememberBridgeTarget(normalizeBridgeTarget(draft), options?.rememberName || draft.name || draft.bridgeHost);
-    const sessionHost = buildTransientHostFromDraft({
-      ...draft,
-      lastConnected: Date.now(),
-    });
+    rememberBridgeTarget(
+      normalizeBridgeTarget(draft),
+      options?.rememberName || draft.name || draft.bridgeHost,
+      Boolean(options?.savedHost),
+    );
+    const routeDraft = { ...draft, lastConnected: Date.now() };
+    const sessionHost = options?.savedHost
+      ? { ...routeDraft, id: options.savedHost.id, createdAt: options.savedHost.createdAt }
+      : buildTransientHostFromDraft(routeDraft);
     const shouldActivate = options?.activate !== false;
     runtimeDebug('app.session.open-draft', {
       requestedSessionId: options?.sessionId || null,
@@ -398,11 +403,12 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     );
   }, [bridgeSettingsRef, sessionsRef, terminalActiveSessionIdRef]);
 
-  const handleQuickConnectDraft = useCallback((draft: HostDraft, rememberName?: string, options?: { activate?: boolean; navigate?: boolean }) => {
+  const handleQuickConnectDraft = useCallback((draft: HostDraft, rememberName?: string, options?: { activate?: boolean; navigate?: boolean; savedHost?: Pick<Host, 'id' | 'createdAt'> }) => {
     const opened = openDraftAsSession(draft, {
       rememberName,
       activate: options?.activate !== false,
       navigate: options?.navigate !== false,
+      savedHost: options?.savedHost,
     });
     if (pickerScopePaneId) {
       onSessionsOpenedInPane?.([opened.sessionId], pickerScopePaneId);
@@ -936,19 +942,23 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     setPickerMode(null);
     setPickerScopePaneId(null);
 
-    const activateReusableSession = (reusableSession: Session) => {
+    const activateReusableSession = (reusableSession: Pick<Session, 'id' | 'sessionName' | 'createdAt' | 'customName'>) => {
       const routeDraft = buildDraftFromTmuxSession(
         hosts,
         bridgeSettingsRef.current.servers,
         target,
         reusableSession.sessionName,
       );
-      const routeHost = buildTransientHostFromDraft({
+      const reboundDraft = {
         ...routeDraft,
         lastConnected: Date.now(),
-      });
+      };
+      const routeHost = existingSessionName === reusableSession.sessionName
+        ? { ...reboundDraft, id: host.id, createdAt: host.createdAt }
+        : buildTransientHostFromDraft(reboundDraft);
       const reboundSessionId = createSession(routeHost, {
         activate: false,
+        connect: false,
         sessionId: reusableSession.id,
         createdAt: reusableSession.createdAt,
         customName: reusableSession.customName,
@@ -1011,20 +1021,29 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       );
       if (reusableSession) {
         activateReusableSession(reusableSession);
-        return;
+        return true;
       }
     }
 
     if (existingSessionName) {
-      void (async () => {
-        try {
-          const draft = buildDraftFromTmuxSession(hosts, bridgeSettingsRef.current.servers, target, existingSessionName);
-          handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId);
-        } catch (error) {
-          onError?.(error instanceof Error ? error.message : String(error));
+      try {
+        const existingTab = openTabStateRef.current.tabs.find((tab) => (
+          (tab.terminalBackend || 'tmux') === (target.terminalBackend || 'tmux')
+          && sessionSemanticReuseMatch(tab, { ...target, sessionName: existingSessionName })
+        ));
+        if (existingTab) {
+          activateReusableSession({ ...existingTab, id: existingTab.sessionId });
+          return true;
         }
-      })();
-      return;
+        const draft = buildDraftFromTmuxSession(hosts, bridgeSettingsRef.current.servers, target, existingSessionName);
+        handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId, {
+          savedHost: host,
+        });
+        return true;
+      } catch (error) {
+        onError?.(error instanceof Error ? error.message : String(error));
+        return false;
+      }
     }
 
     if (target.terminalBackend === 'rex') {

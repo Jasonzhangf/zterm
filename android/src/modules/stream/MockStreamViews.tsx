@@ -140,7 +140,7 @@ export function MockStreamCornerPanel({
         </div>
 
         <div>
-          <div className="zshell-section-label">可串流窗口（Mock）</div>
+          <div className="zshell-section-label">{projection.runtimeMode === 'live' ? '可串流窗口' : '演示窗口'}</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {projection.availableTargets.map((target) => (
               <button
@@ -149,6 +149,7 @@ export function MockStreamCornerPanel({
                 className="zshell-btn zshell-btn-block"
                 data-testid={`stream-target-${target.targetWindowId}`}
                 data-active={projection.targetWindowId === target.targetWindowId ? 'true' : 'false'}
+                disabled={projection.operationBusy}
                 onClick={() => {
                   dispatchIntent({
                     type: 'attach-target',
@@ -175,6 +176,7 @@ export function MockStreamCornerPanel({
                 className="zshell-btn"
                 data-testid={`stream-quality-${item.id}`}
                 data-active={projection.qualityPreset === item.id ? 'true' : 'false'}
+                disabled={projection.operationBusy}
                 onClick={() => dispatchIntent({ type: 'set-quality', preset: item.id })}
               >
                 {item.label}
@@ -182,6 +184,18 @@ export function MockStreamCornerPanel({
             ))}
           </div>
         </div>
+        {projection.targetWindowId && projection.connectionReady && (
+          <button
+            type="button"
+            className="zshell-btn"
+            data-testid="stream-stop-btn"
+            disabled={projection.operationBusy}
+            onClick={() => dispatchIntent({ type: 'detach-target' })}
+          >
+            停止串流
+          </button>
+        )}
+        {projection.operationError && <p role="status">{projection.operationError}</p>}
       </>
     );
   }

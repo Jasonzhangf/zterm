@@ -14,7 +14,8 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MacTerminalView, PaneStage, PaneTabs, resolvePaneProfile, resizePaneRatio, supportsRemoteWindowHost } from '@zterm/shared';
+import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep, stepWorkspaceNewTab } from '@zterm/shared/workspace/terminal-tab-wizard';
+import { MacTerminalView, PaneStage, PaneTabs, resolveLayoutProfile, resolvePaneProfile, resizePaneRatio, supportsRemoteWindowHost } from '@zterm/shared';
 import type {
   BridgeSettings,
   Host,
@@ -74,7 +75,7 @@ interface MacPaneWorkbenchProps {
   bridgeSettings: BridgeSettings;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
-  onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => void;
+  onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onOpenFiles?: () => void;
 }
@@ -132,7 +133,7 @@ function MacTerminalPane({
   onOpenFiles?: () => void;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
-  onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => void;
+  onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
@@ -151,7 +152,15 @@ function MacTerminalPane({
   const localTmuxSessionName = resolveLocalTmuxSessionName(activeTab);
   const runtimeKey = resolveTabRuntimeKey(activeTab, hosts);
   const runtimeState = useMacRuntimeState(runtimeRegistry, runtimeKey);
-  const [pendingBindKind, setPendingBindKind] = useState<'tui' | 'remote-stream' | 'web' | null>(null);
+  const [tabStep, setTabStep] = useState<ReturnType<typeof stepWorkspaceNewTab>>(TabStep.Type);
+  const [choosingWeb, setChoosingWeb] = useState(false);
+  const [bindError, setBindError] = useState('');
+  const pendingBindKind = choosingWeb ? 'web' : tabStep === TabStep.Host ? 'tui' : tabStep === TabStep.StreamHost ? 'remote-stream' : null;
+  const returnToTabTypes = () => {
+    setChoosingWeb(false);
+    setBindError('');
+    setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Back));
+  };
 
   const tabDescriptors: PaneTabDescriptor[] = pane.tabs.map((tab) => ({
     id: tab.id,
@@ -1066,7 +1075,7 @@ function MacTerminalPane({
                     data-testid={`mac-empty-pane-select-${pane.id}`}
                     onClick={() => {
                       if (hosts.length > 0 && onBindPaneHost) {
-                        setPendingBindKind('tui');
+                        setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Terminal));
                       } else {
                         onEmptyPaneClick(pane.id);
                       }
@@ -1080,7 +1089,7 @@ function MacTerminalPane({
                     data-testid={`mac-empty-pane-stream-${pane.id}`}
                     onClick={() => {
                       if (hosts.length > 0 && onBindPaneHost) {
-                        setPendingBindKind('remote-stream');
+                        setTabStep((current) => stepWorkspaceNewTab(current, TabAction.Stream));
                       } else {
                         onSelectPaneContent(pane.id, 'remote-stream');
                       }
@@ -1094,7 +1103,7 @@ function MacTerminalPane({
                     data-testid={`mac-empty-pane-web-${pane.id}`}
                     onClick={() => {
                       if (hosts.length > 0 && onBindPaneHost) {
-                        setPendingBindKind('web');
+                        setChoosingWeb(true);
                       } else {
                         onSelectPaneContent(pane.id, 'web');
                       }
@@ -1119,7 +1128,7 @@ function MacTerminalPane({
                     type="button"
                     className="mac-secondary-button"
                     data-testid={`mac-empty-pane-back-${pane.id}`}
-                    onClick={() => setPendingBindKind(null)}
+                    onClick={returnToTabTypes}
                     style={{ minHeight: 26, padding: '0 8px', fontSize: 11 }}
                   >
                     ← 返回
@@ -1144,7 +1153,7 @@ function MacTerminalPane({
                       className="mac-secondary-button"
                       data-testid={`mac-pane-bind-web-local-${pane.id}`}
                       onClick={() => {
-                        setPendingBindKind(null);
+                        returnToTabTypes();
                         onSelectPaneContent(pane.id, 'web');
                       }}
                       style={{
@@ -1169,9 +1178,16 @@ function MacTerminalPane({
                       className="mac-secondary-button"
                       data-testid={`mac-pane-bind-${pendingBindKind === 'tui' ? 'tui' : pendingBindKind === 'web' ? 'web' : 'stream'}-${host.id}`}
                       onClick={() => {
-                        const kind = pendingBindKind;
-                        setPendingBindKind(null);
-                        onBindPaneHost?.(pane.id, host, kind);
+                        try {
+                          if (onBindPaneHost?.(pane.id, host, pendingBindKind) === false) return;
+                          if (pendingBindKind === 'web') returnToTabTypes();
+                          else setTabStep((current) => {
+                            const next = stepWorkspaceNewTab(current, TabAction.HostCommitted);
+                            return next === TabStep.Opened ? TabStep.Type : next;
+                          });
+                        } catch (error) {
+                          setBindError(error instanceof Error ? error.message : String(error));
+                        }
                       }}
                       style={{
                         display: 'flex',
@@ -1193,13 +1209,14 @@ function MacTerminalPane({
                     </button>
                   ))}
                 </div>
+                {bindError && <p role="status">{bindError}</p>}
                 {pendingBindKind === 'tui' ? (
                   <button
                     className="mac-secondary-button"
                     type="button"
                     data-testid={`mac-empty-pane-new-tui-${pane.id}`}
                     onClick={() => {
-                      setPendingBindKind(null);
+                      returnToTabTypes();
                       onEmptyPaneClick(pane.id);
                     }}
                     style={{ fontSize: 12 }}
@@ -1219,6 +1236,7 @@ function MacTerminalPane({
 interface MacPaneTreeNodeProps {
   node: SplitTreeNode<MacWorkbenchTab>;
   activePaneId: string;
+  compact: boolean;
   panes: WorkspacePane<MacWorkbenchTab>[];
   hosts: Host[];
   platform: PanePlatform;
@@ -1236,7 +1254,7 @@ interface MacPaneTreeNodeProps {
   onOpenFiles?: () => void;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
-  onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => void;
+  onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
@@ -1256,6 +1274,7 @@ interface MacPaneTreeNodeProps {
 function MacPaneTreeNode({
   node,
   activePaneId,
+  compact,
   panes,
   hosts,
   platform,
@@ -1369,6 +1388,8 @@ function MacPaneTreeNode({
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
   };
+  const firstHidden = compact && !listSplitTreePaneIds(node.first).includes(activePaneId);
+  const secondHidden = compact && !listSplitTreePaneIds(node.second).includes(activePaneId);
   return (
     <div
       ref={containerRef}
@@ -1386,11 +1407,13 @@ function MacPaneTreeNode({
     >
       <div
         data-testid={`mac-pane-child-${node.first.id}`}
-        style={{ flex: `0 0 ${firstPct}`, display: 'flex', minHeight: 0, minWidth: 0, overflow: 'hidden' }}
+        hidden={firstHidden}
+        style={{ flex: compact ? 1 : `0 0 ${firstPct}`, display: firstHidden ? 'none' : 'flex', minHeight: 0, minWidth: 0, overflow: 'hidden' }}
       >
         <MacPaneTreeNode
           node={node.first}
           activePaneId={activePaneId}
+          compact={compact}
           panes={panes}
           hosts={hosts}
           platform={platform}
@@ -1427,6 +1450,7 @@ function MacPaneTreeNode({
       </div>
       <div
         className="mac-pane-divider"
+        hidden={compact}
         data-testid={`mac-pane-divider-${node.id}`}
         style={{
           flex: '0 0 2px',
@@ -1440,11 +1464,13 @@ function MacPaneTreeNode({
       />
       <div
         data-testid={`mac-pane-child-${node.second.id}`}
-        style={{ flex: `1 1 ${secondPct}`, display: 'flex', minHeight: 0, minWidth: 0, overflow: 'hidden' }}
+        hidden={secondHidden}
+        style={{ flex: compact ? 1 : `1 1 ${secondPct}`, display: secondHidden ? 'none' : 'flex', minHeight: 0, minWidth: 0, overflow: 'hidden' }}
       >
         <MacPaneTreeNode
           node={node.second}
           activePaneId={activePaneId}
+          compact={compact}
           panes={panes}
           hosts={hosts}
           platform={platform}
@@ -1504,7 +1530,14 @@ export function MacPaneWorkbench({
   onBindPaneHost,
   onOpenFiles,
 }: MacPaneWorkbenchProps) {
-  const profile = resolvePaneProfile({ platform, splitVisible });
+  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
+  const compact = splitVisible && resolveLayoutProfile({ width: windowWidth }).columns === 1;
+  const profile = resolvePaneProfile({ platform, splitVisible: splitVisible && !compact });
+  useEffect(() => {
+    const updateWidth = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', updateWidth);
+    return () => window.removeEventListener('resize', updateWidth);
+  }, []);
   const [contextMenu, setContextMenu] = useState<MacPaneContextMenuState | null>(null);
   const [dropPreview, setDropPreview] = useState<{ targetPaneId: string; zone: PaneDropZone } | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
@@ -1568,20 +1601,7 @@ export function MacPaneWorkbench({
   }, [contextMenu, workbench.workspace.panes]);
 
   const handleSelectTab = useCallback((paneId: string, tabId: string) => {
-    setWorkbench((prev) => {
-      const paneIndex = prev.workspace.panes.findIndex((p) => p.id === paneId);
-      if (paneIndex < 0) return prev;
-      return {
-        ...prev,
-        workspace: {
-          ...prev.workspace,
-          panes: prev.workspace.panes.map((p, i) =>
-            i === paneIndex ? { ...p, activeTabId: tabId } : p,
-          ),
-          activePaneId: paneId,
-        },
-      };
-    });
+    setWorkbench((prev) => activateTab(prev, tabId, paneId));
   }, [setWorkbench]);
 
   const handleCloseTab = useCallback((paneId: string, tabId: string) => {
@@ -1838,6 +1858,22 @@ export function MacPaneWorkbench({
 
   return (
     <>
+      {compact && (
+        <nav className="mac-compact-panes" aria-label="Workspace panes">
+          {workbench.workspace.panes.map((pane, index) => (
+            <button
+              key={pane.id}
+              className="mac-secondary-button"
+              type="button"
+              data-testid={`mac-narrow-pane-${pane.id}`}
+              aria-pressed={pane.id === workbench.workspace.activePaneId}
+              onClick={() => handleActivatePane(pane.id)}
+            >
+              P{paneIndexLookup.get(pane.id) ?? index + 1} · {pane.tabs.find((tab) => tab.id === pane.activeTabId)?.title ?? 'New tab'}
+            </button>
+          ))}
+        </nav>
+      )}
       {renderTreeMode ? (
         <div
           data-testid="mac-pane-workbench-tree"
@@ -1846,6 +1882,7 @@ export function MacPaneWorkbench({
           <MacPaneTreeNode
             node={workbench.paneTreeRoot!}
             activePaneId={workbench.workspace.activePaneId}
+            compact={compact}
             panes={workbench.workspace.panes}
             hosts={hosts}
             platform={platform}
@@ -1884,8 +1921,8 @@ export function MacPaneWorkbench({
       {!renderTreeMode ? (
         <PaneStage
           platform={platform}
-          splitVisible={splitVisible}
-          slots={slots}
+          splitVisible={splitVisible && !compact}
+          slots={compact ? slots.filter((slot) => slot.isActive) : slots}
           onActivatePane={handleActivatePane}
           onPaneRatioChange={(event) => {
             setWorkbench((prev) => ({

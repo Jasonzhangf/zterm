@@ -138,19 +138,21 @@ public final class AndroidConnectionStateMachine {
                 if (event.channelId == null || event.channelId.trim().isEmpty()) return false;
                 if (event.sessionName == null || event.sessionName.trim().isEmpty()) return false;
                 List<AndroidConnectionServiceSnapshot.Channel> channels = new ArrayList<>(snapshot.channels);
-                boolean exists = false;
-                for (AndroidConnectionServiceSnapshot.Channel channel : channels) {
-                    if (channel.channelId.equals(event.channelId)) {
-                        exists = true;
-                        break;
-                    }
+                int channelIndex = 0;
+                while (channelIndex < channels.size()
+                    && !channels.get(channelIndex).channelId.equals(event.channelId)) {
+                    channelIndex += 1;
                 }
-                if (!exists) {
-                    channels.add(new AndroidConnectionServiceSnapshot.Channel(
+                AndroidConnectionServiceSnapshot.Channel openedChannel =
+                    new AndroidConnectionServiceSnapshot.Channel(
                         event.channelId,
                         AndroidConnectionServiceSnapshot.Channel.State.OPEN,
                         event.sessionName,
-                        event.stableId));
+                        event.stableId);
+                if (channelIndex == channels.size()) {
+                    channels.add(openedChannel);
+                } else {
+                    channels.set(channelIndex, openedChannel);
                 }
                 snapshot = copyWithState(snapshot.toBuilder()
                     .channels(channels)

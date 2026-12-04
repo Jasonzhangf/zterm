@@ -51,6 +51,7 @@ function createRuntimeFactory() {
       requestRemoteScreenshot: vi.fn(() => true),
       sendRawJson: vi.fn(() => true),
       onFileTransferMessage: vi.fn(() => () => {}),
+      onServerMessage: vi.fn(() => () => {}),
       dispose: vi.fn(),
     };
     runtimes.push(runtime);

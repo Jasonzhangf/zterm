@@ -281,6 +281,7 @@ describe('open-tab persistence truth', () => {
     Object.defineProperty(window, 'localStorage', {
       configurable: true,
       value: {
+        getItem: () => null,
         setItem: () => {
           throw new Error('storage write blocked');
         },
@@ -300,7 +301,7 @@ describe('open-tab persistence truth', () => {
     ], 's1');
 
     expect(result.ok).toBe(false);
-    expect(result.ok === false && result.error).toBeInstanceOf(Error);
+    expect(result.ok === false && result.error).toMatchObject({ message: 'storage write blocked' });
   });
 
   it('deduplicates persisted tabs only by physical sessionId, not by bridge target + tmux session', () => {

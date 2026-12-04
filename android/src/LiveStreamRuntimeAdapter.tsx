@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { getRemoteWindowMediaPlanV2Contract } from '@zterm/shared/connection/protocol';
+import { resolveRemoteWindowNormalizedPoint, resolveRemoteWindowSourceRect, resolveRenderedMediaContentRect } from '@zterm/shared';
 import { useSession } from './contexts/SessionContext';
 import {
   buildRemoteWindowKeyInputEventsFromSequence,
@@ -6,6 +8,7 @@ import {
 } from './lib/remote-window-input-mapping';
 import { buildRemoteWindowVideoProfile } from './lib/remote-window-video-quality';
 import type {
+  RemoteWindowCanvasLayoutV1,
   RemoteWindowStreamTargetManifest,
   RemoteWindowVideoPreference,
 } from './lib/types';
@@ -22,7 +25,10 @@ interface LiveWindowStreamRecord {
   readonly session: ActiveStreamSession;
   readonly target: RemoteWindowStreamTargetManifest;
   readonly mediaStream: MediaStream | null;
+  readonly canvasLayout?: RemoteWindowCanvasLayoutV1;
 }
+
+const STREAM_MEDIA_PLAN = getRemoteWindowMediaPlanV2Contract('single-focus');
 
 function mapPresetToPreference(preset: StreamQualityPreset): RemoteWindowVideoPreference {
   if (preset === 'quality') return 'quality';
@@ -74,20 +80,20 @@ function StreamVideoSurface({
         touchAction: touchMode === 'direct-1x' ? 'none' : 'pan-x pan-y pinch-zoom',
       }}
       onClick={(event) => {
-        if (touchMode !== 'direct-1x') return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        const normalizedX = Math.max(
-          0,
-          Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)),
+        const video = videoRef.current;
+        if (touchMode !== 'direct-1x' || !video?.videoWidth || !video.videoHeight) return;
+        const rect = video.getBoundingClientRect();
+        const contentRect = resolveRenderedMediaContentRect(rect, rect, video.videoWidth, video.videoHeight);
+        if (!contentRect) return;
+        const point = resolveRemoteWindowNormalizedPoint(
+          rect, contentRect, { x: 0, y: 0, width: video.videoWidth, height: video.videoHeight },
+          event.clientX, event.clientY,
         );
-        const normalizedY = Math.max(
-          0,
-          Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)),
-        );
+        if (!point) return;
         onSendTouch(windowId, {
           kind: 'tap',
-          normalizedX,
-          normalizedY,
+          normalizedX: point.normalizedX,
+          normalizedY: point.normalizedY,
         });
       }}
     >
@@ -149,6 +155,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
   targetsRef.current = targets;
   const windowStreamsRef = useRef<Record<string, LiveWindowStreamRecord>>(windowStreams);
   windowStreamsRef.current = windowStreams;
+  const qualityRevisionRef = useRef(0);
 
   const anchorSession = useMemo(
     () =>
@@ -195,17 +202,18 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
   const stopWindowStream = useCallback(async (windowId: string) => {
     const current = windowStreamsRef.current[windowId];
     if (!current) return;
+    const anchor = anchorSessionRef.current;
+    if (!anchor) throw new Error('串流连接已断开，无法确认远端资源已释放。');
+    const { cleanup } = await latestCtxRef.current.stopRemoteWindowStream(anchor.id, current.session.streamId);
+    if (cleanup.status !== 'released' && cleanup.status !== 'absent') {
+      throw new Error(cleanup.errors[0]?.message || '远端未确认释放串流资源。');
+    }
     setWindowStreams((prev) => {
+      if (prev[windowId]?.session.streamId !== current.session.streamId) return prev;
       const next = { ...prev };
       delete next[windowId];
       return next;
     });
-    const anchor = anchorSessionRef.current;
-    if (anchor) {
-      await latestCtxRef.current
-        .stopRemoteWindowStream(anchor.id, current.session.streamId)
-        .catch(() => {});
-    }
   }, []);
 
   const startWindowStream = useCallback(
@@ -256,6 +264,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
               status: 'streaming',
             },
             mediaStream: result.mediaStream ?? null,
+            canvasLayout: result.started.canvasLayout,
           },
         };
       });
@@ -267,20 +276,23 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
     async (windowId: string, preset: StreamQualityPreset) => {
       const anchor = anchorSessionRef.current;
       const current = windowStreamsRef.current[windowId];
-      if (!anchor || !current) return;
+      if (!anchor || !current) throw new Error('当前没有可调节画质的串流。');
       const videoProfile = buildRemoteWindowVideoProfile(mapPresetToPreference(preset));
-      await latestCtxRef.current.updateRemoteWindowStreamQuality(anchor.id, {
+      const result = await latestCtxRef.current.updateRemoteWindowStreamQuality(anchor.id, {
         streamId: current.session.streamId,
         targetId: current.target.streamTargetId,
         streamGroupId: current.session.streamId,
-        mediaPlan: 'single-focus',
-        mediaPlanVersion: 1,
-        revision: 1,
+        mediaPlan: STREAM_MEDIA_PLAN.id,
+        mediaPlanVersion: STREAM_MEDIA_PLAN.version,
+        revision: ++qualityRevisionRef.current,
         videoProfile,
       });
+      if (result.status !== 'applied') {
+        throw new Error(result.error?.message || '远端未确认完整应用画质设置。');
+      }
       setWindowStreams((prev) => {
         const existing = prev[windowId];
-        if (!existing) return prev;
+        if (existing?.session.streamId !== current.session.streamId) return prev;
         return {
           ...prev,
           [windowId]: {
@@ -301,22 +313,24 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
     const anchor = anchorSessionRef.current;
     const current = windowStreamsRef.current[windowId];
     if (!anchor || !current) return;
-    const rect = current.target.videoTarget.windowBoundsTopLeftPx;
-    const x = Math.round(payload.normalizedX * rect.width);
-    const y = Math.round(payload.normalizedY * rect.height);
+    const source = resolveRemoteWindowSourceRect(current.target);
+    const point = {
+      x: source.x + payload.normalizedX * source.width,
+      y: source.y + payload.normalizedY * source.height,
+      normalizedX: payload.normalizedX,
+      normalizedY: payload.normalizedY,
+    };
     latestCtxRef.current.sendRemoteWindowInput(anchor.id, {
       streamId: current.session.streamId,
       targetId: current.target.streamTargetId,
+      layoutGeneration: current.canvasLayout?.layoutGeneration,
       event:
         payload.kind === 'tap'
           ? {
               kind: 'click',
               pointerId: 1,
               button: 'left',
-              x,
-              y,
-              normalizedX: payload.normalizedX,
-              normalizedY: payload.normalizedY,
+              ...point,
             }
           : {
               kind: 'pointer',
@@ -324,10 +338,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
               pointerId: 1,
               button: 'none',
               buttons: 0,
-              x,
-              y,
-              normalizedX: payload.normalizedX,
-              normalizedY: payload.normalizedY,
+              ...point,
             },
     });
   }, []);

@@ -11,8 +11,9 @@
  * - 关闭最后一个 tab 保留 pane (>=1 pane rule)
  */
 
+import { useState } from 'react';
 import { cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
 import {
   createInitialWorkbenchState,
@@ -76,11 +77,48 @@ function makeBridgeSettings(): BridgeSettings {
   } as any;
 }
 
+const originalWidth = window.innerWidth;
+beforeEach(() => {
+  window.innerWidth = 1440;
+});
+
 afterEach(() => {
   cleanup();
+  window.innerWidth = originalWidth;
 });
 
 describe('MacPaneWorkbench split behavior (red baseline)', () => {
+  it('keeps both panes while narrowing to one visible terminal and widening again', () => {
+    const first = openConnectionInWorkbench(createInitialWorkbenchState(), makeTarget('pane-a'));
+    const split = splitActivePaneRight(first);
+    const initial = openConnectionInWorkbench(split, makeTarget('pane-b'));
+    const firstPaneId = first.workspace.activePaneId;
+    const secondPaneId = initial.workspace.activePaneId;
+    const registry = makeRuntimeRegistryStub();
+    function Workbench() {
+      const [state, setState] = useState(initial);
+      return <MacPaneWorkbench workbench={state} setWorkbench={setState} hosts={[]} platform="desktop"
+        splitVisible runtimeRegistry={registry} bridgeSettings={makeBridgeSettings()} />;
+    }
+    const view = render(<Workbench />);
+    expect(view.getAllByTestId('pane-stage-frame')).toHaveLength(2);
+    const frameFor = (id: string) => view.container.querySelector(`[data-testid="pane-stage-frame"][data-pane-id="${id}"]`);
+    const secondFrame = frameFor(secondPaneId);
+
+    window.innerWidth = 900;
+    fireEvent(window, new Event('resize'));
+    expect(frameFor(secondPaneId)).toBe(secondFrame);
+    expect(frameFor(firstPaneId)?.closest('[hidden]')).toBeTruthy();
+    fireEvent.click(view.getByTestId(`mac-narrow-pane-${firstPaneId}`));
+    expect(frameFor(firstPaneId)?.closest('[hidden]')).toBeNull();
+    expect(frameFor(secondPaneId)?.closest('[hidden]')).toBeTruthy();
+
+    window.innerWidth = 1200;
+    fireEvent(window, new Event('resize'));
+    expect(view.getAllByTestId('pane-stage-frame')).toHaveLength(2);
+    expect(frameFor(secondPaneId)).toBe(secondFrame);
+    expect(frameFor(secondPaneId)?.closest('[hidden]')).toBeNull();
+  });
   it('renders 2 pane frames after splitActivePaneRight', () => {
     let workbench: MacWorkbenchState = createInitialWorkbenchState();
     workbench = openConnectionInWorkbench(workbench, makeTarget('a'));
