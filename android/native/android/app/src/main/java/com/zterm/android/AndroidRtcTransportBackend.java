@@ -25,10 +25,13 @@ import java.util.ArrayList;
 import java.util.Map;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,6 +59,12 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
     static final long RTC_DIRECT_OPEN_STABILITY_MS = 0L;
     private static final Object FACTORY_LOCK = new Object();
     private static PeerConnectionFactory sharedPeerConnectionFactory;
+    private static final ExecutorService TEARDOWN_EXECUTOR = Executors.newSingleThreadExecutor(runnable -> {
+        Thread thread = new Thread(runnable, "zterm-rtc-teardown");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private final AtomicBoolean disposeGate = new AtomicBoolean(false);
 
     public static void prewarmSignalingOrigin(OkHttpClient httpClient, String signalUrl) {
         if (httpClient == null || signalUrl == null || signalUrl.trim().isEmpty()) {
@@ -203,6 +212,7 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
     public void open() {
         if (signalUrl == null || signalUrl.trim().isEmpty()) {
             listener.onRtcError("rtc signal url missing");
+            closeQuietly("rtc signal url missing");
             return;
         }
         try {
@@ -276,8 +286,14 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
         if (channel == null) {
             return false;
         }
-        boolean sent = channel.send(new DataChannel.Buffer(
-            ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)), false));
+        boolean sent;
+        try {
+            sent = channel.send(new DataChannel.Buffer(
+                ByteBuffer.wrap(text.getBytes(StandardCharsets.UTF_8)), false));
+        } catch (RuntimeException error) {
+            Log.w(TAG, "rtc sendText failed on disposed/closed channel", error);
+            return false;
+        }
         if (sent) {
             publishBufferedAmount();
         }
@@ -301,7 +317,11 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
         long total = controlBufferedAmount();
         DataChannel bulk = bulkDataChannel;
         if (bulk != null && bulkDataChannelState == DataChannel.State.OPEN) {
-            total += Math.max(0L, bulk.bufferedAmount());
+            try {
+                total += Math.max(0L, bulk.bufferedAmount());
+            } catch (RuntimeException ignored) {
+                // channel disposed concurrently
+            }
         }
         return total;
     }
@@ -313,8 +333,13 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
             return 0L;
         }
         if (LANE_BULK.equals(lane)) {
-            if (bulkDataChannel != null && bulkDataChannelState == DataChannel.State.OPEN) {
-                return Math.max(0L, bulkDataChannel.bufferedAmount());
+            DataChannel bulk = bulkDataChannel;
+            if (bulk != null && bulkDataChannelState == DataChannel.State.OPEN) {
+                try {
+                    return Math.max(0L, bulk.bufferedAmount());
+                } catch (RuntimeException ignored) {
+                    return 0L;
+                }
             }
         }
         return controlBufferedAmount();
@@ -323,7 +348,11 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
     private long controlBufferedAmount() {
         DataChannel control = dataChannel;
         if (dataChannelState == DataChannel.State.OPEN && control != null) {
-            return Math.max(0L, control.bufferedAmount());
+            try {
+                return Math.max(0L, control.bufferedAmount());
+            } catch (RuntimeException ignored) {
+                return 0L;
+            }
         }
         return Math.max(0L, bufferedBytes);
     }
@@ -334,51 +363,81 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
     }
 
     public void closeQuietly(String reason) {
-        if (disposed) {
+        if (!disposeGate.compareAndSet(false, true)) {
             return;
         }
         disposed = true;
         openPublished = false;
         cancelStabilityFuture();
         cancelDisconnectedFuture();
-        stabilityScheduler.shutdownNow();
-        DataChannel channel = dataChannel;
-        DataChannel bulk = bulkDataChannel;
-        PeerConnection peer = peerConnection;
-        WebSocket signal = signalSocket;
+        try {
+            stabilityScheduler.shutdownNow();
+        } catch (RuntimeException ignored) {
+        }
+        final DataChannel channel = dataChannel;
+        final DataChannel bulk = bulkDataChannel;
+        final PeerConnection peer = peerConnection;
+        final WebSocket signal = signalSocket;
         dataChannel = null;
         bulkDataChannel = null;
         peerConnection = null;
         signalSocket = null;
-        if (channel != null) {
-            channel.unregisterObserver();
-            try {
-                channel.close();
-            } catch (RuntimeException ignored) {
-                // best-effort teardown
-            }
-            channel.dispose();
-        }
-        if (bulk != null) {
-            bulk.unregisterObserver();
-            try {
-                bulk.close();
-            } catch (RuntimeException ignored) {
-                // best-effort teardown
-            }
-            bulk.dispose();
-        }
         bufferedBytes = 0L;
-        if (peer != null) {
-            peer.close();
-            peer.dispose();
-        }
-        if (signal != null) {
-            signal.close(1000, reason);
-        }
         peerConnectionFactory = null;
         synchronized (signalLock) {
             pendingLocalIceCandidates.clear();
+        }
+        if (signal != null) {
+            try {
+                signal.close(1000, reason);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        // Native libjingle PeerConnection.dispose() / DataChannel.dispose() MUST NOT
+        // run synchronously on WebRTC's own signaling thread (e.g. from onIceConnectionChange
+        // or DataChannel.Observer.onStateChange), otherwise libjingle aborts with SIGABRT.
+        // Always offload native teardown to a dedicated background thread.
+        if (channel != null || bulk != null || peer != null) {
+            TEARDOWN_EXECUTOR.execute(() -> {
+                if (channel != null) {
+                    try {
+                        channel.unregisterObserver();
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        channel.close();
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        channel.dispose();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (bulk != null) {
+                    try {
+                        bulk.unregisterObserver();
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        bulk.close();
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        bulk.dispose();
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (peer != null) {
+                    try {
+                        peer.close();
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        peer.dispose();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            });
         }
     }
 
@@ -581,8 +640,17 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
                 if (!isRelay()) {
                     sdp = stripDirectSdp(sdp);
                 }
-                peerConnection.setRemoteDescription(answerObserver,
-                    new SessionDescription(SessionDescription.Type.ANSWER, sdp));
+                PeerConnection peer = peerConnection;
+                if (peer == null || disposed) {
+                    return;
+                }
+                try {
+                    peer.setRemoteDescription(answerObserver,
+                        new SessionDescription(SessionDescription.Type.ANSWER, sdp));
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "rtc setRemoteDescription failed on disposed peer", error);
+                    return;
+                }
                 flushPendingIceCandidates();
                 return;
             }
@@ -594,16 +662,24 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
                 if (!isRelay() && !shouldAcceptIceCandidate(candidate.sdp)) {
                     return;
                 }
-                if (peerConnection == null || peerConnection.getRemoteDescription() == null) {
-                    if (pendingRemoteIceCandidates.size() >= MAX_PENDING_REMOTE_ICE_CANDIDATES) {
-                        listener.onRtcError("rtc remote ICE candidate queue full before answer");
-                        closeQuietly("rtc remote ICE candidate queue full");
-                        return;
-                    }
-                    pendingRemoteIceCandidates.add(candidate);
+                PeerConnection peer = peerConnection;
+                if (peer == null || disposed) {
                     return;
                 }
-                peerConnection.addIceCandidate(candidate);
+                try {
+                    if (peer.getRemoteDescription() == null) {
+                        if (pendingRemoteIceCandidates.size() >= MAX_PENDING_REMOTE_ICE_CANDIDATES) {
+                            listener.onRtcError("rtc remote ICE candidate queue full before answer");
+                            closeQuietly("rtc remote ICE candidate queue full");
+                            return;
+                        }
+                        pendingRemoteIceCandidates.add(candidate);
+                        return;
+                    }
+                    peer.addIceCandidate(candidate);
+                } catch (RuntimeException error) {
+                    Log.w(TAG, "rtc addIceCandidate failed on disposed peer", error);
+                }
             }
         } catch (JSONException error) {
             listener.onRtcError("rtc signaling parse error: " + error.getMessage());
@@ -611,13 +687,21 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
     }
 
     private void flushPendingIceCandidates() {
-        if (peerConnection == null || peerConnection.getRemoteDescription() == null) {
+        PeerConnection peer = peerConnection;
+        if (peer == null || disposed) {
             return;
         }
-        for (IceCandidate candidate : pendingRemoteIceCandidates) {
-            peerConnection.addIceCandidate(candidate);
+        try {
+            if (peer.getRemoteDescription() == null) {
+                return;
+            }
+            for (IceCandidate candidate : pendingRemoteIceCandidates) {
+                peer.addIceCandidate(candidate);
+            }
+            pendingRemoteIceCandidates.clear();
+        } catch (RuntimeException error) {
+            Log.w(TAG, "rtc flushPendingIceCandidates failed on disposed peer", error);
         }
-        pendingRemoteIceCandidates.clear();
     }
 
     private List<PeerConnection.IceServer> parseIceServers() {
@@ -689,10 +773,15 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
     private final SdpObserver sdpObserver = new SdpObserver() {
         @Override
         public void onCreateSuccess(SessionDescription sessionDescription) {
-            if (disposed || peerConnection == null) {
+            PeerConnection peer = peerConnection;
+            if (disposed || peer == null) {
                 return;
             }
-            peerConnection.setLocalDescription(setLocalObserver, sessionDescription);
+            try {
+                peer.setLocalDescription(setLocalObserver, sessionDescription);
+            } catch (RuntimeException error) {
+                Log.w(TAG, "rtc setLocalDescription failed on disposed peer", error);
+            }
         }
 
         @Override
@@ -947,13 +1036,19 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
 
     private void scheduleDisconnectedGrace() {
         cancelDisconnectedFuture();
-        disconnectedFuture = stabilityScheduler.schedule(() -> {
-            if (disposed || iceConnectionState != PeerConnection.IceConnectionState.DISCONNECTED) {
-                return;
-            }
-            listener.onRtcClosed(1006, "rtc ice connection disconnected");
-            closeQuietly("rtc ice connection disconnected");
-        }, disconnectedGraceMs, TimeUnit.MILLISECONDS);
+        if (disposed) {
+            return;
+        }
+        try {
+            disconnectedFuture = stabilityScheduler.schedule(() -> {
+                if (disposed || iceConnectionState != PeerConnection.IceConnectionState.DISCONNECTED) {
+                    return;
+                }
+                listener.onRtcClosed(1006, "rtc ice connection disconnected");
+                closeQuietly("rtc ice connection disconnected");
+            }, disconnectedGraceMs, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ignored) {
+        }
     }
 
     private void handleDataChannelState(DataChannel.State state) {
@@ -1002,12 +1097,18 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
 
     private void scheduleDirectOpenPublish() {
         cancelStabilityFuture();
-        stabilityFuture = stabilityScheduler.schedule(() -> {
-            if (disposed || openPublished || dataChannelState != DataChannel.State.OPEN) {
-                return;
-            }
-            publishOpen();
-        }, directOpenStabilityMs, TimeUnit.MILLISECONDS);
+        if (disposed) {
+            return;
+        }
+        try {
+            stabilityFuture = stabilityScheduler.schedule(() -> {
+                if (disposed || openPublished || dataChannelState != DataChannel.State.OPEN) {
+                    return;
+                }
+                publishOpen();
+            }, directOpenStabilityMs, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException ignored) {
+        }
     }
 
     private void publishOpen() {
@@ -1018,6 +1119,15 @@ public final class AndroidRtcTransportBackend extends WebSocketListener {
         maybePublishSelectedIcePair();
         listener.onRtcOpen();
         publishBufferedAmount();
+        WebSocket signal = signalSocket;
+        signalSocket = null;
+        signalSocketOpen = false;
+        if (signal != null) {
+            try {
+                signal.close(1000, "rtc-open");
+            } catch (Exception ignored) {
+            }
+        }
     }
 
     private void maybePublishSelectedIcePair() {

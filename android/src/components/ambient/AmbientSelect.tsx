@@ -15,6 +15,7 @@ function resolveVariantStyle(variant: AmbientSelectVariant): CSSProperties {
         minHeight: '44px',
         borderRadius: '12px',
         border: '1px solid var(--zterm-skeu-edge-dark)',
+        colorScheme: 'dark',
         backgroundColor: 'var(--zterm-skeu-well)',
         color: 'var(--zterm-skeu-text)',
         boxShadow: 'var(--zterm-skeu-inset-shadow)',

@@ -54,13 +54,18 @@ export function useHostStorage() {
   const hostsRef = useRef<Host[]>(DEFAULT_HOSTS);
 
   useEffect(() => {
-    const normalized = loadHosts();
-    hostsRef.current = normalized;
-    setHosts(normalized);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify(normalized));
+    try {
+      const normalized = loadHosts();
+      hostsRef.current = normalized;
+      setHosts(normalized);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify(normalized));
+      }
+    } catch (error) {
+      console.error('[useHostStorage] Failed to initialize hosts:', error);
+    } finally {
+      setIsLoaded(true);
     }
-    setIsLoaded(true);
   }, []);
 
   const saveHosts = useCallback((updater: Host[] | ((current: Host[]) => Host[])) => {

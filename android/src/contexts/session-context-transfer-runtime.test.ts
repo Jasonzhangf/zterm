@@ -385,4 +385,38 @@ describe('session-context-transfer-runtime', () => {
     expect(binaryFrames.every((frame) => frame.byteLength <= 16 * 1024)).toBe(true);
     expect(binaryFrames.reduce((total, frame) => total + frame.byteLength, 0)).toBe(50000);
   });
+
+  it('forwards clipboardOnly flag in file-upload-start pasteImage metadata', async () => {
+    const ws = { readyState: WebSocket.OPEN, bufferedAmount: 0 } as any;
+    const sentPayloads: string[] = [];
+    const uploadAcks = createUploadAckRuntime();
+    finishUploadSoon(uploadAcks, 1);
+    const imagePasteWaiterRuntime = createImagePasteWaiterRuntime();
+
+    const pending = sendImagePasteRuntime({
+      sessionId: 'session-1',
+      file: makeFile('clipboard.txt', 16, 'text/plain'),
+      clipboardOnly: true,
+      imagePasteWaiterRuntime,
+      imagePasteResultTimeoutMs: 1000,
+      ensureSessionReadyForPaste: vi.fn(async () => ws),
+      subscribeFileTransferMessages: uploadAcks.subscribe,
+      sendSocketPayload: (_sid, _ws, data) => {
+        if (typeof data === 'string') {
+          sentPayloads.push(data);
+          const parsed = JSON.parse(data);
+          if (parsed.type === 'paste-image-from-upload') {
+            queueMicrotask(() => imagePasteWaiterRuntime.resolve('session-1'));
+          }
+        }
+      },
+    });
+    await pending;
+
+    const startMsg = sentPayloads
+      .map((raw) => JSON.parse(raw))
+      .find((msg) => msg.type === 'file-upload-start');
+    expect(startMsg?.payload?.pasteImage?.clipboardOnly).toBe(true);
+    expect(startMsg?.payload?.pasteImage?.mimeType).toBe('text/plain');
+  });
 });

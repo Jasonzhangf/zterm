@@ -4,7 +4,7 @@
  */
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { resolveRelayDaemonCanonicalHostId } from './relay-account-directory';
-import { sessionSemanticOwnersMatch } from './session-semantic-identity';
+import { sessionSemanticOwnersMatch, sessionSemanticReuseMatch } from './session-semantic-identity';
 import type { Session, SessionGroupHistory, TraversalRelayDeviceSnapshot } from './types';
 import type { BridgeTarget } from './session-picker';
 
@@ -44,6 +44,12 @@ export function sessionMatchesOpenTarget(
     return false;
   }
   if (sessionName && session.sessionName.trim() !== sessionName) {
+    return false;
+  }
+  if (matchBackend && !sessionSemanticReuseMatch(session, {
+    ...target,
+    sessionName: sessionName.trim() || session.sessionName.trim(),
+  })) {
     return false;
   }
   const targetDaemonKey = normalizeDaemonKey(target);
@@ -87,9 +93,14 @@ export function resolveReusableOpenSessionForTarget(
   })[0] || null;
 }
 
+export {
+  formatSessionDisplayTitle,
+  resolveSessionDisplayBackend,
+} from '@zterm/shared/protocol';
+
 export function resolveSessionGroupForTarget(
   sessionGroups: SessionGroupHistory[],
-  target: Pick<BridgeTarget, 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'relayHostId' | 'authToken'> & { terminalBackend?: 'tmux' | 'herdr' },
+  target: Pick<BridgeTarget, 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'relayHostId' | 'authToken' | 'terminalBackend'>,
   relayDevices: TraversalRelayDeviceSnapshot[] = [],
 ) {
   const canonicalTargetDaemonHostId = resolveRelayDaemonCanonicalHostId({

@@ -8,6 +8,7 @@ import {
   resolveSessionGroupForTarget,
   sessionMatchesOpenTarget,
 } from './session-open-helpers';
+import { buildSessionSemanticReuseKey } from './session-semantic-identity';
 
 function session(id: string, overrides: Record<string, unknown> = {}): any {
   return { id, bridgeHost: 'h', bridgePort: 3333, sessionName: 'sh', state: 'connected', createdAt: 1, ...overrides };
@@ -39,5 +40,38 @@ describe('session-open-helpers', () => {
     ];
     const matched = resolveSessionGroupForTarget(groups, { bridgeHost: 'h', bridgePort: 3333, terminalBackend: 'herdr' } as never);
     expect(matched?.id).toBe('g2');
+  });
+
+  it('isolates Rex same-name sessions by their exact opaque identity', () => {
+    const sessions = [session('old', {
+      daemonHostId: 'd1',
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane-old',
+    })];
+    const nextTarget = {
+      daemonHostId: 'd1',
+      bridgeHost: 'h',
+      bridgePort: 3333,
+      terminalBackend: 'rex' as const,
+      expectedSessionIdentity: 'rex:pane-new',
+    };
+
+    expect(sessionMatchesOpenTarget(sessions[0]!, nextTarget, 'sh')).toBe(false);
+    expect(resolveReusableOpenSessionForTarget(sessions, nextTarget, 'sh', [])).toBeNull();
+    expect(buildSessionSemanticReuseKey({
+      daemonHostId: 'd1',
+      bridgeHost: 'h',
+      bridgePort: 3333,
+      sessionName: 'sh',
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane-old',
+    })).not.toBe(buildSessionSemanticReuseKey({
+      daemonHostId: 'd1',
+      bridgeHost: 'h',
+      bridgePort: 3333,
+      sessionName: 'sh',
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane-new',
+    }));
   });
 });

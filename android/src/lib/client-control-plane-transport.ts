@@ -32,6 +32,8 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
 
   private unsubscribe: (() => void) | null;
 
+  private bulkChannelRequested = false;
+
   private confirmationTimer: ReturnType<typeof setTimeout> | null = null;
 
   public constructor(private readonly options: ClientControlPlaneTransportOptions) {
@@ -78,6 +80,9 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
       return;
     }
     this.inner = inner;
+    if (this.bulkChannelRequested) {
+      inner.enableBulkChannel?.();
+    }
     this.unsubscribe?.();
     this.unsubscribe = null;
     inner.onopen = (event) => this.onopen?.(event);
@@ -137,6 +142,15 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
 
   public confirmTransportReady() {
     this.inner?.confirmTransportReady?.();
+  }
+
+  public enableBulkChannel(): boolean {
+    this.bulkChannelRequested = true;
+    return this.inner?.enableBulkChannel?.() ?? false;
+  }
+
+  public bufferedAmountForLane(lane: 'control' | 'bulk') {
+    return this.inner?.bufferedAmountForLane?.(lane) ?? this.bufferedAmount;
   }
 
   public reportFailure(reason: string, options?: { authFailure?: boolean }) {

@@ -319,7 +319,7 @@ describe('App first paint regression', () => {
     ]));
     localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, 'session-1');
     localStorage.setItem(STORAGE_KEYS.SAVED_TAB_LISTS, JSON.stringify([{ id: 'saved-list-1', tabs: [] }]));
-    localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'terminal', sessionId: 'session-1' }));
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'connections' }));
 
     render(<App />);
 

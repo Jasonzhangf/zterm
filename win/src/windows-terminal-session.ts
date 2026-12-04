@@ -50,6 +50,10 @@ export interface WindowsSessionControl {
 }
 
 const CACHE_LINES = 3000;
+const WIN_HEARTBEAT_INTERVAL_MS = 10_000;
+const WIN_RECONNECT_BACKOFF_BASE_MS = 1_000;
+const WIN_RECONNECT_BACKOFF_MAX_MS = 15_000;
+const WIN_MAX_RECONNECT_ATTEMPTS = 5;
 
 function emptyBuffer() {
   return createSessionBufferState({ lines: [], cols: 80, rows: 24, cacheLines: CACHE_LINES });
@@ -138,14 +142,31 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
   const listeners = new Set<() => void>();
   let socket: WebSocket | null = null;
   let generation = 0;
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let reconnectAttempts = 0;
+  let lastTarget: WindowsTerminalTarget | null = null;
   let snapshot: WindowsTerminalSnapshot = { status: 'idle', error: '', sessionId: '', buffer: emptyBuffer() };
   const emit = () => listeners.forEach((listener) => listener());
   const update = (next: Partial<WindowsTerminalSnapshot>) => {
     snapshot = { ...snapshot, ...next };
     emit();
   };
+  const clearTimers = () => {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+  };
   const disconnect = () => {
+    lastTarget = null;
+    reconnectAttempts = 0;
     generation += 1;
+    clearTimers();
     const current = socket;
     socket = null;
     if (current && current.readyState < WebSocket.CLOSING) current.close(1000, 'windows shell disconnect');
@@ -157,14 +178,13 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
     update({ buffer: applyBufferSyncToSessionBuffer(snapshot.buffer, message.payload, CACHE_LINES), lastRequestKey: undefined });
   };
 
-  return {
-    getSnapshot: () => snapshot,
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    connect: (target) => {
+  const connectInternal = (target: WindowsTerminalTarget, isReconnect: boolean) => {
+      lastTarget = target;
+      if (!isReconnect) {
+        reconnectAttempts = 0;
+      }
       const currentGeneration = ++generation;
+      clearTimers();
       const previous = socket;
       socket = null;
       if (previous && previous.readyState < WebSocket.CLOSING) previous.close(1000, 'windows shell disconnect');
@@ -182,8 +202,15 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
       }, {
         onConnected: ({ sessionId }) => {
           if (generation !== currentGeneration) return;
+          reconnectAttempts = 0;
           update({ status: 'connected', error: '', sessionId });
           connectionSocket.send(JSON.stringify({ type: 'buffer-head-request' }));
+          heartbeatTimer = setInterval(() => {
+            if (generation !== currentGeneration || connectionSocket.readyState !== WebSocket.OPEN) {
+              return;
+            }
+            connectionSocket.send(JSON.stringify({ type: 'ping' }));
+          }, WIN_HEARTBEAT_INTERVAL_MS);
         },
         onMessage: (message) => {
           if (generation === currentGeneration) handleMessage(message);
@@ -192,10 +219,39 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
           if (generation === currentGeneration) update({ status: 'error', error: message });
         },
         onClosed: (reason) => {
-          if (generation === currentGeneration && snapshot.status !== 'idle') update({ status: 'error', error: reason });
+          if (generation !== currentGeneration) return;
+          clearTimers();
+          if (snapshot.status !== 'idle') {
+            update({ status: 'error', error: reason });
+          }
+          const lower = (reason || '').toLowerCase();
+          const isAuthClose = lower.includes('unauthorized') || lower.includes('4001');
+          if (!isAuthClose && lastTarget && reconnectAttempts < WIN_MAX_RECONNECT_ATTEMPTS) {
+            const delay = Math.min(
+              WIN_RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
+              WIN_RECONNECT_BACKOFF_MAX_MS,
+            );
+            reconnectAttempts += 1;
+            const retryTarget = lastTarget;
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              if (generation !== currentGeneration || !lastTarget) return;
+              connectInternal(retryTarget, true);
+            }, delay);
+          }
         },
       });
       socket = connectionSocket;
+  };
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    connect: (target) => {
+      connectInternal(target, false);
     },
     disconnect,
     sendInput: (data) => {

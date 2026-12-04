@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { WasmBridge } from '@jsonstudio/wtermmod-core';
 import { resolveRexExecutable } from './terminal-backend-selection';
 import { normalizeCapturedLineBlock, trimCanonicalBufferWindow } from './canonical-buffer';
@@ -65,6 +65,7 @@ interface RexMetadata {
   cols: number;
   rows: number;
   cwd: string;
+  cwdCheckedAt?: number;
 }
 
 interface RexFormatResult {
@@ -146,15 +147,17 @@ function isTerminalBlock(block: RexBlockRow) {
 }
 
 export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}): TerminalSourceAdapter {
-  const runner = options.runner || createDefaultRunner(
-    options.executable ?? resolveRexExecutable(),
-  );
+  const executable = options.executable ?? resolveRexExecutable();
+  const runner = options.runner || createDefaultRunner(executable);
   const maxMirrorLines = Math.max(1, Math.floor(options.maxMirrorLines || 1000));
   const defaultCols = Math.max(1, Math.floor(options.defaultCols || 80));
   const defaultRows = Math.max(1, Math.floor(options.defaultRows || 24));
   const revisions = new Map<string, number>();
   const metadata = new Map<string, RexMetadata>();
   const bindings = new Map<string, RexTerminalSessionTarget>();
+  let cachedTargets: { targets: RexTarget[]; at: number } | null = null;
+  const sessionViewCache = new Map<string, { view: RexSessionView; at: number }>();
+  let cwdWarmPromise: Promise<void> | null = null;
 
   function api<T>(method: string, args: Record<string, unknown> = {}): T {
     return parseJson<T>(runner.run([
@@ -164,6 +167,41 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
       method,
       JSON.stringify(args),
     ]), method);
+  }
+
+  function apiAsync<T>(method: string, args: Record<string, unknown> = {}): Promise<T> {
+    if (options.runner) {
+      return Promise.resolve(api<T>(method, args));
+    }
+    return new Promise<T>((resolvePromise, rejectPromise) => {
+      execFile(
+        executable,
+        [
+          '--autostart=false',
+          'api',
+          'call',
+          method,
+          JSON.stringify(args),
+        ],
+        {
+          encoding: 'utf8',
+          maxBuffer: 16 * 1024 * 1024,
+          timeout: 15_000,
+        },
+        (error, stdout, stderr) => {
+          if (error) {
+            const detail = stderr?.trim() || error.message;
+            rejectPromise(new Error(`Rex ${method} failed: ${detail}`));
+            return;
+          }
+          try {
+            resolvePromise(parseJson<T>(stdout, method));
+          } catch (parseError) {
+            rejectPromise(parseError);
+          }
+        },
+      );
+    });
   }
 
   function readWhoami() {
@@ -195,13 +233,36 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
     });
   }
 
-  function discoverTargets() {
+  function blockCallAsync<T>(
+    target: Pick<RexTerminalSessionTarget, 'sessionId' | 'blockId'>,
+    method: string,
+    args: Record<string, unknown> = {},
+  ): Promise<T> {
+    return apiAsync<T>('block.method', {
+      session_id: target.sessionId,
+      block_id: target.blockId,
+      method,
+      args,
+    });
+  }
+
+  function discoverTargets(options?: { force?: boolean }) {
+    const now = Date.now();
+    if (!options?.force && cachedTargets && now - cachedTargets.at < 5_000) {
+      return cachedTargets.targets;
+    }
     const { instanceId } = readWhoami();
     const listedSessions = api<{ sessions?: RexSessionRow[] | null }>('session.list').sessions || [];
     const targets: RexTarget[] = [];
     for (const session of listedSessions) {
       if (!session.session_id) continue;
-      const view = api<RexSessionView>('session.view', { session_id: session.session_id });
+      const cachedView = sessionViewCache.get(session.session_id);
+      const view = cachedView && now - cachedView.at < 30_000
+        ? cachedView.view
+        : api<RexSessionView>('session.view', { session_id: session.session_id });
+      if (!cachedView || now - cachedView.at >= 30_000) {
+        sessionViewCache.set(session.session_id, { view, at: now });
+      }
       const placed = new Map<string, { windowId: string; windowLabel: string }>();
       for (const window of view.windows || []) {
         if (!window.window_id) continue;
@@ -248,36 +309,45 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
         });
       }
     }
+    cachedTargets = { targets, at: Date.now() };
     return targets;
   }
 
-  function resolve(sessionName: string) {
+  function resolve(sessionName: string, options?: { force?: boolean }) {
     const normalized = sessionName.trim();
     const bound = bindings.get(normalized);
     if (bound) {
-      const current = discoverTargets().find((candidate) => candidate.stableId === bound.stableId);
+      let current = discoverTargets(options).find((candidate) => candidate.stableId === bound.stableId);
+      if (!current && !options?.force) {
+        current = discoverTargets({ force: true }).find((candidate) => candidate.stableId === bound.stableId);
+      }
       if (current) return current;
       throw new Error(`Rex block identity is no longer present: ${normalized}`);
     }
-    const target = discoverTargets().find((candidate) => candidate.sessionName === normalized);
+    let target = discoverTargets(options).find((candidate) => candidate.sessionName === normalized);
+    if (!target && !options?.force) {
+      target = discoverTargets({ force: true }).find((candidate) => candidate.sessionName === normalized);
+    }
     if (!target) throw new Error(`Rex block not found: ${normalized}`);
     return target;
   }
 
   async function readSnapshot(sessionName: string): Promise<TerminalSourceMirrorSnapshot> {
     const target = resolve(sessionName);
-    const size = blockCall<{ columns?: unknown; rows?: unknown }>(target, 'size');
+    const [size, formatted] = await Promise.all([
+      blockCallAsync<{ columns?: unknown; rows?: unknown }>(target, 'size'),
+      blockCallAsync<RexFormatResult>(target, 'format', {
+        format: 'vt',
+        trim: false,
+        unwrap: false,
+        extra_cursor: true,
+        extra_keyboard: true,
+        extra_modes: true,
+        max_bytes: 960 * 1024,
+      }),
+    ]);
     const cols = positiveSize(size.columns, 'size.columns');
     const rows = positiveSize(size.rows, 'size.rows');
-    const formatted = blockCall<RexFormatResult>(target, 'format', {
-      format: 'vt',
-      trim: false,
-      unwrap: false,
-      extra_cursor: true,
-      extra_keyboard: true,
-      extra_modes: true,
-      max_bytes: 960 * 1024,
-    });
     let formattedContent = typeof formatted.content === 'string' ? formatted.content : '';
     if (formatted.id !== undefined) {
       const blobId = nonNegativeInteger(formatted.id, 'format.id');
@@ -286,7 +356,7 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
         : nonNegativeInteger(formatted.total, 'format.total');
       let offset = Buffer.byteLength(formattedContent, 'utf8');
       for (;;) {
-        const chunk = blockCall<RexBlobReadResult>(target, 'blob_read', {
+        const chunk = await blockCallAsync<RexBlobReadResult>(target, 'blob_read', {
           id: blobId,
           offset,
           max_bytes: 960 * 1024,
@@ -357,8 +427,74 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
     };
   }
 
+  function warmBlockCwdsAsync(targets: RexTarget[]): Promise<void> {
+    if (options.runner) return Promise.resolve();
+    if (cwdWarmPromise) return cwdWarmPromise;
+    const now = Date.now();
+    const stale = targets.filter((target) => {
+      const cached = metadata.get(target.blockId);
+      return !cached || !cached.cwd || now - (cached.cwdCheckedAt || 0) > 60_000;
+    });
+    if (stale.length === 0) return Promise.resolve();
+    const concurrency = 8;
+    let cursor = 0;
+    const runNext = (): Promise<void> => {
+      const target = stale[cursor++];
+      if (!target) return Promise.resolve();
+      return new Promise<void>((resolveDone) => {
+        execFile(
+          executable,
+          [
+            '--autostart=false',
+            'api',
+            'call',
+            'block.method',
+            JSON.stringify({
+              session_id: target.sessionId,
+              block_id: target.blockId,
+              method: 'pwd',
+              args: {},
+            }),
+          ],
+          { encoding: 'utf8', timeout: 5_000, maxBuffer: 1024 * 1024 },
+          (error, stdout) => {
+            const prev = metadata.get(target.blockId);
+            let cwd = prev?.cwd || '';
+            if (!error && stdout) {
+              try {
+                const parsed = JSON.parse(stdout) as { pwd?: unknown };
+                if (typeof parsed.pwd === 'string' && parsed.pwd.trim()) {
+                  cwd = parsed.pwd.trim();
+                }
+              } catch {
+                // Ignore malformed pwd response.
+              }
+            }
+            metadata.set(target.blockId, {
+              cols: prev?.cols || defaultCols,
+              rows: prev?.rows || defaultRows,
+              cwd,
+              cwdCheckedAt: Date.now(),
+            });
+            resolveDone();
+          },
+        );
+      }).then(runNext);
+    };
+    cwdWarmPromise = Promise.all(
+      Array.from({ length: Math.min(concurrency, stale.length) }, () => runNext()),
+    ).then(() => undefined).finally(() => {
+      cwdWarmPromise = null;
+    });
+    return cwdWarmPromise;
+  }
+
+  async function warmMetadata(): Promise<void> {
+    await warmBlockCwdsAsync(discoverTargets());
+  }
+
   function listSessions(): TerminalSourceSession[] {
-    return discoverTargets().map((target) => {
+    return discoverTargets({ force: true }).map((target) => {
       const cached = metadata.get(target.blockId);
       return {
         sessionName: target.sessionName,
@@ -380,7 +516,8 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
     if (input?.command?.length) args.push('--', ...input.command);
     const created = parseJson<{ session_id?: unknown }>(runner.run(args), 'session new');
     const sessionId = nonEmptyString(created.session_id, 'session_id');
-    const target = discoverTargets().find((candidate) => candidate.sessionId === sessionId);
+    cachedTargets = null;
+    const target = discoverTargets({ force: true }).find((candidate) => candidate.sessionId === sessionId);
     if (!target) throw new Error(`Rex created session ${sessionId} has no terminal block`);
     const session = listSessions().find((candidate) => candidate.sessionName === target.sessionName);
     if (!session) throw new Error(`Rex created session ${sessionId} is not listed`);
@@ -420,6 +557,7 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
     bindings.delete(sessionName);
     metadata.delete(target.blockId);
     revisions.delete(sessionName);
+    cachedTargets = null;
   }
 
   function readCurrentPath(sessionName: string) {
@@ -435,8 +573,67 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
     return cwd;
   }
 
+  function verifyLiveBlock(
+    expectedInstanceId: string,
+    sessionId: string,
+    blockId: string,
+    fallbackSessionName?: string,
+  ): RexTarget | null {
+    const { instanceId } = readWhoami();
+    if (instanceId !== expectedInstanceId) {
+      return null;
+    }
+    const listedBlocks = api<{ blocks?: RexBlockRow[] | null }>(
+      'session.list_blocks',
+      { session_id: sessionId },
+    ).blocks || [];
+    const block = listedBlocks.find((candidate) => candidate.block_id === blockId && isTerminalBlock(candidate));
+    if (!block) {
+      return null;
+    }
+    const stableId = buildRexSessionStableId({
+      instanceId,
+      sessionId,
+      blockId,
+    });
+    const cachedTarget = cachedTargets?.targets.find((candidate) => candidate.stableId === stableId);
+    const boundTarget = fallbackSessionName ? bindings.get(fallbackSessionName) : undefined;
+    const sessionLabel = cachedTarget?.sessionLabel || sessionId;
+    const blockLabel = block.label || block.block_id || blockId;
+    const sessionName = cachedTarget?.sessionName || boundTarget?.sessionName || fallbackSessionName || sessionNameForTarget(
+      sessionLabel,
+      block.window_id || 'detached',
+      blockLabel,
+      blockId,
+    );
+    return {
+      backend: 'rex',
+      instanceId,
+      sessionId,
+      blockId,
+      sessionName,
+      stableId,
+      sessionLabel,
+      blockLabel,
+    };
+  }
+
   function readSessionIdentity(sessionName: string): TerminalSessionIdentity {
-    const target = resolve(sessionName);
+    const normalized = sessionName.trim();
+    const known = bindings.get(normalized)
+      || cachedTargets?.targets.find((candidate) => candidate.sessionName === normalized);
+    if (known) {
+      const live = verifyLiveBlock(known.instanceId, known.sessionId, known.blockId, known.sessionName);
+      if (!live) {
+        throw new Error(`Rex block identity is no longer present: ${normalized}`);
+      }
+      return {
+        backend: 'rex',
+        sessionName: live.sessionName,
+        stableId: live.stableId,
+      };
+    }
+    const target = resolve(normalized, { force: true });
     return {
       backend: 'rex',
       sessionName: target.sessionName,
@@ -447,15 +644,8 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
   function resolveExistingSession(stableId: string): ResolvedTerminalSession | null {
     const parsed = parseTerminalSessionStableId(stableId);
     if (!parsed || parsed.backend !== 'rex') return null;
-    const target = discoverTargets().find((candidate) => candidate.stableId === stableId);
+    const target = verifyLiveBlock(parsed.instanceId, parsed.sessionId, parsed.blockId);
     if (!target) return null;
-    if (
-      target.instanceId !== parsed.instanceId
-      || target.sessionId !== parsed.sessionId
-      || target.blockId !== parsed.blockId
-    ) {
-      return null;
-    }
     return {
       identity: {
         backend: 'rex',
@@ -487,6 +677,7 @@ export function createRexBackendRuntime(options: RexBackendRuntimeOptions = {}):
   return {
     kind: 'rex',
     listSessions,
+    warmMetadata,
     createSession,
     readSnapshot,
     writeInput,

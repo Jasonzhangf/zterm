@@ -5,6 +5,7 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import type { SessionRenderBufferStore } from '../lib/session-render-buffer-store';
+import type { RemoteWindowShortcutAction } from '../lib/remote-window-shortcut-actions';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import { SessionScheduleSheet } from '../components/terminal/SessionScheduleSheet';
 import { AttachmentDrawer } from '../components/terminal/AttachmentDrawer';
@@ -26,6 +27,10 @@ import {
   toTerminalTabChromeItem,
 } from './terminal-page-helpers';
 import {
+  formatSessionDisplayTitle,
+  resolveSessionDisplayBackend,
+} from '../lib/session-open-helpers';
+import {
   formatTerminalBackendSuffix,
   resolveEffectiveConnectionStatus,
   resolveTerminalQuickBarCapabilityProjection,
@@ -40,9 +45,12 @@ import type {
 import {
   classifySessionDrawerVisibility,
   filterSessionsByDrawerVisibility,
+  hideHostKey,
   hideSessionName,
   normalizeSessionDrawerFilterConfig,
+  restoreAllHiddenHosts,
   restoreAllHiddenSessions,
+  restoreHiddenHostKey,
   restoreHiddenSessionName,
   resolveSessionNameForVisibility,
   sessionMatchesDrawerVisibility,
@@ -88,11 +96,12 @@ import {
 } from '../lib/terminal-shell-skin';
 import {
   buildServerIdentityAliasMap,
+  formatServerDisplayLabel,
   resolveServerIdentity,
   type ServerIdentityInput,
 } from '../lib/server-identity';
 import { getRelayRtcEndpointCandidates } from '../lib/session-picker';
-import { buildSessionSemanticOwnerKey, buildSessionSemanticReuseKey } from '../lib/session-semantic-identity';
+import { buildSessionSemanticBackendKeySuffix, buildSessionSemanticOwnerKey, buildSessionSemanticReuseKey } from '../lib/session-semantic-identity';
 import { listOnlineTraversalRelayDaemonDevices } from '../lib/traversal-relay-devices';
 import { ImeAnchor } from '../plugins/ImeAnchorPlugin';
 import { registerClientDebugSnapshotSource } from '../lib/client-debug-snapshot';
@@ -206,7 +215,8 @@ type DrawerRemoteSessionTarget = {
   relayEndpointCandidates?: SessionGroupHistory['relayEndpointCandidates'];
   transportMode?: Host['transportMode'];
   sessionNames: string[];
-  terminalBackend?: 'tmux' | 'herdr';
+  terminalBackend?: Host['terminalBackend'];
+  expectedSessionIdentity?: string;
 };
 
 function hasRelayDaemonCatalogProjectionTruth(device: TraversalRelayDeviceSnapshot) {
@@ -486,6 +496,8 @@ interface TerminalPageProps {
   sessionPickerDebugMode?: string | null;
   pendingPaneAttachIntent?: { sessionIds: string[]; paneId: string; nonce: number } | null;
   onPaneAttachIntentApplied?: (intent: { sessionIds: string[]; paneId: string; nonce: number }) => void;
+  pendingStreamLaunchIntent?: { nonce: number; sessionId: string; target: RemoteWindowStreamTargetManifest } | null;
+  onStreamLaunchIntentConsumed?: (nonce: number) => void;
   onResize?: TerminalResizeHandler;
   onTerminalInput?: (sessionId: string, data: string) => void;
   onTerminalViewportChange?: TerminalViewportChangeHandler;
@@ -494,15 +506,26 @@ interface TerminalPageProps {
   onImagePaste?: (
     sessionId: string,
     file: File,
-    options?: { pasteTarget?: PasteImageStartPayload['pasteTarget'] },
+    options?: { pasteTarget?: PasteImageStartPayload['pasteTarget']; clipboardOnly?: boolean },
   ) => Promise<void> | void;
-  onFileAttach?: (sessionId: string, file: File) => Promise<void> | void;
+  onFileAttach?: (
+    sessionId: string,
+    file: File,
+    options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
+  ) => Promise<void> | void;
   onOpenSettings?: () => void;
   onRequestRemoteScreenshot?: (
     sessionId: string,
     onProgress?: (progress: RemoteScreenshotStatusPayload) => void,
     request?: Omit<RemoteScreenshotRequestPayload, 'requestId'>,
   ) => Promise<RemoteScreenshotCapture>;
+  virtualMicSupported?: boolean;
+  virtualMicActive?: boolean;
+  virtualMicPending?: boolean;
+  virtualMicPttActive?: boolean;
+  onToggleVirtualMic?: () => void;
+  onStartVirtualMicPtt?: (pttKey: import('@zterm/shared/protocol').VirtualMicPttKey) => void;
+  onStopVirtualMicPtt?: () => void;
   onRequestRemoteWindowTargets?: (
     sessionId: string,
   ) => Promise<RemoteWindowStreamTargetsResponsePayload>;
@@ -542,9 +565,11 @@ interface TerminalPageProps {
   ) => () => void;
   quickActions: QuickAction[];
   shortcutActions: TerminalShortcutAction[];
+  remoteWindowShortcutActions?: RemoteWindowShortcutAction[];
   onQuickActionInput?: (sequence: string, sessionId?: string) => void;
   onQuickActionsChange?: (actions: QuickAction[]) => void;
   onShortcutActionsChange?: (actions: TerminalShortcutAction[]) => void;
+  onRemoteWindowShortcutActionsChange?: (actions: RemoteWindowShortcutAction[]) => void;
   sessionDraft: string;
   sessionDrafts?: Record<string, string>;
   onSessionDraftChange?: (value: string, sessionId?: string) => void;
@@ -614,6 +639,8 @@ function TerminalPageComponent({
   sessionPickerDebugMode = null,
   pendingPaneAttachIntent = null,
   onPaneAttachIntentApplied,
+  pendingStreamLaunchIntent = null,
+  onStreamLaunchIntentConsumed,
   onResize,
   onTerminalInput,
   onTerminalViewportChange,
@@ -623,6 +650,13 @@ function TerminalPageComponent({
   onFileAttach,
   onOpenSettings,
   onRequestRemoteScreenshot,
+  virtualMicSupported = false,
+  virtualMicActive = false,
+  virtualMicPending = false,
+  virtualMicPttActive = false,
+  onToggleVirtualMic,
+  onStartVirtualMicPtt,
+  onStopVirtualMicPtt,
   onRequestRemoteWindowTargets,
   onRequestRemoteWindowStreamStart,
   onUpdateRemoteWindowStreamQuality,
@@ -636,9 +670,11 @@ function TerminalPageComponent({
   onRemoteWindowInputOutcome,
   quickActions,
   shortcutActions,
+  remoteWindowShortcutActions,
   onQuickActionInput,
   onQuickActionsChange,
   onShortcutActionsChange,
+  onRemoteWindowShortcutActionsChange,
   sessionDraft,
   sessionDrafts,
   onSessionDraftChange,
@@ -698,6 +734,7 @@ function TerminalPageComponent({
   const terminalKeyboardRequestedRef = useRef(false);
   const [androidImeVisible, setAndroidImeVisible] = useState(false);
   const [connectionIssueVisible, setConnectionIssueVisible] = useState(false);
+  const [reconnectDialogVisible, setReconnectDialogVisible] = useState(false);
   const [keyboardInset, setKeyboardInset] = useState(0);
   const [quickBarHeight, setQuickBarHeight] = useState(0);
   const [quickBarCollapsed, setQuickBarCollapsed] = useState(false);
@@ -826,6 +863,7 @@ function TerminalPageComponent({
   const [debugOverlayPos, setDebugOverlayPos] = useState({ x: -1, y: -1 }); // -1 means use defaults
   const debugOverlayDragRef = useRef<{ startX: number; startY: number; startPosX: number; startPosY: number; dragging: boolean }>({ startX: 0, startY: 0, startPosX: 0, startPosY: 0, dragging: false });
   const connectionIssueTimerRef = useRef<number | null>(null);
+  const reconnectDialogTimerRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string | null>(activeSession?.id || null);
   const quickBarEditorFocusedRef = useRef(quickBarEditorFocused);
   const androidImeVisibleRef = useRef(false);
@@ -896,6 +934,22 @@ function TerminalPageComponent({
           nonce: Date.now(),
         });
       }
+      return;
+    }
+    if (msg.type === 'remote-window-error' && msg.payload.code === 'remote_window_stream_quality_missing' && msg.payload.streamId) {
+      setRemoteWindowStreamInvalidation({
+        streamId: msg.payload.streamId,
+        message: msg.payload.message || 'remote window stream is not active',
+        nonce: Date.now(),
+      });
+      return;
+    }
+    if (msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === 'error' && msg.payload.code === 'remote_window_stream_missing' && msg.payload.streamId) {
+      setRemoteWindowStreamInvalidation({
+        streamId: msg.payload.streamId,
+        message: msg.payload.message || 'remote window stream is not active',
+        nonce: Date.now(),
+      });
     }
   }, []);
 
@@ -1396,83 +1450,192 @@ function TerminalPageComponent({
     );
     const relayCatalogGroups: SessionGroupHistory[] = relayCatalogProjectionDevices.flatMap((device) => {
       const daemonHostId = device.daemon.hostId.trim();
-      // Relay daemon directory entries represent the tmux catalog. Herdr
-      // sessions keep their explicit backend-qualified history path. Older
-      // daemon responses may only carry the legacy `sessions` names, which
-      // are still live tmux names when no qualified catalog was returned.
       if (!daemonHostId) {
         return [];
       }
-      const existingGroup = sessionGroups.find((group) => (
+      const catalogSessions = device.daemon.sessions || [];
+      const matchingDeviceGroups = sessionGroups.filter((group) => (
         group.daemonHostId?.trim() === daemonHostId
         || resolveDrawerIdentity(group).key === daemonHostId
         || (device.daemon.endpoints || []).some((endpoint) => (
           endpoint.host?.trim() === group.bridgeHost.trim() && endpoint.port === group.bridgePort
         ))
       ));
-      const directEndpoint = (device.daemon.endpoints || []).find((endpoint) => (
-        existingGroup?.bridgeHost?.trim()
-        && endpoint.host?.trim() === existingGroup.bridgeHost.trim()
-        && endpoint.port
-      )) || (device.daemon.endpoints || []).find((endpoint) => (
-        endpoint.kind === 'lan' && endpoint.host?.trim() && endpoint.port
-      )) || (device.daemon.endpoints || []).find((endpoint) => (
-        endpoint.kind === 'tailscale' && endpoint.host?.trim() && endpoint.port
-      )) || (device.daemon.endpoints || []).find((endpoint) => endpoint.host?.trim() && endpoint.port);
-      const catalogSessions = device.daemon.sessions || [];
-      const sessionNames = [...new Set(
-        catalogSessions.map((session) => session.name.trim()).filter(Boolean),
-      )].sort((left, right) => left.localeCompare(right));
-      const sessionCwdByName = Object.fromEntries([
-        ...Object.entries(existingGroup?.sessionCwdByName || {}),
-        ...(catalogSessions as Array<{ name: string; cwd?: string }>)
-          .filter((session) => session.name.trim() && session.cwd?.trim())
-          .map((session) => [session.name.trim(), session.cwd!.trim()] as const),
-      ].filter(([name]) => sessionNames.includes(name)));
-      const mergedCollabByName = Object.fromEntries([
-        ...Object.entries(existingGroup?.sessionCollabByName || {}),
-        ...catalogSessions
-          .filter((session) => session.name.trim() && session.collab?.role && session.collab?.displayName)
-          .map((session) => [session.name.trim(), session.collab!] as const),
-      ]);
-      // A live catalog row that exists without a collab projection is
-      // authoritative. Clear any stored historical role so a deregistered,
-      // ambiguous, or failed-resample session stays unclassified instead of
-      // resurrecting an obsolete master/worker from history.
-      for (const name of sessionNames) {
-        const liveSession = catalogSessions.find((session) => session.name.trim() === name);
-        if (liveSession && !(liveSession.collab?.role && liveSession.collab?.displayName)) {
-          delete mergedCollabByName[name];
+      const knownBackendBySessionName = new Map<string, 'tmux' | 'herdr' | 'rex'>();
+      // When Relay strips `backend` (older Relay server) or `daemonHostId` differs
+      // between Relay (`mac-studio`) and direct LAN (`daemon-Macstudio.local-*`),
+      // infer the backend from any non-tmux group that owns the exact session name.
+      const backendLookupGroups = matchingDeviceGroups.length > 0 ? matchingDeviceGroups : sessionGroups;
+      for (const group of backendLookupGroups) {
+        const backend = group.terminalBackend === 'herdr' || group.terminalBackend === 'rex' ? group.terminalBackend : 'tmux';
+        if (backend === 'tmux') continue;
+        for (const name of group.sessionNames) {
+          const trimmed = name.trim();
+          if (trimmed && !knownBackendBySessionName.has(trimmed)) {
+            knownBackendBySessionName.set(trimmed, backend);
+          }
         }
       }
-      const sessionCollabByName = Object.fromEntries(
-        Object.entries(mergedCollabByName).filter(([name]) => sessionNames.includes(name)),
-      );
-      const lastOpenedSessionName = existingGroup?.lastOpenedSessionName?.trim();
-      return [{
-        id: `daemon:${daemonHostId}`,
-        name: device.deviceName.trim() || daemonHostId,
-        bridgeHost: existingGroup?.bridgeHost?.trim() || directEndpoint?.host?.trim() || '',
-        bridgePort: existingGroup?.bridgePort || directEndpoint?.port || 3333,
-        daemonHostId,
-        terminalBackend: 'tmux',
-        authToken: existingGroup?.authToken || directEndpoint?.authToken,
-        relayEndpointCandidates: device.daemon.endpoints,
-        sessionNames,
-        ...(Object.keys(sessionCwdByName).length > 0 ? { sessionCwdByName } : {}),
-        ...(Object.keys(sessionCollabByName).length > 0 ? { sessionCollabByName } : {}),
-        missingSessionNames: [],
-        lastOpenedSessionName: lastOpenedSessionName && sessionNames.includes(lastOpenedSessionName)
-          ? lastOpenedSessionName
-          : undefined,
-        lastOpenedAt: existingGroup?.lastOpenedAt || 0,
-      }];
+      const sessionsByBackend = new Map<'tmux' | 'herdr' | 'rex', typeof catalogSessions>();
+      for (const session of catalogSessions) {
+        const trimmedName = session.name.trim();
+        const backend = session.backend === 'herdr' || session.backend === 'rex' || session.backend === 'tmux'
+          ? session.backend
+          : (knownBackendBySessionName.get(trimmedName) || (trimmedName.startsWith('rex-') ? 'rex' : 'tmux'));
+        const bucket = sessionsByBackend.get(backend) || [];
+        bucket.push(session);
+        sessionsByBackend.set(backend, bucket);
+      }
+      if (sessionsByBackend.size === 0) {
+        sessionsByBackend.set('tmux', []);
+      }
+      return [...sessionsByBackend.entries()].map(([groupBackend, backendSessions]) => {
+        const existingGroup = sessionGroups.find((group) => {
+          if ((group.terminalBackend || 'tmux') !== groupBackend) {
+            return false;
+          }
+          const groupDaemonId = group.daemonHostId?.trim() || '';
+          if (groupDaemonId && groupDaemonId !== daemonHostId) {
+            return false;
+          }
+          return (
+            groupDaemonId === daemonHostId
+            || resolveDrawerIdentity(group).key === daemonHostId
+            || (device.daemon.endpoints || []).some((endpoint) => (
+              endpoint.host?.trim() === group.bridgeHost.trim() && endpoint.port === group.bridgePort
+            ))
+            || (groupBackend !== 'tmux' && backendSessions.some((s) => group.sessionNames.includes(s.name.trim())))
+          );
+        });
+        const directEndpoint = (device.daemon.endpoints || []).find((endpoint) => (
+          existingGroup?.bridgeHost?.trim()
+          && endpoint.host?.trim() === existingGroup.bridgeHost.trim()
+          && endpoint.port
+        )) || (device.daemon.endpoints || []).find((endpoint) => (
+          endpoint.kind === 'lan' && endpoint.host?.trim() && endpoint.port
+        )) || (device.daemon.endpoints || []).find((endpoint) => (
+          endpoint.kind === 'tailscale' && endpoint.host?.trim() && endpoint.port
+        )) || (device.daemon.endpoints || []).find((endpoint) => endpoint.host?.trim() && endpoint.port);
+        const sessionNames = [...new Set(
+          backendSessions.map((session) => session.name.trim()).filter(Boolean),
+        )].sort((left, right) => left.localeCompare(right));
+        const sessionCwdByName = Object.fromEntries([
+          ...Object.entries(existingGroup?.sessionCwdByName || {}),
+          ...backendSessions
+            .filter((session) => session.name.trim() && session.cwd?.trim())
+            .map((session) => [session.name.trim(), session.cwd!.trim()] as const),
+        ].filter(([name]) => sessionNames.includes(name)));
+        const sessionIdentityByName = Object.fromEntries([
+          ...Object.entries(existingGroup?.sessionIdentityByName || {}),
+          ...backendSessions
+            .filter((session) => session.name.trim() && session.stableId?.trim())
+            .map((session) => [session.name.trim(), session.stableId!.trim()] as const),
+        ].filter(([name]) => sessionNames.includes(name)));
+        const mergedCollabByName = Object.fromEntries([
+          ...Object.entries(existingGroup?.sessionCollabByName || {}),
+          ...backendSessions
+            .filter((session) => session.name.trim() && session.collab?.role && session.collab?.displayName)
+            .map((session) => [session.name.trim(), session.collab!] as const),
+        ]);
+        // A live catalog row that exists without a collab projection is
+        // authoritative. Clear any stored historical role so a deregistered,
+        // ambiguous, or failed-resample session stays unclassified instead of
+        // resurrecting an obsolete master/worker from history.
+        for (const name of sessionNames) {
+          const liveSession = backendSessions.find((session) => session.name.trim() === name);
+          if (liveSession && !(liveSession.collab?.role && liveSession.collab?.displayName)) {
+            delete mergedCollabByName[name];
+          }
+        }
+        const sessionCollabByName = Object.fromEntries(
+          Object.entries(mergedCollabByName).filter(([name]) => sessionNames.includes(name)),
+        );
+        const lastOpenedSessionName = existingGroup?.lastOpenedSessionName?.trim();
+        return {
+          id: groupBackend === 'tmux' ? `daemon:${daemonHostId}` : `daemon:${daemonHostId}:${groupBackend}`,
+          name: device.deviceName.trim() || daemonHostId,
+          bridgeHost: directEndpoint?.host?.trim() || existingGroup?.bridgeHost?.trim() || '',
+          bridgePort: directEndpoint?.port || existingGroup?.bridgePort || 3333,
+          daemonHostId,
+          terminalBackend: groupBackend,
+          authToken: directEndpoint?.authToken || existingGroup?.authToken,
+          relayEndpointCandidates: device.daemon.endpoints,
+          sessionNames,
+          ...(Object.keys(sessionCwdByName).length > 0 ? { sessionCwdByName } : {}),
+          ...(Object.keys(sessionIdentityByName).length > 0 ? { sessionIdentityByName } : {}),
+          ...(Object.keys(sessionCollabByName).length > 0 ? { sessionCollabByName } : {}),
+          missingSessionNames: [],
+          lastOpenedSessionName: lastOpenedSessionName && sessionNames.includes(lastOpenedSessionName)
+            ? lastOpenedSessionName
+            : undefined,
+          lastOpenedAt: existingGroup?.lastOpenedAt || 0,
+        };
+      });
     });
-    const manualHistoryGroups = sessionGroups.filter((group) => {
+    const relayCatalogGroupBackendKeys = new Set(
+      relayCatalogGroups.map((group) => `${group.daemonHostId?.trim() || ''}::${group.terminalBackend || 'tmux'}`),
+    );
+    const relayCatalogSessionKeys = new Set(
+      relayCatalogGroups.flatMap((group) => {
+        const backend = group.terminalBackend || 'tmux';
+        return group.sessionNames.map((name) => `${backend}::${name.trim()}`);
+      }),
+    );
+    const rexSessionNamesByHost = new Map<string, Set<string>>();
+    for (const group of sessionGroups) {
+      if (group.terminalBackend !== 'rex') continue;
       const explicitHostId = group.daemonHostId?.trim() || '';
       const resolvedHostId = resolveDrawerIdentity(group).key;
-      return !relayHostIds.has(explicitHostId) && !relayHostIds.has(resolvedHostId);
-    });
+      for (const hostKey of [explicitHostId, resolvedHostId]) {
+        if (!hostKey) continue;
+        let names = rexSessionNamesByHost.get(hostKey);
+        if (!names) {
+          names = new Set<string>();
+          rexSessionNamesByHost.set(hostKey, names);
+        }
+        for (const name of group.sessionNames) {
+          const trimmed = name.trim();
+          if (trimmed) names.add(trimmed);
+        }
+      }
+    }
+    const manualHistoryGroups = sessionGroups
+      .filter((group) => {
+        const explicitHostId = group.daemonHostId?.trim() || '';
+        const resolvedHostId = resolveDrawerIdentity(group).key;
+        const groupBackend = group.terminalBackend || 'tmux';
+        const coveredByRelaySessionNames = groupBackend !== 'tmux'
+          && group.sessionNames.length > 0
+          && group.sessionNames.every((name) => relayCatalogSessionKeys.has(`${groupBackend}::${name.trim()}`));
+        return !(
+          relayCatalogGroupBackendKeys.has(`${explicitHostId}::${groupBackend}`)
+          || relayCatalogGroupBackendKeys.has(`${resolvedHostId}::${groupBackend}`)
+          || coveredByRelaySessionNames
+          || (groupBackend === 'tmux' && (relayHostIds.has(explicitHostId) || relayHostIds.has(resolvedHostId)))
+        );
+      })
+      .map((group) => {
+        if ((group.terminalBackend || 'tmux') !== 'tmux') {
+          return group;
+        }
+        const explicitHostId = group.daemonHostId?.trim() || '';
+        const resolvedHostId = resolveDrawerIdentity(group).key;
+        const rexNames = rexSessionNamesByHost.get(explicitHostId) || rexSessionNamesByHost.get(resolvedHostId);
+        if (!rexNames || rexNames.size === 0) {
+          return group;
+        }
+        const filteredNames = group.sessionNames.filter(
+          (name) => !(name.trim().startsWith('rex-') && rexNames.has(name.trim())),
+        );
+        if (filteredNames.length === group.sessionNames.length) {
+          return group;
+        }
+        return {
+          ...group,
+          sessionNames: filteredNames,
+        };
+      })
+      .filter((group) => group.sessionNames.length > 0 || (group.terminalBackend || 'tmux') !== 'tmux');
     const catalogGroups = [...relayCatalogGroups, ...manualHistoryGroups];
     const liveSessionByReuseKey = new Map<string, Session>();
     const liveSessionByDaemonSession = new Map<string, Session>();
@@ -1484,12 +1647,13 @@ function TerminalPageComponent({
           bridgePort: session.bridgePort,
           sessionName: session.sessionName,
           terminalBackend: session.terminalBackend,
+          expectedSessionIdentity: session.expectedSessionIdentity,
         }),
         session,
       );
       const daemonKey = session.daemonHostId?.trim() || resolveServerIdentity(session).key;
       if (daemonKey && session.sessionName.trim()) {
-        liveSessionByDaemonSession.set(`${daemonKey}::${session.terminalBackend || 'tmux'}::${session.sessionName.trim()}`, session);
+        liveSessionByDaemonSession.set(`${daemonKey}::${session.terminalBackend || 'tmux'}::${session.sessionName.trim()}${session.expectedSessionIdentity?.trim() ? `::identity:${session.expectedSessionIdentity}` : ''}`, session);
       }
       const rawIdentity = resolveServerIdentity(session);
       const aliasedIdentity = resolveDrawerIdentity(session);
@@ -1501,6 +1665,7 @@ function TerminalPageComponent({
             bridgePort: session.bridgePort,
             sessionName: session.sessionName,
             terminalBackend: session.terminalBackend,
+            expectedSessionIdentity: session.expectedSessionIdentity,
           }),
           session,
         );
@@ -1522,7 +1687,7 @@ function TerminalPageComponent({
     const rowIdByStableSessionKey = new Map<string, string>();
     const items: TerminalSessionDrawerItem[] = [];
     for (const group of catalogGroups) {
-      const groupBackend = 'tmux' as const;
+      const groupBackend = group.terminalBackend || 'tmux';
       const explicitDaemonHostId = group.daemonHostId?.trim() || '';
       const serverIdentity = resolveDrawerIdentity(group);
       const resolvedDaemonHostId = relayDeviceByDaemonHostId.has(serverIdentity.key)
@@ -1532,14 +1697,14 @@ function TerminalPageComponent({
         ...group,
         ...(resolvedDaemonHostId ? { daemonHostId: resolvedDaemonHostId } : {}),
       };
-      const ownerKey = buildSessionSemanticOwnerKey(canonicalGroup);
+      const ownerKey = `${buildSessionSemanticOwnerKey(canonicalGroup)}${buildSessionSemanticBackendKeySuffix(groupBackend)}`;
       for (const sessionName of group.sessionNames) {
         if (!sessionName) {
           continue;
         }
         const relayDevice = resolvedDaemonHostId ? relayDeviceByDaemonHostId.get(resolvedDaemonHostId) || null : null;
         const liveCatalogSession = relayDevice?.daemon.sessions?.find(
-          (session) => session.name.trim() === sessionName.trim(),
+          (session) => (session.backend || 'tmux') === groupBackend && session.name.trim() === sessionName.trim(),
         );
         // Prefer the current catalog truth; only fall back to stored history
         // when the live catalog does not cover this session and history has not
@@ -1557,15 +1722,19 @@ function TerminalPageComponent({
         )) || (relayDevice?.daemon.endpoints || []).find((endpoint) => (
           endpoint.kind === 'tailscale' && endpoint.host?.trim() && endpoint.port
         )) || (relayDevice?.daemon.endpoints || []).find((endpoint) => endpoint.host?.trim() && endpoint.port);
+        const resolvedSessionIdentity = group.sessionIdentityByName?.[sessionName]?.trim()
+          || liveCatalogSession?.stableId?.trim()
+          || (groupBackend === 'rex' ? sessionName.trim() : '');
         const reuseKey = buildSessionSemanticReuseKey({
           daemonHostId: resolvedDaemonHostId || group.daemonHostId,
           bridgeHost: liveDirectEndpoint?.host?.trim() || group.bridgeHost,
           bridgePort: liveDirectEndpoint?.port || group.bridgePort,
           sessionName,
           terminalBackend: groupBackend,
+          expectedSessionIdentity: resolvedSessionIdentity || undefined,
         });
         const liveSession = liveSessionByReuseKey.get(reuseKey)
-          || liveSessionByDaemonSession.get(`${resolvedDaemonHostId || group.daemonHostId || serverIdentity.key}::${groupBackend}::${sessionName.trim()}`)
+          || liveSessionByDaemonSession.get(`${resolvedDaemonHostId || group.daemonHostId || serverIdentity.key}::${groupBackend}::${sessionName.trim()}${resolvedSessionIdentity ? `::identity:${resolvedSessionIdentity}` : ''}`)
           || null;
         // 业务 id 保持原语义（本地已打开 → local id，未打开 → remote key）；
         // React key 稳定性改由 stableKey 承担，避免亚秒级连接状态抖动触发整列表重建。
@@ -1588,14 +1757,17 @@ function TerminalPageComponent({
           bridgeHost: targetBridgeHost,
           bridgePort: targetBridgePort,
           terminalBackend: groupBackend,
+          ...(resolvedSessionIdentity
+            ? { expectedSessionIdentity: resolvedSessionIdentity }
+            : {}),
           ...(canonicalDaemonHostId ? { daemonHostId: canonicalDaemonHostId, relayHostId: canonicalDaemonHostId } : {}),
           authToken: liveDirectEndpoint?.authToken || group.authToken,
           ...(relayEndpointCandidates?.length ? { relayEndpointCandidates } : {}),
           ...(relayDevice ? { transportMode: 'auto' as const } : {}),
           sessionNames: group.sessionNames,
         };
-        const canonicalSessionRowKey = `${serverIdentity.key}::session:${sessionName}`;
-        const stableKey = `catalog:${canonicalDaemonHostId || `${group.bridgeHost}:${group.bridgePort}`}::session:${sessionName}`;
+        const canonicalSessionRowKey = `${serverIdentity.key}${buildSessionSemanticBackendKeySuffix(groupBackend)}::session:${sessionName}${groupBackend === 'rex' && resolvedSessionIdentity ? `::identity:${resolvedSessionIdentity}` : ''}`;
+        const stableKey = `catalog:${canonicalDaemonHostId || `${group.bridgeHost}:${group.bridgePort}`}${buildSessionSemanticBackendKeySuffix(groupBackend)}::session:${sessionName}${groupBackend === 'rex' && resolvedSessionIdentity ? `::identity:${resolvedSessionIdentity}` : ''}`;
         const existingRowId = rowIdByCanonicalSessionKey.get(canonicalSessionRowKey)
           || rowIdByStableSessionKey.get(stableKey);
         if (existingRowId) {
@@ -1633,23 +1805,39 @@ function TerminalPageComponent({
             sessionName,
           });
         }
+        const displayBackend = resolveSessionDisplayBackend({
+          terminalBackend: liveSession?.terminalBackend || groupBackend,
+          expectedSessionIdentity: liveSession?.expectedSessionIdentity || group.sessionIdentityByName?.[sessionName],
+          sessionName,
+        });
+        const displayTitle = formatSessionDisplayTitle({
+          sessionName,
+          customName: liveSession?.customName,
+          title: liveSession?.title,
+          terminalBackend: displayBackend,
+          expectedSessionIdentity: liveSession?.expectedSessionIdentity || group.sessionIdentityByName?.[sessionName],
+          collab: sessionCollab,
+        });
         items.push({
           id,
           // stableKey 必须不受 relay 身份归并抖动影响（daemonHostId 在 alias 间
           // 振荡会让 ownerKey/identity key 亚秒级变化 → React key 变 → 整列表重建）。
           // 用物理端点（bridgeHost:bridgePort）+ sessionName 作为纯稳定键。
           stableKey,
-          title: liveSession?.customName || liveSession?.title || sessionName,
+          title: displayTitle,
           sessionName,
           paneLabel: undefined,
           sessionGroupSlot: null,
           active: false,
           hostKey: serverIdentity.key,
           hostLabel: serverIdentity.label,
-          terminalBackend: groupBackend,
+          terminalBackend: displayBackend,
+          closeDisabled: displayBackend === 'rex' && !liveSession,
           cwd: group.sessionCwdByName?.[sessionName],
           ...(sessionCollab ? { collab: sessionCollab } : {}),
-          subtitle: `${serverIdentity.label} · ${sessionName}${formatTerminalBackendSuffix(groupBackend)}`,
+          subtitle: displayBackend === 'rex'
+            ? `${serverIdentity.label} · rex`
+            : `${serverIdentity.label} · ${sessionName}${formatTerminalBackendSuffix(displayBackend)}`,
         });
       }
     }
@@ -1662,18 +1850,27 @@ function TerminalPageComponent({
       const serverIdentity = resolveDrawerIdentity(activeSession);
       const sessionName = activeSession.sessionName.trim();
       if (sessionName && activeSession.state !== 'closed') {
+        const displayBackend = resolveSessionDisplayBackend(activeSession);
         items.push({
           id: activeSession.id,
           stableKey: `local:${activeSession.id}::session:${sessionName}`,
-          title: activeSession.customName || activeSession.title || sessionName,
+          title: formatSessionDisplayTitle({
+            sessionName,
+            customName: activeSession.customName,
+            title: activeSession.title,
+            terminalBackend: displayBackend,
+            expectedSessionIdentity: activeSession.expectedSessionIdentity,
+          }),
           sessionName,
-          subtitle: `${serverIdentity.label} · ${sessionName}${formatTerminalBackendSuffix(activeSession.terminalBackend || 'tmux')}`,
+          subtitle: displayBackend === 'rex'
+            ? `${serverIdentity.label} · rex`
+            : `${serverIdentity.label} · ${sessionName}${formatTerminalBackendSuffix(displayBackend)}`,
           paneLabel: undefined,
           sessionGroupSlot: resolveSessionGroupSlot(activeSession.id),
           active: renderedPaneSessions.some((session) => session.id === activeSession.id),
           hostKey: serverIdentity.key,
           hostLabel: serverIdentity.label,
-          terminalBackend: activeSession.terminalBackend || 'tmux',
+          terminalBackend: displayBackend,
         });
       }
     }
@@ -1700,7 +1897,7 @@ function TerminalPageComponent({
       }
       hosts.set(hostKey, {
         hostKey,
-        hostLabel: device.deviceName.trim() || hostKey,
+        hostLabel: formatServerDisplayLabel(device.deviceName.trim() || hostKey) || hostKey,
         connected: device.daemon.connected,
       });
     }
@@ -1715,11 +1912,15 @@ function TerminalPageComponent({
       }
       hosts.set(hostKey, {
         hostKey,
-        hostLabel: item.hostLabel?.trim() || hostKey,
+        hostLabel: formatServerDisplayLabel(item.hostLabel?.trim() || hostKey) || hostKey,
         connected: true,
       });
     }
-    return [...hosts.values()];
+    return [...hosts.values()].sort((left, right) => {
+      const labelDiff = left.hostLabel.localeCompare(right.hostLabel, undefined, { sensitivity: 'base' });
+      if (labelDiff !== 0) return labelDiff;
+      return left.hostKey.localeCompare(right.hostKey);
+    });
   }, [drawerRemoteSessions.items, relayCatalogProjectionDevices]);
   // Host-scoped pre-filter membership and removal reasons. The drawer empty
   // state reads this so a stale hidden name on one host can never describe a
@@ -1767,31 +1968,55 @@ function TerminalPageComponent({
       if (!liveSession) {
         return item;
       }
+      const resolvedSessionName = liveSession.sessionName || item.sessionName || '';
+      const displayBackend = resolveSessionDisplayBackend({
+        terminalBackend: liveSession.terminalBackend || item.terminalBackend,
+        expectedSessionIdentity: liveSession.expectedSessionIdentity,
+        sessionName: resolvedSessionName,
+      });
       return {
         ...item,
-        title: liveSession.customName || liveSession.title || liveSession.sessionName,
-        sessionName: liveSession.sessionName || item.sessionName,
-        subtitle: `${item.hostLabel || item.hostKey || 'unknown server'} · ${liveSession.sessionName}`,
+        title: formatSessionDisplayTitle({
+          sessionName: resolvedSessionName,
+          customName: liveSession.customName,
+          title: liveSession.title,
+          terminalBackend: displayBackend,
+          expectedSessionIdentity: liveSession.expectedSessionIdentity,
+          collab: item.collab,
+        }),
+        sessionName: resolvedSessionName,
+        subtitle: displayBackend === 'rex'
+          ? `${item.hostLabel || item.hostKey || 'unknown server'} · rex`
+          : `${item.hostLabel || item.hostKey || 'unknown server'} · ${liveSession.sessionName}`,
         paneLabel: undefined,
         sessionGroupSlot: resolveSessionGroupSlot(liveSession.id),
         active: activeSessionIds.has(liveSession.id),
-        terminalBackend: 'tmux' as const,
+        terminalBackend: displayBackend,
       };
     });
 
     const projectedItems = new Map(catalogItems.map((item) => [item.id, item]));
     if (drawerRemoteSessions.unfilteredItemCount === 0 && activeSession && activeSession.state !== 'closed') {
+      const displayBackend = resolveSessionDisplayBackend(activeSession);
       projectedItems.set(activeSession.id, {
         id: activeSession.id,
         stableKey: activeSession.id,
-        title: activeSession.customName || activeSession.title || activeSession.sessionName,
+        title: formatSessionDisplayTitle({
+          sessionName: activeSession.sessionName,
+          customName: activeSession.customName,
+          terminalBackend: displayBackend,
+          expectedSessionIdentity: activeSession.expectedSessionIdentity,
+        }),
         sessionName: activeSession.sessionName,
-        subtitle: `${activeSession.connectionName || activeSession.hostId || 'unknown server'} · ${activeSession.sessionName}`,
+        subtitle: displayBackend === 'rex'
+          ? `${activeSession.connectionName || activeSession.hostId || 'unknown server'} · rex`
+          : `${activeSession.connectionName || activeSession.hostId || 'unknown server'} · ${activeSession.sessionName}`,
         sessionGroupSlot: resolveSessionGroupSlot(activeSession.id),
         active: activeSessionIds.has(activeSession.id),
         hostKey: activeSession.hostId,
         hostLabel: activeSession.connectionName || activeSession.hostId,
-        terminalBackend: 'tmux',
+        terminalBackend: displayBackend,
+        ...(activeSession.expectedSessionIdentity ? { expectedSessionIdentity: activeSession.expectedSessionIdentity } : {}),
       });
     }
 
@@ -1966,6 +2191,7 @@ function TerminalPageComponent({
 
     updateViewportMetrics();
     window.addEventListener('resize', scheduleViewportMetricsSync);
+    window.addEventListener('zterm-safe-area-change', scheduleViewportMetricsSync);
     window.addEventListener('orientationchange', handleOrientationChange);
     visualViewport?.addEventListener('resize', scheduleViewportMetricsSync);
     if (!isAndroid) {
@@ -1973,6 +2199,7 @@ function TerminalPageComponent({
     }
     return () => {
       window.removeEventListener('resize', scheduleViewportMetricsSync);
+      window.removeEventListener('zterm-safe-area-change', scheduleViewportMetricsSync);
       window.removeEventListener('orientationchange', handleOrientationChange);
       visualViewport?.removeEventListener('resize', scheduleViewportMetricsSync);
       if (!isAndroid) {
@@ -2245,10 +2472,40 @@ function TerminalPageComponent({
   const handleQuickBarImagePaste = useCallback((
     sessionId: string,
     file: File,
+    pasteOptions?: { clipboardOnly?: boolean },
   ) => {
     const context = remoteWindowInputContextRef.current;
-    if (context?.streamId && context.targetId) {
+    const pasteTarget = context?.streamId && context.targetId
+      ? {
+          kind: 'remote-window' as const,
+          streamId: context.streamId,
+          targetId: context.targetId,
+          pasteShortcut: context.pasteShortcut ?? ('cmd+v' as const),
+        }
+      : undefined;
+    if (pasteOptions?.clipboardOnly) {
       return onImagePaste?.(sessionId, file, {
+        clipboardOnly: true,
+        ...(pasteTarget ? { pasteTarget } : {}),
+      });
+    }
+    if (pasteTarget) {
+      return onImagePaste?.(sessionId, file, { pasteTarget });
+    }
+    return onImagePaste?.(sessionId, file);
+  }, [onImagePaste]);
+
+  const handleQuickBarFileAttach = useCallback((
+    sessionId: string,
+    file: File,
+    options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
+  ) => {
+    if (options?.pasteTarget) {
+      return onFileAttach?.(sessionId, file, { pasteTarget: options.pasteTarget });
+    }
+    const context = remoteWindowInputContextRef.current;
+    if (context?.streamId && context.targetId) {
+      return onFileAttach?.(sessionId, file, {
         pasteTarget: {
           kind: 'remote-window',
           streamId: context.streamId,
@@ -2256,10 +2513,22 @@ function TerminalPageComponent({
         },
       });
     }
-    return onImagePaste?.(sessionId, file);
-  }, [onImagePaste]);
+    return onFileAttach?.(sessionId, file);
+  }, [onFileAttach]);
 
   const handleQuickBarSendSequence = useCallback((sequence: string) => {
+    const context = remoteWindowInputContextRef.current;
+    if (context && sequence === '\x16' && context.pasteShortcut === 'ctrl+v') {
+      if (emitRemoteWindowInputEvents(
+        [
+          { kind: 'key', phase: 'down', key: 'v', code: 'KeyV', ctrlKey: true },
+          { kind: 'key', phase: 'up', key: 'v', code: 'KeyV', ctrlKey: true },
+        ],
+        'quickbar-sequence',
+      )) {
+        return;
+      }
+    }
     if (emitRemoteWindowInputEvents(
       buildRemoteWindowKeyInputEventsFromSequence(sequence),
       'quickbar-sequence',
@@ -2579,12 +2848,26 @@ function TerminalPageComponent({
       });
   }, [clearPendingAndroidImeFocus, clearTerminalFocusRetries, isAndroid, setAndroidEditorActive, uiSessionId, updateAndroidImeVisible, updateKeyboardInset, updateTerminalKeyboardRequested]);
 
+  const launchedDirectStreamRef = useRef(false);
+  useEffect(() => {
+    if (pendingStreamLaunchIntent) {
+      launchedDirectStreamRef.current = true;
+    }
+  }, [pendingStreamLaunchIntent]);
+
   const handleRemoteWindowOverlayOpenStateChange = useCallback((open: boolean) => {
     setRemoteWindowQuickBarSuppressed(open);
     if (open) {
       hideTerminalInputForRemoteWindow();
     }
   }, [hideTerminalInputForRemoteWindow]);
+
+  const handleRemoteWindowExplicitClose = useCallback(() => {
+    if (launchedDirectStreamRef.current) {
+      launchedDirectStreamRef.current = false;
+      onOpenConnections?.();
+    }
+  }, [onOpenConnections]);
 
   const handleRemoteWindowBodySubscriptionSuppressedChange = useCallback((suppressed: boolean) => {
     onActiveBodySubscriptionSuppressedChange?.(suppressed);
@@ -2673,6 +2956,37 @@ function TerminalPageComponent({
       }
     };
   }, [connectionIssueActionableKey, connectionIssueVisible]);
+
+  const reconnectDialogPending = uiSessionEffectiveStatus === 'reconnecting'
+    || uiSessionEffectiveStatus === 'error'
+    || uiSessionEffectiveStatus === 'closed';
+
+  useEffect(() => {
+    if (!reconnectDialogPending) {
+      if (reconnectDialogTimerRef.current !== null) {
+        window.clearTimeout(reconnectDialogTimerRef.current);
+        reconnectDialogTimerRef.current = null;
+      }
+      setReconnectDialogVisible(false);
+      return;
+    }
+
+    if (reconnectDialogVisible || reconnectDialogTimerRef.current !== null) {
+      return;
+    }
+
+    reconnectDialogTimerRef.current = window.setTimeout(() => {
+      reconnectDialogTimerRef.current = null;
+      setReconnectDialogVisible(true);
+    }, NETWORK_BANNER_GRACE_MS);
+
+    return () => {
+      if (reconnectDialogTimerRef.current !== null) {
+        window.clearTimeout(reconnectDialogTimerRef.current);
+        reconnectDialogTimerRef.current = null;
+      }
+    };
+  }, [reconnectDialogPending, reconnectDialogVisible]);
 
   useEffect(() => {
     updateTerminalKeyboardRequested(false);
@@ -3565,6 +3879,25 @@ function TerminalPageComponent({
     }
   }, [handleSwitchSessionFromChrome]);
 
+  const SESSION_DRAWER_SELECTED_HOST_STORAGE_KEY = 'zterm:session-drawer-selected-host:v1';
+  const [drawerSelectedHostKey, setDrawerSelectedHostKey] = useState<string | null>(() => {
+    try {
+      return getBrowserStorage()?.getItem(SESSION_DRAWER_SELECTED_HOST_STORAGE_KEY)?.trim() || null;
+    } catch {
+      return null;
+    }
+  });
+  const handleSelectDrawerHost = useCallback((hostKey: string) => {
+    const trimmed = hostKey.trim();
+    if (!trimmed) return;
+    setDrawerSelectedHostKey(trimmed);
+    try {
+      getBrowserStorage()?.setItem(SESSION_DRAWER_SELECTED_HOST_STORAGE_KEY, trimmed);
+    } catch {
+      // Ignore storage failures
+    }
+  }, []);
+
   const handleHideSessionFromDrawer = useCallback((sessionId: string) => {
     const sessionName = drawerRemoteSessions.unfilteredItems
       .concat(drawerNonHiddenSessions)
@@ -3579,13 +3912,35 @@ function TerminalPageComponent({
 
   const handleRestoreAllHiddenSessions = useCallback(() => {
     onSessionDrawerFilterConfigChange?.(
-      restoreAllHiddenSessions(resolvedSessionDrawerFilterConfig),
+      restoreAllHiddenHosts(restoreAllHiddenSessions(resolvedSessionDrawerFilterConfig)),
     );
   }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
 
   const handleRestoreHiddenSessionFromDrawer = useCallback((sessionName: string) => {
     onSessionDrawerFilterConfigChange?.(
       restoreHiddenSessionName(resolvedSessionDrawerFilterConfig, sessionName),
+    );
+  }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
+
+  const handleHideHostFromDrawer = useCallback((hostKey: string) => {
+    const trimmed = hostKey.trim();
+    if (!trimmed || !onSessionDrawerFilterConfigChange) {
+      return;
+    }
+    onSessionDrawerFilterConfigChange(
+      hideHostKey(resolvedSessionDrawerFilterConfig, trimmed),
+    );
+  }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
+
+  const handleRestoreHiddenHostFromDrawer = useCallback((hostKey: string) => {
+    onSessionDrawerFilterConfigChange?.(
+      restoreHiddenHostKey(resolvedSessionDrawerFilterConfig, hostKey),
+    );
+  }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
+
+  const handleRestoreAllHiddenHosts = useCallback(() => {
+    onSessionDrawerFilterConfigChange?.(
+      restoreAllHiddenHosts(resolvedSessionDrawerFilterConfig),
     );
   }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
 
@@ -3609,6 +3964,9 @@ function TerminalPageComponent({
 
   const handleCloseSessionFromDrawer = useCallback((sessionId: string) => {
     const remoteCloseTarget = drawerRemoteSessions.closeTargets.get(sessionId);
+    if (remoteCloseTarget?.target.terminalBackend === 'rex' && !remoteCloseTarget.localSessionId) {
+      return;
+    }
     if (remoteCloseTarget && remoteCloseTarget.localSessionId !== sessionId) {
       if (!onCloseDrawerRemoteSession) {
         setTerminalDialog({
@@ -3732,10 +4090,11 @@ function TerminalPageComponent({
       activeSessionId: terminalActionSessionId,
       quickActions,
       shortcutActions,
+      remoteWindowShortcutActions,
       onMeasuredHeightChange: handleQuickBarMeasuredHeightChange,
       onSendSequence: handleQuickBarSendSequence,
       onImagePaste: handleQuickBarImagePaste,
-      onFileAttach,
+      onFileAttach: handleQuickBarFileAttach,
       fileTransferSupported: quickBarCapabilityProjection.fileTransferSupported,
       imagePasteSupported: quickBarCapabilityProjection.imagePasteSupported,
       remoteScreenshotSupported: quickBarCapabilityProjection.remoteScreenshotSupported,
@@ -3744,6 +4103,7 @@ function TerminalPageComponent({
       onToggleKeyboard: handleToggleKeyboard,
       onQuickActionsChange,
       onShortcutActionsChange,
+      onRemoteWindowShortcutActionsChange,
       sessionDraft: activeDraft,
       onSessionDraftChange: handleQuickBarSessionDraftChange,
       onSessionDraftSend: handleQuickBarSessionDraftSend,
@@ -3771,6 +4131,13 @@ function TerminalPageComponent({
       debugOverlayVisible,
       absoluteLineNumbersVisible,
       remoteScreenshotStatus: resolveRemoteScreenshotQuickBarStatus(remoteScreenshotPreview),
+      virtualMicSupported,
+      virtualMicActive,
+      virtualMicPending,
+      virtualMicPttActive,
+      onToggleVirtualMic,
+      onStartVirtualMicPtt,
+      onStopVirtualMicPtt,
       remoteWindowInputActive: Boolean(remoteWindowInputContext),
       shortcutSmartSort,
       shortcutFrequencyMap,
@@ -3800,17 +4167,27 @@ function TerminalPageComponent({
     handleQuickBarEditorDomFocusChange,
     keyboardInset,
     keyboardViewportAlreadyResized,
+    handleQuickBarFileAttach,
     onFileAttach,
     onQuickActionsChange,
     onShortcutActionsChange,
+    onRemoteWindowShortcutActionsChange,
     onShortcutUse,
     quickActions,
     quickBarShellKeyboardLiftPx,
     remoteScreenshotPreview?.phase,
     remoteWindowInputContext,
     shortcutActions,
+    remoteWindowShortcutActions,
     shortcutFrequencyMap,
     shortcutSmartSort,
+    virtualMicSupported,
+    virtualMicActive,
+    virtualMicPending,
+    virtualMicPttActive,
+    onToggleVirtualMic,
+    onStartVirtualMicPtt,
+    onStopVirtualMicPtt,
     splitCountOptions,
     splitAvailable,
     splitVisible,
@@ -3898,7 +4275,7 @@ function TerminalPageComponent({
           role="status"
           style={{
             position: 'fixed',
-            top: `calc(env(safe-area-inset-top, 0px) + ${headerTopInsetPx + 8}px)`,
+            top: `calc(env(safe-area-inset-top, 0px) + ${headerTopInsetPx + (remoteWindowInputContext ? 50 : 8)}px)`,
             left: 12,
             right: 12,
             zIndex: 141,
@@ -3968,6 +4345,11 @@ function TerminalPageComponent({
           connectionIssueVisible,
           activeSessionState: uiSession?.state,
           activeSessionLastError: uiSession?.lastError,
+        },
+        reconnectDialog: {
+          visible: reconnectDialogVisible,
+          onRetry: uiSession && onUseAutoSession ? () => onUseAutoSession(uiSession.id) : undefined,
+          onOpenConnections,
         },
         topProjection: {
           statusStrip: portraitSessionDrawerEnabled && !sessionDrawerOpen
@@ -4083,6 +4465,12 @@ function TerminalPageComponent({
                 hiddenSessionCount: resolvedSessionDrawerFilterConfig.hiddenSessionNames.length,
                 hiddenSessionNames: resolvedSessionDrawerFilterConfig.hiddenSessionNames,
                 onRestoreHiddenSession: handleRestoreHiddenSessionFromDrawer,
+                selectedHostKey: drawerSelectedHostKey,
+                onSelectHost: handleSelectDrawerHost,
+                hiddenHostKeys: resolvedSessionDrawerFilterConfig.hiddenHostKeys ?? [],
+                onHideHost: handleHideHostFromDrawer,
+                onRestoreHiddenHost: handleRestoreHiddenHostFromDrawer,
+                onRestoreAllHiddenHosts: handleRestoreAllHiddenHosts,
                 unfilteredSessionCount: drawerUnfilteredSessionCount,
                 hostSummaries: drawerEffectiveHostSummaries,
                 filterMode: resolvedSessionDrawerFilterConfig.mode,
@@ -4165,6 +4553,7 @@ function TerminalPageComponent({
             {!sessionDrawerOpen && renderDebugConsole ? renderDebugConsole(debugOverlayProps) : null}
             {!fileTransferOpen && renderRemoteWindow ? renderRemoteWindow({
               activeSessionId: uiSessionId,
+              sessionTransportReady: activeSession?.state === 'connected',
               appForegroundActive,
               streamInvalidation: remoteWindowStreamInvalidation,
               routeLatencyFacts: uiSessionRouteLatencyFacts,
@@ -4185,11 +4574,39 @@ function TerminalPageComponent({
                 ? handleOpenResourceDrawer
                 : undefined,
               onOpenStateChange: handleRemoteWindowOverlayOpenStateChange,
+              onExplicitClose: handleRemoteWindowExplicitClose,
               onBodySubscriptionSuppressedChange: handleRemoteWindowBodySubscriptionSuppressedChange,
               onInputContextChange: handleRemoteWindowInputContextChange,
               onRequestKeyboard: handleRemoteWindowRequestKeyboard,
               onVideoDebug: recordRemoteWindowVideoDebug,
               onRemoteWindowMessage,
+              onImagePaste,
+              onFileAttach,
+              virtualMicActive,
+              virtualMicPending,
+              onToggleVirtualMic,
+              pendingStreamLaunchIntent,
+              onStreamLaunchIntentConsumed,
+              renderStreamQuickBar: renderQuickBar ? (streamQuickBarProps) => renderQuickBar({
+                ...streamQuickBarProps,
+                remoteWindowMode: true,
+                shortcutsOnly: true,
+                quickActions,
+                onQuickActionsChange,
+                shortcutActions,
+                onShortcutActionsChange,
+                remoteWindowShortcutActions,
+                onRemoteWindowShortcutActionsChange,
+                shortcutSmartSort,
+                shortcutFrequencyMap,
+                onShortcutUse,
+                onMeasuredHeightChange: () => {},
+                onSendSequence: handleQuickBarSendSequence,
+                onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
+                onSessionDraftSend: handleQuickBarSessionDraftSend,
+                sessionDraft: '',
+                onSessionDraftChange: () => {},
+              }) : undefined,
             }) : null}
           </>
         ),
@@ -4284,6 +4701,31 @@ function TerminalPageComponent({
             onRequestKeyboard: handleRemoteWindowRequestKeyboard,
             onVideoDebug: recordRemoteWindowVideoDebug,
             onRemoteWindowMessage,
+            onImagePaste,
+            onFileAttach,
+            virtualMicActive,
+            virtualMicPending,
+            onToggleVirtualMic,
+            renderStreamQuickBar: renderQuickBar ? (streamQuickBarProps) => renderQuickBar({
+              ...streamQuickBarProps,
+              remoteWindowMode: true,
+              shortcutsOnly: true,
+              quickActions,
+              onQuickActionsChange,
+              shortcutActions,
+              onShortcutActionsChange,
+              remoteWindowShortcutActions,
+              onRemoteWindowShortcutActionsChange,
+              shortcutSmartSort,
+              shortcutFrequencyMap,
+              onShortcutUse,
+              onMeasuredHeightChange: () => {},
+              onSendSequence: handleQuickBarSendSequence,
+              onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
+              onSessionDraftSend: handleQuickBarSessionDraftSend,
+              sessionDraft: '',
+              onSessionDraftChange: () => {},
+            }) : undefined,
           }) : null}
           renderFileBrowser={(open) => renderFileBrowser({
             open,
@@ -4382,6 +4824,13 @@ function terminalPagePropsEqual(
     && prev.onFileAttach === next.onFileAttach
     && prev.onOpenSettings === next.onOpenSettings
     && prev.onRequestRemoteScreenshot === next.onRequestRemoteScreenshot
+    && prev.virtualMicSupported === next.virtualMicSupported
+    && prev.virtualMicActive === next.virtualMicActive
+    && prev.virtualMicPending === next.virtualMicPending
+    && prev.virtualMicPttActive === next.virtualMicPttActive
+    && prev.onToggleVirtualMic === next.onToggleVirtualMic
+    && prev.onStartVirtualMicPtt === next.onStartVirtualMicPtt
+    && prev.onStopVirtualMicPtt === next.onStopVirtualMicPtt
     && prev.onRequestRemoteWindowTargets === next.onRequestRemoteWindowTargets
     && prev.onRequestRemoteWindowStreamStart === next.onRequestRemoteWindowStreamStart
     && prev.onUpdateRemoteWindowStreamQuality === next.onUpdateRemoteWindowStreamQuality
@@ -4395,9 +4844,11 @@ function terminalPagePropsEqual(
     && prev.onRemoteWindowInputOutcome === next.onRemoteWindowInputOutcome
     && prev.quickActions === next.quickActions
     && prev.shortcutActions === next.shortcutActions
+    && prev.remoteWindowShortcutActions === next.remoteWindowShortcutActions
     && prev.onQuickActionInput === next.onQuickActionInput
     && prev.onQuickActionsChange === next.onQuickActionsChange
     && prev.onShortcutActionsChange === next.onShortcutActionsChange
+    && prev.onRemoteWindowShortcutActionsChange === next.onRemoteWindowShortcutActionsChange
     && prev.sessionDraft === next.sessionDraft
     && prev.sessionDrafts === next.sessionDrafts
     && prev.onSessionDraftChange === next.onSessionDraftChange
@@ -4428,6 +4879,7 @@ function terminalPagePropsEqual(
     && prev.shortcutSmartSort === next.shortcutSmartSort
     && prev.shortcutFrequencyMap === next.shortcutFrequencyMap
     && prev.onShortcutUse === next.onShortcutUse
+    && prev.pendingStreamLaunchIntent === next.pendingStreamLaunchIntent
   );
 }
 

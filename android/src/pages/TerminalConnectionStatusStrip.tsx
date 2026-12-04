@@ -7,6 +7,10 @@ import { useRef } from 'react';
 import { RenameDialog } from '../components/terminal/RenameDialog';
 import { AmbientButton } from '../components/ambient';
 import { formatDebugRate } from './terminal-page-debug-helpers';
+import {
+  formatSessionDisplayTitle,
+  resolveSessionDisplayBackend,
+} from '@zterm/shared/protocol';
 import type { Session, SessionDebugOverlayMetrics } from '../lib/types';
 import {
   formatConnectionRouteLabel,
@@ -15,7 +19,7 @@ import {
   TERMINAL_PORTRAIT_STATUS_STRIP_TOP_OFFSET_PX,
 } from './terminal-page-status-helpers';
 
-const CONNECTION_STATUS_DEBOUNCE_MS = 2000;
+const CONNECTION_STATUS_DEBOUNCE_MS = 10_000;
 const SESSION_RENAME_LONG_PRESS_MS = 500;
 
 const connectionRouteOptionStyle = {
@@ -114,23 +118,23 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
     stableStatusRef.current = 'connected';
     unstableSinceRef.current = 0;
     debouncedStatusRef.current = rawStatus;
-  } else if (isTerminalState) {
+  } else if (isTerminalState && stableStatusRef.current !== 'connected') {
     stableStatusRef.current = 'error';
     unstableSinceRef.current = 0;
     debouncedStatusRef.current = rawStatus;
   } else {
-    // Transitional state (connecting/reconnecting)
+    // Transitional state (connecting/reconnecting/brief drop)
     if (stableStatusRef.current === 'connected' && unstableSinceRef.current === 0) {
       unstableSinceRef.current = now;
     }
     const elapsedMs = now - unstableSinceRef.current;
     if (elapsedMs < CONNECTION_STATUS_DEBOUNCE_MS && stableStatusRef.current === 'connected') {
-      // Still within debounce window: keep showing as connected/stable
+      // Still within 10s freeze grace window: keep status muted without flashing red
       debouncedStatusRef.current = 'waiting';
     } else {
       debouncedStatusRef.current = rawStatus;
       if (stableStatusRef.current === 'connected') {
-        stableStatusRef.current = 'unstable';
+        stableStatusRef.current = isTerminalState ? 'error' : 'unstable';
       }
     }
   }
@@ -139,11 +143,15 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
   const activityLabel = resolveConnectionActivityLabel(session, status);
   const statusTone = status === 'error' || status === 'closed'
     ? 'var(--zterm-panel-danger)'
-    : activityLabel
-      ? 'var(--zterm-settings-warning)'
-      : 'var(--zterm-panel-muted)';
+    : 'var(--zterm-panel-muted)';
   const visibleRouteLabel = activityLabel || routeLabel;
-  const terminalBackend = session.terminalBackend === 'herdr' ? 'herdr' : 'tmux';
+  const terminalBackend = resolveSessionDisplayBackend(session);
+  const displaySessionTitle = formatSessionDisplayTitle({
+    sessionName: session.sessionName,
+    customName: session.customName,
+    terminalBackend,
+    expectedSessionIdentity: session.expectedSessionIdentity,
+  });
 
   return (
     <>
@@ -179,7 +187,7 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
       style={{
         position: 'absolute',
         top: `${Math.max(TERMINAL_PORTRAIT_STATUS_STRIP_TOP_OFFSET_PX, topInsetPx + TERMINAL_PORTRAIT_STATUS_STRIP_TOP_OFFSET_PX)}px`,
-        left: '52px',
+        left: '92px',
         right: '84px',
         zIndex: 15,
         height: '34px',
@@ -289,7 +297,7 @@ const TerminalConnectionStatusStrip = ReactMemo(function TerminalConnectionStatu
           userSelect: 'none',
         }}
       >
-        {session.sessionName}
+        {displaySessionTitle}
       </span>
       <span
         data-testid='terminal-connection-status-backend'

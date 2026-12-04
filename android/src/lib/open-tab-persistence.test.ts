@@ -8,11 +8,13 @@ import {
   clearClosedTabReuseKeysForOwner,
   clearLegacyTabListAndTombstoneStorage,
   findReusableOpenTabSession,
+  normalizePersistedOpenTab,
   persistOpenTabsState,
   readPersistedActiveSessionId,
   readPersistedActiveSessionIdState,
   readPersistedOpenTabsState,
   resolveHostForPersistedOpenTab,
+  buildPersistedOpenTabReuseKey,
 } from './open-tab-persistence';
 import { dedupePersistedOpenTabs } from './open-tab-intent';
 
@@ -200,6 +202,33 @@ describe('open-tab persistence truth', () => {
     expect(readPersistedActiveSessionId()).toBe('missing-active');
     expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).not.toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).not.toBeNull();
+  });
+
+  it('round-trips a Rex tab with its exact opaque identity', () => {
+    const tab = normalizePersistedOpenTab({
+      sessionId: 'rex-tab',
+      hostId: 'host-rex',
+      connectionName: 'Rex host',
+      bridgeHost: '100.127.23.27',
+      bridgePort: 3333,
+      daemonHostId: 'daemon-a',
+      sessionName: 'shared',
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane/a+b 雪',
+      createdAt: 2,
+    });
+
+    expect(tab).toEqual(expect.objectContaining({
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane/a+b 雪',
+    }));
+    expect(buildPersistedOpenTabReuseKey(tab!)).not.toBe(buildPersistedOpenTabReuseKey({
+      daemonHostId: 'daemon-a',
+      bridgeHost: '100.127.23.27',
+      bridgePort: 3333,
+      sessionName: 'shared',
+      terminalBackend: 'tmux',
+    }));
   });
 
   it('reports invalid persisted open-tab storage without treating it as truth', () => {

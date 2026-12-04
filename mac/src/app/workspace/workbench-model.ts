@@ -44,17 +44,31 @@ import {
 
 export interface MacWorkbenchTab extends WorkspaceTab {
   id: string;
-  kind: 'empty' | 'connection' | 'local-tmux';
+  kind: 'empty' | 'connection' | 'local-tmux' | 'remote-stream' | 'web';
   title: string;
   runtimeKey?: MacRuntimeKey;
   persistedHostId?: string;
   draftTarget?: EditableHost;
   localSessionName?: string;
+  webUrl?: string;
+  preferredTargetKind?: 'browser' | 'any';
+}
+
+export type MacPaneSplitDirection = 'up' | 'down' | 'left' | 'right';
+
+export interface MacAppTabContainer {
+  id: string;
+  title: string;
+  customTitle?: boolean;
+  workspace: WorkspaceState<MacWorkbenchTab>;
+  paneTreeRoot?: SplitTreeNode<MacWorkbenchTab>;
 }
 
 export interface MacWorkbenchState {
   workspace: WorkspaceState<MacWorkbenchTab>;
   paneTreeRoot?: SplitTreeNode<MacWorkbenchTab>;
+  appTabs?: MacAppTabContainer[];
+  activeAppTabId?: string;
   launcherOpen: boolean;
   pendingSessionReplacement?: {
     paneId: string;
@@ -139,16 +153,66 @@ function projectWorkspacePanesIntoTree(
   };
 }
 
+function deriveAppTabTitle(workspace: WorkspaceState<MacWorkbenchTab>): string {
+  const activePane = workspace.panes.find((p) => p.id === workspace.activePaneId) ?? workspace.panes[0];
+  const activeTab = activePane?.tabs.find((t) => t.id === activePane.activeTabId) ?? activePane?.tabs[0];
+  if (!activeTab || activeTab.kind === 'empty') {
+    return workspace.panes.length > 1 ? `Split (${workspace.panes.length})` : 'New Tab';
+  }
+  return workspace.panes.length > 1 ? `${activeTab.title} (${workspace.panes.length})` : activeTab.title;
+}
+
+export function ensureAppTabs(state: MacWorkbenchState): {
+  appTabs: MacAppTabContainer[];
+  activeAppTabId: string;
+} {
+  if (state.appTabs && state.appTabs.length > 0) {
+    const activeId = state.activeAppTabId && state.appTabs.some((t) => t.id === state.activeAppTabId)
+      ? state.activeAppTabId
+      : state.appTabs[0]!.id;
+    const synced = state.appTabs.map((t) => (
+      t.id === activeId
+        ? {
+            ...t,
+            title: t.customTitle ? t.title : deriveAppTabTitle(state.workspace),
+            workspace: state.workspace,
+            paneTreeRoot: state.paneTreeRoot,
+          }
+        : t
+    ));
+    return { appTabs: synced, activeAppTabId: activeId };
+  }
+  const initialId = createId('apptab');
+  return {
+    activeAppTabId: initialId,
+    appTabs: [{
+      id: initialId,
+      title: deriveAppTabTitle(state.workspace),
+      workspace: state.workspace,
+      paneTreeRoot: state.paneTreeRoot,
+    }],
+  };
+}
+
 /**
- * Returns state with workspace and paneTreeRoot synchronized.
- * Call after every workspace mutation to keep both projections aligned.
+ * Returns state with workspace, paneTreeRoot, and active appTab synchronized.
+ * Call after every workspace mutation to keep projections aligned.
  */
 function withWorkspaceProjection(
   state: MacWorkbenchState,
   workspace: WorkspaceState<MacWorkbenchTab>,
 ): MacWorkbenchState {
-  if (!state.paneTreeRoot) return { ...state, workspace };
-  return { ...state, workspace, paneTreeRoot: projectWorkspacePanesIntoTree(state.paneTreeRoot, workspace) };
+  const paneTreeRoot = state.paneTreeRoot
+    ? projectWorkspacePanesIntoTree(state.paneTreeRoot, workspace)
+    : undefined;
+  const nextBase: MacWorkbenchState = paneTreeRoot
+    ? { ...state, workspace, paneTreeRoot }
+    : { ...state, workspace };
+  if (!state.appTabs?.length) {
+    return nextBase;
+  }
+  const { appTabs, activeAppTabId } = ensureAppTabs(nextBase);
+  return { ...nextBase, appTabs, activeAppTabId };
 }
 
 function buildConnectionTitle(target: EditableHost) {
@@ -178,6 +242,33 @@ export function createConnectionTab(target: EditableHost, persistedHostId?: stri
     runtimeKey: buildConnectionRuntimeKey(target, persistedHostId),
     persistedHostId,
     draftTarget: { ...target },
+  };
+}
+
+export function createRemoteStreamTab(
+  target: EditableHost,
+  persistedHostId?: string,
+  options?: { preferredTargetKind?: 'browser' | 'any' },
+): MacWorkbenchTab {
+  const hostLabel = target.name.trim() || target.bridgeHost.trim() || 'Desktop';
+  return {
+    id: createId('tab'),
+    kind: 'remote-stream',
+    title: options?.preferredTargetKind === 'browser' ? `${hostLabel} · 浏览器` : `串流 · ${hostLabel}`,
+    runtimeKey: buildConnectionRuntimeKey(target, persistedHostId),
+    persistedHostId,
+    draftTarget: { ...target },
+    ...(options?.preferredTargetKind ? { preferredTargetKind: options.preferredTargetKind } : {}),
+  };
+}
+
+export function createWebTab(url = 'https://www.google.com', title?: string): MacWorkbenchTab {
+  const cleanUrl = url.trim() || 'https://www.google.com';
+  return {
+    id: createId('tab'),
+    kind: 'web',
+    title: title?.trim() || '本机 · 浏览器',
+    webUrl: cleanUrl,
   };
 }
 
@@ -326,6 +417,15 @@ export function openConnectionInWorkbench(
 ): MacWorkbenchState {
   const newTab = createConnectionTab(target, options?.persistedHostId);
   if (!options?.append) {
+    // Reuse existing connection tab for the same host/session instead of creating duplicate tabs
+    for (const pane of state.workspace.panes) {
+      const existing = pane.tabs.find(
+        (t) => t.kind === 'connection' && t.runtimeKey && t.runtimeKey === newTab.runtimeKey,
+      );
+      if (existing) {
+        return activateTab({ ...state, launcherOpen: false, pendingSessionReplacement: undefined }, existing.id);
+      }
+    }
     const replaced = replacePendingSessionTab(state, newTab);
     if (replaced) {
       return replaced;
@@ -424,8 +524,11 @@ export function beginPendingSessionReplacement(
   };
 }
 
-export function splitActivePaneRight(state: MacWorkbenchState): MacWorkbenchState {
-  // Ensure paneTreeRoot exists (migrate from flat panes on first split)
+export function splitActivePaneWithTab(
+  state: MacWorkbenchState,
+  direction: 'right' | 'down',
+  tab?: MacWorkbenchTab,
+): MacWorkbenchState {
   let { paneTreeRoot } = state;
   if (!paneTreeRoot) {
     paneTreeRoot = buildSplitTreeFromPanes(
@@ -435,11 +538,11 @@ export function splitActivePaneRight(state: MacWorkbenchState): MacWorkbenchStat
     )?.tree;
     if (!paneTreeRoot) return state;
   }
-  const newTab = createEmptyTab();
+  const newTab = tab ?? createEmptyTab();
   const ws = splitTreePane(
     { tree: paneTreeRoot, activePaneId: state.workspace.activePaneId },
     state.workspace.activePaneId,
-    'right',
+    direction,
     newTab,
   );
   if (ws.activePaneId === state.workspace.activePaneId) return state;
@@ -457,7 +560,45 @@ export function splitActivePaneRight(state: MacWorkbenchState): MacWorkbenchStat
   );
 }
 
+export function splitActivePaneRight(state: MacWorkbenchState): MacWorkbenchState {
+  return splitActivePaneWithTab(state, 'right');
+}
+
 export function splitActivePaneDown(state: MacWorkbenchState): MacWorkbenchState {
+  return splitActivePaneWithTab(state, 'down');
+}
+
+function swapSplitNodeContainingPane(
+  node: SplitTreeNode<MacWorkbenchTab>,
+  createdPaneId: string,
+): SplitTreeNode<MacWorkbenchTab> {
+  if (node.type === 'leaf') return node;
+  if (node.second.type === 'leaf' && node.second.pane.id === createdPaneId) {
+    return {
+      ...node,
+      first: node.second,
+      second: node.first,
+    };
+  }
+  return {
+    ...node,
+    first: swapSplitNodeContainingPane(node.first, createdPaneId),
+    second: swapSplitNodeContainingPane(node.second, createdPaneId),
+  };
+}
+
+export function splitPaneInDirection(
+  state: MacWorkbenchState,
+  targetPaneId: string,
+  direction: MacPaneSplitDirection,
+  tab?: MacWorkbenchTab,
+): MacWorkbenchState {
+  if (!state.workspace.panes.some((p) => p.id === targetPaneId)) {
+    return state;
+  }
+  if (state.workspace.panes.length >= MAX_WORKSPACE_PANES) {
+    return state;
+  }
   let { paneTreeRoot } = state;
   if (!paneTreeRoot) {
     paneTreeRoot = buildSplitTreeFromPanes(
@@ -467,15 +608,18 @@ export function splitActivePaneDown(state: MacWorkbenchState): MacWorkbenchState
     )?.tree;
     if (!paneTreeRoot) return state;
   }
-  const newTab = createEmptyTab();
+  const baseDir: 'right' | 'down' = (direction === 'left' || direction === 'right') ? 'right' : 'down';
+  const newTab = tab ?? createEmptyTab();
   const ws = splitTreePane(
-    { tree: paneTreeRoot, activePaneId: state.workspace.activePaneId },
-    state.workspace.activePaneId,
-    'down',
+    { tree: paneTreeRoot, activePaneId: targetPaneId },
+    targetPaneId,
+    baseDir,
     newTab,
   );
-  if (ws.activePaneId === state.workspace.activePaneId) return state;
-  if (state.workspace.panes.length >= MAX_WORKSPACE_PANES) return state;
+  if (ws.activePaneId === targetPaneId) return state;
+  const finalTree = (direction === 'left' || direction === 'up')
+    ? swapSplitNodeContainingPane(ws.tree, ws.activePaneId)
+    : ws.tree;
   const newPane: WorkspacePane<MacWorkbenchTab> = {
     id: ws.activePaneId,
     size: 1,
@@ -484,8 +628,181 @@ export function splitActivePaneDown(state: MacWorkbenchState): MacWorkbenchState
   };
   const workspace = addPaneToWorkspace(state.workspace, newPane);
   return withWorkspaceProjection(
-    { ...state, paneTreeRoot: ws.tree },
+    { ...state, paneTreeRoot: finalTree },
     setActivePane(workspace, ws.activePaneId),
+  );
+}
+
+export function closeWorkspacePane(
+  state: MacWorkbenchState,
+  targetPaneId: string,
+): MacWorkbenchState {
+  if (state.workspace.panes.length <= 1) {
+    const emptyTab = createEmptyTab();
+    const onlyPane = state.workspace.panes[0];
+    if (!onlyPane) return state;
+    const nextWs = updateWorkspacePane(state.workspace, onlyPane.id, (p) => ({
+      ...p,
+      tabs: [emptyTab],
+      activeTabId: emptyTab.id,
+    }));
+    return withWorkspaceProjection(state, setActivePane(nextWs, onlyPane.id));
+  }
+  let nextTree = state.paneTreeRoot;
+  let nextActivePaneId = state.workspace.activePaneId;
+  if (nextTree) {
+    const closed = closeSplitTreePane(
+      { tree: nextTree, activePaneId: state.workspace.activePaneId },
+      targetPaneId,
+    );
+    nextTree = closed.tree;
+    nextActivePaneId = closed.activePaneId;
+  }
+  const nextWs = removePaneFromWorkspace(state.workspace, targetPaneId);
+  if (!nextWs.panes.some((p) => p.id === nextActivePaneId)) {
+    nextActivePaneId = nextWs.panes[0]?.id ?? '';
+  }
+  return withWorkspaceProjection(
+    { ...state, paneTreeRoot: nextTree },
+    setActivePane(nextWs, nextActivePaneId),
+  );
+}
+
+export function setPaneContentTab(
+  state: MacWorkbenchState,
+  targetPaneId: string,
+  tab: MacWorkbenchTab,
+): MacWorkbenchState {
+  const pane = state.workspace.panes.find((p) => p.id === targetPaneId);
+  if (!pane) return state;
+  const nextWs = updateWorkspacePane(state.workspace, targetPaneId, (p) => {
+    const active = p.tabs.find((t) => t.id === p.activeTabId);
+    if (active && active.kind === 'empty') {
+      return {
+        ...p,
+        tabs: p.tabs.map((t) => (t.id === active.id ? tab : t)),
+        activeTabId: tab.id,
+      };
+    }
+    return {
+      ...p,
+      tabs: [tab],
+      activeTabId: tab.id,
+    };
+  });
+  return withWorkspaceProjection(
+    { ...state, launcherOpen: false, pendingSessionReplacement: undefined },
+    setActivePane(nextWs, targetPaneId),
+  );
+}
+
+export function appendEmptyAppTab(state: MacWorkbenchState): MacWorkbenchState {
+  const { appTabs } = ensureAppTabs(state);
+  const emptyTab = createEmptyTab();
+  const pane = createPaneWith(emptyTab);
+  const newWorkspace: WorkspaceState<MacWorkbenchTab> = {
+    panes: [pane],
+    activePaneId: pane.id,
+  };
+  const newAppTab: MacAppTabContainer = {
+    id: createId('apptab'),
+    title: 'New Tab',
+    workspace: newWorkspace,
+    paneTreeRoot: undefined,
+  };
+  return {
+    ...state,
+    appTabs: [...appTabs, newAppTab],
+    activeAppTabId: newAppTab.id,
+    workspace: newWorkspace,
+    paneTreeRoot: undefined,
+    launcherOpen: false,
+    pendingSessionReplacement: undefined,
+  };
+}
+
+export function activateAppTab(state: MacWorkbenchState, appTabId: string): MacWorkbenchState {
+  const { appTabs, activeAppTabId } = ensureAppTabs(state);
+  if (appTabId === activeAppTabId) {
+    return { ...state, appTabs, activeAppTabId };
+  }
+  const target = appTabs.find((t) => t.id === appTabId);
+  if (!target) return state;
+  return {
+    ...state,
+    appTabs,
+    activeAppTabId: target.id,
+    workspace: target.workspace,
+    paneTreeRoot: target.paneTreeRoot,
+    launcherOpen: false,
+    pendingSessionReplacement: undefined,
+  };
+}
+
+export function closeAppTab(state: MacWorkbenchState, appTabId: string): MacWorkbenchState {
+  const { appTabs, activeAppTabId } = ensureAppTabs(state);
+  const idx = appTabs.findIndex((t) => t.id === appTabId);
+  if (idx < 0) return state;
+  if (appTabs.length <= 1) {
+    const emptyTab = createEmptyTab();
+    const pane = createPaneWith(emptyTab);
+    const freshWs: WorkspaceState<MacWorkbenchTab> = { panes: [pane], activePaneId: pane.id };
+    const freshAppTab: MacAppTabContainer = {
+      id: createId('apptab'),
+      title: 'New Tab',
+      workspace: freshWs,
+      paneTreeRoot: undefined,
+    };
+    return {
+      ...state,
+      appTabs: [freshAppTab],
+      activeAppTabId: freshAppTab.id,
+      workspace: freshWs,
+      paneTreeRoot: undefined,
+      launcherOpen: false,
+      pendingSessionReplacement: undefined,
+    };
+  }
+  const remaining = appTabs.filter((t) => t.id !== appTabId);
+  const nextActive = appTabId === activeAppTabId
+    ? (remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0]!)
+    : (remaining.find((t) => t.id === activeAppTabId) ?? remaining[0]!);
+  return {
+    ...state,
+    appTabs: remaining,
+    activeAppTabId: nextActive.id,
+    workspace: nextActive.workspace,
+    paneTreeRoot: nextActive.paneTreeRoot,
+    launcherOpen: false,
+    pendingSessionReplacement: undefined,
+  };
+}
+
+export function renameAppTab(state: MacWorkbenchState, appTabId: string, title: string): MacWorkbenchState {
+  const clean = title.trim();
+  if (!clean) return state;
+  const { appTabs, activeAppTabId } = ensureAppTabs(state);
+  return {
+    ...state,
+    activeAppTabId,
+    appTabs: appTabs.map((t) => (t.id === appTabId ? { ...t, title: clean, customTitle: true } : t)),
+  };
+}
+
+export function renamePaneTab(
+  state: MacWorkbenchState,
+  paneId: string,
+  tabId: string,
+  title: string,
+): MacWorkbenchState {
+  const clean = title.trim();
+  if (!clean) return state;
+  return withWorkspaceProjection(
+    state,
+    updateWorkspacePane(state.workspace, paneId, (pane) => ({
+      ...pane,
+      tabs: pane.tabs.map((t) => (t.id === tabId ? { ...t, title: clean } : t)),
+    })),
   );
 }
 
@@ -533,7 +850,7 @@ export function resolveActiveTab(state: MacWorkbenchState): MacWorkbenchTab | nu
 }
 
 export function resolveTabTarget(tab: MacWorkbenchTab | null | undefined, hosts: Host[]) {
-  if (!tab || tab.kind !== 'connection') {
+  if (!tab || (tab.kind !== 'connection' && tab.kind !== 'remote-stream')) {
     return null;
   }
   if (tab.persistedHostId) {
@@ -582,13 +899,19 @@ export function resolveTabRuntimeKey(tab: MacWorkbenchTab | null | undefined, ho
 
 export function listWorkbenchRuntimeKeys(state: MacWorkbenchState, hosts: Host[]): MacRuntimeKey[] {
   const runtimeKeys = new Set<MacRuntimeKey>();
-  state.workspace.panes.forEach((pane) => {
-    pane.tabs.forEach((tab) => {
-      const runtimeKey = resolveTabRuntimeKey(tab, hosts);
-      if (runtimeKey) {
-        runtimeKeys.add(runtimeKey);
-      }
+  const collectPanes = (panes: WorkspacePane<MacWorkbenchTab>[]) => {
+    panes.forEach((pane) => {
+      pane.tabs.forEach((tab) => {
+        const runtimeKey = resolveTabRuntimeKey(tab, hosts);
+        if (runtimeKey) {
+          runtimeKeys.add(runtimeKey);
+        }
+      });
     });
+  };
+  collectPanes(state.workspace.panes);
+  state.appTabs?.forEach((appTab) => {
+    collectPanes(appTab.workspace.panes);
   });
   return Array.from(runtimeKeys);
 }
@@ -625,10 +948,18 @@ function tabRecordToWorkbenchTab(tab: MacTabRecord, hosts: Host[]): MacWorkbench
       runtimeKey: tab.runtimeKey,
     };
   }
+  if (tab.kind === 'web') {
+    return {
+      id: tab.id,
+      kind: 'web',
+      title: tab.title,
+      webUrl: tab.webUrl || 'https://www.google.com',
+    };
+  }
   const persistedHost = tab.serverId ? hosts.find((host) => host.id === tab.serverId) : undefined;
   return {
     id: tab.id,
-    kind: 'connection',
+    kind: tab.kind === 'remote-stream' ? 'remote-stream' : 'connection',
     title: tab.title,
     runtimeKey: tab.runtimeKey,
     persistedHostId: tab.serverId,
@@ -663,15 +994,26 @@ function workbenchTabToRecord(tab: MacWorkbenchTab, hosts: Host[]): MacTabRecord
       sessionName: resolveLocalTmuxSessionName(tab),
     });
   }
+  if (tab.kind === 'web') {
+    return {
+      id: tab.id,
+      kind: 'web',
+      title: tab.title,
+      webUrl: tab.webUrl,
+    };
+  }
   const target = resolveTabTarget(tab, hosts);
   const serverId = tab.persistedHostId || (target ? endpointServerId(target) : tab.runtimeKey || tab.id);
   const sessionName = target?.sessionName || tab.title;
-  return createRemoteMacTab({
-    id: tab.id,
-    title: tab.title,
-    serverId,
-    sessionName,
-  });
+  return {
+    ...createRemoteMacTab({
+      id: tab.id,
+      title: tab.title,
+      serverId,
+      sessionName,
+    }),
+    kind: tab.kind === 'remote-stream' ? 'remote-stream' : 'remote',
+  };
 }
 
 export function createWorkbenchStateFromWorkspaceRecord(

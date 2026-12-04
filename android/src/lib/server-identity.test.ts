@@ -106,4 +106,16 @@ describe('server identity projection', () => {
       label: '100.66.1.82',
     });
   });
+
+  it('shortens auto-generated daemon host ids to a clean machine display label', () => {
+    expect(resolveServerDisplayName({
+      daemonHostId: 'daemon-Macstudio.local-128564413166185f',
+    })).toBe('Macstudio');
+    expect(resolveServerDisplayName({
+      daemonHostId: 'daemon-MacBook-Pro-a1b2c3d4e5f67890',
+    })).toBe('MacBook-Pro');
+    expect(resolveServerDisplayName({
+      connectionName: 'jason-hw-desktop | Windows x64 | PowerShell',
+    })).toBe('jason-hw-desktop');
+  });
 });

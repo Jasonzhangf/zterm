@@ -472,9 +472,7 @@ describe("TerminalPage Android IME bridge", () => {
     await waitFor(() => {
       expect(onRequestRemoteWindowStreamStart).toHaveBeenCalled();
     });
-    fireEvent.click(await screen.findByRole("button", {
-      name: "调起远程窗口键盘",
-    }));
+    fireEvent.click(await screen.findByText("toggle-keyboard"));
     expect(imeListeners.has("input")).toBe(true);
     expect(imeListeners.has("backspace")).toBe(true);
     expect(imeListeners.has("key")).toBe(true);

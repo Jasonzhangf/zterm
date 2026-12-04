@@ -1,6 +1,7 @@
 {
   "name": "@zterm/mac",
   "version": "0.1.0",
+  "ztermBuildNumber": 18,
   "private": true,
   "type": "module",
   "main": "dist-electron/electron/main.js",
@@ -64,26 +65,41 @@
       {
         "from": "../packages/runtime-contracts",
         "to": "node_modules/@zterm/runtime-contracts",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../packages/desktop-gateway",
         "to": "node_modules/@zterm/desktop-gateway",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../packages/shared/dist",
         "to": "node_modules/@zterm/shared/dist",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       },
       {
         "from": "../packages/shared/package.json",
         "to": "node_modules/@zterm/shared/package.json"
       }
     ],
+    "extraResources": [
+      {
+        "from": "../rust/target/release/zterm-hotkey-tap",
+        "to": "zterm-hotkey-tap"
+      }
+    ],
     "mac": {
       "category": "public.app-category.developer-tools",
       "identity": null,
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "ZTerm 需要访问麦克风以将您的语音透传到远程主机。"
+      },
       "target": [
         "dir"
       ]

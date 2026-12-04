@@ -1,0 +1,21 @@
+[package]
+name = "zterm-media-rs"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum = { version = "0.7", features = ["ws"] }
+base64.workspace = true
+futures-util = "0.3"
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zterm-capture-vt = { path = "../../crates/zterm-capture-vt" }
+zterm-clipboard = { path = "../../crates/zterm-clipboard" }
+zterm-input = { path = "../../crates/zterm-input" }
+zterm-protocol = { path = "../../crates/zterm-protocol" }
+zterm-virtual-mic = { path = "../../crates/zterm-virtual-mic" }
+zterm-webrtc = { path = "../../crates/zterm-webrtc" }

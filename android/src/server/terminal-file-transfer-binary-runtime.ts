@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'fs';
-import { extname, join } from 'path';
+import { basename, extname, join } from 'path';
 import { runPhase3Upload } from './dagpipe-bridge';
+import { revealFileOnHost } from './reveal-file-on-host';
 import type {
   AttachFileStartPayload,
   FileUploadChunkPayload,
@@ -29,6 +30,7 @@ export function createTerminalFileTransferBinaryRuntime(
   deps: TerminalFileTransferRuntimeDeps,
 ): TerminalFileTransferBinaryRuntime {
   const pendingUploads = new Map<string, PendingUploadState>();
+  const pendingRevealUploads = new Set<string>();
   const pendingPasteImages = new Map<string, NonNullable<FileUploadStartPayload['pasteImage']>>();
   const stagedPasteImages = new Map<string, { path: string; metadata: NonNullable<FileUploadStartPayload['pasteImage']>; bytes: number }>();
 
@@ -59,6 +61,24 @@ export function createTerminalFileTransferBinaryRuntime(
       `set f to POSIX file "${pngPath.replace(/"/g, '\\"')}"`,
       '-e',
       'set the clipboard to (read f as «class PNGf»)',
+    ]);
+  }
+
+  function writeTextToClipboard(textPath: string) {
+    if (process.platform === 'darwin') {
+      deps.runCommand('osascript', [
+        '-e',
+        `set f to POSIX file "${textPath.replace(/"/g, '\\"')}"`,
+        '-e',
+        'set the clipboard to (read f as «class utf8»)',
+      ]);
+      return;
+    }
+    deps.runCommand('sh', [
+      '-c',
+      'xclip -selection clipboard < "$1" || xsel --clipboard --input < "$1" || wl-copy < "$1"',
+      'sh',
+      textPath,
     ]);
   }
 
@@ -168,6 +188,7 @@ export function createTerminalFileTransferBinaryRuntime(
     payload: {
       name: string;
       mimeType: string;
+      clipboardOnly?: boolean;
       pasteSequence?: string;
       pasteTarget?: PasteImageStartPayload['pasteTarget'];
     },
@@ -176,6 +197,28 @@ export function createTerminalFileTransferBinaryRuntime(
   ) {
     try {
       const { sourcePath, pngPath, bytes } = bufferFactory();
+      if (payload.clipboardOnly) {
+        if (payload.pasteTarget?.kind === 'remote-window' && deps.pastePathToRemoteWindow) {
+          mkdirSync(deps.downloadsDir, { recursive: true });
+          const savedName = payload.name || `clipboard-${Date.now()}.png`;
+          const targetPath = join(deps.downloadsDir, savedName);
+          writeFileSync(targetPath, readFileSync(sourcePath));
+          void Promise.resolve(deps.pastePathToRemoteWindow(session, payload.pasteTarget, targetPath)).then(() => {
+            sendImagePasted(session, payload, bytes);
+            cleanupClipboardImageFiles(sourcePath, pngPath);
+            cleanupInput?.();
+          }).catch((error) => {
+            cleanupClipboardImageFiles(sourcePath, pngPath);
+            cleanupInput?.();
+            sendImagePasteError(session, error instanceof Error ? error.message : String(error));
+          });
+          return;
+        }
+        sendImagePasted(session, payload, bytes);
+        cleanupClipboardImageFiles(sourcePath, pngPath);
+        cleanupInput?.();
+        return;
+      }
       if (payload.pasteTarget?.kind === 'remote-window') {
         if (!deps.pasteImageToRemoteWindow) {
           cleanupClipboardImageFiles(sourcePath, pngPath);
@@ -183,10 +226,21 @@ export function createTerminalFileTransferBinaryRuntime(
           sendImagePasteError(session, 'remote window image paste is not available');
           return;
         }
+        let imagePngBase64: string | undefined;
+        try {
+          imagePngBase64 = readFileSync(pngPath).toString('base64');
+        } catch {
+          try {
+            imagePngBase64 = readFileSync(sourcePath).toString('base64');
+          } catch {
+            imagePngBase64 = undefined;
+          }
+        }
         void Promise.resolve(deps.pasteImageToRemoteWindow(session, payload.pasteTarget, {
           name: payload.name,
           mimeType: payload.mimeType,
           bytes,
+          imagePngBase64,
         })).then(() => {
           sendImagePasted(session, payload, bytes);
           cleanupClipboardImageFiles(sourcePath, pngPath);
@@ -253,6 +307,21 @@ export function createTerminalFileTransferBinaryRuntime(
       return;
     }
     stagedPasteImages.delete(payload.requestId);
+    if (staged.metadata.clipboardOnly && staged.metadata.mimeType.startsWith('text/')) {
+      try {
+        writeTextToClipboard(staged.path);
+        sendImagePasted(session, staged.metadata, staged.bytes);
+      } catch (error) {
+        sendImagePasteError(session, error instanceof Error ? error.message : String(error));
+      } finally {
+        try {
+          unlinkSync(staged.path);
+        } catch (error) {
+          logCleanupFailure('paste-image-upload', staged.path, error);
+        }
+      }
+      return;
+    }
     emitImagePaste(
       session,
       staged.metadata,
@@ -292,10 +361,26 @@ export function createTerminalFileTransferBinaryRuntime(
     }
 
     const isPasteUpload = Boolean(payload.pasteImage);
-    const resolvedTargetDir = isPasteUpload ? getStagingDir() : targetDir;
-    const resolvedFileName = isPasteUpload ? `${requestId}.bin` : fileName;
+    const resolvedTargetDir = isPasteUpload
+      ? getStagingDir()
+      : (targetDir && targetDir.trim() ? targetDir : deps.downloadsDir);
+    const resolvedFileName = isPasteUpload
+      ? `${requestId}.bin`
+      : (basename(fileName || 'attachment').replace(/[/\\]/g, '_') || 'attachment');
+    if (payload.revealInFileManager) {
+      pendingRevealUploads.add(requestId);
+    }
 
     mkdirSync(resolvedTargetDir, { recursive: true });
+
+    const existing = payload.resume ? pendingUploads.get(requestId) : undefined;
+    if (existing && existing.targetDir === resolvedTargetDir && existing.fileName === resolvedFileName) {
+      deps.sendMessage(session, {
+        type: 'file-upload-progress',
+        payload: { requestId, chunkIndex: existing.chunks.size, totalChunks: existing.totalChunks },
+      });
+      return;
+    }
 
     pendingUploads.set(requestId, {
       targetDir: resolvedTargetDir,
@@ -306,6 +391,7 @@ export function createTerminalFileTransferBinaryRuntime(
       receivedChunks: 0,
     });
 
+    console.log(`[file-upload] start requestId=${requestId} session=${session.sessionName} bytes=${fileSize} chunks=${chunkCount} paste=${isPasteUpload}`);
     if (payload.pasteImage) {
       pendingPasteImages.set(requestId, payload.pasteImage);
     }
@@ -348,6 +434,9 @@ export function createTerminalFileTransferBinaryRuntime(
     }
     while (upload.chunks.has(upload.receivedChunks)) {
       upload.receivedChunks += 1;
+    }
+    if (chunkIndex === 0 || upload.receivedChunks === upload.totalChunks || upload.receivedChunks % 64 === 0) {
+      console.log(`[file-upload] progress requestId=${requestId} ack=${upload.receivedChunks}/${upload.totalChunks}`);
     }
 
     deps.sendMessage(session, {
@@ -395,6 +484,10 @@ export function createTerminalFileTransferBinaryRuntime(
         );
       }
 
+      console.log(`[file-upload] complete requestId=${requestId} bytes=${persistedBytes} path=${filePath}`);
+      if (pendingRevealUploads.delete(requestId)) {
+        revealFileOnHost(filePath);
+      }
       deps.sendMessage(session, {
         type: 'file-upload-complete',
         payload: { requestId, filePath, bytes: persistedBytes },
@@ -442,6 +535,71 @@ export function createTerminalFileTransferBinaryRuntime(
       return;
     }
     if (!consume.complete) {
+      return;
+    }
+
+    const payload = pendingTransfer.payload;
+    if (payload.pasteTarget?.kind === 'downloads-reveal') {
+      try {
+        mkdirSync(deps.downloadsDir, { recursive: true });
+        const safeName = basename(payload.name || 'attachment').replace(/[/\\]/g, '_') || 'attachment';
+        const targetPath = join(deps.downloadsDir, safeName);
+        writeFileSync(targetPath, consume.complete);
+        revealFileOnHost(targetPath);
+        deps.sendMessage(session, {
+          type: 'file-attached',
+          payload: {
+            name: safeName,
+            path: targetPath,
+            bytes: consume.complete?.length ?? 0,
+          },
+        });
+      } catch (error) {
+        const err = error instanceof Error ? error.message : String(error);
+        deps.sendMessage(session, {
+          type: 'error',
+          payload: { message: `Failed to save and reveal file: ${err}`, code: 'attach_file_failed' },
+        });
+      }
+      return;
+    }
+    if (payload.pasteTarget?.kind === 'remote-window') {
+      if (!deps.pastePathToRemoteWindow) {
+        deps.sendMessage(session, {
+          type: 'error',
+          payload: { message: 'Remote window file paste is not available', code: 'attach_file_failed' },
+        });
+        return;
+      }
+      try {
+        mkdirSync(deps.downloadsDir, { recursive: true });
+        const targetPath = join(deps.downloadsDir, payload.name);
+        writeFileSync(targetPath, consume.complete);
+        void Promise.resolve(deps.pastePathToRemoteWindow(session, payload.pasteTarget, targetPath))
+          .then(() => {
+            deps.sendMessage(session, {
+              type: 'file-attached',
+              payload: {
+                name: payload.name,
+                path: targetPath,
+                bytes: consume.complete?.length ?? 0,
+              },
+            });
+          })
+          .catch((error) => {
+            const err = error instanceof Error ? error.message : String(error);
+            deps.sendMessage(session, {
+              type: 'error',
+              payload: { message: `Failed to attach file: ${err}`, code: 'attach_file_failed' },
+            });
+          });
+      } catch (error) {
+        const err = error instanceof Error ? error.message : String(error);
+        deps.sendMessage(session, {
+          type: 'error',
+          payload: { message: `Failed to attach file: ${err}`, code: 'attach_file_failed' },
+        });
+      }
       return;
     }
 

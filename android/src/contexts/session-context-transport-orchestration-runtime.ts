@@ -35,6 +35,7 @@ import {
 } from './session-context-transport-runtime';
 import {
   buildTerminalMuxPing,
+  type TerminalMuxCapabilities,
   type TerminalMuxClientFrame,
   type TerminalMuxTargetServerMessage,
 } from '@zterm/shared/protocol';
@@ -735,6 +736,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
   ) => void;
   readRequestedTerminalGeometry: (sessionId: string) => { cols?: number | null; rows?: number | null; widthMode?: TerminalWidthMode } | null;
   writeSessionRequestedTerminalGeometry: (sessionId: string, geometry: { cols?: number | null; rows?: number | null; widthMode?: TerminalWidthMode } | null) => unknown;
+  onMuxReadyCapabilities?: (capabilities: TerminalMuxCapabilities) => void;
   handleTargetMuxMessage?: (payload: { requestId?: string; message: TerminalMuxTargetServerMessage }) => boolean;
 }) {
   const cleanupControlSocket = (sessionId: string, shouldClose = false) => {
@@ -1007,7 +1009,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
       readRequestedTerminalGeometry: options.readRequestedTerminalGeometry,
       getOpeningTerminalChannelsForTarget: options.readOpeningTerminalChannelsForTarget,
       readSessionTransportHost: options.readSessionTransportHost,
-      readPrioritySessionId: () => options.stateRef.current.activeSessionId,
+      readPrioritySessionId: () => options.stateRef.current.activeSessionId || bindOptions.sessionId,
       setTargetMuxReady: options.writeTargetTerminalMuxReady,
       sendSocketPayload: options.sendSocketPayload,
       readSessionTerminalChannel: options.readSessionTerminalChannel,
@@ -1025,6 +1027,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
         options.refs.heartbeatStore.recordPong(heartbeatKey, Date.now());
       },
       startMuxHandshakeTimeout: startMuxHandshakeTimeoutForSession,
+      onMuxReadyCapabilities: options.onMuxReadyCapabilities,
       runtimeDebug: options.runtimeDebug,
       finalizeFailure: (message) => {
         submitTargetSocketFailure(targetKey, bindOptions.ws, message);
@@ -1126,6 +1129,31 @@ export function createSessionTransportOrchestrationRuntime(options: {
             source: signal.source,
             attempt: reconnectRuntime.attempt,
           });
+        }
+        for (const targetRuntime of options.readTargetTransportRuntimes()) {
+          if (targetRuntime.terminalTransport && targetRuntime.terminalTransport.readyState === WebSocket.OPEN) {
+            continue;
+          }
+          for (const sessionId of targetRuntime.sessionIds) {
+            if (options.refs.reconnectStore.isManualClosed(sessionId)) {
+              continue;
+            }
+            if (options.refs.reconnectStore.read(sessionId)) {
+              continue;
+            }
+            if (!options.readSessionTransportHost(sessionId)) {
+              continue;
+            }
+            scheduleReconnect(sessionId, 'network recovered', true, {
+              immediate: true,
+              resetAttempt: true,
+              force: true,
+            });
+            options.runtimeDebug('session.reconnect.network-recovery-revive-error', {
+              sessionId,
+              source: signal.source,
+            });
+          }
         }
       },
       sendTargetProbe: (_targetKey, probeSocket, sentAt) => {

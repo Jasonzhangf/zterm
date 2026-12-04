@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from 'child_process';
 import { WebSocket, type RawData } from 'ws';
 import { prepareSwiftScript } from './macos-swift-script';
-import type {
-  RemoteWindowStreamRect,
-  RemoteWindowStreamTargetManifest,
-  RemoteWindowBrowserUserAgent,
-} from '@zterm/shared/protocol';
+import {
+  CHROME_CDP_APP_BUNDLE_IDS,
+  type RemoteWindowStreamRect,
+  type RemoteWindowStreamTargetManifest,
+  type RemoteWindowBrowserUserAgent,
+} from '@zterm/shared';
 import {
   formatInlineScriptExecFailure,
   rectWithOffset,
@@ -18,12 +19,6 @@ export const DEFAULT_CHROME_CDP_PORT = 9222;
 
 const ITERM2_APP_BUNDLE_ID = 'com.googlecode.iterm2';
 const ITERM2_PANE_GAP_PX = 1;
-const CHROME_APP_BUNDLE_IDS = new Set([
-  'com.google.Chrome',
-  'com.google.Chrome.beta',
-  'com.google.Chrome.canary',
-  'com.google.Chrome.dev',
-]);
 
 function terminateProcessTree(child: ChildProcess) {
   if (!child.pid) {
@@ -120,7 +115,7 @@ export async function setChromeWindowUserAgent(
   userAgent: RemoteWindowBrowserUserAgent,
   options: { cdpPort?: number; timeoutMs?: number } = {},
 ): Promise<{ cdpTargetId: string }> {
-  if (target.videoTarget.kind !== 'app-window' || !CHROME_APP_BUNDLE_IDS.has(target.videoTarget.appBundleId)) {
+  if (target.videoTarget.kind !== 'app-window' || !CHROME_CDP_APP_BUNDLE_IDS.has(target.videoTarget.appBundleId)) {
     throw new Error('selected target is not a supported Chrome window');
   }
   const timeoutMs = options.timeoutMs ?? 5000;
@@ -136,7 +131,13 @@ export async function setChromeWindowUserAgent(
   } finally {
     clearTimeout(timeoutId);
   }
-  const candidates = targets.filter((item) => item.type === 'page' && item.webSocketDebuggerUrl && item.title === target.videoTarget.title);
+  const exactCandidates = targets.filter((item) => item.type === 'page' && item.webSocketDebuggerUrl && item.title === target.videoTarget.title);
+  const candidates = exactCandidates.length > 0
+    ? exactCandidates
+    : targets.filter((item) => {
+        if (item.type !== 'page' || !item.webSocketDebuggerUrl || !item.title) return false;
+        return target.videoTarget.title.startsWith(`${item.title} - `);
+      });
   if (candidates.length !== 1) {
     throw new Error(candidates.length === 0
       ? 'Chrome CDP page target did not match the selected window title'

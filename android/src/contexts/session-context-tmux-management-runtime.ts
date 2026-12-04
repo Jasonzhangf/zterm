@@ -36,7 +36,11 @@ function isSessionCatalog(input: unknown): input is TerminalSessionCatalogEntry[
     !!entry
     && typeof entry === 'object'
     && typeof (entry as TerminalSessionCatalogEntry).name === 'string'
-    && ((entry as TerminalSessionCatalogEntry).backend === 'tmux' || (entry as TerminalSessionCatalogEntry).backend === 'herdr')
+    && (
+      (entry as TerminalSessionCatalogEntry).backend === 'tmux'
+      || (entry as TerminalSessionCatalogEntry).backend === 'herdr'
+      || (entry as TerminalSessionCatalogEntry).backend === 'rex'
+    )
   ));
 }
 

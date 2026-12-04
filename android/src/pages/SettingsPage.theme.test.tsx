@@ -931,4 +931,57 @@ describe('SettingsPage terminal theme selection', () => {
       manifestSource: 'server-connected',
     }));
   });
+
+  it('defaults to the previously selected upgrade server even when preferred tailscale candidate differs', () => {
+    const onUpdatePreferencesChange = vi.fn(successfulUpdatePreferences);
+
+    render(
+      <SettingsPage
+        settings={{
+          ...baseSettings,
+          targetHost: '192.168.0.3',
+          servers: [
+            {
+              id: 'mac-studio',
+              name: 'Mac Studio',
+              targetHost: '100.66.1.82',
+              targetPort: 3333,
+              authToken: 'token',
+            },
+            {
+              id: 'macbookair',
+              name: 'MacBook Air',
+              targetHost: '100.66.1.99',
+              targetPort: 3333,
+              authToken: 'token',
+            },
+          ],
+        }}
+        currentVersionName="0.1.1.1590"
+        currentVersionCode={1011590}
+        updatePreferences={{
+          manifestUrl: 'http://100.66.1.99:3333/updates/latest.json',
+          manifestSource: 'server-connected',
+          explicitlySelected: true,
+          autoCheckOnLaunch: false,
+          ignoreUntilManualCheck: false,
+        }}
+        latestManifest={null}
+        updateChecking={false}
+        updateInstalling={false}
+        updateError={null}
+        hasNewVersion={false}
+        hasUpdateIgnorePolicy={false}
+        onSave={() => ({ ok: true as const, settings: baseSettings, persistedKeys: [] })}
+        onUpdatePreferencesChange={onUpdatePreferencesChange}
+        onCheckForUpdate={vi.fn()}
+        onInstallUpdate={vi.fn()}
+        onResetUpdateIgnorePolicy={vi.fn()}
+        onBack={vi.fn()}
+        renderSettingsUpdate={(props) => <AppUpdateSection {...props} />}
+      />,
+    );
+
+    expect(screen.getByDisplayValue('http://100.66.1.99:3333/updates/latest.json')).toBeTruthy();
+  });
 });

@@ -3,6 +3,7 @@ import {
   buildSessionSemanticOwnerKey,
   buildSessionSemanticReuseKey,
   buildSessionSemanticReuseKeyVariants,
+  normalizeSessionTerminalBackend,
   sessionSemanticReuseMatch,
 } from './session-semantic-identity';
 import { STORAGE_KEYS, type Host, type PersistedOpenTab, type Session } from './types';
@@ -67,6 +68,8 @@ export function normalizePersistedOpenTab(input: unknown): PersistedOpenTab | nu
   }
 
   const candidate = input as Partial<PersistedOpenTab>;
+  if (candidate.terminalBackend !== undefined && candidate.terminalBackend !== 'tmux'
+    && candidate.terminalBackend !== 'herdr' && candidate.terminalBackend !== 'rex') return null;
   const sessionId = typeof candidate.sessionId === 'string' ? candidate.sessionId.trim() : '';
   const hostId = typeof candidate.hostId === 'string' ? candidate.hostId.trim() : '';
   const bridgeHost = typeof candidate.bridgeHost === 'string' ? candidate.bridgeHost.trim() : '';
@@ -89,7 +92,14 @@ export function normalizePersistedOpenTab(input: unknown): PersistedOpenTab | nu
         : 3333,
     daemonHostId: daemonHostId || undefined,
     sessionName,
-    terminalBackend: candidate.terminalBackend === 'herdr' ? 'herdr' : 'tmux',
+    terminalBackend: candidate.terminalBackend === 'herdr' || candidate.terminalBackend === 'rex'
+      ? candidate.terminalBackend
+      : 'tmux',
+    expectedSessionIdentity: candidate.terminalBackend === 'rex'
+      && typeof candidate.expectedSessionIdentity === 'string'
+      && candidate.expectedSessionIdentity.trim()
+        ? candidate.expectedSessionIdentity
+        : undefined,
     authToken: typeof candidate.authToken === 'string' ? candidate.authToken : undefined,
     autoCommand: typeof candidate.autoCommand === 'string' ? candidate.autoCommand : undefined,
     customName: typeof candidate.customName === 'string' && candidate.customName.trim()
@@ -102,29 +112,31 @@ export function normalizePersistedOpenTab(input: unknown): PersistedOpenTab | nu
   };
 }
 
-export function buildPersistedOpenTabReuseKey(tab: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend'>) {
+export function buildPersistedOpenTabReuseKey(tab: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>) {
   return buildSessionSemanticReuseKey({
     daemonHostId: tab.daemonHostId,
     bridgeHost: tab.bridgeHost,
     bridgePort: tab.bridgePort,
     sessionName: tab.sessionName,
     terminalBackend: tab.terminalBackend,
+    expectedSessionIdentity: tab.expectedSessionIdentity,
   });
 }
 
-export function buildPersistedOpenTabReuseKeyVariants(tab: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend'>) {
+export function buildPersistedOpenTabReuseKeyVariants(tab: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>) {
   return buildSessionSemanticReuseKeyVariants({
     daemonHostId: tab.daemonHostId,
     bridgeHost: tab.bridgeHost,
     bridgePort: tab.bridgePort,
     sessionName: tab.sessionName,
     terminalBackend: tab.terminalBackend,
+    expectedSessionIdentity: tab.expectedSessionIdentity,
   });
 }
 
 export function buildPersistedOpenTabReuseKeyFromSession(session: Pick<
   Session,
-  'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend'
+  'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'
 >) {
   return buildPersistedOpenTabReuseKey({
     daemonHostId: session.daemonHostId,
@@ -132,12 +144,13 @@ export function buildPersistedOpenTabReuseKeyFromSession(session: Pick<
     bridgePort: session.bridgePort,
     sessionName: session.sessionName,
     terminalBackend: session.terminalBackend,
+    expectedSessionIdentity: session.expectedSessionIdentity,
   });
 }
 
 export function buildPersistedOpenTabReuseKeyVariantsFromSession(session: Pick<
   Session,
-  'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend'
+  'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'
 >) {
   return buildPersistedOpenTabReuseKeyVariants({
     daemonHostId: session.daemonHostId,
@@ -145,19 +158,20 @@ export function buildPersistedOpenTabReuseKeyVariantsFromSession(session: Pick<
     bridgePort: session.bridgePort,
     sessionName: session.sessionName,
     terminalBackend: session.terminalBackend,
+    expectedSessionIdentity: session.expectedSessionIdentity,
   });
 }
 
 export function persistedOpenTabsSemanticallyMatch(
-  left: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName'>,
-  right: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName'>,
+  left: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
+  right: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
 ) {
   return sessionSemanticReuseMatch(left, right);
 }
 
 export function persistedOpenTabMatchesSession(
-  tab: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName'>,
-  session: Pick<Session, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName'>,
+  tab: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
+  session: Pick<Session, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
 ) {
   return sessionSemanticReuseMatch(tab, session);
 }
@@ -213,7 +227,7 @@ export function readPersistedOpenTabsState(): PersistedOpenTabsState {
 
 export function buildPersistedOpenTabFromSession(session: Pick<
   Session,
-  'id' | 'hostId' | 'connectionName' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'terminalBackend' | 'authToken' | 'autoCommand' | 'customName' | 'createdAt'
+  'id' | 'hostId' | 'connectionName' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity' | 'authToken' | 'autoCommand' | 'customName' | 'createdAt'
 >): PersistedOpenTab {
   return {
     sessionId: session.id,
@@ -224,6 +238,7 @@ export function buildPersistedOpenTabFromSession(session: Pick<
     daemonHostId: session.daemonHostId,
     sessionName: session.sessionName,
     terminalBackend: session.terminalBackend || 'tmux',
+    expectedSessionIdentity: session.expectedSessionIdentity,
     authToken: session.authToken,
     autoCommand: session.autoCommand,
     customName: session.customName,
@@ -233,7 +248,7 @@ export function buildPersistedOpenTabFromSession(session: Pick<
 
 export function buildPersistedOpenTabFromHostSession(options: {
   sessionId: string;
-  host: Pick<Host, 'id' | 'name' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'relayHostId' | 'sessionName' | 'terminalBackend' | 'authToken' | 'autoCommand'>;
+  host: Pick<Host, 'id' | 'name' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'relayHostId' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity' | 'authToken' | 'autoCommand'>;
   customName?: string;
   createdAt: number;
 }) {
@@ -246,6 +261,7 @@ export function buildPersistedOpenTabFromHostSession(options: {
     daemonHostId: options.host.daemonHostId || options.host.relayHostId,
     sessionName: options.host.sessionName,
     terminalBackend: options.host.terminalBackend || 'tmux',
+    expectedSessionIdentity: options.host.expectedSessionIdentity,
     authToken: options.host.authToken,
     autoCommand: options.host.autoCommand,
     customName: options.customName?.trim() || undefined,
@@ -318,7 +334,7 @@ function resolveUniqueEndpointSessionHost(hosts: Host[]) {
 
 export function clearClosedTabReuseKeysForOwner(
   keys: Set<string>,
-  target: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend'>,
+  target: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
 ) {
   const variants = buildPersistedOpenTabReuseKeyVariants(target);
   let deletedAny = false;
@@ -374,6 +390,9 @@ export function resolveHostForPersistedOpenTab(options: {
   const endpointSessionMatches = hosts.filter((host) => (
     host.bridgeHost.trim() === tab.bridgeHost.trim()
     && host.bridgePort === tab.bridgePort
+    && normalizeSessionTerminalBackend(host.terminalBackend) === normalizeSessionTerminalBackend(tab.terminalBackend)
+    && (normalizeSessionTerminalBackend(tab.terminalBackend) !== 'rex'
+      || host.expectedSessionIdentity === tab.expectedSessionIdentity)
     && (
       host.sessionName.trim() === tab.sessionName.trim()
       || host.sessionName.trim() === ''
@@ -392,9 +411,10 @@ export function resolveHostForPersistedOpenTab(options: {
       bridgePort: existingHost.bridgePort || tab.bridgePort,
       daemonHostId: existingHost.daemonHostId || tab.daemonHostId || existingHost.relayHostId,
       sessionName: existingHost.sessionName || tab.sessionName,
-      terminalBackend: existingHost.terminalBackend || tab.terminalBackend || 'tmux',
+      terminalBackend: tab.terminalBackend || existingHost.terminalBackend || 'tmux',
+      expectedSessionIdentity: tab.expectedSessionIdentity,
       authToken: existingHost.authToken || tab.authToken,
-      autoCommand: existingHost.autoCommand || tab.autoCommand,
+      autoCommand: tab.terminalBackend === 'rex' ? undefined : existingHost.autoCommand || tab.autoCommand,
     };
   }
 
@@ -408,6 +428,7 @@ export function resolveHostForPersistedOpenTab(options: {
     relayHostId: tab.daemonHostId,
     sessionName: tab.sessionName,
     terminalBackend: tab.terminalBackend || 'tmux',
+    expectedSessionIdentity: tab.expectedSessionIdentity,
     authToken: tab.authToken,
     autoCommand: tab.autoCommand,
     authType: 'password' as const,

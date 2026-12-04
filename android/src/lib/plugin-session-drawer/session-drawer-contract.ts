@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { TerminalSessionCollabProjection } from '@zterm/shared/protocol';
+import type { TerminalBackendKind, TerminalSessionCollabProjection } from '@zterm/shared/protocol';
 import type { SessionDrawerFilterMode } from './session-drawer-visibility';
 
 export const SESSION_DRAWER_UI_SLOT_ID = 'terminal.session-drawer' as const;
@@ -18,7 +18,8 @@ export interface TerminalSessionDrawerItem {
   active?: boolean;
   hostKey?: string;
   hostLabel?: string;
-  terminalBackend?: 'tmux' | 'herdr';
+  terminalBackend?: TerminalBackendKind;
+  closeDisabled?: boolean;
   cwd?: string;
   /** Read-only daemon Collab projection; absent means unclassified. */
   collab?: TerminalSessionCollabProjection;
@@ -78,6 +79,12 @@ export interface TerminalSessionDrawerProps {
   hiddenSessionCount?: number;
   hiddenSessionNames?: string[];
   onRestoreHiddenSession?: (sessionName: string) => void;
+  selectedHostKey?: string | null;
+  onSelectHost?: (hostKey: string) => void;
+  hiddenHostKeys?: string[];
+  onHideHost?: (hostKey: string) => void;
+  onRestoreHiddenHost?: (hostKey: string) => void;
+  onRestoreAllHiddenHosts?: () => void;
   /**
    * Total session count before drawer visibility filtering. Used to report a
    * truthful "showing N / M" header line and to distinguish an empty host from

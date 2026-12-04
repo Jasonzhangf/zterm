@@ -10,6 +10,7 @@ const BUILT_IN_SHORTCUT_ACTIONS: TerminalShortcutAction[] = [
   { id: 'preset-bottom-scroll-paste', label: 'Paste', sequence: '\x16', order: 1, row: 'bottom-scroll' },
   { id: 'preset-bottom-scroll-shift-tab', label: 'S-Tab', sequence: '\x1b[Z', order: 2, row: 'bottom-scroll' },
   { id: 'preset-bottom-scroll-shift-enter', label: 'S-Enter', sequence: '\n', order: 3, row: 'bottom-scroll' },
+  { id: 'preset-bottom-scroll-agree', label: '同意', sequence: '同意\r', order: 4, row: 'bottom-scroll' },
 ];
 
 const BUILT_IN_SHORTCUT_ACTION_IDS = new Set(

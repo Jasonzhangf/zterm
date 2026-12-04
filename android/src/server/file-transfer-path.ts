@@ -1,4 +1,11 @@
-import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+function expandHomePath(raw: string): string {
+  if (raw === '~') return homedir();
+  if (raw.startsWith('~/')) return join(homedir(), raw.slice(2));
+  return raw;
+}
 
 export function resolveFileTransferListPath(
   requestedPath: string | undefined,
@@ -6,13 +13,13 @@ export function resolveFileTransferListPath(
 ) {
   const trimmedRequestedPath = typeof requestedPath === 'string' ? requestedPath.trim() : '';
   if (trimmedRequestedPath) {
-    return resolve(trimmedRequestedPath);
+    return resolve(expandHomePath(trimmedRequestedPath));
   }
 
   const currentSessionPath = readCurrentSessionPath().trim();
   if (!currentSessionPath) {
-    throw new Error('tmux pane current path unavailable');
+    return resolve(homedir());
   }
 
-  return resolve(currentSessionPath);
+  return resolve(expandHomePath(currentSessionPath));
 }

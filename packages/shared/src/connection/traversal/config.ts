@@ -364,12 +364,7 @@ export function buildTraversalPlan(
   }
 
   let rtcCandidates: RtcTraversalCandidate[] = [];
-  const shouldBuildRtcCandidates = mode !== 'websocket'
-    && (
-      mode !== 'auto'
-      || candidateScope === 'bound-initial'
-      || wsCandidates.length === 0
-    );
+  const shouldBuildRtcCandidates = mode !== 'websocket';
   if (shouldBuildRtcCandidates) {
     const relaySignalUrl = settings.traversalRelay?.wsClientUrl?.trim() || '';
     const relayAccessToken = settings.traversalRelay?.accessToken?.trim() || '';
@@ -392,7 +387,6 @@ export function buildTraversalPlan(
     }
     if (
       settings.rtcIceTransportPolicy !== 'relay'
-      && (mode !== 'auto' || candidateScope === 'bound-initial')
       && signalUrl
       && (!relaySignalUrl || relayHostId)
     ) {
@@ -456,6 +450,7 @@ export function resolveTraversalConfigFromHost(
       bridgeHost: host.bridgeHost,
       bridgePort: host.bridgePort,
       authToken: host.authToken,
+      daemonHostId: host.daemonHostId,
       relayHostId: host.relayHostId,
       tailscaleHost: host.tailscaleHost,
       ipv6Host: host.ipv6Host,
@@ -501,7 +496,15 @@ function buildTraversalPlanCacheKey(
   overrideUrl?: string,
   candidateScope: TraversalCandidateScope = 'mode-default',
 ) {
-  return JSON.stringify([target, settings, overrideUrl ?? null, candidateScope]);
+  const stableTarget = target.relayEndpointCandidates
+    ? {
+        ...target,
+        relayEndpointCandidates: target.relayEndpointCandidates.map(
+          ({ lastSeenAt: _lastSeenAt, ...rest }) => rest,
+        ),
+      }
+    : target;
+  return JSON.stringify([stableTarget, settings, overrideUrl ?? null, candidateScope]);
 }
 
 export function clearTraversalPlanCache() {

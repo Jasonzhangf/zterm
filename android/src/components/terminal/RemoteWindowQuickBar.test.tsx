@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowQuickBar } from './TerminalQuickBar';
+import { resolveRemoteWindowBottomDockLayout } from './remote-window-overlay-helpers';
 
 describe('RemoteWindowQuickBar', () => {
   afterEach(() => cleanup());
@@ -21,11 +22,14 @@ describe('RemoteWindowQuickBar', () => {
     );
 
     expect(screen.getByTestId('remote-window-quickbar')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /分屏|复制模式|文件|调试|行号/i })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '粘贴' }));
+    expect(screen.queryByRole('button', { name: /分屏|复制模式|调试|行号/i })).toBeNull();
+    expect(screen.getByTestId('remote-window-quickbar-image')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-quickbar-clipboard')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-quickbar-file')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '远端粘贴' }));
     expect(onSendRemoteKeyboardInput).toHaveBeenCalledWith({ key: 'v', code: 'KeyV', metaKey: true });
     fireEvent.click(screen.getByRole('button', { name: '↑' }));
-    expect(onSendSequence).toHaveBeenCalledWith('\u001b[A');
+    expect(onSendRemoteKeyboardInput).toHaveBeenCalledWith({ key: 'ArrowUp', code: 'ArrowUp' });
     fireEvent.click(screen.getByRole('button', { name: '显示键盘' }));
     expect(onToggleKeyboard).toHaveBeenCalledTimes(1);
   });
@@ -40,5 +44,86 @@ describe('RemoteWindowQuickBar', () => {
     expect(screen.getByTestId('remote-window-quickbar-collapsed')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '展开串流快捷栏' }));
     expect(screen.getByRole('textbox', { name: '发送到串流窗口' })).toHaveProperty('value', '');
+  });
+
+  it('uses independent remote-window shortcuts and opens the dedicated streaming shortcut editor', () => {
+    const onSendSequence = vi.fn();
+    const onSendRemoteKeyboardInput = vi.fn();
+    const onShortcutUse = vi.fn();
+    const onRemoteWindowShortcutActionsChange = vi.fn();
+    render(
+      <RemoteWindowQuickBar
+        shortcutActions={[
+          { id: 'tui-only-ctrl-z', label: 'TUI-Ctrl+Z', sequence: '\u001a', row: 'top-scroll', order: 0 },
+        ]}
+        remoteWindowShortcutActions={[
+          { id: 'rw-custom-cmd-a', label: '全选', keyInput: { key: 'a', code: 'KeyA', metaKey: true }, order: 0 },
+          { id: 'rw-custom-agree', label: '同意', sequence: '同意\r', order: 1 },
+        ]}
+        onSendSequence={onSendSequence}
+        onSendRemoteKeyboardInput={onSendRemoteKeyboardInput}
+        onShortcutUse={onShortcutUse}
+        onRemoteWindowShortcutActionsChange={onRemoteWindowShortcutActionsChange}
+      />,
+    );
+
+    expect(screen.queryByText('TUI-Ctrl+Z')).toBeNull();
+    const customBtn = screen.getByRole('button', { name: '全选' });
+    expect(customBtn.getAttribute('data-testid')).toBe('remote-window-quickbar-custom-shortcut');
+    fireEvent.click(customBtn);
+    expect(onSendRemoteKeyboardInput).toHaveBeenCalledWith({ key: 'a', code: 'KeyA', metaKey: true });
+    expect(onShortcutUse).toHaveBeenCalledWith('rw-custom-cmd-a');
+
+    fireEvent.click(screen.getByRole('button', { name: '同意' }));
+    expect(onSendSequence).toHaveBeenCalledWith('同意\r');
+
+    fireEvent.click(screen.getByTestId('remote-window-quickbar-shortcut-edit'));
+    expect(screen.getByTestId('remote-window-shortcut-editor-overlay')).toBeTruthy();
+    expect(screen.queryByTestId('shortcut-editor-overlay')).toBeNull();
+  });
+
+  it('hides duplicate inline input and collapse button when shortcutsOnly is true while keeping tools, nav keys, and phrases unified', () => {
+    render(<RemoteWindowQuickBar shortcutsOnly />);
+    expect(screen.getByTestId('remote-window-quickbar')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: '发送到串流窗口' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '收起串流快捷栏' })).toBeNull();
+    const row1 = screen.getByTestId('remote-window-quickbar-row-1');
+    const row2 = screen.getByTestId('remote-window-quickbar-row-2');
+    expect(within(row1).getByTestId('remote-window-quickbar-phone-paste')).toBeTruthy();
+    expect(within(row1).getByTestId('remote-window-quickbar-image')).toBeTruthy();
+    expect(within(row1).getByTestId('remote-window-quickbar-send-file')).toBeTruthy();
+    expect(within(row1).getByRole('button', { name: 'Esc' })).toBeTruthy();
+    expect(within(row1).getByRole('button', { name: 'Bksp' })).toBeTruthy();
+    expect(within(row1).getByRole('button', { name: 'Enter' })).toBeTruthy();
+    expect(within(row1).getByRole('button', { name: 'Tab' })).toBeTruthy();
+    expect(within(row1).getByRole('button', { name: '↑' })).toBeTruthy();
+    expect(within(row1).getByRole('button', { name: '↓' })).toBeTruthy();
+    expect(within(row1).getByRole('button', { name: '←' })).toBeTruthy();
+    expect(within(row1).getByRole('button', { name: '→' })).toBeTruthy();
+    expect(within(row2).getByTestId('remote-window-quickbar-file')).toBeTruthy();
+    expect(within(row2).getByRole('button', { name: '边栏⌘B' })).toBeTruthy();
+    expect(within(row2).getByRole('button', { name: '继续' })).toBeTruthy();
+    expect(within(row2).getByRole('button', { name: '同意' })).toBeTruthy();
+    expect(within(row2).getByRole('button', { name: '批准' })).toBeTruthy();
+  });
+
+  it('lifts quickbar bottom dynamically when multi-line input dock grows taller', () => {
+    const compact = resolveRemoteWindowBottomDockLayout({
+      imeOpen: false,
+      bottomInsetPx: 0,
+      bottomChromeInsetPx: 0,
+      quickBarExpanded: true,
+      inputDockExpanded: true,
+      inputDockMeasuredHeightPx: 104,
+    });
+    const expanded = resolveRemoteWindowBottomDockLayout({
+      imeOpen: false,
+      bottomInsetPx: 0,
+      bottomChromeInsetPx: 0,
+      quickBarExpanded: true,
+      inputDockExpanded: true,
+      inputDockMeasuredHeightPx: 184,
+    });
+    expect(expanded.quickBarBottom - compact.quickBarBottom).toBe(80);
   });
 });

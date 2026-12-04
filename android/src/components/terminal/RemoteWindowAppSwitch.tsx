@@ -1,11 +1,16 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
   buildRemoteWindowAppTargetGroups,
   formatTargetSubtitle,
+  readRemoteWindowFavoriteApps,
   safeRemoteWindowGroupId,
+  sortRemoteWindowAppGroupsByFavorite,
+  writeRemoteWindowFavoriteApps,
+  type RemoteWindowFavoriteAppEntry,
 } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
-import { AmbientButton } from '../ambient';
+import { AmbientButton, AmbientInput } from '../ambient';
 
 export interface RemoteWindowAppSwitchProps {
   targets: RemoteWindowStreamTargetManifest[];
@@ -22,9 +27,31 @@ export function RemoteWindowAppSwitch({
   onSelectTarget,
   onDismiss,
 }: RemoteWindowAppSwitchProps) {
-  const appGroups = buildRemoteWindowAppTargetGroups(targets);
+  const [favorites, setFavorites] = useState<Record<string, RemoteWindowFavoriteAppEntry>>(() => readRemoteWindowFavoriteApps());
+  const [menuGroupKey, setMenuGroupKey] = useState<string | null>(null);
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => clearLongPress, [clearLongPress]);
+
+  const updateFavorites = useCallback((updater: (prev: Record<string, RemoteWindowFavoriteAppEntry>) => Record<string, RemoteWindowFavoriteAppEntry>) => {
+    setFavorites((prev) => {
+      const next = updater(prev);
+      writeRemoteWindowFavoriteApps(next);
+      return next;
+    });
+  }, []);
+
+  const appGroups = sortRemoteWindowAppGroupsByFavorite(buildRemoteWindowAppTargetGroups(targets), favorites);
   const itermTargets = targets.filter((target) => target.videoTarget.kind === 'iterm2-pane');
-  const renderTarget = (target: RemoteWindowStreamTargetManifest) => {
+  const renderTarget = (target: RemoteWindowStreamTargetManifest, favoriteKey?: string) => {
     const active = target.streamTargetId === activeTargetId;
     return (
       <AmbientButton
@@ -33,7 +60,33 @@ export function RemoteWindowAppSwitch({
         data-no-drag="true"
         data-testid={`remote-window-active-app-switch-target-${target.streamTargetId}`}
         aria-current={active ? 'true' : undefined}
-        onClick={() => active ? onDismiss() : onSelectTarget(target)}
+        onPointerDown={() => {
+          if (!favoriteKey) return;
+          longPressTriggeredRef.current = false;
+          clearLongPress();
+          longPressTimerRef.current = window.setTimeout(() => {
+            longPressTriggeredRef.current = true;
+            longPressTimerRef.current = null;
+            setMenuGroupKey(favoriteKey);
+            setRenamingKey(null);
+          }, 450);
+        }}
+        onPointerUp={clearLongPress}
+        onPointerCancel={clearLongPress}
+        onContextMenu={(event) => {
+          if (!favoriteKey) return;
+          event.preventDefault();
+          setMenuGroupKey(favoriteKey);
+          setRenamingKey(null);
+        }}
+        onClick={() => {
+          if (longPressTriggeredRef.current) {
+            longPressTriggeredRef.current = false;
+            return;
+          }
+          if (active) onDismiss();
+          else onSelectTarget(target);
+        }}
         style={active ? styles.appSwitchTargetRowActive : styles.appSwitchTargetRow}
       >
         <span style={styles.appSwitchTargetTitle}>
@@ -51,26 +104,114 @@ export function RemoteWindowAppSwitch({
           {catalogSyncError}
         </div>
       ) : null}
-      {appGroups.map((group) => (
-        <div
-          key={group.groupId}
-          data-testid={`remote-window-active-app-switch-group-${safeRemoteWindowGroupId(group.groupId)}`}
-          style={styles.appSwitchGroup}
-        >
-          <div style={styles.appSwitchGroupTitle}>
-            <span>{group.title || group.appBundleId}</span>
-            <span style={styles.appSwitchGroupCount}>{group.targets.length}</span>
+      {appGroups.map((group) => {
+        const menuOpen = menuGroupKey === group.favoriteKey;
+        const renaming = renamingKey === group.favoriteKey;
+        return (
+          <div
+            key={group.groupId}
+            data-testid={`remote-window-active-app-switch-group-${safeRemoteWindowGroupId(group.groupId)}`}
+            data-favorite={group.favorite ? 'true' : 'false'}
+            style={styles.appSwitchGroup}
+          >
+            <div
+              style={styles.appSwitchGroupTitle}
+              onPointerDown={() => {
+                longPressTriggeredRef.current = false;
+                clearLongPress();
+                longPressTimerRef.current = window.setTimeout(() => {
+                  longPressTriggeredRef.current = true;
+                  longPressTimerRef.current = null;
+                  setMenuGroupKey(group.favoriteKey);
+                  setRenamingKey(null);
+                }, 450);
+              }}
+              onPointerUp={clearLongPress}
+              onPointerCancel={clearLongPress}
+              onContextMenu={(event) => {
+                event.preventDefault();
+                setMenuGroupKey(group.favoriteKey);
+                setRenamingKey(null);
+              }}
+            >
+              <span>{group.favorite ? `★ ${group.displayTitle}` : group.displayTitle}</span>
+              <span style={styles.appSwitchGroupCount}>{group.targets.length}</span>
+            </div>
+            {menuOpen ? (
+              <div data-testid="remote-window-app-context-menu" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '4px 6px' }}>
+                <AmbientButton
+                  type="button"
+                  data-testid="remote-window-app-favorite-toggle"
+                  onClick={() => {
+                    updateFavorites((prev) => ({
+                      ...prev,
+                      [group.favoriteKey]: {
+                        ...prev[group.favoriteKey],
+                        favorite: !group.favorite,
+                      },
+                    }));
+                    setMenuGroupKey(null);
+                  }}
+                  style={styles.headerButton}
+                >
+                  {group.favorite ? '取消收藏' : '收藏'}
+                </AmbientButton>
+                {group.favorite ? (
+                  <AmbientButton
+                    type="button"
+                    data-testid="remote-window-app-rename-button"
+                    onClick={() => {
+                      setRenamingKey(group.favoriteKey);
+                      setRenameDraft(group.displayTitle);
+                    }}
+                    style={styles.headerButton}
+                  >
+                    改名
+                  </AmbientButton>
+                ) : null}
+                <AmbientButton type="button" onClick={() => setMenuGroupKey(null)} style={styles.headerButton}>关闭</AmbientButton>
+              </div>
+            ) : null}
+            {renaming ? (
+              <div style={{ display: 'flex', gap: 6, padding: '4px 6px' }}>
+                <AmbientInput
+                  data-testid="remote-window-app-rename-input"
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  placeholder="输入收藏名称"
+                  style={{ flex: 1, minWidth: 0, height: 30, padding: '0 8px' }}
+                />
+                <AmbientButton
+                  type="button"
+                  data-testid="remote-window-app-rename-save"
+                  onClick={() => {
+                    updateFavorites((prev) => ({
+                      ...prev,
+                      [group.favoriteKey]: {
+                        favorite: true,
+                        alias: renameDraft.trim() || undefined,
+                      },
+                    }));
+                    setRenamingKey(null);
+                    setMenuGroupKey(null);
+                  }}
+                  style={styles.headerButton}
+                >
+                  保存
+                </AmbientButton>
+              </div>
+            ) : null}
+            {group.targets.map((target) => renderTarget(target, group.favoriteKey))}
           </div>
-          {group.targets.map(renderTarget)}
-        </div>
-      ))}
+        );
+      })}
       {itermTargets.length > 0 ? (
         <div data-testid="remote-window-active-app-switch-group-iterm2" style={styles.appSwitchGroup}>
           <div style={styles.appSwitchGroupTitle}>
             <span>iTerm2 Panes</span>
             <span style={styles.appSwitchGroupCount}>{itermTargets.length}</span>
           </div>
-          {itermTargets.map(renderTarget)}
+          {itermTargets.map((target) => renderTarget(target))}
         </div>
       ) : null}
       {targets.length === 0 ? <div style={styles.appSwitchEmpty}>没有可切换窗口</div> : null}

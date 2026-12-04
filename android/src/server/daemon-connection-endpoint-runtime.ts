@@ -70,16 +70,36 @@ function normalizePublicUdpEndpoint(input?: DaemonPublicUdpEndpoint | null) {
   };
 }
 
+function isGlobalUnicastIpv6(address: string) {
+  if (isIP(address) !== 6) {
+    return false;
+  }
+  const normalized = address.toLowerCase().split('%')[0] || '';
+  if (!normalized || normalized === '::' || normalized === '::1') {
+    return false;
+  }
+  // Skip link-local (fe80::/10) and unique-local (fc00::/7) addresses.
+  if (normalized.startsWith('fe8') || normalized.startsWith('fe9') || normalized.startsWith('fea') || normalized.startsWith('feb')) {
+    return false;
+  }
+  if (normalized.startsWith('fc') || normalized.startsWith('fd')) {
+    return false;
+  }
+  return true;
+}
+
 function listInterfaceAddresses(interfaces: DaemonNetworkInterfaceMap) {
   const addresses: string[] = [];
   for (const entries of Object.values(interfaces)) {
     for (const entry of entries || []) {
       const family = entry.family === 4 ? 'IPv4' : entry.family === 6 ? 'IPv6' : entry.family;
       const address = entry.address.trim();
-      if (entry.internal || family !== 'IPv4' || !address || address === '0.0.0.0') {
+      if (entry.internal || !address || address === '0.0.0.0') {
         continue;
       }
-      addresses.push(address);
+      if (family === 'IPv4' || (family === 'IPv6' && isGlobalUnicastIpv6(address))) {
+        addresses.push(address);
+      }
     }
   }
   return [...new Set(addresses)].sort((left, right) => left.localeCompare(right));
@@ -106,6 +126,7 @@ export function buildDaemonConnectionEndpointCandidates(options: {
     options.interfaces || networkInterfaces() as DaemonNetworkInterfaceMap,
   );
   const lanAddresses = addresses.filter((address) => isPrivateLanIpv4(address) && !isTailscaleIpv4(address));
+  const ipv6Addresses = addresses.filter(isGlobalUnicastIpv6);
   const tailscaleAddresses = addresses.filter(isTailscaleIpv4);
   const publicUdpEndpoint = normalizePublicUdpEndpoint(options.publicUdpEndpoint);
   const authToken = options.authToken?.trim() || '';
@@ -120,6 +141,16 @@ export function buildDaemonConnectionEndpointCandidates(options: {
     authRequired: true,
     lastSeenAt: now,
   }));
+
+  candidates.push(...ipv6Addresses.map((host) => ({
+    id: `ipv6:${host}:${bridgePort}`,
+    kind: 'ipv6' as const,
+    host,
+    port: bridgePort,
+    ...authFields,
+    authRequired: true,
+    lastSeenAt: now,
+  })));
 
   candidates.push(publicUdpEndpoint
     ? {

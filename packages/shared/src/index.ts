@@ -54,3 +54,8 @@ export * from './harness/harness';
 export * from './harness/update-check-block';
 export * from './terminal/gap-utils';
 export * from "./terminal/mac-terminal-view";
+export * from './remote-window/remote-window-semantics';
+export * from './remote-window/remote-window-abr';
+export * from './remote-window/remote-audio-playback';
+export * from './remote-window/remote-window-browser';
+export * from './ui/minimal-icons';

@@ -270,7 +270,7 @@ export function buildReconnectHandshakeFailurePlan(options: {
 
 export type SessionConnectionFields = Pick<
   Session,
-  'hostId' | 'connectionName' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'terminalBackend' | 'authToken' | 'autoCommand'
+  'hostId' | 'connectionName' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity' | 'authToken' | 'autoCommand'
 >;
 
 export interface SessionTransportPrimeState {
@@ -288,6 +288,7 @@ export function buildSessionConnectionFields(host: Host, resolvedSessionName: st
     daemonHostId: host.daemonHostId || host.relayHostId,
     sessionName: resolvedSessionName,
     terminalBackend: host.terminalBackend || 'tmux',
+    expectedSessionIdentity: host.expectedSessionIdentity,
     authToken: host.authToken,
     autoCommand: host.autoCommand,
   };

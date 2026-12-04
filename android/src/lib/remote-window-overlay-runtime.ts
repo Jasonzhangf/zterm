@@ -459,6 +459,8 @@ export function commitRemoteWindowStreamHandoff(
   state: RemoteWindowOverlayState,
   handoff: RemoteWindowStreamHandoffState,
   committedStreamId: string,
+  committedTarget?: RemoteWindowStreamTargetManifest,
+  committedTargets?: RemoteWindowStreamTargetManifest[],
 ): RemoteWindowOverlayState {
   const acceptedStreamIds = handoff.acceptedStreamIds && handoff.acceptedStreamIds.length > 0
     ? handoff.acceptedStreamIds
@@ -473,9 +475,17 @@ export function commitRemoteWindowStreamHandoff(
   ) {
     return state;
   }
+  const selectedState = committedTarget
+    ? selectRemoteWindowTargetFromCatalog(
+      state,
+      committedTarget,
+      committedTargets && committedTargets.length > 0 ? committedTargets : state.targets,
+      state.mode,
+    )
+    : selectRemoteWindowTarget(state, handoff.targetId, state.mode);
   const committed = attachRemoteWindowStreamReceiver(
     beginRemoteWindowStreamSetup(
-      selectRemoteWindowTarget(state, handoff.targetId),
+      selectedState,
       committedStreamId,
     ),
     committedStreamId,
@@ -537,6 +547,16 @@ export function applyRemoteWindowInputResultTarget(
     || state.target.streamTargetId !== targetId
     || target.streamTargetId !== targetId
   ) {
+    return state;
+  }
+  const curBounds = state.target.videoTarget.windowBoundsTopLeftPx;
+  const nextBounds = target.videoTarget.windowBoundsTopLeftPx;
+  const sameGeometry = curBounds.x === nextBounds.x
+    && curBounds.y === nextBounds.y
+    && curBounds.width === nextBounds.width
+    && curBounds.height === nextBounds.height
+    && state.target.videoTarget.title === target.videoTarget.title;
+  if (sameGeometry) {
     return state;
   }
   return {

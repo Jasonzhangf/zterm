@@ -892,6 +892,85 @@ describe('active truth ownership gates', () => {
     );
   });
 
+  it('stores the Rex exact identity on a new session and updates it when reusing the same client session id', () => {
+    const createSessionSync = vi.fn();
+    const writeSessionTransportHost = vi.fn();
+    const sessionId = createSessionRuntime({
+      host: {
+        id: 'host-rex',
+        createdAt: 1,
+        name: 'Rex',
+        bridgeHost: '127.0.0.1',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-a',
+        sessionName: 'shared',
+        terminalBackend: 'rex',
+        expectedSessionIdentity: 'rex:pane-old',
+        authType: 'password',
+        tags: [],
+        pinned: false,
+      },
+      createOptions: { connect: false, sessionId: 'rex-session' },
+      refs: {
+        stateRef: { current: { sessions: [], activeSessionId: null } },
+        pendingSessionTransportOpenIntentsRef: { current: new Map() },
+        sessionBufferStoreRef: { current: { commitBuffer: vi.fn(), setBuffer: vi.fn() } },
+        sessionHeadStoreRef: { current: { setHead: vi.fn() } },
+      },
+      runtimeDebug: vi.fn(),
+      resolveSessionCacheLines: vi.fn(() => 1000),
+      createSessionSync,
+      updateSessionSync: vi.fn(),
+      writeSessionTransportHost,
+      daemonConnection: makeDaemonConnection({ socket: null }),
+      connectSession: vi.fn(),
+      defaultViewport: { cols: 80, rows: 24 },
+    });
+
+    expect(sessionId).toBe('rex-session');
+    expect(createSessionSync).toHaveBeenCalledWith(expect.objectContaining({
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane-old',
+    }));
+
+    const updateSessionSync = vi.fn();
+    createSessionRuntime({
+      host: {
+        id: 'host-rex',
+        createdAt: 1,
+        name: 'Rex',
+        bridgeHost: '127.0.0.1',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-a',
+        sessionName: 'shared',
+        terminalBackend: 'rex',
+        expectedSessionIdentity: 'rex:pane-new',
+        authType: 'password',
+        tags: [],
+        pinned: false,
+      },
+      createOptions: { connect: false, sessionId: 'rex-session' },
+      refs: {
+        stateRef: { current: { sessions: [createSessionSync.mock.calls[0]![0]], activeSessionId: 'rex-session' } },
+        pendingSessionTransportOpenIntentsRef: { current: new Map() },
+        sessionBufferStoreRef: { current: { commitBuffer: vi.fn(), setBuffer: vi.fn() } },
+        sessionHeadStoreRef: { current: { setHead: vi.fn() } },
+      },
+      runtimeDebug: vi.fn(),
+      resolveSessionCacheLines: vi.fn(() => 1000),
+      createSessionSync: vi.fn(),
+      updateSessionSync,
+      writeSessionTransportHost,
+      daemonConnection: makeDaemonConnection({ socket: null }),
+      connectSession: vi.fn(),
+      defaultViewport: { cols: 80, rows: 24 },
+    });
+
+    expect(updateSessionSync).toHaveBeenCalledWith('rex-session', expect.objectContaining({
+      expectedSessionIdentity: 'rex:pane-new',
+    }));
+  });
+
   it('createSessionRuntime reuses a stale direct session when a relay daemon target resolves the same endpoint owner', () => {
     const connectSession = vi.fn();
     const writeSessionTransportHost = vi.fn();

@@ -127,20 +127,29 @@ function buildWsUrl(base: string, relativePath: string) {
 }
 
 export function buildRelayTmuxSessionSnapshots(
-  sessionCatalog: Array<Pick<RelayTmuxSessionSnapshot, 'name' | 'cwd' | 'collab'>>,
+  sessionCatalog: Array<Pick<RelayTmuxSessionSnapshot, 'name' | 'backend' | 'stableId' | 'cwd' | 'collab'>>,
   now: string,
-  options?: { omitCollab?: boolean },
+  options?: { omitCollab?: boolean; omitSessionIdentityFields?: boolean },
 ): RelayTmuxSessionSnapshot[] {
   const seen = new Set<string>();
   const sessions: RelayTmuxSessionSnapshot[] = [];
   for (const entry of sessionCatalog) {
     const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
-    if (!name || seen.has(name)) {
+    const backend = entry?.backend === 'herdr' || entry?.backend === 'rex' || entry?.backend === 'tmux'
+      ? entry.backend
+      : undefined;
+    const stableId = typeof entry?.stableId === 'string' && entry.stableId.trim()
+      ? entry.stableId.trim()
+      : undefined;
+    const dedupeKey = `${backend || 'tmux'}\u0000${name}\u0000${stableId || ''}`;
+    if (!name || seen.has(dedupeKey)) {
       continue;
     }
-    seen.add(name);
+    seen.add(dedupeKey);
     sessions.push({
       name,
+      ...(!options?.omitSessionIdentityFields && backend ? { backend } : {}),
+      ...(!options?.omitSessionIdentityFields && stableId ? { stableId } : {}),
       ...(typeof entry.cwd === 'string' && entry.cwd.trim() ? { cwd: entry.cwd.trim() } : {}),
       ...(!options?.omitCollab
         && entry.collab
@@ -164,9 +173,10 @@ export function buildRelayTmuxSessionSnapshots(
 
 export function buildRelayDirectoryUpdateEnvelope(options: {
   endpoints: RelayEndpointCandidate[];
-  sessionCatalog: Array<Pick<RelayTmuxSessionSnapshot, 'name' | 'cwd' | 'collab'>>;
+  sessionCatalog: Array<Pick<RelayTmuxSessionSnapshot, 'name' | 'backend' | 'stableId' | 'cwd' | 'collab'>>;
   now: string;
   omitSessionCollab?: boolean;
+  omitSessionIdentityFields?: boolean;
 }): RelayHostEnvelope {
   return {
     type: 'directory-update',
@@ -175,7 +185,10 @@ export function buildRelayDirectoryUpdateEnvelope(options: {
       sessions: buildRelayTmuxSessionSnapshots(
         options.sessionCatalog,
         options.now,
-        options.omitSessionCollab ? { omitCollab: true } : undefined,
+        {
+          ...(options.omitSessionCollab ? { omitCollab: true } : {}),
+          ...(options.omitSessionIdentityFields ? { omitSessionIdentityFields: true } : {}),
+        },
       ),
       publishedAt: options.now,
     },
@@ -185,9 +198,10 @@ export function buildRelayDirectoryUpdateEnvelope(options: {
 export function publishRelayDirectoryUpdate(options: {
   socket: RelayDirectoryPublisherSocket;
   listEndpointCandidates: (now: string) => RelayEndpointCandidate[];
-  listTerminalSessionCatalog: () => Array<Pick<RelayTmuxSessionSnapshot, 'name' | 'cwd' | 'collab'>>;
+  listTerminalSessionCatalog: () => Array<Pick<RelayTmuxSessionSnapshot, 'name' | 'backend' | 'stableId' | 'cwd' | 'collab'>>;
   now: () => string;
   omitSessionCollab?: boolean;
+  omitSessionIdentityFields?: boolean;
 }) {
   try {
     const now = options.now();
@@ -196,6 +210,7 @@ export function publishRelayDirectoryUpdate(options: {
       sessionCatalog: options.listTerminalSessionCatalog(),
       now,
       omitSessionCollab: options.omitSessionCollab,
+      omitSessionIdentityFields: options.omitSessionIdentityFields,
     });
     if (options.socket.readyState === WebSocket.OPEN) {
       options.socket.send(JSON.stringify(envelope));
@@ -309,6 +324,8 @@ export function createTraversalRelayHostClient(options: CreateTraversalRelayHost
       socket = nextSocket;
       publishLoop?.stop();
       let omitSessionCollab = false;
+      let omitSessionIdentityFields = false;
+      let lastLoggedPublishedCount: number | null = null;
       const publishCurrentDirectoryUpdate = () => {
         if (nextSocket.readyState !== WebSocket.OPEN) {
           return false;
@@ -319,9 +336,18 @@ export function createTraversalRelayHostClient(options: CreateTraversalRelayHost
           listTerminalSessionCatalog: options.listTerminalSessionCatalog,
           now: options.now || (() => new Date().toISOString()),
           omitSessionCollab,
+          omitSessionIdentityFields,
         });
         if (!publishResult.ok) {
           console.warn(`[${new Date().toISOString()}] traversal relay directory publish failed: ${publishResult.reason}`);
+        } else {
+          const count = publishResult.envelope.directory?.sessions?.length || 0;
+          if (lastLoggedPublishedCount !== count) {
+            lastLoggedPublishedCount = count;
+            console.log(
+              `[${new Date().toISOString()}] traversal relay directory published: host=${activeConfig.hostId} endpoints=${publishResult.envelope.directory?.endpoints?.length || 0} sessions=${count}`,
+            );
+          }
         }
         return publishResult.ok;
       };
@@ -362,6 +388,7 @@ export function createTraversalRelayHostClient(options: CreateTraversalRelayHost
               listTerminalSessionCatalog: options.listTerminalSessionCatalog,
               now: options.now || (() => new Date().toISOString()),
               omitSessionCollab,
+              omitSessionIdentityFields,
             });
             if (publishResult.ok) {
               console.log(
@@ -394,6 +421,9 @@ export function createTraversalRelayHostClient(options: CreateTraversalRelayHost
             console.warn(`[${new Date().toISOString()}] traversal relay host error: ${envelope.reason || 'unknown error'}`);
             if (!omitSessionCollab && /unknown session control field:\s*collab/i.test(envelope.reason || '')) {
               omitSessionCollab = true;
+              publishCurrentDirectoryUpdate();
+            } else if (!omitSessionIdentityFields && /unknown session control field:\s*(backend|stableId)/i.test(envelope.reason || '')) {
+              omitSessionIdentityFields = true;
               publishCurrentDirectoryUpdate();
             }
           }

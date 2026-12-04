@@ -20,6 +20,7 @@ import { buildBridgeTargetFromHost, type BridgeTarget } from './lib/session-pick
 import { useHostStorage } from './hooks/useHostStorage';
 import { useQuickActionStorage } from './hooks/useQuickActionStorage';
 import { useShortcutActionStorage } from './hooks/useShortcutActionStorage';
+import { useRemoteWindowShortcutStorage } from './hooks/useRemoteWindowShortcutStorage';
 import { useShortcutFrequencyStorage } from './hooks/useShortcutFrequencyStorage';
 import { useSessionDraftStorage } from './hooks/useSessionDraftStorage';
 import { useSessionHistoryStorage } from './hooks/useSessionHistoryStorage';
@@ -183,6 +184,17 @@ export function AppContent({
     void refreshControlDirectory('foreground-resume');
     onForegroundResume?.(reason);
   }, [onForegroundResume, refreshControlDirectory]);
+  useEffect(() => {
+    const onPipChange = (event: Event) => {
+      const active = Boolean((event as CustomEvent<{ active?: boolean }>).detail?.active);
+      if (!active) {
+        onForegroundActiveChange?.(true);
+        handleForegroundResumeAfterControlRefresh('resume');
+      }
+    };
+    window.addEventListener('zterm-pip-change', onPipChange);
+    return () => window.removeEventListener('zterm-pip-change', onPipChange);
+  }, [handleForegroundResumeAfterControlRefresh, onForegroundActiveChange]);
   const {
     preferences: appUpdatePreferences,
     latestManifest,
@@ -250,6 +262,10 @@ export function AppContent({
     sendImagePaste,
     sendFileAttach,
     requestRemoteScreenshot,
+    virtualMicSnapshot,
+    toggleVirtualMic,
+    startVirtualMicPtt,
+    stopVirtualMicPtt,
     requestRemoteWindowTargets,
     requestRemoteWindowStreamStart,
     updateRemoteWindowStreamQuality,
@@ -305,6 +321,7 @@ export function AppContent({
   }
   const { quickActions, setQuickActions } = useQuickActionStorage();
   const { shortcutActions, setShortcutActions } = useShortcutActionStorage();
+  const { remoteWindowShortcutActions, setRemoteWindowShortcutActions } = useRemoteWindowShortcutStorage();
   const shortcutFrequencyStorage = useShortcutFrequencyStorage();
   const { drafts: sessionDrafts, setDraft: setSessionDraft, clearDraft: clearSessionDraft, pruneDrafts } = useSessionDraftStorage();
   const { sessionGroups, setSessionGroupSelection, markSessionGroupEntered, deleteSessionGroup, pruneSessionGroupSelectionToRemoteTruth } = useSessionHistoryStorage(relayDevices);
@@ -332,6 +349,7 @@ export function AppContent({
 
   const {
     pageState,
+    hadPersistedTerminalPage,
     setPageState,
     editingHost,
     editingDraft,
@@ -578,7 +596,7 @@ export function AppContent({
     bridgeSettings,
     hosts: homeSavedConnections,
     hostsLoaded,
-    restoreSwitchReason: pageState.kind === 'terminal' ? 'explicit-resume' : 'restore-sync',
+    restoreSwitchReason: (pageState.kind === 'terminal' || hadPersistedTerminalPage) ? 'explicit-resume' : 'restore-sync',
     sessions,
     sessionGroups,
     relayDevices,
@@ -624,7 +642,7 @@ export function AppContent({
         resolvedEndpoint: terminalActiveSession.resolvedEndpoint || null,
       }
     : undefined;
-  appUpdateManifestCandidatesRef.current = buildAppUpdateManifestCandidates(bridgeSettings);
+  appUpdateManifestCandidatesRef.current = buildAppUpdateManifestCandidates(bridgeSettings, relayDevices);
 
   const markRuntimeSessionEntered = useCallback((sessionId: string) => {
     const session = runtimeRefs.sessionsRef.current.find((candidate) => candidate.id === sessionId) || null;
@@ -790,6 +808,7 @@ export function AppContent({
     handleForceRelaySession,
     handleUseAutoSession,
     handleUseWebSocketSession,
+    handlePrepareStreamHost,
     closePicker,
   } = useSessionOpenActions({
     bridgeSettings,
@@ -920,9 +939,24 @@ export function AppContent({
     });
   };
 
+  const [pendingStreamLaunchIntent, setPendingStreamLaunchIntent] = useState<{
+    nonce: number;
+    sessionId: string;
+    target: import('./lib/types').RemoteWindowStreamTargetManifest;
+  } | null>(null);
+
   const handleResumeHomeSession = useCallback((sessionId: string) => {
     handleSwitchSessionWithHistory(sessionId);
     ensureTerminalPageVisible();
+  }, [ensureTerminalPageVisible, handleSwitchSessionWithHistory]);
+
+  const handleConnectStreamTarget = useCallback((
+    sessionId: string,
+    target: import('./lib/types').RemoteWindowStreamTargetManifest,
+  ) => {
+    handleSwitchSessionWithHistory(sessionId);
+    ensureTerminalPageVisible();
+    setPendingStreamLaunchIntent({ nonce: Date.now(), sessionId, target });
   }, [ensureTerminalPageVisible, handleSwitchSessionWithHistory]);
 
   const appTheme = useMemo(
@@ -1040,8 +1074,12 @@ export function AppContent({
             savedConnections={homeSavedConnections}
             activeSessions={terminalSessions}
             activeSessionId={terminalActiveSession?.id || null}
+            relayDevices={relayDevices}
             onResumeSession={handleResumeHomeSession}
             onOpenSavedConnection={handleOpenSavedConnection}
+            onRequestStreamTargets={requestRemoteWindowTargets}
+            onConnectStreamTarget={handleConnectStreamTarget}
+            onPrepareStreamHost={handlePrepareStreamHost}
             onOpenSettings={handleOpenSettingsPage}
             focusSettingsButtonNonce={connectionsFocusNonce}
             onFocusSettingsButtonConsumed={handleConsumeConnectionsFocus}
@@ -1199,6 +1237,10 @@ export function AppContent({
             serverIdentityAliasInputs={homeSavedConnections}
             sessionPickerDebugMode={pickerMode}
             pendingPaneAttachIntent={pendingPaneAttachIntent}
+            pendingStreamLaunchIntent={pendingStreamLaunchIntent}
+            onStreamLaunchIntentConsumed={(nonce) => {
+              setPendingStreamLaunchIntent((current) => (current?.nonce === nonce ? null : current));
+            }}
             onPaneAttachIntentApplied={(intent) => {
               setPendingPaneAttachIntent((current) => (
                 current
@@ -1221,6 +1263,13 @@ export function AppContent({
             onFileAttach={sendFileAttach}
             onOpenSettings={handleOpenSettingsPage}
             onRequestRemoteScreenshot={requestRemoteScreenshot}
+            virtualMicSupported={virtualMicSnapshot?.supported ?? false}
+            virtualMicActive={virtualMicSnapshot?.active ?? false}
+            virtualMicPending={virtualMicSnapshot?.pending ?? false}
+            virtualMicPttActive={virtualMicSnapshot?.pttActive ?? false}
+            onToggleVirtualMic={() => { void toggleVirtualMic?.(); }}
+            onStartVirtualMicPtt={(pttKey) => { void startVirtualMicPtt?.(pttKey); }}
+            onStopVirtualMicPtt={() => { void stopVirtualMicPtt?.(); }}
             onRequestRemoteWindowTargets={requestRemoteWindowTargets}
             onRequestRemoteWindowStreamStart={requestRemoteWindowStreamStart}
             onUpdateRemoteWindowStreamQuality={updateRemoteWindowStreamQuality}
@@ -1232,14 +1281,15 @@ export function AppContent({
             onResizeRemoteWindowTarget={resizeRemoteWindowTarget}
             quickActions={quickActions}
             shortcutActions={shortcutActions}
+            remoteWindowShortcutActions={remoteWindowShortcutActions}
             onQuickActionInput={handleQuickActionInput}
             onQuickActionsChange={setQuickActions}
             onShortcutActionsChange={setShortcutActions}
+            onRemoteWindowShortcutActionsChange={setRemoteWindowShortcutActions}
             renderDebugConsole={renderDebugConsole}
             renderSessionDrawer={renderSessionDrawer}
             renderFileBrowser={renderFileBrowser}
             renderRemoteWindow={renderRemoteWindow}
-            openRemoteWindowInResourceDrawer
             renderQuickBar={renderQuickBar}
             renderTerminalShell={renderTerminalShell}
             sessionDraft={terminalActiveSession ? (sessionDrafts[terminalActiveSession.id] || '') : ''}

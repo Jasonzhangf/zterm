@@ -545,11 +545,15 @@ export function createRtcBridgeServer(options: CreateRtcBridgeServerOptions) {
     const current = () => peers.get(input.peerId) === peer && peer.peerConnection === peerConnection;
 
     if (message.type === 'rtc-offer') {
-      if (peer.offerAccepted) {
+      const payload = message.payload as { sdp?: string; iceRestart?: boolean } | undefined;
+      const allowIceRestart = Boolean(payload?.iceRestart)
+        || peerConnection.iceConnectionState === 'disconnected'
+        || peerConnection.iceConnectionState === 'failed';
+      if (peer.offerAccepted && !allowIceRestart) {
         return;
       }
       peer.offerAccepted = true;
-      const rawSdp = typeof message.payload?.sdp === 'string' ? message.payload.sdp : '';
+      const rawSdp = typeof payload?.sdp === 'string' ? payload.sdp : '';
       const sdp = peer.iceTransportPolicy !== 'relay' ? stripDirectAnswerSdp(rawSdp) : rawSdp;
       await peerConnection.setRemoteDescription(new RTCSessionDescription({ type: 'offer', sdp }));
       if (!current()) return;

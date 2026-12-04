@@ -26,7 +26,13 @@ import type {
   SessionProviderAssembliesSharedOptions,
   SessionProviderCoreAssembliesResult,
 } from "./session-context-provider-assembly-types";
-import type { AttachmentAssetDataPayload, AttachmentHistoryPayload, PendingAttachmentsPayload, SessionActivity } from '@zterm/shared/protocol';
+import type {
+  AttachmentAssetDataPayload,
+  AttachmentHistoryPayload,
+  PendingAttachmentsPayload,
+  SessionActivity,
+  VirtualMicStatePayload,
+} from '@zterm/shared/protocol';
 import { createSessionActivityNotifier } from '../lib/session-activity-notify';
 import { rememberRelayHostConnection } from '../lib/relay-host-recent-connection';
 import { sendAndroidConnectionCommand } from '../plugins/AndroidConnectionServicePlugin';
@@ -84,6 +90,7 @@ export function useSessionProviderCoreAssemblies(
     handleSocketServerMessageRef,
     attachmentStoreRef,
     attachmentFetchRuntimeRef,
+    virtualMicControllerRef,
   } = options.refs;
 
   const sessionActivityNotifierRef = useRef(createSessionActivityNotifier({
@@ -367,6 +374,9 @@ export function useSessionProviderCoreAssemblies(
     startSocketHeartbeat,
     setScheduleStateForSession,
     writeSessionRequestedTerminalGeometry,
+    onMuxReadyCapabilities: (caps) => {
+      virtualMicControllerRef.current.setCapabilities(caps.virtualMic);
+    },
     handleTargetMuxMessage: (payload) => {
       // Handle attachment-asset-data messages from daemon
       if (payload.message.type === 'attachment-asset-data') {
@@ -408,6 +418,24 @@ export function useSessionProviderCoreAssemblies(
       if (payload.message.type === 'pending-attachments') {
         const pendingPayload = payload.message.payload as PendingAttachmentsPayload;
         attachmentFetchRuntimeRef.current.processPendingAttachmentsResponse(pendingPayload);
+        return true;
+      }
+      if (payload.message.type === 'virtual-mic-state') {
+        virtualMicControllerRef.current.handleServerState(payload.message.payload as VirtualMicStatePayload);
+        return true;
+      }
+      const rawMsg = payload.message as { type?: string; payload?: unknown };
+      if (rawMsg.type === 'remote-audio-data') {
+        const audio = rawMsg.payload as { dataBase64?: string; sampleRate?: number };
+        if (audio?.dataBase64) {
+          void import('@zterm/shared').then(({ RemoteAudioPlaybackController }) => {
+            const win = window as unknown as { __ztermRemoteAudioPlayer?: InstanceType<typeof RemoteAudioPlaybackController> };
+            if (!win.__ztermRemoteAudioPlayer) {
+              win.__ztermRemoteAudioPlayer = new RemoteAudioPlaybackController();
+            }
+            win.__ztermRemoteAudioPlayer.pushPcm16Base64(audio.dataBase64!, audio.sampleRate || 24000);
+          });
+        }
         return true;
       }
       

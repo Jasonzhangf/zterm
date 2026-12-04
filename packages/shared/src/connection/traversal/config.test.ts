@@ -98,16 +98,15 @@ afterEach(() => {
 });
 
 describe('buildTraversalPlan candidate scope', () => {
-  it('falls back to rtc-relay when only plaintext public ipv4 exists, and keeps mode-default WebSocket-only when tailscale exists', () => {
+  it('drops plaintext public ipv4 and keeps RTC candidates alongside tailscale in mode-default auto plan', () => {
     const publicOnlyPlan = buildTraversalPlan(targetWithRtcDirectory, settingsWithRtc);
-    expect(publicOnlyPlan.candidates.map((candidate) => candidate.path)).toEqual(['rtc-relay']);
+    expect(publicOnlyPlan.candidates.map((candidate) => candidate.path)).toEqual(['rtc-direct', 'rtc-relay']);
 
     const tailscalePlan = buildTraversalPlan(
       { ...targetWithRtcDirectory, tailscaleHost: '100.66.1.82' },
       settingsWithRtc,
     );
-    expect(tailscalePlan.candidates.map((candidate) => candidate.path)).toEqual(['tailscale']);
-    expect(tailscalePlan.candidates.every((candidate) => candidate.kind === 'ws')).toBe(true);
+    expect(tailscalePlan.candidates.map((candidate) => candidate.path)).toEqual(['rtc-direct', 'tailscale', 'rtc-relay']);
   });
 
   it('adds all legal directory RTC candidates for bound-initial without changing policy order', () => {
@@ -252,7 +251,7 @@ describe('buildTraversalPlan candidate scope', () => {
     );
 
     expect(boundPlan).not.toBe(defaultPlan);
-    expect(defaultPlan.candidates.map((candidate) => candidate.path)).toEqual(['rtc-relay']);
+    expect(defaultPlan.candidates.map((candidate) => candidate.path)).toEqual(['rtc-direct', 'rtc-relay']);
     expect(boundPlan.candidates.map((candidate) => candidate.path)).toEqual([
       'rtc-direct',
       'rtc-relay',

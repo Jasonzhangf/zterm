@@ -8,8 +8,13 @@ export interface RemoteWindowVideoContentProps {
   streamStarted: boolean;
   streamStatus: string;
   streamErrorMessage?: string | null;
+  reconnectStatusText?: string | null;
+  frozenFrameAvailable?: boolean;
+  silentRetryActive?: boolean;
+  onRetryStream?: () => void;
   target: RemoteWindowStreamTargetManifest;
   receiverAttached: boolean;
+  audioEnabled?: boolean;
   overviewCropVisible: boolean;
   videoHasPlayed: boolean;
   focusedVideoStyle: CSSProperties | null;
@@ -24,8 +29,13 @@ export function RemoteWindowVideoContent({
   streamStarted,
   streamStatus,
   streamErrorMessage,
+  reconnectStatusText,
+  frozenFrameAvailable = false,
+  silentRetryActive = false,
+  onRetryStream,
   target,
   receiverAttached,
+  audioEnabled = false,
   overviewCropVisible,
   videoHasPlayed,
   focusedVideoStyle,
@@ -41,7 +51,7 @@ export function RemoteWindowVideoContent({
       aria-hidden="true"
       style={{
         ...styles.videoWallpaper,
-        opacity: videoHasPlayed ? 0 : 1,
+        opacity: videoHasPlayed || frozenFrameAvailable ? 0 : 1,
         transition: 'opacity 120ms ease-out',
       }}
     >
@@ -49,13 +59,13 @@ export function RemoteWindowVideoContent({
     </div>
   );
 
-  if (streamStarted && receiverAttached) {
+  if ((streamStarted && receiverAttached) || frozenFrameAvailable) {
     return (
       <>
         {wallpaper}
-        {!videoHasPlayed ? (
-          <div data-testid="remote-window-stage-status" style={{ ...styles.videoStatus, position: 'absolute', zIndex: 3 }}>
-            {formatRemoteWindowStageLabel(streamStatus)}
+        {!videoHasPlayed && !frozenFrameAvailable ? (
+          <div data-testid="remote-window-stage-status" style={{ ...styles.videoStatus, position: 'absolute', zIndex: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+            <span>{formatRemoteWindowStageLabel(streamStatus)}</span>
           </div>
         ) : null}
         {overviewCropVisible ? (
@@ -95,11 +105,50 @@ export function RemoteWindowVideoContent({
             }}
           />
         ) : null}
+        {streamStatus === 'error' && !silentRetryActive ? (
+          <div
+            data-testid="remote-window-stream-error"
+            style={{
+              ...styles.videoStatus,
+              position: 'absolute',
+              zIndex: 4,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 8,
+              padding: '12px 16px',
+              borderRadius: 12,
+              background: 'rgba(15, 23, 36, 0.86)',
+              backdropFilter: 'blur(8px)',
+            }}
+          >
+            <span>{reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</span>
+            {onRetryStream ? (
+              <button
+                type="button"
+                data-testid="remote-window-retry-stream"
+                onClick={onRetryStream}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(255,255,255,0.28)',
+                  background: 'rgba(24, 34, 48, 0.92)',
+                  color: '#f3f6fb',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                立即重连
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <video
           data-testid="remote-window-video"
           ref={videoElementRef}
           autoPlay
-          muted
+          muted={!audioEnabled}
           controls={false}
           disablePictureInPicture
           preload="auto"
@@ -108,6 +157,7 @@ export function RemoteWindowVideoContent({
           onLoadedMetadata={() => onVideoLifecycle('loadedmetadata')}
           onLoadedData={() => onVideoLifecycle('loadeddata')}
           onCanPlay={() => onVideoLifecycle('canplay')}
+          onPause={() => { if (videoElementRef.current && !videoElementRef.current.ended) void videoElementRef.current.play().catch(() => undefined); }}
           style={{
             ...styles.videoElement,
             ...focusedVideoStyle,
@@ -151,8 +201,30 @@ export function RemoteWindowVideoContent({
     return (
       <div data-testid="remote-window-stream-error" style={{ ...styles.videoFrame, ...styles.videoError }}>
         {wallpaper}
-        <div style={styles.videoStatus}>{formatRemoteWindowStageLabel(streamStatus)}</div>
+        <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</div>
         <div style={styles.videoMeta}>{streamErrorMessage || 'remote window stream failed'}</div>
+        {onRetryStream && !silentRetryActive ? (
+          <button
+            type="button"
+            data-testid="remote-window-retry-stream"
+            onClick={onRetryStream}
+            style={{
+              marginTop: 8,
+              padding: '6px 14px',
+              borderRadius: 8,
+              border: '1px solid rgba(255,255,255,0.28)',
+              background: 'rgba(24, 34, 48, 0.92)',
+              color: '#f3f6fb',
+              fontSize: 12,
+              fontWeight: 700,
+              cursor: 'pointer',
+              position: 'relative',
+              zIndex: 3,
+            }}
+          >
+            立即重连
+          </button>
+        ) : null}
       </div>
     );
   }

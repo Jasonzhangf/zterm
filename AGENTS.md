@@ -92,6 +92,7 @@
 - daemon 请求 tmux 重排后不得自写 mirror truth；`mirror.rows/cols/bufferStartIndex/bufferLines/cursor` 仍只能来自 tmux capture/readback
 - `mirror-fixed` 下，client viewport / IME / 容器宽度变化**不得**改写 daemon mirror / tmux 宽度；renderer 只能裁切和横向平移
 - `mirror-fixed` 的手势归属按 terminal decision 与 `terminal-buffer-truth`：横向 pan 生效时不得与 tab swipe 争用；没有 pan 链时不得仅因模式名禁用唯一横向交互出口
+- 远程窗口串流必须严格遵守「容器避让 / 视频渲染 / 触控坐标映射」三层解耦（详见 `.agents/skills/remote-window-streaming-operators/SKILL.md`）：外层容器只管底部 Dock 的 `paddingBottom` 且在 IME 弹收期间保持稳定，不得改变视频容器高度触发缩放漂移；`panY` 仅在 IME 弹起时按净键盘增量平移，不得重复扣减 `paddingBottom`；触控坐标映射只基于可见媒体节点实时 DOM 矩形输出归一化坐标，宿主端 `zterm-media-rs` 对 `app-window` 按实时窗口边界还原点击坐标，严禁依赖客户端缩放前的陈旧 `windowBoundsTopLeftPx`
 - Session preview 唯一真源是 `android/docs/goals/multiscreen-junction-preview-plan.md`：全尺寸窗格组成 coordinate-keyed lattice，手机屏幕是取景框；点击边缘格只平移 focus，不移动 session，不切 active shell。抽屉在 preview open 时只替换 focus cell，空格/stale 显示 `+`，长按只改该格，旧 `zterm:session-preview-selection:v1` 不迁移也不读写。竖屏/横屏/宽屏由 `junction-preview-layout.ts` 单一 owner 推导；preview 只能订阅当前可见且有 session 的格，禁止 scale、第二解析器、transport/resize/reconnect/buffer side effect。
 - 不提交大批 evidence / 构建物 / node_modules
 - MemPalace / 本地搜索只允许代码、文档、项目记忆、local skill 等源文件；`wing=zterm` 必须通过 `scripts/mempalace-mine-zterm.sh` 生成安全语料后再 mine，禁止直接索引仓库根目录；生成物、构建物、release/update 包、evidence、缓存目录、依赖目录不得进入搜索语料或本地搜索结果
@@ -102,5 +103,6 @@
 - npm 依赖真源：发布后的 `@jsonstudio/wtermmod-*`
 - 新 APK 交付必须同步 OTA。构建/发布流程唯一执行入口为 `pnpm --dir android run build:android`；具体步骤、授权范围及包身份验证见 mobile skill。该入口会分配 buildNumber、构建 normal/rollback APK，并写入本地 OTA；不能把它当只读 build 检查。
 - 纯审计/文档修复不 bump、不构建 APK、不发布。已授权的新版本交付需同时证明包、安装态与适用 OTA 通道；没有发布授权时先完成可审阅变更与适用检查，再报告发布缺口，不能宣称已交付。
-- 设备端 OTA 检查的是 daemon 的 `~/.zterm/updates/latest.json`；手工 `adb install` 只影响单台设备，不替代 OTA 发布
+- 设备端 OTA 检查的是 daemon 的 `~/.zterm/updates/latest.json`（及公网 Relay `latest.json`）；手工 `adb install` 只影响单台设备，不替代 OTA 发布
+- **发布 OTA 不等批准**：Android 代码/构建改动在通过适用门禁与验证后，直接执行本机及 Relay 公网 OTA 发布（`ZTERM_PUBLISH_RELAY=true`），无需再次向用户请求发布确认
 - Android 真机交付口径按 `.agents/skills/zterm-mobile-dev/SKILL.md` 执行；没有 online ADB 真机或 Android Emulator 的 L5 smoke、截图与 logcat 落点，不能报告“已修复/已交付”。

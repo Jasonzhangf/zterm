@@ -15,7 +15,10 @@ import {
   type AppUpdateRollbackBackup,
   type AppUpdateRollbackEntry,
 } from './app-update';
-import { buildRelayInjectedAppUpdatePreferences, isTailscaleManifestCandidate } from './app-update-relay-manifest';
+import {
+  buildRelayInjectedAppUpdatePreferences,
+  pickPreferredTailscaleManifestCandidate,
+} from './app-update-relay-manifest';
 import { runDagpipePhase7Update } from './dagpipe-native-client';
 import type { DownloadAndInstallOptions } from '../plugins/AppUpdatePlugin';
 
@@ -199,11 +202,15 @@ function resolveRouteAwareManifestUrl(
   const persistedUrl = preferences.manifestUrl.trim();
   if (
     persistedUrl
-    && (preferences.manifestSource === 'user-saved' || preferences.manifestSource === 'manual-override')
+    && (
+      preferences.manifestSource === 'user-saved'
+      || preferences.manifestSource === 'manual-override'
+      || preferences.explicitlySelected
+    )
   ) {
     return persistedUrl;
   }
-  const tailscaleCandidate = candidates?.find(isTailscaleManifestCandidate)?.manifestUrl.trim() || '';
+  const tailscaleCandidate = pickPreferredTailscaleManifestCandidate(candidates)?.manifestUrl.trim() || '';
   if (!route && preferences.manifestSource === 'server-connected' && tailscaleCandidate) {
     return tailscaleCandidate;
   }

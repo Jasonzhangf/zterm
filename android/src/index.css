@@ -1,5 +1,9 @@
 @import "./ambient.css";
 
+:root {
+  color-scheme: dark;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -91,8 +95,8 @@ label:focus {
 [data-zterm-input-modality="keyboard"] a:focus-visible,
 [data-zterm-input-modality="keyboard"] summary:focus-visible,
 [data-zterm-input-modality="keyboard"] label:focus-visible {
-  outline: 2px solid var(--zterm-panel-accent, #128354);
-  outline-offset: 2px;
+  outline: 1.5px solid rgba(226, 232, 240, 0.42);
+  outline-offset: 1px;
 }
 
 /*
@@ -108,8 +112,8 @@ label:focus {
 
 .zterm-connection-status-strip[data-keyboard-focus="true"]:focus,
 .zterm-connection-status-strip[data-keyboard-focus="true"]:focus-visible {
-  outline: 2px solid var(--zterm-panel-accent, #128354);
-  outline-offset: 2px;
+  outline: 1.5px solid rgba(226, 232, 240, 0.42);
+  outline-offset: 1px;
 }
 
 

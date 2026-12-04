@@ -82,7 +82,7 @@ describe('useRemoteWindowDisplayQualityControls', () => {
     act(() => {
       expect(result.current.commitQualitySettings({
         preference: 'quality',
-        maxBitrateCapMbps: 26,
+        maxBitrateCapMbps: 31,
         maxFrameRateFps: 60,
       })).toBe(false);
     });
@@ -90,7 +90,7 @@ describe('useRemoteWindowDisplayQualityControls', () => {
     expect(window.localStorage.getItem(REMOTE_WINDOW_VIDEO_CAP_STORAGE_KEY)).toBeNull();
     expect(window.localStorage.getItem(REMOTE_WINDOW_VIDEO_PREFERENCE_STORAGE_KEY)).toBeNull();
     expect(result.current.qualitySettings).toEqual({
-      preference: 'smooth',
+      preference: 'quality',
       maxBitrateCapMbps: null,
       maxFrameRateFps: 30,
     });

@@ -1,0 +1,83 @@
+{
+  "id": "android.reconnect_freeze_dialog",
+  "version": "0.1",
+  "inputs": [
+    {
+      "id": "arc.request",
+      "schema": "Object"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "dagpipe.extract.arc.connection_state",
+      "operator": "dagpipe.request.extract",
+      "operator_version": "0.1",
+      "inputs": ["arc.request"],
+      "output": { "id": "arc.connection_state", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    },
+    {
+      "id": "dagpipe.extract.arc.last_committed_frame",
+      "operator": "dagpipe.request.extract",
+      "operator_version": "0.1",
+      "inputs": ["arc.request"],
+      "output": { "id": "arc.last_committed_frame", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    },
+    {
+      "id": "freeze_last_committed_frame",
+      "operator": "client.renderer_window.freeze_last_frame",
+      "operator_version": "0.1",
+      "inputs": ["arc.connection_state", "arc.last_committed_frame"],
+      "output": { "id": "arc.frozen_surface", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "During disconnect/reconnecting/foreground-resume, keep the last committed terminal sparse buffer and remote-window video frame visible and frozen instead of blanking/blacking the screen."
+    },
+    {
+      "id": "evaluate_grace_window",
+      "operator": "client.shell_ui.evaluate_reconnect_grace",
+      "operator_version": "0.1",
+      "inputs": ["arc.connection_state"],
+      "output": { "id": "arc.grace_decision", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "For 0..10000ms after disconnect, keep top status strip muted (no red flash) and suppress reconnect modal. At >=10000ms without recovery, show centered TerminalReconnectDialog ('正在重连') over the frozen screen."
+    },
+    {
+      "id": "settle_reconnect_overlay",
+      "operator": "client.shell_ui.settle_reconnect_overlay",
+      "operator_version": "0.1",
+      "inputs": ["arc.frozen_surface", "arc.grace_decision"],
+      "output": { "id": "arc.ui_projection", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    },
+    {
+      "id": "dagpipe.collect.arc.ui_projection",
+      "operator": "dagpipe.result.collect",
+      "operator_version": "0.1",
+      "inputs": ["arc.ui_projection"],
+      "output": { "id": "arc.result", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    }
+  ],
+  "edges": [
+    { "from": "dagpipe.extract.arc.connection_state", "to": "freeze_last_committed_frame", "arc_id": "arc.connection_state" },
+    { "from": "dagpipe.extract.arc.last_committed_frame", "to": "freeze_last_committed_frame", "arc_id": "arc.last_committed_frame" },
+    { "from": "dagpipe.extract.arc.connection_state", "to": "evaluate_grace_window", "arc_id": "arc.connection_state" },
+    { "from": "freeze_last_committed_frame", "to": "settle_reconnect_overlay", "arc_id": "arc.frozen_surface" },
+    { "from": "evaluate_grace_window", "to": "settle_reconnect_overlay", "arc_id": "arc.grace_decision" },
+    { "from": "settle_reconnect_overlay", "to": "dagpipe.collect.arc.ui_projection", "arc_id": "arc.ui_projection" }
+  ],
+  "outputs": ["arc.result"]
+}

@@ -14,6 +14,7 @@ import type { SessionReconnectStore } from '../lib/session-reconnect-store';
 import type { SessionRenderGate } from '../lib/session-render-gate';
 import type { SessionTailRefreshStore } from '../lib/session-tail-refresh-store';
 import type { ImagePasteWaiterRuntime } from './session-context-transfer-runtime';
+import type { VirtualMicClientController } from '../lib/virtual-mic/virtual-mic-client';
 import type { SessionTerminalChannelRuntime } from '../lib/terminal-channel-mux-runtime';
 import type {
   SessionTransportResource,
@@ -110,6 +111,7 @@ export interface SessionProviderRuntimeRefs {
   handleSocketServerMessageRef: MutableRefObject<HandleSocketServerMessageFn | null>;
   attachmentStoreRef: MutableRefObject<SessionAttachmentStore>;
   attachmentFetchRuntimeRef: MutableRefObject<SessionAttachmentFetchRuntime>;
+  virtualMicControllerRef: MutableRefObject<VirtualMicClientController>;
 }
 
 export interface SessionProviderAssembliesSharedOptions {

@@ -1,0 +1,517 @@
+use bytes::Bytes;
+use std::ffi::{c_void, CStr};
+use std::os::raw::c_char;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VideoCodec {
+    H264,
+    Hevc,
+}
+
+pub type AudioPcmCallback = Arc<dyn Fn(&[i16], u32) + Send + Sync>;
+
+#[derive(Clone)]
+pub struct CaptureConfig {
+    pub codec: VideoCodec,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub bitrate_bps: u32,
+    pub keyframe_interval_sec: u32,
+    pub target_pid: i32,
+    pub target_window_id: u32,
+    pub shows_cursor: bool,
+    pub on_audio: Option<AudioPcmCallback>,
+}
+
+impl std::fmt::Debug for CaptureConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CaptureConfig")
+            .field("codec", &self.codec)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("fps", &self.fps)
+            .field("bitrate_bps", &self.bitrate_bps)
+            .finish()
+    }
+}
+
+impl Default for CaptureConfig {
+    fn default() -> Self {
+        Self {
+            codec: VideoCodec::H264,
+            width: 3840,
+            height: 2160,
+            fps: 30,
+            bitrate_bps: 16_000_000,
+            keyframe_interval_sec: 6,
+            target_pid: 0,
+            target_window_id: 0,
+            shows_cursor: false,
+            on_audio: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct EncodedFrame {
+    pub data: Bytes,
+    pub pts_us: i64,
+    pub is_keyframe: bool,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// 1-slot drop-oldest queue: guarantees zero frame backlog and zero accumulation of latency.
+pub struct LatestFrameSlot {
+    inner: Mutex<Option<EncodedFrame>>,
+    cv: Condvar,
+    dropped_frames: AtomicU64,
+    closed: Mutex<bool>,
+}
+
+impl LatestFrameSlot {
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self {
+            inner: Mutex::new(None),
+            cv: Condvar::new(),
+            dropped_frames: AtomicU64::new(0),
+            closed: Mutex::new(false),
+        })
+    }
+
+    pub fn push(&self, frame: EncodedFrame) {
+        let mut guard = self.inner.lock().unwrap();
+        if guard.is_some() {
+            self.dropped_frames.fetch_add(1, Ordering::Relaxed);
+        }
+        *guard = Some(frame);
+        self.cv.notify_one();
+    }
+
+    pub fn take_blocking(&self) -> Option<EncodedFrame> {
+        let mut guard = self.inner.lock().unwrap();
+        loop {
+            if let Some(frame) = guard.take() {
+                return Some(frame);
+            }
+            if *self.closed.lock().unwrap() {
+                return None;
+            }
+            guard = self.cv.wait(guard).unwrap();
+        }
+    }
+
+    pub fn close(&self) {
+        *self.closed.lock().unwrap() = true;
+        self.cv.notify_all();
+    }
+
+    pub fn dropped_count(&self) -> u64 {
+        self.dropped_frames.load(Ordering::Relaxed)
+    }
+}
+
+type NaluCb = extern "C" fn(*mut c_void, *const u8, usize, i64, bool, u32, u32);
+type ErrCb = extern "C" fn(*mut c_void, *const c_char);
+type AudioCb = extern "C" fn(*mut c_void, *const i16, usize, u32);
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::CaptureVtSession;
+
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "windows")]
+pub use windows::CaptureVtSession;
+
+#[cfg(target_os = "macos")]
+mod macos {
+use super::*;
+
+extern "C" {
+    fn zterm_vt_start(
+        ctx: *mut c_void,
+        on_nalu: NaluCb,
+        on_error: Option<ErrCb>,
+        use_hevc: bool,
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate_bps: u32,
+        keyframe_interval_sec: u32,
+        target_pid: i32,
+        target_window_id: u32,
+        shows_cursor: bool,
+        on_audio: Option<AudioCb>,
+    ) -> *mut c_void;
+
+    fn zterm_vt_update(
+        handle: *mut c_void,
+        bitrate_bps: u32,
+        fps: u32,
+        keyframe_interval_sec: u32,
+        shows_cursor: bool,
+    );
+
+    fn zterm_vt_force_keyframe(handle: *mut c_void);
+    fn zterm_vt_refresh_capture(handle: *mut c_void);
+    fn zterm_vt_switch_target(handle: *mut c_void, target_pid: i32, target_window_id: u32);
+    fn zterm_vt_stop(handle: *mut c_void);
+}
+
+struct CallbackState {
+    slot: Arc<LatestFrameSlot>,
+    subscribers: Arc<Mutex<Vec<Arc<LatestFrameSlot>>>>,
+    last_keyframe: Mutex<Option<EncodedFrame>>,
+    last_error: Mutex<Option<String>>,
+    on_audio: Option<AudioPcmCallback>,
+}
+
+extern "C" fn on_audio_trampoline(ctx: *mut c_void, ptr: *const i16, len: usize, sample_rate: u32) {
+    if ctx.is_null() || ptr.is_null() || len == 0 {
+        return;
+    }
+    let state = unsafe { &*(ctx as *const CallbackState) };
+    if let Some(cb) = &state.on_audio {
+        let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+        cb(slice, sample_rate);
+    }
+}
+
+extern "C" fn on_nalu_trampoline(
+    ctx: *mut c_void,
+    ptr: *const u8,
+    len: usize,
+    pts_us: i64,
+    is_keyframe: bool,
+    width: u32,
+    height: u32,
+) {
+    if ctx.is_null() || ptr.is_null() || len == 0 {
+        return;
+    }
+    let state = unsafe { &*(ctx as *const CallbackState) };
+    let slice = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let frame = EncodedFrame {
+        data: Bytes::copy_from_slice(slice),
+        pts_us,
+        is_keyframe,
+        width,
+        height,
+    };
+    if is_keyframe {
+        *state.last_keyframe.lock().unwrap() = Some(frame.clone());
+    }
+    let subs = state.subscribers.lock().unwrap();
+    if subs.is_empty() {
+        state.slot.push(frame);
+    } else {
+        for sub in subs.iter() {
+            sub.push(frame.clone());
+        }
+    }
+}
+
+extern "C" fn on_error_trampoline(ctx: *mut c_void, err: *const c_char) {
+    if ctx.is_null() || err.is_null() {
+        return;
+    }
+    let state = unsafe { &*(ctx as *const CallbackState) };
+    let msg = unsafe { CStr::from_ptr(err) }.to_string_lossy().into_owned();
+    tracing::error!(%msg, "zterm-capture-vt native error");
+    *state.last_error.lock().unwrap() = Some(msg);
+}
+
+pub struct CaptureVtSession {
+    handle: *mut c_void,
+    state: Box<CallbackState>,
+    canvas_width: u32,
+    canvas_height: u32,
+}
+
+unsafe impl Send for CaptureVtSession {}
+unsafe impl Sync for CaptureVtSession {}
+
+impl CaptureVtSession {
+    pub fn start(cfg: CaptureConfig) -> anyhow::Result<(Self, Arc<LatestFrameSlot>)> {
+        let slot = LatestFrameSlot::new();
+        let has_audio = cfg.on_audio.is_some();
+        let subscribers = Arc::new(Mutex::new(Vec::new()));
+        let state = Box::new(CallbackState {
+            slot: Arc::clone(&slot),
+            subscribers,
+            last_keyframe: Mutex::new(None),
+            last_error: Mutex::new(None),
+            on_audio: cfg.on_audio,
+        });
+        let ctx_ptr = (&*state as *const CallbackState) as *mut c_void;
+        let handle = unsafe {
+            zterm_vt_start(
+                ctx_ptr,
+                on_nalu_trampoline,
+                Some(on_error_trampoline),
+                cfg.codec == VideoCodec::Hevc,
+                cfg.width,
+                cfg.height,
+                cfg.fps,
+                cfg.bitrate_bps,
+                cfg.keyframe_interval_sec,
+                cfg.target_pid,
+                cfg.target_window_id,
+                cfg.shows_cursor,
+                if has_audio { Some(on_audio_trampoline) } else { None },
+            )
+        };
+        if handle.is_null() {
+            anyhow::bail!("zterm_vt_start returned null handle");
+        }
+        Ok((
+            Self {
+                handle,
+                state,
+                canvas_width: cfg.width & !1,
+                canvas_height: cfg.height & !1,
+            },
+            slot,
+        ))
+    }
+
+    pub fn dimensions(&self) -> (u32, u32) {
+        (self.canvas_width, self.canvas_height)
+    }
+
+    pub fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
+        unsafe {
+            zterm_vt_update(self.handle, bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
+        }
+    }
+
+    pub fn force_keyframe(&self) {
+        unsafe {
+            zterm_vt_force_keyframe(self.handle);
+        }
+    }
+
+    pub fn refresh_capture_region(&self) {
+        unsafe {
+            zterm_vt_refresh_capture(self.handle);
+        }
+    }
+
+    pub fn switch_target(&self, target_pid: i32, target_window_id: u32) {
+        unsafe {
+            zterm_vt_switch_target(self.handle, target_pid, target_window_id);
+        }
+    }
+
+    pub fn replay_last_keyframe_to(&self, sub: &Arc<LatestFrameSlot>) {
+        if let Some(kf) = self.state.last_keyframe.lock().unwrap().clone() {
+            sub.push(kf);
+        }
+        self.force_keyframe();
+    }
+
+    pub fn subscribe(&self) -> Arc<LatestFrameSlot> {
+        let sub = LatestFrameSlot::new();
+        self.state.subscribers.lock().unwrap().push(Arc::clone(&sub));
+        self.force_keyframe();
+        sub
+    }
+
+    pub fn unsubscribe(&self, sub: &Arc<LatestFrameSlot>) {
+        sub.close();
+        let mut subs = self.state.subscribers.lock().unwrap();
+        subs.retain(|s| !Arc::ptr_eq(s, sub));
+    }
+
+    pub fn subscriber_count(&self) -> usize {
+        self.state.subscribers.lock().unwrap().len()
+    }
+
+    pub fn last_error(&self) -> Option<String> {
+        self.state.last_error.lock().unwrap().clone()
+    }
+}
+
+impl Drop for CaptureVtSession {
+    fn drop(&mut self) {
+        self.state.slot.close();
+        if !self.handle.is_null() {
+            unsafe {
+                zterm_vt_stop(self.handle);
+            }
+            self.handle = std::ptr::null_mut();
+        }
+    }
+}
+}
+
+#[cfg(target_os = "macos")]
+pub use macos::CaptureVtSession;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn latest_frame_slot_drops_oldest_and_never_backlogs() {
+        let slot = LatestFrameSlot::new();
+        slot.push(EncodedFrame {
+            data: Bytes::from_static(b"old"),
+            pts_us: 1,
+            is_keyframe: true,
+            width: 100,
+            height: 100,
+        });
+        slot.push(EncodedFrame {
+            data: Bytes::from_static(b"new"),
+            pts_us: 2,
+            is_keyframe: false,
+            width: 100,
+            height: 100,
+        });
+        assert_eq!(slot.dropped_count(), 1);
+        let got = slot.take_blocking().unwrap();
+        assert_eq!(got.pts_us, 2);
+        assert_eq!(got.data.as_ref(), b"new");
+    }
+
+    #[test]
+    #[ignore = "requires interactive macOS Screen Recording permission"]
+    fn captures_and_encodes_4k_h264_hardware() {
+        let (session, slot) = CaptureVtSession::start(CaptureConfig {
+            codec: VideoCodec::H264,
+            width: 3840,
+            height: 2160,
+            fps: 30,
+            bitrate_bps: 16_000_000,
+            keyframe_interval_sec: 4,
+            target_pid: 0,
+            target_window_id: 0,
+            shows_cursor: false,
+            on_audio: None,
+        })
+        .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut frames = 0usize;
+        let mut keyframes = 0usize;
+        let mut total_bytes = 0usize;
+        while Instant::now() < deadline && frames < 30 {
+            if let Some(f) = slot.take_blocking() {
+                frames += 1;
+                if f.is_keyframe {
+                    keyframes += 1;
+                }
+                total_bytes += f.data.len();
+                assert!(f.data.starts_with(&[0, 0, 0, 1]));
+                if frames == 5 {
+                    session.update_encoding(8_000_000, 60, 2, true);
+                }
+            }
+        }
+        assert!(frames > 0, "expected encoded frames, err={:?}", session.last_error());
+        assert!(keyframes >= 1);
+        println!("4K H264 VT encoded {frames} frames ({keyframes} keyframes), avg {} KB/frame", total_bytes / frames / 1024);
+    }
+
+    fn extract_swift_func_body<'a>(source: &'a str, signature_prefix: &str) -> &'a str {
+        let start = source
+            .find(signature_prefix)
+            .unwrap_or_else(|| panic!("missing Swift function `{signature_prefix}`"));
+        let rest = &source[start..];
+        let open = rest
+            .find('{')
+            .unwrap_or_else(|| panic!("missing opening brace for `{signature_prefix}`"));
+        let bytes = rest.as_bytes();
+        let mut depth = 0i32;
+        let mut end = rest.len();
+        for (idx, &b) in bytes.iter().enumerate().skip(open) {
+            if b == b'{' {
+                depth += 1;
+            } else if b == b'}' {
+                depth -= 1;
+                if depth == 0 {
+                    end = idx + 1;
+                    break;
+                }
+            }
+        }
+        &rest[open..end]
+    }
+
+    fn assert_no_vt_calls_while_holding_lock(func_name: &str, body: &str) -> Result<(), String> {
+        let forbidden = [
+            "applyEncoderProperties(",
+            "VTSessionSetProperty(",
+            "VTCompressionSessionEncodeFrame(",
+            "VTCompressionSessionCompleteFrames(",
+            "VTCompressionSessionInvalidate(",
+        ];
+        let mut held = false;
+        for (line_no, raw_line) in body.lines().enumerate() {
+            let line = raw_line.split("//").next().unwrap_or("").trim();
+            if line.is_empty() {
+                continue;
+            }
+            if line.contains("lock.lock()") {
+                held = true;
+                continue;
+            }
+            if line.contains("lock.unlock()") {
+                held = false;
+                continue;
+            }
+            if held {
+                for call in forbidden {
+                    if line.contains(call) {
+                        return Err(format!(
+                            "{func_name} line {}: forbidden VideoToolbox call `{call}` while holding NSLock (`{line}`)",
+                            line_no + 1
+                        ));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn gate_capture_vt_never_calls_videotoolbox_under_nslock() {
+        // Negative self-test: proves the gate catches the 2026-12-03 AB-BA deadlock pattern.
+        let buggy_update = r#"{
+            lock.lock()
+            if let vt = self.session {
+                applyEncoderProperties(vt)
+            }
+            lock.unlock()
+        }"#;
+        assert!(
+            assert_no_vt_calls_while_holding_lock("buggy_update", buggy_update).is_err(),
+            "gate must reject VideoToolbox property updates while holding NSLock"
+        );
+
+        let swift = include_str!("../native/capture_vt.swift");
+
+        let update_body = extract_swift_func_body(swift, "func update(");
+        assert_no_vt_calls_while_holding_lock("update", update_body)
+            .expect("capture_vt.swift update() must never call VideoToolbox under self.lock");
+        assert!(
+            update_body.contains("sampleQueue.async"),
+            "capture_vt.swift update() must serialize applyEncoderProperties onto sampleQueue"
+        );
+
+        let stop_body = extract_swift_func_body(swift, "func stop()");
+        assert_no_vt_calls_while_holding_lock("stop", stop_body)
+            .expect("capture_vt.swift stop() must unlock self.lock before completing/invalidating VT");
+
+        let sample_body = extract_swift_func_body(swift, "func stream(_ stream: SCStream, didOutputSampleBuffer");
+        assert_no_vt_calls_while_holding_lock("didOutputSampleBuffer", sample_body)
+            .expect("capture_vt.swift didOutputSampleBuffer must unlock self.lock before VTCompressionSessionEncodeFrame");
+    }
+}

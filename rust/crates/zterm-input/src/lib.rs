@@ -1,0 +1,23 @@
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use macos::{
+    dom_code_to_macos_keycode, ensure_text_input_focused, focus_app_window, get_window_bounds,
+    remember_clicked_input_box, resize_app_window, InputCommand, InputExecutor,
+};
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::{
+    ensure_text_input_focused, focus_app_window, get_window_bounds, remember_clicked_input_box,
+    resize_app_window, InputCommand, InputExecutor,
+};
+
+#[cfg(target_os = "windows")]
+mod windows;
+#[cfg(target_os = "windows")]
+pub use windows::{
+    ensure_text_input_focused, focus_app_window, get_window_bounds, remember_clicked_input_box,
+    resize_app_window, InputCommand, InputExecutor,
+};

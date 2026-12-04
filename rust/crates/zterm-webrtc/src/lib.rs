@@ -1,0 +1,307 @@
+use bytes::Bytes;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::{mpsc, Mutex};
+use webrtc::api::interceptor_registry::register_default_interceptors;
+use webrtc::api::media_engine::{MediaEngine, MIME_TYPE_H264, MIME_TYPE_HEVC};
+use webrtc::api::APIBuilder;
+use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
+use webrtc::data_channel::data_channel_message::DataChannelMessage;
+use webrtc::ice_transport::ice_candidate::RTCIceCandidateInit;
+use webrtc::ice_transport::ice_server::RTCIceServer;
+use webrtc::interceptor::registry::Registry;
+use webrtc::media::Sample;
+use webrtc::peer_connection::configuration::RTCConfiguration;
+use webrtc::peer_connection::policy::ice_transport_policy::RTCIceTransportPolicy;
+pub use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
+use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
+use webrtc::peer_connection::RTCPeerConnection;
+use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
+use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
+use webrtc::track::track_local::TrackLocal;
+use zterm_capture_vt::{CaptureConfig, CaptureVtSession, LatestFrameSlot, VideoCodec};
+use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
+
+#[derive(Debug, Clone)]
+pub enum WebRtcEvent {
+    IceCandidate(RemoteWindowStreamIceCandidate),
+    StateChanged(RTCPeerConnectionState),
+    DataChannelInput(Bytes),
+    AudioPcm { sample_rate: u32, pcm16le: Vec<u8> },
+}
+
+pub struct WebRtcStreamSession {
+    pc: Arc<RTCPeerConnection>,
+    capture: Mutex<Option<Arc<CaptureVtSession>>>,
+    slot: Arc<LatestFrameSlot>,
+    pending_candidates: Mutex<Vec<RTCIceCandidateInit>>,
+    remote_desc_set: Mutex<bool>,
+}
+
+impl WebRtcStreamSession {
+    pub async fn start_shared(
+        shared_capture: Arc<CaptureVtSession>,
+        codec: VideoCodec,
+        ice_servers: Vec<RemoteWindowIceServer>,
+        relay_only: bool,
+        event_tx: mpsc::UnboundedSender<WebRtcEvent>,
+    ) -> anyhow::Result<(Arc<Self>, String)> {
+        let sub_slot = shared_capture.subscribe();
+        Self::start_internal(Some(shared_capture), None, sub_slot, codec, ice_servers, relay_only, event_tx).await
+    }
+
+    pub async fn start(
+        capture_cfg: CaptureConfig,
+        ice_servers: Vec<RemoteWindowIceServer>,
+        relay_only: bool,
+        event_tx: mpsc::UnboundedSender<WebRtcEvent>,
+    ) -> anyhow::Result<(Arc<Self>, String)> {
+        let codec = capture_cfg.codec;
+        let (capture, slot) = CaptureVtSession::start(capture_cfg)?;
+        Self::start_internal(None, Some(Arc::new(capture)), slot, codec, ice_servers, relay_only, event_tx).await
+    }
+
+    async fn start_internal(
+        shared_capture: Option<Arc<CaptureVtSession>>,
+        owned_capture: Option<Arc<CaptureVtSession>>,
+        slot: Arc<LatestFrameSlot>,
+        codec: VideoCodec,
+        ice_servers_in: Vec<RemoteWindowIceServer>,
+        relay_only: bool,
+        event_tx: mpsc::UnboundedSender<WebRtcEvent>,
+    ) -> anyhow::Result<(Arc<Self>, String)> {
+        let mut m = MediaEngine::default();
+        m.register_default_codecs()?;
+        let mut registry = Registry::new();
+        registry = register_default_interceptors(registry, &mut m)?;
+        let api = APIBuilder::new()
+            .with_media_engine(m)
+            .with_interceptor_registry(registry)
+            .build();
+
+        let mut ice_servers: Vec<RTCIceServer> = ice_servers_in
+            .into_iter()
+            .filter(|s| !s.urls.is_empty())
+            .map(|s| RTCIceServer {
+                urls: s.urls,
+                username: s.username.unwrap_or_default(),
+                credential: s.credential.unwrap_or_default(),
+                ..Default::default()
+            })
+            .collect();
+        if ice_servers.is_empty() {
+            ice_servers.push(RTCIceServer {
+                urls: vec![
+                    "stun:stun.cloudflare.com:3478".to_string(),
+                    "stun:stun.l.google.com:19302".to_string(),
+                ],
+                ..Default::default()
+            });
+        }
+
+        let config = RTCConfiguration {
+            ice_servers,
+            ice_transport_policy: if relay_only {
+                RTCIceTransportPolicy::Relay
+            } else {
+                RTCIceTransportPolicy::All
+            },
+            ..Default::default()
+        };
+        let pc = Arc::new(api.new_peer_connection(config).await?);
+
+        let mime = match codec {
+            VideoCodec::Hevc => MIME_TYPE_HEVC.to_owned(),
+            VideoCodec::H264 => MIME_TYPE_H264.to_owned(),
+        };
+        let video_track = Arc::new(TrackLocalStaticSample::new(
+            RTCRtpCodecCapability {
+                mime_type: mime,
+                ..Default::default()
+            },
+            "video".to_string(),
+            "zterm-remote-window".to_string(),
+        ));
+        let rtp_sender = pc
+            .add_track(Arc::clone(&video_track) as Arc<dyn TrackLocal + Send + Sync>)
+            .await?;
+
+        if let Some(cap_for_rtcp) = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::clone) {
+            tokio::spawn(async move {
+                let mut last_pli = Instant::now() - Duration::from_secs(10);
+                while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
+                    let wants_keyframe = packets.iter().any(|pkt| {
+                        pkt.as_any().downcast_ref::<webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication>().is_some()
+                            || pkt.as_any().downcast_ref::<webrtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest>().is_some()
+                    });
+                    if wants_keyframe && last_pli.elapsed() >= Duration::from_millis(1000) {
+                        last_pli = Instant::now();
+                        tracing::info!("received RTCP PLI/FIR from peer, forcing IDR keyframe");
+                        cap_for_rtcp.force_keyframe();
+                    }
+                }
+            });
+        }
+
+        let dc = pc.create_data_channel("zterm-input", None).await?;
+        let dc_tx = event_tx.clone();
+        dc.on_message(Box::new(move |msg: DataChannelMessage| {
+            let tx = dc_tx.clone();
+            Box::pin(async move {
+                let _ = tx.send(WebRtcEvent::DataChannelInput(msg.data));
+            })
+        }));
+
+        let fast_dc = pc
+            .create_data_channel(
+                "zterm-input-fast",
+                Some(RTCDataChannelInit {
+                    ordered: Some(false),
+                    max_retransmits: Some(0),
+                    ..Default::default()
+                }),
+            )
+            .await?;
+        let fast_dc_tx = event_tx.clone();
+        fast_dc.on_message(Box::new(move |msg: DataChannelMessage| {
+            let tx = fast_dc_tx.clone();
+            Box::pin(async move {
+                let _ = tx.send(WebRtcEvent::DataChannelInput(msg.data));
+            })
+        }));
+
+        let ice_tx = event_tx.clone();
+        pc.on_ice_candidate(Box::new(move |c| {
+            let tx = ice_tx.clone();
+            Box::pin(async move {
+                if let Some(c) = c {
+                    if let Ok(json) = c.to_json() {
+                        let _ = tx.send(WebRtcEvent::IceCandidate(RemoteWindowStreamIceCandidate {
+                            candidate: json.candidate,
+                            sdp_mid: json.sdp_mid,
+                            sdp_m_line_index: json.sdp_mline_index,
+                            username_fragment: json.username_fragment,
+                        }));
+                    }
+                }
+            })
+        }));
+
+        let state_tx = event_tx.clone();
+        pc.on_peer_connection_state_change(Box::new(move |s| {
+            let tx = state_tx.clone();
+            Box::pin(async move {
+                let _ = tx.send(WebRtcEvent::StateChanged(s));
+            })
+        }));
+
+        let offer = pc.create_offer(None).await?;
+        let offer_sdp = offer.sdp.clone();
+        pc.set_local_description(offer).await?;
+
+        let session = Arc::new(Self {
+            pc,
+            capture: Mutex::new(shared_capture.or(owned_capture)),
+            slot: Arc::clone(&slot),
+            pending_candidates: Mutex::new(Vec::new()),
+            remote_desc_set: Mutex::new(false),
+        });
+
+        // Dedicated blocking frame-pump thread: reads 1-slot drop-oldest hardware NALUs
+        // and feeds RTP directly. Never accumulates stale frames.
+        let track_clone = Arc::clone(&video_track);
+        let slot_clone = Arc::clone(&slot);
+        let rt_handle = tokio::runtime::Handle::current();
+        std::thread::Builder::new()
+            .name("zterm-webrtc-pump".to_string())
+            .spawn(move || {
+                let mut last_ts = Instant::now();
+                let mut sent_frames: u64 = 0;
+                while let Some(frame) = slot_clone.take_blocking() {
+                    let now = Instant::now();
+                    let dur = now.saturating_duration_since(last_ts).max(Duration::from_millis(1)).min(Duration::from_millis(200));
+                    last_ts = now;
+                    let len = frame.data.len();
+                    let kf = frame.is_keyframe;
+                    let sample = Sample {
+                        data: frame.data,
+                        duration: dur,
+                        ..Default::default()
+                    };
+                    match rt_handle.block_on(track_clone.write_sample(&sample)) {
+                        Ok(_) => {
+                            sent_frames += 1;
+                            if sent_frames <= 3 || sent_frames % 120 == 0 {
+                                tracing::info!(sent_frames, bytes = len, keyframe = kf, "webrtc write_sample ok");
+                            }
+                        }
+                        Err(err) => {
+                            tracing::warn!(%err, "webrtc write_sample failed");
+                        }
+                    }
+                }
+            })?;
+
+        Ok((session, offer_sdp))
+    }
+
+    pub async fn set_answer(&self, answer_sdp: &str) -> anyhow::Result<()> {
+        let desc = RTCSessionDescription::answer(answer_sdp.to_string())?;
+        self.pc.set_remote_description(desc).await?;
+        *self.remote_desc_set.lock().await = true;
+        let pending = {
+            let mut guard = self.pending_candidates.lock().await;
+            std::mem::take(&mut *guard)
+        };
+        for cand in pending {
+            let _ = self.pc.add_ice_candidate(cand).await;
+        }
+        Ok(())
+    }
+
+    pub async fn add_ice_candidate(&self, cand: RemoteWindowStreamIceCandidate) -> anyhow::Result<()> {
+        let init = RTCIceCandidateInit {
+            candidate: cand.candidate,
+            sdp_mid: cand.sdp_mid,
+            sdp_mline_index: cand.sdp_m_line_index,
+            username_fragment: cand.username_fragment,
+        };
+        if !*self.remote_desc_set.lock().await {
+            self.pending_candidates.lock().await.push(init);
+            return Ok(());
+        }
+        self.pc.add_ice_candidate(init).await?;
+        Ok(())
+    }
+
+    pub async fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
+        if let Some(cap) = self.capture.lock().await.as_ref() {
+            cap.update_encoding(bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
+        }
+    }
+
+    pub async fn force_keyframe(&self) {
+        if let Some(cap) = self.capture.lock().await.as_ref() {
+            cap.force_keyframe();
+        }
+    }
+
+    pub async fn replay_keyframe_and_force(&self) {
+        if let Some(cap) = self.capture.lock().await.as_ref() {
+            cap.replay_last_keyframe_to(&self.slot);
+        }
+    }
+
+    pub fn dropped_frames(&self) -> u64 {
+        self.slot.dropped_count()
+    }
+
+    pub async fn close(&self) {
+        if let Some(cap) = self.capture.lock().await.take() {
+            cap.unsubscribe(&self.slot);
+        } else {
+            self.slot.close();
+        }
+        let _ = self.pc.close().await;
+    }
+}

@@ -59,6 +59,7 @@ interface PendingRemoteWindowContinuousInput extends PendingRemoteWindowReliable
 
 interface PendingRemoteWindowTargetsRequest {
   kind: 'targets';
+  sessionId: string;
   streamId?: undefined;
   timeoutId: number | null;
   resolve: (payload: RemoteWindowStreamTargetsResponsePayload) => void;
@@ -67,6 +68,7 @@ interface PendingRemoteWindowTargetsRequest {
 
 interface PendingRemoteWindowStreamStartRequest {
   kind: 'stream-start';
+  sessionId: string;
   streamId: string;
   timeoutId: number | null;
   resolve: (payload: RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload) => void;
@@ -75,6 +77,7 @@ interface PendingRemoteWindowStreamStartRequest {
 
 interface PendingRemoteWindowStreamStopRequest {
   kind: 'stream-stop';
+  sessionId: string;
   streamId: string;
   timeoutId: number | null;
   resolve: (payload: RemoteWindowStreamStatusPayload) => void;
@@ -93,6 +96,7 @@ interface PendingRemoteWindowStreamCloseRequest {
 
 interface PendingRemoteWindowStreamQualityRequest {
   kind: 'stream-quality';
+  sessionId: string;
   streamId: string;
   streamGroupId: string;
   revision: number;
@@ -102,6 +106,7 @@ interface PendingRemoteWindowStreamQualityRequest {
 }
 
 interface PendingRemoteWindowBrowserUserAgentRequest {
+  sessionId: string;
   timeoutId: number | null;
   resolve: (payload: RemoteWindowBrowserUserAgentResultPayload) => void;
   reject: (error: Error) => void;
@@ -147,11 +152,11 @@ const REMOTE_WINDOW_INPUT_NOT_DISPATCHED_NACK_CODES = new Set([
   'remote_window_input_stream_missing',
 ]);
 
-export const REMOTE_WINDOW_TARGETS_REQUEST_TIMEOUT_MS = 15000;
-export const REMOTE_WINDOW_STREAM_START_REQUEST_TIMEOUT_MS = 40_000;
-export const REMOTE_WINDOW_STREAM_STOP_REQUEST_TIMEOUT_MS = 15_000;
-export const REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS = 20_000;
-export const REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS = 10_000;
+export const REMOTE_WINDOW_TARGETS_REQUEST_TIMEOUT_MS = 30_000;
+export const REMOTE_WINDOW_STREAM_START_REQUEST_TIMEOUT_MS = 60_000;
+export const REMOTE_WINDOW_STREAM_STOP_REQUEST_TIMEOUT_MS = 20_000;
+export const REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS = 30_000;
+export const REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS = 45_000;
 
 /**
  * Project the daemon-typed cleanup report from a stop status. Only an explicit `released` from the daemon is a
@@ -183,7 +188,7 @@ export function isRemoteWindowStreamCleanupReleased(cleanup: RemoteWindowStreamC
   return cleanup.status === 'released';
 }
 export const REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS = 2;
-export const REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS = 4_000;
+export const REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS = 8_000;
 // Action validity must outlive one ACK timeout, otherwise the single retry is always already expired.
 export const REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS =
   REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS * REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS;
@@ -201,6 +206,22 @@ export function isRemoteWindowControlMessage(msg: ServerMessage): msg is RemoteW
   || msg.type === 'remote-window-error'
   || msg.type === 'remote-window-browser-user-agent-result'
   || msg.type === 'remote-window-close-result';
+}
+
+const FALLBACK_CLIENT_INSTANCE_ID = `rw-client-${Math.random().toString(36).slice(2, 10)}`;
+
+function resolveDefaultRemoteWindowClientInstanceId(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const stored = window.localStorage.getItem('zterm:relay-device-id:android')?.trim();
+      if (stored) {
+        return stored;
+      }
+    }
+  } catch {
+    // Ignore storage access errors in restricted environments.
+  }
+  return FALLBACK_CLIENT_INSTANCE_ID;
 }
 
 function buildRemoteWindowError(payload: RemoteWindowStreamErrorPayload) {
@@ -703,6 +724,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       return new Promise<RemoteWindowStreamTargetsResponsePayload>((resolve, reject) => {
         const pending: PendingRemoteWindowTargetsRequest = {
           kind: 'targets',
+          sessionId: targetSessionId,
           timeoutId: null,
           resolve,
           reject,
@@ -731,6 +753,8 @@ export function createRemoteWindowMessageRuntime(input?: {
     requestStreamStart(sessionId: string, options: {
       ws: BridgeTransportSocket;
       streamId: string;
+      clientInstanceId?: string;
+      takeover?: boolean;
       revision?: number;
       target: RemoteWindowStreamTargetManifest;
       purpose?: RemoteWindowStreamPurpose;
@@ -752,6 +776,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       return new Promise<RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload>((resolve, reject) => {
         const pending: PendingRemoteWindowStreamStartRequest = {
           kind: 'stream-start',
+          sessionId: targetSessionId,
           streamId,
           timeoutId: null,
           resolve,
@@ -766,6 +791,8 @@ export function createRemoteWindowMessageRuntime(input?: {
             payload: {
               requestId,
               streamId,
+              clientInstanceId: options.clientInstanceId ?? resolveDefaultRemoteWindowClientInstanceId(),
+              ...(options.takeover ? { takeover: true } : {}),
               ...(options.purpose ? { purpose: options.purpose } : {}),
               mediaPlan: options.mediaPlan,
               mediaPlanVersion: 2,
@@ -812,6 +839,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       return new Promise<RemoteWindowStreamQualityResultPayload>((resolve, reject) => {
         const pending: PendingRemoteWindowStreamQualityRequest = {
           kind: 'stream-quality',
+          sessionId: targetSessionId,
           streamId,
           streamGroupId: options.payload.streamGroupId,
           revision: options.payload.revision,
@@ -855,7 +883,7 @@ export function createRemoteWindowMessageRuntime(input?: {
           pendingBrowserUserAgent.delete(requestId);
           reject(new Error('Browser user-agent request timed out'));
         }, streamQualityTimeoutMs) as unknown as number;
-        pendingBrowserUserAgent.set(requestId, { timeoutId, resolve, reject });
+        pendingBrowserUserAgent.set(requestId, { sessionId: targetSessionId, timeoutId, resolve, reject });
         try {
           sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
             type: 'remote-window-browser-user-agent-request',
@@ -933,6 +961,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       return new Promise<RemoteWindowStreamStatusPayload>((resolve, reject) => {
         const pending: PendingRemoteWindowStreamStopRequest = {
           kind: 'stream-stop',
+          sessionId: targetSessionId,
           streamId,
           timeoutId: null,
           resolve,
@@ -1121,6 +1150,16 @@ export function createRemoteWindowMessageRuntime(input?: {
         qualityPending.reject(buildRemoteWindowError(payload));
         return true;
       }
+      const uaPending = pendingBrowserUserAgent.get(payload.requestId);
+      if (uaPending) {
+        pendingBrowserUserAgent.delete(payload.requestId);
+        if (uaPending.timeoutId !== null) {
+          clearTimeoutFn(uaPending.timeoutId);
+          uaPending.timeoutId = null;
+        }
+        uaPending.reject(buildRemoteWindowError(payload));
+        return true;
+      }
       return false;
     },
 
@@ -1238,12 +1277,34 @@ export function createRemoteWindowMessageRuntime(input?: {
      * Settle reliable input that can no longer be delivered because its physical transport is gone.
      * The real per-session transport close owner is outside this runtime; callers pass the owning sessionId.
      */
-    teardownTransport(sessionId: string, _reason = 'Remote window transport torn down') {
+    teardownTransport(sessionId: string, reason = 'Remote window transport torn down') {
       const targetSessionId = sessionId.trim();
       if (!targetSessionId) {
         return;
       }
       cancelSessionInput(targetSessionId);
+      const teardownError = new Error(reason);
+      const rejectPendingMap = <T extends { sessionId: string; timeoutId: number | null; reject: (error: Error) => void }>(
+        map: Map<string, T>,
+      ) => {
+        for (const [requestId, pending] of Array.from(map.entries())) {
+          if (pending.sessionId !== targetSessionId) {
+            continue;
+          }
+          map.delete(requestId);
+          if (pending.timeoutId !== null) {
+            clearTimeoutFn(pending.timeoutId);
+            pending.timeoutId = null;
+          }
+          pending.reject(teardownError);
+        }
+      };
+      rejectPendingMap(pendingRequests);
+      rejectPendingMap(pendingStreamStarts);
+      rejectPendingMap(pendingStreamStops);
+      rejectPendingMap(pendingStreamCloses);
+      rejectPendingMap(pendingStreamQuality);
+      rejectPendingMap(pendingBrowserUserAgent);
     },
 
     dispose(reason = 'Session provider disposed before remote window request completed') {

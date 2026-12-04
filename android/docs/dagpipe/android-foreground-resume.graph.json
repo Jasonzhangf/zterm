@@ -1,0 +1,14 @@
+{
+  "id": "android.foreground_resume", "version": "0.1",
+  "inputs": [{"id":"arc.lifecycle_signal","schema":"Object"}],
+  "nodes": [
+    {"id":"debounce_and_gate","operator":"client.lifecycle.debounce_and_gate","operator_version":"0.1","inputs":["arc.lifecycle_signal"],"output":{"id":"arc.resume_eligibility","schema":"Object"},"input_selector":{"include":[],"exclude":[],"predicate":null},"output_selector":{"include":[],"exclude":[],"predicate":null},"iterator":"Whole"},
+    {"id":"resample_network_identity","operator":"client.lifecycle.resample_network_identity","operator_version":"0.1","inputs":["arc.resume_eligibility"],"output":{"id":"arc.network_generation_delta","schema":"Object"},"input_selector":{"include":[],"exclude":[],"predicate":null},"output_selector":{"include":[],"exclude":[],"predicate":null},"iterator":"Whole"},
+    {"id":"dispatch_resume_recovery","operator":"client.lifecycle.dispatch_resume_recovery","operator_version":"0.1","inputs":["arc.network_generation_delta"],"output":{"id":"arc.foreground_resume_result","schema":"Object"},"input_selector":{"include":[],"exclude":[],"predicate":null},"output_selector":{"include":[],"exclude":[],"predicate":null},"iterator":"Whole"}
+  ],
+  "edges": [
+    {"from":"debounce_and_gate","to":"resample_network_identity","arc_id":"arc.resume_eligibility"},
+    {"from":"resample_network_identity","to":"dispatch_resume_recovery","arc_id":"arc.network_generation_delta"}
+  ],
+  "outputs": ["arc.foreground_resume_result"]
+}

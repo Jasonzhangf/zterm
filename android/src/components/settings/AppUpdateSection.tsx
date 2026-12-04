@@ -10,6 +10,12 @@ function formatManifestCandidateButtonLabel(label: string) {
   return label === '当前 daemon 地址' ? '使用当前 daemon 地址' : `使用 ${label}`;
 }
 
+function formatCompactMachineName(label: string) {
+  if (label === '当前 daemon 地址') return '当前 daemon';
+  const primary = label.split('|')[0]?.trim() || label.trim();
+  return primary.replace(/\s*\(Tailscale\)\s*$/i, '').trim() || primary;
+}
+
 export function AppUpdateSection({
   currentVersionName,
   currentVersionCode,
@@ -51,6 +57,7 @@ export function AppUpdateSection({
               ...current,
               manifestUrl: event.target.value,
               manifestSource: event.target.value.trim() ? 'user-saved' : 'none',
+              explicitlySelected: event.target.value.trim() ? true : undefined,
             }))
           }
           placeholder="https://server.example.com/zterm/android/stable/latest.json"
@@ -58,34 +65,56 @@ export function AppUpdateSection({
           style={settingsInputStyle()}
         />
         {routeCandidates.length > 0 ? (
-          <div style={{ marginTop: '10px', display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {routeCandidates.map((candidate) => (
-              <AmbientButton
-                key={candidate.id}
-                type="button"
-                onClick={() =>
-                  onUpdateDraftChange((current) => ({
-                    ...current,
-                    manifestUrl: candidate.manifestUrl,
-                    manifestSource: candidate.manifestSource,
-                  }))
-                }
-                style={{
-                  minHeight: '40px',
-                  padding: '0 14px',
-                  borderRadius: '14px',
-                  border: updateDraft.manifestUrl === candidate.manifestUrl
-                    ? '1px solid var(--zterm-settings-accent-border)'
-                    : '1px solid var(--zterm-skeu-edge-dark)',
-                  backgroundColor: updateDraft.manifestUrl === candidate.manifestUrl ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
-                  color: updateDraft.manifestUrl === candidate.manifestUrl ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
-              >
-                {formatManifestCandidateButtonLabel(candidate.label)}
-              </AmbientButton>
-            ))}
+          <div
+            data-testid="settings-update-machine-grid"
+            style={{
+              marginTop: '12px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(116px, 1fr))',
+              gap: '8px',
+            }}
+          >
+            {routeCandidates.map((candidate) => {
+              const selected = updateDraft.manifestUrl === candidate.manifestUrl;
+              return (
+                <AmbientButton
+                  key={candidate.id}
+                  type="button"
+                  aria-label={formatManifestCandidateButtonLabel(candidate.label)}
+                  title={candidate.label}
+                  onClick={() =>
+                    onUpdateDraftChange((current) => ({
+                      ...current,
+                      manifestUrl: candidate.manifestUrl,
+                      manifestSource: candidate.manifestSource,
+                      explicitlySelected: true,
+                    }))
+                  }
+                  style={{
+                    minHeight: '44px',
+                    padding: '6px 12px',
+                    borderRadius: '12px',
+                    border: selected
+                      ? '1px solid var(--zterm-settings-accent-border)'
+                      : '1px solid var(--zterm-skeu-edge-dark)',
+                    backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
+                    color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
+                    fontSize: '14px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'flex-start',
+                    gap: '7px',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {`${selected ? '●' : '○'} ${formatCompactMachineName(candidate.label)}`}
+                  </span>
+                </AmbientButton>
+              );
+            })}
           </div>
         ) : null}
       </div>

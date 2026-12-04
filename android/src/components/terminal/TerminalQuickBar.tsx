@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type TouchEvent } from "react";
 import { createPortal } from "react-dom";
+import { RemoteWindowQuickBarBody } from "./RemoteWindowQuickBarBody";
 import { Capacitor } from "@capacitor/core";
 import { Keyboard } from "@capacitor/keyboard";
 import {
@@ -76,10 +77,30 @@ import { shouldAllowQuickBarShellPointerEvent } from "./terminal-quickbar-shell-
 import { buildTerminalShortcutSequence } from "../../../../packages/shared/src/shortcuts/terminal-shortcut-composer";
 import { resolveTerminalOrientation } from "../../lib/terminal-viewport-metrics";
 import { AmbientButton, AmbientInput, AmbientTextarea } from "../ambient";
+import type { VirtualMicPttKey } from "@zterm/shared/protocol";
+import {
+  VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT,
+  getVirtualMicPttKeyMeta,
+  readStoredVirtualMicPttKey,
+} from "../../lib/virtual-mic/virtual-mic-ptt-config";
+import {
+  createDefaultRemoteWindowShortcutActions,
+  sortRemoteWindowShortcutActions,
+  type RemoteWindowShortcutAction,
+} from "../../lib/remote-window-shortcut-actions";
+import {
+  readStoredRemoteWindowShortcutActions,
+  writeStoredRemoteWindowShortcutActions,
+} from "../../hooks/useRemoteWindowShortcutStorage";
+import { RemoteWindowShortcutEditorOverlay } from "./RemoteWindowShortcutEditorOverlay";
 
 export interface TerminalQuickBarProps {
   /** Selects the isolated toolbar projection used by the fullscreen remote window. */
   remoteWindowMode?: boolean;
+  /** Hides the inline draft input and collapse button when hosted inside the 4-corner bottom-left dock. */
+  shortcutsOnly?: boolean;
+  pcKeyboardOpen?: boolean;
+  onTogglePcKeyboard?: () => void;
   activeSessionId?: string | null;
   quickActions: QuickAction[];
   shortcutActions: TerminalShortcutAction[];
@@ -92,12 +113,23 @@ export interface TerminalQuickBarProps {
     altKey?: boolean;
     shiftKey?: boolean;
   }) => void;
-  onImagePaste?: (sessionId: string, file: File) => Promise<void> | void;
-  onFileAttach?: (sessionId: string, file: File) => Promise<void> | void;
+  onImagePaste?: (sessionId: string, file: File, options?: { clipboardOnly?: boolean }) => Promise<void> | void;
+  onFileAttach?: (
+    sessionId: string,
+    file: File,
+    options?: { pasteTarget?: { kind: 'downloads-reveal' } },
+  ) => Promise<void> | void;
   fileTransferSupported?: boolean;
   imagePasteSupported?: boolean;
   remoteScreenshotSupported?: boolean;
   onRequestRemoteScreenshot?: (sessionId: string) => Promise<unknown> | void;
+  virtualMicSupported?: boolean;
+  virtualMicActive?: boolean;
+  virtualMicPending?: boolean;
+  virtualMicPttActive?: boolean;
+  onToggleVirtualMic?: () => void;
+  onStartVirtualMicPtt?: (pttKey: VirtualMicPttKey) => void;
+  onStopVirtualMicPtt?: () => void;
   keyboardVisible?: boolean;
   keyboardInsetPx?: number;
   onToggleKeyboard?: () => void;
@@ -141,6 +173,8 @@ export interface TerminalQuickBarProps {
   shortcutSmartSort?: boolean;
   shortcutFrequencyMap?: Record<string, number>;
   onShortcutUse?: (shortcutId: string) => void;
+  remoteWindowShortcutActions?: RemoteWindowShortcutAction[];
+  onRemoteWindowShortcutActionsChange?: (actions: RemoteWindowShortcutAction[]) => void;
 }
 
 interface ImageUploadBatchState {
@@ -174,6 +208,10 @@ function ViewportOverlayPortal({ children }: { children: ReactNode }) {
 }
 
 function TerminalQuickBarComponent({
+  remoteWindowMode = false,
+  shortcutsOnly = false,
+  pcKeyboardOpen = false,
+  onTogglePcKeyboard,
   activeSessionId,
   quickActions,
   shortcutActions,
@@ -185,10 +223,18 @@ function TerminalQuickBarComponent({
   imagePasteSupported = true,
   remoteScreenshotSupported = true,
   onRequestRemoteScreenshot,
+  virtualMicSupported = false,
+  virtualMicActive = false,
+  virtualMicPending = false,
+  virtualMicPttActive = false,
+  onToggleVirtualMic,
+  onStartVirtualMicPtt,
+  onStopVirtualMicPtt,
   onToggleKeyboard,
   onQuickActionsChange,
   onShortcutActionsChange,
   onSendSequence,
+  onSendRemoteKeyboardInput,
   sessionDraft,
   onSessionDraftChange,
   onSessionDraftSend,
@@ -220,6 +266,8 @@ function TerminalQuickBarComponent({
   shortcutSmartSort = false,
   shortcutFrequencyMap,
   onShortcutUse,
+  remoteWindowShortcutActions,
+  onRemoteWindowShortcutActionsChange,
 }: TerminalQuickBarProps) {
   const [editorOpen, setEditorOpen] = useState(false);
   const [shortcutEditorOpen, setShortcutEditorOpen] = useState(false);
@@ -334,6 +382,7 @@ function TerminalQuickBarComponent({
   );
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingFileAttachModeRef = useRef<"attach" | "downloads-reveal">("attach");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const floatingPanelRef = useRef<HTMLDivElement | null>(null);
   const floatingBubbleRef = useRef<HTMLButtonElement | null>(null);
@@ -348,6 +397,35 @@ function TerminalQuickBarComponent({
   const [landscape, setLandscape] = useState(
     () => resolveTerminalOrientation() === "landscape",
   );
+
+  const [localRemoteWindowShortcuts, setLocalRemoteWindowShortcuts] = useState<RemoteWindowShortcutAction[]>(
+    () => readStoredRemoteWindowShortcutActions(),
+  );
+  const resolvedRemoteWindowShortcuts = useMemo(() => {
+    const base = remoteWindowShortcutActions ?? localRemoteWindowShortcuts;
+    if (!shortcutSmartSort || !shortcutFrequencyMap) {
+      return sortRemoteWindowShortcutActions(base);
+    }
+    return [...base].sort((left, right) => {
+      const lf = shortcutFrequencyMap[left.id] || 0;
+      const rf = shortcutFrequencyMap[right.id] || 0;
+      if (lf !== rf) return rf - lf;
+      return left.order - right.order;
+    });
+  }, [remoteWindowShortcutActions, localRemoteWindowShortcuts, shortcutSmartSort, shortcutFrequencyMap]);
+
+  const persistRemoteWindowShortcuts = useCallback((nextActions: RemoteWindowShortcutAction[]) => {
+    const sorted = sortRemoteWindowShortcutActions(nextActions);
+    if (onRemoteWindowShortcutActionsChange) {
+      onRemoteWindowShortcutActionsChange(sorted);
+      return;
+    }
+    setLocalRemoteWindowShortcuts(writeStoredRemoteWindowShortcutActions(sorted));
+  }, [onRemoteWindowShortcutActionsChange]);
+
+  const resetRemoteWindowShortcuts = useCallback(() => {
+    persistRemoteWindowShortcuts(createDefaultRemoteWindowShortcutActions());
+  }, [persistRemoteWindowShortcuts]);
 
   const sortedQuickActions = useMemo(
     () => quickActions.slice().sort((a, b) => a.order - b.order),
@@ -608,6 +686,14 @@ function TerminalQuickBarComponent({
         onToggleSplitLayout?.();
         return;
       }
+      if (action.id === "virtual-mic") {
+        if (!virtualMicSupported) {
+          showToast("当前连接的 daemon 未启用虚拟麦克风");
+          return;
+        }
+        onToggleVirtualMic?.();
+        return;
+      }
       if (action.id === "remote-screenshot") {
         if (!remoteScreenshotSupported) {
           return;
@@ -640,6 +726,8 @@ function TerminalQuickBarComponent({
     [
       activeSessionId,
       remoteScreenshotSupported,
+      virtualMicSupported,
+      onToggleVirtualMic,
       isRemoteWindowTerminalOnlyAction,
       onCollapsedChange,
       onRequestRemoteScreenshot,
@@ -855,8 +943,13 @@ function TerminalQuickBarComponent({
     }
   }, [remoteScreenshotStatus]);
 
+  const [clipboardSheetOpen, setClipboardSheetOpen] = useState(false);
+  const [clipboardDraftText, setClipboardDraftText] = useState("");
+  const [clipboardSending, setClipboardSending] = useState(false);
+  const clipboardImageModeRef = useRef(false);
+
   const sendImageFiles = useCallback(
-    async (imageFiles: File[]) => {
+    async (imageFiles: File[], sendOptions?: { clipboardOnly?: boolean }) => {
       const targetSessionId = activeSessionId || null;
       if (!targetSessionId) {
         showToast("当前没有可用的目标 session");
@@ -884,13 +977,19 @@ function TerminalQuickBarComponent({
             completed: index,
             activeFileName: file.name,
           });
-          await onImagePaste?.(targetSessionId, file);
+          if (sendOptions?.clipboardOnly) {
+            await onImagePaste?.(targetSessionId, file, { clipboardOnly: true });
+          } else {
+            await onImagePaste?.(targetSessionId, file);
+          }
         }
         setImageUploadBatch(null);
         showToast(
-          uploadFiles.length === 1
-            ? "图片已发送"
-            : `已发送 ${uploadFiles.length} 张图片`,
+          sendOptions?.clipboardOnly
+            ? "图片已写入对端剪贴板"
+            : uploadFiles.length === 1
+              ? "图片已发送"
+              : `已发送 ${uploadFiles.length} 张图片`,
         );
       } catch (error) {
         setImageUploadBatch(null);
@@ -904,11 +1003,42 @@ function TerminalQuickBarComponent({
     [activeSessionId, onImagePaste, showToast],
   );
 
-  const handleImagePickerButtonClick = useCallback(() => {
+  const handleSendClipboardText = useCallback(async () => {
+    const targetSessionId = activeSessionId || null;
+    if (!targetSessionId) {
+      showToast("当前没有可用的目标 session");
+      return;
+    }
+    if (!clipboardDraftText) {
+      showToast("请输入要写入剪贴板的文字");
+      return;
+    }
+    setClipboardSending(true);
+    try {
+      const textFile = new File([clipboardDraftText], "clipboard.txt", {
+        type: "text/plain",
+      });
+      await onImagePaste?.(targetSessionId, textFile, { clipboardOnly: true });
+      setClipboardDraftText("");
+      setClipboardSheetOpen(false);
+      showToast("文字已写入对端剪贴板");
+    } catch (error) {
+      showToast(
+        error instanceof Error
+          ? `剪贴板写入失败：${error.message}`
+          : "剪贴板写入失败",
+      );
+    } finally {
+      setClipboardSending(false);
+    }
+  }, [activeSessionId, clipboardDraftText, onImagePaste, showToast]);
+
+  const startImagePicker = useCallback((clipboardOnly: boolean) => {
     const input = imageInputRef.current;
     if (!input) {
       return;
     }
+    clipboardImageModeRef.current = clipboardOnly;
     if (Capacitor.isNativePlatform() && isPickedImageUriReadSupported()) {
       if (keyboardVisible) {
         void Keyboard.hide().catch(() => {});
@@ -924,7 +1054,7 @@ function TerminalQuickBarComponent({
             showToast("未读取到可发送的图片内容");
             return;
           }
-          void sendImageFiles([file]);
+          void sendImageFiles([file], clipboardOnly ? { clipboardOnly: true } : undefined);
         } catch (error) {
           showToast(
             error instanceof Error
@@ -950,8 +1080,14 @@ function TerminalQuickBarComponent({
     }
   }, [keyboardVisible, sendImageFiles, showToast]);
 
+  const handleImagePickerButtonClick = useCallback(() => {
+    startImagePicker(false);
+  }, [startImagePicker]);
+
   const handleImageInputChange = useCallback(
     async (event: ChangeEvent<HTMLInputElement>) => {
+      const clipboardOnly = clipboardImageModeRef.current;
+      clipboardImageModeRef.current = false;
       const selectedFiles = Array.from(event.target.files || []);
       event.currentTarget.value = "";
       if (selectedFiles.length === 0) {
@@ -964,12 +1100,13 @@ function TerminalQuickBarComponent({
         showToast("未选择可发送的图片");
         return;
       }
-      void sendImageFiles(imageFiles);
+      void sendImageFiles(imageFiles, clipboardOnly ? { clipboardOnly: true } : undefined);
     },
-    [sendImageFiles],
+    [sendImageFiles, showToast],
   );
 
   const handleFilePickerButtonClick = useCallback(() => {
+    pendingFileAttachModeRef.current = "attach";
     const input = fileInputRef.current;
     if (!input) {
       return;
@@ -990,6 +1127,16 @@ function TerminalQuickBarComponent({
   }, [keyboardVisible]);
 
 
+  const handleSendFileRevealButtonClick = useCallback(() => {
+    const input = fileInputRef.current;
+    if (!input || !fileTransferSupported) {
+      return;
+    }
+    pendingFileAttachModeRef.current = "downloads-reveal";
+    input.value = "";
+    input.click();
+  }, [fileTransferSupported]);
+
   const handleSyncSheetButtonClick = useCallback(() => {
     onOpenFileTransfer?.("sync");
   }, [onOpenFileTransfer]);
@@ -1003,9 +1150,21 @@ function TerminalQuickBarComponent({
         supported: fileTransferSupported,
       },
       {
+        id: "send-file-reveal-button",
+        label: "发文件",
+        onClick: handleSendFileRevealButtonClick,
+        supported: fileTransferSupported,
+      },
+      {
         id: "image-picker-button",
         label: "图片",
         onClick: handleImagePickerButtonClick,
+        supported: imagePasteSupported,
+      },
+      {
+        id: "clipboard-tool-button",
+        label: "剪贴板",
+        onClick: () => setClipboardSheetOpen(true),
         supported: imagePasteSupported,
       },
       {
@@ -1017,6 +1176,7 @@ function TerminalQuickBarComponent({
     ],
     [
       handleFilePickerButtonClick,
+      handleSendFileRevealButtonClick,
       handleImagePickerButtonClick,
       handleSyncSheetButtonClick,
       fileTransferSupported,
@@ -1024,13 +1184,37 @@ function TerminalQuickBarComponent({
     ],
   );
 
+  const [virtualMicPttKey, setVirtualMicPttKey] = useState<VirtualMicPttKey>(() => readStoredVirtualMicPttKey());
+  useEffect(() => {
+    if (typeof window === "undefined") {
+      return;
+    }
+    const syncKey = () => setVirtualMicPttKey(readStoredVirtualMicPttKey());
+    window.addEventListener(VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT, syncKey);
+    window.addEventListener("storage", syncKey);
+    return () => {
+      window.removeEventListener(VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT, syncKey);
+      window.removeEventListener("storage", syncKey);
+    };
+  }, []);
+  const pttHoldActiveRef = useRef(false);
+  const selectedPttKeyMeta = useMemo(
+    () => getVirtualMicPttKeyMeta(virtualMicPttKey),
+    [virtualMicPttKey],
+  );
+  const virtualMicToolLabel = virtualMicActive
+    ? "麦·开"
+    : virtualMicPending
+      ? "麦…"
+      : "麦·关";
   const toolRowActions = useMemo(
     () => [
+      { id: "virtual-mic", label: virtualMicToolLabel, sequence: "" },
       { id: "remote-screenshot", label: screenshotToolLabel, sequence: "" },
       { id: "line-numbers", label: "行号", sequence: "" },
       { id: "debug-overlay", label: "状态", sequence: "" },
     ],
-    [screenshotToolLabel],
+    [screenshotToolLabel, virtualMicToolLabel],
   );
   const splitToolActions = useMemo(() => {
     if (!splitAvailable) {
@@ -1533,7 +1717,8 @@ function TerminalQuickBarComponent({
     const repeatActive = repeatingActionId === action.id;
     const disabled =
       isRemoteWindowTerminalOnlyAction(action.id)
-      || (!remoteScreenshotSupported && action.id === "remote-screenshot");
+      || (!remoteScreenshotSupported && action.id === "remote-screenshot")
+      || (!virtualMicSupported && (action.id === "virtual-mic" || action.id === "virtual-mic-ptt"));
     const actionDisplayLabel = resolveShortcutVisualLabel(action.label);
     const actionUsesSpaceBarVisual = isSpaceShortcutLabel(action.label);
     return (
@@ -1549,6 +1734,11 @@ function TerminalQuickBarComponent({
             return;
           }
           if (triggerCopyModeFromPressStart(action)) {
+            return;
+          }
+          if (action.id === "virtual-mic-ptt") {
+            pttHoldActiveRef.current = true;
+            onStartVirtualMicPtt?.(virtualMicPttKey);
             return;
           }
           if (action.id !== "keyboard") {
@@ -1575,6 +1765,10 @@ function TerminalQuickBarComponent({
         onPointerUp={() => {
           clearRepeatLongPressTimer();
           pressedRepeatableActionIdRef.current = null;
+          if (action.id === "virtual-mic-ptt" && pttHoldActiveRef.current) {
+            pttHoldActiveRef.current = false;
+            onStopVirtualMicPtt?.();
+          }
           if (action.id === "tmux-copy") {
             finishCopyModePress(action);
           }
@@ -1582,6 +1776,10 @@ function TerminalQuickBarComponent({
         onPointerCancel={() => {
           clearRepeatLongPressTimer();
           pressedRepeatableActionIdRef.current = null;
+          if (action.id === "virtual-mic-ptt" && pttHoldActiveRef.current) {
+            pttHoldActiveRef.current = false;
+            onStopVirtualMicPtt?.();
+          }
           if (action.id === "tmux-copy") {
             tmuxCopyPressActiveRef.current = false;
           }
@@ -1589,6 +1787,10 @@ function TerminalQuickBarComponent({
         onPointerLeave={() => {
           clearRepeatLongPressTimer();
           pressedRepeatableActionIdRef.current = null;
+          if (action.id === "virtual-mic-ptt" && pttHoldActiveRef.current) {
+            pttHoldActiveRef.current = false;
+            onStopVirtualMicPtt?.();
+          }
           if (action.id === "tmux-copy") {
             tmuxCopyPressActiveRef.current = false;
           }
@@ -1677,6 +1879,10 @@ function TerminalQuickBarComponent({
                     ? "color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)"
                     : action.id === "line-numbers" && absoluteLineNumbersVisible
                       ? "color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)"
+                      : action.id === "virtual-mic" && (virtualMicActive || virtualMicPending)
+                        ? "color-mix(in srgb, #22c55e 24%, transparent)"
+                      : action.id === "virtual-mic" && !disabled
+                        ? "color-mix(in srgb, #ef4444 22%, transparent)"
                       : action.id === "remote-screenshot" &&
                           remoteScreenshotStatus !== "idle"
                         ? "color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)"
@@ -1695,6 +1901,10 @@ function TerminalQuickBarComponent({
                     ? "var(--amb-panel-accent)"
                     : action.id === "line-numbers" && absoluteLineNumbersVisible
                       ? "var(--amb-panel-accent)"
+                      : action.id === "virtual-mic" && (virtualMicActive || virtualMicPending)
+                        ? "#22c55e"
+                      : action.id === "virtual-mic" && !disabled
+                        ? "#ef4444"
                       : action.id === "remote-screenshot" &&
                           remoteScreenshotStatus !== "idle"
                         ? "var(--amb-panel-accent)"
@@ -1829,11 +2039,11 @@ function TerminalQuickBarComponent({
     };
 
     syncHeight();
-    const observer = new ResizeObserver(syncHeight);
-    observer.observe(host);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncHeight) : null;
+    observer?.observe(host);
     window.addEventListener("resize", syncHeight);
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       window.removeEventListener("resize", syncHeight);
     };
   }, [keyboardInsetPx, keyboardVisible, onMeasuredHeightChange, shellCollapsed]);
@@ -2047,18 +2257,26 @@ function TerminalQuickBarComponent({
         }, 0);
       }}
       onPointerDownCapture={(event) => {
-        blockShellEvent(event);
+        if (!remoteWindowMode) {
+          blockShellEvent(event);
+        }
       }}
       onTouchStartCapture={(event) => {
-        blockShellEvent(event);
+        if (!remoteWindowMode) {
+          blockShellEvent(event);
+        }
       }}
       onMouseDownCapture={(event) => {
-        blockShellEvent(event);
+        if (!remoteWindowMode) {
+          blockShellEvent(event);
+        }
       }}
       onClickCapture={(event) => {
-        blockShellEvent(event);
+        if (!remoteWindowMode) {
+          blockShellEvent(event);
+        }
       }}
-      style={{
+      style={remoteWindowMode ? undefined : {
         padding: shellCollapsed
           ? "0"
           : floatingMenuOpen
@@ -2075,6 +2293,30 @@ function TerminalQuickBarComponent({
             : "1px solid var(--amb-panel-border)",
       }}
     >
+      {remoteWindowMode ? (
+        <RemoteWindowQuickBarBody
+          activeSessionId={activeSessionId}
+          shortcutsOnly={shortcutsOnly}
+          pcKeyboardOpen={pcKeyboardOpen}
+          onTogglePcKeyboard={onTogglePcKeyboard}
+          onMeasuredHeightChange={onMeasuredHeightChange}
+          onSendSequence={onSendSequence}
+          onSendRemoteKeyboardInput={onSendRemoteKeyboardInput}
+          onSessionDraftSend={onSessionDraftSend}
+          onToggleKeyboard={onToggleKeyboard}
+          keyboardVisible={keyboardVisible}
+          keyboardInsetPx={keyboardInsetPx}
+          onImagePaste={onImagePaste}
+          onFileAttach={onFileAttach}
+          fileTransferSupported={fileTransferSupported}
+          imagePasteSupported={imagePasteSupported}
+          shortcutItems={resolvedRemoteWindowShortcuts}
+          onShortcutUse={onShortcutUse}
+          onOpenShortcutEditor={openShortcutEditor}
+          onPastePhoneClipboard={() => { void handleClipboardPaste(); }}
+        />
+      ) : (
+      <>
       <AmbientInput
         ref={imageInputRef}
         type="file"
@@ -2128,8 +2370,15 @@ function TerminalQuickBarComponent({
             showToast("当前没有可用的目标 session");
             return;
           }
+          const attachMode = pendingFileAttachModeRef.current;
+          pendingFileAttachModeRef.current = "attach";
           try {
-            await onFileAttach?.(targetSessionId, file);
+            if (attachMode === "downloads-reveal") {
+              await onFileAttach?.(targetSessionId, file, { pasteTarget: { kind: "downloads-reveal" } });
+              showToast("已发送到远端下载目录并打开定位");
+            } else {
+              await onFileAttach?.(targetSessionId, file);
+            }
           } catch (error) {
             showToast(error instanceof Error ? `传文件失败：${error.message}` : "传文件失败");
           }
@@ -2433,8 +2682,20 @@ function TerminalQuickBarComponent({
           </div>
         </div>
       )}
+      </>
+      )}
 
-      {shortcutEditorOpen && (
+      <RemoteWindowShortcutEditorOverlay
+        open={remoteWindowMode && shortcutEditorOpen}
+        actions={sortRemoteWindowShortcutActions(remoteWindowShortcutActions ?? localRemoteWindowShortcuts)}
+        onChange={persistRemoteWindowShortcuts}
+        onReset={resetRemoteWindowShortcuts}
+        onClose={closeShortcutEditor}
+        overlayBottomInsetStyle={overlayBottomInsetStyle}
+        overlaySheetHeightStyle={overlaySheetHeightStyle}
+      />
+
+      {!remoteWindowMode && shortcutEditorOpen && (
         <ViewportOverlayPortal>
           <div
             ref={shortcutEditorOverlayRef}
@@ -3128,6 +3389,8 @@ function TerminalQuickBarComponent({
         </ViewportOverlayPortal>
       )}
 
+      {!remoteWindowMode && (
+      <>
       {floatingMenuOpen && !editorOpen && (
         <>
           <div
@@ -3843,6 +4106,84 @@ function TerminalQuickBarComponent({
           onTouchCancel={resetQuickBarRowsGesture}
           style={{ position: "relative", touchAction: "pan-y" }}
         >
+          {virtualMicActive ? (
+            <div
+              data-testid="virtual-mic-ptt-bar"
+              style={{
+                position: "absolute",
+                right: `${QUICK_BAR_SIDE_PADDING}px`,
+                top: "-52px",
+                zIndex: 25,
+                display: "flex",
+                alignItems: "center",
+              }}
+            >
+              <AmbientButton
+                type="button"
+                data-testid="virtual-mic-ptt-button"
+                aria-label={`按住语音输入 (${selectedPttKeyMeta.shortLabel})`}
+                tabIndex={-1}
+                disabled={!virtualMicSupported}
+                onPointerDown={(event) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  blurCurrentTarget(event.currentTarget);
+                  if (!virtualMicSupported) {
+                    return;
+                  }
+                  pttHoldActiveRef.current = true;
+                  onStartVirtualMicPtt?.(virtualMicPttKey);
+                }}
+                onPointerUp={() => {
+                  if (pttHoldActiveRef.current) {
+                    pttHoldActiveRef.current = false;
+                    onStopVirtualMicPtt?.();
+                  }
+                }}
+                onPointerCancel={() => {
+                  if (pttHoldActiveRef.current) {
+                    pttHoldActiveRef.current = false;
+                    onStopVirtualMicPtt?.();
+                  }
+                }}
+                onPointerLeave={() => {
+                  if (pttHoldActiveRef.current) {
+                    pttHoldActiveRef.current = false;
+                    onStopVirtualMicPtt?.();
+                  }
+                }}
+                style={{
+                  width: "44px",
+                  height: "44px",
+                  minWidth: "44px",
+                  minHeight: "44px",
+                  padding: "2px",
+                  borderRadius: "10px",
+                  border: virtualMicPttActive
+                    ? "1px solid #16a34a"
+                    : "1px solid var(--amb-panel-border)",
+                  background: virtualMicPttActive ? "#22c55e" : "#ffffff",
+                  color: virtualMicPttActive ? "#ffffff" : "#111827",
+                  fontSize: "11px",
+                  fontWeight: 800,
+                  lineHeight: 1.1,
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  boxShadow: "0 4px 12px var(--amb-panel-shadow)",
+                  cursor: virtualMicSupported ? "pointer" : "not-allowed",
+                  opacity: virtualMicSupported ? 1 : 0.45,
+                  touchAction: "none",
+                  userSelect: "none",
+                  WebkitUserSelect: "none",
+                }}
+              >
+                <span>语音</span>
+                <span style={{ fontSize: "9px", opacity: 0.8 }}>{selectedPttKeyMeta.shortLabel}</span>
+              </AmbientButton>
+            </div>
+          ) : null}
           {landscape ? (
             <>
               <div
@@ -4102,6 +4443,108 @@ function TerminalQuickBarComponent({
           </div>
         </>
       ) : null}
+      {clipboardSheetOpen ? (
+        <div
+          data-testid="terminal-quickbar-clipboard-sheet"
+          data-quickbar-allow-pointer="true"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 190,
+            background: "color-mix(in srgb, var(--amb-panel-shadow) 65%, transparent)",
+            display: "grid",
+            placeItems: "center",
+            padding: "16px",
+          }}
+          onClick={() => setClipboardSheetOpen(false)}
+        >
+          <div
+            style={{
+              width: "min(92vw, 360px)",
+              borderRadius: "16px",
+              border: "1px solid var(--amb-panel-border)",
+              background: "var(--amb-panel-surface)",
+              color: "var(--amb-panel-text)",
+              padding: "14px",
+              display: "flex",
+              flexDirection: "column",
+              gap: "10px",
+              boxShadow: "0 16px 36px var(--amb-panel-shadow)",
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "15px", fontWeight: 700 }}>
+              <span>发送到对端剪贴板</span>
+              <AmbientButton
+                type="button"
+                onClick={() => setClipboardSheetOpen(false)}
+                style={{ border: 0, background: "transparent", color: "var(--amb-panel-muted)", fontSize: "14px", cursor: "pointer" }}
+              >
+                关闭
+              </AmbientButton>
+            </div>
+            <AmbientTextarea
+              aria-label="对端剪贴板文字"
+              value={clipboardDraftText}
+              onChange={(event) => setClipboardDraftText(event.target.value)}
+              placeholder="输入要写入对端剪贴板的文字..."
+              rows={4}
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                borderRadius: "10px",
+                border: "1px solid var(--amb-panel-border)",
+                background: "var(--amb-panel-surface)",
+                color: "var(--amb-panel-text)",
+                padding: "10px",
+                fontSize: "14px",
+                resize: "vertical",
+              }}
+            />
+            <div style={{ display: "flex", gap: "8px" }}>
+              <AmbientButton
+                type="button"
+                disabled={clipboardSending}
+                onClick={() => void handleSendClipboardText()}
+                style={{
+                  flex: 1,
+                  minHeight: "38px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--amb-panel-accent-border)",
+                  background: "var(--amb-panel-active)",
+                  color: "var(--amb-panel-accent)",
+                  fontSize: "13px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {clipboardSending ? "写入中..." : "写入文字"}
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                disabled={clipboardSending}
+                onClick={() => {
+                  setClipboardSheetOpen(false);
+                  startImagePicker(true);
+                }}
+                style={{
+                  flex: 1,
+                  minHeight: "38px",
+                  borderRadius: "10px",
+                  border: "1px solid var(--amb-panel-border)",
+                  background: "var(--amb-panel-surface)",
+                  color: "var(--amb-panel-text)",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                选择图片写入
+              </AmbientButton>
+            </div>
+          </div>
+        </div>
+      ) : null}
       {toastMessage && (
         <div
           style={{
@@ -4187,6 +4630,8 @@ function TerminalQuickBarComponent({
       <style>
         {`@keyframes terminal-quickbar-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}
       </style>
+      </>
+      )}
     </div>
   );
 }
@@ -4196,6 +4641,7 @@ TerminalQuickBar.displayName = "TerminalQuickBar";
 
 type RemoteWindowQuickBarProps = Pick<
   TerminalQuickBarProps,
+  | 'activeSessionId'
   | 'onMeasuredHeightChange'
   | 'onSendSequence'
   | 'onSessionDraftSend'
@@ -4203,92 +4649,32 @@ type RemoteWindowQuickBarProps = Pick<
   | 'keyboardVisible'
   | 'keyboardInsetPx'
   | 'onSendRemoteKeyboardInput'
->;
-
-const REMOTE_WINDOW_ACTIONS = [
-  { id: 'remote-copy', label: '复制', sequence: '\u0003' },
-  { id: 'remote-paste', label: '粘贴', sequence: '\u0016' },
-  { id: 'remote-arrow-up', label: '↑', sequence: '\u001b[A' },
-  { id: 'remote-arrow-down', label: '↓', sequence: '\u001b[B' },
-  { id: 'remote-arrow-left', label: '←', sequence: '\u001b[D' },
-  { id: 'remote-arrow-right', label: '→', sequence: '\u001b[C' },
-  { id: 'remote-escape', label: 'Esc', sequence: '\u001b' },
-  { id: 'remote-tab', label: 'Tab', sequence: '\t' },
-  { id: 'remote-enter', label: 'Enter', sequence: '\r' },
-] as const;
-
-const REMOTE_WINDOW_BUTTON_STYLE = {
-  minWidth: 42,
-  height: 36,
-  padding: '0 11px',
-  border: '1px solid var(--zterm-settings-border)',
-  borderRadius: 10,
-  background: 'var(--zterm-settings-field)',
-  color: 'var(--zterm-settings-text)',
-  fontSize: 13,
-  fontWeight: 750,
-  touchAction: 'manipulation' as const,
+  | 'onImagePaste'
+  | 'onFileAttach'
+  | 'fileTransferSupported'
+  | 'imagePasteSupported'
+  | 'onShortcutActionsChange'
+  | 'remoteWindowShortcutActions'
+  | 'onRemoteWindowShortcutActionsChange'
+  | 'shortcutSmartSort'
+  | 'shortcutFrequencyMap'
+  | 'onShortcutUse'
+  | 'shortcutsOnly'
+  | 'pcKeyboardOpen'
+  | 'onTogglePcKeyboard'
+> & {
+  quickActions?: QuickAction[];
+  shortcutActions?: TerminalShortcutAction[];
 };
 
-export function RemoteWindowQuickBar({
-  onMeasuredHeightChange,
-  onSendSequence,
-  onSendRemoteKeyboardInput,
-  onSessionDraftSend,
-  onToggleKeyboard,
-  keyboardVisible = false,
-  keyboardInsetPx = 0,
-}: RemoteWindowQuickBarProps) {
-  const [collapsed, setCollapsed] = useState(false);
-  const [draft, setDraft] = useState('');
-
-  const submitDraft = useCallback(() => {
-    if (!draft) return;
-    onSessionDraftSend?.(draft);
-    setDraft('');
-  }, [draft, onSessionDraftSend]);
-
-  if (collapsed) {
-    return (
-      <AmbientButton
-        type="button"
-        data-testid="remote-window-quickbar-collapsed"
-        aria-label="展开串流快捷栏"
-        onClick={() => setCollapsed(false)}
-        style={{ ...REMOTE_WINDOW_BUTTON_STYLE, minWidth: 48, borderRadius: 999, background: 'var(--zterm-settings-surface)' }}
-      >
-        ⌨
-      </AmbientButton>
-    );
-  }
-
+export function RemoteWindowQuickBar(props: RemoteWindowQuickBarProps) {
   return (
-    <div
-      data-testid="remote-window-quickbar"
-      ref={(node) => {
-        if (node) onMeasuredHeightChange?.(node.getBoundingClientRect().height);
-      }}
-      style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 10, border: '1px solid var(--zterm-settings-border)', borderRadius: 16, background: 'var(--zterm-settings-surface)', boxShadow: 'var(--zterm-settings-shadow)', backdropFilter: 'blur(14px)', color: 'var(--zterm-settings-text)' }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-        <span style={{ flex: 1, fontSize: 12, fontWeight: 800, opacity: 0.72 }}>串流窗口</span>
-        <AmbientButton type="button" aria-label="收起串流快捷栏" onClick={() => setCollapsed(true)} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, minWidth: 34, width: 34, padding: 0, height: 30 }}>−</AmbientButton>
-      </div>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        <AmbientButton type="button" aria-label="复制" onClick={() => onSendRemoteKeyboardInput?.({ key: 'c', code: 'KeyC', metaKey: true })} style={REMOTE_WINDOW_BUTTON_STYLE}>复制</AmbientButton>
-        <AmbientButton type="button" aria-label="粘贴" onClick={() => onSendRemoteKeyboardInput?.({ key: 'v', code: 'KeyV', metaKey: true })} style={REMOTE_WINDOW_BUTTON_STYLE}>粘贴</AmbientButton>
-        {REMOTE_WINDOW_ACTIONS.filter((action) => action.id !== 'remote-copy' && action.id !== 'remote-paste').map((action) => (
-          <AmbientButton key={action.id} type="button" aria-label={action.label} onClick={() => onSendSequence?.(action.sequence)} style={REMOTE_WINDOW_BUTTON_STYLE}>
-            {action.label}
-          </AmbientButton>
-        ))}
-        <AmbientButton type="button" aria-label={keyboardVisible ? '隐藏键盘' : '显示键盘'} aria-pressed={keyboardVisible} onClick={() => onToggleKeyboard?.()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, background: keyboardVisible ? 'var(--zterm-skeu-material-active)' : REMOTE_WINDOW_BUTTON_STYLE.background, color: keyboardVisible ? 'var(--zterm-settings-accent)' : REMOTE_WINDOW_BUTTON_STYLE.color }}>键盘</AmbientButton>
-      </div>
-      <div style={{ display: 'flex', gap: 6 }}>
-        <AmbientInput aria-label="发送到串流窗口" value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitDraft(); } }} placeholder="输入并发送到远程窗口" style={{ flex: 1, minWidth: 0, height: 36, padding: '0 11px', border: '1px solid var(--zterm-settings-border)', borderRadius: 10, background: 'var(--zterm-settings-field)', color: 'inherit', outline: 'none' }} />
-        <AmbientButton type="button" aria-label="发送文本" onClick={submitDraft} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, background: 'var(--zterm-skeu-material)', color: 'var(--zterm-settings-accent)' }}>发送</AmbientButton>
-      </div>
-      <span style={{ fontSize: 10, opacity: 0.5, textAlign: 'right' }}>快捷栏与 Shell 独立 · inset {Math.round(keyboardInsetPx)}px</span>
-    </div>
+    <TerminalQuickBar
+      {...props}
+      remoteWindowMode
+      quickActions={props.quickActions ?? []}
+      shortcutActions={props.shortcutActions ?? []}
+      sessionDraft=""
+    />
   );
 }

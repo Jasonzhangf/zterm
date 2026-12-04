@@ -141,6 +141,12 @@ export function MacFileBrowserPanel({
       void openDirectory(initialPath);
       return;
     }
+    if (fsApi?.getDownloadDir) {
+      void fsApi.getDownloadDir().then((dir) => {
+        if (dir) void openDirectory(dir);
+      }).catch(() => {});
+      return;
+    }
     setEntries([]);
     setCurrentPath('');
     setSelectedPath('');

@@ -101,6 +101,20 @@ func axContentRect(for pid: Int32, cgWindowId: Int) -> CGRect? {
     return CGRect(origin: p, size: s)
 }
 
+if let mainDisplayId = activeDisplays().first {
+    let mainBounds = CGDisplayBounds(mainDisplayId)
+    windows.append([
+        "windowId": "display:\(mainDisplayId)",
+        "ownerName": "桌面全屏",
+        "appBundleId": "com.zterm.desktop",
+        "pid": 0,
+        "title": "全屏桌面 (\(Int(mainBounds.width.rounded()))×\(Int(mainBounds.height.rounded())))",
+        "frame": rectDict(mainBounds),
+        "displayId": String(mainDisplayId),
+        "displayBoundsTopLeftPx": rectDict(mainBounds),
+    ])
+}
+
 for info in windowInfoList {
     guard let layerValue = number(info[kCGWindowLayer as String]), Int(layerValue) == 0 else {
         continue
