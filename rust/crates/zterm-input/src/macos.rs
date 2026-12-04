@@ -473,11 +473,16 @@ unsafe fn find_primary_input_box_center(app: *mut c_void) -> Option<(f64, f64)> 
 }
 
 pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, screen_y: f64) -> bool {
-    if pid <= 0 || window_id == 0 {
-        return false;
-    }
     unsafe {
-        let app = AXUIElementCreateApplication(pid);
+        let effective_pid = if pid > 0 {
+            pid
+        } else {
+            match frontmost_focused_pid() {
+                Some(p) => p,
+                None => return false,
+            }
+        };
+        let app = AXUIElementCreateApplication(effective_pid);
         if app.is_null() {
             return false;
         }
@@ -487,7 +492,9 @@ pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, scree
             && !hit_el.is_null()
         {
             if ax_is_editable_input(hit_el) {
-                store_remembered_input_from_screen_pt(pid, window_id, screen_x, screen_y);
+                if pid > 0 && window_id > 0 {
+                    store_remembered_input_from_screen_pt(pid, window_id, screen_x, screen_y);
+                }
                 remembered = true;
             }
             CFRelease(hit_el as *const c_void);
@@ -500,10 +507,12 @@ pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, scree
                 && !focused_el.is_null()
             {
                 if ax_is_editable_input(focused_el as *mut c_void) {
-                    if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
-                        store_remembered_input_from_screen_pt(pid, window_id, x + w * 0.5, y + h * 0.5);
-                        remembered = true;
+                    if pid > 0 && window_id > 0 {
+                        if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
+                            store_remembered_input_from_screen_pt(pid, window_id, x + w * 0.5, y + h * 0.5);
+                        }
                     }
+                    remembered = true;
                 }
                 CFRelease(focused_el);
             }

@@ -181,26 +181,51 @@ pub(crate) async fn handle_remote_input_envelope(
                 }
                 _ => {}
             }
-            match &event {
-                zterm_protocol::RemoteWindowInputEvent::Click { x, y, .. } => {
-                    clicked_screen_pt = Some((*x, *y));
-                }
-                zterm_protocol::RemoteWindowInputEvent::Pointer { phase, x, y, .. } if phase == "up" => {
-                    clicked_screen_pt = Some((*x, *y));
-                }
-                _ => {}
+        }
+        match &event {
+            zterm_protocol::RemoteWindowInputEvent::Click { x, y, .. } => {
+                clicked_screen_pt = Some((*x, *y));
             }
+            zterm_protocol::RemoteWindowInputEvent::Pointer { phase, x, y, .. } if phase == "up" => {
+                clicked_screen_pt = Some((*x, *y));
+            }
+            _ => {}
         }
         state.input.inject(event);
-        if target_pid > 0 && target_window_id > 0 {
-            if let Some((cx, cy)) = clicked_screen_pt {
-                tokio::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-                    let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::remember_clicked_input_box(target_pid, target_window_id, cx, cy);
-                    }).await;
-                });
-            }
+        if let Some((cx, cy)) = clicked_screen_pt {
+            let out_for_ime = out_tx.clone();
+            let stream_id_for_ime = input_payload.stream_id.clone();
+            let target_id_for_ime = input_payload.target_id.clone();
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+                let is_input = tokio::task::spawn_blocking(move || {
+                    zterm_input::remember_clicked_input_box(target_pid, target_window_id, cx, cy)
+                })
+                .await
+                .unwrap_or(false);
+                if is_input {
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    let _ = out_for_ime.send(json!({
+                        "type": "remote-window-input-ack",
+                        "control": {
+                            "version": 1,
+                            "sequence": format!("ime-focus-{now_ms}"),
+                            "accepted": true,
+                            "retryable": false,
+                            "duplicate": false,
+                            "receivedAtMs": now_ms,
+                        },
+                        "payload": {
+                            "streamId": stream_id_for_ime,
+                            "targetId": target_id_for_ime,
+                            "textInputFocused": true,
+                        },
+                    }));
+                }
+            });
         }
     }
     if let Some(seq) = ack_sequence {

@@ -288,6 +288,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const fontScalePresetRef = useRef<RemoteWindowFontScalePreset>(fontScalePreset);
   const [videoCodec, setVideoCodec] = useState<RemoteWindowVideoCodecPreference>(() => readRemoteWindowVideoCodec());
   const [networkHudOpen, setNetworkHudOpen] = useState<boolean>(() => readRemoteWindowNetworkHudOpen());
+  const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
   const [pipActive, setPipActive] = useState<boolean>(() => typeof window !== 'undefined' && Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive));
   const [floatingOverlayWidthPx, setFloatingOverlayWidthPxState] = useState<number | null>(null);
   const { displayOrientation, resizePolicy, setResizePolicy, audioEnabled, setAudioEnabled, qualitySettings, maxBitrateCapBps, setDisplayOrientation, commitQualitySettings } = useRemoteWindowDisplayQualityControls({ target: state.phase === 'targetLocked' ? state.target : null });
@@ -1573,6 +1574,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       if (msg.payload.streamId !== activeStreamIdRef.current) {
         return;
       }
+      if (msg.payload.textInputFocused === true) {
+        setRemoteTextInputFocusNonce((n) => n + 1);
+      }
       if (msg.payload.capture) {
         setReceiverFrameSize({
           width: msg.payload.capture.frameWidth,
@@ -2582,6 +2586,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           quickBarPillButtonRef={quickBarPill.buttonRef} quickBarPillHandlers={quickBarPill.handlers}
           suppressQuickBarPillClickRef={suppressQuickBarPillClickRef} quickBarDockRef={quickBarDockRef}
           suppressBackgroundCloseUntilRef={suppressBackgroundCloseUntilRef} onRequestKeyboard={handleRequestKeyboard}
+          remoteTextInputFocusNonce={remoteTextInputFocusNonce}
           onSelectTarget={handleSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }} sendInput={sendInput} onImagePaste={onImagePaste} onFileAttach={onFileAttach}
           renderStreamQuickBar={renderStreamQuickBar}
         />

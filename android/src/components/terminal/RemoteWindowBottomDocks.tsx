@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Keyboard } from '@capacitor/keyboard';
 import { RemoteWindowIcon } from './remote-window-icons';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
@@ -33,6 +34,7 @@ export interface RemoteWindowBottomDocksProps {
   quickBarDockRef: RefObject<HTMLDivElement | null>;
   suppressBackgroundCloseUntilRef: RefObject<number>;
   onRequestKeyboard: () => void;
+  remoteTextInputFocusNonce?: number;
   onSelectTarget: (target: RemoteWindowStreamTargetManifest) => void;
   onBottomOcclusionChange?: (heightPx: number) => void;
   streamDebugInfo?: {
@@ -103,6 +105,7 @@ export function RemoteWindowBottomDocks({
   quickBarDockRef,
   suppressBackgroundCloseUntilRef,
   onRequestKeyboard,
+  remoteTextInputFocusNonce = 0,
   onSelectTarget,
   onBottomOcclusionChange,
   streamDebugInfo,
@@ -112,6 +115,27 @@ export function RemoteWindowBottomDocks({
   renderStreamQuickBar,
 }: RemoteWindowBottomDocksProps) {
   const [inputDockExpanded, setInputDockExpanded] = useState(false);
+  const lastRemoteTextInputFocusNonceRef = useRef(remoteTextInputFocusNonce);
+  useEffect(() => {
+    if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
+      return undefined;
+    }
+    lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
+    setInputDockExpanded(true);
+    const focusStandaloneInput = () => {
+      const el = inputDockRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-testid="remote-window-standalone-input"]');
+      if (el) {
+        el.focus();
+      }
+      void Keyboard.show().catch(() => undefined);
+    };
+    const rafId = window.requestAnimationFrame(focusStandaloneInput);
+    const timerId = window.setTimeout(focusStandaloneInput, 65);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [remoteTextInputFocusNonce]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
   const [pcKeyboardView, setPcKeyboardView] = useState<'shortcuts' | 'main' | 'fn'>('main');
   const [pcComboMode, setPcComboMode] = useState(false);
@@ -614,9 +638,9 @@ export function RemoteWindowBottomDocks({
             zIndex: 113,
             padding: '10px 10px',
             borderRadius: 18,
-            background: 'linear-gradient(180deg, rgba(34, 41, 52, 0.76) 0%, rgba(18, 22, 30, 0.82) 100%)',
-            border: '1px solid rgba(255,255,255,0.16)',
-            boxShadow: '0 14px 36px rgba(0,0,0,0.52), 0 2px 6px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.16), inset 0 -1px 0 rgba(0,0,0,0.4)',
+            background: 'color-mix(in srgb, var(--zterm-panel-bg) 94%, transparent)',
+            border: '1px solid var(--zterm-panel-border)',
+            boxShadow: 'var(--zterm-settings-shadow)',
             backdropFilter: 'blur(20px)',
             display: 'flex',
             flexDirection: 'column',
@@ -870,10 +894,9 @@ export function RemoteWindowBottomDocks({
                 minHeight: 40,
                 maxHeight: 132,
                 borderRadius: 11,
-                border: '1px solid rgba(255,255,255,0.14)',
-                background: 'rgba(11, 15, 22, 0.84)',
-                boxShadow: 'inset 0 2px 5px rgba(0,0,0,0.45), 0 1px 0 rgba(255,255,255,0.06)',
-                color: '#f8fafc',
+                border: '1px solid var(--zterm-panel-border)',
+                background: 'var(--zterm-panel-surface)',
+                color: 'var(--zterm-panel-text)',
                 padding: '9px 12px',
                 fontSize: 15,
                 lineHeight: 1.4,

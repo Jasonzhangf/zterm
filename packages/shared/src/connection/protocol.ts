@@ -952,6 +952,7 @@ export interface RemoteWindowInputResultPayload {
     frameRate?: number;
     targetKind: 'app-window' | 'iterm2-pane';
   };
+  textInputFocused?: boolean;
 }
 
 export interface TerminalReliableInputPayload {
