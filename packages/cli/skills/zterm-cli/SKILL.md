@@ -117,3 +117,11 @@ zterm app send-file --peer <deviceId> [--daemon-host-id <hostId>] --file <path>
 zterm app ack --message-id <id>
 zterm app consume --message-id <id>
 ```
+
+## 8. 公用多应用互联 HTTP + SSE API（免 CLI）
+
+外部应用（如 Rust / Go / Python 服务）无需调用 `zterm` 子进程，可直接读取 `~/.zterm/daemon-runtime.json`（权限 `0600`）并通过本地 `/v1/*` HTTP + SSE 接口接入同一套账号、目录与跨机消息通道。运行以下命令查看完整 API 契约与 `curl` 示例：
+```sh
+zterm help api
+zterm api --help
+```

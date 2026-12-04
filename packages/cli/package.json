@@ -10,6 +10,7 @@
   "files": [
     "bin",
     "dist/main.mjs",
+    "docs",
     "skills",
     "README.md",
     "LICENSE"

@@ -49,6 +49,7 @@ import {
   readBundledSkill,
   type SkillInstallTarget,
 } from './commands/skill.js';
+import { readBundledApiDoc } from './commands/api-doc.js';
 import { upgradeCli } from './release.js';
 import { APP_HELP, runAppCommand } from './commands/app-messaging.js';
 import type {
@@ -99,8 +100,16 @@ const HELP = `用法：
   zterm daemon status
   zterm daemon config
   zterm app stream|send|send-file|status|ack|consume
+  zterm api --help
+  zterm help [api]
   zterm --help
   zterm --version
+
+公用多应用互联 API（免 CLI，标准 HTTP + SSE）：
+  运行期发现：~/.zterm/daemon-runtime.json（权限 0600，含 baseUrl / wsUrl / localToken / deviceId）
+  本地接口：  /v1/health · /v1/auth/{status,login,logout} · /v1/apps/{register,heartbeat} · /v1/directory?appId=<id> · /v1/messages/{send,stream,ack,consume,status}
+  云端接口：  /api/auth/{login,refresh,logout,me} · /api/directory?appId=<id>
+  完整文档与 curl 示例：运行 zterm help api 或 zterm api --help
 `;
 
 const SLOT_HELP = `用法：
@@ -1481,6 +1490,10 @@ async function dispatch(argv: string[], context: MainContext): Promise<number> {
     write(context.stdout, HELP);
     return 0;
   }
+  if (argv.length === 2 && (argv[0] === '--help' || argv[0] === '-h') && argv[1] === 'api') {
+    write(context.stdout, readBundledApiDoc());
+    return 0;
+  }
   if (argv.length === 1 && (argv[0] === '--version' || argv[0] === '-v')) {
     writeLine(context.stdout, `zterm ${CLI_VERSION}`);
     return 0;
@@ -1547,6 +1560,22 @@ async function dispatch(argv: string[], context: MainContext): Promise<number> {
       return runDaemon(args, context);
     case 'app':
       return runAppCommand(args, context);
+    case 'api':
+      if (args.length === 0 || (args.length === 1 && (args[0] === '--help' || args[0] === '-h' || args[0] === 'doc' || args[0] === 'help'))) {
+        write(context.stdout, readBundledApiDoc());
+        return 0;
+      }
+      return usage(context.stderr, 'zterm api --help');
+    case 'help':
+      if (args.length === 0) {
+        write(context.stdout, HELP);
+        return 0;
+      }
+      if (args.length === 1 && args[0] === 'api') {
+        write(context.stdout, readBundledApiDoc());
+        return 0;
+      }
+      return usage(context.stderr, 'zterm help [api]');
     default:
       return usage(context.stderr, `未知命令：${command}`);
   }
