@@ -1,5 +1,7 @@
+use crate::media_bridge::{is_media_message, is_target_lane_media_reply, MediaBridge};
 use crate::protocol::{MuxConnectionState, OutboundFrame};
 use crate::pty::PtyManager;
+use crate::remote_window_catalog::RemoteWindowCatalog;
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -22,6 +24,8 @@ pub struct WebRtcPeerManager {
     peers: HashMap<String, mpsc::Sender<PeerSignalCmd>>,
     daemon_host_id: String,
     pty: Arc<PtyManager>,
+    media: Arc<MediaBridge>,
+    catalog: Arc<RemoteWindowCatalog>,
     signal_out_tx: mpsc::Sender<(String, Value)>,
 }
 
@@ -29,12 +33,16 @@ impl WebRtcPeerManager {
     pub fn new(
         daemon_host_id: String,
         pty: Arc<PtyManager>,
+        media: Arc<MediaBridge>,
+        catalog: Arc<RemoteWindowCatalog>,
         signal_out_tx: mpsc::Sender<(String, Value)>,
     ) -> Self {
         Self {
             peers: HashMap::new(),
             daemon_host_id,
             pty,
+            media,
+            catalog,
             signal_out_tx,
         }
     }
@@ -72,10 +80,12 @@ impl WebRtcPeerManager {
         self.peers.insert(peer_id.clone(), tx.clone());
         let daemon_host_id = self.daemon_host_id.clone();
         let pty = Arc::clone(&self.pty);
+        let media = Arc::clone(&self.media);
+        let catalog = Arc::clone(&self.catalog);
         let signal_out_tx = self.signal_out_tx.clone();
         tokio::spawn(async move {
             if let Err(err) =
-                run_peer_loop(peer_id.clone(), daemon_host_id, pty, rx, signal_out_tx.clone()).await
+                run_peer_loop(peer_id.clone(), daemon_host_id, pty, media, catalog, rx, signal_out_tx.clone()).await
             {
                 let _ = signal_out_tx
                     .send((
@@ -219,6 +229,8 @@ async fn run_peer_loop(
     peer_id: String,
     daemon_host_id: String,
     pty: Arc<PtyManager>,
+    media: Arc<MediaBridge>,
+    catalog: Arc<RemoteWindowCatalog>,
     mut cmd_rx: mpsc::Receiver<PeerSignalCmd>,
     signal_out_tx: mpsc::Sender<(String, Value)>,
 ) -> Result<()> {
@@ -286,6 +298,8 @@ async fn run_peer_loop(
 
     let mut mux = MuxConnectionState::new(daemon_host_id, Arc::clone(&pty));
     let mut pty_rx = pty.subscribe();
+    let (media_tx, mut media_rx) = mpsc::channel::<Value>(128);
+    let mut media_channel_id: Option<String> = None;
     let mut control_cid: Option<ChannelId> = None;
     let mut bulk_cid: Option<ChannelId> = None;
 
@@ -314,8 +328,55 @@ async fn run_peer_loop(
                     }
                     Event::ChannelData(data) => {
                         if let Ok(text) = std::str::from_utf8(&data.data) {
-                            let replies = mux.handle_text(text);
-                            send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
+                            let mut handled_by_media = false;
+                            if let Ok(parsed) = serde_json::from_str::<Value>(text) {
+                                let outer_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                                if outer_type == "mux-channel-message" || outer_type == "mux-target-message" {
+                                    let ch_id = parsed
+                                        .get("payload")
+                                        .and_then(|p| p.get("channelId"))
+                                        .and_then(|v| v.as_str())
+                                        .map(|s| s.to_string());
+                                    if let Some(inner) = parsed.get("payload").and_then(|p| p.get("message")) {
+                                        let inner_type = inner.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                                        if inner_type == "remote-window-targets-request" {
+                                            let req_id = inner
+                                                .get("payload")
+                                                .and_then(|p| p.get("requestId"))
+                                                .and_then(|v| v.as_str())
+                                                .unwrap_or("")
+                                                .to_string();
+                                            let resp_payload = catalog.list_targets(&req_id).await;
+                                            let resp_msg = json!({
+                                                "type": "remote-window-targets-response",
+                                                "payload": resp_payload,
+                                            });
+                                            let wrapped = if let Some(ref cid) = ch_id {
+                                                json!({
+                                                    "type": "mux-channel-message",
+                                                    "payload": { "channelId": cid, "message": resp_msg }
+                                                })
+                                            } else {
+                                                json!({
+                                                    "type": "mux-target-message",
+                                                    "payload": { "message": resp_msg }
+                                                })
+                                            };
+                                            send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
+                                            handled_by_media = true;
+                                        } else if is_media_message(inner_type) {
+                                            if ch_id.is_some() {
+                                                media_channel_id = ch_id.clone();
+                                            }
+                                            handled_by_media = media.forward(&mux.transport_id, inner, media_tx.clone());
+                                        }
+                                    }
+                                }
+                            }
+                            if !handled_by_media {
+                                let replies = mux.handle_text(text);
+                                send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
+                            }
                         }
                     }
                     Event::IceConnectionStateChange(state) => {
@@ -339,6 +400,28 @@ async fn run_peer_loop(
         tokio::select! {
             _ = tokio::time::sleep(sleep_dur) => {
                 let _ = rtc.handle_input(Input::Timeout(Instant::now()));
+            }
+            Some(media_reply) = media_rx.recv() => {
+                let reply_type = media_reply.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let wrapped = if !is_target_lane_media_reply(reply_type) {
+                    if let Some(ref cid) = media_channel_id {
+                        json!({
+                            "type": "mux-channel-message",
+                            "payload": { "channelId": cid, "message": media_reply }
+                        })
+                    } else {
+                        json!({
+                            "type": "mux-target-message",
+                            "payload": { "message": media_reply }
+                        })
+                    }
+                } else {
+                    json!({
+                        "type": "mux-target-message",
+                        "payload": { "message": media_reply }
+                    })
+                };
+                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
             }
             Some((destination, source, packet)) = pkt_rx.recv() => {
                 if let Ok(contents) = packet.as_slice().try_into() {
@@ -425,6 +508,7 @@ async fn run_peer_loop(
         }
     }
 
+    media.close_transport(&mux.transport_id);
     Ok(())
 }
 

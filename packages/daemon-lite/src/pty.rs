@@ -1,7 +1,8 @@
+use crate::tmux::TmuxBackend;
 use anyhow::{Context, Result};
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
@@ -65,16 +66,25 @@ struct PtySessionState {
 
 pub struct PtyManager {
     sessions: Arc<Mutex<HashMap<String, PtySessionState>>>,
+    tmux: Option<Arc<TmuxBackend>>,
+    watched_tmux_sessions: Arc<Mutex<HashSet<String>>>,
     updates_tx: broadcast::Sender<SessionUpdateEvent>,
 }
 
 fn default_shell() -> String {
-    for candidate in ["/bin/ash", "/bin/bash", "/bin/sh"] {
-        if std::path::Path::new(candidate).exists() {
-            return candidate.to_string();
-        }
+    #[cfg(windows)]
+    {
+        return "powershell.exe".to_string();
     }
-    "/bin/sh".to_string()
+    #[cfg(not(windows))]
+    {
+        for candidate in ["/bin/zsh", "/bin/bash", "/bin/ash", "/bin/sh"] {
+            if std::path::Path::new(candidate).exists() {
+                return candidate.to_string();
+            }
+        }
+        "/bin/sh".to_string()
+    }
 }
 
 fn make_stable_id(name: &str) -> String {
@@ -174,12 +184,71 @@ fn screen_to_snapshot(state: &PtySessionState, max_lines: Option<usize>) -> Buff
 impl PtyManager {
     pub fn new() -> Result<Self> {
         let (updates_tx, _) = broadcast::channel(256);
+        let tmux = TmuxBackend::detect().map(Arc::new);
+        let watched_tmux_sessions = Arc::new(Mutex::new(HashSet::new()));
         let mgr = Self {
             sessions: Arc::new(Mutex::new(HashMap::new())),
-            updates_tx,
+            tmux: tmux.clone(),
+            watched_tmux_sessions: Arc::clone(&watched_tmux_sessions),
+            updates_tx: updates_tx.clone(),
         };
-        mgr.create_session("main", 80, 24)?;
+        if let Some(tmux_ref) = tmux {
+            let watched = Arc::clone(&watched_tmux_sessions);
+            std::thread::spawn(move || {
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    let names: Vec<String> = {
+                        let g = watched.lock().unwrap();
+                        if g.is_empty() {
+                            continue;
+                        }
+                        g.iter().cloned().collect()
+                    };
+                    for name in names {
+                        if let Some(revision) = tmux_ref.poll_changed_session(&name) {
+                            let _ = updates_tx.send(SessionUpdateEvent {
+                                session_name: name,
+                                revision,
+                            });
+                        }
+                    }
+                }
+            });
+        } else {
+            mgr.create_session("main", 80, 24)?;
+        }
         Ok(mgr)
+    }
+
+    pub fn backend_kind(&self) -> &'static str {
+        if self.tmux.is_some() {
+            "tmux"
+        } else {
+            "pty"
+        }
+    }
+
+    pub fn watch_session(&self, name: &str) {
+        if self.tmux.is_some() {
+            self.watched_tmux_sessions
+                .lock()
+                .unwrap()
+                .insert(name.to_string());
+        }
+    }
+
+    pub fn acquire_adaptive_width(&self, session: &str, holder_id: &str, cols: u16, rows: u16) {
+        if let Some(ref tmux) = self.tmux {
+            tmux.acquire_adaptive_width_lease(session, holder_id, cols);
+        } else {
+            let _ = self.resize(session, cols, rows);
+        }
+    }
+
+    pub fn release_adaptive_width(&self, session: &str, holder_id: &str) {
+        if let Some(ref tmux) = self.tmux {
+            tmux.release_adaptive_width_lease(session, holder_id);
+        }
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<SessionUpdateEvent> {
@@ -187,6 +256,19 @@ impl PtyManager {
     }
 
     pub fn create_session(&self, name: &str, cols: u16, rows: u16) -> Result<()> {
+        self.create_session_with_cwd(name, cols, rows, None)
+    }
+
+    pub fn create_session_with_cwd(
+        &self,
+        name: &str,
+        cols: u16,
+        rows: u16,
+        cwd: Option<&str>,
+    ) -> Result<()> {
+        if let Some(ref tmux) = self.tmux {
+            return tmux.create_session(name, cols, rows, cwd);
+        }
         let mut guard = self.sessions.lock().unwrap();
         if guard.contains_key(name) {
             return Ok(());
@@ -259,6 +341,9 @@ impl PtyManager {
     }
 
     pub fn list_sessions(&self) -> Vec<SessionCatalogEntry> {
+        if let Some(ref tmux) = self.tmux {
+            return tmux.list_sessions();
+        }
         let guard = self.sessions.lock().unwrap();
         let mut list: Vec<_> = guard
             .values()
@@ -266,7 +351,9 @@ impl PtyManager {
                 name: s.name.clone(),
                 backend: "tmux".to_string(),
                 stable_id: s.stable_id.clone(),
-                cwd: "/root".to_string(),
+                cwd: dirs::home_dir()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "/".to_string()),
             })
             .collect();
         list.sort_by(|a, b| a.name.cmp(&b.name));
@@ -274,6 +361,9 @@ impl PtyManager {
     }
 
     pub fn find_by_stable_id(&self, stable_id: &str) -> Option<String> {
+        if let Some(ref tmux) = self.tmux {
+            return tmux.find_by_stable_id(stable_id);
+        }
         let guard = self.sessions.lock().unwrap();
         guard
             .values()
@@ -282,6 +372,9 @@ impl PtyManager {
     }
 
     pub fn snapshot(&self, name: &str, max_lines: Option<usize>) -> Option<(String, BufferSnapshot)> {
+        if let Some(ref tmux) = self.tmux {
+            return tmux.snapshot(name, max_lines);
+        }
         let guard = self.sessions.lock().unwrap();
         guard
             .get(name)
@@ -289,6 +382,9 @@ impl PtyManager {
     }
 
     pub fn write_input(&self, name: &str, data: &[u8]) -> Result<()> {
+        if let Some(ref tmux) = self.tmux {
+            return tmux.write_input(name, data);
+        }
         let mut guard = self.sessions.lock().unwrap();
         let s = guard
             .get_mut(name)
@@ -298,7 +394,25 @@ impl PtyManager {
         Ok(())
     }
 
+    pub fn rename_session(&self, name: &str, next_name: &str) -> Result<()> {
+        if let Some(ref tmux) = self.tmux {
+            return tmux.rename_session(name, next_name);
+        }
+        let mut guard = self.sessions.lock().unwrap();
+        if let Some(mut state) = guard.remove(name) {
+            state.name = next_name.to_string();
+            state.stable_id = make_stable_id(next_name);
+            guard.insert(next_name.to_string(), state);
+            Ok(())
+        } else {
+            anyhow::bail!("session not found: {name}")
+        }
+    }
+
     pub fn resize(&self, name: &str, cols: u16, rows: u16) -> Result<()> {
+        if self.tmux.is_some() {
+            return Ok(());
+        }
         let mut guard = self.sessions.lock().unwrap();
         let s = guard
             .get_mut(name)
@@ -321,6 +435,10 @@ impl PtyManager {
     }
 
     pub fn kill_session(&self, name: &str) -> bool {
+        if let Some(ref tmux) = self.tmux {
+            self.watched_tmux_sessions.lock().unwrap().remove(name);
+            return tmux.kill_session(name);
+        }
         let mut guard = self.sessions.lock().unwrap();
         guard.remove(name).is_some()
     }

@@ -1,5 +1,8 @@
 use crate::config::DaemonConfig;
+use crate::media_bridge::MediaBridge;
 use crate::pty::PtyManager;
+use crate::public_v1::PublicV1Runtime;
+use crate::remote_window_catalog::RemoteWindowCatalog;
 use crate::webrtc::WebRtcPeerManager;
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
@@ -42,7 +45,14 @@ fn detect_tailscale_ip() -> Option<String> {
     None
 }
 
-async fn login_relay(base: &str, username: &str, password: &str) -> Result<String> {
+struct RelayLoginTokens {
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_at: Option<String>,
+    user: Option<Value>,
+}
+
+async fn login_relay(base: &str, username: &str, password: &str) -> Result<RelayLoginTokens> {
     let login_url = url::Url::parse(base)?.join("api/auth/login")?.to_string();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
@@ -59,13 +69,29 @@ async fn login_relay(base: &str, username: &str, password: &str) -> Result<Strin
         anyhow::bail!("relay login failed ({status}): {body}");
     }
     let body: Value = resp.json().await?;
-    let token = body
+    let access_token = body
         .get("accessToken")
         .and_then(|v| v.as_str())
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .context("relay login response missing accessToken")?;
-    Ok(token)
+    let refresh_token = body
+        .get("refreshToken")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let expires_at = body
+        .get("expiresAt")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let user = body.get("user").cloned();
+    Ok(RelayLoginTokens {
+        access_token,
+        refresh_token,
+        expires_at,
+        user,
+    })
 }
 
 fn detect_lan_ip() -> Option<String> {
@@ -83,7 +109,12 @@ fn detect_lan_ip() -> Option<String> {
     None
 }
 
-fn build_directory_update(cfg: &DaemonConfig, pty: &PtyManager) -> Value {
+async fn build_directory_update(
+    cfg: &DaemonConfig,
+    pty: &PtyManager,
+    public_v1: &PublicV1Runtime,
+    media: &MediaBridge,
+) -> Value {
     let now_iso = chrono::Utc::now().to_rfc3339();
     let auth_required = !cfg.auth_token.is_empty();
     let mut endpoints = Vec::new();
@@ -136,21 +167,48 @@ fn build_directory_update(cfg: &DaemonConfig, pty: &PtyManager) -> Value {
         })
         .collect();
 
+    let apps = public_v1.registered_apps_snapshot();
+    let mut directory = json!({
+        "endpoints": endpoints,
+        "sessions": sessions,
+        "publishedAt": now_iso,
+    });
+    if !apps.is_empty() {
+        directory["apps"] = serde_json::to_value(&apps).unwrap_or_else(|_| json!([]));
+    }
+    let _ = media;
+
     json!({
         "type": "directory-update",
-        "directory": {
-            "endpoints": endpoints,
-            "sessions": sessions,
-            "publishedAt": now_iso,
-        }
+        "directory": directory
     })
 }
 
-pub async fn run_relay_loop(cfg: DaemonConfig, pty: Arc<PtyManager>) {
+fn current_platform_name() -> &'static str {
+    match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    }
+}
+
+pub async fn run_relay_loop(
+    cfg: DaemonConfig,
+    pty: Arc<PtyManager>,
+    public_v1: Arc<PublicV1Runtime>,
+    media: Arc<MediaBridge>,
+    catalog: Arc<RemoteWindowCatalog>,
+) {
+    if std::env::var("ZTERM_DISABLE_RELAY").ok().as_deref() == Some("1") {
+        println!("traversal relay: disabled (ZTERM_DISABLE_RELAY=1)");
+        std::future::pending::<()>().await;
+        return;
+    }
     let relay = match cfg.relay {
         Some(ref r) => r.clone(),
         None => {
             println!("traversal relay: disabled (missing relay config)");
+            std::future::pending::<()>().await;
             return;
         }
     };
@@ -158,14 +216,23 @@ pub async fn run_relay_loop(cfg: DaemonConfig, pty: Arc<PtyManager>) {
     println!("traversal relay: {base} (host={})", relay.host_id);
 
     loop {
-        let token = match login_relay(&base, &relay.username, &relay.password).await {
+        let tokens = match login_relay(&base, &relay.username, &relay.password).await {
             Ok(t) => t,
             Err(err) => {
                 eprintln!("relay login error: {err}");
+                public_v1.set_relay_connected(false);
                 tokio::time::sleep(Duration::from_secs(3)).await;
                 continue;
             }
         };
+        public_v1.update_relay_auth(
+            base.clone(),
+            tokens.access_token.clone(),
+            tokens.refresh_token.clone(),
+            tokens.expires_at.clone(),
+            tokens.user.clone(),
+            false,
+        );
 
         let mut ws_url = match to_ws_url(&base, "ws/host").and_then(|u| Ok(url::Url::parse(&u)?)) {
             Ok(u) => u,
@@ -177,11 +244,11 @@ pub async fn run_relay_loop(cfg: DaemonConfig, pty: Arc<PtyManager>) {
         };
         ws_url
             .query_pairs_mut()
-            .append_pair("token", &token)
+            .append_pair("token", &tokens.access_token)
             .append_pair("hostId", &relay.host_id)
             .append_pair("deviceId", &relay.device_id)
             .append_pair("deviceName", &relay.device_name)
-            .append_pair("platform", "linux")
+            .append_pair("platform", current_platform_name())
             .append_pair("appVersion", env!("CARGO_PKG_VERSION"))
             .append_pair("daemonVersion", env!("CARGO_PKG_VERSION"));
 
@@ -199,6 +266,8 @@ pub async fn run_relay_loop(cfg: DaemonConfig, pty: Arc<PtyManager>) {
         let mut rtc_peers = WebRtcPeerManager::new(
             cfg.daemon_host_id.clone(),
             Arc::clone(&pty),
+            Arc::clone(&media),
+            Arc::clone(&catalog),
             signal_out_tx,
         );
         let mut publish_tick = tokio::time::interval(Duration::from_secs(30));
@@ -206,11 +275,17 @@ pub async fn run_relay_loop(cfg: DaemonConfig, pty: Arc<PtyManager>) {
         loop {
             tokio::select! {
                 _ = publish_tick.tick() => {
-                    let update = build_directory_update(&cfg, &pty);
+                    let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
                     if write.send(Message::Text(update.to_string())).await.is_err() {
                         break;
                     }
                     if write.send(Message::Ping(vec![])).await.is_err() {
+                        break;
+                    }
+                }
+                _ = public_v1.directory_changed.notified() => {
+                    let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
+                    if write.send(Message::Text(update.to_string())).await.is_err() {
                         break;
                     }
                 }
@@ -231,7 +306,8 @@ pub async fn run_relay_loop(cfg: DaemonConfig, pty: Arc<PtyManager>) {
                                 match parsed.get("type").and_then(|v| v.as_str()).unwrap_or("") {
                                     "relay-ready" => {
                                         println!("traversal relay host online: {}", relay.host_id);
-                                        let update = build_directory_update(&cfg, &pty);
+                                        public_v1.set_relay_connected(true);
+                                        let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
                                         if write.send(Message::Text(update.to_string())).await.is_err() {
                                             break;
                                         }
@@ -263,6 +339,7 @@ pub async fn run_relay_loop(cfg: DaemonConfig, pty: Arc<PtyManager>) {
             }
         }
 
+        public_v1.set_relay_connected(false);
         eprintln!("relay ws disconnected, reconnecting in 2s...");
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
