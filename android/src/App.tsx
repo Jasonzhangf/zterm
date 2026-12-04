@@ -1026,6 +1026,12 @@ export function AppContent({
     }
     root.style.colorScheme = isBlack ? 'dark' : 'light';
     root.dataset.terminalShellSkin = isBlack ? 'black' : 'light';
+    try {
+      (window as unknown as { ZTermSystemBars?: { setLight?: (light: boolean) => void } })
+        .ZTermSystemBars?.setLight?.(!isBlack);
+    } catch {
+      // ignore outside Android WebView
+    }
   }, [appTheme]);
 
   return (

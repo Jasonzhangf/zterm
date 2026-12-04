@@ -99,7 +99,7 @@ public class AndroidConnectionService extends Service {
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 900L;
     static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 3_500L;
     static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 6_000L;
-    static final long DIRECT_FIRST_WINDOW_MS = 2_500L;
+    static final long DIRECT_FIRST_WINDOW_MS = 600L;
     private static final int MUX_PROTOCOL_VERSION = 1;
     private static final int MAX_NOTIFICATION_SESSION_ACTIONS = 3;
     private static final int NOTIFICATION_PULSE_UPDATES = 6;
@@ -1088,7 +1088,7 @@ public class AndroidConnectionService extends Service {
                 ? null : stateMachine.readSnapshot().state;
             if (state != null && isConnectedState(state)) {
                 long now = System.currentTimeMillis();
-                if (now - lastActivityAt >= 1_500L && (socket != null || rtcBackend != null)) {
+                if (socket != null || rtcBackend != null) {
                     final String expectedGeneration = generation;
                     final long probeSentAt = now;
                     JSONObject payload = new JSONObject();
@@ -1111,7 +1111,7 @@ public class AndroidConnectionService extends Service {
                                 transportFailure("foreground-probe-timeout",
                                     "mux socket unresponsive after resume probe");
                             }
-                        }, 2_000L);
+                        }, 1_200L);
                     } catch (JSONException ignored) {
                     }
                 }
@@ -1198,15 +1198,27 @@ public class AndroidConnectionService extends Service {
                 processPendingDirectOpenFailures(candidateTimeouts, candidateSockets, candidateDiagnostics);
                 return;
             }
-            activeDirectTier = 0;
+            // Parallel-probe all fast direct WebSocket routes (lan, ipv6, ipv4, tailscale)
+            // immediately instead of waiting serially for dead tiers; start rtc-relay after
+            // DIRECT_FIRST_WINDOW_MS (600ms) or immediately when fast routes fail.
+            boolean launchedAnyDirect = false;
+            for (int i = 0; i < DIRECT_TIER_ORDER.length; i += 1) {
+                if ("rtc-direct".equals(DIRECT_TIER_ORDER[i])) {
+                    continue;
+                }
+                if (launchDirectTier(i, candidateTimeouts, candidateSockets, candidateDiagnostics)) {
+                    launchedAnyDirect = true;
+                }
+            }
+            activeDirectTier = DIRECT_TIER_ORDER.length;
             boolean launchedFastPath = false;
             if (lastSuccessfulNetworkEpoch == networkEpoch && lastSuccessfulPath != null) {
                 if ("rtc-relay".equals(lastSuccessfulPath)) {
                     maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
                     launchedFastPath = true;
-                } else {
-                    for (int i = 1; i < DIRECT_TIER_ORDER.length; i += 1) {
-                        if (DIRECT_TIER_ORDER[i].equals(lastSuccessfulPath)) {
+                } else if ("rtc-direct".equals(lastSuccessfulPath)) {
+                    for (int i = 0; i < DIRECT_TIER_ORDER.length; i += 1) {
+                        if ("rtc-direct".equals(DIRECT_TIER_ORDER[i])) {
                             launchedFastPath = launchDirectTier(i, candidateTimeouts, candidateSockets, candidateDiagnostics);
                             if (launchedFastPath) {
                                 fastPathTier = i;
@@ -1216,7 +1228,7 @@ public class AndroidConnectionService extends Service {
                     }
                 }
             }
-            if (launchDirectTier(activeDirectTier, candidateTimeouts, candidateSockets, candidateDiagnostics) || launchedFastPath) {
+            if (launchedAnyDirect || launchedFastPath) {
                 if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO && !relayStartedThisAttempt) {
                     final String expectedGen = generation;
                     workerHandler.postDelayed(() -> {
@@ -1229,7 +1241,7 @@ public class AndroidConnectionService extends Service {
                 processPendingDirectOpenFailures(candidateTimeouts, candidateSockets, candidateDiagnostics);
                 return;
             }
-            advanceDirectTier(candidateTimeouts, candidateSockets, candidateDiagnostics);
+            maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
         }
 
         private boolean launchDirectTier(int tier,

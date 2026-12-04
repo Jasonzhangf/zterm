@@ -1178,7 +1178,7 @@ export function ConnectionsPage({
             {NETWORK_POLICY_OPTIONS.map((option) => {
               const active = networkPolicy === option.id;
               return (
-                <button
+                <AmbientButton
                   key={option.id}
                   type="button"
                   data-testid={`network-policy-${option.id}`}
@@ -1201,7 +1201,7 @@ export function ConnectionsPage({
                   }}
                 >
                   {option.label}
-                </button>
+                </AmbientButton>
               );
             })}
           </div>
@@ -1232,7 +1232,7 @@ export function ConnectionsPage({
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-              <button
+              <AmbientButton
                 type="button"
                 data-testid="auto-resume-last-stream-toggle"
                 aria-pressed={autoResumeStream}
@@ -1256,8 +1256,8 @@ export function ConnectionsPage({
                 }}
               >
                 {autoResumeStream ? '自动:开' : '自动:关'}
-              </button>
-              <button
+              </AmbientButton>
+              <AmbientButton
                 type="button"
                 data-testid="resume-last-stream-button"
                 onClick={() => handleResumeLastStream(lastStreamSession)}
@@ -1275,7 +1275,7 @@ export function ConnectionsPage({
                 }}
               >
                 恢复
-              </button>
+              </AmbientButton>
             </div>
           </div>
         ) : null}
@@ -1732,7 +1732,7 @@ export function ConnectionsPage({
                           在线串流
                         </span>
                         {healthLoad.activeStreams.slice(0, 3).map((stream) => (
-                          <button
+                          <AmbientButton
                             key={stream.streamId}
                             type="button"
                             onClick={() => handleSelectStreamServer(host)}
@@ -1750,7 +1750,7 @@ export function ConnectionsPage({
                             }}
                           >
                             {`${stream.targetTitle} · ${(stream.bitrateBps / 1_000_000).toFixed(1)}M`}
-                          </button>
+                          </AmbientButton>
                         ))}
                       </div>
                     ) : null}
