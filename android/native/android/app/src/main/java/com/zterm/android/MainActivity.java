@@ -13,6 +13,7 @@ import android.util.Log;
 import android.util.Rational;
 import android.view.View;
 import android.view.Window;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import androidx.core.graphics.Insets;
@@ -89,6 +90,23 @@ public class MainActivity extends BridgeActivity {
                     }
                 }, 1600L);
             }
+            wv.addJavascriptInterface(new Object() {
+                @JavascriptInterface
+                public void setLight(final boolean isLight) {
+                    runOnUiThread(() -> {
+                        Window w = getWindow();
+                        if (w == null) return;
+                        int barColor = isLight ? 0xFFF0F2F4 : 0xFF0B0F17;
+                        w.setStatusBarColor(barColor);
+                        w.setNavigationBarColor(barColor);
+                        WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
+                        if (c != null) {
+                            c.setAppearanceLightStatusBars(isLight);
+                            c.setAppearanceLightNavigationBars(isLight);
+                        }
+                    });
+                }
+            }, "ZTermSystemBars");
             wv.setOverScrollMode(View.OVER_SCROLL_NEVER);
             wv.setVerticalScrollBarEnabled(false);
             wv.setHorizontalScrollBarEnabled(false);

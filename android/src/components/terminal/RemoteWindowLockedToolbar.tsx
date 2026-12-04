@@ -233,11 +233,11 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   const cornerPillStyle: CSSProperties = {
     pointerEvents: 'auto',
     borderRadius: 999,
-    border: '1px solid rgba(255, 255, 255, 0.14)',
-    background: 'rgba(24, 29, 39, 0.84)',
+    border: '1px solid var(--zterm-panel-border)',
+    background: 'color-mix(in srgb, var(--zterm-panel-bg) 94%, transparent)',
     backdropFilter: 'blur(16px)',
     WebkitBackdropFilter: 'blur(16px)',
-    boxShadow: '0 6px 20px rgba(0, 0, 0, 0.32)',
+    boxShadow: 'var(--zterm-settings-shadow)',
     padding: '3px 6px',
   };
   return (
@@ -270,8 +270,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               height: 30,
               borderRadius: 6,
               border: '1px solid var(--zterm-panel-border)',
-              background: 'rgba(24, 34, 48, 0.85)',
-              color: 'rgba(243, 246, 251, 0.85)',
+              background: 'var(--zterm-panel-surface)',
+              color: 'var(--zterm-panel-text)',
               fontSize: 13,
               fontWeight: 900,
               letterSpacing: -1,
@@ -292,7 +292,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               aria-haspopup="listbox"
               aria-expanded={appSwitchOpen ? 'true' : 'false'}
               onClick={onToggleAppSwitch}
-              style={isCornerFullscreen ? { ...styles.activeAppSwitchButton, border: 'none', background: 'transparent', color: '#f2f5fa' } : styles.activeAppSwitchButton}
+              style={isCornerFullscreen ? { ...styles.activeAppSwitchButton, border: 'none', background: 'transparent', color: 'var(--zterm-panel-text)' } : styles.activeAppSwitchButton}
             >
               {isCornerFullscreen ? (
                 <span
@@ -523,9 +523,9 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                 minWidth: 136,
                 padding: 4,
                 borderRadius: 10,
-                background: 'rgba(18, 25, 36, 0.96)',
+                background: 'var(--zterm-panel-bg)',
                 border: '1px solid var(--zterm-panel-border)',
-                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.45)',
+                boxShadow: 'var(--zterm-settings-shadow)',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 2,

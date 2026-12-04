@@ -1043,8 +1043,20 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     return undefined;
   }, [activeSessionId, appForegroundActive, handleClose, onBodySubscriptionSuppressedChange, pipActive, state, stopStream]);
 
+  const handoffPreviousInvalidatedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!streamInvalidation || state.phase !== 'targetLocked' || !currentLockedStreamId || currentLockedStreamId !== streamInvalidation.streamId) return;
+    const activeHandoff = activeHandoffRef.current;
+    if (
+      (activeHandoff && activeHandoff.previousStreamId === streamInvalidation.streamId)
+      || (state.streamHandoff && state.streamHandoff.previousStreamId === streamInvalidation.streamId)
+    ) {
+      // Server closes the outgoing stream on the same slot_key when starting the
+      // replacement stream; never treat that expected close as a failure while
+      // the target-switch handoff is still in flight.
+      handoffPreviousInvalidatedRef.current = streamInvalidation.streamId;
+      return;
+    }
     activeStreamIdRef.current = null;
     if (streamInvalidation.streamId === activeCanvasStreamIdRef.current) activeCanvasStreamIdRef.current = null;
     if (streamInvalidation.streamId === activeFocusStreamIdRef.current) activeFocusStreamIdRef.current = null;
@@ -1663,9 +1675,15 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     );
     const targetSessionId = activeSessionId?.trim() || '';
 
-    // Unified-canvas hot-swap fast path: when switching to another APP while WebRTC is
-    // already streaming on the locked base canvas resolution, swap only the host capture
-    // filter + resize the new APP window to the unified logical aspect ratio — zero reconnect!
+    // Unified-canvas hot-swap fast path: only for switching windows within the same
+    // app (same bundle ID, never crossing desktop <-> app or across different apps where
+    // SCStream filter kind or shared desktop encoder ownership differs).
+    const sameAppWindowSwitch =
+      state.phase === 'targetLocked'
+      && !isDesktopDisplayTarget(state.target)
+      && !isDesktopDisplayTarget(effectiveTarget)
+      && Boolean(state.target.videoTarget.appBundleId?.trim())
+      && state.target.videoTarget.appBundleId === effectiveTarget.videoTarget.appBundleId;
     if (
       previousStreamId
       && updateFocus
@@ -1673,6 +1691,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       && !sameTargetRetry
       && !takeover
       && previousVideoWasVisible
+      && sameAppWindowSwitch
       && state.phase === 'targetLocked'
       && state.streamStatus === 'streaming'
     ) {
@@ -1826,6 +1845,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         }
       : null;
     if (handoff) {
+      handoffPreviousInvalidatedRef.current = null;
       handoffVideoVisibilityRef.current = previousVideoWasVisible;
       activeHandoffRef.current = handoff;
       setState((current) => beginRemoteWindowStreamHandoff(current, handoff));
@@ -1935,13 +1955,36 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
             && activeHandoffRef.current.pendingStreamId === handoff.pendingStreamId
           ) {
             activeHandoffRef.current = null;
-            activeStreamIdRef.current = handoff.previousStreamId;
-            restoreRetainedReceiverPlayback(previousVideoWasVisible);
             handoffVideoVisibilityRef.current = null;
             if (pendingFocusStreamIdRef.current === focusStreamId) {
               pendingFocusStreamIdRef.current = null;
             }
-            setState((current) => failRemoteWindowStreamHandoff(current, handoff, error));
+            const previousWasInvalidated = handoffPreviousInvalidatedRef.current === handoff.previousStreamId;
+            handoffPreviousInvalidatedRef.current = null;
+            if (previousWasInvalidated) {
+              // The server already closed previousStreamId for this slot_key;
+              // do not restore a dead previous stream or the overlay gets stuck at 0.00M.
+              activeStreamIdRef.current = focusStreamId;
+              activeCanvasStreamIdRef.current = null;
+              activeFocusStreamIdRef.current = null;
+              setReceiverMediaStream(null);
+              setOverviewMediaStream(null);
+              updateReceiverVideoVisibility(false);
+              collectStreamStatsRef.current = null;
+              resetQualityApplyState();
+              setState((current) => failRemoteWindowStream(
+                beginRemoteWindowStreamSetup(
+                  selectEffectiveTarget(current),
+                  focusStreamId,
+                ),
+                focusStreamId,
+                error,
+              ));
+            } else {
+              activeStreamIdRef.current = handoff.previousStreamId;
+              restoreRetainedReceiverPlayback(previousVideoWasVisible);
+              setState((current) => failRemoteWindowStreamHandoff(current, handoff, error));
+            }
           }
           return;
         }

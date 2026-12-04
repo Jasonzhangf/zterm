@@ -78,8 +78,10 @@ const pillBaseStyle = {
   minHeight: 36,
   padding: '6px 14px',
   borderRadius: 999,
-  border: '1px solid rgba(255,255,255,0.22)',
-  color: '#f3f6fb',
+  border: '1px solid var(--zterm-panel-border)',
+  background: 'var(--zterm-panel-bg)',
+  color: 'var(--zterm-panel-text)',
+  boxShadow: 'var(--zterm-settings-shadow)',
   fontSize: 13,
   fontWeight: 600,
 };
@@ -374,8 +376,9 @@ export function RemoteWindowBottomDocks({
           left: layout.horizontalInsetPx,
           bottom: layout.shortcutPillBottom,
           transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
-          background: quickBarExpanded ? 'rgba(226, 232, 240, 0.09)' : 'rgba(17, 24, 39, 0.86)',
-          border: quickBarExpanded ? '1px solid rgba(226, 232, 240, 0.34)' : pillBaseStyle.border,
+          background: quickBarExpanded ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
+          border: quickBarExpanded ? '1px solid var(--zterm-panel-accent-border)' : pillBaseStyle.border,
+          color: quickBarExpanded ? 'var(--zterm-panel-active-text)' : 'var(--zterm-panel-text)',
           display: 'inline-flex',
           alignItems: 'center',
           gap: 5,
@@ -395,8 +398,9 @@ export function RemoteWindowBottomDocks({
           left: '50%',
           bottom: layout.shortcutPillBottom,
           transform: imeOpen ? `translate3d(-50%, -${layout.imeLift}px, 0)` : 'translate3d(-50%, 0, 0)',
-          background: netStatsOpen ? 'rgba(226, 232, 240, 0.09)' : 'rgba(17, 24, 39, 0.78)',
-          border: netStatsOpen ? '1px solid rgba(226, 232, 240, 0.34)' : pillBaseStyle.border,
+          background: netStatsOpen ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
+          border: netStatsOpen ? '1px solid var(--zterm-panel-accent-border)' : pillBaseStyle.border,
+          color: netStatsOpen ? 'var(--zterm-panel-active-text)' : 'var(--zterm-panel-text)',
           display: 'inline-flex',
           alignItems: 'center',
           gap: 4,
@@ -421,19 +425,19 @@ export function RemoteWindowBottomDocks({
             width: 220,
             padding: '8px 10px',
             borderRadius: 12,
-            background: 'rgba(15, 23, 36, 0.96)',
-            border: '1px solid rgba(255,255,255,0.18)',
-            boxShadow: '0 10px 28px rgba(0,0,0,0.45)',
-            color: '#f3f6fb',
+            background: 'var(--zterm-panel-bg)',
+            border: '1px solid var(--zterm-panel-border)',
+            boxShadow: 'var(--zterm-settings-shadow)',
+            color: 'var(--zterm-panel-text)',
             fontSize: 11,
             display: 'flex',
             flexDirection: 'column',
             gap: 4,
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, paddingBottom: 3, borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 700, paddingBottom: 3, borderBottom: '1px solid var(--zterm-panel-border)' }}>
             <span>实时网络状态</span>
-            <button type="button" onClick={() => setNetStatsOpen(false)} style={{ background: 'transparent', border: 'none', color: '#94a3b8', fontSize: 12, padding: 0 }}>×</button>
+            <button type="button" onClick={() => setNetStatsOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--zterm-panel-muted)', fontSize: 12, padding: 0 }}>×</button>
           </div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ opacity: 0.75 }}>下行</span><span>{netStats.downlinkLabel}</span></div>
           <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ opacity: 0.75 }}>上行</span><span>{netStats.uplinkLabel}</span></div>
@@ -507,15 +511,13 @@ export function RemoteWindowBottomDocks({
           borderRadius: 999,
           border: inputDockExpanded
             ? '1px solid var(--zterm-settings-accent-border)'
-            : '1px solid rgba(255, 255, 255, 0.2)',
+            : '1px solid var(--zterm-panel-border)',
           background: inputDockExpanded
-            ? 'linear-gradient(145deg, color-mix(in srgb, var(--zterm-settings-accent) 26%, var(--zterm-skeu-material-hover)) 0%, color-mix(in srgb, var(--zterm-settings-accent) 16%, var(--zterm-skeu-material)) 100%)'
-            : 'linear-gradient(145deg, rgba(46, 54, 68, 0.9) 0%, rgba(22, 27, 36, 0.94) 100%)',
+            ? 'var(--zterm-panel-active)'
+            : 'var(--zterm-panel-bg)',
           backdropFilter: 'blur(16px)',
-          boxShadow: inputDockExpanded
-            ? '0 10px 26px rgba(0, 0, 0, 0.58), 0 0 0 1px var(--zterm-settings-accent-soft), inset 0 1.5px 1px rgba(255, 255, 255, 0.24), inset 0 -2px 5px rgba(0, 0, 0, 0.45)'
-            : '0 10px 26px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.38), inset 0 1.5px 1px rgba(255, 255, 255, 0.22), inset 0 -2px 5px rgba(0, 0, 0, 0.48)',
-          color: inputDockExpanded ? 'var(--zterm-settings-accent)' : '#f1f5f9',
+          boxShadow: 'var(--zterm-settings-shadow)',
+          color: inputDockExpanded ? 'var(--zterm-settings-accent)' : 'var(--zterm-panel-text)',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',

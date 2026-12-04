@@ -64,7 +64,7 @@ export function useRemoteWindowAutoReconnect({
 
   useEffect(() => {
     clearReconnectTimer();
-    if (autoReconnectSuppressed) {
+    if (autoReconnectSuppressed || (state.phase === 'targetLocked' && state.streamHandoff !== null)) {
       setWaitingForNetworkOnline(false);
       return undefined;
     }
