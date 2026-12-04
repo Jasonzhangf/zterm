@@ -1,17 +1,25 @@
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const packageRoot = resolve(scriptDir, '..');
+const repoRoot = resolve(packageRoot, '..', '..');
 const require = createRequire(import.meta.url);
 const esbuild = require('esbuild');
 const mainEntry = join(packageRoot, 'src', 'main.ts');
 const fixtureEntry = join(packageRoot, 'src', 'fixture-entry.ts');
 const distEntry = join(packageRoot, 'dist', 'main.mjs');
+const apiDocSource = join(repoRoot, 'docs', 'api', 'zterm-interconnect-v1.md');
+const apiDocTarget = join(packageRoot, 'docs', 'zterm-interconnect-v1.md');
 const fixtureMode = process.argv.includes('--fixture');
 const entry = fixtureMode ? fixtureEntry : mainEntry;
+
+if (existsSync(apiDocSource)) {
+  mkdirSync(dirname(apiDocTarget), { recursive: true });
+  copyFileSync(apiDocSource, apiDocTarget);
+}
 
 if (!existsSync(entry)) {
   console.error(

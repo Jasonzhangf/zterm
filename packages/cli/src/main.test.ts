@@ -282,7 +282,23 @@ describe('zterm public main contract', () => {
     expect(stdout.read()).toContain('zterm <slot>');
     expect(stdout.read()).toContain('zterm list');
     expect(stdout.read()).toContain('zterm daemon install');
+    expect(stdout.read()).toContain('zterm help [api]');
+    expect(stdout.read()).toContain('~/.zterm/daemon-runtime.json');
     expect(stderr.read()).toBe('');
+
+    for (const argv of [['help', 'api'], ['api', '--help'], ['--help', 'api']]) {
+      const apiDocStdout = outputCapture();
+      await expect(runMain(argv, {
+        store,
+        stdout: apiDocStdout.stream,
+        stderr: stderr.stream,
+        signal: new AbortController().signal,
+      })).resolves.toBe(0);
+      expect(apiDocStdout.read()).toContain('ZTerm Interconnect Public API (v1)');
+      expect(apiDocStdout.read()).toContain('/v1/messages/send');
+      expect(apiDocStdout.read()).toContain('/api/auth/refresh');
+      expect(stderr.read()).toBe('');
+    }
 
     const versionStdout = outputCapture();
     await expect(runMain(['--version'], {
