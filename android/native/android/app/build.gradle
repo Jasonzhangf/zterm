@@ -28,6 +28,12 @@ while (semverParts.size() < 3) {
 def appVersionName = String.valueOf(packageJson.version)
 def buildNumber = Math.max(1000, Integer.parseInt(String.valueOf(buildMeta.buildNumber)))
 def rollbackVariant = providers.gradleProperty('ztermRollbackVariant').orNull == 'true'
+def abiFiltersProp = providers.gradleProperty('ztermAbiFilters').orNull
+def configuredAbiFilters = abiFiltersProp == null || abiFiltersProp.trim().isEmpty()
+    ? ['arm64-v8a']
+    : (abiFiltersProp.trim() == 'universal'
+        ? ['arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86']
+        : abiFiltersProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() })
 def appDisplayVersion = "${appVersionName}.${String.format('%04d', buildNumber)}${rollbackVariant ? '.1' : ''}"
 def normalVersionCode = Integer.parseInt(String.valueOf(appVersionContract.version_code_epoch)) +
     (buildNumber * Integer.parseInt(String.valueOf(appVersionContract.normal_slot_stride)))
@@ -58,6 +64,9 @@ android {
         versionName appDisplayVersion
         buildConfigField 'int', 'FILE_TRANSFER_NATIVE_WRITE_BATCH_CHUNKS', String.valueOf(nativeFileWriteBatchChunks)
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters.addAll(configuredAbiFilters)
+        }
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
