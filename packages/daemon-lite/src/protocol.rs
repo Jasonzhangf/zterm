@@ -91,7 +91,10 @@ impl MuxConnectionState {
             "mux-channel-message" => self.handle_channel_message(&payload),
             "mux-channel-close" => {
                 if let Some(cid) = payload.get("channelId").and_then(|v| v.as_str()) {
-                    self.channels.remove(cid);
+                    if let Some(att) = self.channels.remove(cid) {
+                        let holder = format!("{}:{}", self.transport_id, cid);
+                        self.pty.release_adaptive_width(&att.session_name, &holder);
+                    }
                 }
                 vec![]
             }
@@ -219,17 +222,48 @@ impl MuxConnectionState {
                     .get("sessionName")
                     .and_then(|v| v.as_str())
                     .unwrap_or("main");
-                let _ = self.pty.create_session(name, 80, 24);
-                vec![]
+                let cwd = inner_payload.get("cwd").and_then(|v| v.as_str());
+                let _ = self.pty.create_session_with_cwd(name, 80, 24, cwd);
+                self.build_sessions_reply(request_id)
+            }
+            "tmux-rename-session" => {
+                if let (Some(name), Some(next_name)) = (
+                    inner_payload.get("sessionName").and_then(|v| v.as_str()),
+                    inner_payload.get("nextSessionName").and_then(|v| v.as_str()),
+                ) {
+                    let _ = self.pty.rename_session(name, next_name);
+                }
+                self.build_sessions_reply(request_id)
             }
             "tmux-kill-session" => {
                 if let Some(name) = inner_payload.get("sessionName").and_then(|v| v.as_str()) {
                     self.pty.kill_session(name);
                 }
-                vec![]
+                self.build_sessions_reply(request_id)
             }
             _ => vec![],
         }
+    }
+
+    fn build_sessions_reply(&self, request_id: Option<Value>) -> Vec<OutboundFrame> {
+        let catalog = self.pty.list_sessions();
+        let names: Vec<String> = catalog.iter().map(|c| c.name.clone()).collect();
+        let mut resp_payload = json!({
+            "message": {
+                "type": "sessions",
+                "payload": {
+                    "sessions": names,
+                    "sessionCatalog": catalog,
+                }
+            }
+        });
+        if let Some(req_id) = request_id {
+            resp_payload["requestId"] = req_id;
+        }
+        vec![OutboundFrame {
+            bulk: false,
+            text: json!({ "type": "mux-target-message", "payload": resp_payload }).to_string(),
+        }]
     }
 
     fn handle_channel_open(&mut self, payload: &Value) -> Vec<OutboundFrame> {
@@ -286,8 +320,10 @@ impl MuxConnectionState {
         };
 
         if width_mode == "adaptive-phone" {
-            let _ = self.pty.resize(&target_session, cols, rows);
+            let holder = format!("{}:{}", self.transport_id, channel_id);
+            self.pty.acquire_adaptive_width(&target_session, &holder, cols, rows);
         }
+        self.pty.watch_session(&target_session);
 
         let (stable_id, snap) = match self.pty.snapshot(&target_session, None) {
             Some(pair) => pair,
@@ -583,6 +619,15 @@ impl MuxConnectionState {
                 }
             })
             .collect()
+    }
+}
+
+impl Drop for MuxConnectionState {
+    fn drop(&mut self) {
+        for (cid, att) in self.channels.drain() {
+            let holder = format!("{}:{}", self.transport_id, cid);
+            self.pty.release_adaptive_width(&att.session_name, &holder);
+        }
     }
 }
 

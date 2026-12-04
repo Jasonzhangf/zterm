@@ -1,7 +1,11 @@
 mod config;
+mod media_bridge;
 mod protocol;
 mod pty;
+mod public_v1;
 mod relay;
+mod remote_window_catalog;
+mod tmux;
 mod webrtc;
 mod ws;
 
@@ -69,21 +73,59 @@ async fn main() -> Result<()> {
             fs::write(&pid_path, format!("{}\n", std::process::id()))?;
 
             let pty = Arc::new(pty::PtyManager::new()?);
+            let public_v1 = public_v1::PublicV1Runtime::new(&cfg, cfg.port);
+            let media = media_bridge::MediaBridge::new(&cfg.zterm_dir);
+            let catalog = remote_window_catalog::RemoteWindowCatalog::new(&cfg.zterm_dir);
             println!(
-                "zterm-daemon-lite v{} started (hostId={}, sessions={})",
+                "zterm-daemon v{} started (hostId={}, backend={}, media={}, sessions={}, runtimeFile={})",
                 env!("CARGO_PKG_VERSION"),
                 cfg.daemon_host_id,
-                pty.list_sessions().len()
+                pty.backend_kind(),
+                media.is_available(),
+                pty.list_sessions().len(),
+                public_v1.runtime_file_path.display()
             );
 
             let ws_cfg = cfg.clone();
             let ws_pty = Arc::clone(&pty);
+            let ws_v1 = Arc::clone(&public_v1);
+            let ws_media = Arc::clone(&media);
+            let ws_catalog = Arc::clone(&catalog);
             tokio::spawn(async move {
-                ws::run_ws_server(ws_cfg, ws_pty).await;
+                ws::run_ws_server(ws_cfg, ws_pty, ws_v1, ws_media, ws_catalog).await;
             });
 
-            relay::run_relay_loop(cfg, pty).await;
+            let relay_media = Arc::clone(&media);
+            tokio::select! {
+                _ = relay::run_relay_loop(cfg, pty, public_v1, relay_media, catalog) => {}
+                _ = wait_for_shutdown_signal() => {
+                    println!("zterm-daemon shutting down cleanly...");
+                }
+            }
+            media.shutdown();
             Ok(())
         }
+    }
+}
+
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        let mut sigterm = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async {
+                if let Some(ref mut s) = sigterm {
+                    s.recv().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => {}
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }
