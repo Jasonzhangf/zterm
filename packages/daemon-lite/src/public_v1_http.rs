@@ -1,0 +1,723 @@
+use crate::public_v1::{
+    now_iso, now_ms, AppLeaseEntry, EnvelopeRecord, MessageRecord, PublicV1Runtime, RegisteredApp,
+    DEFAULT_APP_ID, DEFAULT_LEASE_TTL_MS, MAX_LEASE_TTL_MS, MIN_LEASE_TTL_MS,
+};
+use axum::extract::{Path as AxumPath, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post};
+use axum::{Json, Router};
+use futures_util::stream::Stream;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::convert::Infallible;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Duration;
+use tokio::sync::broadcast;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthLoginBody {
+    username: String,
+    password: String,
+    relay_base_url: Option<String>,
+    app_id: Option<String>,
+    client_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RegisterAppBody {
+    app_id: String,
+    instance_id: String,
+    version: Option<String>,
+    protocol_version: Option<u32>,
+    status: Option<String>,
+    capabilities: Option<Vec<String>>,
+    metadata: Option<Value>,
+    lease_ttl_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HeartbeatAppBody {
+    app_id: String,
+    instance_id: String,
+    status: Option<String>,
+    metadata: Option<Value>,
+    lease_ttl_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SendMessageBody {
+    target_device_id: String,
+    target_daemon_host_id: Option<String>,
+    peer_base_url: Option<String>,
+    envelope: SendEnvelopeInput,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SendEnvelopeInput {
+    source_app_id: Option<String>,
+    target_app_id: Option<String>,
+    topic: Option<String>,
+    content_type: Option<String>,
+    body: Value,
+    correlation_id: Option<String>,
+    delivery_mode: Option<String>,
+    ttl_ms: Option<u64>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PeerDeliverBody {
+    message_id: String,
+    sender_device_id: Option<String>,
+    sender_daemon_host_id: Option<String>,
+    envelope: EnvelopeRecord,
+}
+
+#[derive(Deserialize)]
+struct AuthQuery {
+    token: Option<String>,
+    #[serde(rename = "appId")]
+    app_id: Option<String>,
+}
+
+fn unauthorized() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        Json(json!({ "ok": false, "code": "auth_invalid", "message": "unauthorized local token" })),
+    )
+        .into_response()
+}
+
+async fn handle_health(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let (apps_count, logged_in) = {
+        let guard = rt.inner.lock().unwrap();
+        let active = guard.apps.values().filter(|a| a.app.status != "offline").count();
+        (active, guard.auth.logged_in)
+    };
+    Json(json!({
+        "ok": true,
+        "protocolVersion": 1,
+        "deviceId": rt.device_id,
+        "daemonHostId": rt.daemon_host_id,
+        "appsCount": apps_count,
+        "loggedIn": logged_in,
+        "updatedAt": now_iso(),
+    }))
+    .into_response()
+}
+
+async fn handle_auth_status(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let auth = rt.inner.lock().unwrap().auth.clone();
+    Json(json!({
+        "ok": true,
+        "loggedIn": auth.logged_in,
+        "user": auth.user,
+        "relayBaseUrl": auth.relay_base_url,
+        "relayConnected": auth.relay_connected,
+        "expiresAt": auth.expires_at,
+    }))
+    .into_response()
+}
+
+async fn handle_auth_login(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    Json(body): Json<AuthLoginBody>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let relay_base = body
+        .relay_base_url
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| rt.inner.lock().unwrap().auth.relay_base_url.clone());
+    let Some(base) = relay_base else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "code": "invalid_request", "message": "relayBaseUrl is required" })),
+        )
+            .into_response();
+    };
+    let url = format!("{}/api/auth/login", base.trim_end_matches('/'));
+    let resp = match rt
+        .http_client
+        .post(&url)
+        .json(&json!({
+            "username": body.username,
+            "password": body.password,
+            "appId": body.app_id.unwrap_or_else(|| DEFAULT_APP_ID.to_string()),
+            "clientName": body.client_name.unwrap_or_else(|| rt.daemon_host_id.clone()),
+        }))
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(json!({ "ok": false, "code": "peer_unreachable", "message": e.to_string() })),
+            )
+                .into_response();
+        }
+    };
+
+    let status = StatusCode::from_u16(resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+    let parsed: Value = resp.json().await.unwrap_or_else(|_| json!({}));
+    if !status.is_success() {
+        return (status, Json(parsed)).into_response();
+    }
+
+    let access_token = parsed
+        .get("accessToken")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let refresh_token = parsed
+        .get("refreshToken")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let expires_at = parsed
+        .get("expiresAt")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    let user = parsed.get("user").cloned();
+
+    rt.update_relay_auth(
+        base.clone(),
+        access_token,
+        refresh_token,
+        expires_at.clone(),
+        user.clone(),
+        true,
+    );
+
+    Json(json!({
+        "ok": true,
+        "loggedIn": true,
+        "user": user,
+        "relayBaseUrl": base,
+        "expiresAt": expires_at,
+    }))
+    .into_response()
+}
+
+async fn handle_auth_logout(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let (relay_base, access_token) = {
+        let mut guard = rt.inner.lock().unwrap();
+        let rb = guard.auth.relay_base_url.clone();
+        let at = guard.auth.access_token.take();
+        guard.auth.refresh_token = None;
+        guard.auth.expires_at = None;
+        guard.auth.user = None;
+        guard.auth.logged_in = false;
+        guard.auth.relay_connected = false;
+        (rb, at)
+    };
+    if let (Some(base), Some(tok)) = (relay_base, access_token) {
+        let url = format!("{}/api/auth/logout", base.trim_end_matches('/'));
+        let _ = rt.http_client.post(&url).bearer_auth(tok).send().await;
+    }
+    Json(json!({ "ok": true, "loggedIn": false })).into_response()
+}
+
+async fn handle_apps_register(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    Json(body): Json<RegisterAppBody>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let app_id = body.app_id.trim().to_string();
+    let instance_id = body.instance_id.trim().to_string();
+    if app_id.is_empty() || instance_id.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "ok": false, "code": "invalid_request", "message": "appId and instanceId are required" })),
+        )
+            .into_response();
+    }
+    let ttl = body
+        .lease_ttl_ms
+        .unwrap_or(DEFAULT_LEASE_TTL_MS)
+        .clamp(MIN_LEASE_TTL_MS, MAX_LEASE_TTL_MS);
+    let app = RegisteredApp {
+        app_id: app_id.clone(),
+        instance_id: instance_id.clone(),
+        version: body.version.unwrap_or_else(|| "0.1.0".to_string()),
+        protocol_version: body.protocol_version.unwrap_or(1),
+        status: body.status.unwrap_or_else(|| "online".to_string()),
+        capabilities: body.capabilities.unwrap_or_default(),
+        metadata: body.metadata,
+        updated_at: now_iso(),
+    };
+    let key = format!("{app_id}:{instance_id}");
+    {
+        let mut guard = rt.inner.lock().unwrap();
+        guard.apps.insert(
+            key,
+            AppLeaseEntry {
+                app: app.clone(),
+                lease_ttl_ms: ttl,
+                expires_at_ms: now_ms() + ttl,
+            },
+        );
+    }
+    rt.directory_changed.notify_one();
+    if app.status != "offline" {
+        rt.flush_queued_inbound_for_app(&app_id);
+    }
+    Json(json!({ "ok": true, "app": app, "leaseTtlMs": ttl })).into_response()
+}
+
+async fn handle_apps_heartbeat(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    Json(body): Json<HeartbeatAppBody>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let key = format!("{}:{}", body.app_id.trim(), body.instance_id.trim());
+    let updated_app = {
+        let mut guard = rt.inner.lock().unwrap();
+        let Some(entry) = guard.apps.get_mut(&key) else {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "ok": false, "code": "not_found", "message": "app instance not registered" })),
+            )
+                .into_response();
+        };
+        if let Some(status) = body.status {
+            entry.app.status = status;
+        } else if entry.app.status == "offline" {
+            entry.app.status = "online".to_string();
+        }
+        if let Some(meta) = body.metadata {
+            entry.app.metadata = Some(meta);
+        }
+        if let Some(ttl) = body.lease_ttl_ms {
+            entry.lease_ttl_ms = ttl.clamp(MIN_LEASE_TTL_MS, MAX_LEASE_TTL_MS);
+        }
+        entry.expires_at_ms = now_ms() + entry.lease_ttl_ms;
+        entry.app.updated_at = now_iso();
+        entry.app.clone()
+    };
+    rt.directory_changed.notify_one();
+    if updated_app.status != "offline" {
+        rt.flush_queued_inbound_for_app(&updated_app.app_id);
+    }
+    Json(json!({ "ok": true, "app": updated_app })).into_response()
+}
+
+async fn handle_apps_delete(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    AxumPath((app_id, instance_id)): AxumPath<(String, String)>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let key = format!("{}:{}", app_id.trim(), instance_id.trim());
+    let removed = rt.inner.lock().unwrap().apps.remove(&key).is_some();
+    if removed {
+        rt.directory_changed.notify_one();
+    }
+    Json(json!({ "ok": true, "removed": removed })).into_response()
+}
+
+async fn handle_directory(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    match rt.fetch_directory_from_relay(q.app_id.as_deref()).await {
+        Ok(body) => Json(body).into_response(),
+        Err((status, body)) => (status, Json(body)).into_response(),
+    }
+}
+
+async fn handle_messages_send(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    Json(body): Json<SendMessageBody>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let message_id = uuid::Uuid::new_v4().to_string();
+    let now = now_ms();
+    let delivery_mode = body
+        .envelope
+        .delivery_mode
+        .unwrap_or_else(|| "durable_queue".to_string());
+    let envelope = EnvelopeRecord {
+        source_app_id: body
+            .envelope
+            .source_app_id
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_APP_ID.to_string()),
+        target_app_id: body
+            .envelope
+            .target_app_id
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_APP_ID.to_string()),
+        topic: body.envelope.topic,
+        content_type: body
+            .envelope
+            .content_type
+            .unwrap_or_else(|| "application/json".to_string()),
+        body: body.envelope.body,
+        correlation_id: body.envelope.correlation_id,
+        delivery_mode: delivery_mode.clone(),
+        ttl_ms: body.envelope.ttl_ms,
+    };
+    let mut record = MessageRecord {
+        message_id: message_id.clone(),
+        direction: "outbound".to_string(),
+        status: "pending".to_string(),
+        stage: "sending".to_string(),
+        route_kind: None,
+        queued: false,
+        acked: false,
+        consumed: false,
+        target_device_id: Some(body.target_device_id),
+        target_daemon_host_id: body.target_daemon_host_id,
+        sender_device_id: Some(rt.device_id.clone()),
+        sender_daemon_host_id: Some(rt.daemon_host_id.clone()),
+        envelope,
+        created_at_ms: now,
+        expires_at_ms: body.envelope.ttl_ms.map(|ttl| now + ttl),
+        updated_at: now_iso(),
+    };
+
+    let (status, stage, route_kind, queued) = rt
+        .deliver_to_peer(&record, body.peer_base_url.as_deref())
+        .await;
+    record.status = status.clone();
+    record.stage = stage.clone();
+    record.route_kind = route_kind.clone();
+    record.queued = queued;
+    record.updated_at = now_iso();
+
+    {
+        let mut guard = rt.inner.lock().unwrap();
+        guard.messages.insert(message_id.clone(), record.clone());
+        rt.persist_state_locked(&guard);
+    }
+
+    Json(json!({
+        "ok": status == "delivered" || queued,
+        "messageId": message_id,
+        "status": status,
+        "stage": stage,
+        "routeKind": route_kind,
+        "queued": queued,
+    }))
+    .into_response()
+}
+
+async fn handle_peer_deliver(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    Json(body): Json<PeerDeliverBody>,
+) -> Response {
+    let target_app_id = if body.envelope.target_app_id.trim().is_empty() {
+        DEFAULT_APP_ID.to_string()
+    } else {
+        body.envelope.target_app_id.trim().to_string()
+    };
+    let now = now_ms();
+    let app_online = {
+        let guard = rt.inner.lock().unwrap();
+        guard.apps.values().any(|entry| {
+            entry.app.app_id == target_app_id
+                && entry.app.status != "offline"
+                && entry.expires_at_ms > now
+        })
+    };
+
+    let is_durable = body.envelope.delivery_mode == "durable_queue";
+    if !app_online && !is_durable {
+        return Json(json!({
+            "ok": false,
+            "messageId": body.message_id,
+            "status": "target_app_offline",
+            "stage": "rejected_fail_fast",
+            "queued": false,
+        }))
+        .into_response();
+    }
+
+    let status = if app_online {
+        "delivered".to_string()
+    } else {
+        "target_app_offline".to_string()
+    };
+    let stage = if app_online {
+        "delivered_to_app".to_string()
+    } else {
+        "queued_peer_inbox".to_string()
+    };
+    let queued = !app_online;
+
+    let record = MessageRecord {
+        message_id: body.message_id.clone(),
+        direction: "inbound".to_string(),
+        status: status.clone(),
+        stage: stage.clone(),
+        route_kind: Some("peer-http".to_string()),
+        queued,
+        acked: false,
+        consumed: false,
+        target_device_id: Some(rt.device_id.clone()),
+        target_daemon_host_id: Some(rt.daemon_host_id.clone()),
+        sender_device_id: body.sender_device_id,
+        sender_daemon_host_id: body.sender_daemon_host_id,
+        envelope: body.envelope,
+        created_at_ms: now,
+        expires_at_ms: None,
+        updated_at: now_iso(),
+    };
+
+    {
+        let mut guard = rt.inner.lock().unwrap();
+        guard.messages.insert(body.message_id.clone(), record.clone());
+        rt.persist_state_locked(&guard);
+    }
+
+    if app_online {
+        rt.emit_sse(
+            Some(target_app_id),
+            "message",
+            serde_json::to_value(&record).unwrap_or_default(),
+        );
+    }
+
+    Json(json!({
+        "ok": true,
+        "messageId": body.message_id,
+        "status": status,
+        "stage": stage,
+        "queued": queued,
+    }))
+    .into_response()
+}
+
+struct ChannelSseStream {
+    rx: tokio::sync::mpsc::Receiver<Event>,
+}
+
+impl Stream for ChannelSseStream {
+    type Item = Result<Event, Infallible>;
+
+    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        match self.rx.poll_recv(cx) {
+            Poll::Ready(Some(ev)) => Poll::Ready(Some(Ok(ev))),
+            Poll::Ready(None) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+async fn handle_messages_stream(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let app_id = q
+        .app_id
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_APP_ID.to_string());
+
+    let mut broadcast_rx = rt.sse_tx.subscribe();
+    let (tx, rx) = tokio::sync::mpsc::channel::<Event>(256);
+
+    let initial_events = {
+        let mut list = Vec::new();
+        list.push(
+            Event::default()
+                .event("ready")
+                .data(json!({ "appId": app_id, "deviceId": rt.device_id }).to_string()),
+        );
+        let guard = rt.inner.lock().unwrap();
+        let mut unconsumed: Vec<&MessageRecord> = guard
+            .messages
+            .values()
+            .filter(|m| {
+                m.direction == "inbound"
+                    && m.envelope.target_app_id == app_id
+                    && !m.consumed
+            })
+            .collect();
+        unconsumed.sort_by_key(|m| m.created_at_ms);
+        for msg in unconsumed {
+            list.push(
+                Event::default()
+                    .event("message")
+                    .data(serde_json::to_value(msg).unwrap_or_default().to_string()),
+            );
+        }
+        list
+    };
+
+    tokio::spawn(async move {
+        for ev in initial_events {
+            if tx.send(ev).await.is_err() {
+                return;
+            }
+        }
+        loop {
+            match broadcast_rx.recv().await {
+                Ok(item) => {
+                    let matches = match &item.target_app_id {
+                        None => true,
+                        Some(target) => target == &app_id,
+                    };
+                    if matches {
+                        let ev = Event::default()
+                            .event(item.event_name)
+                            .data(item.data.to_string());
+                        if tx.send(ev).await.is_err() {
+                            return;
+                        }
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(broadcast::error::RecvError::Closed) => return,
+            }
+        }
+    });
+
+    Sse::new(ChannelSseStream { rx })
+        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)))
+        .into_response()
+}
+
+async fn handle_message_ack(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    AxumPath(message_id): AxumPath<String>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let mut guard = rt.inner.lock().unwrap();
+    let Some(msg) = guard.messages.get_mut(&message_id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "code": "not_found", "message": "message not found" })),
+        )
+            .into_response();
+    };
+    msg.acked = true;
+    msg.updated_at = now_iso();
+    let snapshot = msg.clone();
+    rt.persist_state_locked(&guard);
+    Json(json!({ "ok": true, "message": snapshot })).into_response()
+}
+
+async fn handle_message_consume(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    AxumPath(message_id): AxumPath<String>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let mut guard = rt.inner.lock().unwrap();
+    let Some(msg) = guard.messages.get_mut(&message_id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "code": "not_found", "message": "message not found" })),
+        )
+            .into_response();
+    };
+    msg.acked = true;
+    msg.consumed = true;
+    msg.updated_at = now_iso();
+    let snapshot = msg.clone();
+    rt.persist_state_locked(&guard);
+    Json(json!({ "ok": true, "message": snapshot })).into_response()
+}
+
+async fn handle_message_status(
+    State(rt): State<Arc<PublicV1Runtime>>,
+    headers: HeaderMap,
+    Query(q): Query<AuthQuery>,
+    AxumPath(message_id): AxumPath<String>,
+) -> Response {
+    if !rt.is_local_authorized(&headers, q.token.as_deref()) {
+        return unauthorized();
+    }
+    let guard = rt.inner.lock().unwrap();
+    let Some(msg) = guard.messages.get(&message_id) else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(json!({ "ok": false, "code": "not_found", "message": "message not found" })),
+        )
+            .into_response();
+    };
+    Json(json!({ "ok": true, "message": msg })).into_response()
+}
+
+pub fn v1_router(rt: Arc<PublicV1Runtime>) -> Router {
+    Router::new()
+        .route("/v1/health", get(handle_health))
+        .route("/v1/auth/status", get(handle_auth_status))
+        .route("/v1/auth/login", post(handle_auth_login))
+        .route("/v1/auth/logout", post(handle_auth_logout))
+        .route("/v1/apps/register", post(handle_apps_register))
+        .route("/v1/apps/heartbeat", post(handle_apps_heartbeat))
+        .route("/v1/apps/:app_id/:instance_id", delete(handle_apps_delete))
+        .route("/v1/directory", get(handle_directory))
+        .route("/v1/messages/send", post(handle_messages_send))
+        .route("/v1/messages/stream", get(handle_messages_stream))
+        .route("/v1/messages/:message_id/ack", post(handle_message_ack))
+        .route("/v1/messages/:message_id/consume", post(handle_message_consume))
+        .route("/v1/messages/:message_id/status", get(handle_message_status))
+        .route("/v1/peer/deliver", post(handle_peer_deliver))
+        .with_state(rt)
+}

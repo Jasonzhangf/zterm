@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import CoreGraphics
 import CoreMedia
@@ -624,4 +625,107 @@ public func zterm_vt_stop(handle: UnsafeMutableRawPointer?) {
     guard let handle = handle else { return }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeRetainedValue()
     context.stop()
+}
+
+private func ztermCatalogRectDict(_ rect: CGRect) -> [String: Any] {
+    return [
+        "x": Int(rect.origin.x.rounded()),
+        "y": Int(rect.origin.y.rounded()),
+        "width": Int(rect.size.width.rounded()),
+        "height": Int(rect.size.height.rounded()),
+    ]
+}
+
+private func ztermCatalogActiveDisplays() -> [CGDirectDisplayID] {
+    var count: UInt32 = 0
+    CGGetActiveDisplayList(0, nil, &count)
+    guard count > 0 else { return [] }
+    var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+    CGGetActiveDisplayList(count, &displays, &count)
+    return Array(displays.prefix(Int(count)))
+}
+
+private func ztermCatalogBestDisplay(for frame: CGRect, displays: [CGDirectDisplayID]) -> (id: CGDirectDisplayID, bounds: CGRect)? {
+    var best: (id: CGDirectDisplayID, bounds: CGRect, area: Double)? = nil
+    for displayId in displays {
+        let bounds = CGDisplayBounds(displayId)
+        let inter = frame.intersection(bounds)
+        if inter.isNull || inter.isEmpty { continue }
+        let area = Double(max(0, inter.width)) * Double(max(0, inter.height))
+        if area <= 0 { continue }
+        if best == nil || area > best!.area {
+            best = (displayId, bounds, area)
+        }
+    }
+    return best.map { ($0.id, $0.bounds) }
+}
+
+@_cdecl("zterm_list_window_targets_json")
+public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
+    let displays = ztermCatalogActiveDisplays()
+    let windowInfoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    var windows: [[String: Any]] = []
+
+    if let mainDisplayId = displays.first {
+        let mainBounds = CGDisplayBounds(mainDisplayId)
+        windows.append([
+            "windowId": "display:\(mainDisplayId)",
+            "ownerName": "桌面全屏",
+            "appBundleId": "com.zterm.desktop",
+            "pid": 0,
+            "title": "全屏桌面 (\(Int(mainBounds.width.rounded()))×\(Int(mainBounds.height.rounded())))",
+            "frame": ztermCatalogRectDict(mainBounds),
+            "displayId": String(mainDisplayId),
+            "displayBoundsTopLeftPx": ztermCatalogRectDict(mainBounds),
+        ])
+    }
+
+    for info in windowInfoList {
+        guard let layerVal = (info[kCGWindowLayer as String] as? NSNumber)?.intValue, layerVal == 0 else { continue }
+        let alpha = (info[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1.0
+        if alpha <= 0 { continue }
+        guard
+            let pidNumber = info[kCGWindowOwnerPID as String] as? NSNumber,
+            let bounds = info[kCGWindowBounds as String] as? [String: Any],
+            let x = (bounds["X"] as? NSNumber)?.doubleValue,
+            let y = (bounds["Y"] as? NSNumber)?.doubleValue,
+            let width = (bounds["Width"] as? NSNumber)?.doubleValue,
+            let height = (bounds["Height"] as? NSNumber)?.doubleValue
+        else { continue }
+        if width < 40 || height < 40 { continue }
+        let pid = pidNumber.intValue
+        let ownerName = info[kCGWindowOwnerName as String] as? String ?? ""
+        let rawTitle = info[kCGWindowName as String] as? String ?? ""
+        let appBundleId = NSRunningApplication(processIdentifier: pid_t(pid))?.bundleIdentifier ?? ""
+        let windowId = (info[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? ""
+        let title = rawTitle.isEmpty ? (ownerName.isEmpty ? appBundleId : ownerName) : rawTitle
+        let frameRect = CGRect(x: x, y: y, width: width, height: height)
+        var entry: [String: Any] = [
+            "windowId": windowId,
+            "ownerName": ownerName,
+            "appBundleId": appBundleId,
+            "pid": pid,
+            "title": title,
+            "frame": ztermCatalogRectDict(frameRect),
+        ]
+        if let display = ztermCatalogBestDisplay(for: frameRect, displays: displays) {
+            entry["displayId"] = String(display.id)
+            entry["displayBoundsTopLeftPx"] = ztermCatalogRectDict(display.bounds)
+        }
+        windows.append(entry)
+    }
+
+    guard let data = try? JSONSerialization.data(withJSONObject: ["windows": windows], options: []),
+          let str = String(data: data, encoding: .utf8)
+    else {
+        return strdup("{\"windows\":[]}")
+    }
+    return strdup(str)
+}
+
+@_cdecl("zterm_free_cstring")
+public func zterm_free_cstring(ptr: UnsafeMutablePointer<CChar>?) {
+    if let ptr = ptr {
+        free(ptr)
+    }
 }

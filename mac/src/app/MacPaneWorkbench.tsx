@@ -15,7 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep, stepWorkspaceNewTab } from '@zterm/shared/workspace/terminal-tab-wizard';
-import { MacTerminalView, PaneStage, PaneTabs, resolveLayoutProfile, resolvePaneProfile, resizePaneRatio, supportsRemoteWindowHost } from '@zterm/shared';
+import { DEFAULT_BRIDGE_PORT, MacTerminalView, PaneStage, PaneTabs, resolveLayoutProfile, resolvePaneProfile, resizePaneRatio, supportsRemoteWindowHost } from '@zterm/shared';
 import type {
   BridgeSettings,
   Host,
@@ -1675,7 +1675,7 @@ export function MacPaneWorkbench({
               id: 'local-windows',
               name: '本机 (Windows)',
               bridgeHost: '127.0.0.1',
-              bridgePort: 3333,
+              bridgePort: DEFAULT_BRIDGE_PORT,
               sessionName,
               authType: 'password' as const,
               tags: [],

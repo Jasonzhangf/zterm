@@ -6,6 +6,9 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+pub const DEFAULT_DAEMON_PORT: u16 = 3333;
+pub const DEFAULT_MEDIA_RS_PORT: u16 = 3334;
+
 #[derive(Debug, Clone)]
 pub struct RelayConfig {
     pub relay_url: String,
@@ -143,7 +146,7 @@ pub fn load_config() -> Result<DaemonConfig> {
         .or_else(|| env_nonempty("PORT"))
         .and_then(|s| s.parse::<u16>().ok())
         .or_else(|| get_u16(daemon_map, "port"))
-        .unwrap_or(3333);
+        .unwrap_or(DEFAULT_DAEMON_PORT);
 
     let auth_token = env_nonempty("ZTERM_AUTH_TOKEN")
         .unwrap_or_else(|| get_str(daemon_map, "authToken"));

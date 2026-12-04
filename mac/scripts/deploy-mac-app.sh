@@ -17,6 +17,24 @@ if [[ ! -d "${APP_SRC}" ]]; then
   exit 1
 fi
 
+if ! codesign --verify --deep --strict "${APP_SRC}" >/dev/null 2>&1 || codesign -dv "${APP_SRC}" 2>&1 | grep -Fq "Signature=adhoc"; then
+  xattr -cr "${APP_SRC}" 2>/dev/null || true
+  SIGN_IDENTITY="${ZTERM_MAC_SIGN_IDENTITY:-}"
+  if [[ -z "${SIGN_IDENTITY}" ]]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n1 || true)"
+  fi
+  if [[ -z "${SIGN_IDENTITY}" ]]; then
+    SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(ZTerm Local Code Signing\)".*/\1/p' | head -n1 || true)"
+  fi
+  if [[ -z "${SIGN_IDENTITY}" ]]; then
+    echo "[deploy-mac-app] refusing to install unsigned app: no valid codesigning identity found" >&2
+    exit 1
+  fi
+  echo "[deploy-mac-app] signing ${APP_SRC} with identity: ${SIGN_IDENTITY}"
+  codesign --force --deep --sign "${SIGN_IDENTITY}" "${APP_SRC}"
+fi
+codesign --verify --deep --strict "${APP_SRC}"
+
 cleanup_and_relaunch_cmd=$(cat <<EOF
 set -e
 osascript -e 'tell application "ZTerm" to quit' 2>/dev/null || true

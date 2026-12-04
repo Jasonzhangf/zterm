@@ -10,6 +10,7 @@ import {
   type EditableHost,
   type Host,
   type PanePlatform,
+  DEFAULT_BRIDGE_PORT,
 } from '@zterm/shared';
 import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspace/workbench-profile';
@@ -740,7 +741,7 @@ export function MacAppShell(props: MacAppShellProps) {
     openUnifiedRemoteStream({
       name: server.endpointLabel || server.id,
       bridgeHost: server.targetHost || '127.0.0.1',
-      bridgePort: server.targetPort || 3333,
+      bridgePort: server.targetPort || DEFAULT_BRIDGE_PORT,
       sessionName: server.sessions[0]?.sessionName || 'main',
       authToken: server.authToken || '',
       authType: 'password',
@@ -840,7 +841,7 @@ export function MacAppShell(props: MacAppShellProps) {
       ...draft,
       name: draft.name.trim(),
       bridgeHost: draft.bridgeHost.trim(),
-      bridgePort: Math.max(1, Math.floor(draft.bridgePort || bridgeSettings.targetPort || 3333)),
+      bridgePort: Math.max(1, Math.floor(draft.bridgePort || bridgeSettings.targetPort || DEFAULT_BRIDGE_PORT)),
       sessionName: draft.sessionName.trim(),
       authToken: draft.authToken?.trim() || '',
       autoCommand: draft.autoCommand?.trim() || '',

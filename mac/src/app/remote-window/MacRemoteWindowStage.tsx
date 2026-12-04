@@ -20,6 +20,7 @@ import {
   type RemoteWindowDisplayMode,
   type RemoteWindowQualityPreset,
   type RemoteWindowStreamTargetManifest,
+  DEFAULT_BRIDGE_PORT,
 } from '@zterm/shared';
 import {
   MacRemoteWindowClient,
@@ -174,7 +175,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
       return undefined;
     }
     const host = bridgeSettings?.targetHost?.trim() || netStats?.remoteIp?.trim() || '';
-    const port = bridgeSettings?.targetPort || 3333;
+    const port = bridgeSettings?.targetPort || DEFAULT_BRIDGE_PORT;
     if (!host) {
       return undefined;
     }

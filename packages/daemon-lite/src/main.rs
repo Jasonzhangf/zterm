@@ -1,8 +1,10 @@
 mod config;
 mod media_bridge;
+mod net_probe;
 mod protocol;
 mod pty;
 mod public_v1;
+mod public_v1_http;
 mod relay;
 mod remote_window_catalog;
 mod tmux;
@@ -75,7 +77,7 @@ async fn main() -> Result<()> {
             let pty = Arc::new(pty::PtyManager::new()?);
             let public_v1 = public_v1::PublicV1Runtime::new(&cfg, cfg.port);
             let media = media_bridge::MediaBridge::new(&cfg.zterm_dir);
-            let catalog = remote_window_catalog::RemoteWindowCatalog::new(&cfg.zterm_dir);
+            let catalog = remote_window_catalog::RemoteWindowCatalog::new(media.port());
             println!(
                 "zterm-daemon v{} started (hostId={}, backend={}, media={}, sessions={}, runtimeFile={})",
                 env!("CARGO_PKG_VERSION"),

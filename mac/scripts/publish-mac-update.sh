@@ -72,9 +72,13 @@ if [[ "$PUBLISH_RELAY" == "true" ]]; then
   fi
 fi
 
-echo "[mac-publish] installing to local ~/Applications/ZTerm.app"
+echo "[mac-publish] installing to local /Applications/ZTerm.app"
 bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app"
-echo "[mac-publish] deploying to MacBook Air (100.86.84.63)"
-bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app" "fanzhang@100.86.84.63" || true
-echo "[mac-publish] deploying to MacBook Pro (100.124.65.91)"
-ZTERM_DEPLOY_SSH_KEY="$HOME/.ssh/id_ed25519" ZTERM_DEPLOY_TARGET_APP="~/Applications/ZTerm.app" bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app" "jason@100.124.65.91" || true
+if [[ -n "${ZTERM_MAC_MBA_HOST:-}" ]]; then
+  echo "[mac-publish] deploying to ${ZTERM_MAC_MBA_HOST}"
+  bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app" "${ZTERM_MAC_MBA_HOST}" || true
+fi
+if [[ -n "${ZTERM_MAC_MBP_HOST:-}" ]]; then
+  echo "[mac-publish] deploying to ${ZTERM_MAC_MBP_HOST}"
+  ZTERM_DEPLOY_SSH_KEY="${ZTERM_DEPLOY_SSH_KEY:-$HOME/.ssh/id_ed25519}" bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app" "${ZTERM_MAC_MBP_HOST}" || true
+fi

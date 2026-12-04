@@ -121,22 +121,9 @@ fn discover_local_ipv4s() -> Vec<IpAddr> {
             }
         }
     }
-    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
-        if sock.connect("100.100.100.100:80").is_ok() {
-            if let Ok(local) = sock.local_addr() {
-                let ip = local.ip();
-                if !ip.is_loopback() && !ip.is_unspecified() && !addrs.contains(&ip) {
-                    addrs.push(ip);
-                }
-            }
-        }
-        if sock.connect("1.1.1.1:80").is_ok() {
-            if let Ok(local) = sock.local_addr() {
-                let ip = local.ip();
-                if !ip.is_loopback() && !ip.is_unspecified() && !addrs.contains(&ip) {
-                    addrs.push(ip);
-                }
-            }
+    for ip in crate::net_probe::detect_local_ips() {
+        if !ip.is_loopback() && !ip.is_unspecified() && !addrs.contains(&ip) {
+            addrs.push(ip);
         }
     }
     if addrs.is_empty() {
