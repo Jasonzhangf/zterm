@@ -5,6 +5,7 @@ import {
 } from './bridge-settings';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { resolveRelayDaemonCanonicalHostId } from './relay-account-directory';
+import { formatServerDisplayLabel } from './server-identity';
 import { resolveRelayDeviceBridgeTarget } from './session-picker';
 import { isOnlineTraversalRelayDaemonDevice } from './traversal-relay-devices';
 import type { Host, TraversalRelayDeviceSnapshot } from './types';
@@ -161,7 +162,7 @@ function buildHomeConnectionFromRelayDevice(
     return null;
   }
   const daemonHostId = target.daemonHostId || target.relayHostId || device.daemon.hostId.trim();
-  const name = device.deviceName.trim() || daemonHostId || device.deviceId;
+  const name = formatServerDisplayLabel(device.deviceName.trim() || daemonHostId || device.deviceId) || device.deviceId;
   return {
     id: `relay-device:${device.deviceId}:${daemonHostId || target.bridgeHost}`,
     createdAt: 0,
@@ -238,6 +239,15 @@ export function projectHomeSavedConnections(
     if (connection.bridgeHost.trim()) {
       endpointIndex.set(endpointKey, index);
     }
+    for (const candidate of connection.relayEndpointCandidates || []) {
+      const candidateHost = candidate.host?.trim() || '';
+      if (candidateHost) {
+        const candidatePort = Number.isFinite(candidate.port) && (candidate.port || 0) > 0
+          ? Number(candidate.port)
+          : DEFAULT_BRIDGE_PORT;
+        endpointIndex.set(`${candidateHost}:${candidatePort}`, index);
+      }
+    }
     if (daemonKey) {
       daemonIndex.set(daemonKey, index);
     }
@@ -245,16 +255,36 @@ export function projectHomeSavedConnections(
       daemonOwnerIndex.set(daemonOwnerKey, index);
     }
   };
+  const onlineRelayHostIds = new Set(
+    relayDevices
+      .filter((device) => isOnlineTraversalRelayDaemonDevice(device))
+      .map((device) => device.daemon.hostId.trim())
+      .filter(Boolean),
+  );
   const addConnection = (connection: Host) => {
     const { endpointKey, daemonKey, daemonOwnerKey } = getHomeConnectionIdentityKeys(connection);
     const hasEndpointKey = connection.bridgeHost.trim().length > 0;
-    const existingIndex = (
+    let existingIndex = (
       daemonOwnerKey ? daemonOwnerIndex.get(daemonOwnerKey) : undefined
     ) ?? (
       daemonKey ? daemonIndex.get(daemonKey) : undefined
-    ) ?? (
-      hasEndpointKey ? endpointIndex.get(endpointKey) : undefined
     );
+    if (existingIndex === undefined && hasEndpointKey) {
+      const endpointCandidateIndex = endpointIndex.get(endpointKey);
+      if (endpointCandidateIndex !== undefined) {
+        const candidateOwnerKey = getHomeConnectionDaemonOwnerKey(projected[endpointCandidateIndex]!);
+        const bothOnlineDistinct = Boolean(
+          daemonOwnerKey
+          && candidateOwnerKey
+          && daemonOwnerKey !== candidateOwnerKey
+          && onlineRelayHostIds.has(daemonOwnerKey)
+          && onlineRelayHostIds.has(candidateOwnerKey),
+        );
+        if (!bothOnlineDistinct) {
+          existingIndex = endpointCandidateIndex;
+        }
+      }
+    }
     if (existingIndex !== undefined) {
       const current = projected[existingIndex];
       if (current) {

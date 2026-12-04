@@ -22,7 +22,7 @@ import {
 } from './TerminalSessionDrawerIcons';
 import { TerminalSessionDrawerNewSessionDialog } from './TerminalSessionDrawerNewSessionDialog';
 import { TerminalSessionDrawerSlotMenu } from './TerminalSessionDrawerSlotMenu';
-import { getServerIdentityTone } from '../../lib/server-identity';
+import { formatServerDisplayLabel, getServerIdentityTone } from '../../lib/server-identity';
 import { AmbientButton } from '../ambient';
 import type {
   TerminalSessionDrawerItem,
@@ -109,6 +109,12 @@ function TerminalSessionDrawerComponent({
   hiddenSessionCount = 0,
   hiddenSessionNames = [],
   onRestoreHiddenSession,
+  selectedHostKey: selectedHostKeyProp,
+  onSelectHost,
+  hiddenHostKeys = [],
+  onHideHost,
+  onRestoreHiddenHost,
+  onRestoreAllHiddenHosts,
   unfilteredSessionCount,
   filterMode,
   onFilterModeChange,
@@ -126,6 +132,7 @@ function TerminalSessionDrawerComponent({
   const [slotMenu, setSlotMenu] = useState<{
     sessionId: string;
     title: string;
+    closeDisabled?: boolean;
     x: number;
     y: number;
     anchorTop?: number;
@@ -202,6 +209,7 @@ function TerminalSessionDrawerComponent({
     setSlotMenu({
       sessionId: session.id,
       title: session.title,
+      closeDisabled: session.closeDisabled,
       x,
       y,
       anchorTop,
@@ -220,6 +228,17 @@ function TerminalSessionDrawerComponent({
     }
     return target.tagName.toLowerCase();
   };
+  const [hostActionTarget, setHostActionTarget] = useState<{ hostKey: string; hostLabel: string } | null>(null);
+  const hostLongPressTimerRef = useRef<number | null>(null);
+  const hostLongPressOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const clearHostLongPressTimer = () => {
+    if (hostLongPressTimerRef.current !== null) {
+      window.clearTimeout(hostLongPressTimerRef.current);
+      hostLongPressTimerRef.current = null;
+    }
+    hostLongPressOriginRef.current = null;
+  };
+  const hiddenHostKeySet = useMemo(() => new Set(hiddenHostKeys), [hiddenHostKeys]);
   const hostGroups = useMemo(() => {
     const groups = new Map<
       string,
@@ -227,19 +246,22 @@ function TerminalSessionDrawerComponent({
     >();
     for (const host of hosts) {
       const hostKey = host.hostKey.trim();
-      if (!hostKey) {
+      if (!hostKey || hiddenHostKeySet.has(hostKey)) {
         continue;
       }
       groups.set(hostKey, {
         groupKey: hostKey,
         hostKey,
-        hostLabel: host.hostLabel.trim() || hostKey,
+        hostLabel: formatServerDisplayLabel(host.hostLabel.trim() || hostKey) || hostKey,
         connected: host.connected,
         sessions: [],
       });
     }
     for (const session of unfilteredSessions) {
       const hostKey = session.hostKey;
+      if (hostKey && hiddenHostKeySet.has(hostKey)) {
+        continue;
+      }
       if (!hostKey) {
         if (!groups.has(UNSCOPED_HOST_GROUP_KEY)) {
           groups.set(UNSCOPED_HOST_GROUP_KEY, {
@@ -261,6 +283,9 @@ function TerminalSessionDrawerComponent({
     }
     for (const session of sessions) {
       const hostKey = session.hostKey;
+      if (hostKey && hiddenHostKeySet.has(hostKey)) {
+        continue;
+      }
       if (!hostKey) {
         let group = groups.get(UNSCOPED_HOST_GROUP_KEY);
         if (!group) {
@@ -283,10 +308,19 @@ function TerminalSessionDrawerComponent({
       group.sessions.push(session);
     }
     return Array.from(groups.values());
-  }, [hosts, sessions, unfilteredSessions]);
+  }, [hiddenHostKeySet, hosts, sessions, unfilteredSessions]);
   const showHostRail = hostGroups.length > 0;
   const multiHost = hostGroups.length > 1;
-  const [selectedHostKey, setSelectedHostKey] = useState<string | null>(null);
+  const [selectedHostKey, setSelectedHostKey] = useState<string | null>(() => selectedHostKeyProp?.trim() || null);
+  useEffect(() => {
+    if (selectedHostKeyProp && selectedHostKeyProp.trim() && !selectedHostKey) {
+      setSelectedHostKey(selectedHostKeyProp.trim());
+    }
+  }, [selectedHostKey, selectedHostKeyProp]);
+  const selectHost = (hostKey: string) => {
+    setSelectedHostKey(hostKey);
+    onSelectHost?.(hostKey);
+  };
   const effectiveHostKey = useMemo(() => {
     if (selectedHostKey && hostGroups.some((g) => g.groupKey === selectedHostKey)) {
       return selectedHostKey;
@@ -312,6 +346,17 @@ function TerminalSessionDrawerComponent({
       || hostGroups.find((g) => unfilteredSessions.some((s) => s.active && (s.hostKey || UNSCOPED_HOST_GROUP_KEY) === g.groupKey));
     return activeGroup?.groupKey || hostGroups[0]?.groupKey || null;
   }, [hostGroups, selectedHostKey, unfilteredSessions]);
+  // Pin the active host once the drawer is open so background host connect/catalog
+  // updates never auto-switch the user away from the machine they are viewing.
+  useEffect(() => {
+    if (!open || !effectiveHostKey) {
+      return;
+    }
+    if (!selectedHostKey || !hostGroups.some((g) => g.groupKey === selectedHostKey)) {
+      setSelectedHostKey(effectiveHostKey);
+      onSelectHost?.(effectiveHostKey);
+    }
+  }, [effectiveHostKey, hostGroups, onSelectHost, open, selectedHostKey]);
   const selectedHostSummary = useMemo(() => {
     if (!effectiveHostKey) {
       return null;
@@ -530,7 +575,7 @@ function TerminalSessionDrawerComponent({
       hostKey: currentHostGroup?.hostKey,
       sessionName: buildDefaultSessionName(),
       cwd: '~/',
-      terminalBackend: hostBackend ?? 'tmux',
+      terminalBackend: hostBackend === 'herdr' ? 'herdr' : 'tmux',
     });
   };
 
@@ -897,6 +942,10 @@ function TerminalSessionDrawerComponent({
         data-testid="terminal-session-drawer"
         data-state={open ? 'open' : 'closed'}
         onTouchStartCapture={(event) => {
+          if (event.target instanceof Element && event.target.closest('[data-testid="terminal-session-drawer-host-rail"]')) {
+            touchStartRef.current = null;
+            return;
+          }
           onDebugAddEvent?.(`cap:start:${describeEventTarget(event.target)}`);
           onDebugAddEvent?.('drawer:touchstart');
           const touch = event.touches[0];
@@ -907,6 +956,10 @@ function TerminalSessionDrawerComponent({
           touchStartRef.current = { x: touch.clientX, y: touch.clientY };
         }}
         onTouchMoveCapture={(event) => {
+          if (event.target instanceof Element && event.target.closest('[data-testid="terminal-session-drawer-host-rail"]')) {
+            touchStartRef.current = null;
+            return;
+          }
           const start = touchStartRef.current;
           const touch = event.touches[0];
           if (!start || !touch) {
@@ -923,6 +976,10 @@ function TerminalSessionDrawerComponent({
           requestCloseDrawer();
         }}
         onTouchEndCapture={(event) => {
+          if (event.target instanceof Element && event.target.closest('[data-testid="terminal-session-drawer-host-rail"]')) {
+            touchStartRef.current = null;
+            return;
+          }
           onDebugAddEvent?.(`cap:end:${describeEventTarget(event.target)}`);
           onDebugAddEvent?.('drawer:touchend');
           const start = touchStartRef.current;
@@ -1108,6 +1165,196 @@ function TerminalSessionDrawerComponent({
           </div>
         </div>
 
+        {showHostRail ? (
+          <div
+            data-testid="terminal-session-drawer-host-rail"
+            onTouchStart={(event) => event.stopPropagation()}
+            onTouchMove={(event) => event.stopPropagation()}
+            onTouchEnd={(event) => event.stopPropagation()}
+            style={{
+              display: 'flex',
+              flexDirection: 'row',
+              gap: '4px',
+              padding: '4px 8px 8px',
+              borderBottom: '1px solid var(--zterm-panel-border)',
+              flexShrink: 0,
+              overflowX: 'auto',
+              overflowY: 'hidden',
+              overscrollBehaviorX: 'contain',
+              touchAction: 'pan-x',
+              WebkitOverflowScrolling: 'touch',
+              scrollbarWidth: 'none',
+            }}
+          >
+            {hostGroups.map((group) => {
+              const isActive = group.groupKey === effectiveHostKey;
+              const tone = group.hostKey
+                ? getServerIdentityTone({ daemonHostId: group.hostKey, connectionName: group.hostLabel })
+                : {
+                    accent: 'var(--zterm-settings-accent)',
+                    accentSoft: 'var(--zterm-settings-accent-soft)',
+                    lightCardBorder: 'var(--zterm-settings-border)',
+                    tabActiveBackground: 'var(--zterm-settings-field)',
+                    previewText: 'var(--zterm-settings-text)',
+                  };
+              const statusColor = group.connected === false
+                ? 'var(--zterm-settings-danger)'
+                : group.connected
+                  ? 'var(--zterm-settings-success)'
+                  : 'var(--zterm-panel-muted)';
+              return (
+                <AmbientButton
+                  key={group.groupKey}
+                  type="button"
+                  data-amb-flat="true"
+                  role="treeitem"
+                  aria-level={1}
+                  aria-selected={isActive}
+                  data-tree-level="1"
+                  data-testid={`terminal-session-drawer-host-${group.groupKey}`}
+                  onClick={() => selectHost(group.groupKey)}
+                  onContextMenu={(event) => {
+                    if (!onHideHost || !group.hostKey) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setHostActionTarget({ hostKey: group.hostKey, hostLabel: group.hostLabel });
+                  }}
+                  onTouchStart={(event) => {
+                    if (!onHideHost || !group.hostKey) return;
+                    const touch = event.touches[0];
+                    if (!touch) return;
+                    clearHostLongPressTimer();
+                    hostLongPressOriginRef.current = { x: touch.clientX, y: touch.clientY };
+                    const targetHostKey = group.hostKey;
+                    const targetHostLabel = group.hostLabel;
+                    hostLongPressTimerRef.current = window.setTimeout(() => {
+                      hostLongPressTimerRef.current = null;
+                      hostLongPressOriginRef.current = null;
+                      setHostActionTarget({ hostKey: targetHostKey, hostLabel: targetHostLabel });
+                    }, 500);
+                  }}
+                  onTouchMove={(event) => {
+                    const origin = hostLongPressOriginRef.current;
+                    const touch = event.touches[0];
+                    if (!origin || !touch) return;
+                    if (Math.hypot(touch.clientX - origin.x, touch.clientY - origin.y) > 10) {
+                      clearHostLongPressTimer();
+                    }
+                  }}
+                  onTouchEnd={() => clearHostLongPressTimer()}
+                  onTouchCancel={() => clearHostLongPressTimer()}
+                  style={{
+                    width: 'auto',
+                    minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
+                    flexShrink: 0,
+                    padding: '0 10px',
+                    border: isActive
+                      ? '1px solid var(--zterm-panel-accent-border)'
+                      : '1px solid transparent',
+                    borderRadius: '10px',
+                    background: isActive ? 'var(--zterm-panel-active)' : 'transparent',
+                    color: isActive ? 'var(--zterm-panel-active-text)' : 'var(--zterm-panel-text)',
+                    fontSize: '12px',
+                    fontWeight: isActive ? 800 : 600,
+                    textAlign: 'left',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                    <span
+                      aria-hidden="true"
+                      style={{
+                        width: '7px',
+                        height: '7px',
+                        borderRadius: '999px',
+                        background: statusColor,
+                        boxShadow: `0 0 0 2px ${tone.accentSoft}`,
+                        flexShrink: 0,
+                      }}
+                    />
+                    <span style={{ minWidth: 0, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {group.hostLabel}
+                    </span>
+                    <span
+                      style={{
+                        flexShrink: 0,
+                        padding: '1px 7px',
+                        borderRadius: '999px',
+                        background: 'var(--zterm-panel-surface)',
+                        color: 'var(--zterm-panel-muted)',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {group.sessions.length}
+                    </span>
+                  </div>
+                </AmbientButton>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {hostActionTarget && onHideHost ? (
+          <div
+            data-testid="terminal-session-drawer-host-action-bar"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              padding: '6px 10px',
+              borderBottom: '1px solid var(--zterm-panel-border)',
+              background: 'var(--zterm-panel-surface)',
+              flexShrink: 0,
+            }}
+          >
+            <span style={{ fontSize: '12px', color: 'var(--zterm-panel-text)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              机器：{hostActionTarget.hostLabel}
+            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+              <AmbientButton
+                type="button"
+                data-amb-flat="true"
+                data-testid="terminal-session-drawer-hide-host"
+                onClick={() => {
+                  onHideHost(hostActionTarget.hostKey);
+                  setHostActionTarget(null);
+                }}
+                style={{
+                  minHeight: '32px',
+                  padding: '0 10px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--zterm-panel-border)',
+                  background: 'var(--zterm-panel-bg)',
+                  color: 'var(--zterm-panel-text)',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                隐藏此机器
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                data-amb-flat="true"
+                onClick={() => setHostActionTarget(null)}
+                style={{
+                  minHeight: '32px',
+                  padding: '0 8px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--zterm-panel-muted)',
+                  fontSize: '12px',
+                  fontWeight: 600,
+                }}
+              >
+                取消
+              </AmbientButton>
+            </div>
+          </div>
+        ) : null}
+
         <div
           data-testid="terminal-session-drawer-tree"
           role="tree"
@@ -1123,98 +1370,6 @@ function TerminalSessionDrawerComponent({
             padding: '4px 8px 8px',
           }}
         >
-          {showHostRail ? (
-            <div
-              data-testid="terminal-session-drawer-host-rail"
-              style={{
-                display: 'flex',
-                flexDirection: 'row',
-                gap: '4px',
-                padding: '0 0 8px',
-                borderBottom: '1px solid var(--zterm-panel-border)',
-                flexShrink: 0,
-                overflowX: 'auto',
-                scrollbarWidth: 'none',
-              }}
-            >
-              {hostGroups.map((group) => {
-                const isActive = group.groupKey === effectiveHostKey;
-                const tone = group.hostKey
-                  ? getServerIdentityTone({ daemonHostId: group.hostKey, connectionName: group.hostLabel })
-                  : {
-                      accent: 'var(--zterm-settings-accent)',
-                      accentSoft: 'var(--zterm-settings-accent-soft)',
-                      lightCardBorder: 'var(--zterm-settings-border)',
-                      tabActiveBackground: 'var(--zterm-settings-field)',
-                      previewText: 'var(--zterm-settings-text)',
-                    };
-                const statusColor = group.connected === false
-                  ? 'var(--zterm-settings-danger)'
-                  : group.connected
-                    ? 'var(--zterm-settings-success)'
-                    : 'var(--zterm-panel-muted)';
-                return (
-                  <AmbientButton
-                    key={group.groupKey}
-                    type="button"
-                    data-amb-flat="true"
-                    role="treeitem"
-                    aria-level={1}
-                    aria-selected={isActive}
-                    data-tree-level="1"
-                    data-testid={`terminal-session-drawer-host-${group.groupKey}`}
-                    onClick={() => setSelectedHostKey(group.groupKey)}
-                    style={{
-                      width: 'auto',
-                      minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
-                      flexShrink: 0,
-                      padding: '0 10px',
-                      border: isActive
-                        ? '1px solid var(--zterm-panel-accent-border)'
-                        : '1px solid transparent',
-                      borderRadius: '10px',
-                      background: isActive ? 'var(--zterm-panel-active)' : 'transparent',
-                      color: isActive ? 'var(--zterm-panel-active-text)' : 'var(--zterm-panel-text)',
-                      fontSize: '12px',
-                      fontWeight: isActive ? 800 : 600,
-                      textAlign: 'left',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-                      <span
-                        aria-hidden="true"
-                        style={{
-                          width: '7px',
-                          height: '7px',
-                          borderRadius: '999px',
-                          background: statusColor,
-                          boxShadow: `0 0 0 2px ${tone.accentSoft}`,
-                          flexShrink: 0,
-                        }}
-                      />
-                      <span style={{ minWidth: 0, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {group.hostLabel}
-                      </span>
-                      <span
-                        style={{
-                          flexShrink: 0,
-                          padding: '1px 7px',
-                          borderRadius: '999px',
-                          background: 'var(--zterm-panel-surface)',
-                          color: 'var(--zterm-panel-muted)',
-                          fontSize: '11px',
-                          fontWeight: 700,
-                          fontVariantNumeric: 'tabular-nums',
-                        }}
-                      >
-                        {group.sessions.length}
-                      </span>
-                    </div>
-                  </AmbientButton>
-                );
-              })}
-            </div>
-          ) : null}
 
           <div
             data-testid="terminal-session-drawer-list"
@@ -1543,7 +1698,7 @@ function TerminalSessionDrawerComponent({
           )}
         </div>
         </div>
-        {hiddenSessionCount > 0 ? (
+        {hiddenSessionCount > 0 || hiddenHostKeys.length > 0 ? (
           <div
             data-testid="terminal-session-drawer-hidden-tray"
             style={{
@@ -1591,7 +1746,7 @@ function TerminalSessionDrawerComponent({
                   <DrawerChevronIcon size={14} />
                 </span>
                 <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  已隐藏 {hiddenSessionCount}
+                  已隐藏 {hiddenSessionCount + hiddenHostKeys.length}
                 </span>
               </AmbientButton>
               <AmbientButton
@@ -1599,7 +1754,13 @@ function TerminalSessionDrawerComponent({
                 data-amb-flat="true"
                 aria-label="恢复全部隐藏"
                 data-testid="terminal-session-drawer-restore-hidden"
-                onClick={onRestoreAllHiddenSessions}
+                onClick={() => {
+                  if (onRestoreAllHiddenSessions) {
+                    onRestoreAllHiddenSessions();
+                  } else {
+                    onRestoreAllHiddenHosts?.();
+                  }
+                }}
                 style={{
                   flexShrink: 0,
                   minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
@@ -1627,6 +1788,58 @@ function TerminalSessionDrawerComponent({
                   padding: '0 8px 8px',
                 }}
               >
+                {hiddenHostKeys.map((hiddenHostKey) => {
+                  const matchedHost = hosts.find((h) => h.hostKey.trim() === hiddenHostKey);
+                  const displayHostLabel = formatServerDisplayLabel(matchedHost?.hostLabel?.trim() || hiddenHostKey) || hiddenHostKey;
+                  return (
+                    <div
+                      key={`host:${hiddenHostKey}`}
+                      style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: `${DRAWER_TOUCH_TARGET_PX}px` }}
+                    >
+                      <span
+                        title={displayHostLabel}
+                        style={{
+                          flex: '1 1 0',
+                          minWidth: 0,
+                          fontSize: '12px',
+                          color: 'var(--zterm-panel-text)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        机器 · {displayHostLabel}
+                      </span>
+                      <AmbientButton
+                        type="button"
+                        data-amb-flat="true"
+                        aria-label={`恢复 ${displayHostLabel}`}
+                        data-testid={`terminal-session-drawer-restore-host-${hiddenHostKey}`}
+                        onClick={() => onRestoreHiddenHost?.(hiddenHostKey)}
+                        style={{
+                          flexShrink: 0,
+                          minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
+                          minWidth: `${DRAWER_TOUCH_TARGET_PX}px`,
+                          padding: '0 12px',
+                          borderRadius: '10px',
+                          border: '1px solid var(--zterm-panel-border)',
+                          background: 'var(--zterm-panel-bg)',
+                          color: 'var(--zterm-panel-text)',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          whiteSpace: 'nowrap',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px',
+                        }}
+                      >
+                        <DrawerRestoreIcon size={14} />
+                        <span>恢复</span>
+                      </AmbientButton>
+                    </div>
+                  );
+                })}
                 {hiddenSessionNames.map((hiddenName) => (
                   <div
                     key={hiddenName}
@@ -1701,7 +1914,7 @@ function TerminalSessionDrawerComponent({
             onHide={(sessionId) => {
               onHideSession?.(sessionId);
             }}
-            onCloseSession={(sessionId) => {
+            onCloseSession={slotMenu.closeDisabled ? undefined : (sessionId) => {
               activateCloseSession(sessionId);
             }}
             onClose={() => setSlotMenu(null)}
@@ -1823,6 +2036,17 @@ function terminalSessionDrawerPropsEqual(
   if (prev.onHideSession !== next.onHideSession) mismatchFields.push('onHideSession');
   if (prev.onRestoreAllHiddenSessions !== next.onRestoreAllHiddenSessions) mismatchFields.push('onRestoreAllHiddenSessions');
   if (prev.onRestoreHiddenSession !== next.onRestoreHiddenSession) mismatchFields.push('onRestoreHiddenSession');
+  if (prev.selectedHostKey !== next.selectedHostKey) mismatchFields.push('selectedHostKey');
+  if (prev.onSelectHost !== next.onSelectHost) mismatchFields.push('onSelectHost');
+  if (prev.onHideHost !== next.onHideHost) mismatchFields.push('onHideHost');
+  if (prev.onRestoreHiddenHost !== next.onRestoreHiddenHost) mismatchFields.push('onRestoreHiddenHost');
+  if (prev.onRestoreAllHiddenHosts !== next.onRestoreAllHiddenHosts) mismatchFields.push('onRestoreAllHiddenHosts');
+  const prevHiddenHostKeys = prev.hiddenHostKeys ?? [];
+  const nextHiddenHostKeys = next.hiddenHostKeys ?? [];
+  if (prevHiddenHostKeys.length !== nextHiddenHostKeys.length) mismatchFields.push('hiddenHostKeys.length');
+  for (let i = 0; i < Math.min(prevHiddenHostKeys.length, nextHiddenHostKeys.length); i += 1) {
+    if (prevHiddenHostKeys[i] !== nextHiddenHostKeys[i]) mismatchFields.push(`hiddenHostKeys[${i}]`);
+  }
   if (prev.hiddenSessionCount !== next.hiddenSessionCount) mismatchFields.push('hiddenSessionCount');
   if (prev.unfilteredSessionCount !== next.unfilteredSessionCount) mismatchFields.push('unfilteredSessionCount');
   const prevHostSummaries = prev.hostSummaries ?? [];

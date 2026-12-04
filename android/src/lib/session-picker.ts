@@ -4,6 +4,7 @@ import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { isLikelyTailscaleHost } from './network-target';
 import type { Host, Session, TraversalRelayDeviceSnapshot } from './types';
 import type { RelayEndpointCandidate, RelayTmuxSessionSnapshot } from '@zterm/shared/relay-directory';
+import type { TerminalBackendKind } from '@zterm/shared/protocol';
 
 export interface BridgeTarget {
   bridgeHost: string;
@@ -19,7 +20,8 @@ export interface BridgeTarget {
   transportMode?: 'auto' | 'websocket' | 'webrtc';
   relayEndpointCandidates?: RelayEndpointCandidate[];
   relayTmuxSessions?: RelayTmuxSessionSnapshot[];
-  terminalBackend?: 'tmux' | 'herdr';
+  terminalBackend?: TerminalBackendKind;
+  expectedSessionIdentity?: string;
 }
 
 export type HostDraft = Omit<Host, 'id' | 'createdAt'>;
@@ -58,6 +60,7 @@ export function normalizeBridgeTarget(target?: Partial<BridgeTarget> | null): Br
     signalUrl: target?.signalUrl?.trim() || '',
     transportMode: target?.transportMode || 'auto',
     terminalBackend: target?.terminalBackend || 'tmux',
+    expectedSessionIdentity: target?.expectedSessionIdentity,
     relayEndpointCandidates: target?.relayEndpointCandidates || [],
     relayTmuxSessions: target?.relayTmuxSessions || [],
   };
@@ -73,19 +76,23 @@ export function buildBridgeTargetFromHost(host: Host): BridgeTarget {
     || '';
   const bridgeHost = host.bridgeHost.trim() || directoryBridgeHost;
   const bridgePort = preferredDirectEndpoint?.port || host.bridgePort;
+  const relayTruthAuthToken = relayEndpointCandidates
+    .find((endpoint) => typeof endpoint.authToken === 'string' && endpoint.authToken.trim().length > 0)
+    ?.authToken?.trim() || '';
   return normalizeBridgeTarget({
     bridgeHost,
     bridgePort,
     daemonHostId: host.daemonHostId,
     relayHostId: host.relayHostId || host.daemonHostId,
     relayDeviceId: host.relayDeviceId,
-    authToken: host.authToken || preferredDirectEndpoint?.authToken,
+    authToken: relayTruthAuthToken || host.authToken || preferredDirectEndpoint?.authToken,
     tailscaleHost: host.tailscaleHost || (preferredDirectEndpoint?.kind === 'tailscale' ? directoryBridgeHost : ''),
     ipv6Host: host.ipv6Host || (preferredDirectEndpoint?.kind === 'ipv6' ? directoryBridgeHost : ''),
     ipv4Host: host.ipv4Host || (preferredDirectEndpoint?.kind === 'ipv4' || preferredDirectEndpoint?.kind === 'lan' ? directoryBridgeHost : ''),
     signalUrl: host.signalUrl,
     transportMode: host.transportMode,
     terminalBackend: host.terminalBackend,
+    expectedSessionIdentity: host.expectedSessionIdentity,
     relayEndpointCandidates,
   });
 }
@@ -136,15 +143,19 @@ export function resolveRelayDeviceBridgeTarget(
     daemonHostId: device.daemon.hostId,
     relayDeviceId: device.deviceId,
   });
+  const preferredDirectEndpoint = resolvePreferredRelayDirectEndpoint(relayEndpointCandidates);
+  const relayTruthAuthToken = preferredDirectEndpoint?.authToken?.trim()
+    || relayEndpointCandidates.find((endpoint) => typeof endpoint.authToken === 'string' && endpoint.authToken.trim().length > 0)?.authToken?.trim()
+    || '';
   if (mappedTarget) {
     return normalizeBridgeTarget({
       ...mappedTarget,
+      authToken: relayTruthAuthToken || mappedTarget.authToken,
       relayEndpointCandidates,
       relayTmuxSessions,
     });
   }
 
-  const preferredDirectEndpoint = resolvePreferredRelayDirectEndpoint(relayEndpointCandidates);
   return normalizeBridgeTarget({
     bridgeHost: preferredDirectEndpoint?.host?.trim()
       || preferredDirectEndpoint?.wsUrl?.trim()
@@ -237,10 +248,13 @@ export function findMatchingHost(hosts: Host[], target: BridgeTarget, sessionNam
     bridgeHost: target.bridgeHost,
     bridgePort: target.bridgePort,
     sessionName,
+    terminalBackend: targetBackend,
+    expectedSessionIdentity: target.expectedSessionIdentity,
   });
   return hosts.find(
     (host) => (
       (host.terminalBackend || 'tmux') === targetBackend
+      && (targetBackend !== 'rex' || host.expectedSessionIdentity === target.expectedSessionIdentity)
       && buildHostSemanticReuseKey(host) === targetReuseKey
     ),
   );
@@ -266,6 +280,7 @@ export function buildDraftFromTmuxSession(
       bridgePort: normalizedTarget.bridgePort || existing.bridgePort,
       sessionName: sessionName.trim() || existing.sessionName,
       terminalBackend: normalizedTarget.terminalBackend || existing.terminalBackend || 'tmux',
+      expectedSessionIdentity: normalizedTarget.expectedSessionIdentity,
       authToken: normalizedTarget.authToken || existing.authToken || '',
       daemonHostId,
       relayHostId: normalizedTarget.relayHostId || normalizedTarget.daemonHostId || existing.relayHostId || existing.daemonHostId || '',
@@ -279,7 +294,7 @@ export function buildDraftFromTmuxSession(
       authType: 'password',
       password: undefined,
       privateKey: undefined,
-      autoCommand: existing.autoCommand,
+      autoCommand: normalizedTarget.terminalBackend === 'rex' ? '' : existing.autoCommand,
       tags: [...existing.tags],
       pinned: existing.pinned,
       lastConnected: existing.lastConnected,
@@ -304,12 +319,13 @@ export function buildDraftFromTmuxSession(
     signalUrl: target.signalUrl || '',
     transportMode: target.transportMode || 'auto',
     terminalBackend: target.terminalBackend || 'tmux',
+    expectedSessionIdentity: target.expectedSessionIdentity,
     relayEndpointCandidates: target.relayEndpointCandidates || [],
     authType: 'password',
     password: undefined,
     privateKey: undefined,
     autoCommand: '',
-    tags: uniqueTags(['tmux', sessionName, serverLabel, isLikelyTailscaleHost(target.bridgeHost) ? 'tailscale' : 'lan']),
+    tags: uniqueTags([target.terminalBackend || 'tmux', sessionName, serverLabel, isLikelyTailscaleHost(target.bridgeHost) ? 'tailscale' : 'lan']),
     pinned: false,
     lastConnected: undefined,
   };
@@ -336,7 +352,7 @@ export function buildCleanDraft(target: BridgeTarget): HostDraft {
     password: undefined,
     privateKey: undefined,
     autoCommand: '',
-    tags: [isLikelyTailscaleHost(target.bridgeHost) ? 'tailscale' : 'lan', 'tmux'],
+    tags: [isLikelyTailscaleHost(target.bridgeHost) ? 'tailscale' : 'lan', target.terminalBackend || 'tmux'],
     pinned: false,
     lastConnected: undefined,
   };

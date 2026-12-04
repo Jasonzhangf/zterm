@@ -87,3 +87,6 @@ android/native/dagpipe/target/
 android/native/dagpipe/index.node
 android/native/dagpipe/sdk
 android/native/android/app/src/main/jniLibs/
+
+# Rust media workspace build artifacts
+rust/target/

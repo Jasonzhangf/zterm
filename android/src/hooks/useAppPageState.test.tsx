@@ -203,7 +203,7 @@ describe('useAppPageState', () => {
     });
   });
 
-  it('clears a stale terminal route instead of hydrating persisted tabs on cold start', async () => {
+  it('restores the terminal page on cold start once the persisted session is materialized', async () => {
     localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'terminal' }));
     localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, 's1');
     localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([{
@@ -236,19 +236,17 @@ describe('useAppPageState', () => {
     );
 
     expect(result.current.pageState.kind).toBe('connections');
-    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE) || '{}')).toEqual({
-      kind: 'connections',
-    });
+    expect(result.current.hadPersistedTerminalPage).toBe(true);
 
     rerender({ sessions: [sessionS1], runtimeActiveSessionId: 's1' });
 
     await waitFor(() => {
-      expect(result.current.pageState.kind).toBe('connections');
+      expect(result.current.pageState.kind).toBe('terminal');
     });
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE) || '{}')).toEqual({
-      kind: 'connections',
+      kind: 'terminal',
     });
-    expect(ensureTerminalPageVisible).not.toHaveBeenCalled();
+    expect(ensureTerminalPageVisible).toHaveBeenCalledTimes(1);
   });
 
   it('does not treat the persisted active session as cold-start restore truth', () => {

@@ -166,4 +166,49 @@ describe('app-update relay manifest helpers', () => {
       },
     ]);
   });
+
+  it('includes Tailscale endpoints from connected Relay directory devices', () => {
+    const candidates = buildAppUpdateManifestCandidates(
+      {
+        ...baseSettings,
+        targetHost: '192.168.0.3',
+        servers: [],
+      },
+      [
+        {
+          deviceId: 'dev-mac-studio',
+          deviceName: 'Mac Studio',
+          platform: 'darwin',
+          appVersion: '0.1.5',
+          updatedAt: '2026-11-29T00:00:00Z',
+          client: { connected: false, lastSeenAt: '' },
+          daemon: {
+            connected: true,
+            lastSeenAt: '2026-11-29T00:00:00Z',
+            hostId: 'mac-studio',
+            version: '0.1.5',
+            endpoints: [
+              { id: 'ep-lan', kind: 'lan', host: '192.168.0.3', port: 3333, authRequired: false, lastSeenAt: '' },
+              { id: 'ep-ts', kind: 'tailscale', host: '100.66.1.82', port: 3333, authRequired: false, lastSeenAt: '' },
+            ],
+          },
+        },
+      ],
+    );
+
+    expect(candidates).toEqual([
+      {
+        id: 'daemon-current-target',
+        label: '当前 daemon 地址',
+        manifestUrl: 'http://192.168.0.3:3333/updates/latest.json',
+        manifestSource: 'server-connected',
+      },
+      {
+        id: 'relay-tailscale-mac-studio',
+        label: 'Mac Studio (Tailscale)',
+        manifestUrl: 'http://100.66.1.82:3333/updates/latest.json',
+        manifestSource: 'server-connected',
+      },
+    ]);
+  });
 });

@@ -1,4 +1,5 @@
 import type { EditableHost, Host } from './types';
+import type { TerminalBackendKind } from './protocol';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import {
   formatBridgeEndpointLabel,
@@ -14,6 +15,8 @@ interface LegacyStoredHost {
   bridgePort?: unknown;
   daemonHostId?: unknown;
   sessionName?: unknown;
+  terminalBackend?: unknown;
+  expectedSessionIdentity?: unknown;
   authToken?: unknown;
   tailscaleHost?: unknown;
   ipv6Host?: unknown;
@@ -91,13 +94,16 @@ export function buildHostSemanticReuseKey(target: {
   bridgePort: number;
   sessionName?: string;
   name?: string;
+  terminalBackend?: TerminalBackendKind;
+  expectedSessionIdentity?: string;
 }) {
+  const backend = target.terminalBackend || 'tmux';
   return `${buildSessionSemanticOwnerKey({
     daemonHostId: target.daemonHostId || target.relayHostId,
     relayHostId: target.relayHostId,
     bridgeHost: target.bridgeHost,
     bridgePort: target.bridgePort,
-  })}::session:${getResolvedSessionName(target)}`;
+  })}::session:${getResolvedSessionName(target)}${backend === 'tmux' ? '' : `::backend:${backend}`}${backend === 'rex' && target.expectedSessionIdentity ? `::identity:${encodeURIComponent(target.expectedSessionIdentity)}` : ''}`;
 }
 
 export function normalizeHost(input: unknown): Host | null {
@@ -106,6 +112,8 @@ export function normalizeHost(input: unknown): Host | null {
   }
 
   const candidate = input as LegacyStoredHost;
+  if (candidate.terminalBackend !== undefined && candidate.terminalBackend !== 'tmux'
+    && candidate.terminalBackend !== 'herdr' && candidate.terminalBackend !== 'rex') return null;
   const name = asString(candidate.name).trim();
   const rawBridgeHost = asString(candidate.bridgeHost ?? candidate.host).trim();
   const bridgePort = resolveEffectiveBridgePort({
@@ -129,6 +137,8 @@ export function normalizeHost(input: unknown): Host | null {
     bridgePort,
     daemonHostId: asString(candidate.daemonHostId).trim() || asString((candidate as { relayHostId?: unknown }).relayHostId).trim() || undefined,
     sessionName: asString(candidate.sessionName ?? candidate.username).trim(),
+    terminalBackend: candidate.terminalBackend,
+    expectedSessionIdentity: asString(candidate.expectedSessionIdentity) || undefined,
     authToken: asString(candidate.authToken).trim(),
     relayHostId: asString((candidate as { relayHostId?: unknown }).relayHostId).trim() || undefined,
     relayDeviceId: asString((candidate as { relayDeviceId?: unknown }).relayDeviceId).trim() || undefined,

@@ -204,7 +204,6 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
       hasSessions,
       hasActiveSession,
     );
-    foregroundRefreshRuntimeRef.current.wasHidden = false;
     if (!decision.shouldResume) {
       runtimeDebug('app.foreground.resume.skip', {
         reason,
@@ -216,6 +215,7 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
       });
       return;
     }
+    foregroundRefreshRuntimeRef.current.wasHidden = false;
     foregroundRefreshRuntimeRef.current.lastResumeAt = now;
     callbacksRef.current.onForegroundResume?.(reason);
     callbacksRef.current.bumpFollowResetEpoch();

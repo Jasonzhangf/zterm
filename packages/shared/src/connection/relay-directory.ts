@@ -25,6 +25,8 @@ export interface RelayEndpointCandidate {
 
 export interface RelayTmuxSessionSnapshot {
   name: string;
+  backend?: import('./protocol').TerminalBackendKind;
+  stableId?: string;
   cwd?: string;
   title?: string;
   /**

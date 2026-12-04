@@ -2,10 +2,9 @@ import type { RawData } from 'ws';
 import {
   buildTerminalMuxError,
   buildTerminalMuxServerChannelMessage,
+  buildTerminalMuxServerTargetMessage,
   buildTerminalMuxUnwrappedSessionMessageError,
   classifyTerminalMuxClientMessage,
-  isRemoteWindowCloseRequestPayload,
-  REMOTE_WINDOW_STREAM_ANSWER_CANCELLED_CODE,
 } from '@zterm/shared/protocol';
 import type {
   BridgeClientMessage as ClientMessage,
@@ -35,7 +34,12 @@ import {
   clearSessionAttachHeartbeat,
   markSessionAttachHeartbeat,
 } from './terminal-session-attach-lease-runtime';
-import type { RemoteWindowStreamDaemonRuntime } from './remote-window-stream-daemon';
+import type { RemoteWindowCatalogRuntime } from './remote-window-catalog-runtime';
+import {
+  closeRustMediaBridgeSession,
+  isRustMediaBridgeEligibleMessage,
+  tryForwardToRustMediaService,
+} from './rust-media-bridge';
 import type { DaemonInputQueueRuntime } from './daemon-input-queue-runtime';
 import { createTerminalMuxChannelRuntime } from './terminal-mux-channel-runtime';
 import { createTerminalSnapshotReadRuntime } from './terminal-snapshot-read-runtime';
@@ -102,7 +106,7 @@ export interface TerminalMessageRuntimeDeps {
   closeSession: (session: TerminalSession, reason: string, notifyClient?: boolean) => void;
   fileTransferMessageRuntime: TerminalFileTransferMessageRuntime;
   attachmentMessageRuntime: TerminalAttachmentMessageRuntime;
-  remoteWindowStreamRuntime: RemoteWindowStreamDaemonRuntime;
+  remoteWindowCatalogRuntime: Pick<RemoteWindowCatalogRuntime, 'listTargets' | 'setBrowserUserAgent'>;
   controlRuntimeDeps: DaemonControlGatewayDeps;
   channelMuxRuntime: {
     createMuxChannelSubscriber: (
@@ -158,40 +162,8 @@ export function createTerminalMessageRuntime(
     deps.controlRuntimeDeps,
   );
 
-  // 连接 → 该连接发起的 remote-window 流（transportId → streamId 集合）
-  const connectionRwStreams = new Map<string, Set<string>>();
-
   async function closeConnection(connection: TerminalTransportConnection) {
-    const streamIds = connectionRwStreams.get(connection.transportId);
-    if (!streamIds || streamIds.size === 0) {
-      connectionRwStreams.delete(connection.transportId);
-      return;
-    }
-    const failures: string[] = [];
-    const notReleased: string[] = [];
-    await Promise.all([...streamIds].map(async (streamId) => {
-      try {
-        const payload = await deps.remoteWindowStreamRuntime.stopStream({
-          requestId: `rw-close-${streamId}`,
-          streamId,
-        });
-        if ('cleanup' in payload && payload.cleanup && payload.cleanup.status !== 'released' && payload.cleanup.status !== 'absent') {
-          notReleased.push(
-            `stream ${streamId} stop not released after disconnect: status=${payload.cleanup.status} remaining=${payload.cleanup.remainingResources.join(',') || '-'}`,
-          );
-        }
-      } catch (error) {
-        failures.push(
-          `stream ${streamId} stop failed after disconnect: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }));
-    connectionRwStreams.delete(connection.transportId);
-    if (notReleased.length > 0 || failures.length > 0) {
-      const message = [...failures, ...notReleased].join('; ');
-      console.error(`[rw-close] disconnect surfaced cleanup failure: ${message}`);
-      throw new Error(`[rw-close] disconnect surfaced cleanup failure: ${message}`);
-    }
+    closeRustMediaBridgeSession(connection.transportId);
   }
 
   const guardedBindResolvedSession = deps.controlRuntimeDeps.bindResolvedSession
@@ -215,6 +187,13 @@ export function createTerminalMessageRuntime(
     attachTmux: (subscriber, payload) => deps.controlRuntimeDeps.attachTmux(subscriber, payload),
     closeSession: deps.closeSession,
     handleMessage: (connection, raw, isBinary) => handleMessage(connection, raw, isBinary),
+    getVirtualMicCapabilities: () => ({
+      supported: process.platform === 'darwin' || process.platform === 'linux' || process.platform === 'win32',
+      sampleRate: 16000,
+      channels: 1,
+      backend: process.platform === 'darwin' ? 'blackhole' : process.platform === 'win32' ? 'wasapi' : 'coreaudio',
+      deviceName: process.platform === 'darwin' ? 'BlackHole 2ch' : 'zterm-virtual-mic',
+    }),
   });
   const handleMuxFrame = muxRuntime.handleMuxFrame;
   const sendMuxFrame = muxRuntime.sendMuxFrame;
@@ -393,6 +372,39 @@ export function createTerminalMessageRuntime(
         connection,
         message as TerminalFileTransferClientMessage,
       );
+      return;
+    }
+
+    if (isRustMediaBridgeEligibleMessage(message.type)) {
+      const forwarded = tryForwardToRustMediaService(connection.transportId, message, (reply) => {
+        const replyType = String(reply.type || '');
+        if (
+          replyType === 'remote-clipboard-data'
+          || replyType === 'virtual-mic-state'
+          || replyType === 'remote-audio-state'
+          || replyType === 'remote-audio-data'
+        ) {
+          if (connection.muxVersion) {
+            sendMuxFrame(connection, buildTerminalMuxServerTargetMessage(reply as never));
+          } else {
+            deps.sendTransportMessage(connection.transport, reply as never);
+          }
+          return;
+        }
+        sendRemoteWindowMessage(connection, reply as never);
+      });
+      if (!forwarded) {
+        const payload = (message as { payload?: { requestId?: string; streamId?: string } }).payload;
+        sendRemoteWindowMessage(connection, {
+          type: 'remote-window-error',
+          payload: {
+            requestId: payload?.requestId || '',
+            ...(payload?.streamId ? { streamId: payload.streamId } : {}),
+            code: 'remote_window_engine_unavailable',
+            message: 'zterm-media-rs service is unavailable on this host',
+          },
+        });
+      }
       return;
     }
 
@@ -689,7 +701,7 @@ export function createTerminalMessageRuntime(
         deps.closeSession(session, 'client requested close', false);
         break;
       case 'remote-window-targets-request':
-        void deps.remoteWindowStreamRuntime.listTargets(message.payload).then((payload) => {
+        void deps.remoteWindowCatalogRuntime.listTargets(message.payload).then((payload) => {
           sendRemoteWindowMessage(connection, 'targets' in payload
             ? { type: 'remote-window-targets-response', payload }
             : { type: 'remote-window-error', payload });
@@ -705,7 +717,7 @@ export function createTerminalMessageRuntime(
         });
         break;
       case 'remote-window-browser-user-agent-request':
-        void deps.remoteWindowStreamRuntime.setBrowserUserAgent(message.payload).then((payload) => {
+        void deps.remoteWindowCatalogRuntime.setBrowserUserAgent(message.payload).then((payload) => {
           sendRemoteWindowMessage(connection, { type: 'remote-window-browser-user-agent-result', payload });
         }).catch((error: unknown) => {
           sendRemoteWindowMessage(connection, {
@@ -727,234 +739,6 @@ export function createTerminalMessageRuntime(
             code: 'remote_window_stream_protocol_unsupported',
             message: 'remote window stream start v1 is unsupported; use mediaPlanVersion 2',
           },
-        });
-        break;
-      case 'remote-window-stream-start-v2-request':
-        {
-          const streamId = message.payload.streamId || '';
-          if (streamId) {
-            let streamIds = connectionRwStreams.get(connection.transportId);
-            if (!streamIds) {
-              streamIds = new Set<string>();
-              connectionRwStreams.set(connection.transportId, streamIds);
-            }
-            streamIds.add(streamId);
-          }
-        }
-        void deps.remoteWindowStreamRuntime.startStream(message.payload, {
-          sendOffer: (payload) => {
-            sendRemoteWindowMessage(connection, { type: 'remote-window-stream-offer-v2', payload });
-          },
-          sendIceCandidate: (payload) => {
-            sendRemoteWindowMessage(connection, { type: 'remote-window-stream-ice-candidate', payload });
-          },
-          sendStatus: (payload) => {
-            sendRemoteWindowMessage(connection, { type: 'remote-window-stream-status', payload });
-          },
-          sendFocusResult: (payload) => {
-            sendRemoteWindowMessage(connection, { type: 'remote-window-stream-focus-result', payload });
-          },
-        }).then((payload) => {
-          if ('code' in payload) {
-            sendRemoteWindowMessage(connection, { type: 'remote-window-error', payload });
-          }
-        }).catch((error: unknown) => {
-          sendRemoteWindowMessage(connection, {
-            type: 'remote-window-error',
-            payload: {
-              requestId: message.payload.requestId,
-              streamId: message.payload.streamId,
-              code: 'remote_window_stream_start_failed',
-              message: error instanceof Error ? error.message : 'remote window stream start failed',
-            },
-          });
-        });
-        break;
-      case 'remote-window-stream-answer-v2':
-        if (!deps.remoteWindowStreamRuntime.acceptAnswer) {
-          throw new Error('remote window v2 answer owner is unavailable');
-        }
-        void deps.remoteWindowStreamRuntime.acceptAnswer(message.payload).catch((error: unknown) => {
-          sendRemoteWindowMessage(connection, {
-            type: 'remote-window-error',
-            payload: {
-              requestId: message.payload.requestId,
-              streamId: message.payload.streamId,
-              code: error instanceof Error && error.name === REMOTE_WINDOW_STREAM_ANSWER_CANCELLED_CODE
-                ? error.name
-                : 'remote_window_stream_answer_failed',
-              message: error instanceof Error ? error.message : 'remote window stream answer failed',
-            },
-          });
-        });
-        break;
-      case 'remote-window-stream-ice-candidate':
-        void deps.remoteWindowStreamRuntime.addIceCandidate(message.payload).catch((error: unknown) => {
-          sendRemoteWindowMessage(connection, {
-            type: 'remote-window-error',
-            payload: {
-              requestId: message.payload.requestId || '',
-              streamId: message.payload.streamId || '',
-              code: error instanceof Error && error.name.startsWith('remote_window_')
-                ? error.name
-                : 'remote_window_stream_candidate_failed',
-              message: error instanceof Error ? error.message : 'remote window stream ICE candidate failed',
-            },
-          });
-        });
-        break;
-      case 'remote-window-stream-update-focus': {
-        const sendFocusError = (code: string, detail: string) => {
-          sendRemoteWindowMessage(connection, {
-            type: 'remote-window-stream-focus-result',
-            payload: {
-              requestId: message.payload.requestId || '',
-              streamId: message.payload.streamId || '',
-              revision: message.payload.revision,
-              targetId: message.payload.target?.streamTargetId || '',
-              phase: 'error',
-              code,
-              message: detail,
-            },
-          });
-        };
-        void deps.remoteWindowStreamRuntime.updateFocus(message.payload).then((payload) => {
-          if ('phase' in payload) {
-            sendRemoteWindowMessage(connection, { type: 'remote-window-stream-focus-result', payload });
-          } else {
-            sendFocusError(payload.code, payload.message);
-          }
-        }).catch((error: unknown) => {
-          sendFocusError(
-            'remote_window_stream_update_focus_failed',
-            error instanceof Error ? error.message : 'remote window stream update focus failed',
-          );
-        });
-        break;
-      }
-      case 'remote-window-stream-stop-request':
-        {
-          const stoppedStreamId = message.payload.streamId || '';
-          void deps.remoteWindowStreamRuntime.stopStream(message.payload).then((payload) => {
-            if (stoppedStreamId) {
-              const streamIds = connectionRwStreams.get(connection.transportId);
-              if (streamIds) {
-                streamIds.delete(stoppedStreamId);
-                if (streamIds.size === 0) {
-                  connectionRwStreams.delete(connection.transportId);
-                }
-              }
-            }
-            sendRemoteWindowMessage(connection, 'phase' in payload
-              ? { type: 'remote-window-stream-status', payload }
-              : { type: 'remote-window-error', payload });
-          }).catch((error: unknown) => {
-          sendRemoteWindowMessage(connection, {
-            type: 'remote-window-error',
-            payload: {
-              requestId: message.payload.requestId || '',
-              streamId: message.payload.streamId || '',
-              code: 'remote_window_stream_stop_failed',
-              message: error instanceof Error ? error.message : 'remote window stream stop failed',
-            },
-          });
-        });
-        }
-        break;
-      case 'remote-window-close-request':
-        {
-          const request = message.payload;
-          if (!isRemoteWindowCloseRequestPayload(request)) {
-            sendRemoteWindowMessage(connection, {
-              type: 'remote-window-close-result',
-              payload: {
-                requestId: (request as { requestId?: string } | undefined)?.requestId || '',
-                sessionId: (request as { sessionId?: string } | undefined)?.sessionId || '',
-                streamId: (request as { streamId?: string } | undefined)?.streamId || '',
-                targetId: (request as { targetId?: string } | undefined)?.targetId || '',
-                status: 'failed',
-                error: 'remote window close request requires requestId, sessionId, streamId, and targetId',
-              },
-            });
-            break;
-          }
-          if (!deps.remoteWindowStreamRuntime.requestRemoteWindowClose) {
-            sendRemoteWindowMessage(connection, {
-              type: 'remote-window-close-result',
-              payload: {
-                ...request,
-                status: 'failed',
-                error: 'remote window close owner is unavailable',
-              },
-            });
-            break;
-          }
-          // A synchronous throw from the close owner must surface as an
-          // explicit failed result, never an unhandled rejection.
-          void Promise.resolve()
-            .then(() => deps.remoteWindowStreamRuntime.requestRemoteWindowClose(request))
-            .then((payload) => {
-              sendRemoteWindowMessage(connection, { type: 'remote-window-close-result', payload });
-            })
-            .catch((error: unknown) => {
-              sendRemoteWindowMessage(connection, {
-                type: 'remote-window-close-result',
-                payload: {
-                  ...request,
-                  status: 'failed',
-                  error: error instanceof Error ? error.message : 'remote window close failed',
-                },
-              });
-            });
-        }
-        break;
-      case 'remote-window-stream-quality-request':
-        void deps.remoteWindowStreamRuntime.updateStreamQuality(message.payload).then((payload) => {
-          sendRemoteWindowMessage(connection, 'status' in payload
-            ? { type: 'remote-window-stream-quality-result', payload }
-            : { type: 'remote-window-error', payload });
-        }).catch((error: unknown) => {
-          sendRemoteWindowMessage(connection, {
-            type: 'remote-window-error',
-            payload: {
-              requestId: message.payload.requestId || '',
-              streamId: message.payload.streamId || '',
-              code: 'remote_window_stream_quality_failed',
-              message: error instanceof Error ? error.message : 'remote window stream quality update failed',
-            },
-          });
-        });
-        break;
-      case 'remote-window-input':
-        void deps.remoteWindowStreamRuntime.injectInput(message.payload, message.control).then((result) => {
-          if (!result) {
-            return;
-          }
-          sendRemoteWindowMessage(connection, {
-            type: 'remote-window-input-ack',
-            control: result.control,
-            payload: result.payload,
-          });
-        }).catch((error: unknown) => {
-          sendRemoteWindowMessage(connection, {
-            type: 'remote-window-input-ack',
-            control: {
-              version: 1,
-              sequence: message.control.sequence,
-              accepted: false,
-              retryable: false,
-              duplicate: false,
-              receivedAtMs: Date.now(),
-              error: {
-                code: 'remote_window_input_failed',
-                message: error instanceof Error ? error.message : 'remote window input failed',
-              },
-            },
-            payload: {
-              streamId: message.payload.streamId,
-              targetId: message.payload.targetId,
-            },
-          });
         });
         break;
     }

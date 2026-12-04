@@ -5,6 +5,7 @@ import {
   type AppUpdatePreferences,
 } from './app-update';
 import { getDefaultBridgeServer, type BridgeSettings } from './bridge-settings';
+import type { TraversalRelayDeviceSnapshot } from './types';
 
 function replaceRelayWsPathWithUpdatesPath(pathname: string) {
   const segments = pathname.split('/').filter(Boolean);
@@ -70,6 +71,16 @@ export function isTailscaleManifestCandidate(candidate: AppUpdateManifestCandida
   }
 }
 
+export function pickPreferredTailscaleManifestCandidate(
+  candidates: readonly AppUpdateManifestCandidate[] | undefined,
+): AppUpdateManifestCandidate | undefined {
+  const tailscaleCandidates = candidates?.filter(isTailscaleManifestCandidate) || [];
+  return tailscaleCandidates.find((candidate) => (
+    candidate.id === 'daemon-current-target'
+    || /mac[-_\s]?studio/i.test(candidate.label)
+  )) || tailscaleCandidates[0];
+}
+
 function addManifestCandidate(
   candidates: AppUpdateManifestCandidate[],
   seenUrls: Set<string>,
@@ -83,7 +94,10 @@ function addManifestCandidate(
   candidates.push({ ...candidate, manifestUrl });
 }
 
-export function buildAppUpdateManifestCandidates(settings: BridgeSettings): AppUpdateManifestCandidate[] {
+export function buildAppUpdateManifestCandidates(
+  settings: BridgeSettings,
+  relayDevices?: readonly TraversalRelayDeviceSnapshot[],
+): AppUpdateManifestCandidate[] {
   const candidates: AppUpdateManifestCandidate[] = [];
   const seenUrls = new Set<string>();
   const relayWsHostUrl = settings.traversalRelay?.wsHostUrl?.trim() || '';
@@ -128,11 +142,35 @@ export function buildAppUpdateManifestCandidates(settings: BridgeSettings): AppU
     });
   }
 
+  for (const device of relayDevices || []) {
+    if (!device?.daemon?.connected) {
+      continue;
+    }
+    const deviceLabel = device.deviceName?.trim() || device.daemon.hostId?.trim() || device.deviceId;
+    for (const endpoint of device.daemon.endpoints || []) {
+      if (!endpoint?.host) {
+        continue;
+      }
+      if (endpoint.kind !== 'tailscale' && !isTailscaleHost(endpoint.host)) {
+        continue;
+      }
+      addManifestCandidate(candidates, seenUrls, {
+        id: `relay-tailscale-${device.daemon.hostId || device.deviceId}`,
+        label: `${deviceLabel} (Tailscale)`,
+        manifestUrl: deriveDaemonUpdateManifestUrl(endpoint.host, endpoint.port || 3333),
+        manifestSource: 'server-connected',
+      });
+    }
+  }
+
   return candidates;
 }
 
 function isUserSavedManifest(current: AppUpdatePreferences) {
-  return current.manifestUrl.trim() && current.manifestSource === 'user-saved';
+  return Boolean(
+    current.manifestUrl.trim()
+    && (current.manifestSource === 'user-saved' || current.explicitlySelected),
+  );
 }
 
 export function buildRelayInjectedAppUpdatePreferences(

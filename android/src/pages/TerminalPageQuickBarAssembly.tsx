@@ -8,7 +8,7 @@ export interface TerminalPageQuickBarAssemblyProps {
   shortcutActions: TerminalShortcutAction[];
   onMeasuredHeightChange: (height: number) => void;
   onSendSequence: (sequence: string) => void;
-  onImagePaste?: (sessionId: string, file: File) => Promise<void> | void;
+  onImagePaste?: (sessionId: string, file: File, options?: { clipboardOnly?: boolean }) => Promise<void> | void;
   onFileAttach?: (sessionId: string, file: File) => Promise<void> | void;
   keyboardVisible: boolean;
   keyboardInsetPx: number;
@@ -41,6 +41,13 @@ export interface TerminalPageQuickBarAssemblyProps {
   onToggleCopyMode: () => void;
   onRequestRemoteScreenshot: () => void;
   remoteScreenshotStatus: QuickBarScreenshotPhase;
+  virtualMicSupported?: boolean;
+  virtualMicActive?: boolean;
+  virtualMicPending?: boolean;
+  virtualMicPttActive?: boolean;
+  onToggleVirtualMic?: () => void;
+  onStartVirtualMicPtt?: (pttKey: import("@zterm/shared/protocol").VirtualMicPttKey) => void;
+  onStopVirtualMicPtt?: () => void;
   shortcutSmartSort?: boolean;
   shortcutFrequencyMap?: Record<string, number>;
   onShortcutUse?: (shortcutId: string) => void;
@@ -87,6 +94,13 @@ export function TerminalPageQuickBarAssembly(props: TerminalPageQuickBarAssembly
       debugOverlayVisible={props.debugOverlayVisible}
       absoluteLineNumbersVisible={props.absoluteLineNumbersVisible}
       remoteScreenshotStatus={props.remoteScreenshotStatus ?? undefined}
+      virtualMicSupported={props.virtualMicSupported}
+      virtualMicActive={props.virtualMicActive}
+      virtualMicPending={props.virtualMicPending}
+      virtualMicPttActive={props.virtualMicPttActive}
+      onToggleVirtualMic={props.onToggleVirtualMic}
+      onStartVirtualMicPtt={props.onStartVirtualMicPtt}
+      onStopVirtualMicPtt={props.onStopVirtualMicPtt}
       shortcutSmartSort={props.shortcutSmartSort}
       shortcutFrequencyMap={props.shortcutFrequencyMap}
       onShortcutUse={props.onShortcutUse}

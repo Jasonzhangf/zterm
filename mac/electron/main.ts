@@ -1,7 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, session, systemPreferences } from 'electron';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { LocalTmuxManager } from './local-tmux.js';
+import {
+  checkForMacUpdates,
+  getMacAppVersionInfo,
+  installMacUpdate,
+} from './mac-updater.js';
 import {
   createMacLocalFileSystemService,
   registerMacFileSystemIpcHandlers,
@@ -178,11 +186,225 @@ function createScreenshotHelperWindow() {
 
 function installMainAppMenu(manager: MacWindowManager) {
   Menu.setApplicationMenu(Menu.buildFromTemplate(createMacWindowMenuTemplate({
+    newTab: () => {
+      BrowserWindow.getFocusedWindow()?.webContents.send('zterm:mac-menu:new-tab');
+    },
     newWindow: () => {
       manager.createWindow();
     },
   })));
 }
+
+const capturedShortcutWebContents = new Set<number>();
+const interceptedDownCodes = new Map<number, Set<string>>();
+let hotkeyTapChild: ChildProcess | null = null;
+let hotkeyTapUnavailable = false;
+let hotkeyTapEnabled = false;
+
+function resolveHotkeyTapBinary(): string | null {
+  const candidates = [
+    path.join(process.resourcesPath, 'zterm-hotkey-tap'),
+    path.resolve(__dirname, '../../rust/target/release/zterm-hotkey-tap'),
+  ];
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+function ensureHotkeyTapStarted(): void {
+  if (process.platform !== 'darwin' || hotkeyTapChild || hotkeyTapUnavailable) return;
+  const bin = resolveHotkeyTapBinary();
+  if (!bin) {
+    hotkeyTapUnavailable = true;
+    return;
+  }
+  const child = spawn(bin, [], { stdio: ['pipe', 'pipe', 'ignore'] });
+  hotkeyTapChild = child;
+  let stdoutBuf = '';
+  child.stdout?.setEncoding('utf8');
+  child.stdout?.on('data', (chunk: string) => {
+    stdoutBuf += chunk;
+    let idx = stdoutBuf.indexOf('\n');
+    while (idx >= 0) {
+      const line = stdoutBuf.slice(0, idx).trim();
+      stdoutBuf = stdoutBuf.slice(idx + 1);
+      idx = stdoutBuf.indexOf('\n');
+      if (!line) continue;
+      try {
+        const msg = JSON.parse(line) as {
+          type?: string;
+          ok?: boolean;
+          phase?: 'down' | 'up';
+          key?: string;
+          code?: string;
+          metaKey?: boolean;
+          ctrlKey?: boolean;
+          altKey?: boolean;
+          shiftKey?: boolean;
+        };
+        if (msg.type === 'status' && msg.ok === false) {
+          hotkeyTapUnavailable = true;
+        } else if (msg.type === 'key' && msg.phase && msg.code) {
+          const focused = BrowserWindow.getFocusedWindow();
+          if (focused && capturedShortcutWebContents.has(focused.webContents.id)) {
+            focused.webContents.send('zterm:remote-window:intercepted-key', {
+              phase: msg.phase,
+              key: msg.key ?? '',
+              code: msg.code,
+              metaKey: Boolean(msg.metaKey),
+              ctrlKey: Boolean(msg.ctrlKey),
+              altKey: Boolean(msg.altKey),
+              shiftKey: Boolean(msg.shiftKey),
+            });
+          }
+        }
+      } catch {
+        // ignore malformed tap line
+      }
+    }
+  });
+  child.on('exit', () => {
+    if (hotkeyTapChild === child) {
+      hotkeyTapChild = null;
+      hotkeyTapEnabled = false;
+    }
+  });
+}
+
+function syncHotkeyTapState(): void {
+  const focused = BrowserWindow.getFocusedWindow();
+  const shouldEnable = Boolean(focused && capturedShortcutWebContents.has(focused.webContents.id));
+  if (shouldEnable) {
+    ensureHotkeyTapStarted();
+  }
+  if (!hotkeyTapChild?.stdin?.writable) return;
+  if (shouldEnable === hotkeyTapEnabled) return;
+  hotkeyTapEnabled = shouldEnable;
+  hotkeyTapChild.stdin.write(shouldEnable ? 'enable\n' : 'disable\n');
+}
+
+const MODIFIER_CODES = new Set([
+  'ShiftLeft', 'ShiftRight',
+  'ControlLeft', 'ControlRight',
+  'AltLeft', 'AltRight',
+  'MetaLeft', 'MetaRight',
+  'CapsLock',
+]);
+const interceptedAutoReleaseTimers = new Map<string, NodeJS.Timeout>();
+
+function clearInterceptedAutoRelease(contentsId?: number) {
+  for (const [key, timer] of interceptedAutoReleaseTimers.entries()) {
+    if (contentsId === undefined || key.startsWith(`${contentsId}:`)) {
+      clearTimeout(timer);
+      interceptedAutoReleaseTimers.delete(key);
+    }
+  }
+}
+
+app.on('browser-window-focus', () => syncHotkeyTapState());
+app.on('browser-window-blur', () => {
+  interceptedDownCodes.clear();
+  clearInterceptedAutoRelease();
+  syncHotkeyTapState();
+});
+
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('destroyed', () => {
+    capturedShortcutWebContents.delete(contents.id);
+    interceptedDownCodes.delete(contents.id);
+    clearInterceptedAutoRelease(contents.id);
+    syncHotkeyTapState();
+  });
+  contents.on('before-input-event', (event, input) => {
+    if (!capturedShortcutWebContents.has(contents.id)) return;
+    if (input.isComposing) return;
+    if (input.type !== 'keyDown' && input.type !== 'keyUp') return;
+
+    // Never intercept standalone modifier keys in before-input-event:
+    // Chromium/macOS NSFlagsChanged keyUp pairing is unreliable when preventDefault()
+    // is called on modifier keyDown, which leaves Ctrl/Shift/Cmd stuck on the host.
+    if (MODIFIER_CODES.has(input.code)) return;
+
+    const keyToken = input.code || input.key;
+    const timerKey = `${contents.id}:${keyToken}`;
+    const hasModifier = Boolean(input.meta || input.control || input.alt);
+    let downSet = interceptedDownCodes.get(contents.id);
+
+    if (input.type === 'keyDown') {
+      if (!hasModifier) return;
+      if (!downSet) {
+        downSet = new Set<string>();
+        interceptedDownCodes.set(contents.id, downSet);
+      }
+      downSet.add(keyToken);
+      const prevTimer = interceptedAutoReleaseTimers.get(timerKey);
+      if (prevTimer) clearTimeout(prevTimer);
+      // On macOS, Cocoa swallows keyUp for non-modifier keys while Cmd (meta) is held
+      // (e.g. Ctrl+Cmd+A, Cmd+C). Auto-pair a synthetic keyUp after 90ms if macOS never delivers it,
+      // otherwise the key stays logically held on the remote host and blocks subsequent hotkeys.
+      if (input.meta) {
+        const payload = {
+          phase: 'up' as const,
+          key: input.key,
+          code: input.code,
+          metaKey: input.meta,
+          ctrlKey: input.control,
+          altKey: input.alt,
+          shiftKey: input.shift,
+        };
+        interceptedAutoReleaseTimers.set(
+          timerKey,
+          setTimeout(() => {
+            interceptedAutoReleaseTimers.delete(timerKey);
+            if (downSet?.delete(keyToken) && !contents.isDestroyed()) {
+              contents.send('zterm:remote-window:intercepted-key', payload);
+            }
+          }, 90),
+        );
+      }
+    } else {
+      const prevTimer = interceptedAutoReleaseTimers.get(timerKey);
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+        interceptedAutoReleaseTimers.delete(timerKey);
+      }
+      const wasIntercepted = Boolean(downSet?.delete(keyToken));
+      if (!hasModifier && !wasIntercepted) return;
+    }
+
+    event.preventDefault();
+    let clipboardText: string | undefined;
+    if (
+      input.type === 'keyDown'
+      && input.meta
+      && !input.control
+      && !input.alt
+      && !input.shift
+      && (input.code === 'KeyV' || input.key.toLowerCase() === 'v')
+    ) {
+      try {
+        const formats = clipboard.availableFormats();
+        if (!formats.some((f) => f.startsWith('image/'))) {
+          const text = clipboard.readText();
+          if (text) clipboardText = text;
+        }
+      } catch {
+        // ignore clipboard read errors
+      }
+    }
+    contents.send('zterm:remote-window:intercepted-key', {
+      phase: input.type === 'keyDown' ? 'down' : 'up',
+      key: input.key,
+      code: input.code,
+      metaKey: input.meta,
+      ctrlKey: input.control,
+      altKey: input.alt,
+      shiftKey: input.shift,
+      ...(clipboardText ? { clipboardText } : {}),
+    });
+  });
+});
 
 app.whenReady().then(async () => {
   if (screenshotHelperOnlyMode) {
@@ -235,6 +457,15 @@ app.whenReady().then(async () => {
       ? { ok: true, windowId: created.windowId }
       : { ok: false, error: 'MacWindowManager is not initialized' };
   });
+  ipcMain.on('zterm:remote-window:capture-shortcuts', (event, active: boolean) => {
+    if (active) {
+      capturedShortcutWebContents.add(event.sender.id);
+    } else {
+      capturedShortcutWebContents.delete(event.sender.id);
+      interceptedDownCodes.delete(event.sender.id);
+    }
+    syncHotkeyTapState();
+  });
 
 
   desktopCommandHandler.register('desktop.listSessions', async () => ({
@@ -280,6 +511,106 @@ app.whenReady().then(async () => {
     return { dataBase64: result.dataBase64, size: result.size };
   });
   ipcMain.handle(DESKTOP_GATEWAY_COMMAND_CHANNEL, (_event, wire) => desktopCommandHandler.execute(wire));
+  ipcMain.handle('zterm:clipboard:read-text', () => clipboard.readText());
+  ipcMain.handle('zterm:clipboard:write-text', (_event, text: string) => {
+    if (typeof text === 'string') clipboard.writeText(text);
+  });
+  ipcMain.handle('zterm:clipboard:read-image-png', () => {
+    const img = clipboard.readImage();
+    if (!img || img.isEmpty()) return null;
+    return img.toPNG().toString('base64');
+  });
+  ipcMain.handle('zterm:clipboard:write-image-png', (_event, base64: string) => {
+    if (typeof base64 === 'string' && base64.length > 0) {
+      const img = nativeImage.createFromBuffer(Buffer.from(base64, 'base64'));
+      if (!img.isEmpty()) clipboard.writeImage(img);
+    }
+  });
+  ipcMain.handle('zterm:media:ask-microphone', async () => {
+    if (process.platform === 'darwin' && typeof systemPreferences.askForMediaAccess === 'function') {
+      return systemPreferences.askForMediaAccess('microphone');
+    }
+    return true;
+  });
+  ipcMain.handle('zterm:app-update:get-info', () => getMacAppVersionInfo());
+  ipcMain.handle('zterm:app-update:check', (_event, payload?: { manifestUrl?: string }) =>
+    checkForMacUpdates(payload),
+  );
+  ipcMain.handle('zterm:app-update:install', (event, payload: { packageUrl: string }) =>
+    installMacUpdate(payload.packageUrl, (progress) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('zterm:app-update:progress', progress);
+      }
+    }),
+  );
+  ipcMain.handle('zterm:panel:capture-screenshot', async (event, payload: { rect: { x: number; y: number; width: number; height: number } }) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) {
+      return { ok: false, error: 'Window unavailable' };
+    }
+    const raw = payload?.rect;
+    if (!raw || !Number.isFinite(raw.width) || !Number.isFinite(raw.height) || raw.width < 1 || raw.height < 1) {
+      return { ok: false, error: 'Invalid capture rectangle' };
+    }
+    const rect = {
+      x: Math.max(0, Math.round(raw.x)),
+      y: Math.max(0, Math.round(raw.y)),
+      width: Math.max(1, Math.round(raw.width)),
+      height: Math.max(1, Math.round(raw.height)),
+    };
+    const image = await win.webContents.capturePage(rect);
+    if (image.isEmpty()) {
+      return { ok: false, error: 'Captured image is empty' };
+    }
+    clipboard.writeImage(image);
+    const size = image.getSize();
+    return {
+      ok: true,
+      pngBase64: image.toPNG().toString('base64'),
+      width: size.width,
+      height: size.height,
+    };
+  });
+  ipcMain.handle('zterm:panel:save-screenshot', async (_event, payload: { pngBase64: string; fileName?: string }) => {
+    const raw = typeof payload?.pngBase64 === 'string' ? payload.pngBase64.trim() : '';
+    if (!raw) {
+      return { ok: false, error: 'Empty screenshot data' };
+    }
+    const ztermDownloadDir = path.join(resolveDefaultMacDownloadDir(), 'ZTerm');
+    mkdirSync(ztermDownloadDir, { recursive: true });
+    const safeName = (payload.fileName && /^[a-zA-Z0-9._-]+$/.test(payload.fileName))
+      ? payload.fileName
+      : `zterm-panel-${Date.now()}.png`;
+    const filePath = path.join(ztermDownloadDir, safeName);
+    writeFileSync(filePath, Buffer.from(raw, 'base64'));
+    return { ok: true, filePath };
+  });
+  ipcMain.handle('zterm:network:list-interfaces', () => {
+    const ifaces = networkInterfaces();
+    const result: Array<{ name: string; address: string; kind: 'wifi' | 'ethernet' | 'tailscale' | 'other' }> = [];
+    for (const [name, entries] of Object.entries(ifaces)) {
+      if (!entries) continue;
+      for (const entry of entries) {
+        if (entry.internal || entry.family !== 'IPv4') continue;
+        const kind = name === 'en0'
+          ? 'wifi'
+          : name.startsWith('en')
+            ? 'ethernet'
+            : name.startsWith('utun') || entry.address.startsWith('100.')
+              ? 'tailscale'
+              : 'other';
+        result.push({ name, address: entry.address, kind });
+      }
+    }
+    return result;
+  });
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    if (permission === 'media' || permission === 'clipboard-read' || permission === 'clipboard-sanitized-write') {
+      callback(true);
+      return;
+    }
+    callback(false);
+  });
   registerMacFileSystemIpcHandlers(ipcMain, {
     service: localFileSystem,
     showOpenDialog: (options) => dialog.showOpenDialog(options),
@@ -306,6 +637,15 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  if (hotkeyTapChild) {
+    try {
+      hotkeyTapChild.stdin?.write('quit\n');
+      hotkeyTapChild.kill();
+    } catch {
+      // ignore
+    }
+    hotkeyTapChild = null;
+  }
   macWindowManager?.prepareForQuit();
   void localTmuxManager.dispose();
   if (screenshotHelperOnlyMode) {

@@ -46,6 +46,7 @@ import {
   buildTerminalMuxChannelOpen,
   buildTerminalMuxHello,
   isTerminalMuxServerFrame,
+  type TerminalMuxCapabilities,
   type TerminalMuxTargetServerMessage,
   type TerminalMuxServerFrame,
 } from '@zterm/shared/protocol';
@@ -120,10 +121,12 @@ function resolveIncomingMessageTypeFast(data: string): string | null {
 }
 
 export class SessionMuxOpenIntentError extends Error {
-  constructor(public readonly reason: 'blank-identity' | 'missing-backend') {
+  constructor(public readonly reason: 'blank-identity' | 'missing-backend' | 'missing-identity') {
     super(reason === 'blank-identity'
       ? 'terminal mux exact session identity is required'
-      : 'terminal mux exact session backend is required');
+      : reason === 'missing-identity'
+        ? 'terminal mux Rex exact session identity is required'
+        : 'terminal mux exact session backend is required');
   }
 }
 
@@ -142,6 +145,9 @@ export function buildSessionMuxChannelOpenFrame(options: {
 }) {
   const geometry = options.geometry || null;
   const expectedSessionIdentity = options.host?.expectedSessionIdentity;
+  if (options.host?.terminalBackend === 'rex' && (typeof expectedSessionIdentity !== 'string' || !expectedSessionIdentity.trim())) {
+    throw new SessionMuxOpenIntentError('missing-identity');
+  }
   if (typeof expectedSessionIdentity !== 'undefined') {
     if (!expectedSessionIdentity.trim()) {
       throw new SessionMuxOpenIntentError('blank-identity');
@@ -546,6 +552,7 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
   writeSessionTerminalChannelState: (sessionId: string, state: SessionTerminalChannelState) => unknown;
   readPrioritySessionId: () => string | null;
   setTargetMuxReady: (targetKey: string, ready: boolean) => unknown;
+  onMuxReadyCapabilities?: (capabilities: TerminalMuxCapabilities) => void;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
   handleTargetMuxServerFrame: (
     frame: TerminalMuxServerFrame,
@@ -627,6 +634,7 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
         options.recordTargetPong?.(options.targetHeartbeatKey);
       }
       if (parsed.type === 'mux-ready') {
+        options.onMuxReadyCapabilities?.(parsed.payload.capabilities);
         const prioritySessionId = options.readPrioritySessionId();
         if (!prioritySessionId?.trim()) {
           finalizeTargetFailure('missing active session for terminal mux channel priority', true);

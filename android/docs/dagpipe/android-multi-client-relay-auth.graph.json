@@ -1,0 +1,100 @@
+{
+  "id": "android.multi_client_relay_auth",
+  "version": "0.1",
+  "inputs": [
+    {
+      "id": "arc.request",
+      "schema": "Object"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "dagpipe.extract.arc.client_identity",
+      "operator": "dagpipe.request.extract",
+      "operator_version": "0.1",
+      "inputs": ["arc.request"],
+      "output": { "id": "arc.client_identity", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "Each client device (phone, tablet) carries its own unique relay deviceId so daemon peers and mux transports coexist without replacing each other."
+    },
+    {
+      "id": "dagpipe.extract.arc.route_credentials",
+      "operator": "dagpipe.request.extract",
+      "operator_version": "0.1",
+      "inputs": ["arc.request"],
+      "output": { "id": "arc.route_credentials", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "Extracts direct daemon authToken (may be empty on newly logged-in Relay devices) and Relay signaling credentials (signalUrl, signalToken, rtcHostId)."
+    },
+    {
+      "id": "attempt_direct_ws_candidate",
+      "operator": "client.connection.attempt_direct_ws",
+      "operator_version": "0.1",
+      "inputs": ["arc.client_identity", "arc.route_credentials"],
+      "output": { "id": "arc.direct_ws_outcome", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    },
+    {
+      "id": "classify_ws_auth_or_fallback",
+      "operator": "client.connection.classify_ws_auth_or_fallback",
+      "operator_version": "0.1",
+      "inputs": ["arc.direct_ws_outcome", "arc.route_credentials"],
+      "output": { "id": "arc.fallback_decision", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "HTTP 401/403 or auth close when target.authToken is empty and hasRelayFallbackCandidate() is true must emit candidateFailure('websocket-auth-required') instead of terminal authFailure(), allowing automatic fallback to rtc-direct/rtc-relay."
+    },
+    {
+      "id": "establish_rtc_relay_transport",
+      "operator": "client.connection.establish_rtc_relay",
+      "operator_version": "0.1",
+      "inputs": ["arc.fallback_decision", "arc.client_identity", "arc.route_credentials"],
+      "output": { "id": "arc.rtc_transport", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "Authenticates via Relay signalToken + hostId + deviceId; daemon assigns an isolated peerId in RtcBridgeServer so multiple client devices coexist concurrently."
+    },
+    {
+      "id": "negotiate_per_peer_mux",
+      "operator": "client.connection.negotiate_per_peer_mux",
+      "operator_version": "0.1",
+      "inputs": ["arc.rtc_transport", "arc.client_identity"],
+      "output": { "id": "arc.mux_session", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole",
+      "notes": "Opens mux transport for this device without evicting existing clients' tmux subscribers or remote-window streams."
+    },
+    {
+      "id": "dagpipe.collect.arc.mux_session",
+      "operator": "dagpipe.result.collect",
+      "operator_version": "0.1",
+      "inputs": ["arc.mux_session"],
+      "output": { "id": "arc.result", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    }
+  ],
+  "edges": [
+    { "from": "dagpipe.extract.arc.client_identity", "to": "attempt_direct_ws_candidate", "arc_id": "arc.client_identity" },
+    { "from": "dagpipe.extract.arc.route_credentials", "to": "attempt_direct_ws_candidate", "arc_id": "arc.route_credentials" },
+    { "from": "attempt_direct_ws_candidate", "to": "classify_ws_auth_or_fallback", "arc_id": "arc.direct_ws_outcome" },
+    { "from": "dagpipe.extract.arc.route_credentials", "to": "classify_ws_auth_or_fallback", "arc_id": "arc.route_credentials" },
+    { "from": "classify_ws_auth_or_fallback", "to": "establish_rtc_relay_transport", "arc_id": "arc.fallback_decision" },
+    { "from": "dagpipe.extract.arc.client_identity", "to": "establish_rtc_relay_transport", "arc_id": "arc.client_identity" },
+    { "from": "dagpipe.extract.arc.route_credentials", "to": "establish_rtc_relay_transport", "arc_id": "arc.route_credentials" },
+    { "from": "establish_rtc_relay_transport", "to": "negotiate_per_peer_mux", "arc_id": "arc.rtc_transport" },
+    { "from": "dagpipe.extract.arc.client_identity", "to": "negotiate_per_peer_mux", "arc_id": "arc.client_identity" },
+    { "from": "negotiate_per_peer_mux", "to": "dagpipe.collect.arc.mux_session", "arc_id": "arc.mux_session" }
+  ],
+  "outputs": ["arc.result"]
+}

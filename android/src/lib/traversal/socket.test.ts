@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TraversalSocket } from './socket';
-import { clearTraversalPlanCache } from './config';
+import { buildTraversalPlan, clearTraversalPlanCache } from './config';
 import type { TraversalPath } from '../bridge-settings';
 import { defaultTraversalRouteHealthCache, TraversalRouteHealthCache } from './route-health-cache';
 
@@ -925,58 +925,60 @@ describe('TraversalSocket reconnect', () => {
   });
 
   it('does not start TURN relay while a selectable Tailscale websocket is still racing', async () => {
-    const socket = new TraversalSocket(
-      {
-        bridgeHost: '100.66.1.82',
-        bridgePort: 3333,
-        authToken: 'token',
-        daemonHostId: 'daemon-host-a',
-        relayHostId: 'daemon-host-a',
-        transportMode: 'auto',
-        relayEndpointCandidates: [
-          {
-            id: 'direct:tailscale:daemon-host-a',
-            kind: 'tailscale',
-            host: '100.66.1.82',
-            port: 3333,
-            authToken: 'token',
-            authRequired: true,
-            lastSeenAt: '2026-07-16T00:00:00.000Z',
-          },
-          {
-            id: 'relay-rtc:daemon-host-a',
-            kind: 'relay-rtc',
-            relayHostId: 'daemon-host-a',
-            authRequired: true,
-            lastSeenAt: '2026-07-16T00:00:00.000Z',
-          },
-        ],
-      },
-      {
-        signalUrl: '',
-        turnServerUrl: '',
-        turnUsername: '',
-        turnCredential: '',
-        transportMode: 'auto',
-        traversalRelay: {
-          relayBaseUrl: 'https://relay.example.test/relay/',
-          accessToken: 'relay-access',
-          userId: 'user-1',
-          username: 'jason',
-          deviceId: 'android-1',
-          deviceName: 'Android',
-          platform: 'android',
-          wsDevicesUrl: 'wss://relay.example.test/relay/ws/devices',
-          wsHostUrl: 'wss://relay.example.test/relay/ws/host',
-          wsClientUrl: 'wss://relay.example.test/relay/ws/client',
-          turnUrl: 'turn:relay.example.test:3478?transport=udp',
-          turnUsername: 'turn-user',
-          turnCredential: 'turn-secret',
-          updatedAt: 1,
+    const target = {
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      authToken: 'token',
+      daemonHostId: 'daemon-host-a',
+      relayHostId: 'daemon-host-a',
+      transportMode: 'auto' as const,
+      relayEndpointCandidates: [
+        {
+          id: 'direct:tailscale:daemon-host-a',
+          kind: 'tailscale' as const,
+          host: '100.66.1.82',
+          port: 3333,
+          authToken: 'token',
+          authRequired: true,
+          lastSeenAt: '2026-07-16T00:00:00.000Z',
         },
+        {
+          id: 'relay-rtc:daemon-host-a',
+          kind: 'relay-rtc' as const,
+          relayHostId: 'daemon-host-a',
+          authRequired: true,
+          lastSeenAt: '2026-07-16T00:00:00.000Z',
+        },
+      ],
+    };
+    const settings = {
+      signalUrl: '',
+      turnServerUrl: '',
+      turnUsername: '',
+      turnCredential: '',
+      transportMode: 'auto' as const,
+      traversalRelay: {
+        relayBaseUrl: 'https://relay.example.test/relay/',
+        accessToken: 'relay-access',
+        userId: 'user-1',
+        username: 'jason',
+        deviceId: 'android-1',
+        deviceName: 'Android',
+        platform: 'android' as const,
+        wsDevicesUrl: 'wss://relay.example.test/relay/ws/devices',
+        wsHostUrl: 'wss://relay.example.test/relay/ws/host',
+        wsClientUrl: 'wss://relay.example.test/relay/ws/client',
+        turnUrl: 'turn:relay.example.test:3478?transport=udp',
+        turnUsername: 'turn-user',
+        turnCredential: 'turn-secret',
+        updatedAt: 1,
       },
-      { routeHealthCache: new TraversalRouteHealthCache() },
-    );
+    };
+    const routeHealthCache = new TraversalRouteHealthCache();
+    const plan = buildTraversalPlan(target, settings);
+    const rtcDirect = plan.candidates.find((c) => c.path === 'rtc-direct')!;
+    routeHealthCache.recordFailure({ accountId: 'user-1', daemonHostId: 'daemon-host-a' }, rtcDirect, 'timeout');
+    const socket = new TraversalSocket(target, settings, { routeHealthCache });
     const onopen = vi.fn();
     socket.onopen = onopen;
     await flushMicrotasks();
@@ -992,51 +994,53 @@ describe('TraversalSocket reconnect', () => {
   });
 
   it('does not admit TURN relay into the selected Tailscale websocket batch', async () => {
-    const socket = new TraversalSocket(
-      {
-        bridgeHost: '100.66.1.82',
-        bridgePort: 3333,
-        authToken: 'token',
-        daemonHostId: 'daemon-host-a',
-        relayHostId: 'daemon-host-a',
-        transportMode: 'auto',
-        relayEndpointCandidates: [
-          {
-            id: 'direct:tailscale:daemon-host-a',
-            kind: 'tailscale',
-            host: '100.66.1.82',
-            port: 3333,
-            authToken: 'token',
-            authRequired: true,
-            lastSeenAt: '2026-07-16T00:00:00.000Z',
-          },
-        ],
-      },
-      {
-        signalUrl: '',
-        turnServerUrl: '',
-        turnUsername: '',
-        turnCredential: '',
-        transportMode: 'auto',
-        traversalRelay: {
-          relayBaseUrl: 'https://relay.example.test/relay/',
-          accessToken: 'relay-access',
-          userId: 'user-1',
-          username: 'jason',
-          deviceId: 'android-1',
-          deviceName: 'Android',
-          platform: 'android',
-          wsDevicesUrl: 'wss://relay.example.test/relay/ws/devices',
-          wsHostUrl: 'wss://relay.example.test/relay/ws/host',
-          wsClientUrl: 'wss://relay.example.test/relay/ws/client',
-          turnUrl: 'turn:relay.example.test:3478?transport=udp',
-          turnUsername: 'turn-user',
-          turnCredential: 'turn-secret',
-          updatedAt: 1,
+    const target = {
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      authToken: 'token',
+      daemonHostId: 'daemon-host-a',
+      relayHostId: 'daemon-host-a',
+      transportMode: 'auto' as const,
+      relayEndpointCandidates: [
+        {
+          id: 'direct:tailscale:daemon-host-a',
+          kind: 'tailscale' as const,
+          host: '100.66.1.82',
+          port: 3333,
+          authToken: 'token',
+          authRequired: true,
+          lastSeenAt: '2026-07-16T00:00:00.000Z',
         },
+      ],
+    };
+    const settings = {
+      signalUrl: '',
+      turnServerUrl: '',
+      turnUsername: '',
+      turnCredential: '',
+      transportMode: 'auto' as const,
+      traversalRelay: {
+        relayBaseUrl: 'https://relay.example.test/relay/',
+        accessToken: 'relay-access',
+        userId: 'user-1',
+        username: 'jason',
+        deviceId: 'android-1',
+        deviceName: 'Android',
+        platform: 'android' as const,
+        wsDevicesUrl: 'wss://relay.example.test/relay/ws/devices',
+        wsHostUrl: 'wss://relay.example.test/relay/ws/host',
+        wsClientUrl: 'wss://relay.example.test/relay/ws/client',
+        turnUrl: 'turn:relay.example.test:3478?transport=udp',
+        turnUsername: 'turn-user',
+        turnCredential: 'turn-secret',
+        updatedAt: 1,
       },
-      { routeHealthCache: new TraversalRouteHealthCache() },
-    );
+    };
+    const routeHealthCache = new TraversalRouteHealthCache();
+    const plan = buildTraversalPlan(target, settings);
+    const rtcDirect = plan.candidates.find((c) => c.path === 'rtc-direct')!;
+    routeHealthCache.recordFailure({ accountId: 'user-1', daemonHostId: 'daemon-host-a' }, rtcDirect, 'timeout');
+    const socket = new TraversalSocket(target, settings, { routeHealthCache });
     const onopen = vi.fn();
     socket.onopen = onopen;
     await flushMicrotasks();

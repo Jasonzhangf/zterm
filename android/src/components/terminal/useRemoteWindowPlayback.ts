@@ -568,9 +568,12 @@ export function useRemoteWindowPlayback({
         streamId,
       };
       setLiveDiagnostics(next);
+      if (track?.readyState === 'ended') {
+        onProjectionError?.('remote window video track ended');
+      }
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [receiverMediaStream, streamId, streamStatus, videoElementRef]);
+  }, [onProjectionError, receiverMediaStream, streamId, streamStatus, videoElementRef]);
 
   const subscribeDecodedFrame = useCallback((callback: (frame: RemoteWindowDecodedFrame) => void) => {
     decodedFrameSubscribersRef.current.add(callback);

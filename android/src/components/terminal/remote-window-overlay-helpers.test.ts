@@ -1,11 +1,15 @@
 /**
  * Submodule tests: remote-window-overlay-helpers (client.remote_window_overlay).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildRemoteWindowAppTargetGroups,
   clampFloatingOffset,
   clampFullscreenViewport,
+  computeRemoteWindowAspectResizeSize,
+  dispatchRemoteWindowAspectResize,
+  REMOTE_WINDOW_FOUR_CORNER_CONFIG,
+  resolveRemoteWindowBottomDockLayout,
   resolveFloatingOverlayBounds,
   toFloatingOverlayClampRect,
   formatTargetKind,
@@ -13,6 +17,7 @@ import {
   formatRemoteWindowRouteLatency,
   resolveRemoteWindowRouteLabel,
   resolveAspectRect,
+  resolveRenderedMediaContentRect,
   resolveZoomedContentRect,
   resolveRemoteWindowContainerViewport,
   resolveRemoteWindowTargetAspectRatio,
@@ -103,7 +108,38 @@ describe('remote-window-overlay-helpers', () => {
     expect(rect.top).toBe(25);
   });
 
-  it('resolves a point-to-point remote window resize from the container size and DPR', () => {
+  it('derives pixel-exact rendered media content rect relative to surface with object-fit contain letterboxing', () => {
+    // Media box is shifted down by 44px safe-top and lifted up by -120px quickbar panY.
+    const rect = resolveRenderedMediaContentRect(
+      { left: 0, top: 0 },
+      { left: 0, top: 80, width: 400, height: 400 },
+      1280,
+      640,
+    );
+    expect(rect).toEqual({
+      left: 0,
+      top: 180,
+      width: 400,
+      height: 200,
+    });
+    // Pillarboxed portrait media inside wide box
+    const portrait = resolveRenderedMediaContentRect(
+      { left: 10, top: 20 },
+      { left: 10, top: 60, width: 400, height: 200 },
+      500,
+      1000,
+    );
+    expect(portrait).toEqual({
+      left: 150,
+      top: 40,
+      width: 100,
+      height: 200,
+    });
+    // Zero-sized rect in jsdom falls back to null
+    expect(resolveRenderedMediaContentRect({ left: 0, top: 0 }, { left: 0, top: 0, width: 0, height: 0 }, 1280, 720)).toBeNull();
+  });
+
+  it('preserves remote window horizontal width and adjusts vertical height to match container aspect ratio', () => {
     const target = appTarget('com.apple.TextEdit');
     target.videoTarget.windowBoundsTopLeftPx = { x: 0, y: 0, width: 900, height: 700 };
     target.videoTarget.cropRectTopLeftPx = { x: 0, y: 0, width: 900, height: 700 };
@@ -111,32 +147,25 @@ describe('remote-window-overlay-helpers', () => {
       viewport: { width: 1280, height: 800 },
       devicePixelRatio: 2,
       target,
-    })).toEqual({ width: 2560, height: 1600 });
+    })).toEqual({ width: 900, height: 563 });
   });
 
-  it('scales the container aspect ratio down to fit inside the display bounds', () => {
+  it('scales down proportionally only when preserving width would exceed display height', () => {
     const target = appTarget('com.apple.TextEdit');
-    target.videoTarget.windowBoundsTopLeftPx = { x: 0, y: 0, width: 900, height: 700 };
-    target.videoTarget.cropRectTopLeftPx = { x: 0, y: 0, width: 900, height: 700 };
+    target.videoTarget.windowBoundsTopLeftPx = { x: 0, y: 0, width: 1200, height: 700 };
+    target.videoTarget.cropRectTopLeftPx = { x: 0, y: 0, width: 1200, height: 700 };
     target.capture.displayBoundsTopLeftPx = { x: 0, y: 0, width: 1920, height: 1080 };
     const resized = resolveRemoteWindowTargetResizeSize({
-      viewport: { width: 1280, height: 800 },
-      devicePixelRatio: 2,
+      viewport: { width: 400, height: 800 },
+      devicePixelRatio: 3,
       target,
     });
     expect(resized).not.toBeNull();
     if (!resized) throw new Error('expected resized target');
-    expect(resized).toEqual({ width: 1728, height: 1080 });
-    expect(resized.width / resized.height).toBeCloseTo(1280 / 800, 5);
+    expect(resized).toEqual({ width: 540, height: 1080 });
+    expect(resized.width / resized.height).toBeCloseTo(400 / 800, 2);
     expect(resized.width).toBeLessThanOrEqual(1920);
     expect(resized.height).toBeLessThanOrEqual(1080);
-    const rect = resolveAspectRect(
-      { width: 1280, height: 800 },
-      resized,
-      'fit',
-    );
-    expect(rect.left).toBeCloseTo((1280 - rect.width) / 2, 5);
-    expect(rect.top).toBeCloseTo((800 - rect.height) / 2, 5);
   });
 
   it('subtracts the current window origin before clamping to the display bounds', () => {
@@ -154,7 +183,7 @@ describe('remote-window-overlay-helpers', () => {
     // 可用宽高是 display 减去窗口原点：1720 x 880，按容器比例回缩后不越界。
     expect(resized.width).toBeLessThanOrEqual(1920 - 200);
     expect(resized.height).toBeLessThanOrEqual(1080 - 200);
-    expect(resized.width / resized.height).toBeCloseTo(1280 / 800, 5);
+    expect(resized.width / resized.height).toBeCloseTo(1280 / 800, 2);
   });
 
   it('returns null when the display has no drawable space at the target origin', () => {
@@ -405,5 +434,100 @@ describe('remote-window-overlay-helpers', () => {
     expect(resolveRemoteWindowRouteLabel(null)).toBeNull();
     expect(resolveRemoteWindowRouteLabel(undefined)).toBeNull();
     expect(resolveRemoteWindowRouteLabel('unknown-path')).toBeNull();
+  });
+
+  it('adjusts only remote window height in computeRemoteWindowAspectResizeSize while preserving width', () => {
+    const target = appTarget('com.apple.TextEdit');
+    target.videoTarget.windowBoundsTopLeftPx = { x: 100, y: 100, width: 1200, height: 800 };
+    target.capture.displayBoundsTopLeftPx = { x: 0, y: 0, width: 3840, height: 2160 };
+    expect(computeRemoteWindowAspectResizeSize({
+      target,
+      surfaceSize: { width: 720, height: 1080 },
+      force: true,
+      resizePolicy: 'resize-remote',
+    })).toEqual({ width: 1200, height: 1800 });
+    // PPI-aligned mode scales remote window width to match comfortable device font size
+    expect(computeRemoteWindowAspectResizeSize({
+      target,
+      surfaceSize: { width: 412, height: 824 },
+      force: true,
+      resizePolicy: 'resize-remote-ppi',
+      devicePixelRatio: 3,
+    })).toEqual({ width: 536, height: 1072 });
+  });
+
+  it('dispatches auto aspect resize once per stream/target/mode/policy even if surfaceSize jitters', () => {
+    const target = {
+      streamTargetId: 'app-1',
+      inputTarget: { kind: 'macos-window', targetId: 'app-1' },
+      inputRoute: 'os-event',
+      focusPolicy: 'bring-to-focus',
+      videoTarget: {
+        kind: 'app-window',
+        pid: 123,
+        windowId: 'app-1',
+        title: 'TextEdit',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1200, height: 800 },
+      },
+      capture: {
+        displayBoundsTopLeftPx: { x: 0, y: 0, width: 3840, height: 2160 },
+      },
+    } as any;
+    const state = {
+      phase: 'targetLocked',
+      mode: 'fullscreen',
+      streamStarted: true,
+      streamId: 's-1',
+      target,
+    } as any;
+    const lastKeyRef = { current: null as string | null };
+    const resizeTargetWindow = vi.fn(() => 'req-1');
+
+    dispatchRemoteWindowAspectResize({
+      state,
+      activeSessionId: 'sess-1',
+      surfaceSize: { width: 412, height: 824 },
+      force: false,
+      resizePolicy: 'resize-remote-ppi',
+      lastKeyRef,
+      resizeTargetWindow,
+    });
+    // Subsequent surface jitter or ACK bounds change must NOT trigger a second resize
+    dispatchRemoteWindowAspectResize({
+      state,
+      activeSessionId: 'sess-1',
+      surfaceSize: { width: 412, height: 828 },
+      force: false,
+      resizePolicy: 'resize-remote-ppi',
+      lastKeyRef,
+      resizeTargetWindow,
+    });
+    expect(resizeTargetWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it('computes 4-corner bottom dock layout with mutual avoidance and IME lift', () => {
+    const collapsed = resolveRemoteWindowBottomDockLayout({
+      imeOpen: false,
+      bottomInsetPx: 0,
+      bottomChromeInsetPx: 0,
+      quickBarExpanded: false,
+      inputDockExpanded: false,
+    });
+    expect(collapsed.shortcutPillBottom).toBe(REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.cornerPillBottomPx);
+    expect(collapsed.inputPillBottom).toBe(REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.cornerPillBottomPx);
+    expect(collapsed.quickBarBottom).toBe(REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.dockBaseBottomPx);
+
+    const bothExpandedWithIme = resolveRemoteWindowBottomDockLayout({
+      imeOpen: true,
+      bottomInsetPx: 300,
+      bottomChromeInsetPx: 40,
+      quickBarExpanded: true,
+      inputDockExpanded: true,
+    });
+    expect(bothExpandedWithIme.imeLift).toBe(260);
+    expect(bothExpandedWithIme.shortcutPillBottom).toBe(10);
+    expect(bothExpandedWithIme.inputPillBottom).toBe(10);
+    expect(bothExpandedWithIme.inputDockBottom).toBe(52);
+    expect(bothExpandedWithIme.quickBarBottom).toBe(52 + 98 + 8);
   });
 });

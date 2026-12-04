@@ -97,7 +97,8 @@ export function resolveTerminalHeaderTopInsetPx(isAndroid: boolean) {
   }
 
   if (typeof document === "undefined") {
-    return 16;
+    const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
+    return Math.max(16, Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0);
   }
 
   const probe = document.createElement("div");
@@ -109,7 +110,17 @@ export function resolveTerminalHeaderTopInsetPx(isAndroid: boolean) {
   const computed = window.getComputedStyle(probe).paddingTop;
   probe.remove();
   const safeAreaTop = Number.parseFloat(computed);
-  return Math.max(16, Number.isFinite(safeAreaTop) ? Math.round(safeAreaTop) : 0);
+  const winSafeTop = Number((window as { __ztermNativeSafeTopPx?: number }).__ztermNativeSafeTopPx);
+  const cssSafeTopRaw = document.documentElement
+    ? window.getComputedStyle(document.documentElement).getPropertyValue("--zterm-native-safe-top")
+    : "";
+  const cssSafeTop = Number.parseFloat(cssSafeTopRaw || "");
+  return Math.max(
+    16,
+    Number.isFinite(safeAreaTop) ? Math.round(safeAreaTop) : 0,
+    Number.isFinite(winSafeTop) ? Math.round(winSafeTop) : 0,
+    Number.isFinite(cssSafeTop) ? Math.round(cssSafeTop) : 0,
+  );
 }
 
 export function resolveWindowWidth() {

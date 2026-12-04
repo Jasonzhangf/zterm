@@ -22,11 +22,24 @@ import type {
   TerminalTransportConnection,
 } from './terminal-runtime-types';
 import type { TerminalFileTransferMessageRuntime } from './terminal-file-transfer-message-runtime';
-import type { RemoteWindowStreamDaemonRuntime } from './remote-window-stream-daemon';
-import { makeRemoteWindowVideoProfileFixture } from './remote-window-video-profile-test-fixture';
+import type { RemoteWindowCatalogRuntime } from './remote-window-catalog-runtime';
 
-const smoothVideoProfile = makeRemoteWindowVideoProfileFixture('smooth');
-const qualityVideoProfile = makeRemoteWindowVideoProfileFixture('quality');
+const smoothVideoProfile = {
+  preset: 'smooth',
+  resolutionScale: 1,
+  fpsCap: 30,
+  bitrateTier: 'medium',
+  maxBitrateBps: 4_000_000,
+  codec: 'auto',
+} as any;
+const qualityVideoProfile = {
+  preset: 'sharp',
+  resolutionScale: 1,
+  fpsCap: 30,
+  bitrateTier: 'high',
+  maxBitrateBps: 8_000_000,
+  codec: 'auto',
+} as any;
 
 function createTransport(): TerminalSessionTransport {
   return {
@@ -220,11 +233,11 @@ function createRuntime(options?: {
     session: ResolvedTerminalSession,
   ) => Promise<TerminalSourceMirrorSnapshot>;
 }) {
-  type RemoteWindowListTargetsResult = Awaited<ReturnType<RemoteWindowStreamDaemonRuntime['listTargets']>>;
-      type RemoteWindowStartStreamResult = Awaited<ReturnType<RemoteWindowStreamDaemonRuntime['startStream']>>;
-      type RemoteWindowStopStreamResult = Awaited<ReturnType<RemoteWindowStreamDaemonRuntime['stopStream']>>;
-      type RemoteWindowQualityResult = Awaited<ReturnType<RemoteWindowStreamDaemonRuntime['updateStreamQuality']>>;
-      type RemoteWindowInputResult = Awaited<ReturnType<RemoteWindowStreamDaemonRuntime['injectInput']>>;
+  type RemoteWindowListTargetsResult = Awaited<ReturnType<RemoteWindowCatalogRuntime['listTargets']>>;
+      type RemoteWindowStartStreamResult = any;
+      type RemoteWindowStopStreamResult = any;
+      type RemoteWindowQualityResult = any;
+      type RemoteWindowInputResult = any;
   const sessions = new Map<string, TerminalSession>();
   const mirrors = new Map<string, SessionMirror>();
   const sendTransportMessage = vi.fn((transport: TerminalSessionTransport | null | undefined, message: TerminalTransportServerFrame) => {
@@ -399,7 +412,7 @@ function createRuntime(options?: {
     closeSession,
     fileTransferMessageRuntime,
     attachmentMessageRuntime,
-    remoteWindowStreamRuntime,
+    remoteWindowCatalogRuntime: remoteWindowStreamRuntime as unknown as RemoteWindowCatalogRuntime,
     channelMuxRuntime,
     controlRuntimeDeps: {
       sessions,
@@ -2283,66 +2296,9 @@ describe('terminal message runtime explicit error truth', () => {
     });
   });
 
-  it('routes stream ICE candidates and stop requests to the daemon stream owner', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
+  it('surfaces remote_window_engine_unavailable explicitly for Rust-owned stream, input, quality, answer, and close messages when zterm-media-rs is unavailable', async () => {
+    const { runtime, sendTransportMessage } = createRuntime();
     const connection = createConnection(null);
-    const stopPayload = {
-      requestId: 'rw-stop-1',
-      streamId: 'stream-1',
-      phase: 'stopped' as const,
-      framesSent: 3,
-      message: 'remote window stream stopped',
-    };
-    remoteWindowStreamRuntime.stopStream.mockResolvedValueOnce(stopPayload);
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-stream-ice-candidate',
-      payload: {
-        requestId: 'rw-candidate-1',
-        streamId: 'stream-1',
-        candidate: { candidate: 'candidate:android', sdpMid: '0', sdpMLineIndex: 0 },
-      },
-    })));
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-stream-stop-request',
-      payload: {
-        requestId: 'rw-stop-1',
-        streamId: 'stream-1',
-      },
-    })));
-    await flushAsyncHandlers();
-
-    expect(remoteWindowStreamRuntime.addIceCandidate).toHaveBeenCalledWith({
-      requestId: 'rw-candidate-1',
-      streamId: 'stream-1',
-      candidate: { candidate: 'candidate:android', sdpMid: '0', sdpMLineIndex: 0 },
-    });
-    expect(remoteWindowStreamRuntime.stopStream).toHaveBeenCalledWith({
-      requestId: 'rw-stop-1',
-      streamId: 'stream-1',
-    });
-    expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-stream-status',
-      payload: stopPayload,
-    });
-  });
-
-  it('routes remote window stream quality requests to the daemon stream owner', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    const qualityPayload = {
-      requestId: 'rw-quality-1',
-      streamId: 'stream-1',
-      streamGroupId: 'stream-1',
-      mediaPlan: 'single-focus' as const,
-      mediaPlanVersion: 1 as const,
-      revision: 1,
-      targetId: 'target-1',
-      status: 'applied' as const,
-      requestedVideoProfile: qualityVideoProfile,
-      appliedVideoProfile: qualityVideoProfile,
-    };
-    remoteWindowStreamRuntime.updateStreamQuality.mockResolvedValueOnce(qualityPayload);
 
     await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
       type: 'remote-window-stream-quality-request',
@@ -2350,181 +2306,62 @@ describe('terminal message runtime explicit error truth', () => {
         requestId: 'rw-quality-1',
         streamId: 'stream-1',
         streamGroupId: 'stream-1',
-        mediaPlan: 'single-focus' as const,
-        mediaPlanVersion: 1 as const,
+        mediaPlan: 'single-focus',
+        mediaPlanVersion: 2,
         revision: 1,
         targetId: 'target-1',
         videoProfile: qualityVideoProfile,
       },
     })));
-    await flushAsyncHandlers();
-
-    expect(remoteWindowStreamRuntime.updateStreamQuality).toHaveBeenCalledWith({
-      requestId: 'rw-quality-1',
-      streamId: 'stream-1',
-      streamGroupId: 'stream-1',
-      mediaPlan: 'single-focus' as const,
-      mediaPlanVersion: 1 as const,
-      revision: 1,
-      targetId: 'target-1',
-      videoProfile: qualityVideoProfile,
-    });
-    expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-stream-quality-result',
-      payload: qualityPayload,
-    });
-  });
-
-  it('surfaces remote window stream quality errors explicitly', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    const errorPayload = {
-      requestId: 'rw-quality-fail',
-      streamId: 'stream-1',
-      code: 'remote_window_stream_quality_failed',
-      message: 'remote window video preference is invalid: invalid',
-    };
-    remoteWindowStreamRuntime.updateStreamQuality.mockResolvedValueOnce(errorPayload);
-
     await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-stream-quality-request',
+      type: 'remote-window-stream-answer-v2',
       payload: {
-        requestId: 'rw-quality-fail',
+        requestId: 'rw-answer-1',
         streamId: 'stream-1',
-        streamGroupId: 'stream-1',
-        mediaPlan: 'single-focus' as const,
-        mediaPlanVersion: 1 as const,
-        revision: 1,
-        targetId: 'target-1',
-        videoProfile: { ...qualityVideoProfile, preference: 'invalid' },
+        mediaPlanVersion: 2,
+        answer: { type: 'answer', sdp: 'sdp' },
+      },
+    })));
+    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
+      type: 'remote-window-close-request',
+      payload: {
+        requestId: 'rw-close-1',
+        sessionId: 'session-1',
+        streamId: 'stream-1',
+        targetId: 'app-window:42:window-1',
       },
     })));
     await flushAsyncHandlers();
 
     expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
       type: 'remote-window-error',
-      payload: errorPayload,
+      payload: expect.objectContaining({
+        requestId: 'rw-quality-1',
+        streamId: 'stream-1',
+        code: 'remote_window_engine_unavailable',
+      }),
     });
-  });
-
-  it('routes remote window input to the daemon stream owner and returns explicit acceptance', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    const inputResult = {
-      control: {
-        version: 1 as const,
-        sequence: 'rw-input-1',
-        accepted: true,
-        retryable: false,
-        duplicate: false,
-        receivedAtMs: 1,
-      },
-      payload: { streamId: 'stream-1', targetId: 'target-1' },
-    };
-    remoteWindowStreamRuntime.injectInput.mockResolvedValueOnce(inputResult);
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-input',
-      control: {
-        version: 1,
-        sequence: 'rw-input-1',
-        lane: 'reliable',
-        attempt: 1,
-        sentAtMs: 1,
-      },
-      payload: {
-        streamId: 'stream-1',
-        targetId: 'target-1',
-        event: {
-          kind: 'pointer',
-          phase: 'down',
-          pointerId: 1,
-          button: 'left',
-          buttons: 1,
-          x: 100,
-          y: 120,
-          normalizedX: 0.5,
-          normalizedY: 0.6,
-        },
-      },
-    })));
-    await flushAsyncHandlers();
-
-    expect(remoteWindowStreamRuntime.injectInput).toHaveBeenCalledWith(
-      {
-        streamId: 'stream-1',
-        targetId: 'target-1',
-        event: expect.objectContaining({ kind: 'pointer', phase: 'down' }),
-      },
-      expect.objectContaining({ sequence: 'rw-input-1', lane: 'reliable' }),
-    );
     expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-input-ack',
-      control: inputResult.control,
-      payload: inputResult.payload,
+      type: 'remote-window-error',
+      payload: expect.objectContaining({
+        requestId: 'rw-answer-1',
+        streamId: 'stream-1',
+        code: 'remote_window_engine_unavailable',
+      }),
     });
-  });
-
-  it('surfaces remote window input policy errors explicitly', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    const inputResult = {
-      control: {
-        version: 1 as const,
-        sequence: 'rw-input-fail',
-        accepted: false,
-        retryable: false,
-        duplicate: false,
-        receivedAtMs: 2,
-        error: {
-          code: 'remote_window_input_failed',
-          message: 'remote window OS input requires bring-to-focus policy',
-        },
-      },
-      payload: { streamId: 'stream-1', targetId: 'target-1' },
-    };
-    remoteWindowStreamRuntime.injectInput.mockResolvedValueOnce(inputResult);
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-input',
-      control: {
-        version: 1,
-        sequence: 'rw-input-fail',
-        lane: 'reliable',
-        attempt: 1,
-        sentAtMs: 2,
-      },
-      payload: {
-        streamId: 'stream-1',
-        targetId: 'target-1',
-        event: {
-          kind: 'key',
-          phase: 'down',
-          key: 'a',
-          code: 'KeyA',
-          text: 'a',
-        },
-      },
-    })));
-    await flushAsyncHandlers();
-
     expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-input-ack',
-      control: inputResult.control,
-      payload: inputResult.payload,
+      type: 'remote-window-error',
+      payload: expect.objectContaining({
+        requestId: 'rw-close-1',
+        streamId: 'stream-1',
+        code: 'remote_window_engine_unavailable',
+      }),
     });
   });
 
   it('surfaces stream start errors explicitly without converting them into catalog or screenshot success', async () => {
     const { runtime, sendTransportMessage, remoteWindowStreamRuntime, fileTransferMessageRuntime } = createRuntime();
     const connection = createConnection(null);
-    const errorPayload = {
-      requestId: 'rw-start-fail',
-      streamId: 'stream-fail',
-      code: 'remote_window_stream_start_failed',
-      message: 'ScreenCaptureKit capture start failure',
-    };
-    remoteWindowStreamRuntime.startStream.mockResolvedValueOnce(errorPayload);
 
     await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
       type: 'remote-window-stream-start-request',
@@ -2549,188 +2386,6 @@ describe('terminal message runtime explicit error truth', () => {
         code: 'remote_window_stream_protocol_unsupported',
         message: 'remote window stream start v1 is unsupported; use mediaPlanVersion 2',
       },
-    });
-  });
-  it('dispatches a valid remote window close request and echoes the typed result with full correlation', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    const result = {
-      requestId: 'rw-close-1',
-      sessionId: 'session-1',
-      streamId: 'stream-1',
-      targetId: 'app-window:42:window-1',
-      status: 'closed' as const,
-    };
-    remoteWindowStreamRuntime.requestRemoteWindowClose.mockResolvedValueOnce(result);
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-close-request',
-      payload: {
-        requestId: 'rw-close-1',
-        sessionId: 'session-1',
-        streamId: 'stream-1',
-        targetId: 'app-window:42:window-1',
-      },
-    })));
-    await flushAsyncHandlers();
-
-    expect(remoteWindowStreamRuntime.requestRemoteWindowClose).toHaveBeenCalledWith({
-      requestId: 'rw-close-1',
-      sessionId: 'session-1',
-      streamId: 'stream-1',
-      targetId: 'app-window:42:window-1',
-    });
-    expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-close-result',
-      payload: result,
-    });
-  });
-
-  it('rejects a malformed remote window close request without calling the close owner', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-close-request',
-      payload: {
-        requestId: 'rw-close-bad',
-        sessionId: 'session-1',
-        streamId: '',
-        targetId: 'app-window:42:window-1',
-      },
-    })));
-    await flushAsyncHandlers();
-
-    expect(remoteWindowStreamRuntime.requestRemoteWindowClose).not.toHaveBeenCalled();
-    expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-close-result',
-      payload: expect.objectContaining({
-        requestId: 'rw-close-bad',
-        sessionId: 'session-1',
-        streamId: '',
-        targetId: 'app-window:42:window-1',
-        status: 'failed',
-      }),
-    });
-  });
-
-  it('surfaces a missing close owner as an explicit failed result instead of throwing', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    (remoteWindowStreamRuntime as { requestRemoteWindowClose?: unknown }).requestRemoteWindowClose = undefined;
-
-    await expect(runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-close-request',
-      payload: {
-        requestId: 'rw-close-owner',
-        sessionId: 'session-1',
-        streamId: 'stream-1',
-        targetId: 'app-window:42:window-1',
-      },
-    })))).resolves.toBeUndefined();
-    await flushAsyncHandlers();
-
-    expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-close-result',
-      payload: expect.objectContaining({
-        requestId: 'rw-close-owner',
-        sessionId: 'session-1',
-        streamId: 'stream-1',
-        targetId: 'app-window:42:window-1',
-        status: 'failed',
-      }),
-    });
-  });
-
-  it('converts a rejected close owner call into an explicit failed result carrying the error', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    remoteWindowStreamRuntime.requestRemoteWindowClose.mockRejectedValueOnce(new Error('close injection unavailable'));
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-close-request',
-      payload: {
-        requestId: 'rw-close-reject',
-        sessionId: 'session-1',
-        streamId: 'stream-1',
-        targetId: 'app-window:42:window-1',
-      },
-    })));
-    await flushAsyncHandlers();
-
-    expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-close-result',
-      payload: expect.objectContaining({
-        requestId: 'rw-close-reject',
-        sessionId: 'session-1',
-        streamId: 'stream-1',
-        targetId: 'app-window:42:window-1',
-        status: 'failed',
-        error: 'close injection unavailable',
-      }),
-    });
-  });
-
-  it('converts a synchronously throwing close owner into an explicit failed result', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    remoteWindowStreamRuntime.requestRemoteWindowClose.mockImplementationOnce(() => {
-      throw new Error('synchronous close owner failure');
-    });
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-close-request',
-      payload: {
-        requestId: 'rw-close-sync',
-        sessionId: 'session-1',
-        streamId: 'stream-1',
-        targetId: 'app-window:42:window-1',
-      },
-    })));
-    await flushAsyncHandlers();
-
-    expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-close-result',
-      payload: expect.objectContaining({
-        requestId: 'rw-close-sync',
-        status: 'failed',
-        error: 'synchronous close owner failure',
-      }),
-    });
-  });
-
-  it('surfaces a disconnect cleanup failure instead of swallowing it, awaiting the same stop owner', async () => {
-    const { runtime, closeConnection, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    remoteWindowStreamRuntime.stopStream.mockResolvedValueOnce({
-      requestId: 'rw-close-stream-1',
-      streamId: 'stream-1',
-      phase: 'stopped' as const,
-      cleanup: {
-        status: 'cleanup_failed' as const,
-        remainingResources: ['input:stream-1'],
-        errors: [{ resource: 'input:stream-1', message: 'native up unobserved' }],
-      },
-    });
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-stream-start-v2-request',
-      payload: {
-        requestId: 'rw-start-disconnect',
-        streamId: 'stream-1',
-        mediaPlan: 'single-focus' as const,
-        mediaPlanVersion: 2 as const,
-        target: makeRemoteWindowTargetManifest(),
-        videoProfile: smoothVideoProfile,
-      },
-    })));
-    await flushAsyncHandlers();
-
-    await expect(closeConnection(connection)).rejects.toThrow(/disconnect surfaced cleanup failure/);
-    expect(remoteWindowStreamRuntime.stopStream).toHaveBeenCalledTimes(1);
-    expect(remoteWindowStreamRuntime.stopStream).toHaveBeenCalledWith({
-      requestId: 'rw-close-stream-1',
-      streamId: 'stream-1',
     });
   });
 
@@ -2879,7 +2534,7 @@ describe('terminal message runtime explicit error truth', () => {
     });
     const connection = createConnection(null);
     connection.muxVersion = 1;
-    let resolveTargets!: (payload: Awaited<ReturnType<RemoteWindowStreamDaemonRuntime['listTargets']>>) => void;
+    let resolveTargets!: (payload: Awaited<ReturnType<RemoteWindowCatalogRuntime['listTargets']>>) => void;
     remoteWindowStreamRuntime.listTargets.mockReturnValueOnce(new Promise((resolve) => {
       resolveTargets = resolve;
     }));
@@ -2913,91 +2568,5 @@ describe('terminal message runtime explicit error truth', () => {
       && frame.payload.channelId === 'rw-channel'
       && frame.payload.message.type === 'remote-window-targets-response'
     ))).toBe(false);
-  });
-});
-
-describe('remote window v2 answer typed error projection', () => {
-  it('projects a typed late-answer cancellation as remote_window_stream_answer_cancelled with request/stream identity', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    remoteWindowStreamRuntime.acceptAnswer.mockRejectedValueOnce(
-      Object.assign(new Error('remote window stream answer cancelled: stream-1/rw-answer-1'), {
-        name: 'remote_window_stream_answer_cancelled',
-      }),
-    );
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-stream-answer-v2',
-      payload: {
-        requestId: 'rw-answer-1',
-        streamId: 'stream-1',
-        mediaPlanVersion: 2,
-        answer: { type: 'answer', sdp: 'late-answer-sdp' },
-      },
-    })));
-    await flushAsyncHandlers();
-
-    expect(remoteWindowStreamRuntime.acceptAnswer).toHaveBeenCalledWith({
-      requestId: 'rw-answer-1',
-      streamId: 'stream-1',
-      mediaPlanVersion: 2,
-      answer: { type: 'answer', sdp: 'late-answer-sdp' },
-    });
-    expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-error',
-      payload: {
-        requestId: 'rw-answer-1',
-        streamId: 'stream-1',
-        code: 'remote_window_stream_answer_cancelled',
-        message: 'remote window stream answer cancelled: stream-1/rw-answer-1',
-      },
-    });
-  });
-
-  it('projects an ordinary answer failure as remote_window_stream_answer_failed', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    remoteWindowStreamRuntime.acceptAnswer.mockRejectedValueOnce(new Error('remote window v2 answer is invalid'));
-
-    await runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-stream-answer-v2',
-      payload: {
-        requestId: 'rw-answer-2',
-        streamId: 'stream-2',
-        mediaPlanVersion: 2,
-        answer: { type: 'answer', sdp: 'invalid-sdp' },
-      },
-    })));
-    await flushAsyncHandlers();
-
-    expect(sendTransportMessage).toHaveBeenCalledWith(connection.transport, {
-      type: 'remote-window-error',
-      payload: {
-        requestId: 'rw-answer-2',
-        streamId: 'stream-2',
-        code: 'remote_window_stream_answer_failed',
-        message: 'remote window v2 answer is invalid',
-      },
-    });
-  });
-
-  it('fails explicitly when the v2 answer owner is unavailable', async () => {
-    const { runtime, sendTransportMessage, remoteWindowStreamRuntime } = createRuntime();
-    const connection = createConnection(null);
-    (remoteWindowStreamRuntime as { acceptAnswer?: unknown }).acceptAnswer = undefined;
-
-    await expect(runtime.handleMessage(connection, Buffer.from(JSON.stringify({
-      type: 'remote-window-stream-answer-v2',
-      payload: {
-        requestId: 'rw-answer-3',
-        streamId: 'stream-3',
-        mediaPlanVersion: 2,
-        answer: { type: 'answer', sdp: 'sdp' },
-      },
-    })))).rejects.toThrow('remote window v2 answer owner is unavailable');
-    await flushAsyncHandlers();
-    expect(sendTransportMessage).not.toHaveBeenCalledWith(connection.transport, expect.objectContaining({
-      type: 'remote-window-error',
-    }));
   });
 });

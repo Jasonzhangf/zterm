@@ -1,8 +1,176 @@
-import { type CSSProperties, useEffect, useMemo, useRef } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { AmbientButton } from '../components/ambient';
+import { AmbientInput } from '../components/ambient';
 import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
-import { mobileTheme } from '../lib/mobile-ui';
-import type { Host, Session } from '../lib/types';
+import { formatServerDisplayLabel } from '../lib/server-identity';
+import {
+  mobileTheme,
+  readStoredNetworkPolicy,
+  writeStoredNetworkPolicy,
+  type RemoteWindowNetworkPolicy,
+} from '../lib/mobile-ui';
+import type { Host, RemoteWindowStreamTargetManifest, Session, TraversalRelayDeviceSnapshot } from '../lib/types';
+
+interface HostActiveStreamSummary {
+  streamId: string;
+  targetId: string;
+  targetTitle: string;
+  tier: string;
+  relayOnly: boolean;
+  bitrateBps: number;
+  fps: number;
+}
+
+interface HostHealthMediaLoad {
+  rttMs: number;
+  onlineClients: number;
+  activeEncoders: number;
+  activeStreamsCount: number;
+  totalOutboundMbps: number;
+  maxUplinkMbps: number;
+  activeStreams: HostActiveStreamSummary[];
+}
+
+const NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: RemoteWindowNetworkPolicy; label: string }> = [
+  { id: 'auto', label: '自动择优' },
+  { id: 'weak-net-stable', label: '弱网保稳' },
+  { id: 'high-quality', label: '高画质' },
+];
+
+const SERVER_ALIASES_STORAGE_KEY = 'zterm:server-aliases:v1';
+const SERVER_USAGE_STORAGE_KEY = 'zterm:server-usage:v1';
+const LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY = 'zterm:remote-window-last-target:v1';
+const LAST_STREAM_SESSION_STORAGE_KEY = 'zterm:last-stream-session:v1';
+const AUTO_RESUME_STREAM_STORAGE_KEY = 'zterm:auto-resume-last-stream:v1';
+let coldStartAutoResumeConsumed = false;
+
+interface LastStreamSessionRecord {
+  machineKey: string;
+  machineLabel: string;
+  hostId?: string;
+  streamTargetId: string;
+  appBundleId: string;
+  title: string;
+  savedAt: number;
+}
+
+function readLastStreamSession(): LastStreamSessionRecord | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_STREAM_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastStreamSessionRecord>;
+    if (!parsed.machineKey || !parsed.streamTargetId) return null;
+    return {
+      machineKey: parsed.machineKey,
+      machineLabel: parsed.machineLabel || parsed.machineKey,
+      hostId: parsed.hostId,
+      streamTargetId: parsed.streamTargetId,
+      appBundleId: parsed.appBundleId || '',
+      title: parsed.title || parsed.streamTargetId,
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLastStreamSession(record: LastStreamSessionRecord): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_STREAM_SESSION_STORAGE_KEY, JSON.stringify(record));
+  } catch { /* ignore */ }
+}
+
+function readAutoResumeStreamEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(AUTO_RESUME_STREAM_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeAutoResumeStreamEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(AUTO_RESUME_STREAM_STORAGE_KEY, enabled ? '1' : '0');
+  } catch { /* ignore */ }
+}
+
+function pickDefaultStreamTarget(targets: readonly RemoteWindowStreamTargetManifest[]): RemoteWindowStreamTargetManifest | null {
+  if (targets.length === 0) return null;
+  let remembered: { appBundleId?: string; title?: string } | null = null;
+  try {
+    const raw = window.localStorage.getItem(LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY);
+    if (raw) remembered = JSON.parse(raw) as { appBundleId?: string; title?: string };
+  } catch { /* ignore */ }
+  if (remembered?.appBundleId) {
+    const exact = targets.find((t) => t.videoTarget.appBundleId === remembered!.appBundleId && (!remembered!.title || t.videoTarget.title === remembered!.title))
+      || targets.find((t) => t.videoTarget.appBundleId === remembered!.appBundleId);
+    if (exact) return exact;
+  }
+  return targets.find((t) => t.streamTargetId === 'desktop' || t.videoTarget.appBundleId === 'com.apple.windowserver') || targets[0] || null;
+}
+
+interface ServerUsageRecord {
+  count: number;
+  lastUsedAt: number;
+  pinned?: boolean;
+}
+
+function getServerPrefKey(host: Host): string {
+  return (host.daemonHostId || host.relayHostId || `${host.bridgeHost}:${host.bridgePort}` || host.id).trim();
+}
+
+function readServerAliases(): Record<string, string> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(SERVER_ALIASES_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeServerAliases(aliases: Record<string, string>) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SERVER_ALIASES_STORAGE_KEY, JSON.stringify(aliases));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function readServerUsage(): Record<string, ServerUsageRecord> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(SERVER_USAGE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeServerUsage(usage: Record<string, ServerUsageRecord>) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SERVER_USAGE_STORAGE_KEY, JSON.stringify(usage));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function computeServerProbabilityScore(host: Host, usage: ServerUsageRecord | undefined, nowMs: number): number {
+  const isPinned = Boolean(host.pinned || usage?.pinned);
+  const count = usage?.count ?? 0;
+  const lastUsedAt = Math.max(usage?.lastUsedAt ?? 0, host.lastConnected || 0);
+  const ageHours = lastUsedAt > 0 ? Math.max(0, (nowMs - lastUsedAt) / (1000 * 60 * 60)) : 720;
+  const recencyBoost = Math.max(0, 100 - ageHours * 0.5);
+  return (isPinned ? 1_000_000 : 0) + count * 100 + recencyBoost;
+}
 
 export type ConnectionsHomeActiveSession = Pick<
   Session,
@@ -17,14 +185,20 @@ export type ConnectionsHomeActiveSession = Pick<
   | 'state'
   | 'resolvedEndpoint'
   | 'resolvedPath'
->;
+> & {
+  error?: string;
+};
 
 interface ConnectionsPageProps {
   savedConnections?: Host[];
   activeSessions?: ConnectionsHomeActiveSession[];
   activeSessionId?: string | null;
+  relayDevices?: TraversalRelayDeviceSnapshot[];
   onResumeSession?: (sessionId: string) => void;
   onOpenSavedConnection?: (host: Host) => void;
+  onRequestStreamTargets?: (sessionId: string) => Promise<{ requestId: string; targets: RemoteWindowStreamTargetManifest[] }>;
+  onConnectStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
+  onPrepareStreamHost?: (host: Host) => string | void;
   onOpenSettings: () => void;
   focusSettingsButtonNonce?: number;
   onFocusSettingsButtonConsumed?: () => void;
@@ -45,6 +219,7 @@ const contentStyle: CSSProperties = {
   padding: `${mobileTheme.safeArea.top} 16px ${mobileTheme.safeArea.bottom}`,
   boxSizing: 'border-box',
   display: 'grid',
+  gridTemplateColumns: 'minmax(0, 1fr)',
   gap: '16px',
 };
 
@@ -182,13 +357,29 @@ export function ConnectionsPage({
   savedConnections = [],
   activeSessions = [],
   activeSessionId = null,
+  relayDevices = [],
   onResumeSession,
   onOpenSavedConnection,
+  onRequestStreamTargets,
+  onConnectStreamTarget,
+  onPrepareStreamHost,
   onOpenSettings,
   focusSettingsButtonNonce = 0,
   onFocusSettingsButtonConsumed,
 }: ConnectionsPageProps) {
   const settingsEntryRef = useRef<HTMLButtonElement>(null);
+  const [serverAliases, setServerAliases] = useState<Record<string, string>>(() => readServerAliases());
+  const [serverUsage, setServerUsage] = useState<Record<string, ServerUsageRecord>>(() => readServerUsage());
+  const [editingAliasKey, setEditingAliasKey] = useState<string | null>(null);
+  const [aliasDraft, setAliasDraft] = useState('');
+  const [entryMode, setEntryMode] = useState<'tui' | 'stream'>('tui');
+  const [selectedStreamTarget, setSelectedStreamTarget] = useState<{ key: string; label: string; host: Host | null; sessionId: string | null } | null>(null);
+  const autoEnterStreamRef = useRef(false);
+  const streamLoadGenRef = useRef(0);
+  const [streamTargetsBySession, setStreamTargetsBySession] = useState<Record<string, RemoteWindowStreamTargetManifest[]>>({});
+  const [streamTargetsLoading, setStreamTargetsLoading] = useState(false);
+  const [streamTargetsError, setStreamTargetsError] = useState<string | null>(null);
+  const [streamConnectError, setStreamConnectError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!focusSettingsButtonNonce) {
@@ -198,21 +389,491 @@ export function ConnectionsPage({
     onFocusSettingsButtonConsumed?.();
   }, [focusSettingsButtonNonce, onFocusSettingsButtonConsumed]);
 
-  const orderedActiveSessions = useMemo(() => [...activeSessions].sort((left, right) => {
-    if (left.id === activeSessionId) return -1;
-    if (right.id === activeSessionId) return 1;
-    if (left.state === 'connected' && right.state !== 'connected') return -1;
-    if (right.state === 'connected' && left.state !== 'connected') return 1;
-    return getSessionLabel(left).localeCompare(getSessionLabel(right));
-  }), [activeSessionId, activeSessions]);
-
-  const orderedSavedConnections = useMemo(() => [...savedConnections].sort((left, right) => {
-    if (left.pinned !== right.pinned) {
-      return left.pinned ? -1 : 1;
+  const orderedActiveSessions = useMemo(() => {
+    const rank = (state: ConnectionsHomeActiveSession['state']) => (
+      state === 'connected' ? 0 : (state === 'connecting' || state === 'reconnecting') ? 1 : 2
+    );
+    const sorted = [...activeSessions].sort((left, right) => {
+      if (left.id === activeSessionId) return -1;
+      if (right.id === activeSessionId) return 1;
+      const rankDiff = rank(left.state) - rank(right.state);
+      if (rankDiff !== 0) return rankDiff;
+      return getSessionLabel(left).localeCompare(getSessionLabel(right));
+    });
+    const seen = new Set<string>();
+    const deduped: ConnectionsHomeActiveSession[] = [];
+    for (const session of sorted) {
+      const hostKey = (session.daemonHostId?.trim() || `${session.bridgeHost.trim()}:${session.bridgePort}`).toLowerCase();
+      const sessionKey = (session.sessionName?.trim() || session.title?.trim() || session.id).toLowerCase();
+      const key = `${hostKey}::${sessionKey}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      deduped.push(session);
     }
-    const timeDelta = (right.lastConnected || right.createdAt) - (left.lastConnected || left.createdAt);
-    return timeDelta || left.name.localeCompare(right.name);
-  }), [savedConnections]);
+    return deduped;
+  }, [activeSessionId, activeSessions]);
+
+  const streamableMachines = useMemo(() => {
+    const byKey = new Map<string, { key: string; label: string; sessionId: string | null; host: Host | null }>();
+    for (const session of orderedActiveSessions) {
+      if (session.state !== 'connected') continue;
+      const key = (session.daemonHostId || session.connectionName || `${session.bridgeHost}:${session.bridgePort}` || session.id).trim();
+      if (!byKey.has(key)) {
+        const matchedHost = savedConnections.find((h) => (
+          (session.daemonHostId && h.daemonHostId === session.daemonHostId)
+          || (h.bridgeHost && h.bridgeHost === session.bridgeHost && h.bridgePort === session.bridgePort)
+        )) || null;
+        byKey.set(key, {
+          key,
+          label: session.connectionName || getSessionLabel(session),
+          sessionId: session.id,
+          host: matchedHost,
+        });
+      }
+    }
+    for (const device of relayDevices) {
+      if (!device.daemon?.connected) continue;
+      const isFullLinuxHost = device.platform === 'linux' && !String((device as { daemonVersion?: string; version?: string }).daemonVersion || (device as { version?: string }).version || '').startsWith('lite-');
+      if (device.platform !== 'darwin' && device.platform !== 'win32' && !isFullLinuxHost) continue;
+      const key = (device.daemon.hostId || device.deviceId || device.deviceName).trim();
+      if (byKey.has(key)) continue;
+      const matchedHost = savedConnections.find((h) => (
+        h.daemonHostId === device.daemon.hostId
+        || h.relayHostId === device.daemon.hostId
+        || formatServerDisplayLabel(h.name) === device.deviceName
+        || h.name === device.deviceName
+      )) || null;
+      byKey.set(key, {
+        key,
+        label: matchedHost ? (formatServerDisplayLabel(matchedHost.name) || matchedHost.name) : device.deviceName,
+        sessionId: null,
+        host: matchedHost,
+      });
+    }
+    return Array.from(byKey.values());
+  }, [orderedActiveSessions, relayDevices, savedConnections]);
+
+  const resolvedStreamMachine = useMemo(() => {
+    if (!selectedStreamTarget) {
+      return null;
+    }
+    const connectedSession = orderedActiveSessions.find((session) => (
+      session.state === 'connected'
+      && (
+        session.id === selectedStreamTarget.sessionId
+        || (selectedStreamTarget.key && session.daemonHostId === selectedStreamTarget.key)
+        || (selectedStreamTarget.host?.daemonHostId && session.daemonHostId === selectedStreamTarget.host.daemonHostId)
+        || (selectedStreamTarget.host?.relayHostId && session.daemonHostId === selectedStreamTarget.host.relayHostId)
+        || (selectedStreamTarget.host?.bridgeHost && session.bridgeHost === selectedStreamTarget.host.bridgeHost && session.bridgePort === selectedStreamTarget.host.bridgePort)
+        || (selectedStreamTarget.label && session.connectionName === selectedStreamTarget.label)
+      )
+    ));
+    return {
+      ...selectedStreamTarget,
+      sessionId: connectedSession?.id ?? null,
+    };
+  }, [orderedActiveSessions, selectedStreamTarget]);
+  const resolvedStreamSessionId = resolvedStreamMachine?.sessionId ?? null;
+
+  const resolvedStreamPendingSession = useMemo(() => {
+    if (!resolvedStreamMachine) return null;
+    return orderedActiveSessions.find((session) => (
+      session.id === selectedStreamTarget?.sessionId
+      || (resolvedStreamMachine.host?.daemonHostId && session.daemonHostId === resolvedStreamMachine.host.daemonHostId)
+      || (resolvedStreamMachine.host?.bridgeHost && session.bridgeHost === resolvedStreamMachine.host.bridgeHost && session.bridgePort === resolvedStreamMachine.host.bridgePort)
+    )) || null;
+  }, [orderedActiveSessions, resolvedStreamMachine, selectedStreamTarget]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (window.scrollY > 0 || window.scrollX > 0) {
+      window.scrollTo(0, 0);
+    }
+    if (document.documentElement.scrollTop > 0 || document.documentElement.scrollLeft > 0) {
+      document.documentElement.scrollTop = 0;
+      document.documentElement.scrollLeft = 0;
+    }
+    if (document.body.scrollTop > 0 || document.body.scrollLeft > 0) {
+      document.body.scrollTop = 0;
+      document.body.scrollLeft = 0;
+    }
+  }, []);
+
+  useEffect(() => {
+    setStreamConnectError(null);
+    setStreamTargetsError(null);
+  }, [selectedStreamTarget?.key]);
+
+  useEffect(() => {
+    if (entryMode !== 'stream' || !resolvedStreamMachine || resolvedStreamSessionId) {
+      return;
+    }
+    const pendingError = resolvedStreamPendingSession?.error?.trim();
+    if (pendingError) {
+      setStreamConnectError(pendingError);
+      return;
+    }
+    const targetLabel = resolvedStreamMachine.label;
+    const timer = window.setTimeout(() => {
+      setStreamConnectError((current) => current || `连接 ${targetLabel} 超时，请检查网络后重试`);
+    }, 12_000);
+    return () => window.clearTimeout(timer);
+  }, [entryMode, resolvedStreamMachine?.key, resolvedStreamMachine?.label, resolvedStreamPendingSession?.error, resolvedStreamSessionId]);
+
+  const triggerPrepareStreamHost = (machine: { key: string; label: string; host: Host | null }) => {
+    if (!machine.host || !onPrepareStreamHost) return;
+    streamLoadGenRef.current += 1;
+    setStreamConnectError(null);
+    setStreamTargetsError(null);
+    setStreamTargetsLoading(false);
+    setSelectedStreamTarget({ ...machine, sessionId: null });
+    try {
+      const pendingId = onPrepareStreamHost(machine.host);
+      if (typeof pendingId === 'string' && pendingId) {
+        setSelectedStreamTarget({ ...machine, sessionId: pendingId });
+      }
+    } catch (error) {
+      setStreamConnectError(error instanceof Error ? error.message : `连接 ${machine.label} 失败`);
+    }
+  };
+
+  const [lastStreamSession, setLastStreamSession] = useState<LastStreamSessionRecord | null>(() => readLastStreamSession());
+  const [autoResumeStream, setAutoResumeStream] = useState<boolean>(() => readAutoResumeStreamEnabled());
+  const [networkPolicy, setNetworkPolicy] = useState<RemoteWindowNetworkPolicy>(() => readStoredNetworkPolicy());
+  const [hostHealthByKey, setHostHealthByKey] = useState<Record<string, HostHealthMediaLoad>>({});
+  const pendingResumeRecordRef = useRef<LastStreamSessionRecord | null>(null);
+  const didAutoResumeOnMountRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof fetch !== 'function') return undefined;
+    const probeableHosts = savedConnections.filter((h) => Boolean(h.bridgeHost?.trim()));
+    if (probeableHosts.length === 0) return undefined;
+    let cancelled = false;
+    const probeAll = async () => {
+      const updates: Record<string, HostHealthMediaLoad> = {};
+      await Promise.all(
+        probeableHosts.map(async (host) => {
+          const bridgeHost = host.bridgeHost?.trim();
+          const bridgePort = host.bridgePort || 3333;
+          if (!bridgeHost) return;
+          const startedAt = Date.now();
+          const controller = new AbortController();
+          const timer = window.setTimeout(() => controller.abort(), 1500);
+          try {
+            const res = await fetch(`http://${bridgeHost}:${bridgePort}/health`, {
+              signal: controller.signal,
+            });
+            if (!res.ok) return;
+            const data = (await res.json()) as {
+              mediaLoad?: Partial<HostHealthMediaLoad>;
+            };
+            const ml = data?.mediaLoad;
+            if (!ml) return;
+            updates[host.id] = {
+              rttMs: Math.max(1, Date.now() - startedAt),
+              onlineClients: Number(ml.onlineClients ?? 0),
+              activeEncoders: Number(ml.activeEncoders ?? 0),
+              activeStreamsCount: Number(ml.activeStreamsCount ?? 0),
+              totalOutboundMbps: Number(ml.totalOutboundMbps ?? 0),
+              maxUplinkMbps: Number(ml.maxUplinkMbps ?? 24),
+              activeStreams: Array.isArray(ml.activeStreams) ? ml.activeStreams : [],
+            };
+          } catch {
+            // Host not directly reachable on LAN/Tailscale; relay badge still applies.
+          } finally {
+            window.clearTimeout(timer);
+          }
+        }),
+      );
+      if (!cancelled && Object.keys(updates).length > 0) {
+        setHostHealthByKey((prev) => ({ ...prev, ...updates }));
+      }
+    };
+    void probeAll();
+    const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void probeAll();
+    }, 10_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [savedConnections]);
+
+  const launchAndRememberStreamTarget = (
+    sessionId: string,
+    target: RemoteWindowStreamTargetManifest,
+    machine?: { key: string; label: string; host: Host | null } | null,
+  ) => {
+    const ownerMachine = machine ?? resolvedStreamMachine;
+    if (ownerMachine) {
+      const record: LastStreamSessionRecord = {
+        machineKey: ownerMachine.key,
+        machineLabel: ownerMachine.label,
+        hostId: ownerMachine.host?.id,
+        streamTargetId: target.streamTargetId,
+        appBundleId: target.videoTarget.appBundleId || '',
+        title: target.videoTarget.title || target.videoTarget.appBundleId || target.streamTargetId,
+        savedAt: Date.now(),
+      };
+      writeLastStreamSession(record);
+      setLastStreamSession(record);
+    }
+    onConnectStreamTarget?.(sessionId, target);
+  };
+
+  const matchSavedStreamTarget = (
+    targets: readonly RemoteWindowStreamTargetManifest[],
+    record: LastStreamSessionRecord,
+  ): RemoteWindowStreamTargetManifest | null => {
+    return targets.find((t) => t.streamTargetId === record.streamTargetId)
+      || (record.appBundleId
+        ? targets.find((t) => t.videoTarget.appBundleId === record.appBundleId && (!record.title || t.videoTarget.title === record.title))
+          || targets.find((t) => t.videoTarget.appBundleId === record.appBundleId)
+        : undefined)
+      || pickDefaultStreamTarget(targets);
+  };
+
+  const matchedLastStreamMachine = useMemo(() => {
+    if (!lastStreamSession) return null;
+    return streamableMachines.find((m) => (
+      m.key === lastStreamSession.machineKey
+      || (lastStreamSession.hostId && m.host?.id === lastStreamSession.hostId)
+      || m.label === lastStreamSession.machineLabel
+    )) || null;
+  }, [lastStreamSession, streamableMachines]);
+
+  const handleResumeLastStream = (record: LastStreamSessionRecord) => {
+    const machine = streamableMachines.find((m) => (
+      m.key === record.machineKey
+      || (record.hostId && m.host?.id === record.hostId)
+      || m.label === record.machineLabel
+    ));
+    if (!machine) return;
+    setEntryMode('stream');
+    setStreamConnectError(null);
+    pendingResumeRecordRef.current = record;
+    autoEnterStreamRef.current = false;
+    if (machine.sessionId) {
+      setSelectedStreamTarget(machine);
+      const cached = streamTargetsBySession[machine.sessionId];
+      if (cached && cached.length > 0) {
+        const matched = matchSavedStreamTarget(cached, record);
+        if (matched) {
+          pendingResumeRecordRef.current = null;
+          launchAndRememberStreamTarget(machine.sessionId, matched, machine);
+          return;
+        }
+      }
+      void loadStreamTargets(machine.sessionId);
+    } else if (machine.host && onPrepareStreamHost) {
+      triggerPrepareStreamHost(machine);
+    }
+  };
+
+  useEffect(() => {
+    if (coldStartAutoResumeConsumed || didAutoResumeOnMountRef.current || !autoResumeStream || !lastStreamSession || !matchedLastStreamMachine) {
+      return;
+    }
+    coldStartAutoResumeConsumed = true;
+    didAutoResumeOnMountRef.current = true;
+    handleResumeLastStream(lastStreamSession);
+  }, [autoResumeStream, lastStreamSession, matchedLastStreamMachine]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined' || !autoResumeStream || !lastStreamSession || !matchedLastStreamMachine) {
+      return undefined;
+    }
+    let wasHidden = document.visibilityState === 'hidden';
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHidden = true;
+        return;
+      }
+      if (wasHidden && document.visibilityState === 'visible') {
+        wasHidden = false;
+        handleResumeLastStream(lastStreamSession);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [autoResumeStream, lastStreamSession, matchedLastStreamMachine]);
+
+  const loadStreamTargets = async (sessionId: string) => {
+    if (!onRequestStreamTargets) {
+      return;
+    }
+    const reqGen = ++streamLoadGenRef.current;
+    setStreamTargetsLoading(true);
+    setStreamTargetsError(null);
+    try {
+      const response = await onRequestStreamTargets(sessionId);
+      if (streamLoadGenRef.current !== reqGen) {
+        return;
+      }
+      setStreamTargetsBySession((current) => ({
+        ...current,
+        [sessionId]: response.targets,
+      }));
+      if (pendingResumeRecordRef.current && onConnectStreamTarget) {
+        const record = pendingResumeRecordRef.current;
+        pendingResumeRecordRef.current = null;
+        const matched = matchSavedStreamTarget(response.targets, record);
+        if (matched) {
+          launchAndRememberStreamTarget(sessionId, matched, resolvedStreamMachine);
+        }
+      } else if (autoEnterStreamRef.current && onConnectStreamTarget) {
+        autoEnterStreamRef.current = false;
+        const defaultTarget = pickDefaultStreamTarget(response.targets);
+        if (defaultTarget) {
+          launchAndRememberStreamTarget(sessionId, defaultTarget, resolvedStreamMachine);
+        }
+      }
+    } catch (error) {
+      if (streamLoadGenRef.current !== reqGen) {
+        return;
+      }
+      setStreamTargetsError(error instanceof Error ? error.message : '读取可串流窗口失败');
+    } finally {
+      if (streamLoadGenRef.current === reqGen) {
+        setStreamTargetsLoading(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (entryMode !== 'stream' || !resolvedStreamSessionId || !onRequestStreamTargets) {
+      return;
+    }
+    const cached = streamTargetsBySession[resolvedStreamSessionId];
+    if (cached && cached.length > 0) {
+      if (pendingResumeRecordRef.current && onConnectStreamTarget) {
+        const record = pendingResumeRecordRef.current;
+        pendingResumeRecordRef.current = null;
+        const matched = matchSavedStreamTarget(cached, record);
+        if (matched) {
+          launchAndRememberStreamTarget(resolvedStreamSessionId, matched, resolvedStreamMachine);
+        }
+      }
+      return;
+    }
+    void loadStreamTargets(resolvedStreamSessionId);
+  }, [entryMode, resolvedStreamSessionId, onRequestStreamTargets]);
+
+  const handleSelectStreamServer = (host: Host) => {
+    recordServerUsage(host);
+    streamLoadGenRef.current += 1;
+    setStreamConnectError(null);
+    setStreamTargetsError(null);
+    setStreamTargetsLoading(false);
+    const key = getServerPrefKey(host);
+    const label = serverAliases[key] || formatServerDisplayLabel(host.name) || host.name;
+    const connectedSession = orderedActiveSessions.find((session) => (
+      session.state === 'connected'
+      && (
+        (host.daemonHostId && session.daemonHostId === host.daemonHostId)
+        || (host.bridgeHost && session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort)
+      )
+    ));
+    if (connectedSession) {
+      setSelectedStreamTarget({ key, label, host, sessionId: connectedSession.id });
+      const cached = streamTargetsBySession[connectedSession.id];
+      if (cached && cached.length > 0 && onConnectStreamTarget) {
+        const defaultTarget = pickDefaultStreamTarget(cached);
+        if (defaultTarget) {
+          autoEnterStreamRef.current = false;
+          onConnectStreamTarget(connectedSession.id, defaultTarget);
+          return;
+        }
+      }
+      autoEnterStreamRef.current = true;
+      void loadStreamTargets(connectedSession.id);
+      return;
+    }
+    autoEnterStreamRef.current = true;
+    triggerPrepareStreamHost({ key, label, host });
+  };
+
+  const openStreamEntryForSession = (sessionId: string) => {
+    autoEnterStreamRef.current = false;
+    streamLoadGenRef.current += 1;
+    setStreamConnectError(null);
+    setStreamTargetsError(null);
+    const matched = streamableMachines.find((m) => m.sessionId === sessionId);
+    setSelectedStreamTarget(matched ?? { key: sessionId, label: sessionId, host: null, sessionId });
+    setEntryMode('stream');
+    if (onRequestStreamTargets && !streamTargetsBySession[sessionId]) {
+      void loadStreamTargets(sessionId);
+    }
+  };
+
+  const orderedSavedConnections = useMemo(() => {
+    const nowMs = Date.now();
+    return [...savedConnections].sort((left, right) => {
+      const leftScore = computeServerProbabilityScore(left, serverUsage[getServerPrefKey(left)], nowMs);
+      const rightScore = computeServerProbabilityScore(right, serverUsage[getServerPrefKey(right)], nowMs);
+      if (rightScore !== leftScore) {
+        return rightScore - leftScore;
+      }
+      const timeDelta = (right.lastConnected || right.createdAt) - (left.lastConnected || left.createdAt);
+      return timeDelta || left.name.localeCompare(right.name);
+    });
+  }, [savedConnections, serverUsage]);
+
+  const recordServerUsage = (host: Host) => {
+    const key = getServerPrefKey(host);
+    setServerUsage((current) => {
+      const prev = current[key];
+      const next = {
+        ...current,
+        [key]: {
+          count: (prev?.count ?? 0) + 1,
+          lastUsedAt: Date.now(),
+          ...(prev?.pinned ? { pinned: true } : {}),
+        },
+      };
+      writeServerUsage(next);
+      return next;
+    });
+  };
+
+  const handleOpenServerWithUsage = (host: Host) => {
+    recordServerUsage(host);
+    onOpenSavedConnection?.(host);
+  };
+
+  const handleToggleServerFavorite = (host: Host) => {
+    const key = getServerPrefKey(host);
+    setServerUsage((current) => {
+      const prev = current[key];
+      const next = {
+        ...current,
+        [key]: {
+          count: prev?.count ?? 0,
+          lastUsedAt: prev?.lastUsedAt ?? (host.lastConnected || 0),
+          pinned: !Boolean(prev?.pinned || host.pinned),
+        },
+      };
+      writeServerUsage(next);
+      return next;
+    });
+  };
+
+  const handleSaveAlias = (key: string) => {
+    const trimmed = aliasDraft.trim();
+    setServerAliases((current) => {
+      const next = { ...current };
+      if (trimmed) {
+        next[key] = trimmed;
+      } else {
+        delete next[key];
+      }
+      writeServerAliases(next);
+      return next;
+    });
+    setEditingAliasKey(null);
+    setAliasDraft('');
+  };
 
   return (
     <main
@@ -280,7 +941,354 @@ export function ConnectionsPage({
           </AmbientButton>
         </header>
 
-        {orderedActiveSessions.length > 0 ? (
+        <div
+          role="tablist"
+          aria-label="入口方向"
+          data-testid="home-entry-mode-tabs"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: '8px',
+            padding: '4px',
+            borderRadius: '14px',
+            border: '1px solid var(--zterm-panel-border)',
+            background: 'var(--zterm-panel-surface)',
+          }}
+        >
+          <AmbientButton
+            type="button"
+            role="tab"
+            aria-selected={entryMode === 'tui'}
+            data-testid="home-entry-mode-tui"
+            onClick={() => setEntryMode('tui')}
+            style={{
+              height: '38px',
+              borderRadius: '10px',
+              border: entryMode === 'tui' ? '1px solid var(--zterm-panel-accent-border)' : '1px solid transparent',
+              background: entryMode === 'tui' ? 'var(--zterm-panel-active)' : 'transparent',
+              color: entryMode === 'tui' ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
+              fontWeight: 900,
+              fontSize: '14px',
+            }}
+          >
+            终端 (TUI)
+          </AmbientButton>
+          <AmbientButton
+            type="button"
+            role="tab"
+            aria-selected={entryMode === 'stream'}
+            data-testid="home-entry-mode-stream"
+            onClick={() => setEntryMode('stream')}
+            style={{
+              height: '38px',
+              borderRadius: '10px',
+              border: entryMode === 'stream' ? '1px solid var(--zterm-panel-accent-border)' : '1px solid transparent',
+              background: entryMode === 'stream' ? 'var(--zterm-panel-active)' : 'transparent',
+              color: entryMode === 'stream' ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
+              fontWeight: 900,
+              fontSize: '14px',
+            }}
+          >
+            {streamableMachines.length > 0 ? `串流 (${streamableMachines.length})` : '串流'}
+          </AmbientButton>
+        </div>
+
+        <div
+          data-testid="home-network-policy-bar"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            padding: '6px 10px',
+            borderRadius: '12px',
+            border: '1px solid var(--zterm-panel-border)',
+            background: 'var(--zterm-panel-surface)',
+            minWidth: 0,
+          }}
+        >
+          <span style={{ fontSize: '12px', fontWeight: 800, color: mobileTheme.colors.lightMuted, whiteSpace: 'nowrap' }}>
+            网络策略
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
+            {NETWORK_POLICY_OPTIONS.map((option) => {
+              const active = networkPolicy === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  data-testid={`network-policy-${option.id}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    setNetworkPolicy(option.id);
+                    writeStoredNetworkPolicy(option.id);
+                  }}
+                  style={{
+                    height: '28px',
+                    padding: '0 9px',
+                    borderRadius: '8px',
+                    fontSize: '11px',
+                    fontWeight: active ? 850 : 700,
+                    whiteSpace: 'nowrap',
+                    border: active ? '1px solid var(--zterm-panel-accent-border)' : '1px solid transparent',
+                    background: active ? 'var(--zterm-panel-active)' : 'transparent',
+                    color: active ? 'var(--zterm-panel-accent)' : mobileTheme.colors.lightMuted,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {lastStreamSession && matchedLastStreamMachine ? (
+          <div
+            data-testid="resume-last-stream-card"
+            className="zterm-skeu-card"
+            style={{
+              padding: '10px 12px',
+              borderRadius: '14px',
+              border: '1px solid var(--zterm-panel-accent-border)',
+              background: 'var(--zterm-panel-surface)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '8px',
+              minWidth: 0,
+              maxWidth: '100%',
+              boxSizing: 'border-box',
+              overflow: 'hidden',
+            }}
+          >
+            <div style={{ minWidth: 0, flex: '1 1 auto' }}>
+              <div style={{ fontSize: '13px', fontWeight: 850, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {lastStreamSession.machineLabel} · {lastStreamSession.title.split(' - ')[0].slice(0, 18)}
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+              <button
+                type="button"
+                data-testid="auto-resume-last-stream-toggle"
+                aria-pressed={autoResumeStream}
+                onClick={() => {
+                  const next = !autoResumeStream;
+                  coldStartAutoResumeConsumed = true;
+                  setAutoResumeStream(next);
+                  writeAutoResumeStreamEnabled(next);
+                }}
+                style={{
+                  height: '32px',
+                  padding: '0 10px',
+                  borderRadius: '9px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  border: autoResumeStream ? '1px solid var(--zterm-panel-accent-border)' : '1px solid var(--zterm-panel-border)',
+                  background: autoResumeStream ? 'var(--zterm-panel-active)' : 'transparent',
+                  color: autoResumeStream ? 'var(--zterm-panel-accent)' : mobileTheme.colors.lightMuted,
+                }}
+              >
+                {autoResumeStream ? '自动:开' : '自动:关'}
+              </button>
+              <button
+                type="button"
+                data-testid="resume-last-stream-button"
+                onClick={() => handleResumeLastStream(lastStreamSession)}
+                style={{
+                  height: '32px',
+                  padding: '0 14px',
+                  borderRadius: '9px',
+                  fontSize: '12px',
+                  fontWeight: 800,
+                  whiteSpace: 'nowrap',
+                  flexShrink: 0,
+                  border: '1px solid var(--zterm-panel-accent-border)',
+                  background: 'var(--zterm-panel-active)',
+                  color: 'var(--zterm-panel-accent)',
+                }}
+              >
+                恢复
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {entryMode === 'stream' ? (
+          <section aria-label="串流入口" data-testid="home-stream-entry-panel" style={{ display: 'grid', gap: '12px' }}>
+            {streamableMachines.length === 0 && orderedSavedConnections.length === 0 ? (
+              <div
+                className="zterm-skeu-card"
+                style={{
+                  padding: '20px 18px',
+                  display: 'grid',
+                  gap: '10px',
+                  textAlign: 'center',
+                }}
+              >
+                <div style={{ fontSize: '15px', fontWeight: 850 }}>暂无已连接的可串流机器</div>
+                <div style={{ fontSize: '13px', color: mobileTheme.colors.lightMuted }}>
+                  请先添加或连接一台 Mac 或桌面主机，再选择桌面或应用窗口进行串流。
+                </div>
+                <div>
+                  <AmbientButton type="button" variant="accent" onClick={() => setEntryMode('tui')}>
+                    返回终端列表
+                  </AmbientButton>
+                </div>
+              </div>
+            ) : (
+              <>
+                {orderedSavedConnections.length === 0 && streamableMachines.length > 0 ? (
+                  <>
+                    <div style={sectionHeaderStyle}>
+                      <h2 style={sectionTitleStyle}>可串流机器</h2>
+                      <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
+                        {streamableMachines.length}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      {streamableMachines.map((machine) => {
+                        const selected = machine.key === resolvedStreamMachine?.key;
+                        return (
+                          <AmbientButton
+                            key={machine.key}
+                            type="button"
+                            data-testid="stream-entry-machine-chip"
+                            onClick={() => {
+                              setStreamConnectError(null);
+                              if (machine.sessionId) {
+                                setSelectedStreamTarget(machine);
+                                void loadStreamTargets(machine.sessionId);
+                              } else if (machine.host && onPrepareStreamHost) {
+                                triggerPrepareStreamHost(machine);
+                              } else {
+                                setSelectedStreamTarget(machine);
+                              }
+                            }}
+                            style={{
+                              height: '36px',
+                              padding: '0 12px',
+                              borderRadius: '10px',
+                              border: selected ? '1px solid var(--zterm-panel-accent-border)' : '1px solid var(--zterm-panel-border)',
+                              background: selected ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-surface)',
+                              color: selected ? 'var(--zterm-panel-accent)' : 'var(--zterm-panel-text)',
+                              fontWeight: 800,
+                              fontSize: '13px',
+                            }}
+                          >
+                            {machine.label}
+                          </AmbientButton>
+                        );
+                      })}
+                    </div>
+                  </>
+                ) : null}
+                {resolvedStreamMachine && !resolvedStreamSessionId ? (
+                  <div
+                    data-testid="stream-entry-status"
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '12px',
+                      border: '1px solid var(--zterm-panel-border)',
+                      background: 'var(--zterm-panel-surface)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '10px',
+                      fontSize: '13px',
+                    }}
+                  >
+                    <span style={{ color: streamConnectError || resolvedStreamPendingSession?.state === 'error' || resolvedStreamPendingSession?.state === 'disconnected' ? 'var(--zterm-settings-danger)' : mobileTheme.colors.lightMuted }}>
+                      {streamConnectError
+                        ? `连接失败：${streamConnectError}`
+                        : resolvedStreamPendingSession?.state === 'error' || resolvedStreamPendingSession?.state === 'disconnected'
+                          ? `连接 ${resolvedStreamMachine.label} 失败或已断开，请重试`
+                          : `正在连接 ${resolvedStreamMachine.label}…`}
+                    </span>
+                    {resolvedStreamMachine.host && onPrepareStreamHost ? (
+                      <AmbientButton
+                        type="button"
+                        data-testid="stream-entry-retry-connect"
+                        onClick={() => triggerPrepareStreamHost(resolvedStreamMachine)}
+                        style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800, whiteSpace: 'nowrap' }}
+                      >
+                        重试
+                      </AmbientButton>
+                    ) : null}
+                  </div>
+                ) : null}
+                {resolvedStreamMachine ? (
+                  <>
+                <div style={sectionHeaderStyle}>
+                  <h2 style={sectionTitleStyle}>串流选项</h2>
+                  {resolvedStreamSessionId ? (
+                    <AmbientButton
+                      type="button"
+                      data-testid="stream-entry-refresh-targets"
+                      onClick={() => { void loadStreamTargets(resolvedStreamSessionId); }}
+                      style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
+                    >
+                      {streamTargetsLoading ? '加载中…' : '刷新'}
+                    </AmbientButton>
+                  ) : null}
+                </div>
+                {streamTargetsError ? (
+                  <div style={{ fontSize: '12px', color: 'var(--zterm-settings-danger)' }}>{streamTargetsError}</div>
+                ) : null}
+                <div data-testid="stream-entry-target-list" style={{ display: 'grid', gap: '8px' }}>
+                  {(resolvedStreamSessionId ? (streamTargetsBySession[resolvedStreamSessionId] || []) : []).map((target) => {
+                    const isDesktop = target.videoTarget.windowId.startsWith('display:');
+                    const title = target.videoTarget.title || target.videoTarget.appBundleId || target.streamTargetId;
+                    const bounds = target.videoTarget.windowBoundsTopLeftPx;
+                    return (
+                      <AmbientButton
+                        key={target.streamTargetId}
+                        type="button"
+                        data-testid="stream-entry-target-row"
+                        onClick={() => resolvedStreamSessionId && launchAndRememberStreamTarget(resolvedStreamSessionId, target, resolvedStreamMachine)}
+                        style={{
+                          width: '100%',
+                          padding: '12px 14px',
+                          borderRadius: '14px',
+                          border: '1px solid var(--zterm-panel-border)',
+                          background: 'var(--zterm-panel-surface)',
+                          color: 'var(--zterm-panel-text)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span style={{ minWidth: 0, flex: 1 }}>
+                          <span style={{ display: 'block', fontSize: '14px', fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {title}
+                          </span>
+                          <span style={{ display: 'block', marginTop: '3px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
+                            {isDesktop ? '全屏桌面' : '应用窗口'}{bounds ? ` · ${Math.round(bounds.width)}×${Math.round(bounds.height)}` : ''}
+                          </span>
+                        </span>
+                        <span style={{ fontSize: '12px', fontWeight: 900, color: 'var(--zterm-panel-accent)', whiteSpace: 'nowrap' }}>
+                          进入串流 →
+                        </span>
+                      </AmbientButton>
+                    );
+                  })}
+                  {!streamTargetsLoading && resolvedStreamSessionId && (streamTargetsBySession[resolvedStreamSessionId] || []).length === 0 ? (
+                    <div style={{ fontSize: '13px', color: mobileTheme.colors.lightMuted, padding: '8px 0' }}>
+                      暂无可用串流目标，请点击右上角「刷新」重试。
+                    </div>
+                  ) : null}
+                </div>
+                  </>
+                ) : null}
+              </>
+            )}
+          </section>
+        ) : null}
+        {entryMode === 'tui' && orderedActiveSessions.length > 0 ? (
           <section aria-labelledby="active-connections-title" style={{ display: 'grid', gap: '10px' }}>
             <div style={sectionHeaderStyle}>
               <h2 id="active-connections-title" style={sectionTitleStyle}>活跃会话</h2>
@@ -292,14 +1300,16 @@ export function ConnectionsPage({
               {orderedActiveSessions.map((session) => {
                 const label = getSessionLabel(session);
                 const stateColor = getSessionStateColor(session.state);
+                const canStream = session.state === 'connected';
                 return (
+                  <div key={session.id} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <AmbientButton
-                    key={session.id}
                     variant="active-session"
                     selected={session.id === activeSessionId}
                     data-testid="active-session-row"
                     aria-label={`恢复 ${label}`}
                     onClick={() => onResumeSession?.(session.id)}
+                    style={{ flex: 1, minWidth: 0 }}
                   >
                     <ServerGlyph label={label} active />
                     <span style={{ minWidth: 0 }}>
@@ -334,30 +1344,64 @@ export function ConnectionsPage({
                       {session.id === activeSessionId ? '当前' : getSessionStateLabel(session.state)}
                     </span>
                   </AmbientButton>
+                  {canStream && onRequestStreamTargets ? (
+                    <AmbientButton
+                      type="button"
+                      data-testid="active-session-stream-entry"
+                      aria-label={`串流 ${label}`}
+                      onClick={() => openStreamEntryForSession(session.id)}
+                      style={{
+                        height: '44px',
+                        padding: '0 12px',
+                        borderRadius: '12px',
+                        border: '1px solid var(--zterm-panel-accent-border)',
+                        background: 'var(--zterm-panel-active)',
+                        color: 'var(--zterm-panel-accent)',
+                        fontSize: '12px',
+                        fontWeight: 900,
+                        whiteSpace: 'nowrap',
+                        flexShrink: 0,
+                      }}
+                    >
+                      可串流
+                    </AmbientButton>
+                  ) : null}
+                  </div>
                 );
               })}
             </div>
           </section>
         ) : null}
 
-        <section aria-labelledby="saved-connections-title" style={{ display: 'grid', gap: '10px' }}>
-          <div style={sectionHeaderStyle}>
-            <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', minWidth: 0 }}>
-              <h2 id="saved-connections-title" style={sectionTitleStyle}>服务器</h2>
-              <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
-                {orderedSavedConnections.length}
-              </span>
-            </div>
-            <AmbientButton
-              variant="accent"
-              aria-label="配置服务器"
-              title="配置服务器"
-              onClick={onOpenSettings}
-            >
-              <PlusGlyph />
-            </AmbientButton>
-          </div>
-          {orderedSavedConnections.length === 0 ? (
+        {(() => {
+          const isHostStreamable = (host: Host) => streamableMachines.some((machine) => (
+            machine.host?.id === host.id
+            || (host.daemonHostId && machine.key === host.daemonHostId)
+          ));
+          const visibleSavedConnections = entryMode === 'stream'
+            ? orderedSavedConnections.filter(isHostStreamable)
+            : orderedSavedConnections;
+          return (
+            <section aria-labelledby="saved-connections-title" style={{ display: 'grid', gap: '10px' }}>
+              <div style={sectionHeaderStyle}>
+                <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', minWidth: 0 }}>
+                  <h2 id="saved-connections-title" style={sectionTitleStyle}>
+                    {entryMode === 'stream' ? '可串流服务器' : '服务器'}
+                  </h2>
+                  <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
+                    {visibleSavedConnections.length}
+                  </span>
+                </div>
+                <AmbientButton
+                  variant="accent"
+                  aria-label="配置服务器"
+                  title="配置服务器"
+                  onClick={onOpenSettings}
+                >
+                  <PlusGlyph />
+                </AmbientButton>
+              </div>
+              {visibleSavedConnections.length === 0 ? (
             <div
               className="zterm-skeu-card"
               data-testid="connections-empty-state"
@@ -395,10 +1439,26 @@ export function ConnectionsPage({
             </div>
           ) : (
             <div data-testid="saved-connection-list" style={{ display: 'grid', gap: '10px' }}>
-              {orderedSavedConnections.map((host) => {
+              {visibleSavedConnections.map((host) => {
+                const prefKey = getServerPrefKey(host);
+                const alias = serverAliases[prefKey];
+                const usage = serverUsage[prefKey];
+                const isPinned = Boolean(host.pinned || usage?.pinned);
+                const isFrequent = isPinned || (usage?.count ?? 0) >= 3;
+                const rawLabel = formatServerDisplayLabel(host.name) || host.name;
+                const displayName = alias || rawLabel;
                 const endpoint = getHostEndpoint(host);
                 const hostBadge = getHostBadge(host);
                 const relayAvailable = hasRelayRtcCandidate(host);
+                const isEditingAlias = editingAliasKey === prefKey;
+                const serverStreamable = streamableMachines.some((machine) => (
+                  machine.host?.id === host.id
+                  || (host.daemonHostId && machine.key === host.daemonHostId)
+                ));
+                const healthLoad = hostHealthByKey[host.id];
+                const loadBadgeText = healthLoad
+                  ? `${healthLoad.onlineClients}端在线 · ${healthLoad.activeEncoders}路编码${healthLoad.totalOutboundMbps > 0 ? ` · ${healthLoad.totalOutboundMbps}/${healthLoad.maxUplinkMbps}M` : ''}`
+                  : null;
                 return (
                   <div
                     key={host.id}
@@ -418,46 +1478,139 @@ export function ConnectionsPage({
                     <AmbientButton
                       variant="saved-open"
                       data-testid="saved-connection-open"
-                      aria-label={`打开 ${host.name}`}
-                      onClick={() => onOpenSavedConnection?.(host)}
+                      aria-label={entryMode === 'stream' ? `串流 ${displayName}` : `打开 ${displayName}`}
+                      onClick={() => entryMode === 'stream' ? handleSelectStreamServer(host) : handleOpenServerWithUsage(host)}
                     >
-                      <ServerGlyph label={host.name} />
+                      <ServerGlyph label={displayName} />
                       <span style={{ minWidth: 0 }}>
                         <span style={{ display: 'block', fontSize: '15px', fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {host.name}
+                          {displayName}
                         </span>
                         <span style={{ display: 'block', marginTop: '5px', color: mobileTheme.colors.lightMuted, fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {endpoint}
+                          {alias ? `${rawLabel} · ${endpoint}` : endpoint}
                         </span>
                         <span style={{ marginTop: '8px', display: 'flex', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
                           <HomeBadge>{hostBadge}</HomeBadge>
-                          {relayAvailable ? <HomeBadge>自动线路</HomeBadge> : null}
-                          {host.pinned ? <HomeBadge>置顶</HomeBadge> : null}
+                          {healthLoad ? <HomeBadge>{`直连 ${healthLoad.rttMs}ms`}</HomeBadge> : (relayAvailable ? <HomeBadge>自动线路</HomeBadge> : null)}
+                          {serverStreamable ? <HomeBadge>可串流</HomeBadge> : null}
+                          {loadBadgeText ? <HomeBadge>{loadBadgeText}</HomeBadge> : null}
+                          {isFrequent ? <HomeBadge>{isPinned ? '常用' : `常用 · ${usage?.count ?? 0}次`}</HomeBadge> : null}
                         </span>
                       </span>
                       <span
-                        style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '12px',
-                          display: 'grid',
-                          placeItems: 'center',
-                          backgroundColor: 'var(--zterm-settings-field)',
-                          color: mobileTheme.colors.lightMuted,
-                          fontSize: '20px',
-                          lineHeight: 1,
-                        }}
-                        aria-hidden="true"
+                        style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                        onClick={(event) => event.stopPropagation()}
                       >
-                        ›
+                        <AmbientButton
+                          type="button"
+                          aria-label={isPinned ? `取消常用 ${displayName}` : `设为常用 ${displayName}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            handleToggleServerFavorite(host);
+                          }}
+                          style={{ minWidth: '30px', width: '30px', height: '30px', padding: 0, borderRadius: '10px', fontSize: '14px' }}
+                          title={isPinned ? '取消常用' : '设为常用'}
+                        >
+                          {isPinned ? '★' : '☆'}
+                        </AmbientButton>
+                        <AmbientButton
+                          type="button"
+                          aria-label={`设置 ${rawLabel} 别名`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setEditingAliasKey(isEditingAlias ? null : prefKey);
+                            setAliasDraft(alias || '');
+                          }}
+                          style={{ minWidth: '30px', height: '30px', padding: '0 8px', borderRadius: '10px', fontSize: '11px' }}
+                          title="设置别名"
+                        >
+                          别名
+                        </AmbientButton>
+                        <span
+                          style={{
+                            width: '28px',
+                            height: '28px',
+                            borderRadius: '10px',
+                            display: 'grid',
+                            placeItems: 'center',
+                            backgroundColor: 'var(--zterm-settings-field)',
+                            color: mobileTheme.colors.lightMuted,
+                            fontSize: '18px',
+                            lineHeight: 1,
+                          }}
+                          aria-hidden="true"
+                        >
+                          ›
+                        </span>
                       </span>
                     </AmbientButton>
+                    {healthLoad && healthLoad.activeStreams.length > 0 ? (
+                      <div
+                        data-testid="server-active-streams-strip"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          flexWrap: 'wrap',
+                          padding: '0 14px 10px',
+                        }}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <span style={{ fontSize: '11px', fontWeight: 800, color: mobileTheme.colors.lightMuted }}>
+                          在线串流
+                        </span>
+                        {healthLoad.activeStreams.slice(0, 3).map((stream) => (
+                          <button
+                            key={stream.streamId}
+                            type="button"
+                            onClick={() => handleSelectStreamServer(host)}
+                            style={{
+                              height: '24px',
+                              padding: '0 8px',
+                              borderRadius: '7px',
+                              border: '1px solid var(--zterm-panel-accent-border)',
+                              background: 'var(--zterm-panel-active)',
+                              color: 'var(--zterm-panel-accent)',
+                              fontSize: '11px',
+                              fontWeight: 750,
+                              cursor: 'pointer',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {`${stream.targetTitle} · ${(stream.bitrateBps / 1_000_000).toFixed(1)}M`}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {isEditingAlias ? (
+                      <div
+                        style={{ display: 'flex', gap: '8px', padding: '0 14px 12px', alignItems: 'center' }}
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <AmbientInput
+                          aria-label="服务器别名"
+                          value={aliasDraft}
+                          onChange={(event) => setAliasDraft(event.target.value)}
+                          placeholder={`输入 ${rawLabel} 的别名（留空清除）`}
+                          style={{ flex: 1, minWidth: 0 }}
+                        />
+                        <AmbientButton
+                          type="button"
+                          onClick={() => handleSaveAlias(prefKey)}
+                          style={{ minHeight: '36px', padding: '0 12px', fontSize: '12px', fontWeight: 700 }}
+                        >
+                          确定
+                        </AmbientButton>
+                      </div>
+                    ) : null}
                   </div>
                 );
               })}
             </div>
           )}
-        </section>
+            </section>
+          );
+        })()}
       </div>
     </main>
   );

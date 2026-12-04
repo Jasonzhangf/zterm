@@ -285,7 +285,7 @@ describe("TerminalQuickBar", () => {
     const bottomRow = persisted
       .filter((action: { row: string }) => action.row === "bottom-scroll")
       .map((action: { label: string }) => action.label);
-    expect(bottomRow).toEqual(["继续", "Paste", "S-Tab", "S-Enter"]);
+    expect(bottomRow).toEqual(["继续", "Paste", "S-Tab", "S-Enter", "同意"]);
   });
 
   it("renders built-ins in their persisted order instead of preset order", () => {

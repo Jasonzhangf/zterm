@@ -14,6 +14,11 @@
         <item name="windowNoTitle">true</item>
         <item name="android:windowBackground">#FF1E1E1E</item>
         <item name="android:colorBackground">#FF1E1E1E</item>
+        <item name="android:statusBarColor">#FF0B0F17</item>
+        <item name="android:navigationBarColor">#FF0B0F17</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
     </style>
 
 

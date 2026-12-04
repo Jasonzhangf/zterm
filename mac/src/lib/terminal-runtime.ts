@@ -77,6 +77,7 @@ export interface TerminalRuntimeController {
   requestRemoteScreenshot: (opts: RemoteScreenshotRequestOptions) => boolean;
   sendRawJson: (message: unknown) => boolean;
   onFileTransferMessage: (handler: (msg: unknown) => void) => () => void;
+  onServerMessage?: (handler: (msg: BridgeServerMessage) => void) => () => void;
   dispose: () => void;
 }
 
@@ -324,7 +325,7 @@ export function createTerminalRuntime(): TerminalRuntimeController {
       return false;
     }
     const connection = activeTransport.getState();
-    if (connection.status !== 'connected' && connection.status !== 'connecting') {
+    if (connection.status !== 'connected') {
       return false;
     }
     const now = Date.now();
@@ -551,6 +552,9 @@ export function createTerminalRuntime(): TerminalRuntimeController {
     },
     onFileTransferMessage: (handler) => {
       return bridgeTransport.onFileTransferMessage(handler);
+    },
+    onServerMessage: (handler) => {
+      return bridgeTransport.onServerMessage(handler);
     },
     dispose: () => {
       clearQueuedReadingSync();

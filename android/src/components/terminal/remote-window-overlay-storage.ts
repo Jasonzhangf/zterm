@@ -19,6 +19,14 @@ export const REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY =
   'zterm:remote-window:input-mode-v1';
 export const REMOTE_WINDOW_DISPLAY_ORIENTATION_STORAGE_KEY =
   'zterm:remote-window:display-orientation-v1';
+export const REMOTE_WINDOW_FULLSCREEN_DISPLAY_MODE_STORAGE_KEY =
+  'zterm:remote-window:fullscreen-display-mode-v1';
+export const REMOTE_WINDOW_RESIZE_POLICY_STORAGE_KEY =
+  'zterm:remote-window:resize-policy-v1';
+export const REMOTE_WINDOW_AUDIO_ENABLED_STORAGE_KEY =
+  'zterm:remote-window:audio-enabled-v1';
+export const REMOTE_WINDOW_NETWORK_HUD_STORAGE_KEY =
+  'zterm:remote-window:network-hud-v1';
 export {
   REMOTE_WINDOW_QUALITY_BITRATE_MULTIPLIER_STORAGE_KEY,
   REMOTE_WINDOW_QUALITY_MAX_FRAME_RATE_STORAGE_KEY,
@@ -167,6 +175,50 @@ export function writeRemoteWindowDisplayOrientation(orientation: RemoteWindowOri
     return;
   }
   window.localStorage.setItem(REMOTE_WINDOW_DISPLAY_ORIENTATION_STORAGE_KEY, orientation);
+}
+
+export function readRemoteWindowFullscreenDisplayMode(): 'fit' | 'fill' {
+  if (typeof window === 'undefined') return 'fit';
+  return window.localStorage.getItem(REMOTE_WINDOW_FULLSCREEN_DISPLAY_MODE_STORAGE_KEY) === 'fill' ? 'fill' : 'fit';
+}
+
+export function writeRemoteWindowFullscreenDisplayMode(mode: 'fit' | 'fill') {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(REMOTE_WINDOW_FULLSCREEN_DISPLAY_MODE_STORAGE_KEY, mode);
+}
+
+export function readRemoteWindowResizePolicy(): 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote' {
+  if (typeof window === 'undefined') return 'resize-remote-ppi';
+  const stored = window.localStorage.getItem(REMOTE_WINDOW_RESIZE_POLICY_STORAGE_KEY);
+  if (stored === 'preserve-remote' || stored === 'resize-remote' || stored === 'resize-remote-ppi') {
+    return stored;
+  }
+  return 'resize-remote-ppi';
+}
+
+export function writeRemoteWindowResizePolicy(policy: 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote') {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(REMOTE_WINDOW_RESIZE_POLICY_STORAGE_KEY, policy);
+}
+
+export function readRemoteWindowAudioEnabled(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.localStorage.getItem(REMOTE_WINDOW_AUDIO_ENABLED_STORAGE_KEY) === 'true';
+}
+
+export function writeRemoteWindowAudioEnabled(enabled: boolean) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(REMOTE_WINDOW_AUDIO_ENABLED_STORAGE_KEY, enabled ? 'true' : 'false');
+}
+
+export function readRemoteWindowNetworkHudOpen(): boolean {
+  if (typeof window === 'undefined') return false;
+  return window.localStorage.getItem(REMOTE_WINDOW_NETWORK_HUD_STORAGE_KEY) === 'true';
+}
+
+export function writeRemoteWindowNetworkHudOpen(open: boolean) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(REMOTE_WINDOW_NETWORK_HUD_STORAGE_KEY, open ? 'true' : 'false');
 }
 
 // Quality settings are stored per remote target by the lib owner so the

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAC_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+UPDATES_DIR="${WTERM_UPDATES_DIR:-$HOME/.zterm/updates}"
+RELAY_SSH_HOST="${ZTERM_RELAY_SSH_HOST:-159.75.134.56}"
+RELAY_SSH_USER="${ZTERM_RELAY_SSH_USER:-root}"
+RELAY_SSH_KEY="${ZTERM_RELAY_SSH_KEY:-$HOME/.ssh/claw.pem}"
+RELAY_UPDATES_DIR="${ZTERM_RELAY_UPDATES_DIR:-/var/lib/zterm-traversal-relay/updates}"
+PUBLISH_RELAY="${ZTERM_PUBLISH_RELAY:-true}"
+
+cd "$MAC_DIR"
+BUILD_NUM=$(node -e '
+const fs = require("fs");
+const pkg = JSON.parse(fs.readFileSync("./package.json", "utf8"));
+pkg.ztermBuildNumber = (Number(pkg.ztermBuildNumber) || 1) + 1;
+fs.writeFileSync("./package.json", JSON.stringify(pkg, null, 2) + "\n");
+process.stdout.write(String(pkg.ztermBuildNumber));
+')
+VERSION=$(node -p "JSON.parse(require('fs').readFileSync('./package.json','utf8')).version")
+VERSION_NAME="${VERSION}.${BUILD_NUM}"
+VERSION_CODE=$((1100000000 + BUILD_NUM * 10))
+ARCHIVE_NAME="zterm-mac-${VERSION_NAME}-arm64.tar.gz"
+
+echo "[mac-publish] building ZTerm.app v${VERSION_NAME} (versionCode=${VERSION_CODE})"
+pnpm run type-check
+pnpm run package
+
+xattr -cr "$MAC_DIR/out/mac-arm64/ZTerm.app" || true
+SIGN_IDENTITY="${ZTERM_MAC_SIGN_IDENTITY:-}"
+if [[ -z "$SIGN_IDENTITY" ]]; then
+  SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n1 || true)"
+fi
+if [[ -z "$SIGN_IDENTITY" ]]; then
+  SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(ZTerm Local Code Signing\)".*/\1/p' | head -n1 || true)"
+fi
+if [[ -z "$SIGN_IDENTITY" ]]; then
+  SIGN_IDENTITY="-"
+fi
+echo "[mac-publish] signing ZTerm.app with identity: $SIGN_IDENTITY"
+codesign --force --deep --sign "$SIGN_IDENTITY" "$MAC_DIR/out/mac-arm64/ZTerm.app"
+
+mkdir -p "$UPDATES_DIR"
+TAR_PATH="$UPDATES_DIR/$ARCHIVE_NAME"
+tar -C "$MAC_DIR/out/mac-arm64" -czf "$TAR_PATH" ZTerm.app
+
+MANIFEST_PATH="$UPDATES_DIR/mac-latest.json"
+node -e '
+const fs = require("fs");
+const manifest = {
+  platform: "darwin-arm64",
+  versionName: process.argv[1],
+  versionCode: Number(process.argv[2]),
+  packageUrl: process.argv[3],
+  publishedAt: new Date().toISOString(),
+};
+fs.writeFileSync(process.argv[4], JSON.stringify(manifest, null, 2) + "\n");
+' "$VERSION_NAME" "$VERSION_CODE" "$ARCHIVE_NAME" "$MANIFEST_PATH"
+
+echo "[mac-publish] local manifest ready: $MANIFEST_PATH"
+
+if [[ "$PUBLISH_RELAY" == "true" ]]; then
+  echo "[mac-publish] publishing to Relay: ${RELAY_SSH_USER}@${RELAY_SSH_HOST}:${RELAY_UPDATES_DIR}"
+  scp -o IdentitiesOnly=yes -i "$RELAY_SSH_KEY" \
+    "$MANIFEST_PATH" \
+    "$TAR_PATH" \
+    "${RELAY_SSH_USER}@${RELAY_SSH_HOST}:${RELAY_UPDATES_DIR}/"
+  echo "[mac-publish] Relay published: https://relay.codewhisper.cc:18443/relay/updates/mac-latest.json"
+  if [[ -x "$MAC_DIR/../scripts/prune-relay-updates.sh" ]]; then
+    bash "$MAC_DIR/../scripts/prune-relay-updates.sh"
+  fi
+fi
+
+echo "[mac-publish] installing to local ~/Applications/ZTerm.app"
+bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app"
+echo "[mac-publish] deploying to MacBook Air (100.86.84.63)"
+bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app" "fanzhang@100.86.84.63" || true
+echo "[mac-publish] deploying to MacBook Pro (100.124.65.91)"
+ZTERM_DEPLOY_SSH_KEY="$HOME/.ssh/id_ed25519" ZTERM_DEPLOY_TARGET_APP="~/Applications/ZTerm.app" bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app" "jason@100.124.65.91" || true

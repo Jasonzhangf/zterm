@@ -1,4 +1,6 @@
 import type { BridgeSettings } from '../lib/bridge-settings';
+import type { VirtualMicClientSnapshot } from '../lib/virtual-mic/virtual-mic-client';
+import type { VirtualMicPttKey } from '@zterm/shared/protocol';
 import type { TraversalDiagnostics } from '../lib/traversal/types';
 import type { NetworkIdentityRuntime } from '../lib/network-identity';
 import type { MutableRefObject } from 'react';
@@ -255,7 +257,11 @@ export interface SessionContextValue {
     file: File,
     options?: { pasteTarget?: PasteImageStartPayload['pasteTarget'] },
   ) => Promise<void>;
-  sendFileAttach: (sessionId: string, file: File) => Promise<void>;
+  sendFileAttach: (
+    sessionId: string,
+    file: File,
+    options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
+  ) => Promise<void>;
   requestRemoteScreenshot: (
     sessionId: string,
     onProgress?: (progress: RemoteScreenshotStatusPayload) => void,
@@ -330,6 +336,14 @@ export interface SessionContextValue {
   queryAttachmentHistory: () => void;
   /** Fetch a single asset (preview/original) for an attachment (history re-download). */
   fetchAttachmentAsset: (attachmentId: string, asset: 'preview' | 'original') => boolean;
+  /** Current daemon virtual microphone capability & active state snapshot. */
+  virtualMicSnapshot?: VirtualMicClientSnapshot;
+  /** Toggle voice passthrough to the currently connected daemon's virtual mic. */
+  toggleVirtualMic?: () => Promise<void>;
+  /** Start push-to-talk virtual mic + hold remote hotkey. */
+  startVirtualMicPtt?: (pttKey: VirtualMicPttKey) => Promise<void>;
+  /** Stop push-to-talk virtual mic + release remote hotkey. */
+  stopVirtualMicPtt?: () => Promise<void>;
 }
 
 export interface SessionProviderProps {

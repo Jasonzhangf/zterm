@@ -161,6 +161,8 @@ function androidFailure(
   return { stage, code, message };
 }
 
+const ANDROID_RELIABLE_INPUT_MAX_ATTEMPTS = 8;
+
 const androidExistingPolicy: ReliableInputPolicy = {
   maxInFlight: TERMINAL_RELIABLE_INPUT_MAX_IN_FLIGHT,
   initialAttempt: 1,
@@ -183,6 +185,17 @@ const androidExistingPolicy: ReliableInputPolicy = {
       };
     }
     if (event.kind === 'timeout' || event.kind === 'generation-change') {
+      if (event.item.attempt >= ANDROID_RELIABLE_INPUT_MAX_ATTEMPTS) {
+        return {
+          action: 'stop',
+          outcome: 'uncertain',
+          error: androidFailure(
+            event.kind === 'timeout' ? 'timeout' : 'send',
+            'input_retry_exhausted',
+            'reliable input retries exhausted',
+          ),
+        };
+      }
       return { action: 'retry', delayMs: 0 };
     }
     if (event.kind === 'send-error') {
@@ -236,18 +249,15 @@ function readAndroidTransport(
     };
   }
   const resource = readDaemonConnectionSessionResource(queue.options, queue.sessionId);
-  const inputChannelRetired = Boolean(queue.inputChannel && (
-    resource.channel !== queue.inputChannel
-    || queue.inputChannel.state === 'closing'
-    || queue.inputChannel.state === 'closed'
-  ));
+  const inputChannelRetired = Boolean(queue.inputChannel && resource.channel !== queue.inputChannel);
   const ws = readDaemonConnectionSessionSocket(queue.options, queue.sessionId);
   const socketGeneration = readSocketGeneration(ws);
   const targetKey = resource.targetKey || queue.sessionId;
   const generation = socketGeneration ? `${targetKey}:${socketGeneration}` : null;
   const channel = `${targetKey}:${resource.channel?.channelId ?? 'legacy'}`;
-  const bufferedBytes = ws && Number.isFinite(ws.bufferedAmount)
-    ? Math.max(0, Math.floor(ws.bufferedAmount || 0))
+  const rawBuffered = ws?.bufferedAmountForLane?.('control') ?? ws?.bufferedAmount;
+  const bufferedBytes = typeof rawBuffered === 'number' && Number.isFinite(rawBuffered)
+    ? Math.max(0, Math.floor(rawBuffered))
     : 0;
   return {
     available: true,

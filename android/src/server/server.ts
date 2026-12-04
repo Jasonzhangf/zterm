@@ -9,8 +9,9 @@
 
 import { WebSocketServer } from 'ws';
 import { createServer } from 'http';
-import { spawn } from 'child_process';
-import { join } from 'path';
+import { execFileSync, spawn } from 'child_process';
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'fs';
+import { basename, join } from 'path';
 import { homedir } from 'os';
 import type {
   BridgeServerMessage as ServerMessage,
@@ -32,6 +33,7 @@ import { createTraversalRelayHostClient } from './relay-client';
 import { buildBufferHeadPayload, buildChangedRangesBufferSyncPayload } from './buffer-sync-contract';
 import { DEFAULT_TERMINAL_SESSION_VIEWPORT, resolveAttachGeometry } from './mirror-geometry';
 import { createTerminalMirrorCaptureRuntime } from './terminal-mirror-capture';
+import { revealFileOnHost } from './reveal-file-on-host';
 import { dispatchScheduledJob } from './schedule-dispatch';
 import { createRuntimeDebugStore, resolveDebugRouteLimit } from './runtime-debug-store';
 import { DebugPermissionService } from '@zterm/shared/terminal/debug-contract';
@@ -44,6 +46,7 @@ import {
 import { createTerminalFileTransferRuntime } from './terminal-file-transfer-runtime';
 import { createTerminalFileTransferMessageRuntime } from './terminal-file-transfer-message-runtime';
 import { createTerminalMessageRuntime } from './terminal-message-runtime';
+import { sendRustMediaClipboardAndPaste } from './rust-media-bridge';
 import { createDaemonSessionCatalogRuntime } from './daemon-session-catalog-runtime';
 import { createTerminalAttachmentMessageRuntime } from './terminal-attachment-message-runtime';
 import { createTerminalChannelMuxRuntime } from './terminal-channel-mux-runtime';
@@ -64,6 +67,7 @@ import {
   createWezTermBackendRuntime,
   createWezTermCommandRunner,
 } from './wezterm-backend';
+import { createWindowsMirrorBackendRuntime } from './windows-mirror-backend';
 import { createHerdrBackendRuntime } from './herdr-backend-runtime';
 import { createRexBackendRuntime } from './rex-backend';
 import {
@@ -89,10 +93,7 @@ import { createTerminalAttachTokenRuntime } from './terminal-attach-token-runtim
 import { createDaemonAppMessagingRuntime } from './daemon-app-messaging-runtime';
 import { createDaemonAppGateway } from './daemon-app-websocket-runtime';
 import { captureRemoteScreenshotWithDaemon } from './remote-screenshot-daemon';
-import {
-  buildRemoteWindowImagePasteInputPayloads,
-  createRemoteWindowStreamDaemonRuntime,
-} from './remote-window-stream-daemon';
+import { createDefaultRemoteWindowCatalogRuntime } from './remote-window-catalog-runtime';
 import { createTerminalPerformanceTraceStore } from '@zterm/shared/terminal/performance-trace';
 import { resolveStandardTmuxRunRoot } from '@zterm/shared/terminal/tmux-socket-path';
 import { createAdaptiveWidthOwnershipStore } from './adaptive-width-ownership-store';
@@ -122,10 +123,15 @@ const createConfiguredRexBackendRuntime = () => createRexBackendRuntime({
   defaultRows: DEFAULT_TERMINAL_SESSION_VIEWPORT.rows,
 });
 const TERMINAL_BACKEND_RUNTIME = TERMINAL_BACKEND_KIND === 'wezterm'
-  ? createWezTermBackendRuntime({
-      runner: createWezTermCommandRunner(resolveWezTermExecutable()),
-    maxMirrorLines: DAEMON_CONFIG.terminalCacheLines,
-  })
+  ? ((process.env.ZTERM_TERMINAL_BACKEND || '').trim().toLowerCase() === 'wezterm'
+    ? createWezTermBackendRuntime({
+        runner: createWezTermCommandRunner(resolveWezTermExecutable()),
+        maxMirrorLines: DAEMON_CONFIG.terminalCacheLines,
+      })
+    : createWindowsMirrorBackendRuntime({
+        defaultCols: DEFAULT_TERMINAL_SESSION_VIEWPORT.cols,
+        defaultRows: DEFAULT_TERMINAL_SESSION_VIEWPORT.rows,
+      }))
   : TERMINAL_BACKEND_KIND === 'herdr'
     ? createConfiguredHerdrBackendRuntime()
     : TERMINAL_BACKEND_KIND === 'rex'
@@ -275,8 +281,7 @@ const daemonInputQueueRuntimeProxy: ReturnType<typeof createDaemonInputQueueRunt
     daemonInputQueueRuntime.disposeLiveMirrorInputBatch(sessionName, reason, backendKind),
 };
 let terminalTransportRuntimeSendMessage: (session: TerminalTransportSubscriber, message: ServerMessage) => void;
-let remoteWindowStreamRuntime: ReturnType<typeof createRemoteWindowStreamDaemonRuntime>;
-let remoteWindowPasteRequestSeq = 0;
+let remoteWindowCatalogRuntime: ReturnType<typeof createDefaultRemoteWindowCatalogRuntime>;
 const terminalDebugRuntime = createTerminalDebugRuntime({
   daemonRuntimeDebugEnabled: DAEMON_RUNTIME_DEBUG,
   maxClientDebugBatchLogEntries: MAX_CLIENT_DEBUG_BATCH_LOG_ENTRIES,
@@ -476,25 +481,25 @@ const terminalFileTransferRuntime = createTerminalFileTransferRuntime({
   runCommand: (command, args) => {
     terminalControlRuntime.runCommand(command, args);
   },
-  pasteImageToRemoteWindow: async (_session, target) => {
-    const requestPrefix = `paste-image-${Date.now()}-${remoteWindowPasteRequestSeq += 1}`;
-    const payloads = buildRemoteWindowImagePasteInputPayloads({
-      requestPrefix,
+  pasteImageToRemoteWindow: async (session, target, image) => {
+    const ok = sendRustMediaClipboardAndPaste(session.transportId || '', {
+      imagePngBase64: image.imagePngBase64,
+      pasteShortcut: target.pasteShortcut,
       streamId: target.streamId,
       targetId: target.targetId,
     });
-    for (let index = 0; index < payloads.length; index += 1) {
-      const payload = payloads[index]!;
-      const result = await remoteWindowStreamRuntime.injectInput(payload, {
-        version: 1,
-        sequence: `${requestPrefix}-${index}`,
-        lane: 'reliable',
-        attempt: 1,
-        sentAtMs: Date.now(),
-      });
-      if (!result?.control.accepted) {
-        throw new Error(result?.control.error?.message || 'remote window image paste rejected');
-      }
+    if (!ok) {
+      throw new Error('zterm-media-rs unavailable for remote window image paste');
+    }
+  },
+  pastePathToRemoteWindow: async (session, target, pathText) => {
+    const ok = sendRustMediaClipboardAndPaste(session.transportId || '', {
+      text: pathText,
+      streamId: target.streamId,
+      targetId: target.targetId,
+    });
+    if (!ok) {
+      throw new Error('zterm-media-rs unavailable for remote window path paste');
     }
   },
   captureRemoteScreenshot: captureRemoteScreenshotWithDaemon,
@@ -537,6 +542,7 @@ const daemonSessionCatalogRuntime = createDaemonSessionCatalogRuntime({
   runTmuxAsyncForSession: (args, sessionName) => terminalControlRuntime.runTmuxAsyncForSession(args, sessionName),
   readProcessGroup: readDaemonProcessGroup,
   observationHistory: daemonSessionObservationHistory,
+  warmBackendMetadata: () => REX_BACKEND_RUNTIME?.warmMetadata?.() ?? Promise.resolve(),
   // The collab-only cadence resample updates the resident snapshot without a
   // membership refresh; republish so phone clients receive in-place role
   // changes through the same relay directory edge.
@@ -552,7 +558,7 @@ daemonSessionCatalogRuntime.startRefreshLoop(
   undefined,
   refreshDaemonSessionCatalog,
 );
-remoteWindowStreamRuntime = createRemoteWindowStreamDaemonRuntime({
+remoteWindowCatalogRuntime = createDefaultRemoteWindowCatalogRuntime({
   platform: process.platform,
   warmTargetCatalogOnStart: true,
   runTmux,
@@ -670,6 +676,49 @@ const terminalHttpRuntime = createTerminalHttpRuntime({
   logTimePrefix,
   attachmentDeliveryRuntime,
   resolveFileTransferDownloadPath: (requestedPath) => resolveFileTransferListPath(requestedPath, () => ''),
+  handleRemoteTransfer: async (input) => {
+    const safeName = basename(input.fileName || 'upload').replace(/[/\\]/g, '_') || 'upload';
+    if (input.mode === 'downloads-reveal') {
+      mkdirSync(DOWNLOADS_DIR, { recursive: true });
+      const targetPath = join(DOWNLOADS_DIR, safeName);
+      writeFileSync(targetPath, input.bytes);
+      revealFileOnHost(targetPath);
+      console.log(`[http-transfer] downloads-reveal bytes=${input.bytes.byteLength} path=${targetPath}`);
+      return { path: targetPath, bytes: input.bytes.byteLength };
+    }
+    if (input.mode === 'attach-file' || input.mode === 'clipboard-image') {
+      mkdirSync(DOWNLOADS_DIR, { recursive: true });
+      const targetPath = join(DOWNLOADS_DIR, safeName);
+      writeFileSync(targetPath, input.bytes);
+      sendRustMediaClipboardAndPaste('daemon-http-transfer', {
+        text: targetPath,
+        streamId: input.streamId,
+        targetId: input.targetId,
+      });
+      console.log(`[http-transfer] ${input.mode} bytes=${input.bytes.byteLength} path=${targetPath}`);
+      return { path: targetPath, bytes: input.bytes.byteLength };
+    }
+    mkdirSync(UPLOAD_DIR, { recursive: true });
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const sourcePath = join(UPLOAD_DIR, `http-${stamp}-${safeName}`);
+    const pngPath = join(UPLOAD_DIR, `http-${stamp}.png`);
+    writeFileSync(sourcePath, input.bytes);
+    try {
+      execFileSync('sips', ['-s', 'format', 'png', sourcePath, '--out', pngPath], { timeout: 15_000 });
+      const pngBase64 = readFileSync(pngPath).toString('base64');
+      sendRustMediaClipboardAndPaste('daemon-http-transfer', {
+        imagePngBase64: pngBase64,
+        pasteShortcut: input.pasteShortcut,
+        streamId: input.streamId,
+        targetId: input.targetId,
+      });
+      console.log(`[http-transfer] paste-image bytes=${input.bytes.byteLength}`);
+      return { bytes: input.bytes.byteLength };
+    } finally {
+      try { unlinkSync(sourcePath); } catch {}
+      try { unlinkSync(pngPath); } catch {}
+    }
+  },
   connections,
   sendTransportMessage,
 });
@@ -691,7 +740,7 @@ const terminalMessageRuntime = createTerminalMessageRuntime({
   closeSession: terminalRuntime.closeTransportSubscriber,
   fileTransferMessageRuntime,
   attachmentMessageRuntime,
-  remoteWindowStreamRuntime,
+  remoteWindowCatalogRuntime,
   channelMuxRuntime: terminalChannelMuxRuntime,
   controlRuntimeDeps: {
     sessions,
@@ -777,7 +826,7 @@ const terminalDaemonRuntime = createTerminalDaemonRuntime({
   disposeSessionCatalogRuntime: () => daemonSessionCatalogRuntime.dispose(),
   startRelayHostClient: () => relayHostClient?.start(),
   disposeRelayHostClient: () => relayHostClient?.dispose(),
-  disposeRemoteWindowStreamRuntime: () => (remoteWindowStreamRuntime ? remoteWindowStreamRuntime.dispose() : Promise.resolve()),
+  disposeRemoteWindowStreamRuntime: () => { remoteWindowCatalogRuntime?.dispose(); return Promise.resolve(); },
   disposeRtcBridgeServer: () => rtcBridgeServer.dispose(),
   sendTransportMessage,
 });

@@ -49,21 +49,40 @@ export function useRemoteWindowSelectionAdmission({
         selectedTarget.videoTarget.appBundleId?.trim(),
         selectedTarget.videoTarget.pid ? `pid ${selectedTarget.videoTarget.pid}` : null,
       ].filter(Boolean).join(', ');
-      setState((current) => current.phase === 'pickerOpen'
-        ? {
+      const mismatchMsg = `远程窗口已变化，刷新后未找到唯一匹配窗口${appIdentity ? `（${appIdentity}）` : ''}，请重新选择`;
+      setState((current) => {
+        if (current.phase === 'pickerOpen') {
+          return {
             ...current,
             targets: payload.targets,
             errors: payload.errors ?? [],
-            errorMessage: `远程窗口已变化，刷新后未找到唯一匹配窗口${appIdentity ? `（${appIdentity}）` : ''}，请重新选择`,
-          }
-        : current);
+            errorMessage: mismatchMsg,
+          };
+        }
+        if (current.phase === 'targetLocked') {
+          return {
+            ...current,
+            targets: payload.targets,
+            errors: payload.errors ?? [],
+            streamErrorMessage: mismatchMsg,
+          };
+        }
+        return current;
+      });
     }).catch((error: unknown) => {
       if (streamRequestEpochRef.current !== streamRequestEpoch) {
         return;
       }
-      setState((current) => current.phase === 'pickerOpen'
-        ? { ...current, errorMessage: `远程窗口刷新失败：${error instanceof Error ? error.message : String(error)}` }
-        : current);
+      const errMsg = `远程窗口刷新失败：${error instanceof Error ? error.message : String(error)}`;
+      setState((current) => {
+        if (current.phase === 'pickerOpen') {
+          return { ...current, errorMessage: errMsg };
+        }
+        if (current.phase === 'targetLocked') {
+          return { ...current, streamErrorMessage: errMsg };
+        }
+        return current;
+      });
     });
   }, [activeSessionId, onAdmitted, requestFreshTargets, setState, state, streamEnabled, streamRequestEpochRef]);
 }

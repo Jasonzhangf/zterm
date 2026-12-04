@@ -20,11 +20,14 @@ import {
   clearRemoteWindowVideoObservationWindow,
   createRemoteWindowVideoAdaptiveState,
   getRemoteWindowSourceRect,
+  resolveRemoteWindowAreaScaledProfile,
   resolveRemoteWindowVideoAdaptiveDecision,
   resolveInitialRemoteWindowVideoProfile,
   resolveRemoteWindowZoomCaptureFactor,
+  type RemoteWindowBitrateTier,
   type RemoteWindowQualityMaxFrameRate,
   type RemoteWindowNetworkQualityInput,
+  type RemoteWindowResolutionScale,
   type RemoteWindowVideoAdaptiveState,
   type RemoteWindowVideoPressureCause,
   type RemoteWindowVideoStatsSample,
@@ -50,8 +53,11 @@ export interface UseRemoteWindowQualityOptions {
   // the first/active stream unable to accept quality changes.
   qualityStreamActive: boolean;
   videoPreference: RemoteWindowVideoPreference;
+  bitrateTier?: RemoteWindowBitrateTier;
+  resolutionScale?: RemoteWindowResolutionScale;
   maxBitrateCapBps?: number | null;
   maxFrameRateFps?: RemoteWindowQualityMaxFrameRate;
+  audioEnabled?: boolean;
   /**
    * Live projection zoom. >= 2 engages a raised capture ceiling; below the
    * release threshold it returns to the base resolution. The sticky factor
@@ -121,8 +127,11 @@ export function useRemoteWindowQuality({
   streamReady,
   qualityStreamActive,
   videoPreference,
+  bitrateTier,
+  resolutionScale = 'native',
   maxBitrateCapBps,
   maxFrameRateFps = 30,
+  audioEnabled,
   zoomScale,
   target,
   updateStreamQuality,
@@ -153,8 +162,19 @@ export function useRemoteWindowQuality({
   qualityApplyStateRef.current = qualityApplyState;
 
   const baseDesiredProfile = useMemo(() => {
+    const effectiveTier: RemoteWindowBitrateTier | undefined = bitrateTier
+      ? (videoPreference === 'smooth' ? 'smooth' : bitrateTier)
+      : undefined;
+    const areaScaled = effectiveTier && target && (typeof maxBitrateCapBps !== 'number' || !Number.isFinite(maxBitrateCapBps))
+      ? resolveRemoteWindowAreaScaledProfile({
+          target,
+          resolutionScale,
+          bitrateTier: effectiveTier,
+          maxFrameRateFps,
+        })
+      : null;
     const profile = resolveInitialRemoteWindowVideoProfile(
-      videoPreference,
+      areaScaled ? areaScaled.preference : videoPreference,
       null,
       false,
       {
@@ -162,10 +182,19 @@ export function useRemoteWindowQuality({
         ...(typeof maxBitrateCapBps === 'number' ? { maxBitrateCapBps } : {}),
       },
     );
+    const fpsBound = applyRemoteWindowMaxFrameRate(profile, maxFrameRateFps);
+    if (areaScaled) {
+      return {
+        ...fpsBound,
+        maxCaptureWidth: areaScaled.maxCaptureWidth,
+        maxCaptureHeight: areaScaled.maxCaptureHeight,
+        maxBitrateBps: areaScaled.maxBitrateBps,
+      };
+    }
     return {
-      ...applyRemoteWindowMaxFrameRate(profile, maxFrameRateFps),
+      ...fpsBound,
     };
-  }, [maxBitrateCapBps, maxFrameRateFps, target, videoPreference]);
+  }, [bitrateTier, maxBitrateCapBps, maxFrameRateFps, resolutionScale, target, videoPreference]);
 
   // B-2 zoom-aware capture ceiling. The factor is sticky across the release
   // threshold, so only a real change of zoom band produces a new profile (and
@@ -233,6 +262,7 @@ export function useRemoteWindowQuality({
       stableSinceMs: null,
       lastAdjustmentAtMs: Date.now(),
       lastSample: null,
+      baselineRttMs: candidate.baselineRttMs ?? adaptiveStateRef.current?.baselineRttMs ?? null,
     };
     adaptiveStateRef.current = committed;
     setAdaptiveCause(committed.pressureCause);
@@ -307,15 +337,9 @@ export function useRemoteWindowQuality({
     // encoder keeps its previous bitrate. An automatic bitrate ladder would
     // keep requesting a budget that can never apply, so stop dispatch here
     // while the manual path and capture-profile requests stay available.
-    if (
-      qualityApplyStateRef.current.acknowledged?.senderParametersDegraded
-        .some((lane) => lane.lane === 'focus')
-    ) {
-      return;
-    }
-    if (qualityApplyStateRef.current.acknowledged === null) {
-      return;
-    }
+    const acknowledgedFocusProfile = qualityApplyStateRef.current.acknowledged?.profile;
+    const senderDegradedOnFocus = qualityApplyStateRef.current.acknowledged?.senderParametersDegraded
+      .some((lane) => lane.lane === 'focus');
     const autoProfile = applyRemoteWindowZoomCaptureProfile(
       applyRemoteWindowMaxFrameRate(decision.profile, maxFrameRateFpsRef.current),
       {
@@ -324,6 +348,18 @@ export function useRemoteWindowQuality({
         maxBitrateCapBps,
       },
     );
+    if (
+      senderDegradedOnFocus
+      && acknowledgedFocusProfile
+      && autoProfile.maxFrameRateFps === acknowledgedFocusProfile.maxFrameRateFps
+      && autoProfile.maxCaptureWidth === acknowledgedFocusProfile.maxCaptureWidth
+      && autoProfile.maxCaptureHeight === acknowledgedFocusProfile.maxCaptureHeight
+    ) {
+      return;
+    }
+    if (qualityApplyStateRef.current.acknowledged === null) {
+      return;
+    }
     requestQualityRef.current?.({
       sessionId: activeSessionId ?? '',
       streamId: streamId ?? '',
@@ -392,6 +428,7 @@ export function useRemoteWindowQuality({
       revision: pending.revision,
       targetId: options.targetId,
       videoProfile: options.videoProfile,
+      ...(typeof audioEnabled === 'boolean' ? { audioEnabled } : {}),
     }).then((result) => {
       if (settled || !mountedRef.current || requestGenerationRef.current !== generation) {
         return;
@@ -490,11 +527,11 @@ export function useRemoteWindowQuality({
       sessionId: activeSessionId,
       streamId,
       targetId,
-      qualityKey: buildQualityKey({ sessionId: activeSessionId, streamId, targetId, videoProfile: desiredProfile }),
+      qualityKey: `${buildQualityKey({ sessionId: activeSessionId, streamId, targetId, videoProfile: desiredProfile })}:audio=${Boolean(audioEnabled)}`,
       videoProfile: desiredProfile,
       origin: 'manual',
     });
-  }, [activeSessionId, desiredProfile, qualityStreamActive, requestAcknowledgedQuality, streamId, streamReady, targetId]);
+  }, [activeSessionId, audioEnabled, desiredProfile, qualityStreamActive, requestAcknowledgedQuality, streamId, streamReady, targetId]);
 
   useEffect(() => {
     if (!streamReady || !qualityStreamActive || !activeSessionId || !streamId || !targetId) {

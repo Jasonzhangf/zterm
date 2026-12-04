@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MINIMAL_ICON_SPECS } from "@zterm/shared/ui/minimal-icons";
 import type { FileTransferSessionRuntime } from "../../lib/file-transfer-session-runtime";
 
 import {
@@ -1360,7 +1361,13 @@ export function FileTransferSheet({
 
         <>
           <div style={sectionLabelStyle}>
-            <span>🖥 远程: {shortenDisplayPath(remotePath)}</span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ width: 14, height: 14, flexShrink: 0 }}>
+                {MINIMAL_ICON_SPECS.display.rects?.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.width} height={r.height} rx={r.rx} />)}
+                {MINIMAL_ICON_SPECS.display.paths.map((d, i) => <path key={i} d={d} />)}
+              </svg>
+              远程: {shortenDisplayPath(remotePath)}
+            </span>
             {renderSortControls(
               remoteSortField,
               setRemoteSortField,

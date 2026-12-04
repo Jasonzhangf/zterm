@@ -1,0 +1,145 @@
+import type { CSSProperties } from 'react';
+import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowQualityPreset } from '@zterm/shared';
+import type { MacConnectionHistoryEntry, MacRemoteWindowNetStats } from './MacRemoteWindowClient';
+import type { MacHostHealthMediaLoad } from '../server-directory/MacServerDirectory';
+
+export interface MacRemoteWindowLocalInterface {
+  name: string;
+  address: string;
+  kind: string;
+}
+
+export interface MacRemoteWindowNetStatsCardProps {
+  style: CSSProperties;
+  netStats: MacRemoteWindowNetStats | null;
+  hostLoad?: MacHostHealthMediaLoad | null;
+  qualityPreset: RemoteWindowQualityPreset;
+  maxBitrateBps: number | null;
+  preferredLocalIp: string | null;
+  history: readonly MacConnectionHistoryEntry[];
+  localInterfaces?: readonly MacRemoteWindowLocalInterface[];
+  onSelectLocalIp?: (ip: string | null) => void;
+}
+
+export function MacRemoteWindowNetStatsCard({
+  style,
+  netStats,
+  hostLoad = null,
+  qualityPreset,
+  maxBitrateBps,
+  preferredLocalIp,
+  history,
+  localInterfaces = [],
+  onSelectLocalIp,
+}: MacRemoteWindowNetStatsCardProps) {
+  const presetMeta = REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset];
+  return (
+    <div
+      data-testid="mac-remote-window-net-stats-card"
+      style={{
+        width: 280,
+        background: 'rgba(15, 23, 36, 0.96)',
+        border: '1px solid rgba(255,255,255,0.16)',
+        borderRadius: 12,
+        padding: 12,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 6,
+        fontSize: 12,
+        boxShadow: '0 16px 40px rgba(0,0,0,0.55)',
+        ...style,
+      }}
+    >
+      <strong style={{ fontSize: 13 }}>实时网络状态</strong>
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <span style={{ opacity: 0.75 }}>下行带宽</span>
+        <span>{netStats ? `${(netStats.downlinkBps / 1_000_000).toFixed(2)} Mbps` : '--'}</span>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <span style={{ opacity: 0.75 }}>上行带宽</span>
+        <span>{netStats ? `${(netStats.uplinkBps / 1_000).toFixed(1)} kbps` : '--'}</span>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <span style={{ opacity: 0.75 }}>丢包率 / RTT</span>
+        <span>{netStats ? `${netStats.packetLossPct}% · ${netStats.rttMs ?? '--'} ms` : '--'}</span>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <span style={{ opacity: 0.75 }}>帧率 / 分辨率</span>
+        <span>{netStats ? `${netStats.fps ?? '--'} fps · ${netStats.width ?? '--'}×${netStats.height ?? '--'}` : '--'}</span>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+        <span style={{ opacity: 0.75, flexShrink: 0 }}>当前通道</span>
+        <span style={{ textAlign: 'right', wordBreak: 'break-all' }}>
+          {netStats?.localIp
+            ? `${netStats.pathLabel ?? netStats.candidateType ?? 'Direct'} · ${netStats.localIp}${netStats.remoteIp ? ` → ${netStats.remoteIp}` : ''}`
+            : '自动'}
+        </span>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+        <span style={{ opacity: 0.75 }}>画质 / 码率</span>
+        <span>
+          {presetMeta.label}
+          {' · '}
+          {Math.round((netStats?.adaptedBitrateBps ?? maxBitrateBps ?? presetMeta.maxBitrateBps) / 1_000_000)}M
+          {netStats?.adaptedBitrateBps ? ' (自适应)' : ''}
+        </span>
+      </div>
+      {hostLoad ? (
+        <div
+          data-testid="mac-remote-window-host-load"
+          style={{
+            marginTop: 4,
+            paddingTop: 6,
+            borderTop: '1px solid rgba(255,255,255,0.1)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+          }}
+        >
+          <span style={{ opacity: 0.75, fontSize: 11 }}>宿主机多端负载</span>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ opacity: 0.75 }}>在线 / 编码路数</span>
+            <span>{`${hostLoad.onlineClients} 端 · ${hostLoad.activeEncoders} 路编码`}</span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ opacity: 0.75 }}>出站带宽 / 上限</span>
+            <span>{`${hostLoad.totalOutboundMbps} / ${hostLoad.maxUplinkMbps} Mbps`}</span>
+          </div>
+        </div>
+      ) : null}
+      {history.length > 0 ? (
+        <div style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+          <span style={{ opacity: 0.75, fontSize: 11 }}>最近连接历史</span>
+          {history.map((item, idx) => (
+            <div key={`${item.atMs}-${idx}`} style={{ fontSize: 10, opacity: 0.85, display: 'flex', justifyContent: 'space-between', gap: 6 }}>
+              <span style={{ color: item.kind === 'error' || item.kind === 'disconnected' ? '#f87171' : item.kind === 'congestion' ? '#fbbf24' : '#93c5fd', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {item.detail}
+              </span>
+              <span style={{ opacity: 0.6, flexShrink: 0 }}>
+                {new Date(item.atMs).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+              </span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {localInterfaces.length > 0 && onSelectLocalIp ? (
+        <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 4, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+          <span style={{ opacity: 0.85 }}>上行通道</span>
+          <select
+            data-testid="mac-remote-window-interface-select"
+            value={preferredLocalIp ?? ''}
+            onChange={(e) => onSelectLocalIp(e.target.value || null)}
+            style={{ background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151', borderRadius: 6, padding: '3px 6px', maxWidth: 170 }}
+          >
+            <option value="">自动选择 (Auto)</option>
+            {localInterfaces.map((iface) => (
+              <option key={`${iface.name}-${iface.address}`} value={iface.address}>
+                {iface.kind === 'wifi' ? 'Wi-Fi' : iface.kind === 'ethernet' ? '以太网' : iface.kind === 'tailscale' ? 'Tailscale' : iface.name} · {iface.address}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
+    </div>
+  );
+}

@@ -62,6 +62,23 @@ describe('session-picker relay truth', () => {
     );
   });
 
+  it('preserves the selected Rex backend and exact opaque identity in the draft', () => {
+    const draft = buildDraftFromTmuxSession([], presets, {
+      bridgeHost: '100.64.0.10',
+      bridgePort: 3333,
+      daemonHostId: 'daemon-host-a',
+      relayHostId: 'daemon-host-a',
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane/a+b 雪',
+    }, 'rex-main');
+
+    expect(draft).toEqual(expect.objectContaining({
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane/a+b 雪',
+      sessionName: 'rex-main',
+    }));
+  });
+
   it('uses the current picker target transport truth when an existing host matches the same daemon/session', () => {
     const existingHost: Host = {
       id: 'host-1',
@@ -183,6 +200,65 @@ describe('session-picker relay truth', () => {
         authToken: 'token-a',
       }),
     );
+  });
+
+  it('prefers live relay directory authToken over a stale local preset or host token', () => {
+    const stalePresets: BridgeServerPreset[] = [
+      {
+        id: 'preset-stale',
+        name: 'Mac Studio',
+        targetHost: '100.66.1.82',
+        targetPort: 3333,
+        authToken: 'stale-13-char',
+        relayHostId: 'mac-studio',
+      },
+    ];
+    const device: TraversalRelayDeviceSnapshot = {
+      deviceId: 'mac-studio',
+      deviceName: 'Mac Studio',
+      platform: 'darwin',
+      appVersion: '0.1.5',
+      client: { connected: false, lastSeenAt: '' },
+      daemon: {
+        hostId: 'mac-studio',
+        connected: true,
+        lastSeenAt: '2026-12-01T00:00:00.000Z',
+        version: '0.1.5',
+        endpoints: [
+          {
+            id: 'tailscale:100.66.1.82:3333',
+            kind: 'tailscale',
+            host: '100.66.1.82',
+            port: 3333,
+            authToken: 'zterm12345',
+            authRequired: true,
+            lastSeenAt: '2026-12-01T00:00:00.000Z',
+          },
+        ],
+      },
+      updatedAt: '2026-12-01T00:00:00.000Z',
+    };
+    const resolved = resolveRelayDeviceBridgeTarget(stalePresets, device);
+    expect(resolved.authToken).toBe('zterm12345');
+
+    const hostResolved = buildBridgeTargetFromHost({
+      id: 'relay-device:mac-studio:mac-studio',
+      createdAt: 0,
+      name: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      daemonHostId: 'mac-studio',
+      relayHostId: 'mac-studio',
+      relayDeviceId: 'mac-studio',
+      sessionName: '',
+      authToken: 'stale-13-char',
+      transportMode: 'auto',
+      authType: 'password',
+      tags: ['relay-directory'],
+      pinned: false,
+      relayEndpointCandidates: device.daemon.endpoints,
+    });
+    expect(hostResolved.authToken).toBe('zterm12345');
   });
 
   it('falls back to daemon identity when relay device has no mapped bridge preset yet', () => {

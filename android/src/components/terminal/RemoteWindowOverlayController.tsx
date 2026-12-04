@@ -1,47 +1,22 @@
 import {
-  memo,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
-  type WheelEvent as ReactWheelEvent,
+  memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  type PointerEvent as ReactPointerEvent, type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useIndependentFloatingEntryPosition, useSharedDraggableDrag, SHARED_DRAG_SUPPRESS_CLICK_MS } from './draggable-bubble-shared';
 import type {
-  RemoteWindowCanvasLayoutV1,
-  RemoteWindowStreamCapabilityTelemetry,
-  RemoteWindowInputEventPayload,
-  RemoteWindowStreamQualityRequestPayload,
-  RemoteWindowStreamQualityResultPayload,
-  RemoteWindowStreamStartedPayload,
-  RemoteWindowStreamStartedOfferV2Payload,
-  RemoteWindowCloseResultPayload,
-  RemoteWindowStreamPurpose,
-  RemoteWindowStreamTargetManifest,
-  RemoteWindowStreamTargetsResponsePayload,
-  RemoteWindowBrowserUserAgent,
+  RemoteWindowCanvasLayoutV1, RemoteWindowStreamCapabilityTelemetry, RemoteWindowInputEventPayload,
+  RemoteWindowStreamQualityRequestPayload, RemoteWindowStreamQualityResultPayload, RemoteWindowStreamStartedPayload,
+  RemoteWindowStreamStartedOfferV2Payload, RemoteWindowCloseResultPayload, RemoteWindowStreamPurpose,
+  RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload, RemoteWindowBrowserUserAgent,
   RemoteWindowVideoProfile,
 } from '../../lib/types';
 import type { RemoteWindowControlMessage } from '../../lib/remote-window-message-runtime';
 import { ZtermDialog } from './ZtermDialog';
-import type {
-  DecodedFrameCommit,
-  RemoteWindowPlaybackBinding,
-  RemoteWindowReceiverStartResult,
-  RemoteWindowReceiverStartupTelemetry,
-} from '../../lib/remote-window-receiver-runtime';
+import type { DecodedFrameCommit, RemoteWindowPlaybackBinding, RemoteWindowReceiverStartResult, RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
 import {
-  acceptRemoteWindowFocusReady,
-  commitRemoteWindowFocusProjection,
-  failRemoteWindowDualStreamSwitch,
-  markRemoteWindowFocusUpdating,
-  resetRemoteWindowDualStreamSwitch,
-  type RemoteWindowDualStreamState,
+  acceptRemoteWindowFocusReady, commitRemoteWindowFocusProjection, failRemoteWindowDualStreamSwitch,
+  markRemoteWindowFocusUpdating, resetRemoteWindowDualStreamSwitch, type RemoteWindowDualStreamState,
 } from '../../lib/remote-window-dual-stream-runtime';
 import {
   applyRemoteWindowInputResultTarget,
@@ -65,31 +40,16 @@ import {
   type RemoteWindowOverlayState,
 } from '../../lib/remote-window-overlay-runtime';
 import {
-  applyRemoteWindowMaxFrameRate,
-  getRemoteWindowSourceRect,
-  resolveInitialRemoteWindowVideoProfile,
-  resolveRemoteWindowVideoCapBps,
-  type RemoteWindowVideoStatsSample,
+  applyRemoteWindowMaxFrameRate, formatRemoteWindowCaptureSummary,
+  mapRemoteWindowBitrateTierToQualityPreset, resolveInitialRemoteWindowVideoProfile, resolveRemoteWindowVideoCapBps,
+  readRemoteWindowResolutionScale, writeRemoteWindowResolutionScale, readRemoteWindowBitrateTier,
+  writeRemoteWindowBitrateTier, resolveRemoteWindowAreaScaledProfile, readRemoteWindowVideoCodec, writeRemoteWindowVideoCodec,
+  type RemoteWindowResolutionScale, type RemoteWindowBitrateTier, type RemoteWindowVideoStatsSample, type RemoteWindowVideoCodecPreference,
 } from '../../lib/remote-window-video-quality';
+import type { RemoteWindowQualityPreset } from '@zterm/shared';
 import {
-  buildRemoteWindowClickInputEventRuntime,
-  createRemoteWindowTouchPointerState,
   dispatchRemoteWindowTouchInputActionsRuntime,
-  resolveRemoteWindowTouchPairPointerDownRuntime,
-  resolveRemoteWindowTouchPairPointerMoveRuntime,
-  resolveRemoteWindowTouchPairPointerUpRuntime,
-  resolveRemoteWindowTouchPointerCancelRuntime,
-  resolveRemoteWindowTouchPointerDownRuntime,
-  resolveRemoteWindowTouchPointerMoveRuntime,
-  resolveRemoteWindowTouchPointerUpRuntime,
-  resolveRemoteWindowTouchLongPressRuntime,
-  resolveRemoteWindowTouchSurfacePointRuntime,
-  REMOTE_WINDOW_LONG_PRESS_MS,
   type RemoteWindowTouchInputDebugEvent,
-  type RemoteWindowTouchLocalEffect,
-  type RemoteWindowTouchPairPointerSample,
-  type RemoteWindowTouchPointerState,
-  type RemoteWindowTouchSurfaceGeometry,
 } from '../../lib/remote-window-touch-action-runtime';
 import { WindowGroupLayout } from './WindowGroupLayout';
 import {
@@ -100,16 +60,15 @@ import {
   FLOATING_OVERLAY_TOOLBAR_ESTIMATE_PX,
   FLOATING_OVERLAY_TOP_SAFE_MARGIN_PX,
   FLOATING_OVERLAY_VIEWPORT_MARGIN_PX,
-  REMOTE_WINDOW_DOUBLE_TAP_MS,
-  REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX,
   REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS,
   REMOTE_WINDOW_FLOATING_BOTTOM_BASE_PX,
-  REMOTE_WINDOW_FULLSCREEN_MAX_SCALE,
-  REMOTE_WINDOW_FULLSCREEN_MIN_SCALE,
-  REMOTE_WINDOW_FULLSCREEN_PAN_TAP_THRESHOLD_PX,
   type FloatingResizeAnchor,
   type RemoteWindowInputMode,
 } from './remote-window-overlay-constants';
+import {
+  applyNetworkPolicyToVideoProfile,
+  readStoredNetworkPolicy,
+} from '../../lib/mobile-ui';
 import {
   readRemoteWindowInputMode,
   readRemoteWindowTouchScrollFraction,
@@ -119,47 +78,38 @@ import {
   readStoredEntryPosition,
   writeRemoteWindowInputMode,
   writeStoredBrowserEntryPosition,
-  writeStoredEntryPosition,
+  writeStoredEntryPosition, readRemoteWindowNetworkHudOpen, writeRemoteWindowNetworkHudOpen,
   type FloatingEntryPosition,
   type RemoteWindowTouchScrollFraction,
 } from './remote-window-overlay-storage';
+import { RemoteWindowDesktopCandidateLayer, RemoteWindowDesktopCandidatePill, useRemoteWindowDesktopCandidate } from './RemoteWindowDesktopCandidateLayer';
+import { RemoteWindowFrozenFrameBuffer } from '../../lib/remote-window-frozen-frame-buffer';
 import {
-  SurfaceSize,
-  SurfacePointerPosition,
-  SurfacePointerGesture,
-  FloatingOverlayResize,
-  FloatingOverlayOffset,
-  initialFullscreenDisplayMode,
-  clampFloatingOffset,
-  clampNumber,
-  clampFullscreenViewport,
-  resolveFloatingOverlayClampBounds,
-  resolveZoomedContentRect,
-  resolveAnchoredFullscreenViewportScale,
-  resolveFloatingOverlaySizing,
-  resolveStartedCaptureFrameSize,
-  resolveRemoteWindowDisplaySourceSize,
-  formatTargetKind,
-  isRemoteWindowInputSupported,
-  pointerSampleFromReactEvent,
-  toOverlayTouchGesture,
-  toRemoteWindowTouchGestureState,
+  SurfaceSize, SurfacePointerPosition, SurfacePointerGesture, FloatingOverlayResize, FloatingOverlayOffset,
+  initialFullscreenDisplayMode, clampFloatingOffset, clampNumber,
+  resolveFloatingOverlayClampBounds, resolveAspectRect, resolveDecoupledDisplayLayerStyles,
+  resolveZoomedContentRect, resolveFloatingOverlaySizing,
+  resolveStartedCaptureFrameSize, resolveRemoteWindowDisplaySourceSize, formatTargetKind,
+  isDesktopDisplayTarget, isRemoteWindowInputSupported,
   getRemoteWindowAppGroupId,
   buildRemoteWindowAppTargetGroups,
   isRemoteWindowChromeTarget,
-  releasePointerCaptureSafely,
-  setPointerCaptureSafely,
   resolveRemoteWindowCloseResult,
   resolveRemoteWindowCloseDialogProjection,
   formatRemoteWindowStageLabel,
   formatRemoteWindowRouteLatency, formatRemoteWindowSenderDegradedSuffix,
-  type RemoteWindowRouteLatencyFacts,
-  type RemoteWindowOrientationPolicy,
-  type RemoteWindowClosePhase,
+  type RemoteWindowRouteLatencyFacts, type RemoteWindowOrientationPolicy, type RemoteWindowClosePhase, type RemoteWindowPasteShortcut,
+  readRemoteWindowPasteShortcut, writeRemoteWindowPasteShortcut, dispatchRemoteWindowAspectResize, triggerAutoMobileBrowserUa,
 } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
 import { AmbientButton } from '../ambient';
 import { RemoteWindowDeveloperDiagnostics } from './RemoteWindowDeveloperDiagnostics';
+import {
+  readRemoteWindowFontScalePreset,
+  resolveUnifiedStreamCanvasProfile,
+  writeRemoteWindowFontScalePreset,
+  type RemoteWindowFontScalePreset,
+} from './remote-window-canvas-profile';
 import { RemoteWindowLockedToolbar } from './RemoteWindowLockedToolbar';
 import {
   RemoteWindowCompositeStrip,
@@ -168,7 +118,9 @@ import {
 } from './RemoteWindowCompositeStrip';
 import { RemoteWindowTargetPicker } from './RemoteWindowTargetPicker';
 import { RemoteWindowAppSwitch } from './RemoteWindowAppSwitch';
-import { RemoteWindowMorePanel } from './RemoteWindowMorePanel';
+import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
+import { RemoteWindowMorePanel } from './RemoteWindowMorePanel'; import { RemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
+import { VirtualMouseCursor, type VirtualMousePosition, type VirtualMouseTouchGesture } from './remote-window-virtual-mouse';
 import { useRemoteWindowQuality } from './useRemoteWindowQuality'; import { useRemoteWindowForegroundReentry } from './useRemoteWindowForegroundReentry';
 import { useRemoteWindowDisplayQualityControls } from './useRemoteWindowDisplayQualityControls';
 import { useRemoteWindowPlayback, type RemoteWindowVideoDebugSnapshot } from './useRemoteWindowPlayback';
@@ -177,9 +129,11 @@ import { RemoteWindowVideoContent } from './RemoteWindowVideoContent';
 import { useRemoteWindowCatalog } from './useRemoteWindowCatalog';
 import { useRemoteWindowLockedPortal } from './useRemoteWindowLockedPortal';
 import { useRemoteWindowViewport } from './useRemoteWindowViewport';
+import { useRemoteWindowAutoReconnect } from './useRemoteWindowAutoReconnect';
 import { useRemoteWindowFocusSwitch } from './useRemoteWindowFocusSwitch';
 import { useRemoteWindowSelectionAdmission } from './useRemoteWindowSelectionAdmission';
-import { useRemoteWindowBackNavigation } from './useRemoteWindowBackNavigation';
+import { useRemoteWindowSurfaceInput } from './useRemoteWindowSurfaceInput';
+import { useRemoteWindowAutoRestore, useRemoteWindowBackNavigation, writeLastActiveRemoteStream } from './useRemoteWindowBackNavigation';
 export type { RemoteWindowViewportDebugSnapshot } from './useRemoteWindowViewport';
 export type {
   RemoteWindowLiveDiagnostics,
@@ -200,6 +154,7 @@ function formatRemoteWindowQualityProfile(profile: {
 export interface RemoteWindowOverlayProps {
   browserOnly?: boolean; browserEntryEnabled?: boolean;
   activeSessionId?: string | null;
+  sessionTransportReady?: boolean;
   appForegroundActive?: boolean;
   /**
    * A-2 route and latency facts. The producer is the session transport owner;
@@ -219,7 +174,7 @@ export interface RemoteWindowOverlayProps {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean },
   ) => Promise<RemoteWindowStreamStartResult>;
   updateStreamQuality?: (
     sessionId: string,
@@ -252,11 +207,18 @@ export interface RemoteWindowOverlayProps {
   bottomInsetPx?: number; bottomChromeInsetPx?: number; embedded?: boolean; embeddedFullscreen?: boolean; onExitEmbeddedFullscreen?: () => void; onCloseEmbedded?: () => void;
   onOpenResourceDrawer?: (tab: 'web' | 'stream') => void;
   onOpenStateChange?: (open: boolean) => void;
+  onExplicitClose?: () => void;
   onBodySubscriptionSuppressedChange?: (suppressed: boolean) => void;
   onInputContextChange?: (context: RemoteWindowInputContext | null) => void;
   onRequestKeyboard?: () => void;
   onVideoDebug?: (snapshot: RemoteWindowVideoDebugSnapshot) => void;
   onRemoteWindowMessage?: (handler: (msg: RemoteWindowControlMessage) => void) => () => void;
+  onImagePaste?: (sessionId: string, file: File, options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string; pasteShortcut?: 'cmd+v' | 'ctrl+v' }; clipboardOnly?: boolean }) => Promise<void> | void;
+  onFileAttach?: (sessionId: string, file: File, options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } }) => Promise<void> | void;
+  virtualMicActive?: boolean;
+  virtualMicPending?: boolean;
+  onToggleVirtualMic?: () => void;
+  pendingStreamLaunchIntent?: { nonce: number; sessionId: string; target: RemoteWindowStreamTargetManifest } | null; onStreamLaunchIntentConsumed?: (nonce: number) => void; renderStreamQuickBar?: (props: { activeSessionId?: string | null; keyboardVisible: boolean; keyboardInsetPx: number; onToggleKeyboard: () => void; pcKeyboardOpen?: boolean; onTogglePcKeyboard?: () => void; onImagePaste: (sessionId: string, file: File, options?: { clipboardOnly?: boolean }) => Promise<void> | void; onFileAttach: (sessionId: string, file: File, options?: { pasteTarget?: { kind: 'downloads-reveal' } }) => Promise<void> | void }) => ReactNode;
 }
 interface RemoteWindowStreamStartResult {
   streamId: string;
@@ -270,6 +232,7 @@ interface RemoteWindowStreamStartResult {
   started?: RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload;
   startupTelemetry?: RemoteWindowReceiverStartupTelemetry;
   collectStats?: () => Promise<RemoteWindowVideoStatsSample | null>;
+  setPlayoutPreset?: (preset: RemoteWindowQualityPreset) => void;
 }
 export interface RemoteWindowInputContext {
   sessionId: string;
@@ -279,9 +242,11 @@ export interface RemoteWindowInputContext {
   inputTargetKind: RemoteWindowStreamTargetManifest['inputTarget']['kind'];
   focusPolicy: RemoteWindowStreamTargetManifest['focusPolicy'];
   inputRoute: RemoteWindowStreamTargetManifest['inputRoute'];
+  pasteShortcut?: RemoteWindowPasteShortcut;
 }
 export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayController({
   activeSessionId,
+  sessionTransportReady = true,
   appForegroundActive = true,
   streamInvalidation = null,
   routeLatencyFacts = null,
@@ -294,27 +259,41 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   closeRemoteWindowStream,
   requestScreenshot,
   sendInput,
+  resizeTargetWindow,
   onInputDebug,
   bottomInsetPx = 0, bottomChromeInsetPx = 0, embedded = false, embeddedFullscreen = false, onExitEmbeddedFullscreen, onCloseEmbedded,
   onOpenResourceDrawer,
   onOpenStateChange,
+  onExplicitClose,
   onBodySubscriptionSuppressedChange,
   onInputContextChange,
   onRequestKeyboard,
   onVideoDebug,
   onRemoteWindowMessage,
+  onImagePaste,
+  onFileAttach,
+  virtualMicActive = false,
+  virtualMicPending = false,
+  onToggleVirtualMic,
+  renderStreamQuickBar, pendingStreamLaunchIntent = null, onStreamLaunchIntentConsumed,
   browserEntryEnabled = true, browserOnly = false,
 }: RemoteWindowOverlayProps) {
   const [state, setState] = useState<RemoteWindowOverlayState>(initialRemoteWindowOverlayState);
   const [floatingOffset, setFloatingOffsetState] = useState<FloatingOverlayOffset>({ x: 0, y: 0 });
+  const suppressBackgroundCloseUntilRef = useRef(0);
+  const [pasteShortcut, setPasteShortcut] = useState<RemoteWindowPasteShortcut>(() => readRemoteWindowPasteShortcut());
+  const [resolutionScale, setResolutionScale] = useState<RemoteWindowResolutionScale>(() => readRemoteWindowResolutionScale());
+  const [bitrateTier, setBitrateTier] = useState<RemoteWindowBitrateTier>(() => readRemoteWindowBitrateTier());
+  const [fontScalePreset, setFontScalePreset] = useState<RemoteWindowFontScalePreset>(() => readRemoteWindowFontScalePreset());
+  const fontScalePresetRef = useRef<RemoteWindowFontScalePreset>(fontScalePreset);
+  const [videoCodec, setVideoCodec] = useState<RemoteWindowVideoCodecPreference>(() => readRemoteWindowVideoCodec());
+  const [networkHudOpen, setNetworkHudOpen] = useState<boolean>(() => readRemoteWindowNetworkHudOpen());
+  const [pipActive, setPipActive] = useState<boolean>(() => typeof window !== 'undefined' && Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive));
   const [floatingOverlayWidthPx, setFloatingOverlayWidthPxState] = useState<number | null>(null);
-  const {
-    displayOrientation,
-    qualitySettings,
-    maxBitrateCapBps,
-    setDisplayOrientation,
-    commitQualitySettings,
-  } = useRemoteWindowDisplayQualityControls({ target: state.phase === 'targetLocked' ? state.target : null });
+  const { displayOrientation, resizePolicy, setResizePolicy, audioEnabled, setAudioEnabled, qualitySettings, maxBitrateCapBps, setDisplayOrientation, commitQualitySettings } = useRemoteWindowDisplayQualityControls({ target: state.phase === 'targetLocked' ? state.target : null });
+  const [virtualMousePos, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
+  const virtualMousePosRef = useRef<VirtualMousePosition>(virtualMousePos);
+  const virtualMouseGestureRef = useRef<VirtualMouseTouchGesture | null>(null);
   const [touchScrollFraction] = useState<RemoteWindowTouchScrollFraction>(() => readRemoteWindowTouchScrollFraction());
   const [touchScrollInverted] = useState(() => readRemoteWindowTouchScrollInverted());
   const [inputMode, setInputMode] = useState<RemoteWindowInputMode>(() => readRemoteWindowInputMode());
@@ -387,7 +366,16 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const [overviewMediaStream, setOverviewMediaStream] = useState<MediaStream | null>(null);
   const [playbackBindingsByLane, setPlaybackBindingsByLane] = useState<ReadonlyMap<'focus' | 'overview', RemoteWindowPlaybackBinding>>(() => new Map());
   const [receiverDecodedCommit, setReceiverDecodedCommit] = useState<((commit: DecodedFrameCommit) => boolean) | null>(null);
-  const [receiverFrameSize, setReceiverFrameSize] = useState<SurfaceSize | null>(null);
+  const [receiverFrameSize, setReceiverFrameSizeRaw] = useState<SurfaceSize | null>(null);
+  const setReceiverFrameSize = useCallback((next: SurfaceSize | null) => {
+    setReceiverFrameSizeRaw((current) => {
+      if (current === next) return current;
+      if (current && next && current.width === next.width && current.height === next.height) {
+        return current;
+      }
+      return next;
+    });
+  }, []);
   const [receiverStartupTelemetry, setReceiverStartupTelemetry] = useState<RemoteWindowReceiverStartupTelemetry | null>(null);
   const [streamCapability, setStreamCapability] = useState<RemoteWindowStreamCapabilityTelemetry | null>(null);
   const [itermPaneTargetsExpanded, setItermPaneTargetsExpanded] = useState(false);
@@ -395,6 +383,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const [browserUserAgent, setBrowserUserAgent] = useState<RemoteWindowBrowserUserAgent>('desktop');
   const [browserUserAgentStatus, setBrowserUserAgentStatus] = useState<'idle' | 'pending' | 'applied' | 'rejected'>('idle');
   const [browserUserAgentError, setBrowserUserAgentError] = useState<string | null>(null);
+  const lastAutoBrowserUaStreamIdRef = useRef<string | null>(null);
   const [appSwitchOpen, setAppSwitchOpen] = useState(false);
   const [streamStatusOpen, setStreamStatusOpen] = useState(false);
   const [remoteCloseState, setRemoteCloseState] = useState<RemoteWindowClosePhase>({ phase: 'idle' });
@@ -406,6 +395,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const screenshotFeedback = screenshotController.feedback;
   const screenshotBusy = screenshotController.busy;
   const [entryOffset, setEntryOffsetState] = useState<FloatingEntryPosition>(() => readStoredEntryPosition());
+  const quickBarDockRef = useRef<HTMLDivElement | null>(null);
+  const [bottomDockOcclusionPx, setBottomDockOcclusionPx] = useState(0);
+  const pendingTakeoverRef = useRef(false);
   const floatingOffsetRef = useRef(floatingOffset);
   const floatingOverlayWidthPxRef = useRef(floatingOverlayWidthPx);
   const touchScrollFractionRef = useRef<RemoteWindowTouchScrollFraction>(touchScrollFraction);
@@ -433,6 +425,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const activeHandoffRef = useRef<RemoteWindowStreamHandoffState | null>(null);
   const handoffVideoVisibilityRef = useRef<boolean | null>(null);
   const collectStreamStatsRef = useRef<(() => Promise<RemoteWindowVideoStatsSample | null>) | null>(null);
+  const setPlayoutPresetRef = useRef<((preset: RemoteWindowQualityPreset) => void) | null>(null);
   const handleCanvasProjectionErrorRef = useRef<(message: string) => void>(() => {});
   const handlePlaybackProjectionError = useCallback(
     (message: string) => handleCanvasProjectionErrorRef.current(message), []);
@@ -487,6 +480,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     catalogRefreshing,
     openPicker: handleOpenPicker,
     requestFreshTargets,
+    refreshActiveCatalog,
     rememberTarget: rememberRemoteWindowCatalogTarget,
     resetCatalog,
   } = useRemoteWindowCatalog({
@@ -541,8 +535,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   // The drawer owns embedded floating expansion. Only standalone floating and
   // embedded fullscreen run the remote-window input gesture arena.
   const remoteWindowInteractionEnabled = !embedded
+    || state.phase === 'targetLocked';
+  const remoteWindowPublishesInput = !embedded
     || (state.phase === 'targetLocked' && state.mode === 'fullscreen');
-  const remoteWindowPublishesInput = remoteWindowInteractionEnabled;
   const showEmbeddedLockedToolbar = embedded
     && state.phase === 'targetLocked'
     && state.mode === 'floating';
@@ -551,11 +546,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const lastReportedInputContextKeyRef = useRef<string | null>(null);
   const [embeddedLockedPortalAnchorRef, embeddedLockedPortalHost] =
     useRemoteWindowLockedPortal(embedded, state.phase === 'targetLocked', state.phase === 'targetLocked' && state.mode === 'fullscreen', rearmBoundVideoPlayback);
-  const clearSurfacePointerState = useCallback(() => {
-    clearLongPressTimer();
-    surfacePointersRef.current.clear(); surfaceGestureRef.current = null; surfaceLocalPanStartRef.current = null;
-    surfacePinchStartRef.current = null;
-  }, [clearLongPressTimer]);
+  const clearSurfacePointerState = useCallback(() => { clearLongPressTimer(); surfacePointersRef.current.clear(); surfaceGestureRef.current = null; surfaceLocalPanStartRef.current = null; surfacePinchStartRef.current = null; virtualMouseGestureRef.current = null; }, [clearLongPressTimer]);
   const resetSurfaceGestures = clearSurfacePointerState;
   // Mode/Back/shrink/blur/lostpointercapture all settle through the one gesture
   // owner first, then clear pointer obligations. settleGestureSequenceRef holds
@@ -578,6 +569,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     resetFullscreenViewport,
     setFullscreenDisplayMode,
     setFullscreenViewport,
+    baseSurfaceSize,
     surfaceSize,
     viewportDebugSnapshot,
   } = useRemoteWindowViewport({
@@ -588,6 +580,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     floatingOverlayRef,
     bottomInsetPx,
     bottomChromeInsetPx,
+    quickBarDockRef,
+    extraBottomDockHeightPx: Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx)) ? bottomDockOcclusionPx : 0,
+    preImePaddingBottomPx: bottomDockOcclusionPx,
     onResetGestures: resetSurfaceGestures,
   });
   const {
@@ -604,9 +599,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     // The old strict focus-ref equality dropped quality updates for the first
     // stream whenever focus projection lagged the committed active stream.
     qualityStreamActive: state.phase === 'targetLocked' && Boolean(qualityStreamId && state.streamStarted),
-    videoPreference: qualitySettings.preference,
-    maxBitrateCapBps,
+    videoPreference: qualitySettings.preference, bitrateTier, resolutionScale, maxBitrateCapBps,
     maxFrameRateFps: qualitySettings.maxFrameRateFps,
+    audioEnabled,
     zoomScale: state.phase === 'targetLocked' ? fullscreenViewportRef.current.scale : 1,
     target: state.phase === 'targetLocked' ? state.target : null,
     updateStreamQuality,
@@ -621,7 +616,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setFocusedWindowId,
     updateFocus,
   });
-  const quickBarSuppressed = state.phase === 'targetEnumerating' || state.phase === 'pickerOpen';
+  const quickBarSuppressed = !embedded && !pipActive && (state.phase === 'targetEnumerating' || state.phase === 'pickerOpen' || (state.phase === 'targetLocked' && state.mode === 'fullscreen'));
   const bodySubscriptionSuppressed = state.phase === 'targetEnumerating' || state.phase === 'pickerOpen' || (state.phase === 'targetLocked' && state.mode === 'fullscreen');
   // The embedded half-sheet preview is passive: it must never advertise a
   // remote-window paste/input target while it is still floating.
@@ -639,18 +634,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         inputTargetKind: state.target.inputTarget.kind,
         focusPolicy: state.target.focusPolicy,
         inputRoute: state.target.inputRoute,
+        pasteShortcut,
       }
     : null;
   const inputContextKey = inputContext
-    ? [
-        inputContext.sessionId,
-        inputContext.streamId,
-        inputContext.targetId,
-        inputContext.targetKind,
-        inputContext.inputTargetKind,
-        inputContext.focusPolicy,
-        inputContext.inputRoute,
-      ].join('|')
+    ? [inputContext.sessionId, inputContext.streamId, inputContext.targetId, inputContext.targetKind, inputContext.inputTargetKind, inputContext.focusPolicy, inputContext.inputRoute, inputContext.pasteShortcut ?? 'cmd+v'].join('|')
     : '';
   const currentLockedStreamId = state.phase === 'targetLocked' ? state.streamId || null : null;
   const currentLockedTarget = state.phase === 'targetLocked' ? state.target : null;
@@ -707,17 +695,13 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       return false;
     }
   }, [canvasLayout?.layoutGeneration, onInputDebug, sendInput]);
+  const desktopCandidateTapRef = useRef<((x: number, y: number) => void) | null>(null);
   const dispatchRemoteWindowInputEvents = useCallback((
     events: Array<RemoteWindowInputEventPayload['event']>,
   ) => {
-    if (
-      state.phase !== 'targetLocked'
-      || !state.streamId
-      || !activeSessionId
-      || !currentLockedTarget
-    ) {
-      return false;
-    }
+    if (state.phase !== 'targetLocked' || !state.streamId || !activeSessionId || !currentLockedTarget) return false;
+    const tapEvt = desktopCandidateTapRef.current && isDesktopDisplayTarget(currentLockedTarget) ? (events as Array<{ kind: string; phase?: string; x?: number; y?: number; normalizedX?: number; normalizedY?: number }>).find((e) => e.kind === 'pointer' && (e.phase === 'down' || e.phase === 'up') && typeof (e.normalizedX ?? e.x) === 'number' && typeof (e.normalizedY ?? e.y) === 'number') : null;
+    if (tapEvt) desktopCandidateTapRef.current?.((tapEvt.normalizedX ?? tapEvt.x)!, (tapEvt.normalizedY ?? tapEvt.y)!);
     return sendRemoteWindowInputEventsForTarget({
       sessionId: activeSessionId,
       streamId: currentLockedStreamId,
@@ -738,6 +722,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setEntryOffsetState(next);
     writeStoredEntryPosition(next);
   }, []);
+  const [quickBarExpanded, setQuickBarExpanded] = useState(true);
+  const suppressQuickBarPillClickRef = useRef(false);
+  const [quickBarPillOffset, setQuickBarPillOffset] = useState<FloatingEntryPosition>({ x: 14, y: 12 });
+  const quickBarPill = useIndependentFloatingEntryPosition(quickBarPillOffset, setQuickBarPillOffset, () => { suppressQuickBarPillClickRef.current = true; }, () => { suppressQuickBarPillClickRef.current = true; window.setTimeout(() => { suppressQuickBarPillClickRef.current = false; }, SHARED_DRAG_SUPPRESS_CLICK_MS); });
   const browserEntry = useIndependentFloatingEntryPosition(readStoredBrowserEntryPosition(), writeStoredBrowserEntryPosition, () => { suppressBrowserEntryClickRef.current = true; }, () => { suppressBrowserEntryClickRef.current = true; window.setTimeout(() => { suppressBrowserEntryClickRef.current = false; }, SHARED_DRAG_SUPPRESS_CLICK_MS); });
   const browserEntryOffset = browserEntry.position, browserEntryButtonRef = browserEntry.buttonRef, browserEntryDragHandlers = browserEntry.handlers;
   // 浮层手柄拖拽：与文件 bubble / 浮钮同一套共享拖拽逻辑（pointer+touch 双套）
@@ -986,6 +974,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     activeFocusStreamIdRef.current = null;
     pendingFocusStreamIdRef.current = null;
     collectStreamStatsRef.current = null;
+    lastAutoResizedKeyRef.current = null;
+    frozenFrameBufferRef.current.clearAll();
+    ephemeralRecoverySmoothRef.current = false;
     resetQualityApplyState();
     setReceiverMediaStream(null);
     setOverviewMediaStream(null);
@@ -998,7 +989,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setFloatingOffset({ x: 0, y: 0 });
     setFloatingOverlayWidthPx(null);
     resetFullscreenViewport();
-    setFullscreenDisplayMode(initialFullscreenDisplayMode);
+    // Keep persisted fullscreenDisplayMode across close/reopen instead of resetting to initialFullscreenDisplayMode.
     // daemon stream may outlive the overlay; keep focusRevision across close so the next switch isn't rejected as stale.
     setDualStreamSwitch((current) => ({
       ...resetRemoteWindowDualStreamSwitch(current),
@@ -1025,49 +1016,73 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     onCloseEmbedded,
   ]);
 
+  const lockedStreamStatus = state.phase === 'targetLocked' ? state.streamStatus : null;
+  const wasBackgroundedForSuppressRef = useRef(false);
   useEffect(() => {
-    if (appForegroundActive !== false || state.phase === 'closed') {
-      return;
+    if (appForegroundActive !== false) {
+      if (wasBackgroundedForSuppressRef.current && suppressBackgroundCloseUntilRef.current > 0) {
+        wasBackgroundedForSuppressRef.current = false;
+        const t = window.setTimeout(() => { suppressBackgroundCloseUntilRef.current = 0; }, 3000);
+        return () => window.clearTimeout(t);
+      }
+      return undefined;
     }
-    lastReportedBodySuppressionRef.current = false;
-    onBodySubscriptionSuppressedChange?.(false);
-    handleClose();
-  }, [appForegroundActive, handleClose, onBodySubscriptionSuppressedChange, state.phase]);
+    wasBackgroundedForSuppressRef.current = true;
+    if (Date.now() < suppressBackgroundCloseUntilRef.current) return undefined;
+    if (state.phase === 'targetLocked') {
+      // Release the remote stream immediately on background (unless PiP is active)
+      // so the host restores the auto-resized app window back to its original size.
+      // Returning to foreground auto-recreates the stream via useRemoteWindowAutoReconnect.
+      if (!pipActive && activeSessionId && state.streamId) {
+        stopStream?.(activeSessionId, state.streamId);
+      }
+      return undefined;
+    }
+    if (state.phase === 'closed') return undefined;
+    lastReportedBodySuppressionRef.current = false; onBodySubscriptionSuppressedChange?.(false); handleClose();
+    return undefined;
+  }, [activeSessionId, appForegroundActive, handleClose, onBodySubscriptionSuppressedChange, pipActive, state, stopStream]);
 
   useEffect(() => {
-    if (
-      !streamInvalidation
-      || state.phase !== 'targetLocked'
-      || !currentLockedStreamId
-      || currentLockedStreamId !== streamInvalidation.streamId
-    ) {
-      return;
-    }
+    if (!streamInvalidation || state.phase !== 'targetLocked' || !currentLockedStreamId || currentLockedStreamId !== streamInvalidation.streamId) return;
     activeStreamIdRef.current = null;
-    if (streamInvalidation.streamId === activeCanvasStreamIdRef.current) {
-      activeCanvasStreamIdRef.current = null;
-    }
-    if (streamInvalidation.streamId === activeFocusStreamIdRef.current) {
-      activeFocusStreamIdRef.current = null;
-    }
-    if (streamInvalidation.streamId === pendingFocusStreamIdRef.current) {
-      pendingFocusStreamIdRef.current = null;
-    }
+    if (streamInvalidation.streamId === activeCanvasStreamIdRef.current) activeCanvasStreamIdRef.current = null;
+    if (streamInvalidation.streamId === activeFocusStreamIdRef.current) activeFocusStreamIdRef.current = null;
+    if (streamInvalidation.streamId === pendingFocusStreamIdRef.current) pendingFocusStreamIdRef.current = null;
     collectStreamStatsRef.current = null;
-    resetQualityApplyState();
-    clearSurfacePointerState();
-    setReceiverMediaStream(null);
-    setOverviewMediaStream(null);
-    setReceiverFrameSize(null);
-    setReceiverStartupTelemetry(null);
-    setStreamCapability(null);
-    setCanvasLayout(null);
-    setState((current) => failRemoteWindowStream(
-      current,
-      streamInvalidation.streamId,
-      new Error(streamInvalidation.message || 'remote window stream is no longer active'),
-    ));
-  }, [clearSurfacePointerState, currentLockedStreamId, resetQualityApplyState, state.phase, streamInvalidation]);
+    lastAutoResizedKeyRef.current = null;
+    if (activeSessionId && stopStream) void Promise.resolve(stopStream(activeSessionId, streamInvalidation.streamId)).catch(() => undefined);
+    resetQualityApplyState(); clearSurfacePointerState();
+    setReceiverMediaStream(null); setOverviewMediaStream(null);
+    setReceiverStartupTelemetry(null); setStreamCapability(null); setCanvasLayout(null);
+    setState((current) => failRemoteWindowStream(current, streamInvalidation.streamId, new Error(streamInvalidation.message || 'remote window stream is no longer active')));
+  }, [activeSessionId, clearSurfacePointerState, currentLockedStreamId, resetQualityApplyState, state.phase, stopStream, streamInvalidation]);
+
+  const frozenFrameBufferRef = useRef<RemoteWindowFrozenFrameBuffer>(new RemoteWindowFrozenFrameBuffer());
+  const ephemeralRecoverySmoothRef = useRef(false);
+  const startSelectedTargetRef = useRef<((target: RemoteWindowStreamTargetManifest, catalogTargets: RemoteWindowStreamTargetManifest[], streamRequestEpoch: number) => void) | null>(null);
+  const { handleRetryFailedStream, reconnectStatusText, silentRetryActive } = useRemoteWindowAutoReconnect({
+    state, activeSessionId, sessionTransportReady, appForegroundActive: appForegroundActive !== false || pipActive,
+    suppressForegroundRestartUntilRef: suppressBackgroundCloseUntilRef,
+    onRetryTarget: (target, targets, opts) => { ephemeralRecoverySmoothRef.current = Boolean(opts?.ephemeralSmoothFallback); startSelectedTargetRef.current?.(target, targets, ++streamRequestEpochRef.current); },
+  });
+  const wasFgOrPipRef = useRef({ fg: appForegroundActive !== false, pip: pipActive });
+  useEffect(() => {
+    const fg = appForegroundActive !== false;
+    const becameFg = fg && !wasFgOrPipRef.current.fg;
+    const exitedPip = !pipActive && wasFgOrPipRef.current.pip;
+    wasFgOrPipRef.current = { fg, pip: pipActive };
+    if ((!becameFg && !exitedPip) || state.phase !== 'targetLocked') return;
+    const videoEnded = !receiverMediaStream || (typeof receiverMediaStream.getVideoTracks === 'function' && receiverMediaStream.getVideoTracks().every((t) => t.readyState === 'ended'));
+    const pickerOverlayResume = Date.now() < suppressBackgroundCloseUntilRef.current;
+    if ((lockedStreamStatus === 'error' || videoEnded) && !state.streamErrorMessage?.includes('其他设备')) handleRetryFailedStream(false);
+    else if (lockedStreamStatus === 'streaming') {
+      if (!pickerOverlayResume) {
+        rearmBoundVideoPlayback();
+      }
+      void videoElementRef.current?.play?.().catch(() => {});
+    }
+  }, [appForegroundActive, handleRetryFailedStream, lockedStreamStatus, pipActive, rearmBoundVideoPlayback, receiverMediaStream, state.phase]);
   const publishRemoteWindowInputContext = useCallback(() => {
     if (!inputContext) {
       return;
@@ -1093,7 +1108,12 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setState((current) => shrinkRemoteWindowOverlay(current));
     if (embedded) onExitEmbeddedFullscreen?.();
   }, [embedded, onExitEmbeddedFullscreen, resetFullscreenViewport, setDualStreamSwitch, settleGestureSequence]);
-  const handleExplicitClose = useCallback(() => handleClose(true), [handleClose]);
+  const handleExplicitClose = useCallback(() => {
+    writeLastActiveRemoteStream(activeSessionId, false);
+    handleClose(true);
+    onExplicitClose?.();
+  }, [activeSessionId, handleClose, onExplicitClose]);
+  useRemoteWindowAutoRestore({ activeSessionId, phase: state.phase, streamStarted: state.phase === 'targetLocked' && state.streamStarted, embedded, onAutoRestore: handleOpenPicker });
   // Remote destructive close is a typed control round-trip. The overlay never injects a close-window input and never
   // tears the overlay down on click; only a correlated `closed` result triggers the final local exit.
   const openRemoteCloseConfirm = useCallback(() => {
@@ -1168,7 +1188,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
   const handleDisplayOrientationChange = useCallback((orientation: RemoteWindowOrientationPolicy) => {
     setDisplayOrientation(orientation);
-  }, [setDisplayOrientation]);
+    if (state.phase === 'targetLocked' && state.mode === 'fullscreen') { const lockApi = (window.screen?.orientation as { lock?: (mode: string) => Promise<void>; unlock?: () => void } | undefined); if (orientation === 'landscape' || orientation === 'portrait') { void lockApi?.lock?.(orientation).catch(() => {}); } else { try { lockApi?.unlock?.(); } catch {} } }
+    dispatchRemoteWindowAspectResize({ state, activeSessionId, surfaceSize, force: true, displayOrientation: orientation, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow });
+  }, [activeSessionId, resizeTargetWindow, setDisplayOrientation, state, surfaceSize]);
   useEffect(() => {
     if (!embeddedFullscreen) { embeddedFullscreenRef.current = false; embeddedFullscreenPromotionPendingRef.current = false; suppressEmbeddedFullscreenPromotionRef.current = false; return; }
     if (!embeddedFullscreenRef.current) { embeddedFullscreenRef.current = true; embeddedFullscreenPromotionPendingRef.current = true; suppressEmbeddedFullscreenPromotionRef.current = false; }
@@ -1179,15 +1201,58 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     onRequestKeyboard?.();
   }, [onRequestKeyboard, publishRemoteWindowInputContext]);
 
+  const lastAutoResizedKeyRef = useRef<string | null>(null);
+  const streamDisconnectedForResize = state.phase !== 'targetLocked' || !state.streamStarted || state.streamStatus === 'error' || state.streamStatus === 'idle';
+  useEffect(() => { if (state.phase !== 'targetLocked' || !state.streamId) lastAutoResizedKeyRef.current = null; }, [state.phase, state.phase === 'targetLocked' ? state.streamId : null]);
+  const aspectResizeKey = state.phase === 'targetLocked' && state.streamStarted && state.mode === 'fullscreen' && !streamDisconnectedForResize ? `${state.streamId}:${state.mode}:${state.target.streamTargetId}:font-${fontScalePreset}` : '';
+  const imeOpenForAspectResize = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
+  const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
+  if (state.phase === 'targetLocked' && state.mode === 'fullscreen' && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) {
+    unkeyboardedFullscreenHeightRef.current = window.innerHeight;
+  }
+  useEffect(() => {
+    if (!aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') {
+      return undefined;
+    }
+    if (state.phase !== 'targetLocked' || !state.streamId || !activeSessionId || !resizeTargetWindow) {
+      return undefined;
+    }
+    if (state.target.videoTarget.kind !== 'app-window' || isDesktopDisplayTarget(state.target)) {
+      return undefined;
+    }
+    if (lastAutoResizedKeyRef.current === aspectResizeKey) {
+      return undefined;
+    }
+    const t = window.setTimeout(() => {
+      if (lastAutoResizedKeyRef.current === aspectResizeKey) return;
+      const profile = resolveUnifiedStreamCanvasProfile({
+        viewportWidthCss: baseSurfaceSize.width,
+        viewportHeightCss: baseSurfaceSize.height,
+        preset: fontScalePresetRef.current,
+        displayBounds: state.target.capture?.displayBoundsTopLeftPx ?? null,
+      });
+      lastAutoResizedKeyRef.current = aspectResizeKey;
+      resizeTargetWindow(activeSessionId, {
+        streamId: state.streamId!,
+        targetId: state.target.streamTargetId,
+        event: {
+          kind: 'window-resize',
+          width: profile.logicalWindowWidth,
+          height: profile.logicalWindowHeight,
+        },
+      });
+    }, 220);
+    return () => window.clearTimeout(t);
+  }, [activeSessionId, aspectResizeKey, baseSurfaceSize, fontScalePreset, imeOpenForAspectResize, resizePolicy, resizeTargetWindow, state]);
+  const handleResizePolicyChange = useCallback((policy: 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote') => { setResizePolicy(policy); if (policy === 'preserve-remote' && state.phase === 'targetLocked' && state.streamStarted && state.streamId && activeSessionId && resizeTargetWindow && state.target.videoTarget.kind === 'app-window') { const b = state.target.videoTarget.windowBoundsTopLeftPx; resizeTargetWindow(activeSessionId, { streamId: state.streamId, targetId: state.target.streamTargetId, event: { kind: 'window-resize', x: b.x, y: b.y, width: b.width, height: b.height } }); lastAutoResizedKeyRef.current = null; } else if (policy !== 'preserve-remote') { dispatchRemoteWindowAspectResize({ state, activeSessionId, surfaceSize, force: true, displayOrientation, resizePolicy: policy, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow }); } }, [activeSessionId, displayOrientation, resizeTargetWindow, setResizePolicy, state, surfaceSize]);
+  const handleDisplayModeChange = useCallback((mode: 'fit' | 'fill') => {
+    settleGestureSequence(); resetFullscreenViewport(); setFullscreenDisplayMode(mode);
+    if (mode === 'fill' && resizePolicy !== 'preserve-remote') dispatchRemoteWindowAspectResize({ state, activeSessionId, surfaceSize: baseSurfaceSize ?? surfaceSize, force: true, displayOrientation, resizePolicy, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow });
+  }, [activeSessionId, baseSurfaceSize, displayOrientation, resetFullscreenViewport, resizePolicy, resizeTargetWindow, setFullscreenDisplayMode, settleGestureSequence, state, surfaceSize]);
   const handleToggleFullscreenDisplayMode = useCallback(() => {
-    settleGestureSequence();
-    resetFullscreenViewport();
-    setFullscreenDisplayMode(initialFullscreenDisplayMode);
-  }, [
-    resetFullscreenViewport,
-    setFullscreenDisplayMode,
-    settleGestureSequence,
-  ]);
+    const nextMode = fullscreenDisplayModeRef.current === 'fill' ? 'fit' : 'fill';
+    handleDisplayModeChange(nextMode);
+  }, [fullscreenDisplayModeRef, handleDisplayModeChange]);
 
   const handleToggleInputMode = useCallback(() => {
     if (!remoteWindowInteractionEnabled) return;
@@ -1320,21 +1385,13 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   ]);
   const handleCanvasProjectionError = useCallback((message: string) => {
     const streamId = activeStreamIdRef.current;
-    if (!streamId) {
-      return;
-    }
-    activeStreamIdRef.current = null;
-    activeCanvasStreamIdRef.current = null;
-    activeFocusStreamIdRef.current = null;
-    pendingFocusStreamIdRef.current = null;
-    collectStreamStatsRef.current = null;
+    if (!streamId) return;
+    activeStreamIdRef.current = null; activeCanvasStreamIdRef.current = null;
+    activeFocusStreamIdRef.current = null; pendingFocusStreamIdRef.current = null;
+    collectStreamStatsRef.current = null; lastAutoResizedKeyRef.current = null;
     resetQualityApplyState();
-    setReceiverMediaStream(null);
-    setOverviewMediaStream(null);
-    setReceiverFrameSize(null);
-    setReceiverStartupTelemetry(null);
-    setStreamCapability(null);
-    setCanvasLayout(null);
+    setReceiverMediaStream(null); setOverviewMediaStream(null);
+    setReceiverStartupTelemetry(null); setStreamCapability(null); setCanvasLayout(null);
     updateReceiverVideoVisibility(false);
     setState((current) => failRemoteWindowStream(current, streamId, new Error(message)));
     const targetSessionId = activeSessionId?.trim() || '';
@@ -1475,11 +1532,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           setReceiverStartupTelemetry(null);
           setStreamCapability(null);
           setCanvasLayout(null);
-          setState((current) => failRemoteWindowStream(
-            current,
-            stoppedStreamId,
-            new Error(msg.payload.message || 'remote window stream stopped'),
-          ));
+          setState((current) => failRemoteWindowStream(current, stoppedStreamId, new Error(msg.payload.message?.includes('remote_window_takeover') ? '当前远程窗口已被其他设备接替' : (msg.payload.message || 'remote window stream stopped'))));
           return;
         }
         if (msg.payload.stage === 'capability-verified' && msg.payload.capability) {
@@ -1536,14 +1589,26 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     });
   }, [activeSessionId, clearSurfacePointerState, onRemoteWindowMessage, rememberRemoteWindowCatalogTarget]);
 
+  const unmountCallbacksRef = useRef({
+    onOpenStateChange,
+    onBodySubscriptionSuppressedChange,
+    onInputContextChange,
+  });
+  unmountCallbacksRef.current = {
+    onOpenStateChange,
+    onBodySubscriptionSuppressedChange,
+    onInputContextChange,
+  };
   useEffect(() => () => {
     lastReportedQuickBarSuppressionRef.current = false;
     lastReportedBodySuppressionRef.current = false;
     lastReportedInputContextKeyRef.current = null;
-    onOpenStateChange?.(false);
-    onBodySubscriptionSuppressedChange?.(false);
-    onInputContextChange?.(null);
-  }, [onBodySubscriptionSuppressedChange, onInputContextChange, onOpenStateChange]);
+    unmountCallbacksRef.current.onOpenStateChange?.(false);
+    unmountCallbacksRef.current.onBodySubscriptionSuppressedChange?.(false);
+    unmountCallbacksRef.current.onInputContextChange?.(null);
+  }, []);
+
+  useEffect(() => { triggerAutoMobileBrowserUa({ activeSessionId, state, lastStreamIdRef: lastAutoBrowserUaStreamIdRef, setBrowserUserAgentRequest, setBrowserUserAgent, setBrowserUserAgentStatus, setBrowserUserAgentError }); }, [activeSessionId, setBrowserUserAgentRequest, state]);
 
   const handleBrowserUserAgentChange = useCallback((next: RemoteWindowBrowserUserAgent) => {
     if (!activeSessionId || state.phase !== 'targetLocked' || !isRemoteWindowChromeTarget(state.target)) {
@@ -1567,16 +1632,87 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   }, [activeSessionId, setBrowserUserAgentRequest, state]);
 
   const startSelectedTarget = useCallback((target: RemoteWindowStreamTargetManifest, catalogTargets: RemoteWindowStreamTargetManifest[], streamRequestEpoch: number) => {
-    const browserMode = browserPickerOpen && isRemoteWindowChromeTarget(target);
+    const takeover = pendingTakeoverRef.current;
+    pendingTakeoverRef.current = false;
     const effectiveTarget = updateFocus && shouldAutoCompositeRemoteWindowTarget(target)
       ? attachSameAppCompositeWindows(target, catalogTargets)
       : target;
-    invalidatePlayback();
     const previousStreamId = state.phase === 'targetLocked' && state.streamStarted ? state.streamId || null : null;
     const previousHadStream = Boolean(previousStreamId);
     const previousVideoWasVisible = previousHadStream
       ? handoffVideoVisibilityRef.current ?? videoHasPlayedRef.current
       : videoHasPlayedRef.current;
+    const sameTargetRetry = state.phase === 'targetLocked' && state.target.streamTargetId === target.streamTargetId;
+    const visibleViewportW = baseSurfaceSize && baseSurfaceSize.width > 120
+      ? baseSurfaceSize.width
+      : (typeof window !== 'undefined' ? window.innerWidth : 412);
+    const estimatedBottomChromePx = bottomDockOcclusionPx > 0
+      ? bottomDockOcclusionPx
+      : (quickBarExpanded ? 168 : 48);
+    const visibleViewportH = baseSurfaceSize && baseSurfaceSize.height > 120
+      ? baseSurfaceSize.height
+      : Math.max(320, (typeof window !== 'undefined' ? window.innerHeight : 860) - 56 - estimatedBottomChromePx);
+    const unifiedCanvas = resolveUnifiedStreamCanvasProfile({
+      viewportWidthCss: visibleViewportW,
+      viewportHeightCss: visibleViewportH,
+      preset: fontScalePresetRef.current,
+      displayBounds: effectiveTarget.capture?.displayBoundsTopLeftPx ?? null,
+    });
+    const selectEffectiveTarget = (current: RemoteWindowOverlayState) => selectRemoteWindowTargetFromCatalog(
+      current, effectiveTarget, catalogTargets, embedded && !embeddedFullscreen ? 'floating' : 'fullscreen',
+    );
+    const targetSessionId = activeSessionId?.trim() || '';
+
+    // Unified-canvas hot-swap fast path: when switching to another APP while WebRTC is
+    // already streaming on the locked base canvas resolution, swap only the host capture
+    // filter + resize the new APP window to the unified logical aspect ratio — zero reconnect!
+    if (
+      previousStreamId
+      && updateFocus
+      && targetSessionId
+      && !sameTargetRetry
+      && !takeover
+      && previousVideoWasVisible
+      && state.phase === 'targetLocked'
+      && state.streamStatus === 'streaming'
+    ) {
+      setAppSwitchOpen(false);
+      resetCatalog();
+      screenshotController.reset();
+      resetFullscreenViewport();
+      activeStreamIdRef.current = previousStreamId;
+      activeFocusStreamIdRef.current = previousStreamId;
+      updateFocus(targetSessionId, previousStreamId, effectiveTarget);
+      if (resizeTargetWindow && !isDesktopDisplayTarget(effectiveTarget)) {
+        try {
+          resizeTargetWindow(targetSessionId, {
+            streamId: previousStreamId,
+            targetId: effectiveTarget.streamTargetId,
+            event: {
+              kind: 'window-resize',
+              width: unifiedCanvas.logicalWindowWidth,
+              height: unifiedCanvas.logicalWindowHeight,
+            },
+          });
+        } catch {
+          // Best-effort logical aspect resize; capture filter still fits locked canvas.
+        }
+      }
+      setState((current) => {
+        const next = selectEffectiveTarget(current);
+        if (next.phase !== 'targetLocked') return next;
+        return {
+          ...next,
+          streamId: previousStreamId,
+          streamStarted: true,
+          streamStatus: 'streaming',
+          streamError: null,
+        };
+      });
+      return;
+    }
+
+    invalidatePlayback();
     setAppSwitchOpen(false);
     resetCatalog();
     if (!previousHadStream) {
@@ -1584,20 +1720,25 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       setFloatingOverlayWidthPx(null);
       resetQualityApplyState();
       screenshotController.reset();
-      resetFullscreenViewport();
-      setFullscreenDisplayMode(initialFullscreenDisplayMode);
+      if (!sameTargetRetry) {
+        resetFullscreenViewport();
+      }
       setReceiverMediaStream(null);
       setOverviewMediaStream(null);
-      setReceiverFrameSize(null);
+      if (!sameTargetRetry) setReceiverFrameSize(null);
       setReceiverStartupTelemetry(null);
       setStreamCapability(null);
     }
     // Keep the browser video placeholder hidden until this receiver has a real frame.
     updateReceiverVideoVisibility(false);
     const selectedSettings = readRemoteWindowVideoQualitySettings(target);
-    const videoProfile = applyRemoteWindowMaxFrameRate(
+    const effectivePreference = ephemeralRecoverySmoothRef.current ? 'smooth' : selectedSettings.preference;
+    const areaScaled = selectedSettings.maxBitrateCapMbps === null
+      ? resolveRemoteWindowAreaScaledProfile({ target: effectiveTarget, resolutionScale, bitrateTier, maxFrameRateFps: selectedSettings.maxFrameRateFps })
+      : null;
+    const baseVideoProfile = applyRemoteWindowMaxFrameRate(
       resolveInitialRemoteWindowVideoProfile(
-        selectedSettings.preference,
+        ephemeralRecoverySmoothRef.current ? 'smooth' : (areaScaled ? areaScaled.preference : effectivePreference),
         networkQuality,
         false,
         {
@@ -1609,17 +1750,17 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       ),
       selectedSettings.maxFrameRateFps,
     );
-
-    const selectEffectiveTarget = (current: RemoteWindowOverlayState) => selectRemoteWindowTargetFromCatalog(
-      current, effectiveTarget, catalogTargets, browserMode ? 'fullscreen' : 'floating',
-    );
+    const videoProfile = applyNetworkPolicyToVideoProfile({
+      ...(areaScaled ? { ...baseVideoProfile, maxBitrateBps: areaScaled.maxBitrateBps } : baseVideoProfile),
+      maxCaptureWidth: unifiedCanvas.canvasWidth,
+      maxCaptureHeight: unifiedCanvas.canvasHeight,
+    }, readStoredNetworkPolicy());
 
     if (!startStream) {
       setState(selectEffectiveTarget);
       return;
     }
 
-    const targetSessionId = activeSessionId?.trim() || '';
     const requestSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const focusStreamId = `rw-stream-focus-${requestSuffix}`;
     pendingFocusStreamIdRef.current = focusStreamId;
@@ -1701,10 +1842,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     // 缩略图 drawImage + 切换瞬间主画面低清占位（同连接双流不进 canvas 预览流饿死 focus 路径）。
     setPlaybackBindingsByLane(new Map());
     setReceiverDecodedCommit(null);
-    updateFocus?.(targetSessionId, focusStreamId, effectiveTarget);
     void startStream(targetSessionId, effectiveTarget, focusStreamId, {
       videoProfile,
       purpose: 'focus',
+      ...(takeover ? { takeover: true } : {}),
     })
       .then((focusResult) => {
         const committedResult = focusResult;
@@ -1730,8 +1871,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           resetQualityApplyState();
           screenshotController.reset();
           resetFullscreenViewport();
-          setFullscreenDisplayMode(initialFullscreenDisplayMode);
-          setState((current) => commitRemoteWindowStreamHandoff(current, handoff, committedStreamId));
+          setState((current) => commitRemoteWindowStreamHandoff(current, handoff, committedStreamId, effectiveTarget, catalogTargets));
         } else {
           if (
             streamRequestEpochRef.current !== streamRequestEpoch
@@ -1776,6 +1916,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           setReceiverStartupTelemetry(committedResult.startupTelemetry ?? null);
           setCanvasLayout(committedResult.started?.canvasLayout ?? null);
           collectStreamStatsRef.current = typeof committedResult.collectStats === 'function' ? committedResult.collectStats : null;
+          setPlayoutPresetRef.current = typeof committedResult.setPlayoutPreset === 'function' ? committedResult.setPlayoutPreset : null;
         }
         if (handoff) {
           stopStaleStream(handoff.previousStreamId, committedStreamId);
@@ -1811,12 +1952,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         setStreamCapability(null);
         updateReceiverVideoVisibility(false);
         collectStreamStatsRef.current = null;
+        setPlayoutPresetRef.current = null;
         resetQualityApplyState();
         activeCanvasStreamIdRef.current = null;
         activeFocusStreamIdRef.current = null;
         if (pendingFocusStreamIdRef.current === focusStreamId) {
           pendingFocusStreamIdRef.current = null;
         }
+        if (error instanceof Error && error.name === 'remote_window_stream_occupied' && !takeover) { pendingTakeoverRef.current = true; window.setTimeout(() => startSelectedTarget(effectiveTarget, catalogTargets, streamRequestEpoch), 250); return; }
         setState((current) => failRemoteWindowStream(startingState(current), focusStreamId, error));
       });
   }, [
@@ -1837,11 +1980,15 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     restoreRetainedReceiverPlayback,
     updateReceiverVideoVisibility,
   ]);
+  startSelectedTargetRef.current = startSelectedTarget;
 
   const handleSelectTarget = useRemoteWindowSelectionAdmission({
     activeSessionId, state, setState, requestFreshTargets, streamEnabled: Boolean(startStream),
     streamRequestEpochRef, onAdmitted: startSelectedTarget,
   });
+  const desktopCandidate = useRemoteWindowDesktopCandidate({ state, browserOnly, onSelectTarget: handleSelectTarget, onRequestRefresh: () => { if (activeSessionId) void refreshActiveCatalog(activeSessionId); } });
+  desktopCandidateTapRef.current = desktopCandidate.handleDesktopNormalizedTap;
+  useEffect(() => { if (!pendingStreamLaunchIntent || pendingStreamLaunchIntent.sessionId !== activeSessionId) return; setState((current) => (current.phase === 'closed' ? { phase: 'pickerOpen', requestEpoch: current.requestEpoch + 1, targets: [pendingStreamLaunchIntent.target], errors: [] } : current)); handleSelectTarget(pendingStreamLaunchIntent.target); onStreamLaunchIntentConsumed?.(pendingStreamLaunchIntent.nonce); }, [activeSessionId, handleSelectTarget, onStreamLaunchIntentConsumed, pendingStreamLaunchIntent]);
 
   const handleRemoteWindowScreenshot = useCallback(() => {
     if (state.phase !== 'targetLocked') {
@@ -1850,878 +1997,101 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     void screenshotController.capture(state.target);
   }, [screenshotController, state]);
 
-  const resolveSurfaceInputGeometry = useCallback((): RemoteWindowTouchSurfaceGeometry | null => {
-    if (state.phase !== 'targetLocked') {
-      return null;
-    }
-    const surface = videoSurfaceRef.current;
-    const surfaceRect = surface?.getBoundingClientRect();
-    if (!surfaceRect || surfaceRect.width <= 0 || surfaceRect.height <= 0) {
-      return null;
-    }
-    const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
-      state.target,
-      receiverFrameSize,
-      compositeLayout ? focusedWindowSlot : null,
-    );
-    const viewport = fullscreenViewportRef.current;
-    // Floating and fullscreen surfaces share the same intrinsic-ratio fit
-    // projection. Remote resize is controlled independently below.
-    const displayMode = state.mode === 'fullscreen'
-      ? fullscreenDisplayModeRef.current
-      : initialFullscreenDisplayMode;
-    const { content } = resolveZoomedContentRect(
-      { width: surfaceRect.width, height: surfaceRect.height },
-      displaySourceSize,
-      viewport,
-      displayMode,
-    );
-    return {
-      surfaceRect: {
-        left: surfaceRect.left,
-        top: surfaceRect.top,
-        width: surfaceRect.width,
-        height: surfaceRect.height,
-      },
-      contentRect: content,
-      sourceRect: (() => {
-        const base = getRemoteWindowSourceRect(state.target);
-        if (compositeLayout) {
-          if (focusedWindowSlot) {
-            if (overviewMediaStream) {
-              // 双流：主画面直接显示 focus 流（窗口全分辨率），触点映射到窗口屏幕坐标
-              const compositeWindow = (state.target.compositeWindows ?? []).find(
-                (item) => item.windowId === focusedWindowSlot.windowId,
-              );
-              const windowRect = compositeWindow?.windowBoundsTopLeftPx
-                || (focusedWindowSlot.windowId === state.target.videoTarget.windowId
-                  ? state.target.videoTarget.windowBoundsTopLeftPx
-                  : null);
-              if (windowRect) {
-                return {
-                  x: windowRect.x,
-                  y: windowRect.y,
-                  width: windowRect.width,
-                  height: windowRect.height,
-                };
-              }
-            }
-            // 焦点窗口：主画面显示该窗口区域，触点映射到画布内该窗口坐标
-            return {
-              x: base.x + focusedWindowSlot.offsetX,
-              y: base.y + focusedWindowSlot.offsetY,
-              width: focusedWindowSlot.width,
-              height: focusedWindowSlot.height,
-            };
-          }
-          return {
-            x: base.x,
-            y: base.y,
-            width: displaySourceSize.width,
-            height: displaySourceSize.height,
-          };
-        }
-        return base;
-      })(),
-    };
-  }, [compositeLayout, focusedWindowSlot, overviewMediaStream, receiverFrameSize, state]);
-
-  const resolveScrollInputEvent = useCallback((
-    clientX: number,
-    clientY: number,
-    deltaX: number,
-    deltaY: number,
-  ): RemoteWindowInputEventPayload['event'] | null => {
-    if (!Number.isFinite(deltaX) || !Number.isFinite(deltaY)) {
-      return null;
-    }
-    if (deltaX === 0 && deltaY === 0) {
-      return null;
-    }
-    const geometry = resolveSurfaceInputGeometry();
-    const point = geometry ? resolveRemoteWindowTouchSurfacePointRuntime(geometry, clientX, clientY) : null;
-    if (!point) {
-      return null;
-    }
-    return {
-      kind: 'scroll',
-      unit: 'pixel',
-      deltaX,
-      deltaY,
-      ...point,
-    };
-  }, [resolveSurfaceInputGeometry]);
-
-  const emitRemoteWindowActionInput = useCallback((
-    eventPayload: RemoteWindowInputEventPayload['event'],
-  ) => {
-    return dispatchRemoteWindowInputEvents([eventPayload]);
-  }, [dispatchRemoteWindowInputEvents]);
-
-  const applyRemoteWindowTouchLocalEffect = useCallback((effect: RemoteWindowTouchLocalEffect) => {
-    if (effect.kind === 'local-pan-start') {
-      surfaceLocalPanStartRef.current = {
-        pointerId: effect.pointerId,
-        startPanX: fullscreenViewportRef.current.panX,
-        startPanY: fullscreenViewportRef.current.panY,
-        moved: false,
-      };
-      return;
-    }
-    if (effect.kind === 'local-pan-move') {
-      const start = surfaceLocalPanStartRef.current;
-      if (!start || start.pointerId !== effect.pointerId) {
-        return;
-      }
-      start.moved = true;
-      const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
-      if (state.phase === 'targetLocked' && surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0) {
-        const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
-        setFullscreenViewport((current) => clampFullscreenViewport(
-          {
-            scale: current.scale,
-            panX: start.startPanX + effect.deltaX,
-            panY: start.startPanY + effect.deltaY,
-          },
-          { width: surfaceRect.width, height: surfaceRect.height },
-          displaySourceSize,
-          fullscreenDisplayModeRef.current,
-          Math.max(0, bottomInsetPx),
-        ));
-        return;
-      }
-      setFullscreenViewport({
-        scale: fullscreenViewportRef.current.scale,
-        panX: start.startPanX + effect.deltaX,
-        panY: start.startPanY + effect.deltaY,
-      });
-      return;
-    }
-    if (effect.kind === 'local-pan-end') {
-      surfaceLocalPanStartRef.current = null;
-      commitFullscreenViewport();
-      return;
-    }
-    if (effect.kind === 'pinch-start') {
-      surfacePinchStartRef.current = {
-        pointerId: effect.pointerId,
-        startScale: fullscreenViewportRef.current.scale,
-      };
-      return;
-    }
-    if (effect.kind === 'pinch-move') {
-      // 保护：只有真正双指在场时才应用缩放；单指滑动（残留手势/指针误判）不得改变 scale
-      if (surfacePointersRef.current.size < 2) {
-        surfacePinchStartRef.current = null;
-        return;
-      }
-      const currentScale = fullscreenViewportRef.current.scale;
-      const start = effect.commit || surfacePinchStartRef.current?.pointerId !== effect.pointerId
-        ? { pointerId: effect.pointerId, startScale: currentScale }
-        : surfacePinchStartRef.current;
-      surfacePinchStartRef.current = start;
-      const nextScale = clampNumber(
-        start.startScale * effect.scaleRatio,
-        REMOTE_WINDOW_FULLSCREEN_MIN_SCALE,
-        REMOTE_WINDOW_FULLSCREEN_MAX_SCALE,
-      );
-      const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
-      if (
-        state.phase === 'targetLocked'
-        && remoteWindowInteractionEnabled
-        && surfaceRect
-        && surfaceRect.width > 0
-        && surfaceRect.height > 0
-      ) {
-        const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
-        setFullscreenViewport((current) => resolveAnchoredFullscreenViewportScale({
-          surface: { width: surfaceRect.width, height: surfaceRect.height },
-          source: displaySourceSize,
-          current,
-          nextScale,
-          anchorClientX: effect.anchorClientX,
-          anchorClientY: effect.anchorClientY,
-          surfaceLeft: surfaceRect.left,
-          surfaceTop: surfaceRect.top,
-          displayMode: fullscreenDisplayModeRef.current,
-          keyboardPanAllowancePx: Math.max(0, bottomInsetPx),
-        }));
-        return;
-      }
-      setFullscreenViewport((current) => ({
-        ...current,
-        scale: nextScale,
-      }));
-      return;
-    }
-    if (effect.kind === 'pinch-end') {
-      surfacePinchStartRef.current = null;
-      commitFullscreenViewport();
-    }
-  }, [
-    bottomInsetPx,
-    commitFullscreenViewport,
-    receiverFrameSize,
-    remoteWindowInteractionEnabled,
-    setFullscreenViewport,
+  const {
+    handleVideoSurfacePointerDown,
+    handleVideoSurfacePointerMove,
+    handleVideoSurfacePointerUp,
+    handleVideoSurfacePointerCancel,
+    handleVideoSurfaceLostPointerCapture,
+    handleVideoSurfaceWheel,
+    handleVideoSurfaceKey,
+  } = useRemoteWindowSurfaceInput({
     state,
-  ]);
-  const applyRemoteWindowTouchPointerResult = useCallback((
-    result: {
-      nextState: RemoteWindowTouchPointerState;
-      remoteEvents: Array<RemoteWindowInputEventPayload['event']>;
-      localEffect: RemoteWindowTouchLocalEffect;
-    },
-  ) => {
-    surfaceGestureRef.current = toOverlayTouchGesture(
-      result.nextState,
-      fullscreenViewportRef.current,
-      surfaceLocalPanStartRef.current,
-    );
-    applyRemoteWindowTouchLocalEffect(result.localEffect);
-    if (result.remoteEvents.length > 0) {
-      dispatchRemoteWindowInputEvents(result.remoteEvents);
-    }
-  }, [applyRemoteWindowTouchLocalEffect, dispatchRemoteWindowInputEvents]);
-  const handleLongPressTimer = useCallback(() => {
-    longPressTimerRef.current = null;
-    const gesture = surfaceGestureRef.current;
-    if (!gesture || inputModeRef.current !== 'touch' || surfacePointersRef.current.size > 1) {
-      return;
-    }
-    if (gesture.mode === 'actionPending') {
-      // 手指按住不动 ≥500ms：发右键（触控模式长按）
-      if (gesture.suppressTap) return;
-      const geometry = resolveSurfaceInputGeometry();
-      if (geometry) {
-        const rightClick = buildRemoteWindowClickInputEventRuntime({
-          pointerId: gesture.pointerId,
-          clientX: gesture.lastClientX,
-          clientY: gesture.lastClientY,
-          geometry,
-          button: 'right',
-        });
-        if (rightClick) dispatchRemoteWindowInputEvents([rightClick]);
-        surfaceGestureRef.current = { mode: 'actionLongPress', pointerId: gesture.pointerId, startClientX: gesture.startClientX, startClientY: gesture.startClientY, startAtMs: gesture.startAtMs };
-      }
-    } else if (gesture.mode === 'pan') {
-      const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
-      if (runtimeGesture.mode !== 'localPan') return;
-      const geometry = resolveSurfaceInputGeometry();
-      if (!geometry) return;
-      const result = resolveRemoteWindowTouchLongPressRuntime({ state: runtimeGesture, geometry });
-      surfaceGestureRef.current = toOverlayTouchGesture(result.nextState, fullscreenViewportRef.current, surfaceLocalPanStartRef.current);
-      if (result.remoteEvents.length > 0) dispatchRemoteWindowInputEvents(result.remoteEvents);
-    }
-  }, [dispatchRemoteWindowInputEvents, resolveSurfaceInputGeometry]);
-  const handleVideoSurfacePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (state.phase !== 'targetLocked' || !remoteWindowInteractionEnabled) {
-      return;
-    }
-    requestBoundVideoPlayback();
-    if (event.pointerType === 'mouse' && event.button > 2) {
-      return;
-    }
-    publishRemoteWindowInputContext();
-    event.currentTarget.focus();
-    setPointerCaptureSafely(event.currentTarget, event.pointerId);
-    surfacePointersRef.current.set(event.pointerId, {
-      clientX: event.clientX,
-      clientY: event.clientY,
-    });
-    const pointers = Array.from(surfacePointersRef.current.entries());
-    if (pointers.length >= 2 && event.pointerType === 'touch') {
-      clearLongPressTimer();
-      const currentGesture = surfaceGestureRef.current;
-      const localPanBaseline = surfaceLocalPanStartRef.current;
-      const upgradesAppliedLocalPan = Boolean(
-        currentGesture
-        && (currentGesture.mode === 'localPan' || currentGesture.mode === 'pan')
-        && localPanBaseline
-        && localPanBaseline.moved
-        && localPanBaseline.pointerId === currentGesture.pointerId,
-      );
-      if (upgradesAppliedLocalPan) {
-        // 第二指落下保留单指阶段已应用的本地 pan，并把控制权交给 pair runtime。
-        // Android 会把真实双指交错派发为「第一指继续 move」；保留已应用 pan
-        // 让双指从当前投影接管，避免本地 pan 被回滚，同时第一指后续 move 仍
-        // 由 pair runtime 送远端 scroll。
-        surfaceLocalPanStartRef.current = null;
-      }
-      const [firstEntry, secondEntry] = pointers.slice(-2) as [
-        [number, SurfacePointerPosition],
-        [number, SurfacePointerPosition],
-      ];
-      const firstSample: RemoteWindowTouchPairPointerSample = {
-        pointerId: firstEntry[0],
-        pointerType: 'touch',
-        clientX: firstEntry[1].clientX,
-        clientY: firstEntry[1].clientY,
-        timeMs: Date.now(),
-      };
-      const secondSample: RemoteWindowTouchPairPointerSample = {
-        pointerId: secondEntry[0],
-        pointerType: 'touch',
-        clientX: secondEntry[1].clientX,
-        clientY: secondEntry[1].clientY,
-        timeMs: Date.now(),
-      };
-      const pairResult = resolveRemoteWindowTouchPairPointerDownRuntime({
-        firstPointer: firstSample,
-        secondPointer: secondSample,
-        timeMs: event.timeStamp,
-        pinchEnabled: true,
-        scrollEnabled: true,
-        // 只有已经实际应用过单指 local pan 的升级才越过观察窗；双指几乎同时
-        // 落下仍走原有观察期，避免把 pinch 起始样本误判成远端 scroll。
-        skipObserve: upgradesAppliedLocalPan,
-      });
-      surfaceLocalPanStartRef.current = null;
-      surfaceGestureRef.current = pairResult.nextState;
-      if (pairResult.localEffect.kind !== 'none') {
-        applyRemoteWindowTouchLocalEffect(pairResult.localEffect);
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-
-    const geometry = resolveSurfaceInputGeometry();
-    if (!geometry) {
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    const result = resolveRemoteWindowTouchPointerDownRuntime({
-      state: toRemoteWindowTouchGestureState(surfaceGestureRef.current),
-      pointer: pointerSampleFromReactEvent(event),
-      geometry,
-      zoomedProjection: event.pointerType === 'touch'
-        && fullscreenViewportRef.current.scale > 1.01,
-      touchMode: inputModeRef.current === 'touch',
-    });
-    applyRemoteWindowTouchPointerResult(result);
-    // 触控模式：按下启动长按定时器（手指不动 ≥500ms → 右键）
-    clearLongPressTimer();
-    if (inputModeRef.current === 'touch' && event.pointerType === 'touch') {
-      longPressTimerRef.current = window.setTimeout(handleLongPressTimer, REMOTE_WINDOW_LONG_PRESS_MS);
-    }
-    event.preventDefault();
-    event.stopPropagation();
-  }, [
-    applyRemoteWindowTouchPointerResult,
+    remoteWindowInteractionEnabled,
+    compositeLayout,
+    focusedWindowSlot,
+    focusedWindowSlotRef,
+    overviewMediaStream,
+    receiverFrameSize,
+    baseSurfaceSize,
+    bottomInsetPx,
+    videoSurfaceRef,
+    focusDisplayCanvasRef,
+    fullscreenViewportRef,
+    fullscreenDisplayModeRef,
+    inputModeRef,
+    touchScrollFractionRef,
+    touchScrollInvertedRef,
+    surfacePointersRef,
+    surfaceGestureRef,
+    surfaceLocalPanStartRef,
+    surfacePinchStartRef,
+    virtualMousePosRef,
+    virtualMouseGestureRef,
+    lastTapRef,
+    longPressTimerRef,
+    settleGestureSequenceRef,
+    setVirtualMousePos,
+    setFullscreenViewport,
+    commitFullscreenViewport,
     clearLongPressTimer,
+    clearSurfacePointerState,
+    settleGestureSequence,
+    dispatchRemoteWindowInputEvents,
     publishRemoteWindowInputContext,
     requestBoundVideoPlayback,
-    resolveSurfaceInputGeometry,
-    remoteWindowInteractionEnabled,
-    state,
-  ]);
-
-  const handleVideoSurfacePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (state.phase !== 'targetLocked' || !remoteWindowInteractionEnabled) {
-      return;
-    }
-    const previous = surfacePointersRef.current.get(event.pointerId);
-    if (!previous) {
-      return;
-    }
-    surfacePointersRef.current.set(event.pointerId, {
-      clientX: event.clientX,
-      clientY: event.clientY,
-    });
-
-    const gesture = surfaceGestureRef.current;
-    if (!gesture) {
-      return;
-    }
-
-    const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
-    if (runtimeGesture.mode === 'twoFingerCandidate' || runtimeGesture.mode === 'twoFingerScroll' || runtimeGesture.mode === 'twoFingerPan' || runtimeGesture.mode === 'pinch') {
-      const first = surfacePointersRef.current.get(runtimeGesture.firstPointerId);
-      const second = surfacePointersRef.current.get(runtimeGesture.secondPointerId);
-      if (!first || !second) {
-        surfaceGestureRef.current = null;
-        surfacePinchStartRef.current = null;
-        surfaceLocalPanStartRef.current = null;
-        return;
-      }
-      const geometry = resolveSurfaceInputGeometry();
-      if (!geometry) {
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      const pairFirst: RemoteWindowTouchPairPointerSample = {
-        pointerId: runtimeGesture.firstPointerId,
-        pointerType: 'touch',
-        clientX: first.clientX,
-        clientY: first.clientY,
-        timeMs: Date.now(),
-      };
-      const pairSecond: RemoteWindowTouchPairPointerSample = {
-        pointerId: runtimeGesture.secondPointerId,
-        pointerType: 'touch',
-        clientX: second.clientX,
-        clientY: second.clientY,
-        timeMs: Date.now(),
-      };
-      const pairResult = resolveRemoteWindowTouchPairPointerMoveRuntime({
-        state: runtimeGesture,
-        pair: { first: pairFirst, second: pairSecond },
-        geometry,
-        timeMs: event.timeStamp,
-        scrollFraction: touchScrollFractionRef.current,
-        invertGestureDirection: touchScrollInvertedRef.current,
-        pinchEnabled: true,
-        scrollEnabled: true,
-        panEnabled: false,
-      });
-      surfaceGestureRef.current = pairResult.nextState;
-      if (pairResult.remoteEvents.length > 0) {
-        dispatchRemoteWindowInputEvents(pairResult.remoteEvents);
-      }
-      if (pairResult.localEffect.kind !== 'none') {
-        applyRemoteWindowTouchLocalEffect(pairResult.localEffect);
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    if (runtimeGesture.mode !== 'idle') {
-      const geometry = resolveSurfaceInputGeometry();
-      if (geometry) {
-        const result = resolveRemoteWindowTouchPointerMoveRuntime({
-          state: runtimeGesture,
-          pointer: pointerSampleFromReactEvent(event),
-          geometry,
-          touchMode: inputModeRef.current === 'touch',
-          scrollFraction: touchScrollFractionRef.current,
-          invertGestureDirection: touchScrollInvertedRef.current,
-        });
-        // 拖动已转移（滚动/拖拽）→ 取消长按
-        if (result.nextState.mode !== 'actionPending' && result.nextState.mode !== 'idle' && result.nextState.mode !== 'localPan') {
-          clearLongPressTimer();
-        }
-        applyRemoteWindowTouchPointerResult(result);
-        if (result.consumed) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-      }
-    }
-
-    if (gesture.mode === 'pan' && gesture.pointerId === event.pointerId) {
-      const deltaX = event.clientX - gesture.startClientX;
-      const deltaY = event.clientY - gesture.startClientY;
-      if (Math.hypot(deltaX, deltaY) > REMOTE_WINDOW_FULLSCREEN_PAN_TAP_THRESHOLD_PX) {
-        gesture.moved = true;
-      }
-      const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
-      if (surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0) {
-        const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
-        setFullscreenViewport((current) => clampFullscreenViewport(
-          {
-            scale: current.scale,
-            panX: gesture.startPanX + deltaX,
-            panY: gesture.startPanY + deltaY,
-          },
-          { width: surfaceRect.width, height: surfaceRect.height },
-          displaySourceSize,
-          fullscreenDisplayModeRef.current,
-          Math.max(0, bottomInsetPx),
-        ));
-      } else {
-        setFullscreenViewport({
-          scale: fullscreenViewportRef.current.scale,
-          panX: gesture.startPanX + deltaX,
-          panY: gesture.startPanY + deltaY,
-        });
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-
-  }, [
-    applyRemoteWindowTouchPointerResult,
-    resolveSurfaceInputGeometry,
-    setFullscreenViewport,
-    remoteWindowInteractionEnabled,
-    state,
-  ]);
-
-  const handleVideoSurfacePointerUp = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    clearLongPressTimer();
-    const gesture = surfaceGestureRef.current;
-    if (gesture) {
-      surfacePointersRef.current.set(event.pointerId, {
-        clientX: event.clientX,
-        clientY: event.clientY,
-      });
-    }
-    releasePointerCaptureSafely(event.currentTarget, event.pointerId);
-
-    if (!gesture) {
-      surfacePointersRef.current.delete(event.pointerId);
-      return;
-    }
-    if (gesture.mode === 'pan' && gesture.pointerId === event.pointerId) {
-      const zoomedSingleFingerSuppressed = state.phase === 'targetLocked' && remoteWindowInteractionEnabled && fullscreenViewportRef.current.scale > 1.01;
-      if (!gesture.moved && !zoomedSingleFingerSuppressed) {
-        const geometry = resolveSurfaceInputGeometry();
-        const clickPayload = geometry
-          ? buildRemoteWindowClickInputEventRuntime({
-              pointerId: gesture.pointerId,
-              clientX: gesture.startClientX,
-              clientY: gesture.startClientY,
-              geometry,
-            })
-          : null;
-        if (clickPayload) {
-          emitRemoteWindowActionInput(clickPayload);
-        }
-      }
-      commitFullscreenViewport(); surfaceLocalPanStartRef.current = null;
-      surfaceGestureRef.current = null;
-      surfacePointersRef.current.delete(event.pointerId);
-      event.preventDefault();
-      event.stopPropagation();
-      return;
-    }
-    const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
-    if (runtimeGesture.mode !== 'idle') {
-      const geometry = resolveSurfaceInputGeometry();
-      if (geometry) {
-        const result = resolveRemoteWindowTouchPointerUpRuntime({
-          state: runtimeGesture,
-          pointer: pointerSampleFromReactEvent(event),
-          geometry,
-          scrollFraction: touchScrollFractionRef.current,
-          invertGestureDirection: false,
-          touchMode: inputModeRef.current === 'touch',
-        });
-        // Double-tap is derived only from recognized single-pointer taps.
-        // Raw touchend cadence also includes the two releases from a pinch.
-        const isLeftClick = result.remoteEvents.some(
-          (remoteEvent) => remoteEvent.kind === 'click' && remoteEvent.button === 'left',
-        );
-        if (
-          isLeftClick
-          && state.phase === 'targetLocked'
-          && inputModeRef.current === 'touch'
-          && event.pointerType === 'touch'
-        ) {
-          const now = event.timeStamp;
-          const lastTap = lastTapRef.current;
-          if (
-            lastTap
-            && now - lastTap.atMs <= REMOTE_WINDOW_DOUBLE_TAP_MS
-            && Math.hypot(event.clientX - lastTap.clientX, event.clientY - lastTap.clientY) <= REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX
-          ) {
-            lastTapRef.current = null;
-            const filtered: typeof result.remoteEvents = [];
-            if (state.mode === 'fullscreen') {
-              handleDoubleTapZoom(event.clientX, event.clientY);
-            }
-            applyRemoteWindowTouchPointerResult({ ...result, remoteEvents: filtered });
-            if (result.consumed) {
-              surfacePointersRef.current.delete(event.pointerId);
-              event.preventDefault();
-              event.stopPropagation();
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-          }
-          lastTapRef.current = {
-            atMs: now,
-            clientX: event.clientX,
-            clientY: event.clientY,
-          };
-        }
-        applyRemoteWindowTouchPointerResult(result);
-        if (result.consumed) {
-          surfacePointersRef.current.delete(event.pointerId);
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
-      }
-    }
-    if (runtimeGesture.mode === 'twoFingerCandidate' || runtimeGesture.mode === 'twoFingerScroll' || runtimeGesture.mode === 'twoFingerPan' || runtimeGesture.mode === 'pinch') {
-      const first = surfacePointersRef.current.get(runtimeGesture.firstPointerId);
-      const second = surfacePointersRef.current.get(runtimeGesture.secondPointerId);
-      if (!first || !second) {
-        surfaceGestureRef.current = null;
-        surfacePinchStartRef.current = null;
-        surfaceLocalPanStartRef.current = null;
-        surfacePointersRef.current.delete(event.pointerId);
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      const geometry = resolveSurfaceInputGeometry();
-      if (!geometry) {
-        surfacePointersRef.current.delete(event.pointerId);
-        event.preventDefault();
-        event.stopPropagation();
-        return;
-      }
-      const pairFirst: RemoteWindowTouchPairPointerSample = {
-        pointerId: runtimeGesture.firstPointerId,
-        pointerType: 'touch',
-        clientX: first.clientX,
-        clientY: first.clientY,
-        timeMs: Date.now(),
-      };
-      const pairSecond: RemoteWindowTouchPairPointerSample = {
-        pointerId: runtimeGesture.secondPointerId,
-        pointerType: 'touch',
-        clientX: second.clientX,
-        clientY: second.clientY,
-        timeMs: Date.now(),
-      };
-      const remainingEntry = Array.from(surfacePointersRef.current.entries()).find(
-        (entry) => entry[0] !== event.pointerId,
-      ) || null;
-      const remainingSample = remainingEntry
-        ? {
-            pointerId: remainingEntry[0],
-            pointerType: 'touch' as const,
-            clientX: remainingEntry[1].clientX,
-            clientY: remainingEntry[1].clientY,
-            timeMs: Date.now(),
-          }
-        : null;
-      const pairResult = resolveRemoteWindowTouchPairPointerUpRuntime({
-        state: runtimeGesture,
-        pair: { first: pairFirst, second: pairSecond },
-        geometry,
-        remainingPointer: remainingSample,
-        timeMs: event.timeStamp,
-        scrollFraction: touchScrollFractionRef.current,
-        invertGestureDirection: touchScrollInvertedRef.current,
-        remainingPointerMode: fullscreenViewportRef.current.scale > 1.01
-          ? 'local-pan'
-          : 'remote-action',
-      });
-      if (pairResult.nextState.mode === 'localPan') {
-        surfaceLocalPanStartRef.current = {
-          pointerId: pairResult.nextState.pointerId,
-          startPanX: fullscreenViewportRef.current.panX,
-          startPanY: fullscreenViewportRef.current.panY,
-          moved: false,
-        };
-      } else if (pairResult.nextState.mode === 'idle') {
-        surfaceLocalPanStartRef.current = null;
-      }
-      surfaceGestureRef.current = toOverlayTouchGesture(
-        pairResult.nextState,
-        fullscreenViewportRef.current,
-        surfaceLocalPanStartRef.current,
-      );
-      if (pairResult.remoteEvents.length > 0) {
-        dispatchRemoteWindowInputEvents(pairResult.remoteEvents);
-      }
-      if (pairResult.localEffect.kind !== 'none') {
-        applyRemoteWindowTouchLocalEffect(pairResult.localEffect);
-      }
-      surfacePointersRef.current.delete(event.pointerId);
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  }, [
-    applyRemoteWindowTouchPointerResult,
-    commitFullscreenViewport,
-    emitRemoteWindowActionInput,
     handleDoubleTapZoom,
-    handleFullscreen,
-    resolveSurfaceInputGeometry,
-    state,
-  ]);
+  });
 
-  const handleVideoSurfacePointerCancel = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    clearLongPressTimer();
-    const gesture = surfaceGestureRef.current;
-    surfacePointersRef.current.delete(event.pointerId);
-    releasePointerCaptureSafely(event.currentTarget, event.pointerId);
-    const runtimeGesture = gesture ? toRemoteWindowTouchGestureState(gesture) : createRemoteWindowTouchPointerState();
-    if (
-      gesture
-      && (
-        ('pointerId' in gesture && gesture.pointerId === event.pointerId)
-        || (runtimeGesture.mode === 'twoFingerCandidate' || runtimeGesture.mode === 'twoFingerScroll' || runtimeGesture.mode === 'twoFingerPan' || runtimeGesture.mode === 'pinch')
-      )
-    ) {
-      if (runtimeGesture.mode !== 'idle' && runtimeGesture.mode !== 'twoFingerCandidate' && runtimeGesture.mode !== 'twoFingerScroll' && runtimeGesture.mode !== 'twoFingerPan' && runtimeGesture.mode !== 'pinch') {
-        const geometry = resolveSurfaceInputGeometry();
-        if (geometry) {
-          const result = resolveRemoteWindowTouchPointerCancelRuntime({
-            state: runtimeGesture,
-            pointer: pointerSampleFromReactEvent(event),
-            geometry,
-          });
-          applyRemoteWindowTouchPointerResult(result);
-          if (result.consumed) {
-            event.preventDefault();
-            event.stopPropagation();
-            return;
-          }
-        }
-      }
-      surfaceGestureRef.current = null; surfaceLocalPanStartRef.current = null; surfacePinchStartRef.current = null;
-      surfacePointersRef.current.clear();
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  }, [applyRemoteWindowTouchPointerResult, clearLongPressTimer, resolveSurfaceInputGeometry]);
-
-  // The single gesture-owner settle path: classify-then-settle through the
-  // existing touch-action runtime, then clear pointer obligations. Repeated
-  // cancel/up/lostcapture/blur calls are idempotent because an idle gesture
-  // produces no remote event and clearing an already-clear map is a no-op.
-  settleGestureSequenceRef.current = () => {
-    const gesture = surfaceGestureRef.current;
-    if (gesture) {
-      const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
-      if (runtimeGesture.mode !== 'idle') {
-        const geometry = resolveSurfaceInputGeometry();
-        if (geometry) {
-          const pointerId = 'pointerId' in runtimeGesture ? runtimeGesture.pointerId : 0;
-          const clientX = 'lastClientX' in runtimeGesture ? runtimeGesture.lastClientX : 0;
-          const clientY = 'lastClientY' in runtimeGesture ? runtimeGesture.lastClientY : 0;
-          const result = resolveRemoteWindowTouchPointerCancelRuntime({
-            state: runtimeGesture,
-            pointer: {
-              pointerId,
-              pointerType: 'touch',
-              clientX,
-              clientY,
-              button: 0,
-              buttons: 0,
-              timeMs: Date.now(),
-            },
-            geometry,
-          });
-          applyRemoteWindowTouchPointerResult(result);
-        }
-      }
-    }
-    clearSurfacePointerState();
-  };
-
-  useEffect(() => {
-    const handleWindowBlur = () => settleGestureSequence();
-    window.addEventListener('blur', handleWindowBlur);
-    return () => window.removeEventListener('blur', handleWindowBlur);
-  }, [settleGestureSequence]);
-
-  const handleVideoSurfaceLostPointerCapture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    const gesture = surfaceGestureRef.current;
-    if (!gesture) {
-      return;
-    }
-    // A pair gesture has no single pointerId: any capture loss ends the pair.
-    // A single-pointer gesture only settles for its own pointer so that lifting
-    // one finger of a two->one transition does not cancel the remaining pan.
-    if ('pointerId' in gesture && gesture.pointerId !== event.pointerId) {
-      return;
-    }
-    settleGestureSequence();
-  }, [settleGestureSequence]);
-
-  const handleVideoSurfaceWheel = useCallback((event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!remoteWindowInteractionEnabled) {
-      return;
-    }
-    publishRemoteWindowInputContext();
-    const scrollPayload = resolveScrollInputEvent(
-      event.clientX,
-      event.clientY,
-      event.deltaX,
-      event.deltaY,
-    );
-    if (!scrollPayload) {
-      return;
-    }
-    emitRemoteWindowActionInput(scrollPayload);
-    event.preventDefault();
-    event.stopPropagation();
-  }, [emitRemoteWindowActionInput, publishRemoteWindowInputContext, remoteWindowInteractionEnabled, resolveScrollInputEvent]);
-
-  const handleVideoSurfaceKey = useCallback((
-    event: ReactKeyboardEvent<HTMLDivElement>,
-    phase: 'down' | 'up',
-  ) => {
-    if (state.phase !== 'targetLocked' || !state.streamId || !remoteWindowInteractionEnabled) {
-      return;
-    }
-    publishRemoteWindowInputContext();
-    emitRemoteWindowActionInput({
-      kind: 'key',
-      phase,
-      key: event.key,
-      code: event.code,
-      text: event.key.length === 1 ? event.key : undefined,
-      repeat: event.repeat,
-      shiftKey: event.shiftKey,
-      altKey: event.altKey,
-      ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey,
-    });
-    event.preventDefault();
-    event.stopPropagation();
-  }, [emitRemoteWindowActionInput, publishRemoteWindowInputContext, remoteWindowInteractionEnabled, state]);
-
-  const pickerContent = state.phase === 'targetEnumerating' || state.phase === 'pickerOpen' ? (
-    <RemoteWindowTargetPicker
-      phase={state.phase}
-      targets={state.phase === 'pickerOpen' ? state.targets : []}
-      errors={state.phase === 'pickerOpen' ? state.errors : []}
-      errorMessage={state.phase === 'pickerOpen' ? state.errorMessage ?? null : null}
-      catalogRefreshing={catalogRefreshing}
-      itermPaneTargetsExpanded={itermPaneTargetsExpanded}
-      onToggleItermPaneTargets={() => setItermPaneTargetsExpanded((current) => !current)}
-      onSelectTarget={handleSelectTarget}
-      onRefresh={handleOpenPicker}
-      onClose={handleExplicitClose}
-      browserOnly={browserPickerOpen}
-      embedded={embedded}
-    />
+  const pickerContent = (state.phase === 'targetEnumerating' || state.phase === 'pickerOpen') ? (
+    state.phase === 'pickerOpen' && !state.errorMessage && state.targets.length > 0 && !state.targets.some(isDesktopDisplayTarget) ? (
+      <RemoteWindowTargetPicker
+        phase={state.phase} targets={state.targets} errors={state.errors} errorMessage={state.errorMessage ?? null}
+        catalogRefreshing={catalogRefreshing} itermPaneTargetsExpanded={itermPaneTargetsExpanded}
+        onToggleItermPaneTargets={() => setItermPaneTargetsExpanded((current) => !current)}
+        onSelectTarget={handleSelectTarget} onRefresh={handleOpenPicker} onClose={handleExplicitClose}
+        browserOnly={browserPickerOpen} embedded={embedded}
+      />
+    ) : (
+      <div data-testid="remote-window-connecting-overlay" style={{ position: 'fixed', inset: 0, zIndex: 92, display: 'grid', placeItems: 'center', background: 'rgba(5, 9, 15, 0.88)', color: '#f3f6fb', padding: 20 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12, alignItems: 'center', maxWidth: 320, textAlign: 'center' }}>
+          <div data-testid={state.phase === 'targetEnumerating' ? 'remote-window-picker-loading' : 'remote-window-picker-error'} style={{ fontSize: 15, fontWeight: 700 }}>{state.phase === 'targetEnumerating' ? '正在连接桌面串流…' : state.errorMessage || '暂无可用桌面目标'}</div>
+          <div style={{ display: 'flex', gap: 10 }}>
+            {state.phase === 'pickerOpen' ? <AmbientButton type="button" onClick={handleOpenPicker} style={styles.headerButton}>重试</AmbientButton> : null}
+            <AmbientButton type="button" aria-label="关闭远程窗口选择" onClick={handleExplicitClose} style={styles.headerButton}>关闭</AmbientButton>
+          </div>
+        </div>
+      </div>
+    )
   ) : null;
 
-	  const lockedSurfaceLayout = useMemo(() => {
-	    if (state.phase !== 'targetLocked' || !surfaceSize) {
-	      return null;
-	    }
-	    const displaySourceSize = resolveRemoteWindowDisplaySourceSize(
-	      state.target,
-	      receiverFrameSize,
-	      compositeLayout ? focusedWindowSlot : null,
-	    );
-	    const viewport = fullscreenViewport;
-	    // The preview accepts the remote frame's intrinsic size and centers it;
-	    // it must not cover-crop or stretch the decoded frame.
-	    const displayMode = state.mode === 'fullscreen'
-	      ? fullscreenDisplayMode
-	      : initialFullscreenDisplayMode;
-	    return resolveZoomedContentRect(surfaceSize, displaySourceSize, viewport, displayMode);
-	  }, [compositeLayout, focusedWindowSlot, fullscreenDisplayMode, fullscreenViewport, receiverFrameSize, state, surfaceSize]);
-
-	  const embeddedFloatingProjection = embedded && state.phase === 'targetLocked' && state.mode === 'floating';
-	  const embeddedProjectionStyle = embeddedFloatingProjection && lockedSurfaceLayout ? { position: 'absolute' as const, left: lockedSurfaceLayout.content.left, top: lockedSurfaceLayout.content.top, width: lockedSurfaceLayout.content.width, height: lockedSurfaceLayout.content.height } : null;
-	  const videoContentStyle = lockedSurfaceLayout
-	    ? embeddedFloatingProjection ? { ...styles.videoContentFrame, left: 0, top: 0, width: '100%', height: '100%' } : {
-        ...styles.videoContentFrame,
-        left: lockedSurfaceLayout.content.left,
-        top: lockedSurfaceLayout.content.top,
-        width: lockedSurfaceLayout.content.width,
-        height: lockedSurfaceLayout.content.height,
-      }
-    : styles.videoContentFallback;
+  const lockedBaseSurface = baseSurfaceSize ?? surfaceSize;
+  const lockedDisplaySource = state.phase === 'targetLocked'
+    ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, compositeLayout ? focusedWindowSlot : null)
+    : null;
+  const lockedDisplayMode = state.phase === 'targetLocked' && state.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode;
+  const lockedBaseRect = useMemo(() => (
+    state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource
+      ? resolveAspectRect(lockedBaseSurface, lockedDisplaySource, lockedDisplayMode)
+      : null
+  ), [lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase]);
+  const lockedSurfaceLayout = useMemo(() => (
+    state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource
+      ? resolveZoomedContentRect(lockedBaseSurface, lockedDisplaySource, fullscreenViewport, lockedDisplayMode)
+      : null
+  ), [fullscreenViewport, lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase]);
+  const embeddedFloatingProjection = embedded && state.phase === 'targetLocked' && state.mode === 'floating';
+  const embeddedProjectionStyle = embeddedFloatingProjection && lockedSurfaceLayout
+    ? { position: 'absolute' as const, left: lockedSurfaceLayout.content.left, top: lockedSurfaceLayout.content.top, width: lockedSurfaceLayout.content.width, height: lockedSurfaceLayout.content.height }
+    : null;
+  const { panLayerStyle, zoomLayerStyle, videoContentStyle } = resolveDecoupledDisplayLayerStyles({
+    fullscreenActive: state.phase === 'targetLocked' && state.mode === 'fullscreen',
+    embeddedFloatingProjection,
+    baseRect: lockedBaseRect,
+    viewport: fullscreenViewport,
+    fallbackStyle: styles.videoContentFallback,
+    frameStyle: styles.videoContentFrame,
+  });
 
   // 组合推流：焦点窗口（主画面裁切放大）。双流（有 overview）时主画面直接显示
   // focus 流（高码率单窗口全分辨率），不做画布 CSS 裁切
@@ -2751,13 +2121,22 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     && dualStreamSwitch.phase === 'overview-crop-visible',
   );
 
+  const frozenTargetKey = state.phase === 'targetLocked' ? state.target.streamTargetId : '';
+  useEffect(() => {
+    if (frozenTargetKey && focusDisplayCanvasRef.current && receiverFrameSize && videoHasPlayed) frozenFrameBufferRef.current.captureFromCanvas(frozenTargetKey, focusDisplayCanvasRef.current, receiverFrameSize.width, receiverFrameSize.height);
+  }, [frozenTargetKey, receiverFrameSize, videoHasPlayed]);
+  const frozenFrameAvailable = Boolean(frozenTargetKey && frozenFrameBufferRef.current.hasFrame(frozenTargetKey));
+  useEffect(() => {
+    if (frozenFrameAvailable && focusDisplayCanvasRef.current && !videoHasPlayed) frozenFrameBufferRef.current.paintToCanvas(frozenTargetKey, focusDisplayCanvasRef.current);
+  }, [frozenFrameAvailable, frozenTargetKey, videoHasPlayed]);
   const lockedVideoContent = state.phase === 'targetLocked' ? (
     <RemoteWindowVideoContent
-      streamStarted={state.streamStarted}
-      streamStatus={state.streamStatus}
-      streamErrorMessage={state.streamErrorMessage}
+      streamStarted={state.streamStarted} streamStatus={state.streamStatus} streamErrorMessage={state.streamErrorMessage}
+      reconnectStatusText={reconnectStatusText} frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive}
+      onRetryStream={() => handleRetryFailedStream(true)}
       target={state.target}
       receiverAttached={Boolean(receiverMediaStream)}
+      audioEnabled={audioEnabled}
       overviewCropVisible={overviewCropVisible}
       videoHasPlayed={videoHasPlayed}
       focusedVideoStyle={focusedVideoStyle}
@@ -2775,6 +2154,16 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const lockedDisplaySourceSize = state.phase === 'targetLocked'
     ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
     : null;
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onPipChange = (e: Event) => setPipActive(Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active));
+    window.addEventListener('zterm-pip-change', onPipChange);
+    return () => window.removeEventListener('zterm-pip-change', onPipChange);
+  }, []);
+  useEffect(() => {
+    const pip = (window as unknown as { Capacitor?: { Plugins?: { RemoteWindowPip?: { setPipEligible?: (o: { enabled: boolean; width?: number; height?: number }) => Promise<void> } } } }).Capacitor?.Plugins?.RemoteWindowPip;
+    if (pip?.setPipEligible) void pip.setPipEligible({ enabled: state.phase === 'targetLocked' && state.streamStarted, width: lockedDisplaySourceSize?.width ?? 16, height: lockedDisplaySourceSize?.height ?? 9 }).catch(() => {});
+  }, [lockedDisplaySourceSize?.height, lockedDisplaySourceSize?.width, state.phase, state.phase === 'targetLocked' ? state.streamStarted : false]);
   const lockedSwitchTargets = useMemo(() => {
     if (state.phase !== 'targetLocked') {
       return [] as RemoteWindowStreamTargetManifest[];
@@ -2807,78 +2196,89 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       };
   const embeddedOverlayStyle = { ...styles.floatingOverlay,
     position: 'relative' as const, inset: 'auto', right: 'auto', bottom: 'auto', width: '100%', maxWidth: 'none', maxHeight: 'none', height: '100%', flex: '1 1 auto', border: 0, borderRadius: 0, boxShadow: 'none', zIndex: 'auto' };
-  const fullscreenBottomPaddingPx = state.phase === 'targetLocked' && state.mode === 'fullscreen'
-    ? Math.max(0, Math.round(Math.max(0, bottomInsetPx) - Math.max(0, bottomChromeInsetPx)))
-    : Math.max(0, bottomInsetPx);
-  const fullscreenOverlayStyle = { ...styles.fullscreenOverlay, paddingBottom: `${fullscreenBottomPaddingPx}px` };
+  const overlayPaddingBottomPx = bottomDockOcclusionPx > 0 ? bottomDockOcclusionPx : 0;
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const resetPageScroll = () => {
+      if (
+        window.scrollY > 0
+        || window.scrollX > 0
+        || document.documentElement.scrollTop > 0
+        || document.documentElement.scrollLeft > 0
+        || document.body.scrollTop > 0
+        || document.body.scrollLeft > 0
+      ) {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.documentElement.scrollLeft = 0;
+        document.body.scrollTop = 0;
+        document.body.scrollLeft = 0;
+      }
+    };
+    resetPageScroll();
+    const t1 = window.setTimeout(resetPageScroll, 120);
+    const t2 = window.setTimeout(resetPageScroll, 320);
+    if (
+      !imeOpenForAspectResize
+      && fullscreenViewportRef.current.scale <= 1.01
+      && (Math.abs(fullscreenViewportRef.current.panY) > 1 || Math.abs(fullscreenViewportRef.current.panX) > 1)
+    ) {
+      resetFullscreenViewport();
+    }
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [imeOpenForAspectResize, bottomInsetPx, resetFullscreenViewport]);
+  const fullscreenOverlayStyle = imeOpenForAspectResize && unkeyboardedFullscreenHeightRef.current
+    ? { ...styles.fullscreenOverlay, top: 0, bottom: 'auto', height: `${unkeyboardedFullscreenHeightRef.current}px`, paddingBottom: `${overlayPaddingBottomPx}px` }
+    : { ...styles.fullscreenOverlay, paddingBottom: `${overlayPaddingBottomPx}px` };
+  const floatingAspectRatio = (() => {
+    const srcW = Math.max(1, Math.round(lockedDisplaySourceSize?.width ?? 16));
+    const srcH = Math.max(1, Math.round(lockedDisplaySourceSize?.height ?? 10));
+    if (srcW / srcH < 0.5) {
+      return `${srcW} / ${Math.max(1, Math.round(srcW / 0.5))}`;
+    }
+    return `${srcW} / ${srcH}`;
+  })();
+  const floatingMaxHeightExpr = bottomInsetPx > 0
+    ? `min(52vh, max(160px, calc(100vh - ${Math.round(bottomInsetPx + 140)}px)))`
+    : 'min(52vh, 420px)';
   const videoSurfaceStyle = state.phase === 'targetLocked' && state.mode === 'floating' && !embedded && lockedDisplaySourceSize
     ? {
         ...styles.videoPlaceholder,
         flex: '1 1 auto',
-        aspectRatio: `${Math.max(1, Math.round(lockedDisplaySourceSize.width))} / ${Math.max(1, Math.round(lockedDisplaySourceSize.height))}`,
+        aspectRatio: floatingAspectRatio,
         ...(floatingVideoHeightPx
-          ? { height: `${floatingVideoHeightPx}px` }
-          : { maxHeight: 'min(52vh, 420px)' }),
+          ? { height: `${floatingVideoHeightPx}px`, maxHeight: floatingMaxHeightExpr }
+          : { maxHeight: floatingMaxHeightExpr }),
       }
 	    : embeddedFloatingProjection
 	      ? { ...styles.videoPlaceholder, width: '100%', height: '100%', minHeight: 0, flex: '1 1 auto' }
       : styles.videoPlaceholder;
-  const screenshotButtonStyle = screenshotBusy
-    ? { ...styles.headerIconButton, ...styles.headerIconButtonBusy }
-    : styles.headerIconButton;
+  const screenshotButtonStyle = screenshotBusy ? { ...styles.headerIconButton, ...styles.headerIconButtonBusy } : styles.headerIconButton;
   const screenshotToastToneStyle = screenshotFeedback?.tone === 'success'
     ? styles.screenshotToastSuccess
-    : screenshotFeedback?.tone === 'error'
-      ? styles.screenshotToastError
-      : styles.screenshotToastProgress;
+    : screenshotFeedback?.tone === 'error' ? styles.screenshotToastError : styles.screenshotToastProgress;
   const streamFeedback = state.phase === 'targetLocked'
     ? state.streamCleanupErrorMessage
-      ? {
-          testId: 'remote-window-stream-cleanup-error',
-          title: '旧窗口流清理失败',
-          detail: state.streamCleanupErrorMessage,
-        }
-      : state.streamDegradedMessage
-        ? {
-            testId: 'remote-window-stream-degraded',
-            title: '高质量窗口流失败',
-            detail: state.streamDegradedMessage,
-          }
+      ? { testId: 'remote-window-stream-cleanup-error', title: '旧窗口流清理失败', detail: state.streamCleanupErrorMessage }
       : state.streamHandoffErrorMessage
-        ? {
-            testId: 'remote-window-stream-handoff-error',
-            title: '窗口切换失败',
-            detail: state.streamHandoffErrorMessage,
-          }
-        : state.streamHandoff
-          ? {
-              testId: 'remote-window-stream-handoff-pending',
-              title: '正在切换窗口',
-              detail: '当前视频保持连接，新窗口接通后再切换',
-            }
-          : null
+        ? { testId: 'remote-window-stream-handoff-error', title: '窗口切换失败', detail: state.streamHandoffErrorMessage }
+        : null
     : null;
   const lockedVideoSurfaceNode = state.phase === 'targetLocked' ? (
-    <div
-      data-testid="remote-window-video-surface"
-      ref={videoSurfaceRef}
-      tabIndex={0}
-      onDoubleClick={state.mode === 'floating' && !embedded ? handleFullscreen : undefined}
-      onPointerDown={handleVideoSurfacePointerDown}
-      onPointerMove={handleVideoSurfacePointerMove}
-      onPointerUp={handleVideoSurfacePointerUp}
-      onPointerCancel={handleVideoSurfacePointerCancel}
-      onLostPointerCapture={handleVideoSurfaceLostPointerCapture}
-      onWheel={handleVideoSurfaceWheel}
-      onKeyDown={(event) => handleVideoSurfaceKey(event, 'down')}
-      onKeyUp={(event) => handleVideoSurfaceKey(event, 'up')}
-      style={videoSurfaceStyle}
-    >
-      <div
-        data-testid={embeddedProjectionStyle ? 'remote-window-video-projection' : undefined}
-        style={embeddedProjectionStyle ?? { position: 'absolute', inset: 0 }}
-      >
-        <div data-testid="remote-window-video-content" style={videoContentStyle}>{lockedVideoContent}</div>
+    <div data-testid="remote-window-video-surface" ref={videoSurfaceRef} tabIndex={0} onDoubleClick={state.mode === 'floating' && !embedded ? handleFullscreen : undefined} onPointerDown={handleVideoSurfacePointerDown} onPointerMove={handleVideoSurfacePointerMove} onPointerUp={handleVideoSurfacePointerUp} onPointerCancel={handleVideoSurfacePointerCancel} onLostPointerCapture={handleVideoSurfaceLostPointerCapture} onWheel={handleVideoSurfaceWheel} onKeyDown={(event) => handleVideoSurfaceKey(event, 'down')} onKeyUp={(event) => handleVideoSurfaceKey(event, 'up')} style={videoSurfaceStyle}>
+      <div data-testid={embeddedProjectionStyle ? 'remote-window-video-projection' : undefined} style={embeddedProjectionStyle ?? { position: 'absolute', inset: 0 }}>
+        <div data-testid="remote-window-pan-layer" style={panLayerStyle}>
+          <div data-testid="remote-window-zoom-layer" style={zoomLayerStyle}>
+            <div data-testid="remote-window-video-content" style={videoContentStyle}>
+              {lockedVideoContent}
+              {state.phase === 'targetLocked' && isDesktopDisplayTarget(state.target) ? <RemoteWindowDesktopCandidateLayer desktopTarget={state.target} allTargets={state.targets} candidateTarget={desktopCandidate.candidateTarget} previewAll={desktopCandidate.previewAll} showPill={false} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
+              {inputMode === 'mouse' ? <VirtualMouseCursor pos={virtualMousePos} /> : null}
+            </div>
+          </div>
+        </div>
       </div>
       {compositeLayout && !lockedAppWindowGroup ? (
         <RemoteWindowCompositeStrip
@@ -3025,34 +2425,26 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       fullscreen={state.mode === 'fullscreen'}
       displayOrientation={displayOrientation}
       onDisplayOrientationChange={handleDisplayOrientationChange}
-      qualitySettings={qualitySettings}
-      onQualityApply={(settings) => {
-        commitQualitySettings(settings);
-      }}
+      resizePolicy={resizePolicy}
+      onResizePolicyChange={handleResizePolicyChange} audioEnabled={audioEnabled} onAudioEnabledChange={setAudioEnabled}
+      qualitySettings={qualitySettings} onQualityApply={(settings) => { commitQualitySettings(settings); }}
       streamStatusText={`串流：${state.streamStatus === 'streaming' ? '已连接' : formatRemoteWindowStageLabel(state.streamStatus)} · ${qualityStatus}${formatRemoteWindowRouteLatency(routeLatencyFacts) ? ` · ${formatRemoteWindowRouteLatency(routeLatencyFacts)}` : ''}${lastAck ? ` · 已确认：${formatRemoteWindowQualityProfile(lastAck.profile)}` : ''}${failureMessage ? ` · ${failureMessage}` : ''}${formatRemoteWindowSenderDegradedSuffix(senderParametersDegraded)}`}
       networkStatusText={`压力：${adaptiveCause === 'none' ? '无' : adaptiveCause} · 网络：${networkQuality?.effectiveType || '未知'}${networkQuality?.rttMs ? ` · RTT ${networkQuality.rttMs}ms` : ''}`}
-      onDismiss={() => setStreamStatusOpen(false)}
-      onRemoteClose={openRemoteCloseConfirm}
+      onDismiss={() => setStreamStatusOpen(false)} onRemoteClose={openRemoteCloseConfirm}
       browserMode={state.phase === 'targetLocked' && isRemoteWindowChromeTarget(state.target)}
-      browserUserAgent={browserUserAgent}
-      browserUserAgentStatus={browserUserAgentStatus}
-      browserUserAgentError={browserUserAgentError}
-      onBrowserUserAgentChange={handleBrowserUserAgentChange}
-      onToggleFullscreenDisplayMode={handleToggleFullscreenDisplayMode}
-      developerDiagnostics={<RemoteWindowDeveloperDiagnostics
-        activeSessionId={activeSessionId}
-        appForegroundActive={appForegroundActive !== false}
-        canvasLayout={canvasLayout}
-        liveDiagnostics={liveDiag}
-        receiverAttached={Boolean(receiverMediaStream)}
-        receiverFrameSize={receiverFrameSize}
-        state={state}
-        videoDebugSnapshot={videoDebugSnapshot}
-        videoHasPlayed={videoHasPlayed}
-        viewportDebugSnapshot={viewportDebugSnapshot}
-        startupTelemetry={receiverStartupTelemetry}
-        streamCapability={streamCapability}
-      />}
+      browserUserAgent={browserUserAgent} browserUserAgentStatus={browserUserAgentStatus} browserUserAgentError={browserUserAgentError} onBrowserUserAgentChange={handleBrowserUserAgentChange}
+      fullscreenDisplayMode={fullscreenDisplayMode} onFullscreenDisplayModeChange={handleDisplayModeChange} onToggleFullscreenDisplayMode={handleToggleFullscreenDisplayMode}
+      pasteShortcut={pasteShortcut}
+      onPasteShortcutChange={(next) => { setPasteShortcut(next); writeRemoteWindowPasteShortcut(next); }}
+      resolutionScale={resolutionScale}
+      onResolutionScaleChange={(next) => {
+        setResolutionScale(next); writeRemoteWindowResolutionScale(next);
+        commitQualitySettings({ preference: next === 'half' ? 'smooth' : 'quality', maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps });
+      }}
+      bitrateTier={bitrateTier}
+      onBitrateTierChange={(next) => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }}
+      computedCaptureSummary={formatRemoteWindowCaptureSummary({ target: state.target, resolutionScale, bitrateTier, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })} networkHudOpen={networkHudOpen} onNetworkHudOpenChange={(open) => { setNetworkHudOpen(open); writeRemoteWindowNetworkHudOpen(open); }} videoCodec={videoCodec} onVideoCodecChange={(c) => { setVideoCodec(c); writeRemoteWindowVideoCodec(c); }}
+      developerDiagnostics={<RemoteWindowDeveloperDiagnostics activeSessionId={activeSessionId} appForegroundActive={appForegroundActive !== false} canvasLayout={canvasLayout} liveDiagnostics={liveDiag} receiverAttached={Boolean(receiverMediaStream)} receiverFrameSize={receiverFrameSize} state={state} videoDebugSnapshot={videoDebugSnapshot} videoHasPlayed={videoHasPlayed} viewportDebugSnapshot={viewportDebugSnapshot} startupTelemetry={receiverStartupTelemetry} streamCapability={streamCapability} />}
     />
   ) : null;
 
@@ -3063,31 +2455,18 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       data-mode={state.mode}
       data-dual-stream-phase={dualStreamSwitch.phase}
       data-display-mode={state.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode}
-      style={state.mode === 'fullscreen'
-        ? fullscreenOverlayStyle
-        : embedded ? embeddedOverlayStyle : floatingOverlayStyle}
+      style={pipActive
+        ? { ...styles.fullscreenOverlay, inset: 0, padding: 0 }
+        : state.mode === 'fullscreen'
+          ? fullscreenOverlayStyle
+          : embedded ? embeddedOverlayStyle : floatingOverlayStyle}
     >
-      {(!embedded || state.mode === 'fullscreen' || showEmbeddedLockedToolbar) ? <RemoteWindowLockedToolbar
+      {(!pipActive && (!embedded || state.mode === 'fullscreen' || showEmbeddedLockedToolbar)) ? <RemoteWindowLockedToolbar
           ref={lockedToolbarRef}
           activeTitle={state.target.videoTarget.title || state.target.videoTarget.appBundleId}
           appSwitchContent={lockedAppSwitchContent}
           appSwitchOpen={appSwitchOpen}
-          dragHandleProps={{
-            onPointerDown: floatingDragHandlers.onPointerDown,
-            onPointerMove: floatingDragHandlers.onPointerMove,
-            onPointerUp: floatingDragHandlers.onPointerUp,
-            onPointerCancel: floatingDragHandlers.onPointerCancel,
-            onTouchStart: floatingDragHandlers.onTouchStart,
-            onTouchMove: floatingDragHandlers.onTouchMove,
-            onTouchEnd: floatingDragHandlers.onTouchEnd,
-            onTouchCancel: floatingDragHandlers.onTouchCancel,
-            style: {
-              ...styles.lockedTopBar,
-              cursor: state.mode === 'floating' ? 'move' : 'default',
-              touchAction: 'none',
-              userSelect: 'none',
-            },
-          }}
+          dragHandleProps={{ onPointerDown: floatingDragHandlers.onPointerDown, onPointerMove: floatingDragHandlers.onPointerMove, onPointerUp: floatingDragHandlers.onPointerUp, onPointerCancel: floatingDragHandlers.onPointerCancel, onTouchStart: floatingDragHandlers.onTouchStart, onTouchMove: floatingDragHandlers.onTouchMove, onTouchEnd: floatingDragHandlers.onTouchEnd, onTouchCancel: floatingDragHandlers.onTouchCancel, style: { ...styles.lockedTopBar, cursor: state.mode === 'floating' ? 'move' : 'default', touchAction: 'none', userSelect: 'none' } }}
           gestureGuide={inputMode === 'touch' ? '触控：拖动滚动，双指滚动或缩放' : '鼠标：移动指针，按住拖拽'}
           inputMode={inputMode}
           inputSupported={isRemoteWindowInputSupported(state.target)}
@@ -3106,31 +2485,63 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           onShrink={handleShrink}
           onToggleAppSwitch={() => setAppSwitchOpen((current) => !current)}
           onToggleInputMode={handleToggleInputMode}
+          isDesktopTarget={isDesktopDisplayTarget(state.target)}
+          windowPreviewActive={Boolean(desktopCandidate.candidateTarget) || desktopCandidate.previewAll}
+          displayOrientation={displayOrientation}
+          onToggleWindowPreview={() => {
+            const focusedTarget = desktopCandidate.getPreferredCandidateTarget();
+            desktopCandidate.setPreviewAll(false);
+            desktopCandidate.setCandidateTarget((current) => { if (!current && activeSessionId) void refreshActiveCatalog(activeSessionId); return current ? null : focusedTarget; });
+          }}
+          onLongPressWindowPreview={() => {
+            const focusedTarget = desktopCandidate.getPreferredCandidateTarget();
+            if (focusedTarget) desktopCandidate.handleSelectWithRemember(focusedTarget);
+          }}
+          onSwitchToDesktop={state.targets.some((t) => isDesktopDisplayTarget(t)) ? desktopCandidate.handleSwitchToDesktop : undefined}
+          onToggleOrientation={() => handleDisplayOrientationChange(displayOrientation === 'portrait' ? 'landscape' : displayOrientation === 'landscape' ? 'follow-device' : 'portrait')} fullscreenDisplayMode={fullscreenDisplayMode} onToggleDisplayMode={handleToggleFullscreenDisplayMode} onSelectDisplayMode={handleDisplayModeChange} resizePolicy={resizePolicy} onSelectResizePolicy={handleResizePolicyChange} onSelectInputMode={(nextMode) => { setInputMode(nextMode); inputModeRef.current = nextMode; writeRemoteWindowInputMode(nextMode); }}
+          bitrateTier={bitrateTier}
+          fontScalePreset={fontScalePreset}
+          onSelectFontScalePreset={(next) => {
+            setFontScalePreset(next);
+            fontScalePresetRef.current = next;
+            writeRemoteWindowFontScalePreset(next);
+            if (state.phase === 'targetLocked' && state.streamStarted) {
+              const nextEpoch = ++streamRequestEpochRef.current;
+              startSelectedTarget(state.target, state.targets, nextEpoch);
+            }
+          }}
+          virtualMicActive={virtualMicActive}
+          virtualMicPending={virtualMicPending}
+          onToggleVirtualMic={onToggleVirtualMic}
+          zoomScale={fullscreenViewport.scale} onToggleZoom={() => {
+            if (fullscreenViewportRef.current.scale > 1.01) { settleGestureSequence(); resetFullscreenViewport(); return; }
+            const rect = videoSurfaceRef.current?.getBoundingClientRect();
+            handleDoubleTapZoom(rect ? rect.left + rect.width / 2 : (typeof window !== 'undefined' ? window.innerWidth / 2 : 0), rect ? rect.top + rect.height / 2 : (typeof window !== 'undefined' ? window.innerHeight / 2 : 0));
+          }}
+          onSelectQualityDirection={(next) => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }}
           onToggleMore={() => setStreamStatusOpen((current) => !current)}
           streamDebugInfo={state.mode === 'fullscreen' ? { frameSize: receiverFrameSize, videoSize: liveDiag && liveDiag.videoWidth > 0 && liveDiag.videoHeight > 0 ? { width: liveDiag.videoWidth, height: liveDiag.videoHeight } : null, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, targetBps: lastAck?.profile.maxBitrateBps ?? null, sample: lastStatsSample } : null}
         /> : null}
       {lockedVideoGroupContent}
-      {state.mode === 'floating' ? (
+      {state.phase === 'targetLocked' && isDesktopDisplayTarget(state.target) && !pipActive ? <RemoteWindowDesktopCandidatePill candidateTarget={desktopCandidate.candidateTarget} bottomPx={state.mode === 'fullscreen' ? Math.max(116, (quickBarDockRef.current?.getBoundingClientRect().height || 0) + 12) : 14} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
+      {networkHudOpen && !pipActive ? <RemoteWindowNetworkHud transportLabel={formatRemoteWindowRouteLatency(routeLatencyFacts) || (networkQuality?.effectiveType ?? '连接监控')} streamStatusText={state.streamStatus === 'streaming' ? '已连接' : formatRemoteWindowStageLabel(state.streamStatus)} sample={lastStatsSample} targetBitrateBps={lastAck?.profile.maxBitrateBps ?? null} onClose={() => { setNetworkHudOpen(false); writeRemoteWindowNetworkHudOpen(false); }} /> : null}
+      {!pipActive && state.mode === 'floating' ? (
         <>
-          <div
-            data-testid="remote-window-resize-handle"
-            data-no-drag="true"
-            onPointerDown={(event) => handleFloatingResizeStart(event, 'left-bottom')}
-            onPointerMove={handleFloatingResizeMove}
-            onPointerUp={handleFloatingResizeEnd}
-            onPointerCancel={handleFloatingResizeEnd}
-            style={styles.floatingResizeHandleLeft}
-          />
-          <div
-            data-testid="remote-window-resize-handle-right"
-            data-no-drag="true"
-            onPointerDown={(event) => handleFloatingResizeStart(event, 'right-bottom')}
-            onPointerMove={handleFloatingResizeMove}
-            onPointerUp={handleFloatingResizeEnd}
-            onPointerCancel={handleFloatingResizeEnd}
-            style={styles.floatingResizeHandleRight}
-          />
+          <div data-testid="remote-window-resize-handle" data-no-drag="true" onPointerDown={(e) => handleFloatingResizeStart(e, 'left-bottom')} onPointerMove={handleFloatingResizeMove} onPointerUp={handleFloatingResizeEnd} onPointerCancel={handleFloatingResizeEnd} style={styles.floatingResizeHandleLeft} />
+          <div data-testid="remote-window-resize-handle-right" data-no-drag="true" onPointerDown={(e) => handleFloatingResizeStart(e, 'right-bottom')} onPointerMove={handleFloatingResizeMove} onPointerUp={handleFloatingResizeEnd} onPointerCancel={handleFloatingResizeEnd} style={styles.floatingResizeHandleRight} />
         </>
+      ) : null}
+      {!pipActive && state.mode === 'fullscreen' && (!embedded || embeddedFullscreen) && renderStreamQuickBar ? (
+        <RemoteWindowBottomDocks
+          activeSessionId={activeSessionId} streamId={state.streamId} activeTarget={state.target} targets={lockedSwitchTargets}
+          imeOpen={imeOpenForAspectResize} bottomInsetPx={bottomInsetPx} bottomChromeInsetPx={bottomChromeInsetPx} pasteShortcut={pasteShortcut}
+          quickBarExpanded={quickBarExpanded} onToggleQuickBar={() => setQuickBarExpanded((v) => !v)}
+          quickBarPillButtonRef={quickBarPill.buttonRef} quickBarPillHandlers={quickBarPill.handlers}
+          suppressQuickBarPillClickRef={suppressQuickBarPillClickRef} quickBarDockRef={quickBarDockRef}
+          suppressBackgroundCloseUntilRef={suppressBackgroundCloseUntilRef} onRequestKeyboard={handleRequestKeyboard}
+          onSelectTarget={handleSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }} sendInput={sendInput} onImagePaste={onImagePaste} onFileAttach={onFileAttach}
+          renderStreamQuickBar={renderStreamQuickBar}
+        />
       ) : null}
     </div>
   ) : null;
@@ -3216,35 +2627,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         />
       ) : null}
       {lockedContentProjection}
-      <ZtermDialog
-        open={remoteCloseDialog.open}
-        tone={remoteCloseDialog.tone}
-        title={remoteCloseDialog.title}
-        message={remoteCloseDialog.message}
-        confirmLabel={remoteCloseDialog.confirmLabel}
-        cancelLabel={remoteCloseDialog.cancelLabel}
-        busy={remoteCloseDialog.busy}
-        showCancel={remoteCloseDialog.showCancel}
-        onCancel={remoteCloseDialog.onCancel}
-        onConfirm={remoteCloseDialog.onConfirm}
-      />
-      <style>{`
-        [data-testid="remote-window-control-strip"]::-webkit-scrollbar {
-          display: none;
-        }
-        @keyframes zterm-remote-window-shot-spin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-        @keyframes zterm-remote-window-shot-pop {
-          from { transform: translate(-50%, -6px) scale(0.96); opacity: 0; }
-          to { transform: translate(-50%, 0) scale(1); opacity: 1; }
-        }
-        @keyframes zterm-remote-window-shot-pulse {
-          0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--zterm-panel-accent) 28%, transparent); }
-          70% { box-shadow: 0 0 0 10px transparent; } 100% { box-shadow: 0 0 0 0 transparent; }
-        }
-      `}</style>
+      <ZtermDialog open={remoteCloseDialog.open} tone={remoteCloseDialog.tone} title={remoteCloseDialog.title} message={remoteCloseDialog.message} confirmLabel={remoteCloseDialog.confirmLabel} cancelLabel={remoteCloseDialog.cancelLabel} busy={remoteCloseDialog.busy} showCancel={remoteCloseDialog.showCancel} onCancel={remoteCloseDialog.onCancel} onConfirm={remoteCloseDialog.onConfirm} />
+      <style>{`[data-testid="remote-window-control-strip"]::-webkit-scrollbar{display:none}@keyframes zterm-remote-window-shot-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}@keyframes zterm-remote-window-shot-pop{from{transform:translate(-50%,-6px) scale(.96);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}@keyframes zterm-remote-window-shot-pulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--zterm-panel-accent) 28%,transparent)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}`}</style>
     </>
   );
 });

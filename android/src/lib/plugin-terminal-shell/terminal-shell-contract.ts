@@ -2,7 +2,10 @@ import type { ReactNode } from 'react';
 import type { TerminalConnectionStatusStripProps } from '../../pages/TerminalConnectionStatusStrip';
 import type { TerminalPageCopyMenuProps } from '../../pages/TerminalPageCopyMenu';
 import type { TerminalStageShellProps } from '../../pages/TerminalPageStageShell';
-import type { TerminalNetworkBannerProps } from '../../pages/terminal-page-shell-ui';
+import type {
+  TerminalNetworkBannerProps,
+  TerminalReconnectDialogProps,
+} from '../../pages/terminal-page-shell-ui';
 
 export const TERMINAL_SHELL_UI_SLOT_ID = 'terminal.shell' as const;
 
@@ -21,6 +24,7 @@ export interface TerminalShellQuickBarProjection {
 
 export interface TerminalShellUiProps {
   networkBanner: TerminalNetworkBannerProps;
+  reconnectDialog?: TerminalReconnectDialogProps;
   topProjection: TerminalShellTopProjection;
   stage: TerminalStageShellProps;
   copyMenu: TerminalPageCopyMenuProps | null;

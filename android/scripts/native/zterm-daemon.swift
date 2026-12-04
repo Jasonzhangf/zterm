@@ -114,6 +114,10 @@ func writeScreenCapturePNG(_ image: CGImage, to outputPath: String) throws {
   )
 }
 
+func hasScreenCapturePermission() -> Bool {
+  CGPreflightScreenCaptureAccess()
+}
+
 func captureScreen(to outputPath: String, windowId: String? = nil, rect: CaptureRect? = nil) {
   // The one-shot path stays inside the installed daemon binary. Missing permission
   // is an explicit failure; there is no system helper or second executable.
@@ -216,14 +220,6 @@ struct ZtermDaemonEntry {
       exit(0)
     }
 
-    if args.count == 2 && args[1] == "remote-window-capture" {
-      startRemoteWindowCaptureProcess()
-    }
-
-    if args.count >= 3 && args[1] == "remote-window-validate" {
-      startRemoteWindowValidateProcess(windowIds: Array(args.dropFirst(2)) as [String])
-    }
-
-    fail("usage: zterm-daemon --permission-probe | capture-screen <output.png> [...] | remote-window-capture | remote-window-validate <window-id>...", code: 64)
+    fail("usage: zterm-daemon --permission-probe | capture-screen <output.png> [...]", code: 64)
   }
 }

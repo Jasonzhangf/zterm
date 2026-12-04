@@ -1,0 +1,322 @@
+import type { CSSProperties } from 'react';
+import {
+  REMOTE_WINDOW_QUALITY_PRESETS,
+  type RemoteWindowDisplayMode,
+  type RemoteWindowQualityPreset,
+} from '@zterm/shared';
+import { MinimalIcon } from '../../components/MinimalIcon';
+import type {
+  MacRemoteWindowCodecOption,
+  MacRemoteWindowCursorMode,
+  MacRemoteWindowFpsOption,
+  MacRemoteWindowRoutePolicy,
+  MacRemoteWindowSessionSnapshot,
+} from './MacRemoteWindowClient';
+
+const SELECT_STYLE: CSSProperties = {
+  background: '#1f2937',
+  color: '#f3f4f6',
+  border: '1px solid #374151',
+  borderRadius: 6,
+  padding: '3px 6px',
+};
+
+const ROW_STYLE: CSSProperties = {
+  display: 'flex',
+  justifyContent: 'space-between',
+  alignItems: 'center',
+  fontSize: 12,
+};
+
+function toggleStyle(active: boolean): CSSProperties {
+  return {
+    background: active ? 'rgba(226, 232, 240, 0.09)' : 'transparent',
+    color: active ? '#f1f5f9' : '#9ca3af',
+    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : 'rgba(148, 163, 184, 0.2)',
+  };
+}
+
+export interface MacRemoteWindowControlCenterProps {
+  style: CSSProperties;
+  compact?: boolean;
+  snapshot: MacRemoteWindowSessionSnapshot;
+  displayMode: RemoteWindowDisplayMode;
+  autoResizeWindow: boolean;
+  autoSyncClipboard: boolean;
+  autoVirtualMic: boolean;
+  autoRemoteAudio: boolean;
+  hasTransport: boolean;
+  onUpdateVideoOptions: (opts: {
+    qualityPreset?: RemoteWindowQualityPreset;
+    maxFrameRateFps?: MacRemoteWindowFpsOption;
+    maxBitrateBps?: number | null;
+    keyframeIntervalSec?: number | null;
+    preferredCodec?: MacRemoteWindowCodecOption | null;
+    cursorMode?: MacRemoteWindowCursorMode;
+    routePolicy?: MacRemoteWindowRoutePolicy;
+  }) => void;
+  onRoutePolicyChange: (policy: MacRemoteWindowRoutePolicy) => void;
+  onToggleDisplayMode: () => void;
+  onToggleAutoResizeWindow: () => void;
+  onToggleClipboardSync: () => void;
+  onToggleAutoVirtualMic: () => void;
+  onToggleAutoRemoteAudio: () => void;
+  onSyncClipboardNow: () => void;
+  onSendKeyTap?: (key: string, mods?: { metaKey?: boolean; shiftKey?: boolean; code?: string }) => void;
+  onOpenFileTransfer?: () => void;
+  onRefreshTargets: () => void;
+}
+
+export function MacRemoteWindowControlCenter({
+  style,
+  compact = false,
+  snapshot,
+  displayMode,
+  autoResizeWindow,
+  autoSyncClipboard,
+  autoVirtualMic,
+  autoRemoteAudio,
+  hasTransport,
+  onUpdateVideoOptions,
+  onRoutePolicyChange,
+  onToggleDisplayMode,
+  onToggleAutoResizeWindow,
+  onToggleClipboardSync,
+  onToggleAutoVirtualMic,
+  onToggleAutoRemoteAudio,
+  onSyncClipboardNow,
+  onSendKeyTap,
+  onOpenFileTransfer,
+  onRefreshTargets,
+}: MacRemoteWindowControlCenterProps) {
+  return (
+    <div
+      data-testid="mac-remote-window-network-menu"
+      style={{
+        width: 310,
+        background: 'rgba(17, 24, 39, 0.98)',
+        border: '1px solid rgba(255,255,255,0.16)',
+        borderRadius: 12,
+        padding: 12,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 10,
+        boxShadow: '0 16px 40px rgba(0,0,0,0.55)',
+        ...style,
+      }}
+    >
+      <strong style={{ fontSize: 13 }}>控制中心（画质 · 网络 · 工具）</strong>
+
+      <label style={ROW_STYLE}>
+        <span>画质预设（保持原生分辨率）</span>
+        <select
+          value={snapshot.qualityPreset}
+          onChange={(e) => {
+            const nextPreset = e.target.value as RemoteWindowQualityPreset;
+            onUpdateVideoOptions({
+              qualityPreset: nextPreset,
+              maxBitrateBps: null,
+              keyframeIntervalSec: null,
+              preferredCodec: null,
+              maxFrameRateFps: REMOTE_WINDOW_QUALITY_PRESETS[nextPreset].targetFps as MacRemoteWindowFpsOption,
+            });
+          }}
+          style={SELECT_STYLE}
+        >
+          {(Object.keys(REMOTE_WINDOW_QUALITY_PRESETS) as RemoteWindowQualityPreset[]).map((key) => (
+            <option key={key} value={key}>{REMOTE_WINDOW_QUALITY_PRESETS[key].label}</option>
+          ))}
+        </select>
+      </label>
+
+      <label style={ROW_STYLE}>
+        <span>帧率上限 (FPS)</span>
+        <select
+          value={snapshot.maxFrameRateFps}
+          onChange={(e) => onUpdateVideoOptions({ maxFrameRateFps: Number(e.target.value) as MacRemoteWindowFpsOption })}
+          style={SELECT_STYLE}
+        >
+          <option value={5}>5 fps (静态高清晰)</option>
+          <option value={10}>10 fps</option>
+          <option value={15}>15 fps (原画推荐)</option>
+          <option value={24}>24 fps</option>
+          <option value={30}>30 fps (均衡推荐)</option>
+          <option value={60}>60 fps (流畅推荐)</option>
+        </select>
+      </label>
+
+      <label style={ROW_STYLE}>
+        <span>码率上限 (Bitrate)</span>
+        <select
+          value={snapshot.maxBitrateBps ?? 0}
+          onChange={(e) => {
+            const val = Number(e.target.value);
+            onUpdateVideoOptions({ maxBitrateBps: val > 0 ? val : null });
+          }}
+          style={SELECT_STYLE}
+        >
+          <option value={0}>跟随预设</option>
+          <option value={6_000_000}>6 Mbps</option>
+          <option value={10_000_000}>10 Mbps</option>
+          <option value={14_000_000}>14 Mbps</option>
+          <option value={18_000_000}>18 Mbps</option>
+          <option value={22_000_000}>22 Mbps</option>
+          <option value={30_000_000}>30 Mbps (极高码率)</option>
+        </select>
+      </label>
+
+      {!compact ? (
+        <>
+          <label style={ROW_STYLE}>
+            <span>GOP / 关键帧间隔</span>
+            <select
+              value={snapshot.keyframeIntervalSec ?? 0}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                onUpdateVideoOptions({ keyframeIntervalSec: val > 0 ? val : null });
+              }}
+              style={SELECT_STYLE}
+            >
+              <option value={0}>跟随预设</option>
+              <option value={2}>2 秒 (短 GOP · 快速恢复)</option>
+              <option value={6}>6 秒 (均衡 GOP)</option>
+              <option value={10}>10 秒 (长 GOP · 高画质)</option>
+              <option value={15}>15 秒 (超长 GOP)</option>
+            </select>
+          </label>
+
+          <label style={ROW_STYLE}>
+            <span>视频编码器</span>
+            <select
+              value={snapshot.preferredCodec ?? 'preset'}
+              onChange={(e) => {
+                const val = e.target.value;
+                onUpdateVideoOptions({ preferredCodec: val === 'preset' ? null : (val as MacRemoteWindowCodecOption) });
+              }}
+              style={SELECT_STYLE}
+            >
+              <option value="preset">跟随预设 (H.264 硬编)</option>
+              <option value="h264">H.264 (VideoToolbox 硬编 · 推荐)</option>
+              <option value="hevc">H.265 / HEVC (VideoToolbox)</option>
+            </select>
+          </label>
+
+          <label style={ROW_STYLE}>
+            <span>鼠标指针显示</span>
+            <select
+              data-testid="mac-remote-window-cursor-mode"
+              value={snapshot.cursorMode}
+              onChange={(e) => onUpdateVideoOptions({ cursorMode: e.target.value as MacRemoteWindowCursorMode })}
+              style={SELECT_STYLE}
+            >
+              <option value="both">两个都显示</option>
+              <option value="local-only">仅显示本地鼠标</option>
+              <option value="remote-only">仅显示远端鼠标</option>
+            </select>
+          </label>
+        </>
+      ) : null}
+
+      <label style={ROW_STYLE}>
+        <span>网络路由</span>
+        <select
+          value={snapshot.routePolicy}
+          onChange={(e) => onRoutePolicyChange(e.target.value as MacRemoteWindowRoutePolicy)}
+          style={SELECT_STYLE}
+        >
+          <option value="auto">自动（直连优先）</option>
+          <option value="direct-only">仅直连（LAN/Tailscale）</option>
+          <option value="relay-only">仅 Relay 中继</option>
+        </select>
+      </label>
+
+      {!compact ? (
+        <>
+          {snapshot.activeTarget?.videoTarget.kind === 'app-window' ? (
+            <label style={ROW_STYLE}>
+              <span>窗口自动适配窗格大小</span>
+              <button
+                type="button"
+                className="mac-secondary-button"
+                data-testid="mac-remote-window-auto-resize-toggle"
+                onClick={onToggleAutoResizeWindow}
+                style={toggleStyle(autoResizeWindow)}
+              >
+                {autoResizeWindow ? '已开启' : '已关闭'}
+              </button>
+            </label>
+          ) : null}
+
+          <label style={ROW_STYLE}>
+            <span>自动同步剪贴板（文字/图片）</span>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-remote-window-clipboard-toggle"
+              onClick={onToggleClipboardSync}
+              style={toggleStyle(autoSyncClipboard)}
+            >
+              {autoSyncClipboard ? '已开启' : '已关闭'}
+            </button>
+          </label>
+
+          <label style={ROW_STYLE}>
+            <span>连接后默认开启虚拟麦克风</span>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-auto-virtual-mic-toggle"
+              onClick={onToggleAutoVirtualMic}
+              style={toggleStyle(autoVirtualMic)}
+            >
+              {autoVirtualMic ? '已开启' : '已关闭'}
+            </button>
+          </label>
+
+          <label style={ROW_STYLE}>
+            <span>连接后默认播放远端声音</span>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              data-testid="mac-auto-remote-audio-toggle"
+              onClick={onToggleAutoRemoteAudio}
+              style={toggleStyle(autoRemoteAudio)}
+            >
+              {autoRemoteAudio ? '已开启' : '已关闭'}
+            </button>
+          </label>
+        </>
+      ) : null}
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, borderTop: '1px solid rgba(255,255,255,0.1)', paddingTop: 8 }}>
+        <button type="button" className="mac-secondary-button" onClick={onToggleDisplayMode}>
+          {displayMode === 'fit' ? '窗口：适应' : '窗口：铺满'}
+        </button>
+        <button type="button" className="mac-secondary-button" onClick={onSyncClipboardNow}>
+          立即同步剪贴板
+        </button>
+        {!compact && onSendKeyTap ? (
+          <>
+            <button type="button" className="mac-secondary-button" onClick={() => onSendKeyTap('v', { metaKey: true })}>Cmd+V</button>
+            <button type="button" className="mac-secondary-button" onClick={() => onSendKeyTap('c', { metaKey: true })}>Cmd+C</button>
+            <button type="button" className="mac-secondary-button" onClick={() => onSendKeyTap('4', { metaKey: true, shiftKey: true, code: 'Digit4' })}>Cmd+Shift+4 截屏</button>
+            <button type="button" className="mac-secondary-button" onClick={() => onSendKeyTap('5', { metaKey: true, shiftKey: true, code: 'Digit5' })}>Cmd+Shift+5 录屏</button>
+          </>
+        ) : null}
+        {!compact && hasTransport && onOpenFileTransfer ? (
+          <button
+            type="button"
+            className="mac-secondary-button"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            onClick={onOpenFileTransfer}
+          >
+            <MinimalIcon name="file-transfer" size={13} /> 文件传输
+          </button>
+        ) : null}
+        <button type="button" className="mac-secondary-button" onClick={onRefreshTargets}>
+          刷新目标
+        </button>
+      </div>
+    </div>
+  );
+}

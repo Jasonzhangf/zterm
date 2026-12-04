@@ -2,7 +2,13 @@
  * SessionContext - 管理 Session 状态、重连和持久化
  */
 
-import React, { createContext, useContext, useMemo, useReducer, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import type { VirtualMicPttKey } from '@zterm/shared/protocol';
+import {
+  buildTransportTargetKey,
+  getSessionTargetTerminalTransport,
+} from '../lib/session-transport-runtime';
+import { registerSharedTmuxControlExecutor } from '../lib/client-daemon-connection';
 import type {
   SessionScheduleState,
 } from '../lib/types';
@@ -92,6 +98,7 @@ export function SessionProvider({
       handleSocketServerMessageRef,
       attachmentStoreRef,
       attachmentFetchRuntimeRef,
+      virtualMicControllerRef,
     },
  } = useSessionProviderRuntime({
    appForegroundActive,
@@ -197,6 +204,7 @@ export function SessionProvider({
       handleSocketServerMessageRef,
       attachmentStoreRef,
       attachmentFetchRuntimeRef,
+      virtualMicControllerRef,
     },
   });
 
@@ -365,8 +373,12 @@ export function SessionProvider({
       contextRuntimeRef.current.sendMessage(sessionId, msg)
     ),
     sendInput: (sessionId: string, data: string) => contextRuntimeRef.current.sendInput(sessionId, data),
-    sendImagePaste: (sessionId: string, file: File) => contextRuntimeRef.current.sendImagePaste(sessionId, file),
-    sendFileAttach: (sessionId: string, file: File) => contextRuntimeRef.current.sendFileAttach(sessionId, file),
+    sendImagePaste: (...args: Parameters<typeof sendImagePaste>) => (
+      contextRuntimeRef.current.sendImagePaste(...args)
+    ),
+    sendFileAttach: (...args: Parameters<typeof sendFileAttach>) => (
+      contextRuntimeRef.current.sendFileAttach(...args)
+    ),
     requestRemoteScreenshot: (
       sessionId: string,
       onProgress?: Parameters<typeof requestRemoteScreenshot>[1],
@@ -450,10 +462,78 @@ export function SessionProvider({
     sendTargetHeartbeat: () => contextRuntimeRef.current.sendTargetHeartbeat(),
   }), [fileTransferMessageRuntimeRef, remoteWindowMessageRuntimeRef]);
 
+  const [virtualMicSnapshot, setVirtualMicSnapshot] = useState(() => virtualMicControllerRef.current.getSnapshot());
+  useEffect(() => {
+    return virtualMicControllerRef.current.subscribe(setVirtualMicSnapshot);
+  }, [virtualMicControllerRef]);
+
+  const sendVirtualMicTargetFrame = useMemo(() => {
+    return (frame: Parameters<Parameters<typeof virtualMicControllerRef.current.toggle>[0]>[0]) => {
+      const activeId = stateRef.current.activeSessionId;
+      if (!activeId) return false;
+      const socket = getSessionTargetTerminalTransport(transportRuntimeStoreRef.current, activeId);
+      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
+      try {
+        socket.send(JSON.stringify(frame));
+        return true;
+      } catch {
+        return false;
+      }
+    };
+  }, [transportRuntimeStoreRef, virtualMicControllerRef]);
+
+  const toggleVirtualMic = useMemo(() => {
+    return async () => {
+      await virtualMicControllerRef.current.toggle(sendVirtualMicTargetFrame);
+    };
+  }, [sendVirtualMicTargetFrame, virtualMicControllerRef]);
+
+  const startVirtualMicPtt = useMemo(() => {
+    return async (pttKey: VirtualMicPttKey) => {
+      await virtualMicControllerRef.current.startPtt(sendVirtualMicTargetFrame, pttKey);
+    };
+  }, [sendVirtualMicTargetFrame, virtualMicControllerRef]);
+
+  const stopVirtualMicPtt = useMemo(() => {
+    return async () => {
+      await virtualMicControllerRef.current.stopPtt(sendVirtualMicTargetFrame);
+    };
+  }, [sendVirtualMicTargetFrame, virtualMicControllerRef]);
+
+  const sessionsListRef = useRef(state.sessions);
+  sessionsListRef.current = state.sessions;
+
+  useEffect(() => {
+    registerSharedTmuxControlExecutor(async (target, message) => {
+      const wantedKey = buildTransportTargetKey(target);
+      const candidates = sessionsListRef.current.filter((session) => (
+        session.state !== 'closed'
+        && buildTransportTargetKey(session) === wantedKey
+      ));
+      for (const candidate of candidates) {
+        const result = await contextRuntimeRef.current.queryTerminalSessionCatalogOnOpenTransport(
+          candidate.id,
+          message,
+        );
+        if (result) {
+          return result;
+        }
+      }
+      return null;
+    });
+    return () => {
+      registerSharedTmuxControlExecutor(null);
+    };
+  }, []);
+
   const value: SessionContextValue = buildSessionContextValueRuntime({
     state,
     scheduleStates: assembledScheduleStates,
     ...stableFacade,
+    virtualMicSnapshot,
+    toggleVirtualMic,
+    startVirtualMicPtt,
+    stopVirtualMicPtt,
   });
 
   return React.createElement(SessionContext.Provider, { value }, children);

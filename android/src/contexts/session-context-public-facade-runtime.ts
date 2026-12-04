@@ -391,7 +391,11 @@ export function buildSessionContextValueRuntime(options: {
     file: File,
     options?: { pasteTarget?: PasteImageStartPayload['pasteTarget'] },
   ) => Promise<void>;
-  sendFileAttach: (sessionId: string, file: File) => Promise<void>;
+  sendFileAttach: (
+    sessionId: string,
+    file: File,
+    options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
+  ) => Promise<void>;
   requestRemoteScreenshot: (
     sessionId: string,
     onProgress?: (progress: RemoteScreenshotStatusPayload) => void,
@@ -461,6 +465,10 @@ export function buildSessionContextValueRuntime(options: {
   getPendingAttachments: () => ReturnType<SessionAttachmentStore['getAll']>;
   queryAttachmentHistory: () => void;
   fetchAttachmentAsset: (attachmentId: string, asset: 'preview' | 'original') => boolean;
+  virtualMicSnapshot?: SessionContextValue['virtualMicSnapshot'];
+  toggleVirtualMic?: SessionContextValue['toggleVirtualMic'];
+  startVirtualMicPtt?: SessionContextValue['startVirtualMicPtt'];
+  stopVirtualMicPtt?: SessionContextValue['stopVirtualMicPtt'];
 }): SessionContextValue {
   return {
     state: options.state,
@@ -520,5 +528,9 @@ export function buildSessionContextValueRuntime(options: {
     getPendingAttachments: options.getPendingAttachments,
     queryAttachmentHistory: options.queryAttachmentHistory,
     fetchAttachmentAsset: options.fetchAttachmentAsset,
+    virtualMicSnapshot: options.virtualMicSnapshot,
+    toggleVirtualMic: options.toggleVirtualMic,
+    startVirtualMicPtt: options.startVirtualMicPtt,
+    stopVirtualMicPtt: options.stopVirtualMicPtt,
   };
 }

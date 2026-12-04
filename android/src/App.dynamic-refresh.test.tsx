@@ -2273,6 +2273,7 @@ describe('App dynamic refresh matrix', () => {
   });
 
   it('does not restore current-process tab keys on cold launch', async () => {
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'connections' }));
     localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([
       {
         sessionId: 'legacy-a',

@@ -83,7 +83,13 @@ function validateFileName(fileName: string): string {
 }
 
 export function resolveDefaultMacDownloadDir() {
-  return path.join(os.homedir(), 'Downloads', 'zterm');
+  const downloads = path.join(os.homedir(), 'Downloads');
+  try {
+    if (fs.existsSync(downloads)) return downloads;
+  } catch {
+    // ignore
+  }
+  return os.homedir();
 }
 
 export function createMacLocalFileSystemService(

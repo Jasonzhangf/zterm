@@ -772,7 +772,11 @@ export class LocalTmuxManager {
 
     const available = await this.listSessions();
     if (!available.includes(sessionName)) {
-      throw new Error(`Local tmux session not found: ${sessionName}`);
+      if (sessionName.startsWith('zterm-local-')) {
+        await runTmux(['new-session', '-d', '-s', sessionName]);
+      } else {
+        throw new Error(`Local tmux session not found: ${sessionName}`);
+      }
     }
 
     const client: LocalTmuxClient = {

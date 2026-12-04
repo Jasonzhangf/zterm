@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { buildStoredHost, formatBridgeEndpoint, formatBridgeSessionTarget, getResolvedSessionName, normalizeHost } from './connection-target';
 
 describe('connection-target helpers', () => {
+  it('loads a Rex host with its unchanged opaque target identity', () => {
+    expect(normalizeHost({ name: 'Rex', bridgeHost: 'localhost', sessionName: 'shared', terminalBackend: 'rex', expectedSessionIdentity: ' rex:a+b 雪 ' }))
+      .toEqual(expect.objectContaining({ terminalBackend: 'rex', expectedSessionIdentity: ' rex:a+b 雪 ' }));
+    expect(normalizeHost({ name: 'Invalid', bridgeHost: 'localhost', terminalBackend: 'invalid' })).toBeNull();
+  });
   it('normalizes legacy host records to bridge/session fields', () => {
     const host = normalizeHost({
       id: 'legacy-1',

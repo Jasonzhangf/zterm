@@ -1,0 +1,282 @@
+use crate::encoder_pool::AppState;
+use serde_json::{json, Value};
+use std::sync::Arc;
+use tokio::sync::mpsc;
+use zterm_protocol::RemoteWindowInputEventPayload;
+
+pub(crate) fn make_ptt_key_event(
+    phase: &str,
+    key: String,
+    code: String,
+) -> zterm_protocol::RemoteWindowInputEvent {
+    zterm_protocol::RemoteWindowInputEvent::Key {
+        phase: phase.to_string(),
+        key,
+        code,
+        text: None,
+        repeat: None,
+        alt_key: Some(false),
+        ctrl_key: Some(false),
+        meta_key: Some(false),
+        shift_key: Some(false),
+    }
+}
+
+pub(crate) fn map_ptt_key(ptt_key: &str) -> (String, String) {
+    match ptt_key {
+        "right-command" => ("Meta".to_string(), "MetaRight".to_string()),
+        "left-command" => ("Meta".to_string(), "MetaLeft".to_string()),
+        "right-control" => ("Control".to_string(), "ControlRight".to_string()),
+        "left-control" => ("Control".to_string(), "ControlLeft".to_string()),
+        "left-option" => ("Alt".to_string(), "AltLeft".to_string()),
+        "f18" => ("F18".to_string(), "F18".to_string()),
+        "fn" => ("Fn".to_string(), "Fn".to_string()),
+        _ => ("Alt".to_string(), "AltRight".to_string()),
+    }
+}
+
+pub(crate) async fn handle_remote_input_envelope(
+    state: &Arc<AppState>,
+    out_tx: &mpsc::UnboundedSender<Value>,
+    input_payload: RemoteWindowInputEventPayload,
+    ack_sequence: Option<String>,
+) {
+    if let zterm_protocol::RemoteWindowInputEvent::WindowResize { width, height } =
+        input_payload.event
+    {
+        let (pid, encoder_key) = {
+            let guard = state.active_streams.lock().await;
+            guard
+                .get(&input_payload.stream_id)
+                .map(|s| (s.encoder_key.target_pid, Some(s.encoder_key)))
+                .unwrap_or((0, None))
+        };
+        if pid > 0 {
+            let state_for_resize = Arc::clone(state);
+            tokio::spawn(async move {
+                // Record the original host window size before the first remote resize
+                // so it can be restored cleanly when the mobile client disconnects or backgrounds.
+                if let Some(key) = encoder_key {
+                    if key.target_window_id > 0 {
+                        let win_key = (pid, key.target_window_id);
+                        let already_saved = state_for_resize
+                            .original_window_bounds
+                            .lock()
+                            .await
+                            .contains_key(&win_key);
+                        if !already_saved {
+                            let wid = key.target_window_id;
+                            let current_bounds = tokio::task::spawn_blocking(move || {
+                                zterm_input::get_window_bounds(wid)
+                            })
+                            .await
+                            .ok()
+                            .flatten();
+                            if let Some((_, _, orig_w, orig_h)) = current_bounds {
+                                state_for_resize
+                                    .original_window_bounds
+                                    .lock()
+                                    .await
+                                    .entry(win_key)
+                                    .or_insert((orig_w, orig_h));
+                            }
+                        }
+                    }
+                }
+                let resized = tokio::task::spawn_blocking(move || {
+                    zterm_input::resize_app_window(pid, width, height)
+                })
+                .await
+                .unwrap_or(false);
+                if resized {
+                    if let Some(key) = encoder_key {
+                        // Allow WindowServer and Electron/Chromium apps to settle new bounds before refreshing capture.
+                        for delay_ms in [220u64, 450u64] {
+                            tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
+                            let cap = state_for_resize
+                                .shared_encoders
+                                .lock()
+                                .await
+                                .get(&key)
+                                .cloned();
+                            if let Some(cap) = cap {
+                                cap.refresh_capture_region();
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    } else {
+        let mut event = input_payload.event;
+        // For app-window streams, resolve live host window bounds from normalized
+        // coordinates so clicks/scrolls stay 1:1 accurate even after auto-resize
+        // or moving the window on the host without waiting for catalog refresh.
+        let (target_pid, target_window_id, canvas_w, canvas_h) = {
+            let guard = state.active_streams.lock().await;
+            guard
+                .get(&input_payload.stream_id)
+                .map(|s| (s.encoder_key.target_pid, s.encoder_key.target_window_id, s.canvas_width, s.canvas_height))
+                .unwrap_or((0, 0, 0, 0))
+        };
+        if target_pid > 0 {
+            if let zterm_protocol::RemoteWindowInputEvent::Key { ref phase, ref key, ref text, meta_key, ctrl_key, .. } = event {
+                if phase == "down" {
+                    if text.as_ref().is_some_and(|t| !t.is_empty()) {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            zterm_input::ensure_text_input_focused(target_pid, target_window_id);
+                        }).await;
+                        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                    } else if key == "Enter" || key == "Return" || meta_key.unwrap_or(false) || ctrl_key.unwrap_or(false) {
+                        let _ = tokio::task::spawn_blocking(move || {
+                            zterm_input::focus_app_window(target_pid);
+                        }).await;
+                    }
+                }
+            }
+        }
+        let mut clicked_screen_pt: Option<(f64, f64)> = None;
+        if target_window_id > 0 {
+            match &mut event {
+                zterm_protocol::RemoteWindowInputEvent::Click {
+                    x,
+                    y,
+                    normalized_x,
+                    normalized_y,
+                    ..
+                }
+                | zterm_protocol::RemoteWindowInputEvent::Pointer {
+                    x,
+                    y,
+                    normalized_x,
+                    normalized_y,
+                    ..
+                }
+                | zterm_protocol::RemoteWindowInputEvent::Scroll {
+                    x,
+                    y,
+                    normalized_x,
+                    normalized_y,
+                    ..
+                } if normalized_x.is_finite()
+                    && normalized_y.is_finite()
+                    && *normalized_x >= 0.0
+                    && *normalized_x <= 1.0
+                    && *normalized_y >= 0.0
+                    && *normalized_y <= 1.0 =>
+                {
+                    if let Some((wx, wy, ww, wh)) = zterm_input::get_window_bounds(target_window_id)
+                    {
+                        let (eff_nx, eff_ny) = unletterbox_normalized(
+                            *normalized_x,
+                            *normalized_y,
+                            canvas_w as f64,
+                            canvas_h as f64,
+                            ww,
+                            wh,
+                        );
+                        *x = wx + eff_nx * ww;
+                        *y = wy + eff_ny * wh;
+                    }
+                }
+                _ => {}
+            }
+            match &event {
+                zterm_protocol::RemoteWindowInputEvent::Click { x, y, .. } => {
+                    clicked_screen_pt = Some((*x, *y));
+                }
+                zterm_protocol::RemoteWindowInputEvent::Pointer { phase, x, y, .. } if phase == "up" => {
+                    clicked_screen_pt = Some((*x, *y));
+                }
+                _ => {}
+            }
+        }
+        state.input.inject(event);
+        if target_pid > 0 && target_window_id > 0 {
+            if let Some((cx, cy)) = clicked_screen_pt {
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                    let _ = tokio::task::spawn_blocking(move || {
+                        zterm_input::remember_clicked_input_box(target_pid, target_window_id, cx, cy);
+                    }).await;
+                });
+            }
+        }
+    }
+    if let Some(seq) = ack_sequence {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let _ = out_tx.send(json!({
+            "type": "remote-window-input-ack",
+            "control": {
+                "version": 1,
+                "sequence": seq,
+                "accepted": true,
+                "retryable": false,
+                "duplicate": false,
+                "receivedAtMs": now_ms,
+            },
+            "payload": {
+                "streamId": input_payload.stream_id,
+                "targetId": input_payload.target_id,
+            },
+        }));
+    }
+}
+
+/// Maps a normalized (0..1) coordinate in the locked `scalesToFit` canvas frame back into
+/// a normalized (0..1) coordinate within the actual target window content rectangle.
+pub(crate) fn unletterbox_normalized(
+    nx: f64,
+    ny: f64,
+    canvas_w: f64,
+    canvas_h: f64,
+    win_w: f64,
+    win_h: f64,
+) -> (f64, f64) {
+    let clamped_x = nx.clamp(0.0, 1.0);
+    let clamped_y = ny.clamp(0.0, 1.0);
+    if canvas_w <= 0.0 || canvas_h <= 0.0 || win_w <= 0.0 || win_h <= 0.0 {
+        return (clamped_x, clamped_y);
+    }
+    let scale = (canvas_w / win_w).min(canvas_h / win_h);
+    let content_w = win_w * scale;
+    let content_h = win_h * scale;
+    let pad_x = (canvas_w - content_w) * 0.5;
+    let pad_y = (canvas_h - content_h) * 0.5;
+    let px = clamped_x * canvas_w;
+    let py = clamped_y * canvas_h;
+    let out_x = if content_w > 1.0 {
+        ((px - pad_x) / content_w).clamp(0.0, 1.0)
+    } else {
+        clamped_x
+    };
+    let out_y = if content_h > 1.0 {
+        ((py - pad_y) / content_h).clamp(0.0, 1.0)
+    } else {
+        clamped_y
+    };
+    (out_x, out_y)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unletterboxes_clicks_inside_locked_canvas() {
+        // 800x800 square window fitted inside 1000x2000 portrait canvas:
+        // content occupies y in [500..1500] (normalized 0.25..0.75).
+        let (x, y) = unletterbox_normalized(0.5, 0.5, 1000.0, 2000.0, 800.0, 800.0);
+        assert!((x - 0.5).abs() < 1e-6);
+        assert!((y - 0.5).abs() < 1e-6);
+
+        let (_, top_y) = unletterbox_normalized(0.5, 0.25, 1000.0, 2000.0, 800.0, 800.0);
+        assert!(top_y.abs() < 1e-6);
+
+        let (_, bot_y) = unletterbox_normalized(0.5, 0.75, 1000.0, 2000.0, 800.0, 800.0);
+        assert!((bot_y - 1.0).abs() < 1e-6);
+    }
+}

@@ -50,14 +50,41 @@ export function resolveServerIdentityKey(input: ServerIdentityInput) {
   return 'unknown-server';
 }
 
+export function formatServerDisplayLabel(rawLabel: string) {
+  let trimmed = rawLabel.trim();
+  if (!trimmed) {
+    return '';
+  }
+  const pipeIndex = trimmed.indexOf(' | ');
+  if (pipeIndex > 0) {
+    trimmed = trimmed.slice(0, pipeIndex).trim();
+  }
+  const daemonMatch = /^daemon-(.+?)(?:\.local)?-[0-9a-f]{8,}$/i.exec(trimmed);
+  if (daemonMatch && daemonMatch[1]) {
+    return daemonMatch[1];
+  }
+  const daemonLocalMatch = /^daemon-(.+?)\.local$/i.exec(trimmed);
+  if (daemonLocalMatch && daemonLocalMatch[1]) {
+    return daemonLocalMatch[1];
+  }
+  const hexSuffixMatch = /^(.+?)(?:\.local)?-[0-9a-f]{12,}$/i.exec(trimmed);
+  if (hexSuffixMatch && hexSuffixMatch[1]) {
+    return hexSuffixMatch[1];
+  }
+  if (/\.local$/i.test(trimmed)) {
+    return trimmed.replace(/\.local$/i, '');
+  }
+  return trimmed;
+}
+
 export function resolveServerDisplayName(input: ServerIdentityInput) {
   const daemonHostId = trimOrEmpty(input.daemonHostId);
   if (daemonHostId) {
-    return daemonHostId;
+    return formatServerDisplayLabel(daemonHostId);
   }
   const connectionName = trimOrEmpty(input.connectionName);
   if (connectionName) {
-    return stripSessionSuffix(connectionName);
+    return formatServerDisplayLabel(stripSessionSuffix(connectionName));
   }
   const bridgeHost = trimOrEmpty(input.bridgeHost);
   if (bridgeHost) {

@@ -3,13 +3,19 @@
  * 从 RemoteWindowOverlay.tsx 拆出：几何 / 坐标 / 网络质量 / target 分组等纯逻辑，不含组件状态与 JSX。
  */
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
+import {
+  isRemoteWindowBrowserTarget,
+  isRemoteWindowCdpBrowserTarget,
+} from '@zterm/shared';
 import type {
+  RemoteWindowInputEventPayload,
   RemoteWindowStreamStartedPayload,
   RemoteWindowStreamStartedOfferV2Payload,
   RemoteWindowStreamTargetManifest,
   RemoteWindowStreamTargetsResponsePayload,
   RemoteWindowCloseResultPayload,
 } from '../../lib/types';
+import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import {
   getRemoteWindowSourceRect,
   type RemoteWindowNetworkQualityInput,
@@ -309,6 +315,105 @@ export function clampFullscreenViewport(
   };
 }
 
+export function isDesktopDisplayTarget(target: RemoteWindowStreamTargetManifest | null | undefined): boolean {
+  if (!target) {
+    return false;
+  }
+  return target.videoTarget.windowId.startsWith('display:')
+    || target.videoTarget.appBundleId === 'com.zterm.desktop';
+}
+
+export function findCandidateWindowAtPoint(
+  targets: readonly RemoteWindowStreamTargetManifest[],
+  remoteX: number,
+  remoteY: number,
+): RemoteWindowStreamTargetManifest | null {
+  for (const target of targets) {
+    if (isDesktopDisplayTarget(target) || target.videoTarget.kind !== 'app-window') {
+      continue;
+    }
+    const b = target.videoTarget.windowBoundsTopLeftPx;
+    if (remoteX >= b.x && remoteX <= b.x + b.width && remoteY >= b.y && remoteY <= b.y + b.height) {
+      return target;
+    }
+  }
+  return null;
+}
+
+const LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY = 'zterm:remote-window-last-target:v1';
+
+export function readRememberedRemoteWindowTarget(): { appBundleId: string; title: string } | null {
+  try {
+    const raw = typeof window !== 'undefined' ? window.localStorage.getItem(LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { appBundleId?: string; title?: string };
+    return typeof parsed?.appBundleId === 'string' && parsed.appBundleId
+      ? { appBundleId: parsed.appBundleId, title: typeof parsed.title === 'string' ? parsed.title : '' }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeRememberedRemoteWindowTarget(target: RemoteWindowStreamTargetManifest | null) {
+  try {
+    if (typeof window === 'undefined') return;
+    if (!target || isDesktopDisplayTarget(target)) {
+      window.localStorage.removeItem(LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY, JSON.stringify({
+      appBundleId: target.videoTarget.appBundleId,
+      title: target.videoTarget.title,
+    }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function resolveRenderedMediaContentRect(
+  surfaceRect: { left: number; top: number },
+  mediaRect: { left: number; top: number; width: number; height: number } | null | undefined,
+  intrinsicWidth: number,
+  intrinsicHeight: number,
+): SurfaceRect | null {
+  if (
+    !mediaRect
+    || !Number.isFinite(mediaRect.width)
+    || !Number.isFinite(mediaRect.height)
+    || mediaRect.width <= 0
+    || mediaRect.height <= 0
+  ) {
+    return null;
+  }
+  let paintedLeft = mediaRect.left;
+  let paintedTop = mediaRect.top;
+  let paintedWidth = mediaRect.width;
+  let paintedHeight = mediaRect.height;
+  if (
+    Number.isFinite(intrinsicWidth)
+    && Number.isFinite(intrinsicHeight)
+    && intrinsicWidth > 0
+    && intrinsicHeight > 0
+  ) {
+    const boxAspect = mediaRect.width / mediaRect.height;
+    const mediaAspect = intrinsicWidth / intrinsicHeight;
+    if (mediaAspect > boxAspect) {
+      paintedHeight = mediaRect.width / mediaAspect;
+      paintedTop = mediaRect.top + (mediaRect.height - paintedHeight) / 2;
+    } else {
+      paintedWidth = mediaRect.height * mediaAspect;
+      paintedLeft = mediaRect.left + (mediaRect.width - paintedWidth) / 2;
+    }
+  }
+  return {
+    left: paintedLeft - surfaceRect.left,
+    top: paintedTop - surfaceRect.top,
+    width: paintedWidth,
+    height: paintedHeight,
+  };
+}
+
 export function resolveZoomedContentRect(
   surface: SurfaceSize,
   source: { width: number; height: number },
@@ -329,6 +434,35 @@ export function resolveZoomedContentRect(
       height,
     },
   };
+}
+
+export function resolveDecoupledDisplayLayerStyles(options: {
+  fullscreenActive: boolean;
+  embeddedFloatingProjection: boolean;
+  baseRect: SurfaceRect | null;
+  viewport: FullscreenViewportState;
+  fallbackStyle: import('react').CSSProperties;
+  frameStyle: import('react').CSSProperties;
+}) {
+  const { fullscreenActive, embeddedFloatingProjection, baseRect, viewport, fallbackStyle, frameStyle } = options;
+  const panLayerStyle = !embeddedFloatingProjection && fullscreenActive
+    ? { position: 'absolute' as const, inset: 0, transform: `translate3d(${viewport.panX}px, ${viewport.panY}px, 0)`, willChange: 'transform' }
+    : { position: 'absolute' as const, inset: 0 };
+  const zoomLayerStyle = !embeddedFloatingProjection && fullscreenActive && baseRect
+    ? {
+        position: 'absolute' as const,
+        inset: 0,
+        transform: `scale(${Math.max(1, viewport.scale)})`,
+        transformOrigin: `${baseRect.left + baseRect.width / 2}px ${baseRect.top + baseRect.height / 2}px`,
+        willChange: 'transform',
+      }
+    : { position: 'absolute' as const, inset: 0 };
+  const videoContentStyle = baseRect
+    ? embeddedFloatingProjection
+      ? { ...frameStyle, left: 0, top: 0, width: '100%', height: '100%' }
+      : { ...frameStyle, left: baseRect.left, top: baseRect.top, width: baseRect.width, height: baseRect.height }
+    : fallbackStyle;
+  return { panLayerStyle, zoomLayerStyle, videoContentStyle };
 }
 
 export function resolveAnchoredFullscreenViewportScale(options: {
@@ -444,7 +578,7 @@ export function resolveRemoteWindowDisplaySourceSize(
 }
 
 export type RemoteWindowOrientationPolicy = 'portrait' | 'landscape' | 'follow-device';
-export type RemoteWindowResizePolicy = 'resize-remote' | 'preserve-remote';
+export type RemoteWindowResizePolicy = 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote';
 
 export function resolveRemoteWindowQualityStreamSize(options: {
   source: SurfaceSize;
@@ -512,13 +646,21 @@ export function resolveRemoteWindowTargetResizeSize(options: {
     : options.viewport;
   const viewportWidth = Math.max(1, viewport.width);
   const viewportHeight = Math.max(1, viewport.height);
+  const targetAspect = viewportWidth / viewportHeight;
   const dpr = Number.isFinite(options.devicePixelRatio) && (options.devicePixelRatio || 0) > 0
     ? options.devicePixelRatio as number
     : 1;
-  let width = Math.max(120, Math.round(viewportWidth * dpr));
-  let height = Math.max(120, Math.round(viewportHeight * dpr));
 
   const target = options.target;
+  const origWidth = target?.videoTarget.windowBoundsTopLeftPx?.width ?? 0;
+  // Preserve the remote window's horizontal width whenever possible and only
+  // adjust vertical height to match the device container aspect ratio, so the
+  // host renders at native resolution and zooming on mobile stays crisp.
+  let width = origWidth > 0
+    ? Math.max(120, Math.round(origWidth))
+    : Math.max(120, Math.round(viewportWidth * dpr));
+  let height = Math.max(120, Math.round(width / targetAspect));
+
   if (target) {
     const display = target.capture.displayBoundsTopLeftPx;
     if (display && display.width > 0 && display.height > 0) {
@@ -587,16 +729,25 @@ export function formatTargetKind(target: RemoteWindowStreamTargetManifest) {
   return target.videoTarget.kind === 'iterm2-pane' ? 'iTerm2 Pane' : 'App Window';
 }
 
-const CHROME_APP_BUNDLE_IDS = new Set([
-  'com.google.Chrome',
-  'com.google.Chrome.beta',
-  'com.google.Chrome.canary',
-  'com.google.Chrome.dev',
-]);
-
 export function isRemoteWindowChromeTarget(target: RemoteWindowStreamTargetManifest) {
-  return target.videoTarget.kind === 'app-window'
-    && CHROME_APP_BUNDLE_IDS.has(target.videoTarget.appBundleId);
+  return isRemoteWindowCdpBrowserTarget(target);
+}
+
+export function triggerAutoMobileBrowserUa(options: {
+  activeSessionId: string | null | undefined;
+  state: RemoteWindowOverlayState;
+  lastStreamIdRef: { current: string | null };
+  setBrowserUserAgentRequest?: (sessionId: string, target: RemoteWindowStreamTargetManifest, next: 'desktop' | 'mobile') => Promise<unknown>;
+  setBrowserUserAgent: (next: 'desktop' | 'mobile') => void;
+  setBrowserUserAgentStatus: (status: 'idle' | 'pending' | 'applied' | 'rejected') => void;
+  setBrowserUserAgentError: (err: string | null) => void;
+}) {
+  const { activeSessionId, state, lastStreamIdRef, setBrowserUserAgentRequest, setBrowserUserAgent, setBrowserUserAgentStatus, setBrowserUserAgentError } = options;
+  if (!activeSessionId || !setBrowserUserAgentRequest || state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !isRemoteWindowCdpBrowserTarget(state.target)) return;
+  if (lastStreamIdRef.current === state.streamId) return;
+  lastStreamIdRef.current = state.streamId;
+  setBrowserUserAgent('mobile'); setBrowserUserAgentStatus('pending'); setBrowserUserAgentError(null);
+  void setBrowserUserAgentRequest(activeSessionId, state.target, 'mobile').then(() => setBrowserUserAgentStatus('applied')).catch((e: unknown) => { setBrowserUserAgentStatus('rejected'); setBrowserUserAgentError(e instanceof Error ? e.message : String(e)); });
 }
 
 export function formatInputRoute(target: RemoteWindowStreamTargetManifest) {
@@ -867,6 +1018,22 @@ export function getRemoteWindowAppGroupId(target: RemoteWindowStreamTargetManife
   return `${appBundleId}:${pid}`;
 }
 
+export function resolveRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
+  const vt = target.videoTarget;
+  if ('ownerName' in vt && typeof vt.ownerName === 'string' && vt.ownerName.trim()) {
+    return vt.ownerName.trim();
+  }
+  if (vt.kind === 'iterm2-pane' || vt.appBundleId === 'com.googlecode.iterm2') {
+    return 'iTerm2';
+  }
+  const bundleId = (vt.appBundleId || '').trim();
+  if (bundleId && bundleId !== 'unknown-app') {
+    const lastSegment = bundleId.split('.').pop()?.trim();
+    if (lastSegment) return lastSegment;
+  }
+  return vt.title || bundleId || 'App';
+}
+
 export function buildRemoteWindowAppTargetGroups(
   targets: RemoteWindowStreamTargetManifest[],
 ): RemoteWindowAppTargetGroup[] {
@@ -887,26 +1054,84 @@ export function buildRemoteWindowAppTargetGroups(
       groupId,
       appBundleId,
       pid,
-      title: target.videoTarget.title || appBundleId,
+      title: resolveRemoteWindowAppName(target),
       targets: [target],
     });
   }
   return Array.from(groups.values()).map((group) => {
     const targets = group.targets.slice().sort((left, right) => remoteWindowTargetArea(right) - remoteWindowTargetArea(left));
-    // 组的入口点击的是 targets[0]（面积最大的窗口），所以标签必须描述同一个窗口。
-    // 原先标签取目录顺序里第一个窗口（前台窗），当前台窗不是最大窗时，用户看到的标题
-    // 与实际串流/注入的窗口不是同一个：picker 说 A，视频里是 B，键盘输入也进 B。
     const primary = targets[0];
     return {
       ...group,
       targets,
-      title: primary?.videoTarget.title || group.title,
+      title: primary ? resolveRemoteWindowAppName(primary) : group.title,
     };
   });
 }
 
 export function safeRemoteWindowGroupId(groupId: string) {
   return groupId.replace(/[^a-zA-Z0-9_-]+/g, '-');
+}
+
+export interface RemoteWindowFavoriteAppEntry {
+  favorite: boolean;
+  alias?: string;
+}
+
+export const REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY = 'zterm:remote-window-favorite-apps:v1';
+
+export function resolveRemoteWindowFavoriteKey(group: Pick<RemoteWindowAppTargetGroup, 'appBundleId' | 'groupId'>): string {
+  return (group.appBundleId || group.groupId || '').trim();
+}
+
+export function readRemoteWindowFavoriteApps(): Record<string, RemoteWindowFavoriteAppEntry> {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return {};
+    const raw = window.localStorage.getItem(REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const result: Record<string, RemoteWindowFavoriteAppEntry> = {};
+    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (val && typeof val === 'object' && typeof (val as RemoteWindowFavoriteAppEntry).favorite === 'boolean') {
+        const entry = val as RemoteWindowFavoriteAppEntry;
+        result[key] = {
+          favorite: entry.favorite,
+          ...(typeof entry.alias === 'string' && entry.alias.trim() ? { alias: entry.alias.trim() } : {}),
+        };
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function writeRemoteWindowFavoriteApps(favorites: Record<string, RemoteWindowFavoriteAppEntry>): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY, JSON.stringify(favorites));
+    window.dispatchEvent(new Event('zterm-rw-favorites-change'));
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function sortRemoteWindowAppGroupsByFavorite(
+  groups: RemoteWindowAppTargetGroup[],
+  favorites: Record<string, RemoteWindowFavoriteAppEntry>,
+): Array<RemoteWindowAppTargetGroup & { favorite: boolean; favoriteKey: string; displayTitle: string }> {
+  const decorated = groups.map((group) => {
+    const favoriteKey = resolveRemoteWindowFavoriteKey(group);
+    const entry = favorites[favoriteKey];
+    const favorite = Boolean(entry?.favorite);
+    const displayTitle = (favorite && entry?.alias?.trim()) ? entry.alias.trim() : (group.title || group.appBundleId);
+    return { ...group, favorite, favoriteKey, displayTitle };
+  });
+  return [
+    ...decorated.filter((g) => g.favorite),
+    ...decorated.filter((g) => !g.favorite),
+  ];
 }
 
 /**
@@ -1042,4 +1267,306 @@ export function resolveRemoteWindowCloseResult(result: unknown): RemoteWindowClo
     phase: status === 'failed' ? 'failed' : 'unverified',
     message: errorMessage || '无法确认远端窗口是否已关闭。',
   };
+}
+
+export function computeRemoteWindowAspectResizeSize(options: {
+  target: RemoteWindowStreamTargetManifest;
+  surfaceSize: SurfaceSize | null;
+  force: boolean;
+  displayOrientation?: RemoteWindowOrientationPolicy;
+  resizePolicy?: RemoteWindowResizePolicy;
+  devicePixelRatio?: number;
+}): { width: number; height: number } | null {
+  const {
+    target,
+    surfaceSize,
+    force,
+    displayOrientation,
+    resizePolicy = 'resize-remote-ppi',
+    devicePixelRatio,
+  } = options;
+  if (resizePolicy === 'preserve-remote') {
+    return null;
+  }
+  if (target.videoTarget.kind !== 'app-window') {
+    return null;
+  }
+  if (!surfaceSize || surfaceSize.width <= 0 || surfaceSize.height <= 0) {
+    return null;
+  }
+  const rawAspect = Math.max(0.35, Math.min(2.8, surfaceSize.width / surfaceSize.height));
+  const targetAspect = displayOrientation === 'landscape'
+    ? Math.max(rawAspect, 1 / rawAspect, 1.35)
+    : displayOrientation === 'portrait'
+      ? Math.min(rawAspect, 1 / rawAspect, 0.75)
+      : rawAspect;
+  const currentBounds = target.videoTarget.windowBoundsTopLeftPx;
+  const currentAspect = currentBounds.width / Math.max(1, currentBounds.height);
+  if (!force && Math.abs(currentAspect - targetAspect) / targetAspect < 0.04) {
+    return null;
+  }
+  // Two resize modes:
+  // 1. 'resize-remote': preserve the original horizontal width and adjust only
+  //    vertical height to match targetAspect (native resolution, 1:1 sharp on zoom).
+  // 2. 'resize-remote-ppi': align remote logical width to the target device's
+  //    PPI & readable minimum font size (dp * factor), so text is crisp and
+  //    readable at 1x without needing to zoom.
+  const _dpr = Number.isFinite(devicePixelRatio) && (devicePixelRatio ?? 0) > 0
+    ? (devicePixelRatio as number)
+    : (typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0
+      ? window.devicePixelRatio
+      : 2);
+  void _dpr;
+  const isBrowser = isRemoteWindowBrowserTarget(target);
+  const ppiScale = isBrowser && surfaceSize.width < 520
+    ? 1.15
+    : surfaceSize.width < 520
+      ? 1.30
+      : 1.18;
+  const ppiTargetWidth = isBrowser && surfaceSize.width < 520
+    ? Math.max(390, Math.min(540, Math.round(surfaceSize.width * ppiScale)))
+    : Math.max(
+        450,
+        Math.min(1150, Math.round(surfaceSize.width * ppiScale)),
+      );
+  let width = resizePolicy === 'resize-remote-ppi'
+    ? ppiTargetWidth
+    : Math.max(360, Math.round(currentBounds.width));
+  let height = Math.max(320, Math.round(width / targetAspect));
+  const display = target.capture.displayBoundsTopLeftPx;
+  if (display && display.width > 0 && display.height > 0) {
+    const safeMaxWidth = Math.max(120, Math.floor(display.width));
+    const safeMaxHeight = Math.max(120, Math.floor(display.height >= 400 ? display.height - 64 : display.height));
+    const scale = Math.min(1, safeMaxWidth / width, safeMaxHeight / height);
+    if (scale < 1) {
+      width = Math.max(120, Math.round(width * scale));
+      height = Math.max(120, Math.round(height * scale));
+    }
+  }
+  return { width, height };
+}
+
+export function dispatchRemoteWindowAspectResize(options: {
+  state: RemoteWindowOverlayState;
+  activeSessionId: string | null | undefined;
+  surfaceSize: SurfaceSize | null;
+  force: boolean;
+  displayOrientation?: RemoteWindowOrientationPolicy;
+  resizePolicy?: RemoteWindowResizePolicy;
+  lastKeyRef: { current: string | null };
+  resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => string;
+}): void {
+  const { state, activeSessionId, surfaceSize, force, displayOrientation, resizePolicy = 'resize-remote', lastKeyRef, resizeTargetWindow } = options;
+  if (state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !activeSessionId || !resizeTargetWindow) return;
+  if (state.target.videoTarget.kind !== 'app-window' || state.target.videoTarget.pid <= 0) return;
+  const nextSize = computeRemoteWindowAspectResizeSize({ target: state.target, surfaceSize, force, displayOrientation, resizePolicy });
+  if (!nextSize) return;
+  const surfaceBucket = surfaceSize ? `${Math.round(surfaceSize.width / 20)}x${Math.round(surfaceSize.height / 20)}` : 'none';
+  const resizeKey = `${state.streamId}:${state.target.streamTargetId}:${state.mode}:${resizePolicy}:${displayOrientation ?? 'follow-device'}:${surfaceBucket}`;
+  if (!force && lastKeyRef.current === resizeKey) return;
+  lastKeyRef.current = resizeKey;
+  resizeTargetWindow(activeSessionId, {
+    streamId: state.streamId,
+    targetId: state.target.streamTargetId,
+    event: { kind: 'window-resize', width: nextSize.width, height: nextSize.height },
+  });
+}
+
+export type RemoteWindowPasteShortcut = 'cmd+v' | 'ctrl+v';
+export const REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY = 'zterm:remote-window-paste-shortcut:v1';
+
+export function readRemoteWindowPasteShortcut(): RemoteWindowPasteShortcut {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'cmd+v';
+    const raw = window.localStorage.getItem(REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY);
+    return raw === 'ctrl+v' ? 'ctrl+v' : 'cmd+v';
+  } catch {
+    return 'cmd+v';
+  }
+}
+
+export function writeRemoteWindowPasteShortcut(value: RemoteWindowPasteShortcut): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY, value);
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export const REMOTE_WINDOW_FOUR_CORNER_CONFIG = {
+  corners: {
+    topLeft: { role: 'list', label: '列表栏' },
+    topRight: { role: 'settings', label: '设置栏' },
+    bottomLeft: { role: 'shortcuts', collapsedLabel: '⌨ 快捷键', expandedLabel: '收起快捷键 ▾' },
+    bottomRight: { role: 'input-favorites', collapsedLabel: '✎ 输入 · 收藏', expandedLabel: '收起输入 ▾' },
+  },
+  bottomDocks: {
+    horizontalInsetPx: 12,
+    dockHorizontalInsetPx: 10,
+    cornerPillBottomPx: 10,
+    dockBaseBottomPx: 52,
+    inputDockHeightPx: 98,
+    dockGapPx: 8,
+    maxFavoriteSlots: 3,
+    autoEnterDelayMs: 1000,
+  },
+} as const;
+
+export interface RemoteWindowBottomDockLayout {
+  imeLift: number;
+  shortcutPillBottom: number;
+  inputPillBottom: number;
+  quickBarBottom: number;
+  inputDockBottom: number;
+  horizontalInsetPx: number;
+  dockHorizontalInsetPx: number;
+}
+
+export function resolveRemoteWindowBottomDockLayout(options: {
+  imeOpen: boolean;
+  bottomInsetPx: number;
+  bottomChromeInsetPx: number;
+  quickBarExpanded: boolean;
+  inputDockExpanded: boolean;
+  inputDockMeasuredHeightPx?: number;
+}): RemoteWindowBottomDockLayout {
+  const cfg = REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks;
+  const imeLift = options.imeOpen ? Math.max(0, Math.round(options.bottomInsetPx - options.bottomChromeInsetPx)) : 0;
+  const cornerBottom = cfg.cornerPillBottomPx;
+  const inputDockBottom = cfg.dockBaseBottomPx;
+  const effectiveInputDockHeight = (
+    options.inputDockMeasuredHeightPx
+    && Number.isFinite(options.inputDockMeasuredHeightPx)
+    && options.inputDockMeasuredHeightPx > 0
+  )
+    ? Math.ceil(options.inputDockMeasuredHeightPx)
+    : cfg.inputDockHeightPx;
+  const quickBarBottom = options.inputDockExpanded
+    ? inputDockBottom + effectiveInputDockHeight + cfg.dockGapPx
+    : cfg.dockBaseBottomPx;
+  return {
+    imeLift,
+    shortcutPillBottom: cornerBottom,
+    inputPillBottom: cornerBottom,
+    quickBarBottom,
+    inputDockBottom,
+    horizontalInsetPx: cfg.horizontalInsetPx,
+    dockHorizontalInsetPx: cfg.dockHorizontalInsetPx,
+  };
+}
+
+export function resolveRemoteWindowFavoriteQuickSlots(
+  targets: RemoteWindowStreamTargetManifest[],
+  activeTarget: RemoteWindowStreamTargetManifest,
+  favoriteApps: Record<string, RemoteWindowFavoriteAppEntry>,
+  maxSlots = REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.maxFavoriteSlots,
+) {
+  const appGroups = sortRemoteWindowAppGroupsByFavorite(buildRemoteWindowAppTargetGroups(targets), favoriteApps);
+  const starred = appGroups.filter((g) => g.favorite).slice(0, maxSlots);
+  const quickSlots = starred.length >= maxSlots
+    ? starred
+    : [...starred, ...appGroups.filter((g) => !g.favorite).slice(0, maxSlots - starred.length)];
+  const currentAppGroupId = activeTarget.videoTarget.kind === 'app-window' ? getRemoteWindowAppGroupId(activeTarget) : '';
+  const currentAppGroup = currentAppGroupId ? appGroups.find((g) => g.groupId === currentAppGroupId) : undefined;
+  return { appGroups, quickSlots, currentAppGroup };
+}
+
+export function toggleRemoteWindowFavoriteApp(
+  favoriteApps: Record<string, RemoteWindowFavoriteAppEntry>,
+  favoriteKey: string,
+  favorite: boolean,
+): Record<string, RemoteWindowFavoriteAppEntry> {
+  const next = {
+    ...favoriteApps,
+    [favoriteKey]: { ...favoriteApps[favoriteKey], favorite },
+  };
+  writeRemoteWindowFavoriteApps(next);
+  return next;
+}
+
+export function dispatchRemoteWindowStandaloneText(options: {
+  activeSessionId?: string | null;
+  streamId?: string | null;
+  targetId: string;
+  text: string;
+  sendInput?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
+}): boolean {
+  const { activeSessionId, streamId, targetId, text, sendInput } = options;
+  if (!text || !activeSessionId || !sendInput || !streamId) return false;
+  sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'down', key: text, code: '', text } });
+  sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'up', key: text, code: '', text } });
+  return true;
+}
+
+export function dispatchRemoteWindowStandaloneEnter(options: {
+  activeSessionId?: string | null;
+  streamId?: string | null;
+  targetId: string;
+  sendInput?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
+}): boolean {
+  const { activeSessionId, streamId, targetId, sendInput } = options;
+  if (!activeSessionId || !sendInput || !streamId) return false;
+  sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'down', key: 'Enter', code: 'Enter' } });
+  sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'up', key: 'Enter', code: 'Enter' } });
+  return true;
+}
+
+export interface RemoteWindowNetStatsProjection {
+  pillLabel: string;
+  downlinkLabel: string;
+  uplinkLabel: string;
+  lossLabel: string;
+  rttLabel: string;
+  fpsLabel: string;
+  resLabel: string;
+}
+
+export function formatRemoteWindowNetStats(info?: {
+  frameSize?: { width: number; height: number } | null;
+  fps?: number | null;
+  uplinkBps?: number | null;
+  downlinkBps?: number | null;
+  sample?: {
+    rttMs?: number | null;
+    receivedPacketLossRatio?: number | null;
+    availableOutgoingBitrateBps?: number | null;
+  } | null;
+} | null): RemoteWindowNetStatsProjection {
+  const downMbps = info?.downlinkBps != null ? (info.downlinkBps / 1_000_000).toFixed(2) : null;
+  const upBps = info?.uplinkBps ?? info?.sample?.availableOutgoingBitrateBps ?? null;
+  const upKbps = upBps != null ? (upBps / 1_000).toFixed(1) : null;
+  const rtt = info?.sample?.rttMs != null ? Math.round(info.sample.rttMs) : null;
+  const lossPct = info?.sample?.receivedPacketLossRatio != null
+    ? (info.sample.receivedPacketLossRatio * 100).toFixed(2)
+    : '0.00';
+  const fps = info?.fps != null ? Math.round(info.fps) : null;
+  const res = info?.frameSize ? `${info.frameSize.width}×${info.frameSize.height}` : '--';
+  return {
+    pillLabel: rtt != null || downMbps != null ? `📶 ${rtt ?? '--'}ms · ${downMbps ?? '--'}M` : '📶 网络',
+    downlinkLabel: downMbps != null ? `${downMbps} Mbps` : '--',
+    uplinkLabel: upKbps != null ? `${upKbps} kbps` : '--',
+    lossLabel: `${lossPct}%`,
+    rttLabel: rtt != null ? `${rtt} ms` : '--',
+    fpsLabel: fps != null ? `${fps} fps` : '--',
+    resLabel: res,
+  };
+}
+
+export function resolveRemoteWindowBottomOcclusionPx(options: {
+  quickBarExpanded: boolean;
+  inputDockExpanded: boolean;
+  quickBarMeasuredHeightPx: number;
+  inputDockMeasuredHeightPx: number;
+}): number {
+  const cfg = REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks;
+  if (!options.quickBarExpanded && !options.inputDockExpanded) return 0;
+  const inputH = options.inputDockExpanded
+    ? Math.max(cfg.inputDockHeightPx, Math.round(options.inputDockMeasuredHeightPx))
+    : 0;
+  const quickH = options.quickBarExpanded
+    ? Math.max(48, Math.round(options.quickBarMeasuredHeightPx))
+    : 0;
+  const gap = options.inputDockExpanded && options.quickBarExpanded ? cfg.dockGapPx : 0;
+  return cfg.dockBaseBottomPx + inputH + quickH + gap;
 }

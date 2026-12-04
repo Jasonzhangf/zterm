@@ -1,6 +1,7 @@
 import type { BridgeSettings } from './bridge-settings';
 import type { ClientMessage } from './types';
 import type { Host } from './types';
+import type { TerminalMuxTargetClientMessage, TerminalSessionCatalog } from '@zterm/shared/protocol';
 import type { SessionTransportResource } from './session-transport-runtime';
 import { TraversalSocket } from './traversal/socket';
 import type { BridgeTransportSocket, TraversalTargetSource } from './traversal/types';
@@ -15,6 +16,21 @@ export interface ClientDaemonConnectionSocketFactoryOptions {
   /** Route-health isolation scope. Passing the client network generation here
    *  keeps WiFi/cellular/Tailscale route truth in separate buckets. */
   routeHealthScope?: TraversalRouteHealthScope;
+}
+
+export type SharedTmuxControlExecutor = (
+  target: TraversalTargetSource,
+  message: TerminalMuxTargetClientMessage,
+) => Promise<TerminalSessionCatalog | null>;
+
+let sharedTmuxControlExecutor: SharedTmuxControlExecutor | null = null;
+
+export function registerSharedTmuxControlExecutor(executor: SharedTmuxControlExecutor | null) {
+  sharedTmuxControlExecutor = executor;
+}
+
+export function getSharedTmuxControlExecutor(): SharedTmuxControlExecutor | null {
+  return sharedTmuxControlExecutor;
 }
 
 export function createClientDaemonTraversalSocket(
@@ -137,7 +153,6 @@ export function createClientDaemonConnection(options: {
         const targetSocket = options.readTargetTerminalSocket?.(targetKey) || null;
         if (
           targetSocket
-          && targetSocket.transportOwnership === 'service'
           && (targetSocket.readyState === WebSocket.OPEN || targetSocket.readyState === WebSocket.CONNECTING)
         ) {
           return targetSocket;

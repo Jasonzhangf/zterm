@@ -86,8 +86,8 @@ public class AndroidConnectionService extends Service {
     static final String EXTRA_ROUTE_POLICY = "routePolicy";
     static final String EXTRA_REASON = "reason";
 
-    private static final long HEARTBEAT_INTERVAL_MS = 30_000L;
-    private static final int HEARTBEAT_MISSES_BEFORE_RECONNECT = 3;
+    private static final long HEARTBEAT_INTERVAL_MS = 10_000L;
+    private static final int HEARTBEAT_MISSES_BEFORE_RECONNECT = 2;
     private static final long INITIAL_BACKOFF_MS = 1_000L;
     private static final long MAX_BACKOFF_MS = 30_000L;
     /** WakeLock must outlast max backoff + full heartbeat budget + margin. */
@@ -96,9 +96,10 @@ public class AndroidConnectionService extends Service {
     static final int SEND_RETRY_MAX = 3;
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
-    static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 1_800L;
-    static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 6_000L;
-    static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 8_000L;
+    static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 900L;
+    static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 3_500L;
+    static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 6_000L;
+    static final long DIRECT_FIRST_WINDOW_MS = 2_500L;
     private static final int MUX_PROTOCOL_VERSION = 1;
     private static final int MAX_NOTIFICATION_SESSION_ACTIONS = 3;
     private static final int NOTIFICATION_PULSE_UPDATES = 6;
@@ -208,6 +209,9 @@ public class AndroidConnectionService extends Service {
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         startForeground(NOTIFICATION_ID, createNotification());
         if (intent == null || intent.getAction() == null) {
+            if (targets.isEmpty()) {
+                postToWorker(this::restorePersistedTargets);
+            }
             return START_REDELIVER_INTENT;
         }
         switch (intent.getAction()) {
@@ -406,6 +410,9 @@ public class AndroidConnectionService extends Service {
             activeDefaultNetwork = network;
             activeNetworkHasVpn = false;
             networkGeneration += 1L;
+            if (httpClient != null) {
+                httpClient.connectionPool().evictAll();
+            }
             acquireWakeLock(NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS);
             for (TargetRuntime runtime : targets.values()) {
                 runtime.retireForNetworkChange("default-network-changed");
@@ -421,6 +428,9 @@ public class AndroidConnectionService extends Service {
             activeDefaultNetwork = null;
             activeNetworkHasVpn = false;
             networkGeneration += 1L;
+            if (httpClient != null) {
+                httpClient.connectionPool().evictAll();
+            }
             acquireWakeLock(NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS);
             for (TargetRuntime runtime : targets.values()) {
                 runtime.retireForNetworkChange("default-network-lost");
@@ -448,6 +458,9 @@ public class AndroidConnectionService extends Service {
             }
             activeNetworkHasVpn = hasVpn;
             networkGeneration += 1L;
+            if (httpClient != null) {
+                httpClient.connectionPool().evictAll();
+            }
             acquireWakeLock(NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS);
             String reason = hasVpn ? "vpn-overlay-added" : "vpn-overlay-removed";
             for (TargetRuntime runtime : targets.values()) {
@@ -460,7 +473,7 @@ public class AndroidConnectionService extends Service {
         try {
             switch (command.type) {
                 case SET_ROUTE_POLICY:
-                    applyRoutePolicy(command.policy);
+                    applyRoutePolicy(command.policy, command.targetKey);
                     break;
                 case BIND_TARGET:
                     bindTarget(command.target);
@@ -492,10 +505,26 @@ public class AndroidConnectionService extends Service {
     }
 
     private void applyRoutePolicy(AndroidConnectionServiceRoutePolicy policy) {
+        applyRoutePolicy(policy, null);
+    }
+
+    private void applyRoutePolicy(AndroidConnectionServiceRoutePolicy policy, String targetKey) {
         if (policy == null) {
             return;
         }
         String policyKey = policyKey(policy);
+        String scopedTargetKey = targetKey == null ? "" : targetKey.trim();
+        if (!scopedTargetKey.isEmpty()) {
+            TargetRuntime runtime = targets.get(scopedTargetKey);
+            String current = policyByTargetKey.get(scopedTargetKey);
+            if (!Objects.equals(current, policyKey)) {
+                policyByTargetKey.put(scopedTargetKey, policyKey);
+                if (runtime != null) {
+                    runtime.setRoutePolicy(policy);
+                }
+            }
+            return;
+        }
         defaultPolicyKey = policyKey;
         boolean anyChanged = false;
         for (TargetRuntime runtime : targets.values()) {
@@ -515,16 +544,60 @@ public class AndroidConnectionService extends Service {
         }
     }
 
+    private static final String PREFS_TARGETS = "zterm_conn_targets";
+
+    private void persistBoundTarget(AndroidConnectionServiceTarget target) {
+        if (target == null || target.targetKey == null) return;
+        try {
+            getSharedPreferences(PREFS_TARGETS, MODE_PRIVATE)
+                .edit()
+                .putString(target.targetKey, target.toJson().toString())
+                .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void removePersistedTarget(String targetKey) {
+        if (targetKey == null) return;
+        try {
+            getSharedPreferences(PREFS_TARGETS, MODE_PRIVATE)
+                .edit()
+                .remove(targetKey)
+                .apply();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void restorePersistedTargets() {
+        try {
+            Map<String, ?> all = getSharedPreferences(PREFS_TARGETS, MODE_PRIVATE).getAll();
+            if (all == null || all.isEmpty()) return;
+            for (Object raw : all.values()) {
+                if (!(raw instanceof String)) continue;
+                try {
+                    AndroidConnectionServiceTarget restored =
+                        AndroidConnectionServiceTarget.fromJson(new JSONObject((String) raw));
+                    if (restored != null && !targets.containsKey(restored.targetKey)) {
+                        bindTarget(restored);
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void bindTarget(AndroidConnectionServiceTarget target) {
         if (target == null) {
             return;
         }
+        persistBoundTarget(target);
         if (AndroidRtcTransportBackend.canPreinitializeNativeWebRtc(this)) {
             AndroidRtcTransportBackend.prewarmSignalingOrigin(httpClient, target.signalUrl);
         }
         TargetRuntime existing = targets.get(target.targetKey);
         if (existing != null && existing.target.equals(target)) {
-            existing.startOrContinue();
+            existing.probeOnBindOrResume();
             refreshNotification();
             return;
         }
@@ -561,6 +634,7 @@ public class AndroidConnectionService extends Service {
             return;
         }
         runtime.close(reason);
+        removePersistedTarget(targetKey);
         cancelSessionNotificationPulses(targetKey);
         targets.remove(targetKey);
         policyByTargetKey.remove(targetKey);
@@ -913,6 +987,8 @@ public class AndroidConnectionService extends Service {
         volatile String generation;
         volatile long nextRetryAt;
         volatile int backoffIndex;
+        volatile boolean backoffPending;
+        volatile long backoffTimerGeneration;
         volatile long physicalErrorFirstAtMillis;
         volatile boolean physicalErrorProjected;
         volatile int heartbeatMisses;
@@ -928,6 +1004,8 @@ public class AndroidConnectionService extends Service {
         volatile long networkEpoch;
         volatile boolean stopped;
         volatile boolean sendRetryPending;
+        volatile boolean controlRetryPending;
+        volatile boolean bulkRetryPending;
         /** Lane ('control' or 'bulk') of the frame owning the pending retry,
          * or null when no retry is parked. Used so a parked bulk frame does
          * not block or reject a clear control lane. */
@@ -938,11 +1016,21 @@ public class AndroidConnectionService extends Service {
          * policy (single explicit candidate, never tier-escalated).
          */
         volatile int activeDirectTier = -1;
+        private int fastPathTier = -1;
         private boolean relayStartedThisAttempt = false;
         private final java.util.ArrayList<Runnable> pendingDirectOpenFailures =
             new java.util.ArrayList<>();
         volatile RouteCandidateDiagnostic activeMuxReadyCandidate;
         volatile RouteCandidateDiagnostic activeRtcCandidate;
+        volatile String lastSuccessfulPath;
+        volatile long lastSuccessfulNetworkEpoch = -1L;
+        /** Decaying route-failure memory (5-min TTL, cleared on network epoch change). */
+        private static final long ROUTE_FAILURE_TTL_MS = 300_000L;
+        private final java.util.Map<String, Long> recentRouteFailuresAt = new java.util.HashMap<>();
+        private long recentRouteFailuresEpoch = -1L;
+        private long cachedLocalSubnetsEpoch = -1L;
+        private long cachedLocalSubnetsAtMs = 0L;
+        private List<int[]> cachedLocalIpv4Subnets = null;
         private final java.util.Map<String, Runnable> candidateTimeouts =
             new java.util.LinkedHashMap<>();
         private final java.util.Map<String, WebSocket> candidateSockets =
@@ -992,6 +1080,55 @@ public class AndroidConnectionService extends Service {
             startAttempt();
         }
 
+        void probeOnBindOrResume() {
+            if (stopped) {
+                return;
+            }
+            AndroidConnectionServiceSnapshot.State state = stateMachine == null
+                ? null : stateMachine.readSnapshot().state;
+            if (state != null && isConnectedState(state)) {
+                long now = System.currentTimeMillis();
+                if (now - lastActivityAt >= 1_500L && (socket != null || rtcBackend != null)) {
+                    final String expectedGeneration = generation;
+                    final long probeSentAt = now;
+                    JSONObject payload = new JSONObject();
+                    try {
+                        payload.put("sentAt", probeSentAt);
+                    } catch (JSONException ignored) {
+                    }
+                    JSONObject frame = new JSONObject();
+                    try {
+                        frame.put("type", "mux-ping");
+                        frame.put("payload", payload);
+                        send(frame);
+                        workerHandler.postDelayed(() -> {
+                            if (stopped || expectedGeneration == null
+                                || !expectedGeneration.equals(generation)
+                                || (socket == null && rtcBackend == null)) {
+                                return;
+                            }
+                            if (lastActivityAt < probeSentAt) {
+                                transportFailure("foreground-probe-timeout",
+                                    "mux socket unresponsive after resume probe");
+                            }
+                        }, 2_000L);
+                    } catch (JSONException ignored) {
+                    }
+                }
+                return;
+            }
+            // Any non-connected state on foreground resume (including stuck TRANSPORT_OPENING,
+            // MUX_HANDSHAKING, BACKOFF_RECONNECT, or TERMINAL_FAILURE) must discard zombie
+            // half-open candidates and start a clean fresh attempt — matching manual re-entry.
+            if (state != AndroidConnectionServiceSnapshot.State.AUTHENTICATION_ERROR) {
+                closeCurrent("foreground-resume");
+                resetAttemptState();
+                startAttempt();
+                return;
+            }
+            startOrContinue();
+        }
+
         void setRoutePolicy(AndroidConnectionServiceRoutePolicy policy) {
             routePolicy = policy;
             if (stopped) {
@@ -1020,6 +1157,7 @@ public class AndroidConnectionService extends Service {
             activeMuxReadyCandidate = null;
             activeRtcCandidate = null;
             activeDirectTier = -1;
+            fastPathTier = -1;
             relayStartedThisAttempt = false;
             clearRetryPending();
             sendStalled = false;
@@ -1061,7 +1199,33 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             activeDirectTier = 0;
-            if (launchDirectTier(activeDirectTier, candidateTimeouts, candidateSockets, candidateDiagnostics)) {
+            boolean launchedFastPath = false;
+            if (lastSuccessfulNetworkEpoch == networkEpoch && lastSuccessfulPath != null) {
+                if ("rtc-relay".equals(lastSuccessfulPath)) {
+                    maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
+                    launchedFastPath = true;
+                } else {
+                    for (int i = 1; i < DIRECT_TIER_ORDER.length; i += 1) {
+                        if (DIRECT_TIER_ORDER[i].equals(lastSuccessfulPath)) {
+                            launchedFastPath = launchDirectTier(i, candidateTimeouts, candidateSockets, candidateDiagnostics);
+                            if (launchedFastPath) {
+                                fastPathTier = i;
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+            if (launchDirectTier(activeDirectTier, candidateTimeouts, candidateSockets, candidateDiagnostics) || launchedFastPath) {
+                if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO && !relayStartedThisAttempt) {
+                    final String expectedGen = generation;
+                    workerHandler.postDelayed(() -> {
+                        if (!stopped && expectedGen != null && expectedGen.equals(generation)
+                            && committedCandidate == null && !relayStartedThisAttempt) {
+                            maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
+                        }
+                    }, DIRECT_FIRST_WINDOW_MS);
+                }
                 processPendingDirectOpenFailures(candidateTimeouts, candidateSockets, candidateDiagnostics);
                 return;
             }
@@ -1094,6 +1258,9 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             for (int tier = activeDirectTier + 1; tier < DIRECT_TIER_ORDER.length; tier += 1) {
+                if (tier == fastPathTier) {
+                    continue;
+                }
                 activeDirectTier = tier;
                 if (launchDirectTier(tier, candidateTimeouts, candidateSockets, candidateDiagnostics)) {
                     processPendingDirectOpenFailures(candidateTimeouts, candidateSockets, candidateDiagnostics);
@@ -1141,6 +1308,9 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             if (relayStartedThisAttempt) {
+                if (!candidateDiagnostics.isEmpty() || rtcBackend != null || !candidateSockets.isEmpty()) {
+                    return;
+                }
                 transportFailure("route-exhausted", "all route candidates exhausted");
                 return;
             }
@@ -1170,6 +1340,9 @@ public class AndroidConnectionService extends Service {
         private void commitCandidate(RouteCandidateDiagnostic diagnostic, RouteCandidate candidate) {
             if (diagnostic == null || committedCandidate != null) return;
             committedCandidate = diagnostic;
+            lastSuccessfulPath = candidate.path;
+            lastSuccessfulNetworkEpoch = networkEpoch;
+            recentRouteFailuresAt.remove(candidate.path);
             diagnostic.selected = true;
             diagnostic.succeed(System.currentTimeMillis());
             String existingIcePair = candidate.rtc && stateMachine != null
@@ -1222,6 +1395,13 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             diagnostic.fail(code, message, System.currentTimeMillis());
+            if (diagnostic.candidate != null && diagnostic.candidate.path != null) {
+                if (recentRouteFailuresEpoch != networkEpoch) {
+                    recentRouteFailuresAt.clear();
+                    recentRouteFailuresEpoch = networkEpoch;
+                }
+                recentRouteFailuresAt.put(diagnostic.candidate.path, System.currentTimeMillis());
+            }
             if (activeRtcCandidate != null
                 && activeRtcCandidate.candidateId.equals(diagnostic.candidateId)) {
                 activeRtcCandidate = null;
@@ -1245,11 +1425,20 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             if (isRelayCandidate(diagnostic.candidate)) {
+                if (!candidateDiagnostics.isEmpty() || !candidateSockets.isEmpty()) {
+                    return;
+                }
                 transportFailure("route-exhausted", "relay candidate failed after all direct tiers");
                 return;
             }
             int diagnosticTier = directTierIndex(diagnostic.path);
             if (diagnosticTier >= 0 && diagnosticTier != activeDirectTier) {
+                if (activeDirectTier >= DIRECT_TIER_ORDER.length
+                    && candidateDiagnostics.isEmpty()
+                    && candidateSockets.isEmpty()
+                    && rtcBackend == null) {
+                    maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
+                }
                 // A later tier must not be reached until the active tier drains.
                 return;
             }
@@ -1321,12 +1510,25 @@ public class AndroidConnectionService extends Service {
                     timeoutDiagnostic, candidateTimeouts, candidateSockets, candidateDiagnostics);
             };
             candidateTimeouts.put(timeoutDiagnostic.candidateId, timeout);
-            workerHandler.postDelayed(timeout, candidateTimeoutMs(candidate));
+            long delayMs = candidateTimeoutMs(candidate);
+            if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO
+                && !isRelayCandidate(candidate)
+                && recentRouteFailuresEpoch == networkEpoch) {
+                Long failedAt = recentRouteFailuresAt.get(candidate.path);
+                if (failedAt != null && System.currentTimeMillis() - failedAt < ROUTE_FAILURE_TTL_MS) {
+                    // Shorter timeout for recently-failed direct paths within the same network epoch
+                    // (decays after 5 min or on network change, preventing permanent Relay lock-in).
+                    delayMs = Math.min(delayMs, 350L);
+                }
+            }
+            workerHandler.postDelayed(timeout, delayMs);
         }
 
         private long candidateTimeoutMs(RouteCandidate candidate) {
             if (!candidate.rtc) {
-                return WEBSOCKET_CANDIDATE_TIMEOUT_MS;
+                return "lan".equals(candidate.path)
+                    ? WEBSOCKET_CANDIDATE_TIMEOUT_MS
+                    : 1_800L;
             }
             return "rtc-relay".equals(candidate.path)
                 ? RTC_RELAY_CANDIDATE_TIMEOUT_MS
@@ -1546,6 +1748,14 @@ public class AndroidConnectionService extends Service {
             return nonEmpty(target.relayHostId) ? target.relayHostId : target.daemonHostId;
         }
 
+        private boolean hasRelayFallbackCandidate() {
+            return routePolicy.mode != AndroidConnectionServiceRoutePolicy.Mode.MANUAL
+                && target.signalUrlFromRelay
+                && nonEmpty(target.signalUrl)
+                && nonEmpty(target.signalToken)
+                && nonEmpty(rtcHostId());
+        }
+
         private void addDirectIceServers(JSONArray servers) throws JSONException {
             if (nonEmpty(target.turnUrl)) {
                 String stunUrl = target.turnUrl
@@ -1675,12 +1885,35 @@ public class AndroidConnectionService extends Service {
             return false;
         }
 
-        private boolean isLocalLanHost(String host) {
-            if (host == null || host.trim().isEmpty()) return false;
+        private Integer parseNumericIpv4(String host) {
+            if (host == null) return null;
+            String value = host.trim();
+            if (value.isEmpty()) return null;
+            String[] parts = value.split("\\.");
+            if (parts.length != 4) return null;
+            int acc = 0;
+            for (String part : parts) {
+                if (part.isEmpty() || part.length() > 3) return null;
+                try {
+                    int octet = Integer.parseInt(part);
+                    if (octet < 0 || octet > 255) return null;
+                    acc = (acc << 8) | octet;
+                } catch (NumberFormatException ignored) {
+                    return null;
+                }
+            }
+            return acc;
+        }
+
+        private List<int[]> readLocalIpv4Subnets() {
+            long now = System.currentTimeMillis();
+            if (cachedLocalIpv4Subnets != null
+                && cachedLocalSubnetsEpoch == networkEpoch
+                && (now - cachedLocalSubnetsAtMs) < 2000L) {
+                return cachedLocalIpv4Subnets;
+            }
+            List<int[]> subnets = new ArrayList<>();
             try {
-                InetAddress remote = InetAddress.getByName(host.trim());
-                if (remote.isLoopbackAddress()) return true;
-                if (!(remote instanceof Inet4Address)) return false;
                 java.util.Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
                 while (interfaces != null && interfaces.hasMoreElements()) {
                     for (InterfaceAddress local : interfaces.nextElement().getInterfaceAddresses()) {
@@ -1688,17 +1921,33 @@ public class AndroidConnectionService extends Service {
                         short prefix = local.getNetworkPrefixLength();
                         if (prefix < 0 || prefix > 32) continue;
                         byte[] localBytes = local.getAddress().getAddress();
-                        byte[] remoteBytes = remote.getAddress();
                         int mask = prefix == 0 ? 0 : (int) (0xffffffffL << (32 - prefix));
                         int localValue = ((localBytes[0] & 0xff) << 24) | ((localBytes[1] & 0xff) << 16)
                             | ((localBytes[2] & 0xff) << 8) | (localBytes[3] & 0xff);
-                        int remoteValue = ((remoteBytes[0] & 0xff) << 24) | ((remoteBytes[1] & 0xff) << 16)
-                            | ((remoteBytes[2] & 0xff) << 8) | (remoteBytes[3] & 0xff);
-                        if ((localValue & mask) == (remoteValue & mask)) return true;
+                        subnets.add(new int[]{localValue & mask, mask});
                     }
                 }
             } catch (Exception error) {
-                Log.d(TAG, "LAN eligibility probe failed", error);
+                Log.d(TAG, "Local IPv4 subnet enumeration failed", error);
+            }
+            cachedLocalIpv4Subnets = subnets;
+            cachedLocalSubnetsEpoch = networkEpoch;
+            cachedLocalSubnetsAtMs = now;
+            return subnets;
+        }
+
+        private boolean isLocalLanHost(String host) {
+            Integer remoteValue = parseNumericIpv4(host);
+            if (remoteValue == null) {
+                return false;
+            }
+            if (((remoteValue >>> 24) & 0xff) == 127) {
+                return true;
+            }
+            for (int[] subnet : readLocalIpv4Subnets()) {
+                if ((remoteValue & subnet[1]) == subnet[0]) {
+                    return true;
+                }
             }
             return false;
         }
@@ -1747,6 +1996,7 @@ public class AndroidConnectionService extends Service {
 
     @Override
     public void onOpen(WebSocket webSocket, Response response) {
+        workerHandler.post(() -> {
             if (stopped || generation == null
                 || transportNetworkGeneration != networkEpoch) {
                 closeQuietly(webSocket);
@@ -1758,10 +2008,12 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             sendCandidateHello(webSocket, diagnostic.candidateId);
-        }
+        });
+    }
 
-        @Override
-        public void onMessage(WebSocket webSocket, String text) {
+    @Override
+    public void onMessage(WebSocket webSocket, String text) {
+        workerHandler.post(() -> {
             if (stopped || generation == null
                 || transportNetworkGeneration != networkEpoch) {
                 return;
@@ -1772,10 +2024,12 @@ public class AndroidConnectionService extends Service {
             } catch (JSONException | IllegalArgumentException error) {
                 transportFailure("invalid-mux-frame", String.valueOf(error.getMessage()));
             }
-        }
+        });
+    }
 
-        @Override
-        public void onMessage(WebSocket webSocket, ByteString bytes) {
+    @Override
+    public void onMessage(WebSocket webSocket, ByteString bytes) {
+        workerHandler.post(() -> {
             if (stopped || generation == null
                 || transportNetworkGeneration != networkEpoch) {
                 return;
@@ -1783,44 +2037,57 @@ public class AndroidConnectionService extends Service {
             if (diagnosticForSocket(webSocket) == null) return;
             transportFailure("binary-server-frame-not-supported",
                 "mux server frames must be JSON text");
-        }
+        });
+    }
 
-        @Override
-        public void onFailure(WebSocket webSocket, Throwable throwable, @Nullable Response response) {
+    @Override
+    public void onFailure(WebSocket webSocket, Throwable throwable, @Nullable Response response) {
+        final String message = throwable == null ? "websocket failure" : String.valueOf(throwable.getMessage());
+        final int httpCode = response != null ? response.code() : 0;
+        workerHandler.post(() -> {
             if (stopped || generation == null || transportNetworkGeneration != networkEpoch) {
                 return;
             }
             RouteCandidateDiagnostic diagnostic = diagnosticForSocket(webSocket);
             if (diagnostic == null) return;
-            String message = throwable == null ? "websocket failure" : String.valueOf(throwable.getMessage());
             // Auth failure from HTTP 401/403 response body
-            if (response != null) {
-                int code = response.code();
-                if (code == 401 || code == 403) {
-                    authFailure("auth-http-" + code, message);
+            if (httpCode == 401 || httpCode == 403) {
+                if (!nonEmpty(target.authToken) && hasRelayFallbackCandidate()) {
+                    candidateFailure("websocket-auth-required", message, diagnostic,
+                        candidateTimeouts, candidateSockets, candidateDiagnostics);
                     return;
                 }
+                authFailure("auth-http-" + httpCode, message);
+                return;
             }
             candidateFailure("websocket", message, diagnostic,
                 candidateTimeouts, candidateSockets, candidateDiagnostics);
-        }
+        });
+    }
 
-        @Override
-        public void onClosed(WebSocket webSocket, int code, String reason) {
+    @Override
+    public void onClosed(WebSocket webSocket, int code, String reason) {
+        final String reasonText = reason == null ? "closed" : reason;
+        workerHandler.post(() -> {
             if (stopped || generation == null || transportNetworkGeneration != networkEpoch) {
                 return;
             }
             RouteCandidateDiagnostic diagnostic = diagnosticForSocket(webSocket);
             if (diagnostic == null) return;
-            String reasonText = reason == null ? "closed" : reason;
             // Auth close codes: 4001=bridge token, 4003=auth, 4401=unauthorized, 4403=forbidden
             if (isAuthRtcClose(code, reasonText)) {
+                if (!nonEmpty(target.authToken) && hasRelayFallbackCandidate()) {
+                    candidateFailure("websocket-auth-required", reasonText, diagnostic,
+                        candidateTimeouts, candidateSockets, candidateDiagnostics);
+                    return;
+                }
                 authFailure("auth-close-" + code, reasonText);
                 return;
             }
             candidateFailure("websocket-closed", reasonText, diagnostic,
                 candidateTimeouts, candidateSockets, candidateDiagnostics);
-        }
+        });
+    }
 
         private void sendMuxHello() {
             JSONObject payload = new JSONObject();
@@ -1874,8 +2141,12 @@ public class AndroidConnectionService extends Service {
         }
 
         private void scheduleHeartbeat() {
+            final String expectedGeneration = generation;
+            if (expectedGeneration == null) {
+                return;
+            }
             workerHandler.postDelayed(() -> {
-                if (stopped || generation == null || (socket == null && rtcBackend == null)) {
+                if (stopped || !expectedGeneration.equals(generation) || (socket == null && rtcBackend == null)) {
                     return;
                 }
                 heartbeatTick();
@@ -2324,13 +2595,32 @@ public class AndroidConnectionService extends Service {
         }
 
         private void setRetryPending(String lane) {
-            sendRetryPending = true;
-            retryPendingLane = lane;
+            if (AndroidRtcTransportBackend.LANE_BULK.equals(lane)) {
+                bulkRetryPending = true;
+            } else {
+                controlRetryPending = true;
+            }
+            sendRetryPending = controlRetryPending || bulkRetryPending;
+            retryPendingLane = controlRetryPending ? AndroidRtcTransportBackend.LANE_CONTROL
+                : (bulkRetryPending ? AndroidRtcTransportBackend.LANE_BULK : null);
         }
 
         private void clearRetryPending() {
+            controlRetryPending = false;
+            bulkRetryPending = false;
             sendRetryPending = false;
             retryPendingLane = null;
+        }
+
+        private void clearRetryPendingForLane(String lane) {
+            if (AndroidRtcTransportBackend.LANE_BULK.equals(lane)) {
+                bulkRetryPending = false;
+            } else {
+                controlRetryPending = false;
+            }
+            sendRetryPending = controlRetryPending || bulkRetryPending;
+            retryPendingLane = controlRetryPending ? AndroidRtcTransportBackend.LANE_CONTROL
+                : (bulkRetryPending ? AndroidRtcTransportBackend.LANE_BULK : null);
         }
 
         private void attemptSendWithRetry(
@@ -2359,7 +2649,7 @@ public class AndroidConnectionService extends Service {
                 || (gate == SendGate.MUX_READY && !isMuxReady())
                 || (currentLifecycleEpoch != null && requireOpenedChannel
                     && !isChannelOpened(safeRetryChannelId))) {
-                clearRetryPending();
+                clearRetryPendingForLane(resolveClientFrameLane(frame));
                 if (channelRetired) {
                     if (retryLifecycleEpoch != null) {
                         removeDeferredFramesForChannel(safeRetryChannelId);
@@ -2447,7 +2737,7 @@ public class AndroidConnectionService extends Service {
                         congestionDraining = false;
                         sendStalled = false;
                         sendStalledBufferedBytes = -1L;
-                        clearRetryPending();
+                        clearRetryPendingForLane(lane);
                     }
                     consumeSuccessfulRetryFrame(frame, safeRetryChannelId);
                     if (wasStalled) {
@@ -3139,9 +3429,16 @@ public class AndroidConnectionService extends Service {
         ) {
             String rawChannelId = channelId;
             channelId = channelId == null ? null : channelId.trim();
-            ChannelIntent existing = desiredChannels.remove(rawChannelId);
+            boolean preserveHibernatedChannel = !sendCloseFrame && "no_body_demand".equals(code);
+            ChannelIntent existing = preserveHibernatedChannel
+                ? desiredChannels.get(rawChannelId)
+                : desiredChannels.remove(rawChannelId);
             if (existing == null) {
                 return;
+            }
+            if (preserveHibernatedChannel) {
+                existing.opened = false;
+                existing.inputReady = false;
             }
             if (channelId != null && !channelId.isEmpty()) {
                 channelLifecycleEpochs.put(channelId, nextChannelLifecycleEpoch.incrementAndGet());
@@ -3169,16 +3466,19 @@ public class AndroidConnectionService extends Service {
         }
 
         private void scheduleBackoff() {
-            if (stopped) {
+            if (stopped || backoffPending) {
                 return;
             }
+            backoffPending = true;
+            final long scheduledBackoffGen = ++backoffTimerGeneration;
             long delay = Math.min(INITIAL_BACKOFF_MS * (1L << Math.min(backoffIndex, 5)), MAX_BACKOFF_MS);
             backoffIndex += 1;
             nextRetryAt = System.currentTimeMillis() + delay;
             workerHandler.postDelayed(() -> {
-                if (stopped) {
+                if (stopped || !backoffPending || scheduledBackoffGen != backoffTimerGeneration) {
                     return;
                 }
+                backoffPending = false;
                 AndroidConnectionServiceSnapshot current = stateMachine == null
                     ? AndroidConnectionServiceSnapshot.empty() : stateMachine.readSnapshot();
                 if (current.state != AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT) {
@@ -3191,7 +3491,15 @@ public class AndroidConnectionService extends Service {
         }
 
         private void scheduleBackoffReset() {
-            workerHandler.postDelayed(() -> backoffIndex = 0, HEARTBEAT_INTERVAL_MS);
+            final String expectedGeneration = generation;
+            if (expectedGeneration == null) {
+                return;
+            }
+            workerHandler.postDelayed(() -> {
+                if (!stopped && expectedGeneration.equals(generation)) {
+                    backoffIndex = 0;
+                }
+            }, HEARTBEAT_INTERVAL_MS);
         }
 
         private List<RouteCandidateDiagnostic> ensureRouteDiagnostics() {
@@ -3274,6 +3582,28 @@ public class AndroidConnectionService extends Service {
             }
         }
 
+        private static long utf8ByteLength(String text) {
+            if (text == null || text.isEmpty()) {
+                return 0L;
+            }
+            long bytes = 0L;
+            int len = text.length();
+            for (int i = 0; i < len; i += 1) {
+                char ch = text.charAt(i);
+                if (ch < 0x80) {
+                    bytes += 1L;
+                } else if (ch < 0x800) {
+                    bytes += 2L;
+                } else if (Character.isHighSurrogate(ch) && i + 1 < len && Character.isLowSurrogate(text.charAt(i + 1))) {
+                    bytes += 4L;
+                    i += 1;
+                } else {
+                    bytes += 3L;
+                }
+            }
+            return bytes;
+        }
+
         private void publishTransportFlow(long nativeBufferedBytes, long sampledAt) {
             if (stateMachine == null) {
                 return;
@@ -3283,8 +3613,7 @@ public class AndroidConnectionService extends Service {
             for (java.util.ArrayDeque<JSONObject> queue : pendingFrames.values()) {
                 serviceQueuedFrames += queue.size();
                 for (JSONObject queued : queue) {
-                    serviceQueuedBytes += queued == null ? 0L
-                        : queued.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                    serviceQueuedBytes += queued == null ? 0L : utf8ByteLength(queued.toString());
                 }
             }
             for (DeferredSend deferred : retryDeferredFrames) {
@@ -3292,8 +3621,7 @@ public class AndroidConnectionService extends Service {
                     continue;
                 }
                 serviceQueuedFrames += 1L;
-                serviceQueuedBytes += deferred.frame.toString()
-                    .getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+                serviceQueuedBytes += utf8ByteLength(deferred.frame.toString());
             }
             boolean backpressured = nativeBufferedBytes >= SEND_FLOW_HIGH_WATER_BYTES;
             stateMachine.dispatch(AndroidConnectionServiceEvent.transportFlowChanged(
@@ -3352,7 +3680,21 @@ public class AndroidConnectionService extends Service {
             // epoch. A later startAttempt() re-syncs networkEpoch to networkGeneration.
             networkEpoch += 1L;
             closeCurrent(reason);
+            boolean newNetworkArrived = "default-network-changed".equals(reason)
+                || "vpn-overlay-added".equals(reason)
+                || "vpn-overlay-removed".equals(reason);
             if (generation == null) {
+                if (newNetworkArrived
+                    && stateMachine != null
+                    && stateMachine.readSnapshot().state == AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT) {
+                    backoffIndex = 0;
+                    backoffPending = false;
+                    backoffTimerGeneration += 1;
+                    stateMachine.dispatch(AndroidConnectionServiceEvent.backoffTimerFired(
+                        System.currentTimeMillis()), System.currentTimeMillis());
+                    startAttempt();
+                    return;
+                }
                 startOrContinue();
                 return;
             }
@@ -3369,6 +3711,15 @@ public class AndroidConnectionService extends Service {
             stateMachine.dispatch(AndroidConnectionServiceEvent.transportFailure(
                 failedGeneration, reason, diagnosticsToSnapshot(currentSnapshot.routeDiagnostics)),
                 System.currentTimeMillis());
+            if (newNetworkArrived) {
+                backoffIndex = 0;
+                backoffPending = false;
+                backoffTimerGeneration += 1;
+                stateMachine.dispatch(AndroidConnectionServiceEvent.backoffTimerFired(
+                    System.currentTimeMillis()), System.currentTimeMillis());
+                startAttempt();
+                return;
+            }
             scheduleBackoff();
         }
 
@@ -3442,6 +3793,8 @@ public class AndroidConnectionService extends Service {
             sendStalledBufferedBytes = -1L;
             activeRtcCandidate = null;
             backoffIndex = 0;
+            backoffPending = false;
+            backoffTimerGeneration += 1;
             heartbeatMisses = 0;
             lastPingAt = 0L;
             nextRetryAt = 0L;
@@ -3452,6 +3805,8 @@ public class AndroidConnectionService extends Service {
 
         void close(String reason) {
             stopped = true;
+            backoffPending = false;
+            backoffTimerGeneration += 1;
             closeUncommittedCandidates("service-close",
                 committedCandidate == null ? null : committedCandidate.candidateId);
             desiredChannels.clear();

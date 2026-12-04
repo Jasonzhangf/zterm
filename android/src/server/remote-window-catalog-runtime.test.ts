@@ -30,14 +30,14 @@ describe('remote window catalog runtime owner', () => {
     await expect(createRuntime('darwin').listTargets({ requestId: '' })).resolves.toMatchObject({
       code: 'remote_window_request_invalid',
     });
-    await expect(createRuntime('linux').listTargets({ requestId: 'request-1' })).resolves.toMatchObject({
+    await expect(createRuntime('freebsd').listTargets({ requestId: 'request-1' })).resolves.toMatchObject({
       requestId: 'request-1',
       code: 'remote_window_platform_unsupported',
     });
   });
 
   it('does not warm an unsupported host', () => {
-    const runtime = createRuntime('linux');
+    const runtime = createRuntime('freebsd');
     expect(() => runtime.warm()).not.toThrow();
   });
 
@@ -669,8 +669,8 @@ describe('remote window catalog runtime owner', () => {
     await expect(observed).resolves.toMatchObject({ status: 'failed' });
   });
 
-  it('fails a close waiter immediately on non-darwin hosts', async () => {
-    const runtime = createRuntime('linux');
+  it('fails a close waiter immediately on unsupported hosts', async () => {
+    const runtime = createRuntime('freebsd');
     await expect(runtime.awaitAppWindowCloseObservation({
       windowId: 'window-1',
       injectedAtMs: 0,

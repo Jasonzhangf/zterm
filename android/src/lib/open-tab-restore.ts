@@ -7,6 +7,7 @@ import { normalizeRemoteTmuxSessionNames } from './tmux-session-list';
 import type { Host, PersistedOpenTab, Session, TraversalRelayDeviceSnapshot } from './types';
 import type {
   TerminalMuxTargetClientMessage,
+  TerminalBackendKind,
   TerminalSessionCatalog,
   TerminalSessionCatalogEntry,
 } from '@zterm/shared/protocol';
@@ -38,7 +39,8 @@ interface RemoteSessionOwnerTarget {
   bridgeHost: string;
   bridgePort: number;
   authToken?: string;
-  terminalBackend?: 'tmux' | 'herdr';
+  terminalBackend?: TerminalBackendKind;
+  expectedSessionIdentity?: string;
 }
 
 interface ManagedRemoteSessionTarget {
@@ -48,18 +50,18 @@ interface ManagedRemoteSessionTarget {
   bridgeHost: string;
   bridgePort: number;
   createdAt?: number;
-  terminalBackend?: 'tmux' | 'herdr';
+  terminalBackend?: TerminalBackendKind;
+  expectedSessionIdentity?: string;
 }
 
-function normalizeTerminalBackend(value: 'tmux' | 'herdr' | undefined) {
-  return value === 'herdr' ? 'herdr' : 'tmux';
+function normalizeTerminalBackend(value: TerminalBackendKind | undefined) {
+  return value === 'herdr' || value === 'rex' ? value : 'tmux';
 }
 
-export function buildRemoteSessionOwnerKey(target: Pick<RemoteSessionOwnerTarget, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'terminalBackend'>) {
+export function buildRemoteSessionOwnerKey(target: Pick<RemoteSessionOwnerTarget, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'terminalBackend' | 'expectedSessionIdentity'>) {
   const ownerKey = buildSessionSemanticOwnerKey(target);
-  return normalizeTerminalBackend(target.terminalBackend) === 'herdr'
-    ? `${ownerKey}::backend:herdr`
-    : ownerKey;
+  const backend = normalizeTerminalBackend(target.terminalBackend);
+  return `${ownerKey}${backend === 'tmux' ? '' : `::backend:${backend}`}${backend === 'rex' && target.expectedSessionIdentity?.trim() ? `::identity:${target.expectedSessionIdentity.trim()}` : ''}`;
 }
 
 function resolveReusableManagedRemoteSessionForTarget(
@@ -71,6 +73,8 @@ function resolveReusableManagedRemoteSessionForTarget(
     session.state !== 'closed'
     && sessionSemanticOwnersMatch(session, target)
     && normalizeTerminalBackend(session.terminalBackend) === normalizeTerminalBackend(target.terminalBackend)
+    && (normalizeTerminalBackend(target.terminalBackend) !== 'rex'
+      || (target.expectedSessionIdentity?.trim() && session.expectedSessionIdentity === target.expectedSessionIdentity))
   ));
   if (matches.length === 0) {
     return null;
@@ -137,6 +141,7 @@ function resolveCanonicalRemoteSessionOwnerHost(
     host.bridgeHost.trim() === target.bridgeHost.trim()
     && host.bridgePort === target.bridgePort
     && normalizeTerminalBackend((host as Pick<Host, 'terminalBackend'>).terminalBackend) === normalizeTerminalBackend(target.terminalBackend)
+    && (normalizeTerminalBackend(target.terminalBackend) !== 'rex' || (host as Pick<Host, 'expectedSessionIdentity'>).expectedSessionIdentity === target.expectedSessionIdentity)
   ));
   const targetOwnerId = target.daemonHostId?.trim() || '';
   if (targetOwnerId) {
@@ -192,7 +197,7 @@ function canonicalizeRemoteSessionOwnerTarget(
 }
 
 export function resolveRemoteSessionOwnerTargets(options: {
-  targets: Array<Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'authToken' | 'terminalBackend'>>;
+  targets: Array<Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'authToken' | 'terminalBackend' | 'expectedSessionIdentity'>>;
   hosts?: Array<Pick<Host, 'daemonHostId' | 'relayHostId' | 'bridgeHost' | 'bridgePort' | 'authToken' | 'terminalBackend' | 'pinned' | 'lastConnected' | 'createdAt'>>;
   relayDevices?: TraversalRelayDeviceSnapshot[];
 }) {
@@ -219,12 +224,14 @@ export function resolveRemoteSessionOwnerTargets(options: {
       bridgePort: canonicalHost.bridgePort,
       authToken: canonicalHost.authToken || canonicalTarget.authToken,
       terminalBackend: canonicalTarget.terminalBackend,
+      expectedSessionIdentity: canonicalTarget.expectedSessionIdentity,
     } : canonicalTarget;
     const ownerKey = buildRemoteSessionOwnerKey({
       daemonHostId: ownerTarget.daemonHostId,
       bridgeHost: ownerTarget.bridgeHost,
       bridgePort: ownerTarget.bridgePort,
       terminalBackend: ownerTarget.terminalBackend,
+      expectedSessionIdentity: ownerTarget.expectedSessionIdentity,
     });
     if (resolvedTargetsByOwner.has(ownerKey)) {
       continue;
@@ -237,6 +244,7 @@ export function resolveRemoteSessionOwnerTargets(options: {
         bridgePort: preferredHost.bridgePort,
         authToken: preferredHost.authToken || ownerTarget.authToken,
         terminalBackend: ownerTarget.terminalBackend,
+        expectedSessionIdentity: target.expectedSessionIdentity,
       });
       continue;
     }
@@ -246,6 +254,7 @@ export function resolveRemoteSessionOwnerTargets(options: {
       bridgePort: ownerTarget.bridgePort,
       authToken: ownerTarget.authToken,
       terminalBackend: ownerTarget.terminalBackend,
+      expectedSessionIdentity: ownerTarget.expectedSessionIdentity,
     });
   }
 
@@ -253,11 +262,11 @@ export function resolveRemoteSessionOwnerTargets(options: {
 }
 
 export async function fetchRemoteTmuxSessionNamesByOwner(options: {
-  targets: Array<Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'authToken' | 'terminalBackend'>>;
+  targets: Array<Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'authToken' | 'terminalBackend' | 'expectedSessionIdentity'>>;
   bridgeSettings: TraversalSettings;
   hosts?: Array<Pick<Host, 'daemonHostId' | 'relayHostId' | 'bridgeHost' | 'bridgePort' | 'authToken' | 'terminalBackend' | 'pinned' | 'lastConnected' | 'createdAt'>>;
   relayDevices?: TraversalRelayDeviceSnapshot[];
-  openSessions?: Array<Pick<Session, 'id' | 'state' | 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'terminalBackend' | 'createdAt'>>;
+  openSessions?: Array<Pick<Session, 'id' | 'state' | 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'terminalBackend' | 'expectedSessionIdentity' | 'createdAt'>>;
   prioritySessionIds?: Array<string | null | undefined>;
   manageTmuxSessionsOnOpenTransport?: (
     sessionId: string,
@@ -286,6 +295,7 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
       bridgeHost: target.bridgeHost,
       bridgePort: target.bridgePort,
       terminalBackend: target.terminalBackend,
+      expectedSessionIdentity: target.expectedSessionIdentity,
     });
     const reusableSession = (
       options.queryTerminalSessionCatalogOnOpenTransport || options.manageTmuxSessionsOnOpenTransport
@@ -343,6 +353,7 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
               authToken: target.authToken,
               relayHostId: target.daemonHostId,
               terminalBackend: target.terminalBackend,
+              expectedSessionIdentity: target.expectedSessionIdentity,
             },
             traversalSettings,
           ), OPEN_TAB_REMOTE_RESTORE_TIMEOUT_MS, `fetchTmuxSessions:${targetKey}`);
@@ -364,6 +375,7 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
               authToken: directEndpoint?.authToken || target.authToken,
               relayHostId: target.daemonHostId,
               terminalBackend: target.terminalBackend,
+              expectedSessionIdentity: target.expectedSessionIdentity,
               ...(relayDevice.daemon.endpoints?.length ? { relayEndpointCandidates: relayDevice.daemon.endpoints } : {}),
             },
             traversalSettings,
@@ -412,6 +424,7 @@ export async function fetchRemoteTmuxSessionNamesByOwner(options: {
       bridgeHost: resolvedTarget.bridgeHost,
       bridgePort: resolvedTarget.bridgePort,
       terminalBackend: resolvedTarget.terminalBackend,
+      expectedSessionIdentity: resolvedTarget.expectedSessionIdentity,
     });
     if (!fetchedOwnerKeys.has(targetKey) && !sessionNamesByTarget.has(targetKey)) {
       sessionNamesByTarget.set(targetKey, null);

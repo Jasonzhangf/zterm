@@ -24,9 +24,6 @@ SHA_PATH="${ARCHIVE_PATH}.sha256"
 NODE_PTY_SOURCE="${ROOT_DIR}/node_modules/node-pty"
 NATIVE_DAEMON_SOURCE="${ROOT_DIR}/scripts/native/zterm-daemon.swift"
 NATIVE_DAEMON_BIN="${SUPPORT_DIR}/zterm-daemon"
-REMOTE_WINDOW_CAPTURE_SOURCE="${ROOT_DIR}/src/server/remote-window-screen-capture-script.ts"
-REMOTE_WINDOW_CAPTURE_EXTRACTOR="${ROOT_DIR}/scripts/native/extract-remote-window-capture-swift.mjs"
-REMOTE_WINDOW_CAPTURE_SWIFT="${RELEASE_DIST_DIR}/.remote-window-capture.swift"
 TERMINAL_CONFIG_COMMAND_SOURCE="${ROOT_DIR}/src/server/terminal-config-command.ts"
 
 resolve_node_package_dir() {
@@ -155,12 +152,21 @@ stage_native_daemon_binary() {
     return 1
   fi
   mkdir -p "${SUPPORT_DIR}"
-  if [[ -x "${NATIVE_DAEMON_BIN}" && "${NATIVE_DAEMON_BIN}" -nt "${NATIVE_DAEMON_SOURCE}" && "${NATIVE_DAEMON_BIN}" -nt "${REMOTE_WINDOW_CAPTURE_SOURCE}" ]]; then
-    return 0
+  if [[ ! -x "${NATIVE_DAEMON_BIN}" || "${NATIVE_DAEMON_SOURCE}" -nt "${NATIVE_DAEMON_BIN}" ]]; then
+    swiftc -parse-as-library -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" -o "${NATIVE_DAEMON_BIN}"
+    chmod +x "${NATIVE_DAEMON_BIN}"
   fi
-  "${NODE_BIN}" "${REMOTE_WINDOW_CAPTURE_EXTRACTOR}" "${REMOTE_WINDOW_CAPTURE_SOURCE}" "${REMOTE_WINDOW_CAPTURE_SWIFT}"
-  swiftc -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" "${REMOTE_WINDOW_CAPTURE_SWIFT}" -o "${NATIVE_DAEMON_BIN}"
-  chmod +x "${NATIVE_DAEMON_BIN}"
+  local rust_manifest="${ROOT_DIR}/../rust/Cargo.toml"
+  local rust_media_bin="${ROOT_DIR}/../rust/target/release/zterm-media-rs"
+  if [[ -f "${rust_manifest}" ]]; then
+    if [[ ! -x "${rust_media_bin}" ]] && command -v cargo >/dev/null 2>&1; then
+      cargo build --release --manifest-path "${rust_manifest}" -p zterm-media-rs
+    fi
+    if [[ -x "${rust_media_bin}" ]]; then
+      cp "${rust_media_bin}" "${SUPPORT_DIR}/zterm-media-rs"
+      chmod +x "${SUPPORT_DIR}/zterm-media-rs"
+    fi
+  fi
 }
 
 stage_terminal_config_command() {
@@ -1182,7 +1188,6 @@ if [[ "${1:-}" == "--stage-platform-support" ]]; then
   RUNTIME_DIR="${RELEASE_DIR}/runtime"
   SUPPORT_DIR="${RELEASE_DIR}/support"
   NATIVE_DAEMON_BIN="${SUPPORT_DIR}/zterm-daemon"
-  REMOTE_WINDOW_CAPTURE_SWIFT="${RELEASE_DIR}/.remote-window-capture.swift"
   mkdir -p "${RUNTIME_DIR}" "${SUPPORT_DIR}"
   stage_native_daemon_binary
   stage_terminal_config_command

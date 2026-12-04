@@ -1,3 +1,9 @@
+import {
+  computeResolutionScaledBitrateBps,
+  isBaselineRelativeRttSpike,
+  updateBaselineRttMs,
+  type RemoteWindowQualityPreset,
+} from '@zterm/shared';
 import type {
   RemoteWindowStreamTargetManifest,
   RemoteWindowVideoPreference,
@@ -28,7 +34,133 @@ export const REMOTE_WINDOW_VIDEO_BUDGET_MULTIPLIERS = [1, 2, 4] as const;
 export type RemoteWindowVideoBudgetMultiplier = typeof REMOTE_WINDOW_VIDEO_BUDGET_MULTIPLIERS[number];
 export const REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS = [15, 30, 60] as const;
 export const REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS = 0.5;
-export const REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS = 25;
+export const REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS = 30;
+
+export type RemoteWindowResolutionScale = 'native' | 'half';
+export type RemoteWindowBitrateTier = 'ultra-good' | 'good' | 'ok' | 'smooth';
+export type RemoteWindowVideoCodecPreference = 'auto' | 'h265' | 'h264' | 'vp8' | 'av1' | 'vp9';
+
+export const REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY = 'zterm:remote-window-resolution-scale:v1';
+export const REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY = 'zterm:remote-window-bitrate-tier:v1';
+export const REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY = 'zterm:remote-window-video-codec:v1';
+
+export function readRemoteWindowVideoCodec(): RemoteWindowVideoCodecPreference {
+  if (typeof window === 'undefined') return 'auto';
+  const raw = window.localStorage.getItem(REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY);
+  return raw === 'h265' || raw === 'h264' || raw === 'vp8' || raw === 'av1' || raw === 'vp9' ? raw : 'auto';
+}
+
+export function writeRemoteWindowVideoCodec(codec: RemoteWindowVideoCodecPreference) {
+  if (typeof window === 'undefined') return;
+  window.localStorage.setItem(REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY, codec);
+}
+
+export const REMOTE_WINDOW_BITRATE_TIER_4K_BPS: Record<RemoteWindowBitrateTier, number> = {
+  'ultra-good': 22_000_000,
+  good: 10_000_000,
+  ok: 10_000_000,
+  smooth: 4_000_000,
+};
+
+export function mapRemoteWindowBitrateTierToQualityPreset(
+  tier: RemoteWindowBitrateTier,
+): RemoteWindowQualityPreset {
+  if (tier === 'ultra-good') return 'sharp';
+  if (tier === 'smooth') return 'smooth';
+  return 'balanced';
+}
+
+export function readRemoteWindowResolutionScale(): RemoteWindowResolutionScale {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'native';
+    const raw = window.localStorage.getItem(REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY);
+    return raw === 'half' ? 'half' : 'native';
+  } catch {
+    return 'native';
+  }
+}
+
+export function writeRemoteWindowResolutionScale(scale: RemoteWindowResolutionScale): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY, scale);
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function readRemoteWindowBitrateTier(): RemoteWindowBitrateTier {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 'good';
+    const raw = window.localStorage.getItem(REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY);
+    if (raw === 'ultra-good' || raw === 'good' || raw === 'ok' || raw === 'smooth') return raw;
+    return 'good';
+  } catch {
+    return 'good';
+  }
+}
+
+export function writeRemoteWindowBitrateTier(tier: RemoteWindowBitrateTier): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY, tier);
+  } catch {
+    // ignore storage failures
+  }
+}
+
+export function resolveRemoteWindowAreaScaledProfile(options: {
+  target: RemoteWindowStreamTargetManifest;
+  resolutionScale: RemoteWindowResolutionScale;
+  bitrateTier: RemoteWindowBitrateTier;
+  maxFrameRateFps?: 15 | 30 | 60;
+}): {
+  maxCaptureWidth: number;
+  maxCaptureHeight: number;
+  maxBitrateBps: number;
+  preference: RemoteWindowVideoPreference;
+  maxFrameRateFps: 15 | 30 | 60;
+} {
+  const bounds = options.target.videoTarget.cropRectTopLeftPx ?? options.target.videoTarget.windowBoundsTopLeftPx;
+  const nativeW = Math.max(2, Math.round(bounds?.width ?? 1920));
+  const nativeH = Math.max(2, Math.round(bounds?.height ?? 1080));
+  const divisor = options.resolutionScale === 'half' ? 2 : 1;
+  const maxCaptureWidth = Math.max(2, Math.round(nativeW / divisor / 2) * 2);
+  const maxCaptureHeight = Math.max(2, Math.round(nativeH / divisor / 2) * 2);
+  const maxFrameRateFps = options.maxFrameRateFps ?? 30;
+  const maxBitrateBps = computeResolutionScaledBitrateBps(
+    mapRemoteWindowBitrateTierToQualityPreset(options.bitrateTier),
+    maxCaptureWidth,
+    maxCaptureHeight,
+    maxFrameRateFps,
+  );
+  return {
+    maxCaptureWidth,
+    maxCaptureHeight,
+    maxBitrateBps,
+    preference: options.bitrateTier === 'smooth' ? 'smooth' : 'quality',
+    maxFrameRateFps,
+  };
+}
+
+export function formatRemoteWindowCaptureSummary(options: {
+  target: RemoteWindowStreamTargetManifest;
+  resolutionScale: RemoteWindowResolutionScale;
+  bitrateTier: RemoteWindowBitrateTier;
+  maxBitrateCapMbps: number | null;
+  maxFrameRateFps: 15 | 30 | 60;
+}): string {
+  if (options.maxBitrateCapMbps !== null) {
+    return `当前码率上限：${options.maxBitrateCapMbps} Mbps · 手动上限`;
+  }
+  const scaled = resolveRemoteWindowAreaScaledProfile({
+    target: options.target,
+    resolutionScale: options.resolutionScale,
+    bitrateTier: options.bitrateTier,
+    maxFrameRateFps: options.maxFrameRateFps,
+  });
+  return `当前目标码率：${(scaled.maxBitrateBps / 1_000_000).toFixed(1)} Mbps（${scaled.maxCaptureWidth}×${scaled.maxCaptureHeight}@${scaled.maxFrameRateFps}，4K30=22M 折算）`;
+}
 
 /**
  * The user-entered Mbps total cap is a validated range, not a promise that
@@ -205,11 +337,12 @@ export type RemoteWindowVideoPressureCause = 'none' | 'network' | 'host' | 'rend
 
 export interface RemoteWindowVideoAdaptiveState {
   pressureCause: RemoteWindowVideoPressureCause;
-  level: 0 | 1 | 2;
+  level: 0 | 1 | 2 | 3 | 4;
   consecutivePressureSamples: number;
   stableSinceMs: number | null;
   lastAdjustmentAtMs: number | null;
   lastSample: RemoteWindowVideoStatsSample | null;
+  baselineRttMs?: number | null;
 }
 
 export interface RemoteWindowVideoAdaptiveDecision {
@@ -365,7 +498,7 @@ export function resolveRemoteWindowVideoTargetKey(target: RemoteWindowStreamTarg
 export function resolveDefaultRemoteWindowVideoPreference(
   _target: RemoteWindowStreamTargetManifest,
 ): RemoteWindowVideoPreference {
-  return 'smooth';
+  return 'quality';
 }
 
 export function buildRemoteWindowVideoProfile(
@@ -373,7 +506,7 @@ export function buildRemoteWindowVideoProfile(
   options: {
     interactionActive?: boolean;
     cause?: RemoteWindowVideoPressureCause;
-    level?: 0 | 1 | 2;
+    level?: 0 | 1 | 2 | 3 | 4;
     target?: RemoteWindowStreamTargetManifest;
     qualityTier?: RemoteWindowVideoQualityTier;
     budgetMultiplier?: RemoteWindowVideoBudgetMultiplier;
@@ -421,10 +554,68 @@ export function buildRemoteWindowVideoProfile(
     return base;
   }
   if (cause === 'latency') {
+    if (level >= 4) {
+      return {
+        ...base,
+        maxBitrateBps: capBitrate(250_000),
+        maxFrameRateFps: 3,
+        maxCaptureWidth: Math.min(base.maxCaptureWidth, 360),
+        maxCaptureHeight: Math.min(base.maxCaptureHeight, 640),
+        maxFrameAgeMs: 250,
+        overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 80_000),
+        overviewMaxFrameRateFps: 1,
+      };
+    }
+    if (level === 3) {
+      return {
+        ...base,
+        maxBitrateBps: capBitrate(600_000),
+        maxFrameRateFps: 8,
+        maxCaptureWidth: Math.min(base.maxCaptureWidth, 540),
+        maxCaptureHeight: Math.min(base.maxCaptureHeight, 960),
+        maxFrameAgeMs: 200,
+        overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 100_000),
+        overviewMaxFrameRateFps: 1,
+      };
+    }
+    if (level === 2) {
+      return {
+        ...base,
+        maxBitrateBps: capBitrate(preference === 'smooth' ? 1_000_000 : 3_000_000),
+        maxFrameRateFps: 15,
+        maxFrameAgeMs: preference === 'smooth' ? 100 : 140,
+        overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 120_000),
+        overviewMaxFrameRateFps: 1,
+      };
+    }
     return {
       ...base,
       maxFrameAgeMs: preference === 'smooth' ? 80 : 120,
       overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 150_000),
+      overviewMaxFrameRateFps: 1,
+    };
+  }
+  if (level >= 4) {
+    return {
+      ...base,
+      maxBitrateBps: capBitrate(250_000),
+      maxFrameRateFps: 3,
+      maxCaptureWidth: Math.min(base.maxCaptureWidth, 360),
+      maxCaptureHeight: Math.min(base.maxCaptureHeight, 640),
+      maxFrameAgeMs: 250,
+      overviewMaxBitrateBps: 80_000,
+      overviewMaxFrameRateFps: 1,
+    };
+  }
+  if (level === 3) {
+    return {
+      ...base,
+      maxBitrateBps: capBitrate(600_000),
+      maxFrameRateFps: 8,
+      maxCaptureWidth: Math.min(base.maxCaptureWidth, 540),
+      maxCaptureHeight: Math.min(base.maxCaptureHeight, 960),
+      maxFrameAgeMs: 200,
+      overviewMaxBitrateBps: 100_000,
       overviewMaxFrameRateFps: 1,
     };
   }
@@ -503,13 +694,19 @@ function applyRemoteWindowVideoTotalCap(
   };
 }
 
-function classifyRemoteWindowVideoPressure(sample: RemoteWindowVideoStatsSample) {
+function classifyRemoteWindowVideoPressure(
+  sample: RemoteWindowVideoStatsSample,
+  baselineRttMs: number | null,
+) {
   // Pressure is diagnosed from gauges and interval deltas the receiver reports
-  // (receive-side packet loss, RTT, jitter, drop/freeze deltas). A low FPS is
-  // deliberately NOT a signal here: a static low cadence is neither
-  // independent pressure nor proof of health. Only an available finite loss
-  // ratio >= 5% counts as network pressure; a missing/non-finite loss interval
-  // is unknown and must not be read as 0% or healthy.
+  // (receive-side packet loss, RTT spike relative to link baseline, jitter,
+  // drop/freeze deltas). A low FPS is deliberately NOT a signal here: a static
+  // low cadence is neither independent pressure nor proof of health. Only an
+  // available finite loss ratio >= 5% counts as network pressure; a missing or
+  // non-finite loss interval is unknown and must not be read as 0% or healthy.
+  // RTT is evaluated relative to the link's observed baseline so healthy
+  // cross-ocean links (~280-350ms steady RTT, 0% loss) are not falsely
+  // throttled as congested.
   const rttMs = finiteNumber(sample.rttMs);
   const droppedDelta = finiteNumber(sample.framesDropped);
   const freezeDelta = finiteNumber(sample.freezeCount);
@@ -534,7 +731,8 @@ function classifyRemoteWindowVideoPressure(sample: RemoteWindowVideoStatsSample)
       severe: (droppedDelta !== null && droppedDelta >= 20) || (freezeDelta !== null && freezeDelta >= 2),
     };
   }
-  if ((rttMs !== null && rttMs >= 350) || (jitterDelayMs !== null && jitterDelayMs >= 250)) {
+  const rttSpike = isBaselineRelativeRttSpike(rttMs, baselineRttMs);
+  if (rttSpike || (jitterDelayMs !== null && jitterDelayMs >= 250)) {
     return { cause: 'latency' as const, severe: false };
   }
   return { cause: 'none' as const, severe: false };
@@ -548,6 +746,7 @@ export function createRemoteWindowVideoAdaptiveState(): RemoteWindowVideoAdaptiv
     stableSinceMs: null,
     lastAdjustmentAtMs: null,
     lastSample: null,
+    baselineRttMs: null,
   };
 }
 
@@ -565,6 +764,7 @@ export function clearRemoteWindowVideoObservationWindow(
     stableSinceMs: null,
     lastAdjustmentAtMs: previous.lastAdjustmentAtMs,
     lastSample: null,
+    baselineRttMs: previous.baselineRttMs ?? null,
   };
 }
 
@@ -588,7 +788,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
   const userMaxBitrateBps = finitePositiveNumber(options.userMaxBitrateBps);
   const lastAcknowledgedMaxBitrateBps = finitePositiveNumber(options.lastAcknowledgedMaxBitrateBps);
   const buildDecisionProfile = (
-    level: 0 | 1 | 2,
+    level: 0 | 1 | 2 | 3 | 4,
     cause: RemoteWindowVideoPressureCause,
     capBps: number | null,
   ) => {
@@ -629,7 +829,9 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       unknown: true,
     };
   }
-  const pressure = classifyRemoteWindowVideoPressure(sample);
+  const prevBaselineRttMs = finitePositiveNumber(previous.baselineRttMs);
+  const nextBaselineRttMs = updateBaselineRttMs(prevBaselineRttMs, sample.rttMs);
+  const pressure = classifyRemoteWindowVideoPressure(sample, prevBaselineRttMs);
   if (pressure.cause !== 'none') {
     const sameCause = pressure.cause === previous.pressureCause;
     const consecutivePressureSamples = sameCause ? previous.consecutivePressureSamples + 1 : 1;
@@ -638,7 +840,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
     const intervalReady = previous.lastAdjustmentAtMs === null
       || sample.sampledAtMs - previous.lastAdjustmentAtMs >= minimumAdjustmentIntervalMs;
     const shouldDowngrade = intervalReady && (pressure.severe || consecutivePressureSamples >= requiredSamples);
-    const level = shouldDowngrade ? Math.min(2, Math.max(1, previous.level + 1)) as 1 | 2 : previous.level;
+    const level = shouldDowngrade ? Math.min(4, Math.max(1, previous.level + 1)) as 1 | 2 | 3 | 4 : previous.level;
     const state: RemoteWindowVideoAdaptiveState = {
       pressureCause: pressure.cause,
       level,
@@ -646,6 +848,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       stableSinceMs: null,
       lastAdjustmentAtMs: shouldDowngrade ? sample.sampledAtMs : previous.lastAdjustmentAtMs,
       lastSample: sample,
+      baselineRttMs: nextBaselineRttMs,
     };
     return {
       state,
@@ -665,7 +868,10 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
     finiteNumber(sample.receivedBitrateBps) === null
     || finiteNumber(sample.receivedPacketLossRatio) === null
   ) {
-    const state = clearRemoteWindowVideoObservationWindow(previous);
+    const state = {
+      ...clearRemoteWindowVideoObservationWindow(previous),
+      baselineRttMs: nextBaselineRttMs,
+    };
     return {
       state,
       profile: currentProfile,
@@ -675,7 +881,11 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
     };
   }
   if (previous.level === 0) {
-    const state = { ...createRemoteWindowVideoAdaptiveState(), lastSample: sample };
+    const state = {
+      ...createRemoteWindowVideoAdaptiveState(),
+      lastSample: sample,
+      baselineRttMs: nextBaselineRttMs,
+    };
     return {
       state,
       profile: buildDecisionProfile(0, 'none', pressureCapBps),
@@ -695,6 +905,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       stableSinceMs: level === 0 ? null : sample.sampledAtMs,
       lastAdjustmentAtMs: sample.sampledAtMs,
       lastSample: sample,
+      baselineRttMs: nextBaselineRttMs,
     };
     return {
       state,
@@ -709,6 +920,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
     consecutivePressureSamples: 0,
     stableSinceMs,
     lastSample: sample,
+    baselineRttMs: nextBaselineRttMs,
   };
   return {
     state,

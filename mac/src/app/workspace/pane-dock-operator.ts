@@ -1,0 +1,200 @@
+import type { EditableHost, Host } from '@zterm/shared';
+import {
+  activateAppTab,
+  activateTab,
+  closeWorkspacePane,
+  createEmptyTab,
+  createRemoteStreamTab,
+  ensureAppTabs,
+  moveTabToPane,
+  resolveTabTarget,
+  splitPaneInDirection,
+  type MacPaneSplitDirection,
+  type MacWorkbenchState,
+  type MacWorkbenchTab,
+} from '../workbench';
+
+export type PaneDropZone = MacPaneSplitDirection | 'center';
+
+export const PANE_DOCK_CONFIG = {
+  edgeThreshold: 0.28,
+  previewBackground: 'rgba(59, 130, 246, 0.28)',
+  previewBorder: '2px solid #3b82f6',
+  previewTransition: 'all 140ms cubic-bezier(0.2, 0, 0, 1)',
+} as const;
+
+export function resolvePaneDropZone(
+  rect: { left: number; top: number; width: number; height: number },
+  clientX: number,
+  clientY: number,
+): PaneDropZone {
+  if (rect.width <= 0 || rect.height <= 0) return 'center';
+  const nx = (clientX - rect.left) / rect.width;
+  const ny = (clientY - rect.top) / rect.height;
+  const t = PANE_DOCK_CONFIG.edgeThreshold;
+  if (nx < t) return 'left';
+  if (nx > 1 - t) return 'right';
+  if (ny < t) return 'up';
+  if (ny > 1 - t) return 'down';
+  return 'center';
+}
+
+export function resolvePaneDropPreviewStyle(zone: PaneDropZone): {
+  left: string;
+  top: string;
+  width: string;
+  height: string;
+} {
+  switch (zone) {
+    case 'left':
+      return { left: '0%', top: '0%', width: '50%', height: '100%' };
+    case 'right':
+      return { left: '50%', top: '0%', width: '50%', height: '100%' };
+    case 'up':
+      return { left: '0%', top: '0%', width: '100%', height: '50%' };
+    case 'down':
+      return { left: '0%', top: '50%', width: '100%', height: '50%' };
+    case 'center':
+    default:
+      return { left: '0%', top: '0%', width: '100%', height: '100%' };
+  }
+}
+
+export function applyPaneDockDrop(
+  state: MacWorkbenchState,
+  sourcePaneId: string,
+  sourceTabId: string,
+  targetPaneId: string,
+  zone: PaneDropZone,
+): MacWorkbenchState {
+  const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
+  const tab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
+  if (!sourcePane || !tab || tab.kind === 'empty') return state;
+  if (sourcePaneId === targetPaneId && zone === 'center') return state;
+  if (sourcePaneId === targetPaneId && sourcePane.tabs.length <= 1) return state;
+
+  if (zone === 'center') {
+    const moved = moveTabToPane(state, sourcePaneId, sourceTabId, targetPaneId);
+    const updatedSource = moved.workspace.panes.find((p) => p.id === sourcePaneId);
+    if (updatedSource && updatedSource.tabs.length === 1 && updatedSource.tabs[0]?.kind === 'empty' && moved.workspace.panes.length > 1) {
+      return closeWorkspacePane(moved, sourcePaneId);
+    }
+    return moved;
+  }
+
+  let next = state;
+  const remaining = sourcePane.tabs.filter((t) => t.id !== sourceTabId);
+  if (remaining.length === 0 && sourcePaneId !== targetPaneId && next.workspace.panes.length > 1) {
+    next = closeWorkspacePane(next, sourcePaneId);
+  } else {
+    const fallbackTab = remaining[0] ?? createEmptyTab();
+    next = {
+      ...next,
+      workspace: {
+        ...next.workspace,
+        panes: next.workspace.panes.map((p) =>
+          p.id === sourcePaneId
+            ? { ...p, tabs: remaining.length > 0 ? remaining : [fallbackTab], activeTabId: remaining.length > 0 ? fallbackTab.id : fallbackTab.id }
+            : p,
+        ),
+      },
+    };
+  }
+  return splitPaneInDirection(next, targetPaneId, zone, tab);
+}
+
+export function promoteTabToAppTab(
+  state: MacWorkbenchState,
+  sourcePaneId: string,
+  sourceTabId: string,
+): MacWorkbenchState {
+  const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
+  const tab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
+  if (!sourcePane || !tab || tab.kind === 'empty') return state;
+
+  let cleaned = state;
+  const remaining = sourcePane.tabs.filter((t) => t.id !== sourceTabId);
+  if (remaining.length === 0 && cleaned.workspace.panes.length > 1) {
+    cleaned = closeWorkspacePane(cleaned, sourcePaneId);
+  } else {
+    const fallbackTab = remaining[0] ?? createEmptyTab();
+    cleaned = {
+      ...cleaned,
+      workspace: {
+        ...cleaned.workspace,
+        panes: cleaned.workspace.panes.map((p) =>
+          p.id === sourcePaneId
+            ? { ...p, tabs: remaining.length > 0 ? remaining : [fallbackTab], activeTabId: fallbackTab.id }
+            : p,
+        ),
+      },
+    };
+  }
+
+  const { appTabs } = ensureAppTabs(cleaned);
+  const newPaneId = `pane-promoted-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const newAppTabId = `app-tab-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const standaloneWorkspace = {
+    panes: [{ id: newPaneId, size: 1, tabs: [tab], activeTabId: tab.id }],
+    activePaneId: newPaneId,
+    activeTabId: tab.id,
+  };
+  const newAppTab = {
+    id: newAppTabId,
+    title: tab.title || 'Panel',
+    customTitle: true,
+    workspace: standaloneWorkspace,
+  };
+  return {
+    ...cleaned,
+    workspace: standaloneWorkspace,
+    paneTreeRoot: undefined,
+    appTabs: [...appTabs, newAppTab],
+    activeAppTabId: newAppTabId,
+  };
+}
+
+export function openRemoteStreamAsAppTab(
+  state: MacWorkbenchState,
+  target: EditableHost,
+  hosts: Host[],
+  persistedHostId?: string,
+): MacWorkbenchState {
+  const { appTabs } = ensureAppTabs(state);
+  const matchesTarget = (t: MacWorkbenchTab) => {
+    if (t.kind !== 'remote-stream') return false;
+    if (persistedHostId && t.persistedHostId === persistedHostId) return true;
+    const tt = resolveTabTarget(t, hosts);
+    return tt?.bridgeHost === target.bridgeHost && tt?.bridgePort === target.bridgePort;
+  };
+
+  for (const appTab of appTabs) {
+    const existing = appTab.workspace.panes.flatMap((p) => p.tabs).find(matchesTarget);
+    if (existing) {
+      const switched = activateAppTab(state, appTab.id);
+      return activateTab(switched, existing.id);
+    }
+  }
+
+  const streamTab = createRemoteStreamTab(target, persistedHostId);
+  const newPaneId = `pane-stream-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const newAppTabId = `app-tab-stream-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const streamWorkspace = {
+    panes: [{ id: newPaneId, size: 1, tabs: [streamTab], activeTabId: streamTab.id }],
+    activePaneId: newPaneId,
+    activeTabId: streamTab.id,
+  };
+  const newAppTab = {
+    id: newAppTabId,
+    title: `🖥 ${target.name || target.bridgeHost}`,
+    customTitle: true,
+    workspace: streamWorkspace,
+  };
+  return {
+    ...state,
+    workspace: streamWorkspace,
+    paneTreeRoot: undefined,
+    appTabs: [...appTabs, newAppTab],
+    activeAppTabId: newAppTabId,
+  };
+}

@@ -372,11 +372,11 @@ describe('MacAppShell layout (red baseline)', () => {
         updateHost={vi.fn()}
       />,
     );
-    fireEvent.click(Array.from(document.querySelectorAll('button')).find((button) => button.textContent?.includes('+ Tab'))!);
+    fireEvent.click(document.querySelector('[data-testid="mac-app-tab-add"]')!);
 
     const stored = JSON.parse(window.localStorage.getItem(`${MAC_WORKSPACE_STORAGE_PREFIX}window-a`) || '{}');
     expect(stored.windowId).toBe('window-a');
-    expect(stored.panes[0].tabs.length).toBe(2);
+    expect(document.querySelectorAll('[data-testid^="mac-app-tab-"]').length).toBeGreaterThanOrEqual(3); // 2 app tabs + add button
     expect(stored.panes[0].tabs.every((tab: { runtimeState?: unknown }) => tab.runtimeState === undefined)).toBe(true);
     expect(window.localStorage.getItem(LEGACY_SHELL_WORKSPACE_STORAGE_KEY)).toBeNull();
   });

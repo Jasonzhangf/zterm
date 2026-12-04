@@ -261,6 +261,9 @@ export function handleSocketServerMessageRuntime(options: {
     case 'remote-window-stream-ice-candidate':
     case 'remote-window-stream-status':
     case 'remote-window-stream-focus-result':
+    case 'remote-window-stream-quality-result':
+    case 'remote-window-browser-user-agent-result':
+    case 'remote-window-close-result':
     case 'remote-window-input-ack':
     case 'remote-window-error':
       if (options.remoteWindowMessageRuntime && isRemoteWindowControlMessage(msg)) {
@@ -274,9 +277,19 @@ export function handleSocketServerMessageRuntime(options: {
       if (
         msg.payload.code === 'paste_image_failed'
         || msg.payload.code === 'herdr_file_transfer_unsupported'
-        || msg.payload.code === 'session_not_ready'
-        || msg.payload.code === 'session_required'
         || msg.payload.code === 'paste_image_no_pending'
+      ) {
+        options.imagePasteWaiterRuntime?.reject(params.sessionId, msg.payload.message);
+        options.runtimeDebug(`session.ws.${params.debugScope}.image-paste-failed`, {
+          sessionId: params.sessionId,
+          code: msg.payload.code,
+          message: msg.payload.message,
+        });
+        break;
+      }
+      if (
+        msg.payload.code === 'session_not_ready'
+        || msg.payload.code === 'session_required'
       ) {
         if (options.imagePasteWaiterRuntime?.reject(params.sessionId, msg.payload.message)) {
           options.runtimeDebug(`session.ws.${params.debugScope}.image-paste-failed`, {
@@ -287,7 +300,11 @@ export function handleSocketServerMessageRuntime(options: {
           break;
         }
       }
-      if (msg.payload.code === 'attachment_read_failed') {
+      if (
+        msg.payload.code === 'attachment_read_failed'
+        || msg.payload.code === 'attach_file_failed'
+        || msg.payload.code === 'attach_file_size_mismatch'
+      ) {
         options.handleAttachmentError?.(msg.payload.message, msg.payload.code);
         options.runtimeDebug(`session.ws.${params.debugScope}.attachment-read-failed`, {
           sessionId: params.sessionId,

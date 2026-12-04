@@ -10,6 +10,7 @@ import {
   type TerminalMuxServerFrame,
   type TerminalTransportServerFrame,
   type TerminalTransportLane,
+  type TerminalVirtualMicCapabilities,
 } from '@zterm/shared/protocol';
 import type { BridgeServerMessage as ServerMessage } from '@zterm/shared/protocol';
 import type { SessionMirror } from './terminal-runtime-types';
@@ -58,11 +59,13 @@ export interface TerminalMuxChannelRuntimeDeps {
   bindResolvedSession?: (session: ResolvedTerminalSession) => void;
   attachTmux: (subscriber: TerminalTransportSubscriber, payload: TerminalAttachPayload) => Promise<void>;
   closeSession: (session: TerminalSession, reason: string, notifyClient?: boolean) => void;
+  onChannelClosed?: (connection: TerminalTransportConnection, subscriber: TerminalSession) => void;
   handleMessage: (
     connection: TerminalTransportConnection,
     raw: Buffer,
     isBinary?: boolean,
   ) => Promise<void>;
+  getVirtualMicCapabilities?: () => TerminalVirtualMicCapabilities;
 }
 
 export interface TerminalMuxChannelRuntime {
@@ -196,6 +199,7 @@ export function createTerminalMuxChannelRuntime(
           daemonHostId: deps.daemonHostId,
           capabilities: buildTerminalMuxCapabilities({
             reliableInput: { version: 1 },
+            ...(deps.getVirtualMicCapabilities ? { virtualMic: deps.getVirtualMicCapabilities() } : {}),
           }),
         }));
         return;
@@ -432,6 +436,7 @@ export function createTerminalMuxChannelRuntime(
         if (subscriber) {
           deps.releaseMuxChannelSubscriber(connection, envelope.channelId);
           deps.closeSession(subscriber, frame.payload.reason || 'client requested channel close', false);
+          deps.onChannelClosed?.(connection, subscriber);
         }
         return;
       }

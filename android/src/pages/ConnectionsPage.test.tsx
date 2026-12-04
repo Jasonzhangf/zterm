@@ -166,4 +166,92 @@ describe('ConnectionsPage server home', () => {
     fireEvent.click(screen.getByRole('button', { name: '设置和升级' }));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
+
+  it('sorts pinned and frequently used servers first and supports inline alias editing', () => {
+    window.localStorage.setItem('zterm:server-usage:v1', JSON.stringify({
+      'host-often': { count: 12, lastUsedAt: Date.now() },
+      'host-rare': { count: 1, lastUsedAt: Date.now() - 86_400_000 },
+    }));
+    render(
+      <ConnectionsPage
+        savedConnections={[
+          makeSavedHost({ id: 'host-rare', name: 'Rare Server', bridgeHost: '10.0.0.1' }),
+          makeSavedHost({ id: 'host-often', name: 'Often Server', bridgeHost: '10.0.0.2' }),
+          makeSavedHost({ id: 'host-pinned', name: 'Pinned Server', bridgeHost: '10.0.0.3', pinned: true }),
+        ]}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+
+    const openButtons = screen.getAllByTestId('saved-connection-open');
+    expect(openButtons[0]?.getAttribute('aria-label')).toContain('Pinned Server');
+    expect(openButtons[1]?.getAttribute('aria-label')).toContain('Often Server');
+    expect(openButtons[2]?.getAttribute('aria-label')).toContain('Rare Server');
+
+    fireEvent.click(screen.getAllByRole('button', { name: '设置 Pinned Server 别名' })[0]!);
+    const aliasInput = screen.getAllByLabelText('服务器别名')[0]!;
+    fireEvent.change(aliasInput, { target: { value: '主开发机' } });
+    fireEvent.click(screen.getAllByRole('button', { name: '确定' })[0]!);
+
+    expect(screen.getAllByText('主开发机').length).toBeGreaterThan(0);
+    expect(window.localStorage.getItem('zterm:server-aliases:v1')).toContain('主开发机');
+  });
+
+  it('splits TUI and Stream entry directions, marks connected machines as streamable, and connects directly to a selected stream target', async () => {
+    const target = {
+      streamTargetId: 'app-antigravity',
+      streamMode: 'interactive' as const,
+      inputRoute: 'os-event' as const,
+      focusPolicy: 'bring-to-focus' as const,
+      videoTarget: {
+        kind: 'app-window' as const,
+        windowId: 'w-1',
+        pid: 123,
+        appBundleId: 'com.google.antigravity',
+        title: 'Antigravity',
+        displayId: 'display-1',
+        windowBoundsTopLeftPx: { x: 0, y: 0, width: 1200, height: 900 },
+        displayBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+      },
+      inputTarget: { kind: 'app-window' as const, windowId: 'w-1', pid: 123 },
+      capture: {
+        source: 'ScreenCaptureKit' as const,
+        coordinateSpace: 'macos-top-left-px' as const,
+        scale: 2,
+        createdAt: '2026-11-29T00:00:00.000Z',
+      },
+    };
+    const onRequestStreamTargets = vi.fn(async () => ({ requestId: 'req-1', targets: [target] }));
+    const onConnectStreamTarget = vi.fn();
+
+    render(
+      <ConnectionsPage
+        savedConnections={[]}
+        activeSessions={[
+          {
+            id: 'session-mac',
+            title: 'Mac Studio',
+            connectionName: 'Mac Studio',
+            bridgeHost: '192.168.0.10',
+            bridgePort: 8765,
+            sessionName: 'main',
+            state: 'connected',
+          },
+        ]}
+        activeSessionId="session-mac"
+        onRequestStreamTargets={onRequestStreamTargets}
+        onConnectStreamTarget={onConnectStreamTarget}
+        onOpenSettings={vi.fn()}
+      />,
+    );
+
+    const streamQuickEntry = screen.getByTestId('active-session-stream-entry');
+    expect(streamQuickEntry.textContent).toBe('可串流');
+    fireEvent.click(streamQuickEntry);
+
+    const targetRow = await screen.findByTestId('stream-entry-target-row');
+    expect(targetRow.textContent).toContain('Antigravity');
+    fireEvent.click(targetRow);
+    expect(onConnectStreamTarget).toHaveBeenCalledWith('session-mac', target);
+  });
 });

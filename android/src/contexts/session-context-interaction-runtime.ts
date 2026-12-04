@@ -22,6 +22,7 @@ import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 import type { BridgeSettings } from '../lib/bridge-settings';
 import type { FileTransferMessageRuntime } from '../lib/file-transfer-message-runtime';
 import type {
+  AttachFileStartPayload,
   PasteImageStartPayload,
   RemoteScreenshotCapture,
   RemoteScreenshotRequestPayload,
@@ -167,12 +168,14 @@ export function createSessionInteractionRuntime(options: {
   const sendImagePaste = async (
     sessionId: string,
     file: File,
-    pasteOptions?: { pasteTarget?: PasteImageStartPayload['pasteTarget'] },
+    pasteOptions?: { pasteTarget?: PasteImageStartPayload['pasteTarget']; clipboardOnly?: boolean },
   ) => {
     return sendImagePasteRuntime({
       sessionId,
       file,
+      clipboardOnly: pasteOptions?.clipboardOnly,
       pasteTarget: pasteOptions?.pasteTarget,
+      sessions: options.refs.stateRef.current.sessions,
       imagePasteWaiterRuntime,
       imagePasteResultTimeoutMs: 30_000,
       ensureSessionReadyForPaste,
@@ -181,10 +184,16 @@ export function createSessionInteractionRuntime(options: {
     });
   };
 
-  const sendFileAttach = async (sessionId: string, file: File) => {
+  const sendFileAttach = async (
+    sessionId: string,
+    file: File,
+    attachOptions?: { pasteTarget?: AttachFileStartPayload['pasteTarget'] },
+  ) => {
     return sendFileAttachRuntime({
       sessionId,
       file,
+      sessions: options.refs.stateRef.current.sessions,
+      pasteTarget: attachOptions?.pasteTarget,
       ensureSessionReadyForPaste,
       sendSocketPayload: options.sendSocketPayload,
     });
@@ -221,7 +230,7 @@ export function createSessionInteractionRuntime(options: {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    startOptions: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose },
+    startOptions: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean },
   ) => {
     if (isDagpipeNativeCapable()) {
       const remoteWindowGate = await runDagpipePhase4RemoteWindow({
@@ -256,6 +265,7 @@ export function createSessionInteractionRuntime(options: {
     return requestRemoteWindowStreamStartRuntime({
       sessionId,
       streamId,
+      ...(startOptions.takeover ? { takeover: true } : {}),
       purpose: startOptions.purpose,
       target,
       videoProfile: startOptions.videoProfile,
@@ -348,6 +358,7 @@ export function createSessionInteractionRuntime(options: {
       sessions: options.refs.stateRef.current.sessions,
       daemonConnection,
       remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
+      remoteWindowReceiverRuntime: options.refs.remoteWindowReceiverRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
   };
@@ -362,6 +373,7 @@ export function createSessionInteractionRuntime(options: {
       sessions: options.refs.stateRef.current.sessions,
       daemonConnection,
       remoteWindowMessageRuntime: options.refs.remoteWindowMessageRuntimeRef.current,
+      remoteWindowReceiverRuntime: options.refs.remoteWindowReceiverRuntimeRef.current,
       sendSocketPayload: options.sendSocketPayload,
     });
   };

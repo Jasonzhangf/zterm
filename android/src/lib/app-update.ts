@@ -66,6 +66,7 @@ export interface AppUpdateInstallContext {
 export interface AppUpdatePreferences {
   manifestUrl: string;
   manifestSource?: AppUpdateManifestSource;
+  explicitlySelected?: boolean;
   autoCheckOnLaunch: boolean;
   skippedVersionCode?: number;
   ignoreUntilManualCheck: boolean;
@@ -183,6 +184,7 @@ export function normalizeAppUpdatePreferences(input: unknown): AppUpdatePreferen
   return {
     manifestUrl,
     manifestSource,
+    ...(manifestUrl && candidate.explicitlySelected === true ? { explicitlySelected: true } : {}),
     autoCheckOnLaunch: candidate.autoCheckOnLaunch !== false,
     skippedVersionCode: skippedVersionCode && skippedVersionCode > 0 ? skippedVersionCode : undefined,
     ignoreUntilManualCheck: candidate.ignoreUntilManualCheck === true,

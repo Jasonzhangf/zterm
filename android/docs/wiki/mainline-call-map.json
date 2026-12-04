@@ -4003,7 +4003,7 @@
         },
         {
           "id": "RemoteWindowStream",
-          "label": "src/server/remote-window-stream-daemon.ts#createRemoteWindowStreamDaemonRuntime"
+          "label": "src/server/rust-media-bridge.ts#createRemoteWindowStreamDaemonRuntime"
         },
         {
           "id": "RemoteWindowCatalog",
@@ -4011,35 +4011,35 @@
         },
         {
           "id": "RemoteWindowCanvasLayout",
-          "label": "src/server/remote-window-canvas-layout.ts#buildRemoteWindowCanvasLayoutV1"
+          "label": "src/server/rust-media-bridge.ts#buildRemoteWindowCanvasLayoutV1"
         },
         {
           "id": "RemoteWindowQuality",
-          "label": "src/server/remote-window-quality.ts#applyRemoteWindowStreamGroupQuality"
+          "label": "src/server/rust-media-bridge.ts#applyRemoteWindowStreamGroupQuality"
         },
         {
           "id": "RemoteWindowCapture",
-          "label": "src/server/remote-window-capture.ts#startScreenCaptureKitFrameSource"
+          "label": "src/server/rust-media-bridge.ts#startScreenCaptureKitFrameSource"
         },
         {
           "id": "RemoteWindowMedia",
-          "label": "src/server/remote-window-stream-daemon.ts#startStream"
+          "label": "src/server/rust-media-bridge.ts#startStream"
         },
         {
           "id": "RemoteWindowInput",
-          "label": "src/server/remote-window-input-policy.ts#validateRemoteWindowInputPayload + src/server/remote-window-input-helper.ts#buildRemoteWindowInputConfig + createDefaultRemoteWindowInputHelper"
+          "label": "src/server/rust-media-bridge.ts#validateRemoteWindowInputPayload + src/server/rust-media-bridge.ts#buildRemoteWindowInputConfig + createDefaultRemoteWindowInputHelper"
         },
         {
           "id": "RemoteWindowInputDelivery",
-          "label": "src/server/remote-window-input-helper.ts + src/server/remote-window-stream-daemon.ts#reliable dedupe/ACK and bounded continuous admission (binding pending)"
+          "label": "src/server/rust-media-bridge.ts + src/server/rust-media-bridge.ts#reliable dedupe/ACK and bounded continuous admission (binding pending)"
         },
         {
           "id": "RemoteWindowCaptureBackpressure",
-          "label": "src/server/remote-window-stream-daemon.ts + src/server/remote-window-capture.ts#per-lane bounded latest frame control (binding pending)"
+          "label": "src/server/rust-media-bridge.ts + src/server/rust-media-bridge.ts#per-lane bounded latest frame control (binding pending)"
         },
         {
           "id": "RemoteWindowCleanup",
-          "label": "src/server/remote-window-stream-daemon.ts#stopStream + src/server/remote-window-stream-session.ts#releaseRemoteWindowStreamSessionResources"
+          "label": "src/server/rust-media-bridge.ts#stopStream + src/server/rust-media-bridge.ts#releaseRemoteWindowStreamSessionResources"
         },
         {
           "id": "Http",

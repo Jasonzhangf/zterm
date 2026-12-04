@@ -1,7 +1,7 @@
 import type { BridgeSettings } from './bridge-settings';
 import type { TraversalTargetSource } from './traversal/types';
 import type { BridgeTarget } from './session-picker';
-import { createClientDaemonTraversalSocket } from './client-daemon-connection';
+import { createClientDaemonTraversalSocket, getSharedTmuxControlExecutor } from './client-daemon-connection';
 import { createSessionActivityNotifier } from './session-activity-notify';
 import type {
   SessionActivity,
@@ -376,6 +376,24 @@ function sendTmuxRequest(
   message: TerminalMuxTargetClientMessage,
   overrideUrl?: string,
 ) {
+  const sharedExecutor = !overrideUrl ? getSharedTmuxControlExecutor() : null;
+  if (sharedExecutor) {
+    return sharedExecutor(target, message).then((sharedResult) => {
+      if (sharedResult) {
+        return sharedResult.sessionNames;
+      }
+      return sendTmuxRequestViaPool(target, traversalSettings, message, overrideUrl);
+    });
+  }
+  return sendTmuxRequestViaPool(target, traversalSettings, message, overrideUrl);
+}
+
+function sendTmuxRequestViaPool(
+  target: BridgeTarget,
+  traversalSettings: TmuxSessionTraversalSettings,
+  message: TerminalMuxTargetClientMessage,
+  overrideUrl?: string,
+) {
   return new Promise<string[]>((resolve, reject) => {
     const entry = getTmuxControlTransportEntry(target, traversalSettings, overrideUrl);
     entry.queue.push({
@@ -390,6 +408,24 @@ function sendTmuxRequest(
 }
 
 function sendTmuxCatalogRequest(
+  target: BridgeTarget,
+  traversalSettings: TmuxSessionTraversalSettings,
+  message: TerminalMuxTargetClientMessage,
+  overrideUrl?: string,
+) {
+  const sharedExecutor = !overrideUrl ? getSharedTmuxControlExecutor() : null;
+  if (sharedExecutor) {
+    return sharedExecutor(target, message).then((sharedResult) => {
+      if (sharedResult) {
+        return sharedResult;
+      }
+      return sendTmuxCatalogRequestViaPool(target, traversalSettings, message, overrideUrl);
+    });
+  }
+  return sendTmuxCatalogRequestViaPool(target, traversalSettings, message, overrideUrl);
+}
+
+function sendTmuxCatalogRequestViaPool(
   target: BridgeTarget,
   traversalSettings: TmuxSessionTraversalSettings,
   message: TerminalMuxTargetClientMessage,

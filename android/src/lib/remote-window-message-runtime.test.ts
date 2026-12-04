@@ -577,7 +577,7 @@ describe('remote window message runtime', () => {
       sendSocketPayload: vi.fn(),
     });
 
-    expect(REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS).toBe(20_000);
+    expect(REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS).toBe(30_000);
     timeoutHandlers[0]?.();
     await expect(closeRequest).rejects.toThrow('Remote window close result timed out');
     expect(runtime.getPendingCount()).toBe(0);
@@ -1882,5 +1882,78 @@ describe('remote window input delivery outcomes', () => {
         execution: 'unconfirmed',
       }),
     ]);
+  });
+
+  it('rejects session-scoped in-flight RPCs on teardownTransport without affecting other sessions', async () => {
+    const sendSocketPayload = vi.fn();
+    const clearTimeoutFn = vi.fn();
+    const runtime = createRemoteWindowMessageRuntime({
+      now: () => 10_000,
+      setTimeoutFn: vi.fn(() => 42) as any,
+      clearTimeoutFn: clearTimeoutFn as any,
+    });
+    const shared = { ws: makeSocket(), sendSocketPayload };
+
+    const targetsS1 = runtime.requestTargets('session-1', { ...shared });
+    const startS1 = runtime.requestStreamStart('session-1', {
+      ...shared,
+      streamId: 'stream-1',
+      target: {
+        streamTargetId: 'target-1',
+        kind: 'window',
+        title: 'App',
+        ownerName: 'App',
+        bounds: { x: 0, y: 0, width: 800, height: 600 },
+        displayScale: 1,
+        capabilities: { resize: true, input: true, close: true },
+      } as any,
+      mediaPlan: { video: true, audio: false } as any,
+      mediaPlanVersion: 2,
+      videoProfile: 'balanced' as any,
+    });
+    const stopS1 = runtime.stopStream('session-1', { ...shared, streamId: 'stream-1' });
+    const closeS1 = runtime.requestStreamClose('session-1', {
+      ...shared,
+      streamId: 'stream-1',
+      targetId: 'target-1',
+    });
+    const qualityS1 = runtime.sendStreamQuality('session-1', {
+      ...shared,
+      payload: {
+        streamId: 'stream-1',
+        targetId: 'target-1',
+        streamGroupId: 'grp-1',
+        revision: 1,
+        videoProfile: 'balanced' as any,
+      } as any,
+    });
+    const uaS1 = runtime.sendBrowserUserAgent('session-1', {
+      ...shared,
+      target: { streamTargetId: 'target-1' } as any,
+      userAgent: 'mobile' as any,
+    });
+
+    let targetsS2Settled = false;
+    const targetsS2 = runtime.requestTargets('session-2', { ...shared }).then(
+      () => {
+        targetsS2Settled = true;
+      },
+      () => {
+        targetsS2Settled = true;
+      },
+    );
+
+    runtime.teardownTransport('session-1', 'ws disconnected');
+
+    await expect(targetsS1).rejects.toThrow('ws disconnected');
+    await expect(startS1).rejects.toThrow('ws disconnected');
+    await expect(stopS1).rejects.toThrow('ws disconnected');
+    await expect(closeS1).rejects.toThrow('ws disconnected');
+    await expect(qualityS1).rejects.toThrow('ws disconnected');
+    await expect(uaS1).rejects.toThrow('ws disconnected');
+    expect(clearTimeoutFn).toHaveBeenCalledTimes(6);
+    expect(targetsS2Settled).toBe(false);
+    runtime.teardownTransport('session-2', 'cleanup');
+    await targetsS2;
   });
 });

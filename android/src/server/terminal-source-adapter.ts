@@ -261,6 +261,7 @@ export interface TerminalIdentityRuntime {
 export interface TerminalSourceAdapter {
   kind?: TerminalSourceKind;
   listSessions: () => TerminalSourceSession[];
+  warmMetadata?: () => Promise<void>;
   createSession: (input?: { sessionName?: string; cwd?: string; command?: string[] }) => TerminalSourceSession;
   readSnapshot: (sessionName: string) => Promise<TerminalSourceMirrorSnapshot>;
   writeInput: (sessionName: string, input: Buffer | string) => void;

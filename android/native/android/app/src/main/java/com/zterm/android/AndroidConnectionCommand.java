@@ -53,8 +53,12 @@ public final class AndroidConnectionCommand {
     }
 
     public static AndroidConnectionCommand setRoutePolicy(AndroidConnectionServiceRoutePolicy policy) {
+        return setRoutePolicy(policy, null);
+    }
+
+    public static AndroidConnectionCommand setRoutePolicy(AndroidConnectionServiceRoutePolicy policy, String targetKey) {
         return new AndroidConnectionCommand(Type.SET_ROUTE_POLICY, policy, null, null,
-            null, null, null, null, null, null, null, null);
+            targetKey, null, null, null, null, null, null, null);
     }
 
     public static AndroidConnectionCommand bindTarget(AndroidConnectionServiceTarget target) {

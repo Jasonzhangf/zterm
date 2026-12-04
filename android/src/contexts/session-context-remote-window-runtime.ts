@@ -131,6 +131,11 @@ interface RemoteWindowReceiverRuntimeLike {
     sendAnswer?: (answer: RemoteWindowStreamAnswerV2Payload) => void | Promise<void>;
   }) => Promise<RemoteWindowReceiverStartResult>;
   stopStream: (streamId: string) => boolean;
+  sendStreamInput?: (
+    streamId: string,
+    envelope: unknown,
+    lane?: 'reliable' | 'continuous',
+  ) => boolean;
 }
 
 // Catalog transport readiness: the daemon may have already accepted the
@@ -276,26 +281,29 @@ export function resolveRemoteWindowStreamIceServers(options: {
       return options.session.resolvedPath;
     }
   })();
-  if (resolvedPath !== 'rtc-direct' && resolvedPath !== 'rtc-relay') {
-    return undefined;
-  }
   if (!options.bridgeSettings) {
     return undefined;
   }
-  const plan = buildTraversalPlan({
-    bridgeHost: options.session.bridgeHost || '',
-    bridgePort: options.session.bridgePort || 0,
-    authToken: options.session.authToken,
-    daemonHostId: options.session.daemonHostId,
-    transportMode: 'webrtc',
-  }, options.bridgeSettings);
-  const candidate = plan.candidates.find((item) => (
-    item.kind === 'rtc'
-    && item.path === resolvedPath
-  ));
-  return candidate && candidate.kind === 'rtc'
-    ? normalizeRemoteWindowIceServers(candidate.iceServers)
-    : undefined;
+  try {
+    const plan = buildTraversalPlan({
+      bridgeHost: options.session.bridgeHost || '',
+      bridgePort: options.session.bridgePort || 0,
+      authToken: options.session.authToken,
+      daemonHostId: options.session.daemonHostId,
+      relayHostId: options.session.daemonHostId,
+      transportMode: 'webrtc',
+    }, options.bridgeSettings);
+    const preferredPath = resolvedPath === 'rtc-relay' ? 'rtc-relay' : 'rtc-direct';
+    const candidate = plan.candidates.find((item) => (
+      item.kind === 'rtc'
+      && item.path === preferredPath
+    )) ?? plan.candidates.find((item) => item.kind === 'rtc');
+    return candidate && candidate.kind === 'rtc'
+      ? normalizeRemoteWindowIceServers(candidate.iceServers)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function resolveRemoteWindowCatalogTransport(options: {
@@ -361,6 +369,7 @@ export async function requestRemoteWindowTargetsRuntime(options: {
 export async function requestRemoteWindowStreamStartRuntime(options: {
   sessionId: string;
   streamId: string;
+  takeover?: boolean;
   purpose?: RemoteWindowStreamPurpose;
   target: RemoteWindowStreamTargetManifest;
   videoProfile: RemoteWindowVideoProfile;
@@ -393,6 +402,13 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   const mediaPlan = (options.target.compositeWindows ?? []).length > 0
     ? 'overview-plus-focus' as const
     : 'single-focus' as const;
+  const readLiveWs = () => {
+    try {
+      return options.daemonConnection.readOpenSessionSocket?.(targetSessionId, 'remote-window-stream') ?? ws;
+    } catch {
+      return ws;
+    }
+  };
   return options.remoteWindowReceiverRuntime.startStream({
     streamId,
     purpose: options.purpose,
@@ -401,7 +417,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
     protocolVersion: 2,
     sendIceCandidate: (candidate, requestId) => {
       options.remoteWindowMessageRuntime.sendStreamIceCandidate(targetSessionId, {
-        ws,
+        ws: readLiveWs(),
         streamId,
         purpose: options.purpose,
         requestId,
@@ -410,8 +426,10 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       });
     },
     startRemote: () => options.remoteWindowMessageRuntime.requestStreamStart(targetSessionId, {
-      ws,
+      ws: readLiveWs(),
       streamId,
+      clientInstanceId: `android-${targetSessionId}-${options.purpose}`,
+      ...(options.takeover ? { takeover: true } : {}),
       purpose: options.purpose,
       mediaPlan,
       mediaPlanVersion: 2,
@@ -425,7 +443,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
         throw new Error('Remote window v2 answer sender is unavailable');
       }
       options.remoteWindowMessageRuntime.sendStreamAnswerV2(targetSessionId, {
-        ws,
+        ws: readLiveWs(),
         payload: answer,
         sendSocketPayload: options.sendSocketPayload,
       });
@@ -547,17 +565,39 @@ export function closeRemoteWindowStreamRuntime(options: {
   });
 }
 
+function classifyRemoteWindowInputLane(
+  payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
+): 'reliable' | 'continuous' {
+  const { event, deliveryKind } = payload;
+  if (event.kind === 'pointer' && event.phase === 'move') {
+    return 'continuous';
+  }
+  if (event.kind === 'scroll' && deliveryKind !== 'action') {
+    return 'continuous';
+  }
+  return 'reliable';
+}
+
 export function sendRemoteWindowInputRuntime(options: {
   sessionId: string;
   payload: Omit<RemoteWindowInputEventPayload, 'requestId'>;
   sessions: Session[];
   daemonConnection: ClientDaemonConnection;
   remoteWindowMessageRuntime: RemoteWindowStreamMessageRuntimeLike;
+  remoteWindowReceiverRuntime?: RemoteWindowReceiverRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }): string {
   const targetSessionId = options.sessionId.trim();
   if (!targetSessionId) {
     throw new Error('Remote window input requires sessionId');
+  }
+  const lane = classifyRemoteWindowInputLane(options.payload);
+  const streamId = options.payload.streamId?.trim();
+  if (
+    streamId
+    && options.remoteWindowReceiverRuntime?.sendStreamInput?.(streamId, options.payload, lane)
+  ) {
+    return `dc-${streamId}-${Date.now()}`;
   }
   const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
@@ -604,11 +644,19 @@ export function resizeRemoteWindowTargetRuntime(options: {
   sessions: Session[];
   daemonConnection: ClientDaemonConnection;
   remoteWindowMessageRuntime: RemoteWindowStreamMessageRuntimeLike;
+  remoteWindowReceiverRuntime?: RemoteWindowReceiverRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
 }): string {
   const targetSessionId = options.sessionId.trim();
   if (!targetSessionId || options.payload.event.kind !== 'window-resize') {
     throw new Error('Remote window target resize requires sessionId and window-resize event');
+  }
+  const streamId = options.payload.streamId?.trim();
+  if (
+    streamId
+    && options.remoteWindowReceiverRuntime?.sendStreamInput?.(streamId, options.payload, 'reliable')
+  ) {
+    return `dc-resize-${streamId}-${Date.now()}`;
   }
   const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,

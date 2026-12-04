@@ -56,6 +56,50 @@ describe('open-tab restore truth', () => {
     expect(fetchTmuxSessionsMock).toHaveBeenCalledTimes(1);
   });
 
+  it('preserves a persisted Rex target and identity instead of inheriting a same-name tmux host', async () => {
+    const { resolveHostForPersistedOpenTab } = await import('./open-tab-persistence');
+
+    const host = resolveHostForPersistedOpenTab({
+      tab: {
+        sessionId: 'rex-tab',
+        hostId: 'host-missing',
+        connectionName: 'Rex',
+        bridgeHost: '100.127.23.27',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-a',
+        sessionName: 'shared',
+        terminalBackend: 'rex',
+        expectedSessionIdentity: 'rex:pane/a+b 雪',
+        createdAt: 1,
+      },
+      hosts: [{
+        id: 'host-tmux',
+        createdAt: 1,
+        name: 'Same-name tmux',
+        bridgeHost: '100.127.23.27',
+        bridgePort: 3333,
+        daemonHostId: 'daemon-a',
+        relayHostId: 'daemon-a',
+        sessionName: 'shared',
+        terminalBackend: 'tmux',
+        authType: 'password',
+        tags: [],
+        pinned: true,
+        lastConnected: 99,
+      }],
+      fallbackIdPrefix: 'rex',
+    });
+
+    expect(host).toEqual(expect.objectContaining({
+      bridgeHost: '100.127.23.27',
+      bridgePort: 3333,
+      daemonHostId: 'daemon-a',
+      sessionName: 'shared',
+      terminalBackend: 'rex',
+      expectedSessionIdentity: 'rex:pane/a+b 雪',
+    }));
+  });
+
   it('preserves Herdr backend identity during persisted-tab restore discovery', async () => {
     fetchTmuxSessionsMock.mockResolvedValueOnce(['herdr-tab']);
 

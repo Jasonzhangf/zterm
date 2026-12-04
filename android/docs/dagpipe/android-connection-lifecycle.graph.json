@@ -30,7 +30,7 @@
         "predicate": null
       },
       "iterator": "Whole",
-      "notes": "Exact identity admission and terminal readiness are separate channel facts. Before channel reuse, registration, replacement, or wire send, a Rex demand must carry a nonblank expectedSessionIdentity and literal existingOnly=true. A violation ends at the existing typed command-rejected result with no desired channel or wire side effect; no fallback to a name-based Rex open exists. A matching mux-channel-opened commits the exact stableId and may publish the opened projection, but only a later connected message on that same current opened channel marks Rex input ready. Pre-admission connected is not retained. Body subscription and other existing attach control remain independent from input readiness."
+      "notes": "The Android session-open owner receives a backend-qualified catalog selection without changing its daemon physical-target identity. For Rex, the selected opaque stableId is carried unchanged by history, drawer target, draft, runtime Host, and restore into this demand. Exact identity admission and terminal readiness are separate channel facts. Before channel reuse, registration, replacement, or wire send, a Rex demand must carry a nonblank expectedSessionIdentity and literal existingOnly=true. A violation ends at the existing typed command-rejected result with no desired channel or wire side effect; no fallback to a name-based Rex open exists. A matching mux-channel-opened commits the exact stableId and may publish the opened projection, but only a later connected message on that same current opened channel marks Rex input ready. Pre-admission connected is not retained. Body subscription and other existing attach control remain independent from input readiness."
     },
     {
       "id": "dagpipe.extract.arc.connection_policy",
@@ -156,7 +156,7 @@
       "id": "subscribe_session_bodies",
       "operator": "client.session_channel.subscribe_bodies",
       "operator_version": "0.1",
-      "notes": "Consume only channels admitted by open_session_channels. A matching exact-channel allocation may send the existing body subscription and control before terminal connected. For the JS owner-local terminal-connected input policy, only that current admitted channel's connected enables input; buffer-head, buffer-sync, UI state and mux-ready do not. New attempts, retirement and physical replacement clear readiness. A rejected, cancelled, retired, or late reply path must not subscribe or dispatch body traffic. Default exact tmux/Herdr input behavior remains unchanged; typed Rex Host wiring belongs to combination.",
+      "notes": "Consume only channels admitted by open_session_channels. A matching exact-channel allocation may send the existing body subscription and control before terminal connected. For the JS owner-local terminal-connected input policy, only that current admitted channel's connected enables input; buffer-head, buffer-sync, UI state and mux-ready do not. New attempts, retirement and physical replacement clear readiness. A rejected, cancelled, retired, or late reply path must not subscribe or dispatch body traffic. Default exact tmux/Herdr input behavior remains unchanged. Rex remote create, rename, and kill stay unsupported; closing a local tab releases only its client channel/subscription.",
       "inputs": [
         "arc.session_channels",
         "arc.session_demand_set"
