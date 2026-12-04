@@ -1040,6 +1040,16 @@ export function MacAppShell(props: MacAppShellProps) {
           </button>
         </div>
         <button
+          className={relayAccount ? 'mac-secondary-button' : 'mac-primary-button'}
+          type="button"
+          data-testid="mac-account-button"
+          title={relayAccount ? `已登录 ZTerm 账号：${relayAccount.username}（点击管理或同步设备）` : '登录 ZTerm 账号同步全部设备'}
+          onClick={() => setRelayLoginOpen(true)}
+          style={{ whiteSpace: 'nowrap' }}
+        >
+          {relayAccount ? `👤 ${relayAccount.username}` : '👤 登录账号'}
+        </button>
+        <button
           className="mac-secondary-button"
           type="button"
           data-testid="mac-save-layout-button"

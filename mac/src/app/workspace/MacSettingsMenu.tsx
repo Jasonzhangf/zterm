@@ -121,6 +121,25 @@ export function MacSettingsMenu({
           </button>
         </div>
 
+        {/* Section 0: ZTerm Relay Account */}
+        <section style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <span style={{ fontWeight: 600, color: '#93c5fd' }}>ZTerm 账号同步</span>
+            <span style={{ fontSize: 11, color: '#94a3b8' }}>
+              {relayUsername ? `已登录：${relayUsername}` : '未登录，登录后自动同步全部设备'}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={relayUsername ? 'mac-secondary-button' : 'mac-primary-button'}
+            data-testid="mac-settings-relay-account-btn"
+            onClick={() => { onClose(); onOpenRelayLogin(); }}
+            style={{ minHeight: 28, padding: '0 10px', fontSize: 12, whiteSpace: 'nowrap' }}
+          >
+            {relayUsername ? '管理账号' : '登录账号'}
+          </button>
+        </section>
+
         {/* Section 1: Layout Profiles */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
           <span style={{ fontWeight: 600, color: '#93c5fd' }}>布局 Profile（多版本保存与恢复）</span>
@@ -350,14 +369,6 @@ export function MacSettingsMenu({
             style={{ minHeight: 28, fontSize: 11 }}
           >
             新建窗口
-          </button>
-          <button
-            type="button"
-            className="mac-secondary-button"
-            onClick={() => { onClose(); onOpenRelayLogin(); }}
-            style={{ minHeight: 28, fontSize: 11 }}
-          >
-            {relayUsername ? `账号: ${relayUsername}` : '登录账号'}
           </button>
         </section>
       </div>
