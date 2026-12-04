@@ -56,6 +56,13 @@ fn is_ws_authorized(headers: &HeaderMap, query_token: Option<&str>, expected_tok
     false
 }
 
+#[derive(Clone)]
+enum MediaReplyLane {
+    Raw,
+    Target,
+    Channel(String),
+}
+
 async fn handle_ws_socket(
     socket: WebSocket,
     daemon_host_id: String,
@@ -67,7 +74,7 @@ async fn handle_ws_socket(
     let mut mux = MuxConnectionState::new(daemon_host_id, Arc::clone(&pty));
     let mut pty_rx = pty.subscribe();
     let (media_tx, mut media_rx) = tokio::sync::mpsc::channel::<serde_json::Value>(128);
-    let mut media_channel_id: Option<String> = None;
+    let mut media_lane = MediaReplyLane::Target;
 
     loop {
         tokio::select! {
@@ -76,49 +83,60 @@ async fn handle_ws_socket(
                     Some(Ok(AxumWsMessage::Text(text))) => {
                         if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&text) {
                             let outer_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                            if outer_type == "mux-channel-message" || outer_type == "mux-target-message" {
-                                let ch_id = parsed
+                            let (lane, inner_opt) = if outer_type == "mux-channel-message" {
+                                let cid = parsed
                                     .get("payload")
                                     .and_then(|p| p.get("channelId"))
                                     .and_then(|v| v.as_str())
-                                    .map(|s| s.to_string());
-                                if let Some(inner) = parsed.get("payload").and_then(|p| p.get("message")) {
-                                    let inner_type = inner.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                                    if inner_type == "remote-window-targets-request" {
-                                        let req_id = inner
-                                            .get("payload")
-                                            .and_then(|p| p.get("requestId"))
-                                            .and_then(|v| v.as_str())
-                                            .unwrap_or("");
-                                        let resp_payload = catalog.list_targets(req_id).await;
-                                        let resp_msg = json!({
-                                            "type": "remote-window-targets-response",
-                                            "payload": resp_payload,
-                                        });
-                                        let wrapped = if let Some(ref cid) = ch_id {
-                                            json!({
-                                                "type": "mux-channel-message",
-                                                "payload": { "channelId": cid, "message": resp_msg }
-                                            })
-                                        } else {
-                                            json!({
-                                                "type": "mux-target-message",
-                                                "payload": { "message": resp_msg }
-                                            })
-                                        };
-                                        if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
-                                            media.close_transport(&mux.transport_id);
-                                            return;
-                                        }
-                                        continue;
+                                    .unwrap_or("")
+                                    .to_string();
+                                (
+                                    MediaReplyLane::Channel(cid),
+                                    parsed.get("payload").and_then(|p| p.get("message")),
+                                )
+                            } else if outer_type == "mux-target-message" {
+                                (
+                                    MediaReplyLane::Target,
+                                    parsed.get("payload").and_then(|p| p.get("message")),
+                                )
+                            } else {
+                                (MediaReplyLane::Raw, Some(&parsed))
+                            };
+
+                            if let Some(inner) = inner_opt {
+                                let inner_type = inner.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                                if inner_type == "remote-window-targets-request" {
+                                    let req_id = inner
+                                        .get("payload")
+                                        .and_then(|p| p.get("requestId"))
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("");
+                                    let resp_payload = catalog.list_targets(req_id).await;
+                                    let resp_msg = json!({
+                                        "type": "remote-window-targets-response",
+                                        "payload": resp_payload,
+                                    });
+                                    let wrapped = match &lane {
+                                        MediaReplyLane::Raw => resp_msg,
+                                        MediaReplyLane::Target => json!({
+                                            "type": "mux-target-message",
+                                            "payload": { "message": resp_msg }
+                                        }),
+                                        MediaReplyLane::Channel(cid) => json!({
+                                            "type": "mux-channel-message",
+                                            "payload": { "channelId": cid, "message": resp_msg }
+                                        }),
+                                    };
+                                    if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
+                                        media.close_transport(&mux.transport_id);
+                                        return;
                                     }
-                                    if is_media_message(inner_type) {
-                                        if ch_id.is_some() {
-                                            media_channel_id = ch_id.clone();
-                                        }
-                                        if media.forward(&mux.transport_id, inner, media_tx.clone()) {
-                                            continue;
-                                        }
+                                    continue;
+                                }
+                                if is_media_message(inner_type) {
+                                    media_lane = lane;
+                                    if media.forward(&mux.transport_id, inner, media_tx.clone()) {
+                                        continue;
                                     }
                                 }
                             }
@@ -146,23 +164,25 @@ async fn handle_ws_socket(
             }
             Some(media_reply) = media_rx.recv() => {
                 let reply_type = media_reply.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                let wrapped = if !is_target_lane_media_reply(reply_type) {
-                    if let Some(ref cid) = media_channel_id {
-                        json!({
-                            "type": "mux-channel-message",
-                            "payload": { "channelId": cid, "message": media_reply }
-                        })
-                    } else {
-                        json!({
-                            "type": "mux-target-message",
-                            "payload": { "message": media_reply }
-                        })
-                    }
-                } else {
-                    json!({
+                let wrapped = match &media_lane {
+                    MediaReplyLane::Raw => media_reply,
+                    MediaReplyLane::Target => json!({
                         "type": "mux-target-message",
                         "payload": { "message": media_reply }
-                    })
+                    }),
+                    MediaReplyLane::Channel(cid) => {
+                        if is_target_lane_media_reply(reply_type) {
+                            json!({
+                                "type": "mux-target-message",
+                                "payload": { "message": media_reply }
+                            })
+                        } else {
+                            json!({
+                                "type": "mux-channel-message",
+                                "payload": { "channelId": cid, "message": media_reply }
+                            })
+                        }
+                    }
                 };
                 if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
                     media.close_transport(&mux.transport_id);
@@ -174,7 +194,15 @@ async fn handle_ws_socket(
                     if !mux.channels.is_empty() {
                         let frames = mux.build_updates_for_session(&update.session_name);
                         for frame in frames {
-                            if write.send(AxumWsMessage::Text(frame.text)).await.is_err() {
+                            let text_to_send = if mux.legacy_direct {
+                                serde_json::from_str::<serde_json::Value>(&frame.text)
+                                    .ok()
+                                    .and_then(|v| v.get("payload").and_then(|p| p.get("message")).map(|m| m.to_string()))
+                                    .unwrap_or(frame.text)
+                            } else {
+                                frame.text
+                            };
+                            if write.send(AxumWsMessage::Text(text_to_send)).await.is_err() {
                                 media.close_transport(&mux.transport_id);
                                 return;
                             }
