@@ -72,7 +72,7 @@ impl MediaBridge {
         let port = std::env::var("ZTERM_MEDIA_RS_PORT")
             .ok()
             .and_then(|s| s.parse::<u16>().ok())
-            .unwrap_or(3334);
+            .unwrap_or(crate::config::DEFAULT_MEDIA_RS_PORT);
 
         let ipc_token = std::env::var("ZTERM_MEDIA_IPC_TOKEN")
             .ok()
@@ -97,6 +97,10 @@ impl MediaBridge {
             bridge.ensure_running();
         }
         bridge
+    }
+
+    pub fn port(&self) -> u16 {
+        self.port
     }
 
     pub fn is_available(&self) -> bool {

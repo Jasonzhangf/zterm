@@ -1,5 +1,6 @@
 use crate::config::DaemonConfig;
 use crate::media_bridge::MediaBridge;
+use crate::net_probe::{detect_lan_ip, detect_tailscale_ip};
 use crate::pty::PtyManager;
 use crate::public_v1::PublicV1Runtime;
 use crate::remote_window_catalog::RemoteWindowCatalog;
@@ -29,20 +30,6 @@ fn to_ws_url(base: &str, path: &str) -> Result<String> {
         _ => {}
     }
     Ok(parsed.to_string())
-}
-
-fn detect_tailscale_ip() -> Option<String> {
-    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
-        if sock.connect("100.100.100.100:80").is_ok() {
-            if let Ok(local) = sock.local_addr() {
-                let ip = local.ip().to_string();
-                if ip.starts_with("100.") {
-                    return Some(ip);
-                }
-            }
-        }
-    }
-    None
 }
 
 struct RelayLoginTokens {
@@ -92,21 +79,6 @@ async fn login_relay(base: &str, username: &str, password: &str) -> Result<Relay
         expires_at,
         user,
     })
-}
-
-fn detect_lan_ip() -> Option<String> {
-    if let Ok(sock) = std::net::UdpSocket::bind("0.0.0.0:0") {
-        if sock.connect("1.1.1.1:80").is_ok() {
-            if let Ok(local) = sock.local_addr() {
-                if let std::net::IpAddr::V4(v4) = local.ip() {
-                    if v4.is_private() {
-                        return Some(v4.to_string());
-                    }
-                }
-            }
-        }
-    }
-    None
 }
 
 async fn build_directory_update(

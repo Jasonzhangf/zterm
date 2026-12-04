@@ -3,19 +3,19 @@
 
 import sys, struct, zipfile, os, shutil, subprocess, re
 
-ANDROID_HOME = os.environ.get("ANDROID_HOME", "/Users/fanzhang/Library/Android/sdk")
+ANDROID_HOME = os.environ.get("ANDROID_HOME", os.path.join(os.path.expanduser("~"), "Library/Android/sdk"))
 BUILD_TOOLS = os.path.join(ANDROID_HOME, "build-tools/36.0.0")
 AAPT2 = os.path.join(BUILD_TOOLS, "aapt2")
 APKSIGNER = os.path.join(BUILD_TOOLS, "apksigner")
 ZIPALIGN = os.path.join(BUILD_TOOLS, "zipalign")
-JAVA_HOME = "/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+JAVA_HOME = os.environ.get("JAVA_HOME", "/Applications/Android Studio.app/Contents/jbr/Contents/Home")
 DEBUG_KEYSTORE = os.path.join(os.path.expanduser("~"), ".android/debug.keystore")
 KEYSTORE_PASS = "android"
 KEY_ALIAS = "androiddebugkey"
 
 
 def find_keystore():
-    candidates = [DEBUG_KEYSTORE, "/Users/fanzhang/.android/debug.keystore"]
+    candidates = [p for p in [os.environ.get("ANDROID_DEBUG_KEYSTORE"), DEBUG_KEYSTORE] if p]
     for p in candidates:
         if os.path.exists(p):
             return p

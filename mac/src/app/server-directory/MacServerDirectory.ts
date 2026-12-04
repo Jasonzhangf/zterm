@@ -9,6 +9,7 @@ import {
   type BridgeTarget,
   type BridgeSettings,
   type Host,
+  DEFAULT_BRIDGE_PORT,
 } from '@zterm/shared';
 
 export type MacServerDirectorySessionSource = 'saved-host' | 'live';
@@ -351,7 +352,7 @@ export async function fetchMacHostHealthMediaLoad(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(`http://${trimmedHost}:${port || 3333}/health`, {
+    const res = await fetch(`http://${trimmedHost}:${port || DEFAULT_BRIDGE_PORT}/health`, {
       signal: controller.signal,
     });
     if (!res.ok) return null;

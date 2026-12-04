@@ -70,6 +70,7 @@ async fn main() -> anyhow::Result<()> {
     let app = Router::new()
         .route("/api/health", get(health))
         .route("/api/status", get(status))
+        .route("/api/targets", get(targets))
         .route("/ws", get(ws_handler))
         .route("/", get(ws_handler))
         .with_state(state);
@@ -87,6 +88,14 @@ async fn health() -> impl IntoResponse {
         "engine": "rust-vt",
         "version": env!("CARGO_PKG_VERSION"),
     }))
+}
+
+async fn targets() -> impl IntoResponse {
+    let raw = tokio::task::spawn_blocking(zterm_capture_vt::list_window_targets_json)
+        .await
+        .unwrap_or_else(|_| r#"{"windows":[]}"#.to_string());
+    let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({ "windows": [] }));
+    Json(parsed)
 }
 
 #[cfg(target_os = "macos")]

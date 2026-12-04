@@ -29,7 +29,6 @@ pub struct MuxConnectionState {
     pub daemon_host_id: String,
     pub transport_id: String,
     pub hello_seen: bool,
-    pub legacy_direct: bool,
     pub channels: HashMap<String, ChannelAttachment>,
     pub pty: Arc<PtyManager>,
 }
@@ -40,38 +39,9 @@ impl MuxConnectionState {
             daemon_host_id,
             transport_id: uuid::Uuid::new_v4().to_string(),
             hello_seen: false,
-            legacy_direct: false,
             channels: HashMap::new(),
             pty,
         }
-    }
-
-    fn unwrap_mux_frames(frames: Vec<OutboundFrame>) -> Vec<OutboundFrame> {
-        let mut out = Vec::new();
-        for frame in frames {
-            if let Ok(parsed) = serde_json::from_str::<Value>(&frame.text) {
-                let t = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
-                if t == "mux-channel-message" || t == "mux-target-message" {
-                    if let Some(inner) = parsed.get("payload").and_then(|p| p.get("message")) {
-                        out.push(OutboundFrame {
-                            bulk: frame.bulk,
-                            text: inner.to_string(),
-                        });
-                    }
-                } else if t == "mux-channel-closed" {
-                    let reason = parsed
-                        .get("payload")
-                        .and_then(|p| p.get("reason"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("channel closed");
-                    out.push(OutboundFrame {
-                        bulk: false,
-                        text: json!({ "type": "error", "payload": { "message": reason } }).to_string(),
-                    });
-                }
-            }
-        }
-        out
     }
 
     pub fn handle_text(&mut self, raw: &str) -> Vec<OutboundFrame> {
@@ -127,39 +97,6 @@ impl MuxConnectionState {
                     }
                 }
                 vec![]
-            }
-            // Non-mux direct JSON protocol (used by Mac Electron ZTerm.app)
-            "ping" if !self.hello_seen => {
-                self.legacy_direct = true;
-                let sent_at = payload.get("sentAt").and_then(|v| v.as_u64()).unwrap_or(0);
-                vec![OutboundFrame {
-                    bulk: false,
-                    text: json!({
-                        "type": "pong",
-                        "payload": { "sentAt": sent_at, "receivedAt": now_ms() }
-                    })
-                    .to_string(),
-                }]
-            }
-            "session-open" | "attach" if !self.hello_seen => {
-                self.legacy_direct = true;
-                let mut open_payload = payload.clone();
-                if let Some(obj) = open_payload.as_object_mut() {
-                    obj.insert("channelId".to_string(), json!("legacy-direct"));
-                } else {
-                    open_payload = json!({ "channelId": "legacy-direct" });
-                }
-                Self::unwrap_mux_frames(self.handle_channel_open(&open_payload))
-            }
-            "list-sessions" | "tmux-create-session" | "tmux-rename-session" | "tmux-kill-session" | "terminal-snapshot-request" if !self.hello_seen => {
-                self.legacy_direct = true;
-                let target_payload = json!({ "message": parsed });
-                Self::unwrap_mux_frames(self.handle_target_message(&target_payload))
-            }
-            "input" | "resize" | "buffer-request" | "buffer-tail-request" | "buffer-subscription" if !self.hello_seen => {
-                self.legacy_direct = true;
-                let ch_payload = json!({ "channelId": "legacy-direct", "message": parsed });
-                Self::unwrap_mux_frames(self.handle_channel_message(&ch_payload))
             }
             _ => vec![],
         }

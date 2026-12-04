@@ -24,7 +24,7 @@ import {
   type WorkspaceState,
   type WorkspaceTab,
 } from '@zterm/shared';
-import { MAX_WORKSPACE_PANES } from '@zterm/shared';
+import { DEFAULT_BRIDGE_PORT, MAX_WORKSPACE_PANES } from '@zterm/shared';
 import type { EditableHost, Host } from '@zterm/shared';
 import { selectWorkspaceFocus } from '@zterm/shared/workspace/workspace-focus';
 import {
@@ -222,7 +222,7 @@ function buildConnectionTitle(target: EditableHost) {
 
 function buildConnectionRuntimeKey(target: EditableHost, persistedHostId?: string): MacRuntimeKey {
   const serverId = persistedHostId?.trim()
-    || `${target.bridgeHost.trim()}:${Math.max(1, Math.floor(target.bridgePort || 3333))}`;
+    || `${target.bridgeHost.trim()}:${Math.max(1, Math.floor(target.bridgePort || DEFAULT_BRIDGE_PORT))}`;
   const sessionName = target.sessionName.trim();
   return buildRemoteMacRuntimeKey(serverId, sessionName);
 }
@@ -934,7 +934,7 @@ export function cloneWorkbenchState(state: MacWorkbenchState): MacWorkbenchState
 }
 
 function endpointServerId(target: EditableHost) {
-  return `${target.bridgeHost.trim()}:${Math.max(1, Math.floor(target.bridgePort || 3333))}`;
+  return `${target.bridgeHost.trim()}:${Math.max(1, Math.floor(target.bridgePort || DEFAULT_BRIDGE_PORT))}`;
 }
 
 function tabRecordToWorkbenchTab(tab: MacTabRecord, hosts: Host[]): MacWorkbenchTab {

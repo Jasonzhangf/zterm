@@ -58,7 +58,6 @@ fn is_ws_authorized(headers: &HeaderMap, query_token: Option<&str>, expected_tok
 
 #[derive(Clone)]
 enum MediaReplyLane {
-    Raw,
     Target,
     Channel(String),
 }
@@ -100,7 +99,7 @@ async fn handle_ws_socket(
                                     parsed.get("payload").and_then(|p| p.get("message")),
                                 )
                             } else {
-                                (MediaReplyLane::Raw, Some(&parsed))
+                                (MediaReplyLane::Target, None)
                             };
 
                             if let Some(inner) = inner_opt {
@@ -117,7 +116,6 @@ async fn handle_ws_socket(
                                         "payload": resp_payload,
                                     });
                                     let wrapped = match &lane {
-                                        MediaReplyLane::Raw => resp_msg,
                                         MediaReplyLane::Target => json!({
                                             "type": "mux-target-message",
                                             "payload": { "message": resp_msg }
@@ -165,7 +163,6 @@ async fn handle_ws_socket(
             Some(media_reply) = media_rx.recv() => {
                 let reply_type = media_reply.get("type").and_then(|v| v.as_str()).unwrap_or("");
                 let wrapped = match &media_lane {
-                    MediaReplyLane::Raw => media_reply,
                     MediaReplyLane::Target => json!({
                         "type": "mux-target-message",
                         "payload": { "message": media_reply }
@@ -194,15 +191,7 @@ async fn handle_ws_socket(
                     if !mux.channels.is_empty() {
                         let frames = mux.build_updates_for_session(&update.session_name);
                         for frame in frames {
-                            let text_to_send = if mux.legacy_direct {
-                                serde_json::from_str::<serde_json::Value>(&frame.text)
-                                    .ok()
-                                    .and_then(|v| v.get("payload").and_then(|p| p.get("message")).map(|m| m.to_string()))
-                                    .unwrap_or(frame.text)
-                            } else {
-                                frame.text
-                            };
-                            if write.send(AxumWsMessage::Text(text_to_send)).await.is_err() {
+                            if write.send(AxumWsMessage::Text(frame.text)).await.is_err() {
                                 media.close_transport(&mux.transport_id);
                                 return;
                             }

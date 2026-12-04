@@ -55,6 +55,30 @@ impl Default for CaptureConfig {
     }
 }
 
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn zterm_list_window_targets_json() -> *mut c_char;
+    fn zterm_free_cstring(ptr: *mut c_char);
+}
+
+#[cfg(target_os = "macos")]
+pub fn list_window_targets_json() -> String {
+    unsafe {
+        let ptr = zterm_list_window_targets_json();
+        if ptr.is_null() {
+            return r#"{"windows":[]}"#.to_string();
+        }
+        let s = CStr::from_ptr(ptr).to_string_lossy().into_owned();
+        zterm_free_cstring(ptr);
+        s
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn list_window_targets_json() -> String {
+    r#"{"windows":[]}"#.to_string()
+}
+
 #[derive(Debug, Clone)]
 pub struct EncodedFrame {
     pub data: Bytes,

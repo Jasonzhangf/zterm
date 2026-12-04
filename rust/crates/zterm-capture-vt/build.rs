@@ -38,6 +38,7 @@ fn main() {
             println!("cargo:rustc-link-search=native={}/usr/lib/swift", sdk);
         }
     }
+    println!("cargo:rustc-link-lib=framework=AppKit");
     println!("cargo:rustc-link-lib=framework=Foundation");
     println!("cargo:rustc-link-lib=framework=CoreMedia");
     println!("cargo:rustc-link-lib=framework=CoreVideo");

@@ -52,7 +52,7 @@ export function ShellPreview() {
             <div className="shell-preview-terminal-panel">
               <div className="shell-preview-statusline">
                 <span className="shell-preview-status connected">CONNECTED</span>
-                <span>100.86.84.63:3333 · wterm</span>
+                <span>192.0.2.1:3333 · zterm</span>
                 <span>session: main</span>
               </div>
 
