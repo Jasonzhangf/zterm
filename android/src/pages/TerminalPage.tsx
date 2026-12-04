@@ -1,4 +1,5 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import { useSession } from '../contexts/SessionContext';
 import { Keyboard } from '@capacitor/keyboard';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -1555,7 +1556,7 @@ function TerminalPageComponent({
           id: groupBackend === 'tmux' ? `daemon:${daemonHostId}` : `daemon:${daemonHostId}:${groupBackend}`,
           name: device.deviceName.trim() || daemonHostId,
           bridgeHost: directEndpoint?.host?.trim() || existingGroup?.bridgeHost?.trim() || '',
-          bridgePort: directEndpoint?.port || existingGroup?.bridgePort || 3333,
+          bridgePort: directEndpoint?.port || existingGroup?.bridgePort || DEFAULT_BRIDGE_PORT,
           daemonHostId,
           terminalBackend: groupBackend,
           authToken: directEndpoint?.authToken || existingGroup?.authToken,

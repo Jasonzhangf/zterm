@@ -1,21 +1,19 @@
-export const MOBILE_BRIDGE_CONFIG = {
-  defaultBridgePort: 3333,
-  daemonHost: '0.0.0.0',
-  defaultTerminalCacheLines: 1000,
-} as const;
-
-export const DEFAULT_BRIDGE_PORT = MOBILE_BRIDGE_CONFIG.defaultBridgePort;
-export const DEFAULT_DAEMON_HOST = MOBILE_BRIDGE_CONFIG.daemonHost;
-export const DEFAULT_DAEMON_PORT = MOBILE_BRIDGE_CONFIG.defaultBridgePort;
-export const DEFAULT_TERMINAL_CACHE_LINES = MOBILE_BRIDGE_CONFIG.defaultTerminalCacheLines;
-export const WTERM_CONFIG_DISPLAY_PATH = '~/.zterm/config.json';
-
-export function buildDaemonSessionName(port: number = DEFAULT_DAEMON_PORT) {
-  return `zterm-daemon-${port}`;
-}
-
-export const DEFAULT_DAEMON_SESSION_NAME = buildDaemonSessionName();
-export const BRIDGE_URL_PLACEHOLDER = `ws://host:${DEFAULT_BRIDGE_PORT}`;
+export {
+  MOBILE_BRIDGE_CONFIG,
+  DEFAULT_BRIDGE_PORT,
+  DEFAULT_MEDIA_RS_PORT,
+  DEFAULT_DAEMON_HOST,
+  DEFAULT_DAEMON_PORT,
+  DEFAULT_TERMINAL_CACHE_LINES,
+  DEFAULT_RELAY_HOST,
+  DEFAULT_RELAY_PORT,
+  DEFAULT_RELAY_BASE_URL,
+  WTERM_CONFIG_DISPLAY_PATH,
+  buildDaemonSessionName,
+  DEFAULT_DAEMON_SESSION_NAME,
+  BRIDGE_URL_PLACEHOLDER,
+  withDefaultBridgePort,
+} from '@zterm/shared';
 import { resolveTerminalRequestWindowLines as sharedResolveRequestWindowLines } from '@zterm/shared/terminal/viewport-utils';
 
 export const TERMINAL_CACHE_SCREENS = 3;
@@ -148,10 +146,6 @@ export function resolveTerminalRefreshCadence(options?: TerminalRefreshCadenceOp
     pullRequestStaleMs: 1500,
     readingSyncDelayMs: 24,
   };
-}
-
-export function withDefaultBridgePort(port?: number | null) {
-  return port || DEFAULT_BRIDGE_PORT;
 }
 
 export function resolveTerminalRequestWindowLines(rows?: number | null): number {

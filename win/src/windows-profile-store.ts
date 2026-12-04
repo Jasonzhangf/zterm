@@ -1,3 +1,4 @@
+import { DEFAULT_BRIDGE_PORT } from '@zterm/shared';
 import type { WindowsTerminalTarget } from './windows-terminal-session';
 
 export interface WindowsConnectionProfile {
@@ -31,7 +32,7 @@ function defaultProfile(name = 'local'): WindowsConnectionProfile {
     id: 'local',
     name,
     bridgeHost: '127.0.0.1',
-    bridgePort: 3333,
+    bridgePort: DEFAULT_BRIDGE_PORT,
     sessionName: 'zterm',
   };
 }
@@ -56,7 +57,7 @@ export function normalizeWindowsProfile(input: Partial<WindowsConnectionProfile>
     id: input.id || createWindowsProfileId(),
     name: input.name.trim() || 'local',
     bridgeHost: input.bridgeHost.trim(),
-    bridgePort: input.bridgePort > 0 && input.bridgePort <= 65535 ? Math.floor(input.bridgePort) : 3333,
+    bridgePort: input.bridgePort > 0 && input.bridgePort <= 65535 ? Math.floor(input.bridgePort) : DEFAULT_BRIDGE_PORT,
     authToken: input.authToken || undefined,
     sessionName: input.sessionName.trim(),
   };

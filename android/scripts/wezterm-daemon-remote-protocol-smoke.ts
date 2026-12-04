@@ -4,7 +4,7 @@ import { cellsToLine, normalizeWireLines } from '../../packages/shared/src/conne
 import type { TerminalBufferPayload } from '../../packages/shared/src/connection/types';
 import type { ClientMessage, ServerMessage } from '../src/lib/types';
 
-const daemonUrl = (process.env.ZTERM_WINDOWS_DAEMON_URL || 'ws://100.75.122.121:3333').replace(/\/$/, '');
+const daemonUrl = (process.env.ZTERM_WINDOWS_DAEMON_URL || 'ws://127.0.0.1:3333').replace(/\/$/, '');
 const authToken = process.env.ZTERM_WINDOWS_DAEMON_AUTH_TOKEN || '';
 const runMarker = `${Date.now()}-${Math.random().toString(16).slice(2, 10)}`;
 const sessionName = `zterm-live-${runMarker}`;

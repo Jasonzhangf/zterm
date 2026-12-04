@@ -1,3 +1,5 @@
+import { DEFAULT_BRIDGE_PORT } from './mobile-config';
+
 /**
  * Enumerate the connection candidate endpoints for a Host, in priority order.
  * Each entry is an object describing one transport candidate the client can try.
@@ -27,7 +29,7 @@ export type ReconnectHostCandidate = {
 
 export function enumerateHostCandidates(host: Host): ReconnectHostCandidate[] {
   const out: ReconnectHostCandidate[] = [];
-  const port = Math.max(1, Math.floor(host.bridgePort || 3333));
+  const port = Math.max(1, Math.floor(host.bridgePort || DEFAULT_BRIDGE_PORT));
   const seen = new Set<string>();
 
   const push = (
@@ -88,7 +90,7 @@ export function buildReconnectHostFallback(
   if (candidates.length === 0) {
     return { candidates: [], currentIndex: -1 };
   }
-  const currentKey = `${host.bridgeHost.trim().toLowerCase()}:${Math.max(1, Math.floor(host.bridgePort || 3333))}`;
+  const currentKey = `${host.bridgeHost.trim().toLowerCase()}:${Math.max(1, Math.floor(host.bridgePort || DEFAULT_BRIDGE_PORT))}`;
   const idx = candidates.findIndex((c) => c.candidateKey === currentKey);
   return { candidates, currentIndex: idx === -1 ? 0 : idx };
 }

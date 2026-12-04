@@ -1,3 +1,4 @@
+import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import type { Host } from './types';
 import type { BridgeTransportSocket, TraversalDiagnostics } from './traversal/types';
 import {
@@ -144,14 +145,14 @@ function normalizeEndpointCandidatesForTargetKey(candidates: Host['relayEndpoint
 }
 
 function normalizePort(port: number | undefined | null) {
-  return Math.max(1, Math.floor(port || 3333));
+  return Math.max(1, Math.floor(port || DEFAULT_BRIDGE_PORT));
 }
 
 function normalizeHostForRuntime(host: SessionTransportHost): SessionTransportHost {
   return {
     ...host,
     bridgeHost: host.bridgeHost.trim(),
-    bridgePort: Math.max(1, Math.floor(host.bridgePort || 3333)),
+    bridgePort: Math.max(1, Math.floor(host.bridgePort || DEFAULT_BRIDGE_PORT)),
     authToken: normalizeAuthToken(host.authToken) || undefined,
     sessionName: host.sessionName.trim(),
   };

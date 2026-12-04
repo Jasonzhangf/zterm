@@ -15,6 +15,7 @@ export * from './connection/connection-config-share';
 export * from './connection/tmux-sessions';
 export * from './connection/protocol';
 export * from './connection/relay-directory';
+export * from './connection/mux-framing';
 export * from './connection/bridge-connection';
 export * from './domain/session-domain';
 export * from './domain/session-route-projection';

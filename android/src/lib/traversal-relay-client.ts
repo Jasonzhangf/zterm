@@ -1,4 +1,5 @@
 import { APP_VERSION } from './app-version';
+import { DEFAULT_RELAY_BASE_URL } from './mobile-config';
 import { getBrowserStorage } from './browser-storage';
 import { collectClientDebugSnapshot } from './client-debug-snapshot';
 import { readRuntimeDebugEntries } from './runtime-debug';
@@ -67,7 +68,6 @@ export interface TraversalRelayAccountState {
 }
 
 const STORAGE_KEY = 'zterm:traversal-relay-account';
-const DEFAULT_TRAVERSAL_RELAY_BASE_URL_PARTS = ['https://', 'relay', '.', 'codewhisper', '.', 'cc:18443', '/relay/'] as const;
 const LEGACY_DEFAULT_TRAVERSAL_RELAY_HOSTS = new Set(['claw.codewhisper.cc']);
 const LEGACY_FIXED_RELAY_DEVICE_IDS = new Set(['zterm-android', 'zterm-ios', 'zterm-mac', 'zterm-windows', 'zterm-web']);
 
@@ -105,7 +105,7 @@ export function normalizeTraversalRelayBaseUrl(input: string) {
 }
 
 export function getDefaultTraversalRelayBaseUrl() {
-  return DEFAULT_TRAVERSAL_RELAY_BASE_URL_PARTS.join('');
+  return DEFAULT_RELAY_BASE_URL;
 }
 
 export function isDefaultTraversalRelayBaseUrl(input?: string | null) {
