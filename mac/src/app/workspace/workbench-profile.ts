@@ -36,6 +36,9 @@ export function exportMacWorkbenchProfile(record: MacWorkspaceRecord, hosts: rea
         }
         const host = hosts.find((candidate) => candidate.id === tab.serverId);
         if (!host) throw new Error(`Save the host for “${title}” before saving this workspace.`);
+        if (tab.kind === 'remote-stream') {
+          return { id, title, target: { type: 'remote-stream', hostId: host.id, sessionName: tab.sessionName ?? '' } };
+        }
         if (host.terminalBackend === 'herdr') {
           throw new Error(`The Mac workbench supports saving tmux targets. “${title}” uses Herdr.`);
         }
@@ -70,10 +73,14 @@ export async function restoreMacWorkbenchProfile(
       }
       const host = hosts.find((candidate) => candidate.id === target.hostId);
       if (!host) throw new Error(`Add the saved host for “${title}” before restoring this workspace.`);
-      if (target.backend === 'herdr' || host.terminalBackend === 'herdr') {
+      if ((target.type === 'remote-tui' && target.backend === 'herdr') || host.terminalBackend === 'herdr') {
         throw new Error(`The Mac workbench supports restoring tmux targets. “${title}” uses Herdr.`);
       }
-      return { ...createConnectionTab({ ...host, sessionName: target.sessionName }, host.id), id, title };
+      return {
+        ...createConnectionTab({ ...host, sessionName: target.sessionName }, host.id, target.type === 'remote-stream' ? 'remote-stream' : 'connection'),
+        id,
+        title,
+      };
     }),
   }));
   const panesById = new Map(panes.map((pane) => [pane.id, pane]));

@@ -17,6 +17,7 @@ import {
   parseTmuxClientTargets,
   type Iterm2RawCatalog,
   type MacosAppWindowCatalog,
+  type MacosNativeWindowEnumeration,
   type TmuxClientTarget,
 } from './remote-window-catalog';
 import { ITERM2_CATALOG_PYTHON, MACOS_APP_WINDOW_CATALOG_SWIFT } from './remote-window-scripts';
@@ -87,13 +88,7 @@ export interface RemoteWindowAppWindowCloseObservationResult {
 
 interface RemoteWindowAppWindowRefreshObservation {
   startedAtMs: number;
-  ok: boolean;
-  /**
-   * Canonical app-window identities observed by the app-window enumeration,
-   * keyed by `pid:windowId` to match the stream's canonical app-window target.
-   */
-  windowKeys: Set<string>;
-  errorMessage?: string;
+  nativeWindows: MacosNativeWindowEnumeration;
 }
 
 const appWindowIdentityKey = (pid: number | undefined, windowId: string): string => (
@@ -102,6 +97,7 @@ const appWindowIdentityKey = (pid: number | undefined, windowId: string): string
 
 interface RemoteWindowAppWindowCloseWaiter {
   request: RemoteWindowAppWindowCloseObservationRequest;
+  targetObserved: boolean;
   deadlineTimer: ReturnType<typeof setTimeout>;
   settle: (result: RemoteWindowAppWindowCloseObservationResult) => void;
 }
@@ -129,25 +125,25 @@ export function createRemoteWindowCatalogRuntime(
       if (observation.startedAtMs <= waiter.request.injectedAtMs) {
         continue;
       }
-      clearTimeout(waiter.deadlineTimer);
-      closeWaiters.delete(waiter);
-      if (!observation.ok) {
+      if (observation.nativeWindows.status === 'unavailable') {
         waiter.settle({
           status: 'failed',
-          error: observation.errorMessage ?? 'app window catalog refresh failed after close injection',
+          error: observation.nativeWindows.error,
         });
         continue;
       }
-      waiter.settle(observation.windowKeys.has(appWindowIdentityKey(waiter.request.pid, waiter.request.windowId))
-        ? { status: 'not_closed' }
-        : { status: 'closed' });
+      if (observation.nativeWindows.identities.some((identity) => (
+        appWindowIdentityKey(identity.pid, identity.windowId) === appWindowIdentityKey(waiter.request.pid, waiter.request.windowId)
+      ))) {
+        waiter.targetObserved = true;
+        continue;
+      }
+      waiter.settle({ status: 'closed' });
     }
   };
 
   const rejectAppWindowCloseWaiters = (error: string) => {
     for (const waiter of Array.from(closeWaiters)) {
-      clearTimeout(waiter.deadlineTimer);
-      closeWaiters.delete(waiter);
       waiter.settle({ status: 'failed', error });
     }
   };
@@ -212,12 +208,7 @@ export function createRemoteWindowCatalogRuntime(
 
   const listTargetsLive = async (
     payload: RemoteWindowStreamRequestPayload,
-    onAppWindowSource?: (outcome: {
-      startedAtMs: number;
-      ok: boolean;
-      windowKeys: Set<string>;
-      errorMessage?: string;
-    }) => void,
+    onAppWindowSource?: (outcome: RemoteWindowAppWindowRefreshObservation) => void,
   ): Promise<RemoteWindowStreamTargetsResponsePayload | RemoteWindowStreamErrorPayload> => {
     const createdAt = deps.now();
     const includeAppWindows = payload.includeAppWindows !== false;
@@ -225,24 +216,23 @@ export function createRemoteWindowCatalogRuntime(
     const targets: RemoteWindowStreamTargetManifest[] = [];
     const errors: RemoteWindowStreamErrorPayload[] = [];
 
-    let macosAppWindowCatalogOk = false;
     let macosAppWindowCatalog: MacosAppWindowCatalog | null = null;
     let appWindowStartedAtMs = 0;
-    let appWindowWindowKeys = new Set<string>();
-    let appWindowErrorMessage: string | undefined;
+    let nativeWindows: MacosNativeWindowEnumeration = { status: 'unavailable', error: 'native window enumeration unavailable' };
     if (includeAppWindows) {
       try {
         appWindowStartedAtMs = deps.nowMs();
-        macosAppWindowCatalog = await queryMacosAppWindowCatalog();
+        const appCatalog = await queryMacosAppWindowCatalog();
+        macosAppWindowCatalog = appCatalog;
         const appWindowTargets = buildMacosAppWindowTargets(macosAppWindowCatalog, createdAt);
         targets.push(...appWindowTargets);
-        appWindowWindowKeys = new Set(appWindowTargets.map((item) => (
-          appWindowIdentityKey(item.videoTarget.pid, item.videoTarget.windowId)
-        )));
-        macosAppWindowCatalogOk = true;
+        nativeWindows = appCatalog.nativeWindows;
+        if (nativeWindows.status === 'unavailable') {
+          errors.push(remoteWindowError(payload, 'app_window_catalog_unavailable', nativeWindows.error));
+        }
       } catch (error) {
         const message = summarizeRemoteWindowCatalogError(error, 'macOS app window catalog unavailable');
-        appWindowErrorMessage = message || 'macOS app window catalog unavailable';
+        nativeWindows = { status: 'unavailable', error: message || 'macOS app window catalog unavailable' };
         errors.push(remoteWindowError(payload, 'app_window_catalog_unavailable', message || 'macOS app window catalog unavailable'));
       }
     }
@@ -259,19 +249,15 @@ export function createRemoteWindowCatalogRuntime(
 
     let tmuxTargets = new Map<string, TmuxClientTarget>();
     if (catalog) {
-      if (!macosAppWindowCatalogOk) {
+      if (!includeAppWindows) {
         try {
           appWindowStartedAtMs = deps.nowMs();
-          macosAppWindowCatalog = await queryMacosAppWindowCatalog();
-          const appWindowTargets = buildMacosAppWindowTargets(macosAppWindowCatalog, createdAt);
-          appWindowWindowKeys = new Set(appWindowTargets.map((item) => (
-            appWindowIdentityKey(item.videoTarget.pid, item.videoTarget.windowId)
-          )));
-          macosAppWindowCatalogOk = true;
-          appWindowErrorMessage = undefined;
+          const appCatalog = await queryMacosAppWindowCatalog();
+          macosAppWindowCatalog = appCatalog;
+          nativeWindows = appCatalog.nativeWindows;
         } catch (error) {
           const message = summarizeRemoteWindowCatalogError(error, 'macOS app window catalog unavailable');
-          appWindowErrorMessage = message || 'macOS app window catalog unavailable';
+          nativeWindows = { status: 'unavailable', error: message || 'macOS app window catalog unavailable' };
           errors.push(remoteWindowError(payload, 'app_window_catalog_unavailable', message || 'macOS app window catalog unavailable'));
         }
       }
@@ -306,9 +292,7 @@ export function createRemoteWindowCatalogRuntime(
 
     onAppWindowSource?.({
       startedAtMs: appWindowStartedAtMs || deps.nowMs(),
-      ok: macosAppWindowCatalogOk,
-      windowKeys: appWindowWindowKeys,
-      ...(macosAppWindowCatalogOk ? {} : { errorMessage: appWindowErrorMessage }),
+      nativeWindows,
     });
 
     // Always answer with the structured catalog shape. Collapsing to
@@ -485,14 +469,16 @@ export function createRemoteWindowCatalogRuntime(
       let waiter: RemoteWindowAppWindowCloseWaiter;
       const settle = (result: RemoteWindowAppWindowCloseObservationResult) => {
         clearTimeout(waiter.deadlineTimer);
+        closeWaiters.delete(waiter);
         resolve(result);
       };
       waiter = {
         request,
+        targetObserved: false,
         settle,
         deadlineTimer: setTimeout(() => {
-          closeWaiters.delete(waiter);
-          resolve({ status: 'unverified', error: 'no qualifying app window refresh completed before the observation deadline' });
+          settle(waiter.targetObserved ? { status: 'not_closed' }
+            : { status: 'unverified', error: 'no qualifying app window refresh completed before the observation deadline' });
         }, closeObservationDeadlineMs),
       };
       // The existing self-refresh loop reports every app-window enumeration

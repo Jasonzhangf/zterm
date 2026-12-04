@@ -83,7 +83,7 @@
   - `android/src/lib/domain-zero-coupling-truth.test.ts`
   - `android/src/lib/shell-skeleton/shell-skeleton.test.ts`
   - `android/src/lib/shell-skeleton/UnifiedFourCornerShell.test.tsx`
-  - `android/src/lib/shell-skeleton/LiveTuiRuntimeAdapter.e2e.test.tsx`
+  - `android/src/LiveTuiRuntimeAdapter.e2e.test.tsx`
   - `android/src/lib/monitor-probe/monitor-probe.test.ts`
 
 ### 3.2 当前用户浏览器实测失败的精确根因（P0 首要修复项）

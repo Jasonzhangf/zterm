@@ -12,6 +12,7 @@ NODE_BIN="$(command -v node)"
 PACKAGE_VERSION="$(node -p "require('${ROOT_DIR}/package.json').version")"
 TARGET_OS="darwin"
 TARGET_ARCH="$(uname -m)"
+MACOS_DEPLOYMENT_TARGET="15.0"
 RELEASE_NAME="zterm-daemon-${PACKAGE_VERSION}-${TARGET_OS}-${TARGET_ARCH}"
 RELEASE_DIST_DIR="${ROOT_DIR}/release-dist"
 RELEASE_DIR="${RELEASE_DIST_DIR}/${RELEASE_NAME}"
@@ -159,7 +160,8 @@ stage_native_daemon_binary() {
     return 0
   fi
   "${NODE_BIN}" "${REMOTE_WINDOW_CAPTURE_EXTRACTOR}" "${REMOTE_WINDOW_CAPTURE_SOURCE}" "${REMOTE_WINDOW_CAPTURE_SWIFT}"
-  swiftc -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" "${REMOTE_WINDOW_CAPTURE_SWIFT}" -o "${NATIVE_DAEMON_BIN}"
+  swiftc -swift-version 5 -strict-concurrency=minimal "${NATIVE_DAEMON_SOURCE}" "${REMOTE_WINDOW_CAPTURE_SWIFT}" -o "${NATIVE_DAEMON_BIN}" \
+    -target "${TARGET_ARCH}-apple-macosx${MACOS_DEPLOYMENT_TARGET}"
   chmod +x "${NATIVE_DAEMON_BIN}"
 }
 

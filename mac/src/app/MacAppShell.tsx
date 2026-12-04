@@ -116,7 +116,7 @@ function resolveTabRuntimeEnsureTarget(
       title: tab.title,
     };
   }
-  if (tab.kind !== 'connection') {
+  if (tab.kind !== 'connection' && tab.kind !== 'remote-stream') {
     return null;
   }
   const target = resolveTabTarget(tab, hosts);
@@ -335,6 +335,13 @@ export function MacAppShell(props: MacAppShellProps) {
     const saved = rememberTarget(target);
     if (!saved.ok) throw saved.error;
     setWorkbench((current) => openMacWorkbenchTarget(current, target, host.id, hosts));
+    return true;
+  };
+
+  const openSavedStreamHost = (hostId: string) => {
+    const host = newTabHosts.find((candidate) => candidate.id === hostId);
+    if (!host) return false;
+    setWorkbench((current) => openMacWorkbenchTarget(current, toEditableHost(host), host.id, hosts, 'remote-stream'));
     return true;
   };
 
@@ -565,6 +572,7 @@ export function MacAppShell(props: MacAppShellProps) {
               locale="en"
               buttonClassName="mac-secondary-button"
               openHost={openSavedTabHost}
+              openStreamHost={openSavedStreamHost}
               onClose={() => setNewTabOpen(false)}
             />
           </section>

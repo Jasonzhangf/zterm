@@ -1,5 +1,7 @@
 # Mac Function Map
 
+The Mac workspace stream tab uses the saved host and existing bridge runtime. The stream stage projects the Mac receiver and sends user intents. Capture and window ownership follow the shared remote-window start, input, quality and stop graphs.
+
 ## Purpose
 
 This file is the Mac desktop workspace owner registry. Use it before changing Mac workspace, runtime, server, file, or Electron window code.
@@ -16,6 +18,7 @@ Rules:
 
 | feature_id | owner symbols | current binding | owns | forbidden | allowed paths | required gates |
 | --- | --- | --- | --- | --- | --- | --- |
+| `mac.remote_window_stream` | `MacRemoteWindowStage`, `MacRemoteWindowClient` | `mac/src/app/remote-window/` consumes the existing bridge runtime | window catalog and playback projection, v2 receiver and stream requests | host capture, remote window geometry truth, terminal buffer policy | `mac/src/app/remote-window/*` and typed bridge messages | packaged New Tab stream smoke, decoded video, input feedback and stop acknowledgement |
 | `mac.entrypoint` | `App`, `MacDesktopApp` | `mac/src/App.tsx`; `mac/src/app/MacDesktopApp.tsx` | renderer root bootstrap | runtime creation, terminal connection orchestration | `mac/src/App.tsx`, `mac/src/app/MacDesktopApp.tsx`, app bootstrap tests | `pnpm --dir mac test -- src/App.test.tsx src/app/MacDesktopApp.test.tsx --reporter dot`; type-check; build |
 | `mac.window_lifecycle` | `MacWindowManager`, `createMacWindowManager`, `createMacWindowMenuTemplate`, `createFileMacWindowRecordStore` | `mac/electron/window-manager.ts`; production Electron main creates the manager in `mac/electron/main.ts`; renderer reads `windowId` through `mac/src/app/window/window-id.ts` | BrowserWindow lifecycle, windowId, New Window menu/IPC, restore/focus, persisted open window records, renderer windowId bootstrap | terminal runtime, buffer, pane truth | `mac/electron/*`, preload/window IPC bridge, renderer window id bootstrap tests | `mac/src/electron/window-manager.test.ts`; `mac/src/app/window/window-id.test.ts`; `mac/src/app/MacDesktopApp.test.tsx`; `mac/src/app/MacAppShell.layout.test.tsx`; type-check; build; package; packaged multi-window restore smoke |
 | `mac.workspace_store` | `MacWorkspaceStore`, `MacPaneTree`, `splitMacWorkspacePane`, `moveMacWorkspaceTab`, `beginPendingSessionReplacement`, `resizeMacWorkspacePanes` | `mac/src/app/workspace/workspace-store.ts`; transitional UI wrapper `mac/src/app/workspace/workbench-model.ts`; compatibility re-export `mac/src/app/workbench.ts` | window/workspace/pane/tab identity, pane split/move/activate, empty pane chooser identity, pending change-session intent, persistence by windowId | runtime state, transport state, buffer, render projection | `mac/src/app/workspace/*`, pure model tests, selected shared pane-tree helpers | `pnpm --dir mac exec vitest run src/app/workspace/workspace-store.test.ts src/app/workbench.test.ts --reporter dot`; architecture gate; type-check; build; packaged cold restore smoke `pnpm --dir mac run smoke:alpha-p0 -- --case=header-restore` |

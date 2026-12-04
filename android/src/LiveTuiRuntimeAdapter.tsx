@@ -800,47 +800,41 @@ export function useLiveTuiRuntimePort({
     const unmatched = new Set(openTabState.tabs
       .map((tab) => runtimeSessions.get(tab.sessionId))
       .filter((session): session is Session => session !== undefined));
-    const reused: Array<{ host: Host; session: Session; customName?: string }> = [];
-    const staged: string[] = [];
-    let activeSessionId: string;
-    let reservedSessionIds: Set<string>;
-    try {
-      const restoredTabs = resolved.map(({ title, host }) => {
-        const daemonHostId = host.daemonHostId || host.relayHostId;
-        const reusable = [...unmatched].find((session) => session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort
-          && session.sessionName === host.sessionName && (session.terminalBackend ?? 'tmux') === host.terminalBackend
-          && (!daemonHostId || session.daemonHostId === daemonHostId)
-          && (session.authToken || '') === (host.authToken || ''));
-        const customName = title === host.sessionName ? undefined : title;
-        const sessionId = reusable?.id ?? ctx.createSession(host, { customName, connect: false });
-        const resolvedHost = { ...host, daemonHostId: daemonHostId || reusable?.daemonHostId };
-        if (reusable) {
-          unmatched.delete(reusable);
-          reused.push({ host: resolvedHost, session: reusable, customName });
-        } else {
-          staged.push(sessionId);
-        }
-        return buildPersistedOpenTabFromHostSession({
+    // Planning is deliberately resource-free: even connect:false registers a
+    // shared target and can replace the current route's authentication facts.
+    const planned = resolved.map(({ title, host }) => {
+      const daemonHostId = host.daemonHostId || host.relayHostId;
+      const reusable = [...unmatched].find((session) => session.sessionName === host.sessionName
+        && (session.terminalBackend ?? 'tmux') === host.terminalBackend
+        && ctx.isSessionTransportRouteCompatible(session.id, host));
+      if (reusable) unmatched.delete(reusable);
+      const customName = title === host.sessionName ? undefined : title;
+      const sessionId = reusable?.id ?? `session-${crypto.randomUUID()}`;
+      const resolvedHost = { ...host, daemonHostId: daemonHostId || reusable?.daemonHostId };
+      return {
+        host: resolvedHost, reusable, customName,
+        tab: buildPersistedOpenTabFromHostSession({
           host: resolvedHost, sessionId, customName, createdAt: reusable?.createdAt ?? Date.now(),
-        });
-      });
-      const activeIndex = resolved.findIndex((tab) => tab.id === pane.activeTabId);
-      activeSessionId = restoredTabs[activeIndex].sessionId;
-      reservedSessionIds = new Set(restoredTabs.map((tab) => tab.sessionId));
-      applyOpenTabState({ tabs: restoredTabs, activeSessionId }, { requirePersistence: true });
-    } catch (error) {
-      for (const sessionId of staged) ctx.closeSession(sessionId);
-      throw error;
-    }
-    for (const { host, session, customName } of reused) {
-      ctx.createSession(host, { sessionId: session.id, connect: false });
-      if (customName !== session.customName) ctx.renameSession(session.id, customName ?? '');
-    }
-    ctx.setLiveSessionIds([activeSessionId]);
-    ctx.switchSession(activeSessionId, { refreshSource: 'explicit-resume' });
+        }),
+      };
+    });
+    const restoredTabs = planned.map(({ tab }) => tab);
+    const activeIndex = resolved.findIndex((tab) => tab.id === pane.activeTabId);
+    const activeSessionId = restoredTabs[activeIndex].sessionId;
+    const reservedSessionIds = new Set(restoredTabs.map((tab) => tab.sessionId));
+    applyOpenTabState({ tabs: restoredTabs, activeSessionId }, { requirePersistence: true });
+
+    for (const { host } of planned) ctx.prepareSessionTransportRoute(host);
+    // Close stale channels before replacements can reuse the same target.
     for (const session of ctx.state.sessions) {
       if (!reservedSessionIds.has(session.id)) ctx.closeSession(session.id);
     }
+    for (const { host, tab, reusable, customName } of planned) {
+      ctx.createSession(host, { sessionId: tab.sessionId, customName, createdAt: tab.createdAt, connect: false });
+      if (reusable && customName !== reusable.customName) ctx.renameSession(reusable.id, customName ?? '');
+    }
+    ctx.setLiveSessionIds([activeSessionId]);
+    ctx.switchSession(activeSessionId, { refreshSource: 'explicit-resume' });
     return profile.gridLayout;
   };
 

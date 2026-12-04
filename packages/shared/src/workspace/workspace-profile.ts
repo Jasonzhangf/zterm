@@ -7,7 +7,8 @@ export type WorkspaceGridLayout = '1x1' | '1x2' | '2x1' | '1+2';
 export type WorkspaceProfileTarget =
   | { type: 'empty' }
   | { type: 'local-tmux'; sessionName: string }
-  | { type: 'remote-tui'; hostId: string; sessionName: string; backend?: 'tmux' | 'herdr' };
+  | { type: 'remote-tui'; hostId: string; sessionName: string; backend?: 'tmux' | 'herdr' }
+  | { type: 'remote-stream'; hostId: string; sessionName: string };
 
 export type WorkspaceProfileLayout =
   | { type: 'pane'; paneId: string }

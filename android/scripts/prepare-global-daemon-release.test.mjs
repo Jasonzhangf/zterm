@@ -82,6 +82,17 @@ function runSupportScript(fixture, args) {
   });
 }
 
+test('Darwin support staging keeps the production macOS deployment target', { skip: process.platform !== 'darwin' }, () => {
+  const output = mkdtempSync(join(tmpdir(), 'zterm-darwin-deployment-target-'));
+  fixtures.push(output);
+  const staged = spawnSync('bash', [generatorPath, '--stage-platform-support', output], { encoding: 'utf8' });
+  assert.equal(staged.status, 0, staged.stderr);
+  const binary = join(output, 'support', 'zterm-daemon');
+  const buildVersion = spawnSync('xcrun', ['vtool', '-show-build', binary], { encoding: 'utf8' });
+  assert.equal(buildVersion.status, 0, buildVersion.stderr);
+  assert.match(buildVersion.stdout, /\bminos\s+15\.0\s*$/m);
+});
+
 test('restart help flags print usage without entering restart_service', () => {
   const fixture = createSupportFixture();
   for (const flag of ['--help', '-h']) {

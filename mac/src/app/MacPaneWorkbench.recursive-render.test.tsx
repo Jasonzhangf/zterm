@@ -87,7 +87,7 @@ function makeBridgeSettings(): BridgeSettings {
   } as any;
 }
 
-afterEach(() => { cleanup(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 // ---------------------------------------------------------------------------
 // RED TESTS: These will fail until the recursive paneTree feature is implemented
@@ -128,6 +128,7 @@ describe('MacPaneWorkbench recursive paneTree rendering (red baseline)', () => {
   });
 
   it('flat panes without paneTreeRoot fall back to flat PaneStage', () => {
+    vi.stubGlobal('innerWidth', 1440);
     const workbench = createInitialWorkbenchState();
     workbench.workspace.panes.push({ ...workbench.workspace.panes[0], id: 'p2', tabs: [{ id: 't2', kind: 'empty', title: 'New tab' }], activeTabId: 't2', size: 1 });
     const { container } = render(

@@ -76,6 +76,7 @@ export interface TerminalRuntimeController {
   resizeTerminal: (cols: number, rows: number) => void;
   requestRemoteScreenshot: (opts: RemoteScreenshotRequestOptions) => boolean;
   sendRawJson: (message: unknown) => boolean;
+  onServerMessage: (handler: (message: BridgeServerMessage) => void) => () => void;
   onFileTransferMessage: (handler: (msg: unknown) => void) => () => void;
   dispose: () => void;
 }
@@ -268,6 +269,7 @@ export function createTerminalRuntime(): TerminalRuntimeController {
   const localTransport = createLocalTmuxTransportController();
   const bufferStore = createTerminalBufferStore();
   const listeners = new Set<() => void>();
+  const messageListeners = new Set<(message: BridgeServerMessage) => void>();
   let lastRequestedSignature = '';
   let activeTransport: BridgeTransportController | LocalTmuxTransportController = bridgeTransport;
   let activityMode: TerminalRuntimeActivityMode = 'active';
@@ -387,6 +389,7 @@ export function createTerminalRuntime(): TerminalRuntimeController {
   };
 
   const handleServerMessage = (message: BridgeServerMessage) => {
+    for (const listener of messageListeners) listener(message);
     if (message.type === 'connected') {
       lastBufferSyncKey = '';
       requestCurrentHead({ force: true });
@@ -549,6 +552,10 @@ export function createTerminalRuntime(): TerminalRuntimeController {
     sendRawJson: (message) => {
       return bridgeTransport.sendRawJson(message);
     },
+    onServerMessage: (listener) => {
+      messageListeners.add(listener);
+      return () => messageListeners.delete(listener);
+    },
     onFileTransferMessage: (handler) => {
       return bridgeTransport.onFileTransferMessage(handler);
     },
@@ -560,6 +567,7 @@ export function createTerminalRuntime(): TerminalRuntimeController {
       unsubscribeBuffer();
       bridgeTransport.dispose();
       localTransport.dispose();
+      messageListeners.clear();
       listeners.clear();
     },
   };

@@ -1431,6 +1431,30 @@ button {
   background: #05070b;
 }
 
+.mac-stream-stage:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+.mac-stream-controls {
+  flex-wrap: wrap;
+}
+
+.mac-stream-status:not(:empty) {
+  padding: 0.35rem 0.65rem;
+}
+
+.mac-stream-stage video {
+  display: block;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  object-fit: contain;
+}
+
 [data-pane-active="true"] .mac-terminal-surface {
   background: #05070b;
 }

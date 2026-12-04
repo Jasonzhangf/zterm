@@ -99,8 +99,13 @@ function runInlineScript(
   });
 }
 
+export type MacosNativeWindowEnumeration =
+  | { status: 'available'; identities: Array<{ pid: number; windowId: string }> }
+  | { status: 'unavailable'; error: string };
+
 export interface MacosAppWindowCatalog {
   windows: MacosAppWindow[];
+  nativeWindows?: MacosNativeWindowEnumeration;
 }
 
 export interface MacosAppWindow {
@@ -626,10 +631,21 @@ export function parseIterm2Catalog(stdout: string): Iterm2RawCatalog {
   return parsed;
 }
 
-export function parseMacosAppWindowCatalog(stdout: string): MacosAppWindowCatalog {
+export function parseMacosAppWindowCatalog(stdout: string): MacosAppWindowCatalog & { nativeWindows: MacosNativeWindowEnumeration } {
   const parsed = JSON.parse(stdout) as MacosAppWindowCatalog;
   if (!parsed || !Array.isArray(parsed.windows)) {
     throw new Error('macOS app window catalog missing windows');
   }
-  return parsed;
+  // Validate native process output once at this boundary. Legacy/missing
+  // presence evidence remains usable for the picker, but cannot prove a close.
+  const native = parsed.nativeWindows;
+  if (!native || (native.status === 'available'
+    ? !Array.isArray(native.identities) || native.identities.some((identity) => (
+      !identity || !Number.isInteger(identity.pid) || identity.pid <= 0
+      || typeof identity.windowId !== 'string' || !identity.windowId
+    ))
+    : native.status !== 'unavailable' || typeof native.error !== 'string' || !native.error)) {
+    return { ...parsed, nativeWindows: { status: 'unavailable', error: 'native window identity enumeration unavailable or invalid' } };
+  }
+  return { ...parsed, nativeWindows: native };
 }

@@ -59,6 +59,7 @@ const target = {
 const factoryTarget = {
   ...target,
   targetKey: 'daemon=mac-studio',
+  daemonHostId: 'mac-studio',
 };
 
 const muxReadyPayload = buildTerminalMuxReady({ daemonHostId: 'daemon-host' }).payload;
@@ -1109,6 +1110,62 @@ describe('AndroidConnectionServiceTransportSocket', () => {
     }));
     expect(opened).toHaveBeenCalled();
     expect(messages.map((message) => JSON.parse(message).type)).toEqual(['mux-ready', 'mux-channel-opened']);
+  });
+
+  it.each([
+    { field: 'authToken', value: 'rotated-token' },
+    { field: 'tailscaleHost', value: '100.66.1.83' },
+  ] as const)('rebinds a resumed target for a changed $field and only projects the new route', async ({ field, value }) => {
+    const { add, listeners } = listenerMock();
+    plugin.addListener.mockImplementation(add);
+    const oldSnapshot = {
+      state: 'mux-ready' as const,
+      generation: 'route-old',
+      target: factoryTarget,
+      route: { mode: 'auto' as const },
+      channels: [],
+      lastHeartbeatAt: 1,
+      lastActivityAt: 1,
+      nextRetryAt: null,
+      error: null,
+      muxReadyPayload,
+    };
+    plugin.readSnapshot.mockResolvedValue(oldSnapshot);
+    plugin.sendCommand.mockResolvedValue({ ok: true, outputs: {} });
+    const socket = openAndroidConnectionServiceTransportSocket({
+      id: 'host-1',
+      createdAt: 1,
+      name: 'mac-studio',
+      bridgeHost: target.bridgeHost,
+      bridgePort: target.bridgePort,
+      authToken: target.authToken,
+      [field]: value,
+      daemonHostId: 'mac-studio',
+      sessionName: 'shell',
+      authType: 'password',
+      tags: [],
+      pinned: false,
+    }, undefined, { mode: 'reattach' });
+    const opened = vi.fn();
+    socket.onopen = opened;
+    socket.onmessage = vi.fn();
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(plugin.sendCommand).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'bind-target',
+      target: expect.objectContaining({
+        targetKey: factoryTarget.targetKey,
+        [field]: value,
+      }),
+    }));
+    expect(opened).not.toHaveBeenCalled();
+    listeners.get('androidConnectionSnapshot')?.({
+      ...oldSnapshot,
+      generation: 'route-new',
+      target: { ...factoryTarget, [field]: value },
+    });
+    await Promise.resolve();
+    expect(opened).toHaveBeenCalledTimes(1);
   });
 
   it('binds when the native service has no target for the resumed key', async () => {

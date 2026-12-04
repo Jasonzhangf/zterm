@@ -1,3 +1,4 @@
+pub mod stream_input;
 pub mod workspace;
 pub mod workspace_profile;
 
@@ -31,6 +32,7 @@ pub extern "C" fn step_workspace_new_tab(step: u32, action: u32) -> u32 {
         1 => Step::Host,
         2 => Step::Opened,
         3 => Step::Cancelled,
+        4 => Step::StreamHost,
         _ => return Step::Cancelled as u32,
     };
     let action = match action {
@@ -38,7 +40,14 @@ pub extern "C" fn step_workspace_new_tab(step: u32, action: u32) -> u32 {
         1 => Action::HostCommitted,
         2 => Action::Back,
         3 => Action::Cancel,
+        4 => Action::ChooseStream,
         _ => return current as u32,
     };
     step_new_tab(current, action) as u32
+}
+
+#[cfg(target_arch = "wasm32")]
+#[no_mangle]
+pub extern "C" fn project_remote_stream_axis(origin: f64, extent: f64, normalized: f64) -> f64 {
+    stream_input::project_stream_axis(origin, extent, normalized)
 }

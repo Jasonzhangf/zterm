@@ -203,7 +203,7 @@ describe('AndroidConnectionServiceTransportSocket open projection', () => {
   it('projects a fresh exact Rex channel through the reattach factory without native writes', async () => {
     const { add } = listenerMock();
     plugin.addListener.mockImplementation(add);
-    const factoryTarget = { ...target, targetKey: 'daemon=mac-studio' };
+    const factoryTarget = { ...target, targetKey: 'daemon=mac-studio', daemonHostId: 'mac-studio' };
     const exactSnapshot = snapshot(
       [channel('rex-channel', 'rex:v1:block-exact')],
       'g-exact',

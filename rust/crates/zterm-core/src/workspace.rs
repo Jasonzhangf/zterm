@@ -24,6 +24,7 @@ pub enum NewTabStep {
     Host = 1,
     Opened = 2,
     Cancelled = 3,
+    StreamHost = 4,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,6 +33,7 @@ pub enum NewTabAction {
     HostCommitted,
     Back,
     Cancel,
+    ChooseStream,
 }
 
 pub fn step_new_tab(step: NewTabStep, action: NewTabAction) -> NewTabStep {
@@ -39,9 +41,10 @@ pub fn step_new_tab(step: NewTabStep, action: NewTabAction) -> NewTabStep {
     use NewTabStep as Step;
     match (step, action) {
         (Step::Type, Action::ChooseTerminal) => Step::Host,
-        (Step::Host, Action::HostCommitted) => Step::Opened,
-        (Step::Host, Action::Back) => Step::Type,
-        (Step::Type | Step::Host, Action::Cancel) => Step::Cancelled,
+        (Step::Type, Action::ChooseStream) => Step::StreamHost,
+        (Step::Host | Step::StreamHost, Action::HostCommitted) => Step::Opened,
+        (Step::Host | Step::StreamHost, Action::Back) => Step::Type,
+        (Step::Type | Step::Host | Step::StreamHost, Action::Cancel) => Step::Cancelled,
         _ => step,
     }
 }

@@ -31,7 +31,7 @@ export type MacRuntimeKey =
   | `remote:${string}:${string}`
   | `local-tmux:${string}`;
 
-export type MacWorkspaceTabKind = 'empty' | 'remote' | 'local-tmux';
+export type MacWorkspaceTabKind = 'empty' | 'remote' | 'local-tmux' | 'remote-stream';
 export type MacPaneSplitDirection = 'right' | 'down';
 export type { SplitTreeDirection, SplitTreePlacement };
 
@@ -210,6 +210,7 @@ export function createEmptyMacTab(id = createId('tab')): MacTabRecord {
 
 export function createRemoteMacTab(options: {
   id?: string;
+  kind?: 'remote' | 'remote-stream';
   title?: string;
   serverId: string;
   sessionName: string;
@@ -218,7 +219,7 @@ export function createRemoteMacTab(options: {
   const serverId = options.serverId.trim();
   return {
     id: options.id ?? createId('tab'),
-    kind: 'remote',
+    kind: options.kind ?? 'remote',
     title: options.title?.trim() || sessionName || serverId || 'Remote session',
     serverId,
     sessionName,
@@ -382,7 +383,7 @@ export function parseMacWorkspaceRecord(input: unknown): MacWorkspaceRecord {
     for (const tab of pane.tabs) {
       assertNonEmptyString(tab.id, 'tab.id');
       assertNonEmptyString(tab.title, 'tab.title');
-      if (!['empty', 'remote', 'local-tmux'].includes((tab as MacTabRecord).kind)) {
+      if (!['empty', 'remote', 'local-tmux', 'remote-stream'].includes((tab as MacTabRecord).kind)) {
         throw new MacWorkspaceStoreInvalidRecordError('Invalid Mac workspace record: tab.kind is unsupported');
       }
     }

@@ -53,7 +53,15 @@ func bestDisplay(for frame: CGRect) -> (id: CGDirectDisplayID, bounds: CGRect)? 
     return best.map { ($0.id, $0.bounds) }
 }
 
-let windowInfoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+guard let windowInfoList = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] else {
+    let data = try JSONSerialization.data(withJSONObject: [
+        "windows": [],
+        "nativeWindows": ["status": "unavailable", "error": "CoreGraphics window enumeration unavailable"],
+    ], options: [])
+    FileHandle.standardOutput.write(data)
+    exit(0)
+}
+var nativeIdentities: [[String: Any]] = []
 var windows: [[String: Any]] = []
 
 // 缓存每个 pid 的 AXUIElement app ref，避免重复创建
@@ -102,6 +110,17 @@ func axContentRect(for pid: Int32, cgWindowId: Int) -> CGRect? {
 }
 
 for info in windowInfoList {
+    // Presence precedes every picker filter, including hidden and tiny windows.
+    guard let nativePid = info[kCGWindowOwnerPID as String] as? NSNumber,
+          let nativeWindowId = info[kCGWindowNumber as String] as? NSNumber else {
+        throw NSError(domain: "RemoteWindowCatalog", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "CoreGraphics window identity unavailable",
+        ])
+    }
+    nativeIdentities.append(["pid": nativePid.intValue, "windowId": nativeWindowId.stringValue])
+    guard (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue == true else {
+        continue
+    }
     guard let layerValue = number(info[kCGWindowLayer as String]), Int(layerValue) == 0 else {
         continue
     }
@@ -178,6 +197,9 @@ for info in windowInfoList {
     windows.append(windowEntry)
 }
 
-let data = try JSONSerialization.data(withJSONObject: ["windows": windows], options: [])
+let data = try JSONSerialization.data(withJSONObject: [
+    "windows": windows,
+    "nativeWindows": ["status": "available", "identities": nativeIdentities],
+], options: [])
 FileHandle.standardOutput.write(data)
 `;

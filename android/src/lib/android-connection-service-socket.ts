@@ -10,7 +10,7 @@ import {
 } from '../plugins/AndroidConnectionServicePlugin';
 import type { BridgeTransportSocket, BridgeSocketCloseLike, BridgeSocketMessageLike } from './traversal/types';
 import type { AndroidConnectionServiceSnapshot } from './android-connection-service-snapshot';
-import type { AndroidConnectionServiceTarget } from './android-connection-service-commands';
+import { matchesAndroidConnectionServiceTargetRoute, type AndroidConnectionServiceTarget } from './android-connection-service-commands';
 
 /**
  * BridgeTransportSocket projection for the native AndroidConnectionService.
@@ -73,7 +73,7 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
   private projectedChannelsGeneration: string | null = null;
   private openProjectionScheduled = false;
 
-  constructor(target: AndroidConnectionServiceTarget) {
+  constructor(private readonly target: AndroidConnectionServiceTarget) {
     this.targetKey = target.targetKey;
     this.readyState = WebSocket.CONNECTING;
   }
@@ -326,6 +326,10 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
   private applySnapshot(snapshot: AndroidConnectionServiceSnapshot) {
     const isThisTarget = snapshot.target?.targetKey === this.targetKey;
     if (!isThisTarget) {
+      return;
+    }
+    if (!matchesAndroidConnectionServiceTargetRoute(snapshot.target, this.target)) {
+      if (snapshot.generation) this.retiredGenerations.add(snapshot.generation);
       return;
     }
     if (snapshot.state === 'resolving-target' || snapshot.state === 'connecting') {

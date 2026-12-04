@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { getRemoteWindowMediaPlanV2Contract } from '@zterm/shared/connection/protocol';
+import { normalizeStreamVideoPoint, projectStreamInputPoint } from '@zterm/shared/workspace/stream-input-point';
 import { useSession } from './contexts/SessionContext';
 import {
   buildRemoteWindowKeyInputEventsFromSequence,
@@ -7,6 +8,7 @@ import {
 } from './lib/remote-window-input-mapping';
 import { buildRemoteWindowVideoProfile } from './lib/remote-window-video-quality';
 import type {
+  RemoteWindowCanvasLayoutV1,
   RemoteWindowStreamTargetManifest,
   RemoteWindowVideoPreference,
 } from './lib/types';
@@ -23,6 +25,7 @@ interface LiveWindowStreamRecord {
   readonly session: ActiveStreamSession;
   readonly target: RemoteWindowStreamTargetManifest;
   readonly mediaStream: MediaStream | null;
+  readonly canvasLayout?: RemoteWindowCanvasLayoutV1;
 }
 
 const STREAM_MEDIA_PLAN = getRemoteWindowMediaPlanV2Contract('single-focus');
@@ -77,20 +80,12 @@ function StreamVideoSurface({
         touchAction: touchMode === 'direct-1x' ? 'none' : 'pan-x pan-y pinch-zoom',
       }}
       onClick={(event) => {
-        if (touchMode !== 'direct-1x') return;
-        const rect = event.currentTarget.getBoundingClientRect();
-        const normalizedX = Math.max(
-          0,
-          Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)),
-        );
-        const normalizedY = Math.max(
-          0,
-          Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height)),
-        );
+        if (touchMode !== 'direct-1x' || !videoRef.current) return;
+        const point = normalizeStreamVideoPoint(videoRef.current, event.clientX, event.clientY);
+        if (!point) return;
         onSendTouch(windowId, {
           kind: 'tap',
-          normalizedX,
-          normalizedY,
+          ...point,
         });
       }}
     >
@@ -261,6 +256,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
               status: 'streaming',
             },
             mediaStream: result.mediaStream ?? null,
+            canvasLayout: result.started.canvasLayout,
           },
         };
       });
@@ -309,22 +305,23 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
     const anchor = anchorSessionRef.current;
     const current = windowStreamsRef.current[windowId];
     if (!anchor || !current) return;
-    const rect = current.target.videoTarget.windowBoundsTopLeftPx;
-    const x = Math.round(payload.normalizedX * rect.width);
-    const y = Math.round(payload.normalizedY * rect.height);
+    const { videoTarget } = current.target;
+    const rect = videoTarget.cropRectTopLeftPx ?? videoTarget.windowBoundsTopLeftPx;
+    const point = projectStreamInputPoint(
+      { ...rect, ...current.canvasLayout?.canvasSize }, payload.normalizedX, payload.normalizedY,
+    );
+    if (!point) return;
     latestCtxRef.current.sendRemoteWindowInput(anchor.id, {
       streamId: current.session.streamId,
       targetId: current.target.streamTargetId,
+      layoutGeneration: current.canvasLayout?.layoutGeneration,
       event:
         payload.kind === 'tap'
           ? {
               kind: 'click',
               pointerId: 1,
               button: 'left',
-              x,
-              y,
-              normalizedX: payload.normalizedX,
-              normalizedY: payload.normalizedY,
+              ...point,
             }
           : {
               kind: 'pointer',
@@ -332,10 +329,7 @@ export function useLiveStreamRuntimePort(): LiveStreamRuntimeAdapterResult {
               pointerId: 1,
               button: 'none',
               buttons: 0,
-              x,
-              y,
-              normalizedX: payload.normalizedX,
-              normalizedY: payload.normalizedY,
+              ...point,
             },
     });
   }, []);

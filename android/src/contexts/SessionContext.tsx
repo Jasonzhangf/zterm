@@ -15,6 +15,8 @@ import type {
   SessionTargetNetworkSignal,
 } from './session-context-target-network-probe-runtime';
 import { DEFAULT_BRIDGE_SETTINGS } from '../lib/bridge-settings';
+import { isSessionTransportRouteCompatible, retireIncompatibleTargetTransport } from '../lib/session-transport-runtime';
+import { buildTargetTransportHeartbeatKey } from './session-context-socket-runtime';
 import {
   DEFAULT_TERMINAL_CACHE_LINES,
 } from '../lib/mobile-config';
@@ -329,6 +331,13 @@ export function SessionProvider({
   };
 
   const stableFacade = useMemo(() => ({
+    isSessionTransportRouteCompatible: (sessionId: string, host: Parameters<typeof createSession>[0]) => (
+      isSessionTransportRouteCompatible(transportRuntimeStoreRef.current, sessionId, host)
+    ),
+    prepareSessionTransportRoute: (host: Parameters<typeof createSession>[0]) => retireIncompatibleTargetTransport(
+      transportRuntimeStoreRef.current, host,
+      (targetKey) => sessionHeartbeatStoreRef.current.deleteSession(buildTargetTransportHeartbeatKey(targetKey)),
+    ),
     getSessionDebugMetrics: (sessionId: string) => contextRuntimeRef.current.getSessionDebugMetrics(sessionId),
     getSessionTraversalDiagnostics: (sessionId: string) => contextRuntimeRef.current.getSessionTraversalDiagnostics(sessionId),
     createSession: (...args: Parameters<typeof createSession>) => contextRuntimeRef.current.createSession(...args),
@@ -448,7 +457,7 @@ export function SessionProvider({
     },
     sendMessageRaw: (sessionId: string, msg: unknown) => contextRuntimeRef.current.sendMessageRaw(sessionId, msg),
     sendTargetHeartbeat: () => contextRuntimeRef.current.sendTargetHeartbeat(),
-  }), [fileTransferMessageRuntimeRef, remoteWindowMessageRuntimeRef]);
+  }), [fileTransferMessageRuntimeRef, remoteWindowMessageRuntimeRef, transportRuntimeStoreRef, sessionHeartbeatStoreRef]);
 
   const value: SessionContextValue = buildSessionContextValueRuntime({
     state,

@@ -1087,9 +1087,9 @@ export function createSessionTransportOrchestrationRuntime(options: {
     },
     openSessionTargetTransport: ({ sessionId, host, debugScope, finalizeFailure }) => {
       // `connect` is the explicit first/config connection: it binds. Every
-      // `reconnect`/open-intent path is a resume over an already-owned native
-      // target, so it opens in reattach mode and never sends a fresh bind that
-      // would create a new native generation.
+      // `reconnect`/open-intent path first tries to reattach the existing native
+      // route. The native factory admits a bind only when the known route is
+      // missing or incompatible with the current connection configuration.
       const ws = options.openDaemonTargetTransportSocket(host, {
         mode: debugScope === 'connect' ? 'bind' : 'reattach',
       });

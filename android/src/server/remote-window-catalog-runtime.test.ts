@@ -9,6 +9,11 @@ function createRuntime(
   platform: NodeJS.Platform = 'linux',
   overrides: Partial<Parameters<typeof createRemoteWindowCatalogRuntime>[0]> = {},
 ) {
+  // Older picker fixtures describe only visible windows. Give those fixtures
+  // the successful native identity evidence now emitted by the Swift source.
+  // Explicit native outcomes (including unavailable) pass through unchanged.
+  const nativeSource = overrides.runMacosAppWindowCatalog
+    ?? vi.fn(async () => JSON.stringify({ windows: [] }));
   return createRemoteWindowCatalogRuntime({
     platform,
     pythonBinary: 'python3',
@@ -19,9 +24,18 @@ function createRuntime(
     now: () => '2026-08-19T00:00:00.000Z',
     nowMs: () => 1_000,
     runIterm2Python: vi.fn(async () => JSON.stringify({ windows: [] })),
-    runMacosAppWindowCatalog: vi.fn(async () => JSON.stringify({ windows: [] })),
     runTmux: vi.fn(() => ({ ok: true as const, stdout: '' })),
     ...overrides,
+    runMacosAppWindowCatalog: async (script, options) => {
+      const output = JSON.parse(await nativeSource(script, options));
+      if (!Object.hasOwn(output, 'nativeWindows')) {
+        output.nativeWindows = {
+          status: 'available',
+          identities: output.windows.map(({ pid, windowId }: { pid: number; windowId: string }) => ({ pid, windowId })),
+        };
+      }
+      return JSON.stringify(output);
+    },
   });
 }
 
@@ -508,6 +522,74 @@ describe('remote window catalog runtime owner', () => {
     runtime.dispose();
   });
 
+  it('keeps a hidden or undersized live native identity pending until the deadline while the picker is empty', async () => {
+    vi.useFakeTimers();
+    const runMacosAppWindowCatalog = vi.fn(async () => JSON.stringify({
+      windows: [],
+      nativeWindows: { status: 'available', identities: [{ pid: 42, windowId: 'hidden-1' }] },
+    }));
+    const runtime = createRuntime('darwin', { runMacosAppWindowCatalog });
+    runtime.warm();
+    const settled = vi.fn();
+    const observed = runtime.awaitAppWindowCloseObservation({ windowId: 'hidden-1', pid: 42, injectedAtMs: 0 });
+    void observed.then(settled);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).not.toHaveBeenCalled();
+    await expect(runtime.listTargets({ requestId: 'hidden-picker' })).resolves.toMatchObject({ targets: [] });
+    expect(runMacosAppWindowCatalog).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(observed).resolves.toMatchObject({ status: 'not_closed' });
+    runtime.dispose();
+  });
+
+  it('reports unavailable native enumeration as failed instead of closed without a retry scan', async () => {
+    vi.useFakeTimers();
+    const runMacosAppWindowCatalog = vi.fn(async () => JSON.stringify({
+      windows: [], nativeWindows: { status: 'unavailable', error: 'CoreGraphics enumeration unavailable' },
+    }));
+    const runtime = createRuntime('darwin', { runMacosAppWindowCatalog });
+    runtime.warm();
+    const observed = runtime.awaitAppWindowCloseObservation({ windowId: 'window-1', pid: 42, injectedAtMs: 0 });
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(observed).resolves.toMatchObject({ status: 'failed', error: expect.stringContaining('CoreGraphics') });
+    expect(runMacosAppWindowCatalog).toHaveBeenCalledTimes(1);
+    runtime.dispose();
+  });
+
+  it.each([null, { status: 'available', identities: [{}] }])(
+    'does not infer closure from missing or malformed native evidence: %j', async (nativeWindows) => {
+      vi.useFakeTimers();
+      const runtime = createRuntime('darwin', {
+        runMacosAppWindowCatalog: vi.fn(async () => JSON.stringify({ windows: [], nativeWindows })),
+      });
+      runtime.warm();
+      const observed = runtime.awaitAppWindowCloseObservation({ windowId: 'window-1', pid: 42, injectedAtMs: 0 });
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(observed).resolves.toMatchObject({ status: 'failed', error: expect.stringContaining('unavailable or invalid') });
+      runtime.dispose();
+    },
+  );
+
+  it('observes true disappearance only on the next scheduled native identity result', async () => {
+    vi.useFakeTimers();
+    const runMacosAppWindowCatalog = vi.fn(async () => JSON.stringify({
+      windows: [], nativeWindows: { status: 'available', identities: [] },
+    })).mockResolvedValueOnce(JSON.stringify({
+      windows: [], nativeWindows: { status: 'available', identities: [{ pid: 42, windowId: 'hidden-1' }] },
+    }));
+    const runtime = createRuntime('darwin', { runMacosAppWindowCatalog, targetCatalogRefreshIntervalMs: 1_000 });
+    runtime.warm();
+    const settled = vi.fn();
+    const observed = runtime.awaitAppWindowCloseObservation({ windowId: 'hidden-1', pid: 42, injectedAtMs: 0 });
+    void observed.then(settled);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(observed).resolves.toMatchObject({ status: 'closed' });
+    expect(runMacosAppWindowCatalog).toHaveBeenCalledTimes(2);
+    runtime.dispose();
+  });
+
   it('settles an app window close waiter as closed on a qualifying empty app window refresh', async () => {
     let resolveCatalog: (value: string) => void = () => undefined;
     const runMacosAppWindowCatalog = vi.fn(() => new Promise<string>((resolve) => {
@@ -529,7 +611,8 @@ describe('remote window catalog runtime owner', () => {
     runtime.dispose();
   });
 
-  it('settles an app window close waiter as not_closed when the qualifying refresh still lists the window', async () => {
+  it('settles as not_closed at the deadline when the qualifying refresh still lists the window', async () => {
+    vi.useFakeTimers();
     let resolveCatalog: (value: string) => void = () => undefined;
     const runMacosAppWindowCatalog = vi.fn(() => new Promise<string>((resolve) => {
       resolveCatalog = resolve;
@@ -555,7 +638,26 @@ describe('remote window catalog runtime owner', () => {
         frame: { x: 0, y: 0, width: 800, height: 600 },
       }],
     }));
+    await vi.advanceTimersByTimeAsync(20_000);
     await expect(observed).resolves.toMatchObject({ status: 'not_closed' });
+    runtime.dispose();
+  });
+
+  it('observes a close that takes effect after the first fresh enumeration', async () => {
+    vi.useFakeTimers();
+    const windows = [{ windowId: 'window-1', ownerName: 'Example', appBundleId: 'com.example.app',
+      pid: 42, title: 'Example', frame: { x: 0, y: 0, width: 800, height: 600 } }];
+    const runMacosAppWindowCatalog = vi.fn(async () => JSON.stringify({ windows: [] }))
+      .mockResolvedValueOnce(JSON.stringify({ windows }));
+    const runtime = createRuntime('darwin', {
+      runMacosAppWindowCatalog,
+      targetCatalogRefreshIntervalMs: 1_000,
+    });
+    runtime.warm();
+    const observed = runtime.awaitAppWindowCloseObservation({ windowId: 'window-1', pid: 42, injectedAtMs: 0 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await expect(observed).resolves.toMatchObject({ status: 'closed' });
+    expect(runMacosAppWindowCatalog).toHaveBeenCalledTimes(2);
     runtime.dispose();
   });
 
@@ -621,6 +723,7 @@ describe('remote window catalog runtime owner', () => {
   });
 
   it('does not let an unrelated iTerm2 refresh error erase the app window outcome', async () => {
+    vi.useFakeTimers();
     let resolveCatalog: (value: string) => void = () => undefined;
     const runMacosAppWindowCatalog = vi.fn(() => new Promise<string>((resolve) => {
       resolveCatalog = resolve;
@@ -648,6 +751,7 @@ describe('remote window catalog runtime owner', () => {
         frame: { x: 0, y: 0, width: 800, height: 600 },
       }],
     }));
+    await vi.advanceTimersByTimeAsync(20_000);
     await expect(observed).resolves.toMatchObject({ status: 'not_closed' });
     runtime.dispose();
   });

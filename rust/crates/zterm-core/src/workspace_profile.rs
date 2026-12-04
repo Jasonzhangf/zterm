@@ -93,6 +93,10 @@ enum Target {
         #[serde(skip_serializing_if = "Option::is_none")]
         backend: Option<TerminalBackend>,
     },
+    RemoteStream {
+        host_id: String,
+        session_name: String,
+    },
 }
 
 #[derive(Deserialize, Serialize)]
@@ -154,6 +158,10 @@ impl Target {
                 host_id,
                 session_name,
                 ..
+            }
+            | Self::RemoteStream {
+                host_id,
+                session_name,
             } => !host_id.trim().is_empty() && !session_name.trim().is_empty(),
         }
     }

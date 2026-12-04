@@ -43,6 +43,7 @@ import {
   type MacWorkbenchState,
 } from './workbench';
 import { useMacRuntimeState, type MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
+import { MacRemoteWindowStage } from './remote-window/MacRemoteWindowStage';
 
 interface MacPaneWorkbenchProps {
   workbench: MacWorkbenchState;
@@ -62,6 +63,7 @@ function MacTerminalPane({
   platform,
   profile,
   runtimeRegistry,
+  bridgeSettings,
   onSelectTab,
   onCloseTab,
   onActivatePane,
@@ -76,6 +78,7 @@ function MacTerminalPane({
   platform: PanePlatform;
   profile: PaneProfile;
   runtimeRegistry: MacRuntimeRegistry;
+  bridgeSettings: BridgeSettings;
   onSelectTab: (paneId: string, tabId: string) => void;
   onCloseTab: (paneId: string, tabId: string) => void;
   onActivatePane: (paneId: string) => void;
@@ -100,7 +103,7 @@ function MacTerminalPane({
     : activeTarget
       ? activeTarget.name || activeTarget.sessionName
       : '';
-  const hasTerminal = Boolean(activeTarget || localTmuxSessionName);
+  const hasTerminal = activeTab?.kind !== 'remote-stream' && Boolean(activeTarget || localTmuxSessionName);
   const terminalSizeLabel = `${runtimeState.render.cols || 0}x${runtimeState.render.rows || 0}`;
   const connectionError = 'error' in runtimeState.connection ? runtimeState.connection.error : '';
 
@@ -124,6 +127,15 @@ function MacTerminalPane({
         onRenameTab={(tabId) => onRenameTab(pane.id, tabId)}
       />
       <div className="mac-terminal-surface">
+        {pane.tabs.filter((tab) => tab.kind === 'remote-stream').map((tab) => (
+          <MacRemoteWindowStage
+            key={tab.id}
+            registry={runtimeRegistry}
+            bridgeSettings={bridgeSettings}
+            runtimeKey={resolveTabRuntimeKey(tab, hosts)}
+            visible={tab.id === activeTab?.id}
+          />
+        ))}
         {hasTerminal ? (
           <>
             <div className="mac-terminal-meta">
@@ -161,7 +173,7 @@ function MacTerminalPane({
               />
             </div>
           </>
-        ) : (
+        ) : activeTab?.kind !== 'remote-stream' ? (
           <button
             className="mac-terminal-empty"
             type="button"
@@ -170,7 +182,7 @@ function MacTerminalPane({
           >
             <span>Choose session</span>
           </button>
-        )}
+        ) : null}
       </div>
     </div>
   );
@@ -185,6 +197,7 @@ interface MacPaneTreeNodeProps {
   platform: PanePlatform;
   profile: PaneProfile;
   runtimeRegistry: MacRuntimeRegistry;
+  bridgeSettings: BridgeSettings;
   onSelectTab: (paneId: string, tabId: string) => void;
   onCloseTab: (paneId: string, tabId: string) => void;
   onActivatePane: (paneId: string) => void;
@@ -204,6 +217,7 @@ function MacPaneTreeNode({
   platform,
   profile,
   runtimeRegistry,
+  bridgeSettings,
   onSelectTab,
   onCloseTab,
   onActivatePane,
@@ -238,6 +252,7 @@ function MacPaneTreeNode({
           platform={platform}
           profile={profile}
           runtimeRegistry={runtimeRegistry}
+          bridgeSettings={bridgeSettings}
           onSelectTab={onSelectTab}
           onCloseTab={onCloseTab}
           onActivatePane={onActivatePane}
@@ -305,6 +320,7 @@ function MacPaneTreeNode({
           platform={platform}
           profile={profile}
           runtimeRegistry={runtimeRegistry}
+          bridgeSettings={bridgeSettings}
           onSelectTab={onSelectTab}
           onCloseTab={onCloseTab}
           onActivatePane={onActivatePane}
@@ -343,6 +359,7 @@ function MacPaneTreeNode({
           platform={platform}
           profile={profile}
           runtimeRegistry={runtimeRegistry}
+          bridgeSettings={bridgeSettings}
           onSelectTab={onSelectTab}
           onCloseTab={onCloseTab}
           onActivatePane={onActivatePane}
@@ -371,6 +388,7 @@ export function MacPaneWorkbench({
   platform,
   splitVisible,
   runtimeRegistry,
+  bridgeSettings,
 }: MacPaneWorkbenchProps) {
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const compact = splitVisible && resolveLayoutProfile({ width: windowWidth }).columns === 1;
@@ -521,6 +539,7 @@ export function MacPaneWorkbench({
         platform={platform}
         profile={profile}
         runtimeRegistry={runtimeRegistry}
+        bridgeSettings={bridgeSettings}
         onSelectTab={handleSelectTab}
         onCloseTab={handleCloseTab}
         onActivatePane={handleActivatePane}
@@ -563,6 +582,7 @@ export function MacPaneWorkbench({
             platform={platform}
             profile={profile}
             runtimeRegistry={runtimeRegistry}
+            bridgeSettings={bridgeSettings}
             onSelectTab={handleSelectTab}
             onCloseTab={handleCloseTab}
             onActivatePane={handleActivatePane}

@@ -44,7 +44,7 @@ import {
 
 export interface MacWorkbenchTab extends WorkspaceTab {
   id: string;
-  kind: 'empty' | 'connection' | 'local-tmux';
+  kind: 'empty' | 'connection' | 'local-tmux' | 'remote-stream';
   title: string;
   runtimeKey?: MacRuntimeKey;
   persistedHostId?: string;
@@ -171,11 +171,11 @@ export function createEmptyTab(): MacWorkbenchTab {
   };
 }
 
-export function createConnectionTab(target: EditableHost, persistedHostId?: string): MacWorkbenchTab {
+export function createConnectionTab(target: EditableHost, persistedHostId?: string, kind: 'connection' | 'remote-stream' = 'connection'): MacWorkbenchTab {
   return {
     id: createId('tab'),
-    kind: 'connection',
-    title: buildConnectionTitle(target),
+    kind,
+    title: kind === 'remote-stream' ? `Stream · ${target.name || target.bridgeHost}` : buildConnectionTitle(target),
     runtimeKey: buildConnectionRuntimeKey(target, persistedHostId),
     persistedHostId,
     sessionName: target.sessionName,
@@ -326,9 +326,9 @@ export function closeTab(state: MacWorkbenchState, tabId: string): MacWorkbenchS
 export function openConnectionInWorkbench(
   state: MacWorkbenchState,
   target: EditableHost,
-  options?: { persistedHostId?: string; append?: boolean; paneId?: string },
+  options?: { persistedHostId?: string; append?: boolean; paneId?: string; kind?: 'remote-stream' },
 ): MacWorkbenchState {
-  const newTab = createConnectionTab(target, options?.persistedHostId);
+  const newTab = createConnectionTab(target, options?.persistedHostId, options?.kind);
   if (!options?.append) {
     const replaced = replacePendingSessionTab(state, newTab);
     if (replaced) {
@@ -370,13 +370,14 @@ export function openMacWorkbenchTarget(
   target: EditableHost,
   hostId: string,
   hosts: Host[],
+  kind?: 'remote-stream',
 ): MacWorkbenchState {
   const runtimeKey = buildConnectionRuntimeKey(target, hostId);
   for (const pane of state.workspace.panes) {
-    const openTab = pane.tabs.find((tab) => resolveTabRuntimeKey(tab, hosts) === runtimeKey);
+    const openTab = pane.tabs.find((tab) => tab.kind === (kind ?? 'connection') && resolveTabRuntimeKey(tab, hosts) === runtimeKey);
     if (openTab) return activateTab(state, openTab.id, pane.id);
   }
-  return openConnectionInWorkbench(setLauncherOpen(state, false), target, { persistedHostId: hostId });
+  return openConnectionInWorkbench(setLauncherOpen(state, false), target, { persistedHostId: hostId, kind });
 }
 
 export function openLocalTmuxInWorkbench(
@@ -553,7 +554,7 @@ export function resolveActiveTab(state: MacWorkbenchState): MacWorkbenchTab | nu
 }
 
 export function resolveTabTarget(tab: MacWorkbenchTab | null | undefined, hosts: Host[]) {
-  if (!tab || tab.kind !== 'connection') {
+  if (!tab || (tab.kind !== 'connection' && tab.kind !== 'remote-stream')) {
     return null;
   }
   if (tab.persistedHostId) {
@@ -648,7 +649,7 @@ function tabRecordToWorkbenchTab(tab: MacTabRecord, hosts: Host[]): MacWorkbench
   const persistedHost = tab.serverId ? hosts.find((host) => host.id === tab.serverId) : undefined;
   return {
     id: tab.id,
-    kind: 'connection',
+    kind: tab.kind === 'remote-stream' ? 'remote-stream' : 'connection',
     title: tab.title,
     runtimeKey: tab.runtimeKey,
     persistedHostId: tab.serverId,
@@ -689,6 +690,7 @@ function workbenchTabToRecord(tab: MacWorkbenchTab, hosts: Host[]): MacTabRecord
   const sessionName = target?.sessionName || tab.title;
   return createRemoteMacTab({
     id: tab.id,
+    kind: tab.kind === 'remote-stream' ? 'remote-stream' : 'remote',
     title: tab.title,
     serverId,
     sessionName,

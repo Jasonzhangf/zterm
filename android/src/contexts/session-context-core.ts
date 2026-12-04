@@ -230,6 +230,8 @@ export interface SessionContextValue {
    * physical transport owner; null means the transport is not resolved yet.
    */
   getSessionTraversalDiagnostics: (sessionId: string) => TraversalDiagnostics | null;
+  isSessionTransportRouteCompatible: (sessionId: string, host: Host) => boolean;
+  prepareSessionTransportRoute: (host: Host) => void;
   createSession: (host: Host, options?: CreateSessionOptions) => string;
   closeSession: (id: string, options?: SessionCloseOptions) => void;
   switchSession: (id: string, options?: { refreshSource?: 'explicit-resume' | 'active-reentry' }) => void;

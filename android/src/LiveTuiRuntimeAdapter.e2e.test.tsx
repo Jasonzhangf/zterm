@@ -3,8 +3,20 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WORKSPACE_PROFILE_KEY, type WorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
-import { ModularShellHost } from '../../ModularShellHost';
-import { STORAGE_KEYS } from '../types';
+import { ModularShellHost } from './ModularShellHost';
+import { STORAGE_KEYS, type Host } from './lib/types';
+import { SessionProvider, useSession } from './contexts/SessionContext';
+import { useLiveTuiRuntimePort } from './LiveTuiRuntimeAdapter';
+import { DEFAULT_BRIDGE_SETTINGS } from './lib/bridge-settings';
+
+const catalog = vi.hoisted(() => ({ host: null as Host | null }));
+vi.mock('./hooks/useHostStorage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./hooks/useHostStorage')>();
+  return { useHostStorage: () => {
+    const storage = actual.useHostStorage();
+    return catalog.host ? { ...storage, hosts: [catalog.host] } : storage;
+  } };
+});
 
 if (typeof globalThis.ResizeObserver === 'undefined') {
   globalThis.ResizeObserver = class ResizeObserver {
@@ -25,6 +37,8 @@ class ProtocolFaithfulMuxWebSocket {
   static instances: ProtocolFaithfulMuxWebSocket[] = [];
 
   readonly url: string;
+  readonly frames: Array<Record<string, unknown>> = [];
+  closeCalls = 0;
   readyState = ProtocolFaithfulMuxWebSocket.CONNECTING;
   onopen: ((event?: Event) => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
@@ -83,6 +97,7 @@ class ProtocolFaithfulMuxWebSocket {
       return;
     }
     receivedClientFrames.push(frame);
+    this.frames.push(frame);
     const type = frame.type as string;
     const payload = (frame.payload ?? {}) as Record<string, unknown>;
 
@@ -207,6 +222,7 @@ class ProtocolFaithfulMuxWebSocket {
 
   close(code = 1000, reason = 'closed') {
     if (this.readyState === ProtocolFaithfulMuxWebSocket.CLOSED) return;
+    this.closeCalls += 1;
     this.readyState = ProtocolFaithfulMuxWebSocket.CLOSED;
     this.emit('close', { code, reason, wasClean: true });
   }
@@ -215,6 +231,7 @@ class ProtocolFaithfulMuxWebSocket {
 const originalWebSocket = globalThis.WebSocket;
 
 beforeEach(() => {
+  catalog.host = null;
   receivedClientFrames.length = 0;
   protocolErrors.length = 0;
   ProtocolFaithfulMuxWebSocket.instances.length = 0;
@@ -416,5 +433,174 @@ describe('LiveTuiRuntimeAdapter real mux protocol E2E (React.StrictMode)', () =>
     fireEvent.click(screen.getByTestId('corner-trigger-tl'));
     fireEvent.click(screen.getByRole('button', { name: '保存工作台' }));
     expect(screen.getByText('工作台已保存。')).toBeTruthy();
+  });
+});
+
+
+const routeHost: Host = {
+  id: 'profile-route-host', createdAt: 1, name: 'Route host',
+  bridgeHost: '127.0.0.1', bridgePort: 3001, daemonHostId: 'mac-studio-daemon',
+  sessionName: 'default', authToken: 'old-token', authType: 'password', tags: [], pinned: false,
+};
+
+// A public adapter consumer retains SessionProvider while the saved host catalog
+// changes, as it does when a user edits connection settings.
+function ProfileRouteConsumer({ host }: { host: Host }) {
+  const ctx = useSession();
+  const runtime = useLiveTuiRuntimePort({ bridgeSettings: DEFAULT_BRIDGE_SETTINGS, setBridgeSettings: () => ({ ok: true, settings: DEFAULT_BRIDGE_SETTINGS, persistedKeys: [] }) });
+  const [error, setError] = React.useState('');
+  React.useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify([host]));
+  }, [host]);
+  return <>
+    <button onClick={() => runtime.workspaceProfile.save('1x1')}>Save route profile</button>
+    <button onClick={() => {
+      try { runtime.workspaceProfile.restore(); setError(''); }
+      catch (e) { setError(String(e)); }
+    }}>Restore route profile</button>
+    <button onClick={() => ctx.sendInput(ctx.state.activeSessionId!, 'route-input\r')}>Send route input</button>
+    <output data-testid="original-route-compatible">{String(ctx.isSessionTransportRouteCompatible('old-route-session', routeHost))}</output>
+    <output data-testid="route-error">{error}</output>
+    <output data-testid="route-session">{ctx.state.activeSessionId}</output>
+    <output data-testid="route-state">{ctx.state.sessions.find(s => s.id === ctx.state.activeSessionId)?.state}</output>
+    <output data-testid="route-title">{ctx.state.sessions.find(s => s.id === ctx.state.activeSessionId)?.title}</output>
+  </>;
+}
+
+function routeFixture(host: Host) {
+  return <SessionProvider appForegroundActive bridgeSettings={DEFAULT_BRIDGE_SETTINGS}>
+    <ProfileRouteConsumer host={host} />
+  </SessionProvider>;
+}
+
+function hasRouteInput(socket: ProtocolFaithfulMuxWebSocket) {
+  return socket.frames.some(frame => {
+    if (frame.type !== 'mux-channel-message') return false;
+    const { message } = frame.payload as { message: { type: string; payload: string | { data?: string } } };
+    return message.type === 'input' && (message.payload === 'route-input\r'
+      || (typeof message.payload === 'object' && message.payload.data === 'route-input\r'));
+  });
+}
+
+async function startRouteFixture(host = routeHost) {
+  catalog.host = host;
+  localStorage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify([host]));
+  localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([{
+    hostId: host.id, connectionName: host.name,
+    ...host, sessionId: 'old-route-session', createdAt: 1,
+  }]));
+  localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, 'old-route-session');
+  const view = render(routeFixture(host));
+  await waitFor(() => expect(ProtocolFaithfulMuxWebSocket.instances.some(socket => socket.frames.some(
+    frame => frame.type === 'mux-channel-open',
+  ))).toBe(true));
+  fireEvent.click(screen.getByText('Send route input'));
+  await waitFor(() => expect(ProtocolFaithfulMuxWebSocket.instances.some(hasRouteInput)).toBe(true));
+  fireEvent.click(screen.getByText('Save route profile'));
+  const profile = JSON.parse(localStorage.getItem(WORKSPACE_PROFILE_KEY)!) as WorkspaceProfile;
+  profile.panes[0].tabs[0].title = 'Saved route title';
+  localStorage.setItem(WORKSPACE_PROFILE_KEY, JSON.stringify(profile));
+  const socket = ProtocolFaithfulMuxWebSocket.instances.find(hasRouteInput)!;
+  socket.frames.length = 0;
+  return { view, socket };
+}
+
+describe('Profile restore route and persistence public consumer', () => {
+  it('keeps the healthy physical connection and applies the saved title when the route is unchanged', async () => {
+    const { socket } = await startRouteFixture();
+    const count = ProtocolFaithfulMuxWebSocket.instances.length;
+    fireEvent.click(screen.getByText('Restore route profile'));
+    fireEvent.click(screen.getByText('Send route input'));
+    await waitFor(() => expect(hasRouteInput(socket)).toBe(true));
+    expect(ProtocolFaithfulMuxWebSocket.instances).toHaveLength(count);
+    expect(socket.closeCalls).toBe(0);
+    expect(screen.getByTestId('route-title').textContent).toBe('Saved route title');
+    expect(screen.getByTestId('route-session').textContent).toBe('old-route-session');
+  });
+
+  it.each([
+    ['token', { authToken: 'rotated-token' }],
+    ['endpoint', { bridgePort: 3002 }],
+    ['route policy', { transportMode: 'websocket' as const }],
+  ])('opens a new physical connection for changed %s and carries input on it', async (_label, changes) => {
+    const { view, socket } = await startRouteFixture();
+    const updatedHost = { ...routeHost, ...changes };
+    localStorage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify([updatedHost]));
+    catalog.host = updatedHost;
+    view.rerender(routeFixture(updatedHost));
+    await screen.findByText('Restore route profile');
+    fireEvent.click(screen.getByText('Restore route profile'));
+    await waitFor(() => expect(socket.closeCalls).toBe(1));
+    await waitFor(() => expect(ProtocolFaithfulMuxWebSocket.instances.some(candidate => candidate !== socket
+      && candidate.frames.some(frame => frame.type === 'mux-channel-open'))).toBe(true));
+    await waitFor(() => expect(screen.getByTestId('route-state').textContent).toBe('connected'));
+    fireEvent.click(screen.getByText('Send route input'));
+    await waitFor(() => expect(ProtocolFaithfulMuxWebSocket.instances.some(candidate => candidate !== socket && hasRouteInput(candidate))).toBe(true));
+    const replacement = ProtocolFaithfulMuxWebSocket.instances.find(candidate => candidate !== socket && hasRouteInput(candidate))!;
+    expect(new URL(replacement.url).searchParams.get('token')).toBe(updatedHost.authToken);
+    if ('bridgePort' in changes) expect(replacement.url).toContain(':3002');
+    expect(hasRouteInput(socket)).toBe(false);
+    expect(screen.getByTestId('route-title').textContent).toBe('Saved route title');
+    expect(protocolErrors).toEqual([]);
+  });
+
+  it('restores a saved tab using the newly preferred LAN candidate', async () => {
+    const candidates = ['192.168.50.10', '192.168.50.11'].map(host => ({
+      id: `lan:${host}`, kind: 'lan' as const, host, port: 3001,
+      authRequired: true, lastSeenAt: '2026-12-03T00:00:00Z',
+    }));
+    const host = { ...routeHost, relayEndpointCandidates: candidates };
+    const { view, socket } = await startRouteFixture(host);
+    expect(new URL(socket.url).hostname).toBe(candidates[0].host);
+
+    const updatedHost = { ...host, relayEndpointCandidates: [candidates[1], candidates[0]] };
+    catalog.host = updatedHost;
+    view.rerender(routeFixture(updatedHost));
+    fireEvent.click(screen.getByText('Restore route profile'));
+    await waitFor(() => expect(socket.closeCalls).toBe(1));
+    await waitFor(() => expect(screen.getByTestId('route-state').textContent).toBe('connected'));
+    fireEvent.click(screen.getByText('Send route input'));
+    await waitFor(() => expect(ProtocolFaithfulMuxWebSocket.instances.find(socket => (
+      hasRouteInput(socket) && new URL(socket.url).hostname === candidates[1].host
+    ))).toBeDefined());
+    expect(hasRouteInput(socket)).toBe(false);
+    expect(protocolErrors).toEqual([]);
+  });
+
+  it.each([STORAGE_KEYS.OPEN_TABS, STORAGE_KEYS.ACTIVE_SESSION])('preserves the original runtime, channel, route and cold records when %s fails', async (key) => {
+    const { view, socket } = await startRouteFixture();
+    const updatedHost = { ...routeHost, authToken: 'rotated-token', bridgePort: 3002 };
+    localStorage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify([updatedHost]));
+    catalog.host = updatedHost;
+    view.rerender(routeFixture(updatedHost));
+    const previousTabs = localStorage.getItem(STORAGE_KEYS.OPEN_TABS);
+    const previousFocus = localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION);
+    const socketCount = ProtocolFaithfulMuxWebSocket.instances.length;
+    const beforeFrames = socket.frames.length;
+    const setItem = localStorage.setItem;
+    const blockedWrite = vi.spyOn(localStorage, 'setItem').mockImplementation(function (this: Storage, name, value) {
+      if (name === key) throw new Error('route persistence denied');
+      setItem.call(this, name, value);
+    });
+    try { fireEvent.click(screen.getByText('Restore route profile')); }
+    finally { blockedWrite.mockRestore(); }
+    expect(screen.getByTestId('route-error').textContent).toContain('route persistence denied');
+    expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBe(previousTabs);
+    expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe(previousFocus);
+    expect(socket.closeCalls).toBe(0);
+    expect(screen.getByTestId('original-route-compatible').textContent).toBe('true');
+    expect(ProtocolFaithfulMuxWebSocket.instances).toHaveLength(socketCount);
+    expect(socket.frames.slice(beforeFrames).filter(frame => frame.type === 'mux-channel-close')).toEqual([]);
+    fireEvent.click(screen.getByText('Send route input'));
+    await waitFor(() => expect(hasRouteInput(socket)).toBe(true));
+    expect(screen.getByTestId('route-session').textContent).toBe('old-route-session');
+    // Cold provider consumes the previous durable tab/focus records. Current
+    // saved credentials still belong to the normal startup route resolver.
+    view.unmount();
+    render(routeFixture(updatedHost));
+    await waitFor(() => expect(screen.getByTestId('route-state').textContent).toBe('connected'));
+    expect(screen.getByTestId('route-session').textContent).toBe(previousFocus);
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)!)[0].sessionId).toBe(previousFocus);
+    expect(protocolErrors).toEqual([]);
   });
 });

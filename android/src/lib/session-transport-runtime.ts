@@ -136,10 +136,10 @@ function normalizeEndpointCandidateForTargetKey(
 }
 
 function normalizeEndpointCandidatesForTargetKey(candidates: Host['relayEndpointCandidates'] | undefined) {
-  return (candidates || [])
+  // Traversal chooses the path order separately and tries candidates within each path in directory order.
+  return [...(candidates ?? [])]
+    .sort((left, right) => left.kind.localeCompare(right.kind))
     .map(normalizeEndpointCandidateForTargetKey)
-    .filter(Boolean)
-    .sort()
     .join(';');
 }
 
@@ -192,6 +192,56 @@ export function buildTransportRouteCandidateKey(host: TransportTargetKeyHost) {
     `signal=${encodeKeyPart(host.signalUrl)}`,
     `routes=${encodeKeyPart(normalizeEndpointCandidatesForTargetKey(host.relayEndpointCandidates))}`,
   ].join('|');
+}
+
+/** Compare the route actually registered by the transport owner, not Session's
+ * partial UI projection. Stable target identity deliberately excludes secrets. */
+export function isSessionTransportRouteCompatible(
+  store: SessionTransportRuntimeStore,
+  sessionId: string,
+  host: TransportTargetKeyHost,
+) {
+  const runtime = store.sessions.get(sessionId);
+  const target = runtime && store.targets.get(runtime.targetKey);
+  return Boolean(runtime && target
+    && runtime.targetKey === buildTransportTargetKey(host)
+    && target.routeCandidateKey === buildTransportRouteCandidateKey(host)
+    && buildTransportRouteCandidateKey(runtime.host) === target.routeCandidateKey);
+}
+
+/** Called after the Profile's durable commit and before registering new routes. */
+export function retireIncompatibleTargetTransport(
+  store: SessionTransportRuntimeStore,
+  host: TransportTargetKeyHost,
+  onRetire: (targetKey: string) => void,
+) {
+  const key = buildTransportTargetKey(host);
+  const target = store.targets.get(key);
+  if (!target || target.routeCandidateKey === buildTransportRouteCandidateKey(host)) return;
+  const sockets = new Set<BridgeTransportSocket>();
+  if (target.terminalTransport) sockets.add(target.terminalTransport);
+  if (target.controlTransport) sockets.add(target.controlTransport);
+  target.terminalTransport = null;
+  target.controlTransport = null;
+  target.terminalMuxReady = false;
+  for (const sessionId of target.sessionIds) {
+    const runtime = store.sessions.get(sessionId);
+    if (runtime?.activeSocket) sockets.add(runtime.activeSocket);
+    if (runtime) {
+      for (const socket of runtime.supersededSockets) sockets.add(socket);
+      runtime.activeSocket = null;
+      runtime.supersededSockets = [];
+    }
+    updateSessionTerminalChannelState(store.terminalChannels, sessionId, 'closed');
+  }
+  onRetire(key);
+  for (const socket of sockets) {
+    socket.onopen = null;
+    socket.onmessage = null;
+    socket.onerror = null;
+    socket.onclose = null;
+    if (socket.readyState < 2) socket.close();
+  }
 }
 
 export function createSessionTransportRuntimeStore(): SessionTransportRuntimeStore {

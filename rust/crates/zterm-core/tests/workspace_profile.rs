@@ -24,7 +24,8 @@ fn profile() -> Value {
 
 #[test]
 fn preserves_split_tree_tab_targets_and_focus() {
-    let input = profile();
+    let mut input = profile();
+    input["panes"][1]["tabs"][0]["target"]["type"] = json!("remote-stream");
     let encoded = canonicalize(input.to_string().as_bytes()).unwrap();
     let decoded: Value = serde_json::from_slice(&encoded).unwrap();
     assert_eq!(decoded, input);

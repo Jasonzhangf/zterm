@@ -363,6 +363,8 @@ export function createSessionPublicFacadeRuntime(options: {
 }
 
 export function buildSessionContextValueRuntime(options: {
+  isSessionTransportRouteCompatible: SessionContextValue['isSessionTransportRouteCompatible'];
+  prepareSessionTransportRoute: SessionContextValue['prepareSessionTransportRoute'];
   state: SessionManagerState;
   scheduleStates: Record<string, SessionScheduleState>;
   getSessionDebugMetrics: (sessionId: string) => SessionDebugOverlayMetrics | null;
@@ -465,6 +467,8 @@ export function buildSessionContextValueRuntime(options: {
   return {
     state: options.state,
     scheduleStates: options.scheduleStates,
+    isSessionTransportRouteCompatible: options.isSessionTransportRouteCompatible,
+    prepareSessionTransportRoute: options.prepareSessionTransportRoute,
     getSessionDebugMetrics: options.getSessionDebugMetrics,
     getSessionTraversalDiagnostics: options.getSessionTraversalDiagnostics,
     createSession: options.createSession,

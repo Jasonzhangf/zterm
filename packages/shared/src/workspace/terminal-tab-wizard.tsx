@@ -16,30 +16,31 @@ export interface TerminalTabWizardEntry {
 }
 
 interface TerminalTabWizardProps extends TerminalTabWizardEntry {
+  openStreamHost?(hostId: string): boolean;
   locale: 'en' | 'zh';
   buttonClassName: string;
   onClose(outcome: 'opened' | 'cancelled'): void;
 }
 
-const Step = { Type: 0, Host: 1, Opened: 2, Cancelled: 3 } as const;
-const Action = { Terminal: 0, HostCommitted: 1, Back: 2, Cancel: 3 } as const;
+const Step = { Type: 0, Host: 1, Opened: 2, Cancelled: 3, StreamHost: 4 } as const;
+const Action = { Terminal: 0, HostCommitted: 1, Back: 2, Cancel: 3, Stream: 4 } as const;
 type WizardStep = (typeof Step)[keyof typeof Step];
 type WizardAction = (typeof Action)[keyof typeof Action];
 
 const labels = {
   en: {
-    title: 'New Tab', type: 'Choose a type', host: 'Choose a host', terminal: 'Terminal',
+    title: 'New Tab', type: 'Choose a type', host: 'Choose a host', terminal: 'Terminal', stream: 'Remote Desktop Stream',
     back: 'Back', cancel: 'Cancel', empty: 'Save a host with a terminal session to continue.',
-    openFailed: 'Could not open this terminal. Try again or choose another saved host.',
+    openFailed: 'Could not open this tab. Try again or choose another saved host.',
   },
   zh: {
-    title: '新建 Tab', type: '选择类型', host: '选择主机', terminal: '终端',
+    title: '新建 Tab', type: '选择类型', host: '选择主机', terminal: '终端', stream: '远程桌面串流',
     back: '返回', cancel: '取消', empty: '请先保存一台已指定终端会话的主机。',
-    openFailed: '无法打开此终端。请重试或选择其他已保存主机。',
+    openFailed: '无法打开此 Tab。请重试或选择其他已保存主机。',
   },
 };
 
-export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, onClose }: TerminalTabWizardProps) {
+export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, openStreamHost, onClose }: TerminalTabWizardProps) {
   const copy = labels[locale];
   const [step, setStep] = useState<WizardStep>(Step.Type);
   const currentStep = useRef<WizardStep>(Step.Type);
@@ -54,10 +55,12 @@ export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, on
   }
 
   function chooseHost(hostId: string) {
-    if (currentStep.current !== Step.Host) return;
+    const open = currentStep.current === Step.Host ? openHost
+      : currentStep.current === Step.StreamHost ? openStreamHost : undefined;
+    if (!open) return;
     let accepted: boolean;
     try {
-      accepted = openHost(hostId);
+      accepted = open(hostId);
     } catch (error) {
       setOpenError(error instanceof Error ? `${copy.openFailed} ${error.message}` : copy.openFailed);
       return;
@@ -82,8 +85,13 @@ export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, on
           <button autoFocus type="button" className={buttonClassName} onClick={() => dispatch(Action.Terminal)}>
             {copy.terminal}
           </button>
+          {openStreamHost && (
+            <button type="button" className={buttonClassName} onClick={() => dispatch(Action.Stream)}>
+              {copy.stream}
+            </button>
+          )}
         </>
-      ) : step === Step.Host ? (
+      ) : step === Step.Host || step === Step.StreamHost ? (
         <>
           <h3>{copy.host}</h3>
           {hosts.map((host, index) => (
@@ -102,7 +110,7 @@ export function TerminalTabWizard({ hosts, locale, buttonClassName, openHost, on
         </>
       ) : null}
       <div className="zterm-new-tab-actions">
-        {step === Step.Host && (
+        {(step === Step.Host || step === Step.StreamHost) && (
           <button type="button" className={buttonClassName} onClick={() => {
             setOpenError('');
             dispatch(Action.Back);

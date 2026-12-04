@@ -11,6 +11,8 @@
 
 固定平台为 `darwin-arm64`、`linux-x64`、`win32-x64`。Node 22 是现有 CI 基线；安装还须符合包声明的 Node/ABI 及 native 加载契约，不能由 `engines >=22` 推断所有 Node 主版本都已验收。Android APK/OTA、Mac/Windows GUI 和 Relay 部署保留各自发布 owner。
 
+Darwin 的原生 `zterm-daemon` 采集二进制以 macOS 15.0 为最低部署目标。全局归档与 npm payload 使用同一个 Darwin 构建入口，编译时显式传递该目标，使构建机的 macOS 版本不会抬高安装要求。
+
 CLI 与 daemon 是两个独立发布单元。每个单元分别产生结果；CLI 发布失败不自动撤回已验证的 daemon。若新 CLI 依赖新 daemon，先完成 daemon 稳定发布，再提升 CLI。
 
 ## 当前事实与执行前未知项

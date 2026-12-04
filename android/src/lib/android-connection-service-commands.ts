@@ -47,6 +47,28 @@ export interface AndroidConnectionServiceTarget {
   turnCredential?: string;
 }
 
+export function matchesAndroidConnectionServiceTargetRoute(
+  bound: AndroidConnectionServiceTarget | null,
+  requested: AndroidConnectionServiceTarget,
+): boolean {
+  if (!bound) return false;
+  // Compare the whole native target descriptor using the same omissions as
+  // AndroidConnectionServiceTarget.toJson(). LAN candidate order is significant.
+  function routeEntries(target: AndroidConnectionServiceTarget) {
+    const lanHosts = [...new Set(target.lanHosts?.map((host) => host.trim()).filter(Boolean) ?? [])];
+    return Object.entries({
+      ...target,
+      targetKey: target.targetKey.trim(),
+      bridgeHost: target.bridgeHost.trim(),
+      lanHosts: lanHosts.length ? lanHosts : undefined,
+    })
+      .filter(([, value]) => value != null && value !== false
+        && (typeof value !== 'string' || value.trim().length > 0))
+      .sort(([left], [right]) => left.localeCompare(right));
+  }
+  return JSON.stringify(routeEntries(bound)) === JSON.stringify(routeEntries(requested));
+}
+
 export type AndroidConnectionCommand =
   | {
       type: 'set-manual-route-policy';
