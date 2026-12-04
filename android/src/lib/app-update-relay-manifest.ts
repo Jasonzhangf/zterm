@@ -1,3 +1,4 @@
+import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import {
   normalizeAppUpdatePreferences,
   type AppUpdateManifestCandidate,
@@ -43,7 +44,7 @@ function deriveDaemonUpdateManifestUrl(targetHost: string, targetPort: number) {
   try {
     const parsed = rawHost.includes('://') ? new URL(rawHost) : new URL(`ws://${rawHost}`);
     const protocol = parsed.protocol === 'wss:' ? 'https:' : 'http:';
-    const port = parsed.port || String(targetPort || 3333);
+    const port = parsed.port || String(targetPort || DEFAULT_BRIDGE_PORT);
     return `${protocol}//${parsed.hostname}:${port}/updates/latest.json`;
   } catch {
     return '';
@@ -157,7 +158,7 @@ export function buildAppUpdateManifestCandidates(
       addManifestCandidate(candidates, seenUrls, {
         id: `relay-tailscale-${device.daemon.hostId || device.deviceId}`,
         label: `${deviceLabel} (Tailscale)`,
-        manifestUrl: deriveDaemonUpdateManifestUrl(endpoint.host, endpoint.port || 3333),
+        manifestUrl: deriveDaemonUpdateManifestUrl(endpoint.host, endpoint.port || DEFAULT_BRIDGE_PORT),
         manifestSource: 'server-connected',
       });
     }

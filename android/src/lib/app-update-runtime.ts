@@ -1,4 +1,5 @@
 import type { BrowserStorageLike } from './browser-storage';
+import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import {
   APP_UPDATE_STORAGE_KEY,
   DEFAULT_APP_UPDATE_PREFERENCES,
@@ -151,7 +152,7 @@ function routeEndpointKey(endpoint: string) {
   }
   try {
     const parsed = raw.includes('://') ? new URL(raw) : new URL(`ws://${raw}`);
-    return `${parsed.hostname.toLowerCase()}:${parsed.port || '3333'}`;
+    return `${parsed.hostname.toLowerCase()}:${parsed.port || String(DEFAULT_BRIDGE_PORT)}`;
   } catch {
     return raw.toLowerCase();
   }

@@ -1,3 +1,4 @@
+import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { findReusableManagedSession } from './session-reconnect-helpers';
 import {
   buildSessionSemanticOwnerKey,
@@ -89,7 +90,7 @@ export function normalizePersistedOpenTab(input: unknown): PersistedOpenTab | nu
     bridgePort:
       typeof candidate.bridgePort === 'number' && Number.isFinite(candidate.bridgePort)
         ? candidate.bridgePort
-        : 3333,
+        : DEFAULT_BRIDGE_PORT,
     daemonHostId: daemonHostId || undefined,
     sessionName,
     terminalBackend: candidate.terminalBackend === 'herdr' || candidate.terminalBackend === 'rex'

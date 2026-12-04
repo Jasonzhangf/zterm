@@ -390,7 +390,7 @@ export function QuickConnectSheet({
                       }));
                       setSelectedRemoteSessions([]);
                     }}
-                    placeholder="100.86.84.63"
+                    placeholder="192.0.2.1"
                   />
                 </label>
 

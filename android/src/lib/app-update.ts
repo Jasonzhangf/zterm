@@ -1,3 +1,5 @@
+import { DEFAULT_RELAY_HOST } from './mobile-config';
+
 export const APP_UPDATE_STORAGE_KEY = 'zterm:app-update-settings';
 
 export interface AppUpdateManifest {
@@ -138,7 +140,7 @@ function inferLegacyManifestSource(manifestUrl: string): AppUpdateManifestSource
   }
   try {
     const parsed = new URL(manifestUrl);
-    if (parsed.hostname === 'relay.codewhisper.cc') {
+    if (parsed.hostname === DEFAULT_RELAY_HOST) {
       return 'relay-injected';
     }
     if (parsed.pathname.endsWith('/updates/latest.json') && isPrivateOrLocalHost(parsed.hostname)) {

@@ -39,10 +39,11 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
+    const DEFAULT_MEDIA_RS_PORT: u16 = 3334;
     let port: u16 = std::env::var("ZTERM_MEDIA_RS_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
-        .unwrap_or(3334);
+        .unwrap_or(DEFAULT_MEDIA_RS_PORT);
     let allow_unauthenticated_dev = std::env::args().any(|a| a == "--allow-unauthenticated-dev");
     let ipc_token = std::env::var("ZTERM_MEDIA_IPC_TOKEN")
         .ok()

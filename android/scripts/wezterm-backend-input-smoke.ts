@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildWezTermSendTextArgs } from '../src/server/wezterm-backend';
 
-const DEFAULT_HOST = 'huawei@100.75.122.121';
+const DEFAULT_HOST = process.env.ZTERM_WINDOWS_SSH_HOST || '';
 const DEFAULT_EXE = 'D:\\zterm-tools\\wezterm\\portable\\WezTerm-windows-20240203-110809-5046fc22\\wezterm.exe';
 const REMOTE_KEYPROBE_PATH = 'D:/zterm-tools/wezterm/zterm-keyprobe.js';
 

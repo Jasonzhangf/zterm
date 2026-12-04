@@ -1,4 +1,5 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import { AmbientButton } from '../components/ambient';
 import { AmbientInput } from '../components/ambient';
 import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
@@ -323,7 +324,7 @@ function getHostEndpoint(
   healthLoad?: HostHealthMediaLoad | null,
   activeSession?: ConnectionsHomeActiveSession | null,
 ) {
-  const port = host.bridgePort || 3333;
+  const port = host.bridgePort || DEFAULT_BRIDGE_PORT;
   if (activeSession?.state === 'connected') {
     if (activeSession.resolvedEndpoint?.trim()) {
       return activeSession.resolvedEndpoint.trim();
@@ -683,7 +684,7 @@ export function ConnectionsPage({
       const updates: Record<string, HostHealthMediaLoad> = {};
       await Promise.all(
         savedConnections.map(async (host) => {
-          const bridgePort = host.bridgePort || 3333;
+          const bridgePort = host.bridgePort || DEFAULT_BRIDGE_PORT;
           const candidateSet = new Set<string>();
           if (host.bridgeHost?.trim()) candidateSet.add(host.bridgeHost.trim());
           if (host.tailscaleHost?.trim()) candidateSet.add(host.tailscaleHost.trim());

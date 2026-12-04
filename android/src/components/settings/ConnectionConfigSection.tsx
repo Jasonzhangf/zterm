@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { DEFAULT_BRIDGE_PORT } from '../../lib/mobile-config';
 import { useTraversalRelayAccount } from '../../hooks/useTraversalRelayAccount';
 import {
   canonicalizeBridgeServerPresets,
@@ -175,7 +176,7 @@ export function ConnectionConfigSection({
   const [draft, setDraft] = useState({
     name: '',
     targetHost: '',
-    targetPort: '3333',
+    targetPort: String(DEFAULT_BRIDGE_PORT),
     authToken: '',
     relayHostId: '',
   });
@@ -207,7 +208,7 @@ export function ConnectionConfigSection({
     if (!targetHost) {
       return;
     }
-    const targetPort = Number.parseInt(draft.targetPort, 10) || 3333;
+    const targetPort = Number.parseInt(draft.targetPort, 10) || DEFAULT_BRIDGE_PORT;
     onSettingsChange((current) => upsertBridgeServer(current, {
       name: draft.name,
       targetHost,
@@ -215,7 +216,7 @@ export function ConnectionConfigSection({
       authToken: draft.authToken,
       relayHostId: draft.relayHostId,
     }));
-    setDraft({ name: '', targetHost: '', targetPort: '3333', authToken: '', relayHostId: '' });
+    setDraft({ name: '', targetHost: '', targetPort: String(DEFAULT_BRIDGE_PORT), authToken: '', relayHostId: '' });
   };
 
   const handleLogin = async () => {

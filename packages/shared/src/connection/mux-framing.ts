@@ -1,0 +1,124 @@
+import type { BridgeServerMessage } from './protocol';
+
+export const MUX_TARGET_LANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+  'list-sessions',
+  'tmux-create-session',
+  'tmux-rename-session',
+  'tmux-kill-session',
+  'terminal-snapshot-request',
+  'remote-clipboard-set',
+  'remote-clipboard-get',
+  'remote-clipboard-paste',
+  'virtual-mic-start',
+  'virtual-mic-audio',
+  'virtual-mic-stop',
+  'virtual-mic-ptt-down',
+  'virtual-mic-ptt-up',
+  'remote-audio-start',
+  'remote-audio-stop',
+]);
+
+export interface MuxChannelOpenInput {
+  channelId: string;
+  sessionName: string;
+  cols: number;
+  rows: number;
+  widthMode?: string;
+  bodySubscribed?: boolean;
+}
+
+export function buildMuxHelloFrame(clientInstanceId: string, version = 1): string {
+  return JSON.stringify({
+    type: 'mux-hello',
+    payload: { version, clientInstanceId },
+  });
+}
+
+export function buildMuxChannelOpenFrame(input: MuxChannelOpenInput): string {
+  return JSON.stringify({
+    type: 'mux-channel-open',
+    payload: {
+      channelId: input.channelId,
+      sessionName: input.sessionName || 'main',
+      cols: input.cols || 80,
+      rows: input.rows || 24,
+      widthMode: input.widthMode || 'mirror-fixed',
+      bodySubscribed: input.bodySubscribed ?? true,
+    },
+  });
+}
+
+export function wrapMuxOutboundJson(data: string, channelId: string, nowMs = Date.now()): string {
+  try {
+    const parsed = JSON.parse(data) as { type?: string };
+    const msgType = parsed?.type ?? '';
+    if (msgType.startsWith('mux-')) {
+      return data;
+    }
+    if (msgType === 'ping') {
+      return JSON.stringify({
+        type: 'mux-ping',
+        payload: { sentAt: nowMs },
+      });
+    }
+    if (MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType)) {
+      return JSON.stringify({
+        type: 'mux-target-message',
+        payload: { message: parsed },
+      });
+    }
+    return JSON.stringify({
+      type: 'mux-channel-message',
+      payload: { channelId, message: parsed },
+    });
+  } catch {
+    return data;
+  }
+}
+
+export type UnwrappedMuxFrame =
+  | { kind: 'ready' }
+  | { kind: 'pong'; payload: Record<string, unknown> | undefined }
+  | { kind: 'message'; message: BridgeServerMessage }
+  | { kind: 'error'; reason: string; code?: string }
+  | { kind: 'ignore' };
+
+export function unwrapMuxServerFrame(rawData: string): UnwrappedMuxFrame {
+  let raw: { type?: string; payload?: Record<string, unknown> };
+  try {
+    raw = JSON.parse(rawData) as { type?: string; payload?: Record<string, unknown> };
+  } catch {
+    return { kind: 'ignore' };
+  }
+  switch (raw.type) {
+    case 'mux-ready':
+      return { kind: 'ready' };
+    case 'mux-pong':
+      return { kind: 'pong', payload: raw.payload };
+    case 'mux-channel-message':
+    case 'mux-target-message': {
+      const inner = raw.payload?.message as BridgeServerMessage | undefined;
+      if (inner && typeof inner.type === 'string') {
+        return { kind: 'message', message: inner };
+      }
+      return { kind: 'ignore' };
+    }
+    case 'mux-channel-closed':
+      return {
+        kind: 'error',
+        reason: String(raw.payload?.reason || 'mux channel closed'),
+        code: typeof raw.payload?.code === 'string' ? raw.payload.code : undefined,
+      };
+    case 'mux-error':
+      return {
+        kind: 'error',
+        reason: String(raw.payload?.message || 'mux error'),
+        code: typeof raw.payload?.code === 'string' ? raw.payload.code : undefined,
+      };
+    default:
+      if (typeof raw.type === 'string' && !raw.type.startsWith('mux-')) {
+        return { kind: 'message', message: raw as unknown as BridgeServerMessage };
+      }
+      return { kind: 'ignore' };
+  }
+}

@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { buildWezTermMirrorSnapshot, parseWezTermPaneList } from '../src/server/wezterm-backend';
 
-const DEFAULT_HOST = 'huawei@100.75.122.121';
+const DEFAULT_HOST = process.env.ZTERM_WINDOWS_SSH_HOST || '';
 const DEFAULT_EXE = 'D:\\zterm-tools\\wezterm\\portable\\WezTerm-windows-20240203-110809-5046fc22\\wezterm.exe';
 
 function readArg(name: string) {

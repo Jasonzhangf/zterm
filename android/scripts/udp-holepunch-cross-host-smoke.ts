@@ -129,7 +129,7 @@ function nextLine(probe: Probe, matcher: (line: string) => boolean, timeoutMs: n
 }
 
 async function main() {
-  const target = process.env.UDP_HOLEPUNCH_TARGET?.trim() || 'fanzhang@100.86.84.63';
+  const target = process.env.UDP_HOLEPUNCH_TARGET?.trim() || '';
   const sshKey = process.env.UDP_HOLEPUNCH_SSH_KEY?.trim() || '';
   const password = process.env.UDP_HOLEPUNCH_SSH_PASSWORD?.trim() || '';
   const localTarget = process.env.UDP_HOLEPUNCH_LOCAL_SSH?.trim() || '';

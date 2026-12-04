@@ -93,7 +93,7 @@ export function ShellPreview() {
             </div>
             <div className="shell-preview-palette-item">
               <span className="shell-preview-palette-index">⌥2</span>
-              <span className="shell-preview-palette-text">ssh 100.86.84.63</span>
+              <span className="shell-preview-palette-text">ssh 192.0.2.1</span>
             </div>
             <div className="shell-preview-palette-item">
               <span className="shell-preview-palette-index">⌥3</span>

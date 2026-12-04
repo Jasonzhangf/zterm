@@ -1,12 +1,13 @@
-import type {
-  EditableHost,
-  RelayAccountDirectory,
-  RelayDirectoryDevice,
+import {
+  DEFAULT_RELAY_BASE_URL,
+  type EditableHost,
+  type RelayAccountDirectory,
+  type RelayDirectoryDevice,
 } from '@zterm/shared';
 
 type RelayDirectoryEndpoint = NonNullable<RelayDirectoryDevice['daemon']>['endpoints'][number];
 
-export const DEFAULT_MAC_RELAY_BASE_URL = 'https://relay.codewhisper.cc:18443/relay/';
+export const DEFAULT_MAC_RELAY_BASE_URL = DEFAULT_RELAY_BASE_URL;
 const STORAGE_KEY = 'zterm:mac:relay-account:v1';
 
 export interface MacRelayAccountState {

@@ -1,3 +1,4 @@
+import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import type {
   DebugObservabilityClientRequest,
   DebugObservabilityLogRequest,
@@ -66,7 +67,7 @@ function formatDebugTargetHost(host: string) {
 
 function buildDebugHttpUrl(target: DebugObservabilityTarget, path: string) {
   const host = formatDebugTargetHost(target.targetHost);
-  return `http://${host}:${target.targetPort || 3333}${path}`;
+  return `http://${host}:${target.targetPort || DEFAULT_BRIDGE_PORT}${path}`;
 }
 
 function buildDebugAuthHeaders(target: DebugObservabilityTarget): Record<string, string> {
@@ -75,7 +76,7 @@ function buildDebugAuthHeaders(target: DebugObservabilityTarget): Record<string,
 }
 
 function buildDebugTargetKey(target: DebugObservabilityTarget) {
-  return `${target.targetHost.trim()}:${target.targetPort || 3333}`;
+  return `${target.targetHost.trim()}:${target.targetPort || DEFAULT_BRIDGE_PORT}`;
 }
 
 async function postObservabilityRequest(
