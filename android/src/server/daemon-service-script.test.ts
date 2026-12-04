@@ -530,6 +530,7 @@ describe('zterm daemon service script truth gates', () => {
       if (spec.os === 'darwin') {
         mkdirSync(join(releaseDir, 'support'), { recursive: true });
         writeFileSync(join(releaseDir, 'support', 'zterm-daemon'), 'fixture helper\n');
+        writeFileSync(join(releaseDir, 'support', 'zterm-media-rs'), 'fixture media\n');
       }
       writeFileSync(join(releaseDir, 'VERSION'), `${version}\n`);
       writeFileSync(
