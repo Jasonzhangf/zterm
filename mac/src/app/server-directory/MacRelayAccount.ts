@@ -63,9 +63,11 @@ export async function loginMacRelayAccount(options: {
   relayBaseUrl?: string;
   username: string;
   password: string;
+  mode?: 'login' | 'register';
 }): Promise<MacRelayAccountState> {
   const relayBaseUrl = normalizeRelayBaseUrl(options.relayBaseUrl);
-  const response = await fetch(buildApiUrl(relayBaseUrl, 'api/auth/login'), {
+  const endpointPath = options.mode === 'register' ? 'api/auth/register' : 'api/auth/login';
+  const response = await fetch(buildApiUrl(relayBaseUrl, endpointPath), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -81,7 +83,7 @@ export async function loginMacRelayAccount(options: {
     message?: string;
   };
   if (!response.ok || !payload.accessToken) {
-    throw new Error(payload.message || `Relay login failed (${response.status})`);
+    throw new Error(payload.message || `Relay ${options.mode === 'register' ? 'register' : 'login'} failed (${response.status})`);
   }
   const next: MacRelayAccountState = {
     relayBaseUrl,
