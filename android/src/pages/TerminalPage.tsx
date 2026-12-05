@@ -1,9 +1,7 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from '../contexts/SessionContext';
 import { Keyboard } from '@capacitor/keyboard';
-import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { Directory, Filesystem } from '@capacitor/filesystem';
 import type { SessionRenderBufferStore } from '../lib/session-render-buffer-store';
 import type { RemoteWindowShortcutAction } from '../lib/remote-window-shortcut-actions';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
@@ -71,6 +69,8 @@ import { useTerminalPageCopyRuntime } from './useTerminalPageCopyRuntime';
 import { useTerminalRemoteWindowDebug } from './useTerminalRemoteWindowDebug';
 import { useTerminalDrawerProjection } from './useTerminalDrawerProjection';
 import { useTerminalDrawerActions } from './useTerminalDrawerActions';
+import { useTerminalRemoteScreenshotDomain } from './useTerminalRemoteScreenshotDomain';
+import { useTerminalSessionPreviewDomain } from './useTerminalSessionPreviewDomain';
 import {
   projectRemoteWindowInputDebugContext,
   type RemoteWindowInputDebugSource,
@@ -78,10 +78,6 @@ import {
 import { useZtermVerificationIntent } from '../hooks/useZtermVerificationIntent';
 import { getBrowserStorage } from '../lib/browser-storage';
 import { resolveTerminalFontSizePx, type TerminalFontSize, type TerminalShellSkin } from '../lib/bridge-settings';
-import {
-  isDagpipeNativeCapable,
-  runDagpipePhase5PreviewLattice,
-} from '../lib/dagpipe-native-client';
 import {
   resolveEffectiveTerminalShellSkin,
   resolveNextTerminalShellBoundaryDelayMs,
@@ -121,40 +117,11 @@ import {
   type TerminalSessionGroupSlotIds,
   type TerminalSessionGroupSlotName,
 } from '../lib/session-group-viewport';
-import {
-  JUNCTION_PREVIEW_HEADER_HEIGHT_PX,
-  resolveJunctionPreviewLayout,
-} from '../lib/junction-preview-layout';
-import {
-  clearJunctionPreviewCell,
-  createEmptyJunctionPreviewLattice,
-  findJunctionPreviewCellBySessionId,
-  findNearestJunctionPreviewCell,
-  projectJunctionPreviewLiveIds,
-  readJunctionPreviewLattice,
-  replaceJunctionPreviewFocusCell,
-  resolveJunctionPreviewCell,
-  setJunctionPreviewCell,
-  writeJunctionPreviewLattice,
-  type JunctionPreviewCoordinate,
-  type JunctionPreviewLatticeV1,
-  type JunctionPreviewTarget,
-} from '../lib/junction-preview-lattice';
-import {
-  resolveCyclePreviewSession,
-  resolvePinchVerticalCwdStep,
-} from '../lib/junction-preview-navigation';
 export {
   resolveTerminalSessionGroupSlotReplacement,
   resolveTerminalSessionGroupViewportSlots,
   resolveTerminalSessionGroupViewportProjection,
 } from '../lib/session-group-viewport';
-import {
-  createRemoteScreenshotPreviewRuntime,
-  persistRemoteScreenshotCaptureRuntime,
-  resolveRemoteScreenshotQuickBarStatus,
-  type RemoteScreenshotPreviewState,
-} from '../lib/remote-screenshot-preview-runtime';
 import {
   type QuickAction,
   type Host,
@@ -203,13 +170,6 @@ type DrawerRemoteSessionTarget = {
   terminalBackend?: Host['terminalBackend'];
   expectedSessionIdentity?: string;
 };
-
-const PREVIEW_NEIGHBOR_DELTAS = [
-  { col: -1, row: 0 },
-  { col: 1, row: 0 },
-  { col: 0, row: -1 },
-  { col: 0, row: 1 },
-] as const;
 
 type VirtualKeyboardApi = {
   overlaysContent: boolean;
@@ -571,33 +531,6 @@ function TerminalPageComponent({
     };
   }, []);
   const { getPendingAttachmentCount, getPendingAttachments, queryAttachmentHistory, fetchAttachmentAsset } = useSession();
-  const initialSessionPreviewRead = useMemo(() => {
-    const storage = getBrowserStorage();
-    return storage
-      ? readJunctionPreviewLattice(storage)
-      : { status: 'empty' as const, lattice: createEmptyJunctionPreviewLattice() };
-  }, []);
-  const [sessionPreviewLattice, setSessionPreviewLattice] = useState<JunctionPreviewLatticeV1>(() =>
-    initialSessionPreviewRead.status === 'invalid'
-      ? createEmptyJunctionPreviewLattice()
-      : initialSessionPreviewRead.lattice,
-  );
-  const [sessionPreviewOpen, setSessionPreviewOpen] = useState(false);
-  const [sessionPreviewFocus, setSessionPreviewFocus] = useState<JunctionPreviewCoordinate>({ col: 0, row: 0 });
-  const [sessionPreviewSideEdge, setSessionPreviewSideEdge] = useState<'left' | 'right'>('left');
-  const showSessionPreviewError = useCallback((message: string, detail?: string) => {
-    setTerminalDialog({
-      tone: 'error',
-      title: '终端预览',
-      message,
-      detail,
-    });
-  }, []);
-  useEffect(() => {
-    if (initialSessionPreviewRead.status === 'invalid') {
-      showSessionPreviewError('预览格子存储损坏，已回退为空。');
-    }
-  }, [initialSessionPreviewRead.status, showSessionPreviewError]);
   const [sessionDrawerDebug, setSessionDrawerDebug] = useState({
     lastEvent: '-',
     eventSeq: 0,
@@ -613,7 +546,6 @@ function TerminalPageComponent({
   const [fileTransferRemoteCwd, setFileTransferRemoteCwd] = useState('');
   const [resourceWebUrl, setResourceWebUrl] = useState('');
   const [remoteWindowQuickBarSuppressed, setRemoteWindowQuickBarSuppressed] = useState(false);
-  const [remoteScreenshotPreview, setRemoteScreenshotPreview] = useState<RemoteScreenshotPreviewState | null>(null);
   const [viewportWidth, setViewportWidth] = useState(() => resolveWindowWidth());
   const [currentLayoutViewportHeight, setCurrentLayoutViewportHeight] = useState(
     () => resolveCurrentLayoutViewportHeight(),
@@ -628,15 +560,8 @@ function TerminalPageComponent({
     bottom: null,
   }));
   const [sessionGroupFocusSlot, setSessionGroupFocusSlot] = useState<TerminalSessionGroupSlotName>('center');
-  const sessionPreviewEntryRef = useRef<{
-    activeSessionId: string | null;
-    slotIds: TerminalSessionGroupSlotIds;
-    focusSlot: TerminalSessionGroupSlotName;
-  } | null>(null);
-  const handleCancelSessionPreviewRef = useRef<(() => void) | null>(null);
   const landscape = typeof window !== 'undefined' ? resolveTerminalOrientation() === 'landscape' : false;
   const portraitSessionDrawerEnabled = !landscape;
-  const sessionDrawerGestureEnabled = portraitSessionDrawerEnabled || sessionPreviewOpen;
   const sessionViewportModeStoreRef = useRef(createSessionViewportModeStore());
   const [debugOverlayPos, setDebugOverlayPos] = useState({ x: -1, y: -1 }); // -1 means use defaults
   const debugOverlayDragRef = useRef<{ startX: number; startY: number; startPosX: number; startPosY: number; dragging: boolean }>({ startX: 0, startY: 0, startPosX: 0, startPosY: 0, dragging: false });
@@ -651,7 +576,7 @@ function TerminalPageComponent({
   const pendingAndroidImeFocusTimerRef = useRef<number | null>(null);
   const androidImeFocusRouteKeyRef = useRef<string | null>(null);
   const terminalFocusRetryTimeoutsRef = useRef<number[]>([]);
-  const remoteScreenshotPreviewRuntimeRef = useRef(createRemoteScreenshotPreviewRuntime());
+  const handleSwitchSessionFromChromeRef = useRef<(sessionId: string) => void>(() => {});
   const stableLayoutViewportHeightRef = useRef(resolveLayoutViewportHeight());
 
 
@@ -865,26 +790,6 @@ function TerminalPageComponent({
     sessionViewportModeStoreRef.current,
     uiSessionId,
   );
-  useLayoutEffect(() => {
-    if (sessionPreviewOpen) {
-      return;
-    }
-    const projection = resolveTerminalSessionGroupActiveSessionProjection({
-      slots: sessionGroupSlotIds,
-      sessions,
-      activeSessionId: uiSessionId,
-    });
-    if (!projection) {
-      return;
-    }
-    if (!terminalSessionGroupSlotIdsEqual(sessionGroupSlotIds, projection.slots)) {
-      setSessionGroupSlotIds(projection.slots);
-    }
-    if (sessionGroupFocusSlot !== projection.focusSlot) {
-      setSessionGroupFocusSlot(projection.focusSlot);
-    }
-  }, [sessionGroupFocusSlot, sessionGroupSlotIds, sessionPreviewOpen, sessions, uiSessionId]);
-
   const effectiveSessionGroupSlotIds = useMemo(() => resolveTerminalSessionGroupSlotIds({
     slots: sessionGroupSlotIds,
     sessions,
@@ -927,99 +832,6 @@ function TerminalPageComponent({
           .filter((session): session is Session => Boolean(session))
       : (interactiveSession ? [interactiveSession] : [])
   ), [interactiveSession, splitVisible, visiblePaneEntries]);
-  const sessionPreviewLayout = useMemo(
-    () => (sessionPreviewOpen
-      ? resolveJunctionPreviewLayout({
-        viewportWidth: Math.max(1, viewportWidth),
-        viewportHeight: Math.max(
-          1,
-          currentLayoutViewportHeight - JUNCTION_PREVIEW_HEADER_HEIGHT_PX,
-        ),
-        fontSize: Math.max(1, terminalFontSize),
-        focus: sessionPreviewFocus,
-        sideEdge: sessionPreviewSideEdge,
-      })
-      : null),
-    [
-      currentLayoutViewportHeight,
-      sessionPreviewFocus,
-      sessionPreviewOpen,
-      sessionPreviewSideEdge,
-      terminalFontSize,
-      viewportWidth,
-    ],
-  );
-  const sessionPreviewVisibleSessions = useMemo(
-    () => {
-      // Live-set projection must include all 4 neighbor cells around the focus
-      // so sessions assigned to the non-side edge (e.g. right side when
-      // sideEdge='left') still receive live buffer while preview is open.
-      const layoutCells = sessionPreviewLayout?.visibleCells || [];
-      const neighborCells = sessionPreviewOpen
-        ? PREVIEW_NEIGHBOR_DELTAS.map((delta) => ({
-            col: sessionPreviewFocus.col + delta.col,
-            row: sessionPreviewFocus.row + delta.row,
-          }))
-        : [];
-      const seen = new Set<string>();
-      return [...layoutCells, ...neighborCells]
-        .filter((cell) => {
-          const key = `${cell.col}:${cell.row}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        })
-        .map((cell) => resolveJunctionPreviewCell(sessionPreviewLattice, cell, sessions))
-        .filter((session): session is NonNullable<typeof session> => Boolean(session));
-    },
-    [sessionPreviewLayout, sessionPreviewLattice, sessionPreviewOpen, sessionPreviewFocus, sessions],
-  );
-  const sessionPreviewFocusSession = sessionPreviewOpen
-    ? resolveJunctionPreviewCell(sessionPreviewLattice, sessionPreviewFocus, sessions)
-    : null;
-  const terminalActionSessionId = sessionPreviewOpen && sessionPreviewFocusSession
-    ? sessionPreviewFocusSession.id
-    : uiSessionId;
-  const terminalActionSession = terminalActionSessionId
-    ? sessions.find((session) => session.id === terminalActionSessionId) || null
-    : null;
-  useEffect(() => {
-    if (!sessionPreviewOpen) {
-      return;
-    }
-    if (sessionPreviewFocusSession) return;
-    const fallbackCoordinate = findNearestJunctionPreviewCell(
-      sessionPreviewLattice,
-      sessionPreviewFocus,
-      sessions,
-    );
-    const fallback = fallbackCoordinate
-      ? resolveJunctionPreviewCell(sessionPreviewLattice, fallbackCoordinate, sessions)
-      : null;
-    if (!fallback) {
-      handleCancelSessionPreviewRef.current?.();
-      return;
-    }
-    if (fallbackCoordinate) setSessionPreviewFocus(fallbackCoordinate);
-  }, [
-    sessionPreviewOpen,
-    sessionPreviewFocusSession,
-    sessionPreviewLattice,
-    sessionPreviewFocus,
-  ]);
-  const sessionPreviewCandidates = useMemo(
-    () => sessions.filter((session) => session.state !== 'closed'),
-    [sessions],
-  );
-  const livePaneSessionIds = useMemo(() => projectJunctionPreviewLiveIds(
-    renderedPaneSessions.map((session) => session.id),
-    sessionPreviewVisibleSessions.map((session) => session.id),
-    sessionPreviewOpen,
-  ), [renderedPaneSessions, sessionPreviewOpen, sessionPreviewVisibleSessions]);
-  const livePaneSessionIdsKey = useMemo(
-    () => livePaneSessionIds.join('||'),
-    [livePaneSessionIds],
-  );
   const headerSessionsUiKey = useMemo(() => terminalPageHeaderSessionsUiKey(sessions), [sessions]);
   const activeHeaderSessionUiKey = useMemo(() => terminalPageHeaderSessionUiKey(interactiveSession), [interactiveSession]);
   const chromeSessions = useMemo(() => sessions.map(toTerminalTabChromeItem), [headerSessionsUiKey]);
@@ -1040,6 +852,89 @@ function TerminalPageComponent({
     renderedPaneSessions,
     sessionGroups,
     resolveSessionGroupSlot,
+  });
+  const drawerRemoteSessionsRef = useRef(drawerRemoteSessions);
+  drawerRemoteSessionsRef.current = drawerRemoteSessions;
+  const switchSessionFromChromeBridge = useCallback((sessionId: string) => {
+    handleSwitchSessionFromChromeRef.current(sessionId);
+  }, []);
+  const {
+    sessionPreviewOpen,
+    sessionPreviewLattice,
+    sessionPreviewFocus,
+    sessionPreviewSideEdge,
+    sessionPreviewFocusSession,
+    sessionPreviewCandidates,
+    livePaneSessionIds,
+    handleOpenSessionPreview,
+    handleCancelSessionPreview,
+    handleSetSessionPreviewCell,
+    handleAssignFocusCellFromDrawer,
+    handleClearSessionPreviewCell,
+    handlePreviewFocusChange,
+    handleCyclePreviewSession,
+    handlePinchVerticalCwdStep,
+  } = useTerminalSessionPreviewDomain({
+    sessions,
+    activeSession,
+    uiSessionId,
+    renderedPaneSessions,
+    viewportWidth,
+    currentLayoutViewportHeight,
+    terminalFontSize,
+    keyboardInset,
+    terminalKeyboardRequestedRef,
+    effectiveSessionGroupSlotIds,
+    sessionGroupFocusSlot,
+    setSessionGroupSlotIds,
+    setSessionGroupFocusSlot,
+    drawerRemoteSessionsRef,
+    drawerRemoteSessionsItems: drawerRemoteSessions.items,
+    onOpenDrawerRemoteSession,
+    onSwitchSessionFromChrome: switchSessionFromChromeBridge,
+    showDialog: setTerminalDialog,
+  });
+  const sessionDrawerGestureEnabled = portraitSessionDrawerEnabled || sessionPreviewOpen;
+  useLayoutEffect(() => {
+    if (sessionPreviewOpen) {
+      return;
+    }
+    const projection = resolveTerminalSessionGroupActiveSessionProjection({
+      slots: sessionGroupSlotIds,
+      sessions,
+      activeSessionId: uiSessionId,
+    });
+    if (!projection) {
+      return;
+    }
+    if (!terminalSessionGroupSlotIdsEqual(sessionGroupSlotIds, projection.slots)) {
+      setSessionGroupSlotIds(projection.slots);
+    }
+    if (sessionGroupFocusSlot !== projection.focusSlot) {
+      setSessionGroupFocusSlot(projection.focusSlot);
+    }
+  }, [sessionGroupFocusSlot, sessionGroupSlotIds, sessionPreviewOpen, sessions, uiSessionId]);
+  const terminalActionSessionId = sessionPreviewOpen && sessionPreviewFocusSession
+    ? sessionPreviewFocusSession.id
+    : uiSessionId;
+  const terminalActionSession = terminalActionSessionId
+    ? sessions.find((session) => session.id === terminalActionSessionId) || null
+    : null;
+  const livePaneSessionIdsKey = useMemo(
+    () => livePaneSessionIds.join('||'),
+    [livePaneSessionIds],
+  );
+  const {
+    remoteScreenshotPreview,
+    remoteScreenshotStatus,
+    closeRemoteScreenshotPreview,
+    handleRequestRemoteWindowScreenshot,
+    handleSaveRemoteScreenshot,
+    handleQuickBarRequestRemoteScreenshot,
+  } = useTerminalRemoteScreenshotDomain({
+    terminalActionSessionId,
+    onRequestRemoteScreenshot,
+    showDialog: setTerminalDialog,
   });
   const drawerNonHiddenSessions = useMemo(() => {
     const activeSessionIds = new Set(renderedPaneSessions.map((session) => session.id));
@@ -1408,90 +1303,6 @@ function TerminalPageComponent({
     keepTerminalInputFocusedRef.current = keepTerminalInputFocused;
   }, [keepTerminalInputFocused]);
 
-  const closeRemoteScreenshotPreview = useCallback(() => {
-    setRemoteScreenshotPreview(remoteScreenshotPreviewRuntimeRef.current.closePreview());
-  }, []);
-
-  useEffect(() => () => {
-    remoteScreenshotPreviewRuntimeRef.current.dispose();
-  }, []);
-
-  const handleRequestRemoteScreenshot = useCallback(async () => {
-    const targetSessionId = terminalActionSessionId;
-    if (!targetSessionId || !onRequestRemoteScreenshot) {
-      setTerminalDialog({
-        tone: 'warning',
-        title: '无法截图',
-        message: '当前没有可用的目标 session',
-      });
-      return;
-    }
-
-    const started = remoteScreenshotPreviewRuntimeRef.current.beginRequest();
-    const requestEpoch = started.requestEpoch;
-    setRemoteScreenshotPreview(started.state);
-
-    try {
-      const capture = await onRequestRemoteScreenshot(targetSessionId, (progress) => {
-        setRemoteScreenshotPreview((current) => (
-          remoteScreenshotPreviewRuntimeRef.current.applyProgress(current, requestEpoch, progress)
-        ));
-      });
-
-      if (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(requestEpoch)) {
-        return;
-      }
-      setRemoteScreenshotPreview((current) => (
-        remoteScreenshotPreviewRuntimeRef.current.markTransferComplete(current, requestEpoch, capture)
-      ));
-      setRemoteScreenshotPreview((current) => (
-        remoteScreenshotPreviewRuntimeRef.current.completeCapture(current, requestEpoch, capture)
-      ));
-    } catch (error) {
-      if (!remoteScreenshotPreviewRuntimeRef.current.isRequestCurrent(requestEpoch)) {
-        return;
-      }
-      setRemoteScreenshotPreview((current) => (
-        remoteScreenshotPreviewRuntimeRef.current.failCapture(current, requestEpoch, error)
-      ));
-    }
-  }, [onRequestRemoteScreenshot, terminalActionSessionId]);
-
-  const handleRequestRemoteWindowScreenshot = useCallback(async (
-    sessionId: string,
-    target: RemoteWindowStreamTargetManifest,
-    options?: { persist?: boolean },
-  ) => {
-    if (!onRequestRemoteScreenshot) {
-      throw new Error('当前没有可用的截图通道');
-    }
-    const capture = await onRequestRemoteScreenshot(sessionId, undefined, {
-      target: {
-        kind: 'remote-window',
-        target,
-      },
-    });
-    if (options?.persist === false) {
-      return {
-        fileName: capture.fileName,
-        savedPath: '',
-        dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
-      };
-    }
-    const savedPath = await persistRemoteScreenshotCaptureRuntime({
-      fileName: capture.fileName,
-      dataBase64: capture.dataBase64,
-      directory: Directory.ExternalStorage,
-      mkdir: Filesystem.mkdir,
-      writeFile: Filesystem.writeFile,
-    });
-    return {
-      fileName: capture.fileName,
-      savedPath,
-      dataUrl: `data:${capture.mimeType || 'image/png'};base64,${capture.dataBase64}`,
-    };
-  }, [onRequestRemoteScreenshot]);
-
   const handleQuickBarMeasuredHeightChange = useCallback((height: number) => {
     runtimeDebug('terminal.quickbar.measure', {
       measuredHeight: height,
@@ -1709,9 +1520,6 @@ function TerminalPageComponent({
   const handleQuickBarToggleAbsoluteLineNumbers = useCallback(() => {
     setAbsoluteLineNumbersVisible((v) => !v);
   }, []);
-  const handleQuickBarRequestRemoteScreenshot = useCallback(() => {
-    void handleRequestRemoteScreenshot();
-  }, [handleRequestRemoteScreenshot]);
 
   const handleActiveTerminalActivateInput = useCallback(() => {
     alignActiveTerminalToFollowForInput();
@@ -1750,40 +1558,6 @@ function TerminalPageComponent({
     }
     onSwitchSession(targetSession.id);
   }, [findPaneForSession, getPaneSessionIds, onSwitchSession, sessionDrawerGestureEnabled, switchTabInPane]);
-
-  const handleSaveRemoteScreenshot = useCallback(async () => {
-    if (
-      !remoteScreenshotPreview?.previewDataUrl
-      || !remoteScreenshotPreview.rawDataBase64
-      || remoteScreenshotPreview.phase !== 'preview-ready'
-    ) {
-      return;
-    }
-
-    setRemoteScreenshotPreview((current) => remoteScreenshotPreviewRuntimeRef.current.beginSave(current));
-    try {
-      const savedPath = await persistRemoteScreenshotCaptureRuntime({
-        fileName: remoteScreenshotPreview.fileName,
-        dataBase64: remoteScreenshotPreview.rawDataBase64,
-        directory: Directory.ExternalStorage,
-        mkdir: Filesystem.mkdir,
-        writeFile: Filesystem.writeFile,
-      });
-      closeRemoteScreenshotPreview();
-      setTerminalDialog({
-        tone: 'success',
-        title: '截图已保存',
-        message: `已保存到 ${savedPath}`,
-      });
-    } catch (error) {
-      setRemoteScreenshotPreview((current) => remoteScreenshotPreviewRuntimeRef.current.restorePreviewReady(current));
-      setTerminalDialog({
-        tone: 'error',
-        title: '保存失败',
-        message: error instanceof Error ? error.message : '保存远程截图失败',
-      });
-    }
-  }, [closeRemoteScreenshotPreview, remoteScreenshotPreview]);
 
   const handleToggleKeyboard = useCallback(async () => {
     if (quickBarEditorFocused && typeof document !== 'undefined') {
@@ -2619,6 +2393,7 @@ function TerminalPageComponent({
     }
     onSwitchSession(sessionId);
   }, [findPaneForSession, onSwitchSession, switchTabInPane, workspace.panes]);
+  handleSwitchSessionFromChromeRef.current = handleSwitchSessionFromChrome;
 
   const activateSessionInViewportSlot = useCallback((sessionId: string) => {
     setSessionGroupSlotIds((current) => resolveTerminalSessionGroupSlotReplacement(
@@ -2633,161 +2408,13 @@ function TerminalPageComponent({
     handleSwitchSessionFromChrome(sessionId);
   }, [activateSessionInViewportSlot, handleSwitchSessionFromChrome]);
 
-  const drawerRemoteSessionsRef = useRef(drawerRemoteSessions);
-  drawerRemoteSessionsRef.current = drawerRemoteSessions;
-
-  const persistSessionPreviewLattice = useCallback((next: JunctionPreviewLatticeV1) => {
-    setSessionPreviewLattice(next);
-    const storage = getBrowserStorage();
-    if (!storage) {
-      showSessionPreviewError('无法访问预览格子存储。');
-      return;
-    }
-    const result = writeJunctionPreviewLattice(storage, next);
-    if (!result.ok) showSessionPreviewError('保存预览格子失败。');
-  }, [showSessionPreviewError]);
-
-  const previewDrawerSessions = useMemo(
-    () => drawerRemoteSessions.items.map((item) => ({ id: item.id, cwd: item.cwd })),
-    [drawerRemoteSessions.items],
-  );
-
-  const resolveSessionPreviewTargetFromDrawerSelection = useCallback((sessionId: string): JunctionPreviewTarget | null => {
-    const openSession = sessions.find((candidate) =>
-      candidate.id === sessionId
-      && candidate.state !== 'closed',
-    );
-    if (openSession) {
-      return {
-        sessionId: openSession.id,
-        daemonHostId: openSession.daemonHostId,
-        bridgeHost: openSession.bridgeHost,
-        bridgePort: openSession.bridgePort,
-        sessionName: openSession.sessionName,
-      };
-    }
-
-    const remoteTarget = drawerRemoteSessions.targets.get(sessionId);
-    if (!remoteTarget) {
-      showSessionPreviewError('该 session 尚未打开，不能加入实时预览。');
-      return null;
-    }
-
-    const openedSessionId = onOpenDrawerRemoteSession?.(remoteTarget.target, remoteTarget.sessionName, {
-      activate: false,
-      navigate: false,
-    });
-    const materializedSessionId = typeof openedSessionId === 'string' ? openedSessionId.trim() : '';
-    if (!materializedSessionId) {
-      showSessionPreviewError('无法打开该 session，不能加入实时预览。');
-      return null;
-    }
-
-    const materializedSession = sessions.find((candidate) =>
-      candidate.id === materializedSessionId
-      && candidate.state !== 'closed',
-    );
-    if (materializedSession) {
-      return {
-        sessionId: materializedSession.id,
-        daemonHostId: materializedSession.daemonHostId,
-        bridgeHost: materializedSession.bridgeHost,
-        bridgePort: materializedSession.bridgePort,
-        sessionName: materializedSession.sessionName,
-      };
-    }
-
-    return {
-      sessionId: materializedSessionId,
-      daemonHostId: remoteTarget.target.daemonHostId,
-      bridgeHost: remoteTarget.target.bridgeHost,
-      bridgePort: remoteTarget.target.bridgePort,
-      sessionName: remoteTarget.sessionName,
-    };
-  }, [drawerRemoteSessions.targets, onOpenDrawerRemoteSession, sessions, showSessionPreviewError]);
-
-  const handleSetSessionPreviewCell = useCallback((
-    coordinate: JunctionPreviewCoordinate,
-    sessionId: string,
-  ) => {
-    const target = resolveSessionPreviewTargetFromDrawerSelection(sessionId);
-    if (!target) return;
-    const result = setJunctionPreviewCell(sessionPreviewLattice, coordinate, target);
-    if (!result.ok) {
-      showSessionPreviewError('该格无法指定 session。');
-      return;
-    }
-    persistSessionPreviewLattice(result.lattice);
-  }, [persistSessionPreviewLattice, resolveSessionPreviewTargetFromDrawerSelection, sessionPreviewLattice]);
-
-  const handleClearSessionPreviewCell = useCallback((coordinate: JunctionPreviewCoordinate) => {
-    persistSessionPreviewLattice(clearJunctionPreviewCell(sessionPreviewLattice, coordinate));
-  }, [persistSessionPreviewLattice, sessionPreviewLattice]);
-
-  const handlePreviewFocusChange = useCallback((coordinate: JunctionPreviewCoordinate) => {
-    setSessionPreviewSideEdge((current) => {
-      if (coordinate.col < sessionPreviewFocus.col) return 'right';
-      if (coordinate.col > sessionPreviewFocus.col) return 'left';
-      return current;
-    });
-    setSessionPreviewFocus(coordinate);
-  }, [sessionPreviewFocus]);
-
-  const handleCyclePreviewSession = useCallback((direction: 'next' | 'previous') => {
-    const result = resolveCyclePreviewSession({
-      focus: sessionPreviewFocus,
-      cells: sessionPreviewLattice.cells,
-      sessions: previewDrawerSessions,
-      direction,
-    });
-    if (result.action !== 'focus') return;
-    handlePreviewFocusChange(result.coordinate);
-  }, [handlePreviewFocusChange, previewDrawerSessions, sessionPreviewFocus, sessionPreviewLattice.cells]);
-
-  const handlePinchVerticalCwdStep = useCallback((direction: 'next' | 'previous') => {
-    const result = resolvePinchVerticalCwdStep({
-      focus: sessionPreviewFocus,
-      cells: sessionPreviewLattice.cells,
-      sessions: previewDrawerSessions,
-      direction,
-    });
-    if (result.action !== 'replace') return;
-    const target = resolveSessionPreviewTargetFromDrawerSelection(result.sessionId);
-    if (!target) return;
-    const replaceResult = replaceJunctionPreviewFocusCell(
-      sessionPreviewLattice,
-      result.coordinate,
-      target,
-    );
-    if (!replaceResult.ok) {
-      showSessionPreviewError('该格无法指定 session。');
-      return;
-    }
-    persistSessionPreviewLattice(replaceResult.lattice);
-  }, [
-    persistSessionPreviewLattice,
-    previewDrawerSessions,
-    resolveSessionPreviewTargetFromDrawerSelection,
-    sessionPreviewFocus,
-    sessionPreviewLattice,
-    showSessionPreviewError,
-  ]);
-
   const handleOpenSessionDrawer = useCallback(() => {
     setSessionDrawerOpen(true);
   }, []);
 
   const handleSelectSessionFromDrawer = useCallback((sessionId: string) => {
     if (sessionPreviewOpen) {
-      const target = resolveSessionPreviewTargetFromDrawerSelection(sessionId);
-      if (target) {
-        const result = setJunctionPreviewCell(sessionPreviewLattice, sessionPreviewFocus, target);
-        if (result.ok) {
-          persistSessionPreviewLattice(result.lattice);
-        } else {
-          showSessionPreviewError('该格无法指定 session。');
-        }
-      }
+      handleAssignFocusCellFromDrawer(sessionId);
       setSessionDrawerOpen(false);
       return;
     }
@@ -2805,144 +2432,10 @@ function TerminalPageComponent({
   }, [
     activateSessionInViewportSlot,
     handleActivateOpenSessionInViewport,
+    handleAssignFocusCellFromDrawer,
     onOpenDrawerRemoteSession,
-    persistSessionPreviewLattice,
-    resolveSessionPreviewTargetFromDrawerSelection,
-    sessionPreviewFocus,
-    sessionPreviewLattice,
     sessionPreviewOpen,
   ]);
-
-  const handleOpenSessionPreview = useCallback(async () => {
-    if (keyboardInset > 0 || terminalKeyboardRequestedRef.current) {
-      showSessionPreviewError('请先收起输入法再进入终端预览。');
-      return;
-    }
-    const activeId = activeSession?.id || uiSessionId;
-    const activeSessionRecord = activeId
-      ? sessions.find((session) => session.id === activeId && session.state !== 'closed') || null
-      : null;
-    if (!activeSessionRecord) {
-      showSessionPreviewError('当前没有可进入预览的活动 session。');
-      return;
-    }
-    if (isDagpipeNativeCapable()) {
-      try {
-        const gate = await runDagpipePhase5PreviewLattice({
-          execution_id: `preview-open:${activeSessionRecord.id}`,
-          attempt_id: '1',
-          inputs: {
-            'arc.preview_open_intent': {
-              sessionId: activeSessionRecord.id,
-            },
-            'arc.preview_select': {},
-            'arc.focus_pan': {},
-          },
-        });
-        if (!gate.ok) {
-          showSessionPreviewError('DAGpipe 预览门禁未通过。', gate.error);
-          return;
-        }
-      } catch (error) {
-        showSessionPreviewError(
-          'DAGpipe 预览门禁执行失败。',
-          error instanceof Error ? error.message : String(error),
-        );
-        return;
-      }
-    }
-    sessionPreviewEntryRef.current = {
-      activeSessionId: activeSession?.id || null,
-      slotIds: { ...effectiveSessionGroupSlotIds },
-      focusSlot: sessionGroupFocusSlot,
-    };
-    const activeCoordinate = findJunctionPreviewCellBySessionId(sessionPreviewLattice, activeSessionRecord.id);
-    const activeCoordinateHasCurrentIdentity = activeCoordinate
-      ? resolveJunctionPreviewCell(
-        sessionPreviewLattice,
-        activeCoordinate,
-        [activeSessionRecord],
-      ) !== null
-      : false;
-    if (activeCoordinate && activeCoordinateHasCurrentIdentity) {
-      setSessionPreviewFocus(activeCoordinate);
-      setSessionPreviewSideEdge(activeCoordinate.col < 0 ? 'right' : 'left');
-      setSessionPreviewOpen(true);
-      return;
-    }
-
-    const target = {
-      sessionId: activeSessionRecord.id,
-      daemonHostId: activeSessionRecord.daemonHostId,
-      bridgeHost: activeSessionRecord.bridgeHost,
-      bridgePort: activeSessionRecord.bridgePort,
-      sessionName: activeSessionRecord.sessionName,
-    };
-    const coordinate = { col: 0, row: 0 };
-    const result = setJunctionPreviewCell(sessionPreviewLattice, coordinate, target);
-    if (!result.ok) {
-      showSessionPreviewError('无法把当前 session 放入预览焦点格。');
-      return;
-    }
-    persistSessionPreviewLattice(result.lattice);
-    setSessionPreviewFocus(coordinate);
-    setSessionPreviewSideEdge('left');
-    setSessionPreviewOpen(true);
-  }, [
-    activeSession?.id,
-    effectiveSessionGroupSlotIds,
-    isDagpipeNativeCapable,
-    keyboardInset,
-    persistSessionPreviewLattice,
-    runDagpipePhase5PreviewLattice,
-    sessionGroupFocusSlot,
-    sessions,
-    sessionPreviewLattice,
-    showSessionPreviewError,
-    uiSessionId,
-  ]);
-
-  const handleCancelSessionPreview = useCallback(() => {
-    const entry = sessionPreviewEntryRef.current;
-    sessionPreviewEntryRef.current = null;
-    setSessionPreviewOpen(false);
-    if (!entry) return;
-    setSessionGroupSlotIds(entry.slotIds);
-    setSessionGroupFocusSlot(entry.focusSlot);
-    // Restore to the current focus session (the center cell the user is
-    // looking at), not the session that was active before entering preview.
-    const restoreSessionId = sessionPreviewFocusSession?.id || entry.activeSessionId || null;
-    if (restoreSessionId && restoreSessionId !== activeSession?.id) {
-      const restoreStillOpen = sessions.some((session) => session.id === restoreSessionId);
-      if (!restoreStillOpen) {
-        showSessionPreviewError('进入预览前的 session 已关闭，无法恢复。');
-        return;
-      }
-      handleSwitchSessionFromChrome(restoreSessionId);
-    }
-  }, [activeSession?.id, handleSwitchSessionFromChrome, sessionPreviewFocusSession, sessions]);
-  handleCancelSessionPreviewRef.current = handleCancelSessionPreview;
-
-  useEffect(() => {
-    if (!sessionPreviewOpen) return;
-    let disposed = false;
-    let listenerHandle: { remove: () => Promise<void> | void } | null = null;
-    void Promise.resolve(CapacitorApp.addListener('backButton', handleCancelSessionPreview))
-      .then((handle) => {
-        if (disposed) {
-          void handle.remove();
-          return;
-        }
-        listenerHandle = handle;
-      })
-      .catch((error) => {
-        showSessionPreviewError(`系统返回监听失败：${error instanceof Error ? error.message : String(error)}`);
-      });
-    return () => {
-      disposed = true;
-      if (listenerHandle) void listenerHandle.remove();
-    };
-  }, [handleCancelSessionPreview, sessionPreviewOpen]);
 
   const handleAssignSessionGroupSlot = useCallback((sessionId: string, slot: TerminalSessionGroupSlotName) => {
     setSessionGroupSlotIds((current) => {
@@ -3119,7 +2612,7 @@ function TerminalPageComponent({
       onRequestRemoteScreenshot: handleQuickBarRequestRemoteScreenshot,
       debugOverlayVisible,
       absoluteLineNumbersVisible,
-      remoteScreenshotStatus: resolveRemoteScreenshotQuickBarStatus(remoteScreenshotPreview),
+      remoteScreenshotStatus,
       virtualMicSupported,
       virtualMicActive,
       virtualMicPending,
