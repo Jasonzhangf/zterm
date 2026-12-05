@@ -13,13 +13,34 @@ import {
   type HostConfigMessage,
   type BridgeTarget,
 } from '@zterm/shared';
+import type {
+  BridgeTransportSocket,
+  TraversalTargetSource,
+} from '@zterm/shared/connection/traversal';
+import {
+  buildMacTraversalSettingsFromRelayAccount,
+  readMacRelayAccount,
+} from '../app/server-directory/MacRelayAccount';
 
 const CLIENT_PING_INTERVAL_MS = 10000;
 const CLIENT_PONG_TIMEOUT_MS = 25000;
 const RECONNECT_BACKOFF_BASE_MS = 1000;
 const RECONNECT_BACKOFF_MAX_MS = 15000;
-const MAX_RECONNECT_ATTEMPTS = 20;
+const MAX_INITIAL_CONNECT_RETRIES = 1;
+const MAX_RECONNECT_ATTEMPTS = 6;
 const REMOTE_SCREENSHOT_TIMEOUT_MS = 30000;
+
+function isAuthCloseFailure(reason: string, code?: number): boolean {
+  if (code === 4001 || code === 4003 || code === 4401) {
+    return true;
+  }
+  const lower = reason.toLowerCase();
+  return lower.includes('unauthorized')
+    || lower.includes('forbidden')
+    || lower.includes('invalid token')
+    || lower.includes('4001')
+    || lower.includes('4401');
+}
 
 interface PendingRemoteScreenshot {
   fileName: string;
@@ -136,11 +157,12 @@ export function createBridgeTransportController(): BridgeTransportController {
   const listeners = new Set<() => void>();
   let state: TerminalConnectionState = createIdleConnectionState();
   let scheduleState: SessionScheduleState = buildEmptyScheduleState('');
-  let ws: WebSocket | null = null;
+  let ws: BridgeTransportSocket | null = null;
   let connectionToken = 0;
   let heartbeatId: number | null = null;
   let reconnectTimerId: number | null = null;
   let reconnectAttempts = 0;
+  let hasConnectedOnce = false;
   let lastConnectArgs: { host: EditableHost | Host; handlers?: { onServerMessage?: (message: BridgeServerMessage) => void } } | null = null;
   let lastPongAt = 0;
   let viewport = { cols: 80, rows: 24 };
@@ -220,6 +242,7 @@ export function createBridgeTransportController(): BridgeTransportController {
   const disconnect = () => {
     lastConnectArgs = null;
     reconnectAttempts = 0;
+    hasConnectedOnce = false;
     closeSocket(true);
     setScheduleState(buildEmptyScheduleState(''));
     setState(createIdleConnectionState());
@@ -235,7 +258,12 @@ export function createBridgeTransportController(): BridgeTransportController {
     isReconnect: boolean,
   ) => {
       const normalizedTarget = normalizeTarget(host);
-      if (!normalizedTarget.bridgeHost) {
+      const hasRelayIdentity = Boolean(
+        host.relayHostId
+        || host.daemonHostId
+        || (host.relayEndpointCandidates && host.relayEndpointCandidates.length > 0),
+      );
+      if (!normalizedTarget.bridgeHost && !hasRelayIdentity) {
         setState((current) => ({ ...current, status: 'error', error: '先填写 bridge host 再连接。' }));
         return;
       }
@@ -247,6 +275,7 @@ export function createBridgeTransportController(): BridgeTransportController {
       lastConnectArgs = { host, handlers };
       if (!isReconnect) {
         reconnectAttempts = 0;
+        hasConnectedOnce = false;
       }
       closeSocket(true);
       const token = connectionToken;
@@ -256,6 +285,29 @@ export function createBridgeTransportController(): BridgeTransportController {
         authToken: normalizedTarget.authToken,
       };
       const hostConfig = buildHostConfig(host, viewport.cols, viewport.rows);
+      const relayAccount = readMacRelayAccount();
+      const traversalSettings = buildMacTraversalSettingsFromRelayAccount(relayAccount);
+      const traversalTarget: TraversalTargetSource = {
+        bridgeHost: normalizedTarget.bridgeHost,
+        bridgePort: normalizedTarget.bridgePort,
+        authToken: normalizedTarget.authToken,
+        relayHostId: host.relayHostId,
+        daemonHostId: host.daemonHostId,
+        tailscaleHost: host.tailscaleHost,
+        ipv6Host: host.ipv6Host,
+        ipv4Host: host.ipv4Host,
+        relayEndpointCandidates: host.relayEndpointCandidates,
+        signalUrl: host.signalUrl,
+        transportMode: host.transportMode || 'auto',
+      };
+      const useTraversal = Boolean(
+        hasRelayIdentity
+        || traversalSettings
+        || host.tailscaleHost
+        || host.ipv6Host
+        || host.ipv4Host
+        || host.signalUrl,
+      );
 
       setState({
         status: 'connecting',
@@ -292,6 +344,7 @@ export function createBridgeTransportController(): BridgeTransportController {
           if (token !== connectionToken) {
             return;
           }
+          hasConnectedOnce = true;
           reconnectAttempts = 0;
           setState((current) => ({
             ...current,
@@ -318,7 +371,7 @@ export function createBridgeTransportController(): BridgeTransportController {
           }
           setState((current) => ({ ...current, title }));
         },
-        onClosed: (reason) => {
+        onClosed: (reason, code) => {
           if (token !== connectionToken) {
             return;
           }
@@ -339,8 +392,9 @@ export function createBridgeTransportController(): BridgeTransportController {
               error: closeReason,
             };
           });
-          const isAuthClose = closeReason.toLowerCase().includes('unauthorized') || closeReason.includes('4001');
-          if (!isAuthClose && lastConnectArgs && reconnectAttempts < MAX_RECONNECT_ATTEMPTS) {
+          const isAuthClose = isAuthCloseFailure(closeReason, code);
+          const maxAttempts = hasConnectedOnce ? MAX_RECONNECT_ATTEMPTS : MAX_INITIAL_CONNECT_RETRIES;
+          if (!isAuthClose && lastConnectArgs && reconnectAttempts < maxAttempts) {
             const delay = Math.min(
               RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),
               RECONNECT_BACKOFF_MAX_MS,
@@ -443,7 +497,12 @@ export function createBridgeTransportController(): BridgeTransportController {
             ftHandler(message);
           }
         },
-      });
+      }, useTraversal ? {
+        traversal: {
+          target: traversalTarget,
+          settings: traversalSettings ?? { transportMode: 'auto' },
+        },
+      } : {});
   };
 
   return {

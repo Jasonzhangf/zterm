@@ -807,12 +807,14 @@ export function MacAppShell(props: MacAppShellProps) {
       if (existing) {
         updateHost(existing.id, {
           name: item.name,
-          bridgeHost: item.bridgeHost,
-          bridgePort: item.bridgePort,
+          bridgeHost: item.bridgeHost || existing.bridgeHost,
+          bridgePort: item.bridgePort || existing.bridgePort,
           authToken: item.authToken || existing.authToken,
+          transportMode: item.transportMode || existing.transportMode || 'auto',
           relayDeviceId: item.relayDeviceId,
           relayHostId: item.relayHostId,
           daemonHostId: item.daemonHostId,
+          relayEndpointCandidates: item.relayEndpointCandidates,
         });
       } else {
         addHost(item);
