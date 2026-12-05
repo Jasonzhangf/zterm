@@ -19,7 +19,6 @@
         "native/android/app/src/main/java/com/zterm/android/MainActivity.java"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/"
       ],
       "required_gates": [
@@ -74,7 +73,6 @@
         "packages/shared/src/shortcuts/terminal-shortcut-composer.test.ts"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/"
       ],
       "required_gates": [
@@ -130,7 +128,6 @@
         "native/android/app/src/test/java/com/zterm/android/ImeAnchorHardwareKeyMappingTest.java"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/"
       ],
       "required_gates": [
@@ -154,14 +151,9 @@
       "title": "Scheduled terminal send lifecycle",
       "domain": "daemon-automation",
       "owners": [
-        "src/server/schedule-engine.ts",
-        "src/server/schedule-store.ts",
-        "src/server/schedule-dispatch.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/schedule-engine.ts",
-        "src/server/schedule-store.ts",
-        "src/server/schedule-dispatch.ts",
         "src/pages/TerminalPage.tsx",
         "packages/shared/src/schedule/"
       ],
@@ -170,10 +162,6 @@
         "src/components/terminal/TerminalQuickBar.tsx"
       ],
       "required_gates": [
-        "src/server/schedule-engine.test.ts",
-        "src/server/schedule-store.test.ts",
-        "src/server/schedule-dispatch.test.ts",
-        "src/server/server.schedule-truth.test.ts",
         "src/pages/TerminalPage.schedule-target.test.tsx"
       ],
       "truth_sources": [
@@ -187,18 +175,13 @@
       "domain": "daemon-file-transfer",
       "owners": [
         "src/lib/remote-screenshot-runtime.ts",
-        "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/server/terminal-file-transfer-list-runtime.ts",
-        "src/server/terminal-message-control-runtime.ts"
+        "src/components/terminal/RemoteWindowOverlay.tsx"
       ],
       "allowed_paths": [
         "src/lib/remote-screenshot-runtime.ts",
         "src/lib/file-transfer-message-runtime.ts",
         "src/components/terminal/RemoteWindowOverlay.tsx",
-        "src/pages/TerminalPage.tsx",
-        "src/server/terminal-message-control-runtime.ts",
-        "src/server/terminal-file-transfer-list-runtime.ts",
-        "src/server/terminal-file-transfer-runtime.ts"
+        "src/pages/TerminalPage.tsx"
       ],
       "forbidden_paths": [
         "src/components/TerminalView.tsx"
@@ -207,10 +190,7 @@
         "src/lib/remote-screenshot-runtime.test.ts",
         "src/pages/TerminalPage.remote-screenshot.test.tsx",
         "src/components/terminal/RemoteWindowOverlay.test.tsx",
-        "src/pages/TerminalPage.remote-window-overlay.test.tsx",
-        "src/server/terminal-file-transfer-list-runtime.test.ts",
-        "src/server/remote-screenshot-daemon-blackbox.test.ts",
-        "src/server/server.file-transfer-truth.test.ts"
+        "src/pages/TerminalPage.remote-window-overlay.test.tsx"
       ],
       "truth_sources": [
         "docs/architecture.md",
@@ -226,7 +206,6 @@
       "owners": [
         "docs/decisions/2026-08-30-remote-window-quality-gesture-control-amendment.md",
         "docs/decisions/2026-07-19-remote-window-stream-truth.md",
-        "src/server/remote-window-catalog-runtime.ts",
         "src/components/terminal/RemoteWindowOverlay.tsx",
         "src/components/terminal/RemoteWindowOverlayController.tsx",
         "src/components/terminal/RemoteWindowDeveloperDiagnostics.tsx",
@@ -345,22 +324,12 @@
         "src/components/terminal/WindowGroupLayout.test.tsx",
         "src/pages/TerminalPage.tsx",
         "src/pages/TerminalPage.remote-window-overlay.test.tsx",
-        "src/server/server.ts",
-        "src/server/terminal-file-transfer-binary-runtime.ts",
-        "src/server/terminal-file-transfer-binary-runtime.test.ts",
-        "src/server/terminal-file-transfer-types.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/terminal-message-runtime.test.ts",
-        "src/server/remote-window-catalog-runtime.ts",
-        "src/server/remote-window-catalog-runtime.test.ts",
-        "scripts/remote-window-live-input-probe.ts",
         "scripts/remote-window-webrtc-loopback-gate.mjs"
       ],
       "forbidden_paths": [
         "src/components/TerminalView.tsx",
         "src/lib/session-render-gate.ts",
         "src/contexts/session-context-buffer-runtime.ts",
-        "src/server/terminal-mirror-runtime.ts",
         "src/lib/remote-screenshot-runtime.ts"
       ],
       "required_gates": [
@@ -392,15 +361,11 @@
         "src/contexts/session-context-transfer-runtime.test.ts",
         "src/contexts/session-context-remote-window-runtime.test.ts",
         "src/contexts/session-context-socket-message-runtime.test.ts",
-        "src/server/terminal-file-transfer-binary-runtime.test.ts",
-        "src/server/remote-window-catalog-runtime.test.ts",
-        "src/server/terminal-message-runtime.test.ts",
         "src/lib/remote-window-dual-stream-runtime.test.ts",
         "scripts/remote-window-webrtc-loopback-gate.mjs",
         "docs/testing/remote-window-stream-test-design.md",
         "docs/testing/remote-window-canvas-pipeline-test-design.md",
-        "docs/testing/remote-window-dual-stream-test-design.md",
-        "scripts/remote-window-live-input-probe.ts"
+        "docs/testing/remote-window-dual-stream-test-design.md"
       ],
       "truth_sources": [
         "docs/architecture.md",
@@ -429,9 +394,7 @@
         "src/lib/open-tab-open-policy.ts",
         "src/lib/remote-tab-audit.ts"
       ],
-      "forbidden_paths": [
-        "src/server/"
-      ],
+      "forbidden_paths": [],
       "required_gates": [
         "src/hooks/useOpenTabLifecycleEffects.test.tsx",
         "src/lib/open-tab-history-truth.test.ts",
@@ -457,10 +420,6 @@
         "src/lib/session-reconnect-helpers.ts",
         "src/lib/terminal-channel-mux-runtime.ts",
         "src/lib/tmux-sessions.ts",
-        "src/server/terminal-bridge-runtime.ts",
-        "src/server/terminal-daemon-runtime.ts",
-        "src/server/terminal-channel-mux-runtime.ts",
-        "src/server/rtc-bridge.ts",
         "packages/shared/src/connection/protocol.ts"
       ],
       "allowed_paths": [
@@ -497,17 +456,6 @@
         "src/lib/terminal-channel-mux-runtime.ts",
         "src/pages/TerminalPage.tsx",
         "src/pages/TerminalPage.network-banner.test.tsx",
-        "src/server/terminal-bridge-runtime.ts",
-        "src/server/terminal-daemon-runtime.ts",
-        "src/server/terminal-daemon-runtime.test.ts",
-        "src/server/terminal-channel-mux-runtime.ts",
-        "src/server/rtc-bridge.ts",
-        "src/server/rtc-bridge.test.ts",
-        "src/server/terminal-transport-runtime.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/terminal-mirror-runtime.ts",
-        "src/server/terminal-runtime.ts",
-        "src/server/terminal-runtime-types.ts",
         "src/lib/android-power-policy.test.ts",
         "native/android/app/src/main/AndroidManifest.xml",
         "native/android/app/src/main/java/com/zterm/android/AndroidConnectionService.java",
@@ -529,20 +477,12 @@
         "src/contexts/session-context-transport-orchestration-runtime.test.ts",
         "src/contexts/session-context-activity-runtime.test.ts",
         "src/contexts/SessionContext.ws-refresh.test.tsx",
-        "src/server/server.daemon-runtime-truth.test.ts",
-        "src/server/server.transport-lifecycle-truth.test.ts",
-        "src/server/terminal-daemon-runtime.test.ts",
-        "src/server/terminal-mirror-runtime.test.ts",
-        "src/server/terminal-runtime.detached-session.test.ts",
-        "src/server/terminal-message-runtime.test.ts",
-        "src/server/terminal-transport-runtime.test.ts",
         "src/lib/session-transport-runtime.test.ts",
         "src/lib/terminal-channel-mux-runtime.test.ts",
         "src/lib/client-control-plane-transport.test.ts",
         "src/contexts/session-context-transport-runtime.test.ts",
         "src/contexts/session-context-tmux-management-runtime.test.ts",
         "src/lib/tmux-sessions.test.ts",
-        "src/server/rtc-bridge.test.ts",
         "src/pages/TerminalPage.network-banner.test.tsx",
         "src/lib/android-power-policy.test.ts",
         "packages/shared/src/connection/protocol.test.ts"
@@ -561,30 +501,14 @@
       "domain": "daemon-input",
       "owners": [
         "src/contexts/session-context-input-runtime.ts",
-        "src/lib/reliable-input/reliable-input-queue.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/terminal-control-runtime.ts",
-        "src/server/terminal-bridge-runtime.ts",
-        "src/server/daemon-input-queue-runtime.ts",
-        "src/server/terminal-reliable-input-ack.ts"
+        "src/lib/reliable-input/reliable-input-queue.ts"
       ],
       "allowed_paths": [
         "src/contexts/session-context-input-runtime.ts",
         "src/contexts/session-context-input-runtime.test.ts",
         "src/lib/reliable-input/reliable-input-queue.ts",
         "src/lib/reliable-input/reliable-input-queue.test.ts",
-        "src/lib/reliable-input/reliable-input-ownership.test.ts",
-        "src/server/daemon-input-queue-runtime.ts",
-        "src/server/daemon-input-queue-runtime.test.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/terminal-message-control-runtime.ts",
-        "src/server/terminal-bridge-runtime.ts",
-        "src/server/terminal-control-runtime.ts",
-        "src/server/terminal-debug-runtime.ts",
-        "src/server/terminal-mirror-runtime.ts",
-        "src/server/terminal-performance-scheduler.ts",
-        "src/server/terminal-reliable-input-ack.ts",
-        "src/server/terminal-runtime.ts"
+        "src/lib/reliable-input/reliable-input-ownership.test.ts"
       ],
       "forbidden_paths": [
         "src/components/TerminalView.tsx",
@@ -593,16 +517,7 @@
       "required_gates": [
         "src/contexts/session-context-input-runtime.test.ts",
         "src/lib/reliable-input/reliable-input-ownership.test.ts",
-        "src/lib/reliable-input/reliable-input-queue.test.ts",
-        "src/server/daemon-input-queue-runtime.test.ts",
-        "src/server/terminal-bridge-runtime.test.ts",
-        "src/server/terminal-message-runtime.test.ts",
-        "src/server/terminal-mirror-runtime.test.ts",
-        "src/server/terminal-performance-scheduler.test.ts",
-        "src/server/server.control-truth.test.ts",
-        "src/server/server.bridge-runtime-truth.test.ts",
-        "src/server/terminal-runtime.detached-session.test.ts",
-        "src/server/server.transport-lifecycle-truth.test.ts"
+        "src/lib/reliable-input/reliable-input-queue.test.ts"
       ],
       "truth_sources": [
         ".agents/skills/terminal-buffer-truth/SKILL.md",
@@ -625,9 +540,7 @@
         "src/components/terminal/VisibleRow.tsx",
         "src/components/useMirrorFixedZoomPan.ts",
         "packages/shared/src/terminal/cell-render.ts",
-        "packages/shared/src/terminal/theme.ts",
-        "src/server/daemon-buffer-publisher-runtime.ts",
-        "src/server/terminal-buffer-sync-wire.ts"
+        "packages/shared/src/terminal/theme.ts"
       ],
       "allowed_paths": [
         "packages/shared/src/connection/types.ts",
@@ -656,17 +569,7 @@
         "src/pages/TerminalPageStageShell.pane-stage.test.tsx",
         "src/pages/useTerminalPageShellActionsRuntime.ts",
         "src/pages/useTerminalPageShellActionsRuntime.test.tsx",
-        "docs/testing/terminal-refresh-buffer-truth-test-design.md",
-        "src/server/mirror-line-canonicalizer.ts",
-        "src/server/mirror-line-canonicalizer.test.ts",
-        "src/server/terminal-mirror-runtime.ts",
-        "src/server/terminal-buffer-sync-wire.ts",
-        "src/server/daemon-buffer-publisher-runtime.ts",
-        "src/server/daemon-buffer-publisher-runtime.test.ts",
-        "src/server/terminal-buffer-sync-wire.test.ts",
-        "src/server/terminal-mirror-runtime.backpressure.test.ts",
-        "src/server/terminal-source-adapter.ts",
-        "src/server/terminal-control-runtime.ts"
+        "docs/testing/terminal-refresh-buffer-truth-test-design.md"
       ],
       "forbidden_paths": [
         "src/pages/TerminalPage.tsx",
@@ -683,14 +586,7 @@
         "src/components/TerminalView.theme.test.tsx",
         "packages/shared/src/terminal/cell-render.test.ts",
         "src/contexts/session-context-buffer-runtime.test.ts",
-        "src/contexts/multi-pane-refresh.test.ts",
-        "src/server/mirror-line-canonicalizer.test.ts",
-        "src/server/terminal-mirror-runtime.test.ts",
-        "src/server/terminal-mirror-runtime.backpressure.test.ts",
-        "src/server/daemon-buffer-publisher-runtime.test.ts",
-        "src/server/terminal-buffer-sync-wire.test.ts",
-        "src/server/terminal-mirror-capture.test.ts",
-        "src/server/server.mirror-capture-truth.test.ts"
+        "src/contexts/multi-pane-refresh.test.ts"
       ],
       "truth_sources": [
         ".agents/skills/terminal-buffer-truth/SKILL.md",
@@ -726,9 +622,7 @@
         "packages/shared/src/react/pane-profile.test.ts",
         "packages/shared/src/react/pane-tabs.tsx"
       ],
-      "forbidden_paths": [
-        "src/server/"
-      ],
+      "forbidden_paths": [],
       "required_gates": [
         "src/hooks/useTerminalWorkspace.test.tsx",
         "src/lib/workspace-persistence.test.ts",
@@ -782,7 +676,6 @@
         "docs/testing/terminal-session-group-layout-test-design.md"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/contexts/session-context-buffer-runtime.ts",
         "src/components/TerminalView.tsx",
         "packages/shared/src/connection/"
@@ -818,7 +711,6 @@
         "src/pages/TerminalPage.multi-pane-decouple.test.tsx"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/"
       ],
       "required_gates": [
@@ -873,7 +765,6 @@
         "src/pages/TerminalPageStageShell.pane-stage.test.tsx"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/components/TerminalView.tsx"
       ],
       "required_gates": [
@@ -905,7 +796,6 @@
         "src/hooks/useSessionHistoryStorage.test.ts"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/hooks/useOpenTabRuntime.ts"
       ],
       "required_gates": [
@@ -945,7 +835,6 @@
         "docs/testing/connection-config-share-test-design.md"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/contexts/",
         "src/components/TerminalView.tsx"
       ],
@@ -987,7 +876,6 @@
         "docs/testing/config-transfer-test-design.md"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/contexts/",
         "src/components/TerminalView.tsx"
       ],
@@ -1015,8 +903,6 @@
         "src/traversal-relay/store.ts",
         "src/traversal-relay/server.ts",
         "src/traversal-relay/slot-config-store.ts",
-        "src/server/relay-client.ts",
-        "src/server/daemon-connection-endpoint-runtime.ts",
         "src/lib/relay-account-directory.ts",
         "packages/shared/src/connection/relay-directory.ts"
       ],
@@ -1029,12 +915,6 @@
         "src/traversal-relay/store.test.ts",
         "src/traversal-relay/server.test.ts",
         "src/traversal-relay/relay-server-release-package.test.ts",
-        "src/server/relay-client.ts",
-        "src/server/relay-client.test.ts",
-        "src/server/daemon-connection-endpoint-runtime.ts",
-        "src/server/daemon-connection-endpoint-runtime.test.ts",
-        "src/server/daemon-config.ts",
-        "src/server/daemon-config.test.ts",
         "src/lib/relay-account-directory.ts",
         "src/lib/relay-account-directory.test.ts",
         "src/lib/traversal-relay-client.ts",
@@ -1059,8 +939,6 @@
         "src/traversal-relay/slot-config-api.test.ts",
         "packages/shared/src/connection/cli-slot-config.test.ts",
         "src/traversal-relay/relay-server-release-package.test.ts",
-        "src/server/relay-client.test.ts",
-        "src/server/daemon-connection-endpoint-runtime.test.ts",
         "src/lib/relay-account-directory.test.ts",
         "src/lib/traversal-relay-client.test.ts",
         "scripts/traversal-relay-local-smoke.ts",
@@ -1105,7 +983,6 @@
       ],
       "forbidden_paths": [
         "src/traversal-relay/server.ts",
-        "src/server/terminal-message-runtime.ts",
         "src/components/TerminalView.tsx"
       ],
       "required_gates": [
@@ -1160,7 +1037,6 @@
         "src/lib/relay-account-directory.ts"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/contexts/session-context-buffer-runtime.ts",
         "src/components/TerminalView.tsx"
       ],
@@ -1194,8 +1070,6 @@
         "src/lib/file-transfer-message-runtime.ts",
         "src/lib/file-transfer-throughput-runtime.ts",
         "src/plugins/StoragePermissionPlugin.ts",
-        "src/server/terminal-file-transfer-binary-runtime.ts",
-        "src/server/terminal-file-transfer-list-runtime.ts",
         "native/android/app/src/main/java/com/zterm/android/StoragePermissionPlugin.java",
         "native/android/app/src/main/java/com/zterm/android/StorageFileWriteLogic.java"
       ],
@@ -1211,15 +1085,6 @@
         "src/lib/file-transfer-throughput-runtime.ts",
         "src/plugins/StoragePermissionPlugin.ts",
         "src/components/terminal/FileTransferSheet.tsx",
-        "src/server/terminal-message-control-runtime.ts",
-        "src/server/terminal-file-transfer-runtime.ts",
-        "src/server/terminal-file-transfer-binary-runtime.ts",
-        "src/server/terminal-file-transfer-list-runtime.ts",
-        "src/server/terminal-file-transfer-message-runtime.ts",
-        "src/server/terminal-file-transfer-types.ts",
-        "src/server/terminal-file-transfer-binary-runtime.test.ts",
-        "src/server/terminal-file-transfer-message-runtime.test.ts",
-        "src/server/file-transfer-throughput-loopback.test.ts",
         "native/android/app/src/main/java/com/zterm/android/StoragePermissionPlugin.java",
         "native/android/app/src/main/java/com/zterm/android/StorageFileReadLogic.java",
         "native/android/app/src/main/java/com/zterm/android/StorageFileWriteLogic.java",
@@ -1239,9 +1104,6 @@
         "src/lib/file-transfer-session-runtime.test.ts",
         "src/lib/file-transfer-throughput-contract.test.ts",
         "src/lib/file-transfer-throughput-runtime.test.ts",
-        "src/server/terminal-file-transfer-binary-runtime.test.ts",
-        "src/server/file-transfer-throughput-loopback.test.ts",
-        "src/server/server.file-transfer-truth.test.ts",
         "native/android/app/src/test/java/com/zterm/android/StorageFileWriteLogicTest.java",
         "docs/testing/file-transfer-test-design.md"
       ],
@@ -1257,34 +1119,14 @@
     {
       "feature_id": "daemon.runtime_entry",
       "owners": [
-        "src/server/server.ts",
-        "src/server/daemon-config.ts",
-        "src/server/terminal-daemon-runtime.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/server.ts",
-        "src/server/daemon-config.ts",
-        "src/server/terminal-daemon-runtime.ts",
-        "src/server/terminal-runtime.ts",
-        "src/server/terminal-bridge-runtime.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/terminal-mirror-runtime.ts",
-        "src/server/terminal-control-runtime.ts",
-        "src/server/terminal-schedule-runtime.ts",
-        "src/server/terminal-file-transfer-runtime.ts",
-        "src/server/terminal-http-runtime.ts",
-        "src/server/terminal-debug-runtime.ts",
-        "src/server/runtime-debug-store.ts",
-        "src/server/relay-client.ts",
-        "src/server/rtc-bridge.ts",
-        "src/server/remote-screenshot-daemon.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "forbidden_paths": [],
       "required_gates": [
-        "src/server/server.daemon-runtime-truth.test.ts",
-        "src/server/server.core-support-truth.test.ts",
-        "src/server/server.http-truth.test.ts",
-        "src/server/server.debug-truth.test.ts"
+        "../packages/daemon-lite/Cargo.toml"
       ],
       "truth_sources": [
         "docs/wiki/daemon.md",
@@ -1298,15 +1140,11 @@
       "title": "Daemon DAGpipe native bridge and graph execution gates",
       "domain": "daemon-runtime",
       "owners": [
-        "src/server/dagpipe-bridge.ts",
-        "src/server/dagpipe-bridge.test.ts",
         "android/native/dagpipe/src/lib.rs",
         "android/native/dagpipe/src/core.rs",
         "android/native/dagpipe/src/daemon_core.rs"
       ],
       "allowed_paths": [
-        "src/server/dagpipe-bridge.ts",
-        "src/server/dagpipe-bridge.test.ts",
         "android/native/dagpipe/",
         "docs/dagpipe/",
         "docs/module-registry.json",
@@ -1319,7 +1157,6 @@
         "src/lib/session-buffer-store.ts"
       ],
       "required_gates": [
-        "src/server/dagpipe-bridge.test.ts",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -1336,30 +1173,12 @@
       "title": "Windows WezTerm mux adapter and buffer contract",
       "domain": "daemon-windows",
       "owners": [
-        "src/server/wezterm-backend.ts",
-        "src/server/terminal-backend-selection.ts",
-        "src/server/terminal-control-runtime.ts",
         "scripts/wezterm-daemon-protocol-smoke.ts",
-        "scripts/wezterm-daemon-remote-protocol-smoke.ts",
-        "scripts/wezterm-backend-input-smoke.ts",
-        "scripts/wezterm-backend-remote-smoke.ts"
+        "scripts/wezterm-daemon-remote-protocol-smoke.ts"
       ],
       "allowed_paths": [
-        "src/server/server.ts",
-        "src/server/wezterm-backend.ts",
-        "src/server/wezterm-backend.test.ts",
-        "src/server/wezterm-backend-runtime.test.ts",
-        "src/server/terminal-source-adapter.ts",
-        "src/server/terminal-backend-selection.ts",
-        "src/server/terminal-backend-selection.test.ts",
-        "src/server/terminal-control-runtime.ts",
-        "src/server/terminal-message-control-runtime.ts",
-        "src/server/terminal-message-control-runtime.schedule.test.ts",
-        "src/server/terminal-message-runtime.test.ts",
         "scripts/wezterm-daemon-protocol-smoke.ts",
         "scripts/wezterm-daemon-remote-protocol-smoke.ts",
-        "scripts/wezterm-backend-input-smoke.ts",
-        "scripts/wezterm-backend-remote-smoke.ts",
         "docs/decisions/2026-06-29-windows-wezterm-backend-contract.md",
         "docs/function-map.md",
         "docs/feature-gates.md",
@@ -1376,20 +1195,10 @@
         "note.md",
         "MEMORY.md"
       ],
-      "forbidden_paths": [
-        "src/server/terminal-mirror-runtime.ts",
-        "src/server/terminal-mirror-capture.ts"
-      ],
+      "forbidden_paths": [],
       "required_gates": [
-        "src/server/wezterm-backend.test.ts",
-        "src/server/wezterm-backend-runtime.test.ts",
-        "src/server/terminal-backend-selection.test.ts",
-        "src/server/terminal-control-runtime.input-queue.test.ts",
-        "src/server/terminal-message-runtime.test.ts",
         "scripts/wezterm-daemon-protocol-smoke.ts",
         "scripts/wezterm-daemon-remote-protocol-smoke.ts",
-        "scripts/wezterm-backend-remote-smoke.ts",
-        "scripts/wezterm-backend-input-smoke.ts",
         "tsconfig.json"
       ],
       "truth_sources": [
@@ -1413,9 +1222,7 @@
       "forbidden_paths": [],
       "required_gates": [
         "src/lib/function-wiki-truth.test.ts",
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/launch-agent-plist.test.ts",
-        "src/server/daemon-config.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "truth_sources": [
         "docs/wiki/cli.md",
@@ -1539,7 +1346,6 @@
         "MEMORY.md"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/pages/",
         "src/components/",
         "native/android/",
@@ -1642,35 +1448,13 @@
     {
       "feature_id": "mainline_source.daemon",
       "owners": [
-        "src/server/server.ts",
-        "src/server/terminal-runtime.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/daemon-input-queue-runtime.ts",
-        "src/server/terminal-reliable-input-ack.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/server.ts",
-        "src/server/terminal-daemon-runtime.ts",
-        "src/server/terminal-runtime.ts",
-        "src/server/terminal-bridge-runtime.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/daemon-input-queue-runtime.ts",
-        "src/server/terminal-reliable-input-ack.ts",
-        "src/server/terminal-mirror-runtime.ts",
-        "src/server/terminal-control-runtime.ts",
-        "src/server/terminal-message-control-runtime.ts",
-        "src/server/terminal-schedule-runtime.ts",
-        "src/server/terminal-file-transfer-runtime.ts",
-        "src/server/terminal-http-runtime.ts",
-        "src/server/terminal-debug-runtime.ts",
-        "src/server/terminal-transport-runtime.ts",
-        "src/server/relay-client.ts",
-        "src/server/remote-screenshot-daemon.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "forbidden_paths": [],
       "required_gates": [
-        "src/server/server.daemon-runtime-truth.test.ts",
-        "src/server/daemon-input-queue-runtime.test.ts",
         "src/lib/function-wiki-truth.test.ts"
       ],
       "truth_sources": [
@@ -1688,8 +1472,7 @@
         "packages/shared/src/node/",
         "scripts/zterm-daemon.sh",
         "scripts/install-global-daemon-cli.sh",
-        "scripts/prepare-global-daemon-release.sh",
-        "src/server/terminal-config-command.ts"
+        "scripts/prepare-global-daemon-release.sh"
       ],
       "allowed_paths": [
         "packages/cli/bin/",
@@ -1705,8 +1488,7 @@
         "scripts/prepare-global-daemon-release.sh",
         "scripts/prepare-daemon-npm-package.mjs",
         "scripts/prepare-relay-server-npm-package.mjs",
-        "scripts/build-function-wiki.mjs",
-        "src/server/terminal-config-command.ts"
+        "scripts/build-function-wiki.mjs"
       ],
       "forbidden_paths": [],
       "required_gates": [
@@ -1768,9 +1550,7 @@
         "package.json",
         ".github/workflows/ci.yml"
       ],
-      "forbidden_paths": [
-        "src/server/"
-      ],
+      "forbidden_paths": [],
       "required_gates": [
         "src/components/terminal/TerminalSessionDrawer.test.tsx",
         "src/lib/plugin-session-drawer/session-drawer-visibility.test.ts",
@@ -1827,7 +1607,6 @@
         "docs/resource-registry.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "../wterm/",
         "../mac/electron/",
         "../mac/src/lib/local-tmux-transport.ts"
@@ -1889,7 +1668,6 @@
         "src/lib/junction-preview-navigation.test.ts"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/contexts/session-context-transport-runtime.ts",
         "src/contexts/session-context-buffer-runtime.ts"
       ],
@@ -1919,18 +1697,9 @@
       "title": "Daemon tmux session idle/stopped detection via control channel",
       "domain": "daemon",
       "owners": [
-        "src/server/terminal-session-activity-runtime.ts",
-        "src/server/terminal-daemon-runtime.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/terminal-session-activity-runtime.ts",
-        "src/server/terminal-session-activity-runtime.test.ts",
-        "src/server/terminal-message-control-runtime.ts",
-        "src/server/terminal-daemon-runtime.ts",
-        "src/server/terminal-daemon-runtime.test.ts",
-        "src/server/terminal-mux-channel-runtime.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/server.ts",
         "packages/shared/src/connection/protocol.ts",
         "packages/shared/src/connection/protocol.test.ts",
         "docs/decisions/2026-07-30-session-idle-stopped-notification.md",
@@ -1959,8 +1728,6 @@
         "src/lib/edge-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/function-wiki-truth.test.ts",
-        "src/server/terminal-session-activity-runtime.test.ts",
-        "src/server/terminal-daemon-runtime.test.ts",
         "packages/shared/src/connection/protocol.test.ts"
       ],
       "truth_sources": [
@@ -1973,32 +1740,9 @@
       "title": "Official Herdr single-session terminal adapter contract",
       "domain": "daemon-herdr",
       "owners": [
-        "src/server/herdr-frame-canonicalizer.ts",
-        "src/server/herdr-backend-runtime.ts",
-        "src/server/terminal-backend-selection.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/herdr-frame-canonicalizer.ts",
-        "src/server/herdr-frame-canonicalizer.test.ts",
-        "src/server/herdr-backend.ts",
-        "src/server/herdr-backend.test.ts",
-        "src/server/herdr-backend-runtime.ts",
-        "src/server/herdr-backend-runtime.test.ts",
-        "src/server/wezterm-backend.ts",
-        "src/server/terminal-source-adapter.ts",
-        "src/server/herdr-side-channel-truth.test.ts",
-        "src/server/herdr-process-transport.ts",
-        "src/server/herdr-process-transport.test.ts",
-        "src/server/server.herdr-selection-truth.test.ts",
-        "src/server/terminal-backend-selection.ts",
-        "src/server/terminal-backend-selection.test.ts",
-        "src/server/terminal-control-runtime.ts",
-        "src/server/terminal-message-control-runtime.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/terminal-mirror-runtime.ts",
-        "src/server/terminal-runtime.ts",
-        "src/server/terminal-mirror-capture.ts",
-        "src/server/server.ts",
         "src/components/tmux/TmuxSessionPickerSheet.tsx",
         "src/components/tmux/TmuxSessionPickerSheet.test.tsx",
         "src/lib/session-picker.ts",
@@ -2035,13 +1779,6 @@
         "../wterm/"
       ],
       "required_gates": [
-        "src/server/herdr-frame-canonicalizer.test.ts",
-        "src/server/herdr-backend-runtime.test.ts",
-        "src/server/herdr-session-lifecycle.test.ts",
-        "src/server/herdr-process-transport.test.ts",
-        "src/server/herdr-side-channel-truth.test.ts",
-        "src/server/terminal-backend-selection.test.ts",
-        "src/server/terminal-control-runtime.input-queue.test.ts",
         "src/components/tmux/TmuxSessionPickerSheet.test.tsx",
         "src/lib/tmux-sessions.test.ts",
         "src/lib/resource-registry-truth.test.ts",
@@ -2072,20 +1809,9 @@
       "title": "Daemon image attachment queue, per-device delivery, preview, and expiry",
       "domain": "daemon-attachment-delivery",
       "owners": [
-        "src/server/attachment-delivery-runtime.ts",
-        "src/server/terminal-attachment-message-runtime.ts",
-        "src/server/terminal-http-runtime.ts",
         ".agents/skills/zterm-send-image/SKILL.md"
       ],
       "allowed_paths": [
-        "src/server/attachment-delivery-runtime.ts",
-        "src/server/attachment-delivery-runtime.test.ts",
-        "src/server/terminal-attachment-message-runtime.ts",
-        "src/server/terminal-attachment-message-runtime.test.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/terminal-http-runtime.ts",
-        "src/server/terminal-http-runtime.attachment.test.ts",
-        "src/server/server.ts",
         "scripts/zterm-send-image.mjs",
         "docs/testing/attachment-delivery-test-design.md",
         "docs/feature-registry.json",
@@ -2102,9 +1828,6 @@
         "src/contexts/session-context-transport-runtime.ts"
       ],
       "required_gates": [
-        "src/server/attachment-delivery-runtime.test.ts",
-        "src/server/terminal-attachment-message-runtime.test.ts",
-        "src/server/terminal-message-runtime.test.ts",
         "src/lib/feature-registry-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/module-registry-truth.test.ts",
@@ -2163,7 +1886,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/contexts/SessionContext.tsx"
       ],
@@ -2219,7 +1941,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/contexts/SessionContext.tsx"
       ],
@@ -2288,7 +2009,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/contexts/SessionContext.tsx",
         "src/lib/session-buffer-store.ts"
@@ -2362,7 +2082,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/contexts/SessionContext.tsx"
       ],
@@ -2440,7 +2159,6 @@
         "docs/edge-registry.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/contexts/",
         "src/components/TerminalView.tsx",
         "packages/shared/src/connection/"
@@ -2493,7 +2211,6 @@
         "docs/feature-registry.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/"
       ],
       "required_gates": [
@@ -2556,7 +2273,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/contexts/SessionContext.tsx"
       ],
@@ -2624,7 +2340,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/contexts/SessionContext.tsx"
       ],
@@ -2692,7 +2407,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/contexts/SessionContext.tsx"
       ],
@@ -2762,7 +2476,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/contexts/SessionContext.tsx"
       ],
@@ -2832,7 +2545,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/contexts/SessionContext.tsx"
       ],
@@ -2885,7 +2597,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/contexts/SessionContext.tsx",
         "src/components/",
         "src/pages/"
@@ -2941,7 +2652,6 @@
         ".appsdk/maps/verification-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/contexts/SessionContext.tsx",
         "src/lib/plugin-host/plugin-host-runtime.ts"
       ],
@@ -2966,16 +2676,9 @@
       "title": "Daemon control gateway and control center",
       "domain": "daemon-runtime",
       "owners": [
-        "src/server/daemon-control-center-runtime.ts",
-        "src/server/daemon-control-gateway-runtime.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/daemon-control-center-runtime.ts",
-        "src/server/daemon-control-center-runtime.test.ts",
-        "src/server/daemon-control-center-ownership.test.ts",
-        "src/server/daemon-control-gateway-runtime.ts",
-        "src/server/terminal-message-runtime.ts",
-        "src/server/terminal-message-control-runtime.ts",
         "packages/shared/src/terminal/control-contract.ts",
         "package.json",
         ".github/workflows/ci.yml",
@@ -3007,9 +2710,6 @@
         "src/pages/"
       ],
       "required_gates": [
-        "src/server/daemon-control-center-runtime.test.ts",
-        "src/server/daemon-control-center-ownership.test.ts",
-        "src/server/terminal-message-runtime.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/feature-registry-truth.test.ts"
       ],
@@ -3026,17 +2726,9 @@
       "title": "Daemon backend session catalog ownership",
       "domain": "daemon-runtime",
       "owners": [
-        "src/server/daemon-session-catalog-runtime.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/daemon-session-agent-status-runtime.ts",
-        "src/server/daemon-session-agent-status-runtime.test.ts",
-        "src/server/daemon-session-catalog-runtime.ts",
-        "src/server/daemon-session-catalog-runtime.test.ts",
-        "src/server/daemon-session-catalog-ownership.test.ts",
-        "src/server/daemon-control-gateway-runtime.ts",
-        "src/server/terminal-message-control-runtime.ts",
-        "src/server/terminal-message-runtime.ts",
         "package.json",
         ".github/workflows/ci.yml",
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
@@ -3065,12 +2757,9 @@
         "src/lib/",
         "src/contexts/",
         "src/components/",
-        "src/pages/",
-        "src/server/server.ts"
+        "src/pages/"
       ],
       "required_gates": [
-        "src/server/daemon-session-catalog-runtime.test.ts",
-        "src/server/daemon-session-catalog-ownership.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -3089,11 +2778,9 @@
       "title": "Daemon terminal source adapter contract ownership",
       "domain": "daemon-runtime",
       "owners": [
-        "src/server/terminal-source-adapter.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/terminal-source-adapter.ts",
-        "src/server/terminal-source-adapter.test.ts",
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
         "docs/testing/zterm-runtime-architecture-v2-test-design.md",
@@ -3118,11 +2805,9 @@
         "src/lib/",
         "src/contexts/",
         "src/components/",
-        "src/pages/",
-        "src/server/server.ts"
+        "src/pages/"
       ],
       "required_gates": [
-        "src/server/terminal-source-adapter.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/feature-registry-truth.test.ts",
         "src/lib/function-wiki-truth.test.ts"
@@ -3140,14 +2825,9 @@
       "title": "Daemon mirror writer snapshot capture and commit ownership",
       "domain": "daemon-runtime",
       "owners": [
-        "src/server/terminal-mirror-capture.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/terminal-mirror-capture.ts",
-        "src/server/terminal-mirror-capture.test.ts",
-        "src/server/terminal-mirror-capture-continuity.test.ts",
-        "src/server/server.mirror-capture-truth.test.ts",
-        "src/server/terminal-mirror-writer-ownership.test.ts",
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
         "docs/goals/zterm-runtime-architecture-v2-plan.md",
         "docs/testing/zterm-runtime-architecture-v2-test-design.md",
@@ -3171,18 +2851,11 @@
         ".appsdk/records/evidence/"
       ],
       "forbidden_paths": [
-        "src/server/terminal-mirror-runtime.ts",
-        "src/server/daemon-buffer-publisher-runtime.ts",
-        "src/server/terminal-message-runtime.ts",
         "src/contexts/",
         "src/components/",
         "src/pages/"
       ],
       "required_gates": [
-        "src/server/terminal-mirror-capture.test.ts",
-        "src/server/terminal-mirror-capture-continuity.test.ts",
-        "src/server/server.mirror-capture-truth.test.ts",
-        "src/server/terminal-mirror-writer-ownership.test.ts",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/module-import-graph-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -3216,11 +2889,6 @@
         "src/lib/shared-contract-ownership.test.ts",
         "src/lib/client-debug-snapshot.ts",
         "src/lib/client-debug-snapshot.test.ts",
-        "src/server/runtime-debug-store.ts",
-        "src/server/runtime-debug-store.test.ts",
-        "src/server/terminal-debug-runtime.ts",
-        "src/server/terminal-debug-runtime.test.ts",
-        "src/server/server.ts",
         "package.json",
         ".github/workflows/ci.yml",
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
@@ -3252,8 +2920,6 @@
         "packages/shared/src/terminal/debug-contract.test.ts",
         "src/lib/shared-contract-ownership.test.ts",
         "src/lib/client-debug-snapshot.test.ts",
-        "src/server/runtime-debug-store.test.ts",
-        "src/server/terminal-debug-runtime.test.ts",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -3284,11 +2950,6 @@
         "src/lib/shared-contract-ownership.test.ts",
         "src/lib/client-debug-snapshot.ts",
         "src/lib/client-debug-snapshot.test.ts",
-        "src/server/runtime-debug-store.ts",
-        "src/server/runtime-debug-store.test.ts",
-        "src/server/terminal-debug-runtime.ts",
-        "src/server/terminal-debug-runtime.test.ts",
-        "src/server/server.ts",
         "package.json",
         ".github/workflows/ci.yml",
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
@@ -3320,8 +2981,6 @@
         "packages/shared/src/terminal/node-contract.test.ts",
         "src/lib/shared-contract-ownership.test.ts",
         "src/lib/client-debug-snapshot.test.ts",
-        "src/server/runtime-debug-store.test.ts",
-        "src/server/terminal-debug-runtime.test.ts",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts",
@@ -3349,10 +3008,6 @@
         "src/lib/runtime-debug-http-exporter.ts",
         "src/lib/runtime-debug-http-exporter.test.ts",
         "src/lib/shared-contract-ownership.test.ts",
-        "src/server/runtime-debug-store.ts",
-        "src/server/runtime-debug-store.test.ts",
-        "src/server/terminal-debug-runtime.ts",
-        "src/server/terminal-debug-runtime.test.ts",
         "packages/shared/src/terminal/debug-contract.ts",
         "packages/shared/src/terminal/debug-contract.test.ts",
         "packages/shared/src/terminal/node-contract.ts",
@@ -3388,8 +3043,6 @@
       "required_gates": [
         "src/lib/client-debug-snapshot.test.ts",
         "src/lib/runtime-debug-http-exporter.test.ts",
-        "src/server/runtime-debug-store.test.ts",
-        "src/server/terminal-debug-runtime.test.ts",
         "packages/shared/src/terminal/debug-contract.test.ts",
         "packages/shared/src/terminal/node-contract.test.ts",
         "src/lib/shared-contract-ownership.test.ts",
@@ -3411,15 +3064,9 @@
       "title": "Daemon bounded debug event, snapshot, and permission observability",
       "domain": "daemon-runtime",
       "owners": [
-        "src/server/runtime-debug-store.ts",
-        "src/server/terminal-debug-runtime.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/runtime-debug-store.ts",
-        "src/server/runtime-debug-store.test.ts",
-        "src/server/terminal-debug-runtime.ts",
-        "src/server/terminal-debug-runtime.test.ts",
-        "src/server/server.ts",
         "src/lib/client-debug-snapshot.ts",
         "src/lib/client-debug-snapshot.test.ts",
         "src/lib/runtime-debug-http-exporter.ts",
@@ -3458,9 +3105,6 @@
         "src/pages/"
       ],
       "required_gates": [
-        "src/server/runtime-debug-store.test.ts",
-        "src/server/terminal-debug-runtime.test.ts",
-        "src/server/server.debug-truth.test.ts",
         "packages/shared/src/terminal/debug-contract.test.ts",
         "packages/shared/src/terminal/node-contract.test.ts",
         "src/lib/shared-contract-ownership.test.ts",
@@ -3563,7 +3207,6 @@
         "src/App.dynamic-refresh.test.tsx"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/"
       ],
       "required_gates": [
@@ -3684,7 +3327,6 @@
         ".appsdk/maps/resource-map.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "packages/shared/src/connection/",
         "src/components/TerminalView.tsx"
       ],
@@ -3713,15 +3355,10 @@
       "title": "Daemon durable app inbox and outbox",
       "domain": "daemon-messaging",
       "owners": [
-        "src/server/daemon-app-messaging-runtime.ts",
-        "src/server/daemon-app-messaging-store.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/daemon-app-messaging-runtime.ts",
-        "src/server/daemon-app-messaging-store.ts",
-        "src/server/daemon-app-messaging-transport.test.ts",
         "android/scripts/app-messaging-e2e.ts",
-        "android/scripts/app-messaging-test-daemon.ts",
         "docs/decisions/2026-10-28-cli-cross-machine-messaging.md",
         "docs/dagpipe/daemon-app-messaging.graph.json",
         "docs/dagpipe/README.md"
@@ -3734,8 +3371,6 @@
         "packages/shared/src/terminal/"
       ],
       "required_gates": [
-        "src/server/daemon-app-messaging-transport.test.ts",
-        "src/server/daemon-app-gateway.test.ts",
         "src/lib/module-import-graph-truth.test.ts"
       ],
       "truth_sources": [
@@ -3749,12 +3384,9 @@
       "title": "Authenticated daemon app WebSocket gateway",
       "domain": "daemon-messaging",
       "owners": [
-        "src/server/daemon-app-websocket-runtime.ts"
+        "../packages/daemon-lite/src/main.rs"
       ],
       "allowed_paths": [
-        "src/server/daemon-app-websocket-runtime.ts",
-        "src/server/daemon-app-gateway.test.ts",
-        "src/server/daemon-app-messaging-transport.test.ts",
         "docs/decisions/2026-10-28-cli-cross-machine-messaging.md",
         "docs/dagpipe/daemon-app-messaging.graph.json"
       ],
@@ -3765,8 +3397,6 @@
         "native/android/"
       ],
       "required_gates": [
-        "src/server/daemon-app-gateway.test.ts",
-        "src/server/daemon-app-messaging-transport.test.ts",
         "src/lib/module-import-graph-truth.test.ts"
       ],
       "truth_sources": [
@@ -3789,7 +3419,6 @@
         "docs/dagpipe/daemon-app-messaging.graph.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "src/pages/",
         "src/components/",
         "native/android/"
@@ -3822,7 +3451,6 @@
         "docs/dagpipe/daemon-app-messaging.graph.json"
       ],
       "forbidden_paths": [
-        "src/server/",
         "native/android/",
         "mac/",
         "win/",
@@ -3862,7 +3490,6 @@
         "src/modules/tui/",
         "src/modules/stream/",
         "src/modules/monitor/",
-        "src/server/",
         "native/android/"
       ],
       "required_gates": [
@@ -3890,8 +3517,7 @@
       "forbidden_paths": [
         "src/modules/stream/",
         "src/modules/monitor/",
-        "src/lib/monitor-probe/",
-        "src/server/"
+        "src/lib/monitor-probe/"
       ],
       "required_gates": [
         "src/lib/domain-zero-coupling-truth.test.ts",
@@ -3917,8 +3543,7 @@
       "forbidden_paths": [
         "src/modules/tui/",
         "src/modules/monitor/",
-        "src/lib/monitor-probe/",
-        "src/server/"
+        "src/lib/monitor-probe/"
       ],
       "required_gates": [
         "src/lib/domain-zero-coupling-truth.test.ts",
@@ -3950,8 +3575,7 @@
       ],
       "forbidden_paths": [
         "src/modules/tui/",
-        "src/modules/stream/",
-        "src/server/"
+        "src/modules/stream/"
       ],
       "required_gates": [
         "src/lib/monitor-probe/monitor-probe.test.ts",

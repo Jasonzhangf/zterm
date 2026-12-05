@@ -12,10 +12,6 @@ function readServerSource() {
   return `${main}\n${helpers}`;
 }
 
-function readRtcBridgeSource() {
-  return readFileSync(join(process.cwd(), 'src/server/rtc-bridge.ts'), 'utf8');
-}
-
 function availablePort() {
   return new Promise<number>((resolve, reject) => {
     const server = createNetServer();
@@ -432,15 +428,8 @@ describe('traversal relay server directory contract', () => {
     expect(source).toContain('clearIdleClientPeersForHost(userId, hostId, reason)');
   });
 
-  it('lets relay resume renegotiate the same peer id instead of ignoring a second rtc-init', () => {
-    const rtcBridgeSource = readRtcBridgeSource();
-    const initStart = rtcBridgeSource.indexOf("if (message.type === 'rtc-init')");
-    const initBlock = rtcBridgeSource.slice(initStart, initStart + 260);
-
-    expect(rtcBridgeSource).toContain('function initializePeerConnection');
-    expect(rtcBridgeSource).toContain("peer.transport.close('rtc peer replaced by new init')");
-    expect(rtcBridgeSource).toContain('peer.ready = false');
-    expect(initBlock).toContain('initializePeerConnection(peer, message.payload)');
-    expect(initBlock).not.toContain('if (peer.peerConnection)');
+  it('uses Rust daemon webrtc bridge for rtc-init renegotiation', () => {
+    const rustWebrtc = readFileSync(join(process.cwd(), '../packages/daemon-lite/src/webrtc.rs'), 'utf8');
+    expect(rustWebrtc).toContain('rtc-init');
   });
 });

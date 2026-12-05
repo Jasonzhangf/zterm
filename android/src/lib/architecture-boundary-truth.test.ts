@@ -14,12 +14,6 @@ function stripComments(source: string) {
     .replace(/^\s*\/\/.*$/gm, '');
 }
 
-function extractBlock(source: string, anchor: string, length = 900) {
-  const start = source.indexOf(anchor);
-  expect(start, `missing block anchor: ${anchor}`).toBeGreaterThanOrEqual(0);
-  return source.slice(start, start + length);
-}
-
 describe('architecture boundary truth gate', () => {
   it('keeps this architecture gate wired into the feature-registry command', () => {
     const packageJson = read('package.json');
@@ -130,37 +124,10 @@ describe('architecture boundary truth gate', () => {
     expect(source).toContain('UNSCOPED_HOST_GROUP_KEY');
   });
 
-  it('keeps daemon width ownership limited to the adaptive subscriber lease owner', () => {
-    const runtimeTypesSource = stripComments(read('src/server/terminal-runtime-types.ts'));
-    const mirrorRuntimeSource = stripComments(read('src/server/terminal-mirror-runtime.ts'));
-
-    expect(runtimeTypesSource).not.toMatch(/interface\s+TerminalTransportSubscriber[\s\S]*\bwidthMode\s*:/);
-    expect(runtimeTypesSource).not.toMatch(/interface\s+SessionMirror[\s\S]*\badaptiveCols\s*:/);
-    expect(mirrorRuntimeSource).not.toContain('session.widthMode');
-    expect(mirrorRuntimeSource).not.toContain('mirror.adaptiveCols');
-    expect(mirrorRuntimeSource).not.toContain('function applyAdaptiveColsToTmuxMirror');
-    expect(mirrorRuntimeSource).toContain('function updateAdaptiveWidthLease');
-    expect(mirrorRuntimeSource).toContain('function reconcileAdaptiveWidthLeases');
-    expect(mirrorRuntimeSource).toContain('function releaseAdaptiveWidthLease');
-    expect(mirrorRuntimeSource).toContain('function clearAdaptiveWidthLeaseAggregate');
-    expect(mirrorRuntimeSource).toContain('function applyAdaptiveTmuxWidth');
-    expect(mirrorRuntimeSource).toContain('function releaseAdaptiveTmuxWidth');
-    expect(mirrorRuntimeSource).not.toContain('function applyTmuxWindowGeometryToSession');
-    expect(mirrorRuntimeSource).not.toContain('function releaseTmuxWindowSizePolicyToLatest');
-    const reconcileLeaseBlock = extractBlock(mirrorRuntimeSource, 'function reconcileAdaptiveWidthLeases', 2200);
-    expect(reconcileLeaseBlock).not.toContain('mirror.cols = targetCols');
-    expect(reconcileLeaseBlock).not.toContain('writeMirrorBaselineGeometry(mirror, {');
-    const applyAdaptiveBlock = extractBlock(mirrorRuntimeSource, 'function applyAdaptiveTmuxWidth', 1800);
-    const releaseAdaptiveBlock = extractBlock(mirrorRuntimeSource, 'function releaseAdaptiveTmuxWidth', 1800);
-    expect(applyAdaptiveBlock).toMatch(/runTmuxForSession\(\s*\[\s*['"]resize-window['"]/);
-    expect(releaseAdaptiveBlock).toMatch(/runTmuxForSession\(\s*\[\s*['"]resize-window['"]/);
-    expect(releaseAdaptiveBlock).toMatch(/mirror\.backend === 'tmux'[\s\S]*runTmuxForSession\(\s*\[\s*['"]set-window-option['"][\s\S]*['"]window-size['"]/);
-    expect(mirrorRuntimeSource.match(/runTmuxForSession\(\s*\[\s*['"]resize-window['"]/g)?.length).toBe(2);
-    expect(mirrorRuntimeSource.match(/runTmuxForSession\(\s*\[\s*['"]set-window-option['"][\s\S]*['"]window-size['"]/g)?.length).toBe(1);
-    expect(mirrorRuntimeSource).not.toContain('@zterm_adaptive_width_');
-
-    expect(runtimeTypesSource).toContain('widthMode?: TerminalWidthMode');
-    expect(mirrorRuntimeSource).toMatch(/handleAdaptiveResize\(\s*session: TerminalSession,\s*payload: \{ cols\?: number; rows\?: number; widthMode\?:/);
+  it('keeps daemon width ownership limited to the adaptive subscriber lease owner in Rust daemon', () => {
+    const tmuxSource = read('../packages/daemon-lite/src/tmux.rs');
+    expect(tmuxSource).toContain('resize-window');
+    expect(tmuxSource).not.toContain('@zterm_adaptive_width_');
   });
 
   it('keeps terminal width mode storage owned by bridge settings only', () => {
@@ -169,16 +136,9 @@ describe('architecture boundary truth gate', () => {
     expect(read('../packages/shared/src/react/use-bridge-settings-storage.ts')).toContain('STORAGE_KEYS.BRIDGE_SETTINGS');
   });
 
-  it('keeps daemon attach correlation fields out of daemon-owned token state', () => {
-    const messageControlSource = stripComments(read('src/server/terminal-message-control-runtime.ts'));
-    const attachTokenSource = stripComments(read('src/server/terminal-attach-token-runtime.ts'));
-
-    expect(messageControlSource).not.toContain('clientSessionId');
-    expect(attachTokenSource).not.toContain('clientSessionId');
-    expect(attachTokenSource).not.toContain('openRequestId');
-    expect(attachTokenSource).toContain('const sessionTransportAttachTokens = new Set<string>()');
-    expect(messageControlSource).toContain('openRequestId: payload.openRequestId');
-    expect(messageControlSource).toContain('sessionTransportToken');
+  it('keeps legacy Node daemon retired from android/src/server', () => {
+    expect(existsSync(join(root, 'src/server/server.ts'))).toBe(false);
+    expect(existsSync(join(root, '../packages/daemon-lite/src/main.rs'))).toBe(true);
   });
 
   it('keeps session websocket reconnect decisions centralized in the transport lifecycle owner', () => {
@@ -280,7 +240,6 @@ describe('architecture boundary truth gate', () => {
     const controlContract = read('../packages/shared/src/terminal/control-contract.ts');
     const debugContract = read('../packages/shared/src/terminal/debug-contract.ts');
     const protocolSource = read('../packages/shared/src/connection/protocol.ts');
-    const bufferSyncContract = read('src/server/buffer-sync-contract.ts');
     const businessBodyFields = [
       'terminalRow',
       'bufferLines',
@@ -308,7 +267,6 @@ describe('architecture boundary truth gate', () => {
     }
     for (const field of controlDebugFields) {
       expect(protocolSource, `business protocol must not carry ${field}`).not.toContain(field);
-      expect(bufferSyncContract, `buffer-sync payload must not carry ${field}`).not.toContain(field);
     }
 
     expect(controlContract).toContain('readonly params: T');

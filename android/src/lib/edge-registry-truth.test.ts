@@ -196,13 +196,8 @@ describe('edge registry truth gate', () => {
       'edge.client.session_transport_to_daemon_target_transport',
       'edge.client.daemon_target_transport_health',
       'edge.client.daemon_target_transport_to_terminal_channel',
-      'edge.daemon.terminal_channel_to_subscriber',
-      'edge.daemon.mirror_store_to_client_buffer_frame_assembly',
-      'edge.daemon.mirror_store_to_buffer_publisher',
-      'edge.daemon.buffer_publisher_to_transport_subscriber',
       'edge.client_buffer_frame_assembly_to_client_sparse_buffer',
       'edge.client_sparse_buffer_to_renderer',
-      'edge.client_touch_action_to_daemon_remote_window_stream',
       'edge.relay_peer_lease_to_daemon_target_transport_via_target',
     ]) {
       expect(edgeIds.has(edgeId), edgeId).toBe(true);
@@ -314,29 +309,12 @@ describe('edge registry truth gate', () => {
     ]);
   });
 
-  it('binds terminal frame assembly, explicit error, and sparse apply as adjacent stages', () => {
+  it('binds terminal frame assembly and sparse apply as adjacent stages', () => {
     const registry = JSON.parse(read('docs/edge-registry.json')) as EdgeRegistry;
-    const assemblyEdge = registry.edges.find((candidate) => (
-      candidate.edge_id === 'edge.daemon.mirror_store_to_client_buffer_frame_assembly'
-    ));
     const sparseApplyEdge = registry.edges.find((candidate) => (
       candidate.edge_id === 'edge.client_buffer_frame_assembly_to_client_sparse_buffer'
     ));
 
-    expect(assemblyEdge?.request_chain).toEqual([
-      'BufferSyncIn01MirrorPatch',
-      'BufferSyncIn02FrameAssembly',
-    ]);
-    expect(assemblyEdge?.error_chain).toEqual(['BufferSyncError01InvalidFrame']);
-    expect(assemblyEdge?.mainline_call_ids).toContain(
-      'android_mainline:BufferSyncIngress->BufferFrameAssembly',
-    );
-    expect(assemblyEdge?.mainline_call_ids).toContain(
-      'android_mainline:SocketMessage->BufferHeadFrameExpiry',
-    );
-    expect(assemblyEdge?.mainline_call_ids).toContain(
-      'android_mainline:BufferHeadFrameExpiry->BufferFrameAssembly',
-    );
     expect(sparseApplyEdge?.request_chain).toEqual([
       'BufferSyncIn02FrameAssembly',
       'BufferSyncIn03SparseApply',
@@ -349,24 +327,6 @@ describe('edge registry truth gate', () => {
   it('keeps the terminal data plane composed only of direct adjacent data edges', () => {
     const registry = JSON.parse(read('docs/edge-registry.json')) as EdgeRegistry;
     const adjacentDataEdges = [
-      {
-        edgeId: 'edge.daemon.mirror_store_to_buffer_publisher',
-        fromModule: 'daemon.mirror_store',
-        toModule: 'daemon.buffer_publisher',
-        requestChain: ['MirrorOut01ChangedSpan', 'PublisherIn01QueueChangedSpan'],
-      },
-      {
-        edgeId: 'edge.daemon.buffer_publisher_to_transport_subscriber',
-        fromModule: 'daemon.buffer_publisher',
-        toModule: 'daemon.transport_subscriber',
-        requestChain: ['PublisherIn02FlushPending', 'TransportOut01SubscriberBodyFrame'],
-      },
-      {
-        edgeId: 'edge.daemon.mirror_store_to_client_buffer_frame_assembly',
-        fromModule: 'daemon.mirror_store',
-        toModule: 'client.buffer_frame_assembly',
-        requestChain: ['BufferSyncIn01MirrorPatch', 'BufferSyncIn02FrameAssembly'],
-      },
       {
         edgeId: 'edge.client_buffer_frame_assembly_to_client_sparse_buffer',
         fromModule: 'client.buffer_frame_assembly',

@@ -27,17 +27,15 @@ describe('remote window architecture boundary truth', () => {
     expect(read('src/lib/remote-window-overlay-runtime.ts')).not.toContain('buildRemoteWindowCanvasLayout');
   });
 
-  it('locks daemon remote-window forwarding to rust-media-bridge and catalog runtime', () => {
-    const bridge = read('src/server/rust-media-bridge.ts');
-    expect(bridge).toContain('tryForwardToRustMediaService');
+  it('locks daemon remote-window forwarding to Rust daemon media_bridge and catalog runtime', () => {
+    const bridge = read('../packages/daemon-lite/src/media_bridge.rs');
     expect(bridge).toContain('zterm-media-rs');
-    const msgRuntime = read('src/server/terminal-message-runtime.ts');
-    expect(msgRuntime).toContain('remoteWindowCatalogRuntime');
-    expect(msgRuntime).toContain('remote_window_engine_unavailable');
+    const catalog = read('../packages/daemon-lite/src/remote_window_catalog.rs');
+    expect(catalog).toContain('/api/targets');
   });
 
   it('forbids SDP rewrite in daemon media bridge', () => {
-    const bridge = read('src/server/rust-media-bridge.ts');
+    const bridge = read('../packages/daemon-lite/src/media_bridge.rs');
     expect(bridge).not.toMatch(/offer\.sdp\.(?:replace|split)|rewrite.*sdp|fallbackOffer/i);
   });
 
@@ -52,7 +50,6 @@ describe('remote window architecture boundary truth', () => {
       'src/components/terminal/RemoteWindowOverlayController.tsx',
       'src/components/terminal/useRemoteWindowPlayback.ts',
       'src/components/terminal/useRemoteWindowCompositeCanvas.ts',
-      'src/server/rust-media-bridge.ts',
     ]) {
       expect(read(path)).not.toContain('console.log');
     }

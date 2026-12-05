@@ -2071,7 +2071,9 @@
           "edge_id": "android_mainline:RemoteWindowQualityController->RemoteWindowStreamQualityRuntime",
           "resource_from": "resource.remote_window_overlay",
           "resource_to": "resource.session_transport",
-          "via_resources": ["resource.active_session"],
+          "via_resources": [
+            "resource.active_session"
+          ],
           "relation_status": "via"
         },
         {
@@ -3285,7 +3287,9 @@
           "edge_id": "android_mainline:AndroidConnectionServiceIn02BindTarget->AndroidConnectionServicePlugin",
           "resource_from": "resource.transport_target",
           "resource_to": "resource.client_connection_service_ipc",
-          "via_resources": ["resource.android_connection_service"],
+          "via_resources": [
+            "resource.android_connection_service"
+          ],
           "relation_status": "via"
         },
         {
@@ -3298,7 +3302,9 @@
           "edge_id": "android_mainline:AndroidConnectionServiceIn03ReleaseTarget->AndroidConnectionServicePlugin",
           "resource_from": "resource.client_connection_service_ipc",
           "resource_to": "resource.client_connection_service_ipc",
-          "via_resources": ["resource.android_connection_service"],
+          "via_resources": [
+            "resource.android_connection_service"
+          ],
           "relation_status": "via"
         },
         {
@@ -3311,7 +3317,9 @@
           "edge_id": "android_mainline:AndroidConnectionServicePlugin->AndroidConnectionService",
           "resource_from": "resource.client_connection_service_ipc",
           "resource_to": "resource.android_connection_service",
-          "via_resources": ["resource.client_connection_service_ipc"],
+          "via_resources": [
+            "resource.client_connection_service_ipc"
+          ],
           "relation_status": "via"
         },
         {
@@ -3324,7 +3332,9 @@
           "edge_id": "android_mainline:AndroidConnectionService->AndroidRtcTransportBackend",
           "resource_from": "resource.android_connection_service",
           "resource_to": "resource.android_connection_service",
-          "via_resources": ["resource.android_connection_service"],
+          "via_resources": [
+            "resource.android_connection_service"
+          ],
           "relation_status": "via"
         },
         {
@@ -3337,7 +3347,9 @@
           "edge_id": "android_mainline:AndroidConnectionService->AndroidConnectionServiceOut01Snapshot",
           "resource_from": "resource.android_connection_service",
           "resource_to": "resource.client_service_snapshot",
-          "via_resources": ["resource.client_service_snapshot"],
+          "via_resources": [
+            "resource.client_service_snapshot"
+          ],
           "relation_status": "via"
         },
         {
@@ -3350,7 +3362,9 @@
           "edge_id": "android_mainline:AndroidConnectionService->AndroidConnectionServiceOut02ServerFrame",
           "resource_from": "resource.android_connection_service",
           "resource_to": "resource.client_service_snapshot",
-          "via_resources": ["resource.client_connection_service_ipc"],
+          "via_resources": [
+            "resource.client_connection_service_ipc"
+          ],
           "relation_status": "via"
         },
         {
@@ -3363,7 +3377,9 @@
           "edge_id": "android_mainline:AndroidConnectionService->AndroidConnectionServiceOut03CommandRejected",
           "resource_from": "resource.android_connection_service",
           "resource_to": "resource.client_connection_service_ipc",
-          "via_resources": ["resource.client_connection_service_ipc"],
+          "via_resources": [
+            "resource.client_connection_service_ipc"
+          ],
           "relation_status": "via"
         },
         {
@@ -3376,7 +3392,9 @@
           "edge_id": "android_mainline:AndroidConnectionService->AndroidConnectionServiceOut04PhysicalError",
           "resource_from": "resource.android_connection_service",
           "resource_to": "resource.client_service_snapshot",
-          "via_resources": ["resource.client_connection_service_ipc"],
+          "via_resources": [
+            "resource.client_connection_service_ipc"
+          ],
           "relation_status": "via"
         },
         {
@@ -3415,7 +3433,9 @@
           "edge_id": "android_mainline:AndroidConnectionServiceOut02ServerFrame->AndroidConnectionServiceRuntime",
           "resource_from": "resource.client_service_snapshot",
           "resource_to": "resource.client_service_snapshot",
-          "via_resources": ["resource.client_connection_service_ipc"],
+          "via_resources": [
+            "resource.client_connection_service_ipc"
+          ],
           "relation_status": "via"
         },
         {
@@ -3428,7 +3448,9 @@
           "edge_id": "android_mainline:AndroidConnectionServiceRuntime->SessionContext",
           "resource_from": "resource.client_service_snapshot",
           "resource_to": "resource.session_transport",
-          "via_resources": ["resource.client_service_snapshot"],
+          "via_resources": [
+            "resource.client_service_snapshot"
+          ],
           "relation_status": "via"
         },
         {
@@ -3454,7 +3476,9 @@
           "edge_id": "android_mainline:SessionActivityNotifier->AndroidConnectionServicePlugin",
           "resource_from": "resource.session_idle_facts",
           "resource_to": "resource.client_connection_service_ipc",
-          "via_resources": ["resource.android_notification_projection"],
+          "via_resources": [
+            "resource.android_notification_projection"
+          ],
           "relation_status": "via"
         },
         {
@@ -3480,7 +3504,9 @@
           "edge_id": "android_mainline:AndroidConnectionService->MainActivity",
           "resource_from": "resource.android_notification_projection",
           "resource_to": "resource.ui_projection",
-          "via_resources": ["resource.client_connection_service_ipc"],
+          "via_resources": [
+            "resource.client_connection_service_ipc"
+          ],
           "relation_status": "via"
         },
         {
@@ -3879,10 +3905,7 @@
         "docs/function-map.md"
       ],
       "verification_gates": [
-        "src/server/server.daemon-runtime-truth.test.ts",
-        "src/lib/function-wiki-truth.test.ts",
-        "src/server/daemon-session-catalog-runtime.test.ts",
-        "src/server/daemon-session-catalog-ownership.test.ts"
+        "src/lib/function-wiki-truth.test.ts"
       ],
       "nodes": [
         {
@@ -4696,7 +4719,9 @@
           "edge_id": "daemon_mainline:RemoteWindowStream->RemoteWindowQuality",
           "resource_from": "resource.remote_window_stream",
           "resource_to": "resource.remote_window_focus_stream",
-          "via_resources": ["resource.remote_window_overview_stream"],
+          "via_resources": [
+            "resource.remote_window_overview_stream"
+          ],
           "relation_status": "via"
         },
         {
