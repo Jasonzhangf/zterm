@@ -25,6 +25,7 @@ export interface UseRemoteWindowCompositeCanvasOptions {
   overviewVideoElementRef: RefObject<HTMLVideoElement | null>;
   overviewCanvasRef: RefObject<HTMLCanvasElement | null>;
   focusDisplayCanvasRef?: RefObject<HTMLCanvasElement | null>;
+  pipActive?: boolean;
   thumbnailCanvasRefs: RefObject<Map<string, HTMLCanvasElement | null>>;
   subscribeDecodedFrame?: (callback: (frame: RemoteWindowDecodedFrame) => void) => () => void;
   onProjectionError?: (message: string) => void;
@@ -40,12 +41,13 @@ export function useRemoteWindowCompositeCanvas({
   overviewVideoElementRef,
   overviewCanvasRef,
   focusDisplayCanvasRef,
+  pipActive = false,
   thumbnailCanvasRefs,
   subscribeDecodedFrame,
   onProjectionError,
 }: UseRemoteWindowCompositeCanvasOptions) {
-  const focusProjectionRef = useRef({ layout, focusedWindow, overviewMediaStream });
-  focusProjectionRef.current = { layout, focusedWindow, overviewMediaStream };
+  const focusProjectionRef = useRef({ layout, focusedWindow, overviewMediaStream, pipActive });
+  focusProjectionRef.current = { layout, focusedWindow, overviewMediaStream, pipActive };
 
   useEffect(() => {
     if (!receiverMediaStream || !focusDisplayCanvasRef) {
@@ -82,14 +84,29 @@ export function useRemoteWindowCompositeCanvas({
       const cropLayout = projection.layout;
       const cropWindow = projection.focusedWindow;
       const cropFocus = Boolean(cropLayout && cropWindow && !projection.overviewMediaStream);
-      if (canvas.width !== (cropFocus && cropWindow ? cropWindow.width : video.videoWidth)
-        || canvas.height !== (cropFocus && cropWindow ? cropWindow.height : video.videoHeight)) {
-        canvas.width = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.width)) : video.videoWidth;
-        canvas.height = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.height)) : video.videoHeight;
+      const sourceW = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.width)) : video.videoWidth;
+      const sourceH = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.height)) : video.videoHeight;
+      // Cap the 2D canvas backing store to the actual rendered display pixels (max 1920px long edge,
+      // or 640px in PiP) so Android WebView does not allocate/copy a 4K RGBA texture every frame.
+      const maxEdge = projection.pipActive ? 640 : 1920;
+      const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
+        ? Math.min(2, Math.max(1, window.devicePixelRatio))
+        : 1;
+      const rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
+      const renderedMaxEdge = rect && rect.width > 16 && rect.height > 16
+        ? Math.min(maxEdge, Math.ceil(Math.max(rect.width, rect.height) * dpr))
+        : maxEdge;
+      const sourceMaxEdge = Math.max(sourceW, sourceH);
+      const scaleDown = sourceMaxEdge > renderedMaxEdge ? renderedMaxEdge / sourceMaxEdge : 1;
+      const targetW = Math.max(1, Math.round(sourceW * scaleDown));
+      const targetH = Math.max(1, Math.round(sourceH * scaleDown));
+      if (Math.abs(canvas.width - targetW) > 2 || Math.abs(canvas.height - targetH) > 2) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
       if (cachedCanvas !== canvas) {
         cachedCanvas = canvas;
-        cachedContext = canvas.getContext('2d');
+        cachedContext = canvas.getContext('2d', { alpha: false, desynchronized: true }) ?? canvas.getContext('2d');
       }
       if (!cachedContext) {
         onProjectionError?.('remote window focus canvas 2D context is unavailable');

@@ -72,11 +72,11 @@ export function mapRemoteWindowBitrateTierToQualityPreset(
 
 export function readRemoteWindowResolutionScale(): RemoteWindowResolutionScale {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return 'native';
+    if (typeof window === 'undefined' || !window.localStorage) return 'half';
     const raw = window.localStorage.getItem(REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY);
-    return raw === 'half' ? 'half' : 'native';
+    return raw === 'native' ? 'native' : 'half';
   } catch {
-    return 'native';
+    return 'half';
   }
 }
 
