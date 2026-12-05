@@ -1625,6 +1625,7 @@
       "owned_paths": [
         "src/components/terminal/RemoteWindowOverlay.tsx",
         "src/components/terminal/RemoteWindowOverlayController.tsx",
+        "src/components/terminal/useRemoteWindowFloatingGeometry.ts",
         "src/components/terminal/useRemoteWindowSurfaceInput.ts",
         "src/components/terminal/RemoteWindowBottomDocks.tsx",
         "src/components/terminal/draggable-bubble-shared.ts",
