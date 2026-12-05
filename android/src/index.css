@@ -835,3 +835,9 @@ label:focus {
   outline: 2px solid var(--zterm-panel-accent) !important;
   outline-offset: 2px;
 }
+
+/* PiP mode: immediately hide QuickBar and input chrome to prevent reflow during native transition */
+html[data-zterm-pip="1"] [data-testid="terminal-quickbar-shell"],
+html[data-zterm-pip="1"] [data-testid="terminal-network-banner"] {
+  display: none !important;
+}

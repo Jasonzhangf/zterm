@@ -46,6 +46,7 @@ export interface UseRemoteWindowFloatingGeometryOptions {
   bottomInsetPx: number;
   receiverFrameSize: SurfaceSize | null;
   focusedWindowSlotRef: MutableRefObject<Parameters<typeof resolveRemoteWindowDisplaySourceSize>[2]>;
+  pipActive?: boolean;
 }
 
 export function useRemoteWindowFloatingGeometry({
@@ -53,7 +54,14 @@ export function useRemoteWindowFloatingGeometry({
   bottomInsetPx,
   receiverFrameSize,
   focusedWindowSlotRef,
+  pipActive = false,
 }: UseRemoteWindowFloatingGeometryOptions) {
+  const pipActiveRef = useRef(pipActive);
+  pipActiveRef.current = pipActive;
+  const isPipWindowActive = useCallback(
+    () => pipActiveRef.current || (typeof window !== 'undefined' && Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive)),
+    [],
+  );
   const [floatingOffset, setFloatingOffsetState] = useState<FloatingOverlayOffset>({ x: 0, y: 0 });
   const [floatingOverlayWidthPx, setFloatingOverlayWidthPxState] = useState<number | null>(null);
   const [entryOffset, setEntryOffsetState] = useState<FloatingEntryPosition>(() => readStoredEntryPosition());
@@ -204,6 +212,9 @@ export function useRemoteWindowFloatingGeometry({
       return;
     }
     const rescueEntryPosition = () => {
+      if (isPipWindowActive()) {
+        return;
+      }
       const current = entryOffsetRef.current;
       if (current.x === null || current.y === null) {
         return;
@@ -284,6 +295,9 @@ export function useRemoteWindowFloatingGeometry({
   );
 
   const clampFloatingOverlayOffsetToViewport = useCallback(() => {
+    if (isPipWindowActive()) {
+      return;
+    }
     const overlay = floatingOverlayRef.current;
     if (!overlay) {
       return;
@@ -311,7 +325,7 @@ export function useRemoteWindowFloatingGeometry({
   }, [setFloatingOffset]);
 
   useLayoutEffect(() => {
-    if (state.phase !== 'targetLocked' || state.mode !== 'floating') {
+    if (pipActive || state.phase !== 'targetLocked' || state.mode !== 'floating') {
       return;
     }
     clampFloatingOverlayOffsetToViewport();
@@ -319,9 +333,34 @@ export function useRemoteWindowFloatingGeometry({
     bottomInsetPx,
     clampFloatingOverlayOffsetToViewport,
     floatingOverlayWidthPx,
+    pipActive,
     receiverFrameSize,
     state,
   ]);
+
+  const wasPipActiveRef = useRef(pipActive);
+  const lockedModeForPip = state.phase === 'targetLocked' ? state.mode : null;
+  useEffect(() => {
+    const exitedPip = wasPipActiveRef.current && !pipActive;
+    wasPipActiveRef.current = pipActive;
+    if (!exitedPip || typeof window === 'undefined') {
+      return undefined;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      if (state.phase === 'targetLocked' && lockedModeForPip === 'floating') {
+        clampFloatingOverlayOffsetToViewport();
+      }
+    });
+    const timerId = window.setTimeout(() => {
+      if (state.phase === 'targetLocked' && lockedModeForPip === 'floating') {
+        clampFloatingOverlayOffsetToViewport();
+      }
+    }, 180);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [clampFloatingOverlayOffsetToViewport, lockedModeForPip, pipActive, state.phase]);
 
   const updateFloatingResizeFromPointer = useCallback(
     (pointerId: number, clientX: number, clientY: number) => {

@@ -37,6 +37,7 @@ export interface UseRemoteWindowViewportOptions {
   quickBarDockRef?: RefObject<HTMLDivElement | null>;
   extraBottomDockHeightPx?: number;
   preImePaddingBottomPx?: number;
+  pipActive?: boolean;
   onResetGestures: () => void;
 }
 
@@ -51,14 +52,21 @@ export function useRemoteWindowViewport({
   quickBarDockRef,
   extraBottomDockHeightPx = 0,
   preImePaddingBottomPx = 0,
+  pipActive = false,
   onResetGestures,
 }: UseRemoteWindowViewportOptions) {
   const [surfaceSize, setSurfaceSize] = useState<SurfaceSize | null>(null);
   const [quickBarHeightPx, setQuickBarHeightPx] = useState(0);
   const lockedBaseSurfaceSizeRef = useRef<SurfaceSize | null>(null);
   const lockedPaddingBottomRef = useRef<number>(0);
+  const pipActiveRef = useRef(pipActive);
+  pipActiveRef.current = pipActive;
+  const isPipWindowActive = () => (
+    pipActiveRef.current
+    || (typeof window !== 'undefined' && Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive))
+  );
   const imeLiftActive = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
-  if (!imeLiftActive && surfaceSize) {
+  if (!imeLiftActive && !pipActive && surfaceSize) {
     lockedBaseSurfaceSizeRef.current = surfaceSize;
     lockedPaddingBottomRef.current = Math.max(0, Math.round(preImePaddingBottomPx));
   }
@@ -218,6 +226,9 @@ export function useRemoteWindowViewport({
       if (rect.width <= 0 || rect.height <= 0) {
         return;
       }
+      if (isPipWindowActive()) {
+        return;
+      }
       const next = { width: rect.width, height: rect.height };
       setSurfaceSize((current) => (
         current && current.width === next.width && current.height === next.height ? current : next
@@ -268,15 +279,21 @@ export function useRemoteWindowViewport({
     window.addEventListener('orientationchange', handleOrientationChange);
     viewport?.addEventListener('resize', handleResize);
     viewport?.addEventListener('scroll', handleResize);
+    // After exiting PiP, Android's PiP-to-fullscreen expansion animation settles over ~250-450ms;
+    // re-measure across the settle window so the restored surface never stays stuck at an intermediate width.
+    const settleTimers = !pipActive
+      ? [120, 280, 480].map((delay) => window.setTimeout(() => scheduleStableUpdate(`pip-settle-${delay}`), delay))
+      : [];
     return () => {
       window.cancelAnimationFrame(repaintFrame);
+      settleTimers.forEach((id) => window.clearTimeout(id));
       observer?.disconnect();
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleOrientationChange);
       viewport?.removeEventListener('resize', handleResize);
       viewport?.removeEventListener('scroll', handleResize);
     };
-  }, [floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, lockedMode, lockedPhase, lockedTargetId, receiverFrameH, receiverFrameW, videoSurfaceRef]);
+  }, [floatingOverlayRef, focusedWindowSlotRef, fullscreenDisplayMode, lockedMode, lockedPhase, lockedTargetId, pipActive, receiverFrameH, receiverFrameW, videoSurfaceRef]);
 
   useEffect(() => () => {
     if (pendingViewportFrameRef.current !== null) {

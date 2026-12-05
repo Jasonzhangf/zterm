@@ -268,6 +268,21 @@ public class MainActivity extends BridgeActivity {
         return new Rational(Math.max(1, width), Math.max(1, height));
     }
 
+    private void dispatchPipStateToWebView(boolean active) {
+        if (getBridge() == null || getBridge().getWebView() == null) {
+            return;
+        }
+        WebView wv = getBridge().getWebView();
+        String flag = active ? "true" : "false";
+        String attrStmt = active
+            ? "document.documentElement.dataset.ztermPip='1';"
+            : "delete document.documentElement.dataset.ztermPip;";
+        String script = "window.__ztermPipActive=" + flag + ";"
+            + attrStmt
+            + "window.dispatchEvent(new CustomEvent('zterm-pip-change',{detail:{active:" + flag + "}}));";
+        wv.post(() -> wv.evaluateJavascript(script, null));
+    }
+
     @Override
     public void onUserLeaveHint() {
         super.onUserLeaveHint();
@@ -281,11 +296,13 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         try {
+            dispatchPipStateToWebView(true);
             PictureInPictureParams params = new PictureInPictureParams.Builder()
                 .setAspectRatio(buildClampedPipRatio(pipAspectWidth, pipAspectHeight))
                 .build();
             enterPictureInPictureMode(params);
         } catch (Throwable t) {
+            dispatchPipStateToWebView(false);
             Log.w(TAG, "enterPictureInPictureMode failed", t);
         }
     }
@@ -298,11 +315,20 @@ public class MainActivity extends BridgeActivity {
             if (!isInPictureInPictureMode) {
                 wv.onResume();
                 wv.resumeTimers();
+                wv.requestApplyInsets();
             }
-            String script = "window.__ztermPipActive=" + (isInPictureInPictureMode ? "true" : "false") + ";"
-                + "window.dispatchEvent(new CustomEvent('zterm-pip-change',{detail:{active:"
-                + (isInPictureInPictureMode ? "true" : "false") + "}}));";
-            wv.post(() -> wv.evaluateJavascript(script, null));
+            dispatchPipStateToWebView(isInPictureInPictureMode);
+            if (!isInPictureInPictureMode) {
+                if (nativeSafeTopPx > 0) {
+                    injectNativeSafeTopPx(wv, nativeSafeTopPx);
+                }
+                wv.postDelayed(() -> {
+                    if (nativeSafeTopPx > 0) {
+                        injectNativeSafeTopPx(wv, nativeSafeTopPx);
+                    }
+                    wv.evaluateJavascript("window.dispatchEvent(new Event('resize'));", null);
+                }, 250L);
+            }
         }
     }
 
