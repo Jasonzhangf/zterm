@@ -1436,6 +1436,12 @@
       "status": "active",
       "owned_paths": [
         "src/components/terminal/TerminalQuickBar.tsx",
+        "src/components/terminal/useQuickBarSwipeGesture.ts",
+        "src/components/terminal/QuickBarClipboardAndUploadOverlays.tsx",
+        "src/components/terminal/QuickActionEditorOverlay.tsx",
+        "src/components/terminal/TerminalShortcutEditorOverlay.tsx",
+        "src/components/terminal/FloatingQuickMenuOverlay.tsx",
+        "src/components/terminal/ViewportOverlayPortal.tsx",
         "src/components/terminal/RemoteWindowQuickBarBody.tsx",
         "src/components/terminal/RemoteWindowShortcutEditorOverlay.tsx",
         "src/components/terminal/terminal-quickbar-helpers.tsx",
