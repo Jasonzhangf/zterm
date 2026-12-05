@@ -41,17 +41,9 @@ import type {
 } from '../lib/plugin-session-drawer/session-drawer-contract';
 import {
   filterSessionsByDrawerVisibility,
-  hideHostKey,
-  hideSessionName,
-  normalizeSessionDrawerFilterConfig,
-  restoreAllHiddenHosts,
-  restoreAllHiddenSessions,
-  restoreHiddenHostKey,
-  restoreHiddenSessionName,
   resolveSessionNameForVisibility,
   sessionMatchesDrawerVisibility,
   type SessionDrawerFilterConfig,
-  type SessionDrawerFilterMode,
 } from '../lib/plugin-session-drawer/session-drawer-visibility';
 import type { ResolveFileBrowserSessionPort, TerminalFileBrowserSlot } from '../lib/plugin-file-browser/file-browser-contract';
 import type {
@@ -78,6 +70,7 @@ import {
 import { useTerminalPageCopyRuntime } from './useTerminalPageCopyRuntime';
 import { useTerminalRemoteWindowDebug } from './useTerminalRemoteWindowDebug';
 import { useTerminalDrawerProjection } from './useTerminalDrawerProjection';
+import { useTerminalDrawerActions } from './useTerminalDrawerActions';
 import {
   projectRemoteWindowInputDebugContext,
   type RemoteWindowInputDebugSource,
@@ -2975,71 +2968,32 @@ function TerminalPageComponent({
       return null;
     }
   });
-  const handleSelectDrawerHost = useCallback((hostKey: string) => {
-    const trimmed = hostKey.trim();
-    if (!trimmed) return;
-    setDrawerSelectedHostKey(trimmed);
-    try {
-      getBrowserStorage()?.setItem(SESSION_DRAWER_SELECTED_HOST_STORAGE_KEY, trimmed);
-    } catch {
-      // Ignore storage failures
-    }
-  }, []);
-
-  const handleHideSessionFromDrawer = useCallback((sessionId: string) => {
-    const sessionName = drawerRemoteSessions.unfilteredItems
-      .concat(drawerNonHiddenSessions)
-      .find((item) => item.id === sessionId)?.sessionName?.trim();
-    if (!sessionName || !onSessionDrawerFilterConfigChange) {
-      return;
-    }
-    onSessionDrawerFilterConfigChange(
-      hideSessionName(resolvedSessionDrawerFilterConfig, sessionName),
-    );
-  }, [drawerNonHiddenSessions, drawerRemoteSessions.unfilteredItems, onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
-
-  const handleRestoreAllHiddenSessions = useCallback(() => {
-    onSessionDrawerFilterConfigChange?.(
-      restoreAllHiddenHosts(restoreAllHiddenSessions(resolvedSessionDrawerFilterConfig)),
-    );
-  }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
-
-  const handleRestoreHiddenSessionFromDrawer = useCallback((sessionName: string) => {
-    onSessionDrawerFilterConfigChange?.(
-      restoreHiddenSessionName(resolvedSessionDrawerFilterConfig, sessionName),
-    );
-  }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
-
-  const handleHideHostFromDrawer = useCallback((hostKey: string) => {
-    const trimmed = hostKey.trim();
-    if (!trimmed || !onSessionDrawerFilterConfigChange) {
-      return;
-    }
-    onSessionDrawerFilterConfigChange(
-      hideHostKey(resolvedSessionDrawerFilterConfig, trimmed),
-    );
-  }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
-
-  const handleRestoreHiddenHostFromDrawer = useCallback((hostKey: string) => {
-    onSessionDrawerFilterConfigChange?.(
-      restoreHiddenHostKey(resolvedSessionDrawerFilterConfig, hostKey),
-    );
-  }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
-
-  const handleRestoreAllHiddenHosts = useCallback(() => {
-    onSessionDrawerFilterConfigChange?.(
-      restoreAllHiddenHosts(resolvedSessionDrawerFilterConfig),
-    );
-  }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
-
-  const handleSessionDrawerFilterModeChange = useCallback((mode: SessionDrawerFilterMode) => {
-    onSessionDrawerFilterConfigChange?.(
-      normalizeSessionDrawerFilterConfig({
-        ...resolvedSessionDrawerFilterConfig,
-        mode,
-      }),
-    );
-  }, [onSessionDrawerFilterConfigChange, resolvedSessionDrawerFilterConfig]);
+  const {
+    handleSelectDrawerHost,
+    handleHideSessionFromDrawer,
+    handleRestoreAllHiddenSessions,
+    handleRestoreHiddenSessionFromDrawer,
+    handleHideHostFromDrawer,
+    handleRestoreHiddenHostFromDrawer,
+    handleRestoreAllHiddenHosts,
+    handleSessionDrawerFilterModeChange,
+    handleCloseSessionFromDrawer,
+    handleConfirmDrawerClose,
+  } = useTerminalDrawerActions({
+    selectedHostStorageKey: SESSION_DRAWER_SELECTED_HOST_STORAGE_KEY,
+    setDrawerSelectedHostKey,
+    resolvedSessionDrawerFilterConfig,
+    onSessionDrawerFilterConfigChange,
+    drawerUnfilteredItems: drawerRemoteSessions.unfilteredItems,
+    drawerNonHiddenSessions,
+    drawerCloseTargets: drawerRemoteSessions.closeTargets,
+    drawerCloseDialog,
+    setDrawerCloseDialog,
+    setSessionDrawerOpen,
+    setTerminalDialog,
+    onCloseSession,
+    onCloseDrawerRemoteSession,
+  });
 
   const handleActivateSessionGroupSlot = useCallback((sessionId: string, sourceSlot?: TerminalSessionGroupSlotName) => {
     void sourceSlot;
@@ -3049,59 +3003,6 @@ function TerminalPageComponent({
     }
     handleSwitchSessionFromChrome(sessionId);
   }, [handleSwitchSessionFromChrome, resolveSessionGroupSlot]);
-
-  const handleCloseSessionFromDrawer = useCallback((sessionId: string) => {
-    const remoteCloseTarget = drawerRemoteSessions.closeTargets.get(sessionId);
-    if (remoteCloseTarget?.target.terminalBackend === 'rex' && !remoteCloseTarget.localSessionId) {
-      return;
-    }
-    if (remoteCloseTarget && remoteCloseTarget.localSessionId !== sessionId) {
-      if (!onCloseDrawerRemoteSession) {
-        setTerminalDialog({
-          tone: 'error',
-          title: '远程关闭不可用',
-          message: '当前连接不支持关闭远程 tmux session。',
-        });
-        return;
-      }
-      const title = drawerNonHiddenSessions.find((item) => item.id === sessionId)?.title
-        || remoteCloseTarget.sessionName;
-      setDrawerCloseDialog({
-        sessionId,
-        sessionName: remoteCloseTarget.sessionName,
-        title,
-        target: remoteCloseTarget.target,
-        busy: false,
-      });
-      return;
-    }
-    onCloseSession(sessionId, 'terminal-session-drawer-close-button');
-  }, [drawerNonHiddenSessions, drawerRemoteSessions.closeTargets, onCloseDrawerRemoteSession, onCloseSession]);
-
-  const handleConfirmDrawerClose = useCallback(() => {
-    if (!drawerCloseDialog) {
-      return;
-    }
-    const pending = drawerCloseDialog;
-    setDrawerCloseDialog((current) => current ? { ...current, busy: true } : current);
-    void (async () => {
-      try {
-        await onCloseDrawerRemoteSession?.(pending.target, pending.sessionName);
-        setDrawerCloseDialog(null);
-        setSessionDrawerOpen(false);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        console.error('[TerminalPage] Failed to close remote tmux session from drawer:', error);
-        setDrawerCloseDialog(null);
-        setTerminalDialog({
-          tone: 'error',
-          title: '关闭失败',
-          message: `无法关闭 ${pending.sessionName}`,
-          detail: message,
-        });
-      }
-    })();
-  }, [drawerCloseDialog, onCloseDrawerRemoteSession]);
 
   const handleOpenQuickTabPickerForPane = useCallback((paneId?: string, hostKey?: string, createOptions?: { sessionName?: string; cwd?: string; terminalBackend?: 'tmux' | 'herdr' }) => {
     if (paneId) {
