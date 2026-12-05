@@ -83,6 +83,18 @@ import {
   type TerminalDebugOverlaySlot,
 } from '../lib/plugin-debug-console/debug-console-contract';
 import { useTerminalPageCopyRuntime } from './useTerminalPageCopyRuntime';
+import {
+  abbreviateRemoteWindowDebugId,
+  createRemoteWindowInputDebugSnapshot,
+  formatRemoteWindowInputDebugEvent,
+  formatRemoteWindowInputDebugPoint,
+  formatRemoteWindowVideoDebug,
+  incrementRemoteWindowInputDebugCounts,
+  projectRemoteWindowInputDebugContext,
+  truncateRemoteWindowInputResult,
+  type RemoteWindowInputDebugEvent,
+  type RemoteWindowInputDebugSource,
+} from './terminal-page-debug-helpers';
 import { useZtermVerificationIntent } from '../hooks/useZtermVerificationIntent';
 import { getBrowserStorage } from '../lib/browser-storage';
 import { resolveTerminalFontSizePx, type TerminalFontSize, type TerminalShellSkin } from '../lib/bridge-settings';
@@ -224,204 +236,12 @@ function hasRelayDaemonCatalogProjectionTruth(device: TraversalRelayDeviceSnapsh
   return (device.daemon.sessions?.length || 0) > 0;
 }
 
-type RemoteWindowInputDebugSource =
-  | 'overlay'
-  | 'quickbar-sequence'
-  | 'quickbar-draft'
-  | 'ime-input'
-  | 'ime-backspace'
-  | 'ime-key'
-  | 'debug-input';
-
-type RemoteWindowInputDebugEvent = {
-  source: RemoteWindowInputDebugSource;
-  sent: boolean;
-  sessionId: string | null;
-  streamId: string | null;
-  targetId: string | null;
-  event: RemoteWindowInputEventPayload['event'];
-};
-
-function createRemoteWindowInputDebugCounts(): RemoteWindowInputDebugSnapshot['counts'] {
-  return {
-    focus: 0,
-    pointerDown: 0,
-    pointerMove: 0,
-    pointerUp: 0,
-    click: 0,
-    scroll: 0,
-    key: 0,
-    text: 0,
-    accepted: 0,
-    error: 0,
-  };
-}
-
 const PREVIEW_NEIGHBOR_DELTAS = [
   { col: -1, row: 0 },
   { col: 1, row: 0 },
   { col: 0, row: -1 },
   { col: 0, row: 1 },
 ] as const;
-
-function createRemoteWindowInputDebugSnapshot(): RemoteWindowInputDebugSnapshot {
-  return {
-    contextActive: false,
-    contextLabel: '-',
-    sessionId: '-',
-    streamId: '-',
-    targetId: '-',
-    inputRoute: '-',
-    focusPolicy: '-',
-    lastSource: '-',
-    lastEvent: '-',
-    lastSent: null,
-    lastAt: null,
-    lastPoint: '-',
-    lastResult: '-',
-    lastResultAt: null,
-    counts: createRemoteWindowInputDebugCounts(),
-    video: '-',
-  };
-}
-
-function abbreviateRemoteWindowDebugId(value?: string | null) {
-  if (!value) {
-    return '-';
-  }
-  if (value.length <= 20) {
-    return value;
-  }
-  return `${value.slice(0, 7)}...${value.slice(-8)}`;
-}
-
-function formatRemoteWindowInputDebugEvent(event: RemoteWindowInputEventPayload['event']) {
-  switch (event.kind) {
-    case 'focus':
-      return 'focus';
-    case 'pointer':
-      return `ptr:${event.phase} #${event.pointerId} b${event.buttons}`;
-    case 'click':
-      return `click #${event.pointerId} ${event.button}`;
-    case 'scroll':
-      return `scroll ${Math.round(event.deltaX)},${Math.round(event.deltaY)}`;
-    case 'gesture':
-      return `gesture:${event.gesture}/${event.phase}`;
-    case 'window-resize':
-      return `resize ${Math.round(event.width)}x${Math.round(event.height)}`;
-    case 'key': {
-      const keyLabel = event.text
-        ? `text:${event.text.length}`
-        : `key:${event.key || event.code || '-'}`;
-      return `${keyLabel}/${event.phase}`;
-    }
-    default:
-      return 'unknown';
-  }
-}
-
-function formatRemoteWindowInputDebugPoint(event: RemoteWindowInputEventPayload['event']) {
-  if (event.kind === 'pointer' || event.kind === 'scroll' || event.kind === 'click') {
-    return `${Math.round(event.x)},${Math.round(event.y)} n=${event.normalizedX.toFixed(2)},${event.normalizedY.toFixed(2)}`;
-  }
-  if (event.kind === 'gesture') {
-    return `${Math.round(event.startX)},${Math.round(event.startY)} -> ${Math.round(event.x)},${Math.round(event.y)}`;
-  }
-  if (event.kind === 'window-resize') {
-    return `${Math.round(event.width)}x${Math.round(event.height)}`;
-  }
-  return '-';
-}
-
-function formatRemoteWindowInputDebugAge(lastAt: number | null) {
-  if (!lastAt) {
-    return '-';
-  }
-  const ageMs = Math.max(0, Date.now() - lastAt);
-  if (ageMs < 1000) {
-    return `${Math.round(ageMs)}ms`;
-  }
-  return `${Math.round(ageMs / 1000)}s`;
-}
-
-function truncateRemoteWindowInputResult(value: string) {
-  if (value.length <= 44) {
-    return value;
-  }
-  return `${value.slice(0, 41)}...`;
-}
-
-function formatRemoteWindowVideoDebug(snapshot: RemoteWindowVideoDebugSnapshot) {
-  const age = formatRemoteWindowInputDebugAge(snapshot.updatedAt);
-  const error = snapshot.lastError && snapshot.lastError !== '-'
-    ? ` err:${truncateRemoteWindowInputResult(snapshot.lastError)}`
-    : '';
-  return [
-    `a${snapshot.attached ? 'Y' : 'N'}`,
-    `v${snapshot.visible ? 'Y' : 'N'}`,
-    `r${snapshot.readyState}`,
-    `p${snapshot.paused ? 'Y' : 'N'}`,
-    `${snapshot.videoWidth}x${snapshot.videoHeight}`,
-    `try${snapshot.playAttempts}`,
-    `ok${snapshot.playAccepted}`,
-    `rej${snapshot.playRejected}`,
-    snapshot.lastEvent,
-    age,
-  ].join(' · ') + error;
-}
-
-function incrementRemoteWindowInputDebugCounts(
-  counts: RemoteWindowInputDebugSnapshot['counts'],
-  event: RemoteWindowInputEventPayload['event'],
-): RemoteWindowInputDebugSnapshot['counts'] {
-  const next = { ...counts };
-  if (event.kind === 'focus') {
-    next.focus += 1;
-  } else if (event.kind === 'pointer') {
-    if (event.phase === 'down') {
-      next.pointerDown += 1;
-    } else if (event.phase === 'move') {
-      next.pointerMove += 1;
-    } else {
-      next.pointerUp += 1;
-    }
-  } else if (event.kind === 'scroll') {
-    next.scroll += 1;
-  } else if (event.kind === 'click') {
-    next.click += 1;
-  } else if (event.kind === 'key') {
-    next.key += 1;
-    if (event.text) {
-      next.text += 1;
-    }
-  }
-  return next;
-}
-
-function projectRemoteWindowInputDebugContext(
-  context: RemoteWindowInputContext | null,
-): Pick<RemoteWindowInputDebugSnapshot, 'contextActive' | 'contextLabel' | 'sessionId' | 'streamId' | 'targetId' | 'inputRoute' | 'focusPolicy'> {
-  if (!context) {
-    return {
-      contextActive: false,
-      contextLabel: '-',
-      sessionId: '-',
-      streamId: '-',
-      targetId: '-',
-      inputRoute: '-',
-      focusPolicy: '-',
-    };
-  }
-  return {
-    contextActive: true,
-    contextLabel: `${context.targetKind}/${context.inputTargetKind}`,
-    sessionId: abbreviateRemoteWindowDebugId(context.sessionId),
-    streamId: abbreviateRemoteWindowDebugId(context.streamId),
-    targetId: abbreviateRemoteWindowDebugId(context.targetId),
-    inputRoute: context.inputRoute,
-    focusPolicy: context.focusPolicy,
-  };
-}
 
 type VirtualKeyboardApi = {
   overlaysContent: boolean;
