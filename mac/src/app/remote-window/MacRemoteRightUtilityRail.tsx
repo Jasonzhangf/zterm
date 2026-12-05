@@ -1,0 +1,409 @@
+import { useEffect, useState } from 'react';
+import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowQualityPreset } from '@zterm/shared';
+import type {
+  MacRemoteWindowCodecOption,
+  MacRemoteWindowFpsOption,
+  MacRemoteWindowRoutePolicy,
+} from './MacRemoteWindowClient';
+import { MinimalIcon } from '../../components/MinimalIcon';
+
+export interface MacRailAnchorRect {
+  top: number;
+  bottom: number;
+  left: number;
+}
+
+export interface MacRemoteRightUtilityRailProps {
+  micActive: boolean;
+  netStatsOpen: boolean;
+  netStatsRttMs: number | null;
+  qualityPreset: RemoteWindowQualityPreset;
+  maxBitrateBps: number | null;
+  maxFrameRateFps: number;
+  routePolicy: MacRemoteWindowRoutePolicy;
+  railAnchorRect: MacRailAnchorRect | null;
+  onRailAnchorRectChange: (rect: MacRailAnchorRect | null) => void;
+  onOpenFileTransfer: () => void;
+  onToggleMic: () => void;
+  onToggleNetStats: () => void;
+  onToggleControlCenter: () => void;
+  onDismissOuterMenus: () => void;
+  onUpdateVideoOptions: (options: {
+    qualityPreset?: RemoteWindowQualityPreset;
+    maxBitrateBps?: number | null;
+    keyframeIntervalSec?: number | null;
+    preferredCodec?: MacRemoteWindowCodecOption | null;
+    maxFrameRateFps?: MacRemoteWindowFpsOption;
+    routePolicy?: MacRemoteWindowRoutePolicy;
+  }) => void;
+  onSelectRoutePolicy: (policy: MacRemoteWindowRoutePolicy) => void;
+}
+
+export function MacRemoteRightUtilityRail({
+  micActive,
+  netStatsOpen,
+  netStatsRttMs,
+  qualityPreset,
+  maxBitrateBps,
+  maxFrameRateFps,
+  routePolicy,
+  railAnchorRect,
+  onRailAnchorRectChange,
+  onOpenFileTransfer,
+  onToggleMic,
+  onToggleNetStats,
+  onToggleControlCenter,
+  onDismissOuterMenus,
+  onUpdateVideoOptions,
+  onSelectRoutePolicy,
+}: MacRemoteRightUtilityRailProps) {
+  const [routeMenuOpen, setRouteMenuOpen] = useState(false);
+  const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (!routeMenuOpen && !qualityMenuOpen) return undefined;
+    const onPointerDownOutside = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest?.(
+        '[data-testid="mac-rail-route-policy"],[data-testid="mac-rail-route-menu"],'
+        + '[data-testid="mac-rail-quality-preset"],[data-testid="mac-rail-quality-menu"]',
+      )) {
+        return;
+      }
+      setRouteMenuOpen(false);
+      setQualityMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', onPointerDownOutside, true);
+    return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
+  }, [qualityMenuOpen, routeMenuOpen]);
+
+  return (
+    <aside
+      data-testid="mac-remote-right-utility-rail"
+      onPointerDown={(e) => e.stopPropagation()}
+      style={{
+        width: 68,
+        flexShrink: 0,
+        borderLeft: '1px solid rgba(255,255,255,0.1)',
+        background: 'rgba(11, 15, 25, 0.92)',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        padding: '10px 4px',
+        gap: 8,
+        overflowY: 'auto',
+        userSelect: 'none',
+      }}
+    >
+      <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>文件</div>
+      <button
+        type="button"
+        className="mac-secondary-button"
+        data-testid="mac-rail-file-transfer"
+        onClick={onOpenFileTransfer}
+        title="统一文件传输窗口（上方远端 / 下方本地 / 双向断点续传）"
+        style={{ width: 58, padding: '8px 2px', fontSize: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, borderRadius: 8 }}
+      >
+        <MinimalIcon name="file-transfer" size={16} />
+        <span>文件传输</span>
+      </button>
+
+      <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
+      <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>快捷区</div>
+      <button
+        type="button"
+        className="mac-secondary-button"
+        onClick={onToggleMic}
+        title="语音虚拟麦克风"
+        style={{
+          width: 58,
+          padding: '6px 2px',
+          fontSize: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 3,
+          borderRadius: 8,
+          background: micActive ? 'rgba(244, 63, 94, 0.08)' : undefined,
+          color: micActive ? '#fda4af' : undefined,
+          borderColor: micActive ? 'rgba(244, 63, 94, 0.42)' : undefined,
+        }}
+      >
+        <MinimalIcon name="mic" size={15} />
+        <span>{micActive ? '麦·开' : '语音麦'}</span>
+      </button>
+      <button
+        type="button"
+        className="mac-secondary-button"
+        data-testid="mac-rail-net-stats"
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+          setRouteMenuOpen(false);
+          setQualityMenuOpen(false);
+          onToggleNetStats();
+        }}
+        title="实时网络状态与通道切换"
+        style={{
+          width: 58,
+          padding: '6px 2px',
+          fontSize: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 3,
+          borderRadius: 8,
+          background: netStatsOpen ? 'rgba(226, 232, 240, 0.09)' : undefined,
+          color: netStatsOpen ? '#f1f5f9' : undefined,
+          borderColor: netStatsOpen ? 'rgba(226, 232, 240, 0.34)' : undefined,
+        }}
+      >
+        <MinimalIcon name="network" size={15} />
+        <span>{netStatsRttMs != null ? `${netStatsRttMs}ms` : '网络'}</span>
+      </button>
+      <button
+        type="button"
+        className="mac-secondary-button"
+        data-testid="mac-rail-quality-preset"
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+          setRouteMenuOpen(false);
+          onDismissOuterMenus();
+          setQualityMenuOpen((v) => !v);
+        }}
+        title="画质模式（自适应 / 流畅优先 / 画质优先）与码率调节"
+        style={{
+          width: 58,
+          padding: '6px 2px',
+          fontSize: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 3,
+          borderRadius: 8,
+          background: qualityMenuOpen ? 'rgba(226, 232, 240, 0.09)' : undefined,
+          color: qualityMenuOpen ? '#f1f5f9' : undefined,
+          borderColor: qualityMenuOpen ? 'rgba(226, 232, 240, 0.34)' : undefined,
+        }}
+      >
+        <MinimalIcon name="display" size={15} />
+        <span>{REMOTE_WINDOW_QUALITY_PRESETS[qualityPreset].label.slice(0, 4)}</span>
+      </button>
+      {qualityMenuOpen && railAnchorRect ? (
+        <div
+          data-testid="mac-rail-quality-menu"
+          style={{
+            position: 'fixed',
+            right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
+            top: Math.max(12, Math.min(railAnchorRect.top - 40, (typeof window !== 'undefined' ? window.innerHeight : 800) - 270)),
+            width: 240,
+            background: 'rgba(15, 23, 36, 0.98)',
+            border: '1px solid rgba(255,255,255,0.16)',
+            borderRadius: 10,
+            padding: 10,
+            zIndex: 1380,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
+          }}
+        >
+          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600 }}>画质模式</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {(Object.keys(REMOTE_WINDOW_QUALITY_PRESETS) as RemoteWindowQualityPreset[]).map((presetKey) => {
+              const active = qualityPreset === presetKey;
+              return (
+                <button
+                  key={presetKey}
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid={`mac-rail-quality-option-${presetKey}`}
+                  onClick={() => {
+                    onUpdateVideoOptions({
+                      qualityPreset: presetKey,
+                      maxBitrateBps: null,
+                      keyframeIntervalSec: null,
+                      preferredCodec: null,
+                      maxFrameRateFps: REMOTE_WINDOW_QUALITY_PRESETS[presetKey].targetFps as MacRemoteWindowFpsOption,
+                    });
+                  }}
+                  style={{
+                    fontSize: 11,
+                    padding: '4px 8px',
+                    borderRadius: 6,
+                    background: active ? 'rgba(226, 232, 240, 0.09)' : undefined,
+                    color: active ? '#f1f5f9' : undefined,
+                    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                  }}
+                >
+                  {REMOTE_WINDOW_QUALITY_PRESETS[presetKey].label}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 6 }}>码率上限</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {([
+              [0, '预设'],
+              [4_000_000, '4M'],
+              [6_000_000, '6M'],
+              [10_000_000, '10M'],
+              [16_000_000, '16M'],
+              [22_000_000, '22M'],
+              [30_000_000, '30M'],
+            ] as const).map(([bps, label]) => {
+              const active = (maxBitrateBps ?? 0) === bps;
+              return (
+                <button
+                  key={bps}
+                  type="button"
+                  className="mac-secondary-button"
+                  onClick={() => onUpdateVideoOptions({ maxBitrateBps: bps > 0 ? bps : null })}
+                  style={{
+                    fontSize: 11,
+                    padding: '3px 7px',
+                    borderRadius: 6,
+                    background: active ? 'rgba(226, 232, 240, 0.09)' : undefined,
+                    color: active ? '#f1f5f9' : undefined,
+                    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 6 }}>帧率 (FPS)</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {([15, 24, 30, 60] as const).map((fps) => {
+              const active = maxFrameRateFps === fps;
+              return (
+                <button
+                  key={fps}
+                  type="button"
+                  className="mac-secondary-button"
+                  onClick={() => onUpdateVideoOptions({ maxFrameRateFps: fps })}
+                  style={{
+                    fontSize: 11,
+                    padding: '3px 8px',
+                    borderRadius: 6,
+                    background: active ? 'rgba(226, 232, 240, 0.09)' : undefined,
+                    color: active ? '#f1f5f9' : undefined,
+                    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                  }}
+                >
+                  {fps} fps
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : null}
+      <button
+        type="button"
+        className="mac-secondary-button"
+        data-testid="mac-rail-route-policy"
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+          setQualityMenuOpen(false);
+          onDismissOuterMenus();
+          setRouteMenuOpen((v) => !v);
+        }}
+        title="快速切换网络模式（自动 / 仅直连 / 仅中继）"
+        style={{
+          width: 58,
+          padding: '6px 2px',
+          fontSize: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 3,
+          borderRadius: 8,
+          background: routeMenuOpen || routePolicy !== 'auto' ? 'rgba(226, 232, 240, 0.09)' : undefined,
+          color: routeMenuOpen || routePolicy !== 'auto' ? '#f1f5f9' : undefined,
+          borderColor: routeMenuOpen || routePolicy !== 'auto' ? 'rgba(226, 232, 240, 0.34)' : undefined,
+        }}
+      >
+        <MinimalIcon
+          name={routePolicy === 'direct-only' ? 'bolt' : routePolicy === 'relay-only' ? 'relay' : 'globe'}
+          size={15}
+        />
+        <span>
+          {routePolicy === 'direct-only' ? '仅直连' : routePolicy === 'relay-only' ? '仅中继' : '自动'}
+        </span>
+      </button>
+      {routeMenuOpen && railAnchorRect ? (
+        <div
+          data-testid="mac-rail-route-menu"
+          style={{
+            position: 'fixed',
+            right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
+            top: Math.max(12, Math.min(railAnchorRect.top, (typeof window !== 'undefined' ? window.innerHeight : 800) - 150)),
+            width: 192,
+            background: 'rgba(15, 23, 36, 0.98)',
+            border: '1px solid rgba(255,255,255,0.16)',
+            borderRadius: 10,
+            padding: 8,
+            zIndex: 1380,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 4,
+            boxShadow: '0 14px 36px rgba(0,0,0,0.55)',
+          }}
+        >
+          <div style={{ fontSize: 11, color: '#94a3b8', padding: '2px 4px', fontWeight: 600 }}>网络模式切换</div>
+          {([
+            ['auto', 'globe', '自动（直连优先）'],
+            ['direct-only', 'bolt', '仅直连（LAN/Tailscale）'],
+            ['relay-only', 'relay', '仅 Relay 中继'],
+          ] as const).map(([policy, iconName, label]) => (
+            <button
+              key={policy}
+              type="button"
+              className="mac-secondary-button"
+              data-testid={`mac-rail-route-option-${policy}`}
+              onClick={() => {
+                setRouteMenuOpen(false);
+                onSelectRoutePolicy(policy);
+              }}
+              style={{
+                textAlign: 'left',
+                fontSize: 11,
+                padding: '6px 8px',
+                borderRadius: 6,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                background: routePolicy === policy ? 'rgba(226, 232, 240, 0.09)' : undefined,
+                color: routePolicy === policy ? '#f1f5f9' : undefined,
+                borderColor: routePolicy === policy ? 'rgba(226, 232, 240, 0.34)' : undefined,
+              }}
+            >
+              <MinimalIcon name={iconName} size={13} />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <button
+        type="button"
+        className="mac-secondary-button"
+        data-testid="mac-rail-control-center"
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+          setQualityMenuOpen(false);
+          setRouteMenuOpen(false);
+          onToggleControlCenter();
+        }}
+        title="画质与控制中心"
+        style={{ width: 58, padding: '6px 2px', fontSize: 10, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3, borderRadius: 8 }}
+      >
+        <MinimalIcon name="settings" size={15} />
+        <span>控制中心</span>
+      </button>
+    </aside>
+  );
+}
