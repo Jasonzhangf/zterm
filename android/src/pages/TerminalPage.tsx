@@ -28,7 +28,6 @@ import {
   resolveSessionDisplayBackend,
 } from '../lib/session-open-helpers';
 import {
-  resolveEffectiveConnectionStatus,
   resolveTerminalQuickBarCapabilityProjection,
   TERMINAL_PORTRAIT_STAGE_TOP_OFFSET_PX,
 } from './terminal-page-status-helpers';
@@ -70,6 +69,12 @@ import {
   useTerminalKeyboardViewportDomain,
   type TerminalKeyboardViewportBridge,
 } from './useTerminalKeyboardViewportDomain';
+import {
+  NETWORK_BANNER_GRACE_MS,
+  resolveConnectionIssueActionable,
+  resolveConnectionIssueActionableKey,
+  useTerminalConnectionBannerDomain,
+} from './useTerminalConnectionBannerDomain';
 import {
   projectRemoteWindowInputDebugContext,
   type RemoteWindowInputDebugSource,
@@ -141,8 +146,6 @@ import {
 } from '../lib/types';
 import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
 import type { TraversalDiagnostics } from '../lib/traversal/types';
-import { resolveRemoteWindowRouteLabel } from '../components/terminal/remote-window-overlay-helpers';
-import type { RemoteWindowRouteLatencyFacts } from '../components/terminal/remote-window-overlay-helpers';
 import type {
   RemoteWindowControlMessage,
   RemoteWindowInputDeliveryOutcomeV1,
@@ -162,24 +165,11 @@ type DrawerRemoteSessionTarget = {
   expectedSessionIdentity?: string;
 };
 
-export const NETWORK_BANNER_GRACE_MS = 10_000;
-
-export function resolveConnectionIssueActionable(options: {
-  sessionState: Session['state'] | SessionDebugOverlayMetrics['status'] | null | undefined;
-  reconnectAttempt: number | null | undefined;
-}) {
-  return resolveConnectionIssueActionableKey(options) !== null;
-}
-
-export function resolveConnectionIssueActionableKey(options: {
-  sessionState: Session['state'] | SessionDebugOverlayMetrics['status'] | null | undefined;
-  reconnectAttempt: number | null | undefined;
-}) {
-  if (options.sessionState === 'error') {
-    return 'terminal-error';
-  }
-  return null;
-}
+export {
+  NETWORK_BANNER_GRACE_MS,
+  resolveConnectionIssueActionable,
+  resolveConnectionIssueActionableKey,
+};
 
 
 
@@ -457,8 +447,6 @@ function TerminalPageComponent({
     };
   }, [terminalShellSkin]);
   const terminalFontSize = resolveTerminalFontSizePx(terminalFontSizeSetting);
-  const [connectionIssueVisible, setConnectionIssueVisible] = useState(false);
-  const [reconnectDialogVisible, setReconnectDialogVisible] = useState(false);
   const [quickBarHeight, setQuickBarHeight] = useState(0);
   const [quickBarCollapsed, setQuickBarCollapsed] = useState(false);
   const [remoteWindowInputContext, setRemoteWindowInputContext] = useState<RemoteWindowInputContext | null>(null);
@@ -568,8 +556,6 @@ function TerminalPageComponent({
   const sessionViewportModeStoreRef = useRef(createSessionViewportModeStore());
   const [debugOverlayPos, setDebugOverlayPos] = useState({ x: -1, y: -1 }); // -1 means use defaults
   const debugOverlayDragRef = useRef<{ startX: number; startY: number; startPosX: number; startPosY: number; dragging: boolean }>({ startX: 0, startY: 0, startPosX: 0, startPosY: 0, dragging: false });
-  const connectionIssueTimerRef = useRef<number | null>(null);
-  const reconnectDialogTimerRef = useRef<number | null>(null);
   const activeSessionIdRef = useRef<string | null>(activeSession?.id || null);
   const remoteWindowInputContextRef = useRef<RemoteWindowInputContext | null>(null);
   const appliedPaneAttachIntentNonceRef = useRef<number | null>(null);
@@ -1365,84 +1351,15 @@ function TerminalPageComponent({
     resetKeyboardForSessionChange(terminalActionSessionId);
   }, [resetKeyboardForSessionChange, terminalActionSessionId]);
 
-  const uiSessionMetrics = uiSession ? getSessionDebugMetrics?.(uiSession.id) || null : null;
-  // A-2: the route label and the network round trip come from the traversal
-  // owner. When the transport is not resolved yet the value stays null, so the
-  // status line keeps its stage wording instead of inventing numbers. Frame
-  // latency is not measured on this path yet and stays null on purpose.
-  const uiSessionTraversal = uiSession ? getSessionTraversalDiagnostics?.(uiSession.id) || null : null;
-  const uiSessionRouteLatencyFacts: RemoteWindowRouteLatencyFacts | null = uiSessionTraversal
-    ? {
-        routeLabel: resolveRemoteWindowRouteLabel(uiSessionTraversal.resolvedPath),
-        networkRttMs: uiSessionTraversal.selectedIcePair?.roundTripTimeMs ?? null,
-        frameLatencyMs: null,
-      }
-    : null;
-  const uiSessionEffectiveStatus = uiSession
-    ? resolveEffectiveConnectionStatus(uiSession, uiSessionMetrics)
-    : null;
-  const connectionIssueActionableKey = resolveConnectionIssueActionableKey({
-    sessionState: uiSessionEffectiveStatus,
-    reconnectAttempt: uiSession?.reconnectAttempt,
+  const {
+    connectionIssueVisible,
+    reconnectDialogVisible,
+    uiSessionRouteLatencyFacts,
+  } = useTerminalConnectionBannerDomain({
+    uiSession,
+    getSessionDebugMetrics,
+    getSessionTraversalDiagnostics,
   });
-
-  useEffect(() => {
-    if (!connectionIssueActionableKey) {
-      if (connectionIssueTimerRef.current !== null) {
-        window.clearTimeout(connectionIssueTimerRef.current);
-        connectionIssueTimerRef.current = null;
-      }
-      setConnectionIssueVisible(false);
-      return;
-    }
-
-    if (connectionIssueVisible || connectionIssueTimerRef.current !== null) {
-      return;
-    }
-
-    connectionIssueTimerRef.current = window.setTimeout(() => {
-      connectionIssueTimerRef.current = null;
-      setConnectionIssueVisible(true);
-    }, NETWORK_BANNER_GRACE_MS);
-
-    return () => {
-      if (connectionIssueTimerRef.current !== null) {
-        window.clearTimeout(connectionIssueTimerRef.current);
-        connectionIssueTimerRef.current = null;
-      }
-    };
-  }, [connectionIssueActionableKey, connectionIssueVisible]);
-
-  const reconnectDialogPending = uiSessionEffectiveStatus === 'reconnecting'
-    || uiSessionEffectiveStatus === 'error'
-    || uiSessionEffectiveStatus === 'closed';
-
-  useEffect(() => {
-    if (!reconnectDialogPending) {
-      if (reconnectDialogTimerRef.current !== null) {
-        window.clearTimeout(reconnectDialogTimerRef.current);
-        reconnectDialogTimerRef.current = null;
-      }
-      setReconnectDialogVisible(false);
-      return;
-    }
-
-    if (reconnectDialogVisible || reconnectDialogTimerRef.current !== null) {
-      return;
-    }
-
-    reconnectDialogTimerRef.current = window.setTimeout(() => {
-      reconnectDialogTimerRef.current = null;
-      setReconnectDialogVisible(true);
-    }, NETWORK_BANNER_GRACE_MS);
-
-    return () => {
-      if (reconnectDialogTimerRef.current !== null) {
-        window.clearTimeout(reconnectDialogTimerRef.current);
-        reconnectDialogTimerRef.current = null;
-      }
-    };
-  }, [reconnectDialogPending, reconnectDialogVisible]);
 
   const layoutProfile = useMemo(() => resolveTerminalLayoutProfile({
     splitVisible,

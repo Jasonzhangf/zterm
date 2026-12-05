@@ -4,6 +4,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useRemoteWindowFloatingGeometry } from './useRemoteWindowFloatingGeometry';
+import { useRemoteWindowCloseFlow } from './useRemoteWindowCloseFlow';
 import type {
   RemoteWindowCanvasLayoutV1, RemoteWindowStreamCapabilityTelemetry, RemoteWindowInputEventPayload,
   RemoteWindowStreamQualityRequestPayload, RemoteWindowStreamQualityResultPayload, RemoteWindowStreamStartedPayload,
@@ -82,11 +83,10 @@ import {
   getRemoteWindowAppGroupId,
   buildRemoteWindowAppTargetGroups,
   isRemoteWindowChromeTarget,
-  resolveRemoteWindowCloseResult,
   resolveRemoteWindowCloseDialogProjection,
   formatRemoteWindowStageLabel,
   formatRemoteWindowRouteLatency, formatRemoteWindowSenderDegradedSuffix,
-  type RemoteWindowRouteLatencyFacts, type RemoteWindowOrientationPolicy, type RemoteWindowClosePhase, type RemoteWindowPasteShortcut,
+  type RemoteWindowRouteLatencyFacts, type RemoteWindowOrientationPolicy, type RemoteWindowPasteShortcut,
   readRemoteWindowPasteShortcut, writeRemoteWindowPasteShortcut, dispatchRemoteWindowAspectResize, triggerAutoMobileBrowserUa,
 } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
@@ -373,8 +373,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const lastAutoBrowserUaStreamIdRef = useRef<string | null>(null);
   const [appSwitchOpen, setAppSwitchOpen] = useState(false);
   const [streamStatusOpen, setStreamStatusOpen] = useState(false);
-  const [remoteCloseState, setRemoteCloseState] = useState<RemoteWindowClosePhase>({ phase: 'idle' });
-  const remoteCloseBusyRef = useRef(false);
+  const resetRemoteCloseStateRef = useRef<() => void>(() => {});
   const screenshotController = useRemoteWindowScreenshot({
     activeSessionId,
     requestScreenshot,
@@ -729,7 +728,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setItermPaneTargetsExpanded(false);
     setAppSwitchOpen(false);
     setStreamStatusOpen(false);
-    setRemoteCloseState({ phase: 'idle' });
+    resetRemoteCloseStateRef.current();
     clearFloatingResize();
     settleGestureSequence();
     screenshotController.reset();
@@ -913,67 +912,22 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     onExplicitClose?.();
   }, [activeSessionId, handleClose, onExplicitClose]);
   useRemoteWindowAutoRestore({ activeSessionId, phase: state.phase, streamStarted: state.phase === 'targetLocked' && state.streamStarted, embedded, onAutoRestore: handleOpenPicker });
-  // Remote destructive close is a typed control round-trip. The overlay never injects a close-window input and never
-  // tears the overlay down on click; only a correlated `closed` result triggers the final local exit.
-  const openRemoteCloseConfirm = useCallback(() => {
-    if (state.phase !== 'targetLocked' || !currentLockedTarget) {
-      return;
-    }
-    setRemoteCloseState({ phase: 'confirming' });
-  }, [currentLockedTarget, state.phase]);
-  const cancelRemoteClose = useCallback(() => {
-    setRemoteCloseState((current) => (current.phase === 'closing' ? current : { phase: 'idle' }));
-  }, []);
-  // A non-`closed` remote outcome keeps the overlay usable: the user can retry the remote close, or take the explicit
-  // local exit. Local exit stays the only path that tears the local overlay/stream down.
-  const exitFromRemoteCloseOutcome = useCallback(() => {
-    setRemoteCloseState({ phase: 'idle' });
-    handleExplicitClose();
-  }, [handleExplicitClose]);
-  const confirmRemoteClose = useCallback(() => {
-    if (remoteCloseBusyRef.current) {
-      return;
-    }
-    if (state.phase !== 'targetLocked' || !currentLockedTarget || !currentLockedStreamId || !activeSessionId) {
-      return;
-    }
-    if (!closeRemoteWindowStream) {
-      setRemoteCloseState({
-        phase: 'unsupported',
-        message: '当前客户端未接通远端关闭通道，请使用本地退出。',
-      });
-      return;
-    }
-    remoteCloseBusyRef.current = true;
-    setRemoteCloseState({ phase: 'closing' });
-    const targetId = currentLockedTarget.streamTargetId;
-    void Promise.resolve(closeRemoteWindowStream(activeSessionId, currentLockedStreamId, targetId))
-      .then((result) => {
-        const resolution = resolveRemoteWindowCloseResult(result);
-        if (resolution.kind === 'closed') {
-          setRemoteCloseState({ phase: 'idle' });
-          handleExplicitClose();
-          return;
-        }
-        setRemoteCloseState({ phase: resolution.phase, message: resolution.message });
-      })
-      .catch((error) => {
-        setRemoteCloseState({
-          phase: 'failed',
-          message: error instanceof Error ? error.message : '远端关闭请求失败。',
-        });
-      })
-      .finally(() => {
-        remoteCloseBusyRef.current = false;
-      });
-  }, [
+  const {
+    remoteCloseState,
+    resetRemoteCloseState,
+    openRemoteCloseConfirm,
+    cancelRemoteClose,
+    exitFromRemoteCloseOutcome,
+    confirmRemoteClose,
+  } = useRemoteWindowCloseFlow({
+    phase: state.phase,
     activeSessionId,
-    closeRemoteWindowStream,
     currentLockedStreamId,
     currentLockedTarget,
-    handleExplicitClose,
-    state.phase,
-  ]);
+    closeRemoteWindowStream,
+    onExplicitClose: handleExplicitClose,
+  });
+  resetRemoteCloseStateRef.current = resetRemoteCloseState;
   useRemoteWindowBackNavigation({
     active: state.phase === 'targetLocked' || state.phase === 'pickerOpen' || state.phase === 'targetEnumerating',
     lockedToolbarRef,
