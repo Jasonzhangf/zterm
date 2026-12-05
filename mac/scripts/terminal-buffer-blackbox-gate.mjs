@@ -324,17 +324,32 @@ async function startPackagedApp() {
   if (!existsSync(executable)) {
     throw new Error(`Packaged app executable missing: ${executable}. Run pnpm --dir mac run package first.`);
   }
-  const signature = spawnSync('codesign', ['--force', '--deep', '--sign', '-', options.appPath], {
+  let signIdentity = String(process.env.ZTERM_MAC_SIGN_IDENTITY || '').trim();
+  if (!signIdentity) {
+    const identities = spawnSync('security', ['find-identity', '-v', '-p', 'codesigning'], {
+      cwd: MAC_ROOT,
+      encoding: 'utf8',
+    });
+    const text = String(identities.stdout || '');
+    const appleDevMatch = text.match(/"(Apple Development: [^"]+)"/);
+    const localCertMatch = text.match(/"(ZTerm Local Code Signing)"/);
+    signIdentity = (appleDevMatch?.[1] || localCertMatch?.[1] || '').trim();
+  }
+  if (!signIdentity || signIdentity === '-') {
+    throw new Error('Refusing ad-hoc signing for packaged app: no valid persistent codesigning identity found in Keychain');
+  }
+  const signature = spawnSync('codesign', ['--force', '--deep', '--sign', signIdentity, options.appPath], {
     cwd: MAC_ROOT,
     encoding: 'utf8',
   });
   writeFileSync(join(options.evidenceDir, 'launch-signature.txt'), [
+    `identity=${signIdentity}`,
     `status=${signature.status}`,
     signature.stdout || '',
     signature.stderr || '',
   ].join('\n'));
   if (signature.status !== 0) {
-    throw new Error(`ad-hoc signing failed for packaged app: ${signature.stderr || signature.stdout}`);
+    throw new Error(`codesigning failed for packaged app (${signIdentity}): ${signature.stderr || signature.stdout}`);
   }
   const quarantine = spawnSync('xattr', ['-d', 'com.apple.quarantine', options.appPath], {
     cwd: MAC_ROOT,

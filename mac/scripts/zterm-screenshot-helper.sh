@@ -51,18 +51,28 @@ ensure_app_bundle_identity() {
   find "${APP_BUNDLE}" -name '*.cstemp' -delete >/dev/null 2>&1 || true
 
   local current_identifier=""
-  current_identifier="$(
-    codesign -dv --verbose=4 "${APP_BUNDLE}" 2>&1 \
-      | sed -n 's/^Identifier=//p' \
-      | head -n 1
-  )"
+  local current_sig=""
+  current_sig="$(codesign -dv --verbose=4 "${APP_BUNDLE}" 2>&1 || true)"
+  current_identifier="$(printf '%s\n' "${current_sig}" | sed -n 's/^Identifier=//p' | head -n 1)"
 
-  if [[ "${current_identifier}" == "com.zterm.mac" ]]; then
+  if [[ "${current_identifier}" == "com.zterm.mac" ]] && ! printf '%s\n' "${current_sig}" | grep -Fq "Signature=adhoc"; then
     return 0
   fi
 
-  echo "[screenshot-helper] normalizing app bundle signature to adhoc com.zterm.mac" >&2
-  codesign --force --deep --sign - "${APP_BUNDLE}"
+  local sign_identity="${ZTERM_MAC_SIGN_IDENTITY:-}"
+  if [[ -z "${sign_identity}" ]]; then
+    sign_identity="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n 1 || true)"
+  fi
+  if [[ -z "${sign_identity}" ]]; then
+    sign_identity="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(ZTerm Local Code Signing\)".*/\1/p' | head -n 1 || true)"
+  fi
+  if [[ -z "${sign_identity}" || "${sign_identity}" == "-" ]]; then
+    echo "[screenshot-helper] refusing ad-hoc signing: no valid codesigning identity found in Keychain" >&2
+    exit 1
+  fi
+
+  echo "[screenshot-helper] signing app bundle with persistent identity: ${sign_identity}" >&2
+  codesign --force --deep --sign "${sign_identity}" "${APP_BUNDLE}"
 }
 
 service_installed() {

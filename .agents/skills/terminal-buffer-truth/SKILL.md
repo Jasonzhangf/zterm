@@ -974,7 +974,7 @@ tmux truth
 
 ## 2026-08-27 Mac packaged app 启动协议
 
-- Unsigned 本地 Mac package 必须先 ad-hoc 重签再启动：`codesign --force --deep --sign - <ZTerm.app>`；缺少这一步或使用 `open -n` 启动 unsigned package，会被 Launch Services 在后续启动时重新走 Gatekeeper 并把 bundle 标成“恶意软件/移到废纸篓”。
+- 本地 Mac package 与 daemon 必须使用 Keychain 持久化签名证书（按 `ZTERM_MAC_SIGN_IDENTITY` → `Apple Development: ...` → `ZTerm Local Code Signing` 解析）签名后再启动或安装；严禁使用临时签名（`codesign --sign -` / ad-hoc）或 `open -n` 启动未签名包。
 - 禁止 `open -n` unsigned package。正确启动是直接执行 `"<ZTerm.app>/Contents/MacOS/ZTerm" --remote-debugging-port=<port> --user-data-dir=<evidence>/user-data --no-sandbox`，并把 stdout/stderr、exit code 落到 evidence。
 - 每次打包后必须验证 bundle 存在：`test -d mac/out/mac-arm64/ZTerm.app`；缺失时先 `pnpm --dir mac run package`，禁止继续跑 blackbox gate。
 - `spctl --assess rejected` 不等于 unsigned internal alpha 启动失败。真实判定必须看进程路径 + CDP `/json/version` + `/json/list` 是否返回 ZTerm Mac page target。

@@ -136,7 +136,7 @@ pnpm --filter @zterm/mac package
   - 必跑 gate：`pnpm --dir mac run blackbox:terminal-buffer -- --case=all`
   - 必须包含持续刷新底部 TUI case；只看到 `connected`、底部几何对齐或静态截图不算 terminal 数据闭环
   - blackbox gate 必须复用固定专用 tmux session：`zterm_mac_gate_sequence` / `zterm_mac_gate_tui` / `zterm_mac_gate_large`，并用 tmux option marker 验证 owner/case 后才允许 respawn / clear-history / cleanup；禁止 timestamp 新建一串 session，禁止碰无 marker 的用户 session
-  - packaged app 启动必须先 ad-hoc 重签 bundle，再带显式 `--user-data-dir` 直接启动二进制；禁止 `open -n` unsigned package（Launch Services 会在第二次或之后把 unsigned bundle 重新走 Gatekeeper，常见“恶意软件/移到废纸篓”回归）。正确顺序见 §3.6 Packaged App 启动协议。
+  - packaged app 启动必须先使用正式持久化证书重签 bundle（严禁 `codesign --sign -` / ad-hoc 临时签名），再带显式 `--user-data-dir` 直接启动二进制；禁止 `open -n` 未签名或临时签名包。正确顺序见 §3.6 Packaged App 启动协议。
   - blackbox gate 默认保留这三个固定 session 作为复用池；只有显式 `--cleanup-sessions` 才能在 marker 验证通过后精确关闭它们。运行结束必须复核 `tmux list-sessions`，确认没有遗留新的 `zterm_mac_*` 临时 session
   - TUI fixture 每次 run 前必须重置内容和清 history；持续刷新只比较当前可见 screen 与 app rendered rows，历史/overscan 只能作为 raw evidence，不能进入 lag 判定
   - large-reading fixture 必须证明真实 scroll 容器进入 reading：`scroll.atBottom=false`、append 后 reading rows 不变、scroll-to-bottom 后 app tail 与 tmux tail 一致；若 `clientHeight === scrollHeight`，先修父容器高度约束，不准把 DOM 全量内容当作 reading 通过
@@ -175,11 +175,11 @@ top -pid <renderer_pid> -stats pid,cpu,mem,threads,state,time -l 2
 
 ---
 
-### 3.4 本地 package 签名授权规则
-- 本地 `pnpm --filter @zterm/mac package` 必须默认跳过 macOS code signing：`CSC_IDENTITY_AUTO_DISCOVERY=false` + `build.mac.identity=null`。
-- 禁止让 `electron-builder` 自动发现 distribution identity；否则每次 package 都可能触发 Keychain 授权弹窗。
-- 只有正式发布/分发签名任务才允许显式启用签名 identity，并必须单独说明签名和 notarization 验证。
-- 本机安装 unsigned package 前，先对 `.app` 做 ad-hoc 重签：`codesign --force --deep --sign - <ZTerm.app>`，再复制到实际目标路径并对目标再签一次。目标路径必须从运行中进程或 Jason 实际点击入口确认，优先检查 `/Applications/ZTerm.app`、`$HOME/Applications/ZTerm.app`、`~/Downloads`、`~/Desktop`、`~/.Trash`；不要只修 `/Applications` 后宣称完成。
+### 3.4 本地 package 与 daemon 签名授权规则（严禁临时签名）
+- 严禁使用临时签名（`codesign --sign -` / ad-hoc）或临时规则构建、签名或安装 `ZTerm.app` 与 `ZTerm Daemon.app`（ad-hoc 签名会破坏 macOS TCC 屏幕录制/辅助功能/自动化授权并触发权限丢失）。
+- 签名身份按固定顺序从 Keychain 解析：`ZTERM_MAC_SIGN_IDENTITY` → `Apple Development: ...` → `ZTerm Local Code Signing`；若 Keychain 无可用证书则直接失败退出，严禁回退到 `-`。
+- 本地 `pnpm --filter @zterm/mac package` 可使用 `CSC_IDENTITY_AUTO_DISCOVERY=false` + `build.mac.identity=null` 跳过 `electron-builder` 阶段的自动发现，但打包完成后、安装或启动前必须由统一签名步骤（`mac/scripts/deploy-mac-app.sh` / `mac/scripts/publish-mac-update.sh` 或显式 `codesign --force --deep --sign "$SIGN_IDENTITY"`）使用上述持久化证书完成签名。
+- 安装目标路径必须从运行中进程或 Jason 实际点击入口确认，优先检查 `/Applications/ZTerm.app`、`/Applications/ZTerm Daemon.app`、`$HOME/Applications/ZTerm.app`、`~/Downloads`、`~/Desktop`、`~/.Trash`；签完后必须执行 `codesign --verify --deep --strict` 且核实 `codesign -dv` 不含 `Signature=adhoc`。
 - 不要使用 `xattr -cr` 处理 `.app` bundle；它可能生成 `._*` AppleDouble 文件并破坏 sealed resources。若误生成，只能在该 `.app` 内精确删除 `._*` 后重新签名。可精确删除 `com.apple.quarantine`；不要把 `spctl --assess rejected` 当作 unsigned internal alpha 的启动失败证据，真实判定必须用 Finder/open 启动和进程路径。
 - 若 Finder 提示“恶意软件并移到废纸篓”，先查实际入口包的 `codesign --verify --deep --strict` 与 `spctl --assess --type execute --verbose=4`。若输出 `notarization indicates this code has been revoked`，根因是旧 revoked 包仍在实际路径，必须退出该路径的运行中明确 PID、把旧包改名备份、安装当前构建、重签、再从同一路径启动验证；`osascript tell application "ZTerm" to quit` 可能被 revoked app 挂住，卡住时只结束该明确 `osascript` PID，再用旧 ZTerm 明确 PID 关闭。
 
@@ -195,9 +195,12 @@ top -pid <renderer_pid> -stats pid,cpu,mem,threads,state,time -l 2
 Unsigned 本地 package 启动必须严格按下列顺序，禁止改换步骤顺序。
 
 1. **断言 bundle 存在**：`<workspace>/mac/out/mac-arm64/ZTerm.app/Contents/MacOS/ZTerm` 必须存在；缺失则直接失败并提示先跑 `pnpm --dir mac run package`。
-2. **ad-hoc 重签 bundle 一次**（每次启动前都重签，避免上次遗留 attribute 被 Launch Services 缓存）：
+2. **使用持久化证书签名 bundle（严禁 `--sign -` / ad-hoc）**：
    ```bash
-   codesign --force --deep --sign - "$APP_PATH"
+   SIGN_IDENTITY="${ZTERM_MAC_SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n1)}"
+   [ -z "$SIGN_IDENTITY" ] && SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(ZTerm Local Code Signing\)".*/\1/p' | head -n1)"
+   [ -n "$SIGN_IDENTITY" ] || { echo "No valid codesigning identity found; refusing ad-hoc sign" >&2; exit 1; }
+   codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_PATH"
    ```
 3. **删除 quarantine xattr**（仅作用于本 bundle，绝不 `xattr -cr`）：
    ```bash
