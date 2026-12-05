@@ -1,13 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   REMOTE_WINDOW_QUALITY_PRESETS,
-  RemoteAudioPlaybackController,
   buildRemoteWindowAppTargetGroups,
   computeDesktopRemoteWindowResizeSize,
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
-  readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
   resolveRemoteWindowDisplaySourceSize,
   resolveRemoteWindowNormalizedPoint,
@@ -20,11 +18,9 @@ import {
   type RemoteWindowDisplayMode,
   type RemoteWindowQualityPreset,
   type RemoteWindowStreamTargetManifest,
-  DEFAULT_BRIDGE_PORT,
 } from '@zterm/shared';
 import {
   MacRemoteWindowClient,
-  type MacRemoteWindowNetStats,
   type MacRemoteWindowCodecOption,
   type MacRemoteWindowCursorMode,
   type MacRemoteWindowFpsOption,
@@ -34,26 +30,23 @@ import {
 } from './MacRemoteWindowClient';
 import {
   MacFloatingQuickBar,
-  type ClipboardHistoryItem,
 } from './MacFloatingQuickBar';
 import { FileTransferSheet } from '../../components/FileTransferSheet';
 import { MinimalIcon } from '../../components/MinimalIcon';
-import { writeMacServerThumb } from '../server-directory/MacServerDirectory';
 import {
   MacVirtualMicController,
   type MacVirtualMicSnapshot,
 } from './MacVirtualMicController';
 
 import {
-  CLIPBOARD_SYNC_STORAGE_KEY,
   buildClipboardImageSignature,
   buildClipboardTextSignature,
   buildIceServersFromBridgeSettings,
-  isUrlLikeText,
-  readClipboardSyncEnabled,
 } from './mac-remote-window-stage-helpers';
+import { useMacRemoteClipboardSync } from './useMacRemoteClipboardSync';
+import { useMacRemoteAudio } from './useMacRemoteAudio';
+import { useMacRemoteWindowTelemetry } from './useMacRemoteWindowTelemetry';
 import { MacRemoteWindowNetStatsCard } from './MacRemoteWindowNetStatsCard';
-import { fetchMacHostHealthMediaLoad, type MacHostHealthMediaLoad } from '../server-directory/MacServerDirectory';
 import { MacRemoteWindowControlCenter } from './MacRemoteWindowControlCenter';
 
 interface MacRemoteWindowStageProps {
@@ -99,11 +92,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   const sentKeyDownCodesRef = useRef<Set<string>>(new Set());
   const [imeAnchor, setImeAnchor] = useState<{ left: number; top: number }>({ left: 24, top: 24 });
   const [screenMode, setScreenMode] = useState<'normal' | 'fullscreen' | 'immersive'>('normal');
-  const remoteAudioPlayerRef = useRef<RemoteAudioPlaybackController | null>(null);
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
-  const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
-  const [remoteAudioActive, setRemoteAudioActive] = useState<boolean>(false);
-  const [hostLoad, setHostLoad] = useState<MacHostHealthMediaLoad | null>(null);
   const lastPointerMoveSentRef = useRef(0);
   const activeRemotePointerRef = useRef<{
     pointerId: number;
@@ -113,8 +102,6 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   const wheelGestureRef = useRef<{ id: string; timer: number | null }>({ id: '', timer: null });
   const [stageFocused, setStageFocused] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
-  const lastSyncedClipboardSigRef = useRef<string>('');
-  const suppressRemotePullUntilRef = useRef<number>(0);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
   const [controlCenterOpen, setControlCenterOpen] = useState(false);
   const [fileTransferOpen, setFileTransferOpen] = useState(false);
@@ -122,10 +109,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   const [routeMenuOpen, setRouteMenuOpen] = useState(false);
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
   const [railAnchorRect, setRailAnchorRect] = useState<{ top: number; bottom: number; left: number } | null>(null);
-  const [netStats, setNetStats] = useState<MacRemoteWindowNetStats | null>(null);
-  const [localInterfaces, setLocalInterfaces] = useState<Array<{ name: string; address: string; kind: 'wifi' | 'ethernet' | 'tailscale' | 'other' }>>([]);
   const [splitMenuOpen, setSplitMenuOpen] = useState(false);
-  const [autoSyncClipboard, setAutoSyncClipboard] = useState<boolean>(() => readClipboardSyncEnabled());
   const [autoResizeWindow, setAutoResizeWindow] = useState<boolean>(true);
   const lastResizedWindowKeyRef = useRef<string>('');
   const lastAutoDesktopUaStreamIdRef = useRef<string>('');
@@ -134,8 +118,6 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   onActiveTargetChangeRef.current = onActiveTargetChange;
   const onStreamSnapshotRef = useRef(onStreamSnapshot);
   onStreamSnapshotRef.current = onStreamSnapshot;
-  const [clipboardFeedback, setClipboardFeedback] = useState('');
-  const [clipboardHistory, setClipboardHistory] = useState<ClipboardHistoryItem[]>([]);
   const [micSnapshot, setMicSnapshot] = useState<MacVirtualMicSnapshot>({
     active: false,
     pending: false,
@@ -160,84 +142,51 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     error: '',
   });
 
-  useEffect(() => {
-    const netApi = (window as unknown as {
-      ztermMac?: { network?: { listInterfaces?: () => Promise<Array<{ name: string; address: string; kind: 'wifi' | 'ethernet' | 'tailscale' | 'other' }>> } };
-    }).ztermMac?.network;
-    if (!netApi?.listInterfaces) return;
-    void netApi.listInterfaces().then((list) => {
-      if (Array.isArray(list)) setLocalInterfaces(list);
-    }).catch(() => {});
-  }, [netStatsOpen]);
+  const {
+    autoSyncClipboard,
+    toggleClipboardSync,
+    clipboardFeedback,
+    setClipboardFeedback,
+    clipboardHistory,
+    setClipboardHistory,
+    lastSyncedClipboardSigRef,
+    suppressRemotePullUntilRef,
+    syncLocalClipboardOnce,
+  } = useMacRemoteClipboardSync({
+    open,
+    streaming: snapshot.phase === 'streaming',
+    transport,
+    hasClient: () => Boolean(clientRef.current),
+  });
 
-  useEffect(() => {
-    if (!netStatsOpen) {
-      return undefined;
-    }
-    const host = bridgeSettings?.targetHost?.trim() || netStats?.remoteIp?.trim() || '';
-    const port = bridgeSettings?.targetPort || DEFAULT_BRIDGE_PORT;
-    if (!host) {
-      return undefined;
-    }
-    let cancelled = false;
-    const pollLoad = () => {
-      void fetchMacHostHealthMediaLoad(host, port, 1500).then((load) => {
-        if (!cancelled && load) setHostLoad(load);
-      });
-    };
-    pollLoad();
-    const timer = window.setInterval(pollLoad, 3000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [netStatsOpen, bridgeSettings?.targetHost, bridgeSettings?.targetPort, netStats?.remoteIp]);
+  const {
+    autoRemoteAudio,
+    setAutoRemoteAudio,
+    remoteAudioActive,
+    setRemoteAudioActive,
+  } = useMacRemoteAudio({
+    open,
+    streaming: snapshot.phase === 'streaming',
+    transport,
+    autoVirtualMic,
+    micSnapshot,
+    micRef,
+  });
 
-  useEffect(() => {
-    if (snapshot.phase !== 'streaming') {
-      setNetStats(null);
-      return;
-    }
-    let cancelled = false;
-    const poll = () => {
-      void clientRef.current?.getNetworkStats().then((s) => {
-        if (!cancelled && s) setNetStats(s);
-      });
-    };
-    poll();
-    const timer = window.setInterval(poll, netStatsOpen ? 1000 : 2500);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [snapshot.phase, netStatsOpen]);
-
-  useEffect(() => {
-    if (snapshot.phase !== 'streaming') return;
-    const captureThumb = () => {
-      const video = videoRef.current;
-      if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) return;
-      try {
-        const canvas = document.createElement('canvas');
-        canvas.width = 240;
-        canvas.height = 135;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
-        const key = thumbHostKey || persistKey || snapshot.activeTarget?.streamTargetId || 'default';
-        writeMacServerThumb(key, dataUrl);
-      } catch {
-        // ignore tainted canvas errors
-      }
-    };
-    const first = window.setTimeout(captureThumb, 1500);
-    const interval = window.setInterval(captureThumb, 20_000);
-    return () => {
-      window.clearTimeout(first);
-      window.clearInterval(interval);
-    };
-  }, [snapshot.phase, snapshot.activeTarget?.streamTargetId, persistKey, thumbHostKey]);
+  const {
+    hostLoad,
+    netStats,
+    localInterfaces,
+  } = useMacRemoteWindowTelemetry({
+    streaming: snapshot.phase === 'streaming',
+    netStatsOpen,
+    bridgeSettings,
+    thumbHostKey,
+    persistKey,
+    activeTargetId: snapshot.activeTarget?.streamTargetId,
+    clientRef,
+    videoRef,
+  });
 
   useEffect(() => {
     const rw = (window as unknown as { ztermMac?: { remoteWindow?: {
@@ -625,208 +574,6 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     }
   }, [snapshot.mediaStream]);
 
-  const recordClipboardHistory = useCallback((item: Omit<ClipboardHistoryItem, 'id' | 'createdAt'>) => {
-    setClipboardHistory((prev) => {
-      if (prev[0]?.signature === item.signature) {
-        return prev;
-      }
-      const filtered = prev.filter((x) => x.signature !== item.signature);
-      return [
-        { ...item, id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, createdAt: Date.now() },
-        ...filtered,
-      ].slice(0, 20);
-    });
-  }, []);
-
-  const syncLocalClipboardOnce = useCallback(async (force = false) => {
-    if (!clientRef.current || !transport || snapshot.phase !== 'streaming') {
-      return;
-    }
-    try {
-      const macClip = (window as unknown as {
-        ztermMac?: {
-          clipboard?: {
-            readText?: () => Promise<string>;
-            writeText?: (text: string) => Promise<void>;
-            readImagePngBase64?: () => Promise<string | null>;
-            writeImagePngBase64?: (base64: string) => Promise<void>;
-          };
-        };
-      }).ztermMac?.clipboard;
-
-      // Prefer Electron native clipboard IPC (zero browser permission prompts on file://)
-      if (macClip?.readImagePngBase64) {
-        const pngBase64 = await macClip.readImagePngBase64();
-        if (pngBase64 && pngBase64.length > 0) {
-          const sig = buildClipboardImageSignature(pngBase64);
-          if (!force && lastSyncedClipboardSigRef.current === sig) return;
-          lastSyncedClipboardSigRef.current = sig;
-          suppressRemotePullUntilRef.current = Date.now() + 4000;
-          transport.sendRawJson({
-            type: 'remote-clipboard-set',
-            payload: { imagePngBase64: pngBase64 },
-          });
-          recordClipboardHistory({ signature: sig, kind: 'image', source: 'local', imagePngBase64: pngBase64 });
-          setClipboardFeedback('已同步图片到远端剪贴板');
-          window.setTimeout(() => setClipboardFeedback(''), 2000);
-          return;
-        }
-      }
-      const text = macClip?.readText
-        ? await macClip.readText()
-        : (await navigator.clipboard?.readText?.()) || '';
-      if (text) {
-        const sig = buildClipboardTextSignature(text);
-        if (!force && lastSyncedClipboardSigRef.current === sig) return;
-        lastSyncedClipboardSigRef.current = sig;
-        suppressRemotePullUntilRef.current = Date.now() + 4000;
-        transport.sendRawJson({
-          type: 'remote-clipboard-set',
-          payload: { text },
-        });
-        recordClipboardHistory({
-          signature: sig,
-          kind: isUrlLikeText(text) ? 'link' : 'text',
-          source: 'local',
-          text,
-        });
-        setClipboardFeedback(`已同步剪贴板 (${text.length} 字)`);
-        window.setTimeout(() => setClipboardFeedback(''), 2000);
-      }
-    } catch {
-      // ignore transient clipboard read errors
-    }
-  }, [recordClipboardHistory, snapshot.phase, transport]);
-
-  const pullRemoteClipboardOnce = useCallback(() => {
-    if (!transport || snapshot.phase !== 'streaming') return;
-    if (Date.now() < suppressRemotePullUntilRef.current) return;
-    transport.sendRawJson({
-      type: 'remote-clipboard-get',
-      payload: {
-        requestId: `mac-clip-get-${Date.now()}`,
-        lastSignature: lastSyncedClipboardSigRef.current || undefined,
-      },
-    });
-  }, [snapshot.phase, transport]);
-
-  useEffect(() => {
-    if (!open || !transport || !autoSyncClipboard) return;
-    const unsub = transport.onServerMessage?.((msg) => {
-      const typed = msg as {
-        type: string;
-        payload?: { signature?: string; text?: string; imagePngBase64?: string; unchanged?: boolean };
-      };
-      if (typed.type !== 'remote-clipboard-data' || !typed.payload || typed.payload.unchanged) {
-        return;
-      }
-      if (Date.now() < suppressRemotePullUntilRef.current) {
-        return;
-      }
-      const { signature, text, imagePngBase64 } = typed.payload;
-      if (!signature || signature === lastSyncedClipboardSigRef.current) {
-        return;
-      }
-      const macClip = (window as unknown as {
-        ztermMac?: {
-          clipboard?: {
-            writeText?: (t: string) => Promise<void>;
-            writeImagePngBase64?: (b64: string) => Promise<void>;
-          };
-        };
-      }).ztermMac?.clipboard;
-
-      if (imagePngBase64) {
-        lastSyncedClipboardSigRef.current = signature;
-        if (macClip?.writeImagePngBase64) {
-          void macClip.writeImagePngBase64(imagePngBase64);
-        }
-        recordClipboardHistory({ signature, kind: 'image', source: 'remote', imagePngBase64 });
-        setClipboardFeedback('已从远端同步图片剪贴板');
-        window.setTimeout(() => setClipboardFeedback(''), 2000);
-        return;
-      }
-      if (!text) return;
-      lastSyncedClipboardSigRef.current = signature;
-      if (macClip?.writeText) {
-        void macClip.writeText(text);
-      } else {
-        void navigator.clipboard?.writeText?.(text).catch(() => {});
-      }
-      recordClipboardHistory({
-        signature,
-        kind: isUrlLikeText(text) ? 'link' : 'text',
-        source: 'remote',
-        text,
-      });
-      setClipboardFeedback(`已从远端同步剪贴板 (${text.length} 字)`);
-      window.setTimeout(() => setClipboardFeedback(''), 2000);
-    });
-    return () => { unsub?.(); };
-  }, [autoSyncClipboard, open, transport]);
-
-  useEffect(() => {
-    if (!open || !transport) {
-      remoteAudioPlayerRef.current?.dispose();
-      remoteAudioPlayerRef.current = null;
-      setRemoteAudioActive(false);
-      return;
-    }
-    const player = new RemoteAudioPlaybackController();
-    remoteAudioPlayerRef.current = player;
-    const unsub = transport.onServerMessage?.((msg) => {
-      const typed = msg as { type?: string; payload?: { active?: boolean; sampleRate?: number; dataBase64?: string } };
-      if (typed.type === 'remote-audio-state') {
-        setRemoteAudioActive(Boolean(typed.payload?.active));
-        return;
-      }
-      if (typed.type === 'remote-audio-data' && typed.payload?.dataBase64) {
-        player.pushPcm16Base64(typed.payload.dataBase64, typed.payload.sampleRate || 24000);
-      }
-    });
-    return () => {
-      unsub?.();
-      player.dispose();
-      if (remoteAudioPlayerRef.current === player) {
-        remoteAudioPlayerRef.current = null;
-      }
-    };
-  }, [open, transport]);
-
-  useEffect(() => {
-    if (!open || !transport || snapshot.phase !== 'streaming') {
-      return;
-    }
-    if (autoVirtualMic && !micSnapshot.active && !micSnapshot.pending) {
-      void micRef.current?.start();
-    }
-    if (autoRemoteAudio && !remoteAudioActive) {
-      transport.sendRawJson({ type: 'remote-audio-start' });
-    }
-  }, [autoRemoteAudio, autoVirtualMic, micSnapshot.active, micSnapshot.pending, open, remoteAudioActive, snapshot.phase, transport]);
-
-  useEffect(() => {
-    if (!open || !autoSyncClipboard || snapshot.phase !== 'streaming') {
-      return;
-    }
-    const onFocus = () => {
-      void syncLocalClipboardOnce(false);
-    };
-    window.addEventListener('focus', onFocus);
-    // Initial local->remote sync on stream ready, then bidirectional polling while focused
-    void syncLocalClipboardOnce(false);
-    const timer = window.setInterval(() => {
-      if (document.hasFocus()) {
-        void syncLocalClipboardOnce(false);
-        pullRemoteClipboardOnce();
-      }
-    }, 1500);
-    return () => {
-      window.removeEventListener('focus', onFocus);
-      window.clearInterval(timer);
-    };
-  }, [autoSyncClipboard, open, pullRemoteClipboardOnce, snapshot.phase, syncLocalClipboardOnce]);
-
   const desktopTargets = useMemo(
     () => snapshot.targets.filter((t) => isDesktopDisplayTarget(t)),
     [snapshot.targets],
@@ -907,16 +654,6 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
 
   const handleSelectTarget = (target: RemoteWindowStreamTargetManifest) => {
     clientRef.current?.startStream(target, getSurfaceSize());
-  };
-
-  const toggleClipboardSync = () => {
-    setAutoSyncClipboard((prev) => {
-      const next = !prev;
-      try {
-        window.localStorage?.setItem(CLIPBOARD_SYNC_STORAGE_KEY, String(next));
-      } catch {}
-      return next;
-    });
   };
 
   return (

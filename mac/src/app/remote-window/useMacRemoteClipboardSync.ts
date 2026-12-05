@@ -1,0 +1,210 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
+import type { ClipboardHistoryItem } from './MacFloatingQuickBar';
+import {
+  buildClipboardImageSignature,
+  buildClipboardTextSignature,
+  CLIPBOARD_SYNC_STORAGE_KEY,
+  isUrlLikeText,
+  readClipboardSyncEnabled,
+} from './mac-remote-window-stage-helpers';
+
+interface MacNativeClipboard {
+  readText?: () => Promise<string>;
+  writeText?: (text: string) => Promise<void>;
+  readImagePngBase64?: () => Promise<string | null>;
+  writeImagePngBase64?: (base64: string) => Promise<void>;
+}
+
+function getMacNativeClipboard(): MacNativeClipboard | undefined {
+  return (window as unknown as { ztermMac?: { clipboard?: MacNativeClipboard } }).ztermMac?.clipboard;
+}
+
+export interface UseMacRemoteClipboardSyncOptions {
+  open: boolean;
+  streaming: boolean;
+  transport: MacRemoteWindowTransportPort | null;
+  hasClient: () => boolean;
+}
+
+export function useMacRemoteClipboardSync({
+  open,
+  streaming,
+  transport,
+  hasClient,
+}: UseMacRemoteClipboardSyncOptions) {
+  const lastSyncedClipboardSigRef = useRef<string>('');
+  const suppressRemotePullUntilRef = useRef<number>(0);
+  const [autoSyncClipboard, setAutoSyncClipboard] = useState<boolean>(() => readClipboardSyncEnabled());
+  const [clipboardFeedback, setClipboardFeedback] = useState('');
+  const [clipboardHistory, setClipboardHistory] = useState<ClipboardHistoryItem[]>([]);
+
+  const showFeedback = useCallback((message: string) => {
+    setClipboardFeedback(message);
+    window.setTimeout(() => setClipboardFeedback(''), 2000);
+  }, []);
+
+  const recordClipboardHistory = useCallback((item: Omit<ClipboardHistoryItem, 'id' | 'createdAt'>) => {
+    setClipboardHistory((prev) => {
+      if (prev[0]?.signature === item.signature) {
+        return prev;
+      }
+      const filtered = prev.filter((x) => x.signature !== item.signature);
+      return [
+        { ...item, id: `clip-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, createdAt: Date.now() },
+        ...filtered,
+      ].slice(0, 20);
+    });
+  }, []);
+
+  const syncLocalClipboardOnce = useCallback(async (force = false) => {
+    if (!hasClient() || !transport || !streaming) {
+      return;
+    }
+    try {
+      const macClip = getMacNativeClipboard();
+
+      if (macClip?.readImagePngBase64) {
+        const pngBase64 = await macClip.readImagePngBase64();
+        if (pngBase64 && pngBase64.length > 0) {
+          const sig = buildClipboardImageSignature(pngBase64);
+          if (!force && lastSyncedClipboardSigRef.current === sig) return;
+          lastSyncedClipboardSigRef.current = sig;
+          suppressRemotePullUntilRef.current = Date.now() + 4000;
+          transport.sendRawJson({
+            type: 'remote-clipboard-set',
+            payload: { imagePngBase64: pngBase64 },
+          });
+          recordClipboardHistory({ signature: sig, kind: 'image', source: 'local', imagePngBase64: pngBase64 });
+          showFeedback('已同步图片到远端剪贴板');
+          return;
+        }
+      }
+      const text = macClip?.readText
+        ? await macClip.readText()
+        : (await navigator.clipboard?.readText?.()) || '';
+      if (text) {
+        const sig = buildClipboardTextSignature(text);
+        if (!force && lastSyncedClipboardSigRef.current === sig) return;
+        lastSyncedClipboardSigRef.current = sig;
+        suppressRemotePullUntilRef.current = Date.now() + 4000;
+        transport.sendRawJson({
+          type: 'remote-clipboard-set',
+          payload: { text },
+        });
+        recordClipboardHistory({
+          signature: sig,
+          kind: isUrlLikeText(text) ? 'link' : 'text',
+          source: 'local',
+          text,
+        });
+        showFeedback(`已同步剪贴板 (${text.length} 字)`);
+      }
+    } catch {
+      // ignore transient clipboard read errors
+    }
+  }, [hasClient, recordClipboardHistory, showFeedback, streaming, transport]);
+
+  const pullRemoteClipboardOnce = useCallback(() => {
+    if (!transport || !streaming) return;
+    if (Date.now() < suppressRemotePullUntilRef.current) return;
+    transport.sendRawJson({
+      type: 'remote-clipboard-get',
+      payload: {
+        requestId: `mac-clip-get-${Date.now()}`,
+        lastSignature: lastSyncedClipboardSigRef.current || undefined,
+      },
+    });
+  }, [streaming, transport]);
+
+  useEffect(() => {
+    if (!open || !transport || !autoSyncClipboard) return;
+    const unsub = transport.onServerMessage?.((msg) => {
+      const typed = msg as {
+        type: string;
+        payload?: { signature?: string; text?: string; imagePngBase64?: string; unchanged?: boolean };
+      };
+      if (typed.type !== 'remote-clipboard-data' || !typed.payload || typed.payload.unchanged) {
+        return;
+      }
+      if (Date.now() < suppressRemotePullUntilRef.current) {
+        return;
+      }
+      const { signature, text, imagePngBase64 } = typed.payload;
+      if (!signature || signature === lastSyncedClipboardSigRef.current) {
+        return;
+      }
+      const macClip = getMacNativeClipboard();
+
+      if (imagePngBase64) {
+        lastSyncedClipboardSigRef.current = signature;
+        if (macClip?.writeImagePngBase64) {
+          void macClip.writeImagePngBase64(imagePngBase64);
+        }
+        recordClipboardHistory({ signature, kind: 'image', source: 'remote', imagePngBase64 });
+        showFeedback('已从远端同步图片剪贴板');
+        return;
+      }
+      if (!text) return;
+      lastSyncedClipboardSigRef.current = signature;
+      if (macClip?.writeText) {
+        void macClip.writeText(text);
+      } else {
+        void navigator.clipboard?.writeText?.(text).catch(() => {});
+      }
+      recordClipboardHistory({
+        signature,
+        kind: isUrlLikeText(text) ? 'link' : 'text',
+        source: 'remote',
+        text,
+      });
+      showFeedback(`已从远端同步剪贴板 (${text.length} 字)`);
+    });
+    return () => { unsub?.(); };
+  }, [autoSyncClipboard, open, recordClipboardHistory, showFeedback, transport]);
+
+  useEffect(() => {
+    if (!open || !autoSyncClipboard || !streaming) {
+      return;
+    }
+    const onFocus = () => {
+      void syncLocalClipboardOnce(false);
+    };
+    window.addEventListener('focus', onFocus);
+    void syncLocalClipboardOnce(false);
+    const timer = window.setInterval(() => {
+      if (document.hasFocus()) {
+        void syncLocalClipboardOnce(false);
+        pullRemoteClipboardOnce();
+      }
+    }, 1500);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(timer);
+    };
+  }, [autoSyncClipboard, open, pullRemoteClipboardOnce, streaming, syncLocalClipboardOnce]);
+
+  const toggleClipboardSync = useCallback(() => {
+    setAutoSyncClipboard((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage?.setItem(CLIPBOARD_SYNC_STORAGE_KEY, String(next));
+      } catch {}
+      return next;
+    });
+  }, []);
+
+  return {
+    autoSyncClipboard,
+    toggleClipboardSync,
+    clipboardFeedback,
+    setClipboardFeedback,
+    clipboardHistory,
+    setClipboardHistory,
+    lastSyncedClipboardSigRef,
+    suppressRemotePullUntilRef,
+    recordClipboardHistory,
+    syncLocalClipboardOnce,
+    pullRemoteClipboardOnce,
+  };
+}
