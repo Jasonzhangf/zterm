@@ -462,4 +462,93 @@ describe('mergeHostWithLatestProjection', () => {
 
     expect(mergeHostWithLatestProjection(staleHost, [otherDaemon])).toBe(staleHost);
   });
+
+  it('heals a cross-contaminated preset whose targetHost belongs to another online relay daemon', () => {
+    const baseRelay = makeRelayDevice();
+    const macDevice: TraversalRelayDeviceSnapshot = {
+      ...baseRelay,
+      deviceId: 'mac-studio',
+      deviceName: 'Mac Studio',
+      daemon: {
+        ...baseRelay.daemon,
+        hostId: 'mac-studio',
+        endpoints: [
+          {
+            id: 'tailscale:mac-studio',
+            kind: 'tailscale',
+            host: '100.66.1.82',
+            port: 3333,
+            authRequired: false,
+            lastSeenAt: new Date().toISOString(),
+          },
+          {
+            id: 'relay-rtc:mac-studio',
+            kind: 'relay-rtc',
+            relayHostId: 'mac-studio',
+            authRequired: false,
+            lastSeenAt: new Date().toISOString(),
+          },
+        ],
+      },
+    };
+    const winDevice: TraversalRelayDeviceSnapshot = {
+      ...baseRelay,
+      deviceId: 'jason-hw-desktop',
+      deviceName: 'jason-hw-desktop',
+      daemon: {
+        ...baseRelay.daemon,
+        hostId: 'jason-hw-desktop',
+        endpoints: [
+          {
+            id: 'tailscale:jason-hw-desktop',
+            kind: 'tailscale',
+            host: '100.75.122.121',
+            port: 3333,
+            authRequired: true,
+            lastSeenAt: new Date().toISOString(),
+          },
+          {
+            id: 'relay-rtc:jason-hw-desktop',
+            kind: 'relay-rtc',
+            relayHostId: 'jason-hw-desktop',
+            authRequired: true,
+            lastSeenAt: new Date().toISOString(),
+          },
+        ],
+      },
+    };
+    const poisonedSettings: BridgeSettings = {
+      ...bridgeSettings,
+      servers: [
+        {
+          id: '100.66.1.82:3333::daemon:jason-hw-desktop',
+          name: 'Mac Studio',
+          targetHost: '100.66.1.82',
+          targetPort: 3333,
+          relayHostId: 'jason-hw-desktop',
+          relayDeviceId: 'jason-hw-desktop',
+          authToken: 'stale-token',
+        },
+        {
+          id: '100.66.1.82:3333::daemon:mac-studio',
+          name: 'Mac Studio',
+          targetHost: '100.66.1.82',
+          targetPort: 3333,
+          relayHostId: 'mac-studio',
+          relayDeviceId: 'mac-studio',
+          authToken: 'stale-mac-token',
+        },
+      ],
+    };
+
+    const projected = projectHomeSavedConnections([], poisonedSettings, [macDevice, winDevice]);
+    const winRow = projected.find((row) => row.daemonHostId === 'jason-hw-desktop');
+    const macRow = projected.find((row) => row.daemonHostId === 'mac-studio');
+
+    expect(winRow?.name).toBe('jason-hw-desktop');
+    expect(winRow?.bridgeHost).toBe('100.75.122.121');
+    expect(macRow?.name).toBe('Mac Studio');
+    expect(macRow?.bridgeHost).toBe('100.66.1.82');
+    expect(macRow?.authToken).toBe('');
+  });
 });

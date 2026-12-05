@@ -85,7 +85,11 @@ function mergeRelayEndpointCandidates(
   return [...merged.values()];
 }
 
-function mergeHomeConnectionRouteCandidates(base: Host, supplement: Host): Host {
+function mergeHomeConnectionRouteCandidates(
+  base: Host,
+  supplement: Host,
+  relayEndpointOwnersByHost?: Map<string, Set<string>>,
+): Host {
   const routeTruth = (supplement.tags || []).includes('relay-directory')
     ? supplement
     : (base.tags || []).includes('relay-directory')
@@ -96,12 +100,34 @@ function mergeHomeConnectionRouteCandidates(base: Host, supplement: Host): Host 
     supplement.relayEndpointCandidates || [],
   );
   const tags = [...new Set([...(base.tags || []), ...(supplement.tags || []).filter((tag) => tag === 'relay-directory')])];
+  const routeTruthCandidates = routeTruth?.relayEndpointCandidates || [];
+  const routeTruthDaemonId = (routeTruth?.daemonHostId || routeTruth?.relayHostId || '').trim();
+  const baseBridgeHost = base.bridgeHost.trim();
+  const baseHostOwners = baseBridgeHost ? relayEndpointOwnersByHost?.get(baseBridgeHost) : undefined;
+  const baseHostOwnedByAnotherDaemon = Boolean(
+    routeTruthDaemonId
+    && baseHostOwners
+    && baseHostOwners.size > 0
+    && !baseHostOwners.has(routeTruthDaemonId),
+  );
+  const replaceStaleCrossContaminatedBase = Boolean(
+    routeTruth
+    && routeTruth.bridgeHost.trim()
+    && baseHostOwnedByAnotherDaemon,
+  );
+  const routeTruthDeclaresNoAuth = routeTruthCandidates.length > 0
+    && routeTruthCandidates.every((candidate) => candidate.authRequired === false);
   return {
     ...base,
+    name: replaceStaleCrossContaminatedBase && routeTruth ? routeTruth.name : base.name,
+    bridgeHost: replaceStaleCrossContaminatedBase && routeTruth ? routeTruth.bridgeHost : base.bridgeHost,
+    bridgePort: replaceStaleCrossContaminatedBase && routeTruth ? routeTruth.bridgePort : base.bridgePort,
     daemonHostId: routeTruth?.daemonHostId || routeTruth?.relayHostId || base.daemonHostId || supplement.daemonHostId,
     relayHostId: routeTruth?.relayHostId || routeTruth?.daemonHostId || base.relayHostId || supplement.relayHostId || supplement.daemonHostId,
     relayDeviceId: routeTruth?.relayDeviceId || base.relayDeviceId || supplement.relayDeviceId,
-    authToken: routeTruth?.authToken || base.authToken || supplement.authToken,
+    authToken: routeTruthDeclaresNoAuth
+      ? ''
+      : (routeTruth?.authToken || base.authToken || supplement.authToken),
     tailscaleHost: routeTruth?.tailscaleHost || base.tailscaleHost || supplement.tailscaleHost,
     ipv6Host: routeTruth?.ipv6Host || base.ipv6Host || supplement.ipv6Host,
     ipv4Host: routeTruth?.ipv4Host || base.ipv4Host || supplement.ipv4Host,
@@ -153,6 +179,7 @@ function buildHomeConnectionFromPreset(
 function buildHomeConnectionFromRelayDevice(
   bridgeSettings: BridgeSettings,
   device: TraversalRelayDeviceSnapshot,
+  relayEndpointOwnersByHost?: Map<string, Set<string>>,
 ): Host | null {
   if (!isOnlineTraversalRelayDaemonDevice(device)) {
     return null;
@@ -162,13 +189,32 @@ function buildHomeConnectionFromRelayDevice(
     return null;
   }
   const daemonHostId = target.daemonHostId || target.relayHostId || device.daemon.hostId.trim();
+  const targetHostOwners = target.bridgeHost.trim()
+    ? relayEndpointOwnersByHost?.get(target.bridgeHost.trim())
+    : undefined;
+  const targetHostOwnedByAnotherDaemon = Boolean(
+    daemonHostId
+    && targetHostOwners
+    && targetHostOwners.size > 0
+    && !targetHostOwners.has(daemonHostId),
+  );
+  const directEndpoint = (device.daemon.endpoints || []).find(
+    (endpoint) => (endpoint.kind === 'tailscale' || endpoint.kind === 'lan' || endpoint.kind === 'ipv4' || endpoint.kind === 'ipv6')
+      && endpoint.host?.trim(),
+  );
+  const resolvedBridgeHost = targetHostOwnedByAnotherDaemon && directEndpoint?.host?.trim()
+    ? directEndpoint.host.trim()
+    : target.bridgeHost;
+  const resolvedBridgePort = targetHostOwnedByAnotherDaemon && directEndpoint?.host?.trim()
+    ? (directEndpoint.port || DEFAULT_BRIDGE_PORT)
+    : target.bridgePort;
   const name = formatServerDisplayLabel(device.deviceName.trim() || daemonHostId || device.deviceId) || device.deviceId;
   return {
-    id: `relay-device:${device.deviceId}:${daemonHostId || target.bridgeHost}`,
+    id: `relay-device:${device.deviceId}:${daemonHostId || resolvedBridgeHost}`,
     createdAt: 0,
     name,
-    bridgeHost: target.bridgeHost,
-    bridgePort: target.bridgePort,
+    bridgeHost: resolvedBridgeHost,
+    bridgePort: resolvedBridgePort,
     daemonHostId,
     relayHostId: target.relayHostId || daemonHostId,
     relayDeviceId: target.relayDeviceId || device.deviceId,
@@ -261,6 +307,19 @@ export function projectHomeSavedConnections(
       .map((device) => device.daemon.hostId.trim())
       .filter(Boolean),
   );
+  const relayEndpointOwnersByHost = new Map<string, Set<string>>();
+  for (const device of relayDevices) {
+    if (!isOnlineTraversalRelayDaemonDevice(device)) continue;
+    const ownerDaemonId = device.daemon.hostId.trim();
+    if (!ownerDaemonId) continue;
+    for (const endpoint of device.daemon.endpoints || []) {
+      const host = endpoint.host?.trim();
+      if (!host) continue;
+      const owners = relayEndpointOwnersByHost.get(host) ?? new Set<string>();
+      owners.add(ownerDaemonId);
+      relayEndpointOwnersByHost.set(host, owners);
+    }
+  }
   const addConnection = (connection: Host) => {
     const { endpointKey, daemonKey, daemonOwnerKey } = getHomeConnectionIdentityKeys(connection);
     const hasEndpointKey = connection.bridgeHost.trim().length > 0;
@@ -290,7 +349,7 @@ export function projectHomeSavedConnections(
       if (current) {
         const base = shouldReplaceHomeConnection(current, connection) ? connection : current;
         const supplement = base === current ? connection : current;
-        const merged = mergeHomeConnectionRouteCandidates(base, supplement);
+        const merged = mergeHomeConnectionRouteCandidates(base, supplement, relayEndpointOwnersByHost);
         projected[existingIndex] = merged;
         indexConnectionIdentity(merged, existingIndex);
       }
@@ -344,7 +403,7 @@ export function projectHomeSavedConnections(
   }
 
   for (const device of relayDevices) {
-    const homeConnection = buildHomeConnectionFromRelayDevice(bridgeSettings, device);
+    const homeConnection = buildHomeConnectionFromRelayDevice(bridgeSettings, device, relayEndpointOwnersByHost);
     if (!homeConnection) {
       continue;
     }
