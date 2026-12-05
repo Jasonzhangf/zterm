@@ -1739,6 +1739,8 @@
       "status": "active",
       "owned_paths": [
         "src/components/terminal/FileTransferSheet.tsx",
+        "src/components/terminal/FileTransferPreviewPanel.tsx",
+        "src/components/terminal/useFileTransferPreviewDomain.ts",
         "src/components/terminal/RemoteScreenshotSheet.tsx",
         "src/components/terminal/transfer-sheet-layout.ts",
         "src/contexts/session-context-transfer-runtime.ts",
