@@ -1,6 +1,10 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode, type TouchEvent } from "react";
-import { createPortal } from "react-dom";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { RemoteWindowQuickBarBody } from "./RemoteWindowQuickBarBody";
+import { useQuickBarSwipeGesture } from "./useQuickBarSwipeGesture";
+import { QuickBarClipboardAndUploadOverlays, type ImageUploadBatchState } from "./QuickBarClipboardAndUploadOverlays";
+import { QuickActionEditorOverlay } from "./QuickActionEditorOverlay";
+import { TerminalShortcutEditorOverlay } from "./TerminalShortcutEditorOverlay";
+import { FloatingQuickMenuOverlay } from "./FloatingQuickMenuOverlay";
 import { Capacitor } from "@capacitor/core";
 import { Keyboard } from "@capacitor/keyboard";
 import {
@@ -31,25 +35,16 @@ import {
   SHORTCUT_ROW_ORDER,
   blurCurrentTarget,
   buildVisibleShortcutRowActions,
-  compactOverlayIconButton,
-  compactOverlayTextButton,
   createDraftActionId,
   createShortcutActionId,
   clampFloatingBubblePosition,
   dedupeClipboardHistory,
-  floatingPillButton,
-  formatSnippetPreview,
   isSingleShortcutToken,
   isSpaceShortcutLabel,
   isBuiltInShortcutAction,
-  lightEditorInputStyle,
-  moveItem,
-  moveShortcutActionWithinRow,
   normalizeDraftActions,
   normalizeSequenceForImmediateSend,
   normalizeShortcutActions,
-  overlayIconButton,
-  overlayTextButton,
   readStoredBubblePosition,
   readStoredClipboardHistory,
   renderShortcutVisualNode,
@@ -57,9 +52,7 @@ import {
   resolveOverlayViewportMetrics,
   resolvePresetShortcutTokens,
   resolveShortcutComposerLabelFromSequence,
-  resolveShortcutDisplayMeta,
   resolveShortcutVisualLabel,
-  shortcutTokenGridButton,
   sortShortcutActions,
   toDraftActions,
   validateShortcutTokensForRow,
@@ -76,7 +69,7 @@ import {
 import { shouldAllowQuickBarShellPointerEvent } from "./terminal-quickbar-shell-guards";
 import { buildTerminalShortcutSequence } from "../../../../packages/shared/src/shortcuts/terminal-shortcut-composer";
 import { resolveTerminalOrientation } from "../../lib/terminal-viewport-metrics";
-import { AmbientButton, AmbientInput, AmbientTextarea } from "../ambient";
+import { AmbientButton, AmbientInput } from "../ambient";
 import type { VirtualMicPttKey } from "@zterm/shared/protocol";
 import {
   VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT,
@@ -177,14 +170,6 @@ export interface TerminalQuickBarProps {
   onRemoteWindowShortcutActionsChange?: (actions: RemoteWindowShortcutAction[]) => void;
 }
 
-interface ImageUploadBatchState {
-  total: number;
-  completed: number;
-  activeFileName: string;
-}
-
-const QUICKBAR_HORIZONTAL_PAN_LOCK_PX = 8;
-const QUICKBAR_COLLAPSE_SWIPE_PX = 48;
 const TOP_SHORTCUT_EDITOR_ENTRY: { id: string; label: string; sequence: string } = {
   id: "shortcut-editor-top",
   label: "+",
@@ -199,13 +184,6 @@ const QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX =
   FLOATING_BUBBLE_SIZE + FLOATING_BUBBLE_MARGIN * 2;
 const QUICKBAR_COLLAPSED_REVEAL_SURFACE_HEIGHT_PX =
   QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX * 2;
-
-function ViewportOverlayPortal({ children }: { children: ReactNode }) {
-  if (typeof document === "undefined") {
-    return <>{children}</>;
-  }
-  return createPortal(children, document.body);
-}
 
 function TerminalQuickBarComponent({
   remoteWindowMode = false,
@@ -342,32 +320,6 @@ function TerminalQuickBarComponent({
     originY: 0,
     width: FLOATING_BUBBLE_SIZE,
     height: FLOATING_BUBBLE_SIZE,
-  });
-  const quickBarPanRef = useRef<{
-    active: boolean;
-    axis: "horizontal" | "vertical" | null;
-    horizontalPanAllowed: boolean;
-    startX: number;
-    startY: number;
-    lastX: number;
-    lastY: number;
-    startScrollLeft: number;
-  }>({
-    active: false,
-    axis: null,
-    horizontalPanAllowed: false,
-    startX: 0,
-    startY: 0,
-    lastX: 0,
-    lastY: 0,
-    startScrollLeft: 0,
-  });
-  const collapsedRevealPanRef = useRef({
-    active: false,
-    startX: 0,
-    startY: 0,
-    lastX: 0,
-    lastY: 0,
   });
   const normalizedSplitCountOptions = useMemo(
     () =>
@@ -2063,159 +2015,21 @@ function TerminalQuickBarComponent({
     event.preventDefault();
   };
 
-  const getQuickBarScrollTracks = useCallback(() => {
-    const root = rootRef.current;
-    if (!root) {
-      return [];
-    }
-    return Array.from(
-      root.querySelectorAll<HTMLElement>('[data-quickbar-scroll-track="true"]'),
-    );
-  }, []);
-
-  const getQuickBarPrimaryScrollLeft = useCallback(() => {
-    return getQuickBarScrollTracks()[0]?.scrollLeft || 0;
-  }, [getQuickBarScrollTracks]);
-
-  const setQuickBarScrollLeft = useCallback(
-    (nextScrollLeft: number) => {
-      const tracks = getQuickBarScrollTracks();
-      for (const track of tracks) {
-        track.scrollLeft = Math.max(
-          0,
-          Math.min(nextScrollLeft, Math.max(0, track.scrollWidth - track.clientWidth)),
-        );
-      }
-    },
-    [getQuickBarScrollTracks],
-  );
-
-  const handleQuickBarRowsTouchStart = useCallback((event: TouchEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null;
-    if (event.touches.length !== 1) {
-      quickBarPanRef.current.active = false;
-      quickBarPanRef.current.axis = null;
-      return;
-    }
-    const touch = event.touches[0];
-    const horizontalPanAllowed = !(
-      target?.closest('[data-quickbar-scroll-track="true"]') ||
-      shouldAllowQuickBarShellPointerEvent(target)
-    );
-    quickBarPanRef.current = {
-      active: true,
-      axis: null,
-      horizontalPanAllowed,
-      startX: touch.clientX,
-      startY: touch.clientY,
-      lastX: touch.clientX,
-      lastY: touch.clientY,
-      startScrollLeft: getQuickBarPrimaryScrollLeft(),
-    };
-  }, [getQuickBarPrimaryScrollLeft]);
-
-  const handleQuickBarRowsTouchMove = useCallback((event: TouchEvent<HTMLDivElement>) => {
-    const pan = quickBarPanRef.current;
-    const touch = event.touches[0];
-    if (!pan.active || !touch || event.touches.length !== 1) {
-      return;
-    }
-    pan.lastX = touch.clientX;
-    pan.lastY = touch.clientY;
-    const deltaX = touch.clientX - pan.startX;
-    const deltaY = touch.clientY - pan.startY;
-    if (!pan.axis) {
-      if (
-        Math.abs(deltaX) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX &&
-        Math.abs(deltaY) < QUICKBAR_HORIZONTAL_PAN_LOCK_PX
-      ) {
-        return;
-      }
-      pan.axis = Math.abs(deltaX) >= Math.abs(deltaY) ? "horizontal" : "vertical";
-    }
-    if (pan.axis !== "horizontal") {
-      return;
-    }
-    if (!pan.horizontalPanAllowed) {
-      return;
-    }
-    event.preventDefault();
-    setQuickBarScrollLeft(pan.startScrollLeft - deltaX);
-  }, [setQuickBarScrollLeft]);
-
-  const resetQuickBarRowsGesture = useCallback(() => {
-    quickBarPanRef.current.active = false;
-    quickBarPanRef.current.axis = null;
-  }, []);
-
-  const handleQuickBarRowsTouchEnd = useCallback(() => {
-    const pan = quickBarPanRef.current;
-    const deltaY = pan.lastY - pan.startY;
-    if (
-      pan.active &&
-      pan.axis === "vertical" &&
-      collapseAvailable &&
-      !collapsed &&
-      deltaY >= QUICKBAR_COLLAPSE_SWIPE_PX
-    ) {
-      onCollapsedChange?.(true);
-    }
-    resetQuickBarRowsGesture();
-  }, [
+  const {
+    handleQuickBarRowsTouchStart,
+    handleQuickBarRowsTouchMove,
+    handleQuickBarRowsTouchEnd,
+    resetQuickBarRowsGesture,
+    handleCollapsedRevealTouchStart,
+    handleCollapsedRevealTouchMove,
+    handleCollapsedRevealTouchEnd,
+    resetCollapsedRevealGesture,
+  } = useQuickBarSwipeGesture({
+    rootRef,
     collapseAvailable,
     collapsed,
     onCollapsedChange,
-    resetQuickBarRowsGesture,
-  ]);
-
-  const handleCollapsedRevealTouchStart = useCallback((event: TouchEvent<HTMLDivElement>) => {
-    if (event.touches.length !== 1) {
-      collapsedRevealPanRef.current.active = false;
-      return;
-    }
-    const touch = event.touches[0];
-    collapsedRevealPanRef.current = {
-      active: true,
-      startX: touch.clientX,
-      startY: touch.clientY,
-      lastX: touch.clientX,
-      lastY: touch.clientY,
-    };
-  }, []);
-
-  const handleCollapsedRevealTouchMove = useCallback((event: TouchEvent<HTMLDivElement>) => {
-    const touch = event.touches[0];
-    const pan = collapsedRevealPanRef.current;
-    if (!pan.active || !touch || event.touches.length !== 1) {
-      return;
-    }
-    pan.lastX = touch.clientX;
-    pan.lastY = touch.clientY;
-    const deltaX = touch.clientX - pan.startX;
-    const deltaY = touch.clientY - pan.startY;
-    if (Math.abs(deltaY) > Math.abs(deltaX) && deltaY < 0) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  }, []);
-
-  const handleCollapsedRevealTouchEnd = useCallback(() => {
-    const pan = collapsedRevealPanRef.current;
-    const deltaX = pan.lastX - pan.startX;
-    const deltaY = pan.lastY - pan.startY;
-    if (
-      pan.active &&
-      Math.abs(deltaY) > Math.abs(deltaX) &&
-      deltaY <= -QUICKBAR_COLLAPSE_SWIPE_PX
-    ) {
-      onCollapsedChange?.(false);
-    }
-    collapsedRevealPanRef.current.active = false;
-  }, [onCollapsedChange]);
-
-  const resetCollapsedRevealGesture = useCallback(() => {
-    collapsedRevealPanRef.current.active = false;
-  }, []);
+  });
 
   return (
     <div
@@ -2384,304 +2198,35 @@ function TerminalQuickBarComponent({
           }
         }}
       />
-      {editorOpen && (
-        <div
-          data-quickbar-allow-pointer="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 120,
-            backgroundColor: "var(--zterm-sheet-overlay)",
-            backdropFilter: "blur(10px)",
-            display: "flex",
-            alignItems: "flex-end",
-            paddingBottom: overlayBottomInsetStyle,
-          }}
-        >
-          <div
-            style={{
-              width: "100%",
-              height: overlaySheetHeightStyle,
-              maxHeight: overlaySheetHeightStyle,
-              borderRadius: "26px 26px 0 0",
-              backgroundColor: "var(--amb-panel-bg)",
-              color: "var(--amb-panel-text)",
-              boxShadow: "0 20px 50px var(--amb-panel-shadow)",
-              display: "flex",
-              flexDirection: "column",
-              minHeight: 0,
-              overflow: "hidden",
-            }}
-          >
-            <div
-              style={{
-                padding: "10px 18px 12px",
-                borderBottom: "1px solid var(--zterm-panel-border)",
-                backgroundColor: "var(--zterm-panel-surface)",
-              }}
-            >
-              <div
-                style={{
-                  width: "42px",
-                  height: "5px",
-                  borderRadius: "999px",
-                  backgroundColor: "var(--zterm-panel-border)",
-                  margin: "0 auto 12px",
-                }}
-              />
-              <div
-                style={{ display: "flex", alignItems: "center", gap: "12px" }}
-              >
-                <AmbientButton
-                  onClick={closeEditor}
-                  style={{
-                    width: "34px",
-                    height: "34px",
-                    borderRadius: "999px",
-                    border: "none",
-                    backgroundColor: "var(--zterm-panel-bg)",
-                    color: "var(--zterm-panel-text)",
-                    fontSize: "20px",
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
-                  aria-label="Close shortcut editor"
-                >
-                  ×
-                </AmbientButton>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontSize: "20px", fontWeight: 800 }}>
-                    快捷输入设置
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div
-              data-testid="quick-action-editor-scroll"
-              style={{
-                flex: 1,
-                minHeight: 0,
-                padding: "16px",
-                overflowY: "auto",
-                WebkitOverflowScrolling: "touch",
-                touchAction: "pan-y",
-                overscrollBehaviorY: "contain",
-                display: "flex",
-                flexDirection: "column",
-                gap: "14px",
-                paddingBottom: "calc(20px + env(safe-area-inset-bottom, 0px))",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "12px",
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: "14px", fontWeight: 700 }}>
-                    当前快捷输入
-                  </div>
-                </div>
-                <AmbientButton
-                  onClick={() => openDraftForm()}
-                  style={{
-                    minHeight: "38px",
-                    padding: "0 14px",
-                    borderRadius: "999px",
-                    border: "none",
-                    backgroundColor: "color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)",
-                    color: "var(--zterm-panel-accent)",
-                    fontWeight: 800,
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
-                >
-                  + 添加
-                </AmbientButton>
-              </div>
-
-              <div
-                style={{
-                  borderRadius: "20px",
-                  backgroundColor: "var(--zterm-panel-surface)",
-                  border: "1px solid var(--zterm-panel-border)",
-                  overflow: "hidden",
-                }}
-              >
-                {draftActions.length === 0 ? (
-                  <div style={{ height: "12px" }} />
-                ) : (
-                  draftActions.map((action, index) => (
-                    <div
-                      key={action.id}
-                      style={{
-                        padding: "14px 16px",
-                        display: "flex",
-                        alignItems: "center",
-                        gap: "12px",
-                        borderTop:
-                          index === 0
-                            ? "none"
-                            : "1px solid var(--zterm-panel-border)",
-                      }}
-                    >
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontSize: "17px", fontWeight: 600 }}>
-                          {action.label || "未命名"}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: "12px",
-                            color: "var(--zterm-panel-muted)",
-                            marginTop: "4px",
-                            whiteSpace: "nowrap",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {formatSnippetPreview(action.textInput) || "(空文本)"}
-                        </div>
-                      </div>
-                      <div
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
-                          flexShrink: 0,
-                        }}
-                      >
-                        <AmbientButton
-                          onClick={() =>
-                            persistDraftActions(
-                              moveItem(draftActions, index, index - 1),
-                            )
-                          }
-                          disabled={index === 0}
-                          style={overlayIconButton(index === 0)}
-                          aria-label={`Move ${action.label} up`}
-                        >
-                          ↑
-                        </AmbientButton>
-                        <AmbientButton
-                          onClick={() =>
-                            persistDraftActions(
-                              moveItem(draftActions, index, index + 1),
-                            )
-                          }
-                          disabled={index === draftActions.length - 1}
-                          style={overlayIconButton(
-                            index === draftActions.length - 1,
-                          )}
-                          aria-label={`Move ${action.label} down`}
-                        >
-                          ↓
-                        </AmbientButton>
-                        <AmbientButton
-                          onClick={() => openDraftForm(action)}
-                          style={overlayTextButton(
-                            "var(--zterm-panel-bg)",
-                            "var(--zterm-panel-text)",
-                          )}
-                        >
-                          编辑
-                        </AmbientButton>
-                        <AmbientButton
-                          onClick={() => {
-                            persistDraftActions(
-                              draftActions.filter(
-                                (item) => item.id !== action.id,
-                              ),
-                            );
-                            if (editingId === action.id) {
-                              setEditingId(null);
-                              setDraftLabel("");
-                              setDraftTextInput("");
-                            }
-                          }}
-                          style={overlayTextButton(
-                            "var(--zterm-panel-danger-soft)",
-                            "var(--zterm-panel-danger)",
-                          )}
-                        >
-                          删除
-                        </AmbientButton>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              {(editingId !== null || draftActions.length === 0) && (
-                <div
-                  style={{
-                    borderRadius: "20px",
-                    backgroundColor: "var(--zterm-panel-surface)",
-                    border: "1px solid var(--zterm-panel-border)",
-                    padding: "16px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "12px",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: "16px", fontWeight: 700 }}>
-                      {editingIndex >= 0 ? "编辑快捷输入" : "新增快捷输入"}
-                    </div>
-                  </div>
-
-                  <AmbientInput
-                    value={draftLabel}
-                    onChange={(event) => {
-                      const nextValue = event.target.value;
-                      setDraftLabel(nextValue);
-                      updateEditingAction(nextValue, draftTextInput);
-                    }}
-                    placeholder="显示名称"
-                    style={lightEditorInputStyle()}
-                  />
-                  <AmbientTextarea
-                    value={draftTextInput}
-                    onChange={(event) => {
-                      const nextValue = event.target.value;
-                      setDraftTextInput(nextValue);
-                      updateEditingAction(draftLabel, nextValue);
-                    }}
-                    placeholder="保存好的字符串，例如：git status"
-                    style={{
-                      ...lightEditorInputStyle(),
-                      minHeight: "96px",
-                      resize: "vertical",
-                      whiteSpace: "pre-wrap",
-                    }}
-                  />
-
-                  <div style={{ display: "flex", gap: "10px" }}>
-                    <AmbientButton
-                      onClick={closeEditor}
-                      style={{
-                        width: "100%",
-                        minHeight: "44px",
-                        border: "none",
-                        borderRadius: "14px",
-                        backgroundColor: "var(--zterm-panel-bg)",
-                        color: "var(--zterm-panel-text)",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      完成
-                    </AmbientButton>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <QuickActionEditorOverlay
+        open={editorOpen}
+        overlayBottomInsetStyle={overlayBottomInsetStyle}
+        overlaySheetHeightStyle={overlaySheetHeightStyle}
+        draftActions={draftActions}
+        editingId={editingId}
+        editingIndex={editingIndex}
+        draftLabel={draftLabel}
+        draftTextInput={draftTextInput}
+        onClose={closeEditor}
+        onOpenDraftForm={openDraftForm}
+        onPersistDraftActions={persistDraftActions}
+        onDeleteAction={(actionId) => {
+          persistDraftActions(draftActions.filter((item) => item.id !== actionId));
+          if (editingId === actionId) {
+            setEditingId(null);
+            setDraftLabel("");
+            setDraftTextInput("");
+          }
+        }}
+        onDraftLabelChange={(nextValue) => {
+          setDraftLabel(nextValue);
+          updateEditingAction(nextValue, draftTextInput);
+        }}
+        onDraftTextInputChange={(nextValue) => {
+          setDraftTextInput(nextValue);
+          updateEditingAction(draftLabel, nextValue);
+        }}
+      />
       </>
       )}
 
@@ -2695,1199 +2240,75 @@ function TerminalQuickBarComponent({
         overlaySheetHeightStyle={overlaySheetHeightStyle}
       />
 
-      {!remoteWindowMode && shortcutEditorOpen && (
-        <ViewportOverlayPortal>
-          <div
-            ref={shortcutEditorOverlayRef}
-            data-quickbar-allow-pointer="true"
-            data-testid="shortcut-editor-overlay"
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 240,
-              backgroundColor: "var(--zterm-sheet-overlay)",
-              backdropFilter: "blur(10px)",
-              display: "flex",
-              alignItems: "flex-end",
-              paddingBottom: overlayBottomInsetStyle,
-            }}
-          >
-            <div
-              style={{
-                width: "100%",
-                height: overlaySheetHeightStyle,
-                maxHeight: overlaySheetHeightStyle,
-                borderRadius: "26px 26px 0 0",
-                backgroundColor: "var(--zterm-panel-bg)",
-                color: "var(--zterm-panel-text)",
-                boxShadow: "0 20px 50px var(--zterm-panel-shadow)",
-                display: "flex",
-                flexDirection: "column",
-                minHeight: 0,
-                overflow: "hidden",
-              }}
-            >
-            <div
-              style={{
-                padding: "10px 18px 12px",
-                borderBottom: "1px solid var(--zterm-panel-border)",
-                backgroundColor: "var(--zterm-panel-surface)",
-              }}
-            >
-              <div
-                style={{
-                  width: "42px",
-                  height: "5px",
-                  borderRadius: "999px",
-                  backgroundColor: "var(--zterm-panel-border)",
-                  margin: "0 auto 12px",
-                }}
-              />
-              <div
-                style={{ display: "flex", alignItems: "center", gap: "12px" }}
-              >
-                {shortcutEditorMode === "form" ? (
-                  <AmbientButton
-                    onClick={backToShortcutList}
-                    style={{
-                      width: "34px",
-                      height: "34px",
-                      borderRadius: "999px",
-                      border: "none",
-                      backgroundColor: "var(--zterm-panel-bg)",
-                      color: "var(--zterm-panel-text)",
-                      fontSize: "20px",
-                      cursor: "pointer",
-                      flexShrink: 0,
-                    }}
-                    aria-label="返回快捷键列表"
-                  >
-                    ‹
-                  </AmbientButton>
-                ) : (
-                  <div
-                    style={{ width: "34px", height: "34px", flexShrink: 0 }}
-                  />
-                )}
-                <div style={{ flex: 1 }}>
-                  <div
-                    style={{
-                      fontSize: "20px",
-                      fontWeight: 800,
-                      textAlign: "center",
-                    }}
-                  >
-                    {shortcutEditorMode === "form"
-                      ? editingShortcutIndex >= 0
-                        ? "编辑快捷键"
-                        : "添加快捷键"
-                      : "快捷按键设置"}
-                  </div>
-                </div>
-                <AmbientButton
-                  onClick={closeShortcutEditor}
-                  style={{
-                    width: "34px",
-                    height: "34px",
-                    borderRadius: "999px",
-                    border: "none",
-                    backgroundColor: "var(--zterm-panel-bg)",
-                    color: "var(--zterm-panel-text)",
-                    fontSize: "20px",
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
-                  aria-label="关闭快捷键设置"
-                >
-                  ×
-                </AmbientButton>
-              </div>
-            </div>
-
-            <div
-              ref={shortcutEditorScrollRef}
-              data-testid="shortcut-editor-scroll"
-              style={{
-                flex: 1,
-                minHeight: 0,
-                padding: "16px",
-                overflowY: "auto",
-                overflowX: "hidden",
-                WebkitOverflowScrolling: "touch",
-                touchAction: "pan-y",
-                overscrollBehaviorY: "contain",
-                paddingBottom: "calc(20px + env(safe-area-inset-bottom, 0px))",
-              }}
-            >
-              {shortcutEditorMode === "list" ? (
-                <div
-                  data-testid="shortcut-editor-list"
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "14px",
-                    minHeight: "max-content",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: "14px", fontWeight: 700 }}>
-                      当前滚动快捷键
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "12px",
-                        color: "var(--zterm-panel-muted)",
-                        marginTop: "4px",
-                      }}
-                    >
-                      三行分开管理：第一行工具栏，第二行只放单按键，第三行只放组合键
-                      / 复合动作。
-                    </div>
-                  </div>
-
-                  {SHORTCUT_ROW_ORDER.map((row) => {
-                    const rowMeta = SHORTCUT_ROW_META[row];
-                    const rowActions = draftShortcutActions.filter(
-                      (action) => action.row === row,
-                    );
-                    return (
-                      <div
-                        key={row}
-                        style={{
-                          borderRadius: "20px",
-                          backgroundColor: "var(--zterm-panel-surface)",
-                          border: "1px solid var(--zterm-panel-border)",
-                          overflow: "hidden",
-                        }}
-                      >
-                        <div
-                          style={{
-                            padding: "16px",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: "12px",
-                            backgroundColor: "var(--zterm-panel-surface)",
-                          }}
-                        >
-                          <div>
-                            <div style={{ fontSize: "16px", fontWeight: 800 }}>
-                              {rowMeta.title}
-                            </div>
-                            <div
-                              style={{
-                                fontSize: "12px",
-                                color: "var(--zterm-panel-muted)",
-                                marginTop: "4px",
-                              }}
-                            >
-                              {rowMeta.summary}
-                            </div>
-                          </div>
-                          <AmbientButton
-                            onClick={() => openShortcutForm(row)}
-                            style={{
-                              minHeight: "38px",
-                              padding: "0 14px",
-                              borderRadius: "999px",
-                              border: "none",
-                              backgroundColor: "color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)",
-                              color: "var(--zterm-panel-accent)",
-                              fontWeight: 800,
-                              cursor: "pointer",
-                              flexShrink: 0,
-                            }}
-                          >
-                            {rowMeta.addLabel}
-                          </AmbientButton>
-                        </div>
-
-                        {rowActions.length === 0 ? (
-                          <div
-                            style={{
-                              padding: "0 16px 18px",
-                              fontSize: "13px",
-                              color: "var(--zterm-panel-muted)",
-                            }}
-                          >
-                            当前还没有内容，点右侧按钮进入详情页添加。
-                          </div>
-                        ) : (
-                          rowActions.map((action, index) => {
-                            const displayMeta = resolveShortcutDisplayMeta(
-                              action.label,
-                              action.sequence,
-                            );
-                            return (
-                              <div
-                                key={action.id}
-                                style={{
-                                  padding: "12px 14px",
-                                  display: "flex",
-                                  alignItems: "center",
-                                  gap: "10px",
-                                  borderTop: "1px solid var(--zterm-panel-border)",
-                                }}
-                              >
-                                <AmbientButton
-                                  onClick={
-                                    isBuiltInShortcutAction(action.id)
-                                      ? undefined
-                                      : () => openShortcutForm(row, action)
-                                  }
-                                  aria-label={
-                                    isBuiltInShortcutAction(action.id)
-                                      ? action.label
-                                      : `查看 ${action.label || "未命名快捷键"} 详情`
-                                  }
-                                  style={{
-                                    flex: 1,
-                                    minWidth: 0,
-                                    border: "none",
-                                    background: "transparent",
-                                    padding: 0,
-                                    textAlign: "left",
-                                    cursor: isBuiltInShortcutAction(action.id)
-                                      ? "default"
-                                      : "pointer",
-                                  }}
-                                >
-                                  <div
-                                    style={{
-                                      fontSize: displayMeta.titleUsesKeycap
-                                        ? "28px"
-                                        : "16px",
-                                      lineHeight: displayMeta.titleUsesKeycap
-                                        ? 1
-                                        : 1.2,
-                                      fontWeight: displayMeta.titleUsesKeycap
-                                        ? 700
-                                        : 600,
-                                      color: "var(--zterm-panel-text)",
-                                    }}
-                                  >
-                                    {displayMeta.titleUsesKeycap
-                                      ? renderShortcutVisualNode(
-                                          displayMeta.titleSourceLabel,
-                                          "list",
-                                        )
-                                      : displayMeta.title}
-                                  </div>
-                                  {displayMeta.subtitle ? (
-                                    <div
-                                      style={{
-                                        fontSize: "12px",
-                                        color: "var(--zterm-panel-muted)",
-                                        marginTop: displayMeta.titleUsesKeycap
-                                          ? "4px"
-                                          : "3px",
-                                        lineHeight: 1.2,
-                                      }}
-                                    >
-                                      {displayMeta.subtitle}
-                                    </div>
-                                  ) : null}
-                                </AmbientButton>
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    justifyContent: "flex-end",
-                                    gap: "6px",
-                                    flexWrap: "wrap",
-                                    flexShrink: 0,
-                                  }}
-                                >
-                                  {!isBuiltInShortcutAction(action.id) ? (
-                                    <AmbientButton
-                                      onClick={() =>
-                                        openShortcutForm(row, action)
-                                      }
-                                      style={compactOverlayTextButton(
-                                        "color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)",
-                                        "var(--zterm-panel-accent)",
-                                      )}
-                                      aria-label={`编辑 ${action.label || "未命名快捷键"}`}
-                                    >
-                                      编辑
-                                    </AmbientButton>
-                                  ) : null}
-                                  <AmbientButton
-                                    onClick={() =>
-                                      persistShortcutActions(
-                                        moveShortcutActionWithinRow(
-                                          draftShortcutActions,
-                                          row,
-                                          index,
-                                          index - 1,
-                                        ),
-                                      )
-                                    }
-                                    disabled={index === 0}
-                                    style={compactOverlayIconButton(
-                                      index === 0,
-                                    )}
-                                    aria-label={`上移 ${action.label}`}
-                                  >
-                                    ↑
-                                  </AmbientButton>
-                                  <AmbientButton
-                                    onClick={() =>
-                                      persistShortcutActions(
-                                        moveShortcutActionWithinRow(
-                                          draftShortcutActions,
-                                          row,
-                                          index,
-                                          index + 1,
-                                        ),
-                                      )
-                                    }
-                                    disabled={index === rowActions.length - 1}
-                                    style={compactOverlayIconButton(
-                                      index === rowActions.length - 1,
-                                    )}
-                                    aria-label={`下移 ${action.label}`}
-                                  >
-                                    ↓
-                                  </AmbientButton>
-                                  {!isBuiltInShortcutAction(action.id) ? (
-                                    <AmbientButton
-                                      onClick={() =>
-                                        persistShortcutActions(
-                                          draftShortcutActions.filter(
-                                            (item) => item.id !== action.id,
-                                          ),
-                                        )
-                                      }
-                                      style={compactOverlayTextButton(
-                                        "var(--zterm-panel-danger-soft)",
-                                        "var(--zterm-panel-danger)",
-                                      )}
-                                      aria-label={`删除 ${action.label}`}
-                                    >
-                                      删除
-                                    </AmbientButton>
-                                  ) : null}
-                                </div>
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div
-                  style={{
-                    borderRadius: "24px",
-                    backgroundColor: "var(--zterm-panel-surface)",
-                    border: "1px solid var(--zterm-panel-border)",
-                    padding: "18px",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "14px",
-                  }}
-                >
-                  <AmbientInput
-                    value={draftShortcutLabel}
-                    onChange={(event) =>
-                      setDraftShortcutLabel(event.target.value)
-                    }
-                    placeholder="快捷键名称 / 显示名称"
-                    style={lightEditorInputStyle()}
-                  />
-                  <div
-                    style={{
-                      borderRadius: "16px",
-                      backgroundColor: "var(--zterm-panel-bg)",
-                      padding: "12px 14px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "6px",
-                    }}
-                  >
-                    <div
-                      style={{
-                        fontSize: "13px",
-                        fontWeight: 800,
-                        color: "var(--amb-panel-accent)",
-                      }}
-                    >
-                      {draftShortcutRowMeta.formTag}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: "12px",
-                        color: "var(--zterm-panel-muted)",
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      {draftShortcutRowMeta.formHint}
-                    </div>
-                  </div>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "8px",
-                      borderRadius: "18px",
-                      backgroundColor: "var(--zterm-panel-bg)",
-                      padding: "6px",
-                    }}
-                  >
-                    <AmbientButton
-                      onClick={() => setShortcutEditorTab("keyboard")}
-                      style={{
-                        minHeight: "44px",
-                        borderRadius: "14px",
-                        border: "none",
-                        backgroundColor:
-                          shortcutEditorTab === "keyboard"
-                            ? "var(--zterm-panel-surface)"
-                            : "transparent",
-                        color:
-                          shortcutEditorTab === "keyboard"
-                            ? "var(--zterm-panel-accent)"
-                            : "var(--zterm-panel-text)",
-                        fontWeight: 800,
-                        cursor: "pointer",
-                        boxShadow:
-                          shortcutEditorTab === "keyboard"
-                            ? "0 1px 2px color-mix(in srgb, var(--zterm-panel-text) 10%, transparent)"
-                            : "none",
-                      }}
-                    >
-                      键盘按键
-                    </AmbientButton>
-                    <AmbientButton
-                      onClick={() => setShortcutEditorTab("common")}
-                      style={{
-                        minHeight: "44px",
-                        borderRadius: "14px",
-                        border: "none",
-                        backgroundColor:
-                          shortcutEditorTab === "common"
-                            ? "var(--zterm-panel-surface)"
-                            : "transparent",
-                        color:
-                          shortcutEditorTab === "common"
-                            ? "var(--zterm-panel-accent)"
-                            : "var(--zterm-panel-text)",
-                        fontWeight: 800,
-                        cursor: "pointer",
-                        boxShadow:
-                          shortcutEditorTab === "common"
-                            ? "0 1px 2px color-mix(in srgb, var(--zterm-panel-text) 10%, transparent)"
-                            : "none",
-                      }}
-                    >
-                      系统操作
-                    </AmbientButton>
-                  </div>
-                  <AmbientTextarea
-                    value={draftShortcutBuild.preview || draftShortcutSequence}
-                    readOnly
-                    placeholder={
-                      draftShortcutRow === "top-scroll"
-                        ? "点击下方按钮选择单个按键"
-                        : "点击下方按钮组合快捷键"
-                    }
-                    style={{
-                      ...lightEditorInputStyle(),
-                      minHeight: "74px",
-                      whiteSpace: "pre-wrap",
-                    }}
-                  />
-
-                  <div
-                    style={{
-                      display: "flex",
-                      flexWrap: "wrap",
-                      gap: "8px",
-                      alignItems: "center",
-                    }}
-                  >
-                    {draftShortcutTokens.length === 0 ? (
-                      <div
-                        style={{
-                          fontSize: "12px",
-                          color: "var(--zterm-panel-muted)",
-                        }}
-                      >
-                        当前还没有加入特殊键
-                      </div>
-                    ) : (
-                      draftShortcutTokens.map((token, index) => (
-                        <AmbientButton
-                          key={`${token.label}-${index}`}
-                          onClick={() => removeShortcutToken(index)}
-                          style={floatingPillButton(
-                            "color-mix(in srgb, var(--zterm-panel-accent) 10%, transparent)",
-                            "var(--zterm-panel-accent)",
-                          )}
-                        >
-                          {token.label} ×
-                        </AmbientButton>
-                      ))
-                    )}
-                    <AmbientButton
-                      onClick={clearShortcutTokens}
-                      disabled={draftShortcutTokens.length === 0}
-                      style={floatingPillButton(
-                        "var(--zterm-panel-bg)",
-                        draftShortcutTokens.length === 0
-                          ? "var(--zterm-panel-muted)"
-                          : "var(--zterm-panel-text)",
-                      )}
-                    >
-                      清空
-                    </AmbientButton>
-                  </div>
-
-                  {draftShortcutEffectiveError ? (
-                    <div
-                      style={{
-                        fontSize: "12px",
-                        color: "var(--zterm-panel-danger)",
-                        lineHeight: 1.5,
-                      }}
-                    >
-                      {draftShortcutEffectiveError}
-                    </div>
-                  ) : null}
-
-                  {shortcutEditorTab === "keyboard" ? (
-                    <>
-                      <div style={{ display: "flex", gap: "8px" }}>
-                        <AmbientInput
-                          value={draftShortcutTextInput}
-                          onChange={(event) =>
-                            setDraftShortcutTextInput(event.target.value)
-                          }
-                          placeholder={draftShortcutRowMeta.inputPlaceholder}
-                          style={{
-                            ...lightEditorInputStyle(),
-                            minHeight: "40px",
-                            flex: 1,
-                          }}
-                        />
-                        <AmbientButton
-                          onClick={appendShortcutTextInput}
-                          style={{
-                            minWidth: "84px",
-                            minHeight: "40px",
-                            border: "none",
-                            borderRadius: "14px",
-                            backgroundColor: "color-mix(in srgb, var(--zterm-panel-accent) 14%, transparent)",
-                            color: "var(--zterm-panel-accent)",
-                            fontWeight: 800,
-                            cursor: "pointer",
-                          }}
-                        >
-                          加入
-                        </AmbientButton>
-                      </div>
-
-                      <div
-                        style={{
-                          display: "grid",
-                          gridTemplateColumns: "repeat(5, minmax(0, 1fr))",
-                          gap: "6px",
-                        }}
-                      >
-                        {availableKeyboardShortcutTokens.map((token) => (
-                          <AmbientButton
-                            key={`${token.label}-${token.sequence}`}
-                            onClick={() => appendShortcutToken(token)}
-                            aria-label={token.label}
-                            style={shortcutTokenGridButton(
-                              token.kind === "modifier",
-                              draftShortcutTokens.some(
-                                (current) =>
-                                  current.label === token.label &&
-                                  current.sequence === token.sequence,
-                              ),
-                            )}
-                          >
-                            <span
-                              style={{
-                                display: "block",
-                                width: "100%",
-                                lineHeight: 1.1,
-                                textAlign: "center",
-                              }}
-                            >
-                              {renderShortcutVisualNode(token.label, "token")}
-                            </span>
-                          </AmbientButton>
-                        ))}
-                      </div>
-                    </>
-                  ) : (
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "repeat(4, minmax(0, 1fr))",
-                        gap: "6px",
-                      }}
-                    >
-                      {availableCommonShortcutTokens.map((token) => (
-                        <AmbientButton
-                          key={`${token.label}-${token.sequence}`}
-                          onClick={() => appendShortcutToken(token)}
-                          style={shortcutTokenGridButton(
-                            false,
-                            draftShortcutTokens.some(
-                              (current) =>
-                                current.label === token.label &&
-                                current.sequence === token.sequence,
-                            ),
-                          )}
-                        >
-                          {token.label}
-                        </AmbientButton>
-                      ))}
-                    </div>
-                  )}
-
-                  <AmbientButton
-                    onClick={saveShortcutForm}
-                    disabled={
-                      !draftShortcutBuild.sequence ||
-                      Boolean(draftShortcutEffectiveError)
-                    }
-                    style={{
-                      width: "100%",
-                      minHeight: "52px",
-                      border: "1px solid var(--zterm-panel-accent-border)",
-                      borderRadius: "16px",
-                      backgroundColor: "var(--zterm-panel-active)",
-                      color: "var(--zterm-panel-accent)",
-                      fontWeight: 800,
-                      fontSize: "18px",
-                      cursor:
-                        !draftShortcutBuild.sequence ||
-                        draftShortcutEffectiveError
-                          ? "not-allowed"
-                          : "pointer",
-                      opacity:
-                        !draftShortcutBuild.sequence ||
-                        draftShortcutEffectiveError
-                          ? 0.55
-                          : 1,
-                      marginTop: "6px",
-                    }}
-                  >
-                    {editingShortcutIndex >= 0 ? "保存快捷键" : "添加快捷键"}
-                  </AmbientButton>
-                </div>
-              )}
-            </div>
-            </div>
-          </div>
-        </ViewportOverlayPortal>
-      )}
+      <TerminalShortcutEditorOverlay
+        open={!remoteWindowMode && shortcutEditorOpen}
+        overlayBottomInsetStyle={overlayBottomInsetStyle}
+        overlaySheetHeightStyle={overlaySheetHeightStyle}
+        shortcutEditorOverlayRef={shortcutEditorOverlayRef}
+        shortcutEditorScrollRef={shortcutEditorScrollRef}
+        shortcutEditorMode={shortcutEditorMode}
+        shortcutEditorTab={shortcutEditorTab}
+        setShortcutEditorTab={setShortcutEditorTab}
+        draftShortcutActions={draftShortcutActions}
+        draftShortcutRow={draftShortcutRow}
+        draftShortcutRowMeta={draftShortcutRowMeta}
+        editingShortcutIndex={editingShortcutIndex}
+        draftShortcutLabel={draftShortcutLabel}
+        setDraftShortcutLabel={setDraftShortcutLabel}
+        draftShortcutTextInput={draftShortcutTextInput}
+        setDraftShortcutTextInput={setDraftShortcutTextInput}
+        draftShortcutTokens={draftShortcutTokens}
+        draftShortcutSequence={draftShortcutSequence}
+        draftShortcutBuild={draftShortcutBuild}
+        draftShortcutEffectiveError={draftShortcutEffectiveError}
+        availableCommonShortcutTokens={availableCommonShortcutTokens}
+        availableKeyboardShortcutTokens={availableKeyboardShortcutTokens}
+        closeShortcutEditor={closeShortcutEditor}
+        openShortcutForm={openShortcutForm}
+        backToShortcutList={backToShortcutList}
+        persistShortcutActions={persistShortcutActions}
+        appendShortcutToken={appendShortcutToken}
+        appendShortcutTextInput={appendShortcutTextInput}
+        removeShortcutToken={removeShortcutToken}
+        clearShortcutTokens={clearShortcutTokens}
+        saveShortcutForm={saveShortcutForm}
+      />
 
       {!remoteWindowMode && (
       <>
-      {floatingMenuOpen && !editorOpen && (
-        <>
-          <div
-            data-quickbar-allow-pointer="true"
-            onClick={() => setFloatingMenuOpen(false)}
-            style={{
-              position: "fixed",
-              inset: 0,
-              zIndex: 129,
-              backgroundColor: "color-mix(in srgb, var(--zterm-shell-bg) 18%, transparent)",
-            }}
-          />
-          <div
-            ref={floatingPanelRef}
-            className="ambient ambient-control amb-surface zterm-quick-input-panel"
-            data-quickbar-allow-pointer="true"
-            style={{
-              position: "fixed",
-              right: "12px",
-              bottom: `calc(${floatingPanelBottomPx + Math.max(0, keyboardInsetPx)}px + env(safe-area-inset-bottom, 0px))`,
-              zIndex: 130,
-              width: "min(320px, calc(100vw - 24px))",
-              maxHeight: `min(500px, calc(100dvh - ${Math.max(156, keyboardInsetPx + 64)}px))`,
-              borderRadius: "18px",
-              backgroundColor: "var(--amb-panel-bg)",
-              color: "var(--amb-panel-text)",
-              boxShadow: "0 20px 50px var(--amb-panel-shadow)",
-              display: "flex",
-              flexDirection: "column",
-              minHeight: 0,
-              overflow: "hidden",
-              border: "1px solid var(--amb-panel-border)",
-            }}
-          >
-            <div
-              style={{
-                padding: "10px 10px 8px",
-                borderBottom: "1px solid var(--amb-panel-border)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: "10px",
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: "15px", fontWeight: 800 }}>
-                    快捷输入
-                  </div>
-                  {copyDebugLabel ? (
-                    <div
-                      style={{
-                        marginTop: "4px",
-                        fontSize: "11px",
-                        color: "var(--amb-panel-accent)",
-                      }}
-                    >
-                      {copyDebugLabel}
-                    </div>
-                  ) : null}
-                </div>
-                <AmbientButton
-                  type="button"
-                  onClick={() => setFloatingMenuOpen(false)}
-                  style={{
-                    width: "34px",
-                    height: "34px",
-                    borderRadius: "999px",
-                    border: "1px solid var(--amb-panel-border)",
-                    backgroundColor: "var(--amb-panel-bg)",
-                    color: "var(--amb-panel-text)",
-                    fontSize: "18px",
-                    fontWeight: 800,
-                    cursor: "pointer",
-                    flexShrink: 0,
-                  }}
-                  aria-label="关闭快捷输入"
-                >
-                  ×
-                </AmbientButton>
-              </div>
-
-              <div
-                className="zterm-quick-input-editor-shell"
-                style={{
-                  borderRadius: "18px",
-                  border: "1px solid var(--amb-panel-border)",
-                  backgroundColor: "var(--amb-panel-bg)",
-                  boxShadow: "none",
-                  padding: "6px",
-                }}
-              >
-                <AmbientTextarea
-                  ref={quickInputTextareaRef}
-                  value={quickInputValue}
-                  onChange={(event) =>
-                    persistQuickInputValue(event.target.value)
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.shiftKey) {
-                      event.preventDefault();
-                      sendSessionDraft();
-                    }
-                  }}
-                  placeholder="预输入内容，按 session 持久化"
-                  style={{
-                    width: "100%",
-                    minHeight: "86px",
-                    maxHeight: "160px",
-                    resize: "vertical",
-                    padding: "9px 10px",
-                    borderRadius: "12px",
-                    border: "1px solid var(--amb-panel-border)",
-                    backgroundColor: "var(--amb-panel-surface)",
-                    color: "var(--amb-panel-text)",
-                    fontSize: "14px",
-                    whiteSpace: "pre-wrap",
-                    lineHeight: 1.35,
-                  }}
-                />
-              </div>
-
-              <div style={{ display: "flex", gap: "8px" }}>
-                <AmbientButton
-                  onClick={() => {
-                    setFloatingMenuOpen(false);
-                    onOpenScheduleComposer?.(quickInputValueRef.current);
-                  }}
-                  disabled={!activeSessionId}
-                  style={{
-                    flex: 1,
-                    minHeight: "36px",
-                    border: "1px solid var(--amb-panel-accent-border)",
-                    borderRadius: "12px",
-                    backgroundColor: "var(--amb-panel-active)",
-                    color: "var(--amb-panel-accent)",
-                    fontWeight: 800,
-                    opacity: !activeSessionId ? 0.45 : 1,
-                    cursor: !activeSessionId ? "not-allowed" : "pointer",
-                  }}
-                >
-                  定时
-                </AmbientButton>
-                <AmbientButton
-                  onClick={() => {
-                    sendSessionDraft();
-                  }}
-                  style={{
-                    flex: 1,
-                    minHeight: "36px",
-                    border: "1px solid var(--amb-panel-accent-border)",
-                    borderRadius: "12px",
-                    backgroundColor: "var(--amb-panel-active)",
-                    color: "var(--amb-panel-accent)",
-                    fontWeight: 800,
-                  }}
-                >
-                  发送
-                </AmbientButton>
-              </div>
-            </div>
-
-            {splitAvailable && (
-              <div
-                style={{
-                  padding: "8px 10px 0",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "6px",
-                  alignItems: "stretch",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "8px",
-                    alignItems: "center",
-                  }}
-                >
-                  {normalizedSplitCountOptions.map((count) => {
-                    const active = count === currentSplitCount;
-                    const disabled = isRemoteWindowTerminalOnlyAction(`split-count-${count}`);
-                    return (
-                      <AmbientButton
-                        key={`split-count-${count}`}
-                        type="button"
-                        onClick={() => {
-                          if (disabled) {
-                            return;
-                          }
-                          onSetSplitCount?.(count);
-                          setFloatingMenuOpen(false);
-                        }}
-                        disabled={disabled}
-                        aria-label={`${count} 分屏`}
-                        aria-disabled={disabled}
-                        style={{
-                          minWidth: "72px",
-                          minHeight: "34px",
-                          padding: "0 10px",
-                          border: `1px solid ${active ? "var(--amb-panel-accent-border)" : "var(--amb-panel-border)"}`,
-                          borderRadius: "14px",
-                          backgroundColor: active
-                            ? "var(--amb-panel-active)"
-                            : disabled
-                              ? "var(--amb-panel-bg)"
-                            : "var(--amb-panel-bg)",
-                          color: disabled ? "var(--amb-panel-muted)" : active ? "var(--amb-panel-accent)" : "var(--amb-panel-text)",
-                          fontWeight: 800,
-                          opacity: disabled ? 0.58 : 1,
-                          cursor: disabled ? "not-allowed" : "pointer",
-                        }}
-                      >
-                        {count} 分屏
-                      </AmbientButton>
-                    );
-                  })}
-                  {normalizedSplitCountOptions.length === 0 ? (
-                    <AmbientButton
-                      type="button"
-                      onClick={() => {
-                        if (isRemoteWindowTerminalOnlyAction("split-toggle")) {
-                          return;
-                        }
-                        onToggleSplitLayout?.();
-                        setFloatingMenuOpen(false);
-                      }}
-                      disabled={isRemoteWindowTerminalOnlyAction("split-toggle")}
-                      aria-disabled={isRemoteWindowTerminalOnlyAction("split-toggle")}
-                      style={{
-                        flex: 1,
-                        minHeight: "40px",
-                        border: "1px solid var(--amb-panel-accent-border)",
-                        borderRadius: "14px",
-                        backgroundColor: isRemoteWindowTerminalOnlyAction("split-toggle")
-                          ? "var(--amb-panel-bg)"
-                          : splitVisible
-                          ? "var(--amb-panel-active)"
-                          : "var(--amb-panel-bg)",
-                        color: isRemoteWindowTerminalOnlyAction("split-toggle")
-                          ? "var(--amb-panel-muted)"
-                          : splitVisible ? "var(--amb-panel-accent)" : "var(--amb-panel-text)",
-                        fontWeight: 800,
-                        opacity: isRemoteWindowTerminalOnlyAction("split-toggle") ? 0.58 : 1,
-                        cursor: isRemoteWindowTerminalOnlyAction("split-toggle") ? "not-allowed" : "pointer",
-                      }}
-                    >
-                      {splitVisible ? "关闭分屏" : "开启分屏"}
-                    </AmbientButton>
-                  ) : null}
-                </div>
-                {splitVisible && onCycleSplitPane ? (
-                  <AmbientButton
-                    type="button"
-                    onClick={() => {
-                      onCycleSplitPane();
-                      setFloatingMenuOpen(false);
-                    }}
-                    style={{
-                      width: "110px",
-                      minHeight: "34px",
-                      border: "1px solid var(--amb-panel-border)",
-                      borderRadius: "14px",
-                      backgroundColor: "var(--amb-panel-bg)",
-                      color: "var(--amb-panel-text)",
-                      fontWeight: 700,
-                    }}
-                  >
-                    切换副屏
-                  </AmbientButton>
-                ) : null}
-              </div>
-            )}
-
-            <div style={{ padding: "8px 10px 0", display: "flex", gap: "8px", alignItems: "center" }}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 1fr",
-                  gap: "6px",
-                  flex: 1,
-                  minWidth: 0,
-                  padding: "3px",
-                  borderRadius: "13px",
-                  backgroundColor: "var(--amb-panel-bg)",
-                  border: "1px solid var(--amb-panel-border)",
-                }}
-              >
-                <AmbientButton
-                  onClick={() => setFloatingPanelTab("quick-actions")}
-                  style={floatingPillButton(
-                    floatingPanelTab === "quick-actions"
-                      ? "var(--amb-panel-active)"
-                      : "var(--amb-panel-bg)",
-                    floatingPanelTab === "quick-actions"
-                      ? "var(--amb-panel-accent)"
-                      : "var(--amb-panel-text)",
-                  )}
-                >
-                  快捷
-                </AmbientButton>
-                <AmbientButton
-                  onClick={() => setFloatingPanelTab("clipboard")}
-                  style={floatingPillButton(
-                    floatingPanelTab === "clipboard"
-                      ? "var(--amb-panel-active)"
-                      : "transparent",
-                    floatingPanelTab === "clipboard"
-                      ? "var(--amb-panel-accent)"
-                      : "var(--amb-panel-text)",
-                  )}
-                >
-                  剪贴板
-                </AmbientButton>
-              </div>
-            </div>
-
-            <div
-              data-testid="floating-quick-menu-scroll"
-              style={{
-                flex: 1,
-                minHeight: 0,
-                padding: "8px 10px 10px",
-                overflowY: "auto",
-                WebkitOverflowScrolling: "touch",
-                touchAction: "pan-y",
-                maxHeight: `${10 * 50}px`,
-                display: "flex",
-                flexDirection: "column",
-                gap: "6px",
-              }}
-            >
-              {floatingPanelTab === "quick-actions" ? (
-                sortedQuickActions.length === 0 ? (
-                  <div style={{ height: "8px" }} />
-                ) : (
-                  sortedQuickActions.map((action) => {
-                    const draftAction = {
-                      ...action,
-                      textInput: action.sequence,
-                    };
-                    return (
-                      <div
-                        key={action.id}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
-                        }}
-                      >
-                        <AmbientButton
-                          onClick={() => {
-                            handleQuickActionDoubleTap(
-                              action.id,
-                              action.sequence,
-                            );
-                          }}
-                          style={{
-                            flex: 1,
-                            minWidth: 0,
-                            minHeight: "36px",
-                            border: "none",
-                            borderRadius: "14px",
-                            backgroundColor: "var(--amb-panel-bg)",
-                            color: "var(--amb-panel-text)",
-                            padding: "0 10px",
-                            textAlign: "left",
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: "8px",
-                            fontWeight: 700,
-                            cursor: "pointer",
-                          }}
-                        >
-                          <span
-                            style={{
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {action.label || "未命名"}
-                          </span>
-                          <span
-                            style={{
-                              fontSize: "11px",
-                              color: "var(--amb-panel-muted)",
-                              flexShrink: 0,
-                            }}
-                          >
-                            {formatSnippetPreview(action.sequence) || "(空)"}
-                          </span>
-                        </AmbientButton>
-                        <AmbientButton
-                          onClick={() => openEditor("edit", draftAction)}
-                          style={{
-                            width: "36px",
-                            height: "36px",
-                            borderRadius: "12px",
-                            border: "none",
-                            backgroundColor: "var(--amb-panel-bg)",
-                            color: "var(--amb-panel-text)",
-                            fontSize: "16px",
-                            cursor: "pointer",
-                            flexShrink: 0,
-                          }}
-                          aria-label={`Edit ${action.label || "quick action"}`}
-                        >
-                          ✎
-                        </AmbientButton>
-                      </div>
-                    );
-                  })
-                )
-              ) : (
-                <>
-                  <AmbientButton
-                    onClick={() => {
-                      void captureSystemClipboard();
-                    }}
-                    style={{
-                      minHeight: "40px",
-                      border: "none",
-                      borderRadius: "14px",
-                      backgroundColor: "var(--amb-panel-bg)",
-                      color: "var(--amb-panel-text)",
-                      fontWeight: 800,
-                    }}
-                  >
-                    {clipboardBusy ? "读取中…" : "读取系统剪贴板"}
-                  </AmbientButton>
-                  {clipboardError && (
-                    <div
-                      style={{
-                        fontSize: "12px",
-                        color: "var(--zterm-dialog-warning)",
-                        lineHeight: 1.4,
-                      }}
-                    >
-                      {clipboardError}
-                    </div>
-                  )}
-                  {clipboardHistory.length === 0 ? (
-                    <div style={{ height: "8px" }} />
-                  ) : (
-                    clipboardHistory.map((entry, index) => (
-                      <AmbientButton
-                        key={`${index}-${entry.slice(0, 12)}`}
-                        onClick={() => handleClipboardDoubleTap(entry, index)}
-                        style={{
-                          width: "100%",
-                          minHeight: "46px",
-                          border: "none",
-                          borderRadius: "14px",
-                          backgroundColor: "var(--amb-panel-bg)",
-                          color: "var(--amb-panel-text)",
-                          padding: "10px 14px",
-                          textAlign: "left",
-                          fontWeight: 600,
-                          lineHeight: 1.35,
-                        }}
-                      >
-                        <div
-                          style={{
-                            fontSize: "11px",
-                            color: "var(--amb-panel-muted)",
-                            marginBottom: "4px",
-                          }}
-                        >
-                          Clipboard #{index + 1}
-                        </div>
-                        <div
-                          style={{
-                            whiteSpace: "pre-wrap",
-                            wordBreak: "break-word",
-                          }}
-                        >
-                          {entry}
-                        </div>
-                      </AmbientButton>
-                    ))
-                  )}
-                </>
-              )}
-            </div>
-          </div>
-        </>
-      )}
-
+      <FloatingQuickMenuOverlay
+        open={floatingMenuOpen && !editorOpen}
+        activeSessionId={activeSessionId}
+        keyboardInsetPx={keyboardInsetPx}
+        floatingPanelRef={floatingPanelRef}
+        floatingPanelBottomPx={floatingPanelBottomPx}
+        floatingPanelTab={floatingPanelTab}
+        setFloatingPanelTab={setFloatingPanelTab}
+        setFloatingMenuOpen={setFloatingMenuOpen}
+        quickInputTextareaRef={quickInputTextareaRef}
+        quickInputValueRef={quickInputValueRef}
+        quickInputValue={quickInputValue}
+        persistQuickInputValue={persistQuickInputValue}
+        sendSessionDraft={sendSessionDraft}
+        openEditor={openEditor}
+        sortedQuickActions={sortedQuickActions}
+        handleQuickActionDoubleTap={handleQuickActionDoubleTap}
+        isRemoteWindowTerminalOnlyAction={isRemoteWindowTerminalOnlyAction}
+        captureSystemClipboard={captureSystemClipboard}
+        clipboardBusy={clipboardBusy}
+        clipboardError={clipboardError}
+        clipboardHistory={clipboardHistory}
+        handleClipboardDoubleTap={handleClipboardDoubleTap}
+        copyDebugLabel={copyDebugLabel}
+        splitAvailable={splitAvailable}
+        splitVisible={splitVisible}
+        currentSplitCount={currentSplitCount}
+        normalizedSplitCountOptions={normalizedSplitCountOptions}
+        onSetSplitCount={onSetSplitCount}
+        onToggleSplitLayout={onToggleSplitLayout}
+        onCycleSplitPane={onCycleSplitPane}
+        onOpenScheduleComposer={onOpenScheduleComposer}
+      />
       {!editorOpen && !shortcutEditorOpen && (
         <>
         <AmbientButton
@@ -4443,190 +2864,20 @@ function TerminalQuickBarComponent({
           </div>
         </>
       ) : null}
-      {clipboardSheetOpen ? (
-        <div
-          data-testid="terminal-quickbar-clipboard-sheet"
-          data-quickbar-allow-pointer="true"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 190,
-            background: "color-mix(in srgb, var(--amb-panel-shadow) 65%, transparent)",
-            display: "grid",
-            placeItems: "center",
-            padding: "16px",
-          }}
-          onClick={() => setClipboardSheetOpen(false)}
-        >
-          <div
-            style={{
-              width: "min(92vw, 360px)",
-              borderRadius: "16px",
-              border: "1px solid var(--amb-panel-border)",
-              background: "var(--amb-panel-surface)",
-              color: "var(--amb-panel-text)",
-              padding: "14px",
-              display: "flex",
-              flexDirection: "column",
-              gap: "10px",
-              boxShadow: "0 16px 36px var(--amb-panel-shadow)",
-            }}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "15px", fontWeight: 700 }}>
-              <span>发送到对端剪贴板</span>
-              <AmbientButton
-                type="button"
-                onClick={() => setClipboardSheetOpen(false)}
-                style={{ border: 0, background: "transparent", color: "var(--amb-panel-muted)", fontSize: "14px", cursor: "pointer" }}
-              >
-                关闭
-              </AmbientButton>
-            </div>
-            <AmbientTextarea
-              aria-label="对端剪贴板文字"
-              value={clipboardDraftText}
-              onChange={(event) => setClipboardDraftText(event.target.value)}
-              placeholder="输入要写入对端剪贴板的文字..."
-              rows={4}
-              style={{
-                width: "100%",
-                boxSizing: "border-box",
-                borderRadius: "10px",
-                border: "1px solid var(--amb-panel-border)",
-                background: "var(--amb-panel-surface)",
-                color: "var(--amb-panel-text)",
-                padding: "10px",
-                fontSize: "14px",
-                resize: "vertical",
-              }}
-            />
-            <div style={{ display: "flex", gap: "8px" }}>
-              <AmbientButton
-                type="button"
-                disabled={clipboardSending}
-                onClick={() => void handleSendClipboardText()}
-                style={{
-                  flex: 1,
-                  minHeight: "38px",
-                  borderRadius: "10px",
-                  border: "1px solid var(--amb-panel-accent-border)",
-                  background: "var(--amb-panel-active)",
-                  color: "var(--amb-panel-accent)",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                {clipboardSending ? "写入中..." : "写入文字"}
-              </AmbientButton>
-              <AmbientButton
-                type="button"
-                disabled={clipboardSending}
-                onClick={() => {
-                  setClipboardSheetOpen(false);
-                  startImagePicker(true);
-                }}
-                style={{
-                  flex: 1,
-                  minHeight: "38px",
-                  borderRadius: "10px",
-                  border: "1px solid var(--amb-panel-border)",
-                  background: "var(--amb-panel-surface)",
-                  color: "var(--amb-panel-text)",
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-              >
-                选择图片写入
-              </AmbientButton>
-            </div>
-          </div>
-        </div>
-      ) : null}
-      {toastMessage && (
-        <div
-          style={{
-            position: "fixed",
-            top: "40%",
-            left: "50%",
-            transform: "translate(-50%, -50%)",
-            zIndex: 200,
-            backgroundColor: "var(--amb-panel-surface)",
-            color: "var(--amb-panel-text)",
-            border: "1px solid var(--amb-panel-border)",
-            padding: "12px 24px",
-            borderRadius: "16px",
-            fontSize: "15px",
-            fontWeight: 700,
-            pointerEvents: "none",
-            boxShadow: "0 12px 30px var(--amb-panel-shadow)",
-          }}
-        >
-          {toastMessage}
-        </div>
-      )}
-      {imageUploadBatch ? (
-        <div
-          data-testid="terminal-quickbar-image-upload-progress"
-          style={{
-            position: "fixed",
-            left: "50%",
-            bottom: `calc(${FLOATING_BUBBLE_MARGIN + FLOATING_BUBBLE_SIZE + 20}px + env(safe-area-inset-bottom, 0px))`,
-            transform: "translateX(-50%)",
-            zIndex: 205,
-            minWidth: "220px",
-            maxWidth: "min(86vw, 320px)",
-            padding: "12px 14px",
-            borderRadius: "16px",
-            border: "1px solid var(--amb-panel-border)",
-            background: "var(--amb-panel-surface)",
-            color: "var(--amb-panel-text)",
-            boxShadow: "0 12px 30px var(--amb-panel-shadow)",
-            pointerEvents: "none",
-            display: "flex",
-            alignItems: "center",
-            gap: "12px",
-          }}
-        >
-          <div
-            aria-hidden="true"
-            style={{
-              width: "18px",
-              height: "18px",
-              borderRadius: "999px",
-              border: "2px solid var(--amb-panel-border)",
-              borderTopColor: "var(--amb-panel-accent)",
-              animation: "terminal-quickbar-spin 0.9s linear infinite",
-              flexShrink: 0,
-            }}
-          />
-          <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: "4px" }}>
-            <div
-              style={{
-                fontSize: "13px",
-                fontWeight: 800,
-                color: "var(--amb-panel-text)",
-                whiteSpace: "nowrap",
-              }}
-            >
-              发送图片 {Math.min(imageUploadBatch.completed + 1, imageUploadBatch.total)}/{imageUploadBatch.total}
-            </div>
-            <div
-              style={{
-                fontSize: "12px",
-                color: "var(--amb-panel-muted)",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {imageUploadBatch.activeFileName}
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <QuickBarClipboardAndUploadOverlays
+        clipboardSheetOpen={clipboardSheetOpen}
+        clipboardDraftText={clipboardDraftText}
+        clipboardSending={clipboardSending}
+        onClipboardDraftTextChange={setClipboardDraftText}
+        onCloseClipboardSheet={() => setClipboardSheetOpen(false)}
+        onSendClipboardText={() => void handleSendClipboardText()}
+        onPickClipboardImage={() => {
+          setClipboardSheetOpen(false);
+          startImagePicker(true);
+        }}
+        toastMessage={toastMessage}
+        imageUploadBatch={imageUploadBatch}
+      />
       <style>
         {`@keyframes terminal-quickbar-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}
       </style>
