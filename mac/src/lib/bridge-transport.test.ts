@@ -107,31 +107,28 @@ describe('Mac bridge transport connection', () => {
     const ws = MockWebSocket.instances[0]!;
     ws.triggerOpen();
 
-    const sessionOpen = readSent(ws).at(-1);
-    expect(sessionOpen).toMatchObject({
-      type: 'session-open',
+    const muxHello = readSent(ws).at(-1);
+    expect(muxHello).toMatchObject({
+      type: 'mux-hello',
+      payload: {
+        version: 1,
+      },
+    });
+
+    ws.triggerMessage({
+      type: 'mux-ready',
+      payload: {
+        version: 1,
+        daemonHostId: 'mac-studio',
+      },
+    } as unknown as BridgeServerMessage);
+
+    expect(readSent(ws).at(-1)).toMatchObject({
+      type: 'mux-channel-open',
       payload: {
         sessionName: 'zterm_mirror_lab',
         cols: 80,
         rows: 24,
-      },
-    });
-    expect(sessionOpen.payload.openRequestId).toBeTruthy();
-
-    ws.triggerMessage({
-      type: 'session-ticket',
-      payload: {
-        openRequestId: sessionOpen.payload.openRequestId,
-        sessionTransportToken: 'ticket-1',
-        sessionName: 'zterm_mirror_lab',
-      },
-    } as BridgeServerMessage);
-
-    expect(readSent(ws).at(-1)).toMatchObject({
-      type: 'connect',
-      payload: {
-        sessionName: 'zterm_mirror_lab',
-        sessionTransportToken: 'ticket-1',
       },
     });
 
@@ -146,8 +143,13 @@ describe('Mac bridge transport connection', () => {
       error: '',
     });
     expect(readSent(ws).at(-1)).toMatchObject({
-      type: 'schedule-list',
-      payload: { sessionName: 'zterm_mirror_lab' },
+      type: 'mux-channel-message',
+      payload: {
+        message: {
+          type: 'schedule-list',
+          payload: { sessionName: 'zterm_mirror_lab' },
+        },
+      },
     });
 
     controller.requestBufferHead();
@@ -161,12 +163,15 @@ describe('Mac bridge transport connection', () => {
     controller.sendInput('printf client-ok\\r');
 
     const sent = readSent(ws);
-    expect(sent.some((message) => message.type === 'buffer-head-request')).toBe(true);
-    expect(sent.some((message) => message.type === 'buffer-sync-request'
-      && message.payload.requestStartIndex === 10
-      && message.payload.requestEndIndex === 20)).toBe(true);
-    expect(sent.some((message) => message.type === 'input'
-      && message.payload === 'printf client-ok\\r')).toBe(true);
+    expect(sent.some((message) => message.type === 'mux-channel-message'
+      && message.payload?.message?.type === 'buffer-head-request')).toBe(true);
+    expect(sent.some((message) => message.type === 'mux-channel-message'
+      && message.payload?.message?.type === 'buffer-sync-request'
+      && message.payload?.message?.payload?.requestStartIndex === 10
+      && message.payload?.message?.payload?.requestEndIndex === 20)).toBe(true);
+    expect(sent.some((message) => message.type === 'mux-channel-message'
+      && message.payload?.message?.type === 'input'
+      && message.payload?.message?.payload === 'printf client-ok\\r')).toBe(true);
     expect(serverMessages.map((message) => message.type)).toContain('connected');
   });
 
@@ -271,7 +276,7 @@ describe('Mac bridge transport connection', () => {
       vi.advanceTimersByTime(CLIENT_PING_INTERVAL_MS);
 
       expect(ws.readyState).toBe(MockWebSocket.OPEN);
-      expect(readSent(ws)).toContainEqual({ type: 'ping' });
+      expect(readSent(ws).some((message) => message.type === 'mux-ping')).toBe(true);
       expect(controller.getState()).toMatchObject({
         status: 'connected',
         connectedSessionId: 'daemon-session-1',
