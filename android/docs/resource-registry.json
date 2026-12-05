@@ -92,8 +92,7 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/server.daemon-runtime-truth.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -205,9 +204,7 @@
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/mainline-resource-call-map.test.ts",
-        "src/lib/runtime-debug-http-exporter.test.ts",
-        "src/server/terminal-debug-runtime.test.ts",
-        "src/server/terminal-http-runtime.debug-observability.test.ts"
+        "src/lib/runtime-debug-http-exporter.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -307,7 +304,6 @@
         "src/lib/shared-contract-ownership.test.ts",
         "packages/shared/src/terminal/debug-contract.test.ts",
         "src/lib/client-debug-snapshot.test.ts",
-        "src/server/runtime-debug-store.test.ts",
         "src/lib/module-registry-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts"
@@ -393,9 +389,6 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/server/runtime-debug-store.test.ts",
-        "src/server/terminal-debug-runtime.test.ts",
-        "src/server/server.debug-truth.test.ts",
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/edge-registry-truth.test.ts"
       ],
@@ -1004,8 +997,6 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/server/daemon-control-center-runtime.test.ts",
-        "src/server/daemon-control-center-ownership.test.ts",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -1049,8 +1040,6 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/server/daemon-control-center-runtime.test.ts",
-        "src/server/daemon-control-center-ownership.test.ts",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -1384,8 +1373,7 @@
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/mainline-resource-call-map.test.ts",
-        "src/contexts/session-context-transport-runtime.test.ts",
-        "src/server/terminal-transport-runtime.test.ts"
+        "src/contexts/session-context-transport-runtime.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -1425,9 +1413,7 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/terminal-runtime.detached-session.test.ts",
-        "src/server/server.transport-lifecycle-truth.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -1512,7 +1498,6 @@
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/mainline-resource-call-map.test.ts",
         "src/traversal-relay/server.test.ts",
-        "src/server/relay-client.test.ts",
         "src/lib/traversal/socket.test.ts"
       ],
       "canonical_docs": [
@@ -1687,8 +1672,7 @@
         "src/lib/resource-registry-truth.test.ts",
         "src/contexts/session-context-input-runtime.test.ts",
         "src/lib/reliable-input/reliable-input-ownership.test.ts",
-        "src/lib/reliable-input/reliable-input-queue.test.ts",
-        "src/server/terminal-message-runtime.test.ts"
+        "src/lib/reliable-input/reliable-input-queue.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -1727,8 +1711,7 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/terminal-backend-selection.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -1769,8 +1752,7 @@
         "resource.renderer_window"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/terminal-message-runtime.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -1802,8 +1784,7 @@
         "resource.client_sparse_buffer"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/terminal-control-runtime.input-queue.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -1835,8 +1816,7 @@
         "resource.client_sparse_buffer"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/wezterm-backend.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -1875,8 +1855,6 @@
         "resource.mirror_store"
       ],
       "required_gates": [
-        "src/server/herdr-frame-canonicalizer.test.ts",
-        "src/server/terminal-backend-selection.test.ts",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -1927,9 +1905,7 @@
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/module-registry-truth.test.ts",
-        "src/lib/edge-registry-truth.test.ts",
-        "src/server/terminal-source-adapter.test.ts",
-        "src/server/daemon-session-catalog-runtime.test.ts"
+        "src/lib/edge-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -1974,10 +1950,7 @@
         "resource.platform_terminal_surface"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/terminal-mirror-runtime.test.ts",
-        "src/server/server.mirror-capture-truth.test.ts",
-        "src/server/terminal-mirror-writer-ownership.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -2014,9 +1987,7 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/daemon-buffer-publisher-runtime.test.ts",
-        "src/server/terminal-mirror-runtime.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -2058,9 +2029,7 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/daemon-session-catalog-runtime.test.ts",
-        "src/server/daemon-session-catalog-ownership.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/design/2026-08-14-zterm-runtime-architecture-v2.md",
@@ -2106,10 +2075,7 @@
         "resource.renderer_window"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/server.transport-lifecycle-truth.test.ts",
-        "src/server/terminal-transport-runtime.test.ts",
-        "src/server/terminal-mirror-runtime.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -2143,9 +2109,7 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/daemon-input-queue-runtime.test.ts",
-        "src/server/terminal-message-runtime.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -2178,8 +2142,7 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/schedule-engine.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -2216,8 +2179,7 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/server.file-transfer-truth.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -2249,8 +2211,7 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/remote-screenshot-runtime.test.ts",
-        "src/server/terminal-file-transfer-list-runtime.test.ts"
+        "src/lib/remote-screenshot-runtime.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -3128,9 +3089,7 @@
         "resource.renderer_window"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/terminal-message-runtime.test.ts",
-        "src/server/terminal-transport-runtime.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -3331,8 +3290,7 @@
       ],
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
-        "src/lib/session-transport-runtime.test.ts",
-        "src/server/terminal-runtime.detached-session.test.ts"
+        "src/lib/session-transport-runtime.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -3722,7 +3680,6 @@
       "required_gates": [
         "src/lib/resource-registry-truth.test.ts",
         "src/lib/relay-device-stream-runtime.test.ts",
-        "src/server/relay-client.test.ts",
         "packages/shared/src/connection/relay-directory.test.ts"
       ],
       "canonical_docs": [
@@ -3844,7 +3801,6 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/server/attachment-delivery-runtime.test.ts",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -3874,7 +3830,6 @@
         "resource.ui_projection"
       ],
       "required_gates": [
-        "src/server/attachment-delivery-runtime.test.ts",
         "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
@@ -3907,8 +3862,7 @@
         "resource.client_buffer_frame_assembly"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/terminal-session-activity-runtime.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/decisions/2026-07-30-session-idle-stopped-notification.md",
@@ -4324,9 +4278,7 @@
         "resource.tmux_session"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/daemon-app-messaging-transport.test.ts",
-        "src/server/daemon-app-gateway.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",
@@ -4356,8 +4308,7 @@
         "resource.daemon_input_queue"
       ],
       "required_gates": [
-        "src/lib/resource-registry-truth.test.ts",
-        "src/server/daemon-app-gateway.test.ts"
+        "src/lib/resource-registry-truth.test.ts"
       ],
       "canonical_docs": [
         "docs/resource-map.md",

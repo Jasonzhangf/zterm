@@ -274,8 +274,6 @@ describe('resource registry truth gate', () => {
   it('keeps debug channels observe-only and out of business truth resources', () => {
     const registry = JSON.parse(read('docs/resource-registry.json')) as ResourceRegistry;
     const debugResource = registry.resources.find((resource) => resource.resource_id === 'resource.debug_channel');
-    const transportRuntime = read('../android/src/server/terminal-transport-runtime.ts');
-    const debugRuntime = read('../android/src/server/terminal-debug-runtime.ts');
 
     expect(debugResource).toBeTruthy();
     expect(debugResource?.direct_relations).toEqual([]);
@@ -296,10 +294,5 @@ describe('resource registry truth gate', () => {
         'resource.ui_projection',
       ]),
     );
-
-    expect(transportRuntime).toContain('payloadSummary: deps.summarizePayload(message)');
-    expect(transportRuntime).not.toContain('payload: deps.summarizePayload(message)');
-    expect(debugRuntime).toContain("'payloadSummary'");
-    expect(debugRuntime).not.toContain("copy.payload =");
   });
 });

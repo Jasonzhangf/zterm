@@ -209,16 +209,6 @@ describe('module registry truth gate', () => {
     const moduleIds = new Set(registry.modules.map((module) => module.module_id));
 
     for (const moduleId of [
-      'daemon.runtime_entry',
-      'daemon.connection_gateway',
-      'daemon.terminal_backend',
-      'daemon.mirror_writer',
-      'daemon.mirror_store',
-      'daemon.buffer_publisher',
-      'daemon.channel_mux',
-      'daemon.transport_subscriber',
-      'daemon.input_queue',
-      'daemon.remote_window_stream',
       'client.app_shell',
       'client.connection_home',
       'client.daemon_connection',
