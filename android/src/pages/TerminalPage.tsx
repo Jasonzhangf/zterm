@@ -1,5 +1,4 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import { useSession } from '../contexts/SessionContext';
 import { Keyboard } from '@capacitor/keyboard';
 import { App as CapacitorApp } from '@capacitor/app';
@@ -32,19 +31,15 @@ import {
   resolveSessionDisplayBackend,
 } from '../lib/session-open-helpers';
 import {
-  formatTerminalBackendSuffix,
   resolveEffectiveConnectionStatus,
   resolveTerminalQuickBarCapabilityProjection,
   TERMINAL_PORTRAIT_STAGE_TOP_OFFSET_PX,
 } from './terminal-page-status-helpers';
 import type {
   TerminalSessionDrawerHostSummary,
-  TerminalSessionDrawerHost,
-  TerminalSessionDrawerItem,
   TerminalSessionDrawerSlot,
 } from '../lib/plugin-session-drawer/session-drawer-contract';
 import {
-  classifySessionDrawerVisibility,
   filterSessionsByDrawerVisibility,
   hideHostKey,
   hideSessionName,
@@ -61,7 +56,6 @@ import {
 import type { ResolveFileBrowserSessionPort, TerminalFileBrowserSlot } from '../lib/plugin-file-browser/file-browser-contract';
 import type {
   RemoteWindowInputContext,
-  RemoteWindowVideoDebugSnapshot,
   TerminalRemoteWindowSlot,
 } from '../lib/plugin-remote-window/remote-window-contract';
 import { TabManagerSheet } from '../components/terminal/TabManagerSheet';
@@ -78,21 +72,14 @@ import { useSessionViewportModeSnapshot } from '../lib/session-viewport-mode-sto
 import { getTwoFingerWheelDebugSnapshot } from '../lib/two-finger-wheel-debug-store';
 import {
   toTerminalDebugSessionProjection,
-  type RemoteWindowInputDebugSnapshot,
   type TerminalDebugOverlayProps,
   type TerminalDebugOverlaySlot,
 } from '../lib/plugin-debug-console/debug-console-contract';
 import { useTerminalPageCopyRuntime } from './useTerminalPageCopyRuntime';
+import { useTerminalRemoteWindowDebug } from './useTerminalRemoteWindowDebug';
+import { useTerminalDrawerProjection } from './useTerminalDrawerProjection';
 import {
-  abbreviateRemoteWindowDebugId,
-  createRemoteWindowInputDebugSnapshot,
-  formatRemoteWindowInputDebugEvent,
-  formatRemoteWindowInputDebugPoint,
-  formatRemoteWindowVideoDebug,
-  incrementRemoteWindowInputDebugCounts,
   projectRemoteWindowInputDebugContext,
-  truncateRemoteWindowInputResult,
-  type RemoteWindowInputDebugEvent,
   type RemoteWindowInputDebugSource,
 } from './terminal-page-debug-helpers';
 import { useZtermVerificationIntent } from '../hooks/useZtermVerificationIntent';
@@ -107,15 +94,7 @@ import {
   resolveNextTerminalShellBoundaryDelayMs,
   resolveTerminalRendererThemeForSkin,
 } from '../lib/terminal-shell-skin';
-import {
-  buildServerIdentityAliasMap,
-  formatServerDisplayLabel,
-  resolveServerIdentity,
-  type ServerIdentityInput,
-} from '../lib/server-identity';
-import { getRelayRtcEndpointCandidates } from '../lib/session-picker';
-import { buildSessionSemanticBackendKeySuffix, buildSessionSemanticOwnerKey, buildSessionSemanticReuseKey } from '../lib/session-semantic-identity';
-import { listOnlineTraversalRelayDaemonDevices } from '../lib/traversal-relay-devices';
+import type { ServerIdentityInput } from '../lib/server-identity';
 import { ImeAnchor } from '../plugins/ImeAnchorPlugin';
 import { registerClientDebugSnapshotSource } from '../lib/client-debug-snapshot';
 import { runtimeDebug } from '../lib/runtime-debug';
@@ -231,10 +210,6 @@ type DrawerRemoteSessionTarget = {
   terminalBackend?: Host['terminalBackend'];
   expectedSessionIdentity?: string;
 };
-
-function hasRelayDaemonCatalogProjectionTruth(device: TraversalRelayDeviceSnapshot) {
-  return (device.daemon.sessions?.length || 0) > 0;
-}
 
 const PREVIEW_NEIGHBOR_DELTAS = [
   { col: -1, row: 0 },
@@ -561,17 +536,6 @@ function TerminalPageComponent({
   const [quickBarCollapsed, setQuickBarCollapsed] = useState(false);
   const [quickBarEditorFocused, setQuickBarEditorFocused] = useState(false);
   const [remoteWindowInputContext, setRemoteWindowInputContext] = useState<RemoteWindowInputContext | null>(null);
-  const [remoteWindowStreamInvalidation, setRemoteWindowStreamInvalidation] = useState<{
-    streamId: string;
-    message: string;
-    nonce: number;
-  } | null>(null);
-  const [remoteWindowInputNotice, setRemoteWindowInputNotice] = useState<{
-    tone: 'warning' | 'error';
-    title: string;
-    message: string;
-    nonce: number;
-  } | null>(null);
   const [sessionDrawerOpen, setSessionDrawerOpen] = useState(false);
   const previousSessionDrawerOpenRef = useRef(false);
   useEffect(() => {
@@ -690,7 +654,6 @@ function TerminalPageComponent({
   const androidImeVisibleRef = useRef(false);
   const terminalInputHandlerRef = useRef<typeof onTerminalInput>(onTerminalInput);
   const remoteWindowInputContextRef = useRef<RemoteWindowInputContext | null>(null);
-  const remoteWindowInputDebugRef = useRef<RemoteWindowInputDebugSnapshot>(createRemoteWindowInputDebugSnapshot());
   const appliedPaneAttachIntentNonceRef = useRef<number | null>(null);
   const pendingAndroidImeFocusTimerRef = useRef<number | null>(null);
   const androidImeFocusRouteKeyRef = useRef<string | null>(null);
@@ -723,142 +686,19 @@ function TerminalPageComponent({
     quickBarEditorFocusedRef.current = quickBarEditorFocused;
   }, [quickBarEditorFocused]);
 
-  useEffect(() => {
-    remoteWindowInputContextRef.current = remoteWindowInputContext;
-  }, [remoteWindowInputContext]);
-
-  const recordRemoteWindowInputDebug = useCallback((debug: RemoteWindowInputDebugEvent) => {
-    const context = remoteWindowInputContextRef.current;
-    const contextProjection = projectRemoteWindowInputDebugContext(context);
-    remoteWindowInputDebugRef.current = {
-      ...remoteWindowInputDebugRef.current,
-      ...contextProjection,
-      sessionId: abbreviateRemoteWindowDebugId(debug.sessionId || context?.sessionId || null),
-      streamId: abbreviateRemoteWindowDebugId(debug.streamId || context?.streamId || null),
-      targetId: abbreviateRemoteWindowDebugId(debug.targetId || context?.targetId || null),
-      lastSource: debug.source,
-      lastEvent: formatRemoteWindowInputDebugEvent(debug.event),
-      lastSent: debug.sent,
-      lastAt: Date.now(),
-      lastPoint: formatRemoteWindowInputDebugPoint(debug.event),
-      counts: incrementRemoteWindowInputDebugCounts(remoteWindowInputDebugRef.current.counts, debug.event),
-    };
-  }, []);
-
-  const recordRemoteWindowInputResultDebug = useCallback((msg: RemoteWindowControlMessage) => {
-    if (msg.type === 'remote-window-input-ack') {
-      const error = msg.control.error;
-      if (error?.code === 'remote_window_input_stream_missing' && msg.payload.streamId) {
-        setRemoteWindowStreamInvalidation({
-          streamId: msg.payload.streamId,
-          message: error.message,
-          nonce: Date.now(),
-        });
-      }
-      return;
-    }
-    if (msg.type === 'remote-window-error' && msg.payload.code === 'remote_window_stream_quality_missing' && msg.payload.streamId) {
-      setRemoteWindowStreamInvalidation({
-        streamId: msg.payload.streamId,
-        message: msg.payload.message || 'remote window stream is not active',
-        nonce: Date.now(),
-      });
-      return;
-    }
-    if (msg.type === 'remote-window-stream-focus-result' && msg.payload.phase === 'error' && msg.payload.code === 'remote_window_stream_missing' && msg.payload.streamId) {
-      setRemoteWindowStreamInvalidation({
-        streamId: msg.payload.streamId,
-        message: msg.payload.message || 'remote window stream is not active',
-        nonce: Date.now(),
-      });
-    }
-  }, []);
-
-  // Reliable delivery diagnostics consume the single client-local outcome so a retry/duplicate daemon ACK
-  // cannot be double-counted, and so failures/cancels can be surfaced to the user.
-  const recordRemoteWindowInputOutcome = useCallback((outcome: RemoteWindowInputDeliveryOutcomeV1) => {
-    const context = remoteWindowInputContextRef.current;
-    const currentCounts = remoteWindowInputDebugRef.current.counts;
-    const delivered = outcome.status === 'delivered';
-    const label = outcome.status === 'delivered' ? 'ACK' : outcome.status === 'cancelled' ? 'CANCEL' : 'NAK';
-    remoteWindowInputDebugRef.current = {
-      ...remoteWindowInputDebugRef.current,
-      ...projectRemoteWindowInputDebugContext(context),
-      streamId: abbreviateRemoteWindowDebugId(outcome.streamId || context?.streamId || null),
-      targetId: abbreviateRemoteWindowDebugId(outcome.targetId || context?.targetId || null),
-      lastResult: `${label} ${abbreviateRemoteWindowDebugId(outcome.sequence)} ${outcome.source}/${outcome.execution}${outcome.error ? ` ${outcome.error.code} ${truncateRemoteWindowInputResult(outcome.error.message)}` : ''}`,
-      lastResultAt: Date.now(),
-      counts: {
-        ...currentCounts,
-        accepted: currentCounts.accepted + (delivered ? 1 : 0),
-        error: currentCounts.error + (delivered ? 0 : 1),
-      },
-    };
-    if (outcome.status === 'delivered') {
-      return;
-    }
-    if (context && (context.streamId !== outcome.streamId || context.targetId !== outcome.targetId)) {
-      return;
-    }
-    if (outcome.status === 'cancelled') {
-      setRemoteWindowInputNotice({
-        tone: 'warning',
-        title: '输入已取消',
-        message: outcome.execution === 'not-dispatched'
-          ? '未发送的输入已取消。'
-          : '已发送的输入被取消，远端是否已执行尚未确认。',
-        nonce: Date.now(),
-      });
-      return;
-    }
-    setRemoteWindowInputNotice({
-      tone: 'error',
-      title: '输入未送达',
-      message: outcome.execution === 'not-dispatched'
-        ? '远端未执行该输入。'
-        : outcome.error?.message
-          ? `远端是否已执行该输入尚未确认：${truncateRemoteWindowInputResult(outcome.error.message)}`
-          : '远端是否已执行该输入尚未确认。',
-      nonce: Date.now(),
-    });
-  }, []);
-
-  const recordRemoteWindowVideoDebug = useCallback((snapshot: RemoteWindowVideoDebugSnapshot) => {
-    remoteWindowInputDebugRef.current = {
-      ...remoteWindowInputDebugRef.current,
-      video: formatRemoteWindowVideoDebug(snapshot),
-    };
-  }, []);
-
-  const getRemoteWindowInputDebug = useCallback(() => remoteWindowInputDebugRef.current, []);
-
-  useEffect(() => {
-    if (!onRemoteWindowMessage) {
-      return undefined;
-    }
-    return onRemoteWindowMessage((msg) => {
-      recordRemoteWindowInputResultDebug(msg);
-    });
-  }, [onRemoteWindowMessage, recordRemoteWindowInputResultDebug]);
-
-  useEffect(() => {
-    if (!onRemoteWindowInputOutcome) {
-      return undefined;
-    }
-    return onRemoteWindowInputOutcome((outcome) => {
-      recordRemoteWindowInputOutcome(outcome);
-    });
-  }, [onRemoteWindowInputOutcome, recordRemoteWindowInputOutcome]);
-
-  useEffect(() => {
-    if (!remoteWindowInputNotice) {
-      return undefined;
-    }
-    const timer = window.setTimeout(() => {
-      setRemoteWindowInputNotice(null);
-    }, 6000);
-    return () => window.clearTimeout(timer);
-  }, [remoteWindowInputNotice]);
+  const {
+    remoteWindowStreamInvalidation,
+    remoteWindowInputNotice,
+    remoteWindowInputDebugRef,
+    recordRemoteWindowInputDebug,
+    recordRemoteWindowVideoDebug,
+    getRemoteWindowInputDebug,
+  } = useTerminalRemoteWindowDebug({
+    remoteWindowInputContext,
+    remoteWindowInputContextRef,
+    onRemoteWindowMessage,
+    onRemoteWindowInputOutcome,
+  });
 
   const rawShellHeight = resolveLayoutViewportHeight();
   const keyboardViewportAlreadyResized = isAndroid
@@ -1193,594 +1033,21 @@ function TerminalPageComponent({
   const activeChromeSession = useMemo(() => (
     interactiveSession ? toTerminalTabChromeItem(interactiveSession) : null
   ), [activeHeaderSessionUiKey, interactiveSession]);
-  const onlineRelayDaemonDevices = useMemo(
-    () => listOnlineTraversalRelayDaemonDevices(relayDevices),
-    [relayDevices],
-  );
-  const relayCatalogProjectionDevices = useMemo(
-    () => onlineRelayDaemonDevices.filter(hasRelayDaemonCatalogProjectionTruth),
-    [onlineRelayDaemonDevices],
-  );
-  const relayDeviceByDaemonHostId = useMemo(() => {
-    const devices = new Map<string, TraversalRelayDeviceSnapshot>();
-    for (const device of relayCatalogProjectionDevices) {
-      const hostId = device.daemon.hostId.trim();
-      if (hostId) {
-        devices.set(hostId, device);
-      }
-    }
-    return devices;
-  }, [relayCatalogProjectionDevices]);
-  const drawerServerIdentityAliases = useMemo(() => {
-    const aliasInputs: ServerIdentityInput[] = [...(serverIdentityAliasInputs || [])];
-    for (const device of onlineRelayDaemonDevices) {
-      const daemonHostId = device.daemon.hostId.trim();
-      if (!daemonHostId) {
-        continue;
-      }
-      for (const endpoint of device.daemon.endpoints || []) {
-        if (!endpoint.host?.trim() || !endpoint.port) {
-          continue;
-        }
-        aliasInputs.push({
-          bridgeHost: endpoint.host,
-          bridgePort: endpoint.port,
-          daemonHostId,
-          connectionName: device.deviceName || daemonHostId,
-        });
-      }
-    }
-    return buildServerIdentityAliasMap(aliasInputs);
-  }, [onlineRelayDaemonDevices, serverIdentityAliasInputs]);
-  const onlineDrawerServerIdentityAliases = useMemo(() => {
-    const aliasInputs: ServerIdentityInput[] = [];
-    for (const device of onlineRelayDaemonDevices) {
-      const daemonHostId = device.daemon.hostId.trim();
-      if (!daemonHostId) {
-        continue;
-      }
-      for (const endpoint of device.daemon.endpoints || []) {
-        if (!endpoint.host?.trim() || !endpoint.port) {
-          continue;
-        }
-        aliasInputs.push({
-          bridgeHost: endpoint.host,
-          bridgePort: endpoint.port,
-          daemonHostId,
-          connectionName: device.deviceName || daemonHostId,
-        });
-      }
-    }
-    return buildServerIdentityAliasMap(aliasInputs);
-  }, [onlineRelayDaemonDevices]);
-  const resolvedSessionDrawerFilterConfig = useMemo(
-    () => normalizeSessionDrawerFilterConfig(sessionDrawerFilterConfig),
-    [sessionDrawerFilterConfig],
-  );
-  const drawerRemoteSessions = useMemo(() => {
-    const resolveDrawerIdentity = (input: ServerIdentityInput) => {
-      const rawIdentity = resolveServerIdentity(input);
-      const onlineIdentity = resolveServerIdentity(input, onlineDrawerServerIdentityAliases);
-      if (onlineIdentity.key !== rawIdentity.key || input.daemonHostId?.trim()) {
-        return onlineIdentity;
-      }
-      return resolveServerIdentity(input, drawerServerIdentityAliases);
-    };
-    const relayHostIds = new Set(
-      relayCatalogProjectionDevices.map((device) => device.daemon.hostId.trim()).filter(Boolean),
-    );
-    const relayCatalogGroups: SessionGroupHistory[] = relayCatalogProjectionDevices.flatMap((device) => {
-      const daemonHostId = device.daemon.hostId.trim();
-      if (!daemonHostId) {
-        return [];
-      }
-      const catalogSessions = device.daemon.sessions || [];
-      const matchingDeviceGroups = sessionGroups.filter((group) => (
-        group.daemonHostId?.trim() === daemonHostId
-        || resolveDrawerIdentity(group).key === daemonHostId
-        || (device.daemon.endpoints || []).some((endpoint) => (
-          endpoint.host?.trim() === group.bridgeHost.trim() && endpoint.port === group.bridgePort
-        ))
-      ));
-      const knownBackendBySessionName = new Map<string, 'tmux' | 'herdr' | 'rex'>();
-      // When Relay strips `backend` (older Relay server) or `daemonHostId` differs
-      // between Relay (`mac-studio`) and direct LAN (`daemon-Macstudio.local-*`),
-      // infer the backend from any non-tmux group that owns the exact session name.
-      const backendLookupGroups = matchingDeviceGroups.length > 0 ? matchingDeviceGroups : sessionGroups;
-      for (const group of backendLookupGroups) {
-        const backend = group.terminalBackend === 'herdr' || group.terminalBackend === 'rex' ? group.terminalBackend : 'tmux';
-        if (backend === 'tmux') continue;
-        for (const name of group.sessionNames) {
-          const trimmed = name.trim();
-          if (trimmed && !knownBackendBySessionName.has(trimmed)) {
-            knownBackendBySessionName.set(trimmed, backend);
-          }
-        }
-      }
-      const sessionsByBackend = new Map<'tmux' | 'herdr' | 'rex', typeof catalogSessions>();
-      for (const session of catalogSessions) {
-        const trimmedName = session.name.trim();
-        const backend = session.backend === 'herdr' || session.backend === 'rex' || session.backend === 'tmux'
-          ? session.backend
-          : (knownBackendBySessionName.get(trimmedName) || (trimmedName.startsWith('rex-') ? 'rex' : 'tmux'));
-        const bucket = sessionsByBackend.get(backend) || [];
-        bucket.push(session);
-        sessionsByBackend.set(backend, bucket);
-      }
-      if (sessionsByBackend.size === 0) {
-        sessionsByBackend.set('tmux', []);
-      }
-      return [...sessionsByBackend.entries()].map(([groupBackend, backendSessions]) => {
-        const existingGroup = sessionGroups.find((group) => {
-          if ((group.terminalBackend || 'tmux') !== groupBackend) {
-            return false;
-          }
-          const groupDaemonId = group.daemonHostId?.trim() || '';
-          if (groupDaemonId && groupDaemonId !== daemonHostId) {
-            return false;
-          }
-          return (
-            groupDaemonId === daemonHostId
-            || resolveDrawerIdentity(group).key === daemonHostId
-            || (device.daemon.endpoints || []).some((endpoint) => (
-              endpoint.host?.trim() === group.bridgeHost.trim() && endpoint.port === group.bridgePort
-            ))
-            || (groupBackend !== 'tmux' && backendSessions.some((s) => group.sessionNames.includes(s.name.trim())))
-          );
-        });
-        const directEndpoint = (device.daemon.endpoints || []).find((endpoint) => (
-          existingGroup?.bridgeHost?.trim()
-          && endpoint.host?.trim() === existingGroup.bridgeHost.trim()
-          && endpoint.port
-        )) || (device.daemon.endpoints || []).find((endpoint) => (
-          endpoint.kind === 'lan' && endpoint.host?.trim() && endpoint.port
-        )) || (device.daemon.endpoints || []).find((endpoint) => (
-          endpoint.kind === 'tailscale' && endpoint.host?.trim() && endpoint.port
-        )) || (device.daemon.endpoints || []).find((endpoint) => endpoint.host?.trim() && endpoint.port);
-        const sessionNames = [...new Set(
-          backendSessions.map((session) => session.name.trim()).filter(Boolean),
-        )].sort((left, right) => left.localeCompare(right));
-        const sessionCwdByName = Object.fromEntries([
-          ...Object.entries(existingGroup?.sessionCwdByName || {}),
-          ...backendSessions
-            .filter((session) => session.name.trim() && session.cwd?.trim())
-            .map((session) => [session.name.trim(), session.cwd!.trim()] as const),
-        ].filter(([name]) => sessionNames.includes(name)));
-        const sessionIdentityByName = Object.fromEntries([
-          ...Object.entries(existingGroup?.sessionIdentityByName || {}),
-          ...backendSessions
-            .filter((session) => session.name.trim() && session.stableId?.trim())
-            .map((session) => [session.name.trim(), session.stableId!.trim()] as const),
-        ].filter(([name]) => sessionNames.includes(name)));
-        const mergedCollabByName = Object.fromEntries([
-          ...Object.entries(existingGroup?.sessionCollabByName || {}),
-          ...backendSessions
-            .filter((session) => session.name.trim() && session.collab?.role && session.collab?.displayName)
-            .map((session) => [session.name.trim(), session.collab!] as const),
-        ]);
-        // A live catalog row that exists without a collab projection is
-        // authoritative. Clear any stored historical role so a deregistered,
-        // ambiguous, or failed-resample session stays unclassified instead of
-        // resurrecting an obsolete master/worker from history.
-        for (const name of sessionNames) {
-          const liveSession = backendSessions.find((session) => session.name.trim() === name);
-          if (liveSession && !(liveSession.collab?.role && liveSession.collab?.displayName)) {
-            delete mergedCollabByName[name];
-          }
-        }
-        const sessionCollabByName = Object.fromEntries(
-          Object.entries(mergedCollabByName).filter(([name]) => sessionNames.includes(name)),
-        );
-        const lastOpenedSessionName = existingGroup?.lastOpenedSessionName?.trim();
-        return {
-          id: groupBackend === 'tmux' ? `daemon:${daemonHostId}` : `daemon:${daemonHostId}:${groupBackend}`,
-          name: device.deviceName.trim() || daemonHostId,
-          bridgeHost: directEndpoint?.host?.trim() || existingGroup?.bridgeHost?.trim() || '',
-          bridgePort: directEndpoint?.port || existingGroup?.bridgePort || DEFAULT_BRIDGE_PORT,
-          daemonHostId,
-          terminalBackend: groupBackend,
-          authToken: directEndpoint?.authToken || existingGroup?.authToken,
-          relayEndpointCandidates: device.daemon.endpoints,
-          sessionNames,
-          ...(Object.keys(sessionCwdByName).length > 0 ? { sessionCwdByName } : {}),
-          ...(Object.keys(sessionIdentityByName).length > 0 ? { sessionIdentityByName } : {}),
-          ...(Object.keys(sessionCollabByName).length > 0 ? { sessionCollabByName } : {}),
-          missingSessionNames: [],
-          lastOpenedSessionName: lastOpenedSessionName && sessionNames.includes(lastOpenedSessionName)
-            ? lastOpenedSessionName
-            : undefined,
-          lastOpenedAt: existingGroup?.lastOpenedAt || 0,
-        };
-      });
-    });
-    const relayCatalogGroupBackendKeys = new Set(
-      relayCatalogGroups.map((group) => `${group.daemonHostId?.trim() || ''}::${group.terminalBackend || 'tmux'}`),
-    );
-    const relayCatalogSessionKeys = new Set(
-      relayCatalogGroups.flatMap((group) => {
-        const backend = group.terminalBackend || 'tmux';
-        return group.sessionNames.map((name) => `${backend}::${name.trim()}`);
-      }),
-    );
-    const rexSessionNamesByHost = new Map<string, Set<string>>();
-    for (const group of sessionGroups) {
-      if (group.terminalBackend !== 'rex') continue;
-      const explicitHostId = group.daemonHostId?.trim() || '';
-      const resolvedHostId = resolveDrawerIdentity(group).key;
-      for (const hostKey of [explicitHostId, resolvedHostId]) {
-        if (!hostKey) continue;
-        let names = rexSessionNamesByHost.get(hostKey);
-        if (!names) {
-          names = new Set<string>();
-          rexSessionNamesByHost.set(hostKey, names);
-        }
-        for (const name of group.sessionNames) {
-          const trimmed = name.trim();
-          if (trimmed) names.add(trimmed);
-        }
-      }
-    }
-    const manualHistoryGroups = sessionGroups
-      .filter((group) => {
-        const explicitHostId = group.daemonHostId?.trim() || '';
-        const resolvedHostId = resolveDrawerIdentity(group).key;
-        const groupBackend = group.terminalBackend || 'tmux';
-        const coveredByRelaySessionNames = groupBackend !== 'tmux'
-          && group.sessionNames.length > 0
-          && group.sessionNames.every((name) => relayCatalogSessionKeys.has(`${groupBackend}::${name.trim()}`));
-        return !(
-          relayCatalogGroupBackendKeys.has(`${explicitHostId}::${groupBackend}`)
-          || relayCatalogGroupBackendKeys.has(`${resolvedHostId}::${groupBackend}`)
-          || coveredByRelaySessionNames
-          || (groupBackend === 'tmux' && (relayHostIds.has(explicitHostId) || relayHostIds.has(resolvedHostId)))
-        );
-      })
-      .map((group) => {
-        if ((group.terminalBackend || 'tmux') !== 'tmux') {
-          return group;
-        }
-        const explicitHostId = group.daemonHostId?.trim() || '';
-        const resolvedHostId = resolveDrawerIdentity(group).key;
-        const rexNames = rexSessionNamesByHost.get(explicitHostId) || rexSessionNamesByHost.get(resolvedHostId);
-        if (!rexNames || rexNames.size === 0) {
-          return group;
-        }
-        const filteredNames = group.sessionNames.filter(
-          (name) => !(name.trim().startsWith('rex-') && rexNames.has(name.trim())),
-        );
-        if (filteredNames.length === group.sessionNames.length) {
-          return group;
-        }
-        return {
-          ...group,
-          sessionNames: filteredNames,
-        };
-      })
-      .filter((group) => group.sessionNames.length > 0 || (group.terminalBackend || 'tmux') !== 'tmux');
-    const catalogGroups = [...relayCatalogGroups, ...manualHistoryGroups];
-    const liveSessionByReuseKey = new Map<string, Session>();
-    const liveSessionByDaemonSession = new Map<string, Session>();
-    for (const session of sessions) {
-      liveSessionByReuseKey.set(
-        buildSessionSemanticReuseKey({
-          daemonHostId: session.daemonHostId,
-          bridgeHost: session.bridgeHost,
-          bridgePort: session.bridgePort,
-          sessionName: session.sessionName,
-          terminalBackend: session.terminalBackend,
-          expectedSessionIdentity: session.expectedSessionIdentity,
-        }),
-        session,
-      );
-      const daemonKey = session.daemonHostId?.trim() || resolveServerIdentity(session).key;
-      if (daemonKey && session.sessionName.trim()) {
-        liveSessionByDaemonSession.set(`${daemonKey}::${session.terminalBackend || 'tmux'}::${session.sessionName.trim()}${session.expectedSessionIdentity?.trim() ? `::identity:${session.expectedSessionIdentity}` : ''}`, session);
-      }
-      const rawIdentity = resolveServerIdentity(session);
-      const aliasedIdentity = resolveDrawerIdentity(session);
-      if (aliasedIdentity.key && aliasedIdentity.key !== rawIdentity.key) {
-        liveSessionByReuseKey.set(
-          buildSessionSemanticReuseKey({
-            daemonHostId: aliasedIdentity.key,
-            bridgeHost: session.bridgeHost,
-            bridgePort: session.bridgePort,
-            sessionName: session.sessionName,
-            terminalBackend: session.terminalBackend,
-            expectedSessionIdentity: session.expectedSessionIdentity,
-          }),
-          session,
-        );
-      }
-    }
-    const catalogLiveSessionIds = new Set<string>();
-    const targets = new Map<string, {
-      target: DrawerRemoteSessionTarget;
-      sessionName: string;
-    }>();
-    const closeTargets = new Map<string, {
-      target: DrawerRemoteSessionTarget;
-      sessionName: string;
-      localSessionId: string | null;
-    }>();
-    const rowIdByCanonicalSessionKey = new Map<string, string>();
-    // 同一物理 endpoint 可能同时存在于 bridge-only 历史组和 daemon 组，
-    // canonical key 会因 alias 解析不同而分叉；stable key 做第二层防重。
-    const rowIdByStableSessionKey = new Map<string, string>();
-    const items: TerminalSessionDrawerItem[] = [];
-    for (const group of catalogGroups) {
-      const groupBackend = group.terminalBackend || 'tmux';
-      const explicitDaemonHostId = group.daemonHostId?.trim() || '';
-      const serverIdentity = resolveDrawerIdentity(group);
-      const resolvedDaemonHostId = relayDeviceByDaemonHostId.has(serverIdentity.key)
-        ? serverIdentity.key
-        : explicitDaemonHostId;
-      const canonicalGroup = {
-        ...group,
-        ...(resolvedDaemonHostId ? { daemonHostId: resolvedDaemonHostId } : {}),
-      };
-      const ownerKey = `${buildSessionSemanticOwnerKey(canonicalGroup)}${buildSessionSemanticBackendKeySuffix(groupBackend)}`;
-      for (const sessionName of group.sessionNames) {
-        if (!sessionName) {
-          continue;
-        }
-        const relayDevice = resolvedDaemonHostId ? relayDeviceByDaemonHostId.get(resolvedDaemonHostId) || null : null;
-        const liveCatalogSession = relayDevice?.daemon.sessions?.find(
-          (session) => (session.backend || 'tmux') === groupBackend && session.name.trim() === sessionName.trim(),
-        );
-        // Prefer the current catalog truth; only fall back to stored history
-        // when the live catalog does not cover this session and history has not
-        // been authoritatively cleared.
-        const sessionCollab = liveCatalogSession?.collab
-          ?? (!group.sessionCollabByNameCleared ? group.sessionCollabByName?.[sessionName] : undefined);
-        const relayRtcCandidates = getRelayRtcEndpointCandidates(relayDevice?.daemon.endpoints || []);
-        const useLiveDaemonTarget = Boolean(relayDevice);
-        const liveDirectEndpoint = (relayDevice?.daemon.endpoints || []).find((endpoint) => (
-          group.bridgeHost?.trim()
-          && endpoint.host?.trim() === group.bridgeHost.trim()
-          && endpoint.port
-        )) || (relayDevice?.daemon.endpoints || []).find((endpoint) => (
-          endpoint.kind === 'lan' && endpoint.host?.trim() && endpoint.port
-        )) || (relayDevice?.daemon.endpoints || []).find((endpoint) => (
-          endpoint.kind === 'tailscale' && endpoint.host?.trim() && endpoint.port
-        )) || (relayDevice?.daemon.endpoints || []).find((endpoint) => endpoint.host?.trim() && endpoint.port);
-        const resolvedSessionIdentity = group.sessionIdentityByName?.[sessionName]?.trim()
-          || liveCatalogSession?.stableId?.trim()
-          || (groupBackend === 'rex' ? sessionName.trim() : '');
-        const reuseKey = buildSessionSemanticReuseKey({
-          daemonHostId: resolvedDaemonHostId || group.daemonHostId,
-          bridgeHost: liveDirectEndpoint?.host?.trim() || group.bridgeHost,
-          bridgePort: liveDirectEndpoint?.port || group.bridgePort,
-          sessionName,
-          terminalBackend: groupBackend,
-          expectedSessionIdentity: resolvedSessionIdentity || undefined,
-        });
-        const liveSession = liveSessionByReuseKey.get(reuseKey)
-          || liveSessionByDaemonSession.get(`${resolvedDaemonHostId || group.daemonHostId || serverIdentity.key}::${groupBackend}::${sessionName.trim()}${resolvedSessionIdentity ? `::identity:${resolvedSessionIdentity}` : ''}`)
-          || null;
-        // 业务 id 保持原语义（本地已打开 → local id，未打开 → remote key）；
-        // React key 稳定性改由 stableKey 承担，避免亚秒级连接状态抖动触发整列表重建。
-        const id = liveSession?.id || `remote:${ownerKey}::session:${sessionName}`;
-        // The catalog came from the currently online daemon. Reuse that
-        // daemon's live direct endpoint for the subsequent attach; a saved
-        // group endpoint may be stale or point at a different tmux server.
-        const targetBridgeHost = useLiveDaemonTarget
-          ? liveDirectEndpoint?.host?.trim() || liveSession?.bridgeHost?.trim() || group.bridgeHost
-          : group.bridgeHost;
-        const targetBridgePort = useLiveDaemonTarget
-          ? liveDirectEndpoint?.port || liveSession?.bridgePort || group.bridgePort
-          : group.bridgePort;
-        const relayEndpointCandidates = relayDevice && relayRtcCandidates.length > 0
-          ? relayDevice.daemon.endpoints || relayRtcCandidates
-          : group.relayEndpointCandidates || [];
-        const canonicalDaemonHostId = resolvedDaemonHostId || group.daemonHostId?.trim() || '';
-        const remoteCatalogTarget = {
-          name: group.name,
-          bridgeHost: targetBridgeHost,
-          bridgePort: targetBridgePort,
-          terminalBackend: groupBackend,
-          ...(resolvedSessionIdentity
-            ? { expectedSessionIdentity: resolvedSessionIdentity }
-            : {}),
-          ...(canonicalDaemonHostId ? { daemonHostId: canonicalDaemonHostId, relayHostId: canonicalDaemonHostId } : {}),
-          authToken: liveDirectEndpoint?.authToken || group.authToken,
-          ...(relayEndpointCandidates?.length ? { relayEndpointCandidates } : {}),
-          ...(relayDevice ? { transportMode: 'auto' as const } : {}),
-          sessionNames: group.sessionNames,
-        };
-        const canonicalSessionRowKey = `${serverIdentity.key}${buildSessionSemanticBackendKeySuffix(groupBackend)}::session:${sessionName}${groupBackend === 'rex' && resolvedSessionIdentity ? `::identity:${resolvedSessionIdentity}` : ''}`;
-        const stableKey = `catalog:${canonicalDaemonHostId || `${group.bridgeHost}:${group.bridgePort}`}${buildSessionSemanticBackendKeySuffix(groupBackend)}::session:${sessionName}${groupBackend === 'rex' && resolvedSessionIdentity ? `::identity:${resolvedSessionIdentity}` : ''}`;
-        const existingRowId = rowIdByCanonicalSessionKey.get(canonicalSessionRowKey)
-          || rowIdByStableSessionKey.get(stableKey);
-        if (existingRowId) {
-          rowIdByCanonicalSessionKey.set(canonicalSessionRowKey, existingRowId);
-          rowIdByStableSessionKey.set(stableKey, existingRowId);
-          const existingCloseTarget = closeTargets.get(existingRowId);
-          closeTargets.set(existingRowId, {
-            target: useLiveDaemonTarget ? remoteCatalogTarget : existingCloseTarget?.target || remoteCatalogTarget,
-            sessionName,
-            localSessionId: existingCloseTarget?.localSessionId || liveSession?.id || null,
-          });
-          if (!liveSession && !targets.has(existingRowId)) {
-            targets.set(existingRowId, {
-              target: remoteCatalogTarget,
-              sessionName,
-            });
-          }
-          if (liveSession) {
-            catalogLiveSessionIds.add(liveSession.id);
-          }
-          continue;
-        }
-        rowIdByCanonicalSessionKey.set(canonicalSessionRowKey, id);
-        rowIdByStableSessionKey.set(stableKey, id);
-        closeTargets.set(id, {
-          target: remoteCatalogTarget,
-          sessionName,
-          localSessionId: liveSession?.id || null,
-        });
-        if (liveSession) {
-          catalogLiveSessionIds.add(liveSession.id);
-        } else {
-          targets.set(id, {
-            target: remoteCatalogTarget,
-            sessionName,
-          });
-        }
-        const displayBackend = resolveSessionDisplayBackend({
-          terminalBackend: liveSession?.terminalBackend || groupBackend,
-          expectedSessionIdentity: liveSession?.expectedSessionIdentity || group.sessionIdentityByName?.[sessionName],
-          sessionName,
-        });
-        const displayTitle = formatSessionDisplayTitle({
-          sessionName,
-          customName: liveSession?.customName,
-          title: liveSession?.title,
-          terminalBackend: displayBackend,
-          expectedSessionIdentity: liveSession?.expectedSessionIdentity || group.sessionIdentityByName?.[sessionName],
-          collab: sessionCollab,
-        });
-        items.push({
-          id,
-          // stableKey 必须不受 relay 身份归并抖动影响（daemonHostId 在 alias 间
-          // 振荡会让 ownerKey/identity key 亚秒级变化 → React key 变 → 整列表重建）。
-          // 用物理端点（bridgeHost:bridgePort）+ sessionName 作为纯稳定键。
-          stableKey,
-          title: displayTitle,
-          sessionName,
-          paneLabel: undefined,
-          sessionGroupSlot: null,
-          active: false,
-          hostKey: serverIdentity.key,
-          hostLabel: serverIdentity.label,
-          terminalBackend: displayBackend,
-          closeDisabled: displayBackend === 'rex' && !liveSession,
-          cwd: group.sessionCwdByName?.[sessionName],
-          ...(sessionCollab ? { collab: sessionCollab } : {}),
-          subtitle: displayBackend === 'rex'
-            ? `${serverIdentity.label} · rex`
-            : `${serverIdentity.label} · ${sessionName}${formatTerminalBackendSuffix(displayBackend)}`,
-        });
-      }
-    }
-
-    // An open client session is authoritative for the current process. A
-    // transiently empty remote catalog must not hide its drawer row (or the
-    // rename/close actions attached to that row).
-    const remoteCatalogIsEmpty = items.length === 0;
-    if (remoteCatalogIsEmpty && activeSession && !catalogLiveSessionIds.has(activeSession.id)) {
-      const serverIdentity = resolveDrawerIdentity(activeSession);
-      const sessionName = activeSession.sessionName.trim();
-      if (sessionName && activeSession.state !== 'closed') {
-        const displayBackend = resolveSessionDisplayBackend(activeSession);
-        items.push({
-          id: activeSession.id,
-          stableKey: `local:${activeSession.id}::session:${sessionName}`,
-          title: formatSessionDisplayTitle({
-            sessionName,
-            customName: activeSession.customName,
-            title: activeSession.title,
-            terminalBackend: displayBackend,
-            expectedSessionIdentity: activeSession.expectedSessionIdentity,
-          }),
-          sessionName,
-          subtitle: displayBackend === 'rex'
-            ? `${serverIdentity.label} · rex`
-            : `${serverIdentity.label} · ${sessionName}${formatTerminalBackendSuffix(displayBackend)}`,
-          paneLabel: undefined,
-          sessionGroupSlot: resolveSessionGroupSlot(activeSession.id),
-          active: renderedPaneSessions.some((session) => session.id === activeSession.id),
-          hostKey: serverIdentity.key,
-          hostLabel: serverIdentity.label,
-          terminalBackend: displayBackend,
-        });
-      }
-    }
-    return {
-      unfilteredItems: items,
-      items: filterSessionsByDrawerVisibility(
-        items,
-        resolvedSessionDrawerFilterConfig,
-        (item) => resolveSessionNameForVisibility(item),
-        (item) => item.collab,
-      ),
-      unfilteredItemCount: items.length,
-      targets,
-      closeTargets,
-      catalogLiveSessionIds,
-    };
-  }, [activeSession, drawerServerIdentityAliases, onlineDrawerServerIdentityAliases, relayCatalogProjectionDevices, relayDeviceByDaemonHostId, renderedPaneSessions, resolveSessionGroupSlot, resolvedSessionDrawerFilterConfig, sessionGroups, sessions]);
-  const drawerHosts = useMemo<TerminalSessionDrawerHost[]>(() => {
-    const hosts = new Map<string, TerminalSessionDrawerHost>();
-    for (const device of relayCatalogProjectionDevices) {
-      const hostKey = device.daemon.hostId.trim();
-      if (!hostKey) {
-        continue;
-      }
-      hosts.set(hostKey, {
-        hostKey,
-        hostLabel: formatServerDisplayLabel(device.deviceName.trim() || hostKey) || hostKey,
-        connected: device.daemon.connected,
-      });
-    }
-    for (const item of drawerRemoteSessions.items) {
-      const hostKey = item.hostKey?.trim();
-      if (!hostKey || hosts.has(hostKey)) {
-        if (hostKey && hosts.has(hostKey)) {
-          const existing = hosts.get(hostKey)!;
-          hosts.set(hostKey, { ...existing, connected: true });
-        }
-        continue;
-      }
-      hosts.set(hostKey, {
-        hostKey,
-        hostLabel: formatServerDisplayLabel(item.hostLabel?.trim() || hostKey) || hostKey,
-        connected: true,
-      });
-    }
-    return [...hosts.values()].sort((left, right) => {
-      const labelDiff = left.hostLabel.localeCompare(right.hostLabel, undefined, { sensitivity: 'base' });
-      if (labelDiff !== 0) return labelDiff;
-      return left.hostKey.localeCompare(right.hostKey);
-    });
-  }, [drawerRemoteSessions.items, relayCatalogProjectionDevices]);
-  // Host-scoped pre-filter membership and removal reasons. The drawer empty
-  // state reads this so a stale hidden name on one host can never describe a
-  // genuinely empty or different selected host.
-  const drawerHostSummaries = useMemo<TerminalSessionDrawerHostSummary[]>(() => {
-    const hiddenNames = new Set(resolvedSessionDrawerFilterConfig.hiddenSessionNames);
-    const mode = resolvedSessionDrawerFilterConfig.mode;
-    const summaries = new Map<string, TerminalSessionDrawerHostSummary>();
-    const ensure = (hostKey: string) => {
-      let summary = summaries.get(hostKey);
-      if (!summary) {
-        summary = {
-          hostKey,
-          unfilteredSessionCount: 0,
-          hiddenSessionCount: 0,
-          roleFilteredSessionCount: 0,
-        };
-        summaries.set(hostKey, summary);
-      }
-      return summary;
-    };
-    for (const host of drawerHosts) {
-      ensure(host.hostKey);
-    }
-    for (const item of drawerRemoteSessions.unfilteredItems) {
-      const hostKey = item.hostKey?.trim() || UNSCOPED_HOST_GROUP_KEY;
-      const summary = ensure(hostKey);
-      summary.unfilteredSessionCount += 1;
-      const sessionName = resolveSessionNameForVisibility(item).trim();
-      if (sessionName && hiddenNames.has(sessionName)) {
-        summary.hiddenSessionCount += 1;
-        continue;
-      }
-      if (!sessionMatchesDrawerVisibility(classifySessionDrawerVisibility(item.collab), mode)) {
-        summary.roleFilteredSessionCount += 1;
-      }
-    }
-    return [...summaries.values()];
-  }, [drawerHosts, drawerRemoteSessions.unfilteredItems, resolvedSessionDrawerFilterConfig]);
+  const {
+    resolvedSessionDrawerFilterConfig,
+    drawerRemoteSessions,
+    drawerHosts,
+    drawerHostSummaries,
+  } = useTerminalDrawerProjection({
+    relayDevices,
+    serverIdentityAliasInputs,
+    sessionDrawerFilterConfig,
+    sessions,
+    activeSession,
+    renderedPaneSessions,
+    sessionGroups,
+    resolveSessionGroupSlot,
+  });
   const drawerNonHiddenSessions = useMemo(() => {
     const activeSessionIds = new Set(renderedPaneSessions.map((session) => session.id));
 
