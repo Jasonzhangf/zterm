@@ -1,0 +1,118 @@
+import { useCallback, useRef, useState } from 'react';
+import type {
+  RemoteWindowStreamTargetManifest,
+} from '../../lib/types';
+import {
+  resolveRemoteWindowCloseResult,
+  type RemoteWindowClosePhase,
+} from './remote-window-overlay-helpers';
+
+export interface UseRemoteWindowCloseFlowOptions {
+  phase: string;
+  activeSessionId?: string | null;
+  currentLockedStreamId: string | null;
+  currentLockedTarget: RemoteWindowStreamTargetManifest | null;
+  closeRemoteWindowStream?: (
+    sessionId: string,
+    streamId: string,
+    targetId: string,
+  ) => unknown;
+  onExplicitClose: () => void;
+}
+
+export function useRemoteWindowCloseFlow({
+  phase,
+  activeSessionId,
+  currentLockedStreamId,
+  currentLockedTarget,
+  closeRemoteWindowStream,
+  onExplicitClose,
+}: UseRemoteWindowCloseFlowOptions) {
+  const [remoteCloseState, setRemoteCloseState] = useState<RemoteWindowClosePhase>({
+    phase: 'idle',
+  });
+  const remoteCloseBusyRef = useRef(false);
+
+  const resetRemoteCloseState = useCallback(() => {
+    setRemoteCloseState({ phase: 'idle' });
+  }, []);
+
+  const openRemoteCloseConfirm = useCallback(() => {
+    if (phase !== 'targetLocked' || !currentLockedTarget) {
+      return;
+    }
+    setRemoteCloseState({ phase: 'confirming' });
+  }, [currentLockedTarget, phase]);
+
+  const cancelRemoteClose = useCallback(() => {
+    setRemoteCloseState((current) =>
+      current.phase === 'closing' ? current : { phase: 'idle' },
+    );
+  }, []);
+
+  const exitFromRemoteCloseOutcome = useCallback(() => {
+    setRemoteCloseState({ phase: 'idle' });
+    onExplicitClose();
+  }, [onExplicitClose]);
+
+  const confirmRemoteClose = useCallback(() => {
+    if (remoteCloseBusyRef.current) {
+      return;
+    }
+    if (
+      phase !== 'targetLocked' ||
+      !currentLockedTarget ||
+      !currentLockedStreamId ||
+      !activeSessionId
+    ) {
+      return;
+    }
+    if (!closeRemoteWindowStream) {
+      setRemoteCloseState({
+        phase: 'unsupported',
+        message: '当前客户端未接通远端关闭通道，请使用本地退出。',
+      });
+      return;
+    }
+    remoteCloseBusyRef.current = true;
+    setRemoteCloseState({ phase: 'closing' });
+    const targetId = currentLockedTarget.streamTargetId;
+    void Promise.resolve(
+      closeRemoteWindowStream(activeSessionId, currentLockedStreamId, targetId),
+    )
+      .then((result) => {
+        const resolution = resolveRemoteWindowCloseResult(result);
+        if (resolution.kind === 'closed') {
+          setRemoteCloseState({ phase: 'idle' });
+          onExplicitClose();
+          return;
+        }
+        setRemoteCloseState({ phase: resolution.phase, message: resolution.message });
+      })
+      .catch((error) => {
+        setRemoteCloseState({
+          phase: 'failed',
+          message: error instanceof Error ? error.message : '远端关闭请求失败。',
+        });
+      })
+      .finally(() => {
+        remoteCloseBusyRef.current = false;
+      });
+  }, [
+    activeSessionId,
+    closeRemoteWindowStream,
+    currentLockedStreamId,
+    currentLockedTarget,
+    onExplicitClose,
+    phase,
+  ]);
+
+  return {
+    remoteCloseState,
+    resetRemoteCloseState,
+    openRemoteCloseConfirm,
+    cancelRemoteClose,
+    exitFromRemoteCloseOutcome,
+    confirmRemoteClose,
+  };
+}
