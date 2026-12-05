@@ -40,7 +40,6 @@ test('documents and removes current duplicate Android gate file references', () 
   for (const file of [
     '.:src/App.dynamic-refresh.test.tsx',
     '.:src/lib/plugin-host/plugin-host-runtime.test.ts',
-    '.:src/server/terminal-message-runtime.test.ts',
     '.:src/components/terminal/FileTransferSheet.test.tsx',
     '../packages/shared:src/connection/protocol.test.ts',
   ]) {
@@ -113,7 +112,7 @@ test('keeps CI Android test-gate ownership in the grouped verifier', () => {
   );
   const androidTestCommands = [...workflow.matchAll(/run: pnpm --dir android run (test:[^\s]+)/gu)]
     .map((match) => match[1]);
-  assert.deepEqual(androidTestCommands, ['test:ci-gates']);
+  assert.deepEqual(androidTestCommands, ['test:dagpipe-phase1', 'test:ci-gates']);
 });
 
 test('keeps developer-machine-only gates out of the CI profile', () => {

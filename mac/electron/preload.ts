@@ -92,6 +92,17 @@ contextBridge.exposeInMainWorld('ztermMac', {
   media: {
     askMicrophoneAccess: () => ipcRenderer.invoke('zterm:media:ask-microphone') as Promise<boolean>,
   },
+  permissions: {
+    checkAll: () =>
+      ipcRenderer.invoke('zterm:permissions:check-all') as Promise<
+        Record<string, { status: 'granted' | 'missing' | 'denied' | 'unsupported'; detail?: string }>
+      >,
+    request: (id: 'screen-recording' | 'accessibility' | 'microphone') =>
+      ipcRenderer.invoke('zterm:permissions:request', { id }) as Promise<{
+        status: 'granted' | 'missing' | 'denied' | 'unsupported';
+        detail?: string;
+      }>,
+  },
   network: {
     listInterfaces: () => ipcRenderer.invoke('zterm:network:list-interfaces') as Promise<Array<{ name: string; address: string; kind: 'wifi' | 'ethernet' | 'tailscale' | 'other' }>>,
   },

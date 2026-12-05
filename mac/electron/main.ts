@@ -28,6 +28,11 @@ import {
   type MacWindowManager,
 } from './window-manager.js';
 import {
+  checkAllMacPermissions,
+  requestMacPermission,
+  type MacPermissionId,
+} from './permissions.js';
+import {
   DEFAULT_REMOTE_SCREENSHOT_HELPER_SOCKET_PATH,
   cleanupScreenshotHelperRuntimeState,
   persistScreenshotHelperRuntimeState,
@@ -532,6 +537,10 @@ app.whenReady().then(async () => {
     }
     return true;
   });
+  ipcMain.handle('zterm:permissions:check-all', () => checkAllMacPermissions());
+  ipcMain.handle('zterm:permissions:request', (_event, payload: { id: MacPermissionId }) =>
+    requestMacPermission(payload.id),
+  );
   ipcMain.handle('zterm:app-update:get-info', () => getMacAppVersionInfo());
   ipcMain.handle('zterm:app-update:check', (_event, payload?: { manifestUrl?: string }) =>
     checkForMacUpdates(payload),

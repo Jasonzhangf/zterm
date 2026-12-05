@@ -35,6 +35,13 @@ public class VirtualMicAudioPlugin extends Plugin {
     private AudioRecord audioRecord;
 
     @PluginMethod
+    public void checkPermission(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", hasRecordAudioPermission());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
     public void ensurePermission(PluginCall call) {
         if (hasRecordAudioPermission()) {
             JSObject ret = new JSObject();

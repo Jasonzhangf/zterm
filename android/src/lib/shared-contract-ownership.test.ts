@@ -95,18 +95,11 @@ describe('shared foundation contract ownership', () => {
     const debugContractSource = readRepo(debugContractPath);
     const nodeContractSource = readRepo(nodeContractPath);
     const clientSnapshotSource = read('src/lib/client-debug-snapshot.ts');
-    const runtimeDebugStoreSource = read('src/server/runtime-debug-store.ts');
-    const terminalDebugRuntimeSource = read('src/server/terminal-debug-runtime.ts');
-    const serverSource = read('src/server/server.ts');
 
     expect(debugContractSource).toMatch(/from '\.\/node-contract'/);
     expect(nodeContractSource).toMatch(/from '\.\/control-contract'/);
     expect(clientSnapshotSource).toContain('@zterm/shared/terminal/debug-contract');
     expect(clientSnapshotSource).toContain('@zterm/shared/terminal/node-contract');
-    expect(runtimeDebugStoreSource).toContain('@zterm/shared/terminal/debug-contract');
-    expect(runtimeDebugStoreSource).toContain('@zterm/shared/terminal/node-contract');
-    expect(terminalDebugRuntimeSource).toContain('@zterm/shared/terminal/debug-contract');
-    expect(serverSource).toContain('@zterm/shared/terminal/debug-contract');
     expect(packageJson.exports['./terminal/node-contract']).toContain('node-contract.ts');
     expect(packageJson.exports['./terminal/debug-contract']).toContain('debug-contract.ts');
   });

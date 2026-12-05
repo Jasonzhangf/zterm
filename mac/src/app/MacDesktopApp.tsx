@@ -1,8 +1,11 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { Component, useMemo, type ErrorInfo, type ReactNode } from 'react';
 import {
+  PermissionChecklistModal,
   useBridgeSettingsStorage,
   useHostStorage,
+  usePermissionChecklist,
 } from '@zterm/shared';
+import { createMacPermissionChecklistAdapter } from '../lib/mac-permission-checklist';
 import { MacAppShell } from './MacAppShell';
 import { resolveMacRendererWindowId } from './window/window-id';
 
@@ -63,6 +66,8 @@ export function MacDesktopApp() {
   const { hosts, isLoaded, addHost, updateHost } = useHostStorage();
   const { settings, setSettings } = useBridgeSettingsStorage();
   const windowId = resolveMacRendererWindowId(globalThis.window.location);
+  const permissionAdapter = useMemo(() => createMacPermissionChecklistAdapter(), []);
+  const permissionChecklist = usePermissionChecklist(permissionAdapter);
 
   return (
     <MacErrorBoundary>
@@ -74,6 +79,25 @@ export function MacDesktopApp() {
         setBridgeSettings={setSettings}
         addHost={addHost}
         updateHost={updateHost}
+      />
+      <PermissionChecklistModal
+        open={permissionChecklist.isOpen}
+        platformLabel="macOS"
+        items={permissionChecklist.items}
+        summary={permissionChecklist.summary}
+        isChecking={permissionChecklist.isChecking}
+        isActivatingAll={permissionChecklist.isActivatingAll}
+        onRequestItem={(id) => {
+          void permissionChecklist.requestPermission(id);
+        }}
+        onActivateAll={() => {
+          void permissionChecklist.activateAllPending();
+        }}
+        onRefresh={() => {
+          void permissionChecklist.refresh();
+        }}
+        onDismiss={permissionChecklist.dismiss}
+        onComplete={permissionChecklist.close}
       />
     </MacErrorBoundary>
   );
