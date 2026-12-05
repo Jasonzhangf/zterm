@@ -1436,8 +1436,10 @@
       "status": "active",
       "owned_paths": [
         "src/components/terminal/TerminalQuickBar.tsx",
+        "src/components/terminal/useQuickBarClipboard.ts",
         "src/components/terminal/useQuickBarSwipeGesture.ts",
         "src/components/terminal/useQuickBarTransferActions.ts",
+        "src/components/terminal/useTerminalShortcutEditorController.ts",
         "src/components/terminal/QuickBarClipboardAndUploadOverlays.tsx",
         "src/components/terminal/QuickActionEditorOverlay.tsx",
         "src/components/terminal/TerminalShortcutEditorOverlay.tsx",
