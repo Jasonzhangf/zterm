@@ -279,6 +279,9 @@ export function useIndependentFloatingEntryPosition(
   const handlers = useIndependentFloatingEntryDrag(buttonRef, setStoredPosition, onDragActive, onDragFinished);
   useEffect(() => {
     const rescue = () => {
+      if (Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive)) {
+        return;
+      }
       const current = positionRef.current;
       if (current.x === null || current.y === null) return;
       const width = 44;

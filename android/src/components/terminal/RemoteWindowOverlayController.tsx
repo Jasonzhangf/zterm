@@ -408,6 +408,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     bottomInsetPx,
     receiverFrameSize,
     focusedWindowSlotRef,
+    pipActive,
   });
   const quickBarDockRef = useRef<HTMLDivElement | null>(null);
   const [bottomDockOcclusionPx, setBottomDockOcclusionPx] = useState(0);
@@ -589,6 +590,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     quickBarDockRef,
     extraBottomDockHeightPx: Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx)) ? bottomDockOcclusionPx : 0,
     preImePaddingBottomPx: bottomDockOcclusionPx,
+    pipActive,
     onResetGestures: resetSurfaceGestures,
   });
   const {
@@ -871,6 +873,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     const exitedPip = !pipActive && wasFgOrPipRef.current.pip;
     wasFgOrPipRef.current = { fg, pip: pipActive };
     if ((!becameFg && !exitedPip) || state.phase !== 'targetLocked') return;
+    if (exitedPip) {
+      resetFullscreenViewport();
+    }
     const videoEnded = !receiverMediaStream || (typeof receiverMediaStream.getVideoTracks === 'function' && receiverMediaStream.getVideoTracks().every((t) => t.readyState === 'ended'));
     const pickerOverlayResume = Date.now() < suppressBackgroundCloseUntilRef.current;
     if ((lockedStreamStatus === 'error' || videoEnded) && !state.streamErrorMessage?.includes('其他设备')) handleRetryFailedStream(false);
@@ -880,7 +885,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       }
       void videoElementRef.current?.play?.().catch(() => {});
     }
-  }, [appForegroundActive, handleRetryFailedStream, lockedStreamStatus, pipActive, rearmBoundVideoPlayback, receiverMediaStream, state.phase]);
+  }, [appForegroundActive, handleRetryFailedStream, lockedStreamStatus, pipActive, rearmBoundVideoPlayback, receiverMediaStream, resetFullscreenViewport, state.phase]);
   const publishRemoteWindowInputContext = useCallback(() => {
     if (!inputContext) {
       return;
@@ -960,11 +965,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const aspectResizeKey = state.phase === 'targetLocked' && state.streamStarted && state.mode === 'fullscreen' && !streamDisconnectedForResize ? `${state.streamId}:${state.mode}:${state.target.streamTargetId}:font-${fontScalePreset}` : '';
   const imeOpenForAspectResize = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
   const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
-  if (state.phase === 'targetLocked' && state.mode === 'fullscreen' && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) {
+  if (!pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen' && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) {
     unkeyboardedFullscreenHeightRef.current = window.innerHeight;
   }
   useEffect(() => {
-    if (!aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') {
+    if (pipActive || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') {
       return undefined;
     }
     if (state.phase !== 'targetLocked' || !state.streamId || !activeSessionId || !resizeTargetWindow) {
@@ -996,7 +1001,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       });
     }, 220);
     return () => window.clearTimeout(t);
-  }, [activeSessionId, aspectResizeKey, baseSurfaceSize, fontScalePreset, imeOpenForAspectResize, resizePolicy, resizeTargetWindow, state]);
+  }, [activeSessionId, aspectResizeKey, baseSurfaceSize, fontScalePreset, imeOpenForAspectResize, pipActive, resizePolicy, resizeTargetWindow, state]);
   const handleResizePolicyChange = useCallback((policy: 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote') => { setResizePolicy(policy); if (policy === 'preserve-remote' && state.phase === 'targetLocked' && state.streamStarted && state.streamId && activeSessionId && resizeTargetWindow && state.target.videoTarget.kind === 'app-window') { const b = state.target.videoTarget.windowBoundsTopLeftPx; resizeTargetWindow(activeSessionId, { streamId: state.streamId, targetId: state.target.streamTargetId, event: { kind: 'window-resize', x: b.x, y: b.y, width: b.width, height: b.height } }); lastAutoResizedKeyRef.current = null; } else if (policy !== 'preserve-remote') { dispatchRemoteWindowAspectResize({ state, activeSessionId, surfaceSize, force: true, displayOrientation, resizePolicy: policy, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow }); } }, [activeSessionId, displayOrientation, resizeTargetWindow, setResizePolicy, state, surfaceSize]);
   const handleDisplayModeChange = useCallback((mode: 'fit' | 'fill') => {
     settleGestureSequence(); resetFullscreenViewport(); setFullscreenDisplayMode(mode);
@@ -1748,12 +1753,12 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       ? resolveZoomedContentRect(lockedBaseSurface, lockedDisplaySource, fullscreenViewport, lockedDisplayMode)
       : null
   ), [fullscreenViewport, lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase]);
-  const embeddedFloatingProjection = embedded && state.phase === 'targetLocked' && state.mode === 'floating';
+  const embeddedFloatingProjection = !pipActive && embedded && state.phase === 'targetLocked' && state.mode === 'floating';
   const embeddedProjectionStyle = embeddedFloatingProjection && lockedSurfaceLayout
     ? { position: 'absolute' as const, left: lockedSurfaceLayout.content.left, top: lockedSurfaceLayout.content.top, width: lockedSurfaceLayout.content.width, height: lockedSurfaceLayout.content.height }
     : null;
-  const { panLayerStyle, zoomLayerStyle, videoContentStyle } = resolveDecoupledDisplayLayerStyles({
-    fullscreenActive: state.phase === 'targetLocked' && state.mode === 'fullscreen',
+  const decoupledDisplayLayerStyles = resolveDecoupledDisplayLayerStyles({
+    fullscreenActive: !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen',
     embeddedFloatingProjection,
     baseRect: lockedBaseRect,
     viewport: fullscreenViewport,
@@ -1763,13 +1768,13 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const effectiveEmbeddedProjectionStyle = pipActive ? null : embeddedProjectionStyle;
   const effectivePanLayerStyle = pipActive
     ? { position: 'absolute' as const, inset: 0, width: '100%', height: '100%', transform: 'none' }
-    : panLayerStyle;
+    : decoupledDisplayLayerStyles.panLayerStyle;
   const effectiveZoomLayerStyle = pipActive
     ? { position: 'absolute' as const, inset: 0, width: '100%', height: '100%', transform: 'none' }
-    : zoomLayerStyle;
+    : decoupledDisplayLayerStyles.zoomLayerStyle;
   const effectiveVideoContentStyle = pipActive
     ? { position: 'absolute' as const, inset: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }
-    : videoContentStyle;
+    : decoupledDisplayLayerStyles.videoContentStyle;
 
   // 组合推流：焦点窗口（主画面裁切放大）。双流（有 overview）时主画面直接显示
   // focus 流（高码率单窗口全分辨率），不做画布 CSS 裁切
@@ -2147,7 +2152,25 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       data-dual-stream-phase={dualStreamSwitch.phase}
       data-display-mode={state.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode}
       style={pipActive
-        ? { ...styles.fullscreenOverlay, position: 'fixed', inset: 0, width: '100vw', height: '100dvh', padding: 0, zIndex: 9999, background: '#000' }
+        ? {
+            ...styles.fullscreenOverlay,
+            position: 'fixed',
+            inset: 0,
+            width: '100vw',
+            height: '100vh',
+            maxWidth: 'none',
+            maxHeight: 'none',
+            paddingTop: 0,
+            paddingRight: 0,
+            paddingBottom: 0,
+            paddingLeft: 0,
+            margin: 0,
+            border: 0,
+            borderRadius: 0,
+            transform: 'none',
+            zIndex: 2147483640,
+            background: '#000',
+          }
         : state.mode === 'fullscreen'
           ? fullscreenOverlayStyle
           : embedded ? embeddedOverlayStyle : floatingOverlayStyle}
@@ -2237,9 +2260,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       ) : null}
     </div>
   ) : null;
-  const lockedContentProjection = embedded && embeddedLockedPortalHost
-    ? createPortal(lockedContent, embeddedLockedPortalHost)
-    : lockedContent;
+  const lockedContentProjection = embedded && pipActive && typeof document !== 'undefined' && document.body
+    ? createPortal(lockedContent, document.body)
+    : embedded && embeddedLockedPortalHost
+      ? createPortal(lockedContent, embeddedLockedPortalHost)
+      : lockedContent;
   // The remote close round-trip is a typed control flow: confirm first, then show the exact typed outcome. Cancel and
   // any non-`closed` outcome keep the overlay and local stream alive.
   const remoteCloseDialog = resolveRemoteWindowCloseDialogProjection(remoteCloseState, {

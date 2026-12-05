@@ -604,8 +604,8 @@ export function RemoteWindowBottomDocks({
         const winW = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 412;
         const winH = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 860;
         const visibleH = Math.max(240, winH - (imeOpen ? layout.imeLift : 0));
-        const panelW = Math.max(280, Math.min(368, Math.round(winW * 0.84)));
-        const panelH = measuredInputDockHeightPx > 0 ? measuredInputDockHeightPx : 112;
+        const panelW = Math.max(300, Math.min(440, Math.round(winW - 16)));
+        const panelH = measuredInputDockHeightPx > 0 ? measuredInputDockHeightPx : 164;
         const floatingPanelPositionStyle = orbPos
           ? (() => {
               const effectiveOrbY = Math.min(orbPos.y, Math.max(60, visibleH - 66));
@@ -788,7 +788,7 @@ export function RemoteWindowBottomDocks({
               ) : null}
             </div>
           ) : null}
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <input
               ref={dialogImageInputRef}
               type="file"
@@ -818,88 +818,36 @@ export function RemoteWindowBottomDocks({
                 }
               }}
             />
-            {onImagePaste ? (
-              <button
-                type="button"
-                data-testid="remote-window-dialog-image-btn"
-                aria-label="选择图片并粘贴"
-                title="多选图片并粘贴到远端窗口"
-                onClick={() => {
-                  suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
-                  dialogImageInputRef.current?.click();
-                }}
-                style={{
-                  flex: '0 0 auto',
-                  minHeight: 40,
-                  padding: '0 8px',
-                  borderRadius: 11,
-                  border: '1px solid rgba(255,255,255,0.16)',
-                  background: 'linear-gradient(180deg, rgba(46, 54, 68, 0.9) 0%, rgba(28, 34, 44, 0.94) 100%)',
-                  boxShadow: '0 2px 5px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.14)',
-                  color: '#f1f5f9',
-                  fontSize: 12,
-                  fontWeight: 600,
-                }}
-              >
-                传图
-              </button>
-            ) : null}
-            {onFileAttach ? (
-              <button
-                type="button"
-                data-testid="remote-window-dialog-file-btn"
-                aria-label="发送文件并打开目录"
-                title="选择本地文件发送到目标主机并打开所在目录聚焦"
-                onClick={() => {
-                  suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
-                  dialogFileInputRef.current?.click();
-                }}
-                style={{
-                  flex: '0 0 auto',
-                  minHeight: 40,
-                  padding: '0 8px',
-                  borderRadius: 11,
-                  border: '1px solid rgba(255,255,255,0.16)',
-                  background: 'linear-gradient(180deg, rgba(46, 54, 68, 0.9) 0%, rgba(28, 34, 44, 0.94) 100%)',
-                  boxShadow: '0 2px 5px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.14)',
-                  color: '#f1f5f9',
-                  fontSize: 12,
-                  fontWeight: 600,
-                }}
-              >
-                文件
-              </button>
-            ) : null}
             <textarea
-              rows={1}
+              rows={2}
               data-testid="remote-window-standalone-input"
               value={inputDockDraft}
               onChange={(e) => {
                 setInputDockDraft(e.target.value);
                 const el = e.currentTarget;
                 el.style.height = 'auto';
-                el.style.height = `${Math.min(132, Math.max(40, el.scrollHeight))}px`;
+                el.style.height = `${Math.min(168, Math.max(62, el.scrollHeight))}px`;
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
                   e.preventDefault();
                   submitStandaloneText();
-                  e.currentTarget.style.height = '40px';
+                  e.currentTarget.style.height = '62px';
                 }
               }}
               placeholder="输入文本发送到远端（自动换行）..."
               style={{
-                flex: '1 1 auto',
+                width: '100%',
                 minWidth: 0,
-                minHeight: 40,
-                maxHeight: 132,
-                borderRadius: 11,
+                minHeight: 62,
+                maxHeight: 168,
+                borderRadius: 12,
                 border: '1px solid var(--zterm-panel-border)',
                 background: 'var(--zterm-panel-surface)',
                 color: 'var(--zterm-panel-text)',
-                padding: '9px 12px',
+                padding: '10px 12px',
                 fontSize: 15,
-                lineHeight: 1.4,
+                lineHeight: 1.45,
                 resize: 'none',
                 overflowY: 'auto',
                 whiteSpace: 'pre-wrap',
@@ -907,29 +855,84 @@ export function RemoteWindowBottomDocks({
                 boxSizing: 'border-box',
               }}
             />
-            <button
-              type="button"
-              data-testid="remote-window-standalone-send"
-              onClick={() => {
-                submitStandaloneText();
-                const el = inputDockRef.current?.querySelector('textarea');
-                if (el) el.style.height = '40px';
-              }}
-              style={{
-                flex: '0 0 auto',
-                minHeight: 40,
-                padding: '0 15px',
-                borderRadius: 11,
-                border: '1px solid var(--zterm-settings-accent-border)',
-                background: 'linear-gradient(180deg, color-mix(in srgb, var(--zterm-settings-accent) 24%, var(--zterm-skeu-material-active)) 0%, color-mix(in srgb, var(--zterm-settings-accent) 14%, var(--zterm-skeu-material)) 100%)',
-                boxShadow: '0 2px 6px rgba(0,0,0,0.36), inset 0 1px 0 rgba(255,255,255,0.16)',
-                color: 'var(--zterm-settings-accent)',
-                fontSize: 14,
-                fontWeight: 600,
-              }}
-            >
-              发送
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {onImagePaste ? (
+                <button
+                  type="button"
+                  data-testid="remote-window-dialog-image-btn"
+                  aria-label="选择图片并粘贴"
+                  title="多选图片并粘贴到远端窗口"
+                  onClick={() => {
+                    suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
+                    dialogImageInputRef.current?.click();
+                  }}
+                  style={{
+                    flex: '0 0 auto',
+                    minHeight: 38,
+                    padding: '0 12px',
+                    borderRadius: 11,
+                    border: '1px solid rgba(255,255,255,0.16)',
+                    background: 'linear-gradient(180deg, rgba(46, 54, 68, 0.9) 0%, rgba(28, 34, 44, 0.94) 100%)',
+                    boxShadow: '0 2px 5px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.14)',
+                    color: '#f1f5f9',
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
+                  传图
+                </button>
+              ) : null}
+              {onFileAttach ? (
+                <button
+                  type="button"
+                  data-testid="remote-window-dialog-file-btn"
+                  aria-label="发送文件并打开目录"
+                  title="选择本地文件发送到目标主机并打开所在目录聚焦"
+                  onClick={() => {
+                    suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
+                    dialogFileInputRef.current?.click();
+                  }}
+                  style={{
+                    flex: '0 0 auto',
+                    minHeight: 38,
+                    padding: '0 12px',
+                    borderRadius: 11,
+                    border: '1px solid rgba(255,255,255,0.16)',
+                    background: 'linear-gradient(180deg, rgba(46, 54, 68, 0.9) 0%, rgba(28, 34, 44, 0.94) 100%)',
+                    boxShadow: '0 2px 5px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.14)',
+                    color: '#f1f5f9',
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
+                  文件
+                </button>
+              ) : null}
+              <button
+                type="button"
+                data-testid="remote-window-standalone-send"
+                onClick={() => {
+                  submitStandaloneText();
+                  const el = inputDockRef.current?.querySelector('textarea');
+                  if (el) el.style.height = '62px';
+                }}
+                style={{
+                  flex: '0 0 auto',
+                  marginLeft: 'auto',
+                  minHeight: 38,
+                  padding: '0 18px',
+                  borderRadius: 11,
+                  border: '1px solid var(--zterm-settings-accent-border)',
+                  background: 'linear-gradient(180deg, color-mix(in srgb, var(--zterm-settings-accent) 24%, var(--zterm-skeu-material-active)) 0%, color-mix(in srgb, var(--zterm-settings-accent) 14%, var(--zterm-skeu-material)) 100%)',
+                  boxShadow: '0 2px 6px rgba(0,0,0,0.36), inset 0 1px 0 rgba(255,255,255,0.16)',
+                  color: 'var(--zterm-settings-accent)',
+                  fontSize: 14,
+                  fontWeight: 600,
+                }}
+              >
+                发送
+              </button>
+            </div>
           </div>
         </div>
         );

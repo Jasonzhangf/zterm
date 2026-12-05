@@ -6125,4 +6125,59 @@ describe('RemoteWindowOverlay', () => {
       expect(screen.getByTestId('mock-stream-quickbar').getAttribute('data-inset')).toBe('280');
     });
   });
+
+  it('suppresses quickbar/input and scales video proportionally in PiP, then restores cleanly on exit', async () => {
+    const startStream = vi.fn(async (_s: string, _t: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'ms-pip-test' } as MediaStream,
+    }));
+    const requestTargets = vi.fn(async () => ({
+      requestId: 'req-pip-1',
+      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
+    }));
+    const onOpenStateChange = vi.fn();
+    const renderQuickBar = () => <div data-testid="mock-pip-quickbar" />;
+    render(
+      <RemoteWindowOverlay
+        activeSessionId="session-1"
+        requestTargets={requestTargets}
+        startStream={startStream}
+        onOpenStateChange={onOpenStateChange}
+        renderStreamQuickBar={renderQuickBar}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
+    await screen.findByTestId('remote-window-video');
+
+    // Enter PiP
+    act(() => {
+      (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = true;
+      window.dispatchEvent(new CustomEvent('zterm-pip-change', { detail: { active: true } }));
+    });
+
+    await waitFor(() => {
+      // QuickBar MUST remain suppressed (true) in PiP
+      expect(onOpenStateChange).toHaveBeenLastCalledWith(true);
+      expect(screen.queryByTestId('mock-pip-quickbar')).toBeNull();
+      const overlay = screen.getByTestId('remote-window-locked-overlay');
+      expect(overlay.style.width).toBe('100vw');
+      expect(overlay.style.height).toBe('100vh');
+      expect(overlay.style.transform).toBe('none');
+      const surface = screen.getByTestId('remote-window-video-surface');
+      expect(surface.style.width).toBe('100%');
+      expect(surface.style.height).toBe('100%');
+    });
+
+    // Exit PiP
+    act(() => {
+      (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = false;
+      window.dispatchEvent(new CustomEvent('zterm-pip-change', { detail: { active: false } }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mock-pip-quickbar')).toBeTruthy();
+    });
+  });
 });
