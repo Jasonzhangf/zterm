@@ -335,6 +335,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     if (snapshot.phase !== 'streaming') activeRemotePointerRef.current = null;
   }, [open, snapshot.phase]);
 
+  const autoStartAttemptedKeyRef = useRef<string | null>(null);
+
   useEffect(() => {
     const livePhase = clientRef.current?.getSnapshot().phase ?? snapshot.phase;
     if (!open || !transport || livePhase !== 'idle') {
@@ -348,11 +350,16 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
       });
       return;
     }
+    const autoKey = `${persistKey ?? 'modal'}:${open}`;
+    if (autoStartAttemptedKeyRef.current === autoKey) {
+      return;
+    }
+    autoStartAttemptedKeyRef.current = autoKey;
     const timer = window.setTimeout(() => {
       clientRef.current?.startOrWaitForConnection();
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [open, transport, snapshot.phase, snapshot.activeTarget]);
+  }, [open, persistKey, transport, snapshot.phase, snapshot.activeTarget]);
 
   useEffect(() => {
     const onFsChange = () => {

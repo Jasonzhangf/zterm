@@ -147,10 +147,12 @@ export function resolveRelayDeviceBridgeTarget(
   const relayTruthAuthToken = preferredDirectEndpoint?.authToken?.trim()
     || relayEndpointCandidates.find((endpoint) => typeof endpoint.authToken === 'string' && endpoint.authToken.trim().length > 0)?.authToken?.trim()
     || '';
+  const relayDeclaresNoAuth = relayEndpointCandidates.length > 0
+    && relayEndpointCandidates.every((endpoint) => endpoint.authRequired === false);
   if (mappedTarget) {
     return normalizeBridgeTarget({
       ...mappedTarget,
-      authToken: relayTruthAuthToken || mappedTarget.authToken,
+      authToken: relayDeclaresNoAuth ? '' : (relayTruthAuthToken || mappedTarget.authToken),
       relayEndpointCandidates,
       relayTmuxSessions,
     });

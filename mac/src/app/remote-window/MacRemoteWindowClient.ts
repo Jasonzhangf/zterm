@@ -787,6 +787,15 @@ export class MacRemoteWindowClient {
         ? targets.find((t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId) ?? resolveDefaultRemoteWindowTarget(targets)
         : resolveDefaultRemoteWindowTarget(targets);
       const explicitlyStopped = this.snapshot.phase === 'stopped';
+      if (targets.length === 0 && !this.snapshot.streamId && !explicitlyStopped) {
+        this.setSnapshot({
+          phase: 'error',
+          targets: [],
+          activeTarget: null,
+          error: '未获取到可串流窗口目标（请确认远端屏幕录制权限与媒体服务状态），可点击重试',
+        });
+        return;
+      }
       this.setSnapshot({
         phase: this.snapshot.streamId || explicitlyStopped ? this.snapshot.phase : 'idle',
         targets,
