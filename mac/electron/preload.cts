@@ -24,6 +24,11 @@ contextBridge.exposeInMainWorld('ztermMac', {
   media: {
     askMicrophoneAccess: () => ipcRenderer.invoke('zterm:media:ask-microphone'),
   },
+  permissions: {
+    checkAll: () => ipcRenderer.invoke('zterm:permissions:check-all'),
+    request: (id: 'screen-recording' | 'accessibility' | 'microphone') =>
+      ipcRenderer.invoke('zterm:permissions:request', { id }),
+  },
   appUpdate: {
     getInfo: () => ipcRenderer.invoke('zterm:app-update:get-info'),
     checkForUpdates: (options?: { manifestUrl?: string }) => ipcRenderer.invoke('zterm:app-update:check', options),

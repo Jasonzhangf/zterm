@@ -8,7 +8,12 @@ import type { MutableRefObject } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
-import { parseConnectionConfigShareLink } from '@zterm/shared';
+import {
+  PermissionChecklistModal,
+  parseConnectionConfigShareLink,
+  usePermissionChecklist,
+} from '@zterm/shared';
+import { createAndroidPermissionChecklistAdapter } from './lib/android-permission-checklist';
 import { TmuxSessionPickerSheet } from './components/tmux/TmuxSessionPickerSheet';
 import { ZtermDialog } from './components/terminal/ZtermDialog';
 import { SessionProvider, useSession } from './contexts/SessionContext';
@@ -158,6 +163,11 @@ export function AppContent({
     title: string;
     message: string;
   } | null>(null);
+  const permissionChecklistAdapter = useMemo(
+    () => createAndroidPermissionChecklistAdapter(),
+    [],
+  );
+  const permissionChecklist = usePermissionChecklist(permissionChecklistAdapter);
   const reportBridgeSettingsPersistenceFailure = useCallback((error: unknown) => {
     console.error('[App] Failed to persist bridge settings:', error);
     setAppDialog({
@@ -1532,6 +1542,25 @@ export function AppContent({
         message={appDialog?.message}
         confirmLabel="知道了"
         onConfirm={() => setAppDialog(null)}
+      />
+      <PermissionChecklistModal
+        open={permissionChecklist.isOpen}
+        platformLabel="Android"
+        items={permissionChecklist.items}
+        summary={permissionChecklist.summary}
+        isChecking={permissionChecklist.isChecking}
+        isActivatingAll={permissionChecklist.isActivatingAll}
+        onRequestItem={(id) => {
+          void permissionChecklist.requestPermission(id);
+        }}
+        onActivateAll={() => {
+          void permissionChecklist.activateAllPending();
+        }}
+        onRefresh={() => {
+          void permissionChecklist.refresh();
+        }}
+        onDismiss={permissionChecklist.dismiss}
+        onComplete={permissionChecklist.close}
       />
     </div>
   );

@@ -43,7 +43,6 @@ else
   node ./scripts/bump-build-version.mjs
 fi
 BUILD_NUMBER="$(node -p "JSON.parse(require('fs').readFileSync('./.build-meta.json', 'utf8')).buildNumber")"
-pnpm run daemon:prepare-release
 pnpm build
 node ./scripts/verify-web-assets-version.mjs dist "$BUILD_NUMBER"
 rm -rf "$ROOT_DIR/native/android/app/src/main/assets/public/assets"

@@ -492,6 +492,8 @@
         "native/android/app/src/main/res/values/styles.xml",
         "src/App.tsx",
         "src/App.dynamic-refresh.test.tsx",
+        "src/lib/android-permission-checklist.ts",
+        "src/lib/android-permission-checklist.test.ts",
         "src/components/terminal/SessionScheduleSheet.tsx",
         "src/components/terminal/TerminalHeader.tsx",
         "src/components/terminal/pane-android-adapter.ts",

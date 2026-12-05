@@ -6,6 +6,7 @@ export interface VirtualMicAudioFrameEvent {
 }
 
 export interface VirtualMicAudioPluginInterface {
+  checkPermission(): Promise<{ granted: boolean }>;
   ensurePermission(): Promise<{ granted: boolean }>;
   startCapture(options?: { sampleRate?: number }): Promise<{ started: boolean; sampleRate?: number }>;
   stopCapture(): Promise<{ stopped: boolean }>;
@@ -52,6 +53,21 @@ function stopWebCapture(): void {
 }
 
 export const VirtualMicAudioPlugin: VirtualMicAudioPluginInterface = {
+  async checkPermission(): Promise<{ granted: boolean }> {
+    if (Capacitor.isNativePlatform()) {
+      return NativeVirtualMicAudio.checkPermission();
+    }
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      try {
+        const result = await navigator.permissions.query({ name: 'microphone' as PermissionName });
+        return { granted: result.state === 'granted' };
+      } catch {
+        return { granted: false };
+      }
+    }
+    return { granted: false };
+  },
+
   async ensurePermission(): Promise<{ granted: boolean }> {
     if (Capacitor.isNativePlatform()) {
       return NativeVirtualMicAudio.ensurePermission();

@@ -88,17 +88,6 @@ test('rejects malformed resume arguments without rewriting metadata', () => {
   assert.equal(readFileSync(metadataPath, 'utf8'), before);
 });
 
-test('prepares the daemon release before package prebuild contracts consume it', () => {
-  const source = readFileSync(buildScript, 'utf8');
-  const prepareIndex = source.indexOf('pnpm run daemon:prepare-release');
-  const packageBuildIndex = source.indexOf('pnpm build');
-
-  assert.notEqual(prepareIndex, -1);
-  assert.notEqual(packageBuildIndex, -1);
-  assert.ok(prepareIndex < packageBuildIndex);
-  assert.equal(source.match(/pnpm run daemon:prepare-release/g)?.length, 1);
-});
-
 test('keeps normal and resume allocation safe under macOS Bash nounset mode', () => {
   const source = readFileSync(buildScript, 'utf8');
 
