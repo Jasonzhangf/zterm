@@ -2,6 +2,7 @@ use crate::media_bridge::{is_media_message, is_target_lane_media_reply, MediaBri
 use crate::protocol::{MuxConnectionState, OutboundFrame};
 use crate::pty::PtyManager;
 use crate::remote_window_catalog::RemoteWindowCatalog;
+use crate::transfer::TransferManager;
 use anyhow::Result;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -26,6 +27,7 @@ pub struct WebRtcPeerManager {
     pty: Arc<PtyManager>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
+    transfer: Arc<TransferManager>,
     signal_out_tx: mpsc::Sender<(String, Value)>,
 }
 
@@ -35,6 +37,7 @@ impl WebRtcPeerManager {
         pty: Arc<PtyManager>,
         media: Arc<MediaBridge>,
         catalog: Arc<RemoteWindowCatalog>,
+        transfer: Arc<TransferManager>,
         signal_out_tx: mpsc::Sender<(String, Value)>,
     ) -> Self {
         Self {
@@ -43,6 +46,7 @@ impl WebRtcPeerManager {
             pty,
             media,
             catalog,
+            transfer,
             signal_out_tx,
         }
     }
@@ -82,10 +86,11 @@ impl WebRtcPeerManager {
         let pty = Arc::clone(&self.pty);
         let media = Arc::clone(&self.media);
         let catalog = Arc::clone(&self.catalog);
+        let transfer = Arc::clone(&self.transfer);
         let signal_out_tx = self.signal_out_tx.clone();
         tokio::spawn(async move {
             if let Err(err) =
-                run_peer_loop(peer_id.clone(), daemon_host_id, pty, media, catalog, rx, signal_out_tx.clone()).await
+                run_peer_loop(peer_id.clone(), daemon_host_id, pty, media, catalog, transfer, rx, signal_out_tx.clone()).await
             {
                 let _ = signal_out_tx
                     .send((
@@ -218,6 +223,7 @@ async fn run_peer_loop(
     pty: Arc<PtyManager>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
+    transfer: Arc<TransferManager>,
     mut cmd_rx: mpsc::Receiver<PeerSignalCmd>,
     signal_out_tx: mpsc::Sender<(String, Value)>,
 ) -> Result<()> {
@@ -286,7 +292,9 @@ async fn run_peer_loop(
     let mut mux = MuxConnectionState::new(daemon_host_id, Arc::clone(&pty));
     let mut pty_rx = pty.subscribe();
     let (media_tx, mut media_rx) = mpsc::channel::<Value>(128);
+    let (transfer_tx, mut transfer_rx) = mpsc::channel::<OutboundFrame>(256);
     let mut media_channel_id: Option<String> = None;
+    let mut last_channel_id: Option<String> = None;
     let mut control_cid: Option<ChannelId> = None;
     let mut bulk_cid: Option<ChannelId> = None;
 
@@ -351,6 +359,27 @@ async fn run_peer_loop(
                                             };
                                             send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
                                             handled_by_media = true;
+                                        } else if TransferManager::is_transfer_message(inner_type) {
+                                            if ch_id.is_some() {
+                                                last_channel_id = ch_id.clone();
+                                            }
+                                            let sess_name = ch_id
+                                                .as_deref()
+                                                .and_then(|cid| mux.channels.get(cid))
+                                                .map(|att| att.session_name.as_str());
+                                            let inner_payload = inner.get("payload").cloned().unwrap_or(Value::Null);
+                                            let replies = transfer.handle_ws_transfer_message(
+                                                &mux.transport_id,
+                                                ch_id.as_deref(),
+                                                sess_name,
+                                                inner_type,
+                                                &inner_payload,
+                                                &pty,
+                                                &media,
+                                                &transfer_tx,
+                                            );
+                                            send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
+                                            handled_by_media = true;
                                         } else if is_media_message(inner_type) {
                                             if ch_id.is_some() {
                                                 media_channel_id = ch_id.clone();
@@ -364,6 +393,14 @@ async fn run_peer_loop(
                                 let replies = mux.handle_text(text);
                                 send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
                             }
+                        } else if !data.data.is_empty() {
+                            let replies = transfer.handle_ws_binary_chunk(
+                                &mux.transport_id,
+                                last_channel_id.as_deref(),
+                                &data.data,
+                                &pty,
+                            );
+                            send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
                         }
                     }
                     Event::IceConnectionStateChange(state) => {
@@ -387,6 +424,9 @@ async fn run_peer_loop(
         tokio::select! {
             _ = tokio::time::sleep(sleep_dur) => {
                 let _ = rtc.handle_input(Input::Timeout(Instant::now()));
+            }
+            Some(transfer_frame) = transfer_rx.recv() => {
+                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![transfer_frame]);
             }
             Some(media_reply) = media_rx.recv() => {
                 let reply_type = media_reply.get("type").and_then(|v| v.as_str()).unwrap_or("");

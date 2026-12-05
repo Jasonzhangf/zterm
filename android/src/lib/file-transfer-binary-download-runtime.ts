@@ -27,8 +27,9 @@ export function createFileTransferBinaryDownload(input: {
 }) {
   function bytesToBase64(value: Uint8Array): string {
     let binary = '';
-    for (let i = 0; i < value.byteLength; i += 1) {
-      binary += String.fromCharCode(value[i]);
+    const step = 0x4000;
+    for (let i = 0; i < value.byteLength; i += step) {
+      binary += String.fromCharCode(...value.subarray(i, Math.min(i + step, value.byteLength)));
     }
     return btoa(binary);
   }
@@ -63,38 +64,90 @@ export function createFileTransferBinaryDownload(input: {
       throw new DOMException('Binary download aborted', 'AbortError');
     }
 
-    const response = await effectiveFetch(url, {
-      headers: input.token
-        ? { authorization: `Bearer ${input.token}` }
-        : undefined,
-      signal: options.signal,
-    });
-    if (options.signal?.aborted) {
-      throw new DOMException('Binary download aborted', 'AbortError');
-    }
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
+    const MAX_RESUME_RETRIES = 6;
+    let receivedBytes = 0;
+    const chunksBase64: string[] = [];
+    let attempt = 0;
 
-    const reader = response.body?.getReader?.();
-    if (reader) {
-      let receivedBytes = 0;
-      const chunksBase64: string[] = [];
+    while (true) {
+      if (options.signal?.aborted) {
+        throw new DOMException('Binary download aborted', 'AbortError');
+      }
+      const reqHeaders: Record<string, string> = {};
+      if (input.token) {
+        reqHeaders.authorization = `Bearer ${input.token}`;
+      }
+      if (receivedBytes > 0) {
+        reqHeaders.range = `bytes=${receivedBytes}-`;
+      }
+
+      let response: Response;
       try {
-        while (true) {
-          if (options.signal?.aborted) {
-            throw new DOMException('Binary download aborted', 'AbortError');
+        response = await effectiveFetch(url, {
+          headers: Object.keys(reqHeaders).length > 0 ? reqHeaders : undefined,
+          signal: options.signal,
+        });
+      } catch (err) {
+        if (options.signal?.aborted || attempt >= MAX_RESUME_RETRIES) {
+          throw err;
+        }
+        attempt += 1;
+        await new Promise((resolve) => setTimeout(resolve, Math.min(250 * attempt, 1500)));
+        continue;
+      }
+
+      if (options.signal?.aborted) {
+        throw new DOMException('Binary download aborted', 'AbortError');
+      }
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      // If server returned 200 OK instead of 206 Partial Content on a resumed request, reset buffer.
+      if (receivedBytes > 0 && response.status === 200) {
+        receivedBytes = 0;
+        chunksBase64.length = 0;
+      }
+      const supportsRangeResume =
+        response.status === 206
+        || (response.headers?.get?.('accept-ranges') || '').toLowerCase().includes('bytes');
+
+      const reader = response.body?.getReader?.();
+      if (reader) {
+        let streamFailed = false;
+        try {
+          while (true) {
+            if (options.signal?.aborted) {
+              throw new DOMException('Binary download aborted', 'AbortError');
+            }
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value.byteLength > 0) {
+              chunksBase64.push(bytesToBase64(value));
+              receivedBytes += value.byteLength;
+              options.onProgress?.({ receivedBytes, expectedBytes });
+              if (receivedBytes > expectedBytes) {
+                throw new Error(`binary download exceeded expected size: received ${receivedBytes}, expected ${expectedBytes}`);
+              }
+            }
           }
-          const { done, value } = await reader.read();
-          if (done) break;
-          if (value.byteLength > 0) {
-            chunksBase64.push(bytesToBase64(value));
+        } catch (err) {
+          if (options.signal?.aborted || !supportsRangeResume || attempt >= MAX_RESUME_RETRIES) {
+            throw err;
           }
-          receivedBytes += value.byteLength;
-          options.onProgress?.({ receivedBytes, expectedBytes });
-          if (receivedBytes > expectedBytes) {
-            throw new Error(`binary download exceeded expected size: received ${receivedBytes}, expected ${expectedBytes}`);
-          }
+          streamFailed = true;
+          attempt += 1;
+          await new Promise((resolve) => setTimeout(resolve, Math.min(250 * attempt, 1500)));
+        } finally {
+          reader.releaseLock();
+        }
+        if (streamFailed) {
+          continue;
+        }
+        if (receivedBytes < expectedBytes && supportsRangeResume && attempt < MAX_RESUME_RETRIES) {
+          attempt += 1;
+          await new Promise((resolve) => setTimeout(resolve, Math.min(250 * attempt, 1500)));
+          continue;
         }
         if (receivedBytes !== expectedBytes) {
           throw new Error(`binary download size mismatch: received ${receivedBytes}, expected ${expectedBytes}`);
@@ -107,25 +160,28 @@ export function createFileTransferBinaryDownload(input: {
           destination: options.destination,
         });
         return { bytes: receivedBytes };
-      } finally {
-        reader.releaseLock();
       }
-    }
 
-    const receivedBytes = new Uint8Array(await response.arrayBuffer());
-    if (receivedBytes.byteLength > expectedBytes) {
-      throw new Error(`binary download exceeded expected size: received ${receivedBytes.byteLength}, expected ${expectedBytes}`);
+      const buf = new Uint8Array(await response.arrayBuffer());
+      if (buf.byteLength > 0) {
+        chunksBase64.push(bytesToBase64(buf));
+        receivedBytes += buf.byteLength;
+        options.onProgress?.({ receivedBytes, expectedBytes });
+      }
+      if (receivedBytes > expectedBytes) {
+        throw new Error(`binary download exceeded expected size: received ${receivedBytes}, expected ${expectedBytes}`);
+      }
+      if (receivedBytes !== expectedBytes) {
+        throw new Error(`binary download size mismatch: received ${receivedBytes}, expected ${expectedBytes}`);
+      }
+      await input.store.persist({
+        requestId: options.requestId,
+        fileName: options.fileName,
+        totalBytes: expectedBytes,
+        chunksBase64,
+        destination: options.destination,
+      });
+      return { bytes: receivedBytes };
     }
-    if (receivedBytes.byteLength !== expectedBytes) {
-      throw new Error(`binary download size mismatch: received ${receivedBytes.byteLength}, expected ${expectedBytes}`);
-    }
-    await input.store.persist({
-      requestId: options.requestId,
-      fileName: options.fileName,
-      totalBytes: expectedBytes,
-      chunksBase64: receivedBytes.byteLength > 0 ? [bytesToBase64(receivedBytes)] : [],
-      destination: options.destination,
-    });
-    return { bytes: receivedBytes.byteLength };
   };
 }

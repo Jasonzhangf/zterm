@@ -8,6 +8,7 @@ mod public_v1_http;
 mod relay;
 mod remote_window_catalog;
 mod tmux;
+mod transfer;
 mod webrtc;
 mod ws;
 
@@ -78,6 +79,7 @@ async fn main() -> Result<()> {
             let public_v1 = public_v1::PublicV1Runtime::new(&cfg, cfg.port);
             let media = media_bridge::MediaBridge::new(&cfg.zterm_dir);
             let catalog = remote_window_catalog::RemoteWindowCatalog::new(media.port());
+            let transfer = transfer::TransferManager::new(&cfg.zterm_dir);
             println!(
                 "zterm-daemon v{} started (hostId={}, backend={}, media={}, sessions={}, runtimeFile={})",
                 env!("CARGO_PKG_VERSION"),
@@ -93,13 +95,14 @@ async fn main() -> Result<()> {
             let ws_v1 = Arc::clone(&public_v1);
             let ws_media = Arc::clone(&media);
             let ws_catalog = Arc::clone(&catalog);
+            let ws_transfer = Arc::clone(&transfer);
             tokio::spawn(async move {
-                ws::run_ws_server(ws_cfg, ws_pty, ws_v1, ws_media, ws_catalog).await;
+                ws::run_ws_server(ws_cfg, ws_pty, ws_v1, ws_media, ws_catalog, ws_transfer).await;
             });
 
             let relay_media = Arc::clone(&media);
             tokio::select! {
-                _ = relay::run_relay_loop(cfg, pty, public_v1, relay_media, catalog) => {}
+                _ = relay::run_relay_loop(cfg, pty, public_v1, relay_media, catalog, transfer) => {}
                 _ = wait_for_shutdown_signal() => {
                     println!("zterm-daemon shutting down cleanly...");
                 }

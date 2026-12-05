@@ -1,14 +1,19 @@
 use crate::config::DaemonConfig;
 use crate::media_bridge::{is_media_message, is_target_lane_media_reply, MediaBridge};
-use crate::protocol::MuxConnectionState;
+use crate::protocol::{MuxConnectionState, OutboundFrame};
 use crate::pty::PtyManager;
 use crate::public_v1::{v1_router, PublicV1Runtime};
 use crate::remote_window_catalog::RemoteWindowCatalog;
+use crate::transfer::{
+    options_cors_response, FileDownloadQuery, RemoteTransferQuery, RemoteTransferStatusQuery,
+    TransferManager,
+};
+use axum::body::Body;
 use axum::extract::ws::{Message as AxumWsMessage, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path as AxumPath, Query, State};
+use axum::extract::{DefaultBodyLimit, Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
@@ -27,6 +32,7 @@ struct WsServerState {
     pty: Arc<PtyManager>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
+    transfer: Arc<TransferManager>,
 }
 
 #[derive(Deserialize)]
@@ -68,12 +74,15 @@ async fn handle_ws_socket(
     pty: Arc<PtyManager>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
+    transfer: Arc<TransferManager>,
 ) {
     let (mut write, mut read) = socket.split();
     let mut mux = MuxConnectionState::new(daemon_host_id, Arc::clone(&pty));
     let mut pty_rx = pty.subscribe();
     let (media_tx, mut media_rx) = tokio::sync::mpsc::channel::<serde_json::Value>(128);
+    let (transfer_tx, mut transfer_rx) = tokio::sync::mpsc::channel::<OutboundFrame>(256);
     let mut media_lane = MediaReplyLane::Target;
+    let mut last_channel_id: Option<String> = None;
 
     loop {
         tokio::select! {
@@ -131,6 +140,36 @@ async fn handle_ws_socket(
                                     }
                                     continue;
                                 }
+                                if TransferManager::is_transfer_message(inner_type) {
+                                    let ch_id = match &lane {
+                                        MediaReplyLane::Channel(cid) => {
+                                            last_channel_id = Some(cid.clone());
+                                            Some(cid.as_str())
+                                        }
+                                        MediaReplyLane::Target => None,
+                                    };
+                                    let sess_name = ch_id
+                                        .and_then(|cid| mux.channels.get(cid))
+                                        .map(|att| att.session_name.as_str());
+                                    let inner_payload = inner.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+                                    let replies = transfer.handle_ws_transfer_message(
+                                        &mux.transport_id,
+                                        ch_id,
+                                        sess_name,
+                                        inner_type,
+                                        &inner_payload,
+                                        &pty,
+                                        &media,
+                                        &transfer_tx,
+                                    );
+                                    for frame in replies {
+                                        if write.send(AxumWsMessage::Text(frame.text)).await.is_err() {
+                                            media.close_transport(&mux.transport_id);
+                                            return;
+                                        }
+                                    }
+                                    continue;
+                                }
                                 if is_media_message(inner_type) {
                                     media_lane = lane;
                                     if media.forward(&mux.transport_id, inner, media_tx.clone()) {
@@ -140,6 +179,20 @@ async fn handle_ws_socket(
                             }
                         }
                         let replies = mux.handle_text(&text);
+                        for frame in replies {
+                            if write.send(AxumWsMessage::Text(frame.text)).await.is_err() {
+                                media.close_transport(&mux.transport_id);
+                                return;
+                            }
+                        }
+                    }
+                    Some(Ok(AxumWsMessage::Binary(bin))) => {
+                        let replies = transfer.handle_ws_binary_chunk(
+                            &mux.transport_id,
+                            last_channel_id.as_deref(),
+                            &bin,
+                            &pty,
+                        );
                         for frame in replies {
                             if write.send(AxumWsMessage::Text(frame.text)).await.is_err() {
                                 media.close_transport(&mux.transport_id);
@@ -158,6 +211,12 @@ async fn handle_ws_socket(
                         return;
                     }
                     _ => {}
+                }
+            }
+            Some(transfer_frame) = transfer_rx.recv() => {
+                if write.send(AxumWsMessage::Text(transfer_frame.text)).await.is_err() {
+                    media.close_transport(&mux.transport_id);
+                    return;
                 }
             }
             Some(media_reply) = media_rx.recv() => {
@@ -217,7 +276,8 @@ async fn handle_root_or_ws(
         let pty = Arc::clone(&state.pty);
         let media = Arc::clone(&state.media);
         let catalog = Arc::clone(&state.catalog);
-        return upgrade.on_upgrade(move |socket| handle_ws_socket(socket, host_id, pty, media, catalog));
+        let transfer = Arc::clone(&state.transfer);
+        return upgrade.on_upgrade(move |socket| handle_ws_socket(socket, host_id, pty, media, catalog, transfer));
     }
 
     Json(json!({
@@ -307,12 +367,77 @@ async fn handle_updates_file(
     }
 }
 
+async fn handle_cors_options() -> Response {
+    options_cors_response()
+}
+
+async fn handle_remote_transfer_status(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<RemoteTransferStatusQuery>,
+) -> Response {
+    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+    state.transfer.handle_http_upload_status(q).await
+}
+
+async fn handle_remote_transfer_post(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<RemoteTransferQuery>,
+    body: Body,
+) -> Response {
+    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+    state
+        .transfer
+        .handle_http_remote_transfer(
+            headers,
+            q,
+            body,
+            Arc::clone(&state.pty),
+            Arc::clone(&state.media),
+        )
+        .await
+}
+
+async fn handle_files_download_get(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<FileDownloadQuery>,
+) -> Response {
+    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+    state
+        .transfer
+        .handle_http_file_download(headers, q, false)
+        .await
+}
+
+async fn handle_files_download_head(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<FileDownloadQuery>,
+) -> Response {
+    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+    state
+        .transfer
+        .handle_http_file_download(headers, q, true)
+        .await
+}
+
 pub fn build_daemon_router(
     cfg: &DaemonConfig,
     pty: Arc<PtyManager>,
     public_v1: Arc<PublicV1Runtime>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
+    transfer: Arc<TransferManager>,
 ) -> Router {
     let state = WsServerState {
         daemon_host_id: cfg.daemon_host_id.clone(),
@@ -323,6 +448,7 @@ pub fn build_daemon_router(
         pty,
         media,
         catalog,
+        transfer,
     };
 
     Router::new()
@@ -330,6 +456,22 @@ pub fn build_daemon_router(
         .route("/ws", get(handle_root_or_ws))
         .route("/health", get(handle_health))
         .route("/updates/:filename", get(handle_updates_file))
+        .route(
+            "/api/v1/remote-transfer",
+            post(handle_remote_transfer_post)
+                .options(handle_cors_options)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/v1/remote-transfer/status",
+            get(handle_remote_transfer_status).options(handle_cors_options),
+        )
+        .route(
+            "/api/v1/files/download",
+            get(handle_files_download_get)
+                .head(handle_files_download_head)
+                .options(handle_cors_options),
+        )
         .with_state(state)
         .merge(v1_router(public_v1))
 }
@@ -340,6 +482,7 @@ pub async fn run_ws_server(
     public_v1: Arc<PublicV1Runtime>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
+    transfer: Arc<TransferManager>,
 ) {
     let bind_addr = format!("{}:{}", cfg.host, cfg.port);
     let listener = match TcpListener::bind(&bind_addr).await {
@@ -353,7 +496,7 @@ pub async fn run_ws_server(
         }
     };
 
-    let app = build_daemon_router(&cfg, pty, public_v1, media, catalog);
+    let app = build_daemon_router(&cfg, pty, public_v1, media, catalog, transfer);
     if let Err(err) = axum::serve(listener, app).await {
         eprintln!("http/ws server error: {err}");
     }

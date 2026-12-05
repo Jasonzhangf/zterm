@@ -11,6 +11,7 @@ export interface UploadResumePolicy {
   maxAttempts: number;
   delayMs: number;
   getResumeChunkIndex: () => number | null;
+  onResume?: (resumeChunkIndex: number) => void | Promise<void>;
 }
 
 interface SendBoundedFileUploadChunksOptions<TChunk> {
@@ -71,6 +72,9 @@ export async function sendBoundedFileUploadChunks<TChunk>(
       if (startChunkIndex === options.totalChunks) {
         await options.waitForProgress(options.totalChunks);
         return;
+      }
+      if (resume.onResume) {
+        await resume.onResume(startChunkIndex);
       }
     }
   }
