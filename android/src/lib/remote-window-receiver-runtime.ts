@@ -25,7 +25,39 @@ import {
 } from './remote-window-video-quality';
 
 function applyPreferredReceiverVideoCodecs(peerConnection: RTCPeerConnection) {
-  applyPreferredVideoCodecOrder(peerConnection, readRemoteWindowVideoCodec());
+  const pref = readRemoteWindowVideoCodec();
+  if (pref !== 'auto') {
+    applyPreferredVideoCodecOrder(peerConnection, pref);
+    return;
+  }
+  // On Android/mobile WebView, prefer hardware-accelerated MediaCodec decoders (H264 / H265)
+  // before VP9/AV1 which often fall back to CPU software decode and cause device heating.
+  try {
+    if (typeof RTCRtpReceiver === 'undefined' || typeof RTCRtpReceiver.getCapabilities !== 'function') {
+      return;
+    }
+    if (typeof peerConnection.getTransceivers !== 'function') {
+      return;
+    }
+    const caps = RTCRtpReceiver.getCapabilities('video');
+    if (!caps?.codecs?.length) {
+      return;
+    }
+    const hwOrder = ['H264', 'H265', 'HEVC', 'VP8', 'VP9', 'AV1'];
+    const rank = (mimeType: string) => {
+      const upper = mimeType.toUpperCase();
+      const idx = hwOrder.findIndex((c) => upper.includes(`/${c}`));
+      return idx >= 0 ? idx : hwOrder.length;
+    };
+    const sorted = [...caps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType));
+    for (const t of peerConnection.getTransceivers()) {
+      if (t.receiver?.track?.kind === 'video' && typeof t.setCodecPreferences === 'function') {
+        t.setCodecPreferences(sorted);
+      }
+    }
+  } catch {
+    applyPreferredVideoCodecOrder(peerConnection, pref);
+  }
 }
 
 export interface RemoteWindowReceiverStartResult {
