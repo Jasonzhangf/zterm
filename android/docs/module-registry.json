@@ -1441,6 +1441,8 @@
         "src/components/terminal/useQuickBarTransferActions.ts",
         "src/components/terminal/useTerminalShortcutEditorController.ts",
         "src/components/terminal/QuickBarClipboardAndUploadOverlays.tsx",
+        "src/components/terminal/QuickBarFileBrowserBubble.tsx",
+        "src/components/terminal/QuickBarVirtualMicPttButton.tsx",
         "src/components/terminal/QuickActionEditorOverlay.tsx",
         "src/components/terminal/TerminalShortcutEditorOverlay.tsx",
         "src/components/terminal/FloatingQuickMenuOverlay.tsx",

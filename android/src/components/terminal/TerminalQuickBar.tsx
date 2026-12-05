@@ -4,6 +4,8 @@ import { useQuickBarSwipeGesture } from "./useQuickBarSwipeGesture";
 import { useQuickBarTransferActions } from "./useQuickBarTransferActions";
 import { useQuickBarClipboard } from "./useQuickBarClipboard";
 import { QuickBarClipboardAndUploadOverlays } from "./QuickBarClipboardAndUploadOverlays";
+import { QuickBarFileBrowserBubble } from "./QuickBarFileBrowserBubble";
+import { QuickBarVirtualMicPttButton } from "./QuickBarVirtualMicPttButton";
 import {
   QuickActionEditorOverlay,
   type QuickActionEditorInitialRequest,
@@ -15,7 +17,6 @@ import type { QuickAction, TerminalShortcutAction } from "../../lib/types";
 import {
   FIXED_BUTTON_MIN_WIDTH,
   FIXED_CLUSTER_PADDING_X,
-  FLOATING_BUBBLE_DRAG_THRESHOLD_PX,
   FLOATING_BUBBLE_MARGIN,
   FLOATING_BUBBLE_SIZE,
   QUICK_BAR_FIXED_COLUMNS,
@@ -26,26 +27,18 @@ import {
   SHORTCUT_ROW_ORDER,
   blurCurrentTarget,
   buildVisibleShortcutRowActions,
-  clampFloatingBubblePosition,
   isSpaceShortcutLabel,
   normalizeSequenceForImmediateSend,
-  readStoredBubblePosition,
   renderShortcutVisualNode,
   resolveOverlayViewportMetrics,
   resolveShortcutVisualLabel,
   sortShortcutActions,
-  writeStoredBubblePosition,
   type DraftQuickAction,
 } from "./terminal-quickbar-helpers";
 import { shouldAllowQuickBarShellPointerEvent } from "./terminal-quickbar-shell-guards";
 import { resolveTerminalOrientation } from "../../lib/terminal-viewport-metrics";
 import { AmbientButton, AmbientInput } from "../ambient";
 import type { VirtualMicPttKey } from "@zterm/shared/protocol";
-import {
-  VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT,
-  getVirtualMicPttKeyMeta,
-  readStoredVirtualMicPttKey,
-} from "../../lib/virtual-mic/virtual-mic-ptt-config";
 import {
   createDefaultRemoteWindowShortcutActions,
   sortRemoteWindowShortcutActions,
@@ -222,10 +215,6 @@ function TerminalQuickBarComponent({
     useState<QuickActionEditorInitialRequest | null>(null);
   const [shortcutEditorOpen, setShortcutEditorOpen] = useState(false);
   const [floatingMenuOpen, setFloatingMenuOpen] = useState(false);
-  const [floatingBubblePosition, setFloatingBubblePosition] = useState<{
-    x: number | null;
-    y: number | null;
-  }>(() => readStoredBubblePosition());
   const [repeatingActionId, setRepeatingActionId] = useState<string | null>(
     null,
   );
@@ -239,35 +228,12 @@ function TerminalQuickBarComponent({
     handleClipboardPaste,
   } = useQuickBarClipboard({ onSendSequence });
   const suppressKeyboardClickRef = useRef(false);
-  const suppressBubbleClickRef = useRef(false);
   const suppressActionClickRef = useRef<string | null>(null);
   const tmuxCopyPressActiveRef = useRef(false);
   const tmuxCopySuppressClickRef = useRef(false);
   const repeatLongPressTimerRef = useRef<number | null>(null);
   const repeatIntervalTimerRef = useRef<number | null>(null);
   const pressedRepeatableActionIdRef = useRef<string | null>(null);
-  const floatingBubbleDragRef = useRef({
-    pointerId: -1,
-    active: false,
-    startX: 0,
-    startY: 0,
-    originX: 0,
-    originY: 0,
-    width: FLOATING_BUBBLE_SIZE,
-    height: FLOATING_BUBBLE_SIZE,
-  });
-  const floatingBubbleTouchDragRef = useRef({
-    active: false,
-    moved: false,
-    startX: 0,
-    startY: 0,
-    lastX: 0,
-    lastY: 0,
-    originX: 0,
-    originY: 0,
-    width: FLOATING_BUBBLE_SIZE,
-    height: FLOATING_BUBBLE_SIZE,
-  });
   const normalizedSplitCountOptions = useMemo(
     () =>
       Array.from(
@@ -284,7 +250,6 @@ function TerminalQuickBarComponent({
   const pendingFileAttachModeRef = useRef<"attach" | "downloads-reveal">("attach");
   const rootRef = useRef<HTMLDivElement | null>(null);
   const floatingPanelRef = useRef<HTMLDivElement | null>(null);
-  const floatingBubbleRef = useRef<HTMLButtonElement | null>(null);
   const domEditorFocusTimerRef = useRef<number | null>(null);
   const quickInputTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const quickInputSessionIdRef = useRef<string | null>(activeSessionId || null);
@@ -346,7 +311,6 @@ function TerminalQuickBarComponent({
     });
   }, [shortcutActions, shortcutSmartSort, shortcutFrequencyMap]);
   const floatingPanelBottomPx = 124;
-  const floatingBubbleBottomPx = 72;
   const [overlayViewportMetrics, setOverlayViewportMetrics] = useState(() =>
     resolveOverlayViewportMetrics(keyboardInsetPx),
   );
@@ -740,24 +704,6 @@ function TerminalQuickBarComponent({
     ],
   );
 
-  const [virtualMicPttKey, setVirtualMicPttKey] = useState<VirtualMicPttKey>(() => readStoredVirtualMicPttKey());
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-    const syncKey = () => setVirtualMicPttKey(readStoredVirtualMicPttKey());
-    window.addEventListener(VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT, syncKey);
-    window.addEventListener("storage", syncKey);
-    return () => {
-      window.removeEventListener(VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT, syncKey);
-      window.removeEventListener("storage", syncKey);
-    };
-  }, []);
-  const pttHoldActiveRef = useRef(false);
-  const selectedPttKeyMeta = useMemo(
-    () => getVirtualMicPttKeyMeta(virtualMicPttKey),
-    [virtualMicPttKey],
-  );
   const virtualMicToolLabel = virtualMicActive
     ? "麦·开"
     : virtualMicPending
@@ -837,48 +783,6 @@ function TerminalQuickBarComponent({
   );
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    const rescueBubblePosition = () => {
-      setFloatingBubblePosition((current) => {
-        if (current.x === null || current.y === null) {
-          return current;
-        }
-
-        const bubbleWidth =
-          floatingBubbleRef.current?.offsetWidth || FLOATING_BUBBLE_SIZE;
-        const bubbleHeight =
-          floatingBubbleRef.current?.offsetHeight || FLOATING_BUBBLE_SIZE;
-        const clamped = clampFloatingBubblePosition(
-          current.x,
-          current.y,
-          bubbleWidth,
-          bubbleHeight,
-          keyboardInsetPx,
-        );
-        if (clamped.x === current.x && clamped.y === current.y) {
-          return current;
-        }
-        return clamped;
-      });
-    };
-
-    rescueBubblePosition();
-    window.addEventListener("resize", rescueBubblePosition);
-    window.visualViewport?.addEventListener("resize", rescueBubblePosition);
-
-    return () => {
-      window.removeEventListener("resize", rescueBubblePosition);
-      window.visualViewport?.removeEventListener(
-        "resize",
-        rescueBubblePosition,
-      );
-    };
-  }, [keyboardInsetPx]);
-
-  useEffect(() => {
     if (shellMode !== "floating-collapsed") {
       return;
     }
@@ -922,14 +826,6 @@ function TerminalQuickBarComponent({
   } as const;
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
-    writeStoredBubblePosition(floatingBubblePosition);
-  }, [floatingBubblePosition]);
-
-  useEffect(() => {
     if (!floatingMenuOpen || typeof document === "undefined") {
       return;
     }
@@ -939,10 +835,7 @@ function TerminalQuickBarComponent({
       if (!target) {
         return;
       }
-      if (
-        floatingPanelRef.current?.contains(target) ||
-        floatingBubbleRef.current?.contains(target)
-      ) {
+      if (floatingPanelRef.current?.contains(target)) {
         return;
       }
       setFloatingMenuOpen(false);
@@ -1048,11 +941,6 @@ function TerminalQuickBarComponent({
           if (triggerCopyModeFromPressStart(action)) {
             return;
           }
-          if (action.id === "virtual-mic-ptt") {
-            pttHoldActiveRef.current = true;
-            onStartVirtualMicPtt?.(virtualMicPttKey);
-            return;
-          }
           if (action.id !== "keyboard") {
             if (!repeatable) {
               return;
@@ -1077,10 +965,6 @@ function TerminalQuickBarComponent({
         onPointerUp={() => {
           clearRepeatLongPressTimer();
           pressedRepeatableActionIdRef.current = null;
-          if (action.id === "virtual-mic-ptt" && pttHoldActiveRef.current) {
-            pttHoldActiveRef.current = false;
-            onStopVirtualMicPtt?.();
-          }
           if (action.id === "tmux-copy") {
             finishCopyModePress(action);
           }
@@ -1088,10 +972,6 @@ function TerminalQuickBarComponent({
         onPointerCancel={() => {
           clearRepeatLongPressTimer();
           pressedRepeatableActionIdRef.current = null;
-          if (action.id === "virtual-mic-ptt" && pttHoldActiveRef.current) {
-            pttHoldActiveRef.current = false;
-            onStopVirtualMicPtt?.();
-          }
           if (action.id === "tmux-copy") {
             tmuxCopyPressActiveRef.current = false;
           }
@@ -1099,10 +979,6 @@ function TerminalQuickBarComponent({
         onPointerLeave={() => {
           clearRepeatLongPressTimer();
           pressedRepeatableActionIdRef.current = null;
-          if (action.id === "virtual-mic-ptt" && pttHoldActiveRef.current) {
-            pttHoldActiveRef.current = false;
-            onStopVirtualMicPtt?.();
-          }
           if (action.id === "tmux-copy") {
             tmuxCopyPressActiveRef.current = false;
           }
@@ -1623,213 +1499,16 @@ function TerminalQuickBarComponent({
         onCycleSplitPane={onCycleSplitPane}
         onOpenScheduleComposer={onOpenScheduleComposer}
       />
-      {!editorOpen && !shortcutEditorOpen && (
-        <>
-        <AmbientButton
-          data-quickbar-allow-pointer="true"
-          type="button"
-          tabIndex={-1}
-          disabled={!fileTransferSupported}
-          onFocus={(event) => event.currentTarget.blur()}
-          onPointerDown={(event) => {
-            if (event.pointerType === "touch") {
-              return;
-            }
-            event.preventDefault();
-            blurCurrentTarget(event.currentTarget);
-            event.currentTarget.setPointerCapture(event.pointerId);
-            const rect = event.currentTarget.getBoundingClientRect();
-            floatingBubbleDragRef.current = {
-              pointerId: event.pointerId,
-              active: false,
-              startX: event.clientX,
-              startY: event.clientY,
-              originX: rect.left,
-              originY: rect.top,
-              width: rect.width || FLOATING_BUBBLE_SIZE,
-              height: rect.height || FLOATING_BUBBLE_SIZE,
-            };
-          }}
-          onPointerMove={(event) => {
-            if (event.pointerType === "touch") {
-              return;
-            }
-            const drag = floatingBubbleDragRef.current;
-            if (drag.pointerId !== event.pointerId) {
-              return;
-            }
-            const deltaX = event.clientX - drag.startX;
-            const deltaY = event.clientY - drag.startY;
-            if (
-              !drag.active &&
-              Math.hypot(deltaX, deltaY) >= FLOATING_BUBBLE_DRAG_THRESHOLD_PX
-            ) {
-              drag.active = true;
-              suppressBubbleClickRef.current = true;
-            }
-            if (!drag.active) {
-              return;
-            }
-            event.preventDefault();
-            setFloatingBubblePosition(
-              clampFloatingBubblePosition(
-                drag.originX + deltaX,
-                drag.originY + deltaY,
-                drag.width,
-                drag.height,
-                keyboardInsetPx,
-              ),
-            );
-          }}
-          onPointerUp={(event) => {
-            if (event.pointerType === "touch") {
-              return;
-            }
-            if (floatingBubbleDragRef.current.pointerId === event.pointerId) {
-              if (floatingBubbleDragRef.current.active) {
-                suppressBubbleClickRef.current = true;
-                window.setTimeout(() => {
-                  suppressBubbleClickRef.current = false;
-                }, 180);
-              }
-              floatingBubbleDragRef.current.active = false;
-              floatingBubbleDragRef.current.pointerId = -1;
-            }
-            event.currentTarget.releasePointerCapture(event.pointerId);
-          }}
-          onPointerCancel={(event) => {
-            if (event.pointerType === "touch") {
-              return;
-            }
-            floatingBubbleDragRef.current.active = false;
-            floatingBubbleDragRef.current.pointerId = -1;
-            try {
-              event.currentTarget.releasePointerCapture(event.pointerId);
-            } catch (error) {
-              console.warn(
-                "[TerminalQuickBar] Failed to release file browser bubble pointer capture:",
-                error,
-              );
-            }
-          }}
-          onClick={() => {
-            if (!fileTransferSupported || suppressBubbleClickRef.current) {
-              return;
-            }
-            setFloatingMenuOpen(false);
-            onOpenFileTransfer?.("browser");
-          }}
-          onTouchStart={(event) => {
-            event.stopPropagation();
-            const touch = event.touches[0];
-            if (!touch) {
-              return;
-            }
-            const rect = event.currentTarget.getBoundingClientRect();
-            floatingBubbleTouchDragRef.current = {
-              active: false,
-              moved: false,
-              startX: touch.clientX,
-              startY: touch.clientY,
-              lastX: touch.clientX,
-              lastY: touch.clientY,
-              originX: rect.left,
-              originY: rect.top,
-              width: rect.width || FLOATING_BUBBLE_SIZE,
-              height: rect.height || FLOATING_BUBBLE_SIZE,
-            };
-          }}
-          onTouchMove={(event) => {
-            const touch = event.touches[0];
-            const drag = floatingBubbleTouchDragRef.current;
-            if (!touch) {
-              return;
-            }
-            drag.lastX = touch.clientX;
-            drag.lastY = touch.clientY;
-            const deltaX = touch.clientX - drag.startX;
-            const deltaY = touch.clientY - drag.startY;
-            if (
-              !drag.active &&
-              Math.hypot(deltaX, deltaY) >= FLOATING_BUBBLE_DRAG_THRESHOLD_PX
-            ) {
-              drag.active = true;
-              suppressBubbleClickRef.current = true;
-            }
-            if (!drag.active) {
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            drag.moved = true;
-            setFloatingBubblePosition(
-              clampFloatingBubblePosition(
-                drag.originX + deltaX,
-                drag.originY + deltaY,
-                drag.width,
-                drag.height,
-                keyboardInsetPx,
-              ),
-            );
-          }}
-          onTouchEnd={() => {
-            if (floatingBubbleTouchDragRef.current.active) {
-              suppressBubbleClickRef.current = true;
-              window.setTimeout(() => {
-                suppressBubbleClickRef.current = false;
-              }, 180);
-            }
-            floatingBubbleTouchDragRef.current.active = false;
-            floatingBubbleTouchDragRef.current.moved = false;
-          }}
-          onTouchCancel={() => {
-            floatingBubbleTouchDragRef.current.active = false;
-            floatingBubbleTouchDragRef.current.moved = false;
-          }}
-            style={{
-              position: "fixed",
-              right: collapsed
-                ? `${FLOATING_BUBBLE_MARGIN}px`
-                : floatingBubblePosition.x === null
-                  ? `${FLOATING_BUBBLE_MARGIN}px`
-                  : "auto",
-              bottom: collapsed
-                ? `calc(${FLOATING_BUBBLE_MARGIN}px + env(safe-area-inset-bottom, 0px))`
-                : floatingBubblePosition.y === null
-                  ? `calc(${floatingBubbleBottomPx + Math.max(0, keyboardInsetPx)}px + env(safe-area-inset-bottom, 0px))`
-                  : "auto",
-              left:
-                collapsed || floatingBubblePosition.x === null
-                  ? "auto"
-                  : `${floatingBubblePosition.x}px`,
-              top:
-                collapsed || floatingBubblePosition.y === null
-                  ? "auto"
-                  : `${floatingBubblePosition.y}px`,
-              zIndex: 128,
-              width: `${FLOATING_BUBBLE_SIZE}px`,
-              height: `${FLOATING_BUBBLE_SIZE}px`,
-              borderRadius: "999px",
-              border: "1px solid var(--amb-panel-border)",
-              background: "var(--amb-panel-surface)",
-              color: "var(--amb-panel-text)",
-              fontSize: "20px",
-              fontWeight: 800,
-              boxShadow: "0 12px 30px var(--amb-panel-shadow)",
-              transform: "none",
-              touchAction: "none",
-              cursor: fileTransferSupported ? "pointer" : "not-allowed",
-              opacity: fileTransferSupported ? 1 : 0.58,
-            }}
-            aria-label="文件浏览"
-            aria-disabled={!fileTransferSupported}
-          >
-            <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h5l2 2h8A1.5 1.5 0 0 1 21 8.5v8A1.5 1.5 0 0 1 19.5 18h-15A1.5 1.5 0 0 1 3 16.5z" />
-            </svg>
-        </AmbientButton>
-        </>
-      )}
+      <QuickBarFileBrowserBubble
+        visible={!editorOpen && !shortcutEditorOpen}
+        collapsed={collapsed}
+        keyboardInsetPx={keyboardInsetPx}
+        fileTransferSupported={fileTransferSupported}
+        onOpenFileBrowser={() => {
+          setFloatingMenuOpen(false);
+          onOpenFileTransfer?.("browser");
+        }}
+      />
 
       {shellMode === "inline" && !shellCollapsed && !floatingMenuOpen && (
         <div
@@ -1841,84 +1520,13 @@ function TerminalQuickBarComponent({
           onTouchCancel={resetQuickBarRowsGesture}
           style={{ position: "relative", touchAction: "pan-y" }}
         >
-          {virtualMicActive ? (
-            <div
-              data-testid="virtual-mic-ptt-bar"
-              style={{
-                position: "absolute",
-                right: `${QUICK_BAR_SIDE_PADDING}px`,
-                top: "-52px",
-                zIndex: 25,
-                display: "flex",
-                alignItems: "center",
-              }}
-            >
-              <AmbientButton
-                type="button"
-                data-testid="virtual-mic-ptt-button"
-                aria-label={`按住语音输入 (${selectedPttKeyMeta.shortLabel})`}
-                tabIndex={-1}
-                disabled={!virtualMicSupported}
-                onPointerDown={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  blurCurrentTarget(event.currentTarget);
-                  if (!virtualMicSupported) {
-                    return;
-                  }
-                  pttHoldActiveRef.current = true;
-                  onStartVirtualMicPtt?.(virtualMicPttKey);
-                }}
-                onPointerUp={() => {
-                  if (pttHoldActiveRef.current) {
-                    pttHoldActiveRef.current = false;
-                    onStopVirtualMicPtt?.();
-                  }
-                }}
-                onPointerCancel={() => {
-                  if (pttHoldActiveRef.current) {
-                    pttHoldActiveRef.current = false;
-                    onStopVirtualMicPtt?.();
-                  }
-                }}
-                onPointerLeave={() => {
-                  if (pttHoldActiveRef.current) {
-                    pttHoldActiveRef.current = false;
-                    onStopVirtualMicPtt?.();
-                  }
-                }}
-                style={{
-                  width: "44px",
-                  height: "44px",
-                  minWidth: "44px",
-                  minHeight: "44px",
-                  padding: "2px",
-                  borderRadius: "10px",
-                  border: virtualMicPttActive
-                    ? "1px solid #16a34a"
-                    : "1px solid var(--amb-panel-border)",
-                  background: virtualMicPttActive ? "#22c55e" : "#ffffff",
-                  color: virtualMicPttActive ? "#ffffff" : "#111827",
-                  fontSize: "11px",
-                  fontWeight: 800,
-                  lineHeight: 1.1,
-                  display: "flex",
-                  flexDirection: "column",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  boxShadow: "0 4px 12px var(--amb-panel-shadow)",
-                  cursor: virtualMicSupported ? "pointer" : "not-allowed",
-                  opacity: virtualMicSupported ? 1 : 0.45,
-                  touchAction: "none",
-                  userSelect: "none",
-                  WebkitUserSelect: "none",
-                }}
-              >
-                <span>语音</span>
-                <span style={{ fontSize: "9px", opacity: 0.8 }}>{selectedPttKeyMeta.shortLabel}</span>
-              </AmbientButton>
-            </div>
-          ) : null}
+          <QuickBarVirtualMicPttButton
+            active={virtualMicActive}
+            supported={virtualMicSupported}
+            pttActive={virtualMicPttActive}
+            onStartPtt={onStartVirtualMicPtt}
+            onStopPtt={onStopVirtualMicPtt}
+          />
           {landscape ? (
             <>
               <div
