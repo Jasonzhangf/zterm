@@ -1558,6 +1558,8 @@
         "src/components/terminal/TerminalPreviewGrid.tsx",
         "src/components/terminal/TerminalSessionDrawer.tsx",
         "src/components/terminal/TerminalSessionDrawerContent.tsx",
+        "src/components/terminal/TerminalSessionDrawerHiddenTray.tsx",
+        "src/components/terminal/TerminalSessionDrawerSessionRow.tsx",
         "src/components/terminal/TerminalSessionDrawerFolderMenu.tsx",
         "src/components/terminal/TerminalSessionDrawerIcons.tsx",
         "src/components/terminal/TerminalSessionDrawerNewSessionDialog.tsx",

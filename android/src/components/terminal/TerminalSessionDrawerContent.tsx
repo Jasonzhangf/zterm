@@ -7,18 +7,15 @@ import {
   DRAWER_TOUCH_TARGET_PX,
   UNSCOPED_HOST_GROUP_KEY,
   UNSCOPED_HOST_GROUP_LABEL,
-  describeAgentState,
-  describeCollabRole,
-  resolveSessionGroupSlotTone,
   shortenFolderLabel,
 } from './terminal-session-drawer-helpers';
 import { TerminalSessionDrawerFolderMenu } from './TerminalSessionDrawerFolderMenu';
+import { TerminalSessionDrawerHiddenTray } from './TerminalSessionDrawerHiddenTray';
+import { TerminalSessionDrawerSessionRow } from './TerminalSessionDrawerSessionRow';
 import {
   DrawerCloseIcon,
   DrawerChevronIcon,
   DrawerFolderIcon,
-  DrawerMoreIcon,
-  DrawerRestoreIcon,
 } from './TerminalSessionDrawerIcons';
 import { TerminalSessionDrawerNewSessionDialog } from './TerminalSessionDrawerNewSessionDialog';
 import { TerminalSessionDrawerSlotMenu } from './TerminalSessionDrawerSlotMenu';
@@ -37,44 +34,6 @@ export const TERMINAL_SESSION_DRAWER_ROW_MIN_HEIGHT_PX = 56;
 export const TERMINAL_SESSION_DRAWER_ROW_TITLE_FONT_SIZE_PX = 13;
 export const TERMINAL_SESSION_DRAWER_ROW_SUBTITLE_FONT_SIZE_PX = 11;
 
-type DrawerToneStyle = { color: string; background: string; border: string };
-
-const DRAWER_TONE_STYLES: Record<string, DrawerToneStyle> = {
-  success: {
-    color: 'var(--zterm-settings-success)',
-    background: 'var(--zterm-settings-success-soft)',
-    border: 'var(--zterm-settings-success)',
-  },
-  warning: {
-    color: 'var(--zterm-settings-warning)',
-    background: 'var(--zterm-settings-warning-soft)',
-    border: 'var(--zterm-settings-warning)',
-  },
-  accent: {
-    color: 'var(--zterm-panel-accent)',
-    background: 'var(--zterm-panel-accent-soft)',
-    border: 'var(--zterm-panel-accent-border)',
-  },
-  danger: {
-    color: 'var(--zterm-panel-danger)',
-    background: 'var(--zterm-panel-danger-soft)',
-    border: 'var(--zterm-panel-danger-border)',
-  },
-  neutral: {
-    color: 'var(--zterm-panel-muted)',
-    background: 'var(--zterm-panel-surface)',
-    border: 'var(--zterm-panel-border)',
-  },
-  unclassified: {
-    color: 'var(--zterm-panel-muted)',
-    background: 'transparent',
-    border: 'var(--zterm-panel-border)',
-  },
-};
-
-function drawerToneStyle(tone: string): DrawerToneStyle {
-  return DRAWER_TONE_STYLES[tone] ?? DRAWER_TONE_STYLES.neutral;
-}
 export function terminalSessionDrawerHiddenRestoreTestId(sessionName: string): string {
   const safeName = sessionName
     .trim()
@@ -128,7 +87,6 @@ function TerminalSessionDrawerComponent({
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const focusReturnTargetRef = useRef<HTMLElement | null>(null);
   const suppressNextClickRef = useRef(false);
-  const selectionPressRef = useRef<{ sessionId: string; x: number; y: number } | null>(null);
   const [slotMenu, setSlotMenu] = useState<{
     sessionId: string;
     title: string;
@@ -144,7 +102,6 @@ function TerminalSessionDrawerComponent({
     terminalBackend: 'tmux' | 'herdr';
   } | null>(null);
   const [folderMenu, setFolderMenu] = useState<{ cwd: string; x: number; y: number } | null>(null);
-  const [hiddenTrayExpanded, setHiddenTrayExpanded] = useState(false);
   const isDrawerChromeElement = (element: Element | null) => {
     if (!(element instanceof HTMLElement)) {
       return false;
@@ -553,9 +510,6 @@ function TerminalSessionDrawerComponent({
     }
     return hostGroups.find((g) => g.groupKey === effectiveHostKey) || hostGroups[0] || null;
   }, [effectiveHostKey, hostGroups, multiHost]);
-  useEffect(() => {
-    selectionPressRef.current = null;
-  }, [open]);
 
   useEffect(() => {
     if (!folderMenu && !slotMenu) return undefined;
@@ -589,316 +543,19 @@ function TerminalSessionDrawerComponent({
     setNewSessionDraft(null);
   };
 
-  const renderSessionRow = (session: TerminalSessionDrawerItem) => {
-    const slotTone = resolveSessionGroupSlotTone(session.sessionGroupSlot, sessionGroupLayoutAxis);
-    const role = describeCollabRole(session.collab?.role);
-    const roleTone = drawerToneStyle(role.tone);
-    const agent = describeAgentState(session.collab?.agentState);
-    const agentTone = agent ? drawerToneStyle(agent.tone) : null;
-    return (
-      <div
-        key={session.stableKey}
-        role="treeitem"
-        aria-level={3}
-        data-tree-level="3"
-        data-active={session.active ? 'true' : 'false'}
-        data-testid={`terminal-session-drawer-row-${session.id}`}
-        data-terminal-backend={session.terminalBackend ?? 'tmux'}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          setFolderMenu(null);
-          suppressNextClickRef.current = true;
-          openSlotMenu(session, event.clientX, event.clientY);
-        }}
-        onTouchStart={(event) => {
-          const touch = event.touches[0];
-          if (!touch) {
-            return;
-          }
-          clearLongPressTimer();
-          longPressTimerRef.current = window.setTimeout(() => {
-            longPressTimerRef.current = null;
-            setFolderMenu(null);
-            suppressNextClickRef.current = true;
-            openSlotMenu(session, touch.clientX, touch.clientY);
-          }, 420);
-        }}
-        onTouchMove={clearLongPressTimer}
-        onTouchEnd={clearLongPressTimer}
-        onTouchCancel={clearLongPressTimer}
-        style={{
-          minHeight: `${TERMINAL_SESSION_DRAWER_ROW_MIN_HEIGHT_PX}px`,
-          width: '100%',
-          padding: 0,
-          margin: '1px 0',
-          borderRadius: '10px',
-          border: slotTone ? `1px solid ${slotTone.border}` : '1px solid transparent',
-          background: slotTone
-            ? slotTone.background
-            : session.active
-              ? 'var(--zterm-panel-active)'
-              : 'transparent',
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1fr) auto',
-          alignItems: 'stretch',
-          columnGap: '2px',
-          color: 'var(--zterm-panel-text)',
-          opacity: 1,
-          overflow: 'visible',
-          position: 'relative',
-          boxShadow: session.active && !slotTone
-            ? 'inset 3px 0 0 var(--zterm-panel-accent)'
-            : 'none',
-        }}
-      >
-        <AmbientButton
-          type="button"
-          data-amb-flat="true"
-          data-testid={`terminal-session-drawer-select-${session.id}`}
-          onMouseDown={(event) => {
-            selectionPressRef.current = {
-              sessionId: session.id,
-              x: event.clientX,
-              y: event.clientY,
-            };
-          }}
-          onTouchStart={(event) => {
-            const touch = event.touches[0];
-            if (!touch) {
-              selectionPressRef.current = null;
-              return;
-            }
-            selectionPressRef.current = {
-              sessionId: session.id,
-              x: touch.clientX,
-              y: touch.clientY,
-            };
-          }}
-          onTouchMove={(event) => {
-            const press = selectionPressRef.current;
-            const touch = event.touches[0];
-            if (
-              !press
-              || press.sessionId !== session.id
-              || !touch
-              || Math.hypot(touch.clientX - press.x, touch.clientY - press.y) > 8
-            ) {
-              selectionPressRef.current = null;
-            }
-          }}
-          onTouchCancel={() => {
-            if (selectionPressRef.current?.sessionId === session.id) {
-              selectionPressRef.current = null;
-            }
-          }}
-          onClick={(event) => {
-            event.stopPropagation();
-            const pointerClick = event.detail > 0;
-            const pressStartedOnThisRow = selectionPressRef.current?.sessionId === session.id;
-            selectionPressRef.current = null;
-            if (pointerClick && !pressStartedOnThisRow) {
-              event.preventDefault();
-              return;
-            }
-            if (suppressNextClickRef.current) {
-              event.preventDefault();
-              suppressNextClickRef.current = false;
-              return;
-            }
-            onSelectSession(session.id);
-          }}
-          style={{
-            height: '100%',
-            minHeight: `${TERMINAL_SESSION_DRAWER_ROW_MIN_HEIGHT_PX}px`,
-            minWidth: 0,
-            border: 'none',
-            background: 'transparent',
-            color: 'inherit',
-            textAlign: 'left',
-            padding: '9px 4px 9px 14px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'center',
-            alignItems: 'stretch',
-            gap: '3px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
-            <span
-              title={session.title}
-              style={{
-                flex: '1 1 auto',
-                minWidth: 0,
-                fontSize: `${TERMINAL_SESSION_DRAWER_ROW_TITLE_FONT_SIZE_PX}px`,
-                fontWeight: 700,
-                lineHeight: 1.25,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {session.title}
-            </span>
-            {slotTone ? (
-              <span
-                data-testid={`terminal-session-drawer-slot-${session.id}`}
-                title={`布局位置：${slotTone.label}`}
-                style={{
-                  flexShrink: 0,
-                  padding: '1px 7px',
-                  borderRadius: '999px',
-                  background: slotTone.background,
-                  color: slotTone.color,
-                  textAlign: 'center',
-                  fontSize: '12px',
-                  fontWeight: 800,
-                  border: `1px solid ${slotTone.border}`,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {slotTone.label}
-              </span>
-            ) : null}
-          </div>
-          <div
-            title={session.subtitle}
-            style={{
-              minWidth: 0,
-              fontSize: `${TERMINAL_SESSION_DRAWER_ROW_SUBTITLE_FONT_SIZE_PX}px`,
-              lineHeight: 1.25,
-              color: 'var(--zterm-panel-muted)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
-          >
-            {session.subtitle}
-          </div>
-          <div
-            data-testid={`terminal-session-drawer-row-chip-${session.id}`}
-            style={{
-              display: 'flex',
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'flex-start',
-              gap: '8px',
-              minWidth: 0,
-              padding: '2px 0 0',
-              borderRadius: 0,
-              border: 'none',
-              background: 'transparent',
-            }}
-          >
-            <span
-              data-testid={`terminal-session-drawer-collab-${session.id}`}
-              title={session.collab?.displayName
-                ? `${role.label} · ${session.collab.displayName}`
-                : `角色：${role.label}`}
-              aria-label={`角色：${role.label}`}
-              style={{
-                flexShrink: 0,
-                padding: '1px 8px',
-                borderRadius: '999px',
-                border: `1px ${role.tone === 'unclassified' ? 'dashed' : 'solid'} ${roleTone.border}`,
-                background: roleTone.background,
-                color: roleTone.color,
-                fontSize: '12px',
-                fontWeight: 800,
-                lineHeight: 1.5,
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {role.label}
-            </span>
-            {agent && agentTone ? (
-              <span
-                data-testid={`terminal-session-drawer-agent-${session.id}`}
-                title={`Agent 状态：${agent.label}`}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '4px',
-                  flexShrink: 0,
-                  fontSize: '12px',
-                  fontWeight: 600,
-                  color: agentTone.color,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{
-                    width: '7px',
-                    height: '7px',
-                    borderRadius: '999px',
-                    background: agentTone.color,
-                    flexShrink: 0,
-                  }}
-                />
-                {agent.label}
-              </span>
-            ) : null}
-            {session.paneLabel ? (
-              <span
-                title={`Pane ${session.paneLabel}`}
-                style={{
-                  flexShrink: 0,
-                  padding: '1px 7px',
-                  borderRadius: '999px',
-                  border: '1px solid var(--zterm-panel-accent-border)',
-                  background: 'var(--zterm-panel-accent-soft)',
-                  color: 'var(--zterm-panel-accent)',
-                  textAlign: 'center',
-                  fontSize: '12px',
-                  fontWeight: 800,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {session.paneLabel}
-              </span>
-            ) : null}
-          </div>
-        </AmbientButton>
-        <AmbientButton
-          type="button"
-          data-amb-flat="true"
-          aria-label={`更多操作 ${session.title}`}
-          data-testid={`terminal-session-drawer-more-${session.id}`}
-          onTouchStart={(event) => {
-            event.stopPropagation();
-            clearLongPressTimer();
-          }}
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            const rect = event.currentTarget.getBoundingClientRect();
-            openSlotMenu(session, rect.left, rect.bottom, rect.top);
-          }}
-          style={{
-            alignSelf: 'center',
-            justifySelf: 'end',
-            width: `${DRAWER_TOUCH_TARGET_PX}px`,
-            minWidth: `${DRAWER_TOUCH_TARGET_PX}px`,
-            height: `${DRAWER_TOUCH_TARGET_PX}px`,
-            minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
-            margin: '0 4px',
-            padding: 0,
-            borderRadius: '10px',
-            border: 'none',
-            background: 'transparent',
-            color: 'var(--zterm-panel-muted)',
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-          className="zterm-session-drawer-icon-button"
-        >
-          <DrawerMoreIcon />
-        </AmbientButton>
-      </div>
-    );
-  };
+  const renderSessionRow = (session: TerminalSessionDrawerItem) => (
+    <TerminalSessionDrawerSessionRow
+      key={session.stableKey}
+      session={session}
+      sessionGroupLayoutAxis={sessionGroupLayoutAxis}
+      rowMinHeightPx={TERMINAL_SESSION_DRAWER_ROW_MIN_HEIGHT_PX}
+      titleFontSizePx={TERMINAL_SESSION_DRAWER_ROW_TITLE_FONT_SIZE_PX}
+      subtitleFontSizePx={TERMINAL_SESSION_DRAWER_ROW_SUBTITLE_FONT_SIZE_PX}
+      onSelectSession={onSelectSession}
+      onOpenSlotMenu={openSlotMenu}
+      onDismissFolderMenu={() => setFolderMenu(null)}
+    />
+  );
 
   return (
     <>
@@ -972,7 +629,6 @@ function TerminalSessionDrawerComponent({
           }
           touchStartRef.current = null;
           clearLongPressTimer();
-          selectionPressRef.current = null;
           requestCloseDrawer();
         }}
         onTouchEndCapture={(event) => {
@@ -1698,200 +1354,17 @@ function TerminalSessionDrawerComponent({
           )}
         </div>
         </div>
-        {hiddenSessionCount > 0 || hiddenHostKeys.length > 0 ? (
-          <div
-            data-testid="terminal-session-drawer-hidden-tray"
-            style={{
-              flexShrink: 0,
-              borderTop: '1px solid var(--zterm-panel-border)',
-              background: 'var(--zterm-panel-surface)',
-              display: 'flex',
-              flexDirection: 'column',
-              maxHeight: '40vh',
-              minHeight: 0,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px' }}>
-              <AmbientButton
-                type="button"
-                data-amb-flat="true"
-                aria-expanded={hiddenTrayExpanded}
-                aria-label={`${hiddenTrayExpanded ? '收起' : '展开'}已隐藏会话`}
-                data-testid="terminal-session-drawer-hidden-tray-toggle"
-                onClick={() => setHiddenTrayExpanded((current) => !current)}
-                style={{
-                  flex: '1 1 0',
-                  minWidth: 0,
-                  minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
-                  padding: '0 4px',
-                  border: 'none',
-                  background: 'transparent',
-                  color: 'var(--zterm-panel-muted)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  textAlign: 'left',
-                  fontSize: '12px',
-                  fontWeight: 800,
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  style={{
-                    display: 'inline-flex',
-                    transform: hiddenTrayExpanded ? 'rotate(90deg)' : 'none',
-                    transition: 'transform 160ms cubic-bezier(0.2, 0, 0, 1)',
-                  }}
-                >
-                  <DrawerChevronIcon size={14} />
-                </span>
-                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  已隐藏 {hiddenSessionCount + hiddenHostKeys.length}
-                </span>
-              </AmbientButton>
-              <AmbientButton
-                type="button"
-                data-amb-flat="true"
-                aria-label="恢复全部隐藏"
-                data-testid="terminal-session-drawer-restore-hidden"
-                onClick={() => {
-                  if (onRestoreAllHiddenSessions) {
-                    onRestoreAllHiddenSessions();
-                  } else {
-                    onRestoreAllHiddenHosts?.();
-                  }
-                }}
-                style={{
-                  flexShrink: 0,
-                  minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
-                  padding: '0 12px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--zterm-panel-border)',
-                  background: 'var(--zterm-panel-bg)',
-                  color: 'var(--zterm-panel-text)',
-                  fontSize: '12px',
-                  fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                恢复全部
-              </AmbientButton>
-            </div>
-            {hiddenTrayExpanded ? (
-              <div
-                style={{
-                  minHeight: 0,
-                  overflowY: 'auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '4px',
-                  padding: '0 8px 8px',
-                }}
-              >
-                {hiddenHostKeys.map((hiddenHostKey) => {
-                  const matchedHost = hosts.find((h) => h.hostKey.trim() === hiddenHostKey);
-                  const displayHostLabel = formatServerDisplayLabel(matchedHost?.hostLabel?.trim() || hiddenHostKey) || hiddenHostKey;
-                  return (
-                    <div
-                      key={`host:${hiddenHostKey}`}
-                      style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: `${DRAWER_TOUCH_TARGET_PX}px` }}
-                    >
-                      <span
-                        title={displayHostLabel}
-                        style={{
-                          flex: '1 1 0',
-                          minWidth: 0,
-                          fontSize: '12px',
-                          color: 'var(--zterm-panel-text)',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        机器 · {displayHostLabel}
-                      </span>
-                      <AmbientButton
-                        type="button"
-                        data-amb-flat="true"
-                        aria-label={`恢复 ${displayHostLabel}`}
-                        data-testid={`terminal-session-drawer-restore-host-${hiddenHostKey}`}
-                        onClick={() => onRestoreHiddenHost?.(hiddenHostKey)}
-                        style={{
-                          flexShrink: 0,
-                          minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
-                          minWidth: `${DRAWER_TOUCH_TARGET_PX}px`,
-                          padding: '0 12px',
-                          borderRadius: '10px',
-                          border: '1px solid var(--zterm-panel-border)',
-                          background: 'var(--zterm-panel-bg)',
-                          color: 'var(--zterm-panel-text)',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          whiteSpace: 'nowrap',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                        }}
-                      >
-                        <DrawerRestoreIcon size={14} />
-                        <span>恢复</span>
-                      </AmbientButton>
-                    </div>
-                  );
-                })}
-                {hiddenSessionNames.map((hiddenName) => (
-                  <div
-                    key={hiddenName}
-                    style={{ display: 'flex', alignItems: 'center', gap: '8px', minHeight: `${DRAWER_TOUCH_TARGET_PX}px` }}
-                  >
-                    <span
-                      title={hiddenName}
-                      style={{
-                        flex: '1 1 0',
-                        minWidth: 0,
-                        fontSize: '12px',
-                        color: 'var(--zterm-panel-text)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {hiddenName}
-                    </span>
-                    <AmbientButton
-                      type="button"
-                      data-amb-flat="true"
-                      aria-label={`恢复 ${hiddenName}`}
-                      data-testid={terminalSessionDrawerHiddenRestoreTestId(hiddenName)}
-                      onClick={() => onRestoreHiddenSession?.(hiddenName)}
-                      style={{
-                        flexShrink: 0,
-                        minHeight: `${DRAWER_TOUCH_TARGET_PX}px`,
-                        minWidth: `${DRAWER_TOUCH_TARGET_PX}px`,
-                        padding: '0 12px',
-                        borderRadius: '10px',
-                        border: '1px solid var(--zterm-panel-border)',
-                        background: 'var(--zterm-panel-bg)',
-                        color: 'var(--zterm-panel-text)',
-                        fontSize: '12px',
-                        fontWeight: 700,
-                        whiteSpace: 'nowrap',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '6px',
-                      }}
-                    >
-                      <DrawerRestoreIcon size={14} />
-                      <span>恢复</span>
-                    </AmbientButton>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+        <TerminalSessionDrawerHiddenTray
+          hosts={hosts}
+          hiddenSessionCount={hiddenSessionCount}
+          hiddenSessionNames={hiddenSessionNames}
+          hiddenHostKeys={hiddenHostKeys}
+          resolveHiddenRestoreTestId={terminalSessionDrawerHiddenRestoreTestId}
+          onRestoreHiddenSession={onRestoreHiddenSession}
+          onRestoreAllHiddenSessions={onRestoreAllHiddenSessions}
+          onRestoreHiddenHost={onRestoreHiddenHost}
+          onRestoreAllHiddenHosts={onRestoreAllHiddenHosts}
+        />
         {folderMenu ? (
           <TerminalSessionDrawerFolderMenu
             cwd={folderMenu.cwd}
