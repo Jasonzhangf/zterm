@@ -350,13 +350,39 @@ export async function ensureSessionReadyForPasteRuntime(options: {
   throw new Error('Transfer transport did not recover before timeout');
 }
 
+const HTTP_RESUMABLE_CHUNK_BYTES = 2 * 1024 * 1024;
+const HTTP_RESUMABLE_MAX_RETRIES = 6;
+
+async function queryHttpUploadReceivedBytes(
+  baseOrigin: string,
+  uploadId: string,
+  authToken?: string,
+): Promise<number | null> {
+  try {
+    const statusUrl = new URL('/api/v1/remote-transfer/status', baseOrigin);
+    statusUrl.searchParams.set('uploadId', uploadId);
+    if (authToken) {
+      statusUrl.searchParams.set('token', authToken);
+    }
+    const resp = await fetch(statusUrl.toString(), { method: 'GET' });
+    if (!resp.ok) return null;
+    const body = await resp.json() as { receivedBytes?: number };
+    return typeof body.receivedBytes === 'number' && Number.isFinite(body.receivedBytes) && body.receivedBytes >= 0
+      ? body.receivedBytes
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 async function tryDirectHttpRemoteTransfer(options: {
   session: Session | null | undefined;
-  mode: 'paste-image' | 'clipboard-image' | 'attach-file' | 'downloads-reveal';
+  mode: 'paste-image' | 'clipboard-image' | 'attach-file' | 'downloads-reveal' | 'upload-file';
   file: File;
+  targetDir?: string;
   pasteTarget?: PasteImageStartPayload['pasteTarget'] | AttachFileStartPayload['pasteTarget'];
 }): Promise<boolean> {
-  const { session, mode, file, pasteTarget } = options;
+  const { session, mode, file, targetDir, pasteTarget } = options;
   if (
     !session
     || !session.bridgeHost
@@ -370,38 +396,124 @@ async function tryDirectHttpRemoteTransfer(options: {
   const host = session.bridgeHost.includes(':') && !session.bridgeHost.startsWith('[')
     ? `[${session.bridgeHost}]`
     : session.bridgeHost;
-  const url = new URL('/api/v1/remote-transfer', `http://${host}:${session.bridgePort}`);
-  url.searchParams.set('mode', mode);
-  url.searchParams.set('name', file.name || (mode === 'attach-file' ? 'attachment' : 'upload.png'));
-  url.searchParams.set('mimeType', file.type || 'application/octet-stream');
-  if (session.authToken) {
-    url.searchParams.set('token', session.authToken);
+  const baseOrigin = `http://${host}:${session.bridgePort}`;
+  const uploadId = `http-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const totalBytes = file.size;
+
+  const buildUrl = (offset?: number, isFinal?: boolean) => {
+    const url = new URL('/api/v1/remote-transfer', baseOrigin);
+    url.searchParams.set('mode', mode);
+    url.searchParams.set('name', file.name || (mode === 'attach-file' ? 'attachment' : 'upload.png'));
+    url.searchParams.set('mimeType', file.type || 'application/octet-stream');
+    url.searchParams.set('uploadId', uploadId);
+    url.searchParams.set('totalBytes', String(totalBytes));
+    if (session.sessionName) {
+      url.searchParams.set('sessionName', session.sessionName);
+    }
+    if (targetDir) {
+      url.searchParams.set('targetDir', targetDir);
+    }
+    if (session.authToken) {
+      url.searchParams.set('token', session.authToken);
+    }
+    if (typeof offset === 'number') {
+      url.searchParams.set('offset', String(offset));
+    }
+    if (typeof isFinal === 'boolean') {
+      url.searchParams.set('final', isFinal ? '1' : '0');
+    }
+    if (pasteTarget?.kind === 'remote-window') {
+      if (pasteTarget.streamId) url.searchParams.set('streamId', pasteTarget.streamId);
+      if (pasteTarget.targetId) url.searchParams.set('targetId', pasteTarget.targetId);
+      if ('pasteShortcut' in pasteTarget && pasteTarget.pasteShortcut) url.searchParams.set('pasteShortcut', pasteTarget.pasteShortcut);
+    }
+    return url.toString();
+  };
+
+  // Fast single-shot streaming for small files (<= 2 MiB); automatic resumable chunking for larger files or retries.
+  let offset = 0;
+  let useChunked = totalBytes > HTTP_RESUMABLE_CHUNK_BYTES;
+  let retries = 0;
+
+  while (true) {
+    const chunkEnd = useChunked
+      ? Math.min(offset + HTTP_RESUMABLE_CHUNK_BYTES, totalBytes)
+      : totalBytes;
+    const isFinal = chunkEnd >= totalBytes;
+    const body = useChunked ? file.slice(offset, chunkEnd) : file;
+    const url = useChunked ? buildUrl(offset, isFinal) : buildUrl();
+
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        body,
+      });
+    } catch {
+      // If the very first HTTP request fails before any bytes are persisted on the daemon,
+      // fall back to WebSocket/WebRTC immediately instead of stalling on unreachable LAN/NAT IPs.
+      if (offset === 0 && !useChunked) {
+        return false;
+      }
+      retries += 1;
+      if (retries > HTTP_RESUMABLE_MAX_RETRIES) {
+        return false;
+      }
+      const persisted = await queryHttpUploadReceivedBytes(baseOrigin, uploadId, session.authToken);
+      if (persisted === null && offset === 0) {
+        return false;
+      }
+      useChunked = true;
+      await new Promise((resolve) => window.setTimeout(resolve, Math.min(250 * retries, 1500)));
+      if (persisted !== null && persisted <= totalBytes) {
+        offset = persisted;
+      }
+      continue;
+    }
+
+    if (response.ok) {
+      if (isFinal) {
+        return true;
+      }
+      offset = chunkEnd;
+      retries = 0;
+      continue;
+    }
+
+    // Old daemon without /api/v1/remote-transfer: cleanly fall back to WS/WebRTC chunked upload.
+    if (response.status === 404 || response.status === 405 || response.status === 501) {
+      return false;
+    }
+
+    // Offset conflict: sync with server's persisted receivedBytes and resume.
+    if (response.status === 409 && retries < HTTP_RESUMABLE_MAX_RETRIES) {
+      retries += 1;
+      useChunked = true;
+      try {
+        const bodyJson = await response.json() as { receivedBytes?: number };
+        if (typeof bodyJson.receivedBytes === 'number' && bodyJson.receivedBytes <= totalBytes) {
+          offset = bodyJson.receivedBytes;
+          continue;
+        }
+      } catch {
+        // fall through to status query
+      }
+      const persisted = await queryHttpUploadReceivedBytes(baseOrigin, uploadId, session.authToken);
+      if (persisted !== null && persisted <= totalBytes) {
+        offset = persisted;
+        continue;
+      }
+    }
+
+    let errorMessage = `HTTP transfer failed (${response.status})`;
+    try {
+      const errBody = await response.json() as { message?: string };
+      if (errBody?.message) errorMessage = errBody.message;
+    } catch {
+      // ignore JSON parse failure
+    }
+    throw new Error(errorMessage);
   }
-  if (pasteTarget?.kind === 'remote-window') {
-    if (pasteTarget.streamId) url.searchParams.set('streamId', pasteTarget.streamId);
-    if (pasteTarget.targetId) url.searchParams.set('targetId', pasteTarget.targetId);
-    if ('pasteShortcut' in pasteTarget && pasteTarget.pasteShortcut) url.searchParams.set('pasteShortcut', pasteTarget.pasteShortcut);
-  }
-  let response: Response;
-  try {
-    response = await fetch(url.toString(), {
-      method: 'POST',
-      body: file,
-    });
-  } catch {
-    return false;
-  }
-  if (response.ok) {
-    return true;
-  }
-  let errorMessage = `HTTP transfer failed (${response.status})`;
-  try {
-    const body = await response.json() as { message?: string };
-    if (body?.message) errorMessage = body.message;
-  } catch {
-    // ignore JSON parse failure
-  }
-  throw new Error(errorMessage);
 }
 
 export async function sendImagePasteRuntime(options: {
@@ -504,6 +616,21 @@ export async function sendImagePasteRuntime(options: {
         maxAttempts: 8,
         delayMs: 3_000,
         getResumeChunkIndex: () => acks.getAcknowledgedChunks(),
+        onResume: async () => {
+          ws = await options.ensureSessionReadyForPaste(targetSessionId);
+          options.sendSocketPayload(targetSessionId, ws, JSON.stringify({
+            type: 'file-upload-start',
+            payload: {
+              requestId,
+              targetDir: 'zterm-paste-staging',
+              fileName: `${requestId}.bin`,
+              fileSize: options.file.size,
+              chunkCount: totalChunks,
+              resume: true,
+              pasteImage: metadata,
+            },
+          } satisfies ClientMessage));
+        },
       },
     });
 

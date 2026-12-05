@@ -25,21 +25,33 @@ function makeFile(name: string, size: number, type = 'image/png') {
 
 function createUploadAckRuntime() {
   const handlers = new Set<(message: any) => void>();
+  let latestRequestId = 'any';
   return {
     subscribe(handler: (message: any) => void) {
       handlers.add(handler);
       return () => handlers.delete(handler);
     },
+    captureSentPayload(payload: unknown) {
+      if (typeof payload !== 'string') return;
+      try {
+        const parsed = JSON.parse(payload);
+        if (parsed?.type === 'file-upload-start' && typeof parsed?.payload?.requestId === 'string') {
+          latestRequestId = parsed.payload.requestId;
+        }
+      } catch {
+        // ignore non-JSON
+      }
+    },
     progress(chunkCount: number) {
       handlers.forEach((handler) => handler({
         type: 'file-upload-progress',
-        payload: { requestId: 'any', chunkIndex: chunkCount, totalChunks: chunkCount },
+        payload: { requestId: latestRequestId, chunkIndex: chunkCount, totalChunks: chunkCount },
       }));
     },
     complete() {
       handlers.forEach((handler) => handler({
         type: 'file-upload-complete',
-        payload: { requestId: 'any', filePath: '/staged', bytes: 0 },
+        payload: { requestId: latestRequestId, filePath: '/staged', bytes: 0 },
       }));
     },
     finishAll() {
@@ -98,14 +110,14 @@ describe('session-context-transfer-runtime', () => {
 
   it('chunks image paste binary payloads so RTC relay does not send one oversized datachannel frame', async () => {
     const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const uploadAcks = createUploadAckRuntime();
+    const sendSocketPayload = vi.fn((_sid, _ws, data) => uploadAcks.captureSentPayload(data));
     const imagePasteWaiterRuntime = {
       wait: vi.fn(async () => undefined),
       resolve: vi.fn(),
       reject: vi.fn(),
       dispose: vi.fn(),
     } as any;
-    const uploadAcks = createUploadAckRuntime();
     finishUploadSoon(uploadAcks, 5);
 
     await sendImagePasteRuntime({
@@ -230,14 +242,14 @@ describe('session-context-transfer-runtime', () => {
 
   it('serializes remote-window paste target without terminal Ctrl+V sequence', async () => {
     const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const uploadAcks = createUploadAckRuntime();
+    const sendSocketPayload = vi.fn((_sid, _ws, data) => uploadAcks.captureSentPayload(data));
     const imagePasteWaiterRuntime = {
       wait: vi.fn(async () => undefined),
       resolve: vi.fn(),
       reject: vi.fn(),
       dispose: vi.fn(),
     } as any;
-    const uploadAcks = createUploadAckRuntime();
     finishUploadSoon(uploadAcks);
 
     await sendImagePasteRuntime({
@@ -277,7 +289,8 @@ describe('session-context-transfer-runtime', () => {
 
   it('rejects when the daemon reports a paste failure instead of resolving after wire send', async () => {
     const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const uploadAcks = createUploadAckRuntime();
+    const sendSocketPayload = vi.fn((_sid, _ws, data) => uploadAcks.captureSentPayload(data));
     let rejectImagePaste!: (error: Error) => void;
     const imagePasteResult = new Promise<void>((_resolve, reject) => {
       rejectImagePaste = reject;
@@ -289,7 +302,6 @@ describe('session-context-transfer-runtime', () => {
       reject: vi.fn(),
       dispose: vi.fn(),
     } as any;
-    const uploadAcks = createUploadAckRuntime();
     finishUploadSoon(uploadAcks);
 
     const pending = sendImagePasteRuntime({
@@ -307,7 +319,8 @@ describe('session-context-transfer-runtime', () => {
 
   it('rejects when the Herdr backend explicitly rejects file transfer', async () => {
     const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
+    const uploadAcks = createUploadAckRuntime();
+    const sendSocketPayload = vi.fn((_sid, _ws, data) => uploadAcks.captureSentPayload(data));
     let rejectImagePaste!: (error: Error) => void;
     const imagePasteResult = new Promise<void>((_resolve, reject) => {
       rejectImagePaste = reject;
@@ -319,7 +332,6 @@ describe('session-context-transfer-runtime', () => {
       reject: vi.fn(),
       dispose: vi.fn(),
     } as any;
-    const uploadAcks = createUploadAckRuntime();
     finishUploadSoon(uploadAcks);
 
     const pending = sendImagePasteRuntime({
@@ -339,9 +351,9 @@ describe('session-context-transfer-runtime', () => {
 
   it('rejects with an explicit timeout when the daemon never returns image-pasted', async () => {
     const ws = { readyState: WebSocket.OPEN } as any;
-    const sendSocketPayload = vi.fn();
-    const imagePasteWaiterRuntime = createImagePasteWaiterRuntime();
     const uploadAcks = createUploadAckRuntime();
+    const sendSocketPayload = vi.fn((_sid, _ws, data) => uploadAcks.captureSentPayload(data));
+    const imagePasteWaiterRuntime = createImagePasteWaiterRuntime();
     finishUploadSoon(uploadAcks);
 
     await expect(sendImagePasteRuntime({
@@ -402,6 +414,7 @@ describe('session-context-transfer-runtime', () => {
       ensureSessionReadyForPaste: vi.fn(async () => ws),
       subscribeFileTransferMessages: uploadAcks.subscribe,
       sendSocketPayload: (_sid, _ws, data) => {
+        uploadAcks.captureSentPayload(data);
         if (typeof data === 'string') {
           sentPayloads.push(data);
           const parsed = JSON.parse(data);
@@ -418,5 +431,37 @@ describe('session-context-transfer-runtime', () => {
       .find((msg) => msg.type === 'file-upload-start');
     expect(startMsg?.payload?.pasteImage?.clipboardOnly).toBe(true);
     expect(startMsg?.payload?.pasteImage?.mimeType).toBe('text/plain');
+  });
+
+  it('falls back to WebSocket upload when HTTP remote-transfer returns 404', async () => {
+    const ws = { readyState: WebSocket.OPEN, bufferedAmount: 0 } as any;
+    const uploadAcks = createUploadAckRuntime();
+    const sendSocketPayload = vi.fn((_sid, _ws, data) => uploadAcks.captureSentPayload(data));
+    const imagePasteWaiterRuntime = {
+      wait: vi.fn(async () => undefined),
+      resolve: vi.fn(),
+      reject: vi.fn(),
+      dispose: vi.fn(),
+    } as any;
+    finishUploadSoon(uploadAcks, 1);
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('Not Found', { status: 404 }),
+    );
+    try {
+      await sendImagePasteRuntime({
+        sessionId: 'session-1',
+        file: makeFile('fallback.png', 32),
+        sessions: [{ id: 'session-1', bridgeHost: '192.168.0.3', bridgePort: 3333, sessionName: 'main', resolvedPath: 'lan' } as any],
+        imagePasteWaiterRuntime,
+        ensureSessionReadyForPaste: vi.fn(async () => ws),
+        subscribeFileTransferMessages: uploadAcks.subscribe,
+        sendSocketPayload,
+      });
+    } finally {
+      fetchSpy.mockRestore();
+    }
+
+    expect(sendSocketPayload).toHaveBeenCalled();
   });
 });
