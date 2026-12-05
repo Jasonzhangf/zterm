@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import type { TerminalShortcutAction } from "../../lib/types";
 import { AmbientButton, AmbientInput, AmbientTextarea } from "../ambient";
 import {
   SHORTCUT_ROW_META,
@@ -12,53 +12,28 @@ import {
   renderShortcutVisualNode,
   resolveShortcutDisplayMeta,
   shortcutTokenGridButton,
-  type DraftShortcutAction,
-  type ShortcutEditorMode,
-  type ShortcutEditorTab,
-  type ShortcutRow,
-  type ShortcutToken,
 } from "./terminal-quickbar-helpers";
 import { ViewportOverlayPortal } from "./ViewportOverlayPortal";
+import { useTerminalShortcutEditorController } from "./useTerminalShortcutEditorController";
 
 export interface TerminalShortcutEditorOverlayProps {
   open: boolean;
+  shortcutActions: TerminalShortcutAction[];
   overlayBottomInsetStyle: string;
   overlaySheetHeightStyle: string;
-  shortcutEditorOverlayRef: RefObject<HTMLDivElement | null>;
-  shortcutEditorScrollRef: RefObject<HTMLDivElement | null>;
-  shortcutEditorMode: ShortcutEditorMode;
-  shortcutEditorTab: ShortcutEditorTab;
-  setShortcutEditorTab: (tab: ShortcutEditorTab) => void;
-  draftShortcutActions: DraftShortcutAction[];
-  draftShortcutRow: ShortcutRow;
-  draftShortcutRowMeta: (typeof SHORTCUT_ROW_META)[ShortcutRow];
-  editingShortcutIndex: number;
-  draftShortcutLabel: string;
-  setDraftShortcutLabel: (value: string) => void;
-  draftShortcutTextInput: string;
-  setDraftShortcutTextInput: (value: string) => void;
-  draftShortcutTokens: ShortcutToken[];
-  draftShortcutSequence: string;
-  draftShortcutBuild: { ok?: boolean; sequence: string; preview?: string; error?: string };
-  draftShortcutEffectiveError: string;
-  availableCommonShortcutTokens: readonly ShortcutToken[];
-  availableKeyboardShortcutTokens: readonly ShortcutToken[];
-  closeShortcutEditor: () => void;
-  openShortcutForm: (row: ShortcutRow, action?: DraftShortcutAction) => void;
-  backToShortcutList: () => void;
-  persistShortcutActions: (nextActions: DraftShortcutAction[]) => void;
-  appendShortcutToken: (token: ShortcutToken) => void;
-  appendShortcutTextInput: () => void;
-  removeShortcutToken: (index: number) => void;
-  clearShortcutTokens: () => void;
-  saveShortcutForm: () => void;
+  onShortcutActionsChange?: (actions: TerminalShortcutAction[]) => void;
+  onClose: () => void;
 }
 
-export function TerminalShortcutEditorOverlay(props: TerminalShortcutEditorOverlayProps) {
+export function TerminalShortcutEditorOverlay({
+  open,
+  shortcutActions,
+  overlayBottomInsetStyle,
+  overlaySheetHeightStyle,
+  onShortcutActionsChange,
+  onClose,
+}: TerminalShortcutEditorOverlayProps) {
   const {
-    open,
-    overlayBottomInsetStyle,
-    overlaySheetHeightStyle,
     shortcutEditorOverlayRef,
     shortcutEditorScrollRef,
     shortcutEditorMode,
@@ -87,7 +62,12 @@ export function TerminalShortcutEditorOverlay(props: TerminalShortcutEditorOverl
     removeShortcutToken,
     clearShortcutTokens,
     saveShortcutForm,
-  } = props;
+  } = useTerminalShortcutEditorController({
+    open,
+    shortcutActions,
+    onShortcutActionsChange,
+    onClose,
+  });
   if (!open) return null;
   const remoteWindowMode = false;
   const shortcutEditorOpen = true;

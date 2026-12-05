@@ -2,14 +2,14 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RemoteWindowQuickBarBody } from "./RemoteWindowQuickBarBody";
 import { useQuickBarSwipeGesture } from "./useQuickBarSwipeGesture";
 import { useQuickBarTransferActions } from "./useQuickBarTransferActions";
+import { useQuickBarClipboard } from "./useQuickBarClipboard";
 import { QuickBarClipboardAndUploadOverlays } from "./QuickBarClipboardAndUploadOverlays";
-import { QuickActionEditorOverlay } from "./QuickActionEditorOverlay";
+import {
+  QuickActionEditorOverlay,
+  type QuickActionEditorInitialRequest,
+} from "./QuickActionEditorOverlay";
 import { TerminalShortcutEditorOverlay } from "./TerminalShortcutEditorOverlay";
 import { FloatingQuickMenuOverlay } from "./FloatingQuickMenuOverlay";
-import {
-  DeviceClipboardPlugin,
-  isNativeClipboardSupported,
-} from "../../plugins/DeviceClipboardPlugin";
 import { encodeTerminalSgrMouseWheel } from "../../lib/terminal-mouse-wheel-sgr";
 import type { QuickAction, TerminalShortcutAction } from "../../lib/types";
 import {
@@ -23,45 +23,21 @@ import {
   QUICK_BAR_SIDE_PADDING,
   REPEATABLE_ACTION_LONG_PRESS_MS,
   REPEATABLE_ACTION_REPEAT_MS,
-  SHORTCUT_COMMON_TOKENS,
-  SHORTCUT_KEYBOARD_TOKENS,
-  SHORTCUT_ROW_META,
   SHORTCUT_ROW_ORDER,
   blurCurrentTarget,
   buildVisibleShortcutRowActions,
-  createDraftActionId,
-  createShortcutActionId,
   clampFloatingBubblePosition,
-  dedupeClipboardHistory,
-  isSingleShortcutToken,
   isSpaceShortcutLabel,
-  isBuiltInShortcutAction,
-  normalizeDraftActions,
   normalizeSequenceForImmediateSend,
-  normalizeShortcutActions,
   readStoredBubblePosition,
-  readStoredClipboardHistory,
   renderShortcutVisualNode,
-  resolveGoalPastePlan,
   resolveOverlayViewportMetrics,
-  resolvePresetShortcutTokens,
-  resolveShortcutComposerLabelFromSequence,
   resolveShortcutVisualLabel,
   sortShortcutActions,
-  toDraftActions,
-  validateShortcutTokensForRow,
   writeStoredBubblePosition,
-  writeStoredClipboardHistory,
   type DraftQuickAction,
-  type DraftShortcutAction,
-  type FloatingPanelTab,
-  type ShortcutEditorMode,
-  type ShortcutEditorTab,
-  type ShortcutRow,
-  type ShortcutToken,
 } from "./terminal-quickbar-helpers";
 import { shouldAllowQuickBarShellPointerEvent } from "./terminal-quickbar-shell-guards";
-import { buildTerminalShortcutSequence } from "../../../../packages/shared/src/shortcuts/terminal-shortcut-composer";
 import { resolveTerminalOrientation } from "../../lib/terminal-viewport-metrics";
 import { AmbientButton, AmbientInput } from "../ambient";
 import type { VirtualMicPttKey } from "@zterm/shared/protocol";
@@ -242,37 +218,10 @@ function TerminalQuickBarComponent({
   onRemoteWindowShortcutActionsChange,
 }: TerminalQuickBarProps) {
   const [editorOpen, setEditorOpen] = useState(false);
+  const [editorRequest, setEditorRequest] =
+    useState<QuickActionEditorInitialRequest | null>(null);
   const [shortcutEditorOpen, setShortcutEditorOpen] = useState(false);
-  const [shortcutEditorMode, setShortcutEditorMode] =
-    useState<ShortcutEditorMode>("list");
   const [floatingMenuOpen, setFloatingMenuOpen] = useState(false);
-  const [floatingPanelTab, setFloatingPanelTab] =
-    useState<FloatingPanelTab>("quick-actions");
-  const [draftActions, setDraftActions] = useState<DraftQuickAction[]>(() =>
-    toDraftActions(quickActions),
-  );
-  const [draftShortcutActions, setDraftShortcutActions] = useState<
-    DraftShortcutAction[]
-  >(() => sortShortcutActions(shortcutActions));
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draftLabel, setDraftLabel] = useState("");
-  const [draftTextInput, setDraftTextInput] = useState("");
-  const [editingShortcutId, setEditingShortcutId] = useState<string | null>(
-    null,
-  );
-  const [draftShortcutLabel, setDraftShortcutLabel] = useState("");
-  const [draftShortcutSequence, setDraftShortcutSequence] = useState("");
-  const [draftShortcutRow, setDraftShortcutRow] =
-    useState<ShortcutRow>("top-scroll");
-  const [draftShortcutTokens, setDraftShortcutTokens] = useState<
-    ShortcutToken[]
-  >([]);
-  const [shortcutEditorTab, setShortcutEditorTab] =
-    useState<ShortcutEditorTab>("keyboard");
-  const [draftShortcutTextInput, setDraftShortcutTextInput] = useState("");
-  const [clipboardHistory, setClipboardHistory] = useState<string[]>([]);
-  const [clipboardBusy, setClipboardBusy] = useState(false);
-  const [clipboardError, setClipboardError] = useState<string | null>(null);
   const [floatingBubblePosition, setFloatingBubblePosition] = useState<{
     x: number | null;
     y: number | null;
@@ -282,7 +231,13 @@ function TerminalQuickBarComponent({
   );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const doubleTapRef = useRef<{ id: string; timer: number } | null>(null);
+  const {
+    clipboardHistory,
+    clipboardBusy,
+    clipboardError,
+    captureSystemClipboard,
+    handleClipboardPaste,
+  } = useQuickBarClipboard({ onSendSequence });
   const suppressKeyboardClickRef = useRef(false);
   const suppressBubbleClickRef = useRef(false);
   const suppressActionClickRef = useRef<string | null>(null);
@@ -330,8 +285,6 @@ function TerminalQuickBarComponent({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const floatingPanelRef = useRef<HTMLDivElement | null>(null);
   const floatingBubbleRef = useRef<HTMLButtonElement | null>(null);
-  const shortcutEditorOverlayRef = useRef<HTMLDivElement | null>(null);
-  const shortcutEditorScrollRef = useRef<HTMLDivElement | null>(null);
   const domEditorFocusTimerRef = useRef<number | null>(null);
   const quickInputTextareaRef = useRef<HTMLTextAreaElement | null>(null);
   const quickInputSessionIdRef = useRef<string | null>(activeSessionId || null);
@@ -392,46 +345,8 @@ function TerminalQuickBarComponent({
       return left.order - right.order; // fallback to manual order
     });
   }, [shortcutActions, shortcutSmartSort, shortcutFrequencyMap]);
-  const draftShortcutBuild = useMemo(
-    () => buildTerminalShortcutSequence(draftShortcutTokens),
-    [draftShortcutTokens],
-  );
-  const draftShortcutRowError = useMemo(
-    () =>
-      validateShortcutTokensForRow(
-        draftShortcutRow,
-        draftShortcutTokens,
-        draftShortcutBuild,
-      ),
-    [draftShortcutBuild, draftShortcutRow, draftShortcutTokens],
-  );
-  const draftShortcutEffectiveError =
-    draftShortcutBuild.error || draftShortcutRowError;
   const floatingPanelBottomPx = 124;
   const floatingBubbleBottomPx = 72;
-  const editingIndex = editingId
-    ? draftActions.findIndex((action) => action.id === editingId)
-    : -1;
-  const editingShortcutIndex = editingShortcutId
-    ? draftShortcutActions.findIndex(
-        (action) => action.id === editingShortcutId,
-      )
-    : -1;
-  const draftShortcutRowMeta = SHORTCUT_ROW_META[draftShortcutRow];
-  const availableKeyboardShortcutTokens = useMemo(
-    () =>
-      draftShortcutRow === "top-scroll"
-        ? SHORTCUT_KEYBOARD_TOKENS.filter((token) => token.kind !== "modifier")
-        : SHORTCUT_KEYBOARD_TOKENS,
-    [draftShortcutRow],
-  );
-  const availableCommonShortcutTokens = useMemo(
-    () =>
-      draftShortcutRow === "top-scroll"
-        ? SHORTCUT_COMMON_TOKENS.filter(isSingleShortcutToken)
-        : SHORTCUT_COMMON_TOKENS,
-    [draftShortcutRow],
-  );
   const [overlayViewportMetrics, setOverlayViewportMetrics] = useState(() =>
     resolveOverlayViewportMetrics(keyboardInsetPx),
   );
@@ -512,53 +427,6 @@ function TerminalQuickBarComponent({
       setToastMessage(null);
     }, 1500);
   }, []);
-
-  const handleQuickActionDoubleTap = useCallback(
-    (actionId: string, sequence: string) => {
-      const now = Date.now();
-      const prev = doubleTapRef.current;
-      if (prev && prev.id === actionId && now - prev.timer < 400) {
-        doubleTapRef.current = null;
-        const payload = normalizeSequenceForImmediateSend(sequence);
-        if (payload) {
-          onSendSequence?.(payload);
-          showToast("已发送");
-        }
-      } else {
-        doubleTapRef.current = { id: actionId, timer: now };
-        window.setTimeout(() => {
-          if (doubleTapRef.current?.id === actionId) {
-            doubleTapRef.current = null;
-          }
-        }, 420);
-      }
-    },
-    [onSendSequence, showToast],
-  );
-
-  const handleClipboardDoubleTap = useCallback(
-    (entry: string, index: number) => {
-      const key = `clip-${index}`;
-      const now = Date.now();
-      const prev = doubleTapRef.current;
-      if (prev && prev.id === key && now - prev.timer < 400) {
-        doubleTapRef.current = null;
-        const payload = normalizeSequenceForImmediateSend(entry);
-        if (payload) {
-          onSendSequence?.(payload);
-          showToast("已发送");
-        }
-      } else {
-        doubleTapRef.current = { id: key, timer: now };
-        window.setTimeout(() => {
-          if (doubleTapRef.current?.id === key) {
-            doubleTapRef.current = null;
-          }
-        }, 420);
-      }
-    },
-    [onSendSequence, showToast],
-  );
 
   const clearRepeatLongPressTimer = useCallback(() => {
     if (repeatLongPressTimerRef.current !== null) {
@@ -759,116 +627,32 @@ function TerminalQuickBarComponent({
     [stopRepeatingAction, triggerActionSequence],
   );
 
-  const persistDraftActions = (nextActions: DraftQuickAction[]) => {
-    const normalized = normalizeDraftActions(nextActions);
-    onQuickActionsChange?.(normalized);
-    setDraftActions(toDraftActions(normalized));
-  };
+  const openEditor = useCallback(
+    (
+      mode: "list" | "create" | "edit" = "list",
+      action?: DraftQuickAction,
+    ) => {
+      setFloatingMenuOpen(false);
+      setEditorRequest({ mode, action });
+      setEditorOpen(true);
+    },
+    [],
+  );
 
-  const persistShortcutActions = (nextActions: DraftShortcutAction[]) => {
-    const normalized = normalizeShortcutActions(nextActions);
-    onShortcutActionsChange?.(normalized);
-    setDraftShortcutActions(sortShortcutActions(normalized));
-  };
-
-  const persistClipboardHistory = (nextItems: string[]) => {
-    const normalized = dedupeClipboardHistory(nextItems);
-    setClipboardHistory(normalized);
-    writeStoredClipboardHistory(normalized);
-  };
-
-  const cleanupEmptyDraftActions = (actions: DraftQuickAction[]) =>
-    actions.filter(
-      (action) =>
-        action.label.trim().length > 0 || action.textInput.trim().length > 0,
-    );
-
-  const openEditor = (
-    mode: "list" | "create" | "edit" = "list",
-    action?: DraftQuickAction,
-  ) => {
-    setDraftActions(toDraftActions(sortedQuickActions));
-    setFloatingMenuOpen(false);
-    if (mode === "edit" && action) {
-      setEditingId(action.id);
-      setDraftLabel(action.label);
-      setDraftTextInput(action.textInput);
-    } else if (mode === "create") {
-      const nextId = createDraftActionId();
-      const nextActions = [
-        ...toDraftActions(sortedQuickActions),
-        {
-          id: nextId,
-          label: "",
-          textInput: "",
-          sequence: "",
-          order: sortedQuickActions.length,
-        },
-      ];
-      persistDraftActions(nextActions);
-      setDraftActions(nextActions);
-      setEditingId(nextId);
-      setDraftLabel("");
-      setDraftTextInput("");
-    } else {
-      setEditingId(null);
-      setDraftLabel("");
-      setDraftTextInput("");
-    }
-    setEditorOpen(true);
-  };
-
-  const closeEditor = () => {
-    const cleaned = cleanupEmptyDraftActions(draftActions);
-    if (cleaned.length !== draftActions.length) {
-      persistDraftActions(cleaned);
-    }
+  const closeEditor = useCallback(() => {
     setEditorOpen(false);
-    setEditingId(null);
-    setDraftLabel("");
-    setDraftTextInput("");
-  };
+    setEditorRequest(null);
+  }, []);
 
-  const openDraftForm = (action?: DraftQuickAction) => {
-    if (action) {
-      setEditingId(action.id);
-      setDraftLabel(action.label);
-      setDraftTextInput(action.textInput);
-      return;
-    }
+  const openShortcutEditor = useCallback(() => {
+    setFloatingMenuOpen(false);
+    setShortcutEditorOpen(true);
+  }, []);
 
-    const nextId = createDraftActionId();
-    const nextAction: DraftQuickAction = {
-      id: nextId,
-      label: "",
-      textInput: "",
-      sequence: "",
-      order: draftActions.length,
-    };
-    const nextActions = [...draftActions, nextAction];
-    persistDraftActions(nextActions);
-    setEditingId(nextId);
-    setDraftLabel("");
-    setDraftTextInput("");
-  };
-
-  const updateEditingAction = (nextLabel: string, nextTextInput: string) => {
-    if (!editingId) {
-      return;
-    }
-
-    const nextActions = draftActions.map((action) =>
-      action.id === editingId
-        ? {
-            ...action,
-            label: nextLabel,
-            textInput: nextTextInput,
-            sequence: nextTextInput.replace(/\r?\n/g, "\r"),
-          }
-        : action,
-    );
-    persistDraftActions(nextActions);
-  };
+  const closeShortcutEditor = useCallback(() => {
+    onEditorDomFocusChange?.(false);
+    setShortcutEditorOpen(false);
+  }, [onEditorDomFocusChange]);
 
   const screenshotToolLabel = useMemo(() => {
     switch (remoteScreenshotStatus) {
@@ -1142,14 +926,6 @@ function TerminalQuickBarComponent({
       return;
     }
 
-    setClipboardHistory(readStoredClipboardHistory());
-  }, []);
-
-  useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
-
     writeStoredBubblePosition(floatingBubblePosition);
   }, [floatingBubblePosition]);
 
@@ -1177,23 +953,6 @@ function TerminalQuickBarComponent({
       document.removeEventListener("pointerdown", closeIfOutside, true);
     };
   }, [floatingMenuOpen]);
-
-  useEffect(() => {
-    if (!shortcutEditorOpen || !shortcutEditorScrollRef.current) {
-      return;
-    }
-
-    const scrollElement = shortcutEditorScrollRef.current;
-    const resetScroll = () => {
-      scrollElement.scrollTop = 0;
-    };
-
-    resetScroll();
-    const rafId = window.requestAnimationFrame(resetScroll);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-    };
-  }, [editingShortcutId, shortcutEditorMode, shortcutEditorOpen]);
 
   useEffect(() => {
     if (typeof window === "undefined") {
@@ -1259,225 +1018,6 @@ function TerminalQuickBarComponent({
     },
     [],
   );
-
-  const captureSystemClipboard = async () => {
-    try {
-      setClipboardBusy(true);
-      setClipboardError(null);
-      const text = await (async () => {
-        if (isNativeClipboardSupported()) {
-          const result = await DeviceClipboardPlugin.readText();
-          return typeof result.value === "string" ? result.value : "";
-        }
-        if (
-          typeof navigator === "undefined" ||
-          !navigator.clipboard?.readText
-        ) {
-          throw new Error("当前环境不支持读取系统剪贴板");
-        }
-        return navigator.clipboard.readText();
-      })();
-      if (text.length === 0) {
-        setClipboardError("系统剪贴板当前为空");
-        return;
-      }
-      persistClipboardHistory([text, ...clipboardHistory]);
-    } catch (error) {
-      setClipboardError(
-        error instanceof Error ? error.message : "读取系统剪贴板失败",
-      );
-    } finally {
-      setClipboardBusy(false);
-    }
-  };
-
-  const handleClipboardPaste = async () => {
-    try {
-      setClipboardBusy(true);
-      setClipboardError(null);
-      const text = await (async () => {
-        if (isNativeClipboardSupported()) {
-          const result = await DeviceClipboardPlugin.readText();
-          return typeof result.value === "string" ? result.value : "";
-        }
-        if (
-          typeof navigator === "undefined" ||
-          !navigator.clipboard?.readText
-        ) {
-          throw new Error("当前环境不支持读取系统剪贴板");
-        }
-        return navigator.clipboard.readText();
-      })();
-      if (text.length === 0) {
-        setClipboardError("系统剪贴板当前为空");
-        return;
-      }
-      persistClipboardHistory([text, ...clipboardHistory]);
-      const goalPastePlan = resolveGoalPastePlan(text);
-      if (goalPastePlan) {
-        onSendSequence?.(`${goalPastePlan.typedPrefix}${goalPastePlan.pastedText}${goalPastePlan.submit}`);
-        return;
-      }
-      onSendSequence?.(text);
-    } catch (error) {
-      setClipboardError(
-        error instanceof Error ? error.message : "读取系统剪贴板失败",
-      );
-    } finally {
-      setClipboardBusy(false);
-    }
-  };
-
-  const buildShortcutTokensFromSequence = (
-    label: string,
-    sequence: string,
-  ): ShortcutToken[] => {
-    return resolvePresetShortcutTokens(label, sequence);
-  };
-
-  const syncDraftShortcutTokens = (tokens: ShortcutToken[]) => {
-    const built = buildTerminalShortcutSequence(tokens);
-    setDraftShortcutTokens(tokens);
-    setDraftShortcutSequence(built.sequence);
-  };
-
-  const resetShortcutForm = () => {
-    setEditingShortcutId(null);
-    setDraftShortcutLabel("");
-    setDraftShortcutSequence("");
-    setDraftShortcutRow("top-scroll");
-    setDraftShortcutTokens([]);
-    setShortcutEditorTab("keyboard");
-    setDraftShortcutTextInput("");
-  };
-
-  const openShortcutEditor = () => {
-    setDraftShortcutActions(sortShortcutActions(shortcutActions));
-    setFloatingMenuOpen(false);
-    resetShortcutForm();
-    setShortcutEditorMode("list");
-    setShortcutEditorOpen(true);
-  };
-
-  const openShortcutForm = (row: ShortcutRow, action?: DraftShortcutAction) => {
-    if (action && isBuiltInShortcutAction(action.id)) {
-      return;
-    }
-    setDraftShortcutActions(sortShortcutActions(shortcutActions));
-    setFloatingMenuOpen(false);
-    setShortcutEditorTab("keyboard");
-    setDraftShortcutTextInput("");
-    if (action) {
-      setEditingShortcutId(action.id);
-      setDraftShortcutLabel(action.label);
-      setDraftShortcutRow(action.row);
-      syncDraftShortcutTokens(
-        buildShortcutTokensFromSequence(action.label, action.sequence),
-      );
-    } else {
-      setEditingShortcutId(null);
-      setDraftShortcutLabel("");
-      setDraftShortcutRow(row);
-      syncDraftShortcutTokens([]);
-    }
-    setShortcutEditorMode("form");
-    setShortcutEditorOpen(true);
-  };
-
-  const backToShortcutList = () => {
-    resetShortcutForm();
-    setShortcutEditorMode("list");
-  };
-
-  const closeShortcutEditor = () => {
-    onEditorDomFocusChange?.(false);
-    setShortcutEditorOpen(false);
-    setShortcutEditorMode("list");
-    resetShortcutForm();
-  };
-
-  const appendShortcutToken = (
-    token: ShortcutToken,
-    row?: "top-scroll" | "bottom-scroll",
-  ) => {
-    setDraftShortcutTokens((current) => {
-      const next = [...current, token];
-      const built = buildTerminalShortcutSequence(next);
-      setDraftShortcutSequence(built.sequence);
-      return next;
-    });
-    if (row) {
-      setDraftShortcutRow(row);
-    }
-  };
-
-  const removeShortcutToken = (index: number) => {
-    setDraftShortcutTokens((current) => {
-      const next = current.filter((_, tokenIndex) => tokenIndex !== index);
-      const built = buildTerminalShortcutSequence(next);
-      setDraftShortcutSequence(built.sequence);
-      return next;
-    });
-  };
-
-  const clearShortcutTokens = () => {
-    setDraftShortcutTokens([]);
-    setDraftShortcutSequence("");
-  };
-
-  const saveShortcutForm = () => {
-    if (editingShortcutId && isBuiltInShortcutAction(editingShortcutId)) {
-      return;
-    }
-    const nextSequence = draftShortcutBuild.sequence;
-    if (!nextSequence || draftShortcutEffectiveError) {
-      return;
-    }
-
-    const nextLabel = resolveShortcutComposerLabelFromSequence(
-      draftShortcutLabel.trim() || draftShortcutBuild.preview,
-    );
-
-    const nextActions = editingShortcutId
-      ? draftShortcutActions.map((action) =>
-          action.id === editingShortcutId
-            ? {
-                ...action,
-                label: nextLabel,
-                sequence: nextSequence,
-                row: draftShortcutRow,
-              }
-            : action,
-        )
-      : [
-          ...draftShortcutActions,
-          {
-            id: createShortcutActionId(),
-            label: nextLabel,
-            sequence: nextSequence,
-            row: draftShortcutRow,
-            order: draftShortcutActions.filter(
-              (action) => action.row === draftShortcutRow,
-            ).length,
-          },
-        ];
-
-    persistShortcutActions(nextActions);
-    backToShortcutList();
-  };
-
-  const appendShortcutTextInput = () => {
-    const value = draftShortcutTextInput.trim();
-    if (!value) {
-      return;
-    }
-    appendShortcutToken({
-      label: value,
-      sequence: value,
-      kind: "text",
-    });
-    setDraftShortcutTextInput("");
-  };
 
   const renderBaseActionButton = (
     action: { id: string; label: string; sequence: string },
@@ -1880,7 +1420,8 @@ function TerminalQuickBarComponent({
           const activeElement = document.activeElement;
           const stillFocused =
             (rootRef.current?.contains(activeElement) ||
-              shortcutEditorOverlayRef.current?.contains(activeElement)) &&
+              (activeElement instanceof HTMLElement &&
+                activeElement.closest('[data-testid="shortcut-editor-overlay"]') !== null)) &&
             (activeElement instanceof HTMLInputElement ||
               activeElement instanceof HTMLTextAreaElement) &&
             !(
@@ -2020,32 +1561,12 @@ function TerminalQuickBarComponent({
       />
       <QuickActionEditorOverlay
         open={editorOpen}
+        quickActions={quickActions}
+        initialRequest={editorRequest}
         overlayBottomInsetStyle={overlayBottomInsetStyle}
         overlaySheetHeightStyle={overlaySheetHeightStyle}
-        draftActions={draftActions}
-        editingId={editingId}
-        editingIndex={editingIndex}
-        draftLabel={draftLabel}
-        draftTextInput={draftTextInput}
+        onQuickActionsChange={onQuickActionsChange}
         onClose={closeEditor}
-        onOpenDraftForm={openDraftForm}
-        onPersistDraftActions={persistDraftActions}
-        onDeleteAction={(actionId) => {
-          persistDraftActions(draftActions.filter((item) => item.id !== actionId));
-          if (editingId === actionId) {
-            setEditingId(null);
-            setDraftLabel("");
-            setDraftTextInput("");
-          }
-        }}
-        onDraftLabelChange={(nextValue) => {
-          setDraftLabel(nextValue);
-          updateEditingAction(nextValue, draftTextInput);
-        }}
-        onDraftTextInputChange={(nextValue) => {
-          setDraftTextInput(nextValue);
-          updateEditingAction(draftLabel, nextValue);
-        }}
       />
       </>
       )}
@@ -2062,36 +1583,11 @@ function TerminalQuickBarComponent({
 
       <TerminalShortcutEditorOverlay
         open={!remoteWindowMode && shortcutEditorOpen}
+        shortcutActions={shortcutActions}
         overlayBottomInsetStyle={overlayBottomInsetStyle}
         overlaySheetHeightStyle={overlaySheetHeightStyle}
-        shortcutEditorOverlayRef={shortcutEditorOverlayRef}
-        shortcutEditorScrollRef={shortcutEditorScrollRef}
-        shortcutEditorMode={shortcutEditorMode}
-        shortcutEditorTab={shortcutEditorTab}
-        setShortcutEditorTab={setShortcutEditorTab}
-        draftShortcutActions={draftShortcutActions}
-        draftShortcutRow={draftShortcutRow}
-        draftShortcutRowMeta={draftShortcutRowMeta}
-        editingShortcutIndex={editingShortcutIndex}
-        draftShortcutLabel={draftShortcutLabel}
-        setDraftShortcutLabel={setDraftShortcutLabel}
-        draftShortcutTextInput={draftShortcutTextInput}
-        setDraftShortcutTextInput={setDraftShortcutTextInput}
-        draftShortcutTokens={draftShortcutTokens}
-        draftShortcutSequence={draftShortcutSequence}
-        draftShortcutBuild={draftShortcutBuild}
-        draftShortcutEffectiveError={draftShortcutEffectiveError}
-        availableCommonShortcutTokens={availableCommonShortcutTokens}
-        availableKeyboardShortcutTokens={availableKeyboardShortcutTokens}
-        closeShortcutEditor={closeShortcutEditor}
-        openShortcutForm={openShortcutForm}
-        backToShortcutList={backToShortcutList}
-        persistShortcutActions={persistShortcutActions}
-        appendShortcutToken={appendShortcutToken}
-        appendShortcutTextInput={appendShortcutTextInput}
-        removeShortcutToken={removeShortcutToken}
-        clearShortcutTokens={clearShortcutTokens}
-        saveShortcutForm={saveShortcutForm}
+        onShortcutActionsChange={onShortcutActionsChange}
+        onClose={closeShortcutEditor}
       />
 
       {!remoteWindowMode && (
@@ -2102,8 +1598,6 @@ function TerminalQuickBarComponent({
         keyboardInsetPx={keyboardInsetPx}
         floatingPanelRef={floatingPanelRef}
         floatingPanelBottomPx={floatingPanelBottomPx}
-        floatingPanelTab={floatingPanelTab}
-        setFloatingPanelTab={setFloatingPanelTab}
         setFloatingMenuOpen={setFloatingMenuOpen}
         quickInputTextareaRef={quickInputTextareaRef}
         quickInputValueRef={quickInputValueRef}
@@ -2112,13 +1606,13 @@ function TerminalQuickBarComponent({
         sendSessionDraft={sendSessionDraft}
         openEditor={openEditor}
         sortedQuickActions={sortedQuickActions}
-        handleQuickActionDoubleTap={handleQuickActionDoubleTap}
+        onSendSequence={onSendSequence}
+        showToast={showToast}
         isRemoteWindowTerminalOnlyAction={isRemoteWindowTerminalOnlyAction}
         captureSystemClipboard={captureSystemClipboard}
         clipboardBusy={clipboardBusy}
         clipboardError={clipboardError}
         clipboardHistory={clipboardHistory}
-        handleClipboardDoubleTap={handleClipboardDoubleTap}
         copyDebugLabel={copyDebugLabel}
         splitAvailable={splitAvailable}
         splitVisible={splitVisible}

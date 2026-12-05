@@ -1,46 +1,243 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { QuickAction } from "../../lib/types";
 import { AmbientButton, AmbientInput, AmbientTextarea } from "../ambient";
 import {
+  createDraftActionId,
   formatSnippetPreview,
   lightEditorInputStyle,
   moveItem,
+  normalizeDraftActions,
   overlayIconButton,
   overlayTextButton,
+  toDraftActions,
   type DraftQuickAction,
 } from "./terminal-quickbar-helpers";
 
+export interface QuickActionEditorInitialRequest {
+  mode: "list" | "create" | "edit";
+  action?: DraftQuickAction;
+}
+
 export interface QuickActionEditorOverlayProps {
   open: boolean;
+  quickActions: QuickAction[];
+  initialRequest: QuickActionEditorInitialRequest | null;
   overlayBottomInsetStyle: string;
   overlaySheetHeightStyle: string;
-  draftActions: DraftQuickAction[];
-  editingId: string | null;
-  editingIndex: number;
-  draftLabel: string;
-  draftTextInput: string;
+  onQuickActionsChange?: (actions: QuickAction[]) => void;
   onClose: () => void;
-  onOpenDraftForm: (action?: DraftQuickAction) => void;
-  onPersistDraftActions: (nextActions: DraftQuickAction[]) => void;
-  onDeleteAction: (actionId: string) => void;
-  onDraftLabelChange: (nextValue: string) => void;
-  onDraftTextInputChange: (nextValue: string) => void;
+}
+
+function cleanupEmptyDraftActions(actions: DraftQuickAction[]) {
+  return actions.filter(
+    (action) =>
+      action.label.trim().length > 0 || action.textInput.trim().length > 0,
+  );
+}
+
+function useQuickActionEditorController({
+  open,
+  quickActions,
+  initialRequest,
+  onQuickActionsChange,
+  onClose,
+}: Pick<
+  QuickActionEditorOverlayProps,
+  "open" | "quickActions" | "initialRequest" | "onQuickActionsChange" | "onClose"
+>) {
+  const sortedQuickActions = useMemo(
+    () => quickActions.slice().sort((a, b) => a.order - b.order),
+    [quickActions],
+  );
+  const [draftActions, setDraftActions] = useState<DraftQuickAction[]>(() =>
+    toDraftActions(sortedQuickActions),
+  );
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftLabel, setDraftLabel] = useState("");
+  const [draftTextInput, setDraftTextInput] = useState("");
+
+  const persistDraftActions = useCallback(
+    (nextActions: DraftQuickAction[]) => {
+      const normalized = normalizeDraftActions(nextActions);
+      onQuickActionsChange?.(normalized);
+      setDraftActions(toDraftActions(normalized));
+    },
+    [onQuickActionsChange],
+  );
+
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const baseDrafts = toDraftActions(sortedQuickActions);
+    const mode = initialRequest?.mode ?? "list";
+    const action = initialRequest?.action;
+    if (mode === "edit" && action) {
+      setDraftActions(baseDrafts);
+      setEditingId(action.id);
+      setDraftLabel(action.label);
+      setDraftTextInput(action.textInput);
+    } else if (mode === "create") {
+      const nextId = createDraftActionId();
+      const nextActions: DraftQuickAction[] = [
+        ...baseDrafts,
+        {
+          id: nextId,
+          label: "",
+          textInput: "",
+          sequence: "",
+          order: baseDrafts.length,
+        },
+      ];
+      const normalized = normalizeDraftActions(nextActions);
+      onQuickActionsChange?.(normalized);
+      setDraftActions(nextActions);
+      setEditingId(nextId);
+      setDraftLabel("");
+      setDraftTextInput("");
+    } else {
+      setDraftActions(baseDrafts);
+      setEditingId(null);
+      setDraftLabel("");
+      setDraftTextInput("");
+    }
+    // Only re-initialize when the overlay opens or receives a new open request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialRequest]);
+
+  const handleClose = useCallback(() => {
+    const cleaned = cleanupEmptyDraftActions(draftActions);
+    if (cleaned.length !== draftActions.length) {
+      persistDraftActions(cleaned);
+    }
+    setEditingId(null);
+    setDraftLabel("");
+    setDraftTextInput("");
+    onClose();
+  }, [draftActions, onClose, persistDraftActions]);
+
+  const openDraftForm = useCallback(
+    (action?: DraftQuickAction) => {
+      if (action) {
+        setEditingId(action.id);
+        setDraftLabel(action.label);
+        setDraftTextInput(action.textInput);
+        return;
+      }
+
+      const nextId = createDraftActionId();
+      const nextAction: DraftQuickAction = {
+        id: nextId,
+        label: "",
+        textInput: "",
+        sequence: "",
+        order: draftActions.length,
+      };
+      const nextActions = [...draftActions, nextAction];
+      persistDraftActions(nextActions);
+      setEditingId(nextId);
+      setDraftLabel("");
+      setDraftTextInput("");
+    },
+    [draftActions, persistDraftActions],
+  );
+
+  const updateEditingAction = useCallback(
+    (nextLabel: string, nextTextInput: string) => {
+      if (!editingId) {
+        return;
+      }
+      const nextActions = draftActions.map((action) =>
+        action.id === editingId
+          ? {
+              ...action,
+              label: nextLabel,
+              textInput: nextTextInput,
+              sequence: nextTextInput.replace(/\r?\n/g, "\r"),
+            }
+          : action,
+      );
+      persistDraftActions(nextActions);
+    },
+    [draftActions, editingId, persistDraftActions],
+  );
+
+  const handleDeleteAction = useCallback(
+    (actionId: string) => {
+      persistDraftActions(draftActions.filter((item) => item.id !== actionId));
+      if (editingId === actionId) {
+        setEditingId(null);
+        setDraftLabel("");
+        setDraftTextInput("");
+      }
+    },
+    [draftActions, editingId, persistDraftActions],
+  );
+
+  const handleDraftLabelChange = useCallback(
+    (nextValue: string) => {
+      setDraftLabel(nextValue);
+      updateEditingAction(nextValue, draftTextInput);
+    },
+    [draftTextInput, updateEditingAction],
+  );
+
+  const handleDraftTextInputChange = useCallback(
+    (nextValue: string) => {
+      setDraftTextInput(nextValue);
+      updateEditingAction(draftLabel, nextValue);
+    },
+    [draftLabel, updateEditingAction],
+  );
+
+  const editingIndex = editingId
+    ? draftActions.findIndex((action) => action.id === editingId)
+    : -1;
+
+  return {
+    draftActions,
+    editingId,
+    editingIndex,
+    draftLabel,
+    draftTextInput,
+    handleClose,
+    openDraftForm,
+    persistDraftActions,
+    handleDeleteAction,
+    handleDraftLabelChange,
+    handleDraftTextInputChange,
+  };
 }
 
 export function QuickActionEditorOverlay({
   open,
+  quickActions,
+  initialRequest,
   overlayBottomInsetStyle,
   overlaySheetHeightStyle,
-  draftActions,
-  editingId,
-  editingIndex,
-  draftLabel,
-  draftTextInput,
+  onQuickActionsChange,
   onClose,
-  onOpenDraftForm,
-  onPersistDraftActions,
-  onDeleteAction,
-  onDraftLabelChange,
-  onDraftTextInputChange,
 }: QuickActionEditorOverlayProps) {
+  const {
+    draftActions,
+    editingId,
+    editingIndex,
+    draftLabel,
+    draftTextInput,
+    handleClose,
+    openDraftForm,
+    persistDraftActions,
+    handleDeleteAction,
+    handleDraftLabelChange,
+    handleDraftTextInputChange,
+  } = useQuickActionEditorController({
+    open,
+    quickActions,
+    initialRequest,
+    onQuickActionsChange,
+    onClose,
+  });
+
   if (!open) {
     return null;
   }
@@ -92,7 +289,7 @@ export function QuickActionEditorOverlay({
           />
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
             <AmbientButton
-              onClick={onClose}
+              onClick={handleClose}
               style={{
                 width: "34px",
                 height: "34px",
@@ -146,7 +343,7 @@ export function QuickActionEditorOverlay({
               </div>
             </div>
             <AmbientButton
-              onClick={() => onOpenDraftForm()}
+              onClick={() => openDraftForm()}
               style={{
                 minHeight: "38px",
                 padding: "0 14px",
@@ -215,7 +412,7 @@ export function QuickActionEditorOverlay({
                   >
                     <AmbientButton
                       onClick={() =>
-                        onPersistDraftActions(
+                        persistDraftActions(
                           moveItem(draftActions, index, index - 1),
                         )
                       }
@@ -227,7 +424,7 @@ export function QuickActionEditorOverlay({
                     </AmbientButton>
                     <AmbientButton
                       onClick={() =>
-                        onPersistDraftActions(
+                        persistDraftActions(
                           moveItem(draftActions, index, index + 1),
                         )
                       }
@@ -240,7 +437,7 @@ export function QuickActionEditorOverlay({
                       ↓
                     </AmbientButton>
                     <AmbientButton
-                      onClick={() => onOpenDraftForm(action)}
+                      onClick={() => openDraftForm(action)}
                       style={overlayTextButton(
                         "var(--zterm-panel-bg)",
                         "var(--zterm-panel-text)",
@@ -249,7 +446,7 @@ export function QuickActionEditorOverlay({
                       编辑
                     </AmbientButton>
                     <AmbientButton
-                      onClick={() => onDeleteAction(action.id)}
+                      onClick={() => handleDeleteAction(action.id)}
                       style={overlayTextButton(
                         "var(--zterm-panel-danger-soft)",
                         "var(--zterm-panel-danger)",
@@ -283,13 +480,13 @@ export function QuickActionEditorOverlay({
 
               <AmbientInput
                 value={draftLabel}
-                onChange={(event) => onDraftLabelChange(event.target.value)}
+                onChange={(event) => handleDraftLabelChange(event.target.value)}
                 placeholder="显示名称"
                 style={lightEditorInputStyle()}
               />
               <AmbientTextarea
                 value={draftTextInput}
-                onChange={(event) => onDraftTextInputChange(event.target.value)}
+                onChange={(event) => handleDraftTextInputChange(event.target.value)}
                 placeholder="保存好的字符串，例如：git status"
                 style={{
                   ...lightEditorInputStyle(),
@@ -301,7 +498,7 @@ export function QuickActionEditorOverlay({
 
               <div style={{ display: "flex", gap: "10px" }}>
                 <AmbientButton
-                  onClick={onClose}
+                  onClick={handleClose}
                   style={{
                     width: "100%",
                     minHeight: "44px",

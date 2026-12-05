@@ -1,9 +1,10 @@
-import type { MutableRefObject, RefObject } from "react";
+import { useCallback, useRef, useState, type MutableRefObject, type RefObject } from "react";
 import { AmbientButton, AmbientTextarea } from "../ambient";
 import type { QuickAction } from "../../lib/types";
 import {
   floatingPillButton,
   formatSnippetPreview,
+  normalizeSequenceForImmediateSend,
   type DraftQuickAction,
   type FloatingPanelTab,
 } from "./terminal-quickbar-helpers";
@@ -14,8 +15,6 @@ export interface FloatingQuickMenuOverlayProps {
   keyboardInsetPx: number;
   floatingPanelRef: RefObject<HTMLDivElement | null>;
   floatingPanelBottomPx: number;
-  floatingPanelTab: FloatingPanelTab;
-  setFloatingPanelTab: (tab: FloatingPanelTab) => void;
   setFloatingMenuOpen: (open: boolean) => void;
   quickInputTextareaRef: RefObject<HTMLTextAreaElement | null>;
   quickInputValueRef: MutableRefObject<string>;
@@ -24,13 +23,13 @@ export interface FloatingQuickMenuOverlayProps {
   sendSessionDraft: () => void;
   openEditor: (mode?: "list" | "create" | "edit", action?: DraftQuickAction) => void;
   sortedQuickActions: QuickAction[];
-  handleQuickActionDoubleTap: (actionId: string, sequence: string) => void;
+  onSendSequence?: (sequence: string) => void;
+  showToast: (message: string) => void;
   isRemoteWindowTerminalOnlyAction: (actionId: string) => boolean;
   captureSystemClipboard: (options?: { silent?: boolean }) => Promise<void>;
   clipboardBusy: boolean;
   clipboardError: string | null;
   clipboardHistory: string[];
-  handleClipboardDoubleTap: (entry: string, index: number) => void;
   copyDebugLabel?: string;
   splitAvailable: boolean;
   splitVisible: boolean;
@@ -49,8 +48,6 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
     keyboardInsetPx,
     floatingPanelRef,
     floatingPanelBottomPx,
-    floatingPanelTab,
-    setFloatingPanelTab,
     setFloatingMenuOpen,
     quickInputTextareaRef,
     quickInputValueRef,
@@ -59,13 +56,13 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
     sendSessionDraft,
     openEditor,
     sortedQuickActions,
-    handleQuickActionDoubleTap,
+    onSendSequence,
+    showToast,
     isRemoteWindowTerminalOnlyAction,
     captureSystemClipboard,
     clipboardBusy,
     clipboardError,
     clipboardHistory,
-    handleClipboardDoubleTap,
     copyDebugLabel,
     splitAvailable,
     splitVisible,
@@ -76,6 +73,57 @@ export function FloatingQuickMenuOverlay(props: FloatingQuickMenuOverlayProps) {
     onCycleSplitPane,
     onOpenScheduleComposer,
   } = props;
+  const [floatingPanelTab, setFloatingPanelTab] =
+    useState<FloatingPanelTab>("quick-actions");
+  const doubleTapRef = useRef<{ id: string; timer: number } | null>(null);
+
+  const handleQuickActionDoubleTap = useCallback(
+    (actionId: string, sequence: string) => {
+      const now = Date.now();
+      const prev = doubleTapRef.current;
+      if (prev && prev.id === actionId && now - prev.timer < 400) {
+        doubleTapRef.current = null;
+        const payload = normalizeSequenceForImmediateSend(sequence);
+        if (payload) {
+          onSendSequence?.(payload);
+          showToast("已发送");
+        }
+      } else {
+        doubleTapRef.current = { id: actionId, timer: now };
+        window.setTimeout(() => {
+          if (doubleTapRef.current?.id === actionId) {
+            doubleTapRef.current = null;
+          }
+        }, 420);
+      }
+    },
+    [onSendSequence, showToast],
+  );
+
+  const handleClipboardDoubleTap = useCallback(
+    (entry: string, index: number) => {
+      const key = `clip-${index}`;
+      const now = Date.now();
+      const prev = doubleTapRef.current;
+      if (prev && prev.id === key && now - prev.timer < 400) {
+        doubleTapRef.current = null;
+        const payload = normalizeSequenceForImmediateSend(entry);
+        if (payload) {
+          onSendSequence?.(payload);
+          showToast("已发送");
+        }
+      } else {
+        doubleTapRef.current = { id: key, timer: now };
+        window.setTimeout(() => {
+          if (doubleTapRef.current?.id === key) {
+            doubleTapRef.current = null;
+          }
+        }, 420);
+      }
+    },
+    [onSendSequence, showToast],
+  );
+
   if (!open) return null;
   const floatingMenuOpen = true;
   const editorOpen = false;
