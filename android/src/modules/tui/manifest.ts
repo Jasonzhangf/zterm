@@ -87,15 +87,15 @@ export interface TuiShellProjection {
 }
 
 const DEFAULT_MOCK_SESSIONS: readonly TuiMockSessionDescriptor[] = Object.freeze([
-  Object.freeze({ serverId: 'mac-studio', sessionId: 'dev-claude', hint: 'LAN · 8ms' }),
-  Object.freeze({ serverId: 'mac-studio', sessionId: 'api-server', hint: 'LAN · 8ms' }),
+  Object.freeze({ serverId: 'demo-host', sessionId: 'dev-claude', hint: 'LAN · 8ms' }),
+  Object.freeze({ serverId: 'demo-host', sessionId: 'api-server', hint: 'LAN · 8ms' }),
   Object.freeze({ serverId: 'vps-hk-01', sessionId: 'deploy-ops', hint: 'Relay · 38ms' }),
 ]);
 
 const INITIAL_MOCK_LINES: readonly string[] = Object.freeze([
   'zterm v1 modular-shell (M2 Live/Mock TUI)',
   '$ tmux attach -t dev-claude',
-  'Connected to mac-studio (mux v2 · sparse-buffer ready)',
+  'Connected to demo-host (mux v2 · sparse-buffer ready)',
   '提示：右上角可直接连接已保存的真实 zterm-daemon 主机与会话；未连接时自动保留交互演示模式。',
 ]);
 
@@ -120,7 +120,7 @@ export class TuiContractOperator extends BaseModuleOperator<
         const hasLive = Boolean(snap && snap.mode === 'live' && snap.activeSessionId);
         const liveSessionId = snap?.activeSessionId ?? null;
         return {
-          activeServerId: hasLive ? snap!.activeHostName : 'mac-studio',
+          activeServerId: hasLive ? snap!.activeHostName : 'demo-host',
           activeSessionId: hasLive ? snap!.activeSessionId : 'dev-claude',
           sessionCount:
             snap && snap.mode === 'live'

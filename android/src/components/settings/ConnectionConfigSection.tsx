@@ -461,7 +461,7 @@ export function ConnectionConfigSection({
                 aria-label="服务器地址"
                 value={draft.targetHost}
                 onChange={(event) => setDraft((current) => ({ ...current, targetHost: event.target.value }))}
-                placeholder="100.66.1.82"
+                placeholder="例如 192.168.1.10 或主机名"
                 style={settingsInputStyle()}
               />
             </label>
