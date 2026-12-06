@@ -6,8 +6,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type PointerEvent,
-  type TouchEvent,
 } from "react";
 import {
   useSessionRenderBufferSnapshot,
@@ -43,7 +41,6 @@ import {
   resolveFollowScrollSyncTarget,
   consumeFollowResetSignal,
   consumeViewportRefreshSignal,
-  createTerminalDomInputController,
   TERMINAL_DRAWER_EDGE_SWIPE_START_PX,
 } from "@zterm/shared";
 import {
@@ -65,12 +62,16 @@ import {
   resolveTerminalScrollObservationRuntime,
 } from "../lib/terminal-follow-scroll-runtime";
 import { useTerminalRendererWindow } from "../lib/use-terminal-renderer-window";
-import { normalizeTerminalCommittedText } from "../lib/terminal-input-normalization";
 import { encodeTerminalSgrMouseWheel } from "../lib/terminal-mouse-wheel-sgr";
 import {
-  COPY_LONG_PRESS_DELAY_MS,
-  hasCopyLongPressMovedTooFar,
-} from "./terminal/terminal-copy-gesture";
+  EMPTY_RENDER_BUFFER,
+  isRowInCopySelection,
+  terminalRowRenderSignature,
+  terminalRowToText,
+} from "./terminal/terminal-view-helpers";
+export { terminalRowRenderSignature } from "./terminal/terminal-view-helpers";
+import { useTerminalCopyLongPress } from "./terminal/useTerminalCopyLongPress";
+import { useTerminalDomInputBridge } from "./terminal/useTerminalDomInputBridge";
 import type {
   SessionRenderBufferSnapshot,
   TerminalResizeHandler,
@@ -122,83 +123,6 @@ interface TerminalViewProps {
   reserveRightEdgeSwipe?: boolean;
   projectionMode?: "terminal" | "preview-primary";
 }
-
-function terminalCellToText(
-  cell: { char?: number; width?: number } | null | undefined,
-) {
-  if (!cell || cell.width === 0) {
-    return "";
-  }
-  const codePoint =
-    typeof cell.char === "number" && Number.isFinite(cell.char)
-      ? cell.char
-      : 32;
-  return String.fromCodePoint(codePoint);
-}
-
-function terminalRowToText(
-  row: Array<{ char?: number; width?: number }> | null | undefined,
-) {
-  if (!Array.isArray(row)) {
-    return "";
-  }
-  return row.map(terminalCellToText).join("").replace(/\s+$/u, "");
-}
-
-export function terminalRowRenderSignature(
-  row: Array<{
-    char?: number;
-    fg?: number;
-    bg?: number;
-    flags?: number;
-    width?: number;
-  }> | null | undefined,
-) {
-  if (!Array.isArray(row)) {
-    return "";
-  }
-  // 注意：禁止按「行引用」缓存签名。既有回归契约（bottom-stale）要求
-  // 行引用不变但 cell 内容（如 bg）原地变化时也必须反映到签名并重绘；
-  // 行引用不可变假设在 mirror 原地 mutate 路径上不成立。签名必须每帧
-  // 从真实内容重算（成本远低于 P0 已消除的深拷贝 + 双重全量比较）。
-  return row
-    .map((cell) =>
-      cell
-        ? `${cell.char ?? 32}:${cell.fg ?? 256}:${cell.bg ?? 256}:${cell.flags ?? 0}:${cell.width ?? 1}`
-        : "32:256:256:0:1",
-    )
-    .join(";");
-}
-
-function isRowInCopySelection(
-  rowIndex: number,
-  start: number | null | undefined,
-  end: number | null | undefined,
-) {
-  if (start === null || start === undefined) {
-    return false;
-  }
-  const resolvedEnd = end === null || end === undefined ? start : end;
-  const from = Math.min(start, resolvedEnd);
-  const to = Math.max(start, resolvedEnd);
-  return rowIndex >= from && rowIndex <= to;
-}
-
-const EMPTY_RENDER_BUFFER: SessionRenderBufferSnapshot = {
-  lines: [],
-  gapRanges: [],
-  startIndex: 0,
-  endIndex: 0,
-  bufferHeadStartIndex: 0,
-  bufferTailEndIndex: 0,
-  daemonHeadRevision: 0,
-  daemonHeadEndIndex: 0,
-  cols: 80,
-  rows: DEFAULT_ROWS,
-  cursorKeysApp: false,
-  cursor: null,
-  revision: 0,
-};
 
 function TerminalViewComponent({
   sessionId,
@@ -492,123 +416,23 @@ function TerminalViewComponent({
     })),
     [renderRows],
   );
-  const longPressTimerRef = useRef<number | null>(null);
-  const longPressStartRef = useRef<{
-    x: number;
-    y: number;
-    rowIndex: number;
-  } | null>(null);
-  const cancelCopyLongPress = useCallback(() => {
-    if (longPressTimerRef.current !== null) {
-      window.clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-    longPressStartRef.current = null;
-  }, []);
-  const startCopyLongPress = useCallback(
-    (event: PointerEvent<HTMLDivElement>, rowIndex: number) => {
-      if (!copyModeActive || !sessionId || !onLongPressRow) {
-        return;
-      }
-      cancelCopyLongPress();
-      longPressStartRef.current = {
-        x: event.clientX,
-        y: event.clientY,
-        rowIndex,
-      };
-      longPressTimerRef.current = window.setTimeout(() => {
-        longPressTimerRef.current = null;
-        const start = longPressStartRef.current;
-        longPressStartRef.current = null;
-        if (!start) {
-          return;
-        }
-        onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
-      }, COPY_LONG_PRESS_DELAY_MS);
-    },
-    [cancelCopyLongPress, copyModeActive, onLongPressRow, sessionId],
-  );
-  const handleCopyLongPressMove = useCallback(
-    (event: PointerEvent<HTMLDivElement>) => {
-      const start = longPressStartRef.current;
-      if (!start) {
-        return;
-      }
-      if (hasCopyLongPressMovedTooFar(start, event.clientX, event.clientY)) {
-        cancelCopyLongPress();
-      }
-    },
-    [cancelCopyLongPress],
-  );
-  const startCopyLongPressTouch = useCallback(
-    (event: TouchEvent<HTMLDivElement>, rowIndex: number) => {
-      if (!copyModeActive || !sessionId || !onLongPressRow) {
-        return;
-      }
-      cancelCopyLongPress();
-      const touch = event.touches[0] ?? event.changedTouches[0];
-      if (!touch) {
-        return;
-      }
-      longPressStartRef.current = {
-        x: touch.clientX,
-        y: touch.clientY,
-        rowIndex,
-      };
-      longPressTimerRef.current = window.setTimeout(() => {
-        longPressTimerRef.current = null;
-        const start = longPressStartRef.current;
-        longPressStartRef.current = null;
-        if (!start) {
-          return;
-        }
-        onLongPressRow(sessionId, start.rowIndex, start.x, start.y);
-      }, COPY_LONG_PRESS_DELAY_MS);
-    },
-    [cancelCopyLongPress, copyModeActive, onLongPressRow, sessionId],
-  );
-  const handleCopyLongPressTouchMove = useCallback(
-    (event: TouchEvent<HTMLDivElement>) => {
-      const start = longPressStartRef.current;
-      const touch = event.touches[0];
-      if (!start || !touch) {
-        return;
-      }
-      if (hasCopyLongPressMovedTooFar(start, touch.clientX, touch.clientY)) {
-        cancelCopyLongPress();
-      }
-    },
-    [cancelCopyLongPress],
-  );
-  /**
-   * pointerup/touchend 短按取消：若本次按下未达长按阈值（timer 仍活跃）且
-   * 当前已有选择高亮或菜单弹出，则取消整个 copy selection（含菜单）。
-   * 长按（timer 已触发并清空）不取消——弹菜单/重新选择语义不变。
-   */
-  const handleCopyRowPointerUp = useCallback(() => {
-    const timerWasActive = longPressTimerRef.current !== null;
-    cancelCopyLongPress();
-    if (
-      timerWasActive &&
-      (copyStartRowIndex !== null || copyEndRowIndex !== null || copyPreviewRowIndex !== null) &&
-      onCopySelectionDismiss
-    ) {
-      onCopySelectionDismiss();
-    }
-  }, [
+  const {
     cancelCopyLongPress,
+    startCopyLongPress,
+    handleCopyLongPressMove,
+    startCopyLongPressTouch,
+    handleCopyLongPressTouchMove,
+    handleCopyRowPointerUp,
+    suppressNativeCopyMenu,
+  } = useTerminalCopyLongPress({
+    sessionId,
+    copyModeActive,
+    copyStartRowIndex,
     copyEndRowIndex,
     copyPreviewRowIndex,
-    copyStartRowIndex,
+    onLongPressRow,
     onCopySelectionDismiss,
-  ]);
-  const suppressNativeCopyMenu = useCallback((event: React.SyntheticEvent<HTMLElement>) => {
-    if (!copyModeActive) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-  }, [copyModeActive]);
+  });
   const renderGeometryRevision = useMemo(
     () =>
       buildTerminalRenderGeometryRevision({
@@ -1646,83 +1470,18 @@ function TerminalViewComponent({
     syncScrollHostToRenderBottom,
   ]);
 
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input) {
-      return;
-    }
-
-    input.disabled = !allowDomFocus;
-    input.readOnly = !allowDomFocus;
-    input.tabIndex = allowDomFocus ? 0 : -1;
-    input.style.pointerEvents =
-      allowDomFocus && !domInputOffscreen ? "auto" : "none";
-    input.style.opacity = domInputOffscreen ? "0" : "0.01";
-    input.style.width = domInputOffscreen ? "1px" : "140px";
-    input.style.height = domInputOffscreen ? "1px" : "36px";
-    input.style.left = domInputOffscreen ? "-9999px" : "50%";
-    input.style.bottom = domInputOffscreen ? "auto" : "12px";
-    input.style.top = domInputOffscreen ? "0" : "auto";
-    input.style.transform = domInputOffscreen ? "none" : "translateX(-50%)";
-    if (!allowDomFocus) {
-      input.blur();
-    }
-  }, [allowDomFocus, domInputOffscreen]);
-
-  useEffect(() => {
-    const input = inputRef.current;
-    if (!input || !allowDomFocus) {
-      return;
-    }
-
-    const domInputController = createTerminalDomInputController({
-      input,
-      sessionIdRef,
-      onInputRef,
-      focusTerminalRef,
-      cursorKeysAppRef,
-      normalizeCommittedText: normalizeTerminalCommittedText,
-    });
-
-    input.addEventListener(
-      "compositionstart",
-      domInputController.handleCompositionStart,
-    );
-    input.addEventListener(
-      "compositionend",
-      domInputController.handleCompositionEnd,
-    );
-    input.addEventListener("beforeinput", domInputController.handleBeforeInput);
-    input.addEventListener("input", domInputController.handleInput);
-    input.addEventListener("change", domInputController.handleChange);
-    input.addEventListener("keydown", domInputController.handleKeyDown);
-
-    return () => {
-      domInputController.clearScheduledFlush();
-      input.removeEventListener(
-        "compositionstart",
-        domInputController.handleCompositionStart,
-      );
-      input.removeEventListener(
-        "compositionend",
-        domInputController.handleCompositionEnd,
-      );
-      input.removeEventListener(
-        "beforeinput",
-        domInputController.handleBeforeInput,
-      );
-      input.removeEventListener("input", domInputController.handleInput);
-      input.removeEventListener("change", domInputController.handleChange);
-      input.removeEventListener("keydown", domInputController.handleKeyDown);
-    };
-  }, [allowDomFocus]);
-
-  useEffect(() => {
-    if (!active || !allowDomFocus) {
-      return;
-    }
-    focusTerminal();
-  }, [active, allowDomFocus, focusNonce, focusTerminal]);
+  useTerminalDomInputBridge({
+    inputRef,
+    active,
+    allowDomFocus,
+    domInputOffscreen,
+    focusNonce,
+    sessionIdRef,
+    onInputRef,
+    focusTerminal,
+    focusTerminalRef,
+    cursorKeysAppRef,
+  });
 
   useEffect(
     () => () => {
