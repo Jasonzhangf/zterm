@@ -1,5 +1,6 @@
 import { readMacNetworkPolicy } from '../server-directory/MacServerDirectory';
 import {
+  applyPreferredVideoCodecOrder,
   applyVideoReceiverPlayoutBuffer,
   createRemoteWindowAbrState,
   resolveDefaultRemoteWindowTarget,
@@ -896,29 +897,7 @@ export class MacRemoteWindowClient {
           }
         };
         await pc.setRemoteDescription(offer);
-        // Prefer H.265/HEVC by default for sharp desktop text, falling back to H.264/VP9/VP8.
-        try {
-          const caps = RTCRtpReceiver.getCapabilities?.('video');
-          if (caps?.codecs?.length) {
-            const rank = (mime: string) => {
-              const m = mime.toLowerCase();
-              if (m.includes('h265') || m.includes('hevc')) return 0;
-              if (m.includes('vp9')) return 1;
-              if (m.includes('av1')) return 2;
-              if (m.includes('h264')) return 3;
-              if (m.includes('vp8')) return 4;
-              return 5;
-            };
-            const ordered = [...caps.codecs].sort((a, b) => rank(a.mimeType) - rank(b.mimeType));
-            for (const t of pc.getTransceivers()) {
-              if (t.receiver?.track?.kind === 'video' && typeof t.setCodecPreferences === 'function') {
-                t.setCodecPreferences(ordered);
-              }
-            }
-          }
-        } catch {
-          // ignore if browser/Electron rejects codec preference override
-        }
+        applyPreferredVideoCodecOrder(pc, this.snapshot.preferredCodec ?? 'auto');
         while (this.pendingRemoteIceCandidates.length > 0) {
           const candidate = this.pendingRemoteIceCandidates.shift();
           if (candidate) {

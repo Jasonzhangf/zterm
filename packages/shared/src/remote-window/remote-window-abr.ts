@@ -86,6 +86,7 @@ export function resolvePreferredVideoCodecOrder(
 export function applyPreferredVideoCodecOrder(
   peerConnection: RTCPeerConnection,
   pref: RemoteWindowPreferredCodec | string | null | undefined,
+  options?: { hardwareFirst?: boolean },
 ): void {
   try {
     if (typeof RTCRtpReceiver === 'undefined' || typeof RTCRtpReceiver.getCapabilities !== 'function') {
@@ -98,7 +99,10 @@ export function applyPreferredVideoCodecOrder(
     if (!caps?.codecs?.length) {
       return;
     }
-    const order = resolvePreferredVideoCodecOrder(pref);
+    const isAuto = !pref || String(pref).trim().toLowerCase() === 'auto';
+    const order = isAuto && options?.hardwareFirst
+      ? ['H264', 'H265', 'HEVC', 'VP8', 'VP9', 'AV1']
+      : resolvePreferredVideoCodecOrder(pref);
     const rank = (mimeType: string) => {
       const upper = mimeType.toUpperCase();
       const idx = order.findIndex((c) => upper.includes(`/${c}`));
