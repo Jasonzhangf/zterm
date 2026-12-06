@@ -9,6 +9,7 @@ import {
   type SessionBufferState,
   type TerminalRenderBufferProjection,
 } from '@zterm/shared';
+import type { BridgeTransportSocket } from '@zterm/shared/connection/traversal';
 
 export interface WindowsTerminalTarget {
   bridgeHost: string;
@@ -140,7 +141,7 @@ export function createWindowsSessionControl(): WindowsSessionControl {
 
 export function createWindowsTerminalSession(): WindowsTerminalSession {
   const listeners = new Set<() => void>();
-  let socket: WebSocket | null = null;
+  let socket: BridgeTransportSocket | null = null;
   let generation = 0;
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
