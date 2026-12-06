@@ -616,3 +616,28 @@ export function resolveRemoteWindowFullscreenFillReferenceSize(options: {
   return options.fallbackSurfaceSize;
 }
 
+export function resolveRemoteWindowFocusedVideoStyle(params: {
+  compositeLayout: { canvasWidth: number; canvasHeight: number } | null;
+  focusedWindowSlot: { offsetX: number; offsetY: number; width: number; height: number } | null;
+  lockedSurfaceLayout: { content: { width: number; height: number } } | null;
+  hasOverviewMediaStream: boolean;
+}) {
+  const { compositeLayout, focusedWindowSlot, lockedSurfaceLayout, hasOverviewMediaStream } = params;
+  if (!compositeLayout || !focusedWindowSlot || !lockedSurfaceLayout || hasOverviewMediaStream) {
+    return null;
+  }
+  const scale = Math.min(
+    Math.max(1, lockedSurfaceLayout.content.width) / Math.max(1, focusedWindowSlot.width),
+    Math.max(1, lockedSurfaceLayout.content.height) / Math.max(1, focusedWindowSlot.height),
+  );
+  return {
+    position: 'absolute' as const,
+    left: -focusedWindowSlot.offsetX * scale,
+    top: -focusedWindowSlot.offsetY * scale,
+    width: compositeLayout.canvasWidth * scale,
+    height: compositeLayout.canvasHeight * scale,
+    maxWidth: 'none',
+    maxHeight: 'none',
+  };
+}
+
