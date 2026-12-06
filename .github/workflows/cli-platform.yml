@@ -135,6 +135,10 @@ jobs:
       - name: Run CLI type-check
         run: pnpm --dir packages/cli type-check
 
+      - name: Exercise Windows payload runner
+        if: matrix.platform == 'win32'
+        run: node --test --test-name-pattern="Windows runner" android/scripts/platform-native-runner.test.mjs
+
       - name: Run CLI build
         run: pnpm --dir packages/cli build
 

@@ -230,19 +230,23 @@ test('fails before creating output when one required tuple is missing', (t) => {
   assert.equal(existsSync(outputDir), false);
 });
 
-test('aggregates a Linux Rust payload without Node ABI or retired runtime files', (t) => {
+test('aggregates Linux and Windows Rust payloads without Node ABI or retired runtime files', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'zterm-daemon-rust-package-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const outputDir = join(root, 'out');
   const args = packArguments(root, outputDir);
   const linuxRelease = join(root, 'linux-x64');
-  const manifestPath = join(linuxRelease, 'zterm-package.json');
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-  manifest.runtime = 'rust';
-  delete manifest.platform.node.abi;
-  writeFileSync(manifestPath, JSON.stringify(manifest));
-  rmSync(join(linuxRelease, 'runtime'), { recursive: true });
-  writeFixtureFile(linuxRelease, 'runtime/zterm-daemon', 'daemon fixture');
+  const windowsRelease = join(root, 'win32-x64');
+  for (const [release, suffix] of [[linuxRelease, ''], [windowsRelease, '.exe']]) {
+    const manifestPath = join(release, 'zterm-package.json');
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    manifest.runtime = 'rust';
+    delete manifest.platform.node.abi;
+    writeFileSync(manifestPath, JSON.stringify(manifest));
+    rmSync(join(release, 'runtime'), { recursive: true });
+    writeFixtureFile(release, `runtime/zterm-daemon${suffix}`, 'daemon fixture');
+  }
+  writeFixtureFile(windowsRelease, 'runtime/zterm-media-rs.exe', 'media fixture');
 
   const missing = spawnSync(process.execPath, args, { cwd: workspaceRoot, encoding: 'utf8' });
   assert.equal(missing.status, 1);
@@ -252,11 +256,13 @@ test('aggregates a Linux Rust payload without Node ABI or retired runtime files'
   writeFixtureFile(linuxRelease, 'runtime/zterm-media-rs', 'media fixture');
   const result = spawnSync(process.execPath, args, { cwd: workspaceRoot, encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr || result.stdout);
-  const payload = join(outputDir, 'packages', '@jsonstudio', 'zterm-daemon-linux-x64');
-  const packaged = JSON.parse(readFileSync(join(payload, 'zterm-package.json'), 'utf8'));
-  assert.equal(packaged.runtime, 'rust');
-  assert.equal(packaged.package.version, '9.8.7');
-  assert.equal(packaged.platform.node.abi, undefined);
-  assert.equal(readFileSync(join(payload, 'runtime', 'zterm-media-rs'), 'utf8'), 'media fixture');
-  assert.equal(existsSync(join(payload, 'runtime', 'server.cjs')), false);
+  for (const [tuple, suffix] of [['linux-x64', ''], ['win32-x64', '.exe']]) {
+    const payload = join(outputDir, 'packages', '@jsonstudio', `zterm-daemon-${tuple}`);
+    const packaged = JSON.parse(readFileSync(join(payload, 'zterm-package.json'), 'utf8'));
+    assert.equal(packaged.runtime, 'rust');
+    assert.equal(packaged.package.version, '9.8.7');
+    assert.equal(packaged.platform.node.abi, undefined);
+    assert.equal(readFileSync(join(payload, 'runtime', `zterm-media-rs${suffix}`), 'utf8'), 'media fixture');
+    assert.equal(existsSync(join(payload, 'runtime', 'server.cjs')), false);
+  }
 });

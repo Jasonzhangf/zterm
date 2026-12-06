@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -90,24 +91,59 @@ test('build script keeps the native copy failure visible when no artifact exists
   assert.equal(existsSync(join(root, 'native', 'dagpipe', 'index.node')), false);
 });
 
-test('Windows runner rejects a missing explicit payload root', () => {
-  const source = readFileSync(WINDOWS_RUNNER, 'utf8');
-  const body = source.slice(
-    source.indexOf('function Resolve-PackageRoot {'),
-    source.indexOf('$PackageRoot = Resolve-PackageRoot'),
-  );
+const powershell = process.platform === 'win32'
+  ? 'powershell.exe'
+  : process.env.ZTERM_TEST_POWERSHELL;
 
-  assert.match(body, /if \(\$env:ZTERM_PACKAGE_ROOT\)/);
-  assert.match(body, /Test-Path -LiteralPath \$env:ZTERM_PACKAGE_ROOT/);
-  assert.match(body, /throw "missing daemon package root: \$env:ZTERM_PACKAGE_ROOT"/);
-});
+test('Windows runner starts the executable selected by the installed payload manifest', { skip: !powershell }, () => {
+  const root = mkdtempSync(join(tmpdir(), 'zterm-windows-runner-'));
+  cleanupRoots.push(root);
+  const payload = join(root, 'package with spaces');
+  const home = join(root, 'fixture-home');
+  const runtime = join(payload, 'runtime');
+  const manifest = join(payload, 'zterm-package.json');
+  const native = join(runtime, 'zterm-daemon.exe');
+  const media = join(runtime, 'zterm-media-rs.exe');
+  const dagpipe = join(runtime, 'dagpipe.node');
+  mkdirSync(home, { recursive: true });
+  mkdirSync(runtime, { recursive: true });
+  if (process.platform === 'win32') {
+    copyFileSync(process.execPath, native);
+  } else {
+    writeFileSync(native, '#!/bin/sh\nexec "$ZTERM_NODE_EXE" "$@"\n', { mode: 0o755 });
+  }
+  writeFileSync(media, 'fixture sidecar');
+  writeFileSync(join(home, 'run'), 'console.log(process.env.ZTERM_MEDIA_RS_BIN); process.exit(17);');
+  writeFileSync(manifest, '{"runtime":"rust"}');
+  const launch = (packageRoot = payload) => spawnSync(powershell, [
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', WINDOWS_RUNNER, 'run',
+  ], {
+    encoding: 'utf8',
+    timeout: 15_000,
+    env: {
+      ...process.env,
+      ZTERM_PACKAGE_ROOT: packageRoot,
+      ZTERM_NODE_EXE: process.execPath,
+      ZTERM_WEZTERM_EXE: native,
+      USERPROFILE: home,
+    },
+  });
 
-test('Windows runner derives native path and native directory from the resolved payload root', () => {
-  const source = readFileSync(WINDOWS_RUNNER, 'utf8');
+  const missingRoot = launch(join(root, 'missing'));
+  assert.equal(missingRoot.status, 1, missingRoot.error?.message ?? missingRoot.stderr);
+  assert.match(missingRoot.stderr, /missing daemon package root/);
 
-  assert.match(source, /\$NativeDir = Join-Path \$PackageRoot "runtime"/);
-  assert.match(source, /\$DagpipeNative = Join-Path \$NativeDir "dagpipe\.node"/);
-  assert.match(source, /\$env:ZTERM_DAGPIPE_NATIVE = \$DagpipeNative/);
-  assert.match(source, /\$env:PATH = "\$NativeDir;\$env:PATH"/);
-  assert.match(source, /missing daemon DAGPIPE native: \$DagpipeNative/);
+  const rust = launch();
+  assert.equal(rust.status, 17, rust.error?.message ?? rust.stderr);
+  assert.equal(rust.stdout.trim(), media);
+
+  writeFileSync(manifest, '{}');
+  const missingLegacyAddon = launch();
+  assert.equal(missingLegacyAddon.status, 1, missingLegacyAddon.error?.message ?? missingLegacyAddon.stderr);
+  assert.match(missingLegacyAddon.stderr, /missing daemon DAGPIPE native/);
+  writeFileSync(dagpipe, 'fixture addon');
+  writeFileSync(join(runtime, 'server.cjs'), 'console.log(process.env.ZTERM_DAGPIPE_NATIVE);');
+  const legacy = launch();
+  assert.equal(legacy.status, 0, legacy.error?.message ?? legacy.stderr);
+  assert.equal(legacy.stdout.trim(), dagpipe);
 });

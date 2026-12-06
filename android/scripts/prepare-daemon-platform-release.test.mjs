@@ -252,3 +252,29 @@ test('stages a Linux Rust payload with its native runner and media executable', 
   assert.match(runner, /DAEMON_COMMAND=\("\$PACKAGE_ROOT\/runtime\/zterm-daemon" run\)/);
   assert.match(runner, /ZTERM_MEDIA_RS_BIN="\$PACKAGE_ROOT\/runtime\/zterm-media-rs"/);
 });
+
+test('stages the Windows Rust executables with the existing PowerShell entry', async () => {
+  const fixture = createFixture();
+  const daemon = join(fixture, 'daemon.exe');
+  const media = join(fixture, 'media.exe');
+  writeFileSync(daemon, 'daemon fixture');
+  writeFileSync(media, 'media fixture');
+  const { stageDaemonPlatformRelease } = await loadStageModule();
+  const outputDir = join(fixture, 'release');
+  const { manifest, runner } = stageDaemonPlatformRelease({
+    packageRoot: fixture,
+    outputDir,
+    version: '0.1.7-rust.1',
+    targetOs: 'win32',
+    targetArch: 'x64',
+    rustDaemonBin: daemon,
+    rustMediaBin: media,
+  });
+  assert.equal(manifest.runtime, 'rust');
+  assert.equal(manifest.platform.node.abi, undefined);
+  assert.equal(runner, 'support/windows/zterm-daemon.ps1');
+  assert.equal(readFileSync(join(outputDir, runner), 'utf8'), '# fixture runner\n');
+  assert.equal(readFileSync(join(outputDir, 'runtime', 'zterm-daemon.exe'), 'utf8'), 'daemon fixture');
+  assert.equal(readFileSync(join(outputDir, 'runtime', 'zterm-media-rs.exe'), 'utf8'), 'media fixture');
+  assert.equal(existsSync(join(outputDir, 'runtime', 'server.cjs')), false);
+});

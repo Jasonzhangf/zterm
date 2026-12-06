@@ -217,6 +217,15 @@ extern "system" fn enum_find_pid(hwnd: isize, lparam: isize) -> i32 {
     }
 }
 
+fn find_main_window_for_pid(pid: u32) -> Option<isize> {
+    let mut ctx = FindPidCtx {
+        target_pid: pid,
+        found_hwnd: 0,
+    };
+    unsafe { EnumWindows(enum_find_pid, &mut ctx as *mut FindPidCtx as isize) };
+    (ctx.found_hwnd != 0).then_some(ctx.found_hwnd)
+}
+
 pub fn remember_clicked_input_box(_pid: i32, _window_id: u32, _screen_x: f64, _screen_y: f64) -> bool {
     false
 }
@@ -242,19 +251,14 @@ pub fn resize_app_window(pid: i32, width: f64, height: f64) -> bool {
     if pid <= 0 || width < 64.0 || height < 64.0 {
         return false;
     }
-    let mut ctx = FindPidCtx {
-        target_pid: pid as u32,
-        found_hwnd: 0,
+    let Some(hwnd) = find_main_window_for_pid(pid as u32) else {
+        return false;
     };
     unsafe {
-        EnumWindows(enum_find_pid, &mut ctx as *mut FindPidCtx as isize);
-        if ctx.found_hwnd == 0 {
-            return false;
-        }
-        ShowWindow(ctx.found_hwnd, SW_RESTORE);
-        SetForegroundWindow(ctx.found_hwnd);
+        ShowWindow(hwnd, SW_RESTORE);
+        SetForegroundWindow(hwnd);
         SetWindowPos(
-            ctx.found_hwnd,
+            hwnd,
             0,
             0,
             0,

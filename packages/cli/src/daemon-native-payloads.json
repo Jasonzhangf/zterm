@@ -3,5 +3,10 @@
     "daemon": "runtime/zterm-daemon",
     "media": "runtime/zterm-media-rs",
     "support": ["support/terminal-config-command.cjs", "support/zterm-daemon.sh"]
+  },
+  "win32-x64": {
+    "daemon": "runtime/zterm-daemon.exe",
+    "media": "runtime/zterm-media-rs.exe",
+    "support": ["support/terminal-config-command.cjs", "support/windows/zterm-daemon.ps1"]
   }
 }

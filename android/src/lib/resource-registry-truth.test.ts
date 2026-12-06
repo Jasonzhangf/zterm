@@ -195,7 +195,6 @@ describe('resource registry truth gate', () => {
     const npmPackager = read('../android/scripts/prepare-daemon-npm-package.mjs');
     const platformComponents = read('../android/scripts/prepare-daemon-platform-release.mjs');
     const nativePayloads = JSON.parse(read('../packages/cli/src/daemon-native-payloads.json'));
-    const windowsRunner = read('../android/scripts/windows/zterm-daemon.ps1');
 
     // The dev CLI is a thin delegate: it never runs the daemon runtime itself, and only execs the fixed support
     // script installed by the approved global installer. That keeps one runtime entry and one install path.
@@ -246,13 +245,6 @@ describe('resource registry truth gate', () => {
     expect(npmPackager).toContain("'zterm-daemon': 'bin/zterm-daemon.cjs'");
     expect(npmPackager).toContain("wterm: 'bin/wterm.cjs'");
     expect(npmPackager).not.toContain("resolve(projectRoot, 'src/server/server.ts')");
-
-    expect(windowsRunner).toContain('$NativeDir = Join-Path $PackageRoot "runtime"');
-    expect(windowsRunner).toContain('$RuntimeEntry = Join-Path $NativeDir "server.cjs"');
-    expect(windowsRunner).toContain('throw "missing daemon runtime: $RuntimeEntry"');
-    expect(windowsRunner).toContain('& $NodeExe $RuntimeEntry');
-    expect(windowsRunner).not.toContain('src\\server\\server.ts');
-    expect(windowsRunner).not.toContain('tsx');
   });
 
   it('keeps release artifacts from bypassing promoted daemon runtime artifacts', () => {
