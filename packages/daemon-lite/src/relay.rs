@@ -1,4 +1,5 @@
 use crate::config::DaemonConfig;
+use crate::delivery::DeliveryManager;
 use crate::media_bridge::MediaBridge;
 use crate::net_probe::{detect_lan_ip, detect_tailscale_ip};
 use crate::pty::PtyManager;
@@ -172,6 +173,7 @@ pub async fn run_relay_loop(
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
     transfer: Arc<TransferManager>,
+    delivery: Arc<DeliveryManager>,
 ) {
     if std::env::var("ZTERM_DISABLE_RELAY").ok().as_deref() == Some("1") {
         println!("traversal relay: disabled (ZTERM_DISABLE_RELAY=1)");
@@ -243,6 +245,7 @@ pub async fn run_relay_loop(
             Arc::clone(&media),
             Arc::clone(&catalog),
             Arc::clone(&transfer),
+            Arc::clone(&delivery),
             signal_out_tx,
         );
         let mut publish_tick = tokio::time::interval(Duration::from_secs(30));

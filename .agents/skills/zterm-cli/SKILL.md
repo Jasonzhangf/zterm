@@ -107,7 +107,25 @@ tmux send-keys -t zterm-remote C-] q
   - **OpenWrt 防火墙注意**：`daemon-lite` 会在 `:3333` 提供 Tailscale/LAN WebSocket mux；若 OpenWrt 的 `tailscale` zone 默认 `input='REJECT'`，需放行 `100.64.0.0/10`（及 `fd7a:115c:a1e0::/48`）到本机 TCP `3333`。
 - **传输加密**：`zterm` 与 `zterm-daemon` / `zterm-daemon-lite` 默认走 WebRTC DTLS-SCTP 端到端加密通道（`lan -> rtc-direct -> tailscale -> rtc-relay`），不走明文公网 `ws://`。
 
-## 7. 结构化跨机消息/文件通道（大文件传输推荐）
+## 7. 多端文件/图片投递与离线队列（`zterm deliver`，推荐给 Agent）
+
+向一台或多台已配对客户端（手机 / Mac / PC）投递任意文件或图片；若目标设备当前离线，daemon 会自动落盘存入 `~/.zterm/deliveries/` 离线队列（保留 48 小时），目标上线后自动推送、拉取并触发系统通知：
+
+```sh
+# 向所有已配对客户端投递文件或图片（离线自动排队，上线即发并通知）
+zterm deliver --file /absolute/path/report.pdf --message "构建报告已生成"
+
+# 向指定多端投递（逗号分隔或重复 --to），支持 --request-id 幂等重试与 --json 输出
+zterm deliver --file /absolute/path/screenshot.png --to phone-a,macbook-b --request-id task-123 --json
+
+# 查看离线队列与各设备签收状态
+zterm deliver list --json
+zterm deliver status <attachmentId> --json
+```
+
+HTTP API：`POST /api/v1/deliveries`（兼容 `POST /api/v1/attachments/images`）、`GET /api/v1/deliveries`、`GET /api/v1/deliveries/:id`。
+
+## 8. 结构化跨机消息/文件通道（大文件传输推荐）
 
 大配置文件/脚本建议用 `zterm app send-file`，避免在终端里粘贴超长文本：
 ```sh

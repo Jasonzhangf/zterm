@@ -36,6 +36,7 @@ import {
   slotSyncCommand,
   type SlotSyncCommandResult,
 } from './commands/slot-sync.js';
+import { runDeliverCommand } from './commands/deliver.js';
 import {
   getDaemonConfig,
   getDaemonStatus,
@@ -99,6 +100,8 @@ const HELP = `用法：
   zterm daemon install [--version <version>] [--registry <url>]
   zterm daemon status
   zterm daemon config
+  zterm deliver --file <path> [--to <device1,device2|all>] [--message <text>] [--json]
+  zterm deliver list|status [<attachmentId>] [--json]
   zterm app stream|send|send-file|status|ack|consume
   zterm api --help
   zterm help [api]
@@ -1558,6 +1561,8 @@ async function dispatch(argv: string[], context: MainContext): Promise<number> {
       return runUpgrade(args, context);
     case 'daemon':
       return runDaemon(args, context);
+    case 'deliver':
+      return runDeliverCommand(args, context);
     case 'app':
       return runAppCommand(args, context);
     case 'api':
