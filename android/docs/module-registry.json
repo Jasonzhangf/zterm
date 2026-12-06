@@ -1661,6 +1661,8 @@
         "src/components/terminal/remote-window-overlay-storage.ts",
         "src/components/terminal/remote-window-canvas-profile.ts",
         "src/components/terminal/remote-window-overlay-helpers.ts",
+        "src/components/terminal/remote-window-overlay-geometry.ts",
+        "src/components/terminal/remote-window-overlay-projection.ts",
         "src/components/terminal/remote-window-overlay-styles.ts",
         "src/components/terminal/remote-window-virtual-mouse.tsx",
         "src/components/terminal/useRemoteWindowLockedPortal.ts",
