@@ -41,368 +41,53 @@ import {
   type TerminalSnapshotResultPayload,
 } from '../../shared/src/connection/protocol.js';
 
-export type SessionConnectionFrame = TerminalMuxClientFrame | TerminalMuxServerFrame;
-
-export type SessionConnectionState =
-  | 'idle'
-  | 'socket-connecting'
-  | 'mux-hello'
-  | 'awaiting-mux-ready'
-  | 'ready'
-  | 'closing'
-  | 'closed'
-  | 'failed';
-
-export type SessionConnectionStage =
-  | 'resolution'
-  | 'socket-connect'
-  | 'mux-ready'
-  | 'list-sessions'
-  | 'create-session'
-  | 'rename-session'
-  | 'kill-session'
-  | 'snapshot'
-  | 'channel-open'
-  | 'channel-send'
-  | 'closed';
-
-export type SessionConnectionErrorCode =
-  | 'invalid_context'
-  | 'invalid_input'
-  | 'auth_failed'
-  | 'socket_error'
-  | 'service_error'
-  | 'unknown_failure'
-  | 'protocol_error'
-  | 'handshake_timeout'
-  | 'server_error'
-  | 'timeout'
-  | 'cancelled'
-  | 'socket_closed'
-  | 'identity_mismatch'
-  | 'channel_closed'
-  | 'send_failed'
-  | 'closed';
-
-export class SessionConnectionError extends Error {
-  readonly stage: SessionConnectionStage;
-  readonly code: SessionConnectionErrorCode;
-  readonly serverCode?: string;
-  readonly requestId?: string;
-  readonly channelId?: string;
-
-  constructor(
-    message: string,
-    options: {
-      stage: SessionConnectionStage;
-      code: SessionConnectionErrorCode;
-      serverCode?: string;
-      requestId?: string;
-      channelId?: string;
-      cause?: unknown;
-    },
-  ) {
-    super(message, options.cause === undefined ? undefined : { cause: options.cause });
-    this.name = 'SessionConnectionError';
-    this.stage = options.stage;
-    this.code = options.code;
-    this.serverCode = asNonEmptyString(options.serverCode) || undefined;
-    this.requestId = options.requestId;
-    this.channelId = options.channelId;
-  }
-}
-
-export interface SessionConnectionServer {
-  deviceId: string;
-  daemonHostId: string;
-}
-
-export interface SessionConnectionRouteContext {
-  device: RelayDirectoryDevice;
-  daemon: RelayDirectoryDaemon;
-  target: TraversalTargetSource;
-  settings: TraversalSettingsSource;
-  routeHealthScope: TraversalRouteHealthScope;
-}
-
-export interface SessionConnectionTraversalSocket extends InitialAttemptControl {
-  onclose: ((event?: { code?: number; reason?: string }) => void) | null;
-  send(data: string | ArrayBuffer, lane?: 'control' | 'bulk'): void;
-  close(code?: number, reason?: string): void;
-  getDiagnostics(): TraversalDiagnostics;
-  enableBulkChannel?(): boolean;
-  bufferedAmountForLane?(lane: 'control' | 'bulk'): number;
-}
-
-export interface SessionConnectionTraversalOptions {
-  autoReconnect: false;
-  requireOpenConfirmation: true;
-  routeHealthScope: TraversalRouteHealthScope;
-  candidateScope: 'bound-initial';
-  initialAttemptPort: InitialAttemptPort;
-}
-
-export interface SessionConnectionTraversalFactory {
-  createSocket(
-    target: TraversalTargetSource,
-    settings: TraversalSettingsSource,
-    options: SessionConnectionTraversalOptions,
-  ): SessionConnectionTraversalSocket;
-}
-
-export interface SessionConnectionTimerPort {
-  setTimeout(callback: () => void, delayMs: number): TraversalTimerHandle;
-  clearTimeout(handle: TraversalTimerHandle): void;
-}
-
-export interface SessionConnectionOptions {
-  account: AuthenticatedAccount;
-  server: SessionConnectionServer;
-  routeHealthScope: TraversalRouteHealthScope;
-  traversalFactory: SessionConnectionTraversalFactory;
-  clientInstanceId: string;
-  rtcIceTransportPolicy?: TraversalRtcIceTransportPolicy;
-  requestTimeoutMs?: number;
-  handshakeTimeoutMs?: number;
-  timers?: SessionConnectionTimerPort;
-}
-
-export interface SessionConnectionRouteOptions {
-  rtcIceTransportPolicy?: TraversalRtcIceTransportPolicy;
-}
-
-export interface SessionListResult {
-  sessions: string[];
-  sessionCatalog?: TerminalSessionCatalogEntry[];
-}
-
-export interface SessionSnapshotInput {
-  backend: TerminalBackendKind;
-  stableId: string;
-  maxLines: number;
-}
-
-export interface SessionOpenExistingInput {
-  sessionName: string;
-  backend: TerminalBackendKind;
-  stableId: string;
-  cols?: number;
-  rows?: number;
-  widthMode?: TerminalWidthMode;
-  autoCommand?: string;
-  bodySubscribed?: boolean;
-}
-
-export interface SessionChannel {
-  readonly id: string;
-  readonly sessionName: string;
-  readonly stableId: string;
-  readonly capabilities?: TerminalSessionCapabilitiesPayload;
-  send(message: TerminalMuxChannelClientMessage): void;
-  sendBinary(dataBase64: string): void;
-  close(reason?: string): void;
-}
-
-export type SessionConnectionEvent =
-  | { type: 'state'; state: SessionConnectionState }
-  | {
-      type: 'ready';
-      daemonHostId?: string;
-      capabilities: TerminalMuxCapabilities;
-    }
-  | { type: 'target-message'; requestId?: string; message: Extract<
-      TerminalMuxServerFrame,
-      { type: 'mux-target-message' }
-    >['payload']['message'] }
-  | {
-      type: 'channel-opened';
-      channelId: string;
-      sessionName: string;
-      stableId: string;
-      capabilities?: TerminalSessionCapabilitiesPayload;
-    }
-  | {
-      type: 'channel-message';
-      channelId: string;
-      message: TerminalMuxChannelServerMessage;
-    }
-  | {
-      type: 'channel-binary';
-      channelId: string;
-      dataBase64: string;
-    }
-  | {
-      type: 'input-ack';
-      channelId: string;
-      payload: TerminalInputAckPayload;
-    }
-  | {
-      type: 'channel-closed';
-      channelId: string;
-      reason: string;
-      code?: string;
-    }
-  | { type: 'closed'; reason: string }
-  | { type: 'error'; error: SessionConnectionError };
-
-interface PendingTargetRequest {
-  kind: 'list-sessions' | 'create-session' | 'rename-session' | 'kill-session' | 'snapshot';
-  stage: 'list-sessions' | 'create-session' | 'rename-session' | 'kill-session' | 'snapshot';
-  expectedStableId?: string;
-  expectedBackend?: TerminalBackendKind;
-  timer: TraversalTimerHandle;
-  signal?: AbortSignal;
-  abortListener?: () => void;
-  resolve(payload: SessionListResult | TerminalSnapshotResultPayload): void;
-  reject(error: SessionConnectionError): void;
-}
-
-interface PendingChannelOpen {
-  channelId: string;
-  sessionName: string;
-  expectedStableId: string;
-  timer: TraversalTimerHandle;
-  signal?: AbortSignal;
-  abortListener?: () => void;
-  resolve(channel: SessionChannel): void;
-  reject(error: SessionConnectionError): void;
-}
-
-const defaultTimers: SessionConnectionTimerPort = {
-  setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
-  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
-
-function asNonEmptyString(value: unknown) {
-  return typeof value === 'string' && value.trim() ? value.trim() : '';
-}
-
-function requirePositiveTimeout(value: number | undefined, fallback: number) {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0
-    ? Math.floor(value)
-    : fallback;
-}
-
-function resolveExactDirectoryServer(
-  account: AuthenticatedAccount,
-  selection: SessionConnectionServer,
-) {
-  const directory: RelayAccountDirectory = account.directory;
-  if (directory.user.id !== account.user.id) {
-    throw new SessionConnectionError('account and directory identities differ', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  }
-  const deviceId = asNonEmptyString(selection.deviceId);
-  const daemonHostId = asNonEmptyString(selection.daemonHostId);
-  if (!deviceId || !daemonHostId) {
-    throw new SessionConnectionError('deviceId and daemonHostId are required', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  }
-  const device = directory.devices.find((candidate) => candidate.deviceId === deviceId);
-  if (!device?.daemon || device.daemon.hostId !== daemonHostId) {
-    throw new SessionConnectionError('selected directory daemon was not found', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  }
-  return { device, daemon: device.daemon };
-}
-
-export function buildSessionConnectionRouteContext(
-  account: AuthenticatedAccount,
-  server: SessionConnectionServer,
-  routeHealthScope: TraversalRouteHealthScope,
-  clientInstanceId: string,
-  options: SessionConnectionRouteOptions = {},
-): SessionConnectionRouteContext {
-  const clientId = asNonEmptyString(clientInstanceId);
-  if (!clientId) {
-    throw new SessionConnectionError('clientInstanceId is required', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  }
-  const { device, daemon } = resolveExactDirectoryServer(account, server);
-  if (
-    routeHealthScope.accountId !== account.user.id
-    || routeHealthScope.daemonHostId !== daemon.hostId
-  ) {
-    throw new SessionConnectionError('route-health scope does not match the selected account and daemon', {
-      stage: 'resolution',
-      code: 'invalid_context',
-    });
-  }
-
-  const firstDirectEndpoint = daemon.endpoints.find((endpoint) =>
-    endpoint.kind === 'lan'
-    || endpoint.kind === 'tailscale'
-    || endpoint.kind === 'ipv6'
-    || endpoint.kind === 'ipv4');
-  const bridgeHost = firstDirectEndpoint?.host?.trim()
-    || firstDirectEndpoint?.wsUrl?.trim()
-    || '';
-  const bridgePort = firstDirectEndpoint?.port || DEFAULT_BRIDGE_PORT;
-  const relayClientUrl = account.ws?.client?.trim() || '';
-  const target: TraversalTargetSource = {
-    bridgeHost,
-    bridgePort,
-    daemonHostId: daemon.hostId,
-    relayHostId: daemon.hostId,
-    relayEndpointCandidates: daemon.endpoints,
-    signalUrl: relayClientUrl,
-    transportMode: 'auto',
-  };
-  const settings: TraversalSettingsSource = {
-    signalUrl: relayClientUrl,
-    turnServerUrl: account.turn?.url || '',
-    turnUsername: account.turn?.username || '',
-    turnCredential: account.turn?.credential || '',
-    transportMode: 'auto',
-    ...(options.rtcIceTransportPolicy === undefined
-      ? {}
-      : { rtcIceTransportPolicy: options.rtcIceTransportPolicy }),
-    traversalRelay: {
-      relayBaseUrl: account.relayBaseUrl,
-      accessToken: account.accessToken,
-      userId: account.user.id,
-      username: account.user.username,
-      deviceId: clientId,
-      deviceName: device.deviceName,
-      platform: device.platform,
-      wsDevicesUrl: account.ws?.devices || '',
-      wsHostUrl: account.ws?.host || '',
-      wsClientUrl: relayClientUrl,
-      turnUrl: account.turn?.url || '',
-      turnUsername: account.turn?.username || '',
-      turnCredential: account.turn?.credential || '',
-      updatedAt: Date.now(),
-    },
-  };
-  return {
-    device,
-    daemon,
-    target,
-    settings,
-    routeHealthScope: { ...routeHealthScope },
-  };
-}
-
-function decodeMessageData(data: string | ArrayBuffer) {
-  return typeof data === 'string'
-    ? data
-    : new TextDecoder().decode(new Uint8Array(data));
-}
-
-function isSnapshotInput(input: SessionSnapshotInput) {
-  return Boolean(asNonEmptyString(input.stableId))
-    && (input.backend === 'tmux' || input.backend === 'herdr')
-    && Number.isSafeInteger(input.maxLines)
-    && input.maxLines > 0;
-}
+export {
+  SessionConnectionError,
+  type SessionConnectionErrorCode,
+  type SessionConnectionEvent,
+  type SessionConnectionFrame,
+  type SessionConnectionOptions,
+  type SessionConnectionRouteContext,
+  type SessionConnectionRouteOptions,
+  type SessionConnectionServer,
+  type SessionConnectionStage,
+  type SessionConnectionState,
+  type SessionConnectionTimerPort,
+  type SessionConnectionTraversalFactory,
+  type SessionConnectionTraversalOptions,
+  type SessionConnectionTraversalSocket,
+  type SessionChannel,
+  type SessionListResult,
+  type SessionOpenExistingInput,
+  type SessionSnapshotInput,
+} from './connection-types.js';
+export { buildSessionConnectionRouteContext } from './connection-route.js';
+import {
+  asNonEmptyString,
+  SessionConnectionError,
+  type PendingChannelOpen,
+  type PendingTargetRequest,
+  type SessionChannel,
+  type SessionConnectionErrorCode,
+  type SessionConnectionEvent,
+  type SessionConnectionOptions,
+  type SessionConnectionRouteContext,
+  type SessionConnectionStage,
+  type SessionConnectionState,
+  type SessionConnectionTimerPort,
+  type SessionConnectionTraversalFactory,
+  type SessionConnectionTraversalSocket,
+  type SessionListResult,
+  type SessionOpenExistingInput,
+  type SessionSnapshotInput,
+} from './connection-types.js';
+import {
+  buildSessionConnectionRouteContext,
+  decodeMessageData,
+  defaultTimers,
+  isSnapshotInput,
+  requirePositiveTimeout,
+} from './connection-route.js';
 
 export class SessionConnection {
   private readonly context: SessionConnectionRouteContext;
@@ -1651,3 +1336,4 @@ export class SessionConnection {
     }
   }
 }
+
