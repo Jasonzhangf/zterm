@@ -115,7 +115,10 @@ describe('architecture boundary truth gate', () => {
   });
 
   it('keeps TerminalSessionDrawer from inventing host identity fallbacks', () => {
-    const source = read('src/components/terminal/TerminalSessionDrawerContent.tsx');
+    const source = [
+      read('src/components/terminal/TerminalSessionDrawerContent.tsx'),
+      read('src/components/terminal/useTerminalSessionDrawerGroups.ts'),
+    ].join('\n');
 
     expect(source).not.toContain("fallbackKey = 'default'");
     expect(source).not.toContain("hostKey: 'default'");
