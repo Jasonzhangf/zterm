@@ -1,9 +1,16 @@
 import { buildBridgeUrlFromTarget } from './bridge-url';
+import {
+  buildTerminalMuxHello,
+  buildTerminalMuxTargetMessage,
+  isTerminalMuxServerFrame,
+  type TerminalMuxTargetClientMessage,
+} from './protocol';
 
-interface TmuxRequest {
+type TmuxRequest = Extract<TerminalMuxTargetClientMessage, {
   type: 'list-sessions' | 'tmux-create-session' | 'tmux-rename-session' | 'tmux-kill-session';
-  payload?: Record<string, string>;
-}
+}>;
+
+const TMUX_REQUEST_TIMEOUT_MS = 10_000;
 
 export interface BridgeTarget {
   bridgeHost: string;
@@ -14,50 +21,72 @@ export interface BridgeTarget {
 function sendTmuxRequest(target: BridgeTarget, message: TmuxRequest, overrideUrl?: string) {
   return new Promise<string[]>((resolve, reject) => {
     const ws = new WebSocket(buildBridgeUrlFromTarget(target, overrideUrl));
+    const requestId = `tmux-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    let requestSent = false;
 
-    const cleanup = () => {
+    const finish = (result: string[] | Error) => {
+      clearTimeout(timeout);
       ws.onopen = null;
       ws.onmessage = null;
       ws.onerror = null;
       ws.onclose = null;
+      if (ws.readyState < WebSocket.CLOSING) ws.close();
+      if (result instanceof Error) reject(result);
+      else resolve(result);
     };
+    const timeout = setTimeout(() => {
+      finish(new Error(`Timed out waiting for ${message.type} on the daemon connection`));
+    }, TMUX_REQUEST_TIMEOUT_MS);
 
     ws.onopen = () => {
-      ws.send(JSON.stringify(message));
+      try {
+        ws.send(JSON.stringify(buildTerminalMuxHello(requestId)));
+      } catch (error) {
+        finish(error instanceof Error ? error : new Error(String(error)));
+      }
     };
 
     ws.onmessage = (event) => {
       try {
-        const response = JSON.parse(String(event.data)) as
-          | { type: 'sessions'; payload: { sessions: string[] } }
-          | { type: 'error'; payload: { message?: string } };
-
-        if (response.type === 'sessions') {
-          cleanup();
-          ws.close();
-          resolve(response.payload.sessions || []);
+        const frame: unknown = JSON.parse(String(event.data));
+        if (!isTerminalMuxServerFrame(frame)) {
+          finish(new Error('Invalid daemon session control response'));
           return;
         }
-
-        if (response.type === 'error') {
-          cleanup();
-          ws.close();
-          reject(new Error(response.payload.message || 'Failed to manage tmux sessions'));
+        if (frame.type === 'mux-error') {
+          finish(new Error(frame.payload.message));
+          return;
+        }
+        if (frame.type === 'mux-ready' && !requestSent) {
+          requestSent = true;
+          ws.send(JSON.stringify(buildTerminalMuxTargetMessage(message, requestId)));
+          return;
+        }
+        if (frame.type !== 'mux-target-message' || !requestSent || frame.payload.requestId !== requestId) {
+          return;
+        }
+        const response = frame.payload.message;
+        if (response.type === 'sessions') {
+          const sessions = response.payload?.sessions;
+          if (!Array.isArray(sessions) || sessions.some((session) => typeof session !== 'string')) {
+            finish(new Error('Invalid daemon session list'));
+            return;
+          }
+          finish(sessions);
+        } else if (response.type === 'error') {
+          finish(new Error(response.payload?.message || 'Failed to manage tmux sessions'));
         }
       } catch (error) {
-        cleanup();
-        ws.close();
-        reject(error);
+        finish(error instanceof Error ? error : new Error(String(error)));
       }
     };
 
     ws.onerror = () => {
-      cleanup();
-      reject(new Error('WebSocket error while managing tmux sessions'));
+      finish(new Error('WebSocket error while managing tmux sessions'));
     };
 
-    ws.onclose = () => {
-      cleanup();
+    ws.onclose = ({ reason }) => {
+      finish(new Error(reason || 'Daemon connection closed before the session reply'));
     };
   });
 }

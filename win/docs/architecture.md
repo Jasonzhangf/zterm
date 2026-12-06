@@ -10,6 +10,8 @@ The session-control controller publishes each refresh/create/close failure to `c
 
 `WindowsSidebar` is the single visible owner of session-control catalog errors (`.control-error`). `WindowsStatusBar` projects only the active terminal transport state and `status.error`; it does not accept or render a control error. See `../../android/docs/audits/2026-10-24-minimal-interaction-and-flow-audit.md` for the audit scope.
 
+The shared desktop session-control entry waits for mux readiness and issues one target request. Its catalog or error reply must match that request. The Rust daemon applies rename and close to an exact tmux session name and reports the result through the same request.
+
 Windows is split into two layers:
 
 1. Daemon backend: `daemon.windows_wezterm_backend`
