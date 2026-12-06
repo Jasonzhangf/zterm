@@ -188,12 +188,77 @@ export function createSessionAttachmentFetchRuntime(options: {
 
     onAssetDataReceived: (attachmentId, asset, sha256) => {
       if (!sendMuxTargetMessage || !isMuxReady()) return false;
-      return sendMuxTargetMessage(
+      const sent = sendMuxTargetMessage(
         buildTerminalMuxTargetMessage({
           type: 'attachment-receipt',
           payload: { attachmentId, asset, sha256, deviceId },
         }),
       );
+      // When a new delivery's preview arrives and the full original is larger than the preview,
+      // automatically pull the original so Android saves the complete image/file to Download/zterm.
+      if (asset === 'preview') {
+        const entry = attachmentStore.get(attachmentId);
+        if (
+          entry
+          && entry.origin !== 'history'
+          && !entry.originalUrl
+          && entry.originalSize > entry.previewSize
+        ) {
+          requestAsset(attachmentId, 'original');
+        }
+      }
+      return sent;
     },
   };
+}
+
+const ANDROID_DEFAULT_DELIVERY_DOWNLOAD_DIR = '/storage/emulated/0/Download/zterm';
+const savedDeliveredAttachmentIds = new Set<string>();
+const inFlightDeliveredAttachmentIds = new Set<string>();
+
+export async function persistDeliveredAttachmentToDownloadDir(input: {
+  attachmentId: string;
+  fileName: string;
+  dataBase64: string;
+}): Promise<string | null> {
+  const { attachmentId, fileName, dataBase64 } = input;
+  if (!attachmentId || !dataBase64) return null;
+  if (savedDeliveredAttachmentIds.has(attachmentId) || inFlightDeliveredAttachmentIds.has(attachmentId)) {
+    return null;
+  }
+  const cap = typeof window !== 'undefined'
+    ? (window as unknown as {
+        Capacitor?: {
+          isNativePlatform?: () => boolean;
+          Plugins?: {
+            StoragePermission?: {
+              writeFile?: (options: { path: string; data: string }) => Promise<void>;
+            };
+          };
+        };
+      }).Capacitor
+    : undefined;
+  const writeFile = cap?.Plugins?.StoragePermission?.writeFile;
+  if (!cap?.isNativePlatform?.() || typeof writeFile !== 'function') {
+    return null;
+  }
+
+  inFlightDeliveredAttachmentIds.add(attachmentId);
+  try {
+    const base = fileName.split(/[\\/]/).pop()?.trim() || '';
+    const cleaned = base.replace(/[\0-\x1f]/g, '_');
+    const safeName = !cleaned || cleaned === '.' || cleaned === '..' ? `${attachmentId}.bin` : cleaned;
+    const targetPath = `${ANDROID_DEFAULT_DELIVERY_DOWNLOAD_DIR}/${safeName}`;
+    await writeFile({
+      path: targetPath,
+      data: dataBase64,
+    });
+    savedDeliveredAttachmentIds.add(attachmentId);
+    return targetPath;
+  } catch (error) {
+    console.warn('[attachment-download] failed to save delivered file to Download/zterm:', error);
+    return null;
+  } finally {
+    inFlightDeliveredAttachmentIds.delete(attachmentId);
+  }
 }

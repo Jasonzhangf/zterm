@@ -34,6 +34,7 @@ import type {
   VirtualMicStatePayload,
 } from '@zterm/shared/protocol';
 import { createSessionActivityNotifier } from '../lib/session-activity-notify';
+import { persistDeliveredAttachmentToDownloadDir } from '../lib/session-attachment-fetch-runtime';
 import { rememberRelayHostConnection } from '../lib/relay-host-recent-connection';
 import { sendAndroidConnectionCommand } from '../plugins/AndroidConnectionServicePlugin';
 
@@ -388,10 +389,26 @@ export function useSessionProviderCoreAssemblies(
         for (let i = 0; i < binaryLen; i++) bytes[i] = binaryStr.charCodeAt(i);
         const blob = new Blob([bytes], { type: dataPayload.mimeType });
 
+        const entryBefore = attachmentStoreRef.current.get(dataPayload.attachmentId);
         if (dataPayload.asset === 'preview') {
           attachmentStoreRef.current.markPreviewReady(dataPayload.attachmentId, blob);
         } else {
           attachmentStoreRef.current.markOriginalReady(dataPayload.attachmentId, blob);
+        }
+        // Auto-save delivered images and files to Android Download/zterm/<fileName>.
+        const isFullPayload =
+          dataPayload.asset === 'original'
+          || (
+            dataPayload.asset === 'preview'
+            && entryBefore?.origin !== 'history'
+            && (entryBefore?.originalSize ?? 0) <= (entryBefore?.previewSize ?? 0)
+          );
+        if (isFullPayload && entryBefore?.origin !== 'history') {
+          void persistDeliveredAttachmentToDownloadDir({
+            attachmentId: dataPayload.attachmentId,
+            fileName: entryBefore?.fileName || `${dataPayload.attachmentId}.bin`,
+            dataBase64: dataPayload.dataBase64,
+          });
         }
         // Ack the received asset over the mux channel so the daemon can
         // resolve the delivery instead of leaving it pending forever.

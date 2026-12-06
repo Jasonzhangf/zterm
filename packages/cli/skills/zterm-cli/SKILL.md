@@ -109,7 +109,7 @@ tmux send-keys -t zterm-remote C-] q
 
 ## 7. 多端文件/图片投递与离线队列（`zterm deliver`，推荐给 Agent）
 
-向一台或多台已配对客户端（手机 / Mac / PC）投递任意文件或图片；若目标设备当前离线，daemon 会自动落盘存入 `~/.zterm/deliveries/` 离线队列（保留 48 小时），目标上线后自动推送、拉取并触发系统通知：
+向一台或多台已配对客户端（手机 / Mac / PC）投递任意文件或图片；若目标设备当前离线，daemon 会自动落盘存入 `~/.zterm/deliveries/` 离线队列（保留 48 小时），目标上线后自动推送、拉取并触发系统通知（Android 端默认自动下载保存到 `Download/zterm/`）：
 
 ```sh
 # 向所有已配对客户端投递文件或图片（离线自动排队，上线即发并通知）
