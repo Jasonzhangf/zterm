@@ -1235,6 +1235,7 @@
       "status": "active",
       "owned_paths": [
         "src/contexts/session-buffer-planner-helpers.ts",
+        "src/contexts/session-context-buffer-helpers.ts",
         "src/contexts/session-context-buffer-runtime.ts",
         "src/contexts/session-context-pull-runtime.ts",
         "src/lib/session-pull-state-helpers.ts",
