@@ -320,9 +320,9 @@ describe('architecture boundary truth gate', () => {
       ).not.toMatch(new RegExp(`\\bfunction\\s+${fnName}\\b`));
     }
 
-    expect(androidReceiver).toContain('applyPreferredVideoCodecOrder');
+    expect(androidReceiver).toContain('negotiateRemoteWindowReceiverOffer');
     expect(androidReceiver).not.toContain('setCodecPreferences');
-    expect(macClient).toContain('applyPreferredVideoCodecOrder');
+    expect(macClient).toContain('negotiateRemoteWindowReceiverOffer');
     expect(macClient).not.toContain('setCodecPreferences');
   });
 });
