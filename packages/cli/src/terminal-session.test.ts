@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { buildRequestedRangeBufferPayload } from '../../../android/src/server/buffer-sync-contract.js';
 import type {
   TerminalInputAckPayload,
   TerminalMuxChannelClientMessage,
@@ -390,14 +389,19 @@ describe('terminal-session public consumer contract', () => {
             },
           } });
         } else if (message.type === 'buffer-sync-request') {
-          const bufferLines = Array.from({ length: 24 }, (_, index) => index === 0
-            ? [...'initial-marker'].map((char) => ({ char: char.codePointAt(0)!, fg: 256, bg: 256, flags: 0, width: 1 }))
-            : []);
+          const { requestStartIndex, requestEndIndex } = message.payload;
           connection.emit({ type: 'channel-message', channelId: connection.channelId, message: {
-            type: 'buffer-sync', payload: buildRequestedRangeBufferPayload({
-              revision: 2, bufferStartIndex: 0, bufferLines, cols: 80, rows: 24,
-              cursorKeysApp: false, cursor: null,
-            }, message.payload),
+            type: 'buffer-sync',
+            payload: {
+              ...bufferPayload('initial-marker', 2),
+              startIndex: requestStartIndex,
+              endIndex: requestEndIndex,
+              availableEndIndex: 24,
+              lines: Array.from({ length: requestEndIndex - requestStartIndex }, (_, offset) => {
+                const index = requestStartIndex + offset;
+                return line(index, index === 0 ? 'initial-marker' : '');
+              }),
+            },
           } });
         }
       });
@@ -406,6 +410,7 @@ describe('terminal-session public consumer contract', () => {
     try {
       await vi.waitFor(() => {
         expect(connection.sent.some((message) => message.type === 'buffer-sync-request'
+          && message.payload.requestStartIndex === 0
           && message.payload.requestEndIndex === 24)).toBe(true);
         expect(visibleText(session.stdout.text())).toContain('initial-marker');
       });
