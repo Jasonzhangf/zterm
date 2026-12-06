@@ -881,7 +881,6 @@
         "src/lib/tmux-sessions.ts",
         "src/lib/traversal-relay-client.ts",
         "src/lib/traversal-relay-devices.ts",
-        "src/lib/traversal-relay-diagnostics.ts",
         "src/pages/ConnectionPropertiesPage.tsx",
         "src/pages/ConnectionsPage.tsx"
       ]
@@ -942,7 +941,6 @@
         "src/contexts/session-context-transport-wire-runtime.ts",
         "src/contexts/session-transport-open-helpers.ts",
         "src/contexts/session-wire-helpers.ts",
-        "src/hooks/useWebSocket.ts",
         "src/lib/client-daemon-connection.ts",
         "src/lib/network-identity.ts",
         "src/lib/session-heartbeat-store.ts",
@@ -1282,7 +1280,6 @@
       ],
       "status": "active",
       "owned_paths": [
-        "src/lib/default-terminal-viewport.ts",
         "src/lib/session-render-gate.ts",
         "src/lib/session-render-buffer-store.ts",
         "src/lib/session-preview-gesture.ts",
@@ -1460,7 +1457,6 @@
         "src/hooks/useShortcutFrequencyStorage.ts",
         "src/lib/remote-window-shortcut-actions.ts",
         "src/lib/remote-window-shortcut-actions.test.ts",
-        "src/lib/key-sequence.ts",
         "src/plugins/ScreenOrientationPlugin.ts",
         "src/plugins/PickedImageUriPlugin.ts",
         "native/android/app/src/main/java/com/zterm/android/PickedImageUriPlugin.java",
