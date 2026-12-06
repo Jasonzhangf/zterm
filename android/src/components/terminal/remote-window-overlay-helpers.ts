@@ -1570,3 +1570,266 @@ export function resolveRemoteWindowBottomOcclusionPx(options: {
   const gap = options.inputDockExpanded && options.quickBarExpanded ? cfg.dockGapPx : 0;
   return cfg.dockBaseBottomPx + inputH + quickH + gap;
 }
+
+// ─── Unified Geometry, Scale & Render Projection Operators (Single Entry / Single Exit) ───
+
+export function resolveRemoteWindowCanvasPixelSize(
+  sourceWidth: number,
+  sourceHeight: number,
+  pipActive: boolean,
+): SurfaceSize {
+  const safeW = Math.max(1, Math.round(sourceWidth));
+  const safeH = Math.max(1, Math.round(sourceHeight));
+  const maxEdge = pipActive ? 640 : 1920;
+  const sourceMaxEdge = Math.max(safeW, safeH);
+  const scaleDown = sourceMaxEdge > maxEdge ? maxEdge / sourceMaxEdge : 1;
+  return {
+    width: Math.max(1, Math.round(safeW * scaleDown)),
+    height: Math.max(1, Math.round(safeH * scaleDown)),
+  };
+}
+
+export interface RemoteWindowGeometrySnapshot {
+  pipAspectSize: SurfaceSize;
+  videoSurfaceStyle: CSSProperties;
+  embeddedProjectionStyle: CSSProperties | null;
+  panLayerStyle: CSSProperties;
+  zoomLayerStyle: CSSProperties;
+  videoContentStyle: CSSProperties;
+}
+
+export function resolveRemoteWindowGeometrySnapshot(options: {
+  locked: boolean;
+  mode: 'floating' | 'fullscreen';
+  pipActive: boolean;
+  embedded: boolean;
+  receiverFrameSize: SurfaceSize | null;
+  displaySourceSize: SurfaceSize | null;
+  baseRect: SurfaceRect | null;
+  surfaceLayout: { content: SurfaceRect } | null;
+  viewport: { scale: number; panX: number; panY: number };
+  floatingVideoHeightPx: number | null;
+  bottomInsetPx: number;
+  placeholderStyle: CSSProperties;
+  fallbackStyle: CSSProperties;
+  frameStyle: CSSProperties;
+}): RemoteWindowGeometrySnapshot {
+  const {
+    locked,
+    mode,
+    pipActive,
+    embedded,
+    receiverFrameSize,
+    displaySourceSize,
+    baseRect,
+    surfaceLayout,
+    viewport,
+    floatingVideoHeightPx,
+    bottomInsetPx,
+    placeholderStyle,
+    fallbackStyle,
+    frameStyle,
+  } = options;
+
+  const pipAspectSize: SurfaceSize = {
+    width: receiverFrameSize?.width && receiverFrameSize.width > 0
+      ? receiverFrameSize.width
+      : Math.max(1, Math.round(displaySourceSize?.width ?? 16)),
+    height: receiverFrameSize?.height && receiverFrameSize.height > 0
+      ? receiverFrameSize.height
+      : Math.max(1, Math.round(displaySourceSize?.height ?? 9)),
+  };
+
+  if (pipActive) {
+    return {
+      pipAspectSize,
+      videoSurfaceStyle: {
+        ...placeholderStyle,
+        width: '100%',
+        height: '100%',
+        minHeight: 0,
+        maxHeight: 'none',
+        aspectRatio: 'auto',
+        flex: '1 1 auto',
+        background: '#000',
+      },
+      embeddedProjectionStyle: null,
+      panLayerStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', transform: 'none' },
+      zoomLayerStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', transform: 'none' },
+      videoContentStyle: { position: 'absolute', inset: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' },
+    };
+  }
+
+  const embeddedFloatingProjection = embedded && locked && mode === 'floating';
+  const embeddedProjectionStyle = embeddedFloatingProjection && surfaceLayout
+    ? {
+        position: 'absolute' as const,
+        left: surfaceLayout.content.left,
+        top: surfaceLayout.content.top,
+        width: surfaceLayout.content.width,
+        height: surfaceLayout.content.height,
+      }
+    : null;
+
+  const { panLayerStyle, zoomLayerStyle, videoContentStyle } = resolveDecoupledDisplayLayerStyles({
+    fullscreenActive: locked && mode === 'fullscreen',
+    embeddedFloatingProjection,
+    baseRect,
+    viewport,
+    fallbackStyle,
+    frameStyle,
+  });
+
+  const srcW = Math.max(1, Math.round(displaySourceSize?.width ?? 16));
+  const srcH = Math.max(1, Math.round(displaySourceSize?.height ?? 10));
+  const floatingAspectRatio = srcW / srcH < 0.5
+    ? `${srcW} / ${Math.max(1, Math.round(srcW / 0.5))}`
+    : `${srcW} / ${srcH}`;
+  const floatingMaxHeightExpr = bottomInsetPx > 0
+    ? `min(52vh, max(160px, calc(100vh - ${Math.round(bottomInsetPx + 140)}px)))`
+    : 'min(52vh, 420px)';
+
+  const videoSurfaceStyle: CSSProperties = locked && mode === 'floating' && !embedded && displaySourceSize
+    ? {
+        ...placeholderStyle,
+        flex: '1 1 auto',
+        aspectRatio: floatingAspectRatio,
+        ...(floatingVideoHeightPx
+          ? { height: `${floatingVideoHeightPx}px`, maxHeight: floatingMaxHeightExpr }
+          : { maxHeight: floatingMaxHeightExpr }),
+      }
+    : embeddedFloatingProjection
+      ? { ...placeholderStyle, width: '100%', height: '100%', minHeight: 0, flex: '1 1 auto' }
+      : placeholderStyle;
+
+  return {
+    pipAspectSize,
+    videoSurfaceStyle,
+    embeddedProjectionStyle,
+    panLayerStyle,
+    zoomLayerStyle,
+    videoContentStyle,
+  };
+}
+
+export interface RemoteWindowRenderProjection {
+  surfaceMode: 'pip-pure-video' | 'fullscreen' | 'floating' | 'embedded';
+  quickBarSuppressed: boolean;
+  showLockedToolbar: boolean;
+  showBottomDock: boolean;
+  showWindowGroupRail: boolean;
+  showFloatingResizeHandles: boolean;
+  showDesktopCandidatePill: boolean;
+  showDesktopCandidateLayer: boolean;
+  showNetworkHud: boolean;
+  showCompositeStrip: boolean;
+  showVirtualMouseCursor: boolean;
+  overlayContainerStyle: CSSProperties;
+}
+
+export function resolveRemoteWindowRenderProjection(options: {
+  phase: 'closed' | 'targetEnumerating' | 'pickerOpen' | 'targetLocked';
+  mode: 'floating' | 'fullscreen';
+  pipActive: boolean;
+  embedded: boolean;
+  embeddedFullscreen: boolean;
+  showEmbeddedLockedToolbar: boolean;
+  hasRenderStreamQuickBar: boolean;
+  isDesktopTarget: boolean;
+  networkHudOpen: boolean;
+  hasCompositeLayout: boolean;
+  hasLockedAppWindowGroup: boolean;
+  inputMode: 'touch' | 'mouse';
+  fullscreenOverlayStyle: CSSProperties;
+  floatingOverlayStyle: CSSProperties;
+  embeddedOverlayStyle: CSSProperties;
+  baseFullscreenOverlayStyle: CSSProperties;
+}): RemoteWindowRenderProjection {
+  const {
+    phase,
+    mode,
+    pipActive,
+    embedded,
+    embeddedFullscreen,
+    showEmbeddedLockedToolbar,
+    hasRenderStreamQuickBar,
+    isDesktopTarget,
+    networkHudOpen,
+    hasCompositeLayout,
+    hasLockedAppWindowGroup,
+    inputMode,
+    fullscreenOverlayStyle,
+    floatingOverlayStyle,
+    embeddedOverlayStyle,
+    baseFullscreenOverlayStyle,
+  } = options;
+
+  const locked = phase === 'targetLocked';
+  const surfaceMode: RemoteWindowRenderProjection['surfaceMode'] = pipActive
+    ? 'pip-pure-video'
+    : mode === 'fullscreen'
+      ? 'fullscreen'
+      : embedded
+        ? 'embedded'
+        : 'floating';
+
+  const quickBarSuppressed = pipActive || (!embedded && (
+    phase === 'targetEnumerating'
+    || phase === 'pickerOpen'
+    || (locked && mode === 'fullscreen')
+  ));
+
+  if (pipActive) {
+    return {
+      surfaceMode,
+      quickBarSuppressed: true,
+      showLockedToolbar: false,
+      showBottomDock: false,
+      showWindowGroupRail: false,
+      showFloatingResizeHandles: false,
+      showDesktopCandidatePill: false,
+      showDesktopCandidateLayer: false,
+      showNetworkHud: false,
+      showCompositeStrip: false,
+      showVirtualMouseCursor: false,
+      overlayContainerStyle: {
+        ...baseFullscreenOverlayStyle,
+        position: 'fixed',
+        inset: 0,
+        width: '100vw',
+        height: '100vh',
+        maxWidth: 'none',
+        maxHeight: 'none',
+        paddingTop: 0,
+        paddingRight: 0,
+        paddingBottom: 0,
+        paddingLeft: 0,
+        margin: 0,
+        border: 0,
+        borderRadius: 0,
+        transform: 'none',
+        zIndex: 2147483640,
+        background: '#000',
+      },
+    };
+  }
+
+  return {
+    surfaceMode,
+    quickBarSuppressed,
+    showLockedToolbar: !embedded || mode === 'fullscreen' || showEmbeddedLockedToolbar,
+    showBottomDock: mode === 'fullscreen' && (!embedded || embeddedFullscreen) && hasRenderStreamQuickBar,
+    showWindowGroupRail: locked && hasLockedAppWindowGroup,
+    showFloatingResizeHandles: mode === 'floating',
+    showDesktopCandidatePill: locked && isDesktopTarget,
+    showDesktopCandidateLayer: locked && isDesktopTarget,
+    showNetworkHud: networkHudOpen,
+    showCompositeStrip: hasCompositeLayout && !hasLockedAppWindowGroup,
+    showVirtualMouseCursor: inputMode === 'mouse',
+    overlayContainerStyle: mode === 'fullscreen'
+      ? fullscreenOverlayStyle
+      : embedded
+        ? embeddedOverlayStyle
+        : floatingOverlayStyle,
+  };
+}

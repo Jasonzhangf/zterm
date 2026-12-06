@@ -255,6 +255,11 @@ extern "C" {
         attribute: *const c_void,
         value: *const c_void,
     ) -> i32;
+    fn AXUIElementIsAttributeSettable(
+        element: *mut c_void,
+        attribute: *const c_void,
+        settable: *mut bool,
+    ) -> i32;
     fn AXUIElementPerformAction(element: *mut c_void, action: *const c_void) -> i32;
     fn AXValueCreate(the_type: i32, value_ptr: *const c_void) -> *mut c_void;
     fn AXValueGetValue(value: *const c_void, the_type: i32, value_ptr: *mut c_void) -> bool;
@@ -316,6 +321,25 @@ unsafe fn ax_has_attr(el: *mut c_void, attr_bytes: &[u8]) -> bool {
     false
 }
 
+unsafe fn ax_is_attr_settable(el: *mut c_void, attr_bytes: &[u8]) -> bool {
+    if el.is_null() {
+        return false;
+    }
+    let attr = cf_str(attr_bytes);
+    if attr.is_null() {
+        return false;
+    }
+    let mut settable = false;
+    let err = AXUIElementIsAttributeSettable(el, attr, &mut settable);
+    CFRelease(attr);
+    err == 0 && settable
+}
+
+fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64), slop: f64) -> bool {
+    let (x, y, w, h) = rect;
+    px >= x - slop && px <= x + w + slop && py >= y - slop && py <= y + h + slop
+}
+
 unsafe fn ax_is_editable_input(el: *mut c_void) -> bool {
     if el.is_null() {
         return false;
@@ -325,19 +349,62 @@ unsafe fn ax_is_editable_input(el: *mut c_void) -> bool {
             role.as_str(),
             "AXTextArea" | "AXTextField" | "AXSearchField" | "AXComboBox"
         ) {
-            return true;
+            return ax_is_attr_settable(el, b"AXValue\0");
         }
-        // Electron/Chromium contenteditable chat composers sometimes expose AXGroup/AXWebArea
-        // with AXSelectedTextRange or AXInsertionPointLineNumber.
-        if matches!(role.as_str(), "AXGroup" | "AXWebArea" | "AXStaticText") {
-            if ax_has_attr(el, b"AXSelectedTextRange\0")
-                && ax_has_attr(el, b"AXInsertionPointLineNumber\0")
-            {
-                return true;
-            }
+        // Electron/Chromium contenteditable chat composers sometimes expose AXGroup
+        // with a settable AXValue; never match read-only AXWebArea or AXStaticText.
+        if role == "AXGroup" {
+            return ax_is_attr_settable(el, b"AXValue\0");
         }
     }
     false
+}
+
+unsafe fn ax_hit_or_parent_editable_rect(
+    hit_el: *mut c_void,
+    screen_x: f64,
+    screen_y: f64,
+) -> Option<(f64, f64, f64, f64)> {
+    let mut cur = hit_el;
+    let mut retained_parent: *mut c_void = std::ptr::null_mut();
+    let mut result = None;
+    for depth in 0..3 {
+        if cur.is_null() {
+            break;
+        }
+        if ax_is_editable_input(cur) {
+            if let Some(rect) = ax_element_rect(cur) {
+                if point_in_rect(screen_x, screen_y, rect, 6.0) {
+                    result = Some(rect);
+                    break;
+                }
+            }
+        }
+        if depth == 2 {
+            break;
+        }
+        let attr_parent = cf_str(b"AXParent\0");
+        let mut parent_val: *const c_void = std::ptr::null();
+        let ok = !attr_parent.is_null()
+            && AXUIElementCopyAttributeValue(cur, attr_parent, &mut parent_val) == 0
+            && !parent_val.is_null();
+        if !attr_parent.is_null() {
+            CFRelease(attr_parent);
+        }
+        if !retained_parent.is_null() {
+            CFRelease(retained_parent as *const c_void);
+            retained_parent = std::ptr::null_mut();
+        }
+        if !ok {
+            break;
+        }
+        retained_parent = parent_val as *mut c_void;
+        cur = retained_parent;
+    }
+    if !retained_parent.is_null() {
+        CFRelease(retained_parent as *const c_void);
+    }
+    result
 }
 
 unsafe fn ax_element_rect(el: *mut c_void) -> Option<(f64, f64, f64, f64)> {
@@ -491,7 +558,7 @@ pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, scree
         if AXUIElementCopyElementAtPosition(app, screen_x as f32, screen_y as f32, &mut hit_el) == 0
             && !hit_el.is_null()
         {
-            if ax_is_editable_input(hit_el) {
+            if ax_hit_or_parent_editable_rect(hit_el, screen_x, screen_y).is_some() {
                 if pid > 0 && window_id > 0 {
                     store_remembered_input_from_screen_pt(pid, window_id, screen_x, screen_y);
                 }
@@ -506,13 +573,24 @@ pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, scree
                 && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
                 && !focused_el.is_null()
             {
+                // Only treat the focused element as a clicked text input when the actual
+                // click coordinate falls inside that focused input's bounding box.
+                // Otherwise clicking a sidebar, tab, or blank area while an editor/composer
+                // retains AX focus would falsely wake the mobile IME.
                 if ax_is_editable_input(focused_el as *mut c_void) {
-                    if pid > 0 && window_id > 0 {
-                        if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
-                            store_remembered_input_from_screen_pt(pid, window_id, x + w * 0.5, y + h * 0.5);
+                    if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
+                        if point_in_rect(screen_x, screen_y, (x, y, w, h), 6.0) {
+                            if pid > 0 && window_id > 0 {
+                                store_remembered_input_from_screen_pt(
+                                    pid,
+                                    window_id,
+                                    x + w * 0.5,
+                                    y + h * 0.5,
+                                );
+                            }
+                            remembered = true;
                         }
                     }
-                    remembered = true;
                 }
                 CFRelease(focused_el);
             }

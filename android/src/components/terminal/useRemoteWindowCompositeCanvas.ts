@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { RemoteWindowDecodedFrame } from './useRemoteWindowPlayback';
+import { resolveRemoteWindowCanvasPixelSize } from './remote-window-overlay-helpers';
 
 export interface RemoteWindowCompositeCanvasSlot {
   windowId: string;
@@ -86,20 +87,11 @@ export function useRemoteWindowCompositeCanvas({
       const cropFocus = Boolean(cropLayout && cropWindow && !projection.overviewMediaStream);
       const sourceW = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.width)) : video.videoWidth;
       const sourceH = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.height)) : video.videoHeight;
-      // Cap the 2D canvas backing store to the actual rendered display pixels (max 1920px long edge,
-      // or 640px in PiP) so Android WebView does not allocate/copy a 4K RGBA texture every frame.
-      const maxEdge = projection.pipActive ? 640 : 1920;
-      const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
-        ? Math.min(2, Math.max(1, window.devicePixelRatio))
-        : 1;
-      const rect = typeof canvas.getBoundingClientRect === 'function' ? canvas.getBoundingClientRect() : null;
-      const renderedMaxEdge = rect && rect.width > 16 && rect.height > 16
-        ? Math.min(maxEdge, Math.ceil(Math.max(rect.width, rect.height) * dpr))
-        : maxEdge;
-      const sourceMaxEdge = Math.max(sourceW, sourceH);
-      const scaleDown = sourceMaxEdge > renderedMaxEdge ? renderedMaxEdge / sourceMaxEdge : 1;
-      const targetW = Math.max(1, Math.round(sourceW * scaleDown));
-      const targetH = Math.max(1, Math.round(sourceH * scaleDown));
+      const { width: targetW, height: targetH } = resolveRemoteWindowCanvasPixelSize(
+        sourceW,
+        sourceH,
+        projection.pipActive,
+      );
       if (Math.abs(canvas.width - targetW) > 2 || Math.abs(canvas.height - targetH) > 2) {
         canvas.width = targetW;
         canvas.height = targetH;

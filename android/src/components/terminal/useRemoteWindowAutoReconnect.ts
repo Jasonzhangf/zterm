@@ -33,6 +33,7 @@ export function useRemoteWindowAutoReconnect({
   const prevForegroundActiveRef = useRef(appForegroundActive !== false);
   const backgroundedAtRef = useRef<number | null>(null);
   const pendingForegroundRestartRef = useRef(false);
+  const lastForegroundRestartAtRef = useRef(0);
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -51,6 +52,17 @@ export function useRemoteWindowAutoReconnect({
       ephemeralSmoothFallback: fallbackToSmooth,
     });
   }, [activeSessionId, clearReconnectTimer, onRetryTarget, state]);
+
+  const triggerSingleForegroundRestart = useCallback(() => {
+    const now = Date.now();
+    if (now - lastForegroundRestartAtRef.current < 800) {
+      return;
+    }
+    lastForegroundRestartAtRef.current = now;
+    pendingForegroundRestartRef.current = false;
+    setReconnectAttempt(0);
+    handleRetryFailedStream(false);
+  }, [handleRetryFailedStream]);
 
   const autoReconnectSuppressed = state.phase === 'targetLocked'
     && state.streamStatus === 'error'
@@ -116,16 +128,14 @@ export function useRemoteWindowAutoReconnect({
       }
       if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
         if (sessionTransportReady) {
-          pendingForegroundRestartRef.current = false;
-          setReconnectAttempt(0);
-          handleRetryFailedStream(false);
+          triggerSingleForegroundRestart();
         } else {
           // Wait for sessionTransportReady to flip true, then immediately recreate stream.
           pendingForegroundRestartRef.current = true;
         }
       }
     }
-  }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state]);
+  }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, sessionTransportReady, state, triggerSingleForegroundRestart]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return undefined;
@@ -146,9 +156,7 @@ export function useRemoteWindowAutoReconnect({
         }
         if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
           if (sessionTransportReady) {
-            pendingForegroundRestartRef.current = false;
-            setReconnectAttempt(0);
-            handleRetryFailedStream(false);
+            triggerSingleForegroundRestart();
           } else {
             pendingForegroundRestartRef.current = true;
           }
@@ -157,7 +165,7 @@ export function useRemoteWindowAutoReconnect({
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state, suppressForegroundRestartUntilRef]);
+  }, [activeSessionId, autoReconnectSuppressed, sessionTransportReady, state, suppressForegroundRestartUntilRef, triggerSingleForegroundRestart]);
 
   useEffect(() => {
     const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
