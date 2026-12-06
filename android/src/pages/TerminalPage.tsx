@@ -2,7 +2,10 @@ import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, us
 import { Capacitor } from '@capacitor/core';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import { TerminalHeader } from '../components/terminal/TerminalHeader';
-import { AmbientButton } from '../components/ambient';
+import {
+  RemoteWindowInputNoticeBanner,
+  TerminalPortraitTopButtons,
+} from './TerminalPageChromePrimitives';
 import { TerminalPageOverlays } from './TerminalPageOverlays';
 import {
   resolveTerminalSessionGroupActiveSessionProjection,
@@ -13,7 +16,6 @@ import {
   toTerminalTabChromeItem,
 } from './terminal-page-helpers';
 import {
-  resolveTerminalQuickBarCapabilityProjection,
   TERMINAL_PORTRAIT_STAGE_TOP_OFFSET_PX,
 } from './terminal-page-status-helpers';
 import type {
@@ -28,16 +30,16 @@ import type {
 import type {
   TerminalShellUiSlot,
 } from '../lib/plugin-terminal-shell/terminal-shell-contract';
-import { useSessionViewportModeSnapshot } from '../lib/session-viewport-mode-store';
-import { getTwoFingerWheelDebugSnapshot } from '../lib/two-finger-wheel-debug-store';
-import {
-  toTerminalDebugSessionProjection,
-  type TerminalDebugOverlayProps,
+import type {
+  TerminalDebugOverlayProps,
 } from '../lib/plugin-debug-console/debug-console-contract';
+import { useSessionViewportModeSnapshot } from '../lib/session-viewport-mode-store';
 import { useTerminalPageCopyRuntime } from './useTerminalPageCopyRuntime';
 import { useTerminalRemoteWindowDebug } from './useTerminalRemoteWindowDebug';
 import { useTerminalDrawerProjection } from './useTerminalDrawerProjection';
-import { useTerminalDrawerActions } from './useTerminalDrawerActions';
+import { useTerminalPageDebugSnapshot } from './useTerminalPageDebugSnapshot';
+import { useTerminalPagePaneAndDrawerActions } from './useTerminalPagePaneAndDrawerActions';
+import { useTerminalPageQuickBarNode } from './useTerminalPageQuickBarNode';
 import { useTerminalRemoteScreenshotDomain } from './useTerminalRemoteScreenshotDomain';
 import { useTerminalSessionPreviewDomain } from './useTerminalSessionPreviewDomain';
 import {
@@ -63,14 +65,12 @@ import {
   type ScheduleComposerTarget,
   type TerminalPageProps,
 } from './terminal-page-types';
-import { getBrowserStorage } from '../lib/browser-storage';
 import { resolveTerminalFontSizePx } from '../lib/bridge-settings';
 import {
   resolveEffectiveTerminalShellSkin,
   resolveNextTerminalShellBoundaryDelayMs,
   resolveTerminalRendererThemeForSkin,
 } from '../lib/terminal-shell-skin';
-import { registerClientDebugSnapshotSource } from '../lib/client-debug-snapshot';
 import { runtimeDebug } from '../lib/runtime-debug';
 import { useTerminalWorkspace } from '../hooks/useTerminalWorkspace';
 import {
@@ -85,7 +85,6 @@ import {
   resolveTerminalHeaderTopInsetPx,
 } from './terminal-keyboard-lift';
 import {
-  resolveTerminalSessionGroupSlotReplacement,
   resolveTerminalSessionGroupViewportProjection,
   type TerminalSessionGroupSlotIds,
   type TerminalSessionGroupSlotName,
@@ -97,7 +96,6 @@ export {
 } from '../lib/session-group-viewport';
 import type {
   Session,
-  TerminalViewportChangeHandler,
 } from '../lib/types';
 
 export {
@@ -118,6 +116,7 @@ type _TerminalPluginContractsCheck = [
   TerminalShellUiSlot,
   TerminalFileBrowserSlot,
   TerminalQuickBarSlot,
+  TerminalDebugOverlayProps,
 ];
 void (undefined as unknown as _TerminalPluginContractsCheck);
 
@@ -938,194 +937,17 @@ function TerminalPageComponent({
     ? Math.round(window.visualViewport?.offsetTop || 0)
     : 0;
   const currentLayoutViewportDebugHeight = currentLayoutViewportHeight;
-  // Use a ref to hold the live snapshot lambda so the registration useEffect
-  // never needs to re-run. The producer reads ref.current, which is kept fresh
-  // every render. This decouples the snapshot source from all reactive deps,
-  // stopping the 27-item useEffect dep chain that fires on every keyboard/tick change.
-  const terminalPageSnapshotProducerRef = useRef<() => Record<string, unknown>>(() => ({}));
-  terminalPageSnapshotProducerRef.current = () => ({
-    activeSessionId: uiSessionId,
-    activeSessionState: uiSession?.state || null,
-    activeSessionRoute: {
-      resolvedPath: uiSession?.resolvedPath || null,
-      resolvedRelayTransport: uiSession?.resolvedRelayTransport || null,
-      resolvedEndpoint: uiSession?.resolvedEndpoint || null,
-      selectedIcePair: uiSession?.selectedIcePair || null,
-      lastConnectStage: uiSession?.lastConnectStage || null,
-      lastError: uiSession?.lastError || null,
-    },
-    sessionCount: sessions.length,
-    splitVisible,
-    layoutProfile,
-    headerTopInsetPx,
-    quickBarHeight,
-    terminalChromeBottomPx,
-    shellHeight,
-    layoutViewportHeight: shellHeight,
-    keyboardInset,
-    keyboardViewportAlreadyResized,
-    effectiveKeyboardLiftPx,
-    terminalKeyboardRequested,
-    quickBarEditorFocused,
-    terminalImeActive,
-    terminalImeLiftPx,
-    quickBarShellKeyboardLiftPx,
-    terminalBottomChromeLiftPx,
-    terminalStageBottomPx,
-    connectionIssueVisible,
-    isAndroid,
-    widthMode: terminalWidthMode,
-  });
-  useEffect(() => registerClientDebugSnapshotSource(
-    'terminal-page',
-    () => terminalPageSnapshotProducerRef.current(),
-  ), []);
-  const handleSetSplitCount = useCallback((count: number) => {
-    setSplitCount(count);
-  }, [setSplitCount]);
-
-  const toggleSplitLayout = useCallback(() => {
-    setSplitCount(splitVisible ? 1 : 2);
-  }, [setSplitCount, splitVisible]);
-
-  const cycleSecondaryPane = useCallback(() => {
-    if (!splitVisible || workspace.panes.length < 2) {
-      return;
-    }
-    const activePaneId = workspace.activePaneId;
-    const passivePane = workspace.panes.find((pane) => pane.id !== activePaneId) || null;
-    if (!passivePane || passivePane.tabs.length <= 1) {
-      return;
-    }
-    const currentIndex = passivePane.tabs.findIndex((tab) => tab.id === passivePane.activeTabId);
-    const nextIndex = (currentIndex + 1) % passivePane.tabs.length;
-    const nextTab = passivePane.tabs[nextIndex];
-    if (!nextTab) {
-      return;
-    }
-    switchTabInPane(passivePane.id, nextTab.id);
-  }, [splitVisible, switchTabInPane, workspace.activePaneId, workspace.panes]);
-
-  const moveSessionToOtherPane = useCallback((sessionId: string) => {
-    const pane = findPaneForSession(sessionId);
-    if (!pane || workspace.panes.length < 2) {
-      return;
-    }
-    const targetPane = workspace.panes.find((candidate) => candidate.id !== pane.id);
-    if (!targetPane) {
-      return;
-    }
-    assignSessionToPane(sessionId, targetPane.id);
-  }, [assignSessionToPane, findPaneForSession, workspace.panes]);
-
-  const activatePaneAndSession = useCallback((paneId: string) => {
-    const normalizedPaneId = paneId.trim();
-    if (!normalizedPaneId) {
-      return;
-    }
-    const targetPane = workspace.panes.find((pane) => pane.id === normalizedPaneId) || null;
-    if (!targetPane) {
-      console.error('[TerminalPage] Refused to activate missing pane.', {
-        paneId: normalizedPaneId,
-        workspacePaneIds: workspace.panes.map((pane) => pane.id),
-      });
-      return;
-    }
-    const targetSessionId = targetPane.tabs.find((tab) => tab.id === targetPane.activeTabId)?.sessionId || null;
-    setActivePane(normalizedPaneId);
-    runtimeDebug('terminal.pane.activate', {
-      paneId: normalizedPaneId,
-      sessionId: targetSessionId,
-      workspacePaneIds: workspace.panes.map((pane) => pane.id),
-    });
-    if (targetSessionId && targetSessionId !== activeSessionRef.current?.id) {
-      onSwitchSession(targetSessionId);
-    }
-  }, [onSwitchSession, setActivePane, workspace.panes]);
-
-  const handleSwitchSessionFromChrome = useCallback((sessionId: string) => {
-    if (splitVisibleRef.current) {
-      const targetPane = findPaneForSession(sessionId);
-      if (!targetPane) {
-        console.error('[TerminalPage] Refused to switch split tab without a pane owner.', {
-          sessionId,
-          workspacePaneIds: workspace.panes.map((pane) => pane.id),
-        });
-        return;
-      }
-      switchTabInPane(targetPane.id, `tab-${sessionId}`);
-    }
-    onSwitchSession(sessionId);
-  }, [findPaneForSession, onSwitchSession, switchTabInPane, workspace.panes]);
-  handleSwitchSessionFromChromeRef.current = handleSwitchSessionFromChrome;
-
-  const activateSessionInViewportSlot = useCallback((sessionId: string) => {
-    setSessionGroupSlotIds((current) => resolveTerminalSessionGroupSlotReplacement(
-      current,
-      sessionId,
-      sessionGroupFocusSlot,
-    ));
-  }, [sessionGroupFocusSlot]);
-
-  const handleActivateOpenSessionInViewport = useCallback((sessionId: string) => {
-    activateSessionInViewportSlot(sessionId);
-    handleSwitchSessionFromChrome(sessionId);
-  }, [activateSessionInViewportSlot, handleSwitchSessionFromChrome]);
-
-  const handleOpenSessionDrawer = useCallback(() => {
-    setSessionDrawerOpen(true);
-  }, []);
-
-  const handleSelectSessionFromDrawer = useCallback((sessionId: string) => {
-    if (sessionPreviewOpen) {
-      handleAssignFocusCellFromDrawer(sessionId);
-      setSessionDrawerOpen(false);
-      return;
-    }
-    const remoteTarget = drawerRemoteSessionsRef.current.targets.get(sessionId);
-    if (remoteTarget) {
-      const openedSessionId = onOpenDrawerRemoteSession?.(remoteTarget.target, remoteTarget.sessionName);
-      if (typeof openedSessionId === 'string' && openedSessionId.trim()) {
-        activateSessionInViewportSlot(openedSessionId.trim());
-      }
-      setSessionDrawerOpen(false);
-      return;
-    }
-    handleActivateOpenSessionInViewport(sessionId);
-    setSessionDrawerOpen(false);
-  }, [
-    activateSessionInViewportSlot,
-    handleActivateOpenSessionInViewport,
-    handleAssignFocusCellFromDrawer,
-    onOpenDrawerRemoteSession,
-    sessionPreviewOpen,
-  ]);
-
-  const handleAssignSessionGroupSlot = useCallback((sessionId: string, slot: TerminalSessionGroupSlotName) => {
-    setSessionGroupSlotIds((current) => {
-      const next: TerminalSessionGroupSlotIds = {
-        top: current.top === sessionId ? null : current.top,
-        center: current.center === sessionId ? null : current.center,
-        bottom: current.bottom === sessionId ? null : current.bottom,
-      };
-      next[slot] = sessionId;
-      return next;
-    });
-    if (slot === 'center') {
-      setSessionGroupFocusSlot('center');
-      handleSwitchSessionFromChrome(sessionId);
-    }
-  }, [handleSwitchSessionFromChrome]);
-
-  const SESSION_DRAWER_SELECTED_HOST_STORAGE_KEY = 'zterm:session-drawer-selected-host:v1';
-  const [drawerSelectedHostKey, setDrawerSelectedHostKey] = useState<string | null>(() => {
-    try {
-      return getBrowserStorage()?.getItem(SESSION_DRAWER_SELECTED_HOST_STORAGE_KEY)?.trim() || null;
-    } catch {
-      return null;
-    }
-  });
   const {
+    handleSetSplitCount,
+    toggleSplitLayout,
+    cycleSecondaryPane,
+    moveSessionToOtherPane,
+    activatePaneAndSession,
+    handleSwitchSessionFromChrome,
+    handleOpenSessionDrawer,
+    handleSelectSessionFromDrawer,
+    handleAssignSessionGroupSlot,
+    drawerSelectedHostKey,
     handleSelectDrawerHost,
     handleHideSessionFromDrawer,
     handleRestoreAllHiddenSessions,
@@ -1136,197 +958,107 @@ function TerminalPageComponent({
     handleSessionDrawerFilterModeChange,
     handleCloseSessionFromDrawer,
     handleConfirmDrawerClose,
-  } = useTerminalDrawerActions({
-    selectedHostStorageKey: SESSION_DRAWER_SELECTED_HOST_STORAGE_KEY,
-    setDrawerSelectedHostKey,
+    handleActivateSessionGroupSlot,
+    handleOpenQuickTabPickerForPane,
+    handleOpenQuickTabPickerFromDrawer,
+    handleSessionDrawerDebugAddEvent,
+    handleCloseSessionDrawer,
+    handleOpenTabManager,
+    handleTerminalViewportChange,
+  } = useTerminalPagePaneAndDrawerActions({
+    splitVisible,
+    splitVisibleRef,
+    workspace,
+    setSplitCount,
+    switchTabInPane,
+    findPaneForSession,
+    assignSessionToPane,
+    setActivePane,
+    activeSessionRef,
+    onSwitchSession,
+    handleSwitchSessionFromChromeRef,
+    sessionGroupFocusSlot,
+    setSessionGroupSlotIds,
+    setSessionGroupFocusSlot,
+    resolveSessionGroupSlot,
+    sessionPreviewOpen,
+    handleAssignFocusCellFromDrawer,
+    setSessionDrawerOpen,
+    drawerRemoteSessions,
+    drawerRemoteSessionsRef,
+    drawerNonHiddenSessions,
     resolvedSessionDrawerFilterConfig,
     onSessionDrawerFilterConfigChange,
-    drawerUnfilteredItems: drawerRemoteSessions.unfilteredItems,
-    drawerNonHiddenSessions,
-    drawerCloseTargets: drawerRemoteSessions.closeTargets,
     drawerCloseDialog,
     setDrawerCloseDialog,
-    setSessionDrawerOpen,
     setTerminalDialog,
     onCloseSession,
+    onOpenDrawerRemoteSession,
     onCloseDrawerRemoteSession,
+    onOpenQuickTabPicker,
+    debugOverlayVisible,
+    setSessionDrawerDebug,
+    setTabManagerScopePaneId,
+    setTabManagerOpen,
+    sessionViewportModeStoreRef,
+    onTerminalViewportChange,
   });
 
-  const handleActivateSessionGroupSlot = useCallback((sessionId: string, sourceSlot?: TerminalSessionGroupSlotName) => {
-    void sourceSlot;
-    const fixedSlot = resolveSessionGroupSlot(sessionId);
-    if (fixedSlot) {
-      setSessionGroupFocusSlot(fixedSlot);
-    }
-    handleSwitchSessionFromChrome(sessionId);
-  }, [handleSwitchSessionFromChrome, resolveSessionGroupSlot]);
-
-  const handleOpenQuickTabPickerForPane = useCallback((paneId?: string, hostKey?: string, createOptions?: { sessionName?: string; cwd?: string; terminalBackend?: 'tmux' | 'herdr' }) => {
-    if (paneId) {
-      activatePaneAndSession(paneId);
-    }
-    setSessionDrawerDebug((current) => ({
-      ...current,
-      lastEvent: 'page:open-picker',
-      eventSeq: current.eventSeq + 1,
-      pageCallbackSeq: current.pageCallbackSeq + 1,
-    }));
-    onOpenQuickTabPicker(paneId, hostKey, createOptions);
-  }, [activatePaneAndSession, onOpenQuickTabPicker]);
-
-  const handleOpenQuickTabPickerFromDrawer = useCallback((hostKey?: string, createOptions?: { sessionName?: string; cwd?: string; terminalBackend?: 'tmux' | 'herdr' }) => {
-    setSessionDrawerDebug((current) => ({
-      ...current,
-      lastEvent: 'page:drawer-callback',
-      eventSeq: current.eventSeq + 1,
-      callbackSeq: current.callbackSeq + 1,
-    }));
-    setSessionDrawerOpen(false);
-    handleOpenQuickTabPickerForPane(splitVisible ? workspace.activePaneId : undefined, hostKey, createOptions);
-  }, [handleOpenQuickTabPickerForPane, splitVisible, workspace.activePaneId]);
-
-  // 抽屉调试事件节流：cap:start/cap:end 每次 touch 都会触发，直接 setState 会让
-  // TerminalPage 全树 re-render（真机实测 swipe 一次列表 DOM 重建 2 轮 = 用户感知的
-  // 抽屉狂闪）。只在上一次事件不同时才记录，且 DebugOverlay 关闭时不记录。
-  const lastDrawerDebugEventRef = useRef<string | null>(null);
-  const handleSessionDrawerDebugAddEvent = useCallback((eventName: string) => {
-    if (!debugOverlayVisible) {
-      lastDrawerDebugEventRef.current = eventName;
-      return;
-    }
-    if (lastDrawerDebugEventRef.current === eventName) {
-      return;
-    }
-    lastDrawerDebugEventRef.current = eventName;
-    setSessionDrawerDebug((current) => ({
-      ...current,
-      lastEvent: eventName,
-      eventSeq: current.eventSeq + 1,
-    }));
-  }, [debugOverlayVisible]);
-
-  const handleCloseSessionDrawer = useCallback(() => {
-    setSessionDrawerOpen(false);
+  const handleOpenAttachmentDrawer = useCallback(() => {
+    setAttachmentDrawerOpen(true);
   }, []);
 
-  const handleOpenTabManager = useCallback((paneId?: string) => {
-    setTabManagerScopePaneId(paneId || null);
-    if (paneId) {
-      activatePaneAndSession(paneId);
-    }
-    setTabManagerOpen(true);
-  }, [activatePaneAndSession]);
-
-  const handleTerminalViewportChange = useCallback<TerminalViewportChangeHandler>((sessionId, viewState) => {
-    sessionViewportModeStoreRef.current.setMode(sessionId, viewState.mode);
-    onTerminalViewportChange?.(sessionId, viewState);
-  }, [onTerminalViewportChange]);
-
-  const quickBarNode = useMemo(() => {
-    if (!renderQuickBar) {
-      return null;
-    }
-    const quickBarCapabilityProjection = resolveTerminalQuickBarCapabilityProjection(
-      terminalActionSession?.terminalBackend,
-      Boolean(remoteWindowInputContext),
-    );
-    return renderQuickBar({
-      remoteWindowMode: Boolean(remoteWindowInputContext),
-      onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
-      activeSessionId: terminalActionSessionId,
-      quickActions,
-      shortcutActions,
-      remoteWindowShortcutActions,
-      onMeasuredHeightChange: handleQuickBarMeasuredHeightChange,
-      onSendSequence: handleQuickBarSendSequence,
-      onImagePaste: handleQuickBarImagePaste,
-      onFileAttach: handleQuickBarFileAttach,
-      fileTransferSupported: quickBarCapabilityProjection.fileTransferSupported,
-      imagePasteSupported: quickBarCapabilityProjection.imagePasteSupported,
-      remoteScreenshotSupported: quickBarCapabilityProjection.remoteScreenshotSupported,
-      keyboardVisible: terminalImeActive && effectiveKeyboardLiftPx > 0,
-      keyboardInsetPx: quickBarShellKeyboardLiftPx,
-      onToggleKeyboard: handleToggleKeyboard,
-      onQuickActionsChange,
-      onShortcutActionsChange,
-      onRemoteWindowShortcutActionsChange,
-      sessionDraft: activeDraft,
-      onSessionDraftChange: handleQuickBarSessionDraftChange,
-      onSessionDraftSend: handleQuickBarSessionDraftSend,
-      onOpenScheduleComposer: handleQuickBarOpenScheduleComposer,
-      splitAvailable,
-      splitVisible,
-      shellMode: layoutProfile.quickBar.shellMode,
-      collapseAvailable: true,
-      collapsed: quickBarCollapsed,
-      onCollapsedChange: setQuickBarCollapsed,
-      currentSplitCount: workspacePanes.length,
-      splitCountOptions,
-      onSetSplitCount: handleSetSplitCount,
-      onToggleSplitLayout: toggleSplitLayout,
-      onCycleSplitPane: cycleSecondaryPane,
-      onEditorDomFocusChange: handleQuickBarEditorDomFocusChange,
-      onOpenFileTransfer: handleQuickBarOpenFileTransfer,
-      onOpenAttachment: () => setAttachmentDrawerOpen(true),
-      onToggleDebugOverlay: handleQuickBarToggleDebugOverlay,
-      copyModeActive: copySelection.active,
-      onToggleCopyMode: handleQuickBarToggleCopyMode,
-      copyDebugLabel: `IME KB:${keyboardInset} L:${effectiveKeyboardLiftPx} ST:${terminalStageBottomPx} VV:${visualViewportDebugWidth}x${visualViewportDebugHeight} SH:${shellHeight} R:${keyboardViewportAlreadyResized ? 'Y' : 'N'}`,
-      onToggleAbsoluteLineNumbers: handleQuickBarToggleAbsoluteLineNumbers,
-      onRequestRemoteScreenshot: handleQuickBarRequestRemoteScreenshot,
-      debugOverlayVisible,
-      absoluteLineNumbersVisible,
-      remoteScreenshotStatus,
-      virtualMicSupported,
-      virtualMicActive,
-      virtualMicPending,
-      virtualMicPttActive,
-      onToggleVirtualMic,
-      onStartVirtualMicPtt,
-      onStopVirtualMicPtt,
-      remoteWindowInputActive: Boolean(remoteWindowInputContext),
-      shortcutSmartSort,
-      shortcutFrequencyMap,
-      onShortcutUse,
-    });
-  }, [
-    absoluteLineNumbersVisible,
-    activeDraft,
+  const quickBarNode = useTerminalPageQuickBarNode({
+    renderQuickBar,
+    terminalActionSessionBackend: terminalActionSession?.terminalBackend,
     terminalActionSessionId,
-    terminalActionSession?.terminalBackend,
-    debugOverlayVisible,
-    effectiveKeyboardLiftPx,
-    handleSetSplitCount,
-    handleQuickBarMeasuredHeightChange,
-    handleQuickBarOpenFileTransfer,
-    handleQuickBarOpenScheduleComposer,
-    handleQuickBarRequestRemoteScreenshot,
-    handleQuickBarSendSequence,
+    remoteWindowInputContext,
     handleQuickBarRemoteKeyboardInput,
-    handleQuickBarSessionDraftChange,
-    handleQuickBarSessionDraftSend,
-    handleQuickBarToggleAbsoluteLineNumbers,
-    handleQuickBarToggleDebugOverlay,
-    handleToggleKeyboard,
+    quickActions,
+    shortcutActions,
+    remoteWindowShortcutActions,
+    handleQuickBarMeasuredHeightChange,
+    handleQuickBarSendSequence,
     handleQuickBarImagePaste,
-    landscape,
-    handleQuickBarEditorDomFocusChange,
-    keyboardInset,
-    keyboardViewportAlreadyResized,
     handleQuickBarFileAttach,
-    onFileAttach,
+    terminalImeActive,
+    effectiveKeyboardLiftPx,
+    quickBarShellKeyboardLiftPx,
+    handleToggleKeyboard,
     onQuickActionsChange,
     onShortcutActionsChange,
     onRemoteWindowShortcutActionsChange,
-    onShortcutUse,
-    quickActions,
-    quickBarShellKeyboardLiftPx,
-    remoteScreenshotPreview?.phase,
-    remoteWindowInputContext,
-    shortcutActions,
-    remoteWindowShortcutActions,
-    shortcutFrequencyMap,
-    shortcutSmartSort,
+    activeDraft,
+    handleQuickBarSessionDraftChange,
+    handleQuickBarSessionDraftSend,
+    handleQuickBarOpenScheduleComposer,
+    splitAvailable,
+    splitVisible,
+    shellMode: layoutProfile.quickBar.shellMode,
+    quickBarCollapsed,
+    setQuickBarCollapsed,
+    currentSplitCount: workspacePanes.length,
+    splitCountOptions,
+    handleSetSplitCount,
+    toggleSplitLayout,
+    cycleSecondaryPane,
+    handleQuickBarEditorDomFocusChange,
+    handleQuickBarOpenFileTransfer,
+    onOpenAttachment: handleOpenAttachmentDrawer,
+    handleQuickBarToggleDebugOverlay,
+    copyModeActive: copySelection.active,
+    handleQuickBarToggleCopyMode,
+    keyboardInset,
+    terminalStageBottomPx,
+    visualViewportDebugWidth,
+    visualViewportDebugHeight,
+    shellHeight,
+    keyboardViewportAlreadyResized,
+    handleQuickBarToggleAbsoluteLineNumbers,
+    handleQuickBarRequestRemoteScreenshot,
+    debugOverlayVisible,
+    absoluteLineNumbersVisible,
+    remoteScreenshotStatus,
     virtualMicSupported,
     virtualMicActive,
     virtualMicPending,
@@ -1334,72 +1066,56 @@ function TerminalPageComponent({
     onToggleVirtualMic,
     onStartVirtualMicPtt,
     onStopVirtualMicPtt,
-    splitCountOptions,
-    splitAvailable,
-    splitVisible,
-    quickBarCollapsed,
-    cycleSecondaryPane,
-    terminalImeActive,
-    keyboardInset,
-    terminalKeyboardRequested,
-    terminalStageBottomPx,
-    toggleSplitLayout,
-    visualViewportDebugHeight,
-    visualViewportDebugWidth,
-    workspacePanes.length,
-    shellHeight,
-    layoutProfile.stage.containerRadius,
-    layoutProfile.stage.outerMargin,
-    layoutProfile.stage.paneGap,
-    layoutProfile.stage.paneRadius,
-    layoutProfile.stage.rowBottomPadding,
-    copySelection.active,
-    handleQuickBarToggleCopyMode,
-    renderQuickBar,
-  ]);
+    shortcutSmartSort,
+    shortcutFrequencyMap,
+    onShortcutUse,
+  });
 
-  const debugOverlayProps: TerminalDebugOverlayProps = {
-    visible: debugOverlayVisible,
-    session: toTerminalDebugSessionProjection(interactiveSession),
-    visiblePaneCount: renderedPaneSessions.length,
+  const debugOverlayProps = useTerminalPageDebugSnapshot({
+    uiSessionId,
+    uiSession,
+    interactiveSession,
+    sessionCount: sessions.length,
+    renderedPaneCount: renderedPaneSessions.length,
     viewportMode: viewportModeSnapshot.mode,
-    wheelDebug: getTwoFingerWheelDebugSnapshot(),
     getSessionDebugMetrics,
+    debugOverlayVisible,
+    setDebugOverlayVisible,
     debugOverlayPos,
+    setDebugOverlayPos,
     debugOverlayDragRef,
-    onClose: () => setDebugOverlayVisible(false),
-    onMove: setDebugOverlayPos,
-    keyboardInset,
+    splitVisible,
+    layoutProfile,
+    landscape,
+    quickBarCollapsed,
+    headerTopInsetPx,
+    quickBarHeight,
+    terminalChromeBottomPx,
     shellHeight,
     rawShellHeight,
-    visualViewportHeight: visualViewportDebugHeight,
-    visualViewportWidth: visualViewportDebugWidth,
-    visualViewportOffsetTop: visualViewportDebugOffsetTop,
-    currentLayoutViewportHeight: currentLayoutViewportDebugHeight,
-    terminalKeyboardRequested,
+    keyboardInset,
     keyboardViewportAlreadyResized,
-    containerHeightPx: undefined,
-    viewportRows: undefined,
     effectiveKeyboardLiftPx,
+    terminalKeyboardRequested,
+    quickBarEditorFocused,
+    terminalImeActive,
     terminalImeLiftPx,
     quickBarShellKeyboardLiftPx,
-    quickBarHeight,
-    terminalChromeBottomPx: terminalStageBottomPx,
-    layoutMode: layoutProfile.mode,
-    landscape,
-    splitVisible,
-    quickBarCollapsed,
+    terminalBottomChromeLiftPx,
+    terminalStageBottomPx,
+    visualViewportDebugHeight,
+    visualViewportDebugWidth,
+    visualViewportDebugOffsetTop,
+    currentLayoutViewportDebugHeight,
+    connectionIssueVisible,
+    isAndroid,
+    terminalWidthMode,
     copySelection,
-    sessionDrawerDebug: {
-      open: sessionDrawerOpen,
-      lastEvent: sessionDrawerDebug.lastEvent,
-      eventSeq: sessionDrawerDebug.eventSeq,
-      callbackSeq: sessionDrawerDebug.callbackSeq,
-      pageCallbackSeq: sessionDrawerDebug.pageCallbackSeq,
-      pickerMode: sessionPickerDebugMode,
-    },
+    sessionDrawerOpen,
+    sessionDrawerDebug,
+    sessionPickerDebugMode,
     getRemoteWindowInputDebug,
-  };
+  });
 
   const sharedRemoteWindowSlotProps = {
     activeSessionId: uiSessionId,
@@ -1467,51 +1183,11 @@ function TerminalPageComponent({
       data-terminal-shell-skin={effectiveTerminalShellSkin}
     >
       {remoteWindowInputNotice ? (
-        <div
-          data-testid="remote-window-input-notice"
-          data-tone={remoteWindowInputNotice.tone}
-          role="status"
-          style={{
-            position: 'fixed',
-            top: `calc(env(safe-area-inset-top, 0px) + ${headerTopInsetPx + (remoteWindowInputContext ? 50 : 8)}px)`,
-            left: 12,
-            right: 12,
-            zIndex: 141,
-            pointerEvents: 'none',
-            padding: '9px 12px',
-            borderRadius: '12px',
-            border: `1px solid ${remoteWindowInputNotice.tone === 'error'
-              ? 'var(--zterm-settings-danger-border)'
-              : 'var(--zterm-settings-border)'}`,
-            background: remoteWindowInputNotice.tone === 'error'
-              ? 'var(--zterm-settings-danger-soft)'
-              : 'var(--zterm-settings-surface)',
-            color: 'var(--zterm-settings-text)',
-            boxShadow: 'var(--zterm-settings-shadow)',
-          }}
-        >
-          <div
-            style={{
-              fontSize: '13px',
-              fontWeight: 800,
-              color: remoteWindowInputNotice.tone === 'error'
-                ? 'var(--zterm-settings-danger)'
-                : 'var(--zterm-settings-warning, var(--zterm-settings-text))',
-            }}
-          >
-            {remoteWindowInputNotice.title}
-          </div>
-          <div
-            style={{
-              marginTop: '3px',
-              fontSize: '12px',
-              lineHeight: 1.35,
-              color: 'var(--zterm-settings-muted)',
-            }}
-          >
-            {remoteWindowInputNotice.message}
-          </div>
-        </div>
+        <RemoteWindowInputNoticeBanner
+          notice={remoteWindowInputNotice}
+          headerTopInsetPx={headerTopInsetPx}
+          hasRemoteWindowInputContext={Boolean(remoteWindowInputContext)}
+        />
       ) : null}
       {!portraitSessionDrawerEnabled ? (
         <div>
@@ -1564,88 +1240,12 @@ function TerminalPageComponent({
           controls: (portraitSessionDrawerEnabled || sessionDrawerGestureEnabled) ? (
             <>
               {portraitSessionDrawerEnabled && !sessionDrawerOpen ? (
-                <>
-                  <AmbientButton
-                    type="button"
-                    aria-label="打开会话抽屉"
-                    data-testid="terminal-portrait-session-drawer-button"
-                    onClick={() => setSessionDrawerOpen(true)}
-                    style={{
-                      position: 'absolute',
-                      top: `${Math.max(8, headerTopInsetPx + 8)}px`,
-                      left: '10px',
-                      zIndex: 15,
-                      width: '34px',
-                      height: '34px',
-                      borderRadius: '12px',
-                      border: '1px solid var(--zterm-panel-border)',
-                      background: 'var(--zterm-panel-surface)',
-                      color: 'var(--zterm-panel-text)',
-                      fontSize: '17px',
-                      lineHeight: 1,
-                      boxShadow: 'var(--zterm-settings-shadow)',
-                    }}
-                  >
-                    ☰
-                  </AmbientButton>
-                  <AmbientButton
-                    type="button"
-                    aria-label="返回连接列表"
-                    data-testid="terminal-portrait-back-button"
-                    onClick={onOpenConnections}
-                    style={{
-                      position: 'absolute',
-                      top: `${Math.max(8, headerTopInsetPx + 8)}px`,
-                      left: '52px',
-                      zIndex: 15,
-                      width: '34px',
-                      height: '34px',
-                      borderRadius: '12px',
-                      border: '1px solid var(--zterm-panel-border)',
-                      background: 'var(--zterm-panel-surface)',
-                      color: 'var(--zterm-panel-text)',
-                      fontSize: '18px',
-                      lineHeight: 1,
-                      boxShadow: 'var(--zterm-settings-shadow)',
-                      backdropFilter: 'blur(8px)',
-                    }}
-                  >
-                    ←
-                  </AmbientButton>
-                  {onOpenSettings ? (
-                    <AmbientButton
-                      type="button"
-                      aria-label="设置和升级"
-                      data-testid="terminal-portrait-settings-button"
-                      onClick={onOpenSettings}
-                      style={{
-                        position: 'absolute',
-                        top: `${Math.max(8, headerTopInsetPx + 8)}px`,
-                        right: '10px',
-                        zIndex: 15,
-                        minWidth: '64px',
-                        height: '34px',
-                        padding: '0 10px',
-                        borderRadius: '12px',
-                        border: '1px solid var(--zterm-panel-border)',
-                        background: 'var(--zterm-panel-surface)',
-                        color: 'var(--zterm-panel-text)',
-                        fontSize: '13px',
-                        fontWeight: 850,
-                        lineHeight: 1,
-                        boxShadow: 'var(--zterm-settings-shadow)',
-                        backdropFilter: 'blur(8px)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '5px',
-                      }}
-                    >
-                      <span aria-hidden="true" style={{ fontSize: '15px', lineHeight: 1 }}>⚙</span>
-                      <span>设置</span>
-                    </AmbientButton>
-                  ) : null}
-                </>
+                <TerminalPortraitTopButtons
+                  headerTopInsetPx={headerTopInsetPx}
+                  onOpenSessionDrawer={handleOpenSessionDrawer}
+                  onOpenConnections={onOpenConnections}
+                  onOpenSettings={onOpenSettings}
+                />
               ) : null}
               {sessionDrawerGestureEnabled && renderSessionDrawer ? renderSessionDrawer({
                 open: sessionDrawerOpen,
