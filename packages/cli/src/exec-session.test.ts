@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { Writable } from 'node:stream';
+import { describe, expect, it, vi } from 'vitest';
+import type { SessionChannel, SessionConnectionEvent } from './connection.js';
 import {
   detectExecShell,
   extractMarkedOutput,
+  runExecSession,
   wrapExecCommand,
 } from './exec-session.js';
 
@@ -64,5 +67,84 @@ describe('exec-session helpers', () => {
       matched: false,
       partialOutput: 'line 1\nline 2',
     });
+  });
+});
+
+describe('exec session readiness', () => {
+  it.each(['before', 'after'] as const)('dispatches once when the first body arrives %s openExisting returns', async (timing) => {
+    let onEvent: (event: SessionConnectionEvent) => void = () => {};
+    const channel: SessionChannel = {
+      id: 'exec-channel',
+      sessionName: 'work',
+      stableId: 'tmux:work-id',
+      send: vi.fn(),
+      sendBinary: vi.fn(),
+      close: vi.fn(),
+    };
+    const emitBody = (revision: number) => onEvent({
+      type: 'channel-message',
+      channelId: channel.id,
+      message: {
+        type: 'buffer-sync',
+        payload: {
+          revision,
+          startIndex: 0,
+          endIndex: 1,
+          availableStartIndex: 0,
+          availableEndIndex: 1,
+          cols: 80,
+          rows: 24,
+          cursorKeysApp: false,
+          cursor: null,
+          lines: [{ i: 0, t: 'shell ready' }],
+        },
+      },
+    });
+    const connection = {
+      onEvent(listener: (event: SessionConnectionEvent) => void) {
+        onEvent = listener;
+        return () => { onEvent = () => {}; };
+      },
+      async openExisting() {
+        onEvent({
+          type: 'channel-opened',
+          channelId: channel.id,
+          sessionName: channel.sessionName,
+          stableId: channel.stableId,
+        });
+        if (timing === 'before') emitBody(1);
+        return channel;
+      },
+      close: vi.fn(),
+    };
+    const abort = new AbortController();
+    const output = new Writable({ write(_chunk, _encoding, callback) { callback(); } });
+    const running = runExecSession({
+      binding: {
+        account: { relayBaseUrl: 'http://localhost', userId: 'test' },
+        server: { daemonHostId: 'host', deviceId: 'device', displayName: 'tmux fixture' },
+        session: { backend: 'tmux', name: channel.sessionName, stableId: channel.stableId },
+        widthMode: 'mirror-fixed',
+      },
+      connection,
+      command: 'printf exec-ready',
+      stdout: output,
+      stderr: output,
+      signal: abort.signal,
+    });
+    try {
+      await vi.waitFor(() => expect(channel.send).toHaveBeenCalledWith(expect.objectContaining({
+        type: 'body-subscription',
+      })));
+      if (timing === 'after') emitBody(1);
+      const inputs = () => vi.mocked(channel.send).mock.calls.filter(([message]) => message.type === 'input');
+      await vi.waitFor(() => expect(inputs()).toHaveLength(1), { timeout: 300 });
+      expect(inputs()[0]?.[0]).toMatchObject({ payload: { data: expect.stringContaining('printf exec-ready') } });
+      emitBody(2);
+      expect(inputs()).toHaveLength(1);
+    } finally {
+      abort.abort();
+      await running;
+    }
   });
 });

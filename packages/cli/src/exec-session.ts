@@ -27,7 +27,7 @@ export type ExecShellKind = 'posix' | 'powershell';
 
 export interface RunExecSessionOptions {
   binding: CliSlotBinding;
-  connection: SessionConnection;
+  connection: Pick<SessionConnection, 'onEvent' | 'openExisting' | 'close'>;
   command: string;
   shell?: ExecShellKind;
   timeoutMs?: number;
@@ -165,23 +165,13 @@ export async function runExecSession(
     },
     onCommit(event: MirrorCommitEvent) {
       if (settled || event.sessionId !== openedChannelId) return;
-      const snap = mirror.snapshot(event.sessionId);
-      if (!snap || snap.body.revision === 0) return;
-
       if (!commandDispatched) {
-        commandDispatched = true;
-        const end = Math.max(snap.head?.latestEndIndex ?? DEFAULT_EXEC_ROWS, DEFAULT_EXEC_ROWS);
-        mirror.setVisibleDemand(event.sessionId, {
-          startIndex: Math.max(0, end - DEFAULT_EXEC_ROWS),
-          endIndex: end,
-          visibleRows: DEFAULT_EXEC_ROWS,
-          mode: 'follow',
-        });
-        const wrapped = wrapExecCommand(options.command, markerId, shell);
-        reliableQueue?.enqueueText(wrapped);
+        dispatchCommandWhenReady();
         return;
       }
 
+      const snap = mirror.snapshot(event.sessionId);
+      if (!snap || snap.body.revision === 0) return;
       const end = snap.head?.latestEndIndex ?? snap.body.endIndex;
       mirror.setVisibleDemand(event.sessionId, {
         startIndex: Math.max(0, end - DEFAULT_EXEC_ROWS),
@@ -200,6 +190,22 @@ export async function runExecSession(
       }
     },
   });
+
+  function dispatchCommandWhenReady() {
+    if (settled || commandDispatched || !openedChannelId || !reliableQueue) return;
+    const snap = mirror.snapshot(openedChannelId);
+    if (!snap || snap.body.revision === 0) return;
+
+    commandDispatched = true;
+    const end = Math.max(snap.head?.latestEndIndex ?? DEFAULT_EXEC_ROWS, DEFAULT_EXEC_ROWS);
+    mirror.setVisibleDemand(openedChannelId, {
+      startIndex: Math.max(0, end - DEFAULT_EXEC_ROWS),
+      endIndex: end,
+      visibleRows: DEFAULT_EXEC_ROWS,
+      mode: 'follow',
+    });
+    reliableQueue.enqueueText(wrapExecCommand(options.command, markerId, shell));
+  }
 
   async function finish(result: ExecSessionResult) {
     if (settled) return;
@@ -358,6 +364,7 @@ export async function runExecSession(
         subscribed: true,
       },
     });
+    dispatchCommandWhenReady();
   } catch (error) {
     if (!settled) {
       const msg = error instanceof Error ? error.message : String(error);

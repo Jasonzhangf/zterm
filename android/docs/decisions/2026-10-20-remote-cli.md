@@ -55,6 +55,9 @@ CLI 新增终端消费者，不复制 runtime 源码，不改变 daemon 的 tmux
 显式 shell。设备名无 shell 声明时，目录平台为 `win32` 或 `windows` 的目标使用
 PowerShell，其余目标使用 POSIX 包装。槽位仍只保存已有绑定字段。
 
+命令在可靠输入队列和首个终端镜像正文均就绪后提交一次。如果正文在通道打开方法返回前
+已到达，现有 mirror consumer 保留该正文，输入队列就绪时立即检查并提交命令。
+
 连接算子可接收可选的 `rtcIceTransportPolicy` 控制输入。应用 API 的第四参数传递该输入，
 经 `SessionConnection` 进入共享 traversal settings；目标身份仍只有 device/daemon ID。
 省略输入时保留原有 auto 行为。显式 `relay` 时，共享 planner 不生成 `rtc-direct`，
