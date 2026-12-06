@@ -1544,9 +1544,6 @@
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
         "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json",
         "package.json",
         ".github/workflows/ci.yml"
       ],
@@ -1880,10 +1877,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
@@ -1935,10 +1929,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
@@ -2003,10 +1994,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
@@ -2076,10 +2064,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
@@ -2267,10 +2252,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
@@ -2334,10 +2316,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
@@ -2401,10 +2380,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
@@ -2470,10 +2446,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
@@ -2539,10 +2512,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
@@ -2591,10 +2561,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "src/contexts/SessionContext.tsx",
@@ -2646,10 +2613,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "src/contexts/SessionContext.tsx",
@@ -2697,11 +2661,7 @@
         "docs/wiki/mainline-source.md",
         "docs/wiki/modules.md",
         "docs/wiki/daemon.md",
-        "docs/architecture.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json",
-        ".appsdk/records/evidence/"
+        "docs/architecture.md"
       ],
       "forbidden_paths": [
         "src/lib/",
@@ -2747,11 +2707,7 @@
         "docs/wiki/modules.md",
         "docs/wiki/daemon.md",
         "docs/architecture.md",
-        "docs/decisions/2026-07-30-session-idle-stopped-notification.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json",
-        ".appsdk/records/evidence/"
+        "docs/decisions/2026-07-30-session-idle-stopped-notification.md"
       ],
       "forbidden_paths": [
         "src/lib/",
@@ -2795,11 +2751,7 @@
         "docs/wiki/mainline-source.md",
         "docs/wiki/modules.md",
         "docs/wiki/daemon.md",
-        "docs/architecture.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json",
-        ".appsdk/records/evidence/"
+        "docs/architecture.md"
       ],
       "forbidden_paths": [
         "src/lib/",
@@ -2844,11 +2796,7 @@
         "docs/wiki/modules.md",
         "docs/wiki/daemon.md",
         "docs/architecture.md",
-        "docs/decisions/2026-04-23-terminal-head-buffer-render-truth.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json",
-        ".appsdk/records/evidence/"
+        "docs/decisions/2026-04-23-terminal-head-buffer-render-truth.md"
       ],
       "forbidden_paths": [
         "src/contexts/",
@@ -2904,11 +2852,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json",
-        ".appsdk/records/evidence/"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "src/contexts/",
@@ -2965,11 +2909,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json",
-        ".appsdk/records/evidence/"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "src/contexts/",
@@ -3029,11 +2969,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json",
-        ".appsdk/records/evidence/"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "src/contexts/",
@@ -3093,11 +3029,7 @@
         "docs/modules/project-modules.md",
         "docs/wiki/mainline-call-map.json",
         "docs/wiki/mainline-source.md",
-        "docs/wiki/modules.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/resource-map.json",
-        ".appsdk/maps/verification-map.json",
-        ".appsdk/records/evidence/"
+        "docs/wiki/modules.md"
       ],
       "forbidden_paths": [
         "src/contexts/",
@@ -3180,10 +3112,6 @@
         "android/docs/wiki/generated/mainline-source.html",
         "android/docs/wiki/mainline-call-map.json",
         "android/docs/wiki/mainline-source.md",
-        "android/.appsdk/maps/function-map.json",
-        "android/.appsdk/maps/module-registry.json",
-        "android/.appsdk/maps/resource-map.json",
-        "android/.appsdk/maps/verification-map.json",
         "android/docs/module-registry.json",
         "android/package.json",
         ".github/workflows/ci.yml",
@@ -3320,11 +3248,7 @@
         "docs/module-registry.json",
         "docs/edge-registry.json",
         "docs/wiki/mainline-call-map.json",
-        "docs/wiki/mainline-source.md",
-        ".appsdk/maps/function-map.json",
-        ".appsdk/maps/verification-map.json",
-        ".appsdk/maps/module-registry.json",
-        ".appsdk/maps/resource-map.json"
+        "docs/wiki/mainline-source.md"
       ],
       "forbidden_paths": [
         "packages/shared/src/connection/",
