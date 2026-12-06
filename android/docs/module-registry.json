@@ -1537,6 +1537,7 @@
       "public_interfaces": [
         "src/components/terminal/TerminalSessionDrawer.tsx",
         "src/components/terminal/TerminalSessionDrawerContent.tsx",
+        "src/components/terminal/useTerminalSessionDrawerGroups.ts",
         "src/components/terminal/TerminalPreviewGrid.tsx",
         "src/lib/junction-preview-lattice.ts",
         "src/lib/junction-preview-layout.ts"
@@ -1563,6 +1564,7 @@
         "src/components/terminal/TerminalPreviewGrid.tsx",
         "src/components/terminal/TerminalSessionDrawer.tsx",
         "src/components/terminal/TerminalSessionDrawerContent.tsx",
+        "src/components/terminal/useTerminalSessionDrawerGroups.ts",
         "src/components/terminal/TerminalSessionDrawerHiddenTray.tsx",
         "src/components/terminal/TerminalSessionDrawerSessionRow.tsx",
         "src/components/terminal/TerminalSessionDrawerFolderMenu.tsx",
