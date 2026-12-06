@@ -1,5 +1,7 @@
 mod encoder_pool;
 mod input_dispatch;
+#[cfg(target_os = "macos")]
+mod macos_service;
 mod stream_start;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -35,6 +37,27 @@ async fn main() -> anyhow::Result<()> {
     if std::env::args_os().nth(1).is_some_and(|arg| arg == "--version") {
         println!("zterm-media-rs {}", env!("CARGO_PKG_VERSION"));
         return Ok(());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut args = std::env::args_os().skip(1);
+        match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+            Some("--request-screen-recording") => {
+                let path = args.next().filter(|_| args.next().is_none()).ok_or_else(|| {
+                    anyhow::anyhow!("usage: zterm-daemon --request-screen-recording <result>")
+                })?;
+                return zterm_capture_vt::request_screen_recording(std::path::Path::new(&path));
+            }
+            Some("--permission-probe") => {
+                if !macos_service::screen_recording_is_granted() {
+                    eprintln!("Screen Recording permission is unavailable to the installed zterm-daemon");
+                    std::process::exit(5);
+                }
+                return Ok(());
+            }
+            Some("--host-daemon") => std::process::exit(macos_service::host_daemon(args).await?),
+            _ => {}
+        }
     }
     tracing_subscriber::fmt()
         .with_env_filter(
