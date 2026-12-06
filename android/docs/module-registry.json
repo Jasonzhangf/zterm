@@ -1439,6 +1439,8 @@
       "status": "active",
       "owned_paths": [
         "src/components/terminal/TerminalQuickBar.tsx",
+        "src/components/terminal/useQuickBarActionDispatcher.ts",
+        "src/components/terminal/QuickBarActionButtons.tsx",
         "src/components/terminal/useQuickBarClipboard.ts",
         "src/components/terminal/useQuickBarSwipeGesture.ts",
         "src/components/terminal/useQuickBarTransferActions.ts",
