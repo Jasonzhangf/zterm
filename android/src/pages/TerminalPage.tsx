@@ -1,8 +1,5 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useSession } from '../contexts/SessionContext';
 import { Capacitor } from '@capacitor/core';
-import type { SessionRenderBufferStore } from '../lib/session-render-buffer-store';
-import type { RemoteWindowShortcutAction } from '../lib/remote-window-shortcut-actions';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import { SessionScheduleSheet } from '../components/terminal/SessionScheduleSheet';
 import { AttachmentDrawer } from '../components/terminal/AttachmentDrawer';
@@ -10,45 +7,23 @@ import { ResourceBottomSheet } from '../components/terminal/ResourceBottomSheet'
 import { RemoteScreenshotSheet } from '../components/terminal/RemoteScreenshotSheet';
 import { TerminalHeader } from '../components/terminal/TerminalHeader';
 import { AmbientButton } from '../components/ambient';
-import { UNSCOPED_HOST_GROUP_KEY } from '../components/terminal/terminal-session-drawer-helpers';
 import {
-  resolveSessionInputEpoch,
   resolveTerminalSessionGroupActiveSessionProjection,
   resolveTerminalSessionGroupSlotIds,
-  terminalPageActiveRuntimeStatusKey,
   terminalPageHeaderSessionUiKey,
   terminalPageHeaderSessionsUiKey,
-  terminalPageRelayDevicesUiKey,
-  terminalPageServerIdentityAliasInputsUiKey,
   terminalSessionGroupSlotIdsEqual,
   toTerminalTabChromeItem,
 } from './terminal-page-helpers';
-import {
-  formatSessionDisplayTitle,
-  resolveSessionDisplayBackend,
-} from '../lib/session-open-helpers';
 import {
   resolveTerminalQuickBarCapabilityProjection,
   TERMINAL_PORTRAIT_STAGE_TOP_OFFSET_PX,
 } from './terminal-page-status-helpers';
 import type {
-  TerminalSessionDrawerHostSummary,
-  TerminalSessionDrawerSlot,
-} from '../lib/plugin-session-drawer/session-drawer-contract';
-import {
-  filterSessionsByDrawerVisibility,
-  resolveSessionNameForVisibility,
-  sessionMatchesDrawerVisibility,
-  type SessionDrawerFilterConfig,
-} from '../lib/plugin-session-drawer/session-drawer-visibility';
-import type { ResolveFileBrowserSessionPort, TerminalFileBrowserSlot } from '../lib/plugin-file-browser/file-browser-contract';
-import type {
   RemoteWindowInputContext,
-  TerminalRemoteWindowSlot,
 } from '../lib/plugin-remote-window/remote-window-contract';
 import { TabManagerSheet } from '../components/terminal/TabManagerSheet';
 import { ZtermDialog } from '../components/terminal/ZtermDialog';
-import type { TerminalQuickBarSlot } from '../lib/plugin-quickbar/quickbar-contract';
 import type {
   TerminalShellUiSlot,
 } from '../lib/plugin-terminal-shell/terminal-shell-contract';
@@ -57,7 +32,6 @@ import { getTwoFingerWheelDebugSnapshot } from '../lib/two-finger-wheel-debug-st
 import {
   toTerminalDebugSessionProjection,
   type TerminalDebugOverlayProps,
-  type TerminalDebugOverlaySlot,
 } from '../lib/plugin-debug-console/debug-console-contract';
 import { useTerminalPageCopyRuntime } from './useTerminalPageCopyRuntime';
 import { useTerminalRemoteWindowDebug } from './useTerminalRemoteWindowDebug';
@@ -77,28 +51,29 @@ import {
 } from './useTerminalConnectionBannerDomain';
 import {
   projectRemoteWindowInputDebugContext,
-  type RemoteWindowInputDebugSource,
 } from './terminal-page-debug-helpers';
-import { useZtermVerificationIntent } from '../hooks/useZtermVerificationIntent';
+import { useTerminalFileAndResourceDomain } from './useTerminalFileAndResourceDomain';
+import { useTerminalRemoteWindowInputBridge } from './useTerminalRemoteWindowInputBridge';
+import { useTerminalDrawerSessionList } from './useTerminalDrawerSessionList';
+import {
+  terminalPagePropsEqual,
+  type DrawerRemoteSessionTarget,
+  type ScheduleComposerTarget,
+  type TerminalPageProps,
+} from './terminal-page-types';
 import { getBrowserStorage } from '../lib/browser-storage';
-import { resolveTerminalFontSizePx, type TerminalFontSize, type TerminalShellSkin } from '../lib/bridge-settings';
+import { resolveTerminalFontSizePx } from '../lib/bridge-settings';
 import {
   resolveEffectiveTerminalShellSkin,
   resolveNextTerminalShellBoundaryDelayMs,
   resolveTerminalRendererThemeForSkin,
 } from '../lib/terminal-shell-skin';
-import type { ServerIdentityInput } from '../lib/server-identity';
 import { registerClientDebugSnapshotSource } from '../lib/client-debug-snapshot';
 import { runtimeDebug } from '../lib/runtime-debug';
 import { useTerminalWorkspace } from '../hooks/useTerminalWorkspace';
 import {
-  buildRemoteWindowKeyInputEventsFromSequence,
-  buildRemoteWindowKeyboardInputEvents,
-} from '../lib/remote-window-input-mapping';
-import {
   resolveTerminalLayoutProfile,
   resolveTerminalSessionGroupLayoutAxis,
-  type TerminalSessionGroupLayoutMode,
 } from '../lib/terminal-layout-profile';
 import { resolveTerminalOrientation } from '../lib/terminal-viewport-metrics';
 import {
@@ -118,61 +93,16 @@ export {
   resolveTerminalSessionGroupViewportSlots,
   resolveTerminalSessionGroupViewportProjection,
 } from '../lib/session-group-viewport';
-import {
-  type QuickAction,
-  type Host,
-  type RemoteScreenshotCapture,
-  type RemoteScreenshotRequestPayload,
-  type RemoteScreenshotStatusPayload,
-  type PasteImageStartPayload,
-  type RemoteWindowInputEventPayload,
-  type RemoteWindowStreamQualityRequestPayload,
-  type RemoteWindowStreamQualityResultPayload,
-  type RemoteWindowStreamPurpose,
-  type RemoteWindowStreamTargetManifest,
-  type RemoteWindowBrowserUserAgent,
-  type RemoteWindowStreamTargetsResponsePayload,
-  type RemoteWindowVideoProfile,
-  type Session,
-  type SessionDebugOverlayMetrics,
-  type SessionGroupHistory,
-  type SessionScheduleState,
-  type ScheduleJobDraft,
-  type TerminalResizeHandler,
-  type TerminalShortcutAction,
-  type TerminalViewportChangeHandler,
-  type TerminalWidthMode,
-  type TraversalRelayDeviceSnapshot,
-} from '../lib/types';
-import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
-import type { TraversalDiagnostics } from '../lib/traversal/types';
 import type {
-  RemoteWindowControlMessage,
-  RemoteWindowInputDeliveryOutcomeV1,
-} from '../lib/remote-window-message-runtime';
-
-type DrawerRemoteSessionTarget = {
-  name: string;
-  bridgeHost: string;
-  bridgePort: number;
-  daemonHostId?: string;
-  relayHostId?: string;
-  authToken?: string;
-  relayEndpointCandidates?: SessionGroupHistory['relayEndpointCandidates'];
-  transportMode?: Host['transportMode'];
-  sessionNames: string[];
-  terminalBackend?: Host['terminalBackend'];
-  expectedSessionIdentity?: string;
-};
+  Session,
+  TerminalViewportChangeHandler,
+} from '../lib/types';
 
 export {
   NETWORK_BANNER_GRACE_MS,
   resolveConnectionIssueActionable,
   resolveConnectionIssueActionableKey,
 };
-
-
-
 
 export {
   resolveTerminalBottomChromeLiftPx,
@@ -181,148 +111,9 @@ export {
   resolveTerminalHeaderTopInsetPx,
 };
 
-interface TerminalPageProps {
-  appForegroundActive?: boolean;
-  sessions: Session[];
-  sessionGroups?: SessionGroupHistory[];
-  activeSession: Session | null;
-  getSessionDebugMetrics?: (sessionId: string) => SessionDebugOverlayMetrics | null;
-  getSessionTraversalDiagnostics?: (sessionId: string) => TraversalDiagnostics | null;
-  sessionBufferStore?: SessionRenderBufferStore | null;
-  inputResetEpochBySession?: Record<string, number>;
-  followResetEpoch?: number;
-  onSwitchSession: (id: string) => void;
-  onMoveSession: (id: string, toIndex: number) => void;
-  onRenameSession: (id: string, name: string) => void;
-  onCloseSession: (id: string, source?: string) => void;
-  onForceRelaySession?: (id: string) => void;
-  onUseAutoSession?: (id: string) => void;
-  onUseWebSocketSession?: (id: string) => void;
-  renderDebugConsole?: TerminalDebugOverlaySlot['render'];
-  renderSessionDrawer?: TerminalSessionDrawerSlot['render'];
-  renderFileBrowser?: TerminalFileBrowserSlot['render'];
-  renderRemoteWindow?: TerminalRemoteWindowSlot['render'];
-  openRemoteWindowInResourceDrawer?: boolean;
-  renderQuickBar?: TerminalQuickBarSlot['render'];
-  renderTerminalShell?: TerminalShellUiSlot['render'];
-  onOpenConnections: () => void;
-  onOpenQuickTabPicker: (paneId?: string, hostKey?: string, createOptions?: { sessionName?: string; cwd?: string; terminalBackend?: 'tmux' | 'herdr' }) => void;
-  onOpenDrawerRemoteSession?: (target: DrawerRemoteSessionTarget, sessionName: string, options?: { activate?: boolean; navigate?: boolean }) => string | null | undefined | void;
-  onRenameRemoteSession?: (sessionId: string, nextSessionName: string) => void | Promise<void>;
-  onCloseDrawerRemoteSession?: (target: DrawerRemoteSessionTarget, sessionName: string) => void | Promise<void>;
-  relayDevices?: TraversalRelayDeviceSnapshot[];
-  serverIdentityAliasInputs?: ServerIdentityInput[];
-  sessionPickerDebugMode?: string | null;
-  pendingPaneAttachIntent?: { sessionIds: string[]; paneId: string; nonce: number } | null;
-  onPaneAttachIntentApplied?: (intent: { sessionIds: string[]; paneId: string; nonce: number }) => void;
-  pendingStreamLaunchIntent?: { nonce: number; sessionId: string; target: RemoteWindowStreamTargetManifest } | null;
-  onStreamLaunchIntentConsumed?: (nonce: number) => void;
-  onResize?: TerminalResizeHandler;
-  onTerminalInput?: (sessionId: string, data: string) => void;
-  onTerminalViewportChange?: TerminalViewportChangeHandler;
-  onLiveSessionIdsChange?: (ids: string[]) => void;
-  onActiveBodySubscriptionSuppressedChange?: (suppressed: boolean) => void;
-  onImagePaste?: (
-    sessionId: string,
-    file: File,
-    options?: { pasteTarget?: PasteImageStartPayload['pasteTarget']; clipboardOnly?: boolean },
-  ) => Promise<void> | void;
-  onFileAttach?: (
-    sessionId: string,
-    file: File,
-    options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
-  ) => Promise<void> | void;
-  onOpenSettings?: () => void;
-  onRequestRemoteScreenshot?: (
-    sessionId: string,
-    onProgress?: (progress: RemoteScreenshotStatusPayload) => void,
-    request?: Omit<RemoteScreenshotRequestPayload, 'requestId'>,
-  ) => Promise<RemoteScreenshotCapture>;
-  virtualMicSupported?: boolean;
-  virtualMicActive?: boolean;
-  virtualMicPending?: boolean;
-  virtualMicPttActive?: boolean;
-  onToggleVirtualMic?: () => void;
-  onStartVirtualMicPtt?: (pttKey: import('@zterm/shared/protocol').VirtualMicPttKey) => void;
-  onStopVirtualMicPtt?: () => void;
-  onRequestRemoteWindowTargets?: (
-    sessionId: string,
-  ) => Promise<RemoteWindowStreamTargetsResponsePayload>;
-  onRequestRemoteWindowStreamStart?: (
-    sessionId: string,
-    target: RemoteWindowStreamTargetManifest,
-    streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose },
-  ) => Promise<RemoteWindowReceiverStartResult>;
-  onUpdateRemoteWindowStreamQuality?: (
-    sessionId: string,
-    payload: Omit<RemoteWindowStreamQualityRequestPayload, 'requestId'>,
-  ) => Promise<RemoteWindowStreamQualityResultPayload>;
-  onSetRemoteWindowBrowserUserAgent?: (
-    sessionId: string,
-    target: RemoteWindowStreamTargetManifest,
-    userAgent: RemoteWindowBrowserUserAgent,
-  ) => Promise<unknown>;
-  onUpdateRemoteWindowFocus?: (
-    sessionId: string,
-    streamId: string,
-    target: RemoteWindowStreamTargetManifest,
-  ) => void;
-  onStopRemoteWindowStream?: (sessionId: string, streamId: string) => unknown;
-  onCloseRemoteWindowStream?: (sessionId: string, streamId: string, targetId: string) => unknown;
-  onSendRemoteWindowInput?: (
-    sessionId: string,
-    payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
-  ) => void;
-  onResizeRemoteWindowTarget?: (
-    sessionId: string,
-    payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
-  ) => string;
-  onRemoteWindowMessage?: (handler: (msg: RemoteWindowControlMessage) => void) => () => void;
-  onRemoteWindowInputOutcome?: (
-    handler: (outcome: RemoteWindowInputDeliveryOutcomeV1) => void,
-  ) => () => void;
-  quickActions: QuickAction[];
-  shortcutActions: TerminalShortcutAction[];
-  remoteWindowShortcutActions?: RemoteWindowShortcutAction[];
-  onQuickActionInput?: (sequence: string, sessionId?: string) => void;
-  onQuickActionsChange?: (actions: QuickAction[]) => void;
-  onShortcutActionsChange?: (actions: TerminalShortcutAction[]) => void;
-  onRemoteWindowShortcutActionsChange?: (actions: RemoteWindowShortcutAction[]) => void;
-  sessionDraft: string;
-  sessionDrafts?: Record<string, string>;
-  onSessionDraftChange?: (value: string, sessionId?: string) => void;
-  onSessionDraftSend?: (value: string, sessionId?: string) => void;
-  scheduleState?: SessionScheduleState | null;
-  getScheduleState?: (sessionId: string) => SessionScheduleState;
-  onRequestScheduleList?: (sessionId: string) => void;
-  onUpsertScheduleJob?: (sessionId: string, job: ScheduleJobDraft) => void;
-  onDeleteScheduleJob?: (sessionId: string, jobId: string) => void;
-  onToggleScheduleJob?: (sessionId: string, jobId: string, enabled: boolean) => void;
-  onRunScheduleJobNow?: (sessionId: string, jobId: string) => void;
-  terminalThemeId?: string;
-  terminalShellSkin?: TerminalShellSkin;
-  terminalFontSize?: TerminalFontSize;
-  terminalWidthMode?: TerminalWidthMode;
-  terminalSessionGroupLayoutMode?: TerminalSessionGroupLayoutMode;
-  onTerminalWidthModeChange?: (sessionId: string, mode: TerminalWidthMode, cols?: number | null) => void;
-  resolveFileBrowserSessionPort?: ResolveFileBrowserSessionPort;
-  shortcutSmartSort?: boolean;
-  shortcutFrequencyMap?: Record<string, number>;
-  onShortcutUse?: (shortcutId: string) => void;
-  sessionDrawerFilterConfig?: SessionDrawerFilterConfig;
-  onSessionDrawerFilterConfigChange?: (config: SessionDrawerFilterConfig) => void;
-  onAuditRemoteSessions?: (reason: 'drawer-open') => Promise<void> | void;
-}
-
-interface ScheduleComposerTarget {
-  sessionId: string;
-  sessionName: string;
-  nonce: number;
-  seedText: string;
-}
-
-
+// Keep explicit contract type reference for architecture boundary truth.
+type _TerminalShellContractCheck = TerminalShellUiSlot;
+void (undefined as unknown as _TerminalShellContractCheck);
 
 function TerminalPageComponent({
   appForegroundActive = true,
@@ -517,17 +308,6 @@ function TerminalPageComponent({
     message: string;
     detail?: string;
   } | null>(null);
-  const [attachmentDrawerOpen, setAttachmentDrawerOpen] = useState(false);
-  // Open the attachment drawer when the user taps an attachment notification
-  // (AppContent dispatches zterm:open-attachment-drawer on tap).
-  useEffect(() => {
-    const onOpenAttachmentDrawer = () => setAttachmentDrawerOpen(true);
-    window.addEventListener('zterm:open-attachment-drawer', onOpenAttachmentDrawer);
-    return () => {
-      window.removeEventListener('zterm:open-attachment-drawer', onOpenAttachmentDrawer);
-    };
-  }, []);
-  const { getPendingAttachmentCount, getPendingAttachments, queryAttachmentHistory, fetchAttachmentAsset } = useSession();
   const [sessionDrawerDebug, setSessionDrawerDebug] = useState({
     lastEvent: '-',
     eventSeq: 0,
@@ -537,11 +317,6 @@ function TerminalPageComponent({
   const [tabManagerOpen, setTabManagerOpen] = useState(false);
   const [tabManagerScopePaneId, setTabManagerScopePaneId] = useState<string | null>(null);
   const [scheduleComposerTarget, setScheduleComposerTarget] = useState<ScheduleComposerTarget | null>(null);
-  const [fileTransferOpen, setFileTransferOpen] = useState(false);
-  const [resourceInitialTab, setResourceInitialTab] = useState<'files' | 'web' | 'stream'>('files');
-  const [fileTransferMode, setFileTransferMode] = useState<"browser" | "sync">("browser");
-  const [fileTransferRemoteCwd, setFileTransferRemoteCwd] = useState('');
-  const [resourceWebUrl, setResourceWebUrl] = useState('');
   const [remoteWindowQuickBarSuppressed, setRemoteWindowQuickBarSuppressed] = useState(false);
   const [debugOverlayVisible, setDebugOverlayVisible] = useState(false);
   const [absoluteLineNumbersVisible, setAbsoluteLineNumbersVisible] = useState(false);
@@ -818,126 +593,24 @@ function TerminalPageComponent({
     onRequestRemoteScreenshot,
     showDialog: setTerminalDialog,
   });
-  const drawerNonHiddenSessions = useMemo(() => {
-    const activeSessionIds = new Set(renderedPaneSessions.map((session) => session.id));
-
-    const catalogItems = drawerRemoteSessions.unfilteredItems.map((item) => {
-      const liveSession = sessions.find((session) => session.id === item.id) || null;
-      if (!liveSession) {
-        return item;
-      }
-      const resolvedSessionName = liveSession.sessionName || item.sessionName || '';
-      const displayBackend = resolveSessionDisplayBackend({
-        terminalBackend: liveSession.terminalBackend || item.terminalBackend,
-        expectedSessionIdentity: liveSession.expectedSessionIdentity,
-        sessionName: resolvedSessionName,
-      });
-      return {
-        ...item,
-        title: formatSessionDisplayTitle({
-          sessionName: resolvedSessionName,
-          customName: liveSession.customName,
-          title: liveSession.title,
-          terminalBackend: displayBackend,
-          expectedSessionIdentity: liveSession.expectedSessionIdentity,
-          collab: item.collab,
-        }),
-        sessionName: resolvedSessionName,
-        subtitle: displayBackend === 'rex'
-          ? `${item.hostLabel || item.hostKey || 'unknown server'} · rex`
-          : `${item.hostLabel || item.hostKey || 'unknown server'} · ${liveSession.sessionName}`,
-        paneLabel: undefined,
-        sessionGroupSlot: resolveSessionGroupSlot(liveSession.id),
-        active: activeSessionIds.has(liveSession.id),
-        terminalBackend: displayBackend,
-      };
-    });
-
-    const projectedItems = new Map(catalogItems.map((item) => [item.id, item]));
-    if (drawerRemoteSessions.unfilteredItemCount === 0 && activeSession && activeSession.state !== 'closed') {
-      const displayBackend = resolveSessionDisplayBackend(activeSession);
-      projectedItems.set(activeSession.id, {
-        id: activeSession.id,
-        stableKey: activeSession.id,
-        title: formatSessionDisplayTitle({
-          sessionName: activeSession.sessionName,
-          customName: activeSession.customName,
-          terminalBackend: displayBackend,
-          expectedSessionIdentity: activeSession.expectedSessionIdentity,
-        }),
-        sessionName: activeSession.sessionName,
-        subtitle: displayBackend === 'rex'
-          ? `${activeSession.connectionName || activeSession.hostId || 'unknown server'} · rex`
-          : `${activeSession.connectionName || activeSession.hostId || 'unknown server'} · ${activeSession.sessionName}`,
-        sessionGroupSlot: resolveSessionGroupSlot(activeSession.id),
-        active: activeSessionIds.has(activeSession.id),
-        hostKey: activeSession.hostId,
-        hostLabel: activeSession.connectionName || activeSession.hostId,
-        terminalBackend: displayBackend,
-        ...(activeSession.expectedSessionIdentity ? { expectedSessionIdentity: activeSession.expectedSessionIdentity } : {}),
-      });
-    }
-
-    return filterSessionsByDrawerVisibility(
-      [...projectedItems.values()],
-      {
-        ...resolvedSessionDrawerFilterConfig,
-        mode: 'all',
-      },
-      (item) => resolveSessionNameForVisibility(item),
-      (item) => item.collab,
-    );
-  }, [activeSession, drawerRemoteSessions.unfilteredItemCount, drawerRemoteSessions.unfilteredItems, renderedPaneSessions, resolveSessionGroupSlot, resolvedSessionDrawerFilterConfig, sessions]);
-  const drawerSessions = useMemo(() => (
-    filterSessionsByDrawerVisibility(
-      drawerNonHiddenSessions,
-      resolvedSessionDrawerFilterConfig,
-      (item) => resolveSessionNameForVisibility(item),
-      (item) => item.collab,
-    )
-  ), [drawerNonHiddenSessions, resolvedSessionDrawerFilterConfig]);
-  // Pre-filter session count for the drawer's "showing N / M" line and truthful
-  // empty-state copy. Derived from the same catalog the drawer rows come from.
-  const drawerUnfilteredSessionCount = useMemo(() => {
-    const preFilterCount = drawerRemoteSessions.unfilteredItemCount;
-    if (preFilterCount > 0) {
-      return preFilterCount;
-    }
-    // The empty-catalog fallback row stands in for one live client session.
-    return activeSession && activeSession.state !== 'closed' ? 1 : 0;
-  }, [activeSession, drawerRemoteSessions.unfilteredItemCount]);
-  // When the drawer has no remote catalog rows, fall back to a synthetic
-  // host-scoped summary so the empty state still reflects the selected host.
-  const drawerEffectiveHostSummaries = useMemo<TerminalSessionDrawerHostSummary[]>(() => {
-    if (drawerHostSummaries.length > 0) {
-      return drawerHostSummaries;
-    }
-    const hostSummariesFallbackSelectedHostKey = drawerHosts[0]?.hostKey || UNSCOPED_HOST_GROUP_KEY;
-    // The page owns the selected-host decision through the drawer group key.
-    const hostKey = hostSummariesFallbackSelectedHostKey;
-    const unfiltered = drawerUnfilteredSessionCount;
-    const mode = resolvedSessionDrawerFilterConfig.mode;
-    const hidden = resolvedSessionDrawerFilterConfig.hiddenSessionNames.length;
-    const roleFiltered = hidden > 0
-      ? 0
-      : (unfiltered > 0 && !sessionMatchesDrawerVisibility('unclassified', mode) ? unfiltered : 0);
-    return [{
-      hostKey,
-      unfilteredSessionCount: unfiltered,
-      hiddenSessionCount: hidden,
-      roleFilteredSessionCount: roleFiltered,
-    }];
-  }, [
-    drawerHostSummaries,
+  const {
+    drawerNonHiddenSessions,
+    drawerSessions,
     drawerUnfilteredSessionCount,
+    drawerEffectiveHostSummaries,
+  } = useTerminalDrawerSessionList({
+    sessions,
+    activeSession,
+    renderedPaneSessions,
+    drawerRemoteSessions,
+    drawerHosts,
+    drawerHostSummaries,
     resolvedSessionDrawerFilterConfig,
-  ]);
-  useEffect(() => {
-    if (!portraitSessionDrawerEnabled || sessionDrawerOpen || sessions.length > 0 || drawerHosts.length === 0) {
-      return;
-    }
-    setSessionDrawerOpen(true);
-  }, [drawerHosts.length, portraitSessionDrawerEnabled, sessionDrawerOpen, sessions.length]);
+    resolveSessionGroupSlot,
+    portraitSessionDrawerEnabled,
+    sessionDrawerOpen,
+    setSessionDrawerOpen,
+  });
   const activeDraft = terminalActionSessionId
     ? (sessionDrafts?.[terminalActionSessionId]
       ?? (terminalActionSessionId === activeSession?.id ? sessionDraft : ''))
@@ -963,11 +636,32 @@ function TerminalPageComponent({
       ? terminalActionSessionId
       : (interactiveSession?.id || null);
   }, [interactiveSession?.id, sessionPreviewOpen, terminalActionSessionId]);
-  const fileBrowserSessionPort = useMemo(() => (
-    terminalActionSessionId && resolveFileBrowserSessionPort
-      ? resolveFileBrowserSessionPort(terminalActionSessionId)
-      : null
-  ), [terminalActionSessionId, resolveFileBrowserSessionPort]);
+  const {
+    attachmentDrawerOpen,
+    setAttachmentDrawerOpen,
+    fileTransferOpen,
+    setFileTransferOpen,
+    resourceInitialTab,
+    fileTransferMode,
+    fileTransferRemoteCwd,
+    resourceWebUrl,
+    setResourceWebUrl,
+    fileBrowserSessionPort,
+    getPendingAttachmentCount,
+    getPendingAttachments,
+    queryAttachmentHistory,
+    fetchAttachmentAsset,
+    handleQuickBarImagePaste,
+    handleQuickBarFileAttach,
+    handleQuickBarOpenFileTransfer,
+    handleOpenResourceDrawer,
+  } = useTerminalFileAndResourceDomain({
+    terminalActionSessionId,
+    resolveFileBrowserSessionPort,
+    remoteWindowInputContextRef,
+    onImagePaste,
+    onFileAttach,
+  });
 
   useEffect(() => {
     if (!sessionDrawerGestureEnabled && sessionDrawerOpen) {
@@ -1043,154 +737,23 @@ function TerminalPageComponent({
     setQuickBarHeight(Math.max(0, height));
   }, [keyboardInset]);
 
-  const emitRemoteWindowInputEvents = useCallback((
-    events: Array<RemoteWindowInputEventPayload['event']>,
-    source: Exclude<RemoteWindowInputDebugSource, 'overlay'>,
-  ) => {
-    const context = remoteWindowInputContextRef.current;
-    if (!context) {
-      return false;
-    }
-    runtimeDebug('desktop.remote_window_stream.input.route', {
-      source,
-      sessionId: context.sessionId,
-      streamId: context.streamId,
-      targetId: context.targetId,
-      targetKind: context.targetKind,
-      inputTargetKind: context.inputTargetKind,
-      inputRoute: context.inputRoute,
-      focusPolicy: context.focusPolicy,
-      eventCount: events.length,
-    });
-    if (events.length === 0) {
-      return true;
-    }
-    const recordDebug = (event: RemoteWindowInputEventPayload['event'], sent: boolean) => {
-      recordRemoteWindowInputDebug({
-        source,
-        sent,
-        sessionId: context.sessionId,
-        streamId: context.streamId,
-        targetId: context.targetId,
-        event,
-      });
-    };
-    if (!onSendRemoteWindowInput) {
-      events.forEach((event) => {
-        recordDebug(event, false);
-      });
-      return true;
-    }
-    events.forEach((event) => {
-      onSendRemoteWindowInput(context.sessionId, {
-        streamId: context.streamId,
-        targetId: context.targetId,
-        event,
-      });
-      recordDebug(event, true);
-    });
-    return true;
-  }, [onSendRemoteWindowInput, recordRemoteWindowInputDebug]);
-
-  const handleQuickBarImagePaste = useCallback((
-    sessionId: string,
-    file: File,
-    pasteOptions?: { clipboardOnly?: boolean },
-  ) => {
-    const context = remoteWindowInputContextRef.current;
-    const pasteTarget = context?.streamId && context.targetId
-      ? {
-          kind: 'remote-window' as const,
-          streamId: context.streamId,
-          targetId: context.targetId,
-          pasteShortcut: context.pasteShortcut ?? ('cmd+v' as const),
-        }
-      : undefined;
-    if (pasteOptions?.clipboardOnly) {
-      return onImagePaste?.(sessionId, file, {
-        clipboardOnly: true,
-        ...(pasteTarget ? { pasteTarget } : {}),
-      });
-    }
-    if (pasteTarget) {
-      return onImagePaste?.(sessionId, file, { pasteTarget });
-    }
-    return onImagePaste?.(sessionId, file);
-  }, [onImagePaste]);
-
-  const handleQuickBarFileAttach = useCallback((
-    sessionId: string,
-    file: File,
-    options?: { pasteTarget?: { kind: 'remote-window'; streamId: string; targetId: string } | { kind: 'downloads-reveal' } },
-  ) => {
-    if (options?.pasteTarget) {
-      return onFileAttach?.(sessionId, file, { pasteTarget: options.pasteTarget });
-    }
-    const context = remoteWindowInputContextRef.current;
-    if (context?.streamId && context.targetId) {
-      return onFileAttach?.(sessionId, file, {
-        pasteTarget: {
-          kind: 'remote-window',
-          streamId: context.streamId,
-          targetId: context.targetId,
-        },
-      });
-    }
-    return onFileAttach?.(sessionId, file);
-  }, [onFileAttach]);
-
-  const handleQuickBarSendSequence = useCallback((sequence: string) => {
-    const context = remoteWindowInputContextRef.current;
-    if (context && sequence === '\x16' && context.pasteShortcut === 'ctrl+v') {
-      if (emitRemoteWindowInputEvents(
-        [
-          { kind: 'key', phase: 'down', key: 'v', code: 'KeyV', ctrlKey: true },
-          { kind: 'key', phase: 'up', key: 'v', code: 'KeyV', ctrlKey: true },
-        ],
-        'quickbar-sequence',
-      )) {
-        return;
-      }
-    }
-    if (emitRemoteWindowInputEvents(
-      buildRemoteWindowKeyInputEventsFromSequence(sequence),
-      'quickbar-sequence',
-    )) {
-      return;
-    }
-    onQuickActionInput?.(sequence, terminalActionSessionId || undefined);
-    if (terminalKeyboardRequested) {
-      keepTerminalInputFocused();
-    }
-  }, [emitRemoteWindowInputEvents, keepTerminalInputFocused, onQuickActionInput, terminalActionSessionId, terminalKeyboardRequested]);
-
-  const handleQuickBarRemoteKeyboardInput = useCallback((input: {
-    key: string;
-    code: string;
-    metaKey?: boolean;
-    ctrlKey?: boolean;
-    altKey?: boolean;
-    shiftKey?: boolean;
-  }) => {
-    emitRemoteWindowInputEvents(buildRemoteWindowKeyboardInputEvents(input), 'quickbar-sequence');
-  }, [emitRemoteWindowInputEvents]);
-
-  const handleQuickBarSessionDraftChange = useCallback((value: string) => {
-    onSessionDraftChange?.(value, terminalActionSessionId || undefined);
-  }, [onSessionDraftChange, terminalActionSessionId]);
-
-  const handleQuickBarSessionDraftSend = useCallback((value: string) => {
-    if (emitRemoteWindowInputEvents(
-      buildRemoteWindowKeyInputEventsFromSequence(value),
-      'quickbar-draft',
-    )) {
-      return;
-    }
-    onSessionDraftSend?.(value, terminalActionSessionId || undefined);
-    if (terminalKeyboardRequested) {
-      keepTerminalInputFocused();
-    }
-  }, [emitRemoteWindowInputEvents, keepTerminalInputFocused, onSessionDraftSend, terminalActionSessionId, terminalKeyboardRequested]);
+  const {
+    emitRemoteWindowInputEvents,
+    handleQuickBarSendSequence,
+    handleQuickBarRemoteKeyboardInput,
+    handleQuickBarSessionDraftChange,
+    handleQuickBarSessionDraftSend,
+  } = useTerminalRemoteWindowInputBridge({
+    remoteWindowInputContextRef,
+    terminalActionSessionId,
+    terminalKeyboardRequested,
+    keepTerminalInputFocused,
+    onSendRemoteWindowInput,
+    onQuickActionInput,
+    onSessionDraftChange,
+    onSessionDraftSend,
+    recordRemoteWindowInputDebug,
+  });
 
   const handleQuickBarOpenScheduleComposer = useCallback((text: string) => {
     const targetSessionId = terminalActionSessionId;
@@ -1210,38 +773,11 @@ function TerminalPageComponent({
     });
   }, [onRequestScheduleList, terminalActionSessionId]);
 
-  const handleQuickBarOpenFileTransfer = useCallback((mode: "browser" | "sync" = "browser", remoteCwd = '') => {
-    setResourceInitialTab('files');
-    setFileTransferMode(mode);
-    setFileTransferRemoteCwd(remoteCwd);
-    setFileTransferOpen(true);
-  }, []);
-
-  const handleVerificationIntent = useCallback((target: { remotePath: string }) => {
-    handleQuickBarOpenFileTransfer('browser', target.remotePath || '/tmp');
-  }, [handleQuickBarOpenFileTransfer]);
-  useZtermVerificationIntent(handleVerificationIntent);
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ mode?: 'browser' | 'sync'; remoteCwd?: string }>).detail;
-      if (!detail) return;
-      handleQuickBarOpenFileTransfer(detail.mode ?? 'browser', detail.remoteCwd ?? '');
-    };
-    window.addEventListener('zterm:open-file-transfer', handler);
-    return () => window.removeEventListener('zterm:open-file-transfer', handler);
-  }, [handleQuickBarOpenFileTransfer]);
-
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('zterm:terminal-page-visible'));
     return () => {
       window.dispatchEvent(new CustomEvent('zterm:terminal-page-closed'));
     };
-  }, []);
-
-  const handleOpenResourceDrawer = useCallback((tab: 'web' | 'stream') => {
-    setResourceInitialTab(tab);
-    setFileTransferOpen(true);
   }, []);
 
   const handleQuickBarToggleDebugOverlay = useCallback(() => {
@@ -2386,103 +1922,6 @@ function TerminalPageComponent({
         onConfirm={() => setTerminalDialog(null)}
       />
     </div>
-  );
-}
-
-function terminalPagePropsEqual(
-  prev: Readonly<TerminalPageProps>,
-  next: Readonly<TerminalPageProps>,
-) {
-  return (
-    prev.appForegroundActive === next.appForegroundActive
-    && terminalPageHeaderSessionsUiKey(prev.sessions) === terminalPageHeaderSessionsUiKey(next.sessions)
-    && terminalPageActiveRuntimeStatusKey(prev.activeSession)
-      === terminalPageActiveRuntimeStatusKey(next.activeSession)
-    && prev.getSessionDebugMetrics === next.getSessionDebugMetrics
-    && prev.sessionBufferStore === next.sessionBufferStore
-    && resolveSessionInputEpoch(prev.inputResetEpochBySession, prev.activeSession?.id)
-      === resolveSessionInputEpoch(next.inputResetEpochBySession, next.activeSession?.id)
-    && prev.followResetEpoch === next.followResetEpoch
-    && prev.onSwitchSession === next.onSwitchSession
-    && prev.onMoveSession === next.onMoveSession
-    && prev.onRenameSession === next.onRenameSession
-    && prev.onCloseSession === next.onCloseSession
-    && prev.onForceRelaySession === next.onForceRelaySession
-    && prev.onUseAutoSession === next.onUseAutoSession
-    && prev.onUseWebSocketSession === next.onUseWebSocketSession
-    && prev.onOpenConnections === next.onOpenConnections
-    && prev.onOpenQuickTabPicker === next.onOpenQuickTabPicker
-    && prev.onOpenDrawerRemoteSession === next.onOpenDrawerRemoteSession
-    && prev.onCloseDrawerRemoteSession === next.onCloseDrawerRemoteSession
-    && prev.sessionGroups === next.sessionGroups
-    && terminalPageRelayDevicesUiKey(prev.relayDevices) === terminalPageRelayDevicesUiKey(next.relayDevices)
-    && terminalPageServerIdentityAliasInputsUiKey(prev.serverIdentityAliasInputs)
-      === terminalPageServerIdentityAliasInputsUiKey(next.serverIdentityAliasInputs)
-    && prev.onResize === next.onResize
-    && prev.onTerminalInput === next.onTerminalInput
-    && prev.onTerminalViewportChange === next.onTerminalViewportChange
-    && prev.onLiveSessionIdsChange === next.onLiveSessionIdsChange
-    && prev.onActiveBodySubscriptionSuppressedChange === next.onActiveBodySubscriptionSuppressedChange
-    && prev.onImagePaste === next.onImagePaste
-    && prev.onFileAttach === next.onFileAttach
-    && prev.onOpenSettings === next.onOpenSettings
-    && prev.onRequestRemoteScreenshot === next.onRequestRemoteScreenshot
-    && prev.virtualMicSupported === next.virtualMicSupported
-    && prev.virtualMicActive === next.virtualMicActive
-    && prev.virtualMicPending === next.virtualMicPending
-    && prev.virtualMicPttActive === next.virtualMicPttActive
-    && prev.onToggleVirtualMic === next.onToggleVirtualMic
-    && prev.onStartVirtualMicPtt === next.onStartVirtualMicPtt
-    && prev.onStopVirtualMicPtt === next.onStopVirtualMicPtt
-    && prev.onRequestRemoteWindowTargets === next.onRequestRemoteWindowTargets
-    && prev.onRequestRemoteWindowStreamStart === next.onRequestRemoteWindowStreamStart
-    && prev.onUpdateRemoteWindowStreamQuality === next.onUpdateRemoteWindowStreamQuality
-    && prev.onSetRemoteWindowBrowserUserAgent === next.onSetRemoteWindowBrowserUserAgent
-    && prev.onUpdateRemoteWindowFocus === next.onUpdateRemoteWindowFocus
-    && prev.onStopRemoteWindowStream === next.onStopRemoteWindowStream
-    && prev.onCloseRemoteWindowStream === next.onCloseRemoteWindowStream
-    && prev.onSendRemoteWindowInput === next.onSendRemoteWindowInput
-    && prev.onResizeRemoteWindowTarget === next.onResizeRemoteWindowTarget
-    && prev.onRemoteWindowMessage === next.onRemoteWindowMessage
-    && prev.onRemoteWindowInputOutcome === next.onRemoteWindowInputOutcome
-    && prev.quickActions === next.quickActions
-    && prev.shortcutActions === next.shortcutActions
-    && prev.remoteWindowShortcutActions === next.remoteWindowShortcutActions
-    && prev.onQuickActionInput === next.onQuickActionInput
-    && prev.onQuickActionsChange === next.onQuickActionsChange
-    && prev.onShortcutActionsChange === next.onShortcutActionsChange
-    && prev.onRemoteWindowShortcutActionsChange === next.onRemoteWindowShortcutActionsChange
-    && prev.sessionDraft === next.sessionDraft
-    && prev.sessionDrafts === next.sessionDrafts
-    && prev.onSessionDraftChange === next.onSessionDraftChange
-    && prev.onSessionDraftSend === next.onSessionDraftSend
-    && prev.scheduleState === next.scheduleState
-    && prev.getScheduleState === next.getScheduleState
-    && prev.onRequestScheduleList === next.onRequestScheduleList
-    && prev.onUpsertScheduleJob === next.onUpsertScheduleJob
-    && prev.onDeleteScheduleJob === next.onDeleteScheduleJob
-    && prev.onToggleScheduleJob === next.onToggleScheduleJob
-    && prev.onRunScheduleJobNow === next.onRunScheduleJobNow
-    && prev.terminalThemeId === next.terminalThemeId
-    && prev.terminalShellSkin === next.terminalShellSkin
-    && prev.terminalFontSize === next.terminalFontSize
-    && prev.terminalWidthMode === next.terminalWidthMode
-    && prev.terminalSessionGroupLayoutMode === next.terminalSessionGroupLayoutMode
-    && prev.sessionDrawerFilterConfig === next.sessionDrawerFilterConfig
-    && prev.onSessionDrawerFilterConfigChange === next.onSessionDrawerFilterConfigChange
-    && prev.onAuditRemoteSessions === next.onAuditRemoteSessions
-    && prev.onTerminalWidthModeChange === next.onTerminalWidthModeChange
-    && prev.resolveFileBrowserSessionPort === next.resolveFileBrowserSessionPort
-    && prev.renderDebugConsole === next.renderDebugConsole
-    && prev.renderSessionDrawer === next.renderSessionDrawer
-    && prev.renderFileBrowser === next.renderFileBrowser
-    && prev.renderRemoteWindow === next.renderRemoteWindow
-    && prev.renderQuickBar === next.renderQuickBar
-    && prev.renderTerminalShell === next.renderTerminalShell
-    && prev.shortcutSmartSort === next.shortcutSmartSort
-    && prev.shortcutFrequencyMap === next.shortcutFrequencyMap
-    && prev.onShortcutUse === next.onShortcutUse
-    && prev.pendingStreamLaunchIntent === next.pendingStreamLaunchIntent
   );
 }
 
