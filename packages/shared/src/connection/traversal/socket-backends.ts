@@ -1,0 +1,788 @@
+import type {
+  AttemptFailure,
+  BridgeSocketCloseLike,
+  BridgeSocketMessageLike,
+  TraversalDataChannelLike,
+  TraversalIceCandidateDiagnostic,
+  TraversalIceCandidateInit,
+  TraversalPeerConnectionLike,
+  TraversalPlanCandidate,
+  TraversalPlatform,
+  TraversalResolvedPath,
+  TraversalResolvedRelayTransport,
+  TraversalSelectedIcePairDiagnostic,
+  TraversalStatsRecord,
+  TraversalTimerHandle,
+  TraversalWebSocketLike,
+} from './types';
+import {
+  CONNECTING,
+  OPEN,
+  CLOSING,
+  CLOSED,
+  RTC_DIRECT_OPEN_STABILITY_MS,
+  RTC_DISCONNECTED_GRACE_MS,
+  normalizeSocketMessageData,
+  serializeIceCandidate,
+  shouldAcceptIceCandidate,
+  shouldSignalIceCandidate,
+  stripRtcDirectSdp,
+  type Backend,
+} from './socket-helpers';
+
+export class WebSocketBackend implements Backend {
+  private readonly candidate: Extract<TraversalPlanCandidate, { kind: 'ws' }>;
+
+  public socket: TraversalWebSocketLike;
+
+  private failed = false;
+
+  public constructor(
+    candidate: Extract<TraversalPlanCandidate, { kind: 'ws' }>,
+    platform: TraversalPlatform,
+  ) {
+    this.candidate = candidate;
+    this.socket = platform.createWebSocket(candidate.url);
+    this.socket.binaryType = 'arraybuffer';
+  }
+
+  public get readyState() {
+    return this.socket.readyState;
+  }
+
+  public get bufferedAmount() {
+    return Math.max(0, Math.floor(this.socket.bufferedAmount || 0));
+  }
+
+  public start(handlers: {
+    onopen: () => void;
+    onmessage: (event: BridgeSocketMessageLike) => void;
+    onerror: (reason?: string) => void;
+    onfailure: (failure: AttemptFailure) => void;
+    onclose: (event?: BridgeSocketCloseLike) => void;
+    onpath?: (
+      path: TraversalResolvedPath,
+      relayTransport?: TraversalResolvedRelayTransport,
+      selectedIcePair?: TraversalSelectedIcePairDiagnostic,
+    ) => void;
+  }) {
+    this.failed = false;
+    this.socket.onopen = () => {
+      handlers.onpath?.(this.candidate.path);
+      handlers.onopen();
+    };
+    this.socket.onmessage = (event) => {
+      handlers.onmessage({ data: normalizeSocketMessageData(event.data) });
+    };
+    if ('onfailure' in this.socket) {
+      this.socket.onfailure = (failure) => {
+        if (this.failed) {
+          return;
+        }
+        this.failed = true;
+        handlers.onfailure(failure);
+      };
+    }
+    this.socket.onerror = (event) => {
+      if (!this.failed) {
+        this.failed = true;
+        handlers.onfailure({
+          stage: 'connect',
+          kind: 'unknown',
+          cause: event,
+        });
+      }
+      handlers.onerror('websocket error');
+    };
+    this.socket.onclose = (event) => {
+      const reason = typeof event?.reason === 'string' ? event.reason : '';
+      const hadFailure = this.failed;
+      this.failed = true;
+      if (!hadFailure) {
+        handlers.onfailure({
+          stage: 'connect',
+          kind: 'ws-close',
+          ...(typeof event?.code === 'number' ? { code: event.code } : {}),
+          ...(reason ? { reason } : {}),
+          cause: event,
+        });
+      }
+      handlers.onclose({
+        code: typeof event?.code === 'number' ? event.code : 1000,
+        reason,
+      });
+    };
+  }
+
+  public send(data: string | ArrayBuffer, _lane?: 'control' | 'bulk') {
+    this.socket.send(data);
+  }
+
+  public close(code?: number, reason?: string) {
+    this.socket.close(code, reason);
+  }
+}
+
+export class WebRtcBackend implements Backend {
+  private static readonly MAX_PENDING_REMOTE_ICE_CANDIDATES = 64;
+
+  private readonly candidate: Extract<TraversalPlanCandidate, { kind: 'rtc' }>;
+
+  private readonly platform: TraversalPlatform;
+
+  private signalSocket: TraversalWebSocketLike | null = null;
+
+  private peerConnection: TraversalPeerConnectionLike | null = null;
+
+  private dataChannel: TraversalDataChannelLike | null = null;
+
+  private bulkDataChannel: TraversalDataChannelLike | null = null;
+
+  private disconnectedTimer: TraversalTimerHandle | null = null;
+
+  private openStabilityTimer: TraversalTimerHandle | null = null;
+
+  private openPublished = false;
+
+  private disposed = false;
+
+  private channelFailureReported = false;
+
+  private bulkChannelEnabled = false;
+
+  private handlers: {
+    onmessage: (event: BridgeSocketMessageLike) => void;
+  } | null = null;
+
+  private socketFailureReported = false;
+
+  private pendingRemoteIceCandidates: TraversalIceCandidateInit[] = [];
+
+  private currentResolvedPath: TraversalResolvedPath;
+  private currentResolvedRelayTransport: TraversalResolvedRelayTransport | undefined;
+
+  public constructor(
+    candidate: Extract<TraversalPlanCandidate, { kind: 'rtc' }>,
+    platform: TraversalPlatform,
+  ) {
+    this.candidate = candidate;
+    this.platform = platform;
+    this.currentResolvedPath = candidate.path;
+  }
+
+  public get readyState() {
+    if (this.disposed) {
+      return CLOSED;
+    }
+    if (this.openPublished && this.dataChannel?.readyState === 'open') {
+      return OPEN;
+    }
+    if (this.dataChannel?.readyState === 'closing' || this.dataChannel?.readyState === 'closed') {
+      return this.dataChannel.readyState === 'closing' ? CLOSING : CLOSED;
+    }
+    return this.signalSocket?.readyState === CLOSING ? CLOSING : CONNECTING;
+  }
+
+  public get bufferedAmount() {
+    return Math.max(0, Math.floor(this.dataChannel?.bufferedAmount || 0)) + this.bulkBufferedAmount();
+  }
+
+  /**
+   * Aggregate projection for backpressure and congestion admission. The total
+   * wire bytes waiting on the physical transport are both lanes combined.
+   */
+  private bulkBufferedAmount() {
+    if (this.bulkDataChannel?.readyState === 'open') {
+      return Math.max(0, Math.floor(this.bulkDataChannel.bufferedAmount || 0));
+    }
+    return 0;
+  }
+
+  /**
+   * Lane-aware buffered bytes. `bulk` reports the `zterm-bulk` lane when it is
+   * open; until then bulk frames ride `zterm`, so it falls back to the control
+   * channel buffered amount.
+   */
+  public bufferedAmountForLane(lane: 'control' | 'bulk') {
+    if (lane === 'bulk' && this.bulkDataChannel?.readyState === 'open') {
+      return Math.max(0, Math.floor(this.bulkDataChannel.bufferedAmount || 0));
+    }
+    return Math.max(0, Math.floor(this.dataChannel?.bufferedAmount || 0));
+  }
+
+  private buildIceCandidateDiagnostic(report?: TraversalStatsRecord): TraversalIceCandidateDiagnostic | undefined {
+    if (!report) {
+      return undefined;
+    }
+    const address = typeof report.address === 'string' && report.address.trim()
+      ? report.address.trim()
+      : typeof report.ip === 'string' && report.ip.trim()
+        ? report.ip.trim()
+        : undefined;
+    const port = typeof report.port === 'number' && Number.isFinite(report.port)
+      ? Math.max(0, Math.floor(report.port))
+      : undefined;
+    return {
+      id: typeof report.id === 'string' ? report.id : undefined,
+      candidateType: typeof report.candidateType === 'string' ? report.candidateType : undefined,
+      address,
+      port,
+      protocol: typeof report.protocol === 'string' ? report.protocol : undefined,
+      networkType: typeof report.networkType === 'string' ? report.networkType : undefined,
+      relayProtocol: typeof report.relayProtocol === 'string' ? report.relayProtocol : undefined,
+      url: typeof report.url === 'string' ? report.url : undefined,
+    };
+  }
+
+  private async detectResolvedRoute() {
+    if (!this.peerConnection) {
+      return {
+        path: this.currentResolvedPath,
+        relayTransport: this.currentResolvedRelayTransport,
+        selectedIcePair: undefined,
+      };
+    }
+
+    try {
+      const stats = await this.peerConnection.getStats();
+      const selectedPairRef: { value: TraversalStatsRecord | null } = { value: null };
+      stats.forEach((report) => {
+        if (
+          !selectedPairRef.value
+          && report.type === 'candidate-pair'
+          && report.state === 'succeeded'
+          && report.nominated
+        ) {
+          selectedPairRef.value = report;
+        }
+      });
+      const selectedPair = selectedPairRef.value;
+      if (!selectedPair) {
+        if (this.candidate.path === 'rtc-relay') {
+          this.currentResolvedPath = 'rtc-relay';
+        }
+        return {
+          path: this.currentResolvedPath,
+          relayTransport: this.currentResolvedRelayTransport,
+          selectedIcePair: undefined,
+        };
+      }
+      const pair = selectedPair;
+      const local = pair.localCandidateId ? stats.get?.(pair.localCandidateId) : undefined;
+      const remote = pair.remoteCandidateId ? stats.get?.(pair.remoteCandidateId) : undefined;
+      const usesTurn = local?.candidateType === 'relay' || remote?.candidateType === 'relay';
+      if (this.candidate.path === 'rtc-relay' || usesTurn) {
+        this.currentResolvedPath = 'rtc-relay';
+      }
+      this.currentResolvedRelayTransport = usesTurn ? 'turn' : 'direct';
+      const roundTripTimeMs = typeof pair.currentRoundTripTime === 'number' && Number.isFinite(pair.currentRoundTripTime)
+        ? Math.max(0, Math.round(pair.currentRoundTripTime * 1000))
+        : undefined;
+      return {
+        path: this.currentResolvedPath,
+        relayTransport: this.currentResolvedRelayTransport,
+        selectedIcePair: {
+          local: this.buildIceCandidateDiagnostic(local),
+          remote: this.buildIceCandidateDiagnostic(remote),
+          roundTripTimeMs,
+        },
+      };
+    } catch (error) {
+      console.warn('[TraversalSocket] Failed to inspect RTC stats:', error);
+      if (this.candidate.path === 'rtc-relay') {
+        this.currentResolvedPath = 'rtc-relay';
+      }
+      return {
+        path: this.currentResolvedPath,
+        relayTransport: this.currentResolvedRelayTransport,
+        selectedIcePair: undefined,
+      };
+    }
+  }
+
+  private sendSignalMessage(signalSocket: TraversalWebSocketLike, message: { type: string; payload?: unknown }) {
+    if (signalSocket.readyState !== OPEN) {
+      return false;
+    }
+    try {
+      signalSocket.send(JSON.stringify(message));
+      return true;
+    } catch (error) {
+      console.warn('[TraversalSocket] Failed to send RTC signaling message:', error);
+      return false;
+    }
+  }
+
+  private async flushPendingRemoteIceCandidates() {
+    if (!this.peerConnection || !this.peerConnection.remoteDescription) {
+      return;
+    }
+    const pending = this.pendingRemoteIceCandidates.splice(0);
+    for (const candidate of pending) {
+      await this.peerConnection.addIceCandidate(this.platform.createIceCandidate(candidate));
+    }
+  }
+
+  private clearDisconnectedTimer() {
+    if (this.disconnectedTimer === null) {
+      return;
+    }
+    this.platform.timers.clearTimeout(this.disconnectedTimer);
+    this.disconnectedTimer = null;
+  }
+
+  private clearOpenStabilityTimer() {
+    if (this.openStabilityTimer === null) {
+      return;
+    }
+    this.platform.timers.clearTimeout(this.openStabilityTimer);
+    this.openStabilityTimer = null;
+  }
+
+  private dispose() {
+    if (this.disposed) {
+      return;
+    }
+    this.disposed = true;
+    this.clearDisconnectedTimer();
+    this.clearOpenStabilityTimer();
+    this.openPublished = false;
+    this.pendingRemoteIceCandidates = [];
+    this.handlers = null;
+
+    const channel = this.dataChannel;
+    const bulkChannel = this.bulkDataChannel;
+    const peerConnection = this.peerConnection;
+    const signalSocket = this.signalSocket;
+    this.dataChannel = null;
+    this.bulkDataChannel = null;
+    this.peerConnection = null;
+    this.signalSocket = null;
+
+    if (channel) {
+      channel.onopen = null;
+      channel.onmessage = null;
+      channel.onerror = null;
+      channel.onclose = null;
+      try {
+        channel.close();
+      } catch (error) {
+        console.warn('[TraversalSocket] Failed to close RTC data channel:', error);
+      }
+    }
+    if (bulkChannel) {
+      bulkChannel.onmessage = null;
+      bulkChannel.onerror = null;
+      bulkChannel.onclose = null;
+      try {
+        bulkChannel.close();
+      } catch (error) {
+        console.warn('[TraversalSocket] Failed to close RTC bulk data channel:', error);
+      }
+    }
+    if (peerConnection) {
+      peerConnection.onicecandidate = null;
+      peerConnection.onconnectionstatechange = null;
+      try {
+        peerConnection.close();
+      } catch (error) {
+        console.warn('[TraversalSocket] Failed to close RTC peer connection:', error);
+      }
+    }
+    if (signalSocket) {
+      signalSocket.onfailure = null;
+      signalSocket.onopen = null;
+      signalSocket.onmessage = null;
+      signalSocket.onerror = null;
+      signalSocket.onclose = null;
+      try {
+        signalSocket.close();
+      } catch (error) {
+        console.warn('[TraversalSocket] Failed to close RTC signaling socket:', error);
+      }
+    }
+  }
+
+  private scheduleDisconnectedClose(
+    peerConnection: TraversalPeerConnectionLike,
+    signalSocket: TraversalWebSocketLike,
+    handlers: {
+      onfailure: (failure: AttemptFailure) => void;
+      onclose: (event?: BridgeSocketCloseLike) => void;
+    },
+  ) {
+    if (this.disconnectedTimer !== null) {
+      return;
+    }
+    this.initiateIceRestart(peerConnection, signalSocket);
+    this.disconnectedTimer = this.platform.timers.setTimeout(() => {
+      this.disconnectedTimer = null;
+      if (this.peerConnection !== peerConnection || peerConnection.connectionState !== 'disconnected') {
+        return;
+      }
+      this.channelFailureReported = true;
+      this.dispose();
+      handlers.onfailure({
+        stage: 'rtc',
+        kind: 'rtc-state',
+        state: 'disconnected-expired',
+      });
+      handlers.onclose({ code: 1006, reason: 'rtc peer disconnected' });
+    }, RTC_DISCONNECTED_GRACE_MS);
+  }
+
+  private initiateIceRestart(
+    peerConnection: TraversalPeerConnectionLike,
+    signalSocket: TraversalWebSocketLike,
+  ) {
+    try {
+      peerConnection.restartIce?.();
+    } catch (error) {
+      console.warn('[TraversalSocket] restartIce failed:', error);
+    }
+    void (async () => {
+      try {
+        if (this.peerConnection !== peerConnection
+          || this.signalSocket !== signalSocket
+          || signalSocket.readyState !== OPEN) {
+          return;
+        }
+        const offer = await peerConnection.createOffer({ iceRestart: true });
+        await peerConnection.setLocalDescription(offer);
+        this.sendSignalMessage(signalSocket, {
+          type: 'rtc-offer',
+          payload: { sdp: offer.sdp, type: offer.type },
+        });
+      } catch (error) {
+        console.warn('[TraversalSocket] ICE restart signaling failed:', error);
+      }
+    })();
+  }
+
+  public start(handlers: {
+    onopen: () => void;
+    onmessage: (event: BridgeSocketMessageLike) => void;
+    onerror: (reason?: string) => void;
+    onfailure: (failure: AttemptFailure) => void;
+    onclose: (event?: BridgeSocketCloseLike) => void;
+    onpath?: (
+      path: TraversalResolvedPath,
+      relayTransport?: TraversalResolvedRelayTransport,
+      selectedIcePair?: TraversalSelectedIcePairDiagnostic,
+    ) => void;
+  }) {
+    const signalSocket = this.platform.createWebSocket(this.candidate.signalUrl);
+    this.signalSocket = signalSocket;
+    this.handlers = { onmessage: handlers.onmessage };
+    signalSocket.onopen = async () => {
+      try {
+        if (this.disposed || this.signalSocket !== signalSocket) {
+          return;
+        }
+        const peerConnection = this.platform.createPeerConnection({
+          iceServers: this.candidate.iceServers,
+          iceTransportPolicy: this.candidate.iceTransportPolicy,
+        });
+        this.peerConnection = peerConnection;
+        const channel = peerConnection.createDataChannel('zterm', {
+          ordered: true,
+        });
+        this.dataChannel = channel;
+        this.channelFailureReported = false;
+        const publishOpen = async () => {
+          if (this.disposed || this.openPublished || this.dataChannel !== channel || channel.readyState !== 'open') {
+            return;
+          }
+          this.openPublished = true;
+          const nextRoute = await this.detectResolvedRoute();
+          handlers.onpath?.(nextRoute.path, nextRoute.relayTransport, nextRoute.selectedIcePair);
+          handlers.onopen();
+        };
+
+        channel.binaryType = 'arraybuffer';
+        channel.onopen = async () => {
+          if (this.candidate.path !== 'rtc-direct') {
+            await publishOpen();
+            return;
+          }
+          this.clearOpenStabilityTimer();
+          this.openStabilityTimer = this.platform.timers.setTimeout(() => {
+            this.openStabilityTimer = null;
+            void publishOpen();
+          }, RTC_DIRECT_OPEN_STABILITY_MS);
+        };
+        channel.onmessage = (event) => {
+          handlers.onmessage({ data: normalizeSocketMessageData(event.data) });
+        };
+        channel.onerror = () => {
+          if (!this.channelFailureReported) {
+            this.channelFailureReported = true;
+            handlers.onfailure({
+              stage: 'rtc',
+              kind: 'unknown',
+            });
+          }
+          handlers.onerror('rtc data channel error');
+        };
+        channel.onclose = () => {
+          const hadFailure = this.channelFailureReported;
+          this.channelFailureReported = true;
+          this.dispose();
+          if (!hadFailure) {
+            handlers.onfailure({
+              stage: 'rtc',
+              kind: 'unknown',
+            });
+          }
+          handlers.onclose({ code: 1000, reason: 'rtc data channel closed' });
+        };
+
+        peerConnection.onicecandidate = (event) => {
+          if (!event.candidate) {
+            return;
+          }
+          const payload = serializeIceCandidate(event.candidate);
+          if (!shouldSignalIceCandidate(this.candidate, payload)) {
+            return;
+          }
+          this.sendSignalMessage(signalSocket, {
+            type: 'rtc-candidate',
+            payload,
+          });
+        };
+        peerConnection.onconnectionstatechange = async () => {
+          if (peerConnection.connectionState === 'failed') {
+            this.channelFailureReported = true;
+            this.dispose();
+            handlers.onfailure({
+              stage: 'rtc',
+              kind: 'rtc-state',
+              state: 'failed',
+            });
+            handlers.onclose({ code: 1006, reason: 'rtc peer connection failed' });
+            return;
+          }
+          if (peerConnection.connectionState === 'closed') {
+            this.channelFailureReported = true;
+            this.dispose();
+            handlers.onfailure({
+              stage: 'rtc',
+              kind: 'unknown',
+            });
+            handlers.onclose({ code: 1000, reason: `rtc peer ${peerConnection.connectionState}` });
+            return;
+          }
+          if (peerConnection.connectionState === 'disconnected') {
+            this.scheduleDisconnectedClose(peerConnection, signalSocket, handlers);
+            return;
+          }
+          if (peerConnection.connectionState === 'connected') {
+            this.clearDisconnectedTimer();
+            const nextRoute = await this.detectResolvedRoute();
+            handlers.onpath?.(nextRoute.path, nextRoute.relayTransport, nextRoute.selectedIcePair);
+          }
+        };
+
+        if (!this.sendSignalMessage(signalSocket, {
+          type: 'rtc-init',
+          payload: {
+            iceServers: this.candidate.iceServers,
+            iceTransportPolicy: this.candidate.iceTransportPolicy,
+          },
+        })) {
+          throw new Error('rtc signaling websocket closed before init');
+        }
+
+        const offer = await peerConnection.createOffer();
+        if (this.candidate.path === 'rtc-direct') {
+          offer.sdp = stripRtcDirectSdp(offer.sdp || '');
+        }
+        await peerConnection.setLocalDescription(offer);
+        if (!this.sendSignalMessage(signalSocket, {
+          type: 'rtc-offer',
+          payload: { sdp: offer.sdp, type: offer.type },
+        })) {
+          throw new Error('rtc signaling websocket closed before offer');
+        }
+      } catch (error) {
+        handlers.onfailure({
+          stage: 'signal',
+          kind: 'unknown',
+          cause: error,
+        });
+        handlers.onerror(error instanceof Error ? error.message : 'rtc init error');
+      }
+    };
+
+    signalSocket.onmessage = async (event) => {
+      try {
+        const message = JSON.parse(String(event.data)) as {
+          type: 'rtc-answer' | 'rtc-candidate' | 'rtc-error';
+          payload?: Record<string, unknown>;
+        };
+        if (message.type === 'rtc-error') {
+          const reason = typeof message.payload?.message === 'string' ? message.payload.message : 'rtc signaling error';
+          const rawCode = message.payload?.code;
+          this.socketFailureReported = true;
+          this.dispose();
+          handlers.onfailure({
+            stage: 'signal',
+            kind: 'rtc-rejection',
+            messageType: 'rtc-error',
+            ...(typeof rawCode === 'string' || typeof rawCode === 'number' ? { code: rawCode } : {}),
+            cause: message,
+          });
+          handlers.onclose({ code: 4004, reason });
+          return;
+        }
+        if (message.type === 'rtc-answer') {
+          if (!this.peerConnection) {
+            handlers.onfailure({
+              stage: 'signal',
+              kind: 'protocol',
+              code: 'unexpected-frame',
+              cause: message,
+            });
+            handlers.onerror('rtc answer before peer init');
+            return;
+          }
+          const rawSdp = typeof message.payload?.sdp === 'string' ? message.payload.sdp : '';
+          const sdp = this.candidate.path === 'rtc-direct' ? stripRtcDirectSdp(rawSdp) : rawSdp;
+          await this.peerConnection.setRemoteDescription(this.platform.createSessionDescription({
+            type: 'answer',
+            sdp,
+          }));
+          await this.flushPendingRemoteIceCandidates();
+          return;
+        }
+        if (message.type === 'rtc-candidate' && this.peerConnection && message.payload?.candidate) {
+          const candidate = message.payload as TraversalIceCandidateInit;
+          if (!shouldAcceptIceCandidate(this.candidate, candidate)) {
+            return;
+          }
+          if (!this.peerConnection.remoteDescription) {
+            if (this.pendingRemoteIceCandidates.length >= WebRtcBackend.MAX_PENDING_REMOTE_ICE_CANDIDATES) {
+              throw new Error('rtc remote ICE candidate queue full before answer');
+            }
+            this.pendingRemoteIceCandidates.push(candidate);
+            return;
+          }
+          await this.peerConnection.addIceCandidate(this.platform.createIceCandidate(candidate));
+        }
+      } catch (error) {
+        handlers.onfailure({
+          stage: 'signal',
+          kind: 'protocol',
+          code: 'invalid-json',
+          cause: error,
+        });
+        handlers.onerror(error instanceof Error ? error.message : 'rtc signaling parse error');
+      }
+    };
+
+    if ('onfailure' in signalSocket) {
+      signalSocket.onfailure = (failure) => {
+        if (this.socketFailureReported || this.dataChannel?.readyState === 'open') {
+          return;
+        }
+        this.socketFailureReported = true;
+        handlers.onfailure(failure);
+      };
+    }
+    signalSocket.onerror = (event) => {
+      if (this.dataChannel?.readyState === 'open') {
+        return;
+      }
+      if (!this.socketFailureReported) {
+        this.socketFailureReported = true;
+        handlers.onfailure({
+          stage: 'signal',
+          kind: 'unknown',
+          cause: event,
+        });
+      }
+      handlers.onerror('rtc signaling websocket error');
+    };
+    signalSocket.onclose = (event) => {
+      if (this.dataChannel?.readyState === 'open') {
+        return;
+      }
+      const reason = typeof event?.reason === 'string' ? event.reason : '';
+      const hadFailure = this.socketFailureReported;
+      this.socketFailureReported = true;
+      this.dispose();
+      if (!hadFailure) {
+        handlers.onfailure({
+          stage: 'signal',
+          kind: 'ws-close',
+          ...(typeof event?.code === 'number' ? { code: event.code } : {}),
+          ...(reason ? { reason } : {}),
+          cause: event,
+        });
+      }
+      handlers.onclose({ code: event?.code, reason: reason || 'rtc signaling websocket closed' });
+    };
+  }
+
+  public send(data: string | ArrayBuffer, lane: 'control' | 'bulk' = 'control') {
+    if (lane === 'bulk' && this.bulkDataChannel?.readyState === 'open') {
+      this.bulkDataChannel.send(data);
+      return;
+    }
+    this.dataChannel?.send(data);
+  }
+
+  /**
+   * Create the ordered-reliable `zterm-bulk` lane in-band on the established
+   * PeerConnection (SCTP DCEP). Idempotent. Returns true when the bulk lane is
+   * (or becomes) available; the control `zterm` lane keeps carrying every frame
+   * until `zterm-bulk` is OPEN.
+   */
+  public enableBulkChannel(): boolean {
+    if (this.bulkChannelEnabled) {
+      return this.bulkDataChannel?.readyState === 'open';
+    }
+    const peerConnection = this.peerConnection;
+    const handlers = this.handlers;
+    if (this.disposed || !peerConnection || !handlers) {
+      return false;
+    }
+    this.bulkChannelEnabled = true;
+    try {
+      const channel = peerConnection.createDataChannel('zterm-bulk', {
+        ordered: true,
+      });
+      this.bulkDataChannel = channel;
+      channel.binaryType = 'arraybuffer';
+      channel.onmessage = (event) => {
+        handlers.onmessage({ data: normalizeSocketMessageData(event.data) });
+      };
+      // A bulk-only failure must not tear down the physical transport: the
+      // control `zterm` lane owns recovery. Drop the bulk channel and fall back
+      // to `zterm` for every subsequent frame.
+      channel.onerror = () => {
+        if (this.bulkDataChannel === channel) {
+          this.bulkDataChannel = null;
+        }
+        try {
+          channel.close();
+        } catch (error) {
+          console.warn('[TraversalSocket] Failed to close errored RTC bulk data channel:', error);
+        }
+      };
+      channel.onclose = () => {
+        if (this.bulkDataChannel === channel) {
+          this.bulkDataChannel = null;
+        }
+      };
+    } catch (error) {
+      console.warn('[TraversalSocket] Failed to open zterm-bulk channel:', error);
+      return false;
+    }
+    return this.bulkDataChannel?.readyState === 'open';
+  }
+
+  public close(_code?: number, _reason = 'rtc close') {
+    this.dispose();
+  }
+}
