@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import { AmbientButton } from '../components/ambient';
 import { AmbientInput } from '../components/ambient';
@@ -10,246 +10,47 @@ import {
   writeStoredNetworkPolicy,
   type RemoteWindowNetworkPolicy,
 } from '../lib/mobile-ui';
-import type { Host, RemoteWindowStreamTargetManifest, Session, TraversalRelayDeviceSnapshot } from '../lib/types';
+import type { Host, RemoteWindowStreamTargetManifest, TraversalRelayDeviceSnapshot } from '../lib/types';
 
-interface HostActiveStreamSummary {
-  streamId: string;
-  targetId: string;
-  targetTitle: string;
-  tier: string;
-  relayOnly: boolean;
-  bitrateBps: number;
-  fps: number;
-}
+export type { ConnectionsHomeActiveSession } from './connections-page-helpers';
+import {
+  NETWORK_POLICY_OPTIONS,
+  classifyDirectRouteKind,
+  computeServerProbabilityScore,
+  contentStyle,
+  getHostBadge,
+  getHostEndpoint,
+  getServerPrefKey,
+  getSessionEndpoint,
+  getSessionLabel,
+  getSessionStateColor,
+  getSessionStateLabel,
+  HomeBadge,
+  isIpLikeServerLabel,
+  isTransientStreamCatalogError,
+  pageStyle,
+  pickDefaultStreamTarget,
+  PlusGlyph,
+  readAutoResumeStreamEnabled,
+  readLastStreamSession,
+  readServerAliases,
+  readServerUsage,
+  resolvePreferredServerName,
+  sectionHeaderStyle,
+  sectionTitleStyle,
+  ServerGlyph,
+  SettingsGlyph,
+  writeAutoResumeStreamEnabled,
+  writeLastStreamSession,
+  writeServerAliases,
+  writeServerUsage,
+  type ConnectionsHomeActiveSession,
+  type HostHealthMediaLoad,
+  type LastStreamSessionRecord,
+  type ServerUsageRecord,
+} from './connections-page-helpers';
 
-interface HostHealthMediaLoad {
-  probedHost: string;
-  routeKind: 'lan' | 'tailscale' | 'public';
-  rttMs: number;
-  onlineClients: number;
-  activeEncoders: number;
-  activeStreamsCount: number;
-  totalOutboundMbps: number;
-  maxUplinkMbps: number;
-  activeStreams: HostActiveStreamSummary[];
-}
-
-function isPrivateLanIpv4Host(raw: string | null | undefined): boolean {
-  const host = (raw || '').trim().replace(/^https?:\/\//i, '').replace(/^wss?:\/\//i, '').split('/')[0]!.split(':')[0]!;
-  return /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
-}
-
-function isTailscaleHost(raw: string | null | undefined): boolean {
-  const host = (raw || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/^wss?:\/\//i, '').split('/')[0]!.split(':')[0]!;
-  return /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || host.endsWith('.ts.net');
-}
-
-function isIpLikeServerLabel(label: string | null | undefined): boolean {
-  const trimmed = (label || '').trim();
-  if (!trimmed) return true;
-  return /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(trimmed) || /^\[?[0-9a-f:]+\]?(:\d+)?$/i.test(trimmed);
-}
-
-function classifyDirectRouteKind(host: string): 'lan' | 'tailscale' | 'public' {
-  if (isTailscaleHost(host)) return 'tailscale';
-  if (isPrivateLanIpv4Host(host)) return 'lan';
-  return 'public';
-}
-
-function resolvePreferredServerName(host: Host, relayDevices: TraversalRelayDeviceSnapshot[]): string {
-  const formattedName = formatServerDisplayLabel(host.name) || host.name.trim();
-  if (formattedName && !isIpLikeServerLabel(formattedName)) {
-    return formattedName;
-  }
-  const bridgeHostTrimmed = host.bridgeHost.trim();
-  const matchedDevice = relayDevices.find((device) => (
-    (host.daemonHostId && device.daemon?.hostId === host.daemonHostId)
-    || (host.relayHostId && device.daemon?.hostId === host.relayHostId)
-    || (host.relayDeviceId && device.deviceId === host.relayDeviceId)
-    || (bridgeHostTrimmed && (device.daemon?.endpoints || []).some((ep) => ep.host?.trim() === bridgeHostTrimmed))
-  ));
-  if (matchedDevice?.deviceName?.trim()) {
-    return matchedDevice.deviceName.trim();
-  }
-  const daemonLabel = formatServerDisplayLabel(host.daemonHostId || host.relayHostId || '');
-  if (daemonLabel && !isIpLikeServerLabel(daemonLabel)) {
-    return daemonLabel;
-  }
-  return formattedName || bridgeHostTrimmed || 'server';
-}
-
-function isTransientStreamCatalogError(message: string): boolean {
-  const lower = message.toLowerCase();
-  return (
-    lower.includes('socket=missing')
-    || lower.includes('channel=closed')
-    || lower.includes('requires an open daemon connection')
-    || lower.includes('not connected')
-    || lower.includes('closed')
-    || lower.includes('timeout')
-    || lower.includes('timed out')
-    || lower.includes('network')
-    || lower.includes('econn')
-  );
-}
-
-const NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: RemoteWindowNetworkPolicy; label: string }> = [
-  { id: 'auto', label: '自动择优' },
-  { id: 'weak-net-stable', label: '弱网保稳' },
-  { id: 'high-quality', label: '高画质' },
-];
-
-const SERVER_ALIASES_STORAGE_KEY = 'zterm:server-aliases:v1';
-const SERVER_USAGE_STORAGE_KEY = 'zterm:server-usage:v1';
-const LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY = 'zterm:remote-window-last-target:v1';
-const LAST_STREAM_SESSION_STORAGE_KEY = 'zterm:last-stream-session:v1';
-const AUTO_RESUME_STREAM_STORAGE_KEY = 'zterm:auto-resume-last-stream:v1';
 let coldStartAutoResumeConsumed = false;
-
-interface LastStreamSessionRecord {
-  machineKey: string;
-  machineLabel: string;
-  hostId?: string;
-  streamTargetId: string;
-  appBundleId: string;
-  title: string;
-  savedAt: number;
-}
-
-function readLastStreamSession(): LastStreamSessionRecord | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(LAST_STREAM_SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<LastStreamSessionRecord>;
-    if (!parsed.machineKey || !parsed.streamTargetId) return null;
-    return {
-      machineKey: parsed.machineKey,
-      machineLabel: parsed.machineLabel || parsed.machineKey,
-      hostId: parsed.hostId,
-      streamTargetId: parsed.streamTargetId,
-      appBundleId: parsed.appBundleId || '',
-      title: parsed.title || parsed.streamTargetId,
-      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeLastStreamSession(record: LastStreamSessionRecord): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(LAST_STREAM_SESSION_STORAGE_KEY, JSON.stringify(record));
-  } catch { /* ignore */ }
-}
-
-function readAutoResumeStreamEnabled(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(AUTO_RESUME_STREAM_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function writeAutoResumeStreamEnabled(enabled: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(AUTO_RESUME_STREAM_STORAGE_KEY, enabled ? '1' : '0');
-  } catch { /* ignore */ }
-}
-
-function pickDefaultStreamTarget(targets: readonly RemoteWindowStreamTargetManifest[]): RemoteWindowStreamTargetManifest | null {
-  if (targets.length === 0) return null;
-  let remembered: { appBundleId?: string; title?: string } | null = null;
-  try {
-    const raw = window.localStorage.getItem(LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY);
-    if (raw) remembered = JSON.parse(raw) as { appBundleId?: string; title?: string };
-  } catch { /* ignore */ }
-  if (remembered?.appBundleId) {
-    const exact = targets.find((t) => t.videoTarget.appBundleId === remembered!.appBundleId && (!remembered!.title || t.videoTarget.title === remembered!.title))
-      || targets.find((t) => t.videoTarget.appBundleId === remembered!.appBundleId);
-    if (exact) return exact;
-  }
-  return targets.find((t) => t.streamTargetId === 'desktop' || t.videoTarget.appBundleId === 'com.apple.windowserver') || targets[0] || null;
-}
-
-interface ServerUsageRecord {
-  count: number;
-  lastUsedAt: number;
-  pinned?: boolean;
-}
-
-function getServerPrefKey(host: Host): string {
-  return (host.daemonHostId || host.relayHostId || `${host.bridgeHost}:${host.bridgePort}` || host.id).trim();
-}
-
-function readServerAliases(): Record<string, string> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(SERVER_ALIASES_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeServerAliases(aliases: Record<string, string>) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SERVER_ALIASES_STORAGE_KEY, JSON.stringify(aliases));
-  } catch {
-    // ignore quota errors
-  }
-}
-
-function readServerUsage(): Record<string, ServerUsageRecord> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(SERVER_USAGE_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeServerUsage(usage: Record<string, ServerUsageRecord>) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SERVER_USAGE_STORAGE_KEY, JSON.stringify(usage));
-  } catch {
-    // ignore quota errors
-  }
-}
-
-function computeServerProbabilityScore(host: Host, usage: ServerUsageRecord | undefined, nowMs: number): number {
-  const isPinned = Boolean(host.pinned || usage?.pinned);
-  const count = usage?.count ?? 0;
-  const lastUsedAt = Math.max(usage?.lastUsedAt ?? 0, host.lastConnected || 0);
-  const ageHours = lastUsedAt > 0 ? Math.max(0, (nowMs - lastUsedAt) / (1000 * 60 * 60)) : 720;
-  const recencyBoost = Math.max(0, 100 - ageHours * 0.5);
-  return (isPinned ? 1_000_000 : 0) + count * 100 + recencyBoost;
-}
-
-export type ConnectionsHomeActiveSession = Pick<
-  Session,
-  | 'id'
-  | 'title'
-  | 'customName'
-  | 'connectionName'
-  | 'bridgeHost'
-  | 'bridgePort'
-  | 'daemonHostId'
-  | 'sessionName'
-  | 'state'
-  | 'resolvedEndpoint'
-  | 'resolvedPath'
-> & {
-  error?: string;
-};
 
 interface ConnectionsPageProps {
   savedConnections?: Host[];
@@ -266,188 +67,6 @@ interface ConnectionsPageProps {
   onFocusSettingsButtonConsumed?: () => void;
 }
 
-const pageStyle: CSSProperties = {
-  minHeight: '100dvh',
-  maxHeight: '100dvh',
-  overflowY: 'auto',
-  WebkitOverflowScrolling: 'touch',
-  backgroundColor: mobileTheme.colors.lightBg,
-  color: mobileTheme.colors.lightText,
-};
-
-const contentStyle: CSSProperties = {
-  width: 'min(100%, 760px)',
-  margin: '0 auto',
-  padding: `${mobileTheme.safeArea.top} 14px ${mobileTheme.safeArea.bottom}`,
-  boxSizing: 'border-box',
-  display: 'grid',
-  gridTemplateColumns: 'minmax(0, 1fr)',
-  gap: '16px',
-};
-
-const sectionHeaderStyle: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: '12px',
-};
-
-const sectionTitleStyle: CSSProperties = {
-  margin: 0,
-  fontSize: '14px',
-  fontWeight: 900,
-  lineHeight: 1.1,
-  letterSpacing: 0,
-};
-
-function getSessionLabel(session: ConnectionsHomeActiveSession) {
-  return session.customName?.trim()
-    || session.title.trim()
-    || session.sessionName.trim()
-    || session.connectionName.trim()
-    || session.id;
-}
-
-function getSessionEndpoint(session: ConnectionsHomeActiveSession) {
-  return session.resolvedEndpoint?.trim() || `${session.bridgeHost}:${session.bridgePort}`;
-}
-
-function getSessionStateColor(state: ConnectionsHomeActiveSession['state']) {
-  if (state === 'connected') return 'var(--zterm-settings-success)';
-  if (state === 'connecting' || state === 'reconnecting') return 'var(--zterm-settings-warning)';
-  if (state === 'error' || state === 'closed') return 'var(--zterm-settings-danger)';
-  return mobileTheme.colors.lightMuted;
-}
-
-function getHostEndpoint(
-  host: Host,
-  healthLoad?: HostHealthMediaLoad | null,
-  activeSession?: ConnectionsHomeActiveSession | null,
-) {
-  const port = host.bridgePort || DEFAULT_BRIDGE_PORT;
-  if (activeSession?.state === 'connected') {
-    if (activeSession.resolvedEndpoint?.trim()) {
-      return activeSession.resolvedEndpoint.trim();
-    }
-  }
-  if (healthLoad?.probedHost) {
-    return `${healthLoad.probedHost}:${port}`;
-  }
-  const bridgeHost = host.bridgeHost.trim();
-  const tailscaleCandidate = host.tailscaleHost?.trim()
-    || (host.relayEndpointCandidates || []).find((c) => c.kind === 'tailscale' && c.host?.trim())?.host?.trim()
-    || '';
-  const publicIpv4Candidate = host.ipv4Host?.trim() && !isPrivateLanIpv4Host(host.ipv4Host)
-    ? host.ipv4Host.trim()
-    : '';
-  // When away from LAN (no LAN health reply) and the stored bridgeHost is a private LAN IP,
-  // prefer Tailscale / public IP / Relay identity instead of showing an unreachable LAN IP.
-  if (bridgeHost && isPrivateLanIpv4Host(bridgeHost)) {
-    if (tailscaleCandidate) {
-      return `${tailscaleCandidate}:${port}`;
-    }
-    if (publicIpv4Candidate) {
-      return `${publicIpv4Candidate}:${port}`;
-    }
-    if (hasRelayRtcCandidate(host)) {
-      const id = host.daemonHostId?.trim() || host.relayHostId?.trim();
-      return id ? `Relay · ${id}` : 'Relay 自动线路';
-    }
-  }
-  const fallbackHost = bridgeHost || tailscaleCandidate || publicIpv4Candidate || host.daemonHostId?.trim() || host.relayHostId?.trim() || 'server';
-  return `${fallbackHost}:${port}`;
-}
-
-function getHostBadge(host: Host) {
-  const tagText = (host.tags || []).join(' ').toLowerCase();
-  const endpoint = getHostEndpoint(host).toLowerCase();
-  if (hasRelayRtcCandidate(host)) {
-    return '自动线路';
-  }
-  if (tagText.includes('tailscale') || endpoint.includes('100.') || endpoint.includes('.ts.net')) {
-    return 'Tailscale 线路';
-  }
-  if (tagText.includes('bridge-server')) {
-    return '服务器预设';
-  }
-  return '直连';
-}
-
-function getSessionStateLabel(state: ConnectionsHomeActiveSession['state']) {
-  if (state === 'connected') return '已连接';
-  if (state === 'connecting') return '连接中';
-  if (state === 'reconnecting') return '重新连接中';
-  if (state === 'error') return '错误';
-  if (state === 'closed') return '已关闭';
-  return state;
-}
-
-function getServerMark(label: string) {
-  const trimmed = label.trim();
-  if (!trimmed) return '>';
-  return trimmed.slice(0, 1).toUpperCase();
-}
-
-function HomeBadge({ children }: { children: string }) {
-  return (
-    <span
-      style={{
-        minWidth: 0,
-        padding: '4px 8px',
-        borderRadius: '999px',
-        backgroundColor: 'var(--zterm-settings-field)',
-        color: mobileTheme.colors.lightMuted,
-        fontSize: '11px',
-        fontWeight: 850,
-        lineHeight: 1,
-        whiteSpace: 'nowrap',
-      }}
-    >
-      {children}
-    </span>
-  );
-}
-
-function PlusGlyph() {
-  return (
-    <svg aria-hidden="true" fill="none" height="20" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="20">
-      <path d="M12 5v14" />
-      <path d="M5 12h14" />
-    </svg>
-  );
-}
-
-function SettingsGlyph() {
-  return (
-    <svg aria-hidden="true" fill="none" height="20" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="20">
-      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
-  );
-}
-
-function ServerGlyph({ label, active = false }: { label: string; active?: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      style={{
-        width: '42px',
-        height: '42px',
-        borderRadius: '14px',
-        backgroundColor: active ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-settings-field)',
-        color: active ? 'var(--zterm-settings-accent)' : 'var(--zterm-settings-text)',
-        display: 'grid',
-        placeItems: 'center',
-        fontSize: active ? '17px' : '15px',
-        fontWeight: 950,
-        flex: '0 0 auto',
-        boxShadow: active ? 'var(--zterm-settings-shadow)' : 'none',
-      }}
-    >
-      {active ? '>_' : getServerMark(label)}
-    </span>
-  );
-}
 
 export function ConnectionsPage({
   savedConnections = [],
@@ -1782,3 +1401,4 @@ export function ConnectionsPage({
     </main>
   );
 }
+
