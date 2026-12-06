@@ -13,6 +13,8 @@
 
 Darwin 的原生 `zterm-daemon` 采集二进制以 macOS 15.0 为最低部署目标。全局归档与 npm payload 使用同一个 Darwin 构建入口，编译时显式传递该目标，使构建机的 macOS 版本不会抬高安装要求。
 
+Linux x64 Rust payload 使用现有四包分发和 `zterm daemon install`。平台 staging 接收 `--rust-daemon-bin` 和 `--rust-media-bin`，并在清单中记录 `runtime: "rust"`。安装器在 staging 和安装后执行两个原生程序的 `--version`。npm launcher 仍遵守 Node 最低版本要求。没有 runtime 字段的已发布 Node payload 继续校验 ABI 和 native 模块加载。`--registry` 同时用于预检下载与全局安装。安装与激活各走正式入口。
+
 CLI 与 daemon 是两个独立发布单元。每个单元分别产生结果；CLI 发布失败不自动撤回已验证的 daemon。若新 CLI 依赖新 daemon，先完成 daemon 稳定发布，再提升 CLI。
 
 ## 当前事实与执行前未知项

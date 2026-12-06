@@ -324,6 +324,7 @@ describe('daemon management package adapter', () => {
     const homeDir = mkdtempSync(join(tmpdir(), 'zterm-daemon-home-'));
     const prefix = mkdtempSync(join(tmpdir(), 'zterm-daemon-prefix-'));
     const stagingDir = join(homeDir, '.zterm', 'staging', 'daemon-install-linux');
+    const registry = 'https://registry.example.invalid/';
     const calls: Array<{ command: string; args: string[] }> = [];
     const linuxPayload = payloadManifest(undefined, { platform: 'linux', arch: 'x64' });
     const runner: ProcessRunner = vi.fn(async (command, args) => {
@@ -354,6 +355,7 @@ describe('daemon management package adapter', () => {
       nodeVersion: '22.22.2',
       nodeAbi: '127',
       stagingDir,
+      registry,
       runner,
     });
 
@@ -364,6 +366,9 @@ describe('daemon management package adapter', () => {
     });
     expect(Object.hasOwn(installResult, 'serviceActivation')).toBe(false);
     expect(installResult.error).toBeUndefined();
+    expect(calls.filter(({ args }) => args[0] === 'install').map(({ args }) =>
+      args[args.indexOf('--registry') + 1],
+    )).toEqual([registry, registry]);
     expect(calls.some(({ args }) => args[0] === 'install-service')).toBe(false);
   });
 

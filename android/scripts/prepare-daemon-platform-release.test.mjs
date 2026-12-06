@@ -40,6 +40,7 @@ function createFixture() {
     join(fixture, 'src', 'server', 'terminal-config-command.ts'),
     'console.log("fixture-config");\n',
   );
+  writeFileSync(join(fixture, 'scripts', 'terminal-config-command.ts'), 'console.log("fixture-config");\n');
   writeFileSync(join(fixture, 'scripts', 'windows', 'zterm-daemon.ps1'), '# fixture runner\n');
   return fixture;
 }
@@ -220,4 +221,34 @@ test('rejects a fixture native input that is not a loadable DAGpipe module', () 
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /DAGpipe native input .* could not be loaded/);
   assert.equal(existsSync(join(fixture, 'dist', 'runtime', 'server.cjs')), false);
+});
+
+test('stages a Linux Rust payload with its native runner and media executable', async () => {
+  const fixture = createFixture();
+  const daemon = join(fixture, 'daemon');
+  const media = join(fixture, 'media');
+  writeFileSync(daemon, 'daemon fixture');
+  writeFileSync(media, 'media fixture');
+  const { stageDaemonPlatformRelease } = await loadStageModule();
+  const outputDir = join(fixture, 'release');
+  const options = {
+    packageRoot: fixture,
+    outputDir,
+    version: '0.1.7-rust.1',
+    targetOs: 'linux',
+    targetArch: 'x64',
+    rustDaemonBin: daemon,
+    rustMediaBin: media,
+  };
+  assert.throws(() => stageDaemonPlatformRelease({ ...options, rustMediaBin: undefined }), /--rust-media-bin/);
+  assert.equal(existsSync(outputDir), false);
+  const { manifest } = stageDaemonPlatformRelease(options);
+  assert.equal(manifest.runtime, 'rust');
+  assert.equal(manifest.platform.node.abi, undefined);
+  assert.equal(readFileSync(join(outputDir, 'runtime', 'zterm-daemon'), 'utf8'), 'daemon fixture');
+  assert.equal(readFileSync(join(outputDir, 'runtime', 'zterm-media-rs'), 'utf8'), 'media fixture');
+  assert.equal(existsSync(join(outputDir, 'runtime', 'server.cjs')), false);
+  const runner = readFileSync(join(outputDir, 'support', 'zterm-daemon.sh'), 'utf8');
+  assert.match(runner, /DAEMON_COMMAND=\("\$PACKAGE_ROOT\/runtime\/zterm-daemon" run\)/);
+  assert.match(runner, /ZTERM_MEDIA_RS_BIN="\$PACKAGE_ROOT\/runtime\/zterm-media-rs"/);
 });

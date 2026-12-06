@@ -1,0 +1,7 @@
+{
+  "linux-x64": {
+    "daemon": "runtime/zterm-daemon",
+    "media": "runtime/zterm-media-rs",
+    "support": ["support/terminal-config-command.cjs", "support/zterm-daemon.sh"]
+  }
+}

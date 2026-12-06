@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import nativePayloads from '../../packages/cli/src/daemon-native-payloads.json' with { type: 'json' };
 import { platformRuntimeComponents } from './prepare-daemon-platform-release.mjs';
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
@@ -27,6 +28,8 @@ const tuples = [
 ];
 
 const payloadResolverSource = String.raw`
+const nativeTuples = ${JSON.stringify(Object.keys(nativePayloads))};
+
 function parseNodeVersion(value) {
   const match = String(value || '').trim().match(/^v?(\d+)\.(\d+)\.(\d+)/);
   return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
@@ -112,7 +115,12 @@ function resolveLocalPayload() {
         process.versions.node,
     );
   }
-  if (manifest.platform?.node?.abi !== process.versions.modules) {
+  if (manifest.runtime !== undefined && (
+    manifest.runtime !== 'rust' || !nativeTuples.includes(tuple)
+  )) {
+    throw new Error('daemon_payload_manifest_invalid: unsupported runtime for ' + tuple);
+  }
+  if (manifest.runtime === undefined && manifest.platform?.node?.abi !== process.versions.modules) {
     throw new Error(
       'daemon_node_abi_mismatch: payload=' +
         String(manifest.platform?.node?.abi) +
@@ -363,10 +371,6 @@ function validateVersion(version) {
   }
 }
 
-function tupleFiles(spec) {
-  return platformRuntimeComponents(spec.os, spec.arch);
-}
-
 function validateRelease(spec, releaseDir, requestedVersion) {
   const manifestPath = join(releaseDir, 'zterm-package.json');
   requirePath(manifestPath, `${spec.tuple} release manifest`);
@@ -379,7 +383,8 @@ function validateRelease(spec, releaseDir, requestedVersion) {
       `${spec.tuple} release manifest targets ${input.platform.os}-${input.platform.arch}`,
     );
   }
-  if (!/^\d+$/.test(String(input.platform.node.abi || ''))) {
+  const runtimeComponents = platformRuntimeComponents(spec.os, spec.arch, input.runtime);
+  if (input.runtime === undefined && !/^\d+$/.test(String(input.platform.node.abi || ''))) {
     throw new Error(`${spec.tuple} release manifest is missing Node ABI`);
   }
   if (
@@ -389,7 +394,6 @@ function validateRelease(spec, releaseDir, requestedVersion) {
     throw new Error(`${spec.tuple} release manifest must require Node 22 or newer`);
   }
 
-  const runtimeComponents = tupleFiles(spec);
   for (const component of runtimeComponents) {
     requirePath(join(releaseDir, component), `${spec.tuple} ${component}`);
   }
@@ -428,11 +432,13 @@ function writePayloadPackage(stagingRoot, spec, releaseDir, version, release) {
   for (const relativePath of release.runtimeComponents) {
     copyRuntimeComponent(releaseDir, packageRoot, relativePath);
   }
+  const native = release.input.runtime === 'rust' ? nativePayloads[spec.tuple] : undefined;
   for (const relativePath of [
     'support/zterm-daemon.sh',
     'support/zterm-daemon',
     'support/zterm-media-rs',
     'support/windows/zterm-daemon.ps1',
+    ...(native ? [native.daemon, native.media] : []),
   ]) {
     if (release.runtimeComponents.includes(relativePath)) {
       chmodSync(join(packageRoot, relativePath), 0o755);
@@ -441,6 +447,7 @@ function writePayloadPackage(stagingRoot, spec, releaseDir, version, release) {
 
   writeJson(join(packageRoot, 'zterm-package.json'), {
     schemaVersion: 1,
+    ...(release.input.runtime && { runtime: release.input.runtime }),
     package: {
       name: release.packageName,
       version,
@@ -450,7 +457,7 @@ function writePayloadPackage(stagingRoot, spec, releaseDir, version, release) {
       arch: spec.arch,
       node: {
         minimum: '22.0.0',
-        abi: String(release.input.platform.node.abi),
+        ...(release.input.runtime === undefined && { abi: String(release.input.platform.node.abi) }),
       },
     },
     runtimeComponents: release.runtimeComponents,
@@ -475,7 +482,7 @@ function writePayloadPackage(stagingRoot, spec, releaseDir, version, release) {
   copyFileSync(join(workspaceRoot, 'LICENSE'), join(packageRoot, 'LICENSE'));
   writeFileSync(
     join(packageRoot, 'README.md'),
-    `# ${release.packageName}\n\nInternal ZTerm daemon runtime payload for ${spec.os} ${spec.arch} on Node.js 22.\n`,
+    `# ${release.packageName}\n\nInternal ZTerm daemon runtime payload for ${spec.os} ${spec.arch} (${release.input.runtime ?? 'Node.js 22'}).\n`,
   );
   return packageRoot;
 }
@@ -524,7 +531,7 @@ function writePublicPackage(stagingRoot, version, payloadPackages) {
     join(packageRoot, 'README.md'),
     `# @jsonstudio/zterm-daemon
 
-Node.js 22 daemon package with platform payloads for:
+Node.js 22 launcher with daemon payloads for:
 
 - darwin-arm64
 - linux-x64
@@ -532,10 +539,8 @@ Node.js 22 daemon package with platform payloads for:
 
 Install the public package and run \`zterm-daemon --version\` to verify the local payload.
 \`zterm-daemon config\` reads the shared ZTerm configuration without migration.
-On macOS, \`zterm daemon install\` activates \`zterm-daemon install-service\` by default.
-Linux and Windows currently install without a verified service owner and report
-unsupported activation. Use \`zterm daemon install --no-start\` when the service
-must stay inactive on every platform.
+\`zterm daemon install\` installs and verifies the package. Activate services
+separately through the installed platform's service command.
 `,
   );
   return packageRoot;

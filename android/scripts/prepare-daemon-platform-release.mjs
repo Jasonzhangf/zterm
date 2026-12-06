@@ -19,6 +19,7 @@ import { createRequire } from 'node:module';
 import { arch, platform, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import nativePayloads from '../../packages/cli/src/daemon-native-payloads.json' with { type: 'json' };
 
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(scriptDir, '..');
@@ -155,23 +156,12 @@ function normalizeTarget(options = {}) {
   return { targetOs, targetArch, triple };
 }
 
-export function linuxRunner() {
-  return `#!/usr/bin/env bash
-set -euo pipefail
-
-PACKAGE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PACKAGE_ROOT="$(realpath "$PACKAGE_ROOT")"
-RUNTIME_DIR="$PACKAGE_ROOT/runtime"
-SUPPORT_DIR="$PACKAGE_ROOT/support"
-TERMINAL_CONFIG_COMMAND="$SUPPORT_DIR/terminal-config-command.cjs"
-SERVER_ENTRY="$RUNTIME_DIR/server.cjs"
+export function linuxRunner(runtime) {
+  const runtimeSetup = runtime === 'rust'
+    ? `DAEMON_COMMAND=("$PACKAGE_ROOT/${nativePayloads['linux-x64'].daemon}" run)
+export ZTERM_MEDIA_RS_BIN="$PACKAGE_ROOT/${nativePayloads['linux-x64'].media}"`
+    : `SERVER_ENTRY="$RUNTIME_DIR/server.cjs"
 DAGPIPE_NATIVE="$RUNTIME_DIR/dagpipe.node"
-NODE_BIN="\${ZTERM_NODE_EXE:-$(command -v node)}"
-ZTERM_HOME="\${HOME}/.zterm"
-RUN_DIR="$ZTERM_HOME/run"
-LOG_DIR="$ZTERM_HOME/logs"
-PID_FILE="$RUN_DIR/zterm-daemon.pid"
-
 if [[ ! -f "$SERVER_ENTRY" ]]; then
   echo "missing daemon runtime: $SERVER_ENTRY" >&2
   exit 1
@@ -180,13 +170,24 @@ if [[ ! -f "$DAGPIPE_NATIVE" ]]; then
   echo "missing DAGpipe native: $DAGPIPE_NATIVE" >&2
   exit 1
 fi
+DAEMON_COMMAND=("$NODE_BIN" "$SERVER_ENTRY")
+export ZTERM_DAGPIPE_NATIVE="$DAGPIPE_NATIVE"`;
+  return `#!/usr/bin/env bash
+set -euo pipefail
+
+PACKAGE_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PACKAGE_ROOT="$(realpath "$PACKAGE_ROOT")"
+RUNTIME_DIR="$PACKAGE_ROOT/runtime"
+SUPPORT_DIR="$PACKAGE_ROOT/support"
+TERMINAL_CONFIG_COMMAND="$SUPPORT_DIR/terminal-config-command.cjs"
+NODE_BIN="\${ZTERM_NODE_EXE:-$(command -v node)}"
+ZTERM_HOME="\${HOME}/.zterm"
+RUN_DIR="$ZTERM_HOME/run"
+LOG_DIR="$ZTERM_HOME/logs"
+PID_FILE="$RUN_DIR/zterm-daemon.pid"
 
 export ZTERM_PACKAGE_ROOT="$PACKAGE_ROOT"
-export ZTERM_DAGPIPE_NATIVE="$DAGPIPE_NATIVE"
-
-read_config() {
-  "$NODE_BIN" "$TERMINAL_CONFIG_COMMAND" daemon-config --shell
-}
+${runtimeSetup}
 
 read_pid() {
   if [[ ! -f "$PID_FILE" ]]; then
@@ -204,7 +205,7 @@ pid_running() {
 }
 
 run_foreground() {
-  exec "$NODE_BIN" "$SERVER_ENTRY" "$@"
+  exec "\${DAEMON_COMMAND[@]}" "$@"
 }
 
 start_direct() {
@@ -218,7 +219,7 @@ start_direct() {
   timestamp="$(date +%Y%m%d-%H%M%S)"
   stdout_log="$LOG_DIR/daemon-$timestamp.out.log"
   stderr_log="$LOG_DIR/daemon-$timestamp.err.log"
-  nohup "$NODE_BIN" "$SERVER_ENTRY" >"$stdout_log" 2>"$stderr_log" &
+  nohup "\${DAEMON_COMMAND[@]}" >"$stdout_log" 2>"$stderr_log" &
   pid="$!"
   printf '%s\\n' "$pid" > "$PID_FILE"
   sleep 1
@@ -361,8 +362,9 @@ export function stagePlatformSupport({
   packageRoot = projectRoot,
   targetOs = platform(),
   targetArch = arch(),
-  terminalConfigSource = join(packageRoot, 'src', 'server', 'terminal-config-command.ts'),
+  terminalConfigSource,
   darwinReleaseAdapter,
+  runtime,
 }) {
   const supportDir = resolve(outputDir, 'support');
   mkdirSync(supportDir, { recursive: true });
@@ -382,12 +384,17 @@ export function stagePlatformSupport({
   }
 
   bundle(
-    requireFile(terminalConfigSource, 'terminal config command source'),
+    requireFile(
+      terminalConfigSource ?? (runtime === 'rust'
+        ? join(packageRoot, 'scripts', 'terminal-config-command.ts')
+        : join(packageRoot, 'src', 'server', 'terminal-config-command.ts')),
+      'terminal config command source',
+    ),
     join(supportDir, 'terminal-config-command.cjs'),
   );
   if (targetOs === 'linux') {
     const runnerPath = join(supportDir, 'zterm-daemon.sh');
-    writeFileSync(runnerPath, linuxRunner(), { mode: 0o755 });
+    writeFileSync(runnerPath, linuxRunner(runtime), { mode: 0o755 });
     chmodSync(runnerPath, 0o755);
     return { runner: 'support/zterm-daemon.sh' };
   }
@@ -404,7 +411,15 @@ export function stagePlatformSupport({
   fail(`unsupported runner target: ${targetOs}-${targetArch}`);
 }
 
-export function platformRuntimeComponents(targetOs, targetArch) {
+export function platformRuntimeComponents(targetOs, targetArch, runtime) {
+  if (runtime !== undefined) {
+    const tuple = `${targetOs}-${targetArch}`;
+    if (runtime !== 'rust' || !Object.hasOwn(nativePayloads, tuple)) {
+      fail(`unsupported runtime ${runtime} for target ${targetOs}-${targetArch}`);
+    }
+    const { daemon, media, support } = nativePayloads[tuple];
+    return [daemon, media, ...support];
+  }
   const runtimeComponents = [
     'runtime/server.cjs',
     'runtime/dagpipe.node',
@@ -427,7 +442,7 @@ export function platformRuntimeComponents(targetOs, targetArch) {
   return runtimeComponents;
 }
 
-export function createPlatformManifest({ version, targetOs, targetArch, nodeAbi }) {
+export function createPlatformManifest({ version, targetOs, targetArch, nodeAbi, runtime }) {
   for (const [name, value] of Object.entries({ version, targetOs, targetArch })) {
     if (typeof value !== 'string' || value.length === 0) {
       fail(`platform manifest requires ${name}`);
@@ -435,6 +450,7 @@ export function createPlatformManifest({ version, targetOs, targetArch, nodeAbi 
   }
   return {
     schemaVersion: 1,
+    ...(runtime && { runtime }),
     package: {
       name: `@jsonstudio/zterm-daemon-${targetOs}-${targetArch}`,
       version,
@@ -444,10 +460,10 @@ export function createPlatformManifest({ version, targetOs, targetArch, nodeAbi 
       arch: targetArch,
       node: {
         minimum: '22.0.0',
-        abi: String(nodeAbi ?? process.versions.modules),
+        ...(!runtime && { abi: String(nodeAbi ?? process.versions.modules) }),
       },
     },
-    runtimeComponents: platformRuntimeComponents(targetOs, targetArch),
+    runtimeComponents: platformRuntimeComponents(targetOs, targetArch, runtime),
   };
 }
 
@@ -546,6 +562,8 @@ function parseArgs(args) {
     ['--wrtc-platform-dir', 'wrtcPlatformDir'],
     ['--target-os', 'targetOs'],
     ['--target-arch', 'targetArch'],
+    ['--rust-daemon-bin', 'rustDaemonBin'],
+    ['--rust-media-bin', 'rustMediaBin'],
   ]);
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -556,7 +574,7 @@ function parseArgs(args) {
     options[key] = value;
     index += 1;
   }
-  for (const required of ['outputDir', 'version', 'dagpipeNative']) {
+  for (const required of ['outputDir', 'version']) {
     if (!options[required]) fail(`missing --${required.replace(/[A-Z]/g, (value) => `-${value.toLowerCase()}`)}`);
   }
   return options;
@@ -591,9 +609,18 @@ export function stageDaemonPlatformRelease({
   targetOs,
   targetArch,
   darwinReleaseAdapter,
+  rustDaemonBin,
+  rustMediaBin,
   packageRoot = projectRoot,
 }) {
   const target = normalizeTarget({ targetOs, targetArch });
+  const runtime = rustDaemonBin || rustMediaBin ? 'rust' : undefined;
+  const manifest = createPlatformManifest({
+    version,
+    targetOs: target.targetOs,
+    targetArch: target.targetArch,
+    runtime,
+  });
   outputDir = resolve(outputDir);
   outputOwnershipError(outputDir);
 
@@ -601,29 +628,39 @@ export function stageDaemonPlatformRelease({
   mkdirSync(parentDir, { recursive: true });
   const temporaryOutput = mkdtempSync(join(parentDir, `.${basename(outputDir)}-stage-`));
   try {
-    stageRuntime({
-      outputDir: temporaryOutput,
-      packageRoot,
-      targetOs: target.targetOs,
-      targetArch: target.targetArch,
-      dagpipeNative,
-      dagpipeValidationSource,
-      wrtcInputManifest,
-      nodePtyDir,
-      wrtcDir,
-      wrtcPlatformDir,
-    });
+    if (runtime === 'rust') {
+      const { daemon, media } = nativePayloads[target.triple];
+      const binaries = [
+        [daemon, requireFile(rustDaemonBin, '--rust-daemon-bin')],
+        [media, requireFile(rustMediaBin, '--rust-media-bin')],
+      ];
+      for (const [name, input] of binaries) {
+        const executable = join(temporaryOutput, name);
+        mkdirSync(dirname(executable), { recursive: true });
+        copyFileSync(input, executable);
+        chmodSync(executable, 0o755);
+      }
+    } else {
+      stageRuntime({
+        outputDir: temporaryOutput,
+        packageRoot,
+        targetOs: target.targetOs,
+        targetArch: target.targetArch,
+        dagpipeNative,
+        dagpipeValidationSource,
+        wrtcInputManifest,
+        nodePtyDir,
+        wrtcDir,
+        wrtcPlatformDir,
+      });
+    }
     const support = stagePlatformSupport({
       outputDir: temporaryOutput,
       packageRoot,
       targetOs: target.targetOs,
       targetArch: target.targetArch,
       darwinReleaseAdapter,
-    });
-    const manifest = createPlatformManifest({
-      version,
-      targetOs: target.targetOs,
-      targetArch: target.targetArch,
+      runtime,
     });
     const missing = manifest.runtimeComponents.filter(
       (component) => !existsSync(join(temporaryOutput, component)),

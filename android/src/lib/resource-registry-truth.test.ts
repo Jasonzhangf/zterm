@@ -194,6 +194,7 @@ describe('resource registry truth gate', () => {
     const releaseBuilder = read('../android/scripts/prepare-global-daemon-release.sh');
     const npmPackager = read('../android/scripts/prepare-daemon-npm-package.mjs');
     const platformComponents = read('../android/scripts/prepare-daemon-platform-release.mjs');
+    const nativePayloads = JSON.parse(read('../packages/cli/src/daemon-native-payloads.json'));
     const windowsRunner = read('../android/scripts/windows/zterm-daemon.ps1');
 
     // The dev CLI is a thin delegate: it never runs the daemon runtime itself, and only execs the fixed support
@@ -224,9 +225,12 @@ describe('resource registry truth gate', () => {
     expect(npmPackager).toContain("tuple: 'darwin-arm64', os: 'darwin', arch: 'arm64'");
     expect(npmPackager).toContain("tuple: 'linux-x64', os: 'linux', arch: 'x64'");
     expect(npmPackager).toContain("tuple: 'win32-x64', os: 'win32', arch: 'x64'");
-    expect(npmPackager).toContain('function tupleFiles(spec)');
-    expect(npmPackager).toContain('return platformRuntimeComponents(spec.os, spec.arch)');
-    expect(platformComponents).toContain('export function platformRuntimeComponents(targetOs, targetArch)');
+    expect(npmPackager).toContain('platformRuntimeComponents(spec.os, spec.arch, input.runtime)');
+    expect(platformComponents).toContain('export function platformRuntimeComponents(targetOs, targetArch, runtime)');
+    expect(nativePayloads['linux-x64']).toMatchObject({
+      daemon: 'runtime/zterm-daemon',
+      media: 'runtime/zterm-media-rs',
+    });
     expect(platformComponents).toContain("'runtime/server.cjs'");
     expect(platformComponents).toContain("'runtime/dagpipe.node'");
     expect(platformComponents).toContain('`runtime/node_modules/@roamhq/wrtc-${targetOs}-${targetArch}/wrtc.node`');

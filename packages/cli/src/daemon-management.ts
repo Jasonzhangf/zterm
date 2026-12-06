@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir, arch as processArch, platform as processPlatform } from 'node:os';
 import { basename, isAbsolute, join, resolve, win32 } from 'node:path';
+import nativePayloads from './daemon-native-payloads.json';
 import {
   DEFAULT_NPM_REGISTRY,
   resolveNpmGlobalPrefix,
@@ -20,6 +21,7 @@ export const DAEMON_PAYLOAD_PACKAGES = {
 
 export interface DaemonPackageManifest {
   schemaVersion: number;
+  runtime?: 'rust';
   package: {
     name: string;
     version: string;
@@ -29,7 +31,7 @@ export interface DaemonPackageManifest {
     arch: string;
     node: {
       minimum: string;
-      abi: string;
+      abi?: string;
     };
   };
   runtimeComponents: string[];
@@ -163,7 +165,12 @@ export function daemonPayloadPackageRoot(
 export function daemonPayloadComponents(
   platform: NodeJS.Platform,
   arch: string,
+  runtime?: DaemonPackageManifest['runtime'],
 ): string[] {
+  if (runtime === 'rust') {
+    const payload = nativePayloads[`${platform}-${arch}` as keyof typeof nativePayloads];
+    return payload ? [payload.daemon, payload.media, ...payload.support] : [];
+  }
   const tuple = `${platform}-${arch}`;
   const components = [
     'runtime/server.cjs',
@@ -309,7 +316,15 @@ function resolveDaemonPayload(
       `daemon payload requires Node ${manifest.platform?.node?.minimum}; current Node is ${nodeVersion}`,
     );
   }
-  if (manifest.platform?.node?.abi !== nodeAbi) {
+  if (manifest.runtime !== undefined && (
+    manifest.runtime !== 'rust' || !Object.hasOwn(nativePayloads, `${platform}-${arch}`)
+  )) {
+    return publicError(
+      'daemon_package_manifest_invalid',
+      `daemon payload runtime is unsupported for ${platform}-${arch}`,
+    );
+  }
+  if (manifest.runtime === undefined && manifest.platform?.node?.abi !== nodeAbi) {
     return publicError(
       'daemon_node_abi_mismatch',
       `daemon payload targets Node ABI ${manifest.platform?.node?.abi}; current ABI is ${nodeAbi}`,
@@ -317,7 +332,7 @@ function resolveDaemonPayload(
   }
 
   const declaredComponents = new Set(manifest.runtimeComponents ?? []);
-  const missingComponent = daemonPayloadComponents(platform, arch).find(
+  const missingComponent = daemonPayloadComponents(platform, arch, manifest.runtime).find(
     (component) =>
       !declaredComponents.has(component) ||
       isAbsolute(component) ||
@@ -339,6 +354,23 @@ async function verifyPayloadNativeLoading(
   runner: ProcessRunner,
   signal?: AbortSignal,
 ): Promise<PublicError | undefined> {
+  if (payload.manifest.runtime === 'rust') {
+    const native = nativePayloads[`${platform}-${arch}` as keyof typeof nativePayloads];
+    for (const [component, program] of [
+      [native.daemon, 'zterm-daemon-lite'],
+      [native.media, 'zterm-media-rs'],
+    ]) {
+      const path = join(payload.payloadRoot, component);
+      const probe = await runner(path, ['--version'], { signal });
+      if (!successful(probe) || !probe.stdout.trim().startsWith(`${program} `)) {
+        return publicError(
+          'daemon_native_load_failed',
+          `daemon binary ${component} failed its version probe: ${processError(probe)}`,
+        );
+      }
+    }
+    return undefined;
+  }
   const loadScript = `
 const { createRequire } = require('node:module');
 const { join } = require('node:path');
@@ -610,7 +642,7 @@ export async function installDaemon(
 
   const globalInstall = await runner(
     packageManager,
-    ['install', '--global', '--prefix', prefix, tarballPath, '--ignore-scripts'],
+    ['install', '--global', '--prefix', prefix, tarballPath, '--registry', registry, '--ignore-scripts'],
     { signal: options.signal },
   );
   addIfPresent(filesWritten, packageRoot);
