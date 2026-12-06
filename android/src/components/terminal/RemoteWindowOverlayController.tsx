@@ -5,6 +5,7 @@ import {
 import { createPortal } from 'react-dom';
 import { useRemoteWindowFloatingGeometry } from './useRemoteWindowFloatingGeometry';
 import { useRemoteWindowCloseFlow } from './useRemoteWindowCloseFlow';
+import { useRemoteWindowPipSync } from './useRemoteWindowPipSync';
 import type {
   RemoteWindowCanvasLayoutV1, RemoteWindowStreamCapabilityTelemetry, RemoteWindowInputEventPayload,
   RemoteWindowStreamQualityRequestPayload, RemoteWindowStreamQualityResultPayload, RemoteWindowStreamStartedPayload,
@@ -279,7 +280,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const [videoCodec, setVideoCodec] = useState<RemoteWindowVideoCodecPreference>(() => readRemoteWindowVideoCodec());
   const [networkHudOpen, setNetworkHudOpen] = useState<boolean>(() => readRemoteWindowNetworkHudOpen());
   const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
-  const [pipActive, setPipActive] = useState<boolean>(() => typeof window !== 'undefined' && Boolean((window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive));
+  const { pipActive, syncPipEligibility } = useRemoteWindowPipSync();
   const { displayOrientation, resizePolicy, setResizePolicy, audioEnabled, setAudioEnabled, qualitySettings, maxBitrateCapBps, setDisplayOrientation, commitQualitySettings } = useRemoteWindowDisplayQualityControls({ target: state.phase === 'targetLocked' ? state.target : null });
   const [virtualMousePos, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
   const virtualMousePosRef = useRef<VirtualMousePosition>(virtualMousePos);
@@ -1861,36 +1862,18 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   ) : null;
 
   useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const onPipChange = (e: Event) => {
-      const active = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
-      (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = active;
-      if (typeof document !== 'undefined') {
-        if (active) {
-          document.documentElement.dataset.ztermPip = '1';
-        } else {
-          delete document.documentElement.dataset.ztermPip;
-        }
-      }
-      setPipActive(active);
-    };
-    window.addEventListener('zterm-pip-change', onPipChange);
-    return () => window.removeEventListener('zterm-pip-change', onPipChange);
-  }, []);
-  useEffect(() => {
-    const streamActive = state.phase === 'targetLocked' && state.streamStarted;
-    if (!streamActive && pipActive) {
-      setPipActive(false);
-      if (typeof window !== 'undefined') {
-        (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = false;
-      }
-      if (typeof document !== 'undefined') {
-        delete document.documentElement.dataset.ztermPip;
-      }
-    }
-    const pip = (window as unknown as { Capacitor?: { Plugins?: { RemoteWindowPip?: { setPipEligible?: (o: { enabled: boolean; width?: number; height?: number }) => Promise<void> } } } }).Capacitor?.Plugins?.RemoteWindowPip;
-    if (pip?.setPipEligible) void pip.setPipEligible({ enabled: streamActive, width: geometrySnapshot.pipAspectSize.width, height: geometrySnapshot.pipAspectSize.height }).catch(() => {});
-  }, [geometrySnapshot.pipAspectSize.height, geometrySnapshot.pipAspectSize.width, pipActive, state.phase, state.phase === 'targetLocked' ? state.streamStarted : false]);
+    syncPipEligibility({
+      streamActive: state.phase === 'targetLocked' && state.streamStarted,
+      width: geometrySnapshot.pipAspectSize.width,
+      height: geometrySnapshot.pipAspectSize.height,
+    });
+  }, [
+    geometrySnapshot.pipAspectSize.height,
+    geometrySnapshot.pipAspectSize.width,
+    state.phase,
+    state.phase === 'targetLocked' ? state.streamStarted : false,
+    syncPipEligibility,
+  ]);
   const lockedSwitchTargets = useMemo(() => {
     if (state.phase !== 'targetLocked') {
       return [] as RemoteWindowStreamTargetManifest[];

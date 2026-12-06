@@ -1596,6 +1596,7 @@
       "public_interfaces": [
         "src/components/terminal/RemoteWindowOverlay.tsx",
         "src/components/terminal/RemoteWindowOverlayController.tsx",
+        "src/components/terminal/useRemoteWindowPipSync.ts",
         "src/components/terminal/RemoteWindowBottomDocks.tsx",
         "src/lib/remote-window-overlay-runtime.ts",
         "src/lib/remote-window-frozen-frame-buffer.ts",
@@ -1627,6 +1628,7 @@
       "owned_paths": [
         "src/components/terminal/RemoteWindowOverlay.tsx",
         "src/components/terminal/RemoteWindowOverlayController.tsx",
+        "src/components/terminal/useRemoteWindowPipSync.ts",
         "src/components/terminal/useRemoteWindowCloseFlow.ts",
         "src/components/terminal/useRemoteWindowFloatingGeometry.ts",
         "src/components/terminal/useRemoteWindowSurfaceInput.ts",
