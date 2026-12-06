@@ -2,16 +2,13 @@ import { basename } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { once } from 'node:events';
 import { AccountClient, type AuthenticatedAccount } from './account-client.js';
-import {
-  createApplicationConnection,
-} from './application-connection.js';
+import { createApplicationConnection } from './application-connection.js';
 import type { SessionConnection } from './connection.js';
 import { createAnsiProjection } from './ansi-projection.js';
 import {
   loginCommand,
   logoutCommand,
   readStoredCliAuth,
-  toCommandError,
   type CommandError,
   type StoredCliAuth,
 } from './commands/auth.js';
@@ -42,17 +39,36 @@ import {
   getDaemonStatus,
   installDaemon,
 } from './daemon-management.js';
-import { createNodePrompts, type PromptPort } from './prompts.js';
+import { createNodePrompts } from './prompts.js';
 import { createRendererWindow } from './renderer-window.js';
 import { runExecSession } from './exec-session.js';
-import {
-  installSkill,
-  readBundledSkill,
-  type SkillInstallTarget,
-} from './commands/skill.js';
 import { readBundledApiDoc } from './commands/api-doc.js';
 import { upgradeCli } from './release.js';
 import { APP_HELP, runAppCommand } from './commands/app-messaging.js';
+import {
+  authSession,
+  cleanupFailure,
+  commandExitCode,
+  hasHelp,
+  isUsageError,
+  MainCommandError,
+  optionValue,
+  parseSlot,
+  printCommandFailure,
+  printMappedError,
+  refreshAuthenticatedAccount,
+  sessionCatalog,
+  usage,
+  usageFailure,
+  write,
+  writeLine,
+  type MainAccountClient,
+  type MainContext,
+  type MainOptions,
+  type UsageError,
+} from './commands/cli-context.js';
+import { runDaemon, runSkill, runUpgrade } from './commands/system.js';
+import { runExec, runSession } from './commands/remote-ops.js';
 import type {
   CliSlotBinding,
   SlotListEntry,
@@ -63,12 +79,11 @@ import type {
   RelayAccountDirectory,
   RelayEndpointCandidate,
 } from '../../shared/src/connection/relay-directory.js';
-import type {
-  TerminalSessionCatalog,
-  TerminalSnapshotResultPayload,
-} from '../../shared/src/connection/protocol.js';
+import type { TerminalSnapshotResultPayload } from '../../shared/src/connection/protocol.js';
 import { normalizeWireLines } from '../../shared/src/connection/terminal-buffer.js';
 import { SharedConfigStore } from '../../shared/src/node/shared-config.js';
+
+export type { MainAccountClient, MainOptions };
 
 declare const __ZTERM_CLI_VERSION__: string;
 
@@ -126,29 +141,6 @@ const SLOT_HELP = `用法：
   zterm slot --help
 `;
 
-const EXEC_HELP = `用法：
-  zterm exec <slot> [--session <name>] [--timeout <ms>] [--] <command...>
-  zterm exec --device <nameOrId> [--session <name>] [--timeout <ms>] [--] <command...>
-
-非交互式在远端会话执行命令，输出 stdout 并返回命令真实退出码（超时默认 30000ms，返回 124）。
-`;
-
-const SESSION_HELP = `用法：
-  zterm session list <slot|--device <nameOrId>>
-  zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]
-  zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>
-  zterm session delete <slot|--device <nameOrId>> <sessionName>
-
-在远端机器上查看、创建、重命名或删除 session（tmux）。
-`;
-
-const SKILL_HELP = `用法：
-  zterm skill install [--target all|agents|gemini|codex|project] [--dir <path>]
-  zterm skill show
-
-安装或查看随 @jsonstudio/zterm-cli 自带的 zterm-cli Agent Skill。
-默认 --target all 会写入 ~/.agents/skills/zterm-cli/、~/.gemini/config/skills/zterm-cli/ 与 ~/.codex/skills/zterm-cli/。
-`;
 
 const SLOT_LIST_HELP = `用法：
   zterm list
@@ -187,181 +179,10 @@ push --all   用当前账号的本地槽位替换该账号全部云端槽位；
 同步只复制别名、绑定和宽度设置，不复制登录信息，也不连接或创建 session。
 `;
 
-export type MainAccountClient =
-  & Pick<AccountClient, 'login' | 'me' | 'directory'>
-  & Partial<Pick<AccountClient, 'readSlotConfig' | 'replaceSlotConfig' | 'replaceSlot'>>;
-
 type CloudSlotAccountClient = Pick<
   AccountClient,
   'readSlotConfig' | 'replaceSlotConfig' | 'replaceSlot'
 >;
-
-export interface MainOptions {
-  store?: SharedConfigStore;
-  accountClient?: MainAccountClient;
-  prompts?: PromptPort;
-  stdin?: Readable;
-  stdout?: Writable;
-  stderr?: Writable;
-  signal?: AbortSignal;
-  connectionFactory?: typeof createApplicationConnection;
-  upgrade?: typeof upgradeCli;
-  daemonInstall?: typeof installDaemon;
-  daemonStatus?: typeof getDaemonStatus;
-  daemonConfig?: typeof getDaemonConfig;
-  runTerminal?: typeof runTerminalSession;
-  runExec?: typeof runExecSession;
-}
-
-interface MainContext {
-  store: SharedConfigStore;
-  accountClient: MainAccountClient;
-  prompts: PromptPort;
-  stdin: Readable;
-  stdout: Writable;
-  stderr: Writable;
-  signal: AbortSignal;
-  connectionFactory: typeof createApplicationConnection;
-  upgrade: typeof upgradeCli;
-  daemonInstall: typeof installDaemon;
-  daemonStatus: typeof getDaemonStatus;
-  daemonConfig: typeof getDaemonConfig;
-  runTerminal: typeof runTerminalSession;
-  runExec: typeof runExecSession;
-}
-
-interface UsageError {
-  usageMessage: string;
-}
-
-class MainCommandError extends Error {
-  constructor(
-    readonly code: string,
-    message: string,
-    readonly action?: string,
-  ) {
-    super(message);
-    this.name = 'MainCommandError';
-  }
-}
-
-function write(stream: Writable, text: string) {
-  stream.write(text);
-}
-
-function writeLine(stream: Writable, text: string) {
-  write(stream, text.endsWith('\n') ? text : `${text}\n`);
-}
-
-function usageFailure(message: string): UsageError {
-  return { usageMessage: message };
-}
-
-function isUsageError(value: unknown): value is UsageError {
-  return Boolean(
-    value
-    && typeof value === 'object'
-    && 'usageMessage' in value
-    && typeof (value as UsageError).usageMessage === 'string',
-  );
-}
-
-function parseSlot(value: string | undefined): number | undefined {
-  if (!value || !/^\d+$/.test(value)) return undefined;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
-}
-
-function optionValue(args: string[], name: string): string | undefined | UsageError {
-  const index = args.indexOf(name);
-  if (index === -1) return undefined;
-  if (args.indexOf(name, index + 1) !== -1) {
-    return usageFailure(`${name} 需要一个值，且不能重复。`);
-  }
-  const value = args[index + 1];
-  return value && !value.startsWith('--')
-    ? value
-    : usageFailure(`${name} 需要一个值。`);
-}
-
-function printCommandFailure(
-  result: {
-    stage: string;
-    error: CommandError;
-  },
-  stderr: Writable,
-) {
-  writeLine(stderr, result.error.message);
-  if (result.error.action) {
-    writeLine(stderr, result.error.action);
-  }
-}
-
-function cleanupFailure(errors: readonly CommandError[] | undefined, stderr: Writable) {
-  for (const error of errors ?? []) {
-    writeLine(stderr, error.message);
-    if (error.action) writeLine(stderr, error.action);
-  }
-}
-
-function commandExitCode(result: { kind: string; error?: CommandError }): number {
-  if (result.kind === 'ok') return 0;
-  if (result.kind === 'cancelled') return 130;
-  if (result.error?.code === 'invalid_slot') return 2;
-  return 1;
-}
-
-function mapUnknownError(error: unknown, fallback = '命令执行失败。') {
-  if (error instanceof MainCommandError) {
-    return {
-      code: error.code,
-      message: error.message,
-      action: error.action,
-    };
-  }
-  return toCommandError('main', error, 'command_failed', fallback);
-}
-
-function printMappedError(error: unknown, stderr: Writable, fallback?: string) {
-  const mapped = mapUnknownError(error, fallback);
-  writeLine(stderr, mapped.message);
-  if (mapped.action) writeLine(stderr, mapped.action);
-}
-
-function authSession(auth: StoredCliAuth) {
-  return {
-    relayBaseUrl: auth.relayBaseUrl,
-    accessToken: auth.accessToken,
-  };
-}
-
-async function refreshAuthenticatedAccount(
-  auth: StoredCliAuth,
-  accountClient: Pick<AccountClient, 'me' | 'directory'>,
-  signal: AbortSignal,
-): Promise<AuthenticatedAccount> {
-  const session = authSession(auth);
-  const account = await accountClient.me(session, signal);
-  if (
-    account.relayBaseUrl !== auth.relayBaseUrl
-    || account.user.id !== auth.userId
-  ) {
-    throw new MainCommandError(
-      'auth_account_changed',
-      '当前登录账号与本机记录不一致。',
-      '请重新运行 zterm login。',
-    );
-  }
-  const directory = await accountClient.directory(session, signal);
-  if (directory.user.id !== auth.userId) {
-    throw new MainCommandError(
-      'auth_account_changed',
-      '服务器目录不属于当前登录账号。',
-      '请重新运行 zterm login。',
-    );
-  }
-  return { ...account, directory };
-}
 
 function exactServer(
   account: AuthenticatedAccount,
@@ -419,15 +240,6 @@ async function prepareSlotAccount(
   const account = await refreshAuthenticatedAccount(auth, accountClient, signal);
   exactServer(account, binding.server);
   return account;
-}
-
-function sessionCatalog(
-  sessions: Awaited<ReturnType<SessionConnection['listSessions']>>,
-): TerminalSessionCatalog {
-  return {
-    sessionNames: sessions.sessions,
-    sessionCatalog: sessions.sessionCatalog ?? [],
-  };
 }
 
 function slotConnection(
@@ -727,10 +539,6 @@ function printSlotList(
   }
 }
 
-function hasHelp(args: readonly string[]): boolean {
-  return args.length === 1 && args[0] === '--help';
-}
-
 function syncScopeFromArgs(
   direction: 'pull' | 'push',
   args: readonly string[],
@@ -988,504 +796,6 @@ async function runSlot(args: string[], context: MainContext): Promise<number> {
   }
   printCommandFailure(result, context.stderr);
   return commandExitCode(result);
-}
-
-async function runUpgrade(args: string[], context: MainContext): Promise<number> {
-  const registry = optionValue(args, '--registry');
-  if (isUsageError(registry)) {
-    return usage(context.stderr, registry.usageMessage);
-  }
-  if (args.length !== (registry === undefined ? 0 : 2)) {
-    return usage(context.stderr, 'zterm upgrade [--registry <url>]');
-  }
-  const result = await context.upgrade({
-    ...(registry === undefined ? {} : { registry }),
-    signal: context.signal,
-  });
-  if (result.installationState === 'updated') {
-    writeLine(
-      context.stdout,
-      `CLI 已升级：${result.beforeVersion} -> ${result.observedVersion ?? result.requestedVersion}`,
-    );
-    return 0;
-  }
-  if (result.installationState === 'unchanged') {
-    writeLine(context.stdout, `CLI 已是版本 ${result.beforeVersion}。`);
-    return 0;
-  }
-  writeLine(
-    context.stderr,
-    result.error?.message ?? 'CLI 升级后的安装状态未验证。',
-  );
-  writeLine(context.stderr, '未自动回滚；请检查当前 npm 全局安装入口。');
-  return 1;
-}
-
-async function runDaemon(args: string[], context: MainContext): Promise<number> {
-  if (args[0] === 'install') {
-    const registry = optionValue(args.slice(1), '--registry');
-    if (isUsageError(registry)) return usage(context.stderr, registry.usageMessage);
-    const version = optionValue(args.slice(1), '--version');
-    if (isUsageError(version)) return usage(context.stderr, version.usageMessage);
-    const installArgs = args.slice(1);
-    if (installArgs.includes('--no-start')) {
-      return usage(
-        context.stderr,
-        '--no-start 已移除：daemon install 现在只安装和验证，不执行服务激活。',
-      );
-    }
-    const expectedLength =
-      (registry === undefined ? 0 : 2)
-      + (version === undefined ? 0 : 2);
-    if (installArgs.length !== expectedLength) {
-      return usage(
-        context.stderr,
-        'zterm daemon install [--version <version>] [--registry <url>]',
-      );
-    }
-    const result = await context.daemonInstall({
-      ...(registry === undefined ? {} : { registry }),
-      ...(version === undefined ? {} : { version }),
-      signal: context.signal,
-    });
-    if (result.error) {
-      writeLine(context.stderr, result.error.message);
-      return 1;
-    }
-    writeLine(
-      context.stdout,
-      `daemon 安装完成${result.installedVersion ? `：${result.installedVersion}` : ''}`,
-    );
-    writeLine(
-      context.stdout,
-      '安装命令未执行服务激活；现有服务状态保持不变。',
-    );
-    return 0;
-  }
-
-  if (args[0] === 'status' || args[0] === 'config') {
-    if (args.length !== 1) return usage(context.stderr, `zterm daemon ${args[0]}`);
-    const result = args[0] === 'status'
-      ? await context.daemonStatus({ signal: context.signal })
-      : await context.daemonConfig({ signal: context.signal });
-    if (result.stdout) write(context.stdout, result.stdout);
-    if (result.stderr) write(context.stderr, result.stderr);
-    if (result.stdout || result.stderr || result.error) {
-      return result.exitCode
-        ?? (result.signal || result.error ? 1 : 0);
-    }
-    return result.exitCode ?? (result.signal || result.error ? 1 : 0);
-  }
-
-  return usage(context.stderr, 'zterm daemon install|status|config');
-}
-
-function runSkill(args: string[], context: MainContext): number {
-  if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
-    write(context.stdout, SKILL_HELP);
-    return 0;
-  }
-  const [subcommand, ...rest] = args;
-  if (subcommand === 'show') {
-    if (rest.length !== 0) return usage(context.stderr, 'zterm skill show');
-    write(context.stdout, readBundledSkill());
-    return 0;
-  }
-  if (subcommand !== 'install') {
-    return usage(context.stderr, 'zterm skill install|show');
-  }
-  if (hasHelp(rest)) {
-    write(context.stdout, SKILL_HELP);
-    return 0;
-  }
-  const targetValue = optionValue(rest, '--target');
-  if (isUsageError(targetValue)) return usage(context.stderr, targetValue.usageMessage);
-  if (
-    targetValue !== undefined
-    && targetValue !== 'all'
-    && targetValue !== 'agents'
-    && targetValue !== 'gemini'
-    && targetValue !== 'codex'
-    && targetValue !== 'project'
-  ) {
-    return usage(context.stderr, '--target 仅支持 all|agents|gemini|codex|project。');
-  }
-  const dirValue = optionValue(rest, '--dir');
-  if (isUsageError(dirValue)) return usage(context.stderr, dirValue.usageMessage);
-  const expectedLen = (targetValue === undefined ? 0 : 2) + (dirValue === undefined ? 0 : 2);
-  if (rest.length !== expectedLen) {
-    return usage(context.stderr, 'zterm skill install [--target all|agents|gemini|codex|project] [--dir <path>]');
-  }
-
-  const result = installSkill({
-    ...(targetValue === undefined ? {} : { target: targetValue as SkillInstallTarget }),
-    ...(dirValue === undefined ? {} : { projectDir: dirValue }),
-  });
-  for (const path of result.installedPaths) {
-    writeLine(context.stdout, `已安装 zterm-cli skill：${path}`);
-  }
-  for (const path of result.skippedSymlinks) {
-    writeLine(context.stdout, `已跳过符号链接目录（与主目录共用）：${path}`);
-  }
-  return 0;
-}
-
-function usage(stderr: Writable, detail: string): number {
-  writeLine(stderr, `用法错误：${detail}`);
-  writeLine(stderr, '运行 zterm --help 查看完整命令。');
-  return 2;
-}
-
-async function resolveRemoteTarget(
-  target: { slot?: number; device?: string },
-  context: MainContext,
-): Promise<{
-  account: AuthenticatedAccount;
-  server: SlotServerChoice;
-  boundBinding?: CliSlotBinding;
-} | { errorExitCode: number }> {
-  let boundBinding: CliSlotBinding | undefined;
-  if (target.slot !== undefined) {
-    const resolved = await resolveSlotCommand({
-      store: context.store,
-      slot: target.slot,
-      signal: context.signal,
-    });
-    if (resolved.kind !== 'ok') {
-      if (resolved.kind === 'cancelled') {
-        writeLine(context.stderr, '读取槽位已取消。');
-        return { errorExitCode: 130 };
-      }
-      printCommandFailure(resolved, context.stderr);
-      return { errorExitCode: commandExitCode(resolved) };
-    }
-    boundBinding = resolved.value.binding;
-  }
-
-  const auth = await readStoredCliAuth(context.store, context.signal);
-  if (!auth) {
-    writeLine(context.stderr, '尚未登录或本机登录态缺少服务器配置。');
-    writeLine(context.stderr, '请先运行 zterm login。');
-    return { errorExitCode: 1 };
-  }
-
-  const account = await refreshAuthenticatedAccount(auth, context.accountClient, context.signal);
-  const servers = serverChoices(account.directory);
-
-  if (target.device !== undefined) {
-    const matched = matchServerChoice(servers, target.device);
-    if (matched.kind === 'error') {
-      writeLine(context.stderr, matched.message);
-      writeLine(context.stderr, '请运行 zterm list 查看可用设备名称或 deviceId。');
-      return { errorExitCode: 1 };
-    }
-    return { account, server: matched.server, boundBinding };
-  }
-
-  if (boundBinding) {
-    const matchedById = servers.find(
-      (s) =>
-        s.deviceId === boundBinding.server.deviceId
-        && s.daemonHostId === boundBinding.server.daemonHostId,
-    );
-    if (!matchedById) {
-      writeLine(context.stderr, '槽位绑定的服务器已变化或当前不可从账号访问。');
-      writeLine(context.stderr, '请运行 zterm list 或重新运行 zterm slot set <slot>。');
-      return { errorExitCode: 1 };
-    }
-    return { account, server: matchedById, boundBinding };
-  }
-
-  writeLine(context.stderr, '请指定 <slot> 或 --device <nameOrId>。');
-  return { errorExitCode: 2 };
-}
-
-function splitTargetArgs(
-  args: readonly string[],
-  usageText: string,
-): { slot?: number; device?: string; rest: string[] } | UsageError {
-  if (args.length === 0) return usageFailure(usageText);
-  if (args[0] === '--device') {
-    if (!args[1] || args[1].startsWith('--')) return usageFailure(usageText);
-    return { device: args[1], rest: args.slice(2) };
-  }
-  const slot = parseSlot(args[0]);
-  if (slot === undefined) return usageFailure(usageText);
-  return { slot, rest: args.slice(1) };
-}
-
-async function runSession(args: string[], context: MainContext): Promise<number> {
-  if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
-    write(context.stdout, SESSION_HELP);
-    return 0;
-  }
-  const [subcommand, ...rest] = args;
-  const action = subcommand === 'rm' || subcommand === 'kill' ? 'delete' : subcommand;
-  if (action !== 'list' && action !== 'create' && action !== 'rename' && action !== 'delete') {
-    return usage(context.stderr, 'zterm session list|create|rename|delete ...');
-  }
-  if (hasHelp(rest)) {
-    write(context.stdout, SESSION_HELP);
-    return 0;
-  }
-
-  const parsedTarget = splitTargetArgs(
-    rest,
-    `zterm session ${action} <slot|--device <nameOrId>>${
-      action === 'list'
-        ? ''
-        : action === 'rename'
-          ? ' <sessionName> <nextSessionName>'
-          : ' <sessionName>'
-    }`,
-  );
-  if (isUsageError(parsedTarget)) return usage(context.stderr, parsedTarget.usageMessage);
-
-  let sessionName: string | undefined;
-  let nextSessionName: string | undefined;
-  let cwd: string | undefined;
-  if (action === 'list') {
-    if (parsedTarget.rest.length !== 0) {
-      return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>>');
-    }
-  } else if (action === 'create') {
-    sessionName = parsedTarget.rest[0];
-    if (!sessionName || sessionName.startsWith('--')) {
-      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]');
-    }
-    const cwdOption = optionValue(parsedTarget.rest.slice(1), '--cwd');
-    if (isUsageError(cwdOption)) return usage(context.stderr, cwdOption.usageMessage);
-    cwd = cwdOption;
-    if (parsedTarget.rest.slice(1).length !== (cwd === undefined ? 0 : 2)) {
-      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]');
-    }
-  } else if (action === 'rename') {
-    sessionName = parsedTarget.rest[0];
-    nextSessionName = parsedTarget.rest[1];
-    if (
-      !sessionName
-      || sessionName.startsWith('--')
-      || !nextSessionName
-      || nextSessionName.startsWith('--')
-      || parsedTarget.rest.length !== 2
-    ) {
-      return usage(
-        context.stderr,
-        'zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>',
-      );
-    }
-  } else {
-    sessionName = parsedTarget.rest[0];
-    if (!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length !== 1) {
-      return usage(context.stderr, 'zterm session delete <slot|--device <nameOrId>> <sessionName>');
-    }
-  }
-
-  const resolved = await resolveRemoteTarget(parsedTarget, context);
-  if ('errorExitCode' in resolved) return resolved.errorExitCode;
-
-  const connection = await context.connectionFactory(
-    resolved.account,
-    {
-      deviceId: resolved.server.deviceId,
-      daemonHostId: resolved.server.daemonHostId,
-    },
-    context.signal,
-  );
-
-  try {
-    const result = action === 'list'
-      ? await connection.listSessions({}, context.signal)
-      : action === 'create'
-        ? await connection.createSession({ sessionName: sessionName!, ...(cwd ? { cwd } : {}) }, context.signal)
-        : action === 'rename'
-          ? await connection.renameSession(
-              { sessionName: sessionName!, nextSessionName: nextSessionName! },
-              context.signal,
-            )
-          : await connection.killSession({ sessionName: sessionName! }, context.signal);
-
-    if (action === 'create') {
-      writeLine(context.stdout, `已创建 session：${sessionName}`);
-    } else if (action === 'rename') {
-      writeLine(context.stdout, `已重命名 session：${sessionName} -> ${nextSessionName}`);
-    } else if (action === 'delete') {
-      writeLine(context.stdout, `已删除 session：${sessionName}`);
-    }
-    const catalog = sessionChoices(sessionCatalog(result));
-    if (catalog.length === 0) {
-      if (result.sessions.length === 0) {
-        writeLine(context.stdout, '（无活跃 session）');
-      } else {
-        for (const name of result.sessions) {
-          writeLine(context.stdout, `  - ${name}`);
-        }
-      }
-    } else {
-      for (const session of catalog) {
-        writeLine(context.stdout, `  - ${session.name} (${session.backend}, ${session.stableId})`);
-      }
-    }
-    return 0;
-  } finally {
-    try {
-      await connection.close('session-command-complete');
-    } catch {
-      // Best-effort close.
-    }
-  }
-}
-
-async function runExec(args: string[], context: MainContext): Promise<number> {
-  if (args.length === 0 || hasHelp(args)) {
-    write(context.stdout, EXEC_HELP);
-    return 0;
-  }
-
-  let slot: number | undefined;
-  let device: string | undefined;
-  let sessionQuery: string | undefined;
-  let timeoutMs: number | undefined;
-  const commandParts: string[] = [];
-
-  let i = 0;
-  while (i < args.length) {
-    const arg = args[i]!;
-    if (arg === '--') {
-      commandParts.push(...args.slice(i + 1));
-      break;
-    }
-    if (arg === '--device') {
-      const next = args[i + 1];
-      if (!next) return usage(context.stderr, 'zterm exec --device <nameOrId> ...');
-      device = next;
-      i += 2;
-      continue;
-    }
-    if (arg === '--session') {
-      const next = args[i + 1];
-      if (!next) return usage(context.stderr, 'zterm exec ... --session <name> ...');
-      sessionQuery = next;
-      i += 2;
-      continue;
-    }
-    if (arg === '--timeout') {
-      const next = args[i + 1];
-      const parsed = next ? Number(next) : Number.NaN;
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        return usage(context.stderr, '--timeout 必须是正整数（毫秒）。');
-      }
-      timeoutMs = parsed;
-      i += 2;
-      continue;
-    }
-    if (arg.startsWith('--')) {
-      return usage(context.stderr, `未知选项：${arg}`);
-    }
-    if (slot === undefined && device === undefined && /^\d+$/.test(arg)) {
-      const parsedSlot = parseSlot(arg);
-      if (parsedSlot === undefined) {
-        return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
-      }
-      slot = parsedSlot;
-      i += 1;
-      continue;
-    }
-    commandParts.push(...args.slice(i));
-    break;
-  }
-
-  const command = commandParts.join(' ').trim();
-  if ((slot === undefined && device === undefined) || !command) {
-    return usage(
-      context.stderr,
-      'zterm exec <slot|--device <nameOrId>> [--session <name>] [--timeout <ms>] [--] <command...>',
-    );
-  }
-
-  const resolved = await resolveRemoteTarget({ slot, device }, context);
-  if ('errorExitCode' in resolved) return resolved.errorExitCode;
-
-  const connection = await context.connectionFactory(
-    resolved.account,
-    {
-      deviceId: resolved.server.deviceId,
-      daemonHostId: resolved.server.daemonHostId,
-    },
-    context.signal,
-  );
-
-  let selectedSession: CliSlotBinding['session'];
-  if (sessionQuery !== undefined || resolved.boundBinding === undefined) {
-    let sessions: SlotSessionTarget[];
-    try {
-      sessions = sessionChoices(sessionCatalog(await connection.listSessions({}, context.signal)));
-    } catch (error) {
-      try {
-        await connection.close('exec-list-failed');
-      } catch {}
-      throw error;
-    }
-    if (sessions.length === 0) {
-      try {
-        await connection.close('exec-no-sessions');
-      } catch {}
-      writeLine(context.stderr, '目标机器没有可用 session，请先用 zterm session create 创建。');
-      return 1;
-    }
-    if (sessionQuery !== undefined) {
-      const matched = matchSessionChoice(sessions, sessionQuery);
-      if (matched.kind === 'error') {
-        try {
-          await connection.close('exec-session-not-found');
-        } catch {}
-        writeLine(context.stderr, matched.message);
-        return 1;
-      }
-      selectedSession = matched.session;
-    } else if (sessions.length === 1) {
-      selectedSession = sessions[0]!;
-    } else {
-      try {
-        await connection.close('exec-session-ambiguous');
-      } catch {}
-      writeLine(
-        context.stderr,
-        `目标机器存在多个 session（${sessions.map((s) => s.name).join(', ')}），请使用 --session <name> 指定。`,
-      );
-      return 2;
-    }
-  } else {
-    selectedSession = resolved.boundBinding.session;
-  }
-
-  const execBinding: CliSlotBinding = {
-    account: {
-      relayBaseUrl: resolved.account.relayBaseUrl,
-      userId: resolved.account.user.id,
-    },
-    server: {
-      deviceId: resolved.server.deviceId,
-      daemonHostId: resolved.server.daemonHostId,
-      displayName: resolved.server.displayName,
-    },
-    session: selectedSession,
-    widthMode: 'mirror-fixed',
-  };
-
-  const result = await context.runExec({
-    binding: execBinding,
-    connection,
-    command,
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-    stdout: context.stdout,
-    stderr: context.stderr,
-    signal: context.signal,
-  });
-  if (result.message) {
-    writeLine(context.stderr, result.message);
-  }
-  return result.exitCode;
 }
 
 async function dispatch(argv: string[], context: MainContext): Promise<number> {
