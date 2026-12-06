@@ -525,7 +525,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     for (const attempt of attempts) {
       attempt.startedAt = Date.now();
       const health = this.routeHealthCache.get(this.routeHealthScope, attempt.candidate);
-      const timeoutMs = resolveCandidateTimeoutMs(attempt.candidate, health);
+      const timeoutMs = resolveCandidateTimeoutMs(attempt.candidate, health, this.candidates.length);
       attempt.timer = this.platform.timers.setTimeout(() => {
         failAttempt(attempt, `${attempt.candidate.kind} connect timeout`, 'error');
       }, timeoutMs);
@@ -1043,7 +1043,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     for (const attempt of attempts) {
       attempt.startedAt = Date.now();
       const health = this.routeHealthCache.get(this.routeHealthScope, attempt.candidate);
-      const timeoutMs = resolveCandidateTimeoutMs(attempt.candidate, health);
+      const timeoutMs = resolveCandidateTimeoutMs(attempt.candidate, health, this.candidates.length);
       attempt.timer = this.platform.timers.setTimeout(() => {
         settleFailure(attempt, {
           stage: 'connect',

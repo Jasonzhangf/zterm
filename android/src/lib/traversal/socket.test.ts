@@ -295,6 +295,27 @@ describe('TraversalSocket reconnect', () => {
     vi.unstubAllGlobals();
   });
 
+  it('keeps a sole WebSocket route pending beyond the race deadline', async () => {
+    const socket = new TraversalSocket({
+      bridgeHost: '192.168.50.20',
+      bridgePort: 3333,
+      transportMode: 'websocket',
+    }, settings, { autoReconnect: false });
+    const onopen = vi.fn();
+    socket.onopen = onopen;
+    try {
+      await flushMicrotasks();
+      expect(MockWebSocket.instances).toHaveLength(1);
+      const backend = MockWebSocket.instances[0];
+      await vi.advanceTimersByTimeAsync(2250);
+      expect(backend.readyState).toBe(MockWebSocket.CONNECTING);
+      backend.triggerOpen();
+      expect(onopen).toHaveBeenCalledTimes(1);
+    } finally {
+      socket.close();
+    }
+  });
+
   it('opens Tailscale before direct IPv4 when no relay account settings are present', async () => {
     new TraversalSocket({
       bridgeHost: '203.0.113.10',

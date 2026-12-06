@@ -611,6 +611,7 @@ foreground/background/tab switch 只影响取数，不得 fresh recreate transpo
 - **mux 协商段**（socket open → `mux-hello` → `mux-ready` → channel-open → `mux-channel-opened`）才设置超时（4s handshake / 10s ready）。
 - 兜底：socket 建连阶段必须保证"全候选失败必然回调"；若某平台无法保证，兜底超时必须 > 候选串行最坏时长（当前 ≈13.9s），不得用 4s 级别兜底。
 - Android 原生拨号的直连优先窗口只决定何时启动合格的 Relay 候选。没有合格 Relay 时，仍在拨号的候选使用自身期限。单一 WebSocket 候选沿用原生 HTTP 连接预算至 mux-ready，近期失败也保留该预算。
+- 共享 TraversalSocket 的单一 WebSocket 候选使用 12 秒建连预算。目录读取和终端建连按此语义进入各自的 mux 协商。多候选的竞速期限保持原有策略。
 
 ### 8.2 reconnect host probe 不重复握手（P0-B）
 - probe 只做可达性判定，禁止对同一 `host:port` 先建短命 ws 再建正式连接（双连）。
