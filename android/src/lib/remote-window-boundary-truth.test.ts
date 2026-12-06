@@ -67,9 +67,12 @@ describe('remote window architecture boundary truth', () => {
     const facade = read('src/components/terminal/RemoteWindowOverlay.tsx');
     const controller = read('src/components/terminal/RemoteWindowOverlayController.tsx');
     expect(facade.trim().split('\n').length).toBeLessThanOrEqual(10);
-    expect(controller.trim().split('\n').length).toBeLessThanOrEqual(3250);
+    expect(controller.trim().split('\n').length).toBeLessThanOrEqual(1900);
     expect(facade).toContain('RemoteWindowOverlayController as RemoteWindowOverlay');
     expect(controller).toContain('<RemoteWindowLockedToolbar');
+    expect(controller).toContain('<RemoteWindowLockedVideoStage');
+    expect(controller).toContain('useRemoteWindowControlMessages');
+    expect(controller).toContain('useRemoteWindowStreamStarter');
     expect(controller).toContain('<RemoteWindowDeveloperDiagnostics');
     expect(controller).not.toContain('data-testid="remote-window-locked-toolbar"');
     expect(controller).not.toContain('data-testid="remote-window-developer-diagnostics"');
@@ -168,9 +171,10 @@ describe('remote window architecture boundary truth', () => {
 
     // The live quality request reads the hook's derived value positionally, and
     // the start profile derives its own cap through the same owner helper.
+    const starter = read('src/components/terminal/useRemoteWindowStreamStarter.ts');
     expect(capLocal).toBe('maxBitrateCapBps');
     expect(compact(controller)).toContain('maxBitrateCapBps, maxFrameRateFps:');
-    expect(compact(controller)).toContain('maxBitrateCapBps: resolveRemoteWindowVideoCapBps(');
+    expect(compact(starter)).toContain('maxBitrateCapBps: resolveRemoteWindowVideoCapBps(');
   });
 
 });
