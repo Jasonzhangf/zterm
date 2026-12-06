@@ -123,14 +123,16 @@ daemon tmux truth
 ## Project Black-Box / Smoke
 
 - `scripts/traversal-relay-local-smoke.ts`
-  - register/login.
+  - log in to an account pre-registered on the disposable Relay.
   - fetch relay `/updates/latest.json`, resolve the relative `apkUrl`, and download the same bytes from the relay route.
   - daemon connects to `/ws/host`.
   - daemon publishes `directory-update`.
   - client fetches `/api/directory`.
   - client receives `directory-snapshot` over `/ws/devices`.
   - route selector chooses a candidate.
-  - selected route lists tmux sessions.
+  - the RTC data channel lists the exact disposable daemon session.
+
+The smoke client uses the disposable Relay's `RELAY_BASE_URL`, `RELAY_USERNAME` and `RELAY_PASSWORD`. Before running the gate, provision a Rust daemon on a separate physical host and set `ZTERM_SMOKE_DAEMON_URL`, `ZTERM_SMOKE_DAEMON_HOST_ID`, `ZTERM_SMOKE_DAEMON_DEVICE_ID` and `ZTERM_SMOKE_TMUX_SESSION` to the fixture's facts. The fixture owns daemon, Relay and tmux teardown. Seed the Relay updates directory with `zterm-relay-smoke.apk` containing `relay update smoke apk bytes`, and a manifest whose `apkUrl` is that relative name. The gate rejects local daemon addresses before login, checks the remote daemon identity, and closes the client sockets on exit.
 
 ## Positive / Negative Pairing
 
