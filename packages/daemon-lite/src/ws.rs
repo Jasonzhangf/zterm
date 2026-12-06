@@ -374,6 +374,7 @@ async fn handle_health(State(state): State<WsServerState>) -> Response {
 async fn handle_updates_file(
     State(state): State<WsServerState>,
     AxumPath(filename): AxumPath<String>,
+    headers: HeaderMap,
 ) -> Response {
     if filename.is_empty()
         || filename.contains('/')
@@ -383,19 +384,47 @@ async fn handle_updates_file(
         return (StatusCode::BAD_REQUEST, "invalid filename").into_response();
     }
     let path = state.updates_dir.join(&filename);
-    match tokio::fs::read(&path).await {
-        Ok(bytes) => {
-            let content_type = if filename.ends_with(".json") {
-                "application/json; charset=utf-8"
-            } else if filename.ends_with(".apk") {
-                "application/vnd.android.package-archive"
-            } else {
-                "application/octet-stream"
-            };
-            ([(header::CONTENT_TYPE, content_type)], bytes).into_response()
+    let content_type = if filename.ends_with(".json") {
+        "application/json; charset=utf-8"
+    } else if filename.ends_with(".apk") {
+        "application/vnd.android.package-archive"
+    } else {
+        "application/octet-stream"
+    };
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return (StatusCode::NOT_FOUND, "update file not found").into_response();
+    };
+    let total_len = bytes.len() as u64;
+    if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        if let Some((start, end)) = crate::transfer::parse_byte_range(range_val, total_len) {
+            let slice = bytes[start as usize..=end as usize].to_vec();
+            let content_range = format!("bytes {start}-{end}/{total_len}");
+            return (
+                StatusCode::PARTIAL_CONTENT,
+                [
+                    (header::CONTENT_TYPE, content_type.to_string()),
+                    (header::ACCEPT_RANGES, "bytes".to_string()),
+                    (header::CONTENT_RANGE, content_range),
+                    (header::CONTENT_LENGTH, slice.len().to_string()),
+                ],
+                slice,
+            )
+                .into_response();
         }
-        Err(_) => (StatusCode::NOT_FOUND, "update file not found").into_response(),
+        return (
+            StatusCode::RANGE_NOT_SATISFIABLE,
+            [(header::CONTENT_RANGE, format!("bytes */{total_len}"))],
+        )
+            .into_response();
     }
+    (
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::ACCEPT_RANGES, "bytes"),
+        ],
+        bytes,
+    )
+        .into_response()
 }
 
 async fn handle_cors_options() -> Response {

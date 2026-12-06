@@ -276,9 +276,9 @@ const pageStyle: CSSProperties = {
 };
 
 const contentStyle: CSSProperties = {
-  width: 'min(100%, clamp(320px, 70vw, 880px))',
+  width: 'min(100%, 760px)',
   margin: '0 auto',
-  padding: `${mobileTheme.safeArea.top} 16px ${mobileTheme.safeArea.bottom}`,
+  padding: `${mobileTheme.safeArea.top} 14px ${mobileTheme.safeArea.bottom}`,
   boxSizing: 'border-box',
   display: 'grid',
   gridTemplateColumns: 'minmax(0, 1fr)',

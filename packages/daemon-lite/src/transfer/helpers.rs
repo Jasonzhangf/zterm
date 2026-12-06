@@ -213,7 +213,7 @@ pub(super) fn reveal_file_in_manager(path: &Path) {
     }
 }
 
-pub(super) fn parse_byte_range(header_val: &str, total_len: u64) -> Option<(u64, u64)> {
+pub fn parse_byte_range(header_val: &str, total_len: u64) -> Option<(u64, u64)> {
     let spec = header_val.trim().strip_prefix("bytes=")?;
     let first = spec.split(',').next()?.trim();
     let (start_s, end_s) = first.split_once('-')?;

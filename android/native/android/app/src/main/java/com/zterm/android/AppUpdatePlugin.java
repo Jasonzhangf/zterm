@@ -1,5 +1,10 @@
 package com.zterm.android;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
@@ -20,12 +25,32 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(name = "AppUpdate")
 public class AppUpdatePlugin extends Plugin {
     private static final String TAG = "AppUpdatePlugin";
+    private static final String UPDATE_NOTIFICATION_CHANNEL_ID = "zterm_update_downloads";
+    private static final int UPDATE_NOTIFICATION_ID = 42081;
+
+    private interface DownloadProgressCallback {
+        void onProgress(long downloadedBytes, long totalBytes, int percent, boolean resumed);
+    }
+
+    private final AtomicBoolean backgroundDownloading = new AtomicBoolean(false);
+    private volatile JSObject latestBackgroundState = buildIdleDownloadState();
+
+    private static JSObject buildIdleDownloadState() {
+        JSObject state = new JSObject();
+        state.put("status", "idle");
+        state.put("downloadedBytes", 0L);
+        state.put("totalBytes", 0L);
+        state.put("percent", 0);
+        return state;
+    }
 
     @PluginMethod
     public void canRequestPackageInstalls(PluginCall call) {
@@ -307,6 +332,322 @@ public class AppUpdatePlugin extends Plugin {
         }).start();
     }
 
+    @PluginMethod
+    public void getBackgroundDownloadState(PluginCall call) {
+        call.resolve(latestBackgroundState);
+    }
+
+    @PluginMethod
+    public void startBackgroundDownload(PluginCall call) {
+        String url = call.getString("url", "").trim();
+        String sha256 = call.getString("sha256", "").trim().toLowerCase(Locale.US);
+        String expectedPackageName = call.getString("expectedPackageName", "").trim();
+        long expectedVersionCode = call.getLong("expectedVersionCode", -1L);
+        String expectedVersionName = call.getString("expectedVersionName", "").trim();
+
+        if (url.isEmpty()) {
+            call.reject("升级包 URL 不能为空");
+            return;
+        }
+
+        if (!backgroundDownloading.compareAndSet(false, true)) {
+            JSObject already = new JSObject();
+            already.put("started", true);
+            already.put("alreadyDownloading", true);
+            call.resolve(already);
+            return;
+        }
+
+        JSObject accepted = new JSObject();
+        accepted.put("started", true);
+        accepted.put("alreadyDownloading", false);
+        call.resolve(accepted);
+
+        new Thread(() -> {
+            try {
+                emitBackgroundDownloadState(
+                    "downloading",
+                    expectedVersionCode,
+                    expectedVersionName,
+                    0L,
+                    0L,
+                    0,
+                    false,
+                    null,
+                    null,
+                    null
+                );
+                updateDownloadNotification(
+                    "正在后台下载 ZTerm " + expectedVersionName,
+                    "准备断点续传下载…",
+                    0,
+                    true,
+                    false
+                );
+
+                File targetFile = downloadApkResumable(url, sha256, (downloaded, total, percent, resumed) -> {
+                    emitBackgroundDownloadState(
+                        "downloading",
+                        expectedVersionCode,
+                        expectedVersionName,
+                        downloaded,
+                        total,
+                        percent,
+                        resumed,
+                        null,
+                        null,
+                        null
+                    );
+                    String detail = total > 0
+                        ? String.format(Locale.US, "%d%% (%.1f / %.1f MB)%s",
+                            percent,
+                            downloaded / (1024.0 * 1024.0),
+                            total / (1024.0 * 1024.0),
+                            resumed ? " · 已续传" : "")
+                        : String.format(Locale.US, "已下载 %.1f MB", downloaded / (1024.0 * 1024.0));
+                    updateDownloadNotification(
+                        "正在后台下载 ZTerm " + expectedVersionName,
+                        detail,
+                        percent,
+                        true,
+                        false
+                    );
+                });
+
+                emitBackgroundDownloadState(
+                    "verifying",
+                    expectedVersionCode,
+                    expectedVersionName,
+                    targetFile.length(),
+                    targetFile.length(),
+                    100,
+                    false,
+                    null,
+                    null,
+                    null
+                );
+
+                String resolvedPackageName = resolvePackageName(targetFile);
+                if (!expectedPackageName.isEmpty() && !expectedPackageName.equals(resolvedPackageName)) {
+                    throw new IllegalStateException("升级包包名校验失败");
+                }
+                PackageInfo packageInfo = readPackageArchiveInfo(targetFile);
+                long resolvedVersionCode = packageInfo != null
+                    ? (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                        ? packageInfo.getLongVersionCode()
+                        : packageInfo.versionCode)
+                    : -1L;
+                String resolvedVersionName = packageInfo != null && packageInfo.versionName != null
+                    ? packageInfo.versionName
+                    : expectedVersionName;
+
+                if (expectedVersionCode > 0 && expectedVersionCode != resolvedVersionCode) {
+                    throw new IllegalStateException(
+                        "升级包 versionCode 不匹配：期望 " + expectedVersionCode
+                            + " 实际 " + resolvedVersionCode);
+                }
+                if (!expectedVersionName.isEmpty() && !expectedVersionName.equals(resolvedVersionName)) {
+                    throw new IllegalStateException(
+                        "升级包 versionName 不匹配：期望 " + expectedVersionName
+                            + " 实际 " + resolvedVersionName);
+                }
+                long installedVersionCode = getInstalledVersionCode();
+                if (resolvedVersionCode <= installedVersionCode) {
+                    throw new IllegalStateException(
+                        "升级包版本不高于当前已安装版本：当前 " + installedVersionCode
+                            + " 升级包 " + resolvedVersionCode);
+                }
+
+                String verifiedSha256 = computeSha256(targetFile);
+                emitBackgroundDownloadState(
+                    "ready",
+                    resolvedVersionCode,
+                    resolvedVersionName,
+                    targetFile.length(),
+                    targetFile.length(),
+                    100,
+                    false,
+                    targetFile.getAbsolutePath(),
+                    verifiedSha256,
+                    null
+                );
+                updateDownloadNotification(
+                    "ZTerm " + resolvedVersionName + " 已下载完成",
+                    "点击打开 ZTerm 立即安装升级",
+                    100,
+                    false,
+                    true
+                );
+            } catch (Exception error) {
+                Log.e(TAG, "startBackgroundDownload failed", error);
+                String msg = error.getMessage() != null ? error.getMessage() : "后台下载升级包失败";
+                emitBackgroundDownloadState(
+                    "error",
+                    expectedVersionCode,
+                    expectedVersionName,
+                    0L,
+                    0L,
+                    0,
+                    false,
+                    null,
+                    null,
+                    msg
+                );
+                updateDownloadNotification(
+                    "ZTerm 升级包下载中断",
+                    "下次点击将从断点继续下载",
+                    0,
+                    false,
+                    false
+                );
+            } finally {
+                backgroundDownloading.set(false);
+            }
+        }).start();
+    }
+
+    @PluginMethod
+    public void installDownloadedApk(PluginCall call) {
+        String filePath = call.getString("filePath", "").trim();
+        String expectedSha256 = call.getString("sha256", "").trim().toLowerCase(Locale.US);
+        if (filePath.isEmpty()) {
+            String cachedPath = latestBackgroundState.getString("filePath", "");
+            filePath = cachedPath != null ? cachedPath.trim() : "";
+        }
+        if (filePath.isEmpty()) {
+            call.reject("未找到已下载的升级包");
+            return;
+        }
+        String finalPath = filePath;
+        new Thread(() -> {
+            try {
+                File apkFile = new File(finalPath);
+                if (!apkFile.exists() || !apkFile.isFile()) {
+                    throw new IllegalStateException("升级包缓存文件不存在，请重新下载");
+                }
+                if (!expectedSha256.isEmpty()) {
+                    String actualSha = computeSha256(apkFile);
+                    if (!expectedSha256.equals(actualSha)) {
+                        throw new IllegalStateException("升级包校验失败：SHA-256 不匹配");
+                    }
+                }
+                if (!canInstallPackages()) {
+                    getActivity().runOnUiThread(() -> {
+                        try {
+                            Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                            intent.setData(Uri.parse("package:" + getContext().getPackageName()));
+                            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            getActivity().startActivity(intent);
+                            call.reject("需要先允许安装未知来源应用");
+                        } catch (Exception error) {
+                            call.reject("无法打开安装权限设置", error);
+                        }
+                    });
+                    return;
+                }
+                getActivity().runOnUiThread(() -> {
+                    try {
+                        clearDownloadNotification();
+                        installApk(apkFile);
+                        call.resolve();
+                    } catch (Exception error) {
+                        call.reject("调起安装失败", error);
+                    }
+                });
+            } catch (Exception error) {
+                Log.e(TAG, "installDownloadedApk failed", error);
+                call.reject(error.getMessage(), error);
+            }
+        }).start();
+    }
+
+    private void emitBackgroundDownloadState(
+        String status,
+        long versionCode,
+        String versionName,
+        long downloadedBytes,
+        long totalBytes,
+        int percent,
+        boolean resumed,
+        String filePath,
+        String sha256,
+        String error
+    ) {
+        JSObject payload = new JSObject();
+        payload.put("status", status);
+        payload.put("versionCode", versionCode);
+        payload.put("versionName", versionName);
+        payload.put("downloadedBytes", downloadedBytes);
+        payload.put("totalBytes", totalBytes);
+        payload.put("percent", percent);
+        payload.put("resumed", resumed);
+        if (filePath != null) payload.put("filePath", filePath);
+        if (sha256 != null) payload.put("sha256", sha256);
+        if (error != null) payload.put("error", error);
+        latestBackgroundState = payload;
+        notifyListeners("updateDownloadProgress", payload);
+    }
+
+    private void updateDownloadNotification(
+        String title,
+        String content,
+        int percent,
+        boolean ongoing,
+        boolean ready
+    ) {
+        try {
+            Context ctx = getContext();
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel channel = new NotificationChannel(
+                    UPDATE_NOTIFICATION_CHANNEL_ID,
+                    "应用更新下载",
+                    NotificationManager.IMPORTANCE_LOW
+                );
+                channel.setDescription("ZTerm 后台断点续传更新下载进度");
+                nm.createNotificationChannel(channel);
+            }
+            Intent launchIntent = ctx.getPackageManager().getLaunchIntentForPackage(ctx.getPackageName());
+            PendingIntent pendingIntent = null;
+            if (launchIntent != null) {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+                pendingIntent = PendingIntent.getActivity(ctx, UPDATE_NOTIFICATION_ID, launchIntent, flags);
+            }
+            Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(ctx, UPDATE_NOTIFICATION_CHANNEL_ID)
+                : new Notification.Builder(ctx);
+            builder.setSmallIcon(ctx.getApplicationInfo().icon)
+                .setContentTitle(title)
+                .setContentText(content)
+                .setOngoing(ongoing)
+                .setAutoCancel(!ongoing)
+                .setOnlyAlertOnce(!ready);
+            if (ongoing) {
+                builder.setProgress(100, Math.max(0, Math.min(100, percent)), percent <= 0);
+            } else {
+                builder.setProgress(0, 0, false);
+            }
+            if (pendingIntent != null) {
+                builder.setContentIntent(pendingIntent);
+            }
+            nm.notify(UPDATE_NOTIFICATION_ID, builder.build());
+        } catch (Throwable ignored) {
+            // Notification permission may be denied; background download still proceeds.
+        }
+    }
+
+    private void clearDownloadNotification() {
+        try {
+            NotificationManager nm = (NotificationManager) getContext().getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) {
+                nm.cancel(UPDATE_NOTIFICATION_ID);
+            }
+        } catch (Throwable ignored) {}
+    }
+
     private boolean canInstallPackages() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return true;
@@ -315,68 +656,178 @@ public class AppUpdatePlugin extends Plugin {
     }
 
     private File downloadApk(String sourceUrl, String expectedSha256) throws Exception {
-        HttpURLConnection connection = null;
-        InputStream inputStream = null;
-        FileOutputStream outputStream = null;
+        return downloadApkResumable(sourceUrl, expectedSha256, null);
+    }
 
+    private String resolveCacheKey(String sourceUrl, String expectedSha256) throws Exception {
+        if (expectedSha256 != null && expectedSha256.length() >= 16) {
+            return expectedSha256.substring(0, 16);
+        }
+        MessageDigest md = MessageDigest.getInstance("SHA-256");
+        return toHex(md.digest(sourceUrl.getBytes(StandardCharsets.UTF_8))).substring(0, 16);
+    }
+
+    private long parseTotalBytesFromContentRange(String contentRange, long fallbackTotal) {
+        if (contentRange != null) {
+            int slash = contentRange.lastIndexOf('/');
+            if (slash >= 0 && slash + 1 < contentRange.length()) {
+                try {
+                    long parsed = Long.parseLong(contentRange.substring(slash + 1).trim());
+                    if (parsed > 0) return parsed;
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+        return fallbackTotal;
+    }
+
+    private File downloadApkResumable(
+        String sourceUrl,
+        String expectedSha256,
+        DownloadProgressCallback progressCallback
+    ) throws Exception {
         File updatesDir = new File(getContext().getCacheDir(), "updates");
         if (!updatesDir.exists() && !updatesDir.mkdirs()) {
-          throw new IllegalStateException("无法创建升级缓存目录");
+            throw new IllegalStateException("无法创建升级缓存目录");
         }
-        File targetFile = new File(updatesDir, "update-" + System.currentTimeMillis() + ".apk");
+        String cacheKey = resolveCacheKey(sourceUrl, expectedSha256);
+        File finalFile = new File(updatesDir, "apk-" + cacheKey + ".apk");
+        File partFile = new File(updatesDir, "apk-" + cacheKey + ".part");
 
-        try {
-            URL url = new URL(sourceUrl);
-            connection = (HttpURLConnection) url.openConnection();
-            connection.setConnectTimeout(15000);
-            connection.setReadTimeout(60000);
-            connection.setInstanceFollowRedirects(true);
-            connection.connect();
-
-            int statusCode = connection.getResponseCode();
-            if (statusCode < 200 || statusCode >= 300) {
-                String reasonMessage = connection.getResponseMessage();
-                String detail = "下载升级包失败：HTTP " + statusCode
-                    + (reasonMessage != null && !reasonMessage.isEmpty() ? " " + reasonMessage : "")
-                    + " (URL: " + sourceUrl + ")";
-                throw new IllegalStateException(detail);
+        // Instant reuse if already downloaded and verified.
+        if (finalFile.exists() && finalFile.isFile() && finalFile.length() > 0) {
+            if (expectedSha256.isEmpty() || expectedSha256.equals(computeSha256(finalFile))) {
+                if (progressCallback != null) {
+                    progressCallback.onProgress(finalFile.length(), finalFile.length(), 100, true);
+                }
+                return finalFile;
             }
+            //noinspection ResultOfMethodCallIgnored
+            finalFile.delete();
+        }
 
-            MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            inputStream = connection.getInputStream();
-            outputStream = new FileOutputStream(targetFile);
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = inputStream.read(buffer)) >= 0) {
-                if (read == 0) {
+        Exception lastError = null;
+        int maxAttempts = 3;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            HttpURLConnection connection = null;
+            InputStream inputStream = null;
+            FileOutputStream outputStream = null;
+            try {
+                long existingBytes = partFile.exists() && partFile.isFile() ? partFile.length() : 0L;
+                URL url = new URL(sourceUrl);
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(45000);
+                connection.setInstanceFollowRedirects(true);
+                if (existingBytes > 0) {
+                    connection.setRequestProperty("Range", "bytes=" + existingBytes + "-");
+                }
+                connection.connect();
+
+                int statusCode = connection.getResponseCode();
+                if (statusCode == 416 && existingBytes > 0) {
+                    // Partial file may already be complete or stale; verify SHA or reset.
+                    if (!expectedSha256.isEmpty() && expectedSha256.equals(computeSha256(partFile))) {
+                        break;
+                    }
+                    //noinspection ResultOfMethodCallIgnored
+                    partFile.delete();
                     continue;
                 }
-                outputStream.write(buffer, 0, read);
-                digest.update(buffer, 0, read);
-            }
-            outputStream.flush();
+                if (statusCode != 200 && statusCode != 206) {
+                    String reasonMessage = connection.getResponseMessage();
+                    throw new IllegalStateException(
+                        "下载升级包失败：HTTP " + statusCode
+                            + (reasonMessage != null && !reasonMessage.isEmpty() ? " " + reasonMessage : "")
+                            + " (URL: " + sourceUrl + ")"
+                    );
+                }
 
-            String actualSha256 = toHex(digest.digest());
-            if (!expectedSha256.isEmpty() && !expectedSha256.equals(actualSha256)) {
-                throw new IllegalStateException("升级包校验失败：SHA-256 不匹配 (expected=" + expectedSha256 + " actual=" + actualSha256 + ", URL: " + sourceUrl + ")");
-            }
+                boolean append = statusCode == 206 && existingBytes > 0;
+                long downloaded = append ? existingBytes : 0L;
+                long contentLen = connection.getContentLengthLong();
+                long totalBytes = statusCode == 206
+                    ? parseTotalBytesFromContentRange(
+                        connection.getHeaderField("Content-Range"),
+                        contentLen > 0 ? downloaded + contentLen : 0L
+                    )
+                    : Math.max(0L, contentLen);
 
-            return targetFile;
-        } finally {
-            if (outputStream != null) {
-                try {
-                    outputStream.close();
-                } catch (Exception ignored) {}
-            }
-            if (inputStream != null) {
-                try {
-                    inputStream.close();
-                } catch (Exception ignored) {}
-            }
-            if (connection != null) {
-                connection.disconnect();
+                inputStream = connection.getInputStream();
+                outputStream = new FileOutputStream(partFile, append);
+                byte[] buffer = new byte[32 * 1024];
+                int read;
+                long lastEmitAt = 0L;
+                int lastEmitPercent = -1;
+                if (progressCallback != null) {
+                    int initPct = totalBytes > 0 ? (int) Math.min(99, (downloaded * 100L) / totalBytes) : 0;
+                    progressCallback.onProgress(downloaded, totalBytes, initPct, append);
+                    lastEmitAt = System.currentTimeMillis();
+                    lastEmitPercent = initPct;
+                }
+                while ((read = inputStream.read(buffer)) >= 0) {
+                    if (read == 0) continue;
+                    outputStream.write(buffer, 0, read);
+                    downloaded += read;
+                    if (progressCallback != null) {
+                        long now = System.currentTimeMillis();
+                        int pct = totalBytes > 0 ? (int) Math.min(99, (downloaded * 100L) / totalBytes) : 0;
+                        if (now - lastEmitAt >= 300L || (pct != lastEmitPercent && pct - lastEmitPercent >= 2)) {
+                            progressCallback.onProgress(downloaded, totalBytes, pct, append);
+                            lastEmitAt = now;
+                            lastEmitPercent = pct;
+                        }
+                    }
+                }
+                outputStream.flush();
+                lastError = null;
+                break;
+            } catch (Exception err) {
+                lastError = err;
+                Log.w(TAG, "downloadApkResumable attempt " + attempt + "/" + maxAttempts + " failed: " + err.getMessage());
+                if (attempt < maxAttempts) {
+                    try {
+                        Thread.sleep(1500L);
+                    } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw err;
+                    }
+                }
+            } finally {
+                if (outputStream != null) {
+                    try { outputStream.close(); } catch (Exception ignored) {}
+                }
+                if (inputStream != null) {
+                    try { inputStream.close(); } catch (Exception ignored) {}
+                }
+                if (connection != null) {
+                    connection.disconnect();
+                }
             }
         }
+
+        if (lastError != null) {
+            // Keep partFile on disk so the next attempt resumes from the exact byte offset!
+            throw lastError;
+        }
+
+        String actualSha256 = computeSha256(partFile);
+        if (!expectedSha256.isEmpty() && !expectedSha256.equals(actualSha256)) {
+            //noinspection ResultOfMethodCallIgnored
+            partFile.delete();
+            throw new IllegalStateException(
+                "升级包校验失败：SHA-256 不匹配 (expected=" + expectedSha256 + " actual=" + actualSha256 + ", URL: " + sourceUrl + ")"
+            );
+        }
+        if (finalFile.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            finalFile.delete();
+        }
+        if (!partFile.renameTo(finalFile)) {
+            copyFile(partFile, finalFile);
+            //noinspection ResultOfMethodCallIgnored
+            partFile.delete();
+        }
+        return finalFile;
     }
 
 
