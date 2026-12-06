@@ -1339,6 +1339,7 @@
         "src/components/terminal/terminal-view-helpers.ts",
         "src/components/terminal/useTerminalCopyLongPress.ts",
         "src/components/terminal/useTerminalDomInputBridge.ts",
+        "src/components/terminal/useTerminalViewportSyncEffects.ts",
         "src/components/terminal/VisibleRow.tsx",
         "src/components/useMirrorFixedZoomPan.ts",
         "src/lib/terminal-mirror-fixed-pan-storage.ts"
