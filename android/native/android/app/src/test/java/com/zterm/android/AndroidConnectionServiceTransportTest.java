@@ -759,15 +759,22 @@ public final class AndroidConnectionServiceTransportTest {
 
     @Test
     public void soloWebSocketSurvivesFallbackWindowAndRecentFailure() throws Exception {
-        assertSoloWebSocketMuxDeadline(true);
+        assertSoloWebSocketDeadline(SoloWebSocketOutcome.READY);
+    }
+
+    @Test
+    public void soloWebSocketThatNeverUpgradesCancelsAtDialDeadline() throws Exception {
+        assertSoloWebSocketDeadline(SoloWebSocketOutcome.DIAL_TIMEOUT);
     }
 
     @Test
     public void soloWebSocketThatNeverReceivesMuxReadyClosesAtNegotiationDeadline() throws Exception {
-        assertSoloWebSocketMuxDeadline(false);
+        assertSoloWebSocketDeadline(SoloWebSocketOutcome.MUX_TIMEOUT);
     }
 
-    private static void assertSoloWebSocketMuxDeadline(boolean receiveMuxReady) throws Exception {
+    private enum SoloWebSocketOutcome { DIAL_TIMEOUT, MUX_TIMEOUT, READY }
+
+    private static void assertSoloWebSocketDeadline(SoloWebSocketOutcome outcome) throws Exception {
         AndroidConnectionService.resetForTests();
         try {
             AndroidConnectionService service = new AndroidConnectionService();
@@ -816,33 +823,37 @@ public final class AndroidConnectionServiceTransportTest {
             Map<String, Runnable> timers = (Map<String, Runnable>) field(runtime, "candidateTimeouts");
             Runnable connectTimeout = timers.get(candidateId);
             assertNotNull(connectTimeout);
-            Method sendCandidateHello = runtime.getClass().getDeclaredMethod(
-                "sendCandidateHello", WebSocket.class, String.class);
-            sendCandidateHello.setAccessible(true);
-            sendCandidateHello.invoke(runtime, socket, candidateId);
-            Runnable muxTimeout = timers.get(candidateId);
-            assertNotNull(muxTimeout);
-            assertTrue("Upgrade must replace the connect deadline", muxTimeout != connectTimeout);
-            connectTimeout.run();
-            assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, stateMachine.readSnapshot().state);
-            assertEquals(1, sockets.size());
+            Runnable deadline = connectTimeout;
+            if (outcome != SoloWebSocketOutcome.DIAL_TIMEOUT) {
+                Method sendCandidateHello = runtime.getClass().getDeclaredMethod(
+                    "sendCandidateHello", WebSocket.class, String.class);
+                sendCandidateHello.setAccessible(true);
+                sendCandidateHello.invoke(runtime, socket, candidateId);
+                deadline = timers.get(candidateId);
+                assertNotNull(deadline);
+                assertTrue("Upgrade must replace the connect deadline", deadline != connectTimeout);
+                connectTimeout.run();
+                assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, stateMachine.readSnapshot().state);
+                assertEquals(1, sockets.size());
+            }
 
-            if (receiveMuxReady) {
+            if (outcome == SoloWebSocketOutcome.READY) {
                 Method ready = runtime.getClass().getDeclaredMethod(
                     "handleMuxReady", JSONObject.class, WebSocket.class);
                 ready.setAccessible(true);
                 ready.invoke(runtime, muxReadyPayload(), socket);
                 assertNotNull(field(runtime, "committedCandidate"));
                 assertTrue(timers.isEmpty());
-                muxTimeout.run();
+                deadline.run();
                 assertEquals("gen-1", field(runtime, "generation"));
                 assertTrue(socketShutdown.isEmpty());
             } else {
-                muxTimeout.run();
+                deadline.run();
                 assertEquals(AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT,
                     stateMachine.readSnapshot().state);
                 assertTrue(timers.isEmpty());
                 assertTrue(sockets.isEmpty());
+                assertEquals(null, field(runtime, "generation"));
                 assertEquals("an expired socket must terminate without waiting for a close reply",
                     java.util.Collections.singletonList("cancel"), socketShutdown);
             }
