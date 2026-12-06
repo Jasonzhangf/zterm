@@ -46,6 +46,8 @@ export interface AttachmentDrawerProps {
   queryAttachmentHistory?: () => void;
   /** 重新拉取某个附件的 preview/original（历史重下载） */
   fetchAttachmentAsset?: (attachmentId: string, asset: 'preview' | 'original') => boolean;
+  /** 点击附件通知后请求直接打开预览的目标附件 */
+  requestedPreview?: { attachmentId: string; nonce: number } | null;
   onClose: () => void;
   terminalShellSkin?: 'light' | 'blue' | 'black';
 }
@@ -125,6 +127,7 @@ function AttachmentDrawerComponent({
   getPendingAttachments,
   queryAttachmentHistory,
   fetchAttachmentAsset,
+  requestedPreview,
   onClose,
 }: AttachmentDrawerProps) {
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -298,30 +301,27 @@ function AttachmentDrawerComponent({
   });
 
   // Tap on an attachment notification -> open the drawer and jump straight
-  // into the full-screen preview of that image.
+  // into the full-screen preview of that image via the typed prop contract.
   useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ attachmentId?: string }>).detail;
-      if (!detail?.attachmentId) return;
-      const entry = getPendingAttachments().find((a) => a.attachmentId === detail.attachmentId);
-      if (entry) {
-        setPreviewEntry(entry);
-        return;
+    const attachmentId = requestedPreview?.attachmentId;
+    if (!attachmentId) return;
+    const entry = getPendingAttachments().find((a) => a.attachmentId === attachmentId);
+    if (entry) {
+      setPreviewEntry(entry);
+      return;
+    }
+    // Cold start: the store may not have this attachment yet (Activity was
+    // re-created). Pull the history list, then re-download + preview it.
+    queryAttachmentHistory?.();
+    const timer = window.setTimeout(() => {
+      const after = getPendingAttachments().find((a) => a.attachmentId === attachmentId);
+      if (after) {
+        setPendingPreviewId(after.attachmentId);
+        fetchAttachmentAsset?.(after.attachmentId, 'preview');
       }
-      // Cold start: the store may not have this attachment yet (Activity was
-      // re-created). Pull the history list, then re-download + preview it.
-      queryAttachmentHistory?.();
-      window.setTimeout(() => {
-        const after = getPendingAttachments().find((a) => a.attachmentId === detail.attachmentId);
-        if (after) {
-          setPendingPreviewId(after.attachmentId);
-          fetchAttachmentAsset?.(after.attachmentId, 'preview');
-        }
-      }, 1200);
-    };
-    window.addEventListener('zterm:preview-attachment', handler);
-    return () => window.removeEventListener('zterm:preview-attachment', handler);
-  }, [getPendingAttachments, queryAttachmentHistory, fetchAttachmentAsset]);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [requestedPreview, getPendingAttachments, queryAttachmentHistory, fetchAttachmentAsset]);
 
   // History: always visible once loaded; load automatically whenever the
   // drawer opens so missed notifications can still be pulled up.

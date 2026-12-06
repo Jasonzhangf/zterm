@@ -272,4 +272,57 @@ describe('architecture boundary truth gate', () => {
     expect(controlContract).toContain('readonly params: T');
     expect(debugContract).toContain('readonly payload: Readonly<S>');
   });
+
+  it('enforces single-entry typed UI intent channel instead of ad-hoc DOM CustomEvent side-channels', () => {
+    const channelSource = stripComments(read('src/pages/terminal-ui-intent-channel.ts'));
+    expect(channelSource).toContain('export function emitTerminalUiIntent');
+    expect(channelSource).toContain('export function subscribeTerminalUiIntent');
+
+    const forbiddenEvents = [
+      'zterm:open-attachment-drawer',
+      'zterm:preview-attachment',
+      'zterm:open-file-transfer',
+      'zterm:terminal-page-visible',
+      'zterm:terminal-page-closed',
+    ];
+    const guardedSurfaces = [
+      'src/App.tsx',
+      'src/pages/TerminalPage.tsx',
+      'src/pages/useTerminalFileAndResourceDomain.ts',
+      'src/components/terminal/AttachmentDrawer.tsx',
+    ];
+    for (const surface of guardedSurfaces) {
+      const source = stripComments(read(surface));
+      for (const eventName of forbiddenEvents) {
+        expect(source, `${surface} must not use DOM side-channel ${eventName}`).not.toContain(eventName);
+      }
+    }
+  });
+
+  it('keeps cross-platform remote-window geometry, target grouping, and codec atoms single-owned in @zterm/shared', () => {
+    const androidHelpers = stripComments(read('src/components/terminal/remote-window-overlay-helpers.ts'));
+    const androidReceiver = stripComments(read('src/lib/remote-window-receiver-runtime.ts'));
+    const macClient = stripComments(read('../mac/src/app/remote-window/MacRemoteWindowClient.ts'));
+
+    const sharedOwnedFunctions = [
+      'isDesktopDisplayTarget',
+      'resolveAspectRect',
+      'resolveRenderedMediaContentRect',
+      'resolveRemoteWindowCanvasPixelSize',
+      'resolveRemoteWindowDisplaySourceSize',
+      'resolveRemoteWindowAppName',
+      'remoteWindowTargetArea',
+    ];
+    for (const fnName of sharedOwnedFunctions) {
+      expect(
+        androidHelpers,
+        `remote-window-overlay-helpers.ts must re-export ${fnName} from @zterm/shared instead of redefining it`,
+      ).not.toMatch(new RegExp(`\\bfunction\\s+${fnName}\\b`));
+    }
+
+    expect(androidReceiver).toContain('applyPreferredVideoCodecOrder');
+    expect(androidReceiver).not.toContain('setCodecPreferences');
+    expect(macClient).toContain('applyPreferredVideoCodecOrder');
+    expect(macClient).not.toContain('setCodecPreferences');
+  });
 });

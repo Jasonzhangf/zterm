@@ -29,6 +29,9 @@ export interface RemoteWindowViewportState {
 export interface RemoteWindowAppTargetGroup {
   groupId: string;
   label: string;
+  appBundleId: string;
+  pid: number;
+  title: string;
   targets: RemoteWindowStreamTargetManifest[];
   compositeTarget: RemoteWindowStreamTargetManifest | null;
 }
@@ -142,11 +145,38 @@ export function isDesktopDisplayTarget(
     || target.videoTarget.appBundleId === 'com.zterm.desktop';
 }
 
+export function remoteWindowTargetArea(target: RemoteWindowStreamTargetManifest): number {
+  const rect = resolveRemoteWindowSourceRect(target);
+  return Math.max(0, rect.width) * Math.max(0, rect.height);
+}
+
+export function resolveRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
+  const vt = target.videoTarget;
+  if ('ownerName' in vt && typeof vt.ownerName === 'string' && vt.ownerName.trim()) {
+    return vt.ownerName.trim();
+  }
+  if (vt.kind === 'iterm2-pane' || vt.appBundleId === 'com.googlecode.iterm2') {
+    return 'iTerm2';
+  }
+  const bundleId = (vt.appBundleId || '').trim();
+  if (bundleId && bundleId !== 'unknown-app') {
+    const lastSegment = bundleId.split('.').pop()?.trim();
+    if (lastSegment) return lastSegment;
+  }
+  return vt.title || bundleId || 'App';
+}
+
 export function getRemoteWindowAppGroupId(
   target: RemoteWindowStreamTargetManifest,
+  options?: { groupByPid?: boolean },
 ): string | null {
   if (target.videoTarget.kind !== 'app-window') {
     return null;
+  }
+  if (options?.groupByPid) {
+    const appBundleId = target.videoTarget.appBundleId || 'unknown-app';
+    const pid = target.videoTarget.pid || 0;
+    return `${appBundleId}:${pid}`;
   }
   const bundleId = target.videoTarget.appBundleId?.trim();
   if (bundleId) {
@@ -161,13 +191,16 @@ export function getRemoteWindowAppGroupId(
 
 export function buildRemoteWindowAppTargetGroups(
   targets: RemoteWindowStreamTargetManifest[],
+  options?: { groupByPid?: boolean; sortByArea?: boolean },
 ): RemoteWindowAppTargetGroup[] {
   const groups = new Map<string, RemoteWindowAppTargetGroup>();
   for (const target of targets) {
-    const groupId = getRemoteWindowAppGroupId(target);
+    const groupId = getRemoteWindowAppGroupId(target, options);
     if (!groupId) {
       continue;
     }
+    const appBundleId = target.videoTarget.appBundleId || 'unknown-app';
+    const pid = target.videoTarget.pid || 0;
     const label = target.videoTarget.ownerName?.trim()
       || target.videoTarget.appBundleId?.trim()
       || target.videoTarget.title
@@ -183,11 +216,26 @@ export function buildRemoteWindowAppTargetGroups(
     groups.set(groupId, {
       groupId,
       label,
+      appBundleId,
+      pid,
+      title: resolveRemoteWindowAppName(target),
       targets: [target],
       compositeTarget: (target.compositeWindows?.length ?? 0) > 1 ? target : null,
     });
   }
-  return Array.from(groups.values());
+  const result = Array.from(groups.values());
+  if (!options?.sortByArea) {
+    return result;
+  }
+  return result.map((group) => {
+    const sorted = group.targets.slice().sort((left, right) => remoteWindowTargetArea(right) - remoteWindowTargetArea(left));
+    const primary = sorted[0];
+    return {
+      ...group,
+      targets: sorted,
+      title: primary ? resolveRemoteWindowAppName(primary) : group.title,
+    };
+  });
 }
 
 /**
@@ -219,7 +267,11 @@ export function resolveRemoteWindowSourceRect(
 export function resolveRemoteWindowDisplaySourceSize(
   target: RemoteWindowStreamTargetManifest,
   frameSize?: RemoteWindowSurfaceSize | null,
+  focusedWindowSlot?: { width: number; height: number } | null,
 ): RemoteWindowSurfaceSize {
+  if (focusedWindowSlot && focusedWindowSlot.width > 0 && focusedWindowSlot.height > 0) {
+    return { width: focusedWindowSlot.width, height: focusedWindowSlot.height };
+  }
   if (frameSize && frameSize.width > 0 && frameSize.height > 0) {
     return frameSize;
   }

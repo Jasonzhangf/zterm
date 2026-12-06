@@ -53,6 +53,7 @@ import {
   projectRemoteWindowInputDebugContext,
 } from './terminal-page-debug-helpers';
 import { useTerminalFileAndResourceDomain } from './useTerminalFileAndResourceDomain';
+import { emitTerminalUiIntent } from './terminal-ui-intent-channel';
 import { useTerminalRemoteWindowInputBridge } from './useTerminalRemoteWindowInputBridge';
 import { useTerminalDrawerSessionList } from './useTerminalDrawerSessionList';
 import {
@@ -639,6 +640,7 @@ function TerminalPageComponent({
   const {
     attachmentDrawerOpen,
     setAttachmentDrawerOpen,
+    requestedAttachmentPreview,
     fileTransferOpen,
     setFileTransferOpen,
     resourceInitialTab,
@@ -774,9 +776,9 @@ function TerminalPageComponent({
   }, [onRequestScheduleList, terminalActionSessionId]);
 
   useEffect(() => {
-    window.dispatchEvent(new CustomEvent('zterm:terminal-page-visible'));
+    emitTerminalUiIntent({ kind: 'terminal-page-visibility', visible: true });
     return () => {
-      window.dispatchEvent(new CustomEvent('zterm:terminal-page-closed'));
+      emitTerminalUiIntent({ kind: 'terminal-page-visibility', visible: false });
     };
   }, []);
 
@@ -1888,6 +1890,7 @@ function TerminalPageComponent({
         getPendingAttachments={getPendingAttachments}
         queryAttachmentHistory={queryAttachmentHistory}
         fetchAttachmentAsset={fetchAttachmentAsset}
+        requestedPreview={requestedAttachmentPreview}
         onClose={() => setAttachmentDrawerOpen(false)}
         terminalShellSkin={effectiveTerminalShellSkin}
       />

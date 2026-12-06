@@ -4,6 +4,7 @@ import { useZtermVerificationIntent } from '../hooks/useZtermVerificationIntent'
 import type { ResolveFileBrowserSessionPort } from '../lib/plugin-file-browser/file-browser-contract';
 import type { RemoteWindowInputContext } from '../lib/plugin-remote-window/remote-window-contract';
 import type { TerminalPageProps } from './terminal-page-types';
+import { subscribeTerminalUiIntent } from './terminal-ui-intent-channel';
 
 export interface UseTerminalFileAndResourceDomainOptions {
   terminalActionSessionId: string | null;
@@ -21,6 +22,10 @@ export function useTerminalFileAndResourceDomain({
   onFileAttach,
 }: UseTerminalFileAndResourceDomainOptions) {
   const [attachmentDrawerOpen, setAttachmentDrawerOpen] = useState(false);
+  const [requestedAttachmentPreview, setRequestedAttachmentPreview] = useState<{
+    attachmentId: string;
+    nonce: number;
+  } | null>(null);
   const [fileTransferOpen, setFileTransferOpen] = useState(false);
   const [resourceInitialTab, setResourceInitialTab] = useState<'files' | 'web' | 'stream'>('files');
   const [fileTransferMode, setFileTransferMode] = useState<'browser' | 'sync'>('browser');
@@ -34,14 +39,30 @@ export function useTerminalFileAndResourceDomain({
     fetchAttachmentAsset,
   } = useSession();
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const onOpenAttachmentDrawer = () => setAttachmentDrawerOpen(true);
-    window.addEventListener('zterm:open-attachment-drawer', onOpenAttachmentDrawer);
-    return () => {
-      window.removeEventListener('zterm:open-attachment-drawer', onOpenAttachmentDrawer);
-    };
+  const handleQuickBarOpenFileTransfer = useCallback((mode: 'browser' | 'sync' = 'browser', remoteCwd = '') => {
+    setResourceInitialTab('files');
+    setFileTransferMode(mode);
+    setFileTransferRemoteCwd(remoteCwd);
+    setFileTransferOpen(true);
   }, []);
+
+  useEffect(() => {
+    return subscribeTerminalUiIntent((intent) => {
+      if (intent.kind === 'open-attachment-drawer') {
+        setAttachmentDrawerOpen(true);
+        if (intent.previewAttachmentId) {
+          setRequestedAttachmentPreview({
+            attachmentId: intent.previewAttachmentId,
+            nonce: Date.now(),
+          });
+        }
+        return;
+      }
+      if (intent.kind === 'open-file-transfer') {
+        handleQuickBarOpenFileTransfer(intent.mode, intent.remoteCwd);
+      }
+    });
+  }, [handleQuickBarOpenFileTransfer]);
 
   const fileBrowserSessionPort = useMemo(() => (
     terminalActionSessionId && resolveFileBrowserSessionPort
@@ -96,27 +117,10 @@ export function useTerminalFileAndResourceDomain({
     return onFileAttach?.(sessionId, file);
   }, [onFileAttach, remoteWindowInputContextRef]);
 
-  const handleQuickBarOpenFileTransfer = useCallback((mode: 'browser' | 'sync' = 'browser', remoteCwd = '') => {
-    setResourceInitialTab('files');
-    setFileTransferMode(mode);
-    setFileTransferRemoteCwd(remoteCwd);
-    setFileTransferOpen(true);
-  }, []);
-
   const handleVerificationIntent = useCallback((target: { remotePath: string }) => {
     handleQuickBarOpenFileTransfer('browser', target.remotePath || '/tmp');
   }, [handleQuickBarOpenFileTransfer]);
   useZtermVerificationIntent(handleVerificationIntent);
-
-  useEffect(() => {
-    const handler = (event: Event) => {
-      const detail = (event as CustomEvent<{ mode?: 'browser' | 'sync'; remoteCwd?: string }>).detail;
-      if (!detail) return;
-      handleQuickBarOpenFileTransfer(detail.mode ?? 'browser', detail.remoteCwd ?? '');
-    };
-    window.addEventListener('zterm:open-file-transfer', handler);
-    return () => window.removeEventListener('zterm:open-file-transfer', handler);
-  }, [handleQuickBarOpenFileTransfer]);
 
   const handleOpenResourceDrawer = useCallback((tab: 'web' | 'stream') => {
     setResourceInitialTab(tab);
@@ -126,6 +130,7 @@ export function useTerminalFileAndResourceDomain({
   return {
     attachmentDrawerOpen,
     setAttachmentDrawerOpen,
+    requestedAttachmentPreview,
     fileTransferOpen,
     setFileTransferOpen,
     resourceInitialTab,

@@ -4,18 +4,28 @@
  */
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import {
+  buildRemoteWindowAppTargetGroups as buildSharedRemoteWindowAppTargetGroups,
+  getRemoteWindowAppGroupId as getSharedRemoteWindowAppGroupId,
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
+  remoteWindowTargetArea,
   resolveAspectRect,
+  resolveRemoteWindowAppName,
   resolveRemoteWindowCanvasPixelSize,
+  resolveRemoteWindowDisplaySourceSize,
   resolveRenderedMediaContentRect,
+  type RemoteWindowAppTargetGroup,
 } from '@zterm/shared';
 export {
   isDesktopDisplayTarget,
+  remoteWindowTargetArea,
   resolveAspectRect,
+  resolveRemoteWindowAppName,
   resolveRemoteWindowCanvasPixelSize,
+  resolveRemoteWindowDisplaySourceSize,
   resolveRenderedMediaContentRect,
+  type RemoteWindowAppTargetGroup,
 };
 import type {
   RemoteWindowInputEventPayload,
@@ -26,10 +36,7 @@ import type {
   RemoteWindowCloseResultPayload,
 } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
-import {
-  getRemoteWindowSourceRect,
-  type RemoteWindowNetworkQualityInput,
-} from '../../lib/remote-window-video-quality';
+import type { RemoteWindowNetworkQualityInput } from '../../lib/remote-window-video-quality';
 import {
   createRemoteWindowTouchPointerState,
   isRemoteWindowInputSupportedTarget,
@@ -494,26 +501,6 @@ export function resolveStartedCaptureFrameSize(started?: RemoteWindowStreamStart
   };
 }
 
-export function resolveRemoteWindowDisplaySourceSize(
-  target: RemoteWindowStreamTargetManifest,
-  receiverFrameSize: SurfaceSize | null,
-  focusedWindowSlot?: { width: number; height: number } | null,
-): SurfaceSize {
-  // 组合模式：主画面显示焦点窗口（裁切放大），显示源尺寸 = 焦点窗口尺寸，
-  // 否则坐标/布局会按整个画布比例计算，与 video 实际显示不一致
-  if (focusedWindowSlot && focusedWindowSlot.width > 0 && focusedWindowSlot.height > 0) {
-    return { width: focusedWindowSlot.width, height: focusedWindowSlot.height };
-  }
-  if (receiverFrameSize) {
-    return receiverFrameSize;
-  }
-  const sourceRect = getRemoteWindowSourceRect(target);
-  return {
-    width: sourceRect.width,
-    height: sourceRect.height,
-  };
-}
-
 export type RemoteWindowOrientationPolicy = 'portrait' | 'landscape' | 'follow-device';
 export type RemoteWindowResizePolicy = 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote';
 
@@ -933,77 +920,14 @@ export function resolveRemoteWindowRouteLabel(resolvedPath: string | null | unde
   }
 }
 
-export interface RemoteWindowAppTargetGroup {
-  groupId: string;
-  appBundleId: string;
-  pid: number;
-  title: string;
-  targets: RemoteWindowStreamTargetManifest[];
-}
-
-export function remoteWindowTargetArea(target: RemoteWindowStreamTargetManifest) {
-  const rect = target.videoTarget.cropRectTopLeftPx || target.videoTarget.windowBoundsTopLeftPx;
-  return Math.max(0, rect.width) * Math.max(0, rect.height);
-}
-
 export function getRemoteWindowAppGroupId(target: RemoteWindowStreamTargetManifest) {
-  if (target.videoTarget.kind !== 'app-window') {
-    return null;
-  }
-  const appBundleId = target.videoTarget.appBundleId || 'unknown-app';
-  const pid = target.videoTarget.pid || 0;
-  return `${appBundleId}:${pid}`;
-}
-
-export function resolveRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
-  const vt = target.videoTarget;
-  if ('ownerName' in vt && typeof vt.ownerName === 'string' && vt.ownerName.trim()) {
-    return vt.ownerName.trim();
-  }
-  if (vt.kind === 'iterm2-pane' || vt.appBundleId === 'com.googlecode.iterm2') {
-    return 'iTerm2';
-  }
-  const bundleId = (vt.appBundleId || '').trim();
-  if (bundleId && bundleId !== 'unknown-app') {
-    const lastSegment = bundleId.split('.').pop()?.trim();
-    if (lastSegment) return lastSegment;
-  }
-  return vt.title || bundleId || 'App';
+  return getSharedRemoteWindowAppGroupId(target, { groupByPid: true });
 }
 
 export function buildRemoteWindowAppTargetGroups(
   targets: RemoteWindowStreamTargetManifest[],
 ): RemoteWindowAppTargetGroup[] {
-  const groups = new Map<string, RemoteWindowAppTargetGroup>();
-  for (const target of targets) {
-    const groupId = getRemoteWindowAppGroupId(target);
-    if (!groupId) {
-      continue;
-    }
-    const appBundleId = target.videoTarget.appBundleId || 'unknown-app';
-    const pid = target.videoTarget.pid || 0;
-    const existing = groups.get(groupId);
-    if (existing) {
-      existing.targets.push(target);
-      continue;
-    }
-    groups.set(groupId, {
-      groupId,
-      appBundleId,
-      pid,
-      title: resolveRemoteWindowAppName(target),
-      targets: [target],
-    });
-  }
-  return Array.from(groups.values()).map((group) => {
-    const targets = group.targets.slice().sort((left, right) => remoteWindowTargetArea(right) - remoteWindowTargetArea(left));
-    const primary = targets[0];
-    return {
-      ...group,
-      targets,
-      title: primary ? resolveRemoteWindowAppName(primary) : group.title,
-    };
-  });
+  return buildSharedRemoteWindowAppTargetGroups(targets, { groupByPid: true, sortByArea: true });
 }
 
 export function safeRemoteWindowGroupId(groupId: string) {
