@@ -1652,6 +1652,8 @@
         "src/lib/remote-window-frozen-frame-buffer.test.ts",
         "src/lib/remote-window-receiver-runtime.ts",
         "src/lib/remote-window-touch-action-runtime.ts",
+        "src/lib/remote-window-touch-action-types.ts",
+        "src/lib/remote-window-touch-pair-runtime.ts",
         "src/lib/remote-window-video-quality.ts",
         "src/lib/remote-window-quality-controller.ts",
         "src/lib/remote-window-quality-controller.test.ts",
