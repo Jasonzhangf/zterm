@@ -1,4 +1,5 @@
 use crate::config::DaemonConfig;
+use crate::delivery::{DeliveryManager, EnqueueDeliveryRequest};
 use crate::media_bridge::{is_media_message, is_target_lane_media_reply, MediaBridge};
 use crate::protocol::{MuxConnectionState, OutboundFrame};
 use crate::pty::PtyManager;
@@ -33,6 +34,7 @@ struct WsServerState {
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
     transfer: Arc<TransferManager>,
+    delivery: Arc<DeliveryManager>,
 }
 
 #[derive(Deserialize)]
@@ -75,14 +77,17 @@ async fn handle_ws_socket(
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
     transfer: Arc<TransferManager>,
+    delivery: Arc<DeliveryManager>,
 ) {
     let (mut write, mut read) = socket.split();
     let mut mux = MuxConnectionState::new(daemon_host_id, Arc::clone(&pty));
     let mut pty_rx = pty.subscribe();
     let (media_tx, mut media_rx) = tokio::sync::mpsc::channel::<serde_json::Value>(128);
     let (transfer_tx, mut transfer_rx) = tokio::sync::mpsc::channel::<OutboundFrame>(256);
+    let mut delivery_push_rx = delivery.subscribe_push();
     let mut media_lane = MediaReplyLane::Target;
     let mut last_channel_id: Option<String> = None;
+    let mut client_device_id: Option<String> = None;
 
     loop {
         tokio::select! {
@@ -137,6 +142,21 @@ async fn handle_ws_socket(
                                     if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
                                         media.close_transport(&mux.transport_id);
                                         return;
+                                    }
+                                    continue;
+                                }
+                                if DeliveryManager::is_delivery_message(inner_type) {
+                                    let inner_payload = inner.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+                                    let replies = delivery.handle_ws_delivery_message(
+                                        inner_type,
+                                        &inner_payload,
+                                        &mut client_device_id,
+                                    );
+                                    for frame in replies {
+                                        if write.send(AxumWsMessage::Text(frame.text)).await.is_err() {
+                                            media.close_transport(&mux.transport_id);
+                                            return;
+                                        }
                                     }
                                     continue;
                                 }
@@ -213,6 +233,16 @@ async fn handle_ws_socket(
                     _ => {}
                 }
             }
+            Ok(_) = delivery_push_rx.recv() => {
+                if let Some(ref dev_id) = client_device_id {
+                    if let Some(frame) = delivery.build_pending_frame_for_device(dev_id) {
+                        if write.send(AxumWsMessage::Text(frame.text)).await.is_err() {
+                            media.close_transport(&mux.transport_id);
+                            return;
+                        }
+                    }
+                }
+            }
             Some(transfer_frame) = transfer_rx.recv() => {
                 if write.send(AxumWsMessage::Text(transfer_frame.text)).await.is_err() {
                     media.close_transport(&mux.transport_id);
@@ -277,7 +307,8 @@ async fn handle_root_or_ws(
         let media = Arc::clone(&state.media);
         let catalog = Arc::clone(&state.catalog);
         let transfer = Arc::clone(&state.transfer);
-        return upgrade.on_upgrade(move |socket| handle_ws_socket(socket, host_id, pty, media, catalog, transfer));
+        let delivery = Arc::clone(&state.delivery);
+        return upgrade.on_upgrade(move |socket| handle_ws_socket(socket, host_id, pty, media, catalog, transfer, delivery));
     }
 
     Json(json!({
@@ -431,6 +462,41 @@ async fn handle_files_download_head(
         .await
 }
 
+async fn handle_deliveries_enqueue(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<WsTokenQuery>,
+    Json(body): Json<EnqueueDeliveryRequest>,
+) -> Response {
+    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+    state.delivery.handle_http_enqueue(body)
+}
+
+async fn handle_deliveries_list(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<WsTokenQuery>,
+) -> Response {
+    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+    state.delivery.handle_http_list()
+}
+
+async fn handle_deliveries_get(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<WsTokenQuery>,
+    AxumPath(id): AxumPath<String>,
+) -> Response {
+    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
+        return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
+    }
+    state.delivery.handle_http_get(&id)
+}
+
 pub fn build_daemon_router(
     cfg: &DaemonConfig,
     pty: Arc<PtyManager>,
@@ -438,6 +504,7 @@ pub fn build_daemon_router(
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
     transfer: Arc<TransferManager>,
+    delivery: Arc<DeliveryManager>,
 ) -> Router {
     let state = WsServerState {
         daemon_host_id: cfg.daemon_host_id.clone(),
@@ -449,6 +516,7 @@ pub fn build_daemon_router(
         media,
         catalog,
         transfer,
+        delivery,
     };
 
     Router::new()
@@ -456,6 +524,23 @@ pub fn build_daemon_router(
         .route("/ws", get(handle_root_or_ws))
         .route("/health", get(handle_health))
         .route("/updates/:filename", get(handle_updates_file))
+        .route(
+            "/api/v1/deliveries",
+            post(handle_deliveries_enqueue)
+                .get(handle_deliveries_list)
+                .options(handle_cors_options)
+                .layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
+        .route(
+            "/api/v1/deliveries/:id",
+            get(handle_deliveries_get).options(handle_cors_options),
+        )
+        .route(
+            "/api/v1/attachments/images",
+            post(handle_deliveries_enqueue)
+                .options(handle_cors_options)
+                .layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
         .route(
             "/api/v1/remote-transfer",
             post(handle_remote_transfer_post)
@@ -483,6 +568,7 @@ pub async fn run_ws_server(
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
     transfer: Arc<TransferManager>,
+    delivery: Arc<DeliveryManager>,
 ) {
     let bind_addr = format!("{}:{}", cfg.host, cfg.port);
     let listener = match TcpListener::bind(&bind_addr).await {
@@ -496,7 +582,7 @@ pub async fn run_ws_server(
         }
     };
 
-    let app = build_daemon_router(&cfg, pty, public_v1, media, catalog, transfer);
+    let app = build_daemon_router(&cfg, pty, public_v1, media, catalog, transfer, delivery);
     if let Err(err) = axum::serve(listener, app).await {
         eprintln!("http/ws server error: {err}");
     }

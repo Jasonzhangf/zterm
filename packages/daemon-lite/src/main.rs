@@ -1,4 +1,5 @@
 mod config;
+mod delivery;
 mod media_bridge;
 mod net_probe;
 mod protocol;
@@ -80,6 +81,7 @@ async fn main() -> Result<()> {
             let media = media_bridge::MediaBridge::new(&cfg.zterm_dir);
             let catalog = remote_window_catalog::RemoteWindowCatalog::new(media.port());
             let transfer = transfer::TransferManager::new(&cfg.zterm_dir);
+            let delivery = delivery::DeliveryManager::new(&cfg.zterm_dir);
             println!(
                 "zterm-daemon v{} started (hostId={}, backend={}, media={}, sessions={}, runtimeFile={})",
                 env!("CARGO_PKG_VERSION"),
@@ -96,13 +98,14 @@ async fn main() -> Result<()> {
             let ws_media = Arc::clone(&media);
             let ws_catalog = Arc::clone(&catalog);
             let ws_transfer = Arc::clone(&transfer);
+            let ws_delivery = Arc::clone(&delivery);
             tokio::spawn(async move {
-                ws::run_ws_server(ws_cfg, ws_pty, ws_v1, ws_media, ws_catalog, ws_transfer).await;
+                ws::run_ws_server(ws_cfg, ws_pty, ws_v1, ws_media, ws_catalog, ws_transfer, ws_delivery).await;
             });
 
             let relay_media = Arc::clone(&media);
             tokio::select! {
-                _ = relay::run_relay_loop(cfg, pty, public_v1, relay_media, catalog, transfer) => {}
+                _ = relay::run_relay_loop(cfg, pty, public_v1, relay_media, catalog, transfer, delivery) => {}
                 _ = wait_for_shutdown_signal() => {
                     println!("zterm-daemon shutting down cleanly...");
                 }

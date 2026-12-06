@@ -1,3 +1,4 @@
+use crate::delivery::DeliveryManager;
 use crate::media_bridge::{is_media_message, is_target_lane_media_reply, MediaBridge};
 use crate::protocol::{MuxConnectionState, OutboundFrame};
 use crate::pty::PtyManager;
@@ -28,6 +29,7 @@ pub struct WebRtcPeerManager {
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
     transfer: Arc<TransferManager>,
+    delivery: Arc<DeliveryManager>,
     signal_out_tx: mpsc::Sender<(String, Value)>,
 }
 
@@ -38,6 +40,7 @@ impl WebRtcPeerManager {
         media: Arc<MediaBridge>,
         catalog: Arc<RemoteWindowCatalog>,
         transfer: Arc<TransferManager>,
+        delivery: Arc<DeliveryManager>,
         signal_out_tx: mpsc::Sender<(String, Value)>,
     ) -> Self {
         Self {
@@ -47,6 +50,7 @@ impl WebRtcPeerManager {
             media,
             catalog,
             transfer,
+            delivery,
             signal_out_tx,
         }
     }
@@ -87,10 +91,11 @@ impl WebRtcPeerManager {
         let media = Arc::clone(&self.media);
         let catalog = Arc::clone(&self.catalog);
         let transfer = Arc::clone(&self.transfer);
+        let delivery = Arc::clone(&self.delivery);
         let signal_out_tx = self.signal_out_tx.clone();
         tokio::spawn(async move {
             if let Err(err) =
-                run_peer_loop(peer_id.clone(), daemon_host_id, pty, media, catalog, transfer, rx, signal_out_tx.clone()).await
+                run_peer_loop(peer_id.clone(), daemon_host_id, pty, media, catalog, transfer, delivery, rx, signal_out_tx.clone()).await
             {
                 let _ = signal_out_tx
                     .send((
@@ -224,6 +229,7 @@ async fn run_peer_loop(
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
     transfer: Arc<TransferManager>,
+    delivery: Arc<DeliveryManager>,
     mut cmd_rx: mpsc::Receiver<PeerSignalCmd>,
     signal_out_tx: mpsc::Sender<(String, Value)>,
 ) -> Result<()> {
@@ -293,8 +299,10 @@ async fn run_peer_loop(
     let mut pty_rx = pty.subscribe();
     let (media_tx, mut media_rx) = mpsc::channel::<Value>(128);
     let (transfer_tx, mut transfer_rx) = mpsc::channel::<OutboundFrame>(256);
+    let mut delivery_push_rx = delivery.subscribe_push();
     let mut media_channel_id: Option<String> = None;
     let mut last_channel_id: Option<String> = None;
+    let mut client_device_id: Option<String> = None;
     let mut control_cid: Option<ChannelId> = None;
     let mut bulk_cid: Option<ChannelId> = None;
 
@@ -358,6 +366,15 @@ async fn run_peer_loop(
                                                 })
                                             };
                                             send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
+                                            handled_by_media = true;
+                                        } else if DeliveryManager::is_delivery_message(inner_type) {
+                                            let inner_payload = inner.get("payload").cloned().unwrap_or(Value::Null);
+                                            let replies = delivery.handle_ws_delivery_message(
+                                                inner_type,
+                                                &inner_payload,
+                                                &mut client_device_id,
+                                            );
+                                            send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
                                             handled_by_media = true;
                                         } else if TransferManager::is_transfer_message(inner_type) {
                                             if ch_id.is_some() {
@@ -424,6 +441,13 @@ async fn run_peer_loop(
         tokio::select! {
             _ = tokio::time::sleep(sleep_dur) => {
                 let _ = rtc.handle_input(Input::Timeout(Instant::now()));
+            }
+            Ok(_) = delivery_push_rx.recv() => {
+                if let Some(ref dev_id) = client_device_id {
+                    if let Some(frame) = delivery.build_pending_frame_for_device(dev_id) {
+                        send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![frame]);
+                    }
+                }
             }
             Some(transfer_frame) = transfer_rx.recv() => {
                 send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![transfer_frame]);

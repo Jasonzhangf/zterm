@@ -13,7 +13,8 @@ function buildAttachmentNotificationBody(entry: AttachmentEntry): string {
   const source = entry.sourceSession?.trim()
     ? `session ${entry.sourceSession.trim()} · ${entry.senderName || '未知'}`
     : (entry.senderName || '未知');
-  return `来自 ${source}`;
+  const note = entry.message?.trim();
+  return note ? `${note}（来自 ${source}）` : `来自 ${source}`;
 }
 
 async function writePreviewToCache(entry: AttachmentEntry): Promise<string | null> {
@@ -66,8 +67,9 @@ export function useAttachmentNotifications({
               if (!granted) failedRef.current.add(snapshot.attachmentId);
               return;
             }
-            const iconUri = await writePreviewToCache(snapshot);
-            if (snapshot.previewUrl && !iconUri) {
+            const isImage = snapshot.mimeType.toLowerCase().startsWith('image/');
+            const iconUri = isImage ? await writePreviewToCache(snapshot) : null;
+            if (isImage && snapshot.previewUrl && !iconUri) {
               failedRef.current.add(snapshot.attachmentId);
               return;
             }
