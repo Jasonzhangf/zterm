@@ -1,0 +1,212 @@
+import type { Readable, Writable } from 'node:stream';
+import type { AccountClient, AuthenticatedAccount } from '../account-client.js';
+import type { createApplicationConnection } from '../application-connection.js';
+import type { SessionConnection } from '../connection.js';
+import { toCommandError, type CommandError, type StoredCliAuth } from './auth.js';
+import type {
+  getDaemonConfig,
+  getDaemonStatus,
+  installDaemon,
+} from '../daemon-management.js';
+import type { PromptPort } from '../prompts.js';
+import type { runExecSession } from '../exec-session.js';
+import type { upgradeCli } from '../release.js';
+import type { runTerminalSession } from '../terminal-session.js';
+import type { TerminalSessionCatalog } from '../../../shared/src/connection/protocol.js';
+import type { SharedConfigStore } from '../../../shared/src/node/shared-config.js';
+
+export type MainAccountClient =
+  & Pick<AccountClient, 'login' | 'me' | 'directory'>
+  & Partial<Pick<AccountClient, 'readSlotConfig' | 'replaceSlotConfig' | 'replaceSlot'>>;
+
+type CloudSlotAccountClient = Pick<
+  AccountClient,
+  'readSlotConfig' | 'replaceSlotConfig' | 'replaceSlot'
+>;
+
+export interface MainOptions {
+  store?: SharedConfigStore;
+  accountClient?: MainAccountClient;
+  prompts?: PromptPort;
+  stdin?: Readable;
+  stdout?: Writable;
+  stderr?: Writable;
+  signal?: AbortSignal;
+  connectionFactory?: typeof createApplicationConnection;
+  upgrade?: typeof upgradeCli;
+  daemonInstall?: typeof installDaemon;
+  daemonStatus?: typeof getDaemonStatus;
+  daemonConfig?: typeof getDaemonConfig;
+  runTerminal?: typeof runTerminalSession;
+  runExec?: typeof runExecSession;
+}
+
+export interface MainContext {
+  store: SharedConfigStore;
+  accountClient: MainAccountClient;
+  prompts: PromptPort;
+  stdin: Readable;
+  stdout: Writable;
+  stderr: Writable;
+  signal: AbortSignal;
+  connectionFactory: typeof createApplicationConnection;
+  upgrade: typeof upgradeCli;
+  daemonInstall: typeof installDaemon;
+  daemonStatus: typeof getDaemonStatus;
+  daemonConfig: typeof getDaemonConfig;
+  runTerminal: typeof runTerminalSession;
+  runExec: typeof runExecSession;
+}
+
+export interface UsageError {
+  usageMessage: string;
+}
+
+
+export class MainCommandError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly action?: string,
+  ) {
+    super(message);
+    this.name = 'MainCommandError';
+  }
+}
+
+export function write(stream: Writable, text: string) {
+  stream.write(text);
+}
+
+export function writeLine(stream: Writable, text: string) {
+  write(stream, text.endsWith('\n') ? text : `${text}\n`);
+}
+
+export function usageFailure(message: string): UsageError {
+  return { usageMessage: message };
+}
+
+export function isUsageError(value: unknown): value is UsageError {
+  return Boolean(
+    value
+    && typeof value === 'object'
+    && 'usageMessage' in value
+    && typeof (value as UsageError).usageMessage === 'string',
+  );
+}
+
+export function parseSlot(value: string | undefined): number | undefined {
+  if (!value || !/^\d+$/.test(value)) return undefined;
+  const parsed = Number(value);
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : undefined;
+}
+
+export function optionValue(args: string[], name: string): string | undefined | UsageError {
+  const index = args.indexOf(name);
+  if (index === -1) return undefined;
+  if (args.indexOf(name, index + 1) !== -1) {
+    return usageFailure(`${name} 需要一个值，且不能重复。`);
+  }
+  const value = args[index + 1];
+  return value && !value.startsWith('--')
+    ? value
+    : usageFailure(`${name} 需要一个值。`);
+}
+
+export function printCommandFailure(
+  result: {
+    stage: string;
+    error: CommandError;
+  },
+  stderr: Writable,
+) {
+  writeLine(stderr, result.error.message);
+  if (result.error.action) {
+    writeLine(stderr, result.error.action);
+  }
+}
+
+export function cleanupFailure(errors: readonly CommandError[] | undefined, stderr: Writable) {
+  for (const error of errors ?? []) {
+    writeLine(stderr, error.message);
+    if (error.action) writeLine(stderr, error.action);
+  }
+}
+
+export function commandExitCode(result: { kind: string; error?: CommandError }): number {
+  if (result.kind === 'ok') return 0;
+  if (result.kind === 'cancelled') return 130;
+  if (result.error?.code === 'invalid_slot') return 2;
+  return 1;
+}
+
+export function mapUnknownError(error: unknown, fallback = '命令执行失败。') {
+  if (error instanceof MainCommandError) {
+    return {
+      code: error.code,
+      message: error.message,
+      action: error.action,
+    };
+  }
+  return toCommandError('main', error, 'command_failed', fallback);
+}
+
+export function printMappedError(error: unknown, stderr: Writable, fallback?: string) {
+  const mapped = mapUnknownError(error, fallback);
+  writeLine(stderr, mapped.message);
+  if (mapped.action) writeLine(stderr, mapped.action);
+}
+
+export function authSession(auth: StoredCliAuth) {
+  return {
+    relayBaseUrl: auth.relayBaseUrl,
+    accessToken: auth.accessToken,
+  };
+}
+
+export async function refreshAuthenticatedAccount(
+  auth: StoredCliAuth,
+  accountClient: Pick<AccountClient, 'me' | 'directory'>,
+  signal: AbortSignal,
+): Promise<AuthenticatedAccount> {
+  const session = authSession(auth);
+  const account = await accountClient.me(session, signal);
+  if (
+    account.relayBaseUrl !== auth.relayBaseUrl
+    || account.user.id !== auth.userId
+  ) {
+    throw new MainCommandError(
+      'auth_account_changed',
+      '当前登录账号与本机记录不一致。',
+      '请重新运行 zterm login。',
+    );
+  }
+  const directory = await accountClient.directory(session, signal);
+  if (directory.user.id !== auth.userId) {
+    throw new MainCommandError(
+      'auth_account_changed',
+      '服务器目录不属于当前登录账号。',
+      '请重新运行 zterm login。',
+    );
+  }
+  return { ...account, directory };
+}
+
+export function sessionCatalog(
+  sessions: Awaited<ReturnType<SessionConnection['listSessions']>>,
+): TerminalSessionCatalog {
+  return {
+    sessionNames: sessions.sessions,
+    sessionCatalog: sessions.sessionCatalog ?? [],
+  };
+}
+
+export function hasHelp(args: readonly string[]): boolean {
+  return args.length === 1 && args[0] === '--help';
+}
+
+export function usage(stderr: Writable, detail: string): number {
+  writeLine(stderr, `用法错误：${detail}`);
+  writeLine(stderr, '运行 zterm --help 查看完整命令。');
+  return 2;
+}
