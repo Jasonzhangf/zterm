@@ -67,12 +67,13 @@ describe('remote window architecture boundary truth', () => {
     const facade = read('src/components/terminal/RemoteWindowOverlay.tsx');
     const controller = read('src/components/terminal/RemoteWindowOverlayController.tsx');
     expect(facade.trim().split('\n').length).toBeLessThanOrEqual(10);
-    expect(controller.trim().split('\n').length).toBeLessThanOrEqual(1900);
+    expect(controller.trim().split('\n').length).toBeLessThanOrEqual(1550);
     expect(facade).toContain('RemoteWindowOverlayController as RemoteWindowOverlay');
     expect(controller).toContain('<RemoteWindowLockedToolbar');
     expect(controller).toContain('<RemoteWindowLockedVideoStage');
     expect(controller).toContain('useRemoteWindowControlMessages');
     expect(controller).toContain('useRemoteWindowStreamStarter');
+    expect(controller).toContain('useRemoteWindowLifecycleEffects');
     expect(controller).toContain('<RemoteWindowDeveloperDiagnostics');
     expect(controller).not.toContain('data-testid="remote-window-locked-toolbar"');
     expect(controller).not.toContain('data-testid="remote-window-developer-diagnostics"');
