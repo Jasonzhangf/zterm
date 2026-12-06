@@ -132,7 +132,11 @@ daemon tmux truth
   - route selector chooses a candidate.
   - the RTC data channel lists the exact disposable daemon session.
 
-The smoke client uses the disposable Relay's `RELAY_BASE_URL`, `RELAY_USERNAME` and `RELAY_PASSWORD`. Before running the gate, provision a Rust daemon on a separate physical host and set `ZTERM_SMOKE_DAEMON_URL`, `ZTERM_SMOKE_DAEMON_HOST_ID`, `ZTERM_SMOKE_DAEMON_DEVICE_ID` and `ZTERM_SMOKE_TMUX_SESSION` to the fixture's facts. The fixture owns daemon, Relay and tmux teardown. Seed the Relay updates directory with `zterm-relay-smoke.apk` containing `relay update smoke apk bytes`, and a manifest whose `apkUrl` is that relative name. The gate rejects local daemon addresses before login, checks the remote daemon identity, and closes the client sockets on exit.
+The smoke client uses the disposable Relay's `RELAY_BASE_URL`, `RELAY_USERNAME` and `RELAY_PASSWORD`. Provision a Rust daemon with fresh host and device IDs on a separate physical host. Set `ZTERM_SMOKE_DAEMON_URL` to a direct numeric address on that host and set `ZTERM_SMOKE_DAEMON_SSH_HOST` to its registered SSH destination. Set `ZTERM_SMOKE_DAEMON_HOST_ID`, `ZTERM_SMOKE_DAEMON_DEVICE_ID` and `ZTERM_SMOKE_TMUX_SESSION` to that fixture's facts.
+
+The gate uses the registered SSH host key and checks the hardware IDs of the two hosts before login. The remote fixture account must be able to read the host hardware UUID, interface addresses, and the daemon's listener process with `lsof`. The direct health response must report that PID and the fixture's host and device IDs. The selected RTC peer must use an address on the verified host before the client sends mux traffic. The mux-ready response must report the same host ID. Evidence records the route selected from the directory and the RTC route that carried the session request. Hardware IDs stay in memory.
+
+The fixture owns daemon, Relay and tmux teardown. Seed the Relay updates directory with `zterm-relay-smoke.apk` containing `relay update smoke apk bytes`, and a manifest whose `apkUrl` is that relative name. The smoke client closes its sockets on exit.
 
 ## Positive / Negative Pairing
 
