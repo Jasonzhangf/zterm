@@ -1,0 +1,7 @@
+{
+  "project_id": "zterm",
+  "skeleton": "android/src/pages",
+  "operators": "packages/shared/src",
+  "config": "android/docs",
+  "blackbox_test_command": "pnpm run verify:ci"
+}
