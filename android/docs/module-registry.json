@@ -1640,6 +1640,8 @@
         "src/components/terminal/useRemoteWindowPipSync.ts",
         "src/components/terminal/useRemoteWindowControlMessages.ts",
         "src/components/terminal/useRemoteWindowStreamStarter.ts",
+        "src/components/terminal/useRemoteWindowLifecycleEffects.ts",
+        "src/components/terminal/RemoteWindowFloatingEntryButtons.tsx",
         "src/components/terminal/RemoteWindowLockedVideoStage.tsx",
         "src/components/terminal/useRemoteWindowCloseFlow.ts",
         "src/components/terminal/useRemoteWindowFloatingGeometry.ts",
