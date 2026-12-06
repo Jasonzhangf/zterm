@@ -225,9 +225,16 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onResume() {
         super.onResume();
-        Log.i(TAG, "onResume()");
+        boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+        Log.i(TAG, "onResume() inPip=" + inPip);
+        dispatchPipStateToWebView(inPip);
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView wv = getBridge().getWebView();
+            if (!inPip) {
+                wv.onResume();
+                wv.resumeTimers();
+                wv.requestApplyInsets();
+            }
             wv.postInvalidateOnAnimation();
             if (nativeSafeTopPx > 0) {
                 injectNativeSafeTopPx(wv, nativeSafeTopPx);
@@ -310,22 +317,6 @@ public class MainActivity extends BridgeActivity {
         } catch (Throwable t) {
             dispatchPipStateToWebView(false);
             Log.w(TAG, "enterPictureInPictureMode failed", t);
-        }
-    }
-
-    @Override
-    public void onResume() {
-        super.onResume();
-        boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
-        dispatchPipStateToWebView(inPip);
-        if (!inPip && getBridge() != null && getBridge().getWebView() != null) {
-            WebView wv = getBridge().getWebView();
-            wv.onResume();
-            wv.resumeTimers();
-            wv.requestApplyInsets();
-            if (nativeSafeTopPx > 0) {
-                injectNativeSafeTopPx(wv, nativeSafeTopPx);
-            }
         }
     }
 
