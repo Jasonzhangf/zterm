@@ -1028,6 +1028,8 @@
         "src/hooks/useSessionDraftStorage.ts",
         "src/hooks/useSessionHistoryStorage.ts",
         "src/hooks/useSessionOpenActions.ts",
+        "src/hooks/session-open-actions-types.ts",
+        "src/hooks/useSessionTransportSwitchActions.ts",
         "src/hooks/useVerificationSessionOpen.ts",
         "src/lib/open-tab-intent.ts",
         "src/lib/open-tab-open-policy.ts",
