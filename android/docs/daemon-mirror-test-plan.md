@@ -566,6 +566,8 @@ daemon viewportEndIndex == tmux available end
 android/evidence/daemon-mirror/<date>/<case-name>/
 ```
 
+离线回放可用 `ZTERM_MIRROR_REPLAY_ROOT` 指向已有回放的日期目录。该目录须完整包含 `test:terminal:contracts` 使用的场景，以及各场景的 `probe-history.json`、`tmux-capture.txt`、`tmux-metrics.txt`、`step-results.json`。显式目录缺少输入时回放失败。未指定时从本工作区的 `android/evidence/daemon-mirror` 查找最近的完整记录。回放验证已有 wire history 与 tmux oracle 的一致性。当前 daemon 和已安装客户端仍按对应现场入口验收。
+
 至少包含：
 - `tmux-capture.txt`
 - `tmux-metrics.txt`

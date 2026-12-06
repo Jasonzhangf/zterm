@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'fs';
-import { join } from 'path';
+import { join, resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import type { TerminalBufferPayload, TerminalCell } from './types';
 import { cellsToLine } from './terminal-buffer';
@@ -73,27 +73,30 @@ function hasReplayCaseFiles(caseDir: string) {
   ].every((file) => existsSync(join(caseDir, file)));
 }
 
-function resolveLatestReplayRoot() {
+function resolveReplayRoot() {
   const root = join(process.cwd(), 'evidence', 'daemon-mirror');
-  const candidates = existsSync(root)
-    ? readdirSync(root, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-        .sort()
-        .reverse()
-    : [];
-  const latest = candidates.find((dateFolder) => (
-    replayCases.every((caseName) => hasReplayCaseFiles(join(root, dateFolder, caseName)))
+  const configuredRoot = process.env.ZTERM_MIRROR_REPLAY_ROOT;
+  const candidates = configuredRoot !== undefined
+    ? [resolve(configuredRoot)]
+    : existsSync(root)
+      ? readdirSync(root, { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => join(root, entry.name))
+          .sort()
+          .reverse()
+      : [];
+  const replayRoot = candidates.find((candidate) => (
+    replayCases.every((caseName) => hasReplayCaseFiles(join(candidate, caseName)))
   ));
 
-  if (!latest) {
-    throw new Error(`No complete daemon mirror replay evidence found under ${root}`);
+  if (!replayRoot) {
+    throw new Error(`No complete daemon mirror replay evidence found under ${configuredRoot ?? root}`);
   }
 
-  return join(root, latest);
+  return replayRoot;
 }
 
-const replayRoot = resolveLatestReplayRoot();
+const replayRoot = resolveReplayRoot();
 
 function loadReplayCase(caseName: string) {
   const caseDir = join(replayRoot, caseName);
