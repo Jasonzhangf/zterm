@@ -27,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 import { resolveNpmInvocation } from './process-entry.mjs';
 import { spawnOwnedFixtureBridge } from './fixture-turn-bridge.mjs';
 import {
+  assertSupportedTuple,
   environmentSecrets,
   installedCliPackageRoot,
   redactText,
@@ -39,7 +40,7 @@ export const CI_REMOTE_RESULT_FILE = 'ci-remote-cli-result.json';
 
 export const CI_REMOTE_ARGUMENTS = Object.freeze([
   '--cli-tarball',
-  '--daemon-payload-root',
+  '--pty-package-root',
   '--evidence-dir',
   '--private-receipt-dir',
 ]);
@@ -182,7 +183,7 @@ export function parseCiRemoteArgs(argv) {
   }
   return {
     cliTarball: values.get('--cli-tarball'),
-    daemonPayloadRoot: values.get('--daemon-payload-root'),
+    ptyPackageRoot: values.get('--pty-package-root'),
     evidenceDir: values.get('--evidence-dir'),
     privateReceiptDir: values.get('--private-receipt-dir'),
   };
@@ -561,7 +562,7 @@ export function deriveCiRemoteOutcome({
   const gaps = [];
   if (!receiptPresent) {
     gaps.push(
-      `${CI_REMOTE_RECEIPT_ENV} is not configured; Windows remote CLI is UNVERIFIED`,
+      `${CI_REMOTE_RECEIPT_ENV} is not configured; the managed remote CLI is UNVERIFIED`,
     );
     return {
       state: required ? 'FAILED' : 'UNVERIFIED',
@@ -868,15 +869,6 @@ export function rtcConsumerLog(result, routeEvidence, timingEvidence) {
   ].join('\n');
 }
 
-function assertWin32(platform) {
-  if (platform !== 'win32') {
-    throw new CiRemoteContractError(
-      'windows_runner_required',
-      'managed Windows remote CLI acceptance must run on native win32',
-    );
-  }
-}
-
 export function createRemoteUserPathArgs({
   privateReceiptPath,
   cliBin,
@@ -910,7 +902,7 @@ export function createRtcConsumerEnvironment({
 function runUserPathStage({
   privateReceiptPath,
   cliBin,
-  daemonPayloadRoot,
+  ptyPackageRoot,
   evidenceDir,
   env,
   platform,
@@ -927,7 +919,7 @@ function runUserPathStage({
       ...createRemoteUserPathArgs({
         privateReceiptPath,
         cliBin,
-        ptyPackageRoot: join(daemonPayloadRoot, 'runtime', 'node_modules'),
+        ptyPackageRoot,
         evidenceDir: stageDir,
       }),
     ],
@@ -959,14 +951,14 @@ function runUserPathStage({
   if (
     stage.status === 'passed'
     && (
-      stage.actualOs !== 'win32'
+      stage.actualOs !== platform
       || stage.resultState !== 'PASSED'
       || stage.coverage !== 'remote-cli-user-path'
     )
   ) {
     stage.status = 'failed';
     stage.errorCode = 'remote_user_path_report_invalid';
-    stage.error = 'remote CLI report did not prove a Windows user-path pass';
+    stage.error = `remote CLI report did not prove a ${platform} user-path pass`;
   }
   return stage;
 }
@@ -1141,11 +1133,11 @@ export async function runCiRemoteCli({
       }
     } else {
       try {
-        assertWin32(platform);
+        assertSupportedTuple(platform, arch);
         requireRegularFile(options.cliTarball, 'platform-smoke CLI tarball');
         requireDirectory(
-          options.daemonPayloadRoot,
-          'daemon platform payload root',
+          options.ptyPackageRoot,
+          'CLI PTY fixture dependency root',
         );
         assertOutside(
           options.evidenceDir,
@@ -1233,7 +1225,7 @@ export async function runCiRemoteCli({
         stages[0] = runUserPathStage({
           privateReceiptPath,
           cliBin: installed.cliBin,
-          daemonPayloadRoot: options.daemonPayloadRoot,
+          ptyPackageRoot: options.ptyPackageRoot,
           evidenceDir: options.evidenceDir,
           env: childEnv,
           platform,

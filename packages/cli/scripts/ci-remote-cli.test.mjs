@@ -11,13 +11,11 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
 import {
   CI_REMOTE_RECEIPT_ENV,
-  CI_REMOTE_REQUIRED_ENV,
   CI_REMOTE_RESULT_FILE,
   compactRouteEvidenceLine,
   createChildEnvironment,
@@ -35,9 +33,6 @@ import {
   writePrivateReceipt,
 } from './ci-remote-cli-helper.mjs';
 import { installedCliPackageRoot } from './platform-smoke-helper.mjs';
-
-const scriptDir = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(scriptDir, '..', '..', '..');
 
 function withTempDirectory(action) {
   const root = mkdtempSync(join(tmpdir(), 'ci-remote-cli-test-'));
@@ -78,8 +73,8 @@ test('requires exactly the four CI helper arguments', () => {
   const full = [
     '--cli-tarball',
     './zterm-cli.tgz',
-    '--daemon-payload-root',
-    './payload',
+    '--pty-package-root',
+    './node_modules',
     '--evidence-dir',
     './evidence',
     '--private-receipt-dir',
@@ -87,7 +82,7 @@ test('requires exactly the four CI helper arguments', () => {
   ];
   const parsed = parseCiRemoteArgs(full);
   assert.equal(parsed.cliTarball, resolve('./zterm-cli.tgz'));
-  assert.equal(parsed.daemonPayloadRoot, resolve('./payload'));
+  assert.equal(parsed.ptyPackageRoot, resolve('./node_modules'));
   assert.equal(parsed.evidenceDir, resolve('./evidence'));
   assert.equal(parsed.privateReceiptDir, resolve('./private'));
   assert.throws(
@@ -233,29 +228,6 @@ test('resolves only the JavaScript bin.zterm from an installed package', () => {
   });
 });
 
-test('CI test is restricted to the external consumer file and native Windows', () => {
-  const helper = readFileSync(
-    join(repoRoot, 'packages', 'cli', 'scripts', 'ci-remote-cli-helper.mjs'),
-    'utf8',
-  );
-  assert.match(helper, /src\/application-liveconsumer\.test\.ts/u);
-  assert.doesNotMatch(helper, /docker|wsl(?:\.exe)?/iu);
-  assert.match(helper, /windows_runner_required/u);
-  assert.match(helper, /passedAssertions >= 1/u);
-  assert.match(helper, /ZTERM_RTC_FIXTURE_RECEIPT/u);
-  assert.match(helper, /ZTERM_RTC_FIXTURE_EVIDENCE_DIR/u);
-  assert.equal(
-    [
-      '--receipt-file',
-      '--cli-bin',
-      '--pty-package-root',
-      '--evidence-dir',
-    ].every((argument) => helper.includes(argument)),
-    true,
-  );
-  assert.equal(CI_REMOTE_REQUIRED_ENV, 'ZTERM_REQUIRE_REMOTE_CLI');
-});
-
 test('keeps the fixed runner arguments and external RTC environment separate', () => {
   const args = createRemoteUserPathArgs({
     privateReceiptPath: '/runner/private/receipt.json',
@@ -287,6 +259,8 @@ test('keeps the fixed runner arguments and external RTC environment separate', (
 
 async function runFakeRemoteCliCase({
   bridgeMode = 'bridge',
+  platform = 'win32',
+  reportPlatform = platform,
   userPathOutcome = 'PASSED',
   prepare = 'resolve',
   onPrepareStarted,
@@ -295,8 +269,8 @@ async function runFakeRemoteCliCase({
     const evidenceDir = join(root, 'evidence');
     const privateReceiptDir = join(root, 'private');
     const cliTarball = join(root, 'zterm-cli.tgz');
-    const daemonPayloadRoot = join(root, 'payload');
-    mkdirSync(daemonPayloadRoot, { recursive: true });
+    const ptyPackageRoot = join(root, 'node_modules');
+    mkdirSync(ptyPackageRoot, { recursive: true });
     writeFileSync(cliTarball, 'managed CLI fixture\n');
 
     let materializedReceiptPath = '';
@@ -329,8 +303,8 @@ async function runFakeRemoteCliCase({
       argv: [
         '--cli-tarball',
         cliTarball,
-        '--daemon-payload-root',
-        daemonPayloadRoot,
+        '--pty-package-root',
+        ptyPackageRoot,
         '--evidence-dir',
         evidenceDir,
         '--private-receipt-dir',
@@ -340,8 +314,8 @@ async function runFakeRemoteCliCase({
         PATH: process.env.PATH,
         [CI_REMOTE_RECEIPT_ENV]: JSON.stringify(inputReceipt),
       },
-      platform: 'win32',
-      arch: 'x64',
+      platform,
+      arch: platform === 'darwin' ? 'arm64' : 'x64',
       nodeVersion: 'v22.0.0',
       bridgeSpawner: ({ controlPath, logPath }) => {
         lifecycle.push('spawn');
@@ -410,7 +384,7 @@ async function runFakeRemoteCliCase({
             JSON.stringify({
               coverage: 'remote-cli-user-path',
               outcome: { state: userPathOutcome },
-              client: { os: 'win32' },
+              client: { os: reportPlatform },
             }),
           );
           return resultFor(command, args);
@@ -490,6 +464,20 @@ test(`actual CI orchestration owns receipt and sidecar lifecycle: ${bridgeMode}`
   assert.equal(captured.result.stages[1].status, 'passed');
 });
 }
+
+test('managed remote CLI requires the behavioral report to match its native platform', async () => {
+  for (const platform of ['linux', 'darwin']) {
+    const captured = await runFakeRemoteCliCase({ platform, bridgeMode: 'plain' });
+    assert.equal(captured.exitCode, 0);
+    assert.equal(captured.result.stages[0].actualOs, platform);
+    assert.equal(captured.result.stages[0].status, 'passed');
+    assert.equal(captured.result.stages[1].status, 'passed');
+    assert.equal(captured.receiptExists, false);
+  }
+  const mismatch = await runFakeRemoteCliCase({ platform: 'linux', reportPlatform: 'win32', bridgeMode: 'plain' });
+  assert.equal(mismatch.exitCode, 1);
+  assert.equal(mismatch.result.stages[0].errorCode, 'remote_user_path_report_invalid');
+});
 
 test('awaited fixture preparation blocks the strict API stage until it resolves', async () => {
   let releasePreparation;
