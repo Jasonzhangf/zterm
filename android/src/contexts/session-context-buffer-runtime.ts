@@ -99,10 +99,8 @@ import {
   resolvePendingSameRevisionRefreshPurpose,
   resolvePostApplyVisibleRange,
   isAuthoritativeFullTailPayload,
-  resolveVisibleNonGapRepairRequestAfterSparseAdvance,
-  shouldSuppressRecentVisibleNonGapRepair,
+  dispatchVisibleNonGapRepairIfNeeded,
   fulfillVisibleNonGapRepairLedgerIfAuthoritative,
-  VISIBLE_NON_GAP_REPAIR_STALE_MS,
   type RequestSessionBufferSyncFn,
 } from './session-context-buffer-helpers';
 
@@ -1422,71 +1420,20 @@ function applyResolvedBufferSyncPayloadRuntime(options: ApplyResolvedBufferSyncP
     return true;
   }
 
-  const visibleNonGapRepairRequest = resolveVisibleNonGapRepairRequestAfterSparseAdvance({
+  if (dispatchVisibleNonGapRepairIfNeeded({
+    sessionId: options.sessionId,
+    activeSessionId: options.refs.stateRef.current.activeSessionId,
     payload: options.payload,
     previousBuffer: localBuffer,
     nextBuffer,
+    nextHead,
+    liveHead,
     visibleRange,
-  });
-  if (visibleNonGapRepairRequest) {
-    const repairRange = {
-      startIndex: visibleNonGapRepairRequest.requestStartIndex,
-      endIndex: visibleNonGapRepairRequest.requestEndIndex,
-    };
-    if (shouldSuppressRecentVisibleNonGapRepair({
-      sessionId: options.sessionId,
-      requestStartIndex: repairRange.startIndex,
-      requestEndIndex: repairRange.endIndex,
-      tailEndIndex: nextBuffer.bufferTailEndIndex,
-      tailRefreshStore: options.refs.tailRefreshStoreRef.current,
-    })) {
-      options.runtimeDebug('session.buffer.sync.visible-stale-non-gap-repair-suppressed', {
-        sessionId: options.sessionId,
-        activeSessionId: options.refs.stateRef.current.activeSessionId,
-        previousRevision: localBuffer.revision,
-        nextRevision: nextBuffer.revision,
-        requestStartIndex: repairRange.startIndex,
-        requestEndIndex: repairRange.endIndex,
-        tailEndIndex: nextBuffer.bufferTailEndIndex,
-        staleMs: VISIBLE_NON_GAP_REPAIR_STALE_MS,
-      });
-      return true;
-    }
-    options.runtimeDebug('session.buffer.sync.visible-stale-non-gap-repair-request', {
-      sessionId: options.sessionId,
-      activeSessionId: options.refs.stateRef.current.activeSessionId,
-      previousRevision: localBuffer.revision,
-      nextRevision: nextBuffer.revision,
-      tailEndIndex: nextBuffer.bufferTailEndIndex,
-      incoming: options.summarizeBufferPayload(options.payload),
-      requestStartIndex: repairRange.startIndex,
-      requestEndIndex: repairRange.endIndex,
-    });
-    const requested = options.requestSessionBufferSync(options.sessionId, {
-      reason: 'buffer-sync-visible-stale-non-gap-repair',
-      purpose: 'reading-repair',
-      headOverride: nextHead,
-      liveHead,
-      requestWindowOverride: {
-        requestStartIndex: repairRange.startIndex,
-        requestEndIndex: repairRange.endIndex,
-      },
-      requestMissingRangesOverride: [repairRange],
-    });
-    const ledgerKey = {
-      requestStartIndex: repairRange.startIndex,
-      requestEndIndex: repairRange.endIndex,
-      tailEndIndex: nextBuffer.bufferTailEndIndex,
-      targetRevision: nextBuffer.revision,
-    };
-    if (requested) {
-      options.refs.tailRefreshStoreRef.current.recordVisibleNonGapRepairRequest(options.sessionId, {
-        requestedAt: Date.now(),
-        ...ledgerKey,
-      });
-    } else if (!options.refs.tailRefreshStoreRef.current.readVisibleNonGapRepair(options.sessionId, ledgerKey)) {
-      options.refs.tailRefreshStoreRef.current.markVisibleNonGapRepairPending(options.sessionId, ledgerKey);
-    }
+    tailRefreshStore: options.refs.tailRefreshStoreRef.current,
+    requestSessionBufferSync: options.requestSessionBufferSync,
+    runtimeDebug: options.runtimeDebug,
+    summarizeBufferPayload: options.summarizeBufferPayload,
+  })) {
     return true;
   }
 

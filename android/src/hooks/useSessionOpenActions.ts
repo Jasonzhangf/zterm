@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OpenTabAuditReason } from './useOpenTabLifecycleEffects';
-import type { OpenTabRuntimeSwitchReason } from '../lib/open-tab-runtime-switch';
-import { upsertBridgeServer, type BridgeSettings } from '../lib/bridge-settings';
-import type { OpenTabRuntimeRefs } from './useOpenTabRuntime';
+import { upsertBridgeServer } from '../lib/bridge-settings';
 import { runtimeDebug } from '../lib/runtime-debug';
 import {
   clearClosedTabReuseKeysForOwner,
@@ -24,7 +22,7 @@ import {
   type BridgeTarget,
   type HostDraft,
 } from '../lib/session-picker';
-import { openConnectionPropertiesPage, type AppPageState } from '../lib/page-state';
+import { openConnectionPropertiesPage } from '../lib/page-state';
 import { normalizeRemoteTmuxSessionNames } from '../lib/tmux-session-list';
 import { sanitizeTmuxSessionName } from '@zterm/shared/tmux-session-name';
 import {
@@ -34,11 +32,10 @@ import {
   killTmuxSession,
   renameTmuxSession,
 } from '../lib/tmux-sessions';
-import type { TerminalBackendKind, TerminalSessionCatalog, TerminalSessionCatalogEntry, TerminalSessionCollabProjection } from '@zterm/shared/protocol';
-import type { Host, PersistedOpenTab, Session, SessionGroupHistory, TraversalRelayDeviceSnapshot } from '../lib/types';
+import type { TerminalBackendKind, TerminalSessionCatalog } from '@zterm/shared/protocol';
+import type { Host, PersistedOpenTab, Session } from '../lib/types';
 import type { RelayEndpointCandidate } from '@zterm/shared/relay-directory';
 import type { TerminalMuxTargetClientMessage } from '@zterm/shared/protocol';
-import type { SessionCloseOptions } from '../contexts/session-context-core';
 import {
   buildGeneratedSessionName,
   resolveReusableOpenSessionForTarget,
@@ -46,154 +43,16 @@ import {
 } from '../lib/session-open-helpers';
 import { buildSessionSemanticOwnerKey, sessionSemanticReuseMatch } from '../lib/session-semantic-identity';
 import { listOnlineTraversalRelayDaemonDevices } from '../lib/traversal-relay-devices';
-import type { BridgeSettingsWriteResult } from '@zterm/shared';
+import { useSessionTransportSwitchActions } from './useSessionTransportSwitchActions';
+import type {
+  PickerMode,
+  QuickTabCreateOptions,
+  SessionOpenActionsResult,
+  SessionOpenGroupTarget,
+  UseSessionOpenActionsOptions,
+} from './session-open-actions-types';
 
-type PickerMode = 'new-connection' | 'quick-tab' | 'edit-group' | null;
-
-interface QuickTabCreateOptions {
-  sessionName?: string;
-  cwd?: string;
-  terminalBackend?: 'tmux' | 'herdr';
-}
-
-interface SessionOpenGroupTarget {
-  bridgeHost: string;
-  bridgePort: number;
-  daemonHostId?: string;
-  relayHostId?: string;
-  terminalBackend?: TerminalBackendKind;
-  expectedSessionIdentity?: string;
-  authToken?: string;
-  relayEndpointCandidates?: RelayEndpointCandidate[];
-  transportMode?: Host['transportMode'];
-}
-
-interface UseSessionOpenActionsOptions {
-  bridgeSettings: BridgeSettings;
-  setBridgeSettings: (
-    next: BridgeSettings | ((current: BridgeSettings) => BridgeSettings),
-  ) => BridgeSettingsWriteResult;
-  hosts: Host[];
-  sessionGroups?: SessionGroupHistory[];
-  relayDevices?: TraversalRelayDeviceSnapshot[];
-  deleteSessionGroup: (group: { bridgeHost: string; bridgePort: number; daemonHostId?: string }) => void;
-  pruneSessionGroupSelectionToRemoteTruth: (
-    target: {
-      bridgeHost: string;
-      bridgePort: number;
-      daemonHostId?: string;
-      terminalBackend?: TerminalBackendKind;
-    },
-    remoteSessionNames: string[],
-    remoteSessionCatalog?: Array<Pick<TerminalSessionCatalogEntry, 'name' | 'cwd' | 'collab' | 'backend' | 'stableId'>>,
-  ) => void;
-  setSessionGroupSelection: (group: {
-    name: string;
-    bridgeHost: string;
-    bridgePort: number;
-    daemonHostId?: string;
-    terminalBackend?: TerminalBackendKind;
-    sessionIdentityByName?: Record<string, string>;
-    authToken?: string;
-    relayEndpointCandidates?: RelayEndpointCandidate[];
-    sessionNames: string[];
-    sessionCwdByName?: Record<string, string>;
-    sessionCollabByName?: Record<string, TerminalSessionCollabProjection>;
-    lastOpenedSessionName?: string;
-  }) => void;
-  markSessionGroupEntered: (group: {
-    name?: string;
-    bridgeHost: string;
-    bridgePort: number;
-    daemonHostId?: string;
-    terminalBackend?: TerminalBackendKind;
-    expectedSessionIdentity?: string;
-    authToken?: string;
-    relayEndpointCandidates?: RelayEndpointCandidate[];
-  }, sessionName: string) => void;
-  createSession: (
-    host: Host,
-    options?: {
-      activate?: boolean;
-      connect?: boolean;
-      customName?: string;
-      createdAt?: number;
-      sessionId?: string;
-    },
-  ) => string;
-  closeSession: (sessionId: string, options?: SessionCloseOptions) => void;
-  switchSession: (sessionId: string) => void;
-  renameRemoteSession: (sessionId: string, name: string) => void;
-  manageTmuxSessionsOnOpenTransport?: (
-    sessionId: string,
-    message: TerminalMuxTargetClientMessage,
-  ) => Promise<string[] | null>;
-  queryTerminalSessionCatalogOnOpenTransport?: (
-    sessionId: string,
-    message: TerminalMuxTargetClientMessage,
-  ) => Promise<TerminalSessionCatalog | null>;
-  runtimeActiveSessionId: string | null;
-  runtimeRefs: OpenTabRuntimeRefs;
-  ensureTerminalPageVisible: () => void;
-  applyOpenTabState: (
-    nextState: { tabs: PersistedOpenTab[]; activeSessionId: string | null },
-    options?: { preserveActiveSessionId?: string | null; switchRuntime?: OpenTabRuntimeSwitchReason },
-  ) => { tabs: PersistedOpenTab[]; activeSessionId: string | null };
-  onSessionsOpenedInPane?: (sessionIds: string[], paneId: string) => void;
-  onError?: (message: string) => void;
-  setPageState: Dispatch<SetStateAction<AppPageState>>;
-  auditOpenTabsAgainstRemoteSessions: (reason: OpenTabAuditReason) => Promise<void>;
-  reconnectSession: (sessionId: string) => void;
-}
-
-export interface SessionOpenActionsResult {
-  pickerMode: PickerMode;
-  pickerTarget: BridgeTarget | null;
-  pickerInitialSessions: string[];
-  pickerScopePaneId: string | null;
-  handleAddNew: () => void;
-  handleOpenSavedConnection: (host: Host) => boolean | void;
-  handlePrepareStreamHost: (host: Host) => string;
-  handleOpenQuickTabPicker: (paneId?: string, hostKey?: string, createOptions?: QuickTabCreateOptions) => void;
-  handleOpenSingleTmuxSession: (target: BridgeTarget, sessionName: string) => void;
-  handleOpenMultipleTmuxSessions: (target: BridgeTarget, sessionNames: string[]) => void;
-  handleOpenGroupSession: (group: SessionOpenGroupTarget, sessionName: string, options?: { activate?: boolean; navigate?: boolean }) => string;
-  handleRenameRemoteSession: (sessionId: string, nextSessionName: string) => Promise<void>;
-  handleCloseGroupSession: (group: BridgeTarget & { name?: string; sessionNames?: string[] }, sessionName: string) => Promise<void>;
-  handleOpenServerGroups: (groups: Array<{
-    name: string;
-    bridgeHost: string;
-    bridgePort: number;
-    daemonHostId?: string;
-    authToken?: string;
-    relayEndpointCandidates?: RelayEndpointCandidate[];
-    sessionNames: string[];
-  }>) => void;
-  handleEditServerGroup: (group: {
-    bridgeHost: string;
-    bridgePort: number;
-    daemonHostId?: string;
-    authToken?: string;
-    relayEndpointCandidates?: RelayEndpointCandidate[];
-  }, sessionNames: string[]) => void;
-  handleSaveServerGroupSelection: (group: {
-    bridgeHost: string;
-    bridgePort: number;
-    daemonHostId?: string;
-    authToken?: string;
-  }, sessionNames: string[]) => void;
-  handleDeleteServerGroup: (group: {
-    bridgeHost: string;
-    bridgePort: number;
-    daemonHostId?: string;
-  }) => void;
-  handleSelectCleanSession: (target: BridgeTarget) => void;
-  handleRemoteSessionsRefreshed: (target: BridgeTarget, sessionNames: string[], catalog?: TerminalSessionCatalog, auditReason?: OpenTabAuditReason) => void;
-  handleForceRelaySession: (sessionId: string) => void;
-  handleUseAutoSession: (sessionId: string) => void;
-  handleUseWebSocketSession: (sessionId: string) => void;
-  closePicker: () => void;
-}
+export type { SessionOpenActionsResult } from './session-open-actions-types';
 
 export function useSessionOpenActions(options: UseSessionOpenActionsOptions): SessionOpenActionsResult {
   const {
@@ -1302,163 +1161,20 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     resolveTargetByHostKey,
   ]);
 
-  const resolveCanonicalRelayHostId = useCallback((tab: PersistedOpenTab) => {
-    const currentBridgeSettings = bridgeSettingsRef.current;
-    return (
-      currentBridgeSettings.servers.find((server) => (
-        server.id === currentBridgeSettings.defaultServerId
-        && server.targetHost === tab.bridgeHost
-        && server.targetPort === tab.bridgePort
-        && server.relayHostId?.trim()
-      ))?.relayHostId?.trim()
-      || currentBridgeSettings.servers.find((server) => (
-        server.targetHost === tab.bridgeHost
-        && server.targetPort === tab.bridgePort
-        && server.relayHostId?.trim()
-        && server.relayDeviceId?.trim()
-      ))?.relayHostId?.trim()
-      || ''
-    );
-  }, [bridgeSettingsRef]);
-
-  const reconnectOpenTabWithHost = useCallback((sessionId: string, host: Host, tab: PersistedOpenTab, eventName: string, payload: Record<string, unknown>) => {
-    runtimeDebug(eventName, payload);
-    closeSession(sessionId);
-    createSession(host, {
-      sessionId,
-      createdAt: tab.createdAt,
-      customName: tab.customName,
-    });
-    switchSession(sessionId);
-    ensureTerminalPageVisible();
-  }, [closeSession, createSession, ensureTerminalPageVisible, switchSession]);
-
-  const handleForceRelaySession = useCallback((sessionId: string) => {
-    const normalizedSessionId = sessionId.trim();
-    const tab = openTabStateRef.current.tabs.find((item) => item.sessionId === normalizedSessionId);
-    const liveSession = sessionsRef.current.find((item) => item.id === normalizedSessionId) || null;
-    const relayAccessToken = bridgeSettingsRef.current.traversalRelay?.accessToken?.trim();
-    if (!relayAccessToken) {
-      onError?.('请先在 Settings 登录 Relay 控制面。');
-      return;
-    }
-    if (!tab) {
-      onError?.('当前 tab 缺少连接信息，无法强制 Relay。请从 Relay Daemon 设备重新打开。');
-      return;
-    }
-    const relayHostId = resolveCanonicalRelayHostId(tab) || tab.daemonHostId?.trim() || liveSession?.daemonHostId?.trim() || '';
-    if (!relayHostId) {
-      onError?.('当前 tab 缺少 daemonHostId，无法强制 Relay。请从 Relay Daemon 设备重新打开。');
-      return;
-    }
-
-    const relayHost: Host = {
-      id: tab.hostId || `force-relay:${tab.bridgeHost}:${tab.bridgePort}:${tab.sessionName}`,
-      createdAt: tab.createdAt || Date.now(),
-      name: tab.connectionName || tab.sessionName,
-      bridgeHost: tab.bridgeHost,
-      bridgePort: tab.bridgePort,
-      daemonHostId: relayHostId,
-      relayHostId,
-      sessionName: tab.sessionName,
-      terminalBackend: tab.terminalBackend,
-      expectedSessionIdentity: tab.expectedSessionIdentity,
-      authToken: tab.authToken,
-      autoCommand: tab.autoCommand,
-      transportMode: 'webrtc',
-      authType: 'password',
-      tags: [],
-      pinned: false,
-      lastConnected: Date.now(),
-    };
-    reconnectOpenTabWithHost(normalizedSessionId, relayHost, tab, 'app.session.force-relay', {
-      sessionId: normalizedSessionId,
-      relayHostId,
-      sessionName: relayHost.sessionName,
-      bridgeHost: relayHost.bridgeHost,
-      bridgePort: relayHost.bridgePort,
-    });
-  }, [
+  const {
+    handleForceRelaySession,
+    handleUseAutoSession,
+    handleUseWebSocketSession,
+  } = useSessionTransportSwitchActions({
     bridgeSettingsRef,
     openTabStateRef,
-    reconnectOpenTabWithHost,
-    resolveCanonicalRelayHostId,
     sessionsRef,
-  ]);
-
-  const handleUseAutoSession = useCallback((sessionId: string) => {
-    const normalizedSessionId = sessionId.trim();
-    const tab = openTabStateRef.current.tabs.find((item) => item.sessionId === normalizedSessionId);
-    const liveSession = sessionsRef.current.find((item) => item.id === normalizedSessionId) || null;
-    if (!tab) {
-      onError?.('当前 tab 缺少连接信息，无法切回 Auto。请从连接列表重新打开。');
-      return;
-    }
-    const relayHostId = tab.daemonHostId?.trim() || liveSession?.daemonHostId?.trim() || '';
-    const autoHost: Host = {
-      id: tab.hostId || `auto:${tab.bridgeHost}:${tab.bridgePort}:${tab.sessionName}`,
-      createdAt: tab.createdAt || Date.now(),
-      name: tab.connectionName || tab.sessionName,
-      bridgeHost: tab.bridgeHost,
-      bridgePort: tab.bridgePort,
-      daemonHostId: relayHostId || undefined,
-      relayHostId: relayHostId || undefined,
-      sessionName: tab.sessionName,
-      terminalBackend: tab.terminalBackend,
-      expectedSessionIdentity: tab.expectedSessionIdentity,
-      authToken: tab.authToken,
-      autoCommand: tab.autoCommand,
-      transportMode: 'auto',
-      authType: 'password',
-      tags: [],
-      pinned: false,
-      lastConnected: Date.now(),
-    };
-    reconnectOpenTabWithHost(normalizedSessionId, autoHost, tab, 'app.session.use-auto', {
-      sessionId: normalizedSessionId,
-      relayHostId: relayHostId || null,
-      sessionName: autoHost.sessionName,
-      bridgeHost: autoHost.bridgeHost,
-      bridgePort: autoHost.bridgePort,
-    });
-  }, [openTabStateRef, reconnectOpenTabWithHost, sessionsRef]);
-
-  const handleUseWebSocketSession = useCallback((sessionId: string) => {
-    const normalizedSessionId = sessionId.trim();
-    const tab = openTabStateRef.current.tabs.find((item) => item.sessionId === normalizedSessionId);
-    const liveSession = sessionsRef.current.find((item) => item.id === normalizedSessionId) || null;
-    if (!tab) {
-      onError?.('当前 tab 缺少连接信息，无法切到直连。请从连接列表重新打开。');
-      return;
-    }
-    const relayHostId = tab.daemonHostId?.trim() || liveSession?.daemonHostId?.trim() || '';
-    const directHost: Host = {
-      id: tab.hostId || `websocket:${tab.bridgeHost}:${tab.bridgePort}:${tab.sessionName}`,
-      createdAt: tab.createdAt || Date.now(),
-      name: tab.connectionName || tab.sessionName,
-      bridgeHost: tab.bridgeHost,
-      bridgePort: tab.bridgePort,
-      daemonHostId: relayHostId || undefined,
-      relayHostId: relayHostId || undefined,
-      sessionName: tab.sessionName,
-      terminalBackend: tab.terminalBackend,
-      expectedSessionIdentity: tab.expectedSessionIdentity,
-      authToken: tab.authToken,
-      autoCommand: tab.autoCommand,
-      transportMode: 'websocket',
-      authType: 'password',
-      tags: [],
-      pinned: false,
-      lastConnected: Date.now(),
-    };
-    reconnectOpenTabWithHost(normalizedSessionId, directHost, tab, 'app.session.use-websocket', {
-      sessionId: normalizedSessionId,
-      relayHostId: relayHostId || null,
-      sessionName: directHost.sessionName,
-      bridgeHost: directHost.bridgeHost,
-      bridgePort: directHost.bridgePort,
-    });
-  }, [openTabStateRef, reconnectOpenTabWithHost, sessionsRef]);
+    closeSession,
+    createSession,
+    switchSession,
+    ensureTerminalPageVisible,
+    onError,
+  });
 
   const handlePrepareStreamHost = useCallback((host: Host) => {
     const openTabSessionIds = new Set(openTabStateRef.current.tabs.map((tab) => tab.sessionId));

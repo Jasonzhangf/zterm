@@ -734,3 +734,87 @@ export function fulfillVisibleNonGapRepairLedgerIfAuthoritative(options: {
     }
   }
 }
+
+export function dispatchVisibleNonGapRepairIfNeeded(options: {
+  sessionId: string;
+  activeSessionId: string | null;
+  payload: TerminalBufferPayload;
+  previousBuffer: SessionBufferState;
+  nextBuffer: SessionBufferState;
+  nextHead: NonNullable<Parameters<RequestSessionBufferSyncFn>[1]>['headOverride'];
+  liveHead: SessionBufferHeadState | null;
+  visibleRange: TerminalVisibleRange | null;
+  tailRefreshStore: SessionTailRefreshStore;
+  requestSessionBufferSync: RequestSessionBufferSyncFn;
+  runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
+  summarizeBufferPayload: (payload: TerminalBufferPayload) => Record<string, unknown>;
+}): boolean {
+  const visibleNonGapRepairRequest = resolveVisibleNonGapRepairRequestAfterSparseAdvance({
+    payload: options.payload,
+    previousBuffer: options.previousBuffer,
+    nextBuffer: options.nextBuffer,
+    visibleRange: options.visibleRange,
+  });
+  if (!visibleNonGapRepairRequest) {
+    return false;
+  }
+  const repairRange = {
+    startIndex: visibleNonGapRepairRequest.requestStartIndex,
+    endIndex: visibleNonGapRepairRequest.requestEndIndex,
+  };
+  if (shouldSuppressRecentVisibleNonGapRepair({
+    sessionId: options.sessionId,
+    requestStartIndex: repairRange.startIndex,
+    requestEndIndex: repairRange.endIndex,
+    tailEndIndex: options.nextBuffer.bufferTailEndIndex,
+    tailRefreshStore: options.tailRefreshStore,
+  })) {
+    options.runtimeDebug('session.buffer.sync.visible-stale-non-gap-repair-suppressed', {
+      sessionId: options.sessionId,
+      activeSessionId: options.activeSessionId,
+      previousRevision: options.previousBuffer.revision,
+      nextRevision: options.nextBuffer.revision,
+      requestStartIndex: repairRange.startIndex,
+      requestEndIndex: repairRange.endIndex,
+      tailEndIndex: options.nextBuffer.bufferTailEndIndex,
+      staleMs: VISIBLE_NON_GAP_REPAIR_STALE_MS,
+    });
+    return true;
+  }
+  options.runtimeDebug('session.buffer.sync.visible-stale-non-gap-repair-request', {
+    sessionId: options.sessionId,
+    activeSessionId: options.activeSessionId,
+    previousRevision: options.previousBuffer.revision,
+    nextRevision: options.nextBuffer.revision,
+    tailEndIndex: options.nextBuffer.bufferTailEndIndex,
+    incoming: options.summarizeBufferPayload(options.payload),
+    requestStartIndex: repairRange.startIndex,
+    requestEndIndex: repairRange.endIndex,
+  });
+  const requested = options.requestSessionBufferSync(options.sessionId, {
+    reason: 'buffer-sync-visible-stale-non-gap-repair',
+    purpose: 'reading-repair',
+    headOverride: options.nextHead,
+    liveHead: options.liveHead,
+    requestWindowOverride: {
+      requestStartIndex: repairRange.startIndex,
+      requestEndIndex: repairRange.endIndex,
+    },
+    requestMissingRangesOverride: [repairRange],
+  });
+  const ledgerKey = {
+    requestStartIndex: repairRange.startIndex,
+    requestEndIndex: repairRange.endIndex,
+    tailEndIndex: options.nextBuffer.bufferTailEndIndex,
+    targetRevision: options.nextBuffer.revision,
+  };
+  if (requested) {
+    options.tailRefreshStore.recordVisibleNonGapRepairRequest(options.sessionId, {
+      requestedAt: Date.now(),
+      ...ledgerKey,
+    });
+  } else if (!options.tailRefreshStore.readVisibleNonGapRepair(options.sessionId, ledgerKey)) {
+    options.tailRefreshStore.markVisibleNonGapRepairPending(options.sessionId, ledgerKey);
+  }
+  return true;
+}

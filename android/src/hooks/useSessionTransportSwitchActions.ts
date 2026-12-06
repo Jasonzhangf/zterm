@@ -1,0 +1,184 @@
+import { useCallback } from 'react';
+import type { MutableRefObject } from 'react';
+import type { BridgeSettings } from '../lib/bridge-settings';
+import { runtimeDebug } from '../lib/runtime-debug';
+import type { Host, PersistedOpenTab, Session } from '../lib/types';
+import type { SessionCloseOptions } from '../contexts/session-context-core';
+
+interface UseSessionTransportSwitchActionsParams {
+  bridgeSettingsRef: MutableRefObject<BridgeSettings>;
+  openTabStateRef: MutableRefObject<{ tabs: PersistedOpenTab[] }>;
+  sessionsRef: MutableRefObject<Session[]>;
+  closeSession: (sessionId: string, options?: SessionCloseOptions) => void;
+  createSession: (
+    host: Host,
+    options?: {
+      activate?: boolean;
+      connect?: boolean;
+      customName?: string;
+      createdAt?: number;
+      sessionId?: string;
+    },
+  ) => string;
+  switchSession: (sessionId: string) => void;
+  ensureTerminalPageVisible: () => void;
+  onError?: (message: string) => void;
+}
+
+function buildTransportSwitchHost(
+  tab: PersistedOpenTab,
+  transportMode: 'webrtc' | 'auto' | 'websocket',
+  fallbackIdPrefix: string,
+  relayHostId: string,
+): Host {
+  return {
+    id: tab.hostId || `${fallbackIdPrefix}:${tab.bridgeHost}:${tab.bridgePort}:${tab.sessionName}`,
+    createdAt: tab.createdAt || Date.now(),
+    name: tab.connectionName || tab.sessionName,
+    bridgeHost: tab.bridgeHost,
+    bridgePort: tab.bridgePort,
+    daemonHostId: relayHostId || undefined,
+    relayHostId: relayHostId || undefined,
+    sessionName: tab.sessionName,
+    terminalBackend: tab.terminalBackend,
+    expectedSessionIdentity: tab.expectedSessionIdentity,
+    authToken: tab.authToken,
+    autoCommand: tab.autoCommand,
+    transportMode,
+    authType: 'password',
+    tags: [],
+    pinned: false,
+    lastConnected: Date.now(),
+  };
+}
+
+export function useSessionTransportSwitchActions(
+  params: UseSessionTransportSwitchActionsParams,
+) {
+  const {
+    bridgeSettingsRef,
+    openTabStateRef,
+    sessionsRef,
+    closeSession,
+    createSession,
+    switchSession,
+    ensureTerminalPageVisible,
+    onError,
+  } = params;
+
+  const resolveCanonicalRelayHostId = useCallback((tab: PersistedOpenTab) => {
+    const currentBridgeSettings = bridgeSettingsRef.current;
+    return (
+      currentBridgeSettings.servers.find((server) => (
+        server.id === currentBridgeSettings.defaultServerId
+        && server.targetHost === tab.bridgeHost
+        && server.targetPort === tab.bridgePort
+        && server.relayHostId?.trim()
+      ))?.relayHostId?.trim()
+      || currentBridgeSettings.servers.find((server) => (
+        server.targetHost === tab.bridgeHost
+        && server.targetPort === tab.bridgePort
+        && server.relayHostId?.trim()
+        && server.relayDeviceId?.trim()
+      ))?.relayHostId?.trim()
+      || ''
+    );
+  }, [bridgeSettingsRef]);
+
+  const reconnectOpenTabWithHost = useCallback((
+    sessionId: string,
+    host: Host,
+    tab: PersistedOpenTab,
+    eventName: string,
+    payload: Record<string, unknown>,
+  ) => {
+    runtimeDebug(eventName, payload);
+    closeSession(sessionId);
+    createSession(host, {
+      sessionId,
+      createdAt: tab.createdAt,
+      customName: tab.customName,
+    });
+    switchSession(sessionId);
+    ensureTerminalPageVisible();
+  }, [closeSession, createSession, ensureTerminalPageVisible, switchSession]);
+
+  const handleForceRelaySession = useCallback((sessionId: string) => {
+    const normalizedSessionId = sessionId.trim();
+    const tab = openTabStateRef.current.tabs.find((item) => item.sessionId === normalizedSessionId);
+    const liveSession = sessionsRef.current.find((item) => item.id === normalizedSessionId) || null;
+    const relayAccessToken = bridgeSettingsRef.current.traversalRelay?.accessToken?.trim();
+    if (!relayAccessToken) {
+      onError?.('请先在 Settings 登录 Relay 控制面。');
+      return;
+    }
+    if (!tab) {
+      onError?.('当前 tab 缺少连接信息，无法强制 Relay。请从 Relay Daemon 设备重新打开。');
+      return;
+    }
+    const relayHostId = resolveCanonicalRelayHostId(tab) || tab.daemonHostId?.trim() || liveSession?.daemonHostId?.trim() || '';
+    if (!relayHostId) {
+      onError?.('当前 tab 缺少 daemonHostId，无法强制 Relay。请从 Relay Daemon 设备重新打开。');
+      return;
+    }
+    const relayHost = buildTransportSwitchHost(tab, 'webrtc', 'force-relay', relayHostId);
+    reconnectOpenTabWithHost(normalizedSessionId, relayHost, tab, 'app.session.force-relay', {
+      sessionId: normalizedSessionId,
+      relayHostId,
+      sessionName: relayHost.sessionName,
+      bridgeHost: relayHost.bridgeHost,
+      bridgePort: relayHost.bridgePort,
+    });
+  }, [
+    bridgeSettingsRef,
+    onError,
+    openTabStateRef,
+    reconnectOpenTabWithHost,
+    resolveCanonicalRelayHostId,
+    sessionsRef,
+  ]);
+
+  const handleUseAutoSession = useCallback((sessionId: string) => {
+    const normalizedSessionId = sessionId.trim();
+    const tab = openTabStateRef.current.tabs.find((item) => item.sessionId === normalizedSessionId);
+    const liveSession = sessionsRef.current.find((item) => item.id === normalizedSessionId) || null;
+    if (!tab) {
+      onError?.('当前 tab 缺少连接信息，无法切回 Auto。请从连接列表重新打开。');
+      return;
+    }
+    const relayHostId = tab.daemonHostId?.trim() || liveSession?.daemonHostId?.trim() || '';
+    const autoHost = buildTransportSwitchHost(tab, 'auto', 'auto', relayHostId);
+    reconnectOpenTabWithHost(normalizedSessionId, autoHost, tab, 'app.session.use-auto', {
+      sessionId: normalizedSessionId,
+      relayHostId: relayHostId || null,
+      sessionName: autoHost.sessionName,
+      bridgeHost: autoHost.bridgeHost,
+      bridgePort: autoHost.bridgePort,
+    });
+  }, [onError, openTabStateRef, reconnectOpenTabWithHost, sessionsRef]);
+
+  const handleUseWebSocketSession = useCallback((sessionId: string) => {
+    const normalizedSessionId = sessionId.trim();
+    const tab = openTabStateRef.current.tabs.find((item) => item.sessionId === normalizedSessionId);
+    const liveSession = sessionsRef.current.find((item) => item.id === normalizedSessionId) || null;
+    if (!tab) {
+      onError?.('当前 tab 缺少连接信息，无法切到直连。请从连接列表重新打开。');
+      return;
+    }
+    const relayHostId = tab.daemonHostId?.trim() || liveSession?.daemonHostId?.trim() || '';
+    const directHost = buildTransportSwitchHost(tab, 'websocket', 'websocket', relayHostId);
+    reconnectOpenTabWithHost(normalizedSessionId, directHost, tab, 'app.session.use-websocket', {
+      sessionId: normalizedSessionId,
+      relayHostId: relayHostId || null,
+      sessionName: directHost.sessionName,
+      bridgeHost: directHost.bridgeHost,
+      bridgePort: directHost.bridgePort,
+    });
+  }, [onError, openTabStateRef, reconnectOpenTabWithHost, sessionsRef]);
+
+  return {
+    handleForceRelaySession,
+    handleUseAutoSession,
+    handleUseWebSocketSession,
+  };
+}
