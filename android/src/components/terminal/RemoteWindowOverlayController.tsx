@@ -76,7 +76,7 @@ import { RemoteWindowFrozenFrameBuffer } from '../../lib/remote-window-frozen-fr
 import {
   SurfaceSize, SurfacePointerPosition, SurfacePointerGesture,
   initialFullscreenDisplayMode,
-  resolveAspectRect, resolveDecoupledDisplayLayerStyles,
+  resolveAspectRect,
   resolveZoomedContentRect, resolveFloatingOverlaySizing,
   resolveStartedCaptureFrameSize, resolveRemoteWindowDisplaySourceSize, formatTargetKind,
   isDesktopDisplayTarget, isRemoteWindowInputSupported,
@@ -88,6 +88,9 @@ import {
   formatRemoteWindowRouteLatency, formatRemoteWindowSenderDegradedSuffix,
   type RemoteWindowRouteLatencyFacts, type RemoteWindowOrientationPolicy, type RemoteWindowPasteShortcut,
   readRemoteWindowPasteShortcut, writeRemoteWindowPasteShortcut, dispatchRemoteWindowAspectResize, triggerAutoMobileBrowserUa,
+  writeRememberedRemoteWindowTarget,
+  resolveRemoteWindowGeometrySnapshot,
+  resolveRemoteWindowRenderProjection,
 } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
 import { AmbientButton } from '../ambient';
@@ -818,11 +821,20 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     wasBackgroundedForSuppressRef.current = true;
     if (Date.now() < suppressBackgroundCloseUntilRef.current) return undefined;
     if (state.phase === 'targetLocked') {
-      // Release the remote stream immediately on background (unless PiP is active)
-      // so the host restores the auto-resized app window back to its original size.
-      // Returning to foreground auto-recreates the stream via useRemoteWindowAutoReconnect.
+      // Atomically release the remote stream and clear local stream-instance refs on
+      // background (unless PiP is active) while preserving `state.target` and `state.mode`.
+      // This ensures the host restores the window cleanly and foreground resume performs
+      // one clean restart of the exact same target with fresh aspect-ratio negotiation.
       if (!pipActive && activeSessionId && state.streamId) {
         stopStream?.(activeSessionId, state.streamId);
+        activeStreamIdRef.current = null;
+        activeCanvasStreamIdRef.current = null;
+        activeFocusStreamIdRef.current = null;
+        pendingFocusStreamIdRef.current = null;
+        lastAutoResizedKeyRef.current = null;
+        ephemeralRecoverySmoothRef.current = false;
+        setReceiverMediaStream(null);
+        setOverviewMediaStream(null);
       }
       return undefined;
     }
@@ -873,13 +885,18 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     const exitedPip = !pipActive && wasFgOrPipRef.current.pip;
     wasFgOrPipRef.current = { fg, pip: pipActive };
     if ((!becameFg && !exitedPip) || state.phase !== 'targetLocked') return;
-    if (exitedPip) {
-      resetFullscreenViewport();
-    }
+    // Always clear transient smooth downgrade, stale auto-resize key, and stale zoom/pan
+    // on foreground/PiP return so aspect ratio and resolution recover cleanly.
+    ephemeralRecoverySmoothRef.current = false;
+    lastAutoResizedKeyRef.current = null;
+    resetFullscreenViewport();
     const videoEnded = !receiverMediaStream || (typeof receiverMediaStream.getVideoTracks === 'function' && receiverMediaStream.getVideoTracks().every((t) => t.readyState === 'ended'));
     const pickerOverlayResume = Date.now() < suppressBackgroundCloseUntilRef.current;
-    if ((lockedStreamStatus === 'error' || videoEnded) && !state.streamErrorMessage?.includes('其他设备')) handleRetryFailedStream(false);
-    else if (lockedStreamStatus === 'streaming') {
+    // Normal `becameFg` recovery is owned by `useRemoteWindowAutoReconnect` (single deduplicated restart).
+    // Only trigger recovery here on `exitedPip` or when video died without background transition.
+    if (exitedPip && (lockedStreamStatus === 'error' || videoEnded) && !state.streamErrorMessage?.includes('其他设备')) {
+      handleRetryFailedStream(false);
+    } else if (lockedStreamStatus === 'streaming' && !videoEnded) {
       if (!pickerOverlayResume) {
         rearmBoundVideoPlayback();
       }
@@ -1378,6 +1395,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       setReceiverStartupTelemetry(null);
       setStreamCapability(null);
     }
+    // Always persist the last explicitly locked non-desktop window so background/foreground
+    // or cold-start auto-restore returns to the same window instead of falling back to desktop.
+    if (!isDesktopDisplayTarget(target)) {
+      writeRememberedRemoteWindowTarget(target);
+    }
     // Keep the browser video placeholder hidden until this receiver has a real frame.
     updateReceiverVideoVisibility(false);
     const selectedSettings = readRemoteWindowVideoQualitySettings(target);
@@ -1753,28 +1775,32 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       ? resolveZoomedContentRect(lockedBaseSurface, lockedDisplaySource, fullscreenViewport, lockedDisplayMode)
       : null
   ), [fullscreenViewport, lockedBaseSurface, lockedDisplayMode, lockedDisplaySource, state.phase]);
-  const embeddedFloatingProjection = !pipActive && embedded && state.phase === 'targetLocked' && state.mode === 'floating';
-  const embeddedProjectionStyle = embeddedFloatingProjection && lockedSurfaceLayout
-    ? { position: 'absolute' as const, left: lockedSurfaceLayout.content.left, top: lockedSurfaceLayout.content.top, width: lockedSurfaceLayout.content.width, height: lockedSurfaceLayout.content.height }
+  const lockedDisplaySourceSize = state.phase === 'targetLocked'
+    ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
     : null;
-  const decoupledDisplayLayerStyles = resolveDecoupledDisplayLayerStyles({
-    fullscreenActive: !pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen',
-    embeddedFloatingProjection,
+  const floatingVideoHeightPx = lockedDisplaySourceSize && floatingOverlayWidthPx
+    ? Math.round(floatingOverlayWidthPx / Math.max(0.2, Math.min(5, lockedDisplaySourceSize.width / Math.max(1, lockedDisplaySourceSize.height))))
+    : null;
+  const geometrySnapshot = resolveRemoteWindowGeometrySnapshot({
+    locked: state.phase === 'targetLocked',
+    mode: state.phase === 'targetLocked' ? state.mode : 'floating',
+    pipActive,
+    embedded,
+    receiverFrameSize,
+    displaySourceSize: lockedDisplaySourceSize,
     baseRect: lockedBaseRect,
+    surfaceLayout: lockedSurfaceLayout,
     viewport: fullscreenViewport,
+    floatingVideoHeightPx,
+    bottomInsetPx,
+    placeholderStyle: styles.videoPlaceholder,
     fallbackStyle: styles.videoContentFallback,
     frameStyle: styles.videoContentFrame,
   });
-  const effectiveEmbeddedProjectionStyle = pipActive ? null : embeddedProjectionStyle;
-  const effectivePanLayerStyle = pipActive
-    ? { position: 'absolute' as const, inset: 0, width: '100%', height: '100%', transform: 'none' }
-    : decoupledDisplayLayerStyles.panLayerStyle;
-  const effectiveZoomLayerStyle = pipActive
-    ? { position: 'absolute' as const, inset: 0, width: '100%', height: '100%', transform: 'none' }
-    : decoupledDisplayLayerStyles.zoomLayerStyle;
-  const effectiveVideoContentStyle = pipActive
-    ? { position: 'absolute' as const, inset: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }
-    : decoupledDisplayLayerStyles.videoContentStyle;
+  const effectiveEmbeddedProjectionStyle = geometrySnapshot.embeddedProjectionStyle;
+  const effectivePanLayerStyle = geometrySnapshot.panLayerStyle;
+  const effectiveZoomLayerStyle = geometrySnapshot.zoomLayerStyle;
+  const effectiveVideoContentStyle = geometrySnapshot.videoContentStyle;
 
   // 组合推流：焦点窗口（主画面裁切放大）。双流（有 overview）时主画面直接显示
   // focus 流（高码率单窗口全分辨率），不做画布 CSS 裁切
@@ -1834,9 +1860,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     />
   ) : null;
 
-  const lockedDisplaySourceSize = state.phase === 'targetLocked'
-    ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current)
-    : null;
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const onPipChange = (e: Event) => setPipActive(Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active));
@@ -1845,10 +1868,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   }, []);
   useEffect(() => {
     const pip = (window as unknown as { Capacitor?: { Plugins?: { RemoteWindowPip?: { setPipEligible?: (o: { enabled: boolean; width?: number; height?: number }) => Promise<void> } } } }).Capacitor?.Plugins?.RemoteWindowPip;
-    const pipW = receiverFrameSize?.width && receiverFrameSize.width > 0 ? receiverFrameSize.width : (lockedDisplaySourceSize?.width ?? 16);
-    const pipH = receiverFrameSize?.height && receiverFrameSize.height > 0 ? receiverFrameSize.height : (lockedDisplaySourceSize?.height ?? 9);
-    if (pip?.setPipEligible) void pip.setPipEligible({ enabled: state.phase === 'targetLocked' && state.streamStarted, width: pipW, height: pipH }).catch(() => {});
-  }, [lockedDisplaySourceSize?.height, lockedDisplaySourceSize?.width, receiverFrameSize?.height, receiverFrameSize?.width, state.phase, state.phase === 'targetLocked' ? state.streamStarted : false]);
+    if (pip?.setPipEligible) void pip.setPipEligible({ enabled: state.phase === 'targetLocked' && state.streamStarted, width: geometrySnapshot.pipAspectSize.width, height: geometrySnapshot.pipAspectSize.height }).catch(() => {});
+  }, [geometrySnapshot.pipAspectSize.height, geometrySnapshot.pipAspectSize.width, state.phase, state.phase === 'targetLocked' ? state.streamStarted : false]);
   const lockedSwitchTargets = useMemo(() => {
     if (state.phase !== 'targetLocked') {
       return [] as RemoteWindowStreamTargetManifest[];
@@ -1858,9 +1879,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       : [state.target, ...state.targets];
   }, [state]);
 
-  const floatingVideoHeightPx = lockedDisplaySourceSize && floatingOverlayWidthPx
-    ? Math.round(floatingOverlayWidthPx / Math.max(0.2, Math.min(5, lockedDisplaySourceSize.width / Math.max(1, lockedDisplaySourceSize.height))))
-    : null;
   const floatingOverlayStyle = state.phase === 'targetLocked' && state.mode === 'floating' && lockedDisplaySourceSize
     ? {
         ...styles.floatingOverlay,
@@ -1918,40 +1936,25 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const fullscreenOverlayStyle = imeOpenForAspectResize && unkeyboardedFullscreenHeightRef.current
     ? { ...styles.fullscreenOverlay, top: 0, bottom: 'auto', height: `${unkeyboardedFullscreenHeightRef.current}px`, paddingBottom: `${overlayPaddingBottomPx}px` }
     : { ...styles.fullscreenOverlay, paddingBottom: `${overlayPaddingBottomPx}px` };
-  const floatingAspectRatio = (() => {
-    const srcW = Math.max(1, Math.round(lockedDisplaySourceSize?.width ?? 16));
-    const srcH = Math.max(1, Math.round(lockedDisplaySourceSize?.height ?? 10));
-    if (srcW / srcH < 0.5) {
-      return `${srcW} / ${Math.max(1, Math.round(srcW / 0.5))}`;
-    }
-    return `${srcW} / ${srcH}`;
-  })();
-  const floatingMaxHeightExpr = bottomInsetPx > 0
-    ? `min(52vh, max(160px, calc(100vh - ${Math.round(bottomInsetPx + 140)}px)))`
-    : 'min(52vh, 420px)';
-  const videoSurfaceStyle = pipActive
-    ? {
-        ...styles.videoPlaceholder,
-        width: '100%',
-        height: '100%',
-        minHeight: 0,
-        maxHeight: 'none',
-        aspectRatio: 'auto',
-        flex: '1 1 auto',
-        background: '#000',
-      }
-    : state.phase === 'targetLocked' && state.mode === 'floating' && !embedded && lockedDisplaySourceSize
-      ? {
-          ...styles.videoPlaceholder,
-          flex: '1 1 auto',
-          aspectRatio: floatingAspectRatio,
-          ...(floatingVideoHeightPx
-            ? { height: `${floatingVideoHeightPx}px`, maxHeight: floatingMaxHeightExpr }
-            : { maxHeight: floatingMaxHeightExpr }),
-        }
-      : embeddedFloatingProjection
-        ? { ...styles.videoPlaceholder, width: '100%', height: '100%', minHeight: 0, flex: '1 1 auto' }
-        : styles.videoPlaceholder;
+  const renderProjection = resolveRemoteWindowRenderProjection({
+    phase: state.phase,
+    mode: state.phase === 'targetLocked' ? state.mode : 'floating',
+    pipActive,
+    embedded,
+    embeddedFullscreen,
+    showEmbeddedLockedToolbar,
+    hasRenderStreamQuickBar: Boolean(renderStreamQuickBar),
+    isDesktopTarget: state.phase === 'targetLocked' && isDesktopDisplayTarget(state.target),
+    networkHudOpen,
+    hasCompositeLayout: Boolean(compositeLayout),
+    hasLockedAppWindowGroup: Boolean(lockedAppWindowGroup),
+    inputMode,
+    fullscreenOverlayStyle,
+    floatingOverlayStyle,
+    embeddedOverlayStyle,
+    baseFullscreenOverlayStyle: styles.fullscreenOverlay,
+  });
+  const videoSurfaceStyle = geometrySnapshot.videoSurfaceStyle;
   const screenshotButtonStyle = screenshotBusy ? { ...styles.headerIconButton, ...styles.headerIconButtonBusy } : styles.headerIconButton;
   const screenshotToastToneStyle = screenshotFeedback?.tone === 'success'
     ? styles.screenshotToastSuccess
@@ -1970,13 +1973,13 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           <div data-testid="remote-window-zoom-layer" style={effectiveZoomLayerStyle}>
             <div data-testid="remote-window-video-content" style={effectiveVideoContentStyle}>
               {lockedVideoContent}
-              {!pipActive && state.phase === 'targetLocked' && isDesktopDisplayTarget(state.target) ? <RemoteWindowDesktopCandidateLayer desktopTarget={state.target} allTargets={state.targets} candidateTarget={desktopCandidate.candidateTarget} previewAll={desktopCandidate.previewAll} showPill={false} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
-              {!pipActive && inputMode === 'mouse' ? <VirtualMouseCursor pos={virtualMousePos} /> : null}
+              {renderProjection.showDesktopCandidateLayer && state.phase === 'targetLocked' ? <RemoteWindowDesktopCandidateLayer desktopTarget={state.target} allTargets={state.targets} candidateTarget={desktopCandidate.candidateTarget} previewAll={desktopCandidate.previewAll} showPill={false} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
+              {renderProjection.showVirtualMouseCursor ? <VirtualMouseCursor pos={virtualMousePos} /> : null}
             </div>
           </div>
         </div>
       </div>
-      {!pipActive && compositeLayout && !lockedAppWindowGroup ? (
+      {renderProjection.showCompositeStrip && compositeLayout ? (
         <RemoteWindowCompositeStrip
           windowIds={resolveCompositeStripWindowIds(compositeLayout.windows)}
           activeWindowId={state.target.videoTarget.windowId}
@@ -2043,7 +2046,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     </div>
   ) : null;
   const lockedVideoGroupContent = state.phase === 'targetLocked' && lockedVideoSurfaceNode ? (() => {
-    if (!lockedAppWindowGroup || pipActive) {
+    if (!renderProjection.showWindowGroupRail || !lockedAppWindowGroup) {
       return lockedVideoSurfaceNode;
     }
     const items = lockedAppWindowGroup.targets.map((target) => {
@@ -2151,31 +2154,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       data-mode={state.mode}
       data-dual-stream-phase={dualStreamSwitch.phase}
       data-display-mode={state.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode}
-      style={pipActive
-        ? {
-            ...styles.fullscreenOverlay,
-            position: 'fixed',
-            inset: 0,
-            width: '100vw',
-            height: '100vh',
-            maxWidth: 'none',
-            maxHeight: 'none',
-            paddingTop: 0,
-            paddingRight: 0,
-            paddingBottom: 0,
-            paddingLeft: 0,
-            margin: 0,
-            border: 0,
-            borderRadius: 0,
-            transform: 'none',
-            zIndex: 2147483640,
-            background: '#000',
-          }
-        : state.mode === 'fullscreen'
-          ? fullscreenOverlayStyle
-          : embedded ? embeddedOverlayStyle : floatingOverlayStyle}
+      data-surface-mode={renderProjection.surfaceMode}
+      style={renderProjection.overlayContainerStyle}
     >
-      {(!pipActive && (!embedded || state.mode === 'fullscreen' || showEmbeddedLockedToolbar)) ? <RemoteWindowLockedToolbar
+      {renderProjection.showLockedToolbar ? <RemoteWindowLockedToolbar
           ref={lockedToolbarRef}
           activeTitle={state.target.videoTarget.title || state.target.videoTarget.appBundleId}
           appSwitchContent={lockedAppSwitchContent}
@@ -2237,15 +2219,15 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           streamDebugInfo={state.mode === 'fullscreen' ? { frameSize: receiverFrameSize, videoSize: liveDiag && liveDiag.videoWidth > 0 && liveDiag.videoHeight > 0 ? { width: liveDiag.videoWidth, height: liveDiag.videoHeight } : null, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, targetBps: lastAck?.profile.maxBitrateBps ?? null, sample: lastStatsSample } : null}
         /> : null}
       {lockedVideoGroupContent}
-      {state.phase === 'targetLocked' && isDesktopDisplayTarget(state.target) && !pipActive ? <RemoteWindowDesktopCandidatePill candidateTarget={desktopCandidate.candidateTarget} bottomPx={state.mode === 'fullscreen' ? Math.max(116, (quickBarDockRef.current?.getBoundingClientRect().height || 0) + 12) : 14} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
-      {networkHudOpen && !pipActive ? <RemoteWindowNetworkHud transportLabel={formatRemoteWindowRouteLatency(routeLatencyFacts) || (networkQuality?.effectiveType ?? '连接监控')} streamStatusText={state.streamStatus === 'streaming' ? '已连接' : formatRemoteWindowStageLabel(state.streamStatus)} sample={lastStatsSample} targetBitrateBps={lastAck?.profile.maxBitrateBps ?? null} onClose={() => { setNetworkHudOpen(false); writeRemoteWindowNetworkHudOpen(false); }} /> : null}
-      {!pipActive && state.mode === 'floating' ? (
+      {renderProjection.showDesktopCandidatePill ? <RemoteWindowDesktopCandidatePill candidateTarget={desktopCandidate.candidateTarget} bottomPx={state.mode === 'fullscreen' ? Math.max(116, (quickBarDockRef.current?.getBoundingClientRect().height || 0) + 12) : 14} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
+      {renderProjection.showNetworkHud ? <RemoteWindowNetworkHud transportLabel={formatRemoteWindowRouteLatency(routeLatencyFacts) || (networkQuality?.effectiveType ?? '连接监控')} streamStatusText={state.streamStatus === 'streaming' ? '已连接' : formatRemoteWindowStageLabel(state.streamStatus)} sample={lastStatsSample} targetBitrateBps={lastAck?.profile.maxBitrateBps ?? null} onClose={() => { setNetworkHudOpen(false); writeRemoteWindowNetworkHudOpen(false); }} /> : null}
+      {renderProjection.showFloatingResizeHandles ? (
         <>
           <div data-testid="remote-window-resize-handle" data-no-drag="true" onPointerDown={(e) => handleFloatingResizeStart(e, 'left-bottom')} onPointerMove={handleFloatingResizeMove} onPointerUp={handleFloatingResizeEnd} onPointerCancel={handleFloatingResizeEnd} style={styles.floatingResizeHandleLeft} />
           <div data-testid="remote-window-resize-handle-right" data-no-drag="true" onPointerDown={(e) => handleFloatingResizeStart(e, 'right-bottom')} onPointerMove={handleFloatingResizeMove} onPointerUp={handleFloatingResizeEnd} onPointerCancel={handleFloatingResizeEnd} style={styles.floatingResizeHandleRight} />
         </>
       ) : null}
-      {!pipActive && state.mode === 'fullscreen' && (!embedded || embeddedFullscreen) && renderStreamQuickBar ? (
+      {renderProjection.showBottomDock && renderStreamQuickBar ? (
         <RemoteWindowBottomDocks
           activeSessionId={activeSessionId} streamId={state.streamId} activeTarget={state.target} targets={lockedSwitchTargets}
           imeOpen={imeOpenForAspectResize} bottomInsetPx={bottomInsetPx} bottomChromeInsetPx={bottomChromeInsetPx} pasteShortcut={pasteShortcut}

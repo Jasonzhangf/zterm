@@ -37,7 +37,7 @@ export function useRemoteWindowDesktopCandidate(options: {
         ? state.targets.find((t) => t.videoTarget.appBundleId === remembered.appBundleId && (!remembered.title || t.videoTarget.title === remembered.title))
           || state.targets.find((t) => t.videoTarget.appBundleId === remembered.appBundleId)
         : null;
-      const autoTarget = matchedRemembered || desktopTarget || null;
+      const autoTarget = desktopTarget ? (matchedRemembered || desktopTarget) : null;
       if (autoTarget) {
         autoPickedRef.current = true;
         onSelectTarget(autoTarget);
