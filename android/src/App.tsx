@@ -9,13 +9,13 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import {
-  PermissionChecklistModal,
   parseConnectionConfigShareLink,
   usePermissionChecklist,
 } from '@zterm/shared';
 import { createAndroidPermissionChecklistAdapter } from './lib/android-permission-checklist';
-import { TmuxSessionPickerSheet } from './components/tmux/TmuxSessionPickerSheet';
-import { ZtermDialog } from './components/terminal/ZtermDialog';
+import { useAppThemeCssVars } from './pages/useAppThemeCssVars';
+import { useAppDebugSnapshot } from './pages/useAppDebugSnapshot';
+import { AppOverlaysAndPickers } from './pages/AppOverlaysAndPickers';
 import { SessionProvider, useSession } from './contexts/SessionContext';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
@@ -45,23 +45,18 @@ import { parseZtermVerificationDownloadLink } from './lib/zterm-verification-dow
 import { applyTraversalRelaySettings } from './lib/traversal-relay-client';
 import { APP_VERSION, APP_VERSION_CODE } from './lib/app-version';
 import {
-  compileDagpipeAllPhases,
   isDagpipeNativeCapable,
   runDagpipePhase6Control,
   runDagpipePhase6Composition,
 } from './lib/dagpipe-native-client';
 import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-browser-session-port';
 import { buildAppUpdateManifestCandidates } from './lib/app-update-relay-manifest';
-import { resolveSettingsTheme } from './lib/mobile-ui';
 import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/app-update';
-import { registerClientDebugSnapshotSource } from './lib/client-debug-snapshot';
 import { openConnectionsPage, openTerminalPage } from './lib/page-state';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
-import { AmbientButton } from './components/ambient';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
-import { AppUpdateModals } from './pages/AppUpdateModals';
 import { emitTerminalUiIntent } from './pages/terminal-ui-intent-channel';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import type { Host, TerminalWidthMode } from './lib/types';
@@ -679,87 +674,22 @@ export function AppContent({
     handleSwitchSession(sessionId);
   }, [handleSwitchSession, markRuntimeSessionEntered]);
 
-  useEffect(() => registerClientDebugSnapshotSource('app-shell', () => ({
-    page: pageState.kind,
+  useAppDebugSnapshot({
+    pageKind: pageState.kind,
     activeRuntimeSessionId: state.activeSessionId,
-    runtimeSessionIds: state.sessions.map((session) => session.id),
-    terminalSessionIds: sessionIds,
-    terminalActiveSessionId: terminalActiveSession?.id || null,
-    terminalActiveSessionRoute: {
-      resolvedPath: terminalActiveSession?.resolvedPath || null,
-      resolvedRelayTransport: terminalActiveSession?.resolvedRelayTransport || null,
-      resolvedEndpoint: terminalActiveSession?.resolvedEndpoint || null,
-      selectedIcePair: terminalActiveSession?.selectedIcePair || null,
-      lastConnectStage: terminalActiveSession?.lastConnectStage || null,
-      lastError: terminalActiveSession?.lastError || null,
-    },
-    relayConfigured: Boolean(bridgeSettings.traversalRelay?.accessToken),
-    runtimeVersionCode,
-    appUpdateStage: appUpdatePreferences.manifestUrl.trim() ? updateStage : 'idle',
-    updateChecking,
-    updateInstalling,
-    updateError,
-    updateManifestUrlConfigured: Boolean(appUpdatePreferences.manifestUrl.trim()),
-    updateManifestSource: appUpdatePreferences.manifestSource || 'none',
-    updateAutoCheckOnLaunch: Boolean(appUpdatePreferences.autoCheckOnLaunch),
-    latestManifestVersionCode: latestManifest?.versionCode || null,
-    latestManifestVersionName: latestManifest?.versionName || null,
-    availableManifestVersionCode: availableManifest?.versionCode || null,
-    availableManifestVersionName: availableManifest?.versionName || null,
-  })), [
-    appUpdatePreferences.autoCheckOnLaunch,
-    appUpdatePreferences.manifestUrl,
-    availableManifest?.versionCode,
-    availableManifest?.versionName,
-    bridgeSettings.traversalRelay?.accessToken,
-    latestManifest?.versionCode,
-    latestManifest?.versionName,
-    pageState.kind,
-    runtimeVersionCode,
+    sessions: state.sessions,
     sessionIds,
-    state.activeSessionId,
-    state.sessions,
-    terminalActiveSession?.id,
-    updateChecking,
-    updateError,
-    updateInstalling,
+    terminalActiveSession,
+    relayAccessToken: bridgeSettings.traversalRelay?.accessToken,
+    runtimeVersionCode,
+    appUpdatePreferences,
     updateStage,
-  ]);
-
-  useEffect(() => {
-    if (!isDagpipeNativeCapable()) {
-      return;
-    }
-    let cancelled = false;
-    void compileDagpipeAllPhases().then((result) => {
-      if (cancelled) {
-        return;
-      }
-      if (!result.ok) {
-        // eslint-disable-next-line no-console
-        console.error('[dagpipe] all-phase native compile failed', result.error);
-        return;
-      }
-      // Real native entry on device: the Rust core compiles all four approved
-      // Android/daemon graphs in the installed runtime before the app proceeds. The
-      // current Android client still uses TS graph owners until the
-      // operational DAGpipe parity gate passes; this probe proves the native
-      // bridge is present and loaded.
-      // eslint-disable-next-line no-console
-      console.log('[dagpipe] all-phase native compiled', {
-        graphs: result.graphs,
-      });
-    }).catch((error: unknown) => {
-      if (cancelled) {
-        return;
-      }
-      // eslint-disable-next-line no-console
-      console.error('[dagpipe] all-phase native compile failed', error);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    updateChecking,
+    updateInstalling,
+    updateError,
+    latestManifest,
+    availableManifest,
+  });
 
   const handleOpenConnectionsPageWithAudit = useCallback(() => {
     handleOpenConnectionsPage();
@@ -975,80 +905,7 @@ export function AppContent({
     setPendingStreamLaunchIntent({ nonce: Date.now(), sessionId, target });
   }, [ensureTerminalPageVisible, handleSwitchSessionWithHistory]);
 
-  const appTheme = useMemo(
-    () => resolveSettingsTheme(bridgeSettings.terminalShellSkin),
-    [bridgeSettings.terminalShellSkin],
-  );
-
-  useEffect(() => {
-    const root = document.documentElement;
-    const isBlack = appTheme.isDark;
-    const themeVariables: Record<string, string> = {
-      '--zterm-settings-background': appTheme.background,
-      '--zterm-settings-surface': appTheme.surface,
-      '--zterm-settings-field': appTheme.field,
-      '--zterm-settings-text': appTheme.text,
-      '--zterm-settings-muted': appTheme.muted,
-      '--zterm-settings-border': appTheme.border,
-      '--zterm-settings-accent': appTheme.accent,
-      '--zterm-settings-accent-text': appTheme.accentText,
-      '--zterm-settings-accent-soft': `color-mix(in srgb, ${appTheme.accent} 14%, transparent)`,
-      '--zterm-settings-accent-border': `color-mix(in srgb, ${appTheme.accent} 38%, transparent)`,
-      '--zterm-settings-success': isBlack ? '#d9f0e4' : '#1f8f55',
-      '--zterm-settings-success-soft': isBlack
-        ? 'rgba(217,240,228,0.14)'
-        : 'rgba(31,143,85,0.12)',
-      '--zterm-settings-warning': isBlack ? '#ffb454' : '#8f5b00',
-      '--zterm-settings-warning-soft': isBlack
-        ? 'rgba(255,180,84,0.14)'
-        : 'rgba(143,91,0,0.12)',
-      '--zterm-settings-danger': appTheme.danger,
-      '--zterm-settings-danger-soft': isBlack
-        ? 'rgba(255,122,134,0.14)'
-        : 'rgba(180,35,58,0.10)',
-      '--zterm-settings-danger-border': isBlack
-        ? 'rgba(255,122,134,0.38)'
-        : 'rgba(180,35,58,0.30)',
-      '--zterm-settings-video-bg': isBlack ? '#10141a' : '#050608',
-      '--zterm-settings-shadow': appTheme.shadow,
-      '--zterm-dialog-info': appTheme.accent,
-      '--zterm-dialog-info-soft': `color-mix(in srgb, ${appTheme.accent} 14%, transparent)`,
-      '--zterm-dialog-info-border': `color-mix(in srgb, ${appTheme.accent} 38%, transparent)`,
-      '--zterm-dialog-success': isBlack ? '#d9f0e4' : '#1f8f55',
-      '--zterm-dialog-success-soft': isBlack
-        ? 'rgba(217,240,228,0.14)'
-        : 'rgba(31,143,85,0.12)',
-      '--zterm-dialog-success-border': isBlack
-        ? 'rgba(217,240,228,0.38)'
-        : 'rgba(31,143,85,0.30)',
-      '--zterm-dialog-warning': isBlack ? '#ffb454' : '#8f5b00',
-      '--zterm-dialog-warning-soft': isBlack
-        ? 'rgba(255,180,84,0.14)'
-        : 'rgba(143,91,0,0.12)',
-      '--zterm-dialog-warning-border': isBlack
-        ? 'rgba(255,180,84,0.38)'
-        : 'rgba(143,91,0,0.30)',
-      '--zterm-dialog-error': appTheme.danger,
-      '--zterm-dialog-error-soft': isBlack
-        ? 'rgba(255,122,134,0.14)'
-        : 'rgba(180,35,58,0.10)',
-      '--zterm-dialog-error-border': isBlack
-        ? 'rgba(255,122,134,0.38)'
-        : 'rgba(180,35,58,0.30)',
-      '--zterm-dialog-accent-text': isBlack ? '#111315' : '#ffffff',
-    };
-    for (const [name, value] of Object.entries(themeVariables)) {
-      root.style.setProperty(name, value);
-    }
-    root.style.colorScheme = isBlack ? 'dark' : 'light';
-    root.dataset.terminalShellSkin = isBlack ? 'black' : 'light';
-    try {
-      (window as unknown as { ZTermSystemBars?: { setLight?: (light: boolean) => void } })
-        .ZTermSystemBars?.setLight?.(!isBlack);
-    } catch {
-      // ignore outside Android WebView
-    }
-  }, [appTheme]);
+  const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin);
 
   return (
     <div
@@ -1347,47 +1204,9 @@ export function AppContent({
         )}
       </div>
 
-      {/* 屏幕方向转换按钮（视频播放器式）：默认锁定方向不随手机姿势自动切换；
-          物理姿态与锁定方向不一致时在此角落弹出小按钮，点击锁定姿态方向。
-          垂直居中右侧——不覆盖顶部/底部浮动标签（quickbar 固定簇等） */}
-      {screenOrientationLock.showSwitchButton &&
-        screenOrientationLock.pendingTarget && (
-          <AmbientButton
-            type="button"
-            data-testid="screen-orientation-switch-button"
-            aria-label={`切换到${screenOrientationLock.pendingTarget === 'landscape' ? '横屏' : '竖屏'}`}
-            onClick={() => {
-              screenOrientationLock.requestOrientationSwitch();
-            }}
-            style={{
-              position: 'fixed',
-              right: 14,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              width: 40,
-              height: 40,
-              borderRadius: 20,
-              border: 'none',
-              backgroundColor: 'var(--zterm-settings-surface)',
-              color: 'var(--zterm-settings-text)',
-              fontSize: 18,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              boxShadow: 'var(--zterm-settings-shadow)',
-              zIndex: 2147483000,
-              cursor: 'pointer',
-              padding: 0,
-            }}
-          >
-            ↻
-          </AmbientButton>
-        )}
-
-      <TmuxSessionPickerSheet
-        mode={pickerMode === 'quick-tab' ? 'quick-tab' : pickerMode === 'edit-group' ? 'edit-group' : 'new-connection'}
-        open={pickerMode !== null}
-        servers={bridgeSettings.servers}
+      <AppOverlaysAndPickers
+        screenOrientationLock={screenOrientationLock}
+        pickerMode={pickerMode}
         bridgeSettings={bridgeSettings}
         openTabs={openTabState.tabs.map((tab) => ({
           id: tab.sessionId,
@@ -1398,9 +1217,12 @@ export function AppContent({
           daemonHostId: tab.daemonHostId,
         }))}
         activeTabId={openTabState.activeSessionId}
-        initialTarget={pickerTarget}
-        initialSelectedSessions={pickerInitialSessions}
-        onClose={closePicker}
+        pickerTarget={pickerTarget}
+        pickerInitialSessions={pickerInitialSessions}
+        hosts={hosts}
+        quickActions={quickActions}
+        shortcutActions={shortcutActions}
+        onClosePicker={closePicker}
         onSwitchOpenTab={handleSwitchSessionWithHistory}
         onRenameOpenTab={handleRenameSession}
         onCloseOpenTab={handleCloseSession}
@@ -1408,20 +1230,9 @@ export function AppContent({
         onOpenMultipleTmuxSessions={handleOpenMultipleTmuxSessions}
         onSelectCleanSession={handleSelectCleanSession}
         onKillTmuxSession={(target, sessionName) => handleCloseGroupSession(target, sessionName)}
-        shareableHosts={hosts}
-        quickActions={quickActions}
-            shortcutActions={shortcutActions}
-            onImportConnectionLink={handleImportConnectionShareLink}
-            onSaveGroupSelection={(target, sessionNames) => {
-              handleSaveServerGroupSelection(target, sessionNames);
-              closePicker();
-        }}
-        onRemoteSessionsRefreshed={(target, sessionNames) => {
-          handleRemoteSessionsRefreshed(target, sessionNames);
-        }}
-      />
-
-      <AppUpdateModals
+        onImportConnectionLink={handleImportConnectionShareLink}
+        onSaveGroupSelection={handleSaveServerGroupSelection}
+        onRemoteSessionsRefreshed={handleRemoteSessionsRefreshed}
         availableManifest={availableManifest}
         updateError={updateError}
         updateInstalling={updateInstalling}
@@ -1437,33 +1248,9 @@ export function AppContent({
           void installReadyUpdate();
         }}
         onDismissReadyUpdate={dismissReadyUpdate}
-      />
-      <ZtermDialog
-        open={Boolean(appDialog)}
-        tone={appDialog?.tone || 'info'}
-        title={appDialog?.title || ''}
-        message={appDialog?.message}
-        confirmLabel="知道了"
-        onConfirm={() => setAppDialog(null)}
-      />
-      <PermissionChecklistModal
-        open={permissionChecklist.isOpen}
-        platformLabel="Android"
-        items={permissionChecklist.items}
-        summary={permissionChecklist.summary}
-        isChecking={permissionChecklist.isChecking}
-        isActivatingAll={permissionChecklist.isActivatingAll}
-        onRequestItem={(id) => {
-          void permissionChecklist.requestPermission(id);
-        }}
-        onActivateAll={() => {
-          void permissionChecklist.activateAllPending();
-        }}
-        onRefresh={() => {
-          void permissionChecklist.refresh();
-        }}
-        onDismiss={permissionChecklist.dismiss}
-        onComplete={permissionChecklist.close}
+        appDialog={appDialog}
+        onDismissAppDialog={() => setAppDialog(null)}
+        permissionChecklist={permissionChecklist}
       />
     </div>
   );
