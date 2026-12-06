@@ -1,0 +1,334 @@
+mod helpers;
+mod http;
+mod ws;
+
+pub use helpers::{
+    expand_user_path, options_cors_response, FileDownloadQuery, RemoteTransferQuery,
+    RemoteTransferStatusQuery, WS_TRANSFER_CHUNK_BYTES,
+};
+
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
+use helpers::*;
+use crate::media_bridge::MediaBridge;
+use crate::pty::PtyManager;
+use serde_json::{json, Value};
+use std::collections::{HashMap, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use tokio::sync::mpsc;
+
+pub struct TransferManager {
+    uploads_dir: PathBuf,
+    partial_dir: PathBuf,
+    active_ws_uploads: Mutex<HashMap<String, WsUploadSession>>,
+    completed_uploads: Mutex<HashMap<String, CompletedUpload>>,
+    completed_order: Mutex<VecDeque<String>>,
+    pending_attach: Mutex<HashMap<String, PendingBinaryAttach>>,
+}
+
+impl TransferManager {
+    pub fn new(zterm_dir: &Path) -> Arc<Self> {
+        let uploads_dir = zterm_dir.join("uploads");
+        let partial_dir = uploads_dir.join(".partial");
+        let _ = fs::create_dir_all(&partial_dir);
+        Arc::new(Self {
+            uploads_dir,
+            partial_dir,
+            active_ws_uploads: Mutex::new(HashMap::new()),
+            completed_uploads: Mutex::new(HashMap::new()),
+            completed_order: Mutex::new(VecDeque::new()),
+            pending_attach: Mutex::new(HashMap::new()),
+        })
+    }
+
+    pub fn is_transfer_message(msg_type: &str) -> bool {
+        matches!(
+            msg_type,
+            "file-list-request"
+                | "file-create-directory-request"
+                | "file-upload-start"
+                | "file-upload-chunk"
+                | "file-upload-end"
+                | "file-download-request"
+                | "paste-image"
+                | "paste-image-from-upload"
+                | "attach-file-start"
+        )
+    }
+
+    fn record_completed_upload(&self, request_id: String, completed: CompletedUpload) {
+        let mut map = self.completed_uploads.lock().unwrap();
+        let mut order = self.completed_order.lock().unwrap();
+        map.insert(request_id.clone(), completed);
+        order.push_back(request_id);
+        while order.len() > MAX_COMPLETED_UPLOAD_CACHE {
+            if let Some(old_id) = order.pop_front() {
+                map.remove(&old_id);
+            }
+        }
+    }
+
+    fn resolve_final_destination(&self, target_dir: &str, file_name: &str, mode: &str) -> PathBuf {
+        let safe_name = sanitize_single_name(file_name, "upload.bin");
+        if mode == "downloads-reveal" {
+            let downloads = dirs::download_dir()
+                .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
+                .unwrap_or_else(|| self.uploads_dir.clone());
+            let _ = fs::create_dir_all(&downloads);
+            return downloads.join(safe_name);
+        }
+        if target_dir.trim() == "zterm-paste-staging" || target_dir.trim().is_empty() {
+            let _ = fs::create_dir_all(&self.uploads_dir);
+            return self.uploads_dir.join(format!("{}-{safe_name}", now_ms()));
+        }
+        let dir = expand_user_path(target_dir);
+        let _ = fs::create_dir_all(&dir);
+        dir.join(safe_name)
+    }
+
+    fn apply_paste_image_action(
+        &self,
+        file_path: &Path,
+        mime_type: &str,
+        clipboard_only: bool,
+        paste_sequence: Option<&str>,
+        paste_target: Option<&Value>,
+        session_name: Option<&str>,
+        pty: &Arc<PtyManager>,
+        media: &Arc<MediaBridge>,
+    ) -> Result<(), String> {
+        let target_kind = paste_target
+            .and_then(|t| t.get("kind"))
+            .and_then(|v| v.as_str());
+
+        if target_kind == Some("remote-window") && !clipboard_only {
+            let stream_id = paste_target
+                .and_then(|t| t.get("streamId"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let target_id = paste_target
+                .and_then(|t| t.get("targetId"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let paste_shortcut = paste_target
+                .and_then(|t| t.get("pasteShortcut"))
+                .and_then(|v| v.as_str())
+                .unwrap_or(if cfg!(target_os = "macos") {
+                    "cmd+v"
+                } else {
+                    "ctrl+v"
+                });
+
+            write_image_to_clipboard(file_path, mime_type)?;
+            if !stream_id.is_empty() && !target_id.is_empty() && media.is_available() {
+                if let Ok(bytes) = fs::read(file_path) {
+                    let (tx, _rx) = mpsc::channel::<Value>(4);
+                    let msg = json!({
+                        "type": "remote-clipboard-paste",
+                        "payload": {
+                            "streamId": stream_id,
+                            "targetId": target_id,
+                            "pasteShortcut": paste_shortcut,
+                            "imagePngBase64": BASE64.encode(&bytes),
+                        }
+                    });
+                    let _ = media.forward("daemon-http-paste", &msg, tx);
+                }
+            }
+            return Ok(());
+        }
+
+        write_image_to_clipboard(file_path, mime_type)?;
+
+        if !clipboard_only {
+            let seq = paste_sequence.filter(|s| !s.is_empty()).unwrap_or("\x16");
+            if let Some(sess) = session_name.filter(|s| !s.trim().is_empty()) {
+                let _ = pty.write_input(sess, seq.as_bytes());
+            } else if let Some(first) = pty.list_sessions().first() {
+                let _ = pty.write_input(&first.name, seq.as_bytes());
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_attach_file_action(
+        &self,
+        file_path: &Path,
+        paste_target: Option<&Value>,
+        session_name: Option<&str>,
+        pty: &Arc<PtyManager>,
+    ) {
+        let target_kind = paste_target
+            .and_then(|t| t.get("kind"))
+            .and_then(|v| v.as_str());
+        if target_kind == Some("downloads-reveal") {
+            reveal_file_in_manager(file_path);
+            return;
+        }
+        let escaped = format!("{} ", shell_escape_path(file_path));
+        if let Some(sess) = session_name.filter(|s| !s.trim().is_empty()) {
+            let _ = pty.write_input(sess, escaped.as_bytes());
+        } else if let Some(first) = pty.list_sessions().first() {
+            let _ = pty.write_input(&first.name, escaped.as_bytes());
+        }
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::protocol::OutboundFrame;
+
+    #[test]
+    fn parses_byte_ranges_correctly() {
+        assert_eq!(parse_byte_range("bytes=0-9", 100), Some((0, 9)));
+        assert_eq!(parse_byte_range("bytes=50-", 100), Some((50, 99)));
+        assert_eq!(parse_byte_range("bytes=-10", 100), Some((90, 99)));
+        assert_eq!(parse_byte_range("bytes=100-110", 100), None);
+    }
+
+    #[tokio::test]
+    async fn resumable_ws_upload_and_download_work() {
+        let tmp = std::env::temp_dir().join(format!("zterm-transfer-test-{}", uuid::Uuid::new_v4()));
+        let tm = TransferManager::new(&tmp);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let media = MediaBridge::new(&tmp);
+        let (tx, mut rx) = mpsc::channel::<OutboundFrame>(64);
+
+        let payload_bytes: Vec<u8> = (0..(WS_TRANSFER_CHUNK_BYTES * 2 + 123))
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let req_id = "test-resume-req-1";
+
+        // Start upload and send chunk 0
+        let _ = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-upload-start",
+            &json!({
+                "requestId": req_id,
+                "targetDir": tmp.display().to_string(),
+                "fileName": "resumed.bin",
+                "fileSize": payload_bytes.len(),
+                "chunkCount": 3,
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let p0 = tm.handle_ws_transfer_message(
+            "t1",
+            Some("c1"),
+            Some("main"),
+            "file-upload-chunk",
+            &json!({
+                "requestId": req_id,
+                "chunkIndex": 0,
+                "dataBase64": BASE64.encode(&payload_bytes[..WS_TRANSFER_CHUNK_BYTES]),
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        assert!(p0[0].text.contains("\"chunkIndex\":1"));
+
+        // Simulate reconnect with resume: true
+        let resumed = tm.handle_ws_transfer_message(
+            "t2",
+            Some("c2"),
+            Some("main"),
+            "file-upload-start",
+            &json!({
+                "requestId": req_id,
+                "targetDir": tmp.display().to_string(),
+                "fileName": "resumed.bin",
+                "fileSize": payload_bytes.len(),
+                "chunkCount": 3,
+                "resume": true,
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        assert!(resumed[0].text.contains("\"chunkIndex\":1"));
+
+        // Send remaining chunks 1 and 2
+        let _ = tm.handle_ws_transfer_message(
+            "t2",
+            Some("c2"),
+            Some("main"),
+            "file-upload-chunk",
+            &json!({
+                "requestId": req_id,
+                "chunkIndex": 1,
+                "dataBase64": BASE64.encode(&payload_bytes[WS_TRANSFER_CHUNK_BYTES..WS_TRANSFER_CHUNK_BYTES * 2]),
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let _ = tm.handle_ws_transfer_message(
+            "t2",
+            Some("c2"),
+            Some("main"),
+            "file-upload-chunk",
+            &json!({
+                "requestId": req_id,
+                "chunkIndex": 2,
+                "dataBase64": BASE64.encode(&payload_bytes[WS_TRANSFER_CHUNK_BYTES * 2..]),
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let done = tm.handle_ws_transfer_message(
+            "t2",
+            Some("c2"),
+            Some("main"),
+            "file-upload-end",
+            &json!({ "requestId": req_id }),
+            &pty,
+            &media,
+            &tx,
+        );
+        assert!(done[0].text.contains("file-upload-complete"));
+
+        let saved = fs::read(tmp.join("resumed.bin")).expect("saved file");
+        assert_eq!(saved, payload_bytes);
+
+        // Resumable WS download starting at chunk 1
+        let _ = tm.handle_ws_transfer_message(
+            "t2",
+            Some("c2"),
+            Some("main"),
+            "file-download-request",
+            &json!({
+                "requestId": "dl-1",
+                "remotePath": tmp.join("resumed.bin").display().to_string(),
+                "fileName": "resumed.bin",
+                "totalBytes": payload_bytes.len(),
+                "startChunkIndex": 1,
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        let mut received = Vec::new();
+        while let Some(frame) = rx.recv().await {
+            let v: Value = serde_json::from_str(&frame.text).unwrap();
+            let inner = &v["payload"]["message"];
+            if inner["type"] == "file-download-chunk" {
+                let b64 = inner["payload"]["dataBase64"].as_str().unwrap();
+                received.extend_from_slice(&BASE64.decode(b64).unwrap());
+            } else if inner["type"] == "file-download-complete" {
+                break;
+            }
+        }
+        assert_eq!(received, payload_bytes[WS_TRANSFER_CHUNK_BYTES..]);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}

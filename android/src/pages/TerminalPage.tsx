@@ -1,12 +1,9 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
-import { SessionScheduleSheet } from '../components/terminal/SessionScheduleSheet';
-import { AttachmentDrawer } from '../components/terminal/AttachmentDrawer';
-import { ResourceBottomSheet } from '../components/terminal/ResourceBottomSheet';
-import { RemoteScreenshotSheet } from '../components/terminal/RemoteScreenshotSheet';
 import { TerminalHeader } from '../components/terminal/TerminalHeader';
 import { AmbientButton } from '../components/ambient';
+import { TerminalPageOverlays } from './TerminalPageOverlays';
 import {
   resolveTerminalSessionGroupActiveSessionProjection,
   resolveTerminalSessionGroupSlotIds,
@@ -22,8 +19,6 @@ import {
 import type {
   RemoteWindowInputContext,
 } from '../lib/plugin-remote-window/remote-window-contract';
-import { TabManagerSheet } from '../components/terminal/TabManagerSheet';
-import { ZtermDialog } from '../components/terminal/ZtermDialog';
 import type {
   TerminalShellUiSlot,
 } from '../lib/plugin-terminal-shell/terminal-shell-contract';
@@ -1762,9 +1757,9 @@ function TerminalPageComponent({
           children: quickBarNode || null,
         },
       }) : null}
-      <TabManagerSheet
-        open={tabManagerOpen}
-        sessions={
+      <TerminalPageOverlays
+        tabManagerOpen={tabManagerOpen}
+        tabManagerSessions={
           tabManagerScopePaneId
             ? chromeSessions.filter((session) => {
                 const pane = findPaneForSession(session.id);
@@ -1773,7 +1768,7 @@ function TerminalPageComponent({
             : chromeSessions
         }
         activeSessionId={interactiveSession?.id}
-        onClose={() => {
+        onCloseTabManager={() => {
           setTabManagerOpen(false);
           setTabManagerScopePaneId(null);
         }}
@@ -1781,148 +1776,115 @@ function TerminalPageComponent({
         onRenameSession={onRenameSession}
         onCloseSession={onCloseSession}
         onMoveSession={onMoveSession}
-        onOpenQuickTabPicker={() => {
+        onOpenQuickTabPickerFromTabManager={() => {
           setTabManagerOpen(false);
           const targetPaneId = tabManagerScopePaneId || undefined;
           setTabManagerScopePaneId(null);
           handleOpenQuickTabPickerForPane(targetPaneId);
         }}
-      />
-      {scheduleComposerTarget ? (
-        <SessionScheduleSheet
-          open={scheduleOpen}
-          sessionName={scheduleComposerTarget.sessionName}
-          scheduleState={frozenScheduleState || { sessionName: scheduleComposerTarget.sessionName, jobs: [], loading: false }}
-          composerSeedText={scheduleComposerTarget.seedText}
-          composerSeedNonce={scheduleComposerTarget.nonce}
-          keyboardInset={keyboardInset}
-          onClose={() => {
-            setScheduleComposerTarget(null);
-          }}
-          onRefresh={() => onRequestScheduleList?.(scheduleComposerTarget.sessionId)}
-          onSave={(job) => onUpsertScheduleJob?.(scheduleComposerTarget.sessionId, job)}
-          onDelete={(jobId) => onDeleteScheduleJob?.(scheduleComposerTarget.sessionId, jobId)}
-          onToggle={(jobId, enabled) => onToggleScheduleJob?.(scheduleComposerTarget.sessionId, jobId, enabled)}
-          onRunNow={(jobId) => onRunScheduleJobNow?.(scheduleComposerTarget.sessionId, jobId)}
-        />
-      ) : null}
-      {terminalActionSession && fileBrowserSessionPort && renderFileBrowser ? (
-        <ResourceBottomSheet
-          open={fileTransferOpen}
-          initialTab={resourceInitialTab}
-          webUrl={resourceWebUrl}
-          onWebUrlChange={setResourceWebUrl}
-          onClose={() => setFileTransferOpen(false)}
-          renderRemoteWindow={(open, resourceTab, expanded, onExitFullscreen) => open && renderRemoteWindow ? renderRemoteWindow({
-            activeSessionId: uiSessionId,
-            appForegroundActive,
-            streamInvalidation: remoteWindowStreamInvalidation,
-            requestTargets: onRequestRemoteWindowTargets,
-            startStream: onRequestRemoteWindowStreamStart,
-            updateStreamQuality: onUpdateRemoteWindowStreamQuality,
-            setBrowserUserAgentRequest: onSetRemoteWindowBrowserUserAgent,
-            updateFocus: onUpdateRemoteWindowFocus,
-            stopStream: onStopRemoteWindowStream,
-            closeRemoteWindowStream: onCloseRemoteWindowStream,
-            requestScreenshot: handleRequestRemoteWindowScreenshot,
-            sendInput: onSendRemoteWindowInput,
-            resizeTargetWindow: onResizeRemoteWindowTarget,
-            onInputDebug: recordRemoteWindowInputDebug,
-            bottomInsetPx: terminalChromeBottomPx + terminalImeLiftPx,
-            bottomChromeInsetPx: terminalChromeBottomPx,
-            embedded: true,
-            embeddedFullscreen: Boolean(expanded && resourceTab === 'stream'),
-            onExitEmbeddedFullscreen: onExitFullscreen,
-            onCloseEmbedded: () => setFileTransferOpen(false),
-            browserOnly: resourceTab === 'web',
-            browserEntryEnabled: false,
-            onOpenStateChange: handleRemoteWindowOverlayOpenStateChange,
-            onBodySubscriptionSuppressedChange: handleRemoteWindowBodySubscriptionSuppressedChange,
-            onInputContextChange: handleRemoteWindowInputContextChange,
-            onRequestKeyboard: handleRemoteWindowRequestKeyboard,
-            onVideoDebug: recordRemoteWindowVideoDebug,
-            onRemoteWindowMessage,
-            onImagePaste,
-            onFileAttach,
-            virtualMicActive,
-            virtualMicPending,
-            onToggleVirtualMic,
-            renderStreamQuickBar: renderQuickBar ? (streamQuickBarProps) => renderQuickBar({
-              ...streamQuickBarProps,
-              remoteWindowMode: true,
-              shortcutsOnly: true,
-              quickActions,
-              onQuickActionsChange,
-              shortcutActions,
-              onShortcutActionsChange,
-              remoteWindowShortcutActions,
-              onRemoteWindowShortcutActionsChange,
-              shortcutSmartSort,
-              shortcutFrequencyMap,
-              onShortcutUse,
-              onMeasuredHeightChange: () => {},
-              onSendSequence: handleQuickBarSendSequence,
-              onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
-              onSessionDraftSend: handleQuickBarSessionDraftSend,
-              sessionDraft: '',
-              onSessionDraftChange: () => {},
-            }) : undefined,
-          }) : null}
-          renderFileBrowser={(open) => renderFileBrowser({
-            open,
-            remoteCwd: fileTransferRemoteCwd,
-            mode: fileTransferMode,
-            embedded: true,
-            daemonFileScopeId: fileBrowserSessionPort.daemonFileScopeId,
-            fileTransferRuntime: fileBrowserSessionPort.fileTransferRuntime,
-            onFileTransferStateChange: fileBrowserSessionPort.onFileTransferStateChange,
-            terminalShellSkin: effectiveTerminalShellSkin,
-            onClose: () => setFileTransferOpen(false),
-            sendJson: fileBrowserSessionPort.sendJson,
-            onFileTransferMessage: fileBrowserSessionPort.onFileTransferMessage,
-          })}
-        />
-      ) : null}
-      <AttachmentDrawer
-        open={attachmentDrawerOpen}
-        topInsetPx={headerTopInsetPx}
-        bottomInsetPx={keyboardInset}
+        scheduleComposerTarget={scheduleComposerTarget}
+        scheduleOpen={scheduleOpen}
+        frozenScheduleState={frozenScheduleState}
+        keyboardInset={keyboardInset}
+        onCloseSchedule={() => setScheduleComposerTarget(null)}
+        onRequestScheduleList={onRequestScheduleList}
+        onUpsertScheduleJob={onUpsertScheduleJob}
+        onDeleteScheduleJob={onDeleteScheduleJob}
+        onToggleScheduleJob={onToggleScheduleJob}
+        onRunScheduleJobNow={onRunScheduleJobNow}
+        resourceSheetAvailable={Boolean(terminalActionSession && fileBrowserSessionPort && renderFileBrowser)}
+        fileTransferOpen={fileTransferOpen}
+        resourceInitialTab={resourceInitialTab}
+        resourceWebUrl={resourceWebUrl}
+        onResourceWebUrlChange={setResourceWebUrl}
+        onCloseResourceSheet={() => setFileTransferOpen(false)}
+        renderResourceRemoteWindow={(open, resourceTab, expanded, onExitFullscreen) => open && renderRemoteWindow ? renderRemoteWindow({
+          activeSessionId: uiSessionId,
+          appForegroundActive,
+          streamInvalidation: remoteWindowStreamInvalidation,
+          requestTargets: onRequestRemoteWindowTargets,
+          startStream: onRequestRemoteWindowStreamStart,
+          updateStreamQuality: onUpdateRemoteWindowStreamQuality,
+          setBrowserUserAgentRequest: onSetRemoteWindowBrowserUserAgent,
+          updateFocus: onUpdateRemoteWindowFocus,
+          stopStream: onStopRemoteWindowStream,
+          closeRemoteWindowStream: onCloseRemoteWindowStream,
+          requestScreenshot: handleRequestRemoteWindowScreenshot,
+          sendInput: onSendRemoteWindowInput,
+          resizeTargetWindow: onResizeRemoteWindowTarget,
+          onInputDebug: recordRemoteWindowInputDebug,
+          bottomInsetPx: terminalChromeBottomPx + terminalImeLiftPx,
+          bottomChromeInsetPx: terminalChromeBottomPx,
+          embedded: true,
+          embeddedFullscreen: Boolean(expanded && resourceTab === 'stream'),
+          onExitEmbeddedFullscreen: onExitFullscreen,
+          onCloseEmbedded: () => setFileTransferOpen(false),
+          browserOnly: resourceTab === 'web',
+          browserEntryEnabled: false,
+          onOpenStateChange: handleRemoteWindowOverlayOpenStateChange,
+          onBodySubscriptionSuppressedChange: handleRemoteWindowBodySubscriptionSuppressedChange,
+          onInputContextChange: handleRemoteWindowInputContextChange,
+          onRequestKeyboard: handleRemoteWindowRequestKeyboard,
+          onVideoDebug: recordRemoteWindowVideoDebug,
+          onRemoteWindowMessage,
+          onImagePaste,
+          onFileAttach,
+          virtualMicActive,
+          virtualMicPending,
+          onToggleVirtualMic,
+          renderStreamQuickBar: renderQuickBar ? (streamQuickBarProps) => renderQuickBar({
+            ...streamQuickBarProps,
+            remoteWindowMode: true,
+            shortcutsOnly: true,
+            quickActions,
+            onQuickActionsChange,
+            shortcutActions,
+            onShortcutActionsChange,
+            remoteWindowShortcutActions,
+            onRemoteWindowShortcutActionsChange,
+            shortcutSmartSort,
+            shortcutFrequencyMap,
+            onShortcutUse,
+            onMeasuredHeightChange: () => {},
+            onSendSequence: handleQuickBarSendSequence,
+            onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
+            onSessionDraftSend: handleQuickBarSessionDraftSend,
+            sessionDraft: '',
+            onSessionDraftChange: () => {},
+          }) : undefined,
+        }) : null}
+        renderResourceFileBrowser={(open) => (fileBrowserSessionPort && renderFileBrowser ? renderFileBrowser({
+          open,
+          remoteCwd: fileTransferRemoteCwd,
+          mode: fileTransferMode,
+          embedded: true,
+          daemonFileScopeId: fileBrowserSessionPort.daemonFileScopeId,
+          fileTransferRuntime: fileBrowserSessionPort.fileTransferRuntime,
+          onFileTransferStateChange: fileBrowserSessionPort.onFileTransferStateChange,
+          terminalShellSkin: effectiveTerminalShellSkin,
+          onClose: () => setFileTransferOpen(false),
+          sendJson: fileBrowserSessionPort.sendJson,
+          onFileTransferMessage: fileBrowserSessionPort.onFileTransferMessage,
+        }) : null)}
+        attachmentDrawerOpen={attachmentDrawerOpen}
+        headerTopInsetPx={headerTopInsetPx}
         getPendingAttachments={getPendingAttachments}
         queryAttachmentHistory={queryAttachmentHistory}
         fetchAttachmentAsset={fetchAttachmentAsset}
-        requestedPreview={requestedAttachmentPreview}
-        onClose={() => setAttachmentDrawerOpen(false)}
-        terminalShellSkin={effectiveTerminalShellSkin}
-      />
-      <RemoteScreenshotSheet
-        state={remoteScreenshotPreview}
-        onSave={() => {
+        requestedAttachmentPreview={requestedAttachmentPreview}
+        onCloseAttachmentDrawer={() => setAttachmentDrawerOpen(false)}
+        effectiveTerminalShellSkin={effectiveTerminalShellSkin}
+        remoteScreenshotPreview={remoteScreenshotPreview}
+        onSaveRemoteScreenshot={() => {
           void handleSaveRemoteScreenshot();
         }}
-        onDiscard={closeRemoteScreenshotPreview}
-      />
-      <ZtermDialog
-        open={Boolean(drawerCloseDialog)}
-        tone="info"
-        title={drawerCloseDialog ? `关闭 ${drawerCloseDialog.title}` : '关闭 session'}
-        message={drawerCloseDialog
-          ? `将先断开当前连接，再终止 ${drawerCloseDialogBackendLabel} session "${drawerCloseDialog.sessionName}"。`
-          : ''}
-        showCancel
-        busy={Boolean(drawerCloseDialog?.busy)}
-        confirmLabel="断开并关闭"
-        cancelLabel="取消"
-        onCancel={() => setDrawerCloseDialog(null)}
-        onConfirm={handleConfirmDrawerClose}
-      />
-      <ZtermDialog
-        open={Boolean(terminalDialog)}
-        tone={terminalDialog?.tone || 'error'}
-        title={terminalDialog?.title || '操作失败'}
-        message={terminalDialog?.message}
-        detail={terminalDialog?.detail}
-        confirmLabel="知道了"
-        onConfirm={() => setTerminalDialog(null)}
+        onDiscardRemoteScreenshot={closeRemoteScreenshotPreview}
+        drawerCloseDialog={drawerCloseDialog}
+        drawerCloseDialogBackendLabel={drawerCloseDialogBackendLabel}
+        onCancelDrawerClose={() => setDrawerCloseDialog(null)}
+        onConfirmDrawerClose={handleConfirmDrawerClose}
+        terminalDialog={terminalDialog}
+        onCloseTerminalDialog={() => setTerminalDialog(null)}
       />
     </div>
   );

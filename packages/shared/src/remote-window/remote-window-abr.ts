@@ -119,6 +119,37 @@ export function applyPreferredVideoCodecOrder(
   }
 }
 
+/**
+ * Single-entry WebRTC receiver offer negotiation operator shared by Android and Mac clients:
+ * setRemoteDescription(offer) -> applyPreferredVideoCodecOrder -> flush pending ICE -> createAnswer -> setLocalDescription.
+ */
+export async function negotiateRemoteWindowReceiverOffer(
+  peerConnection: RTCPeerConnection,
+  offer: RTCSessionDescriptionInit,
+  options?: {
+    preferredCodec?: string | null;
+    hardwareFirst?: boolean;
+    pendingRemoteIceCandidates?: RTCIceCandidateInit[];
+  },
+): Promise<RTCSessionDescriptionInit> {
+  await peerConnection.setRemoteDescription(offer);
+  applyPreferredVideoCodecOrder(peerConnection, options?.preferredCodec, {
+    hardwareFirst: options?.hardwareFirst,
+  });
+  const pending = options?.pendingRemoteIceCandidates;
+  if (pending && pending.length > 0) {
+    while (pending.length > 0) {
+      const candidate = pending.shift();
+      if (candidate) {
+        await peerConnection.addIceCandidate(candidate).catch(() => {});
+      }
+    }
+  }
+  const answer = await peerConnection.createAnswer();
+  await peerConnection.setLocalDescription(answer);
+  return peerConnection.localDescription || answer;
+}
+
 export interface RemoteWindowAbrState {
   adaptedBitrateBps: number | null;
   adaptedFps: number | null;

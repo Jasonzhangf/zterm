@@ -13,8 +13,8 @@ import {
   type RemoteWindowStreamMediaBinding,
 } from '@zterm/shared/protocol';
 import {
-  applyPreferredVideoCodecOrder,
   applyVideoReceiverPlayoutBuffer,
+  negotiateRemoteWindowReceiverOffer,
   type RemoteWindowQualityPreset,
 } from '@zterm/shared';
 import {
@@ -23,10 +23,6 @@ import {
   readRemoteWindowVideoCodec,
   type RemoteWindowVideoStatsSample,
 } from './remote-window-video-quality';
-
-function applyPreferredReceiverVideoCodecs(peerConnection: RTCPeerConnection) {
-  applyPreferredVideoCodecOrder(peerConnection, readRemoteWindowVideoCodec(), { hardwareFirst: true });
-}
 
 export interface RemoteWindowReceiverStartResult {
   streamId: string;
@@ -715,11 +711,11 @@ export function createRemoteWindowReceiverRuntime(input?: {
           }
           entry.mediaBindings = started.mediaBindings.map((binding) => Object.freeze({ ...binding }));
           const offer = normalizeRtcDescription(started.offer, 'offer');
-          await peerConnection.setRemoteDescription(offer);
-          applyPreferredReceiverVideoCodecs(peerConnection);
-          const answer = await peerConnection.createAnswer();
-          await peerConnection.setLocalDescription(answer);
-          const normalizedAnswer = normalizeRtcDescription(peerConnection.localDescription || answer, 'answer');
+          const localAnswer = await negotiateRemoteWindowReceiverOffer(peerConnection, offer, {
+            preferredCodec: readRemoteWindowVideoCodec(),
+            hardwareFirst: true,
+          });
+          const normalizedAnswer = normalizeRtcDescription(localAnswer, 'answer');
           if (!options.sendAnswer) {
             throw new Error('Remote window v2 receiver requires an answer sender');
           }
@@ -828,11 +824,15 @@ export function createRemoteWindowReceiverRuntime(input?: {
           entry.mediaBindings = entry.mediaBindings.map((binding) => (
             binding.role === replacement.role ? Object.freeze({ ...replacement }) : binding
           ));
-          await peerConnection.setRemoteDescription(normalizeRtcDescription(replacementOffer, 'offer'));
-          applyPreferredReceiverVideoCodecs(peerConnection);
-          const answer = await peerConnection.createAnswer();
-          await peerConnection.setLocalDescription(answer);
-          const normalizedAnswer = normalizeRtcDescription(peerConnection.localDescription || answer, 'answer');
+          const localAnswer = await negotiateRemoteWindowReceiverOffer(
+            peerConnection,
+            normalizeRtcDescription(replacementOffer, 'offer'),
+            {
+              preferredCodec: readRemoteWindowVideoCodec(),
+              hardwareFirst: true,
+            },
+          );
+          const normalizedAnswer = normalizeRtcDescription(localAnswer, 'answer');
           await sendAnswer({
             requestId: entry.remoteRequestId ?? '',
             streamId: entry.streamId,

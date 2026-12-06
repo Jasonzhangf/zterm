@@ -1,8 +1,8 @@
 import { readMacNetworkPolicy } from '../server-directory/MacServerDirectory';
 import {
-  applyPreferredVideoCodecOrder,
   applyVideoReceiverPlayoutBuffer,
   createRemoteWindowAbrState,
+  negotiateRemoteWindowReceiverOffer,
   resolveDefaultRemoteWindowTarget,
   resolveRemoteWindowVideoProfile,
   stepRemoteWindowAbr,
@@ -896,16 +896,10 @@ export class MacRemoteWindowClient {
             this.scheduleSilentRecovery('WebRTC 视频连接断开');
           }
         };
-        await pc.setRemoteDescription(offer);
-        applyPreferredVideoCodecOrder(pc, this.snapshot.preferredCodec ?? 'auto');
-        while (this.pendingRemoteIceCandidates.length > 0) {
-          const candidate = this.pendingRemoteIceCandidates.shift();
-          if (candidate) {
-            await pc.addIceCandidate(candidate).catch(() => {});
-          }
-        }
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
+        const answer = await negotiateRemoteWindowReceiverOffer(pc, offer, {
+          preferredCodec: this.snapshot.preferredCodec ?? 'auto',
+          pendingRemoteIceCandidates: this.pendingRemoteIceCandidates,
+        });
         const answerPayload: RemoteWindowStreamAnswerV2Payload = {
           requestId: offerRequestId || `mac-rw-ans-${Date.now()}`,
           streamId,
