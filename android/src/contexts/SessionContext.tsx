@@ -210,7 +210,7 @@ export function SessionProvider({
     },
   });
 
-  const contextRuntimeRef = useRef({
+  const contextRuntime = {
     getSessionDebugMetrics,
     getSessionTraversalDiagnostics,
     createSession,
@@ -256,76 +256,6 @@ export function SessionProvider({
     getSessionBufferStore,
     getSessionRenderBufferStore,
     getSessionHeadStore,
-    onRemoteWindowMessage: (handler: (msg: RemoteWindowControlMessage) => void) => (
-      remoteWindowMessageRuntimeRef.current.subscribe(handler)
-    ),
-    onRemoteWindowInputOutcome: (handler: (outcome: RemoteWindowInputDeliveryOutcomeV1) => void) => (
-      remoteWindowMessageRuntimeRef.current.subscribeInputOutcome(handler)
-    ),
-    sendMessageRaw,
-    sendTargetHeartbeat,
-    getPendingAttachmentCount: () => attachmentStoreRef.current.getPendingCount(),
-    getPendingAttachments: () => attachmentStoreRef.current.getAll(),
-    queryAttachmentHistory: () => {
-      attachmentFetchRuntimeRef.current.queryAttachmentHistory(() => {});
-    },
-    fetchAttachmentAsset: (attachmentId: string, asset: 'preview' | 'original') => {
-      return attachmentFetchRuntimeRef.current.fetchAsset(attachmentId, asset);
-    },
-  });
-
-  contextRuntimeRef.current = {
-    getSessionDebugMetrics,
-    getSessionTraversalDiagnostics,
-    createSession,
-    closeSession,
-    switchSession,
-    moveSession,
-    renameSession,
-    renameRemoteSession,
-    reconnectSession,
-    reconnectAllSessions,
-    setLiveSessionIds,
-    setActiveBodySubscriptionSuppressed,
-    resumeActiveSessionTransport,
-    notifyTargetNetworkSignal,
-    reportTargetNetworkProbeError,
-    sendTerminalResize,
-    sendMessage,
-    sendInput,
-    sendImagePaste,
-    sendFileAttach,
-    requestRemoteScreenshot,
-    requestRemoteWindowTargets,
-    requestRemoteWindowStreamStart,
-    updateRemoteWindowStreamQuality,
-    setRemoteWindowBrowserUserAgent,
-    updateRemoteWindowFocus,
-    stopRemoteWindowStream,
-    closeRemoteWindowStream,
-    sendRemoteWindowInput,
-    resizeRemoteWindowTarget,
-    updateSessionViewport,
-    requestScheduleList,
-    manageTmuxSessionsOnOpenTransport,
-    queryTerminalSessionCatalogOnOpenTransport,
-    upsertScheduleJob,
-    deleteScheduleJob,
-    toggleScheduleJob,
-    runScheduleJobNow,
-    getSessionScheduleState,
-    getActiveSession,
-    getSession,
-    getSessionRenderBufferSnapshot,
-    getSessionBufferStore,
-    getSessionRenderBufferStore,
-    getSessionHeadStore,
-    onRemoteWindowMessage: (handler: (msg: RemoteWindowControlMessage) => void) => (
-      remoteWindowMessageRuntimeRef.current.subscribe(handler)
-    ),
-    onRemoteWindowInputOutcome: (handler: (outcome: RemoteWindowInputDeliveryOutcomeV1) => void) => (
-      remoteWindowMessageRuntimeRef.current.subscribeInputOutcome(handler)
-    ),
     sendMessageRaw,
     sendTargetHeartbeat,
     getPendingAttachmentCount: () => attachmentStoreRef.current.getPendingCount(),
@@ -337,6 +267,8 @@ export function SessionProvider({
       return attachmentFetchRuntimeRef.current.fetchAsset(attachmentId, asset);
     },
   };
+  const contextRuntimeRef = useRef(contextRuntime);
+  contextRuntimeRef.current = contextRuntime;
 
   const stableFacade = useMemo(() => ({
     isSessionTransportRouteCompatible: (sessionId: string, host: Parameters<typeof createSession>[0]) => (
@@ -453,8 +385,8 @@ export function SessionProvider({
     onFileTransferMessage: (handler: (msg: any) => void) => {
       return fileTransferMessageRuntimeRef.current.subscribe(handler);
     },
-    getPendingAttachmentCount: () => attachmentStoreRef.current.getPendingCount(),
-    getPendingAttachments: () => attachmentStoreRef.current.getAll(),
+    getPendingAttachmentCount: () => contextRuntimeRef.current.getPendingAttachmentCount(),
+    getPendingAttachments: () => contextRuntimeRef.current.getPendingAttachments(),
     queryAttachmentHistory: () => {
       return contextRuntimeRef.current.queryAttachmentHistory();
     },
