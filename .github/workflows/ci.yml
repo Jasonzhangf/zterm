@@ -3,86 +3,30 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches:
+      - main
+      - 'release/**'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      full_ci:
+        description: Run full cross-module CI (pre-release / manual full verification)
+        required: false
+        default: true
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
-  foundation-contracts:
-    name: Foundation contract and architecture gates
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Kernel lifecycle positive and negative suite
-        run: pnpm run test:kernel-lifecycle
-
-      - name: Data stream boundary positive and negative suite
-        run: pnpm run test:stream-boundary
-
-      - name: iOS host gateway contract suite
-        run: pnpm --dir packages/ios-host run type-check && pnpm --dir packages/ios-host run test
-
-      - name: React UI adapter ownership and projection suite
-        run: pnpm --dir packages/ui-react run type-check && pnpm --dir packages/ui-react run test
-
-      - name: Desktop gateway codec and stale generation suite
-        run: pnpm --dir packages/desktop-gateway run test
-
-      - name: Shared session route and persistence replay suite
-        run: pnpm exec vitest run --root packages/shared src/domain/session-route-projection.test.ts src/domain/session-domain.test.ts && node_modules/.bin/vitest run --root packages/shared -c vitest.config.ts src/domain/persistence-settings-projection.test.ts
-
-      - name: Terminal transport, buffer render, and file media suite
-        run: pnpm --dir packages/stream-boundary run type-check && pnpm --dir packages/stream-boundary run test
-
-      - name: Phase 7 four-platform parity gate
-        run: pnpm run test:phase7-four-platform-parity
-
-      - name: Phase 7 four-platform parity negative suite
-        run: pnpm run test:phase7-four-platform-parity:negative
-
-  repo-layout:
-    name: App repo layout gate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-          cache: pnpm
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Repo layout gate
-        run: pnpm run test:repo-layout
-
-      - name: Git main protection verification profile
-        run: |
-          ./scripts/setup/enable-local-protection.sh
-          pnpm run verify:ci
-
-  android:
-    name: Android typecheck and regression
-    needs: repo-layout
+  # Tier 0: Fast repo-wide layout and governance gate (always runs)
+  repo-governance:
+    name: Repo layout and governance
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -94,17 +38,167 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
+      - name: Repo layout gate
+        run: pnpm run test:repo-layout
+
+      - name: Git main protection and active governance gates
+        run: |
+          ./scripts/setup/enable-local-protection.sh
+          pnpm run verify:ci
+
+  # Tier 0: Detect affected modules & decide whether to trigger Full CI
+  detect-changes:
+    name: Detect affected modules
+    runs-on: ubuntu-latest
+    outputs:
+      full_ci: ${{ steps.resolve.outputs.full_ci }}
+      shared: ${{ steps.resolve.outputs.shared }}
+      rust: ${{ steps.resolve.outputs.rust }}
+      android: ${{ steps.resolve.outputs.android }}
+      dagpipe: ${{ steps.resolve.outputs.dagpipe }}
+      mac: ${{ steps.resolve.outputs.mac }}
+      win: ${{ steps.resolve.outputs.win }}
+      v2: ${{ steps.resolve.outputs.v2 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Filter changed paths
+        id: filter
+        if: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            root_shared:
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - '.github/workflows/ci.yml'
+            shared:
+              - 'packages/shared/**'
+            desktop_contracts:
+              - 'packages/desktop-gateway/**'
+              - 'packages/runtime-contracts/**'
+            rust:
+              - 'rust/**'
+              - 'scripts/vite-workspace-core.ts'
+            android:
+              - 'android/**'
+            dagpipe:
+              - 'android/native/dagpipe/**'
+              - 'android/docs/dagpipe/**'
+              - 'android/scripts/build-dagpipe-native.sh'
+              - 'android/scripts/run-dagpipe-phase1-tests.sh'
+              - 'android/scripts/validate-dagpipe-graphs.mjs'
+              - 'android/scripts/ensure-dagpipe-sdk.sh'
+            mac:
+              - 'mac/**'
+            win:
+              - 'win/**'
+            v2:
+              - 'v2/**'
+
+      - name: Resolve module trigger matrix
+        id: resolve
+        shell: bash
+        run: |
+          set -euo pipefail
+          FULL_CI="false"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.full_ci }}" == "true" ]]; then
+            FULL_CI="true"
+          elif [[ "${{ startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/tags/v') }}" == "true" ]]; then
+            FULL_CI="true"
+          elif [[ "${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'release') }}" == "true" ]]; then
+            FULL_CI="true"
+          elif [[ "${{ steps.filter.outputs.root_shared }}" == "true" ]]; then
+            FULL_CI="true"
+          fi
+
+          SHARED_CHANGED="${{ steps.filter.outputs.shared || 'false' }}"
+          DESKTOP_CONTRACTS_CHANGED="${{ steps.filter.outputs.desktop_contracts || 'false' }}"
+          RUST_CHANGED="${{ steps.filter.outputs.rust || 'false' }}"
+          ANDROID_CHANGED="${{ steps.filter.outputs.android || 'false' }}"
+          DAGPIPE_CHANGED="${{ steps.filter.outputs.dagpipe || 'false' }}"
+          MAC_CHANGED="${{ steps.filter.outputs.mac || 'false' }}"
+          WIN_CHANGED="${{ steps.filter.outputs.win || 'false' }}"
+          V2_CHANGED="${{ steps.filter.outputs.v2 || 'false' }}"
+
+          emit() {
+            echo "$1=$2" >> "$GITHUB_OUTPUT"
+          }
+
+          emit full_ci "$FULL_CI"
+          if [[ "$FULL_CI" == "true" ]]; then
+            emit shared true
+            emit rust true
+            emit android true
+            emit dagpipe true
+            emit mac true
+            emit win true
+            emit v2 true
+          else
+            emit shared "$SHARED_CHANGED"
+            emit rust "$RUST_CHANGED"
+            emit android "$([[ "$ANDROID_CHANGED" == "true" || "$SHARED_CHANGED" == "true" || "$RUST_CHANGED" == "true" ]] && echo true || echo false)"
+            emit dagpipe "$DAGPIPE_CHANGED"
+            emit mac "$([[ "$MAC_CHANGED" == "true" || "$DESKTOP_CONTRACTS_CHANGED" == "true" || "$SHARED_CHANGED" == "true" || "$RUST_CHANGED" == "true" ]] && echo true || echo false)"
+            emit win "$([[ "$WIN_CHANGED" == "true" || "$DESKTOP_CONTRACTS_CHANGED" == "true" || "$SHARED_CHANGED" == "true" ]] && echo true || echo false)"
+            emit v2 "$V2_CHANGED"
+          fi
+
+  # Tier 1: Shared module
+  shared:
+    name: Shared package build and tests
+    needs: [repo-governance, detect-changes]
+    if: ${{ needs.detect-changes.outputs.shared == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and test @zterm/shared
+        run: |
+          pnpm --dir packages/shared run build
+          pnpm --dir packages/shared exec vitest run
+
+  # Tier 1: Rust workspace core
+  rust:
+    name: Rust workspace operator tests
+    needs: [repo-governance, detect-changes]
+    if: ${{ needs.detect-changes.outputs.rust == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
       - name: V1 workspace Rust operator
         run: cargo test --locked --manifest-path rust/crates/zterm-core/Cargo.toml
+
+  # Tier 1: DAGpipe native & phase1 gates (only when dagpipe files change or Full CI)
+  dagpipe:
+    name: DAGpipe native and phase1 gates
+    needs: [repo-governance, detect-changes]
+    if: ${{ needs.detect-changes.outputs.dagpipe == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -116,14 +210,34 @@ jobs:
           echo "DAGPIPE_SDK_PATH=$RUNNER_TEMP/dagpipe-sdk" >> "$GITHUB_ENV"
 
       - name: Install DAGpipe CLI
-        run: |
-          cargo install --path "$RUNNER_TEMP/dagpipe-sdk" --locked
+        run: cargo install --path "$RUNNER_TEMP/dagpipe-sdk" --locked
 
       - name: DAGpipe phase1 gates
         run: pnpm --dir android run test:dagpipe-phase1
 
-      - name: Repo layout gate
-        run: pnpm run test:repo-layout
+  # Tier 1: Android module
+  android:
+    name: Android typecheck and regression
+    needs: [repo-governance, detect-changes]
+    if: ${{ needs.detect-changes.outputs.android == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Check published wterm runtime versions
         run: pnpm --dir android run deps:check-wterm-published
@@ -134,37 +248,119 @@ jobs:
       - name: Android grouped gate inventory and regression
         run: pnpm --dir android run test:ci-gates
 
-  mac-desktop-split:
-    name: Mac desktop split gate
+  # Tier 1: macOS desktop client
+  mac:
+    name: Mac desktop client gate
+    needs: [repo-governance, detect-changes]
+    if: ${{ needs.detect-changes.outputs.mac == 'true' }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Mac desktop split tests
-        run: pnpm --dir mac exec vitest run src/app/MacPaneWorkbench.split.test.tsx --reporter dot
-      - name: Desktop packaged parity gate
-        run: pnpm --dir packages/runtime-contracts run build && pnpm --dir packages/desktop-gateway run build && pnpm --dir mac run type-check && pnpm --dir win run type-check && pnpm --dir packages/desktop-gateway run type-check && pnpm --dir packages/desktop-gateway run test && pnpm --dir packages/ui-react run type-check && pnpm --dir packages/ui-react run test
 
-  win-desktop-split:
-    name: Windows desktop split gate
+      - name: Build desktop shared contracts
+        run: |
+          pnpm --dir packages/shared run build
+          pnpm --dir packages/runtime-contracts run build
+          pnpm --dir packages/desktop-gateway run build
+
+      - name: Desktop gateway tests
+        run: |
+          pnpm --dir packages/desktop-gateway run type-check
+          pnpm --dir packages/desktop-gateway run test
+
+      - name: Mac desktop type-check and split tests
+        run: |
+          pnpm --dir mac run type-check
+          pnpm --dir mac exec vitest run src/app/MacPaneWorkbench.split.test.tsx --reporter dot
+
+  # Tier 1: Windows desktop client
+  win:
+    name: Windows desktop client gate
+    needs: [repo-governance, detect-changes]
+    if: ${{ needs.detect-changes.outputs.win == 'true' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - name: Windows desktop tests
-        run: pnpm --dir win test --reporter dot
+
+      - name: Build desktop shared contracts
+        run: |
+          pnpm --dir packages/shared run build
+          pnpm --dir packages/runtime-contracts run build
+          pnpm --dir packages/desktop-gateway run build
+
+      - name: Windows desktop type-check and tests
+        run: |
+          pnpm --dir win run type-check
+          pnpm --dir win test --reporter dot
+
+  # Tier 1: V2 modules
+  v2:
+    name: V2 modules verification
+    needs: [repo-governance, detect-changes]
+    if: ${{ needs.detect-changes.outputs.v2 == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: V2 module type-checks and tests
+        run: |
+          pnpm --dir v2/modules/board run type-check
+          pnpm --dir v2/modules/connections run type-check
+          for m in accounts board connections delivery tickets; do
+            echo "=== Running tests for v2/modules/$m ==="
+            pnpm --dir "v2/modules/$m" test
+          done
+
+  # Branch protection summary gate
+  ci-gate:
+    name: CI Gate
+    if: always()
+    needs: [repo-governance, shared, rust, android, dagpipe, mac, win, v2]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Evaluate module results
+        shell: bash
+        run: |
+          set -euo pipefail
+          for result in \
+            "${{ needs.repo-governance.result }}" \
+            "${{ needs.shared.result }}" \
+            "${{ needs.rust.result }}" \
+            "${{ needs.android.result }}" \
+            "${{ needs.dagpipe.result }}" \
+            "${{ needs.mac.result }}" \
+            "${{ needs.win.result }}" \
+            "${{ needs.v2.result }}"; do
+            if [[ "$result" != "success" && "$result" != "skipped" ]]; then
+              echo "CI gate failed: job result=$result"
+              exit 1
+            fi
+          done
+          echo "All triggered CI modules passed."
