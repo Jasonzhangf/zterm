@@ -169,7 +169,12 @@ export function daemonPayloadComponents(
 ): string[] {
   if (runtime === 'rust') {
     const payload = nativePayloads[`${platform}-${arch}` as keyof typeof nativePayloads];
-    return payload ? [payload.daemon, payload.media, ...payload.support] : [];
+    return payload ? [
+      payload.daemon,
+      payload.media,
+      ...payload.support,
+      ...('bundle' in payload ? [payload.bundle] : []),
+    ] : [];
   }
   const tuple = `${platform}-${arch}`;
   const components = [
@@ -356,6 +361,16 @@ async function verifyPayloadNativeLoading(
 ): Promise<PublicError | undefined> {
   if (payload.manifest.runtime === 'rust') {
     const native = nativePayloads[`${platform}-${arch}` as keyof typeof nativePayloads];
+    if ('bundle' in native) {
+      const signature = await runner('/usr/bin/codesign', [
+        '--verify', '--deep', '--strict', '-R=certificate leaf[subject.CN] exists',
+        join(payload.payloadRoot, native.bundle),
+      ], { signal });
+      if (!successful(signature)) {
+        return publicError('daemon_native_helper_incompatible',
+          `Darwin daemon bundle requires a valid certificate signature: ${processError(signature)}`);
+      }
+    }
     for (const [component, program] of [
       [native.daemon, 'zterm-daemon-lite'],
       [native.media, 'zterm-media-rs'],

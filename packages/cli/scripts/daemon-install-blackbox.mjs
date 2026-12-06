@@ -955,6 +955,14 @@ async function runNativeProbe(scenario) {
       timeoutMs: 30_000,
     };
     const result = {};
+    if (native.bundle) {
+      const signature = await runProcess('/usr/bin/codesign', [
+        '--verify', '--deep', '--strict', '-R=certificate leaf[subject.CN] exists',
+        join(payloadRoot, native.bundle),
+      ], settings);
+      requireSuccess(signature, 'installed Darwin daemon certificate signature');
+      result.signedBundle = true;
+    }
     for (const [kind, component, program] of [
       ['daemon', native.daemon, 'zterm-daemon-lite'],
       ['media', native.media, 'zterm-media-rs'],
@@ -1337,7 +1345,7 @@ async function main() {
       daemon,
       dependencyRecords,
       records: recordsWithReplacement(daemon.packages, wrongPayload),
-      expectedError: 'daemon (native components failed to load|binary .* failed its version probe)',
+      expectedError: 'daemon (native components failed to load|binary .* failed its version probe|bundle requires a valid certificate signature)',
       cliTarball: options.cliTarball,
     });
     summary.status = 'passed';

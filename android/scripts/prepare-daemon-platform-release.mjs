@@ -365,11 +365,13 @@ export function stagePlatformSupport({
   terminalConfigSource,
   darwinReleaseAdapter,
   runtime,
+  binaries,
+  version,
 }) {
   const supportDir = resolve(outputDir, 'support');
   mkdirSync(supportDir, { recursive: true });
 
-  if (targetOs === 'darwin') {
+  if (targetOs === 'darwin' && runtime === undefined) {
     stageDarwinAdapter({
       outputDir,
       packageRoot,
@@ -392,6 +394,35 @@ export function stagePlatformSupport({
     ),
     join(supportDir, 'terminal-config-command.cjs'),
   );
+  if (targetOs === 'darwin') {
+    const native = nativePayloads['darwin-arm64'];
+    const packager = requireFile(
+      darwinReleaseAdapter ?? join(workspaceRoot, 'packages', 'daemon-lite', 'scripts', 'package-macos-daemon-app.sh'),
+      'Darwin Rust bundle packager',
+    );
+    run('bash', [packager, join(outputDir, native.bundle)], {
+      cwd: packageRoot,
+      label: 'Darwin Rust bundle packager',
+      env: {
+        ...process.env,
+        ZTERM_DAEMON_RS_BIN: binaries.daemon,
+        ZTERM_MEDIA_RS_BIN: binaries.media,
+        ZTERM_DAEMON_PACKAGE_VERSION: version,
+      },
+    });
+    const runner = 'support/zterm-daemon.sh';
+    const helper = 'support/zterm-daemon';
+    copyFileSync(
+      join(workspaceRoot, 'packages', 'daemon-lite', 'scripts', 'macos-daemon-runner.sh'),
+      join(outputDir, runner),
+    );
+    chmodSync(join(outputDir, runner), 0o755);
+    writeFileSync(join(outputDir, helper), `#!/usr/bin/env bash
+set -euo pipefail
+exec "$(dirname "$(realpath "$0")")/../${native.media}" "$@"
+`, { mode: 0o755 });
+    return { runner, nativeHelper: helper };
+  }
   if (targetOs === 'linux') {
     const runnerPath = join(supportDir, 'zterm-daemon.sh');
     writeFileSync(runnerPath, linuxRunner(runtime), { mode: 0o755 });
@@ -417,8 +448,8 @@ export function platformRuntimeComponents(targetOs, targetArch, runtime) {
     if (runtime !== 'rust' || !Object.hasOwn(nativePayloads, tuple)) {
       fail(`unsupported runtime ${runtime} for target ${targetOs}-${targetArch}`);
     }
-    const { daemon, media, support } = nativePayloads[tuple];
-    return [daemon, media, ...support];
+    const native = nativePayloads[tuple];
+    return [native.daemon, native.media, ...native.support, ...(native.bundle ? [native.bundle] : [])];
   }
   const runtimeComponents = [
     'runtime/server.cjs',
@@ -621,6 +652,10 @@ export function stageDaemonPlatformRelease({
     targetArch: target.targetArch,
     runtime,
   });
+  const binaries = runtime === 'rust' ? {
+    daemon: requireFile(rustDaemonBin, '--rust-daemon-bin'),
+    media: requireFile(rustMediaBin, '--rust-media-bin'),
+  } : undefined;
   outputDir = resolve(outputDir);
   outputOwnershipError(outputDir);
 
@@ -628,17 +663,15 @@ export function stageDaemonPlatformRelease({
   mkdirSync(parentDir, { recursive: true });
   const temporaryOutput = mkdtempSync(join(parentDir, `.${basename(outputDir)}-stage-`));
   try {
-    if (runtime === 'rust') {
-      const { daemon, media } = nativePayloads[target.triple];
-      const binaries = [
-        [daemon, requireFile(rustDaemonBin, '--rust-daemon-bin')],
-        [media, requireFile(rustMediaBin, '--rust-media-bin')],
-      ];
-      for (const [name, input] of binaries) {
-        const executable = join(temporaryOutput, name);
-        mkdirSync(dirname(executable), { recursive: true });
-        copyFileSync(input, executable);
-        chmodSync(executable, 0o755);
+    if (binaries) {
+      if (target.targetOs !== 'darwin') {
+        const native = nativePayloads[target.triple];
+        for (const [kind, input] of Object.entries(binaries)) {
+          const executable = join(temporaryOutput, native[kind]);
+          mkdirSync(dirname(executable), { recursive: true });
+          copyFileSync(input, executable);
+          chmodSync(executable, 0o755);
+        }
       }
     } else {
       stageRuntime({
@@ -661,6 +694,8 @@ export function stageDaemonPlatformRelease({
       targetArch: target.targetArch,
       darwinReleaseAdapter,
       runtime,
+      binaries,
+      version,
     });
     const missing = manifest.runtimeComponents.filter(
       (component) => !existsSync(join(temporaryOutput, component)),

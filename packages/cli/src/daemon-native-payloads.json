@@ -1,4 +1,10 @@
 {
+  "darwin-arm64": {
+    "daemon": "support/ZTermDaemon.app/Contents/MacOS/ZTerm Daemon",
+    "media": "support/ZTermDaemon.app/Contents/MacOS/zterm-daemon",
+    "bundle": "support/ZTermDaemon.app",
+    "support": ["support/terminal-config-command.cjs", "support/zterm-daemon", "support/zterm-daemon.sh"]
+  },
   "linux-x64": {
     "daemon": "runtime/zterm-daemon",
     "media": "runtime/zterm-media-rs",

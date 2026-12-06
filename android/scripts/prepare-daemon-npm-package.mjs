@@ -429,16 +429,17 @@ function copyRuntimeComponent(sourceRoot, packageRoot, relativePath) {
 function writePayloadPackage(stagingRoot, spec, releaseDir, version, release) {
   const packageRoot = join(stagingRoot, 'packages', '@jsonstudio', `zterm-daemon-${spec.tuple}`);
   mkdirSync(packageRoot, { recursive: true });
+  const native = release.input.runtime === 'rust' ? nativePayloads[spec.tuple] : undefined;
   for (const relativePath of release.runtimeComponents) {
+    if (native?.bundle && relativePath.startsWith(`${native.bundle}/`)) continue;
     copyRuntimeComponent(releaseDir, packageRoot, relativePath);
   }
-  const native = release.input.runtime === 'rust' ? nativePayloads[spec.tuple] : undefined;
   for (const relativePath of [
     'support/zterm-daemon.sh',
     'support/zterm-daemon',
     'support/zterm-media-rs',
     'support/windows/zterm-daemon.ps1',
-    ...(native ? [native.daemon, native.media] : []),
+    ...(native && !native.bundle ? [native.daemon, native.media] : []),
   ]) {
     if (release.runtimeComponents.includes(relativePath)) {
       chmodSync(join(packageRoot, relativePath), 0o755);

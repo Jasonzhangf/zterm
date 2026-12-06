@@ -17,6 +17,8 @@ Linux x64 Rust payload 使用现有四包分发和 `zterm daemon install`。平�
 
 Windows x64 Rust payload 沿同一个 staging、清单和安装入口。PowerShell runner 从 payload 清单选择运行时，原生分支使用包内的 `zterm-daemon.exe` 与 `zterm-media-rs.exe`，沿用现有 `config`、`status` 和服务入口。已发布 Node 包的回退沿原 runner 和 ABI 校验。Windows 正式服务、WezTerm pane 与桌面媒体仍以对应设备的运行回执验收。
 
+macOS ARM64 Rust payload 内含同一个持久证书签名的 `ZTermDaemon.app`。平台打包由 `packages/daemon-lite/scripts/package-macos-daemon-app.sh` 执行。安装器先验证证书签名，再读回包内 daemon 和媒体程序的版本。`zterm daemon install` 只安装和验证。激活时，已安装入口 `zterm-daemon install-service` 通过 LaunchServices 启动签名媒体程序的录屏请求，确认授权后注册用户域 LaunchAgent 并核对服务就绪。旧 Node 包保留原安装和 ABI 验证路径。设备验收覆盖权限允许、拒绝、实际首帧及回退。
+
 CLI 与 daemon 是两个独立发布单元。每个单元分别产生结果；CLI 发布失败不自动撤回已验证的 daemon。若新 CLI 依赖新 daemon，先完成 daemon 稳定发布，再提升 CLI。
 
 ## 当前事实与执行前未知项
