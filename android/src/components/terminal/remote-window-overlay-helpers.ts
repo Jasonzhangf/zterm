@@ -4,9 +4,19 @@
  */
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react';
 import {
+  isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
+  resolveAspectRect,
+  resolveRemoteWindowCanvasPixelSize,
+  resolveRenderedMediaContentRect,
 } from '@zterm/shared';
+export {
+  isDesktopDisplayTarget,
+  resolveAspectRect,
+  resolveRemoteWindowCanvasPixelSize,
+  resolveRenderedMediaContentRect,
+};
 import type {
   RemoteWindowInputEventPayload,
   RemoteWindowStreamStartedPayload,
@@ -232,28 +242,6 @@ export function resolveFloatingOverlayClampBounds(options: {
   });
 }
 
-export function resolveAspectRect(
-  surface: SurfaceSize,
-  source: { width: number; height: number },
-  displayMode: FullscreenDisplayMode,
-): SurfaceRect {
-  const surfaceWidth = Math.max(1, surface.width);
-  const surfaceHeight = Math.max(1, surface.height);
-  const sourceWidth = Math.max(1, source.width);
-  const sourceHeight = Math.max(1, source.height);
-  const scale = displayMode === 'fill'
-    ? Math.max(surfaceWidth / sourceWidth, surfaceHeight / sourceHeight)
-    : Math.min(surfaceWidth / sourceWidth, surfaceHeight / sourceHeight);
-  const width = sourceWidth * scale;
-  const height = sourceHeight * scale;
-  return {
-    left: (surfaceWidth - width) / 2,
-    top: (surfaceHeight - height) / 2,
-    width,
-    height,
-  };
-}
-
 export function resolveFullscreenViewportRect(
   surface: SurfaceSize,
   source: { width: number; height: number },
@@ -315,14 +303,6 @@ export function clampFullscreenViewport(
   };
 }
 
-export function isDesktopDisplayTarget(target: RemoteWindowStreamTargetManifest | null | undefined): boolean {
-  if (!target) {
-    return false;
-  }
-  return target.videoTarget.windowId.startsWith('display:')
-    || target.videoTarget.appBundleId === 'com.zterm.desktop';
-}
-
 export function findCandidateWindowAtPoint(
   targets: readonly RemoteWindowStreamTargetManifest[],
   remoteX: number,
@@ -369,49 +349,6 @@ export function writeRememberedRemoteWindowTarget(target: RemoteWindowStreamTarg
   } catch {
     // ignore storage errors
   }
-}
-
-export function resolveRenderedMediaContentRect(
-  surfaceRect: { left: number; top: number },
-  mediaRect: { left: number; top: number; width: number; height: number } | null | undefined,
-  intrinsicWidth: number,
-  intrinsicHeight: number,
-): SurfaceRect | null {
-  if (
-    !mediaRect
-    || !Number.isFinite(mediaRect.width)
-    || !Number.isFinite(mediaRect.height)
-    || mediaRect.width <= 0
-    || mediaRect.height <= 0
-  ) {
-    return null;
-  }
-  let paintedLeft = mediaRect.left;
-  let paintedTop = mediaRect.top;
-  let paintedWidth = mediaRect.width;
-  let paintedHeight = mediaRect.height;
-  if (
-    Number.isFinite(intrinsicWidth)
-    && Number.isFinite(intrinsicHeight)
-    && intrinsicWidth > 0
-    && intrinsicHeight > 0
-  ) {
-    const boxAspect = mediaRect.width / mediaRect.height;
-    const mediaAspect = intrinsicWidth / intrinsicHeight;
-    if (mediaAspect > boxAspect) {
-      paintedHeight = mediaRect.width / mediaAspect;
-      paintedTop = mediaRect.top + (mediaRect.height - paintedHeight) / 2;
-    } else {
-      paintedWidth = mediaRect.height * mediaAspect;
-      paintedLeft = mediaRect.left + (mediaRect.width - paintedWidth) / 2;
-    }
-  }
-  return {
-    left: paintedLeft - surfaceRect.left,
-    top: paintedTop - surfaceRect.top,
-    width: paintedWidth,
-    height: paintedHeight,
-  };
 }
 
 export function resolveZoomedContentRect(
@@ -1572,22 +1509,6 @@ export function resolveRemoteWindowBottomOcclusionPx(options: {
 }
 
 // ─── Unified Geometry, Scale & Render Projection Operators (Single Entry / Single Exit) ───
-
-export function resolveRemoteWindowCanvasPixelSize(
-  sourceWidth: number,
-  sourceHeight: number,
-  pipActive: boolean,
-): SurfaceSize {
-  const safeW = Math.max(1, Math.round(sourceWidth));
-  const safeH = Math.max(1, Math.round(sourceHeight));
-  const maxEdge = pipActive ? 640 : 1920;
-  const sourceMaxEdge = Math.max(safeW, safeH);
-  const scaleDown = sourceMaxEdge > maxEdge ? maxEdge / sourceMaxEdge : 1;
-  return {
-    width: Math.max(1, Math.round(safeW * scaleDown)),
-    height: Math.max(1, Math.round(safeH * scaleDown)),
-  };
-}
 
 export interface RemoteWindowGeometrySnapshot {
   pipAspectSize: SurfaceSize;

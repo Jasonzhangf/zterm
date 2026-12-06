@@ -133,8 +133,13 @@ export function applyVideoReceiverPlayoutBuffer(
 export function isDesktopDisplayTarget(
   target: RemoteWindowStreamTargetManifest | null | undefined,
 ): boolean {
-  return (target?.videoTarget.kind as string | undefined) === 'desktop'
-    || (target?.inputTarget.kind as string | undefined) === 'desktop-display';
+  if (!target) {
+    return false;
+  }
+  return (target.videoTarget.kind as string | undefined) === 'desktop'
+    || (target.inputTarget.kind as string | undefined) === 'desktop-display'
+    || Boolean(target.videoTarget.windowId?.startsWith('display:'))
+    || target.videoTarget.appBundleId === 'com.zterm.desktop';
 }
 
 export function getRemoteWindowAppGroupId(
@@ -268,12 +273,11 @@ export function resolveRenderedMediaContentRect(
   };
 }
 
-export function resolveZoomedContentRect(
+export function resolveAspectRect(
   surface: RemoteWindowSurfaceSize,
-  source: RemoteWindowSurfaceSize,
-  viewport: RemoteWindowViewportState,
+  source: { width: number; height: number },
   displayMode: RemoteWindowDisplayMode = 'fit',
-): { base: RemoteWindowSurfaceRect; content: RemoteWindowSurfaceRect } {
+): RemoteWindowSurfaceRect {
   const surfaceWidth = Math.max(1, surface.width);
   const surfaceHeight = Math.max(1, surface.height);
   const sourceWidth = Math.max(1, source.width);
@@ -283,12 +287,37 @@ export function resolveZoomedContentRect(
     : Math.min(surfaceWidth / sourceWidth, surfaceHeight / sourceHeight);
   const baseWidth = sourceWidth * scaleRatio;
   const baseHeight = sourceHeight * scaleRatio;
-  const base: RemoteWindowSurfaceRect = {
+  return {
     left: (surfaceWidth - baseWidth) / 2,
     top: (surfaceHeight - baseHeight) / 2,
     width: baseWidth,
     height: baseHeight,
   };
+}
+
+export function resolveRemoteWindowCanvasPixelSize(
+  sourceWidth: number,
+  sourceHeight: number,
+  pipActive: boolean,
+): RemoteWindowSurfaceSize {
+  const safeW = Math.max(1, Math.round(sourceWidth));
+  const safeH = Math.max(1, Math.round(sourceHeight));
+  const maxEdge = pipActive ? 640 : 1920;
+  const sourceMaxEdge = Math.max(safeW, safeH);
+  const scaleDown = sourceMaxEdge > maxEdge ? maxEdge / sourceMaxEdge : 1;
+  return {
+    width: Math.max(1, Math.round(safeW * scaleDown)),
+    height: Math.max(1, Math.round(safeH * scaleDown)),
+  };
+}
+
+export function resolveZoomedContentRect(
+  surface: RemoteWindowSurfaceSize,
+  source: RemoteWindowSurfaceSize,
+  viewport: RemoteWindowViewportState,
+  displayMode: RemoteWindowDisplayMode = 'fit',
+): { base: RemoteWindowSurfaceRect; content: RemoteWindowSurfaceRect } {
+  const base = resolveAspectRect(surface, source, displayMode);
   const scale = Math.max(1, viewport.scale);
   const scaledWidth = base.width * scale;
   const scaledHeight = base.height * scale;
