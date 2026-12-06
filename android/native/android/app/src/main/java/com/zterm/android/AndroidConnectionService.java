@@ -97,6 +97,7 @@ public class AndroidConnectionService extends Service {
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 900L;
+    private static final long MUX_READY_CONFIRMATION_TIMEOUT_MS = 5_000L;
     static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 3_500L;
     static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 6_000L;
     static final long DIRECT_FIRST_WINDOW_MS = 600L;
@@ -1293,7 +1294,8 @@ public class AndroidConnectionService extends Service {
             ensureRouteDiagnostics().add(diagnostic);
             candidateDiagnostics.put(diagnostic.candidateId, diagnostic);
             injectRouteDiagnostics();
-            scheduleCandidateTimeout(candidate, diagnostic, candidateTimeouts);
+            scheduleCandidateTimeout(diagnostic, candidateTimeoutMs(candidate),
+                "candidate-timeout", candidate.path + " candidate timeout");
             if (candidate.rtc) {
                 openRtcCandidate(candidate, diagnostic);
                 return;
@@ -1343,7 +1345,7 @@ public class AndroidConnectionService extends Service {
                 }
             }
             if (relayCandidate == null) {
-                if (candidateDiagnostics.isEmpty()) {
+                if (!singleWebSocketRoute || candidateDiagnostics.isEmpty()) {
                     transportFailure("no-route-candidates", "direct route tier exhausted without usable candidate");
                 }
                 return;
@@ -1511,22 +1513,26 @@ public class AndroidConnectionService extends Service {
             return null;
         }
 
-        private void scheduleCandidateTimeout(RouteCandidate candidate, RouteCandidateDiagnostic diagnostic,
-                                             Map<String, Runnable> candidateTimeouts) {
+        private void scheduleCandidateTimeout(RouteCandidateDiagnostic diagnostic, long delayMs,
+                                              String code, String message) {
             final String timeoutGeneration = generation;
             final long timeoutNetworkEpoch = networkEpoch;
-            final RouteCandidateDiagnostic timeoutDiagnostic = diagnostic;
-            Runnable timeout = () -> {
-                if (stopped || generation == null || !generation.equals(timeoutGeneration)
-                    || transportNetworkGeneration != timeoutNetworkEpoch
-                    || !isConnectingState()) {
-                    return;
+            Runnable timeout = new Runnable() {
+                @Override
+                public void run() {
+                    if (stopped || generation == null || !generation.equals(timeoutGeneration)
+                        || transportNetworkGeneration != timeoutNetworkEpoch
+                        || candidateTimeouts.get(diagnostic.candidateId) != this
+                        || !isConnectingState()) {
+                        return;
+                    }
+                    candidateFailure(code, message, diagnostic,
+                        candidateTimeouts, candidateSockets, candidateDiagnostics);
                 }
-                candidateFailure("candidate-timeout", candidate.path + " candidate timeout",
-                    timeoutDiagnostic, candidateTimeouts, candidateSockets, candidateDiagnostics);
             };
-            candidateTimeouts.put(timeoutDiagnostic.candidateId, timeout);
-            workerHandler.postDelayed(timeout, candidateTimeoutMs(candidate));
+            Runnable previous = candidateTimeouts.put(diagnostic.candidateId, timeout);
+            if (previous != null) workerHandler.removeCallbacks(previous);
+            workerHandler.postDelayed(timeout, delayMs);
         }
 
         private long candidateTimeoutMs(RouteCandidate candidate) {
@@ -2146,6 +2152,9 @@ public class AndroidConnectionService extends Service {
                     candidateFailure("websocket-send", "mux-hello send returned false",
                         candidateDiagnostics.get(candidateId),
                         candidateTimeouts, candidateSockets, candidateDiagnostics);
+                } else if (singleWebSocketRoute && candidateTimeouts.containsKey(candidateId)) {
+                    scheduleCandidateTimeout(candidateDiagnostics.get(candidateId),
+                        MUX_READY_CONFIRMATION_TIMEOUT_MS, "mux-ready-timeout", "mux-ready confirmation timeout");
                 }
             } catch (RuntimeException error) {
                 candidateFailure("websocket-send", String.valueOf(error.getMessage()),
