@@ -1,29 +1,20 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  REMOTE_WINDOW_QUALITY_PRESETS,
-  buildRemoteWindowAppTargetGroups,
   computeDesktopRemoteWindowResizeSize,
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
   readAutoVirtualMicEnabled,
-  resolveRemoteWindowDisplaySourceSize,
-  resolveRemoteWindowNormalizedPoint,
-  resolveRemoteWindowSourceRect,
-  resolveRenderedMediaContentRect,
-  resolveZoomedContentRect,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
   type BridgeSettings,
   type RemoteWindowDisplayMode,
-  type RemoteWindowQualityPreset,
   type RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
 import {
   MacRemoteWindowClient,
   type MacRemoteWindowCodecOption,
   type MacRemoteWindowCursorMode,
-  type MacRemoteWindowFpsOption,
   type MacRemoteWindowRoutePolicy,
   type MacRemoteWindowSessionSnapshot,
   type MacRemoteWindowTransportPort,
@@ -32,7 +23,6 @@ import {
   MacFloatingQuickBar,
 } from './MacFloatingQuickBar';
 import { FileTransferSheet } from '../../components/FileTransferSheet';
-import { MinimalIcon } from '../../components/MinimalIcon';
 import { MacRemoteRightUtilityRail } from './MacRemoteRightUtilityRail';
 import {
   MacVirtualMicController,
@@ -47,6 +37,7 @@ import {
 import { useMacRemoteClipboardSync } from './useMacRemoteClipboardSync';
 import { useMacRemoteAudio } from './useMacRemoteAudio';
 import { useMacRemoteWindowTelemetry } from './useMacRemoteWindowTelemetry';
+import { useMacRemoteWindowInputHandlers } from './useMacRemoteWindowInputHandlers';
 import { MacRemoteWindowNetStatsCard } from './MacRemoteWindowNetStatsCard';
 import { MacRemoteWindowControlCenter } from './MacRemoteWindowControlCenter';
 
@@ -88,19 +79,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stageRootRef = useRef<HTMLDivElement | null>(null);
   const imeInputRef = useRef<HTMLTextAreaElement | null>(null);
-  const isComposingRef = useRef(false);
-  const lastCompositionCommitRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
-  const sentKeyDownCodesRef = useRef<Set<string>>(new Set());
-  const [imeAnchor, setImeAnchor] = useState<{ left: number; top: number }>({ left: 24, top: 24 });
   const [screenMode, setScreenMode] = useState<'normal' | 'fullscreen' | 'immersive'>('normal');
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
-  const lastPointerMoveSentRef = useRef(0);
-  const activeRemotePointerRef = useRef<{
-    pointerId: number;
-    button: 'left' | 'middle' | 'right';
-    point: NonNullable<ReturnType<typeof resolveRemoteWindowNormalizedPoint>>;
-  } | null>(null);
-  const wheelGestureRef = useRef<{ id: string; timer: number | null }>({ id: '', timer: null });
   const [stageFocused, setStageFocused] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
@@ -108,7 +88,6 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   const [fileTransferOpen, setFileTransferOpen] = useState(false);
   const [netStatsOpen, setNetStatsOpen] = useState(false);
   const [railAnchorRect, setRailAnchorRect] = useState<{ top: number; bottom: number; left: number } | null>(null);
-  const [splitMenuOpen, setSplitMenuOpen] = useState(false);
   const [autoResizeWindow, setAutoResizeWindow] = useState<boolean>(true);
   const lastResizedWindowKeyRef = useRef<string>('');
   const lastAutoDesktopUaStreamIdRef = useRef<string>('');
@@ -332,7 +311,6 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     if (open && snapshot.phase === 'streaming') {
       imeInputRef.current?.focus({ preventScroll: true });
     }
-    if (snapshot.phase !== 'streaming') activeRemotePointerRef.current = null;
   }, [open, snapshot.phase]);
 
   const autoStartAttemptedKeyRef = useRef<string | null>(null);
@@ -371,78 +349,39 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
-  const toggleScreenMode = useCallback((target: 'fullscreen' | 'immersive') => {
-    if (screenMode === target) {
-      setScreenMode('normal');
-      if (document.fullscreenElement) {
-        void document.exitFullscreen?.().catch(() => {});
-      }
-      return;
-    }
-    setScreenMode(target);
-    if (stageRootRef.current && document.fullscreenElement !== stageRootRef.current) {
-      void stageRootRef.current.requestFullscreen?.().catch(() => {});
-    }
-  }, [screenMode]);
-
-  const releaseAllRemoteModifiers = useCallback(() => {
-    sentKeyDownCodesRef.current.clear();
-    clientRef.current?.sendInput({
-      kind: 'key',
-      phase: 'up',
-      key: 'ReleaseAll',
-      code: 'ReleaseAll',
-      metaKey: false,
-      ctrlKey: false,
-      altKey: false,
-      shiftKey: false,
-    }, 'reliable');
-  }, []);
+  const {
+    imeAnchor,
+    sendImeText,
+    surfaceHandlers,
+    imeHandlers,
+  } = useMacRemoteWindowInputHandlers({
+    phase: snapshot.phase,
+    activeTarget: snapshot.activeTarget,
+    displayMode,
+    clientRef,
+    surfaceRef,
+    videoRef,
+    imeInputRef,
+    onStageFocusedChange: setStageFocused,
+  });
 
   useEffect(() => {
-    if (!controlCenterOpen && !splitMenuOpen && !netStatsOpen) return undefined;
+    if (!controlCenterOpen && !netStatsOpen) return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest?.(
-        '[data-testid="mac-remote-window-network-menu"],[data-testid="mac-remote-window-network-menu-toggle"],'
-        + '[data-testid="mac-remote-window-split-menu"],[data-testid="mac-remote-window-split-toggle"],'
-        + '[data-testid="mac-remote-window-net-stats-card"],[data-testid="mac-remote-window-net-stats-pill"],'
+        '[data-testid="mac-remote-window-network-menu"],[data-testid="mac-remote-window-net-stats-card"],'
         + '[data-testid="mac-rail-net-stats"],[data-testid="mac-rail-control-center"]',
       )) {
         return;
       }
       if (controlCenterOpen) setControlCenterOpen(false);
-      if (splitMenuOpen) setSplitMenuOpen(false);
       if (netStatsOpen) setNetStatsOpen(false);
       setRailAnchorRect(null);
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-  }, [controlCenterOpen, netStatsOpen, splitMenuOpen]);
-
-  useEffect(() => {
-    const onWinBlur = () => releaseAllRemoteModifiers();
-    const onVisChange = () => {
-      if (document.hidden) releaseAllRemoteModifiers();
-    };
-    window.addEventListener('blur', onWinBlur);
-    document.addEventListener('visibilitychange', onVisChange);
-    return () => {
-      window.removeEventListener('blur', onWinBlur);
-      document.removeEventListener('visibilitychange', onVisChange);
-    };
-  }, [releaseAllRemoteModifiers]);
-
-  const sendImeText = useCallback((text: string) => {
-    if (!text) return;
-    clientRef.current?.sendInput({
-      kind: 'key',
-      phase: 'down',
-      key: text,
-      code: '',
-      text,
-    }, 'reliable');
-  }, []);
+  }, [controlCenterOpen, netStatsOpen]);
 
   useEffect(() => {
     onActiveTargetChangeRef.current?.(snapshot.activeTarget);
@@ -577,15 +516,6 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     }
   }, [snapshot.mediaStream]);
 
-  const desktopTargets = useMemo(
-    () => snapshot.targets.filter((t) => isDesktopDisplayTarget(t)),
-    [snapshot.targets],
-  );
-  const appGroups = useMemo(
-    () => buildRemoteWindowAppTargetGroups(snapshot.targets),
-    [snapshot.targets],
-  );
-
   if (!open) {
     return null;
   }
@@ -596,67 +526,6 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
       width: rect?.width && rect.width > 0 ? rect.width : 1920,
       height: rect?.height && rect.height > 0 ? rect.height : 1080,
     };
-  };
-
-  const mapPointerPoint = (clientX: number, clientY: number) => {
-    const surface = surfaceRef.current;
-    const target = snapshot.activeTarget;
-    if (!surface || !target) {
-      return null;
-    }
-    const surfaceRect = surface.getBoundingClientRect();
-    const video = videoRef.current;
-    const intrinsicWidth = video?.videoWidth || 0;
-    const intrinsicHeight = video?.videoHeight || 0;
-    const sourceSize = resolveRemoteWindowDisplaySourceSize(
-      target,
-      intrinsicWidth > 0 && intrinsicHeight > 0 ? { width: intrinsicWidth, height: intrinsicHeight } : null,
-    );
-    const rendered = video
-      ? resolveRenderedMediaContentRect(surfaceRect, video.getBoundingClientRect(), sourceSize.width, sourceSize.height)
-      : null;
-    const baseRect = rendered ?? resolveZoomedContentRect(
-      { width: surfaceRect.width, height: surfaceRect.height },
-      sourceSize,
-      { scale: 1, panX: 0, panY: 0 },
-      displayMode,
-    ).content;
-    // Video uses objectPosition: 'left center' so there is no left black bar.
-    const contentRect = displayMode === 'fit' && baseRect.width < surfaceRect.width
-      ? { ...baseRect, left: 0 }
-      : baseRect;
-    return resolveRemoteWindowNormalizedPoint(
-      { left: surfaceRect.left, top: surfaceRect.top, width: surfaceRect.width, height: surfaceRect.height },
-      contentRect,
-      resolveRemoteWindowSourceRect(target),
-      clientX,
-      clientY,
-    );
-  };
-
-  const releaseRemotePointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const pointer = activeRemotePointerRef.current;
-    if (!pointer || pointer.pointerId !== event.pointerId) return;
-    activeRemotePointerRef.current = null;
-    clientRef.current?.sendInput({
-      kind: 'pointer',
-      phase: 'up',
-      pointerId: pointer.pointerId,
-      button: pointer.button,
-      buttons: 0,
-      shiftKey: event.shiftKey,
-      altKey: event.altKey,
-      ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey,
-      ...(event.type === 'pointerup' ? mapPointerPoint(event.clientX, event.clientY) ?? pointer.point : pointer.point),
-    }, 'reliable');
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
-
-  const handleSelectTarget = (target: RemoteWindowStreamTargetManifest) => {
-    clientRef.current?.startStream(target, getSurfaceSize());
   };
 
   return (
@@ -685,303 +554,50 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
             flexDirection: 'column',
           }}
     >
-      {(screenMode === 'immersive' || embedded) ? null : null}
-      {false && (controlCenterOpen && !railAnchorRect) ? (
-      <div
-        onMouseLeave={() => {
-        }}
-        style={{
-          position: (screenMode === 'immersive' || embedded) ? 'absolute' : 'relative',
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: 1240,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '6px 12px',
-          borderBottom: '1px solid rgba(255,255,255,0.1)',
-          background: 'rgba(17, 24, 39, 0.94)',
-          backdropFilter: 'blur(12px)',
-        }}
-      >
-        <span style={{ width: 8, height: 8, borderRadius: 999, background: snapshot.phase === 'streaming' ? '#22c55e' : '#f59e0b' }} />
-        <select
-          data-testid="mac-remote-window-target-select"
-          value={snapshot.activeTarget?.streamTargetId ?? ''}
-          onChange={(e) => {
-            const next = snapshot.targets.find((t) => t.streamTargetId === e.target.value);
-            if (next) handleSelectTarget(next);
-          }}
-          style={{ background: '#1f2937', color: '#f3f4f6', border: '1px solid #374151', borderRadius: 8, padding: '4px 8px', maxWidth: 280, fontSize: 12 }}
-        >
-          {desktopTargets.map((t) => (
-            <option key={t.streamTargetId} value={t.streamTargetId}>
-              全屏桌面 · {t.videoTarget.title || t.streamTargetId}
-            </option>
-          ))}
-          {appGroups.map((group) => (
-            <optgroup key={group.groupId} label={group.label}>
-              {group.targets.map((t) => (
-                <option key={t.streamTargetId} value={t.streamTargetId}>
-                  {t.videoTarget.title || group.label}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-
-        <div style={{ display: 'flex', gap: 4, alignItems: 'center' }} data-testid="mac-remote-window-quick-presets">
-          {(['balanced', 'sharp', 'smooth'] as RemoteWindowQualityPreset[]).map((presetKey) => {
-            const active = snapshot.qualityPreset === presetKey
-              && !snapshot.maxBitrateBps
-              && !snapshot.keyframeIntervalSec
-              && !snapshot.preferredCodec;
-            return (
-              <button
-                key={presetKey}
-                type="button"
-                className="mac-secondary-button"
-                style={{
-                  padding: '2px 8px',
-                  fontSize: 11,
-                  background: active ? 'rgba(226, 232, 240, 0.09)' : undefined,
-                  color: active ? '#f1f5f9' : undefined,
-                  borderColor: active ? 'rgba(226, 232, 240, 0.34)' : undefined,
-                }}
-                onClick={() =>
-                  clientRef.current?.updateVideoOptions(
-                    {
-                      qualityPreset: presetKey,
-                      maxBitrateBps: null,
-                      keyframeIntervalSec: null,
-                      preferredCodec: null,
-                      maxFrameRateFps: REMOTE_WINDOW_QUALITY_PRESETS[presetKey].targetFps as MacRemoteWindowFpsOption,
-                    },
-                    getSurfaceSize(),
-                  )
-                }
-              >
-                {REMOTE_WINDOW_QUALITY_PRESETS[presetKey].label}
-              </button>
-            );
-          })}
-        </div>
-
-        <span style={{ fontSize: 12, opacity: 0.75 }}>
-          {snapshot.phase === 'streaming'
-            ? `${REMOTE_WINDOW_QUALITY_PRESETS[snapshot.qualityPreset].label} · ${snapshot.maxFrameRateFps}fps · ${Math.round((snapshot.maxBitrateBps ?? REMOTE_WINDOW_QUALITY_PRESETS[snapshot.qualityPreset].maxBitrateBps) / 1_000_000)}M · GOP ${snapshot.keyframeIntervalSec ?? REMOTE_WINDOW_QUALITY_PRESETS[snapshot.qualityPreset].keyframeIntervalSec}s`
-            : snapshot.phase === 'error'
-              ? snapshot.error
-              : snapshot.phase}
-        </span>
-
-        <div style={{ flex: 1 }} />
-        {micSnapshot.error ? <span style={{ fontSize: 12, color: '#f87171' }}>{micSnapshot.error}</span> : null}
-        {clipboardFeedback ? <span style={{ fontSize: 12, color: '#60a5fa' }}>{clipboardFeedback}</span> : null}
-
-        <button
-          type="button"
-          className="mac-secondary-button"
-          data-testid="mac-remote-window-mic-toggle"
-          title={micSnapshot.active ? `麦克风透传中 (${micSnapshot.deviceName || 'Virtual Mic'})` : '将本机麦克风透传到远端主机'}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            background: micSnapshot.active ? 'rgba(244, 63, 94, 0.08)' : undefined,
-            color: micSnapshot.active ? '#fda4af' : undefined,
-            borderColor: micSnapshot.active ? 'rgba(244, 63, 94, 0.42)' : undefined,
-          }}
-          onClick={() => void micRef.current?.toggle()}
-        >
-          <MinimalIcon name="mic" size={14} />
-          <span>{micSnapshot.pending ? '启动中…' : micSnapshot.active ? '麦克风开' : '麦克风'}</span>
-        </button>
-
-        {onSplitPane ? (
-          <div style={{ position: 'relative' }}>
-            <button
-              type="button"
-              className="mac-secondary-button"
-              data-testid="mac-remote-window-split-toggle"
-              onClick={() => setSplitMenuOpen((v) => !v)}
-            >
-              ⊞ 分屏
-            </button>
-            {splitMenuOpen ? (
-              <div
-                data-testid="mac-remote-window-split-menu"
-                style={{
-                  position: 'absolute',
-                  top: '100%',
-                  right: 0,
-                  marginTop: 6,
-                  minWidth: 150,
-                  background: 'rgba(17, 24, 39, 0.98)',
-                  border: '1px solid rgba(255,255,255,0.16)',
-                  borderRadius: 10,
-                  padding: 6,
-                  zIndex: 1350,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 4,
-                  boxShadow: '0 12px 32px rgba(0,0,0,0.55)',
-                }}
-              >
-                {([
-                  ['up', '向上分屏'],
-                  ['down', '向下分屏'],
-                  ['left', '向左分屏'],
-                  ['right', '向右分屏'],
-                ] as const).map(([dir, label]) => (
-                  <button
-                    key={dir}
-                    type="button"
-                    className="mac-secondary-button"
-                    data-testid={`mac-remote-window-split-${dir}`}
-                    style={{ textAlign: 'left', width: '100%' }}
-                    onClick={() => {
-                      setSplitMenuOpen(false);
-                      onSplitPane?.(dir);
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-
-        <button
-          type="button"
-          className="mac-secondary-button"
-          data-testid="mac-remote-audio-toggle"
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            background: remoteAudioActive ? 'rgba(226, 232, 240, 0.09)' : undefined,
-            color: remoteAudioActive ? '#f1f5f9' : undefined,
-            borderColor: remoteAudioActive ? 'rgba(226, 232, 240, 0.34)' : undefined,
-          }}
-          onClick={() => {
-            if (!transport) return;
-            const next = !remoteAudioActive;
-            setRemoteAudioActive(next);
-            transport.sendRawJson({ type: next ? 'remote-audio-start' : 'remote-audio-stop' });
-          }}
-        >
-          <MinimalIcon name={remoteAudioActive ? 'volume-on' : 'volume-off'} size={14} />
-          <span>{remoteAudioActive ? '远端声音开' : '远端声音'}</span>
-        </button>
-
-        <button
-          type="button"
-          className="mac-secondary-button"
-          data-testid="mac-remote-window-fullscreen-btn"
-          onClick={() => toggleScreenMode('fullscreen')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            ...(screenMode === 'fullscreen'
-              ? { background: 'rgba(226, 232, 240, 0.09)', color: '#f1f5f9', borderColor: 'rgba(226, 232, 240, 0.34)' }
-              : {}),
-          }}
-        >
-          <MinimalIcon name="fullscreen" size={14} />
-          <span>{screenMode === 'fullscreen' ? '退出全屏' : '全屏'}</span>
-        </button>
-        <button
-          type="button"
-          className="mac-secondary-button"
-          data-testid="mac-remote-window-immersive-btn"
-          onClick={() => toggleScreenMode('immersive')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            ...(screenMode === 'immersive'
-              ? { background: 'rgba(226, 232, 240, 0.09)', color: '#f1f5f9', borderColor: 'rgba(226, 232, 240, 0.34)' }
-              : {}),
-          }}
-        >
-          <MinimalIcon name="display" size={14} />
-          <span>{screenMode === 'immersive' ? '退出沉浸' : '沉浸全屏'}</span>
-        </button>
-
-        <button
-          type="button"
-          className="mac-secondary-button"
-          data-testid="mac-remote-window-net-stats-pill"
-          onClick={() => {
-            setRailAnchorRect(null);
-            setNetStatsOpen((v) => !v);
-          }}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 5,
-            ...(netStatsOpen
-              ? { background: 'rgba(226, 232, 240, 0.09)', color: '#f1f5f9', borderColor: 'rgba(226, 232, 240, 0.34)' }
-              : {}),
-          }}
-        >
-          <MinimalIcon name="network" size={14} />
-          <span>
-            {netStats
-              ? `${netStats?.rttMs ?? '--'}ms · ${((netStats?.downlinkBps ?? 0) / 1_000_000).toFixed(1)}M`
-              : '网络状态'}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          className="mac-secondary-button"
-          data-testid="mac-remote-window-network-menu-toggle"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-          onClick={() => {
-            setRailAnchorRect(null);
-            setControlCenterOpen((v) => !v);
-          }}
-        >
-          <MinimalIcon name="settings" size={14} />
-          <span>控制中心</span>
-        </button>
-        <button type="button" className="mac-secondary-button" onClick={onClose}>
-          退出远程
-        </button>
-      </div>
-      ) : null}
-
-      {netStatsOpen && railAnchorRect ? (
+      {netStatsOpen ? (
         <MacRemoteWindowNetStatsCard
-          style={{
-            position: 'fixed',
-            right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
-            top: Math.max(12, Math.min(railAnchorRect.top, (typeof window !== 'undefined' ? window.innerHeight : 800) - 290)),
-            zIndex: 1380,
-          }}
+          style={railAnchorRect
+            ? {
+                position: 'fixed',
+                right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
+                top: Math.max(12, Math.min(railAnchorRect.top, (typeof window !== 'undefined' ? window.innerHeight : 800) - 290)),
+                zIndex: 1380,
+              }
+            : {
+                position: 'absolute',
+                top: '100%',
+                right: 120,
+                marginTop: 6,
+                zIndex: 1360,
+              }}
           netStats={netStats}
           hostLoad={hostLoad}
           qualityPreset={snapshot.qualityPreset}
           maxBitrateBps={snapshot.maxBitrateBps}
           preferredLocalIp={snapshot.preferredLocalIp}
           history={clientRef.current?.getConnectionHistory().slice(0, 6) ?? []}
+          localInterfaces={railAnchorRect ? undefined : localInterfaces}
+          onSelectLocalIp={railAnchorRect ? undefined : (ip) => clientRef.current?.setPreferredLocalIp(ip, getSurfaceSize())}
         />
       ) : null}
 
-      {controlCenterOpen && railAnchorRect ? (
+      {controlCenterOpen ? (
         <MacRemoteWindowControlCenter
-          compact
-          style={{
-            position: 'fixed',
-            right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
-            top: Math.max(12, Math.min(railAnchorRect.top - 120, (typeof window !== 'undefined' ? window.innerHeight : 800) - 430)),
-            zIndex: 1380,
-          }}
+          compact={Boolean(railAnchorRect)}
+          style={railAnchorRect
+            ? {
+                position: 'fixed',
+                right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
+                top: Math.max(12, Math.min(railAnchorRect.top - 120, (typeof window !== 'undefined' ? window.innerHeight : 800) - 430)),
+                zIndex: 1380,
+              }
+            : {
+                position: 'absolute',
+                top: '100%',
+                right: 12,
+                marginTop: 6,
+                zIndex: 1350,
+              }}
           snapshot={snapshot}
           displayMode={displayMode}
           autoResizeWindow={autoResizeWindow}
@@ -993,7 +609,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           onRoutePolicyChange={(nextPolicy) => {
             clientRef.current?.updateVideoOptions({ routePolicy: nextPolicy }, getSurfaceSize());
             if (snapshot.activeTarget) {
-              clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), { takeover: true });
+              clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize(), railAnchorRect ? { takeover: true } : undefined);
             }
           }}
           onToggleDisplayMode={() => setDisplayMode((m) => (m === 'fit' ? 'fill' : 'fit'))}
@@ -1012,6 +628,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
             if (next && snapshot.phase === 'streaming' && !remoteAudioActive) transport?.sendRawJson({ type: 'remote-audio-start' });
           }}
           onSyncClipboardNow={() => void syncLocalClipboardOnce(true)}
+          onSendKeyTap={railAnchorRect ? undefined : (key, mods) => clientRef.current?.sendKeyTap(key, mods)}
+          onOpenFileTransfer={railAnchorRect ? undefined : () => { setControlCenterOpen(false); setFileTransferOpen(true); }}
           onRefreshTargets={() => clientRef.current?.requestTargets()}
           onStopStream={() => clientRef.current?.stopStream()}
           onStartStream={() => {
@@ -1019,76 +637,6 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           }}
         />
       ) : null}
-
-        {netStatsOpen && !railAnchorRect ? (
-          <MacRemoteWindowNetStatsCard
-            style={{
-              position: 'absolute',
-              top: '100%',
-              right: 120,
-              marginTop: 6,
-              zIndex: 1360,
-            }}
-            netStats={netStats}
-            hostLoad={hostLoad}
-            qualityPreset={snapshot.qualityPreset}
-            maxBitrateBps={snapshot.maxBitrateBps}
-            preferredLocalIp={snapshot.preferredLocalIp}
-            history={clientRef.current?.getConnectionHistory().slice(0, 6) ?? []}
-            localInterfaces={localInterfaces}
-            onSelectLocalIp={(ip) => clientRef.current?.setPreferredLocalIp(ip, getSurfaceSize())}
-          />
-        ) : null}
-
-        {/* UUDesk-style Control Center Menu */}
-        {controlCenterOpen && !railAnchorRect ? (
-          <MacRemoteWindowControlCenter
-            style={{
-              position: 'absolute',
-              top: '100%',
-              right: 12,
-              marginTop: 6,
-              zIndex: 1350,
-            }}
-            snapshot={snapshot}
-            displayMode={displayMode}
-            autoResizeWindow={autoResizeWindow}
-            autoSyncClipboard={autoSyncClipboard}
-            autoVirtualMic={autoVirtualMic}
-            autoRemoteAudio={autoRemoteAudio}
-            hasTransport={Boolean(transport)}
-            onUpdateVideoOptions={(opts) => clientRef.current?.updateVideoOptions(opts, getSurfaceSize())}
-            onRoutePolicyChange={(nextPolicy) => {
-              clientRef.current?.updateVideoOptions({ routePolicy: nextPolicy }, getSurfaceSize());
-              if (snapshot.activeTarget) {
-                clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize());
-              }
-            }}
-            onToggleDisplayMode={() => setDisplayMode((m) => (m === 'fit' ? 'fill' : 'fit'))}
-            onToggleAutoResizeWindow={() => { lastResizedWindowKeyRef.current = ''; setAutoResizeWindow((v) => !v); }}
-            onToggleClipboardSync={toggleClipboardSync}
-            onToggleAutoVirtualMic={() => {
-              const next = !autoVirtualMic;
-              setAutoVirtualMic(next);
-              writeAutoVirtualMicEnabled(next);
-              if (next && snapshot.phase === 'streaming' && !micSnapshot.active) void micRef.current?.start();
-            }}
-            onToggleAutoRemoteAudio={() => {
-              const next = !autoRemoteAudio;
-              setAutoRemoteAudio(next);
-              writeAutoRemoteAudioEnabled(next);
-              if (next && snapshot.phase === 'streaming' && !remoteAudioActive) transport?.sendRawJson({ type: 'remote-audio-start' });
-            }}
-            onSyncClipboardNow={() => void syncLocalClipboardOnce(true)}
-            onSendKeyTap={(key, mods) => clientRef.current?.sendKeyTap(key, mods)}
-            onOpenFileTransfer={() => { setControlCenterOpen(false); setFileTransferOpen(true); }}
-            onRefreshTargets={() => clientRef.current?.requestTargets()}
-            onStopStream={() => clientRef.current?.stopStream()}
-            onStartStream={() => {
-              if (snapshot.activeTarget) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize());
-            }}
-          />
-        ) : null}
 
       <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
       <div
@@ -1103,196 +651,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           outline: 'none',
           cursor: snapshot.cursorMode === 'remote-only' ? 'none' : 'default',
         }}
-        onFocus={(e) => {
-          setStageFocused(true);
-          if (e.target === surfaceRef.current) {
-            imeInputRef.current?.focus({ preventScroll: true });
-          }
-        }}
-        onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-            setStageFocused(false);
-            releaseAllRemoteModifiers();
-          }
-        }}
-        onPointerDown={(e) => {
-          if (snapshot.phase !== 'streaming' || activeRemotePointerRef.current) return;
-          e.preventDefault();
-          const rect = e.currentTarget.getBoundingClientRect();
-          const anchorLeft = Math.max(8, Math.min(Math.max(8, rect.width - 24), Math.round(e.clientX - rect.left)));
-          const anchorTop = Math.max(8, Math.min(Math.max(8, rect.height - 24), Math.round(e.clientY - rect.top)));
-          setImeAnchor({ left: anchorLeft, top: anchorTop });
-          if (imeInputRef.current) {
-            imeInputRef.current.style.left = `${anchorLeft}px`;
-            imeInputRef.current.style.top = `${anchorTop}px`;
-          }
-          imeInputRef.current?.focus({ preventScroll: true });
-          const pt = mapPointerPoint(e.clientX, e.clientY);
-          if (!pt) return;
-          const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
-          activeRemotePointerRef.current = { pointerId: e.pointerId, button, point: pt };
-          try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-          if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
-            for (const modCode of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']) {
-              sentKeyDownCodesRef.current.delete(modCode);
-            }
-          }
-          clientRef.current?.sendInput({
-            kind: 'pointer',
-            phase: 'down',
-            pointerId: e.pointerId || 1,
-            button,
-            buttons: e.buttons || (e.button === 2 ? 2 : e.button === 1 ? 4 : 1),
-            shiftKey: e.shiftKey,
-            altKey: e.altKey,
-            ctrlKey: e.ctrlKey,
-            metaKey: e.metaKey,
-            ...pt,
-          }, 'reliable');
-        }}
-        onPointerMove={(e) => {
-          if (snapshot.phase !== 'streaming') return;
-          const now = performance.now();
-          if (now - lastPointerMoveSentRef.current < 16) return;
-          const pt = mapPointerPoint(e.clientX, e.clientY);
-          if (!pt) return;
-          const active = activeRemotePointerRef.current;
-          if (active?.pointerId === e.pointerId) active.point = pt;
-          lastPointerMoveSentRef.current = now;
-          const button = (e.buttons & 2) ? 'right' : (e.buttons & 4) ? 'middle' : 'left';
-          clientRef.current?.sendInput({
-            kind: 'pointer',
-            phase: 'move',
-            pointerId: e.pointerId || 1,
-            button,
-            buttons: e.buttons,
-            shiftKey: e.shiftKey,
-            altKey: e.altKey,
-            ctrlKey: e.ctrlKey,
-            metaKey: e.metaKey,
-            ...pt,
-          }, 'continuous');
-        }}
-        onPointerUp={releaseRemotePointer}
-        onPointerCancel={releaseRemotePointer}
-        onLostPointerCapture={releaseRemotePointer}
-        onContextMenu={(e) => {
-          if (e.shiftKey) {
-            return;
-          }
-          const surface = surfaceRef.current;
-          const video = videoRef.current;
-          if (surface && video && video.videoWidth > 0 && video.videoHeight > 0) {
-            const contentRect = resolveRenderedMediaContentRect(
-              surface.getBoundingClientRect(),
-              video.getBoundingClientRect(),
-              video.videoWidth,
-              video.videoHeight,
-            );
-            if (contentRect) {
-              const insideVideo = (
-                e.clientX >= contentRect.left
-                && e.clientX <= contentRect.left + contentRect.width
-                && e.clientY >= contentRect.top
-                && e.clientY <= contentRect.top + contentRect.height
-              );
-              if (!insideVideo) {
-                return;
-              }
-            }
-          }
-          e.preventDefault();
-        }}
-        onWheel={(e) => {
-          if (snapshot.phase !== 'streaming') return;
-          const pt = mapPointerPoint(e.clientX, e.clientY);
-          if (!pt) return;
-          let gestureId = wheelGestureRef.current.id;
-          let phase: 'start' | 'update' = 'update';
-          if (!gestureId) {
-            gestureId = `mac-wheel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-            wheelGestureRef.current.id = gestureId;
-            phase = 'start';
-          }
-          if (wheelGestureRef.current.timer !== null) {
-            window.clearTimeout(wheelGestureRef.current.timer);
-          }
-          wheelGestureRef.current.timer = window.setTimeout(() => {
-            const activeId = wheelGestureRef.current.id;
-            wheelGestureRef.current.id = '';
-            wheelGestureRef.current.timer = null;
-            if (activeId) {
-              clientRef.current?.sendInput({
-                kind: 'scroll',
-                phase: 'end',
-                gestureId: activeId,
-                unit: 'pixel',
-                deltaX: 0,
-                deltaY: 0,
-                moveCursor: false,
-                ...pt,
-              }, 'continuous');
-            }
-          }, 180);
-          clientRef.current?.sendInput({
-            kind: 'scroll',
-            phase,
-            gestureId,
-            unit: 'pixel',
-            deltaX: e.deltaX,
-            deltaY: e.deltaY,
-            moveCursor: true,
-            ...pt,
-          }, 'continuous');
-        }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229) {
-            return;
-          }
-          // Let plain printable characters flow into the hidden <textarea> so
-          // macOS IME, dead keys, reflow re-editing, and Voice Input work natively.
-          const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
-          if (isPlainPrintable) {
-            return;
-          }
-          e.preventDefault();
-          sentKeyDownCodesRef.current.add(e.code || e.key);
-          clientRef.current?.sendInput({
-            kind: 'key',
-            phase: 'down',
-            key: e.key,
-            code: e.code,
-            metaKey: e.metaKey,
-            ctrlKey: e.ctrlKey,
-            altKey: e.altKey,
-            shiftKey: e.shiftKey,
-          }, 'reliable');
-        }}
-        onKeyUp={(e) => {
-          const keyToken = e.code || e.key;
-          if (!sentKeyDownCodesRef.current.has(keyToken)) {
-            return;
-          }
-          sentKeyDownCodesRef.current.delete(keyToken);
-          if (e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229) {
-            return;
-          }
-          const isPlainPrintable = e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey;
-          if (isPlainPrintable) {
-            return;
-          }
-          e.preventDefault();
-          clientRef.current?.sendInput({
-            kind: 'key',
-            phase: 'up',
-            key: e.key,
-            code: e.code,
-            metaKey: e.metaKey,
-            ctrlKey: e.ctrlKey,
-            altKey: e.altKey,
-            shiftKey: e.shiftKey,
-          }, 'reliable');
-        }}
+        {...surfaceHandlers}
       >
         <textarea
           ref={imeInputRef}
@@ -1301,57 +660,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           autoCorrect="off"
           autoCapitalize="off"
           spellCheck={false}
-          onPaste={(e) => {
-            const text = e.clipboardData?.getData('text/plain');
-            if (text) {
-              e.preventDefault();
-              clientRef.current?.sendInput({
-                kind: 'key',
-                phase: 'down',
-                key: text,
-                code: '',
-                text,
-              }, 'reliable');
-              clientRef.current?.sendInput({
-                kind: 'key',
-                phase: 'up',
-                key: text,
-                code: '',
-                text,
-              }, 'reliable');
-            }
-          }}
-          onInput={(e) => {
-            if (isComposingRef.current) return;
-            const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || '';
-            if (inputType === 'insertFromComposition' || inputType === 'insertCompositionText') {
-              return;
-            }
-            const el = e.currentTarget;
-            const text = el.value;
-            el.value = '';
-            if (
-              text
-              && text === lastCompositionCommitRef.current.text
-              && performance.now() - lastCompositionCommitRef.current.at < 80
-            ) {
-              return;
-            }
-            sendImeText(text);
-          }}
-          onCompositionStart={(e) => {
-            isComposingRef.current = true;
-            e.currentTarget.value = '';
-          }}
-          onCompositionEnd={(e) => {
-            isComposingRef.current = false;
-            const text = e.data || e.currentTarget.value || '';
-            e.currentTarget.value = '';
-            if (text) {
-              lastCompositionCommitRef.current = { text, at: performance.now() };
-            }
-            sendImeText(text);
-          }}
+          {...imeHandlers}
           style={{
             position: 'absolute',
             left: imeAnchor.left,
