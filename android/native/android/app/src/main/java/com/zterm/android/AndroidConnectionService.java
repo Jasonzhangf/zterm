@@ -1027,6 +1027,7 @@ public class AndroidConnectionService extends Service {
         /** Decaying route-failure memory (5-min TTL, cleared on network epoch change). */
         private static final long ROUTE_FAILURE_TTL_MS = 300_000L;
         private final java.util.Map<String, Long> recentRouteFailuresAt = new java.util.HashMap<>();
+        private boolean singleWebSocketRoute;
         private long recentRouteFailuresEpoch = -1L;
         private long cachedLocalSubnetsEpoch = -1L;
         private long cachedLocalSubnetsAtMs = 0L;
@@ -1189,6 +1190,7 @@ public class AndroidConnectionService extends Service {
                 transportFailure("no-route-candidates", "no usable route candidate");
                 return;
             }
+            singleWebSocketRoute = candidates.size() == 1 && !candidates.get(0).rtc;
             pendingDirectOpenFailures.clear();
             if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.MANUAL) {
                 activeDirectTier = -1;
@@ -1341,7 +1343,9 @@ public class AndroidConnectionService extends Service {
                 }
             }
             if (relayCandidate == null) {
-                transportFailure("no-route-candidates", "direct route tier exhausted without usable candidate");
+                if (candidateDiagnostics.isEmpty()) {
+                    transportFailure("no-route-candidates", "direct route tier exhausted without usable candidate");
+                }
                 return;
             }
             relayStartedThisAttempt = true;
@@ -1522,7 +1526,16 @@ public class AndroidConnectionService extends Service {
                     timeoutDiagnostic, candidateTimeouts, candidateSockets, candidateDiagnostics);
             };
             candidateTimeouts.put(timeoutDiagnostic.candidateId, timeout);
-            long delayMs = candidateTimeoutMs(candidate);
+            workerHandler.postDelayed(timeout, candidateTimeoutMs(candidate));
+        }
+
+        private long candidateTimeoutMs(RouteCandidate candidate) {
+            if (!candidate.rtc && singleWebSocketRoute) {
+                return httpClient.connectTimeoutMillis();
+            }
+            long delayMs = candidate.rtc
+                ? (isRelayCandidate(candidate) ? RTC_RELAY_CANDIDATE_TIMEOUT_MS : RTC_DIRECT_CANDIDATE_TIMEOUT_MS)
+                : ("lan".equals(candidate.path) ? WEBSOCKET_CANDIDATE_TIMEOUT_MS : 1_800L);
             if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO
                 && !isRelayCandidate(candidate)
                 && recentRouteFailuresEpoch == networkEpoch) {
@@ -1533,18 +1546,7 @@ public class AndroidConnectionService extends Service {
                     delayMs = Math.min(delayMs, 350L);
                 }
             }
-            workerHandler.postDelayed(timeout, delayMs);
-        }
-
-        private long candidateTimeoutMs(RouteCandidate candidate) {
-            if (!candidate.rtc) {
-                return "lan".equals(candidate.path)
-                    ? WEBSOCKET_CANDIDATE_TIMEOUT_MS
-                    : 1_800L;
-            }
-            return "rtc-relay".equals(candidate.path)
-                ? RTC_RELAY_CANDIDATE_TIMEOUT_MS
-                : RTC_DIRECT_CANDIDATE_TIMEOUT_MS;
+            return delayMs;
         }
 
         private void openRtcCandidate(RouteCandidate candidate, RouteCandidateDiagnostic diagnostic) {
