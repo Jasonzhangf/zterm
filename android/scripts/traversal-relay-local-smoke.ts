@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process';
-import { isIP } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { posix } from 'node:path';
 import { randomUUID } from 'crypto';
@@ -18,6 +17,7 @@ import type { TraversalRelayAuthPayload } from '../src/lib/traversal-relay-clien
 import { createNodeTraversalFactory } from '../../packages/cli/src/node-platform';
 import { WebRtcBackend } from '../../packages/shared/src/connection/traversal/socket-backends';
 import type { RtcTraversalCandidate, TraversalResolvedPath } from '../../packages/shared/src/connection/traversal/types';
+import { fixtureRemoteAddresses, numericAddress, restrictFixtureRtcPlatform } from './traversal-relay-smoke-peer';
 
 function requireFixtureValue(name: string) {
   const value = process.env[name]?.trim();
@@ -43,13 +43,6 @@ const relayUsername = requireFixtureValue('RELAY_USERNAME');
 const relayPassword = requireFixtureValue('RELAY_PASSWORD');
 const relayClientDeviceId = `smoke-client-${randomUUID()}`;
 const daemonPort = Number(daemonUrl.port || (daemonUrl.protocol === 'https:' ? 443 : 80));
-
-function numericAddress(value: string) {
-  const address = value.replace(/^\[|\]$/g, '').split('%')[0];
-  if (isIP(address) === 4) return address;
-  if (isIP(address) === 6) return new URL('http://[' + address + ']').hostname.slice(1, -1);
-  return '';
-}
 
 const inspectHost = String.raw`
 set -eu
@@ -109,9 +102,8 @@ function inspectFixtureHost(command: string, args: string[]) {
 
 function verifyRemoteDaemonListener() {
   const address = numericAddress(daemonUrl.hostname);
-  const local = Object.values(networkInterfaces()).flatMap((entries) => entries ?? []);
-  if (!address || address.startsWith('127.') || ['::1', '::', '0.0.0.0'].includes(address)
-      || local.some((entry) => numericAddress(entry.address) === address)) {
+  const local = Object.values(networkInterfaces()).flatMap((entries) => entries ?? []).map((entry) => entry.address);
+  if (!fixtureRemoteAddresses([address], local).has(address)) {
     throw new Error('Relay smoke requires a direct address on a separate physical host');
   }
 
@@ -124,10 +116,9 @@ function verifyRemoteDaemonListener() {
   if (localHost.hardware === remote.hardware) {
     throw new Error('Relay smoke requires a daemon on a separate physical host');
   }
-  const addresses = new Set(remote.records
+  const addresses = fixtureRemoteAddresses(remote.records
     .filter((line) => line.startsWith('address:'))
-    .map((line) => numericAddress(line.slice('address:'.length)))
-    .filter(Boolean));
+    .map((line) => line.slice('address:'.length)), local);
   if (!addresses.has(address)) {
     throw new Error('Daemon endpoint is not a direct address on the authenticated fixture host');
   }
@@ -433,7 +424,7 @@ async function connectDeviceStream(settings: TraversalRelayClientSettings) {
 
 async function rtcClientSmoke(candidate: RtcTraversalCandidate, addresses: ReadonlySet<string>) {
   const { platform } = createNodeTraversalFactory({ WebSocket, ...wrtc });
-  const backend = new WebRtcBackend(candidate, platform);
+  const backend = new WebRtcBackend(candidate, restrictFixtureRtcPlatform(platform, addresses));
   const requestId = randomUUID();
   let pending = 'RTC control channel open';
   let resolvedPath: TraversalResolvedPath | undefined;
