@@ -7,12 +7,22 @@ fn main() {
         return;
     }
     println!("cargo:rerun-if-changed=native/capture_vt.swift");
+    println!("cargo:rerun-if-changed=native/service_permissions.swift");
+    println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
     let lib_path = out_dir.join("libzterm_capture_vt_native.a");
 
+    let deployment_target = env::var("MACOSX_DEPLOYMENT_TARGET").unwrap_or_else(|_| "15.0".to_owned());
+    let arch = match env::var("CARGO_CFG_TARGET_ARCH").as_deref() {
+        Ok("aarch64") => "arm64",
+        Ok("x86_64") => "x86_64",
+        target => panic!("unsupported Swift macOS target architecture: {target:?}"),
+    };
     let status = Command::new("swiftc")
         .args([
+            "-target",
+            &format!("{arch}-apple-macosx{deployment_target}"),
             "-O",
             "-parse-as-library",
             "-emit-library",
@@ -22,6 +32,7 @@ fn main() {
             "-o",
             lib_path.to_str().unwrap(),
             "native/capture_vt.swift",
+            "native/service_permissions.swift",
         ])
         .status()
         .expect("failed to invoke swiftc");

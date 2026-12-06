@@ -1,5 +1,7 @@
 mod config;
 mod delivery;
+#[cfg(target_os = "macos")]
+mod macos_service;
 mod media_bridge;
 mod net_probe;
 mod protocol;
@@ -16,11 +18,15 @@ mod ws;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(name = "zterm-daemon-lite", version, about = "Lightweight Rust zterm daemon (no Node.js, pure Rust DTLS-SCTP)")]
 struct Cli {
+    /// Directory containing daemon configuration and state
+    #[arg(long, global = true)]
+    state_dir: Option<PathBuf>,
     #[command(subcommand)]
     command: Commands,
 }
@@ -44,11 +50,27 @@ enum Commands {
     },
     /// Show daemon status
     Status,
+    #[cfg(target_os = "macos")]
+    /// Request Screen Recording and install the signed daemon service
+    InstallService,
+    #[cfg(target_os = "macos")]
+    /// Start the installed daemon service
+    StartService,
+    #[cfg(target_os = "macos")]
+    /// Stop the installed daemon service
+    StopService,
+    #[cfg(target_os = "macos")]
+    /// Restart the installed daemon service
+    RestartService,
+    #[cfg(target_os = "macos")]
+    /// Remove the installed daemon service
+    UninstallService,
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    let state_dir = std::path::absolute(cli.state_dir.unwrap_or_else(config::default_zterm_dir))?;
     match cli.command {
         Commands::ConfigureRelay {
             relay_url,
@@ -56,9 +78,12 @@ async fn main() -> Result<()> {
             password_stdin,
             host_id,
             device_name,
-        } => config::configure_relay_cmd(relay_url, username, password_stdin, host_id, device_name),
+        } => config::configure_relay_cmd(&state_dir, relay_url, username, password_stdin, host_id, device_name),
+        #[cfg(target_os = "macos")]
+        Commands::Status => macos_service::status(&state_dir).await,
+        #[cfg(not(target_os = "macos"))]
         Commands::Status => {
-            let cfg = config::load_config()?;
+            let cfg = config::load_config(&state_dir)?;
             let pid_path = cfg.zterm_dir.join("daemon-lite.pid");
             if let Ok(pid_str) = fs::read_to_string(&pid_path) {
                 let pid = pid_str.trim();
@@ -70,15 +95,25 @@ async fn main() -> Result<()> {
             println!("zterm daemon-lite stopped");
             Ok(())
         }
+        #[cfg(target_os = "macos")]
+        Commands::InstallService => macos_service::install(&config::load_config(&state_dir)?).await,
+        #[cfg(target_os = "macos")]
+        Commands::StartService => macos_service::start(&config::load_config(&state_dir)?, false).await,
+        #[cfg(target_os = "macos")]
+        Commands::StopService => macos_service::stop(&state_dir).await,
+        #[cfg(target_os = "macos")]
+        Commands::RestartService => macos_service::start(&config::load_config(&state_dir)?, true).await,
+        #[cfg(target_os = "macos")]
+        Commands::UninstallService => macos_service::uninstall(&state_dir).await,
         Commands::Run => {
-            let cfg = config::load_config()?;
+            let cfg = config::load_config(&state_dir)?;
             fs::create_dir_all(&cfg.zterm_dir)?;
             let pid_path = cfg.zterm_dir.join("daemon-lite.pid");
             fs::write(&pid_path, format!("{}\n", std::process::id()))?;
 
             let pty = Arc::new(pty::PtyManager::new()?);
             let public_v1 = public_v1::PublicV1Runtime::new(&cfg, cfg.port);
-            let media = media_bridge::MediaBridge::new(&cfg.zterm_dir);
+            let media = media_bridge::MediaBridge::new(&cfg.zterm_dir, cfg.media_port);
             let catalog = remote_window_catalog::RemoteWindowCatalog::new(media.port());
             let transfer = transfer::TransferManager::new(&cfg.zterm_dir);
             let delivery = delivery::DeliveryManager::new(&cfg.zterm_dir);
