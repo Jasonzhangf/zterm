@@ -3,6 +3,11 @@ import { RemoteWindowQuickBarBody } from "./RemoteWindowQuickBarBody";
 import { useQuickBarSwipeGesture } from "./useQuickBarSwipeGesture";
 import { useQuickBarTransferActions } from "./useQuickBarTransferActions";
 import { useQuickBarClipboard } from "./useQuickBarClipboard";
+import { useQuickBarActionDispatcher } from "./useQuickBarActionDispatcher";
+import {
+  QuickBarBaseActionButton,
+  QuickBarTransferToolButton,
+} from "./QuickBarActionButtons";
 import { QuickBarClipboardAndUploadOverlays } from "./QuickBarClipboardAndUploadOverlays";
 import { QuickBarFileBrowserBubble } from "./QuickBarFileBrowserBubble";
 import { QuickBarVirtualMicPttButton } from "./QuickBarVirtualMicPttButton";
@@ -22,22 +27,16 @@ import {
   QUICK_BAR_FIXED_COLUMNS,
   QUICK_BAR_ROW_GAP,
   QUICK_BAR_SIDE_PADDING,
-  REPEATABLE_ACTION_LONG_PRESS_MS,
-  REPEATABLE_ACTION_REPEAT_MS,
   SHORTCUT_ROW_ORDER,
-  blurCurrentTarget,
   buildVisibleShortcutRowActions,
-  isSpaceShortcutLabel,
   normalizeSequenceForImmediateSend,
-  renderShortcutVisualNode,
   resolveOverlayViewportMetrics,
-  resolveShortcutVisualLabel,
   sortShortcutActions,
   type DraftQuickAction,
 } from "./terminal-quickbar-helpers";
 import { shouldAllowQuickBarShellPointerEvent } from "./terminal-quickbar-shell-guards";
 import { resolveTerminalOrientation } from "../../lib/terminal-viewport-metrics";
-import { AmbientButton, AmbientInput } from "../ambient";
+import { AmbientInput } from "../ambient";
 import type { VirtualMicPttKey } from "@zterm/shared/protocol";
 import {
   createDefaultRemoteWindowShortcutActions,
@@ -215,9 +214,6 @@ function TerminalQuickBarComponent({
     useState<QuickActionEditorInitialRequest | null>(null);
   const [shortcutEditorOpen, setShortcutEditorOpen] = useState(false);
   const [floatingMenuOpen, setFloatingMenuOpen] = useState(false);
-  const [repeatingActionId, setRepeatingActionId] = useState<string | null>(
-    null,
-  );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const {
@@ -227,13 +223,6 @@ function TerminalQuickBarComponent({
     captureSystemClipboard,
     handleClipboardPaste,
   } = useQuickBarClipboard({ onSendSequence });
-  const suppressKeyboardClickRef = useRef(false);
-  const suppressActionClickRef = useRef<string | null>(null);
-  const tmuxCopyPressActiveRef = useRef(false);
-  const tmuxCopySuppressClickRef = useRef(false);
-  const repeatLongPressTimerRef = useRef<number | null>(null);
-  const repeatIntervalTimerRef = useRef<number | null>(null);
-  const pressedRepeatableActionIdRef = useRef<string | null>(null);
   const normalizedSplitCountOptions = useMemo(
     () =>
       Array.from(
@@ -392,204 +381,47 @@ function TerminalQuickBarComponent({
     }, 1500);
   }, []);
 
-  const clearRepeatLongPressTimer = useCallback(() => {
-    if (repeatLongPressTimerRef.current !== null) {
-      window.clearTimeout(repeatLongPressTimerRef.current);
-      repeatLongPressTimerRef.current = null;
-    }
+  const openShortcutEditor = useCallback(() => {
+    setFloatingMenuOpen(false);
+    setShortcutEditorOpen(true);
   }, []);
 
-  const stopRepeatingAction = useCallback(() => {
-    clearRepeatLongPressTimer();
-    pressedRepeatableActionIdRef.current = null;
-    if (repeatIntervalTimerRef.current !== null) {
-      window.clearInterval(repeatIntervalTimerRef.current);
-      repeatIntervalTimerRef.current = null;
-    }
-    setRepeatingActionId(null);
-  }, [clearRepeatLongPressTimer]);
-
-  const isRemoteWindowTerminalOnlyAction = useCallback(
-    (actionId: string) => {
-      if (!remoteWindowInputActive) {
-        return false;
-      }
-      return (
-        actionId === "tmux-copy" ||
-        actionId === "split-toggle" ||
-        actionId.startsWith("split-count-")
-      );
-    },
-    [remoteWindowInputActive],
-  );
-
-  const triggerActionSequence = useCallback(
-    (action: { id: string; label: string; sequence: string }) => {
-      if (isRemoteWindowTerminalOnlyAction(action.id)) {
-        return;
-      }
-      if (action.id === "keyboard") {
-        onToggleKeyboard?.();
-        return;
-      }
-         if (action.id === "tmux-copy") {
-           onToggleCopyMode?.();
-           return;
-         }
-      if (action.id === "debug-overlay") {
-        onToggleDebugOverlay?.();
-        return;
-      }
-      if (action.id === "line-numbers") {
-        onToggleAbsoluteLineNumbers?.();
-        return;
-      }
-      if (action.id === "attachment-drawer") {
-        onOpenAttachment?.();
-        return;
-      }
-      if (action.id.startsWith("split-count-")) {
-        const count = Number.parseInt(
-          action.id.slice("split-count-".length),
-          10,
-        );
-        if (Number.isFinite(count)) {
-          onSetSplitCount?.(count);
-        }
-        return;
-      }
-      if (action.id === "split-toggle") {
-        onToggleSplitLayout?.();
-        return;
-      }
-      if (action.id === "virtual-mic") {
-        if (!virtualMicSupported) {
-          showToast("当前连接的 daemon 未启用虚拟麦克风");
-          return;
-        }
-        onToggleVirtualMic?.();
-        return;
-      }
-      if (action.id === "remote-screenshot") {
-        if (!remoteScreenshotSupported) {
-          return;
-        }
-        if (!activeSessionId) {
-          showToast("当前没有可用的目标 session");
-          return;
-        }
-        void Promise.resolve(
-          onRequestRemoteScreenshot?.(activeSessionId),
-        ).catch((error) => {
-          showToast(error instanceof Error ? `远程截图失败：${error.message}` : "远程截图失败");
-        });
-        return;
-      }
-      if (
-        action.id === "paste" ||
-        (action.label === "Paste" && action.sequence === "\x16")
-      ) {
-        void handleClipboardPaste();
-        return;
-      }
-      if (action.id.startsWith("shortcut-editor")) {
-        openShortcutEditor();
-        return;
-      }
-      onSendSequence?.(action.sequence);
-      onShortcutUse?.(action.id);
-    },
-    [
-      activeSessionId,
-      remoteScreenshotSupported,
-      virtualMicSupported,
-      onToggleVirtualMic,
-      isRemoteWindowTerminalOnlyAction,
-      onCollapsedChange,
-      onRequestRemoteScreenshot,
-      onSendSequence,
-      onShortcutUse,
-      onSetSplitCount,
-      showToast,
-      onToggleAbsoluteLineNumbers,
-      onToggleCopyMode,
-      onToggleDebugOverlay,
-      onToggleKeyboard,
-      onToggleSplitLayout,
-    ],
-  );
-
-  const isRepeatableAction = useCallback(
-    (action: { id: string; label: string; sequence: string }) => {
-      if (!action.sequence) {
-        return false;
-      }
-      if (
-        action.id === "keyboard" ||
-        action.id === "remote-screenshot" ||
-        action.id === "debug-overlay" ||
-        action.id === "tmux-copy" ||
-        action.id === "paste"
-      ) {
-        return false;
-      }
-      if (action.id.startsWith("shortcut-editor")) {
-        return false;
-      }
-      return true;
-    },
-    [],
-  );
-
-  const triggerCopyModeFromPressStart = useCallback(
-    (action: { id: string; label: string; sequence: string }) => {
-      if (isRemoteWindowTerminalOnlyAction(action.id)) {
-        return true;
-      }
-      if (action.id !== "tmux-copy") {
-        return false;
-      }
-      if (tmuxCopyPressActiveRef.current) {
-        tmuxCopySuppressClickRef.current = true;
-        suppressActionClickRef.current = action.id;
-        return true;
-      }
-      tmuxCopyPressActiveRef.current = true;
-      tmuxCopySuppressClickRef.current = true;
-      suppressActionClickRef.current = action.id;
-      if (repeatingActionId) {
-        stopRepeatingAction();
-      }
-      triggerActionSequence(action);
-      return true;
-    },
-    [isRemoteWindowTerminalOnlyAction, repeatingActionId, stopRepeatingAction, triggerActionSequence],
-  );
-
-  const finishCopyModePress = useCallback(
-    (action: { id: string; label: string; sequence: string }) => {
-      if (action.id !== "tmux-copy") {
-        return false;
-      }
-      tmuxCopyPressActiveRef.current = false;
-      suppressActionClickRef.current = action.id;
-      return true;
-    },
-    [],
-  );
-
-  const startRepeatingAction = useCallback(
-    (action: { id: string; label: string; sequence: string }) => {
-      stopRepeatingAction();
-      suppressActionClickRef.current = action.id;
-      setRepeatingActionId(action.id);
-      triggerActionSequence(action);
-      repeatIntervalTimerRef.current = window.setInterval(() => {
-        triggerActionSequence(action);
-      }, REPEATABLE_ACTION_REPEAT_MS);
-    },
-    [stopRepeatingAction, triggerActionSequence],
-  );
+  const {
+    repeatingActionId,
+    suppressKeyboardClickRef,
+    suppressActionClickRef,
+    tmuxCopyPressActiveRef,
+    tmuxCopySuppressClickRef,
+    repeatLongPressTimerRef,
+    pressedRepeatableActionIdRef,
+    clearRepeatLongPressTimer,
+    stopRepeatingAction,
+    isRemoteWindowTerminalOnlyAction,
+    triggerActionSequence,
+    isRepeatableAction,
+    triggerCopyModeFromPressStart,
+    finishCopyModePress,
+    startRepeatingAction,
+  } = useQuickBarActionDispatcher({
+    activeSessionId,
+    remoteWindowInputActive,
+    remoteScreenshotSupported,
+    virtualMicSupported,
+    onToggleKeyboard,
+    onToggleCopyMode,
+    onToggleDebugOverlay,
+    onToggleAbsoluteLineNumbers,
+    onOpenAttachment,
+    onSetSplitCount,
+    onToggleSplitLayout,
+    onToggleVirtualMic,
+    onRequestRemoteScreenshot,
+    onSendSequence,
+    onShortcutUse,
+    handleClipboardPaste,
+    openShortcutEditor,
+    showToast,
+  });
 
   const openEditor = useCallback(
     (
@@ -606,11 +438,6 @@ function TerminalQuickBarComponent({
   const closeEditor = useCallback(() => {
     setEditorOpen(false);
     setEditorRequest(null);
-  }, []);
-
-  const openShortcutEditor = useCallback(() => {
-    setFloatingMenuOpen(false);
-    setShortcutEditorOpen(true);
   }, []);
 
   const closeShortcutEditor = useCallback(() => {
@@ -915,287 +742,50 @@ function TerminalQuickBarComponent({
   const renderBaseActionButton = (
     action: { id: string; label: string; sequence: string },
     options?: { fixed?: boolean; compact?: boolean; ariaLabel?: string },
-  ) => {
-    const compact = options?.compact ?? false;
-    const fixed = options?.fixed ?? false;
-    const repeatable = isRepeatableAction(action);
-    const repeatActive = repeatingActionId === action.id;
-    const disabled =
-      isRemoteWindowTerminalOnlyAction(action.id)
-      || (!remoteScreenshotSupported && action.id === "remote-screenshot")
-      || (!virtualMicSupported && (action.id === "virtual-mic" || action.id === "virtual-mic-ptt"));
-    const actionDisplayLabel = resolveShortcutVisualLabel(action.label);
-    const actionUsesSpaceBarVisual = isSpaceShortcutLabel(action.label);
-    return (
-      <AmbientButton
-        key={action.id}
-        tabIndex={-1}
-        disabled={disabled}
-        onPointerDown={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          blurCurrentTarget(event.currentTarget);
-          if (disabled) {
-            return;
-          }
-          if (triggerCopyModeFromPressStart(action)) {
-            return;
-          }
-          if (action.id !== "keyboard") {
-            if (!repeatable) {
-              return;
-            }
-            clearRepeatLongPressTimer();
-            pressedRepeatableActionIdRef.current = action.id;
-            repeatLongPressTimerRef.current = window.setTimeout(() => {
-              repeatLongPressTimerRef.current = null;
-              if (pressedRepeatableActionIdRef.current !== action.id) {
-                return;
-              }
-              startRepeatingAction(action);
-            }, REPEATABLE_ACTION_LONG_PRESS_MS);
-            return;
-          }
-          suppressKeyboardClickRef.current = true;
-          onToggleKeyboard?.();
-          window.setTimeout(() => {
-            suppressKeyboardClickRef.current = false;
-          }, 220);
-        }}
-        onPointerUp={() => {
-          clearRepeatLongPressTimer();
-          pressedRepeatableActionIdRef.current = null;
-          if (action.id === "tmux-copy") {
-            finishCopyModePress(action);
-          }
-        }}
-        onPointerCancel={() => {
-          clearRepeatLongPressTimer();
-          pressedRepeatableActionIdRef.current = null;
-          if (action.id === "tmux-copy") {
-            tmuxCopyPressActiveRef.current = false;
-          }
-        }}
-        onPointerLeave={() => {
-          clearRepeatLongPressTimer();
-          pressedRepeatableActionIdRef.current = null;
-          if (action.id === "tmux-copy") {
-            tmuxCopyPressActiveRef.current = false;
-          }
-        }}
-        onTouchStart={(event) => {
-          if (action.id !== "tmux-copy") {
-            return;
-          }
-          event.preventDefault();
-          event.stopPropagation();
-          blurCurrentTarget(event.currentTarget);
-          triggerCopyModeFromPressStart(action);
-        }}
-        onTouchEnd={(event) => {
-          if (action.id !== "tmux-copy") {
-            return;
-          }
-          event.preventDefault();
-          event.stopPropagation();
-          blurCurrentTarget(event.currentTarget);
-          finishCopyModePress(action);
-        }}
-        onTouchCancel={() => {
-          if (action.id === "tmux-copy") {
-            tmuxCopyPressActiveRef.current = false;
-          }
-        }}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          blurCurrentTarget(event.currentTarget);
-          if (disabled) {
-            return;
-          }
-          if (repeatActive) {
-            stopRepeatingAction();
-            suppressActionClickRef.current = null;
-            return;
-          }
-          if (suppressActionClickRef.current === action.id) {
-            suppressActionClickRef.current = null;
-            return;
-          }
-          if (action.id === "tmux-copy" && tmuxCopySuppressClickRef.current) {
-            tmuxCopyPressActiveRef.current = false;
-            tmuxCopySuppressClickRef.current = false;
-            return;
-          }
-          if (action.id === "keyboard") {
-            if (suppressKeyboardClickRef.current) {
-              return;
-            }
-          }
-          if (repeatingActionId) {
-            stopRepeatingAction();
-          }
-          triggerActionSequence(action);
-        }}
-        onFocus={(event) => event.currentTarget.blur()}
-        aria-label={options?.ariaLabel ?? action.label}
-        aria-pressed={repeatActive || (action.id === "tmux-copy" && copyModeActive)}
-        aria-disabled={disabled}
-        style={{
-          minHeight: compact ? "32px" : "34px",
-          width: fixed ? "100%" : undefined,
-          minWidth: actionUsesSpaceBarVisual
-            ? "58px"
-            : actionDisplayLabel.length > 3
-              ? "58px"
-              : actionDisplayLabel.length > 1
-                ? "48px"
-                : "34px",
-          padding: fixed ? "0 6px" : "0 10px",
-          border: "none",
-          outline: "none",
-          borderRadius: "10px",
-          backgroundColor: repeatActive
-            ? "color-mix(in srgb, var(--amb-panel-accent) 28%, transparent)"
-            : disabled
-              ? "var(--amb-panel-surface)"
-              : action.id === "keyboard" && keyboardVisible
-                ? "color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)"
-                : action.id === "tmux-copy" && copyModeActive
-                  ? "color-mix(in srgb, var(--amb-panel-accent) 28%, transparent)"
-                  : action.id === "debug-overlay" && debugOverlayVisible
-                    ? "color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)"
-                    : action.id === "line-numbers" && absoluteLineNumbersVisible
-                      ? "color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)"
-                      : action.id === "virtual-mic" && (virtualMicActive || virtualMicPending)
-                        ? "color-mix(in srgb, #22c55e 24%, transparent)"
-                      : action.id === "virtual-mic" && !disabled
-                        ? "color-mix(in srgb, #ef4444 22%, transparent)"
-                      : action.id === "remote-screenshot" &&
-                          remoteScreenshotStatus !== "idle"
-                        ? "color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)"
-                        : fixed
-                          ? "var(--amb-panel-surface)"
-                          : "var(--amb-panel-bg)",
-          color: repeatActive
-            ? "var(--amb-panel-accent)"
-            : disabled
-              ? "var(--amb-panel-muted)"
-              : action.id === "keyboard" && keyboardVisible
-                ? "var(--amb-panel-accent)"
-                : action.id === "tmux-copy" && copyModeActive
-                  ? "var(--amb-panel-accent)"
-                  : action.id === "debug-overlay" && debugOverlayVisible
-                    ? "var(--amb-panel-accent)"
-                    : action.id === "line-numbers" && absoluteLineNumbersVisible
-                      ? "var(--amb-panel-accent)"
-                      : action.id === "virtual-mic" && (virtualMicActive || virtualMicPending)
-                        ? "#22c55e"
-                      : action.id === "virtual-mic" && !disabled
-                        ? "#ef4444"
-                      : action.id === "remote-screenshot" &&
-                          remoteScreenshotStatus !== "idle"
-                        ? "var(--amb-panel-accent)"
-                        : "var(--amb-panel-text)",
-          fontSize: fixed
-            ? "13px"
-            : action.id === "continue"
-              ? "11px"
-              : actionDisplayLabel.length > 3
-                ? "11px"
-                : "14px",
-          fontWeight: 700,
-          cursor: disabled ? "not-allowed" : "pointer",
-          flexShrink: 0,
-          appearance: "none",
-          WebkitTapHighlightColor: "transparent",
-          touchAction: "manipulation",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-          opacity: disabled ? 0.58 : 1,
-          boxShadow: disabled
-            ? "none"
-            : repeatActive
-            ? "inset 0 0 0 1px color-mix(in srgb, var(--amb-panel-accent) 55%, transparent)"
-            : action.id === "remote-screenshot" &&
-                remoteScreenshotStatus !== "idle"
-              ? "inset 0 0 0 1px color-mix(in srgb, var(--amb-panel-accent) 42%, transparent)"
-              : "none",
-        }}
-      >
-        {renderShortcutVisualNode(action.label, "button")}
-      </AmbientButton>
-    );
-  };
+  ) => (
+    <QuickBarBaseActionButton
+      key={action.id}
+      action={action}
+      fixed={options?.fixed}
+      compact={options?.compact}
+      ariaLabel={options?.ariaLabel}
+      repeatingActionId={repeatingActionId}
+      remoteScreenshotSupported={remoteScreenshotSupported}
+      remoteScreenshotStatus={remoteScreenshotStatus}
+      virtualMicSupported={virtualMicSupported}
+      virtualMicActive={virtualMicActive}
+      virtualMicPending={virtualMicPending}
+      keyboardVisible={keyboardVisible}
+      copyModeActive={copyModeActive}
+      debugOverlayVisible={Boolean(debugOverlayVisible)}
+      absoluteLineNumbersVisible={Boolean(absoluteLineNumbersVisible)}
+      isRemoteWindowTerminalOnlyAction={isRemoteWindowTerminalOnlyAction}
+      isRepeatableAction={isRepeatableAction}
+      triggerCopyModeFromPressStart={triggerCopyModeFromPressStart}
+      finishCopyModePress={finishCopyModePress}
+      clearRepeatLongPressTimer={clearRepeatLongPressTimer}
+      startRepeatingAction={startRepeatingAction}
+      stopRepeatingAction={stopRepeatingAction}
+      triggerActionSequence={triggerActionSequence}
+      onToggleKeyboard={onToggleKeyboard}
+      suppressKeyboardClickRef={suppressKeyboardClickRef}
+      suppressActionClickRef={suppressActionClickRef}
+      tmuxCopyPressActiveRef={tmuxCopyPressActiveRef}
+      tmuxCopySuppressClickRef={tmuxCopySuppressClickRef}
+      repeatLongPressTimerRef={repeatLongPressTimerRef}
+      pressedRepeatableActionIdRef={pressedRepeatableActionIdRef}
+    />
+  );
 
   const renderTransferToolButton = (
     action: { id: string; label: string; onClick: () => void; supported?: boolean },
     options?: { compact?: boolean },
-  ) => {
-    const compact = options?.compact ?? false;
-    const actionDisplayLabel = resolveShortcutVisualLabel(action.label);
-    const disabled = action.supported === false;
-    return (
-      <AmbientButton
-        key={action.id}
-        tabIndex={-1}
-        disabled={disabled}
-        onPointerDown={(event) => {
-          event.stopPropagation();
-          blurCurrentTarget(event.currentTarget);
-        }}
-        onClick={(event) => {
-          event.stopPropagation();
-          blurCurrentTarget(event.currentTarget);
-          if (disabled) {
-            return;
-          }
-          action.onClick();
-        }}
-        onFocus={(event) => event.currentTarget.blur()}
-        aria-label={action.label}
-        aria-disabled={disabled}
-        data-transfer-tool-button={action.id}
-        style={{
-          minHeight: compact ? "32px" : "34px",
-          minWidth:
-            actionDisplayLabel.length > 3
-              ? "58px"
-              : actionDisplayLabel.length > 1
-                ? "48px"
-                : "34px",
-          border: "1px solid var(--amb-panel-border)",
-          borderRadius: "12px",
-          backgroundColor: disabled
-            ? "var(--amb-panel-bg)"
-            : "var(--amb-panel-surface)",
-          color: disabled ? "var(--amb-panel-muted)" : "var(--amb-panel-text)",
-          fontSize: compact ? "12px" : "13px",
-          fontWeight: 800,
-          cursor: disabled ? "not-allowed" : "pointer",
-          touchAction: "manipulation",
-          flexShrink: 0,
-          padding: actionDisplayLabel.length > 1 ? "0 10px" : "0",
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          opacity: disabled ? 0.58 : 1,
-        }}
-      >
-        {actionDisplayLabel}
-      </AmbientButton>
-    );
-  };
-
-  useEffect(
-    () => () => {
-      stopRepeatingAction();
-      suppressActionClickRef.current = null;
-      tmuxCopyPressActiveRef.current = false;
-      tmuxCopySuppressClickRef.current = false;
-    },
-    [stopRepeatingAction],
+  ) => (
+    <QuickBarTransferToolButton
+      key={action.id}
+      action={action}
+      compact={options?.compact}
+    />
   );
 
   const shellCollapsed =
