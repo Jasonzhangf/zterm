@@ -61,6 +61,7 @@ import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { AmbientButton } from './components/ambient';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
+import { emitTerminalUiIntent } from './pages/terminal-ui-intent-channel';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import type { Host, TerminalWidthMode } from './lib/types';
 import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
@@ -561,12 +562,12 @@ export function AppContent({
       const isAttachmentNotification = extra?.kind === 'attachment'
         || (typeof title === 'string' && title.includes('附件'));
       if (isAttachmentNotification) {
-        window.dispatchEvent(new CustomEvent('zterm:open-attachment-drawer'));
-        if (extra?.kind === 'attachment' && typeof extra.attachmentId === 'string') {
-          window.dispatchEvent(new CustomEvent('zterm:preview-attachment', {
-            detail: { attachmentId: extra.attachmentId },
-          }));
-        }
+        emitTerminalUiIntent({
+          kind: 'open-attachment-drawer',
+          ...(extra?.kind === 'attachment' && typeof extra.attachmentId === 'string'
+            ? { previewAttachmentId: extra.attachmentId }
+            : {}),
+        });
         return;
       }
       if (extra?.kind === 'session-stopped'

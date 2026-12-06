@@ -58,6 +58,7 @@
 - 未完成上述架构映射前，不得直接改实现代码；禁止靠 grep 命中点直接补 patch。
 - 排障、审计或追踪 TS/JS 调用关系时，从已知函数继续找被调用方优先用全局 `nn-code` skill（`nn-code calls` 一次取 `nodes/edges/unresolvedCallsites`），不默认多轮 rg/sed 逐层展开；再按返回的 `declSpan`/`callsiteSpan` 精读必要源码。优化衡量覆盖整个模型调用过程（组织命令、等待结果、下一轮推理），不只比较命令耗时；`unresolvedCallsites` 不猜成已解析，能力缺口沿该 skill 报告。
 - 客户端目标及迁移状态以 `android/docs/decisions/2026-09-05-runtime-memory-truth.md` 为准；旧架构文档中的 implemented/active 只描述原切片，不证明新目标完成。
+- 分层模块化与唯一收口（全项目铁律，DAG 前提）：同层按职责切分独立原子模块，同层模块间交互只走唯一收口；上下不同语义分层与组合之间只留唯一入口与唯一出口，禁止越层穿透、全局 DOM `CustomEvent` 旁路直连或跨端同义重复实现。跨端纯语义算子（如 remote-window 几何、目标分组、画布尺寸、编解码排序）唯一归属 `packages/shared`，客户端 UI 跨层 intent 必须走 typed channel/prop，并由 `android/src/lib/architecture-boundary-truth.test.ts` 门禁防回归。
 - UI 解耦验收必须追踪 slot 下游实现：页面/视图只投影 snapshot 与发出 typed intent；route、session、文件 I/O、media lifecycle 由对应业务 owner 持有。单纯移除组件 import 或增加 render callback 不算业务解耦。
 - terminal 链路必须先更新 docs / AGENTS / skill，再补测试，再改代码
 - terminal 链路必须保持 `server / buffer manager / renderer / UI shell` 独立，禁止越层漂移
