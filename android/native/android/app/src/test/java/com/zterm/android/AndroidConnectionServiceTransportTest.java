@@ -783,8 +783,9 @@ public final class AndroidConnectionServiceTransportTest {
             setField(runtime, "transportNetworkGeneration", 0L);
             setField(runtime, "recentRouteFailuresEpoch", field(runtime, "networkEpoch"));
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
+            List<String> socketShutdown = new ArrayList<>();
             okhttp3.OkHttpClient client = newWebSocketFactory(
-                request -> fakeSocket(new ArrayList<>(), true));
+                request -> fakeSocket(new ArrayList<>(), true, socketShutdown::add));
             setField(service, "httpClient", client);
             @SuppressWarnings("unchecked")
             Map<String, Long> failures = (Map<String, Long>) field(runtime, "recentRouteFailuresAt");
@@ -835,12 +836,15 @@ public final class AndroidConnectionServiceTransportTest {
                 assertTrue(timers.isEmpty());
                 muxTimeout.run();
                 assertEquals("gen-1", field(runtime, "generation"));
+                assertTrue(socketShutdown.isEmpty());
             } else {
                 muxTimeout.run();
                 assertEquals(AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT,
                     stateMachine.readSnapshot().state);
                 assertTrue(timers.isEmpty());
                 assertTrue(sockets.isEmpty());
+                assertEquals("an expired socket must terminate without waiting for a close reply",
+                    java.util.Collections.singletonList("cancel"), socketShutdown);
             }
         } finally {
             AndroidConnectionService.resetForTests();
@@ -1851,6 +1855,11 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     private static WebSocket fakeSocket(List<String> sent, boolean result) {
+        return fakeSocket(sent, result, name -> { });
+    }
+
+    private static WebSocket fakeSocket(List<String> sent, boolean result,
+                                        java.util.function.Consumer<String> onShutdown) {
         return (WebSocket) Proxy.newProxyInstance(
             WebSocket.class.getClassLoader(),
             new Class<?>[] { WebSocket.class },
@@ -1858,6 +1867,9 @@ public final class AndroidConnectionServiceTransportTest {
                 if ("send".equals(method.getName())) {
                     sent.add(String.valueOf(args[0]));
                     return result;
+                }
+                if ("close".equals(method.getName()) || "cancel".equals(method.getName())) {
+                    onShutdown.accept(method.getName());
                 }
                 if ("toString".equals(method.getName())) return "fake-websocket";
                 if (method.getReturnType() == boolean.class) return false;

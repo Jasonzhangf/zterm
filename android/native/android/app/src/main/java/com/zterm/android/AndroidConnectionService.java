@@ -98,6 +98,7 @@ public class AndroidConnectionService extends Service {
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 900L;
     private static final long MUX_READY_CONFIRMATION_TIMEOUT_MS = 5_000L;
+    private static final String MUX_READY_TIMEOUT_CODE = "mux-ready-timeout";
     static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 3_500L;
     static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 6_000L;
     static final long DIRECT_FIRST_WINDOW_MS = 600L;
@@ -1432,7 +1433,12 @@ public class AndroidConnectionService extends Service {
             Runnable timeout = candidateTimeouts.remove(diagnostic.candidateId);
             if (timeout != null) workerHandler.removeCallbacks(timeout);
             WebSocket candidateSocket = candidateSockets.remove(diagnostic.candidateId);
-            closeQuietly(candidateSocket);
+            if (candidateSocket != null && MUX_READY_TIMEOUT_CODE.equals(code)) {
+                // An expired probe cannot keep the socket open waiting for a peer close reply.
+                candidateSocket.cancel();
+            } else {
+                closeQuietly(candidateSocket);
+            }
             candidateDiagnostics.remove(diagnostic.candidateId);
             injectRouteDiagnostics();
             if (committedCandidate != null) {
@@ -2154,7 +2160,7 @@ public class AndroidConnectionService extends Service {
                         candidateTimeouts, candidateSockets, candidateDiagnostics);
                 } else if (singleWebSocketRoute && candidateTimeouts.containsKey(candidateId)) {
                     scheduleCandidateTimeout(candidateDiagnostics.get(candidateId),
-                        MUX_READY_CONFIRMATION_TIMEOUT_MS, "mux-ready-timeout", "mux-ready confirmation timeout");
+                        MUX_READY_CONFIRMATION_TIMEOUT_MS, MUX_READY_TIMEOUT_CODE, "mux-ready confirmation timeout");
                 }
             } catch (RuntimeException error) {
                 candidateFailure("websocket-send", String.valueOf(error.getMessage()),
