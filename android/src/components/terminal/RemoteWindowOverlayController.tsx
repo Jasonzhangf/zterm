@@ -1862,14 +1862,35 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const onPipChange = (e: Event) => setPipActive(Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active));
+    const onPipChange = (e: Event) => {
+      const active = Boolean((e as CustomEvent<{ active?: boolean }>).detail?.active);
+      (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = active;
+      if (typeof document !== 'undefined') {
+        if (active) {
+          document.documentElement.dataset.ztermPip = '1';
+        } else {
+          delete document.documentElement.dataset.ztermPip;
+        }
+      }
+      setPipActive(active);
+    };
     window.addEventListener('zterm-pip-change', onPipChange);
     return () => window.removeEventListener('zterm-pip-change', onPipChange);
   }, []);
   useEffect(() => {
+    const streamActive = state.phase === 'targetLocked' && state.streamStarted;
+    if (!streamActive && pipActive) {
+      setPipActive(false);
+      if (typeof window !== 'undefined') {
+        (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = false;
+      }
+      if (typeof document !== 'undefined') {
+        delete document.documentElement.dataset.ztermPip;
+      }
+    }
     const pip = (window as unknown as { Capacitor?: { Plugins?: { RemoteWindowPip?: { setPipEligible?: (o: { enabled: boolean; width?: number; height?: number }) => Promise<void> } } } }).Capacitor?.Plugins?.RemoteWindowPip;
-    if (pip?.setPipEligible) void pip.setPipEligible({ enabled: state.phase === 'targetLocked' && state.streamStarted, width: geometrySnapshot.pipAspectSize.width, height: geometrySnapshot.pipAspectSize.height }).catch(() => {});
-  }, [geometrySnapshot.pipAspectSize.height, geometrySnapshot.pipAspectSize.width, state.phase, state.phase === 'targetLocked' ? state.streamStarted : false]);
+    if (pip?.setPipEligible) void pip.setPipEligible({ enabled: streamActive, width: geometrySnapshot.pipAspectSize.width, height: geometrySnapshot.pipAspectSize.height }).catch(() => {});
+  }, [geometrySnapshot.pipAspectSize.height, geometrySnapshot.pipAspectSize.width, pipActive, state.phase, state.phase === 'targetLocked' ? state.streamStarted : false]);
   const lockedSwitchTargets = useMemo(() => {
     if (state.phase !== 'targetLocked') {
       return [] as RemoteWindowStreamTargetManifest[];

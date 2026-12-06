@@ -289,6 +289,12 @@ public class MainActivity extends BridgeActivity {
         if (!remoteWindowPipEligible || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             return;
         }
+        // Android 12+ (API 31+) uses PictureInPictureParams.setAutoEnterEnabled(true)
+        // which only enters PiP on Home/Recents swipe and NEVER misfires when opening
+        // child Activities such as the system Photo/File Picker.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return;
+        }
         if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             return;
         }
@@ -296,14 +302,30 @@ public class MainActivity extends BridgeActivity {
             return;
         }
         try {
-            dispatchPipStateToWebView(true);
             PictureInPictureParams params = new PictureInPictureParams.Builder()
                 .setAspectRatio(buildClampedPipRatio(pipAspectWidth, pipAspectHeight))
                 .build();
-            enterPictureInPictureMode(params);
+            boolean entered = enterPictureInPictureMode(params);
+            dispatchPipStateToWebView(entered);
         } catch (Throwable t) {
             dispatchPipStateToWebView(false);
             Log.w(TAG, "enterPictureInPictureMode failed", t);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
+        dispatchPipStateToWebView(inPip);
+        if (!inPip && getBridge() != null && getBridge().getWebView() != null) {
+            WebView wv = getBridge().getWebView();
+            wv.onResume();
+            wv.resumeTimers();
+            wv.requestApplyInsets();
+            if (nativeSafeTopPx > 0) {
+                injectNativeSafeTopPx(wv, nativeSafeTopPx);
+            }
         }
     }
 
