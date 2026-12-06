@@ -161,19 +161,32 @@ describe('windows session control owner', () => {
 });
 
 describe('windows terminal session shared buffer binding', () => {
-  function connectMux(socket: MockWebSocket): string {
-    socket.open();
-    expect(socket.sent.map(raw => JSON.parse(raw))).toEqual([
-      { type: 'mux-hello', payload: { version: 1, clientInstanceId: expect.any(String) } },
-    ]);
-    socket.receive(buildTerminalMuxReady({ daemonHostId: 'host-1' }));
-    const open = JSON.parse(socket.sent[1]!);
+  function openCatalogChannel(socket: MockWebSocket): string {
+    const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+    const catalog = {
+      type: 'sessions' as const,
+      payload: {
+        sessions: ['default'],
+        sessionCatalog: [{ name: 'default', backend: 'herdr' as const, stableId: 'opaque-default-pane' }],
+      },
+    };
+    socket.receive(buildTerminalMuxServerTargetMessage(catalog, 'another-request'));
+    expect(socket.sent).toHaveLength(2);
+    socket.receive(buildTerminalMuxServerTargetMessage(catalog, requestId));
+    const open = JSON.parse(socket.sent[2]!);
     expect(open).toMatchObject({
       type: 'mux-channel-open',
-      payload: { channelId: expect.any(String), sessionName: 'default', bodySubscribed: true },
+      payload: {
+        channelId: expect.any(String), sessionName: 'default', bodySubscribed: true,
+        backend: 'herdr', existingOnly: true, expectedSessionIdentity: 'opaque-default-pane',
+      },
     });
-    const channelId: string = open.payload.channelId;
-    socket.receive({ type: 'mux-channel-opened', payload: { channelId, sessionName: 'default' } });
+    return open.payload.channelId;
+  }
+
+  function connectMux(socket: MockWebSocket): string {
+    const channelId = openCatalogChannel(socket);
+    socket.receive({ type: 'mux-channel-opened', payload: { channelId, sessionName: 'default', stableId: 'opaque-default-pane' } });
     socket.receive(buildTerminalMuxServerChannelMessage(channelId, {
       type: 'connected',
       payload: { sessionId: 'session-1' },
@@ -225,6 +238,160 @@ describe('windows terminal session shared buffer binding', () => {
       });
     } finally {
       session.dispose();
+    }
+  });
+
+  it('uses existing-only attachment when an older catalog lists names only', () => {
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'legacy.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+      socket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['default'] } }, requestId));
+      expect(JSON.parse(socket.sent[2]!)).toMatchObject({
+        type: 'mux-channel-open', payload: { sessionName: 'default', existingOnly: true },
+      });
+      expect(JSON.parse(socket.sent[2]!).payload.expectedSessionIdentity).toBeUndefined();
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it('rejects a typed catalog entry without its stable identity', () => {
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+      socket.receive(buildTerminalMuxServerTargetMessage({
+        type: 'sessions',
+        payload: { sessions: ['default'], sessionCatalog: [{ name: 'default', backend: 'tmux' }] },
+      }, requestId));
+      expect(socket.sent).toHaveLength(2);
+      expect(socket.closed).toBe(true);
+      expect(session.getSnapshot().error).toContain('Incomplete session identity');
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it.each([undefined, 'replacement-pane'])('rejects an opened channel with a missing or changed identity (%s)', (stableId) => {
+    vi.useFakeTimers();
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const channelId = openCatalogChannel(socket);
+      socket.receive({ type: 'mux-channel-opened', payload: { channelId, sessionName: 'default', stableId } });
+      socket.receive(buildTerminalMuxServerChannelMessage(channelId, {
+        type: 'connected', payload: { sessionId: 'replacement-session' },
+      }));
+      expect(session.sendInput('echo wrong')).toBe(false);
+      expect(session.getSnapshot()).toMatchObject({
+        status: 'error', error: 'The daemon did not confirm the original session: default',
+      });
+      expect(socket.closed).toBe(true);
+      vi.advanceTimersByTime(20_000);
+      expect(MockWebSocket.latest()).toBe(socket);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects an ambiguous name before opening a terminal channel', () => {
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+      socket.receive(buildTerminalMuxServerTargetMessage({
+        type: 'sessions',
+        payload: {
+          sessions: ['default'],
+          sessionCatalog: [
+            { name: 'default', backend: 'herdr', stableId: 'pane-a' },
+            { name: 'default', backend: 'tmux', stableId: 'pane-b' },
+          ],
+        },
+      }, requestId));
+      expect(socket.sent).toHaveLength(2);
+      expect(socket.closed).toBe(true);
+      expect(session.getSnapshot()).toMatchObject({ status: 'error', error: 'Ambiguous session: default' });
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it('expires catalog resolution without opening a channel from a late reply', () => {
+    vi.useFakeTimers();
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+      vi.advanceTimersByTime(10_000);
+      expect(socket.closed).toBe(true);
+      socket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['default'] } }, requestId));
+      expect(socket.sent).toHaveLength(2);
+      expect(session.getSnapshot()).toMatchObject({
+        status: 'error', error: 'Timed out waiting for the daemon session catalog',
+      });
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('recovers a transport error while catalog resolution is pending', () => {
+    vi.useFakeTimers();
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const first = MockWebSocket.latest();
+      expectControlRequest(first, { type: 'list-sessions' });
+      first.onerror?.();
+      expect(first.closed).toBe(true);
+      vi.advanceTimersByTime(1_000);
+      const second = MockWebSocket.latest();
+      expect(second).not.toBe(first);
+      connectMux(second);
+      expect(session.getSnapshot().status).toBe('connected');
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the original identity on reconnect and stops if the daemon rejects it', () => {
+    vi.useFakeTimers();
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const first = MockWebSocket.latest();
+      connectMux(first);
+      first.close();
+      vi.advanceTimersByTime(1_000);
+      const second = MockWebSocket.latest();
+      expect(second).not.toBe(first);
+      second.open();
+      second.receive(buildTerminalMuxReady({ daemonHostId: 'host-1' }));
+      const open = JSON.parse(second.sent[1]!);
+      expect(open).toMatchObject({
+        type: 'mux-channel-open',
+        payload: { backend: 'herdr', expectedSessionIdentity: 'opaque-default-pane', existingOnly: true },
+      });
+      second.receive({
+        type: 'mux-channel-closed',
+        payload: { channelId: open.payload.channelId, reason: 'Original pane was replaced', code: 'session_identity_mismatch' },
+      });
+      expect(second.closed).toBe(true);
+      expect(session.getSnapshot()).toMatchObject({ status: 'error', error: 'Original pane was replaced' });
+      vi.advanceTimersByTime(20_000);
+      expect(MockWebSocket.latest()).toBe(second);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
     }
   });
 

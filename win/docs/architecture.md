@@ -26,6 +26,7 @@ Windows is split into two layers:
   - Reuses shared pane stage, app-layer workspace semantics, and terminal renderer.
   - DAGPipe graph: `android/docs/dagpipe/windows-remote-access-client.graph.json`.
   - The terminal session holds the shared `BridgeTransportSocket`. After the mux channel connects, terminal input goes through the shared channel envelope.
+  - For an existing session, `bind_transport` resolves one matching name in the target daemon's catalog on the same mux transport. A typed catalog supplies the backend and stable ID. The opened channel must confirm that ID before input is enabled. The terminal runtime keeps that identity for transport recovery. The active pane projects a rejection through the status bar.
 
 ## Allowed Paths
 

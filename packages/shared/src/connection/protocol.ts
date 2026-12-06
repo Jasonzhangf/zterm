@@ -445,11 +445,7 @@ function hasFiniteNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function isTerminalBackendKind(value: unknown): value is TerminalBackendKind {
-  return value === 'tmux' || value === 'herdr' || value === 'rex';
-}
-
-function isTerminalSessionBackendKind(value: unknown): value is TerminalSessionBackendKind {
+export function isTerminalBackendKind(value: unknown): value is TerminalBackendKind {
   return value === 'tmux' || value === 'herdr' || value === 'rex';
 }
 
@@ -800,7 +796,7 @@ export function isTerminalMuxClientFrame(value: unknown): value is TerminalMuxCl
         && Boolean(asNonEmptyString(value.payload.sessionName))
         && (
           typeof value.payload.backend === 'undefined'
-          || isTerminalSessionBackendKind(value.payload.backend)
+          || isTerminalBackendKind(value.payload.backend)
         )
         && (
           typeof value.payload.expectedSessionIdentity === 'undefined'
