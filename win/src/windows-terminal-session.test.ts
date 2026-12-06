@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyBufferSyncToSessionBuffer, createSessionBufferState } from '@zterm/shared';
+import { buildTerminalMuxReady, buildTerminalMuxServerChannelMessage } from '@zterm/shared/protocol';
 import {
   canRequestWindowsVisibleRange,
   createWindowsSessionControl,
@@ -9,6 +10,8 @@ import {
 } from './windows-terminal-session';
 
 class MockWebSocket {
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
   static instances: MockWebSocket[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
@@ -16,6 +19,7 @@ class MockWebSocket {
   onclose: (() => void) | null = null;
   sent: string[] = [];
   closed = false;
+  readyState = 0;
 
   constructor(readonly url: string) {
     MockWebSocket.instances.push(this);
@@ -27,11 +31,17 @@ class MockWebSocket {
 
   close() {
     this.closed = true;
+    this.readyState = 3;
     this.onclose?.();
   }
 
   open() {
+    this.readyState = MockWebSocket.OPEN;
     this.onopen?.();
+  }
+
+  receive(frame: unknown) {
+    this.onmessage?.({ data: JSON.stringify(frame) });
   }
 
   sessions(sessions: string[]) {
@@ -100,6 +110,26 @@ describe('windows session control owner', () => {
 });
 
 describe('windows terminal session shared buffer binding', () => {
+  function connectMux(socket: MockWebSocket): string {
+    socket.open();
+    expect(socket.sent.map(raw => JSON.parse(raw))).toEqual([
+      { type: 'mux-hello', payload: { version: 1, clientInstanceId: expect.any(String) } },
+    ]);
+    socket.receive(buildTerminalMuxReady({ daemonHostId: 'host-1' }));
+    const open = JSON.parse(socket.sent[1]!);
+    expect(open).toMatchObject({
+      type: 'mux-channel-open',
+      payload: { channelId: expect.any(String), sessionName: 'default', bodySubscribed: true },
+    });
+    const channelId: string = open.payload.channelId;
+    socket.receive({ type: 'mux-channel-opened', payload: { channelId, sessionName: 'default' } });
+    socket.receive(buildTerminalMuxServerChannelMessage(channelId, {
+      type: 'connected',
+      payload: { sessionId: 'session-1' },
+    }));
+    return channelId;
+  }
+
   beforeEach(() => {
     MockWebSocket.instances = [];
     vi.stubGlobal('WebSocket', MockWebSocket);
@@ -133,37 +163,37 @@ describe('windows terminal session shared buffer binding', () => {
 
   it('accepts the connected frame from the generation it just opened', () => {
     const session = createWindowsTerminalSession();
-    session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
-    const socket = MockWebSocket.latest();
-    socket.open();
-    socket.onmessage?.({
-      data: JSON.stringify({
-        type: 'session-ticket',
-        payload: { openRequestId: 'open-request-id', sessionTransportToken: 'ticket-1', sessionName: 'default' },
-      }),
-    });
-    socket.onmessage?.({
-      data: JSON.stringify({
-        type: 'connected',
-        payload: { sessionId: 'session-1' },
-      }),
-    });
-
-    expect(session.getSnapshot()).toMatchObject({ status: 'connected', sessionId: 'session-1', error: '' });
-    expect(socket.sent).toContain(JSON.stringify({ type: 'buffer-head-request' }));
+    try {
+      session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const channelId = connectMux(socket);
+      expect(session.getSnapshot()).toMatchObject({ status: 'connected', sessionId: 'session-1', error: '' });
+      expect(socket.sent.map(raw => JSON.parse(raw))).toContainEqual({
+        type: 'mux-channel-message',
+        payload: { channelId, message: { type: 'buffer-head-request' } },
+      });
+    } finally {
+      session.dispose();
+    }
   });
 
-  it('routes terminal input over the connected bridge socket', () => {
+  it('sends terminal input through the negotiated mux channel', () => {
     const session = createWindowsTerminalSession();
-    session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
-    const socket = MockWebSocket.latest();
-    socket.open();
-    socket.onmessage?.({ data: JSON.stringify({ type: 'session-ticket', payload: { openRequestId: 'open-request-id', sessionTransportToken: 'ticket-1', sessionName: 'default' } }) });
-    socket.onmessage?.({ data: JSON.stringify({ type: 'connected', payload: { sessionId: 'session-1' } }) });
-    socket.sent = [];
+    try {
+      session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      expect(session.sendInput('ls\n')).toBe(false);
+      const channelId = connectMux(socket);
+      socket.sent = [];
 
-    expect(session.sendInput('ls\n')).toBe(true);
-    expect(socket.sent).toContain('ls\n');
+      expect(session.sendInput('ls\n')).toBe(true);
+      expect(socket.sent).toEqual([JSON.stringify({
+        type: 'mux-channel-message',
+        payload: { channelId, message: { type: 'input', payload: 'ls\n' } },
+      })]);
+    } finally {
+      session.dispose();
+    }
   });
 });
 

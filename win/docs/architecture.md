@@ -23,6 +23,7 @@ Windows is split into two layers:
   - Owns Electron window, typed platform bridge, planned iTerm2-style shell layout, host/profile sidebar, session catalog projection, workspace projection, status bar, file browser projection, package integration, and Windows smoke evidence.
   - Reuses shared pane stage, app-layer workspace semantics, and terminal renderer.
   - DAGPipe graph: `android/docs/dagpipe/windows-remote-access-client.graph.json`.
+  - The terminal session holds the shared `BridgeTransportSocket`. After the mux channel connects, terminal input goes through the shared channel envelope.
 
 ## Allowed Paths
 
