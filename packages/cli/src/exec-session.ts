@@ -45,8 +45,10 @@ const DEFAULT_EXEC_COLS = 200;
 const DEFAULT_EXEC_ROWS = 50;
 const DEFAULT_EXEC_TIMEOUT_MS = 30_000;
 
-export function detectExecShell(displayName: string): ExecShellKind {
-  return /\|\s*powershell\s*\|/i.test(displayName) ? 'powershell' : 'posix';
+export function detectExecShell(displayName: string, platform?: string): ExecShellKind {
+  if (/\|\s*powershell\s*\|/i.test(displayName)) return 'powershell';
+  if (/\|\s*(?:ash|bash|fish|sh|tmux|wsl|zsh)\s*\|/i.test(displayName)) return 'posix';
+  return platform === 'win32' || platform === 'windows' ? 'powershell' : 'posix';
 }
 
 export function wrapExecCommand(

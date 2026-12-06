@@ -1,3 +1,4 @@
+import type { AuthenticatedAccount } from '../account-client.js';
 import { readStoredCliAuth } from './auth.js';
 import {
   matchServerChoice,
@@ -9,6 +10,7 @@ import {
   type SlotSessionTarget,
 } from './slots.js';
 import type { CliSlotBinding } from '../slot-store.js';
+import { detectExecShell } from '../exec-session.js';
 import {
   commandExitCode,
   hasHelp,
@@ -383,6 +385,7 @@ export async function runExec(args: string[], context: MainContext): Promise<num
     binding: execBinding,
     connection,
     command,
+    shell: detectExecShell(resolved.server.displayName, resolved.server.platform),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     stdout: context.stdout,
     stderr: context.stderr,

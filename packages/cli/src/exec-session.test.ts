@@ -6,10 +6,15 @@ import {
 } from './exec-session.js';
 
 describe('exec-session helpers', () => {
-  it('detects powershell vs posix from deviceName', () => {
+  it('preserves declared shells and defaults Windows hosts to PowerShell', () => {
     expect(detectExecShell('jason-hw-desktop | Windows x64 | PowerShell | 0.1.6')).toBe('powershell');
     expect(detectExecShell('coder2 | Ubuntu 22.04 x64 | tmux | 0.1.6')).toBe('posix');
     expect(detectExecShell('opwrt-1 | OpenWrt x86_64 | ash | lite-0.1.6')).toBe('posix');
+    expect(detectExecShell('Build workstation', 'win32')).toBe('powershell');
+    expect(detectExecShell('Build workstation', 'windows')).toBe('powershell');
+    expect(detectExecShell('Build workstation | Windows | WSL | 0.1.6', 'win32')).toBe('posix');
+    expect(detectExecShell('Build workstation', 'linux')).toBe('posix');
+    expect(detectExecShell('Legacy host')).toBe('posix');
   });
 
   it('wraps commands without literal marker collision in echoed command text', () => {
