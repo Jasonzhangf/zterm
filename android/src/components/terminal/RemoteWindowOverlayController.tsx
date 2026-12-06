@@ -6,46 +6,37 @@ import { createPortal } from 'react-dom';
 import { useRemoteWindowFloatingGeometry } from './useRemoteWindowFloatingGeometry';
 import { useRemoteWindowCloseFlow } from './useRemoteWindowCloseFlow';
 import { useRemoteWindowPipSync } from './useRemoteWindowPipSync';
+import { useRemoteWindowControlMessages } from './useRemoteWindowControlMessages';
+import { useRemoteWindowStreamStarter, type RemoteWindowStreamStartResult } from './useRemoteWindowStreamStarter';
+import { RemoteWindowLockedVideoStage } from './RemoteWindowLockedVideoStage';
 import type {
   RemoteWindowCanvasLayoutV1, RemoteWindowStreamCapabilityTelemetry, RemoteWindowInputEventPayload,
-  RemoteWindowStreamQualityRequestPayload, RemoteWindowStreamQualityResultPayload, RemoteWindowStreamStartedPayload,
-  RemoteWindowStreamStartedOfferV2Payload, RemoteWindowCloseResultPayload, RemoteWindowStreamPurpose,
+  RemoteWindowStreamQualityRequestPayload, RemoteWindowStreamQualityResultPayload,
+  RemoteWindowCloseResultPayload, RemoteWindowStreamPurpose,
   RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload, RemoteWindowBrowserUserAgent,
   RemoteWindowVideoProfile,
 } from '../../lib/types';
 import type { RemoteWindowControlMessage } from '../../lib/remote-window-message-runtime';
 import { ZtermDialog } from './ZtermDialog';
-import type { DecodedFrameCommit, RemoteWindowPlaybackBinding, RemoteWindowReceiverStartResult, RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
+import type { DecodedFrameCommit, RemoteWindowPlaybackBinding, RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
 import {
-  acceptRemoteWindowFocusReady, commitRemoteWindowFocusProjection, failRemoteWindowDualStreamSwitch,
-  markRemoteWindowFocusUpdating, resetRemoteWindowDualStreamSwitch, type RemoteWindowDualStreamState,
+  resetRemoteWindowDualStreamSwitch, type RemoteWindowDualStreamState,
 } from '../../lib/remote-window-dual-stream-runtime';
 import {
-  applyRemoteWindowInputResultTarget,
-  attachSameAppCompositeWindows,
-  attachRemoteWindowStreamReceiver,
-  applyRemoteWindowCaptureStarted,
   applyRemoteWindowFirstDecodedFrame,
-  beginRemoteWindowStreamHandoff,
-  beginRemoteWindowStreamSetup,
   closeRemoteWindowOverlay,
-  commitRemoteWindowStreamHandoff,
   enterRemoteWindowFullscreen,
-  failRemoteWindowStreamCleanup,
-  failRemoteWindowStreamHandoff,
   failRemoteWindowStream,
   initialRemoteWindowOverlayState,
-  selectRemoteWindowTargetFromCatalog,
-  shouldAutoCompositeRemoteWindowTarget,
   shrinkRemoteWindowOverlay,
   type RemoteWindowStreamHandoffState,
   type RemoteWindowOverlayState,
 } from '../../lib/remote-window-overlay-runtime';
 import {
-  applyRemoteWindowMaxFrameRate, formatRemoteWindowCaptureSummary,
-  mapRemoteWindowBitrateTierToQualityPreset, resolveInitialRemoteWindowVideoProfile, resolveRemoteWindowVideoCapBps,
+  formatRemoteWindowCaptureSummary,
+  mapRemoteWindowBitrateTierToQualityPreset,
   readRemoteWindowResolutionScale, writeRemoteWindowResolutionScale, readRemoteWindowBitrateTier,
-  writeRemoteWindowBitrateTier, resolveRemoteWindowAreaScaledProfile, readRemoteWindowVideoCodec, writeRemoteWindowVideoCodec,
+  writeRemoteWindowBitrateTier, readRemoteWindowVideoCodec, writeRemoteWindowVideoCodec,
   type RemoteWindowResolutionScale, type RemoteWindowBitrateTier, type RemoteWindowVideoStatsSample, type RemoteWindowVideoCodecPreference,
 } from '../../lib/remote-window-video-quality';
 import type { RemoteWindowQualityPreset } from '@zterm/shared';
@@ -53,33 +44,27 @@ import {
   dispatchRemoteWindowTouchInputActionsRuntime,
   type RemoteWindowTouchInputDebugEvent,
 } from '../../lib/remote-window-touch-action-runtime';
-import { WindowGroupLayout } from './WindowGroupLayout';
 import {
   REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS,
   REMOTE_WINDOW_FLOATING_BOTTOM_BASE_PX,
   type RemoteWindowInputMode,
 } from './remote-window-overlay-constants';
 import {
-  applyNetworkPolicyToVideoProfile,
-  readStoredNetworkPolicy,
-} from '../../lib/mobile-ui';
-import {
   readRemoteWindowInputMode,
   readRemoteWindowTouchScrollFraction,
   readRemoteWindowTouchScrollInverted,
-  readRemoteWindowVideoQualitySettings,
   writeRemoteWindowInputMode,
   readRemoteWindowNetworkHudOpen, writeRemoteWindowNetworkHudOpen,
   type RemoteWindowTouchScrollFraction,
 } from './remote-window-overlay-storage';
-import { RemoteWindowDesktopCandidateLayer, RemoteWindowDesktopCandidatePill, useRemoteWindowDesktopCandidate } from './RemoteWindowDesktopCandidateLayer';
+import { RemoteWindowDesktopCandidatePill, useRemoteWindowDesktopCandidate } from './RemoteWindowDesktopCandidateLayer';
 import { RemoteWindowFrozenFrameBuffer } from '../../lib/remote-window-frozen-frame-buffer';
 import {
   SurfaceSize, SurfacePointerPosition, SurfacePointerGesture,
   initialFullscreenDisplayMode,
   resolveAspectRect,
   resolveZoomedContentRect, resolveFloatingOverlaySizing,
-  resolveStartedCaptureFrameSize, resolveRemoteWindowDisplaySourceSize, formatTargetKind,
+  resolveRemoteWindowDisplaySourceSize, formatTargetKind,
   isDesktopDisplayTarget, isRemoteWindowInputSupported,
   getRemoteWindowAppGroupId,
   buildRemoteWindowAppTargetGroups,
@@ -89,7 +74,6 @@ import {
   formatRemoteWindowRouteLatency, formatRemoteWindowSenderDegradedSuffix,
   type RemoteWindowRouteLatencyFacts, type RemoteWindowOrientationPolicy, type RemoteWindowPasteShortcut,
   readRemoteWindowPasteShortcut, writeRemoteWindowPasteShortcut, dispatchRemoteWindowAspectResize, triggerAutoMobileBrowserUa,
-  writeRememberedRemoteWindowTarget,
   resolveRemoteWindowGeometrySnapshot,
   resolveRemoteWindowRenderProjection,
 } from './remote-window-overlay-helpers';
@@ -103,16 +87,11 @@ import {
   type RemoteWindowFontScalePreset,
 } from './remote-window-canvas-profile';
 import { RemoteWindowLockedToolbar } from './RemoteWindowLockedToolbar';
-import {
-  RemoteWindowCompositeStrip,
-  findCompositeStripTarget,
-  resolveCompositeStripWindowIds,
-} from './RemoteWindowCompositeStrip';
 import { RemoteWindowTargetPicker } from './RemoteWindowTargetPicker';
 import { RemoteWindowAppSwitch } from './RemoteWindowAppSwitch';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
 import { RemoteWindowMorePanel } from './RemoteWindowMorePanel'; import { RemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
-import { VirtualMouseCursor, type VirtualMousePosition, type VirtualMouseTouchGesture } from './remote-window-virtual-mouse';
+import type { VirtualMousePosition, VirtualMouseTouchGesture } from './remote-window-virtual-mouse';
 import { useRemoteWindowQuality } from './useRemoteWindowQuality'; import { useRemoteWindowForegroundReentry } from './useRemoteWindowForegroundReentry';
 import { useRemoteWindowDisplayQualityControls } from './useRemoteWindowDisplayQualityControls';
 import { useRemoteWindowPlayback, type RemoteWindowVideoDebugSnapshot } from './useRemoteWindowPlayback';
@@ -211,20 +190,6 @@ export interface RemoteWindowOverlayProps {
   virtualMicPending?: boolean;
   onToggleVirtualMic?: () => void;
   pendingStreamLaunchIntent?: { nonce: number; sessionId: string; target: RemoteWindowStreamTargetManifest } | null; onStreamLaunchIntentConsumed?: (nonce: number) => void; renderStreamQuickBar?: (props: { activeSessionId?: string | null; keyboardVisible: boolean; keyboardInsetPx: number; onToggleKeyboard: () => void; pcKeyboardOpen?: boolean; onTogglePcKeyboard?: () => void; onImagePaste: (sessionId: string, file: File, options?: { clipboardOnly?: boolean }) => Promise<void> | void; onFileAttach: (sessionId: string, file: File, options?: { pasteTarget?: { kind: 'downloads-reveal' } }) => Promise<void> | void }) => ReactNode;
-}
-interface RemoteWindowStreamStartResult {
-  streamId: string;
-  purpose?: RemoteWindowStreamPurpose;
-  mediaStream?: MediaStream | null;
-  overviewMediaStream?: MediaStream | null;
-  /** Legacy test doubles may omit V2 playback methods; real receiver V2 results always provide them. */
-  bindings?: readonly RemoteWindowPlaybackBinding[];
-  commitDecodedFrame?: (commit: DecodedFrameCommit) => boolean;
-  replaceLaneBinding?: RemoteWindowReceiverStartResult['replaceLaneBinding'];
-  started?: RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload;
-  startupTelemetry?: RemoteWindowReceiverStartupTelemetry;
-  collectStats?: () => Promise<RemoteWindowVideoStatsSample | null>;
-  setPlayoutPreset?: (preset: RemoteWindowQualityPreset) => void;
 }
 export interface RemoteWindowInputContext {
   sessionId: string;
@@ -1109,145 +1074,27 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     onInputContextChange?.(inputContext);
   }, [inputContext, inputContextKey, onInputContextChange]);
 
-  useEffect(() => {
-    if (!onRemoteWindowMessage) {
-      return undefined;
-    }
-    return onRemoteWindowMessage((msg) => {
-      if (msg.type === 'remote-window-error') {
-        // Daemon focus-update rejection (stale / invalid / unsupported) must
-        // explicitly end the in-flight switch instead of waiting for the 3s
-        // timeout; otherwise the overlay hangs in focus-updating.
-        if (msg.payload?.streamId && msg.payload.streamId !== activeStreamIdRef.current) {
-          return;
-        }
-        setDualStreamSwitch((current) => {
-          if (current.phase === 'idle' || current.phase === 'focus-committed') {
-            return current;
-          }
-          return failRemoteWindowDualStreamSwitch(
-            current,
-            msg.payload?.message || 'Remote window focus update rejected',
-          );
-        });
-        return;
-      }
-      if (msg.type === 'remote-window-stream-focus-result') {
-        if (msg.payload.streamId !== activeStreamIdRef.current) {
-          return;
-        }
-        setDualStreamSwitch((current) => {
-          const matchesCurrentSwitch = msg.payload.revision === current.revision
-            && msg.payload.targetId === current.pendingTargetId
-            && msg.payload.streamId === current.focusStreamId;
-          if (!matchesCurrentSwitch) {
-            return current;
-          }
-          if (msg.payload.phase === 'accepted') {
-            return markRemoteWindowFocusUpdating(current);
-          }
-          if (msg.payload.phase === 'error') {
-            return failRemoteWindowDualStreamSwitch(
-              current,
-              msg.payload.message || 'Remote window focus update failed',
-            );
-          }
-          if (msg.payload.phase === 'ready') {
-            return commitRemoteWindowFocusProjection(
-              acceptRemoteWindowFocusReady(current, msg.payload),
-            );
-          }
-          return current;
-        });
-        return;
-      }
-      if (msg.type === 'remote-window-stream-status') {
-        if (msg.payload.streamId !== activeStreamIdRef.current) {
-          return;
-        }
-        if (msg.payload.phase === 'stopped') {
-          const stoppedStreamId = activeStreamIdRef.current;
-          if (!stoppedStreamId) {
-            return;
-          }
-          activeStreamIdRef.current = null;
-          if (stoppedStreamId === activeCanvasStreamIdRef.current) {
-            activeCanvasStreamIdRef.current = null;
-          }
-          if (stoppedStreamId === activeFocusStreamIdRef.current) {
-            activeFocusStreamIdRef.current = null;
-          }
-          if (stoppedStreamId === pendingFocusStreamIdRef.current) {
-            pendingFocusStreamIdRef.current = null;
-          }
-          collectStreamStatsRef.current = null;
-          resetQualityApplyState();
-          clearSurfacePointerState();
-          setReceiverMediaStream(null);
-          setOverviewMediaStream(null);
-          setReceiverFrameSize(null);
-          setReceiverStartupTelemetry(null);
-          setStreamCapability(null);
-          setCanvasLayout(null);
-          setState((current) => failRemoteWindowStream(current, stoppedStreamId, new Error(msg.payload.message?.includes('remote_window_takeover') ? '当前远程窗口已被其他设备接替' : (msg.payload.message || 'remote window stream stopped'))));
-          return;
-        }
-        if (msg.payload.stage === 'capability-verified' && msg.payload.capability) {
-          setStreamCapability(msg.payload.capability);
-        }
-        // The daemon's capture-started event is the only truth for "data is
-        // flowing on the wire". A UI timer must not infer this stage.
-        if (msg.payload.stage === 'capture-started') {
-          setState((current) => applyRemoteWindowCaptureStarted(
-            current,
-            msg.payload.streamId,
-          ));
-        }
-        if (msg.payload.canvasLayout) {
-          setCanvasLayout((current) => (
-            !current || msg.payload.canvasLayout!.layoutGeneration > current.layoutGeneration
-              ? msg.payload.canvasLayout!
-              : current
-          ));
-        }
-        return;
-      }
-      if (msg.type !== 'remote-window-input-ack' || msg.control.accepted !== true) {
-        return;
-      }
-      if (msg.payload.streamId !== activeStreamIdRef.current) {
-        return;
-      }
-      if (msg.payload.textInputFocused === true) {
-        setRemoteTextInputFocusNonce((n) => n + 1);
-      }
-      if (msg.payload.capture) {
-        setReceiverFrameSize({
-          width: msg.payload.capture.frameWidth,
-          height: msg.payload.capture.frameHeight,
-        });
-        // A remote window resize changes source geometry, not the user's
-        // local zoom intent. The viewport owner clamps the existing scale
-        // against the new frame on the next layout pass; resetting here
-        // snaps an active zoom gesture back to fill.
-      }
-      if (msg.payload.target) {
-        const targetSessionId = activeSessionId?.trim() || '';
-        if (targetSessionId) {
-          rememberRemoteWindowCatalogTarget(
-            targetSessionId,
-            msg.payload.target as RemoteWindowStreamTargetManifest,
-          );
-        }
-        setState((current) => applyRemoteWindowInputResultTarget(
-          current,
-          msg.payload.streamId,
-          msg.payload.targetId,
-          msg.payload.target as RemoteWindowStreamTargetManifest,
-        ));
-      }
-    });
-  }, [activeSessionId, clearSurfacePointerState, onRemoteWindowMessage, rememberRemoteWindowCatalogTarget]);
+  useRemoteWindowControlMessages({
+    activeSessionId,
+    onRemoteWindowMessage,
+    activeStreamIdRef,
+    activeCanvasStreamIdRef,
+    activeFocusStreamIdRef,
+    pendingFocusStreamIdRef,
+    collectStreamStatsRef,
+    resetQualityApplyState,
+    clearSurfacePointerState,
+    rememberRemoteWindowCatalogTarget,
+    setDualStreamSwitch,
+    setReceiverMediaStream,
+    setOverviewMediaStream,
+    setReceiverFrameSize,
+    setReceiverStartupTelemetry,
+    setStreamCapability,
+    setCanvasLayout,
+    setState,
+    setRemoteTextInputFocusNonce,
+  });
 
   const unmountCallbacksRef = useRef({
     onOpenStateChange,
@@ -1291,391 +1138,59 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     });
   }, [activeSessionId, setBrowserUserAgentRequest, state]);
 
-  const startSelectedTarget = useCallback((target: RemoteWindowStreamTargetManifest, catalogTargets: RemoteWindowStreamTargetManifest[], streamRequestEpoch: number) => {
-    const takeover = pendingTakeoverRef.current;
-    pendingTakeoverRef.current = false;
-    const effectiveTarget = updateFocus && shouldAutoCompositeRemoteWindowTarget(target)
-      ? attachSameAppCompositeWindows(target, catalogTargets)
-      : target;
-    const previousStreamId = state.phase === 'targetLocked' && state.streamStarted ? state.streamId || null : null;
-    const previousHadStream = Boolean(previousStreamId);
-    const previousVideoWasVisible = previousHadStream
-      ? handoffVideoVisibilityRef.current ?? videoHasPlayedRef.current
-      : videoHasPlayedRef.current;
-    const sameTargetRetry = state.phase === 'targetLocked' && state.target.streamTargetId === target.streamTargetId;
-    const visibleViewportW = baseSurfaceSize && baseSurfaceSize.width > 120
-      ? baseSurfaceSize.width
-      : (typeof window !== 'undefined' ? window.innerWidth : 412);
-    const estimatedBottomChromePx = bottomDockOcclusionPx > 0
-      ? bottomDockOcclusionPx
-      : (quickBarExpanded ? 168 : 48);
-    const visibleViewportH = baseSurfaceSize && baseSurfaceSize.height > 120
-      ? baseSurfaceSize.height
-      : Math.max(320, (typeof window !== 'undefined' ? window.innerHeight : 860) - 56 - estimatedBottomChromePx);
-    const unifiedCanvas = resolveUnifiedStreamCanvasProfile({
-      viewportWidthCss: visibleViewportW,
-      viewportHeightCss: visibleViewportH,
-      preset: fontScalePresetRef.current,
-      displayBounds: effectiveTarget.capture?.displayBoundsTopLeftPx ?? null,
-    });
-    const selectEffectiveTarget = (current: RemoteWindowOverlayState) => selectRemoteWindowTargetFromCatalog(
-      current, effectiveTarget, catalogTargets, embedded && !embeddedFullscreen ? 'floating' : 'fullscreen',
-    );
-    const targetSessionId = activeSessionId?.trim() || '';
-
-    // Unified-canvas hot-swap fast path: only for switching windows within the same
-    // app (same bundle ID, never crossing desktop <-> app or across different apps where
-    // SCStream filter kind or shared desktop encoder ownership differs).
-    const sameAppWindowSwitch =
-      state.phase === 'targetLocked'
-      && !isDesktopDisplayTarget(state.target)
-      && !isDesktopDisplayTarget(effectiveTarget)
-      && Boolean(state.target.videoTarget.appBundleId?.trim())
-      && state.target.videoTarget.appBundleId === effectiveTarget.videoTarget.appBundleId;
-    if (
-      previousStreamId
-      && updateFocus
-      && targetSessionId
-      && !sameTargetRetry
-      && !takeover
-      && previousVideoWasVisible
-      && sameAppWindowSwitch
-      && state.phase === 'targetLocked'
-      && state.streamStatus === 'streaming'
-    ) {
-      setAppSwitchOpen(false);
-      resetCatalog();
-      screenshotController.reset();
-      resetFullscreenViewport();
-      activeStreamIdRef.current = previousStreamId;
-      activeFocusStreamIdRef.current = previousStreamId;
-      updateFocus(targetSessionId, previousStreamId, effectiveTarget);
-      if (resizeTargetWindow && !isDesktopDisplayTarget(effectiveTarget)) {
-        try {
-          resizeTargetWindow(targetSessionId, {
-            streamId: previousStreamId,
-            targetId: effectiveTarget.streamTargetId,
-            event: {
-              kind: 'window-resize',
-              width: unifiedCanvas.logicalWindowWidth,
-              height: unifiedCanvas.logicalWindowHeight,
-            },
-          });
-        } catch {
-          // Best-effort logical aspect resize; capture filter still fits locked canvas.
-        }
-      }
-      setState((current) => {
-        const next = selectEffectiveTarget(current);
-        if (next.phase !== 'targetLocked') return next;
-        return {
-          ...next,
-          streamId: previousStreamId,
-          streamStarted: true,
-          streamStatus: 'streaming',
-          streamError: null,
-        };
-      });
-      return;
-    }
-
-    invalidatePlayback();
-    setAppSwitchOpen(false);
-    resetCatalog();
-    if (!previousHadStream) {
-      setFloatingOffset({ x: 0, y: 0 });
-      setFloatingOverlayWidthPx(null);
-      resetQualityApplyState();
-      screenshotController.reset();
-      if (!sameTargetRetry) {
-        resetFullscreenViewport();
-      }
-      setReceiverMediaStream(null);
-      setOverviewMediaStream(null);
-      if (!sameTargetRetry) setReceiverFrameSize(null);
-      setReceiverStartupTelemetry(null);
-      setStreamCapability(null);
-    }
-    // Always persist the last explicitly locked non-desktop window so background/foreground
-    // or cold-start auto-restore returns to the same window instead of falling back to desktop.
-    if (!isDesktopDisplayTarget(target)) {
-      writeRememberedRemoteWindowTarget(target);
-    }
-    // Keep the browser video placeholder hidden until this receiver has a real frame.
-    updateReceiverVideoVisibility(false);
-    const selectedSettings = readRemoteWindowVideoQualitySettings(target);
-    const effectivePreference = ephemeralRecoverySmoothRef.current ? 'smooth' : selectedSettings.preference;
-    const areaScaled = selectedSettings.maxBitrateCapMbps === null
-      ? resolveRemoteWindowAreaScaledProfile({ target: effectiveTarget, resolutionScale, bitrateTier, maxFrameRateFps: selectedSettings.maxFrameRateFps })
-      : null;
-    const baseVideoProfile = applyRemoteWindowMaxFrameRate(
-      resolveInitialRemoteWindowVideoProfile(
-        ephemeralRecoverySmoothRef.current ? 'smooth' : (areaScaled ? areaScaled.preference : effectivePreference),
-        networkQuality,
-        false,
-        {
-          target: effectiveTarget,
-          ...(selectedSettings.maxBitrateCapMbps === null
-            ? {}
-            : { maxBitrateCapBps: resolveRemoteWindowVideoCapBps(selectedSettings.maxBitrateCapMbps) ?? undefined }),
-        },
-      ),
-      selectedSettings.maxFrameRateFps,
-    );
-    const videoProfile = applyNetworkPolicyToVideoProfile({
-      ...(areaScaled ? { ...baseVideoProfile, maxBitrateBps: areaScaled.maxBitrateBps } : baseVideoProfile),
-      maxCaptureWidth: unifiedCanvas.canvasWidth,
-      maxCaptureHeight: unifiedCanvas.canvasHeight,
-    }, readStoredNetworkPolicy());
-
-    if (!startStream) {
-      setState(selectEffectiveTarget);
-      return;
-    }
-
-    const requestSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const focusStreamId = `rw-stream-focus-${requestSuffix}`;
-    pendingFocusStreamIdRef.current = focusStreamId;
-    const previousCanvasStreamId = activeCanvasStreamIdRef.current;
-    const previousFocusStreamId = activeFocusStreamIdRef.current;
-    const startingState = (current: RemoteWindowOverlayState) => beginRemoteWindowStreamSetup(
-      selectEffectiveTarget(current),
-      focusStreamId,
-    );
-    const stopStaleStream = (streamIdToStop: string, replacementStreamId: string) => {
-      if (!stopStream || streamIdToStop === replacementStreamId) {
-        return;
-      }
-      void Promise.resolve(stopStream(targetSessionId, streamIdToStop)).catch((error) => {
-        setState((current) => failRemoteWindowStreamCleanup(
-          current,
-          streamIdToStop,
-          replacementStreamId,
-          error,
-        ));
-      });
-    };
-    const stopInactiveStartedStream = (streamIdToStop: string) => {
-      stopStaleStream(streamIdToStop, activeStreamIdRef.current || '');
-    };
-
-    if (!targetSessionId) {
-      if (pendingFocusStreamIdRef.current === focusStreamId) {
-        pendingFocusStreamIdRef.current = null;
-      }
-      const error = new Error('当前没有可用的 daemon session');
-      if (previousStreamId) {
-        const handoff: RemoteWindowStreamHandoffState = {
-          epoch: ++handoffEpochRef.current,
-          previousStreamId,
-          pendingStreamId: focusStreamId,
-          acceptedStreamIds: [focusStreamId],
-          targetId: target.streamTargetId,
-          status: 'starting',
-        };
-        setState((current) => failRemoteWindowStreamHandoff(
-          beginRemoteWindowStreamHandoff(current, handoff),
-          handoff,
-          error,
-        ));
-        restoreRetainedReceiverPlayback(previousVideoWasVisible);
-        handoffVideoVisibilityRef.current = null;
-      } else {
-        activeStreamIdRef.current = focusStreamId;
-        setState((current) => failRemoteWindowStream(startingState(current), focusStreamId, error));
-      }
-      return;
-    }
-
-    const handoff = previousStreamId
-      ? {
-          epoch: ++handoffEpochRef.current,
-          previousStreamId,
-          pendingStreamId: focusStreamId,
-          acceptedStreamIds: [focusStreamId],
-          targetId: target.streamTargetId,
-          status: 'starting' as const,
-        }
-      : null;
-    if (handoff) {
-      handoffPreviousInvalidatedRef.current = null;
-      handoffVideoVisibilityRef.current = previousVideoWasVisible;
-      activeHandoffRef.current = handoff;
-      setState((current) => beginRemoteWindowStreamHandoff(current, handoff));
-    } else {
-      activeStreamIdRef.current = focusStreamId;
-      activeCanvasStreamIdRef.current = null;
-      activeFocusStreamIdRef.current = null;
-      resetQualityApplyState();
-      setState(startingState);
-    }
-    // 单连接双 transceiver：receiver/runtime 在 target.compositeWindows 非空时
-    // 自动在同一 peerConnection 加第二个 video transceiver（stream id='overview'），
-    // daemon 看到 composite target 会同步开 overview capture。overviewMediaStream 用于
-    // 缩略图 drawImage + 切换瞬间主画面低清占位（同连接双流不进 canvas 预览流饿死 focus 路径）。
-    setPlaybackBindingsByLane(new Map());
-    setReceiverDecodedCommit(null);
-    void startStream(targetSessionId, effectiveTarget, focusStreamId, {
-      videoProfile,
-      purpose: 'focus',
-      ...(takeover ? { takeover: true } : {}),
-    })
-      .then((focusResult) => {
-        const committedResult = focusResult;
-        const committedStreamId = focusResult?.streamId ?? '';
-        if (pendingFocusStreamIdRef.current === focusStreamId) {
-          pendingFocusStreamIdRef.current = null;
-        }
-        if (handoff) {
-          if (
-            activeHandoffRef.current?.epoch !== handoff.epoch
-            || activeHandoffRef.current.pendingStreamId !== handoff.pendingStreamId
-          ) {
-            if (focusResult) {
-              stopInactiveStartedStream(focusResult.streamId);
-            }
-            return;
-          }
-          activeHandoffRef.current = null;
-          handoffVideoVisibilityRef.current = null;
-          activeStreamIdRef.current = committedStreamId;
-          activeCanvasStreamIdRef.current = null;
-          activeFocusStreamIdRef.current = focusResult?.streamId || null;
-          resetQualityApplyState();
-          screenshotController.reset();
-          resetFullscreenViewport();
-          setState((current) => commitRemoteWindowStreamHandoff(current, handoff, committedStreamId, effectiveTarget, catalogTargets));
-        } else {
-          if (
-            streamRequestEpochRef.current !== streamRequestEpoch
-            || (
-              focusResult
-              && pendingFocusStreamIdRef.current !== null
-              && pendingFocusStreamIdRef.current !== focusResult.streamId
-            )
-          ) {
-            if (focusResult) {
-              stopInactiveStartedStream(focusResult.streamId);
-            }
-            return;
-          }
-          activeStreamIdRef.current = committedStreamId;
-          activeCanvasStreamIdRef.current = null;
-          activeFocusStreamIdRef.current = focusResult?.streamId || null;
-          resetQualityApplyState();
-          setState((current) => attachRemoteWindowStreamReceiver(
-            beginRemoteWindowStreamSetup(current, focusResult.streamId),
-            focusResult.streamId,
-          ));
-        }
-        if (activeStreamIdRef.current === committedStreamId) {
-          // 同一批次同步隐藏 video：srcObject 切换瞬间 video 内容会清空，
-          // 不等 useEffect 再隐藏（否则有一帧 video 空白露出来 = 黑屏闪一下）
-          updateReceiverVideoVisibility(false);
-          setReceiverMediaStream(committedResult.mediaStream || null);
-          setOverviewMediaStream(committedResult.overviewMediaStream || null);
-          const playbackBindings = Array.isArray(committedResult.bindings) ? committedResult.bindings : [];
-          setPlaybackBindingsByLane(new Map(playbackBindings
-            .filter((binding) => binding.mediaStream === committedResult.mediaStream || binding.mediaStream === committedResult.overviewMediaStream)
-            .map((binding) => [binding.lane, binding] as const)));
-          // React setState(fn) is an updater: passing commitDecodedFrame directly
-          // calls it with previous state (null) -> TypeError reading 'frameId'.
-          setReceiverDecodedCommit(() => (
-            typeof committedResult.commitDecodedFrame === 'function'
-              ? committedResult.commitDecodedFrame
-              : null
-          ));
-          setReceiverFrameSize(resolveStartedCaptureFrameSize(committedResult.started));
-          setReceiverStartupTelemetry(committedResult.startupTelemetry ?? null);
-          setCanvasLayout(committedResult.started?.canvasLayout ?? null);
-          collectStreamStatsRef.current = typeof committedResult.collectStats === 'function' ? committedResult.collectStats : null;
-          setPlayoutPresetRef.current = typeof committedResult.setPlayoutPreset === 'function' ? committedResult.setPlayoutPreset : null;
-        }
-        if (handoff) {
-          stopStaleStream(handoff.previousStreamId, committedStreamId);
-          if (previousCanvasStreamId) {
-            stopStaleStream(previousCanvasStreamId, committedStreamId);
-          }
-          if (previousFocusStreamId) {
-            stopStaleStream(previousFocusStreamId, committedStreamId);
-          }
-        }
-      })
-      .catch((error) => {
-        if (handoff) {
-          if (
-            activeHandoffRef.current?.epoch === handoff.epoch
-            && activeHandoffRef.current.pendingStreamId === handoff.pendingStreamId
-          ) {
-            activeHandoffRef.current = null;
-            handoffVideoVisibilityRef.current = null;
-            if (pendingFocusStreamIdRef.current === focusStreamId) {
-              pendingFocusStreamIdRef.current = null;
-            }
-            const previousWasInvalidated = handoffPreviousInvalidatedRef.current === handoff.previousStreamId;
-            handoffPreviousInvalidatedRef.current = null;
-            if (previousWasInvalidated) {
-              // The server already closed previousStreamId for this slot_key;
-              // do not restore a dead previous stream or the overlay gets stuck at 0.00M.
-              activeStreamIdRef.current = focusStreamId;
-              activeCanvasStreamIdRef.current = null;
-              activeFocusStreamIdRef.current = null;
-              setReceiverMediaStream(null);
-              setOverviewMediaStream(null);
-              updateReceiverVideoVisibility(false);
-              collectStreamStatsRef.current = null;
-              resetQualityApplyState();
-              setState((current) => failRemoteWindowStream(
-                beginRemoteWindowStreamSetup(
-                  selectEffectiveTarget(current),
-                  focusStreamId,
-                ),
-                focusStreamId,
-                error,
-              ));
-            } else {
-              activeStreamIdRef.current = handoff.previousStreamId;
-              restoreRetainedReceiverPlayback(previousVideoWasVisible);
-              setState((current) => failRemoteWindowStreamHandoff(current, handoff, error));
-            }
-          }
-          return;
-        }
-        setReceiverMediaStream(null);
-        setOverviewMediaStream(null);
-        setReceiverFrameSize(null);
-        setReceiverStartupTelemetry(null);
-        setStreamCapability(null);
-        updateReceiverVideoVisibility(false);
-        collectStreamStatsRef.current = null;
-        setPlayoutPresetRef.current = null;
-        resetQualityApplyState();
-        activeCanvasStreamIdRef.current = null;
-        activeFocusStreamIdRef.current = null;
-        if (pendingFocusStreamIdRef.current === focusStreamId) {
-          pendingFocusStreamIdRef.current = null;
-        }
-        if (error instanceof Error && error.name === 'remote_window_stream_occupied' && !takeover) { pendingTakeoverRef.current = true; window.setTimeout(() => startSelectedTarget(effectiveTarget, catalogTargets, streamRequestEpoch), 250); return; }
-        setState((current) => failRemoteWindowStream(startingState(current), focusStreamId, error));
-      });
-  }, [
+  const startSelectedTarget = useRemoteWindowStreamStarter({
     activeSessionId,
+    embedded,
+    embeddedFullscreen,
     browserPickerOpen,
-    invalidatePlayback,
+    quickBarExpanded,
+    bottomDockOcclusionPx,
+    baseSurfaceSize,
+    state,
+    setState,
     networkQuality,
     qualitySettings,
+    resolutionScale,
+    bitrateTier,
+    fontScalePresetRef,
+    pendingTakeoverRef,
+    handoffVideoVisibilityRef,
+    videoHasPlayedRef,
+    activeStreamIdRef,
+    activeCanvasStreamIdRef,
+    activeFocusStreamIdRef,
+    pendingFocusStreamIdRef,
+    streamRequestEpochRef,
+    handoffEpochRef,
+    activeHandoffRef,
+    handoffPreviousInvalidatedRef,
+    ephemeralRecoverySmoothRef,
+    collectStreamStatsRef,
+    setPlayoutPresetRef,
+    startStream,
+    stopStream,
+    updateFocus,
+    resizeTargetWindow,
+    invalidatePlayback,
+    restoreRetainedReceiverPlayback,
+    updateReceiverVideoVisibility,
     resetCatalog,
     resetQualityApplyState,
+    resetScreenshot: screenshotController.reset,
     resetFullscreenViewport,
+    setAppSwitchOpen,
     setFloatingOffset,
     setFloatingOverlayWidthPx,
     setFullscreenDisplayMode,
-    startStream,
-    state,
-    stopStream,
-    restoreRetainedReceiverPlayback,
-    updateReceiverVideoVisibility,
-  ]);
+    setReceiverMediaStream,
+    setOverviewMediaStream,
+    setPlaybackBindingsByLane,
+    setReceiverDecodedCommit,
+    setReceiverFrameSize,
+    setReceiverStartupTelemetry,
+    setStreamCapability,
+    setCanvasLayout,
+  });
   startSelectedTargetRef.current = startSelectedTarget;
 
   const handleSelectTarget = useRemoteWindowSelectionAdmission({
@@ -1960,9 +1475,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
   const videoSurfaceStyle = geometrySnapshot.videoSurfaceStyle;
   const screenshotButtonStyle = screenshotBusy ? { ...styles.headerIconButton, ...styles.headerIconButtonBusy } : styles.headerIconButton;
-  const screenshotToastToneStyle = screenshotFeedback?.tone === 'success'
-    ? styles.screenshotToastSuccess
-    : screenshotFeedback?.tone === 'error' ? styles.screenshotToastError : styles.screenshotToastProgress;
   const streamFeedback = state.phase === 'targetLocked'
     ? state.streamCleanupErrorMessage
       ? { testId: 'remote-window-stream-cleanup-error', title: '旧窗口流清理失败', detail: state.streamCleanupErrorMessage }
@@ -1970,149 +1482,47 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         ? { testId: 'remote-window-stream-handoff-error', title: '窗口切换失败', detail: state.streamHandoffErrorMessage }
         : null
     : null;
-  const lockedVideoSurfaceNode = state.phase === 'targetLocked' ? (
-    <div data-testid="remote-window-video-surface" ref={videoSurfaceRef} tabIndex={0} onDoubleClick={state.mode === 'floating' && !embedded ? handleFullscreen : undefined} onPointerDown={handleVideoSurfacePointerDown} onPointerMove={handleVideoSurfacePointerMove} onPointerUp={handleVideoSurfacePointerUp} onPointerCancel={handleVideoSurfacePointerCancel} onLostPointerCapture={handleVideoSurfaceLostPointerCapture} onWheel={handleVideoSurfaceWheel} onKeyDown={(event) => handleVideoSurfaceKey(event, 'down')} onKeyUp={(event) => handleVideoSurfaceKey(event, 'up')} style={videoSurfaceStyle}>
-      <div data-testid={effectiveEmbeddedProjectionStyle ? 'remote-window-video-projection' : undefined} style={effectiveEmbeddedProjectionStyle ?? { position: 'absolute', inset: 0 }}>
-        <div data-testid="remote-window-pan-layer" style={effectivePanLayerStyle}>
-          <div data-testid="remote-window-zoom-layer" style={effectiveZoomLayerStyle}>
-            <div data-testid="remote-window-video-content" style={effectiveVideoContentStyle}>
-              {lockedVideoContent}
-              {renderProjection.showDesktopCandidateLayer && state.phase === 'targetLocked' ? <RemoteWindowDesktopCandidateLayer desktopTarget={state.target} allTargets={state.targets} candidateTarget={desktopCandidate.candidateTarget} previewAll={desktopCandidate.previewAll} showPill={false} onSelectWindow={desktopCandidate.handleSelectWithRemember} onDismissCandidate={() => desktopCandidate.setCandidateTarget(null)} /> : null}
-              {renderProjection.showVirtualMouseCursor ? <VirtualMouseCursor pos={virtualMousePos} /> : null}
-            </div>
-          </div>
-        </div>
-      </div>
-      {renderProjection.showCompositeStrip && compositeLayout ? (
-        <RemoteWindowCompositeStrip
-          windowIds={resolveCompositeStripWindowIds(compositeLayout.windows)}
-          activeWindowId={state.target.videoTarget.windowId}
-          focusedWindowId={focusedWindowSlot?.windowId ?? null}
-          canvasRefs={compositeThumbCanvasRefs}
-          onFocusWindow={(windowId) => {
-            const focusTarget = findCompositeStripTarget(state.targets, windowId);
-            switchRemoteWindowFocus({
-              target: focusTarget,
-              targetId: focusTarget?.streamTargetId || windowId,
-              windowId,
-            });
-          }}
-        />
-      ) : null}
-      {screenshotFeedback ? (
-        <div
-          data-testid="remote-window-screenshot-status"
-          data-phase={screenshotFeedback.phase}
-          role={screenshotFeedback.phase === 'failed' ? 'alert' : 'status'}
-          aria-live={screenshotFeedback.phase === 'failed' ? 'assertive' : 'polite'}
-          style={{
-            ...styles.screenshotToast,
-            ...screenshotToastToneStyle,
-          }}
-        >
-          {screenshotFeedback.phase === 'capturing' ? (
-            <span
-              data-testid="remote-window-screenshot-spinner"
-              aria-hidden="true"
-              style={styles.screenshotSpinner}
-            />
-          ) : (
-            <span
-              data-testid={screenshotFeedback.phase === 'saved'
-                ? 'remote-window-screenshot-saved-icon'
-                : 'remote-window-screenshot-failed-icon'}
-              aria-hidden="true"
-              style={{
-                ...styles.screenshotResultIcon,
-                ...(screenshotFeedback.phase === 'failed' ? styles.screenshotResultIconError : {}),
-              }}
-            >
-              {screenshotFeedback.phase === 'saved' ? 'OK' : '!'}
-            </span>
-          )}
-          <span style={styles.screenshotToastText}>
-            <span style={styles.screenshotToastTitle}>{screenshotFeedback.title}</span>
-            <span style={styles.screenshotToastDetail}>{screenshotFeedback.detail}</span>
-          </span>
-        </div>
-      ) : null}
-      {streamFeedback ? (
-        <div
-          data-testid={streamFeedback.testId}
-          role={streamFeedback.testId.endsWith('error') ? 'alert' : 'status'}
-          aria-live={streamFeedback.testId.endsWith('error') ? 'assertive' : 'polite'}
-          style={styles.streamFeedbackToast}
-        >
-          <span style={styles.screenshotToastTitle}>{streamFeedback.title}</span>
-          <span style={styles.screenshotToastDetail}>{streamFeedback.detail}</span>
-        </div>
-      ) : null}
-    </div>
+  const lockedVideoGroupContent = state.phase === 'targetLocked' ? (
+    <RemoteWindowLockedVideoStage
+      mode={state.mode}
+      embedded={embedded}
+      target={state.target}
+      targets={state.targets}
+      videoSurfaceRef={videoSurfaceRef}
+      videoSurfaceStyle={videoSurfaceStyle}
+      effectiveEmbeddedProjectionStyle={effectiveEmbeddedProjectionStyle}
+      effectivePanLayerStyle={effectivePanLayerStyle}
+      effectiveZoomLayerStyle={effectiveZoomLayerStyle}
+      effectiveVideoContentStyle={effectiveVideoContentStyle}
+      lockedVideoContent={lockedVideoContent}
+      showDesktopCandidateLayer={renderProjection.showDesktopCandidateLayer}
+      desktopCandidateTarget={desktopCandidate.candidateTarget}
+      desktopCandidatePreviewAll={desktopCandidate.previewAll}
+      onSelectDesktopCandidate={desktopCandidate.handleSelectWithRemember}
+      onDismissDesktopCandidate={() => desktopCandidate.setCandidateTarget(null)}
+      showVirtualMouseCursor={renderProjection.showVirtualMouseCursor}
+      virtualMousePos={virtualMousePos}
+      showCompositeStrip={renderProjection.showCompositeStrip}
+      compositeLayout={compositeLayout}
+      focusedWindowId={focusedWindowSlot?.windowId ?? null}
+      compositeThumbCanvasRefs={compositeThumbCanvasRefs}
+      onSwitchFocusWindow={switchRemoteWindowFocus}
+      screenshotFeedback={screenshotFeedback}
+      streamFeedback={streamFeedback}
+      showWindowGroupRail={renderProjection.showWindowGroupRail}
+      lockedAppWindowGroup={lockedAppWindowGroup}
+      floatingVideoHeightPx={floatingVideoHeightPx}
+      onDoubleClickFullscreen={handleFullscreen}
+      onPointerDown={handleVideoSurfacePointerDown}
+      onPointerMove={handleVideoSurfacePointerMove}
+      onPointerUp={handleVideoSurfacePointerUp}
+      onPointerCancel={handleVideoSurfacePointerCancel}
+      onLostPointerCapture={handleVideoSurfaceLostPointerCapture}
+      onWheel={handleVideoSurfaceWheel}
+      onKeyDown={(event) => handleVideoSurfaceKey(event, 'down')}
+      onKeyUp={(event) => handleVideoSurfaceKey(event, 'up')}
+    />
   ) : null;
-  const lockedVideoGroupContent = state.phase === 'targetLocked' && lockedVideoSurfaceNode ? (() => {
-    if (!renderProjection.showWindowGroupRail || !lockedAppWindowGroup) {
-      return lockedVideoSurfaceNode;
-    }
-    const items = lockedAppWindowGroup.targets.map((target) => {
-      const active = target.streamTargetId === state.target.streamTargetId;
-      const title = target.videoTarget.title || target.videoTarget.windowId || target.streamTargetId;
-      return {
-        id: target.streamTargetId,
-        testId: `remote-window-video-window-option-${target.streamTargetId}`,
-        roleLabel: `切换远程窗口 ${title}`,
-        onPress: active ? undefined : () => {
-          switchRemoteWindowFocus({
-            target,
-            targetId: target.streamTargetId,
-            windowId: target.videoTarget.windowId,
-          });
-        },
-        node: active ? lockedVideoSurfaceNode : (() => {
-          return (
-            <div
-              data-remote-window-child-tile="true"
-              style={styles.videoWindowGroupTile}
-            >
-              <div style={styles.videoWindowGroupThumb}>
-                <canvas
-                  ref={(node) => {
-                    // The daemon canvas owner keys thumbnails by window id, so a
-                    // stream-target key here left every sibling tile blank.
-                    compositeThumbCanvasRefs.current.set(target.videoTarget.windowId, node);
-                  }}
-                  data-testid={`remote-window-video-window-thumbnail-${target.streamTargetId}`}
-                  data-window-id={target.videoTarget.windowId}
-                  width={160}
-                  height={120}
-                  style={styles.videoWindowGroupThumbImage}
-                />
-              </div>
-            </div>
-          );
-        })(),
-      };
-    });
-    const groupStyle = state.mode === 'fullscreen'
-      ? styles.videoWindowGroupFullscreen
-      : {
-          ...styles.videoWindowGroupFloating,
-          ...(floatingVideoHeightPx ? { height: `${floatingVideoHeightPx}px` } : {}),
-        };
-    return (
-      <WindowGroupLayout
-        items={items}
-        landscape={false}
-        primaryItemId={state.target.streamTargetId}
-        secondaryPlacement="before"
-        secondaryWrap="nowrap"
-        secondaryItemFlex="0 0 min(28%, 112px)"
-        secondaryRailSize="0 0 104px"
-        secondaryOverflowX="auto"
-        testId="remote-window-video-window-switcher"
-        style={groupStyle}
-      />
-    );
-  })() : null;
   const lockedAppSwitchContent = state.phase === 'targetLocked' ? (
     <RemoteWindowAppSwitch
       targets={lockedSwitchTargets}
