@@ -882,7 +882,8 @@
         "src/lib/traversal-relay-client.ts",
         "src/lib/traversal-relay-devices.ts",
         "src/pages/ConnectionPropertiesPage.tsx",
-        "src/pages/ConnectionsPage.tsx"
+        "src/pages/ConnectionsPage.tsx",
+        "src/pages/connections-page-helpers.tsx"
       ]
     },
     {
