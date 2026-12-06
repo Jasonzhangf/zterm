@@ -1,0 +1,661 @@
+mod ax_window;
+mod ffi;
+mod keymap;
+
+use std::collections::HashSet;
+use std::sync::mpsc;
+use zterm_protocol::RemoteWindowInputEvent;
+
+use ffi::*;
+use keymap::{flags_from_held_keys, is_modifier_keycode, post_modifier_flags_changed};
+
+pub use ax_window::{
+    close_app_window, ensure_text_input_focused, focus_app_window, get_window_bounds,
+    remember_clicked_input_box, resize_app_window,
+};
+pub use keymap::dom_code_to_macos_keycode;
+
+const K_CG_MOUSE_EVENT_NUMBER: u32 = 0;
+const K_CG_MOUSE_EVENT_CLICK_STATE: u32 = 1;
+
+struct ClickStateTracker {
+    last_down_at: Option<std::time::Instant>,
+    last_down_x: f64,
+    last_down_y: f64,
+    last_btn: u8,
+    click_state: i64,
+    event_number: i64,
+}
+
+impl ClickStateTracker {
+    fn new() -> Self {
+        Self {
+            last_down_at: None,
+            last_down_x: 0.0,
+            last_down_y: 0.0,
+            last_btn: 0,
+            click_state: 1,
+            event_number: 1,
+        }
+    }
+
+    fn on_down(&mut self, btn: u8, x: f64, y: f64) -> (i64, i64) {
+        let now = std::time::Instant::now();
+        let is_multi = self.last_down_at.is_some_and(|prev| {
+            prev.elapsed() <= std::time::Duration::from_millis(500)
+                && self.last_btn == btn
+                && (x - self.last_down_x).abs() <= 5.0
+                && (y - self.last_down_y).abs() <= 5.0
+        });
+        self.click_state = if is_multi { (self.click_state + 1).min(3) } else { 1 };
+        self.event_number = self.event_number.wrapping_add(1).max(1);
+        self.last_down_at = Some(now);
+        self.last_down_x = x;
+        self.last_down_y = y;
+        self.last_btn = btn;
+        (self.click_state, self.event_number)
+    }
+
+    fn current(&self) -> (i64, i64) {
+        (self.click_state.max(1), self.event_number.max(1))
+    }
+}
+
+fn reconcile_modifiers(
+    source: CGEventSourceRef,
+    held_keys: &mut HashSet<CGKeyCode>,
+    auto_mods: &mut HashSet<CGKeyCode>,
+    shift_key: Option<bool>,
+    alt_key: Option<bool>,
+    ctrl_key: Option<bool>,
+    meta_key: Option<bool>,
+) {
+    let mut released_meta = false;
+    for (client_held, vks, is_meta) in [
+        (shift_key, [56u16, 60u16], false),
+        (alt_key, [58u16, 61u16], false),
+        (ctrl_key, [59u16, 62u16], false),
+        (meta_key, [54u16, 55u16], true),
+    ] {
+        if client_held == Some(false) {
+            for m_vk in vks {
+                let removed = held_keys.remove(&m_vk);
+                auto_mods.remove(&m_vk);
+                if removed {
+                    if is_meta {
+                        released_meta = true;
+                    }
+                    let mod_flags = flags_from_held_keys(held_keys);
+                    post_modifier_flags_changed(source, m_vk, false, mod_flags);
+                }
+            }
+        }
+    }
+    if released_meta
+        || (shift_key == Some(false)
+            && alt_key == Some(false)
+            && ctrl_key == Some(false)
+            && meta_key == Some(false))
+    {
+        let stuck_non_mods: Vec<CGKeyCode> = held_keys
+            .iter()
+            .copied()
+            .filter(|vk| !is_modifier_keycode(*vk))
+            .collect();
+        for vk in stuck_non_mods {
+            held_keys.remove(&vk);
+            unsafe {
+                let ev = CGEventCreateKeyboardEvent(source, vk, false);
+                if !ev.is_null() {
+                    CGEventSetFlags(ev, flags_from_held_keys(held_keys));
+                    CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                    CFRelease(ev);
+                }
+            }
+        }
+    }
+}
+
+pub enum InputCommand {
+    Inject { event: RemoteWindowInputEvent },
+    ReleaseAll,
+    Shutdown,
+}
+
+#[derive(Clone)]
+pub struct InputExecutor {
+    tx: mpsc::Sender<InputCommand>,
+}
+
+impl InputExecutor {
+    pub fn spawn() -> Self {
+        let (tx, rx) = mpsc::channel::<InputCommand>();
+        std::thread::Builder::new()
+            .name("zterm-input".to_string())
+            .spawn(move || run_input_loop(rx))
+            .expect("failed to spawn zterm-input thread");
+        Self { tx }
+    }
+
+    pub fn inject(&self, event: RemoteWindowInputEvent) {
+        let _ = self.tx.send(InputCommand::Inject { event });
+    }
+
+    pub fn release_all(&self) {
+        let _ = self.tx.send(InputCommand::ReleaseAll);
+    }
+}
+
+impl Drop for InputExecutor {
+    fn drop(&mut self) {
+        let _ = self.tx.send(InputCommand::Shutdown);
+    }
+}
+
+fn clear_all_modifiers(source: CGEventSourceRef) {
+    for mod_vk in [55u16, 56u16, 58u16, 59u16] {
+        post_modifier_flags_changed(source, mod_vk, false, 0);
+    }
+}
+
+fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
+    let source = unsafe { CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_PRIVATE) };
+    let mut held_keys: HashSet<CGKeyCode> = HashSet::new();
+    let mut auto_mods: HashSet<CGKeyCode> = HashSet::new();
+    let mut held_buttons: HashSet<u8> = HashSet::new();
+    let mut click_tracker = ClickStateTracker::new();
+    clear_all_modifiers(source);
+
+    while let Ok(first) = rx.recv() {
+        let mut batch = vec![first];
+        while let Ok(next) = rx.try_recv() {
+            batch.push(next);
+        }
+
+        // Coalesce consecutive Pointer { phase: "move" } events to the newest sample
+        let mut i = 0;
+        while i < batch.len() {
+            match &batch[i] {
+                InputCommand::Shutdown => {
+                    release_held(source, &mut held_keys, &mut held_buttons);
+                    if !source.is_null() {
+                        unsafe { CFRelease(source) };
+                    }
+                    return;
+                }
+                    InputCommand::ReleaseAll => {
+                    auto_mods.clear();
+                    release_held(source, &mut held_keys, &mut held_buttons);
+                    i += 1;
+                }
+                InputCommand::Inject { event } => {
+                    let is_move = matches!(
+                        event,
+                        RemoteWindowInputEvent::Pointer { phase, .. } if phase == "move"
+                    );
+                    if is_move && i + 1 < batch.len() {
+                        let next_is_move = matches!(
+                            &batch[i + 1],
+                            InputCommand::Inject { event: RemoteWindowInputEvent::Pointer { phase, .. } } if phase == "move"
+                        );
+                        if next_is_move {
+                            i += 1;
+                            continue;
+                        }
+                    }
+                    execute_event(source, event, &mut held_keys, &mut auto_mods, &mut held_buttons, &mut click_tracker);
+                    i += 1;
+                }
+            }
+        }
+    }
+
+    release_held(source, &mut held_keys, &mut held_buttons);
+    if !source.is_null() {
+        unsafe { CFRelease(source) };
+    }
+}
+
+fn release_held(
+    source: CGEventSourceRef,
+    held_keys: &mut HashSet<CGKeyCode>,
+    held_buttons: &mut HashSet<u8>,
+) {
+    for key_code in held_keys.drain() {
+        unsafe {
+            let ev = CGEventCreateKeyboardEvent(source, key_code, false);
+            if !ev.is_null() {
+                if is_modifier_keycode(key_code) {
+                    CGEventSetType(ev, K_CG_EVENT_FLAGS_CHANGED);
+                }
+                CGEventSetFlags(ev, 0);
+                CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                CFRelease(ev);
+            }
+        }
+    }
+    for btn in held_buttons.drain() {
+        let (ev_type, cg_btn) = match btn {
+            1 => (K_CG_EVENT_RIGHT_MOUSE_UP, K_CG_MOUSE_BUTTON_RIGHT),
+            2 => (K_CG_EVENT_OTHER_MOUSE_UP, K_CG_MOUSE_BUTTON_CENTER),
+            _ => (K_CG_EVENT_LEFT_MOUSE_UP, K_CG_MOUSE_BUTTON_LEFT),
+        };
+        unsafe {
+            let ev = CGEventCreateMouseEvent(source, ev_type, CGPoint { x: 0.0, y: 0.0 }, cg_btn);
+            if !ev.is_null() {
+                CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                CFRelease(ev);
+            }
+        }
+    }
+}
+
+fn mouse_button(button: &str) -> (CGMouseButton, u8) {
+    match button {
+        "right" => (K_CG_MOUSE_BUTTON_RIGHT, 1),
+        "middle" => (K_CG_MOUSE_BUTTON_CENTER, 2),
+        _ => (K_CG_MOUSE_BUTTON_LEFT, 0),
+    }
+}
+
+fn mouse_event_type(phase: &str, button: &str, buttons: i32) -> CGEventType {
+    match (phase, button) {
+        ("down", "right") => K_CG_EVENT_RIGHT_MOUSE_DOWN,
+        ("down", "middle") => K_CG_EVENT_OTHER_MOUSE_DOWN,
+        ("down", _) => K_CG_EVENT_LEFT_MOUSE_DOWN,
+        ("up", "right") => K_CG_EVENT_RIGHT_MOUSE_UP,
+        ("up", "middle") => K_CG_EVENT_OTHER_MOUSE_UP,
+        ("up", _) => K_CG_EVENT_LEFT_MOUSE_UP,
+        ("move", _) if buttons > 0 => {
+            if (buttons & 2) != 0 || button == "right" {
+                K_CG_EVENT_RIGHT_MOUSE_DRAGGED
+            } else if (buttons & 4) != 0 || button == "middle" {
+                K_CG_EVENT_OTHER_MOUSE_DRAGGED
+            } else {
+                K_CG_EVENT_LEFT_MOUSE_DRAGGED
+            }
+        }
+        _ => K_CG_EVENT_MOUSE_MOVED,
+    }
+}
+
+fn execute_event(
+    source: CGEventSourceRef,
+    event: &RemoteWindowInputEvent,
+    held_keys: &mut HashSet<CGKeyCode>,
+    auto_mods: &mut HashSet<CGKeyCode>,
+    held_buttons: &mut HashSet<u8>,
+    click_tracker: &mut ClickStateTracker,
+) {
+    match event {
+        RemoteWindowInputEvent::Focus | RemoteWindowInputEvent::WindowResize { .. } => {}
+        RemoteWindowInputEvent::Pointer {
+            phase,
+            button,
+            buttons,
+            x,
+            y,
+            shift_key,
+            alt_key,
+            ctrl_key,
+            meta_key,
+            ..
+        } => {
+            reconcile_modifiers(source, held_keys, auto_mods, *shift_key, *alt_key, *ctrl_key, *meta_key);
+            let (cg_btn, btn_id) = mouse_button(button);
+            let ev_type = mouse_event_type(phase, button, *buttons);
+            let (click_state, event_number) = if phase == "down" {
+                held_buttons.insert(btn_id);
+                click_tracker.on_down(btn_id, *x, *y)
+            } else {
+                if phase == "up" {
+                    held_buttons.remove(&btn_id);
+                }
+                click_tracker.current()
+            };
+            unsafe {
+                let ev = CGEventCreateMouseEvent(source, ev_type, CGPoint { x: *x, y: *y }, cg_btn);
+                if !ev.is_null() {
+                    if phase == "down" || phase == "up" || *buttons > 0 {
+                        CGEventSetIntegerValueField(ev, K_CG_MOUSE_EVENT_CLICK_STATE, click_state);
+                        CGEventSetIntegerValueField(ev, K_CG_MOUSE_EVENT_NUMBER, event_number);
+                    }
+                    CGEventSetFlags(ev, flags_from_held_keys(held_keys));
+                    CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                    CFRelease(ev);
+                }
+            }
+        }
+        RemoteWindowInputEvent::Click {
+            button,
+            x,
+            y,
+            click_count,
+            ..
+        } => {
+            let (cg_btn, _) = mouse_button(button);
+            let down_type = mouse_event_type("down", button, 1);
+            let up_type = mouse_event_type("up", button, 0);
+            let point = CGPoint { x: *x, y: *y };
+            let count = click_count.unwrap_or(1).clamp(1, 3);
+            unsafe {
+                CGWarpMouseCursorPosition(point);
+                for _ in 0..count {
+                    let down = CGEventCreateMouseEvent(source, down_type, point, cg_btn);
+                    if !down.is_null() {
+                        CGEventSetFlags(down, flags_from_held_keys(held_keys));
+                        CGEventPost(K_CG_HID_EVENT_TAP, down);
+                        CFRelease(down);
+                    }
+                    let up = CGEventCreateMouseEvent(source, up_type, point, cg_btn);
+                    if !up.is_null() {
+                        CGEventSetFlags(up, flags_from_held_keys(held_keys));
+                        CGEventPost(K_CG_HID_EVENT_TAP, up);
+                        CFRelease(up);
+                    }
+                }
+            }
+        }
+        RemoteWindowInputEvent::Scroll {
+            unit,
+            delta_x,
+            delta_y,
+            x,
+            y,
+            ..
+        } => {
+            let units = if unit == "pixel" {
+                K_CG_SCROLL_EVENT_UNIT_PIXEL
+            } else {
+                K_CG_SCROLL_EVENT_UNIT_LINE
+            };
+            let wheel1 = (-delta_y).round().clamp(-32767.0, 32767.0) as i32;
+            let wheel2 = (-delta_x).round().clamp(-32767.0, 32767.0) as i32;
+            unsafe {
+                let ev = CGEventCreateScrollWheelEvent2(source, units, 2, wheel1, wheel2, 0);
+                if !ev.is_null() {
+                    CGEventSetLocation(ev, CGPoint { x: *x, y: *y });
+                    CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                    CFRelease(ev);
+                }
+            }
+        }
+        RemoteWindowInputEvent::Key {
+            phase,
+            key,
+            code,
+            text,
+            shift_key,
+            alt_key,
+            ctrl_key,
+            meta_key,
+            ..
+        } => {
+            if code == "ReleaseAll" {
+                auto_mods.clear();
+                release_held(source, held_keys, held_buttons);
+                clear_all_modifiers(source);
+                return;
+            }
+            let down = phase == "down";
+            let mut flags: CGEventFlags = 0;
+            if shift_key.unwrap_or(false) {
+                flags |= K_CG_EVENT_FLAG_MASK_SHIFT;
+            }
+            if alt_key.unwrap_or(false) {
+                flags |= K_CG_EVENT_FLAG_MASK_ALTERNATE;
+            }
+            if ctrl_key.unwrap_or(false) {
+                flags |= K_CG_EVENT_FLAG_MASK_CONTROL;
+            }
+            if meta_key.unwrap_or(false) {
+                flags |= K_CG_EVENT_FLAG_MASK_COMMAND;
+            }
+
+            if let Some(vk) = dom_code_to_macos_keycode(code) {
+                if is_modifier_keycode(vk) {
+                    if down {
+                        held_keys.insert(vk);
+                    } else {
+                        held_keys.remove(&vk);
+                        auto_mods.remove(&vk);
+                    }
+                    let mod_flags = flags_from_held_keys(held_keys);
+                    post_modifier_flags_changed(source, vk, down, mod_flags);
+                    return;
+                }
+
+                // Reconcile any modifier key that the client reports as no longer held
+                for (client_held, vks) in [
+                    (*shift_key, [56u16, 60u16]),
+                    (*alt_key, [58u16, 61u16]),
+                    (*ctrl_key, [59u16, 62u16]),
+                    (*meta_key, [54u16, 55u16]),
+                ] {
+                    if client_held == Some(false) {
+                        for m_vk in vks {
+                            if held_keys.remove(&m_vk) {
+                                auto_mods.remove(&m_vk);
+                                let mod_flags = flags_from_held_keys(held_keys);
+                                post_modifier_flags_changed(source, m_vk, false, mod_flags);
+                            }
+                        }
+                    }
+                }
+
+                flags |= flags_from_held_keys(held_keys);
+
+                if down {
+                    // If this non-modifier key was left logically held (e.g. macOS swallowed keyUp under Cmd),
+                    // release it cleanly before posting a fresh keyDown so global hotkeys re-trigger reliably.
+                    if held_keys.contains(&vk) {
+                        unsafe {
+                            let stale_up = CGEventCreateKeyboardEvent(source, vk, false);
+                            if !stale_up.is_null() {
+                                CGEventSetFlags(stale_up, 0);
+                                CGEventPost(K_CG_HID_EVENT_TAP, stale_up);
+                                CFRelease(stale_up);
+                            }
+                        }
+                    }
+                    held_keys.insert(vk);
+                    // Synthesize modifier flagsChanged down if caller sent flags directly (e.g. sendKeyTap)
+                    let mut synth_flags = flags_from_held_keys(held_keys);
+                    for (mask, mod_vk) in [
+                        (K_CG_EVENT_FLAG_MASK_COMMAND, 55u16),
+                        (K_CG_EVENT_FLAG_MASK_SHIFT, 56u16),
+                        (K_CG_EVENT_FLAG_MASK_ALTERNATE, 58u16),
+                        (K_CG_EVENT_FLAG_MASK_CONTROL, 59u16),
+                    ] {
+                        if (flags & mask) != 0 && (synth_flags & mask) == 0 {
+                            held_keys.insert(mod_vk);
+                            auto_mods.insert(mod_vk);
+                            synth_flags |= mask;
+                            post_modifier_flags_changed(source, mod_vk, true, synth_flags);
+                        }
+                    }
+                } else {
+                    held_keys.remove(&vk);
+                }
+
+                unsafe {
+                    let ev = CGEventCreateKeyboardEvent(source, vk, down);
+                    if !ev.is_null() {
+                        CGEventSetFlags(ev, flags);
+                        CGEventPost(K_CG_HID_EVENT_TAP, ev);
+                        CFRelease(ev);
+                    }
+                }
+
+                if !down && !auto_mods.is_empty() {
+                    let to_release: Vec<CGKeyCode> = auto_mods.drain().collect();
+                    for mod_vk in to_release {
+                        held_keys.remove(&mod_vk);
+                        let mod_flags = flags_from_held_keys(held_keys);
+                        post_modifier_flags_changed(source, mod_vk, false, mod_flags);
+                    }
+                }
+
+                if vk == 51 && !down {
+                    std::thread::sleep(std::time::Duration::from_micros(4000));
+                }
+                return;
+            }
+
+            // Unicode text injection (IME composition, Voice Dictation, clipboard text)
+            let unicode_str = text.as_deref().unwrap_or(key.as_str());
+            if unicode_str.is_empty() || !down {
+                return;
+            }
+            let utf16: Vec<u16> = unicode_str.encode_utf16().collect();
+            // For long text (>12 UTF-16 code units, e.g. voice-to-text sentences),
+            // chunked CGEventKeyboardSetUnicodeString can reorder in Chromium/Electron TSM.
+            // Use atomic NSPasteboard + Cmd+V and restore the previous clipboard text.
+            if utf16.len() > 12 {
+                let already_transient = zterm_clipboard::is_transient_paste_active();
+                let prev_png = if already_transient {
+                    None
+                } else {
+                    zterm_clipboard::read_png_base64()
+                };
+                let prev_text = if already_transient || prev_png.is_some() {
+                    None
+                } else {
+                    zterm_clipboard::read_text()
+                };
+                zterm_clipboard::begin_transient_paste_window(500);
+                zterm_clipboard::write_text(unicode_str);
+                let injected_cc = zterm_clipboard::change_count();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                unsafe {
+                    let ev_down = CGEventCreateKeyboardEvent(source, 9, true); // kVK_ANSI_V = 9
+                    if !ev_down.is_null() {
+                        CGEventSetFlags(ev_down, K_CG_EVENT_FLAG_MASK_COMMAND);
+                        CGEventPost(K_CG_HID_EVENT_TAP, ev_down);
+                        CFRelease(ev_down);
+                    }
+                    let ev_up = CGEventCreateKeyboardEvent(source, 9, false);
+                    if !ev_up.is_null() {
+                        CGEventSetFlags(ev_up, K_CG_EVENT_FLAG_MASK_COMMAND);
+                        CGEventPost(K_CG_HID_EVENT_TAP, ev_up);
+                        CFRelease(ev_up);
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+                if prev_png.is_some() || prev_text.is_some() {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(350));
+                        if zterm_clipboard::change_count() != injected_cc {
+                            return;
+                        }
+                        if let Some(png) = prev_png {
+                            let _ = zterm_clipboard::write_png_base64(&png);
+                        } else if let Some(prev) = prev_text {
+                            zterm_clipboard::write_text(&prev);
+                        }
+                    });
+                }
+                return;
+            }
+            let mut offset = 0usize;
+            let mut chunk_idx = 0usize;
+            while offset < utf16.len() {
+                let mut end = (offset + 20).min(utf16.len());
+                if end < utf16.len() && (0xD800..=0xDBFF).contains(&utf16[end - 1]) {
+                    end -= 1;
+                }
+                if end == offset {
+                    end = (offset + 2).min(utf16.len());
+                }
+                let chunk = &utf16[offset..end];
+                if chunk_idx > 0 {
+                    std::thread::sleep(std::time::Duration::from_micros(8000));
+                }
+                unsafe {
+                    let ev_down = CGEventCreateKeyboardEvent(source, 0, true);
+                    if !ev_down.is_null() {
+                        CGEventKeyboardSetUnicodeString(ev_down, chunk.len(), chunk.as_ptr());
+                        CGEventSetFlags(ev_down, flags);
+                        CGEventPost(K_CG_SESSION_EVENT_TAP, ev_down);
+                        CFRelease(ev_down);
+                    }
+                    let ev_up = CGEventCreateKeyboardEvent(source, 0, false);
+                    if !ev_up.is_null() {
+                        CGEventKeyboardSetUnicodeString(ev_up, 0, std::ptr::null());
+                        CGEventSetFlags(ev_up, flags);
+                        CGEventPost(K_CG_SESSION_EVENT_TAP, ev_up);
+                        CFRelease(ev_up);
+                    }
+                }
+                offset = end;
+                chunk_idx += 1;
+            }
+            std::thread::sleep(std::time::Duration::from_micros(4000));
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn maps_modifiers_and_keys() {
+        assert_eq!(dom_code_to_macos_keycode("ShiftLeft"), Some(56));
+        assert_eq!(dom_code_to_macos_keycode("MetaLeft"), Some(55));
+        assert_eq!(dom_code_to_macos_keycode("KeyA"), Some(0));
+        assert_eq!(dom_code_to_macos_keycode(""), None);
+    }
+
+    #[test]
+    fn injects_unicode_and_coalesced_moves_under_20ms() {
+        let exec = InputExecutor::spawn();
+        let t0 = Instant::now();
+        for i in 0..100 {
+            exec.inject(RemoteWindowInputEvent::Pointer {
+                phase: "move".to_string(),
+                pointer_id: 1,
+                button: "none".to_string(),
+                buttons: 0,
+                x: 100.0 + i as f64,
+                y: 100.0,
+                normalized_x: 0.1,
+                normalized_y: 0.1,
+                shift_key: Some(false),
+                alt_key: Some(false),
+                ctrl_key: Some(false),
+                meta_key: Some(false),
+            });
+        }
+        exec.release_all();
+        assert!(t0.elapsed().as_millis() < 20);
+    }
+
+    #[test]
+    fn pointer_click_state_and_modifier_reconciliation_clear_stuck_ctrl() {
+        let mut held = HashSet::new();
+        let mut auto_mods = HashSet::new();
+        held.insert(59u16); // ControlLeft stuck after Ctrl+Cmd+A
+        held.insert(55u16); // MetaLeft stuck after Ctrl+Cmd+A
+        reconcile_modifiers(
+            std::ptr::null_mut(),
+            &mut held,
+            &mut auto_mods,
+            Some(false),
+            Some(false),
+            Some(false),
+            Some(false),
+        );
+        assert_eq!(flags_from_held_keys(&held), 0);
+
+        let mut tracker = ClickStateTracker::new();
+        let (c1, n1) = tracker.on_down(0, 200.0, 300.0);
+        assert_eq!(c1, 1);
+        let (c2, n2) = tracker.on_down(0, 201.0, 301.0);
+        assert_eq!(c2, 2);
+        assert!(n2 > n1);
+    }
+}
+

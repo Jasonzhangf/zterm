@@ -1,0 +1,770 @@
+use std::collections::{HashMap, VecDeque};
+use std::ffi::c_void;
+use std::sync::{Mutex, OnceLock};
+use super::ffi::*;
+
+pub fn get_window_bounds(window_id: u32) -> Option<(f64, f64, f64, f64)> {
+    if window_id == 0 {
+        return None;
+    }
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW, window_id);
+        if list.is_null() {
+            return None;
+        }
+        let mut result = None;
+        if CFArrayGetCount(list) > 0 {
+            let dict = CFArrayGetValueAtIndex(list, 0);
+            if !dict.is_null() {
+                let key = CFStringCreateWithCString(
+                    std::ptr::null(),
+                    b"kCGWindowBounds\0".as_ptr() as *const i8,
+                    K_CF_STRING_ENCODING_UTF8,
+                );
+                if !key.is_null() {
+                    let bounds_dict = CFDictionaryGetValue(dict, key);
+                    if !bounds_dict.is_null() {
+                        let mut rect = CGRect::default();
+                        if CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut rect)
+                            && rect.size.width >= 10.0
+                            && rect.size.height >= 10.0
+                        {
+                            result = Some((
+                                rect.origin.x,
+                                rect.origin.y,
+                                rect.size.width,
+                                rect.size.height,
+                            ));
+                        }
+                    }
+                    CFRelease(key);
+                }
+            }
+        }
+        CFRelease(list);
+        result
+    }
+}
+
+fn observe_exact_window(pid: i32, window_id: u32) -> Option<bool> {
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW, window_id);
+        if list.is_null() {
+            return None;
+        }
+        let mut present = Some(false);
+        for index in 0..CFArrayGetCount(list) {
+            let window = CFArrayGetValueAtIndex(list, index);
+            let read_number = |name: &[u8]| -> Option<i64> {
+                let key = cf_str(name);
+                let item = CFDictionaryGetValue(window, key);
+                CFRelease(key);
+                let mut number = 0i64;
+                (!item.is_null() && CFNumberGetValue(item, 4, (&mut number as *mut i64).cast()))
+                    .then_some(number)
+            };
+            match (read_number(b"kCGWindowNumber\0"), read_number(b"kCGWindowOwnerPID\0")) {
+                (Some(id), Some(owner)) if id == i64::from(window_id) => {
+                    present = Some(owner == i64::from(pid));
+                    break;
+                }
+                (Some(_), Some(_)) => {}
+                _ => present = None,
+            }
+        }
+        CFRelease(list);
+        present
+    }
+}
+
+/// Close one captured app window via Accessibility and confirm its native identity disappeared.
+pub fn close_app_window(pid: i32, window_id: u32) -> Result<Option<bool>, &'static str> {
+    match observe_exact_window(pid, window_id) {
+        Some(false) => return Err("The captured window is no longer available"),
+        None => return Ok(None),
+        Some(true) => {}
+    }
+    let bounds = get_window_bounds(window_id).ok_or("The captured window has no usable bounds")?;
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return Err("The captured app is unavailable");
+        }
+        let attr = cf_str(b"AXWindows\0");
+        let mut windows = std::ptr::null();
+        let result = AXUIElementCopyAttributeValue(app, attr, &mut windows);
+        CFRelease(attr);
+        CFRelease(app);
+        if result != 0 || windows.is_null() {
+            return Err("Accessibility could not inspect the captured app windows");
+        }
+        let mut matching_windows = (0..CFArrayGetCount(windows))
+            .map(|index| CFArrayGetValueAtIndex(windows, index))
+            .filter(|window| {
+                ax_element_rect((*window).cast_mut()).is_some_and(|rect| {
+                    let (x, y, width, height) = rect;
+                    (x - bounds.0).abs() <= 1.0 && (y - bounds.1).abs() <= 1.0
+                        && (width - bounds.2).abs() <= 1.0 && (height - bounds.3).abs() <= 1.0
+                })
+            });
+        let result = match (matching_windows.next(), matching_windows.next()) {
+            (Some(window), None) if observe_exact_window(pid, window_id) == Some(true) => {
+                let attr = cf_str(b"AXCloseButton\0");
+                let mut button = std::ptr::null();
+                let copied = AXUIElementCopyAttributeValue(window.cast_mut(), attr, &mut button);
+                CFRelease(attr);
+                if copied != 0 || button.is_null() {
+                    Err("The captured window has no accessible close button")
+                } else {
+                    let action = cf_str(b"AXPress\0");
+                    let pressed = AXUIElementPerformAction(button.cast_mut(), action);
+                    CFRelease(action);
+                    CFRelease(button);
+                    if pressed == 0 { Ok(()) } else { Err("Accessibility could not close the captured window") }
+                }
+            }
+            _ => Err("Accessibility could not identify a unique captured window"),
+        };
+        CFRelease(windows);
+        result?;
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1200);
+    loop {
+        match observe_exact_window(pid, window_id) {
+            Some(false) => return Ok(Some(true)),
+            observed if std::time::Instant::now() >= deadline => return Ok(observed.map(|_| false)),
+            _ => std::thread::sleep(std::time::Duration::from_millis(80)),
+        }
+    }
+}
+
+const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+const K_AX_VALUE_TYPE_CG_POINT: i32 = 1;
+const K_AX_VALUE_TYPE_CG_SIZE: i32 = 2;
+
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+    fn CFRetain(cf: *const c_void) -> *const c_void;
+    fn CFStringGetCString(
+        the_string: *const c_void,
+        buffer: *mut i8,
+        buffer_size: isize,
+        encoding: u32,
+    ) -> bool;
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+    fn AXUIElementCreateSystemWide() -> *mut c_void;
+    fn AXUIElementCreateApplication(pid: i32) -> *mut c_void;
+    fn AXUIElementGetPid(element: *const c_void, pid: *mut i32) -> i32;
+    fn AXUIElementCopyAttributeValue(
+        element: *mut c_void,
+        attribute: *const c_void,
+        value: *mut *const c_void,
+    ) -> i32;
+    fn AXUIElementCopyElementAtPosition(
+        application: *mut c_void,
+        x: f32,
+        y: f32,
+        element: *mut *mut c_void,
+    ) -> i32;
+    fn AXUIElementSetAttributeValue(
+        element: *mut c_void,
+        attribute: *const c_void,
+        value: *const c_void,
+    ) -> i32;
+    fn AXUIElementIsAttributeSettable(
+        element: *mut c_void,
+        attribute: *const c_void,
+        settable: *mut bool,
+    ) -> i32;
+    fn AXUIElementPerformAction(element: *mut c_void, action: *const c_void) -> i32;
+    fn AXValueCreate(the_type: i32, value_ptr: *const c_void) -> *mut c_void;
+    fn AXValueGetValue(value: *const c_void, the_type: i32, value_ptr: *mut c_void) -> bool;
+}
+
+static REMEMBERED_INPUT_BOX: OnceLock<Mutex<HashMap<(i32, u32), (f64, f64)>>> = OnceLock::new();
+
+fn remembered_input_map() -> &'static Mutex<HashMap<(i32, u32), (f64, f64)>> {
+    REMEMBERED_INPUT_BOX.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+unsafe fn cf_str(name: &[u8]) -> *const c_void {
+    CFStringCreateWithCString(
+        std::ptr::null(),
+        name.as_ptr() as *const i8,
+        K_CF_STRING_ENCODING_UTF8,
+    )
+}
+
+unsafe fn ax_copy_string_attr(el: *mut c_void, attr_bytes: &[u8]) -> Option<String> {
+    if el.is_null() {
+        return None;
+    }
+    let attr = cf_str(attr_bytes);
+    if attr.is_null() {
+        return None;
+    }
+    let mut val: *const c_void = std::ptr::null();
+    let err = AXUIElementCopyAttributeValue(el, attr, &mut val);
+    CFRelease(attr);
+    if err != 0 || val.is_null() {
+        return None;
+    }
+    let mut buf = [0i8; 256];
+    let ok = CFStringGetCString(val, buf.as_mut_ptr(), buf.len() as isize, K_CF_STRING_ENCODING_UTF8);
+    CFRelease(val);
+    if !ok {
+        return None;
+    }
+    let cstr = std::ffi::CStr::from_ptr(buf.as_ptr());
+    Some(cstr.to_string_lossy().into_owned())
+}
+
+unsafe fn ax_has_attr(el: *mut c_void, attr_bytes: &[u8]) -> bool {
+    if el.is_null() {
+        return false;
+    }
+    let attr = cf_str(attr_bytes);
+    if attr.is_null() {
+        return false;
+    }
+    let mut val: *const c_void = std::ptr::null();
+    let err = AXUIElementCopyAttributeValue(el, attr, &mut val);
+    CFRelease(attr);
+    if err == 0 && !val.is_null() {
+        CFRelease(val);
+        return true;
+    }
+    false
+}
+
+unsafe fn ax_is_attr_settable(el: *mut c_void, attr_bytes: &[u8]) -> bool {
+    if el.is_null() {
+        return false;
+    }
+    let attr = cf_str(attr_bytes);
+    if attr.is_null() {
+        return false;
+    }
+    let mut settable = false;
+    let err = AXUIElementIsAttributeSettable(el, attr, &mut settable);
+    CFRelease(attr);
+    err == 0 && settable
+}
+
+fn point_in_rect(px: f64, py: f64, rect: (f64, f64, f64, f64), slop: f64) -> bool {
+    let (x, y, w, h) = rect;
+    px >= x - slop && px <= x + w + slop && py >= y - slop && py <= y + h + slop
+}
+
+unsafe fn ax_is_editable_input(el: *mut c_void) -> bool {
+    if el.is_null() {
+        return false;
+    }
+    if let Some(role) = ax_copy_string_attr(el, b"AXRole\0") {
+        if matches!(
+            role.as_str(),
+            "AXTextArea" | "AXTextField" | "AXSearchField" | "AXComboBox"
+        ) {
+            return ax_is_attr_settable(el, b"AXValue\0");
+        }
+        // Electron/Chromium contenteditable chat composers sometimes expose AXGroup
+        // with a settable AXValue; never match read-only AXWebArea or AXStaticText.
+        if role == "AXGroup" {
+            return ax_is_attr_settable(el, b"AXValue\0");
+        }
+    }
+    false
+}
+
+unsafe fn ax_hit_or_parent_editable_rect(
+    hit_el: *mut c_void,
+    screen_x: f64,
+    screen_y: f64,
+) -> Option<(f64, f64, f64, f64)> {
+    let mut cur = hit_el;
+    let mut retained_parent: *mut c_void = std::ptr::null_mut();
+    let mut result = None;
+    for depth in 0..3 {
+        if cur.is_null() {
+            break;
+        }
+        if ax_is_editable_input(cur) {
+            if let Some(rect) = ax_element_rect(cur) {
+                if point_in_rect(screen_x, screen_y, rect, 6.0) {
+                    result = Some(rect);
+                    break;
+                }
+            }
+        }
+        if depth == 2 {
+            break;
+        }
+        let attr_parent = cf_str(b"AXParent\0");
+        let mut parent_val: *const c_void = std::ptr::null();
+        let ok = !attr_parent.is_null()
+            && AXUIElementCopyAttributeValue(cur, attr_parent, &mut parent_val) == 0
+            && !parent_val.is_null();
+        if !attr_parent.is_null() {
+            CFRelease(attr_parent);
+        }
+        if !retained_parent.is_null() {
+            CFRelease(retained_parent as *const c_void);
+            retained_parent = std::ptr::null_mut();
+        }
+        if !ok {
+            break;
+        }
+        retained_parent = parent_val as *mut c_void;
+        cur = retained_parent;
+    }
+    if !retained_parent.is_null() {
+        CFRelease(retained_parent as *const c_void);
+    }
+    result
+}
+
+unsafe fn ax_element_rect(el: *mut c_void) -> Option<(f64, f64, f64, f64)> {
+    if el.is_null() {
+        return None;
+    }
+    let attr_pos = cf_str(b"AXPosition\0");
+    let attr_size = cf_str(b"AXSize\0");
+    let mut pos_val: *const c_void = std::ptr::null();
+    let mut size_val: *const c_void = std::ptr::null();
+    let ok_pos = !attr_pos.is_null()
+        && AXUIElementCopyAttributeValue(el, attr_pos, &mut pos_val) == 0
+        && !pos_val.is_null();
+    let ok_size = !attr_size.is_null()
+        && AXUIElementCopyAttributeValue(el, attr_size, &mut size_val) == 0
+        && !size_val.is_null();
+    if !attr_pos.is_null() {
+        CFRelease(attr_pos);
+    }
+    if !attr_size.is_null() {
+        CFRelease(attr_size);
+    }
+    let mut pt = CGPoint::default();
+    let mut sz = CGSize::default();
+    let parsed = ok_pos
+        && ok_size
+        && AXValueGetValue(pos_val, K_AX_VALUE_TYPE_CG_POINT, &mut pt as *mut CGPoint as *mut c_void)
+        && AXValueGetValue(size_val, K_AX_VALUE_TYPE_CG_SIZE, &mut sz as *mut CGSize as *mut c_void);
+    if !pos_val.is_null() {
+        CFRelease(pos_val);
+    }
+    if !size_val.is_null() {
+        CFRelease(size_val);
+    }
+    if parsed && sz.width > 4.0 && sz.height > 4.0 {
+        Some((pt.x, pt.y, sz.width, sz.height))
+    } else {
+        None
+    }
+}
+
+fn store_remembered_input_from_screen_pt(pid: i32, window_id: u32, sx: f64, sy: f64) {
+    if pid <= 0 || window_id == 0 {
+        return;
+    }
+    if let Some((wx, wy, ww, wh)) = get_window_bounds(window_id) {
+        if ww > 10.0 && wh > 10.0 {
+            let nx = ((sx - wx) / ww).clamp(0.02, 0.98);
+            let ny = ((sy - wy) / wh).clamp(0.02, 0.98);
+            if let Ok(mut guard) = remembered_input_map().lock() {
+                guard.insert((pid, window_id), (nx, ny));
+            }
+        }
+    }
+}
+
+unsafe fn post_click_at(x: f64, y: f64) {
+    let src = CGEventSourceCreate(K_CG_EVENT_SOURCE_STATE_PRIVATE);
+    let pt = CGPoint { x, y };
+    let down = CGEventCreateMouseEvent(src, K_CG_EVENT_LEFT_MOUSE_DOWN, pt, K_CG_MOUSE_BUTTON_LEFT);
+    let up = CGEventCreateMouseEvent(src, K_CG_EVENT_LEFT_MOUSE_UP, pt, K_CG_MOUSE_BUTTON_LEFT);
+    if !down.is_null() {
+        CGEventPost(K_CG_HID_EVENT_TAP, down);
+        CFRelease(down);
+    }
+    std::thread::sleep(std::time::Duration::from_millis(18));
+    if !up.is_null() {
+        CGEventPost(K_CG_HID_EVENT_TAP, up);
+        CFRelease(up);
+    }
+    if !src.is_null() {
+        CFRelease(src);
+    }
+}
+
+unsafe fn find_primary_input_box_center(app: *mut c_void) -> Option<(f64, f64)> {
+    let attr_focused_win = cf_str(b"AXFocusedWindow\0");
+    let mut win_val: *const c_void = std::ptr::null();
+    let got_win = !attr_focused_win.is_null()
+        && AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win_val) == 0
+        && !win_val.is_null();
+    if !attr_focused_win.is_null() {
+        CFRelease(attr_focused_win);
+    }
+    if !got_win {
+        return None;
+    }
+    let attr_children = cf_str(b"AXChildren\0");
+    let mut queue: VecDeque<(*mut c_void, u8)> = VecDeque::new();
+    queue.push_back((win_val as *mut c_void, 0));
+    let mut visited = 0usize;
+    let mut best: Option<(f64, f64, f64)> = None; // (score, cx, cy)
+    while let Some((node, depth)) = queue.pop_front() {
+        visited += 1;
+        if visited <= 260 {
+            if let Some(role) = ax_copy_string_attr(node, b"AXRole\0") {
+                if matches!(role.as_str(), "AXTextArea" | "AXTextField" | "AXComboBox") {
+                    if let Some((x, y, w, h)) = ax_element_rect(node) {
+                        if w >= 120.0 && h >= 18.0 {
+                            // Prefer AXTextArea and lower-in-window composers (chat/prompt inputs).
+                            let role_bonus = if role == "AXTextArea" { 2000.0 } else { 500.0 };
+                            let score = role_bonus + y + (w * 0.25);
+                            if best.map_or(true, |(bs, _, _)| score > bs) {
+                                best = Some((score, x + w * 0.5, y + h * 0.5));
+                            }
+                        }
+                    }
+                }
+            }
+            if depth < 12 && !attr_children.is_null() {
+                let mut children_val: *const c_void = std::ptr::null();
+                if AXUIElementCopyAttributeValue(node, attr_children, &mut children_val) == 0
+                    && !children_val.is_null()
+                {
+                    let count = CFArrayGetCount(children_val).min(48);
+                    for i in 0..count {
+                        let child = CFArrayGetValueAtIndex(children_val, i);
+                        if !child.is_null() {
+                            CFRetain(child);
+                            queue.push_back((child as *mut c_void, depth + 1));
+                        }
+                    }
+                    CFRelease(children_val);
+                }
+            }
+        }
+        CFRelease(node as *const c_void);
+    }
+    if !attr_children.is_null() {
+        CFRelease(attr_children);
+    }
+    best.map(|(_, cx, cy)| (cx, cy))
+}
+
+pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, screen_y: f64) -> bool {
+    unsafe {
+        let effective_pid = if pid > 0 {
+            pid
+        } else {
+            match frontmost_focused_pid() {
+                Some(p) => p,
+                None => return false,
+            }
+        };
+        let app = AXUIElementCreateApplication(effective_pid);
+        if app.is_null() {
+            return false;
+        }
+        let mut remembered = false;
+        let mut hit_el: *mut c_void = std::ptr::null_mut();
+        if AXUIElementCopyElementAtPosition(app, screen_x as f32, screen_y as f32, &mut hit_el) == 0
+            && !hit_el.is_null()
+        {
+            if ax_hit_or_parent_editable_rect(hit_el, screen_x, screen_y).is_some() {
+                if pid > 0 && window_id > 0 {
+                    store_remembered_input_from_screen_pt(pid, window_id, screen_x, screen_y);
+                }
+                remembered = true;
+            }
+            CFRelease(hit_el as *const c_void);
+        }
+        if !remembered {
+            let attr_focused = cf_str(b"AXFocusedUIElement\0");
+            let mut focused_el: *const c_void = std::ptr::null();
+            if !attr_focused.is_null()
+                && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
+                && !focused_el.is_null()
+            {
+                // Only treat the focused element as a clicked text input when the actual
+                // click coordinate falls inside that focused input's bounding box.
+                // Otherwise clicking a sidebar, tab, or blank area while an editor/composer
+                // retains AX focus would falsely wake the mobile IME.
+                if ax_is_editable_input(focused_el as *mut c_void) {
+                    if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
+                        if point_in_rect(screen_x, screen_y, (x, y, w, h), 6.0) {
+                            if pid > 0 && window_id > 0 {
+                                store_remembered_input_from_screen_pt(
+                                    pid,
+                                    window_id,
+                                    x + w * 0.5,
+                                    y + h * 0.5,
+                                );
+                            }
+                            remembered = true;
+                        }
+                    }
+                }
+                CFRelease(focused_el);
+            }
+            if !attr_focused.is_null() {
+                CFRelease(attr_focused);
+            }
+        }
+        CFRelease(app as *const c_void);
+        remembered
+    }
+}
+
+unsafe fn frontmost_focused_pid() -> Option<i32> {
+    let sys = AXUIElementCreateSystemWide();
+    if sys.is_null() {
+        return None;
+    }
+    let attr = cf_str(b"AXFocusedApplication\0");
+    let mut app_val: *const c_void = std::ptr::null();
+    let ok = !attr.is_null()
+        && AXUIElementCopyAttributeValue(sys, attr, &mut app_val) == 0
+        && !app_val.is_null();
+    if !attr.is_null() {
+        CFRelease(attr);
+    }
+    CFRelease(sys as *const c_void);
+    if !ok {
+        return None;
+    }
+    let mut pid: i32 = 0;
+    let got_pid = AXUIElementGetPid(app_val, &mut pid) == 0 && pid > 0;
+    CFRelease(app_val);
+    if got_pid { Some(pid) } else { None }
+}
+
+pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    let _ = focus_app_window(pid);
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        let attr_focused = cf_str(b"AXFocusedUIElement\0");
+        let mut focused_el: *const c_void = std::ptr::null();
+        let already_in_input = !attr_focused.is_null()
+            && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_el) == 0
+            && !focused_el.is_null()
+            && {
+                let editable = ax_is_editable_input(focused_el as *mut c_void);
+                if editable && window_id > 0 {
+                    if let Some((x, y, w, h)) = ax_element_rect(focused_el as *mut c_void) {
+                        store_remembered_input_from_screen_pt(pid, window_id, x + w * 0.5, y + h * 0.5);
+                    }
+                }
+                CFRelease(focused_el);
+                editable
+            };
+        if !attr_focused.is_null() {
+            CFRelease(attr_focused);
+        }
+        if already_in_input {
+            CFRelease(app as *const c_void);
+            return true;
+        }
+
+        // Not currently in an input box: try remembered input box first, then primary AXTextArea.
+        let remembered_pt = if window_id > 0 {
+            remembered_input_map()
+                .lock()
+                .ok()
+                .and_then(|g| g.get(&(pid, window_id)).copied())
+                .and_then(|(nx, ny)| {
+                    get_window_bounds(window_id).map(|(wx, wy, ww, wh)| (wx + nx * ww, wy + ny * wh))
+                })
+        } else {
+            None
+        };
+        let target_pt = remembered_pt.or_else(|| {
+            let found = find_primary_input_box_center(app);
+            if let Some((cx, cy)) = found {
+                store_remembered_input_from_screen_pt(pid, window_id, cx, cy);
+            }
+            found
+        });
+        CFRelease(app as *const c_void);
+
+        if let Some((cx, cy)) = target_pt {
+            post_click_at(cx, cy);
+            std::thread::sleep(std::time::Duration::from_millis(35));
+            return true;
+        }
+        false
+    }
+}
+
+pub fn focus_app_window(pid: i32) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    unsafe {
+        if frontmost_focused_pid() == Some(pid) {
+            return true;
+        }
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        let attr_frontmost = CFStringCreateWithCString(
+            std::ptr::null(),
+            b"AXFrontmost\0".as_ptr() as *const i8,
+            K_CF_STRING_ENCODING_UTF8,
+        );
+        let mut ok = false;
+        if !attr_frontmost.is_null() {
+            ok = AXUIElementSetAttributeValue(app, attr_frontmost, kCFBooleanTrue) == 0;
+            CFRelease(attr_frontmost);
+        }
+        let attr_focused_win = cf_str(b"AXFocusedWindow\0");
+        let action_raise = cf_str(b"AXRaise\0");
+        if !attr_focused_win.is_null() && !action_raise.is_null() {
+            let mut win_val: *const c_void = std::ptr::null();
+            if AXUIElementCopyAttributeValue(app, attr_focused_win, &mut win_val) == 0
+                && !win_val.is_null()
+            {
+                let _ = AXUIElementPerformAction(win_val as *mut c_void, action_raise);
+                CFRelease(win_val);
+            }
+        }
+        if !attr_focused_win.is_null() {
+            CFRelease(attr_focused_win);
+        }
+        if !action_raise.is_null() {
+            CFRelease(action_raise);
+        }
+        CFRelease(app as *const c_void);
+        if ok {
+            for _ in 0..6 {
+                if frontmost_focused_pid() == Some(pid) {
+                    return true;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        }
+        frontmost_focused_pid() == Some(pid) || ok
+    }
+}
+
+pub fn resize_app_window(pid: i32, width: f64, height: f64) -> bool {
+    if pid <= 0 || !width.is_finite() || !height.is_finite() || width < 120.0 || height < 120.0 {
+        return false;
+    }
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        // Activate target application first so AXFocusedWindow / AXSize operate on the selected app.
+        let attr_frontmost = CFStringCreateWithCString(
+            std::ptr::null(),
+            b"AXFrontmost\0".as_ptr() as *const i8,
+            K_CF_STRING_ENCODING_UTF8,
+        );
+        if !attr_frontmost.is_null() {
+            let _ = AXUIElementSetAttributeValue(app, attr_frontmost, kCFBooleanTrue);
+            CFRelease(attr_frontmost);
+        }
+        let action_raise = CFStringCreateWithCString(
+            std::ptr::null(),
+            b"AXRaise\0".as_ptr() as *const i8,
+            K_CF_STRING_ENCODING_UTF8,
+        );
+        let attr_focused = CFStringCreateWithCString(
+            std::ptr::null(),
+            b"AXFocusedWindow\0".as_ptr() as *const i8,
+            K_CF_STRING_ENCODING_UTF8,
+        );
+        let attr_windows = CFStringCreateWithCString(
+            std::ptr::null(),
+            b"AXWindows\0".as_ptr() as *const i8,
+            K_CF_STRING_ENCODING_UTF8,
+        );
+        let attr_size = CFStringCreateWithCString(
+            std::ptr::null(),
+            b"AXSize\0".as_ptr() as *const i8,
+            K_CF_STRING_ENCODING_UTF8,
+        );
+
+        let mut target_win: *const c_void = std::ptr::null();
+        let mut focused_val: *const c_void = std::ptr::null();
+        if !attr_focused.is_null()
+            && AXUIElementCopyAttributeValue(app, attr_focused, &mut focused_val) == 0
+            && !focused_val.is_null()
+        {
+            target_win = focused_val;
+        } else if !attr_windows.is_null() {
+            let mut windows_val: *const c_void = std::ptr::null();
+            if AXUIElementCopyAttributeValue(app, attr_windows, &mut windows_val) == 0
+                && !windows_val.is_null()
+            {
+                if CFArrayGetCount(windows_val) > 0 {
+                    target_win = CFArrayGetValueAtIndex(windows_val, 0);
+                }
+                if !target_win.is_null() {
+                    // Retain via focused_val-free path: use directly before releasing windows_val
+                    if !action_raise.is_null() {
+                        let _ = AXUIElementPerformAction(target_win as *mut c_void, action_raise);
+                    }
+                    let size = CGSize { width, height };
+                    let ax_size = AXValueCreate(K_AX_VALUE_TYPE_CG_SIZE, &size as *const CGSize as *const c_void);
+                    let ok = if !ax_size.is_null() && !attr_size.is_null() {
+                        let res = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_size, ax_size) == 0;
+                        CFRelease(ax_size);
+                        res
+                    } else {
+                        false
+                    };
+                    CFRelease(windows_val);
+                    if !action_raise.is_null() { CFRelease(action_raise); }
+                    if !attr_focused.is_null() { CFRelease(attr_focused); }
+                    if !attr_windows.is_null() { CFRelease(attr_windows); }
+                    if !attr_size.is_null() { CFRelease(attr_size); }
+                    CFRelease(app);
+                    return ok;
+                }
+                CFRelease(windows_val);
+            }
+        }
+
+        let ok = if !target_win.is_null() && !attr_size.is_null() {
+            if !action_raise.is_null() {
+                let _ = AXUIElementPerformAction(target_win as *mut c_void, action_raise);
+            }
+            let size = CGSize { width, height };
+            let ax_size = AXValueCreate(K_AX_VALUE_TYPE_CG_SIZE, &size as *const CGSize as *const c_void);
+            let res = if !ax_size.is_null() {
+                let r = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_size, ax_size) == 0;
+                CFRelease(ax_size);
+                r
+            } else {
+                false
+            };
+            CFRelease(target_win);
+            res
+        } else {
+            false
+        };
+
+        if !action_raise.is_null() { CFRelease(action_raise); }
+        if !attr_focused.is_null() { CFRelease(attr_focused); }
+        if !attr_windows.is_null() { CFRelease(attr_windows); }
+        if !attr_size.is_null() { CFRelease(attr_size); }
+        CFRelease(app);
+        ok
+    }
+}
