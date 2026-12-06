@@ -9,7 +9,8 @@ import { WebSocket } from 'ws';
 function readServerSource() {
   const main = readFileSync(join(process.cwd(), 'src/traversal-relay/server.ts'), 'utf8');
   const helpers = readFileSync(join(process.cwd(), 'src/traversal-relay/server-helpers.ts'), 'utf8');
-  return `${main}\n${helpers}`;
+  const httpApiHelpers = readFileSync(join(process.cwd(), 'src/traversal-relay/http-api-helpers.ts'), 'utf8');
+  return `${main}\n${helpers}\n${httpApiHelpers}`;
 }
 
 function availablePort() {
@@ -258,8 +259,9 @@ describe('traversal relay server directory contract', () => {
     expect(source).toContain("pathname.startsWith(routePath('/updates/'))");
     expect(source).toContain("request.method === 'GET' || request.method === 'HEAD'");
     expect(source).toContain("request.method === 'HEAD'");
-    expect(source).toContain("response.setHeader('Content-Length', fileStat.size)");
-    expect(source).toContain('createReadStream(filePath).pipe(response)');
+    expect(source).toContain("response.setHeader('Accept-Ranges', 'bytes')");
+    expect(source).toContain("response.setHeader('Content-Length'");
+    expect(source).toContain('createReadStream(filePath');
     expect(source).toContain("message: 'update manifest not found'");
   });
 
