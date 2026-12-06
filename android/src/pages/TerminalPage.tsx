@@ -20,6 +20,12 @@ import type {
   RemoteWindowInputContext,
 } from '../lib/plugin-remote-window/remote-window-contract';
 import type {
+  TerminalFileBrowserSlot,
+} from '../lib/plugin-file-browser/file-browser-contract';
+import type {
+  TerminalQuickBarSlot,
+} from '../lib/plugin-quickbar/quickbar-contract';
+import type {
   TerminalShellUiSlot,
 } from '../lib/plugin-terminal-shell/terminal-shell-contract';
 import { useSessionViewportModeSnapshot } from '../lib/session-viewport-mode-store';
@@ -107,9 +113,13 @@ export {
   resolveTerminalHeaderTopInsetPx,
 };
 
-// Keep explicit contract type reference for architecture boundary truth.
-type _TerminalShellContractCheck = TerminalShellUiSlot;
-void (undefined as unknown as _TerminalShellContractCheck);
+// Keep explicit contract type references for plugin ownership gates.
+type _TerminalPluginContractsCheck = [
+  TerminalShellUiSlot,
+  TerminalFileBrowserSlot,
+  TerminalQuickBarSlot,
+];
+void (undefined as unknown as _TerminalPluginContractsCheck);
 
 function TerminalPageComponent({
   appForegroundActive = true,
