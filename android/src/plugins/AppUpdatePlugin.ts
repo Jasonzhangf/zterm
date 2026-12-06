@@ -16,6 +16,19 @@ export interface RollbackBackupInfo {
   backedUpAt: number;
 }
 
+export interface UpdateDownloadProgressEvent {
+  status: 'idle' | 'downloading' | 'verifying' | 'ready' | 'error';
+  versionCode?: number;
+  versionName?: string;
+  downloadedBytes: number;
+  totalBytes: number;
+  percent: number;
+  resumed?: boolean;
+  filePath?: string;
+  sha256?: string;
+  error?: string;
+}
+
 export interface AppUpdatePlugin {
   canRequestPackageInstalls(): Promise<{ allowed: boolean }>;
   openInstallPermissionSettings(): Promise<void>;
@@ -26,6 +39,16 @@ export interface AppUpdatePlugin {
     versionName?: string;
     packageName?: string;
   }>;
+  startBackgroundDownload(options: DownloadAndInstallOptions): Promise<{
+    started: boolean;
+    alreadyDownloading?: boolean;
+  }>;
+  installDownloadedApk(options?: { filePath?: string; sha256?: string }): Promise<void>;
+  getBackgroundDownloadState(): Promise<UpdateDownloadProgressEvent>;
+  addListener?(
+    eventName: 'updateDownloadProgress',
+    listenerFunc: (event: UpdateDownloadProgressEvent) => void,
+  ): Promise<{ remove: () => Promise<void> }>;
   backupCurrentApk(): Promise<RollbackBackupInfo>;
   rollbackToBackup(options: { filePath: string; sha256?: string }): Promise<void>;
   getRollbackBackupInfo(): Promise<RollbackBackupInfo | null>;

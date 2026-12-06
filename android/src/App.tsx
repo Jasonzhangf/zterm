@@ -223,7 +223,11 @@ export function AppContent({
     skipCurrentVersion,
     ignoreUntilManualCheck,
     resetIgnorePolicy,
-    startUpdate,
+    startBackgroundUpdate,
+    installReadyUpdate,
+    dismissReadyUpdate,
+    backgroundDownload,
+    readyUpdatePromptVisible,
     applyRelayManifestSource,
     rollbackBackup,
     isRollingBack,
@@ -1162,7 +1166,7 @@ export function AppContent({
               });
             }}
             onInstallUpdate={() => {
-              void startUpdate();
+              void startBackgroundUpdate();
             }}
             onResetUpdateIgnorePolicy={resetIgnorePolicy}
             onExportConfig={() => {
@@ -1446,7 +1450,7 @@ export function AppContent({
             <div>
               <div style={{ fontSize: '22px', fontWeight: 800 }}>发现新版本</div>
               <div style={{ marginTop: '6px', fontSize: '14px', lineHeight: 1.6, color: 'var(--zterm-settings-muted)' }}>
-                当前版本与服务器版本不一致，可以下载并调起系统安装。
+                支持后台断点续传下载，无需停留在此界面，下载完成后会自动提示安装。
               </div>
             </div>
 
@@ -1478,9 +1482,9 @@ export function AppContent({
             <div style={{ display: 'grid', gap: '10px' }}>
               <AmbientButton
                 onClick={() => {
-                  void startUpdate(availableManifest);
+                  void startBackgroundUpdate(availableManifest);
                 }}
-                disabled={updateInstalling}
+                disabled={updateInstalling || backgroundDownload.status === 'downloading'}
                 style={{
                   minHeight: '46px',
                   borderRadius: '16px',
@@ -1491,7 +1495,9 @@ export function AppContent({
                   cursor: updateInstalling ? 'wait' : 'pointer',
                 }}
               >
-                {updateInstalling ? '准备安装…' : '立即升级'}
+                {backgroundDownload.status === 'downloading'
+                  ? `后台下载中 ${backgroundDownload.percent}%`
+                  : '后台下载更新'}
               </AmbientButton>
               <AmbientButton
                 onClick={() => skipCurrentVersion(availableManifest)}
@@ -1531,6 +1537,75 @@ export function AppContent({
                 }}
               >
                 先不处理
+              </AmbientButton>
+            </div>
+          </div>
+        </div>
+      )}
+      {readyUpdatePromptVisible && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="新版本已下载完成"
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 130,
+            backgroundColor: 'var(--zterm-settings-overlay)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '24px',
+          }}
+        >
+          <div
+            style={{
+              width: 'min(420px, calc(100vw - 24px))',
+              borderRadius: '24px',
+              backgroundColor: 'var(--zterm-settings-surface)',
+              color: 'var(--zterm-settings-text)',
+              border: '1px solid var(--zterm-settings-border)',
+              boxShadow: 'var(--zterm-settings-shadow)',
+              padding: '22px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px',
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '20px', fontWeight: 800 }}>新版本已下载完成</div>
+              <div style={{ marginTop: '6px', fontSize: '14px', lineHeight: 1.6, color: 'var(--zterm-settings-muted)' }}>
+                ZTerm {backgroundDownload.versionName || ''} 已通过 SHA-256 校验，可立即安装升级。
+              </div>
+            </div>
+            <div style={{ display: 'grid', gap: '10px' }}>
+              <AmbientButton
+                onClick={() => {
+                  void installReadyUpdate();
+                }}
+                style={{
+                  minHeight: '46px',
+                  borderRadius: '16px',
+                  border: '1px solid var(--zterm-settings-accent-border)',
+                  backgroundColor: 'var(--zterm-skeu-material)',
+                  color: 'var(--zterm-settings-accent)',
+                  fontWeight: 800,
+                }}
+              >
+                立即安装
+              </AmbientButton>
+              <AmbientButton
+                onClick={dismissReadyUpdate}
+                style={{
+                  minHeight: '40px',
+                  borderRadius: '14px',
+                  border: '1px solid var(--zterm-settings-border)',
+                  backgroundColor: 'var(--zterm-settings-surface)',
+                  color: 'var(--zterm-settings-muted)',
+                  fontWeight: 700,
+                }}
+              >
+                稍后安装
               </AmbientButton>
             </div>
           </div>

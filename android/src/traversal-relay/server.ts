@@ -925,9 +925,34 @@ async function handleHttpRequest(request: IncomingMessage, response: ServerRespo
       return;
     }
     const fileStat = statSync(filePath);
+    const totalSize = fileStat.size;
+    const contentType = filePath.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream';
+    response.setHeader('Content-Type', contentType);
+    response.setHeader('Accept-Ranges', 'bytes');
+    const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range.trim() : '';
+    const rangeMatch = rangeHeader ? /^bytes=(\d+)-(\d*)$/.exec(rangeHeader) : null;
+    if (rangeMatch && totalSize > 0) {
+      const start = Number(rangeMatch[1]);
+      const requestedEnd = rangeMatch[2] ? Number(rangeMatch[2]) : totalSize - 1;
+      const end = Math.min(requestedEnd, totalSize - 1);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= totalSize) {
+        response.statusCode = 416;
+        response.setHeader('Content-Range', `bytes */${totalSize}`);
+        response.end();
+        return;
+      }
+      response.statusCode = 206;
+      response.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+      response.setHeader('Content-Length', end - start + 1);
+      if (request.method === 'HEAD') {
+        response.end();
+        return;
+      }
+      createReadStream(filePath, { start, end }).pipe(response);
+      return;
+    }
     response.statusCode = 200;
-    response.setHeader('Content-Type', filePath.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream');
-    response.setHeader('Content-Length', fileStat.size);
+    response.setHeader('Content-Length', totalSize);
     if (request.method === 'HEAD') {
       response.end();
       return;

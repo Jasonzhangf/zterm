@@ -3,8 +3,8 @@ mod http;
 mod ws;
 
 pub use helpers::{
-    expand_user_path, options_cors_response, FileDownloadQuery, RemoteTransferQuery,
-    RemoteTransferStatusQuery, WS_TRANSFER_CHUNK_BYTES,
+    expand_user_path, options_cors_response, parse_byte_range, FileDownloadQuery,
+    RemoteTransferQuery, RemoteTransferStatusQuery, WS_TRANSFER_CHUNK_BYTES,
 };
 
 use base64::engine::general_purpose::STANDARD as BASE64;
