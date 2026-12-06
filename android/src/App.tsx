@@ -5,16 +5,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
-import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { LocalNotifications } from '@capacitor/local-notifications';
 import {
   parseConnectionConfigShareLink,
   usePermissionChecklist,
 } from '@zterm/shared';
 import { createAndroidPermissionChecklistAdapter } from './lib/android-permission-checklist';
-import { useAppThemeCssVars } from './pages/useAppThemeCssVars';
+import { buildAppRootContainerStyle, useAppThemeCssVars } from './pages/useAppThemeCssVars';
 import { useAppDebugSnapshot } from './pages/useAppDebugSnapshot';
+import { useAppUrlAndNotificationListeners } from './pages/useAppUrlAndNotificationListeners';
 import { AppOverlaysAndPickers } from './pages/AppOverlaysAndPickers';
 import { SessionProvider, useSession } from './contexts/SessionContext';
 import { useAppUpdate } from './hooks/useAppUpdate';
@@ -38,10 +37,8 @@ import { buildVerificationSessionTarget, useVerificationSessionOpen, type Verifi
 import { updateBridgeSettingsTerminalWidthMode } from './lib/terminal-width-mode-manager';
 import { upsertBridgeServer } from './lib/bridge-settings';
 import {
-  setZtermVerificationDownload,
   type ZtermVerificationDownloadTarget,
 } from './lib/zterm-verification-queue';
-import { parseZtermVerificationDownloadLink } from './lib/zterm-verification-download-link';
 import { applyTraversalRelaySettings } from './lib/traversal-relay-client';
 import { APP_VERSION, APP_VERSION_CODE } from './lib/app-version';
 import {
@@ -57,13 +54,11 @@ import { ConnectionsPage } from './pages/ConnectionsPage';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TerminalPage } from './pages/TerminalPage';
-import { emitTerminalUiIntent } from './pages/terminal-ui-intent-channel';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import type { Host, TerminalWidthMode } from './lib/types';
 import { useBackgroundLiveSessionHandoff } from './hooks/useOpenTabLifecycleEffects';
 import { useAttachmentNotifications } from './hooks/useAttachmentNotifications';
 import { buildTransportTargetKey } from './lib/session-transport-runtime';
-import { parseAndroidNotificationDeepLink } from './lib/android-notification-deep-link';
 import { createNetworkIdentityRuntime } from './lib/network-identity';
 import { readNativeNetworkIdentitySnapshot } from './plugins/NetworkIdentityPlugin';
 import { projectNetworkIdentitySnapshotError, type NetworkIdentityRuntime } from './lib/network-identity';
@@ -428,167 +423,19 @@ export function AppContent({
     };
   }, [persistBridgeSettings, setPageState, setQuickActions, setShortcutActions, upsertHost]);
 
-  useEffect(() => {
-    let disposed = false;
-    let listenerHandle: { remove: () => Promise<void> | void } | null = null;
-    const handleAppUrl = (url: unknown) => {
-      if (typeof url !== 'string' || !url.trim()) {
-        return;
-      }
-      if (url.startsWith('zterm://file-download-verification')) {
-        const parsed = parseZtermVerificationDownloadLink(url);
-        const remoteCwd = parsed.remotePath;
-        const fileName = parsed.fileName;
-        const size = parsed.size;
-        console.log('[zterm:file-download-verification]', { remoteCwd, fileName, size, url });
-        setZtermVerificationDownload({
-          remotePath: remoteCwd,
-          fileName: fileName || '',
-          size,
-        });
-        setPendingVerificationSessionTarget((current) => {
-          if (
-            current?.remotePath === remoteCwd
-            && current.fileName === fileName
-            && current.size === size
-          ) {
-            return current;
-          }
-          return {
-            remotePath: remoteCwd,
-            fileName: fileName || '',
-            size,
-          };
-        });
-        return;
-      }
-      const deepLink = parseAndroidNotificationDeepLink(url);
-      if (deepLink.kind === 'session-open') {
-        openSessionDeepLinkRef.current?.(
-          deepLink.value.targetKey,
-          deepLink.value.channelId,
-          deepLink.value.sessionName,
-        );
-        return;
-      }
-      if (deepLink.kind === 'invalid') {
-          setAppDialog({
-            tone: 'error',
-            title: '会话入口无效',
-            message: deepLink.message,
-          });
-          return;
-      }
-      if (!url.startsWith('zterm://connection/import') && !url.startsWith('https://zterm.app/connection/import')) {
-        return;
-      }
-      const result = handleImportConnectionShareLink(url);
-      if (!result.ok) {
-        setAppDialog({
-          tone: 'error',
-          title: '导入失败',
-          message: result.error,
-        });
-        return;
-      }
-      setAppDialog({
-        tone: 'success',
-        title: '导入成功',
-        message: `已导入连接：${result.name}`,
-      });
-    };
-    const listenerResult = CapacitorApp.addListener('appUrlOpen', (event) => {
-      handleAppUrl(event.url);
-    });
-    void Promise.resolve(listenerResult).then((handle) => {
-      if (!handle) {
-        return;
-      }
-      if (disposed) {
-        void handle.remove();
-        return;
-      }
-      listenerHandle = handle;
-    }).catch((error) => {
-      setAppDialog({
-        tone: 'error',
-        title: '会话入口监听失败',
-        message: error instanceof Error ? error.message : String(error),
-      });
-    });
-    void (typeof CapacitorApp.getLaunchUrl === 'function'
-      ? CapacitorApp.getLaunchUrl()
-      : Promise.resolve({ url: undefined })).then((launch) => {
-      if (!disposed && launch?.url) {
-        handleAppUrl(launch.url);
-      }
-    }).catch((error) => {
-      if (!disposed) {
-        setAppDialog({
-          tone: 'error',
-          title: '读取启动入口失败',
-          message: error instanceof Error ? error.message : String(error),
-        });
-      }
-    });
-      return () => {
-        disposed = true;
-        if (listenerHandle) {
-          void listenerHandle.remove();
-        }
-      };
-  }, [handleImportConnectionShareLink]);
-
-  // Notification tap: open the attachment drawer when the user taps an
-  // attachment notification. The drawer lives in TerminalPage, so bridge via
-  // a window event (same pattern as SESSION_STATUS_EVENT). Tapping a
-  // session-stopped notification jumps straight into that tmux session.
   const handleStoppedSessionNotificationRef = useRef<((sessionName: string) => void) | null>(null);
   const openSessionDeepLinkRef = useRef<((targetKey: string, channelId: string, sessionName: string) => void) | null>(null);
   const handleOpenSingleTmuxSessionRef = useRef<((target: BridgeTarget, sessionName: string) => void) | null>(null);
   const openVerificationSessionRef = useRef<((options: VerificationSessionOpenOptions) => void) | null>(null);
   const [pendingVerificationSessionTarget, setPendingVerificationSessionTarget] = useState<ZtermVerificationDownloadTarget | null>(null);
 
-  useEffect(() => {
-    if (!Capacitor.isNativePlatform()) {
-      return;
-    }
-    let handle: { remove: () => Promise<void> } | null = null;
-    let disposed = false;
-    void LocalNotifications.addListener('localNotificationActionPerformed', (data: { actionId: string; notification?: { title?: string | null; extra?: Record<string, unknown> | null } }) => {
-      const { notification } = data;
-      const title = notification?.title;
-      const extra = notification?.extra as { kind?: string; sessionName?: string; attachmentId?: string } | undefined;
-      const isAttachmentNotification = extra?.kind === 'attachment'
-        || (typeof title === 'string' && title.includes('附件'));
-      if (isAttachmentNotification) {
-        emitTerminalUiIntent({
-          kind: 'open-attachment-drawer',
-          ...(extra?.kind === 'attachment' && typeof extra.attachmentId === 'string'
-            ? { previewAttachmentId: extra.attachmentId }
-            : {}),
-        });
-        return;
-      }
-      if (extra?.kind === 'session-stopped'
-        && typeof extra.sessionName === 'string'
-        && extra.sessionName.trim()) {
-        handleStoppedSessionNotificationRef.current?.(extra.sessionName.trim());
-      }
-    }).then((listener) => {
-      if (disposed) {
-        void listener.remove();
-        return;
-      }
-      handle = listener;
-    });
-    return () => {
-      disposed = true;
-      if (handle) {
-        void handle.remove();
-      }
-    };
-  }, []);
+  useAppUrlAndNotificationListeners({
+    handleImportConnectionShareLink,
+    openSessionDeepLinkRef,
+    handleStoppedSessionNotificationRef,
+    setPendingVerificationSessionTarget,
+    setAppDialog,
+  });
 
   const {
     openTabState,
@@ -906,47 +753,10 @@ export function AppContent({
   }, [ensureTerminalPageVisible, handleSwitchSessionWithHistory]);
 
   const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin);
+  const appRootStyle = useMemo(() => buildAppRootContainerStyle(appTheme), [appTheme]);
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: appTheme.background,
-        color: appTheme.text,
-        ['--zterm-settings-background' as string]: appTheme.background,
-        ['--zterm-settings-surface' as string]: appTheme.surface,
-        ['--zterm-settings-field' as string]: appTheme.field,
-        ['--zterm-settings-text' as string]: appTheme.text,
-        ['--zterm-settings-muted' as string]: appTheme.muted,
-        ['--zterm-settings-border' as string]: appTheme.border,
-        ['--zterm-settings-accent' as string]: appTheme.accent,
-        ['--zterm-settings-accent-text' as string]: appTheme.accentText,
-        ['--zterm-settings-accent-soft' as string]: `color-mix(in srgb, ${appTheme.accent} 14%, transparent)`,
-        ['--zterm-settings-accent-border' as string]: `color-mix(in srgb, ${appTheme.accent} 38%, transparent)`,
-        ['--zterm-settings-success' as string]: appTheme.isDark ? '#d9f0e4' : '#1f8f55',
-        ['--zterm-settings-success-soft' as string]: appTheme.isDark
-          ? 'rgba(217,240,228,0.14)'
-          : 'rgba(31,143,85,0.12)',
-        ['--zterm-settings-warning' as string]: appTheme.isDark ? '#ffb454' : '#8f5b00',
-        ['--zterm-settings-warning-soft' as string]: appTheme.isDark
-          ? 'rgba(255,180,84,0.14)'
-          : 'rgba(143,91,0,0.12)',
-        ['--zterm-settings-danger' as string]: appTheme.danger,
-        ['--zterm-settings-danger-soft' as string]: appTheme.isDark
-          ? 'rgba(255,122,134,0.14)'
-          : 'rgba(180,35,58,0.10)',
-        ['--zterm-settings-danger-border' as string]: appTheme.isDark
-          ? 'rgba(255,122,134,0.38)'
-          : 'rgba(180,35,58,0.30)',
-        ['--zterm-settings-video-bg' as string]: appTheme.isDark ? '#10141a' : '#050608',
-        ['--zterm-settings-shadow' as string]: appTheme.shadow,
-        display: 'flex',
-        justifyContent: 'center',
-        overflow: 'hidden',
-        overscrollBehavior: 'none',
-      }}
-    >
+    <div style={appRootStyle}>
       <div style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
         {pageState.kind === 'connections' && (
           <ConnectionsPage
