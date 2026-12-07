@@ -35,6 +35,7 @@ export function useMacRemoteClipboardSync({
 }: UseMacRemoteClipboardSyncOptions) {
   const lastSyncedClipboardSigRef = useRef<string>('');
   const suppressRemotePullUntilRef = useRef<number>(0);
+  const syncInFlightRef = useRef<boolean>(false);
   const [autoSyncClipboard, setAutoSyncClipboard] = useState<boolean>(() => readClipboardSyncEnabled());
   const [clipboardFeedback, setClipboardFeedback] = useState('');
   const [clipboardHistory, setClipboardHistory] = useState<ClipboardHistoryItem[]>([]);
@@ -58,9 +59,10 @@ export function useMacRemoteClipboardSync({
   }, []);
 
   const syncLocalClipboardOnce = useCallback(async (force = false) => {
-    if (!hasClient() || !transport || !streaming) {
+    if (!hasClient() || !transport || !streaming || syncInFlightRef.current) {
       return;
     }
+    syncInFlightRef.current = true;
     try {
       const macClip = getMacNativeClipboard();
 
@@ -102,6 +104,8 @@ export function useMacRemoteClipboardSync({
       }
     } catch {
       // ignore transient clipboard read errors
+    } finally {
+      syncInFlightRef.current = false;
     }
   }, [hasClient, recordClipboardHistory, showFeedback, streaming, transport]);
 
@@ -177,7 +181,7 @@ export function useMacRemoteClipboardSync({
         void syncLocalClipboardOnce(false);
         pullRemoteClipboardOnce();
       }
-    }, 1500);
+    }, 2500);
     return () => {
       window.removeEventListener('focus', onFocus);
       window.clearInterval(timer);

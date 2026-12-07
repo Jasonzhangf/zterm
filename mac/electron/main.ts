@@ -524,10 +524,54 @@ app.whenReady().then(async () => {
   ipcMain.handle('zterm:clipboard:write-text', (_event, text: string) => {
     if (typeof text === 'string') clipboard.writeText(text);
   });
+  let cachedClipboardImage: { fingerprint: string; base64: string } | null = null;
+  const computeFastBufFingerprint = (buf: Buffer): string => {
+    const len = buf.length;
+    if (len === 0) return '';
+    const head = buf.subarray(0, Math.min(64, len)).toString('hex');
+    const midStart = Math.max(0, Math.floor(len / 2) - 32);
+    const mid = buf.subarray(midStart, Math.min(len, midStart + 64)).toString('hex');
+    const tail = buf.subarray(Math.max(0, len - 64), len).toString('hex');
+    return `${len}:${head}:${mid}:${tail}`;
+  };
   ipcMain.handle('zterm:clipboard:read-image-png', () => {
+    const formats = clipboard.availableFormats();
+    if (!formats.some((f) => f.startsWith('image/'))) {
+      cachedClipboardImage = null;
+      return null;
+    }
+    const rawPng = clipboard.readBuffer('public.png');
+    if (rawPng && rawPng.length > 0) {
+      const fp = `png:${computeFastBufFingerprint(rawPng)}`;
+      if (cachedClipboardImage?.fingerprint === fp) {
+        return cachedClipboardImage.base64;
+      }
+      const base64 = rawPng.toString('base64');
+      cachedClipboardImage = { fingerprint: fp, base64 };
+      return base64;
+    }
+    const rawTiff = clipboard.readBuffer('public.tiff');
+    if (rawTiff && rawTiff.length > 0) {
+      const fp = `tiff:${computeFastBufFingerprint(rawTiff)}`;
+      if (cachedClipboardImage?.fingerprint === fp) {
+        return cachedClipboardImage.base64;
+      }
+      const img = clipboard.readImage();
+      if (!img || img.isEmpty()) return null;
+      const base64 = img.toPNG().toString('base64');
+      cachedClipboardImage = { fingerprint: fp, base64 };
+      return base64;
+    }
     const img = clipboard.readImage();
     if (!img || img.isEmpty()) return null;
-    return img.toPNG().toString('base64');
+    const sz = img.getSize();
+    const fp = `img:${sz.width}x${sz.height}:${formats.join(',')}`;
+    if (cachedClipboardImage?.fingerprint === fp) {
+      return cachedClipboardImage.base64;
+    }
+    const base64 = img.toPNG().toString('base64');
+    cachedClipboardImage = { fingerprint: fp, base64 };
+    return base64;
   });
   ipcMain.handle('zterm:clipboard:write-image-png', (_event, base64: string) => {
     if (typeof base64 === 'string' && base64.length > 0) {
