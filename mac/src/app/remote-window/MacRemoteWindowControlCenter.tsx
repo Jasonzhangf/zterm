@@ -191,11 +191,10 @@ export function MacRemoteWindowControlCenter({
               }}
               style={SELECT_STYLE}
             >
-              <option value={0}>跟随预设</option>
-              <option value={2}>2 秒 (短 GOP · 快速恢复)</option>
+              <option value={0}>跟随预设 (4-8s)</option>
+              <option value={4}>4 秒 (短 GOP · 快速恢复)</option>
               <option value={6}>6 秒 (均衡 GOP)</option>
-              <option value={10}>10 秒 (长 GOP · 高画质)</option>
-              <option value={15}>15 秒 (超长 GOP)</option>
+              <option value={8}>8 秒 (稳态 GOP)</option>
             </select>
           </label>
 
@@ -238,9 +237,11 @@ export function MacRemoteWindowControlCenter({
           onChange={(e) => onRoutePolicyChange(e.target.value as MacRemoteWindowRoutePolicy)}
           style={SELECT_STYLE}
         >
-          <option value="auto">自动（直连优先）</option>
-          <option value="direct-only">仅直连（LAN/Tailscale）</option>
-          <option value="relay-only">仅 Relay 中继</option>
+          <option value="auto">自动（IPv4 打洞 / 直连 / 中继兜底）</option>
+          <option value="webrtc-udp-ipv4">WebRTC UDP 打洞 (IPv4)</option>
+          <option value="webrtc-udp-ipv6">WebRTC UDP 打洞 (IPv6)</option>
+          <option value="direct-only">仅直连（LAN / Tailscale）</option>
+          <option value="relay-only">仅 Relay 中继 (TURN)</option>
         </select>
       </label>
 

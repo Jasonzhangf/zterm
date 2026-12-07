@@ -122,6 +122,63 @@ pub struct MessageRecord {
     pub updated_at: String,
 }
 
+const TERMINAL_MESSAGE_RETENTION_MS: u64 = 60_000;
+const MAX_IN_MEMORY_MESSAGES: usize = 128;
+
+fn is_terminal_message_status(status: &str) -> bool {
+    matches!(
+        status,
+        "delivered" | "peer_unreachable" | "target_app_offline" | "ttl_expired" | "failed"
+    )
+}
+
+fn is_persistable_inflight_message(msg: &MessageRecord, now: u64) -> bool {
+    if msg.acked || msg.consumed {
+        return false;
+    }
+    if let Some(exp) = msg.expires_at_ms {
+        if exp <= now {
+            return false;
+        }
+    }
+    if msg.queued {
+        return true;
+    }
+    !is_terminal_message_status(&msg.status)
+        && now.saturating_sub(msg.created_at_ms) <= 300_000
+}
+
+fn prune_terminal_messages(messages: &mut HashMap<String, MessageRecord>, now: u64) -> bool {
+    let before = messages.len();
+    messages.retain(|_, msg| {
+        if msg.queued {
+            return true;
+        }
+        if msg.acked || msg.consumed {
+            return false;
+        }
+        if is_terminal_message_status(&msg.status)
+            && now.saturating_sub(msg.created_at_ms) > TERMINAL_MESSAGE_RETENTION_MS
+        {
+            return false;
+        }
+        true
+    });
+    if messages.len() > MAX_IN_MEMORY_MESSAGES {
+        let mut non_queued: Vec<(String, u64)> = messages
+            .iter()
+            .filter(|(_, m)| !m.queued)
+            .map(|(k, m)| (k.clone(), m.created_at_ms))
+            .collect();
+        non_queued.sort_by_key(|(_, ts)| *ts);
+        let to_drop = messages.len().saturating_sub(MAX_IN_MEMORY_MESSAGES);
+        for (id, _) in non_queued.into_iter().take(to_drop) {
+            messages.remove(&id);
+        }
+    }
+    messages.len() != before
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct PersistedV1State {
     messages: HashMap<String, MessageRecord>,
@@ -175,10 +232,21 @@ impl PublicV1Runtime {
             .unwrap_or_else(|| cfg.zterm_dir.clone());
         let state_file_path = state_dir.join("public-v1-state.json");
 
-        let persisted: PersistedV1State = fs::read_to_string(&state_file_path)
+        let now = now_ms();
+        let mut persisted: PersistedV1State = fs::read_to_string(&state_file_path)
             .ok()
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .unwrap_or_default();
+        let loaded_count = persisted.messages.len();
+        persisted
+            .messages
+            .retain(|_, msg| is_persistable_inflight_message(msg, now));
+        let pruned_on_load = persisted.messages.len() != loaded_count;
+        if pruned_on_load {
+            if let Ok(text) = serde_json::to_string(&persisted) {
+                let _ = atomic_write_file(&state_file_path, &text, true);
+            }
+        }
 
         let initial_relay_url = cfg
             .relay
@@ -238,9 +306,14 @@ impl PublicV1Runtime {
     }
 
     pub(crate) fn persist_state_locked(&self, state: &InnerState) {
-        let payload = PersistedV1State {
-            messages: state.messages.clone(),
-        };
+        let now = now_ms();
+        let inflight: HashMap<String, MessageRecord> = state
+            .messages
+            .iter()
+            .filter(|(_, m)| is_persistable_inflight_message(m, now))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let payload = PersistedV1State { messages: inflight };
         if let Ok(text) = serde_json::to_string(&payload) {
             let _ = atomic_write_file(&self.state_file_path, &text, true);
         }
@@ -346,6 +419,10 @@ impl PublicV1Runtime {
                                 retry_ids.push(msg.message_id.clone());
                             }
                         }
+                    }
+
+                    if prune_terminal_messages(&mut guard.messages, now) {
+                        dirty_messages = true;
                     }
 
                     if dirty_messages {

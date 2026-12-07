@@ -17,31 +17,69 @@ describe('remote-window-abr shared operators', () => {
     expect(isBaselineRelativeRttSpike(420, baseline)).toBe(true);
   });
 
-  it('trims bitrate first on sustained congestion, responds to freeze/PLI storms, and lengthens GOP on stable zero-loss links', () => {
+  it('uses long-window EWMA stability, trims bitrate gently on sustained congestion, and caps GOP to [4s, 8s]', () => {
     let state = createRemoteWindowAbrState();
-    const first = stepRemoteWindowAbr(state, {
-      packetLossPct: 4.5,
+    // 3 short ticks of 5.5% loss should NOT prematurely thrash before the 4-tick window
+    for (let i = 0; i < 3; i += 1) {
+      const res = stepRemoteWindowAbr(state, {
+        packetLossPct: 5.5,
+        rttMs: 40,
+        targetBitrateBps: 10_000_000,
+        targetFps: 30,
+        baseGopSec: 6,
+        userLockedGop: false,
+      });
+      expect(res.action).toBe('none');
+      state = res.state;
+    }
+    const fourth = stepRemoteWindowAbr(state, {
+      packetLossPct: 5.5,
       rttMs: 40,
       targetBitrateBps: 10_000_000,
       targetFps: 30,
       baseGopSec: 6,
       userLockedGop: false,
     });
-    expect(first.action).toBe('none');
-    const second = stepRemoteWindowAbr(first.state, {
-      packetLossPct: 4.5,
-      rttMs: 40,
-      targetBitrateBps: 10_000_000,
-      targetFps: 30,
-      baseGopSec: 6,
-      userLockedGop: false,
-    });
-    expect(second.action).toBe('congestion');
-    expect(second.nextBitrateBps).toBeLessThan(10_000_000);
-    expect(second.nextFps).toBe(30);
-    expect(second.nextGopSec).toBe(4);
+    expect(fourth.action).toBe('congestion');
+    expect(fourth.nextBitrateBps).toBe(8_200_000);
+    expect(fourth.nextFps).toBe(30);
+    expect(fourth.nextGopSec).toBe(4);
 
-    // Low-loss PLI/freeze storm still steps bitrate down
+    // Recovery requires 8 sustained clean ticks (no 2-tick sawtooth oscillation)
+    let recState = fourth.state;
+    for (let i = 0; i < 7; i += 1) {
+      const res = stepRemoteWindowAbr(recState, {
+        packetLossPct: 0,
+        rttMs: 40,
+        targetBitrateBps: 10_000_000,
+        targetFps: 30,
+        baseGopSec: 6,
+        userLockedGop: false,
+      });
+      expect(res.action).toBe('none');
+      recState = res.state;
+    }
+    // Once ewmaLossPct drops below 1.2% and cleanStreak reaches 8, bitrate gently recovers
+    let recovered = false;
+    for (let i = 0; i < 12; i += 1) {
+      const res = stepRemoteWindowAbr(recState, {
+        packetLossPct: 0,
+        rttMs: 40,
+        targetBitrateBps: 10_000_000,
+        targetFps: 30,
+        baseGopSec: 6,
+        userLockedGop: false,
+      });
+      recState = res.state;
+      if (res.action === 'recover-or-gop' && res.nextBitrateBps > 8_200_000) {
+        recovered = true;
+        expect(res.nextBitrateBps).toBeLessThanOrEqual(9_000_000);
+        break;
+      }
+    }
+    expect(recovered).toBe(true);
+
+    // Severe freeze storm steps down faster (2 ticks)
     let stallState = createRemoteWindowAbrState();
     stallState = stepRemoteWindowAbr(stallState, {
       packetLossPct: 0.4,
@@ -50,7 +88,7 @@ describe('remote-window-abr shared operators', () => {
       targetFps: 30,
       baseGopSec: 4,
       userLockedGop: false,
-      freezeDelta: 1,
+      freezeDelta: 2,
       pliDelta: 2,
     }).state;
     const stallStep = stepRemoteWindowAbr(stallState, {
@@ -60,16 +98,16 @@ describe('remote-window-abr shared operators', () => {
       targetFps: 30,
       baseGopSec: 4,
       userLockedGop: false,
-      freezeDelta: 1,
+      freezeDelta: 2,
       pliDelta: 2,
     });
     expect(stallStep.action).toBe('congestion');
     expect(stallStep.nextBitrateBps).toBeLessThan(10_000_000);
     expect(stallStep.nextFps).toBe(30);
 
-    // Steady cross-ocean 300ms RTT with 0% loss recovers and never throttles
+    // Steady cross-ocean 300ms RTT with 0% loss gently steps GOP to 6s then caps at 8s
     state = createRemoteWindowAbrState();
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 60; i += 1) {
       const res = stepRemoteWindowAbr(state, {
         packetLossPct: 0,
         rttMs: 300 + (i % 3) * 10,

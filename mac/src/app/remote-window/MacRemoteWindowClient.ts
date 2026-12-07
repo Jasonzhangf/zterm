@@ -16,7 +16,41 @@ import {
   type RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
 
-export type MacRemoteWindowRoutePolicy = 'auto' | 'direct-only' | 'relay-only';
+export type MacRemoteWindowRoutePolicy =
+  | 'auto'
+  | 'webrtc-udp-ipv4'
+  | 'webrtc-udp-ipv6'
+  | 'direct-only'
+  | 'relay-only';
+
+function shouldAllowIceCandidateForRoutePolicy(
+  candidateStr: string,
+  policy: MacRemoteWindowRoutePolicy,
+): boolean {
+  const trimmed = candidateStr.trim();
+  if (!trimmed) return true;
+  const parts = trimmed.split(/\s+/);
+  const proto = (parts[2] || '').toLowerCase();
+  const ip = parts[4] || '';
+  const isIpv6 = ip.includes(':');
+  const isRelay = trimmed.includes(' typ relay');
+  const isTailscale = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip);
+
+  switch (policy) {
+    case 'webrtc-udp-ipv4':
+      return proto === 'udp' && !isIpv6 && !isRelay && !isTailscale;
+    case 'webrtc-udp-ipv6':
+      return proto === 'udp' && isIpv6 && !isRelay;
+    case 'direct-only':
+      return !isRelay && !isIpv6;
+    case 'relay-only':
+      return isRelay;
+    case 'auto':
+    default:
+      // Prefer stable IPv4 paths (UDP hole-punch / LAN / Tailscale / IPv4 TURN).
+      return !isIpv6;
+  }
+}
 export type MacRemoteWindowFpsOption = 5 | 10 | 15 | 24 | 30 | 60;
 export type MacRemoteWindowCodecOption = 'auto' | 'h264' | 'hevc' | 'vp8' | 'vp9';
 export type MacRemoteWindowCursorMode = 'both' | 'local-only' | 'remote-only';
@@ -895,6 +929,9 @@ export class MacRemoteWindowClient {
         };
         pc.onicecandidate = (ev) => {
           if (ev.candidate && this.snapshot.streamId === streamId) {
+            if (!shouldAllowIceCandidateForRoutePolicy(ev.candidate.candidate || '', this.snapshot.routePolicy)) {
+              return;
+            }
             const prefIp = this.snapshot.preferredLocalIp;
             if (prefIp && ev.candidate.candidate.includes(' typ host ') && !ev.candidate.candidate.includes(` ${prefIp} `)) {
               return;
@@ -975,6 +1012,9 @@ export class MacRemoteWindowClient {
       const streamId = String(typed.payload?.streamId || '');
       const candidate = typed.payload?.candidate as RTCIceCandidateInit | undefined;
       if (streamId === this.snapshot.streamId && candidate) {
+        if (!shouldAllowIceCandidateForRoutePolicy(candidate.candidate || '', this.snapshot.routePolicy)) {
+          return;
+        }
         if (this.pc && this.pc.remoteDescription) {
           await this.pc.addIceCandidate(candidate).catch(() => {});
         } else {

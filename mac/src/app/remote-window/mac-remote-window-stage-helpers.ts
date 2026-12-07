@@ -1,4 +1,5 @@
 import type { BridgeSettings } from '@zterm/shared';
+import { readMacRelayAccount } from '../server-directory/MacRelayAccount';
 import type { MacRemoteWindowRoutePolicy } from './MacRemoteWindowClient';
 
 export const CLIPBOARD_SYNC_STORAGE_KEY = 'zterm:mac:clipboard-sync:v1';
@@ -45,34 +46,68 @@ export function readClipboardSyncEnabled(): boolean {
   }
 }
 
+function deriveRelayStunUrl(turnUrl: string, relayBaseUrl: string): string | null {
+  if (turnUrl) {
+    const match = turnUrl.match(/^turns?:([^?:]+)(?::(\d+))?/i);
+    if (match?.[1]) {
+      return `stun:${match[1]}:${match[2] || '3479'}`;
+    }
+  }
+  if (relayBaseUrl) {
+    try {
+      const host = new URL(relayBaseUrl).hostname;
+      if (host) return `stun:${host}:3479`;
+    } catch {
+      // ignore malformed URL
+    }
+  }
+  return null;
+}
+
 export function buildIceServersFromBridgeSettings(
   bridgeSettings: BridgeSettings | undefined,
   routePolicy: MacRemoteWindowRoutePolicy,
 ): RTCIceServer[] {
   const servers: RTCIceServer[] = [];
+  const relayAccount = readMacRelayAccount();
   const turnUrl = bridgeSettings?.traversalRelay?.turnUrl?.trim()
     || bridgeSettings?.turnServerUrl?.trim()
+    || relayAccount?.turnUrl?.trim()
     || '';
-  if (turnUrl && routePolicy !== 'direct-only') {
+  const relayBaseUrl = bridgeSettings?.traversalRelay?.relayBaseUrl?.trim()
+    || relayAccount?.relayBaseUrl?.trim()
+    || '';
+  const allowRelay = routePolicy === 'auto' || routePolicy === 'relay-only';
+  if (turnUrl && allowRelay) {
     const username = bridgeSettings?.traversalRelay?.turnUsername?.trim()
       || bridgeSettings?.turnUsername?.trim()
+      || relayAccount?.turnUsername?.trim()
       || undefined;
     const credential = bridgeSettings?.traversalRelay?.turnCredential
       || bridgeSettings?.turnCredential
+      || relayAccount?.turnCredential
       || undefined;
+    const turnUrls = [turnUrl];
+    if (/transport=udp/i.test(turnUrl)) {
+      turnUrls.push(turnUrl.replace(/transport=udp/i, 'transport=tcp'));
+    }
     servers.push({
-      urls: turnUrl,
+      urls: turnUrls.length > 1 ? turnUrls : turnUrl,
       ...(username ? { username } : {}),
       ...(credential ? { credential } : {}),
     });
   }
   if (routePolicy !== 'relay-only') {
-    servers.push({
-      urls: [
-        'stun:stun.cloudflare.com:3478',
-        'stun:stun.l.google.com:19302',
-      ],
-    });
+    const stunUrls: string[] = [];
+    const relayStun = deriveRelayStunUrl(turnUrl, relayBaseUrl);
+    if (relayStun) {
+      stunUrls.push(relayStun);
+    }
+    stunUrls.push(
+      'stun:stun.cloudflare.com:3478',
+      'stun:stun.l.google.com:19302',
+    );
+    servers.push({ urls: stunUrls });
   }
   return servers;
 }
