@@ -269,22 +269,44 @@ impl DesktopStageManager {
             return None;
         }
         let key = (pid, window_id);
-        if let Some(entry) = self.staged_windows.get(&key) {
-            let slot = entry.slot;
-            let focused = zterm_input::focus_app_window(pid);
+        if let Some(entry) = self.staged_windows.get_mut(&key) {
+            let dims_match = (entry.slot.w - layout.slot_w).abs() <= 2.0
+                && (entry.slot.h - layout.slot_h).abs() <= 2.0;
+            if dims_match {
+                let slot = entry.slot;
+                let focused = zterm_input::focus_app_window(pid);
+                tracing::info!(
+                    pid,
+                    window_id,
+                    row = slot.row,
+                    col = slot.col,
+                    slot_x = slot.x,
+                    slot_y = slot.y,
+                    slot_w = slot.w,
+                    slot_h = slot.h,
+                    focused,
+                    "instant desktop-stage crop switch (already tiled)"
+                );
+                return Some(slot);
+            }
+            // Active layout changed (e.g. PC 16:10 <-> phone portrait): re-tile into current layout dimensions.
+            let slot_idx = entry.slot.row * layout.cols_per_row.max(1) + entry.slot.col;
+            let new_slot = compute_slot_rect(layout, slot_idx);
+            entry.slot = new_slot;
+            let _ = zterm_input::set_window_bounds(pid, new_slot.x, new_slot.y, new_slot.w, new_slot.h);
+            let _ = zterm_input::focus_app_window(pid);
             tracing::info!(
                 pid,
                 window_id,
-                row = slot.row,
-                col = slot.col,
-                slot_x = slot.x,
-                slot_y = slot.y,
-                slot_w = slot.w,
-                slot_h = slot.h,
-                focused,
-                "instant desktop-stage crop switch (already tiled)"
+                row = new_slot.row,
+                col = new_slot.col,
+                slot_x = new_slot.x,
+                slot_y = new_slot.y,
+                slot_w = new_slot.w,
+                slot_h = new_slot.h,
+                "re-tiled staged app window after layout change"
             );
-            return Some(slot);
+            return Some(new_slot);
         }
 
         let (orig_x, orig_y, orig_w, orig_h) = zterm_input::get_window_bounds(window_id)
@@ -466,6 +488,37 @@ impl DesktopStageManager {
             slots: staged_slots,
             mask_rects,
         })
+    }
+
+    /// Updates a single staged app window's size inside the desktop stage (used when
+    /// a mobile/desktop single-app client explicitly requests `window-resize`).
+    pub(crate) fn resize_staged_window(
+        &mut self,
+        pid: i32,
+        window_id: u32,
+        req_w: f64,
+        req_h: f64,
+    ) -> Option<StageSlotRect> {
+        let layout = self.layout?;
+        if pid <= 0 || window_id == 0 {
+            return None;
+        }
+        let usable_w = layout.main_w.max(360.0);
+        let usable_h = (layout.main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(320.0);
+        let new_w = req_w.clamp(360.0, usable_w).round();
+        let new_h = req_h.clamp(320.0, usable_h).round();
+        let key = (pid, window_id);
+        let entry = self.staged_windows.get_mut(&key)?;
+        let max_x = (layout.main_x + usable_w - new_w).max(layout.main_x);
+        let max_y = (layout.main_y + TOP_MENU_MARGIN + usable_h - new_h).max(layout.main_y + TOP_MENU_MARGIN);
+        let new_x = entry.slot.x.clamp(layout.main_x, max_x);
+        let new_y = entry.slot.y.clamp(layout.main_y + TOP_MENU_MARGIN, max_y);
+        entry.slot.x = new_x;
+        entry.slot.y = new_y;
+        entry.slot.w = new_w;
+        entry.slot.h = new_h;
+        let _ = zterm_input::set_window_bounds(pid, new_x, new_y, new_w, new_h);
+        Some(entry.slot)
     }
 
     /// Restores every tiled window back to its original position & size.

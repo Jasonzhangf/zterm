@@ -44,14 +44,55 @@ pub(crate) async fn handle_remote_input_envelope(
     if let zterm_protocol::RemoteWindowInputEvent::WindowResize { width, height } =
         input_payload.event
     {
-        let (pid, has_crop_stage, encoder_key) = {
+        let (pid, wid, has_crop_stage, is_multi_tiled, encoder_key) = {
             let guard = state.active_streams.lock().await;
             guard
                 .get(&input_payload.stream_id)
-                .map(|s| (s.focused_pid, s.crop_rect.is_some(), Some(s.encoder_key)))
-                .unwrap_or((0, false, None))
+                .map(|s| {
+                    (
+                        s.focused_pid,
+                        s.focused_window_id,
+                        s.crop_rect.is_some(),
+                        !s.staged_slots.is_empty(),
+                        Some(s.encoder_key),
+                    )
+                })
+                .unwrap_or((0, 0, false, false, None))
         };
-        if pid > 0 && !has_crop_stage {
+        if pid > 0 && has_crop_stage && !is_multi_tiled {
+            // Single-app staged stream (e.g. Android adaptive/fill/preserve resize):
+            // resize through the single DesktopStageManager owner and update sourceRect immediately.
+            let state_for_stage = Arc::clone(state);
+            let stream_id_owned = input_payload.stream_id.clone();
+            tokio::spawn(async move {
+                let updated_slot = state_for_stage
+                    .desktop_stage
+                    .lock()
+                    .ok()
+                    .and_then(|mut stage| stage.resize_staged_window(pid, wid, width, height));
+                if let Some(slot) = updated_slot {
+                    // Read actual bounds back in case the app enforced a minimum width/height
+                    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+                    let actual = tokio::task::spawn_blocking(move || zterm_input::get_window_bounds(wid))
+                        .await
+                        .ok()
+                        .flatten();
+                    let (rx, ry, rw, rh) = actual.unwrap_or((slot.x, slot.y, slot.w, slot.h));
+                    {
+                        let mut guard = state_for_stage.active_streams.lock().await;
+                        if let Some(s) = guard.get_mut(&stream_id_owned) {
+                            s.crop_rect = Some((rx, ry, rw, rh));
+                        }
+                    }
+                    if let Some(key) = encoder_key {
+                        let cap = state_for_stage.shared_encoders.lock().await.get(&key).cloned();
+                        if let Some(cap) = cap {
+                            cap.set_source_rect(rx, ry, rw, rh);
+                        }
+                    }
+                }
+            });
+        } else if pid > 0 && !has_crop_stage {
             let state_for_resize = Arc::clone(state);
             tokio::spawn(async move {
                 // Record the original host window size before the first remote resize
