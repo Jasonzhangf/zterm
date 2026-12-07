@@ -36,10 +36,16 @@ if [[ -z "$SIGN_IDENTITY" ]]; then
   SIGN_IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(ZTerm Local Code Signing\)".*/\1/p' | head -n1 || true)"
 fi
 if [[ -z "$SIGN_IDENTITY" ]]; then
-  SIGN_IDENTITY="-"
+  echo "[mac-publish] ERROR: missing Keychain signing identity (Apple Development or ZTerm Local Code Signing); ad-hoc signing is forbidden" >&2
+  exit 1
 fi
 echo "[mac-publish] signing ZTerm.app with identity: $SIGN_IDENTITY"
 codesign --force --deep --sign "$SIGN_IDENTITY" "$MAC_DIR/out/mac-arm64/ZTerm.app"
+codesign --verify --deep --strict "$MAC_DIR/out/mac-arm64/ZTerm.app"
+if codesign -dv "$MAC_DIR/out/mac-arm64/ZTerm.app" 2>&1 | grep -q "Signature=adhoc"; then
+  echo "[mac-publish] ERROR: ZTerm.app ended up with adhoc signature" >&2
+  exit 1
+fi
 
 mkdir -p "$UPDATES_DIR"
 TAR_PATH="$UPDATES_DIR/$ARCHIVE_NAME"

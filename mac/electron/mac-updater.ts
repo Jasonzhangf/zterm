@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import { execFile } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { accessSync, constants, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -49,12 +49,38 @@ export function computeMacVersionCode(buildNumber: number): number {
 
 export function resolveCurrentMacAppBundlePath(): string | null {
   const execPath = process.execPath;
+  if (execPath.includes('/AppTranslocation/')) {
+    return null;
+  }
   const marker = '.app/Contents/MacOS/';
   const idx = execPath.indexOf(marker);
   if (idx > 0) {
     return execPath.slice(0, idx + 4);
   }
   return null;
+}
+
+function resolveInstallTargetAppPath(): string {
+  const candidates = [
+    resolveCurrentMacAppBundlePath(),
+    '/Applications/ZTerm.app',
+    join(homedir(), 'Applications', 'ZTerm.app'),
+  ].filter((p): p is string => Boolean(p));
+
+  for (const candidate of candidates) {
+    const parent = dirname(candidate);
+    try {
+      mkdirSync(parent, { recursive: true });
+      accessSync(parent, constants.W_OK);
+      if (existsSync(candidate)) {
+        accessSync(candidate, constants.W_OK);
+      }
+      return candidate;
+    } catch {
+      // Try next writable install location
+    }
+  }
+  return join(homedir(), 'Applications', 'ZTerm.app');
 }
 
 export function getMacAppVersionInfo(): MacAppVersionInfo {
@@ -289,7 +315,7 @@ export async function installMacUpdate(
     }
 
     onProgress?.({ phase: 'installing' });
-    const targetApp = resolveCurrentMacAppBundlePath() || join(homedir(), 'Applications', 'ZTerm.app');
+    const targetApp = resolveInstallTargetAppPath();
     const parentDir = dirname(targetApp);
     mkdirSync(parentDir, { recursive: true });
 

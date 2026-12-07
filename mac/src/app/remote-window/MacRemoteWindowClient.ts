@@ -264,6 +264,8 @@ export class MacRemoteWindowClient {
     surfaceSize: { width: number; height: number };
   } | null = null;
   private disconnectGraceTimer: number | null = null;
+  private connectingWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private userStopped = false;
   private connectionHistory: MacConnectionHistoryEntry[] = [];
   private lastLoggedPathKey: string | null = null;
   private clientInstanceId = `mac-${Math.random().toString(36).slice(2, 10)}`;
@@ -375,9 +377,35 @@ export class MacRemoteWindowClient {
     return base;
   }
 
+  private ensureTransportRecoveryListener() {
+    if (this.unsubscribeConnection || typeof this.transport.subscribe !== 'function') {
+      return;
+    }
+    let prevStatus = this.transport.getState?.().connection?.status;
+    this.unsubscribeConnection = this.transport.subscribe(() => {
+      const nextStatus = this.transport.getState?.().connection?.status;
+      if (nextStatus === prevStatus) return;
+      prevStatus = nextStatus;
+      if (nextStatus === 'connected') {
+        if (this.userStopped) return;
+        const { phase, activeTarget } = this.snapshot;
+        if (phase === 'loading-targets' || (phase === 'error' && !activeTarget)) {
+          this.requestTargets();
+        } else if ((phase === 'error' || (phase === 'connecting' && !this.pc)) && activeTarget) {
+          this.startStream(activeTarget, this.lastSurfaceSize, { takeover: true });
+        }
+      } else if (nextStatus === 'error') {
+        const err = this.transport.getState?.().connection?.error || '主机连接失败';
+        if (this.snapshot.phase !== 'streaming' && !this.userStopped) {
+          this.setSnapshot({ phase: 'error', error: err });
+        }
+      }
+    });
+  }
+
   startOrWaitForConnection() {
-    this.unsubscribeConnection?.();
-    this.unsubscribeConnection = null;
+    this.userStopped = false;
+    this.ensureTransportRecoveryListener();
     const status = this.transport.getState?.().connection?.status;
     if (!status || status === 'connected') {
       this.requestTargets();
@@ -389,25 +417,13 @@ export class MacRemoteWindowClient {
     } else {
       this.setSnapshot({ phase: 'loading-targets', error: '' });
       if (status === 'disconnected') {
+        this.transport.reconnect?.();
         window.setTimeout(() => {
           if (this.snapshot.phase === 'loading-targets' && this.transport.getState?.().connection?.status === 'disconnected') {
             this.setSnapshot({ phase: 'error', error: '主机连接尚未建立，请先连接主机或点击重试' });
           }
         }, 6000);
       }
-    }
-    if (typeof this.transport.subscribe === 'function') {
-      this.unsubscribeConnection = this.transport.subscribe(() => {
-        const nextStatus = this.transport.getState?.().connection?.status;
-        if (nextStatus === 'connected') {
-          this.unsubscribeConnection?.();
-          this.unsubscribeConnection = null;
-          this.requestTargets();
-        } else if (nextStatus === 'error') {
-          const err = this.transport.getState?.().connection?.error || '主机连接失败';
-          this.setSnapshot({ phase: 'error', error: err });
-        }
-      });
     }
   }
 
@@ -452,6 +468,8 @@ export class MacRemoteWindowClient {
     options?: { takeover?: boolean; selectedTargets?: RemoteWindowStreamTargetManifest[]; fullscreenApp?: boolean },
   ) {
     if (this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') return;
+    this.userStopped = false;
+    this.ensureTransportRecoveryListener();
     this.lastSurfaceSize = surfaceSize;
     const prevTarget = this.snapshot.activeTarget;
     const explicitSelected = options?.selectedTargets;
@@ -567,7 +585,15 @@ export class MacRemoteWindowClient {
     });
     if (!ok) {
       this.setSnapshot({ phase: 'error', error: '无法发送串流请求：连接已断开' });
+      return;
     }
+    this.connectingWatchdogTimer = setTimeout(() => {
+      this.connectingWatchdogTimer = null;
+      if (this.snapshot.streamId === streamId && this.snapshot.phase === 'connecting') {
+        this.recordHistory('disconnected', '视频流建立超时（12s），自动重连');
+        this.scheduleSilentRecovery('视频流建立超时');
+      }
+    }, 12_000);
   }
 
   selectStreamTargets(
@@ -1046,6 +1072,13 @@ export class MacRemoteWindowClient {
   }
 
   stopStream(confirmCleanup = true) {
+    if (confirmCleanup) {
+      this.userStopped = true;
+    }
+    if (this.connectingWatchdogTimer !== null) {
+      clearTimeout(this.connectingWatchdogTimer);
+      this.connectingWatchdogTimer = null;
+    }
     if (confirmCleanup && this.stopRequest) return;
     if (this.stopRequest) {
       clearTimeout(this.stopRequest.timer);
@@ -1257,6 +1290,10 @@ export class MacRemoteWindowClient {
             clearTimeout(this.retryTimer);
             this.retryTimer = null;
           }
+          if (this.connectingWatchdogTimer !== null) {
+            clearTimeout(this.connectingWatchdogTimer);
+            this.connectingWatchdogTimer = null;
+          }
           this.setSnapshot({ phase: 'streaming', mediaStream: stream, occupied: false, error: '' });
         };
         pc.onconnectionstatechange = () => {
@@ -1365,6 +1402,8 @@ export class MacRemoteWindowClient {
   }
 
   public forceReconnectNow(surfaceSize: { width: number; height: number }) {
+    this.userStopped = false;
+    this.ensureTransportRecoveryListener();
     if (this.retryTimer !== null) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
@@ -1372,6 +1411,10 @@ export class MacRemoteWindowClient {
     if (this.disconnectGraceTimer !== null) {
       clearTimeout(this.disconnectGraceTimer);
       this.disconnectGraceTimer = null;
+    }
+    if (this.connectingWatchdogTimer !== null) {
+      clearTimeout(this.connectingWatchdogTimer);
+      this.connectingWatchdogTimer = null;
     }
     this.retryCount = 0;
     if (this.pc) {
@@ -1386,6 +1429,14 @@ export class MacRemoteWindowClient {
     const connStatus = this.transport.getState?.().connection.status;
     if (connStatus && connStatus !== 'connected') {
       this.transport.reconnect?.();
+      this.setSnapshot({
+        phase: this.snapshot.activeTarget ? 'connecting' : 'loading-targets',
+        streamId: null,
+        mediaStream: null,
+        occupied: false,
+        error: '',
+      });
+      return;
     }
     if (this.snapshot.activeTarget) {
       this.startStream(this.snapshot.activeTarget, surfaceSize, { takeover: true });
@@ -1396,7 +1447,21 @@ export class MacRemoteWindowClient {
   }
 
   private scheduleSilentRecovery(reason: string) {
+    if (this.userStopped) return;
+    this.ensureTransportRecoveryListener();
     const target = this.snapshot.activeTarget;
+    const connStatus = this.transport.getState?.().connection.status;
+    if (connStatus && connStatus !== 'connected') {
+      this.transport.reconnect?.();
+      this.setSnapshot({
+        phase: target ? 'connecting' : 'loading-targets',
+        streamId: null,
+        mediaStream: null,
+        occupied: false,
+        error: '',
+      });
+      return;
+    }
     const backoff = [400, 1000, 2000, 3500];
     if (target && this.retryCount < backoff.length) {
       const delayMs = backoff[this.retryCount] ?? 2000;
