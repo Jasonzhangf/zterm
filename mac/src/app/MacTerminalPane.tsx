@@ -53,6 +53,7 @@ export function MacTerminalPane({
   onAutoTitleTab,
   onRemoteTiledSlotsChange,
   onToggleSplitDirection,
+  onOpenDedicatedStreamTab,
   renamingTab,
   onRenamingTabTitleChange,
   onCommitRenameTab,
@@ -88,6 +89,12 @@ export function MacTerminalPane({
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onRemoteTiledSlotsChange?: (paneId: string, tabId: string, slots: MacRemoteTiledSlotProp[]) => void;
   onToggleSplitDirection?: (paneId: string) => void;
+  onOpenDedicatedStreamTab?: (
+    paneId: string,
+    tabId: string,
+    mode: 'desktop' | 'fullscreen-app',
+    appTarget?: { targetId: string; title: string },
+  ) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
   onCommitRenameTab?: () => void;
@@ -415,6 +422,70 @@ export function MacTerminalPane({
           ) : null}
         </div>
       ) : null}
+      {canDragActiveTab && activeTab ? (
+        <div
+          data-testid={`mac-pane-top-left-hotspot-${pane.id}`}
+          onMouseEnter={(e) => {
+            const btn = e.currentTarget.querySelector('[data-move-handle="true"]') as HTMLElement | null;
+            if (btn) btn.style.opacity = '1';
+          }}
+          onMouseLeave={(e) => {
+            const btn = e.currentTarget.querySelector('[data-move-handle="true"]') as HTMLElement | null;
+            if (btn) btn.style.opacity = '0';
+          }}
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            width: 72,
+            height: 44,
+            zIndex: 45,
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'flex-start',
+            padding: 6,
+            pointerEvents: 'auto',
+          }}
+        >
+          <div
+            draggable
+            data-move-handle="true"
+            data-testid={`mac-pane-move-handle-${pane.id}`}
+            title="长按拖拽移动到其他面板的上/下/左/右进行分屏"
+            onPointerDown={(e) => e.stopPropagation()}
+            onDragStart={(e) => {
+              e.stopPropagation();
+              e.dataTransfer.effectAllowed = 'move';
+              e.dataTransfer.setData(
+                'application/x-zterm-pane-tab',
+                JSON.stringify({ sourcePaneId: pane.id, sourceTabId: activeTab.id }),
+              );
+              onDragStartTab?.(pane.id, activeTab.id);
+            }}
+            onDragEnd={() => onDragEndTab?.()}
+            style={{
+              opacity: 0,
+              transition: 'opacity 140ms ease',
+              cursor: 'grab',
+              userSelect: 'none',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '3px 8px',
+              borderRadius: 6,
+              fontSize: 11,
+              fontWeight: 600,
+              color: '#f8fafc',
+              background: 'rgba(15, 23, 42, 0.88)',
+              border: '1px solid rgba(148, 163, 184, 0.45)',
+              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.4)',
+              backdropFilter: 'blur(6px)',
+            }}
+          >
+            ✥ 移动
+          </div>
+        </div>
+      ) : null}
       {dropZone ? (
         <div
           data-testid="mac-pane-drop-preview"
@@ -429,8 +500,32 @@ export function MacTerminalPane({
             zIndex: 50,
             transition: PANE_DOCK_CONFIG.previewTransition,
             boxSizing: 'border-box',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
           }}
-        />
+        >
+          <span
+            style={{
+              fontSize: 12,
+              fontWeight: 700,
+              color: '#eff6ff',
+              background: 'rgba(30, 64, 175, 0.9)',
+              padding: '4px 10px',
+              borderRadius: 999,
+            }}
+          >
+            {dropZone === 'up'
+              ? '放在上方分屏'
+              : dropZone === 'down'
+                ? '放在下方分屏'
+                : dropZone === 'left'
+                  ? '放在左侧分屏'
+                  : dropZone === 'right'
+                    ? '放在右侧分屏'
+                    : '合并到此面板'}
+          </span>
+        </div>
       ) : null}
       <div
         ref={paneSurfaceRef}
@@ -891,12 +986,15 @@ export function MacTerminalPane({
             persistKey={activeTab.id}
             sourcePersistKey={activeTab.remoteStreamSourceKey}
             slotCrop={activeTab.remoteStreamSlot}
+            dedicatedStreamMode={activeTab.remoteStreamMode}
+            dedicatedTargetId={activeTab.remoteStreamTargetId}
             thumbHostKey={activeTab.persistedHostId || resolveTabTarget(activeTab, hosts)?.bridgeHost}
             preferBrowserTarget={activeTab.preferredTargetKind === 'browser'}
             transport={runtimeKey ? runtimeRegistry.getRuntime(runtimeKey) : null}
             bridgeSettings={bridgeSettings}
             onTiledSlotsChange={(slots) => onRemoteTiledSlotsChange?.(pane.id, activeTab.id, slots)}
             onToggleSplitDirection={() => onToggleSplitDirection?.(pane.id)}
+            onOpenDedicatedStreamTab={(mode, appTarget) => onOpenDedicatedStreamTab?.(pane.id, activeTab.id, mode, appTarget)}
             onStreamSnapshot={setStreamSnapshot}
             onActiveTargetChange={(target) => {
               if (!target || !onAutoTitleTab) return;

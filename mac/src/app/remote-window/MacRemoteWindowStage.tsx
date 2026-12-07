@@ -81,6 +81,8 @@ interface MacRemoteWindowStageProps {
   persistKey?: string;
   sourcePersistKey?: string;
   slotCrop?: MacRemoteTiledSlotProp;
+  dedicatedStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
+  dedicatedTargetId?: string;
   thumbHostKey?: string;
   preferBrowserTarget?: boolean;
   transport: MacRemoteWindowTransportPort | null;
@@ -88,6 +90,10 @@ interface MacRemoteWindowStageProps {
   onActiveTargetChange?: (target: RemoteWindowStreamTargetManifest | null) => void;
   onTiledSlotsChange?: (slots: MacRemoteTiledSlotProp[]) => void;
   onToggleSplitDirection?: () => void;
+  onOpenDedicatedStreamTab?: (
+    mode: 'desktop' | 'fullscreen-app',
+    appTarget?: { targetId: string; title: string },
+  ) => void;
   onStreamSnapshot?: (info: {
     targets: RemoteWindowStreamTargetManifest[];
     activeTarget: RemoteWindowStreamTargetManifest | null;
@@ -109,7 +115,7 @@ const embeddedStreamCache = new Map<string, {
   disposeTimer: number | null;
 }>();
 
-export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourcePersistKey, slotCrop, thumbHostKey, preferBrowserTarget = false, transport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, thumbHostKey, preferBrowserTarget = false, transport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const bridgeSettingsRef = useRef(bridgeSettings);
   bridgeSettingsRef.current = bridgeSettings;
   useEffect(() => {
@@ -370,6 +376,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
         micRef.current = null;
       }
       if (persistKey) {
+        // Switching away from this App Tab immediately stops its encoder so tabs never fight.
+        client.stopStream(false);
         const entry = embeddedStreamCache.get(persistKey);
         if (entry && entry.client === client) {
           entry.disposeTimer = window.setTimeout(() => {
@@ -482,7 +490,28 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   const activeSlotCrop: MacRemoteTiledSlotProp | null = slotCrop
     ?? (enrichedTiledSlots.length >= 2 ? enrichedTiledSlots[0]! : null);
   const viewerCropRect = isLayoutPreview ? null : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
-  const isActual1to1 = isAppMode && appScaleMode === 'actual';
+  const isFullscreenAppTab = dedicatedStreamMode === 'fullscreen-app';
+  const isActual1to1 = isAppMode && !isFullscreenAppTab && appScaleMode === 'actual';
+
+  const dedicatedAutoAppliedRef = useRef<string>('');
+  useEffect(() => {
+    if (!open || sourcePersistKey || !dedicatedStreamMode || snapshot.targets.length === 0) return;
+    const key = `${dedicatedStreamMode}:${dedicatedTargetId ?? ''}`;
+    if (dedicatedAutoAppliedRef.current === key) return;
+    if (dedicatedStreamMode === 'desktop') {
+      const desktopTarget = snapshot.targets.find((t) => t.videoTarget.pid === 0 || t.videoTarget.windowId === '0');
+      if (desktopTarget && snapshot.activeTarget?.streamTargetId !== desktopTarget.streamTargetId) {
+        dedicatedAutoAppliedRef.current = key;
+        clientRef.current?.startStream(desktopTarget, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
+      }
+    } else if (dedicatedStreamMode === 'fullscreen-app' && dedicatedTargetId) {
+      const appTarget = snapshot.targets.find((t) => t.streamTargetId === dedicatedTargetId);
+      if (appTarget) {
+        dedicatedAutoAppliedRef.current = key;
+        clientRef.current?.startStream(appTarget, getSurfaceSize(), { selectedTargets: [], fullscreenApp: true });
+      }
+    }
+  }, [open, sourcePersistKey, dedicatedStreamMode, dedicatedTargetId, snapshot.targets, snapshot.activeTarget?.streamTargetId]);
 
   const lastTiledSigRef = useRef<string>('');
   useEffect(() => {
@@ -846,6 +875,11 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             className="mac-secondary-button"
             data-testid="mac-apps-mode-desktop"
             onClick={() => {
+              if (onOpenDedicatedStreamTab && dedicatedStreamMode !== 'desktop') {
+                cancelAppPicker();
+                onOpenDedicatedStreamTab('desktop');
+                return;
+              }
               dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
               lastTiledSigRef.current = '';
               onTiledSlotsChangeRef.current?.([]);
@@ -862,7 +896,9 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
               color: snapshot.selectedTargets.length === 0 ? '#7dd3fc' : undefined,
             }}
           >
-            全屏桌面（完整显示主屏）
+            {onOpenDedicatedStreamTab && dedicatedStreamMode !== 'desktop'
+              ? '全屏桌面（新开独立 Tab，独立编码器）'
+              : '全屏桌面（完整显示主屏）'}
           </button>
           <div style={{ fontSize: 11, color: '#94a3b8' }}>
             点击应用名只传该应用；勾选多个应用按第一排优先并列拼图传输，未选区纯黑：
@@ -933,8 +969,16 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
                     <button
                       type="button"
                       className="mac-secondary-button"
-                      title={isFullscreenPreferred ? '已记住该应用全屏串流（点击取消）' : '记住该应用全屏串流（如 Rex / Tmux）'}
+                      title="新开 16:9 横屏全屏 Tab 独立串流该应用"
                       onClick={() => {
+                        if (onOpenDedicatedStreamTab) {
+                          cancelAppPicker();
+                          onOpenDedicatedStreamTab('fullscreen-app', {
+                            targetId: t.streamTargetId,
+                            title: label,
+                          });
+                          return;
+                        }
                         clientRef.current?.toggleAppFullscreenPreference(t, getSurfaceSize());
                       }}
                       style={{
@@ -947,7 +991,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
                         color: isFullscreenPreferred ? '#6ee7b7' : '#94a3b8',
                       }}
                     >
-                      {isFullscreenPreferred ? '全屏✓' : '全屏'}
+                      全屏 Tab
                     </button>
                   </div>
                 );

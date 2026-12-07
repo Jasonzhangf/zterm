@@ -100,7 +100,7 @@ export function applyPaneDockDrop(
       },
     };
   }
-  return splitPaneInDirection(next, targetPaneId, zone, tab);
+  return splitPaneInDirection(next, targetPaneId, zone, tab, { allowExceedMaxPanes: true });
 }
 
 export function promoteTabToAppTab(
@@ -187,6 +187,74 @@ export function openRemoteStreamAsAppTab(
   const newAppTab = {
     id: newAppTabId,
     title: `🖥 ${target.name || target.bridgeHost}`,
+    customTitle: true,
+    workspace: streamWorkspace,
+  };
+  return {
+    ...state,
+    workspace: streamWorkspace,
+    paneTreeRoot: undefined,
+    appTabs: [...appTabs, newAppTab],
+    activeAppTabId: newAppTabId,
+  };
+}
+
+/**
+ * Opens (or activates) a dedicated top-level App Tab for either:
+ * - Fullscreen Desktop (`mode: 'desktop'`)
+ * - Fullscreen Single-App 16:9 (`mode: 'fullscreen-app'`, scoped by `targetId`)
+ * Switching App Tabs isolates encoders so Desktop, Multi-App, and Fullscreen App never contend.
+ */
+export function openDedicatedRemoteStreamTab(
+  state: MacWorkbenchState,
+  target: EditableHost,
+  hosts: Host[],
+  options: {
+    persistedHostId?: string;
+    mode: 'desktop' | 'fullscreen-app';
+    targetId?: string;
+    appTitle?: string;
+  },
+): MacWorkbenchState {
+  const { appTabs } = ensureAppTabs(state);
+  const matches = (t: MacWorkbenchTab) => {
+    if (t.kind !== 'remote-stream') return false;
+    if (t.remoteStreamMode !== options.mode) return false;
+    if (options.mode === 'fullscreen-app' && t.remoteStreamTargetId !== options.targetId) return false;
+    if (options.persistedHostId && t.persistedHostId === options.persistedHostId) return true;
+    const tt = resolveTabTarget(t, hosts);
+    return tt?.bridgeHost === target.bridgeHost && tt?.bridgePort === target.bridgePort;
+  };
+
+  for (const appTab of appTabs) {
+    const existing = appTab.workspace.panes.flatMap((p) => p.tabs).find(matches);
+    if (existing) {
+      const switched = activateAppTab(state, appTab.id);
+      return activateTab(switched, existing.id);
+    }
+  }
+
+  const hostLabel = target.name || target.bridgeHost;
+  const tabTitle = options.mode === 'desktop'
+    ? `🖥 ${hostLabel} · 全屏桌面`
+    : `🗖 ${options.appTitle || 'App'} (16:9)`;
+  const baseTab = createRemoteStreamTab(target, options.persistedHostId);
+  const streamTab: MacWorkbenchTab = {
+    ...baseTab,
+    title: tabTitle,
+    remoteStreamMode: options.mode,
+    ...(options.targetId ? { remoteStreamTargetId: options.targetId } : {}),
+  };
+  const newPaneId = `pane-stream-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const newAppTabId = `app-tab-stream-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const streamWorkspace = {
+    panes: [{ id: newPaneId, size: 1, tabs: [streamTab], activeTabId: streamTab.id }],
+    activePaneId: newPaneId,
+    activeTabId: streamTab.id,
+  };
+  const newAppTab = {
+    id: newAppTabId,
+    title: tabTitle,
     customTitle: true,
     workspace: streamWorkspace,
   };
