@@ -25,6 +25,7 @@ pub enum PeerSignalCmd {
 pub struct WebRtcPeerManager {
     peers: HashMap<String, mpsc::Sender<PeerSignalCmd>>,
     daemon_host_id: String,
+    relay_stun_host: Option<String>,
     pty: Arc<PtyManager>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
@@ -36,6 +37,7 @@ pub struct WebRtcPeerManager {
 impl WebRtcPeerManager {
     pub fn new(
         daemon_host_id: String,
+        relay_stun_host: Option<String>,
         pty: Arc<PtyManager>,
         media: Arc<MediaBridge>,
         catalog: Arc<RemoteWindowCatalog>,
@@ -46,6 +48,7 @@ impl WebRtcPeerManager {
         Self {
             peers: HashMap::new(),
             daemon_host_id,
+            relay_stun_host,
             pty,
             media,
             catalog,
@@ -89,6 +92,7 @@ impl WebRtcPeerManager {
         let (tx, rx) = mpsc::channel(64);
         self.peers.insert(peer_id.clone(), tx.clone());
         let daemon_host_id = self.daemon_host_id.clone();
+        let relay_stun_host = self.relay_stun_host.clone();
         let pty = Arc::clone(&self.pty);
         let media = Arc::clone(&self.media);
         let catalog = Arc::clone(&self.catalog);
@@ -97,7 +101,7 @@ impl WebRtcPeerManager {
         let signal_out_tx = self.signal_out_tx.clone();
         tokio::spawn(async move {
             if let Err(err) =
-                run_peer_loop(peer_id.clone(), daemon_host_id, pty, media, catalog, transfer, delivery, rx, signal_out_tx.clone()).await
+                run_peer_loop(peer_id.clone(), daemon_host_id, relay_stun_host, pty, media, catalog, transfer, delivery, rx, signal_out_tx.clone()).await
             {
                 let _ = signal_out_tx
                     .send((
@@ -205,30 +209,48 @@ fn parse_stun_xor_mapped_ipv4(packet: &[u8], txn_id: &[u8; 12]) -> Option<Socket
     None
 }
 
-async fn gather_stun_srflx(sock: &UdpSocket) -> Option<SocketAddr> {
-    let txn_id: [u8; 12] = rand_txn_id();
+async fn probe_stun_srflx(sock: &UdpSocket, host: &str, idx: u8) -> Option<SocketAddr> {
+    let mut txn_id: [u8; 12] = rand_txn_id();
+    txn_id[0] = txn_id[0].wrapping_add(idx);
     let mut req = [0u8; 20];
     req[0] = 0x00;
     req[1] = 0x01; // Binding Request
     req[4..8].copy_from_slice(&[0x21, 0x12, 0xA4, 0x42]);
     req[8..20].copy_from_slice(&txn_id);
 
-    for host in ["stun.cloudflare.com:3478", "stun.l.google.com:19302"] {
-        if let Ok(mut addrs) = tokio::net::lookup_host(host).await {
-            if let Some(target) = addrs.find(|a| a.is_ipv4()) {
-                let _ = sock.send_to(&req, target).await;
-                let mut buf = [0u8; 512];
-                if let Ok(Ok((n, _))) =
-                    tokio::time::timeout(Duration::from_millis(450), sock.recv_from(&mut buf)).await
-                {
-                    if let Some(mapped) = parse_stun_xor_mapped_ipv4(&buf[..n], &txn_id) {
-                        return Some(mapped);
-                    }
-                }
+    if let Ok(mut addrs) = tokio::net::lookup_host(host).await {
+        if let Some(target) = addrs.find(|a| a.is_ipv4()) {
+            let _ = sock.send_to(&req, target).await;
+            let mut buf = [0u8; 512];
+            if let Ok(Ok((n, _))) =
+                tokio::time::timeout(Duration::from_millis(450), sock.recv_from(&mut buf)).await
+            {
+                return parse_stun_xor_mapped_ipv4(&buf[..n], &txn_id);
             }
         }
     }
     None
+}
+
+async fn gather_stun_srflx_addrs(
+    sock: &UdpSocket,
+    relay_stun_host: Option<&str>,
+) -> Vec<SocketAddr> {
+    let mut mapped_addrs: Vec<SocketAddr> = Vec::new();
+    if let Some(h) = relay_stun_host.filter(|s| !s.trim().is_empty()) {
+        if let Some(mapped) = probe_stun_srflx(sock, h, 0).await {
+            mapped_addrs.push(mapped);
+        }
+    }
+    for (i, host) in ["stun.cloudflare.com:3478", "stun.l.google.com:19302"].iter().enumerate() {
+        if let Some(mapped) = probe_stun_srflx(sock, host, (i + 1) as u8).await {
+            if !mapped_addrs.contains(&mapped) {
+                mapped_addrs.push(mapped);
+            }
+            break;
+        }
+    }
+    mapped_addrs
 }
 
 fn rand_txn_id() -> [u8; 12] {
@@ -245,6 +267,7 @@ fn rand_txn_id() -> [u8; 12] {
 async fn run_peer_loop(
     peer_id: String,
     daemon_host_id: String,
+    relay_stun_host: Option<String>,
     pty: Arc<PtyManager>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
@@ -267,6 +290,7 @@ async fn run_peer_loop(
             }
         }
     }
+    let mut srflx_addrs: Vec<SocketAddr> = Vec::new();
     // Bind one wildcard UDP socket for STUN srflx discovery and outbound TURN/NAT traffic.
     if let Ok(wan_sock) = UdpSocket::bind("0.0.0.0:0").await {
         if let Ok(wan_local) = wan_sock.local_addr() {
@@ -283,8 +307,9 @@ async fn run_peer_loop(
                 .copied()
                 .unwrap_or(IpAddr::V4(Ipv4Addr::UNSPECIFIED));
             let base_addr = SocketAddr::new(base_ip, wan_local.port());
-            if let Some(srflx_addr) = gather_stun_srflx(&wan_sock).await {
-                if let Ok(cand) = Candidate::server_reflexive(srflx_addr, base_addr, Protocol::Udp) {
+            srflx_addrs = gather_stun_srflx_addrs(&wan_sock, relay_stun_host.as_deref()).await;
+            for srflx_addr in &srflx_addrs {
+                if let Ok(cand) = Candidate::server_reflexive(*srflx_addr, base_addr, Protocol::Udp) {
                     rtc.add_local_candidate(cand);
                 }
             }
@@ -525,7 +550,7 @@ async fn run_peer_loop(
                         let payload = msg.get("payload").cloned().unwrap_or(Value::Null);
                         match msg_type {
                             "rtc-offer" => {
-                                eprintln!("[webrtc {peer_id}] received rtc-offer (local_ips={local_ips:?})");
+                                eprintln!("[webrtc {peer_id}] received rtc-offer (local_ips={local_ips:?}, srflx={srflx_addrs:?})");
                                 if let Some(sdp) = payload.get("sdp").and_then(|v| v.as_str()) {
                                     match SdpOffer::from_sdp_string(sdp) {
                                         Ok(offer) => match rtc.sdp_api().accept_offer(offer) {
