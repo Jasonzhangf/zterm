@@ -707,27 +707,23 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
                     ? (snapshot.error || '无法恢复连接，请检查网络')
                     : '正在连接默认全屏桌面…'}
             </div>
-            {snapshot.phase === 'error' ? (
-              <div style={{ display: 'flex', gap: 8 }}>
-                {snapshot.activeTarget ? (
-                  <button
-                    type="button"
-                    className="mac-primary-button"
-                    data-testid="mac-remote-window-retry-button"
-                    onClick={() => clientRef.current?.startStream(snapshot.activeTarget!, getSurfaceSize(), { takeover: true })}
-                  >
-                    重新连接
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="mac-secondary-button"
-                  onClick={() => clientRef.current?.requestTargets()}
-                >
-                  刷新目标列表
-                </button>
-              </div>
-            ) : null}
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button
+                type="button"
+                className="mac-primary-button"
+                data-testid="mac-remote-window-retry-button"
+                onClick={() => clientRef.current?.forceReconnectNow(getSurfaceSize())}
+              >
+                立即重连
+              </button>
+              <button
+                type="button"
+                className="mac-secondary-button"
+                onClick={() => clientRef.current?.requestTargets()}
+              >
+                刷新目标列表
+              </button>
+            </div>
           </div>
         ) : null}
         <MacFloatingQuickBar
