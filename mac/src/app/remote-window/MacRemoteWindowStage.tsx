@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  buildRemoteWindowPreviewSlots,
   computeDesktopRemoteWindowResizeSize,
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
   readAutoVirtualMicEnabled,
+  resolveRemoteTiledViewerCropRect,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
   type BridgeSettings,
@@ -51,44 +53,16 @@ export function resolveViewerCropRect(
   nw: number;
   nh: number;
 } | null {
-  const slots = snapshot.tiledLayout?.slots;
-  if (!slots || slots.length < 2) {
-    return null;
-  }
-  const wantedIds = new Set(
-    snapshot.selectedTargets.length > 0
-      ? snapshot.selectedTargets.map((t) => t.streamTargetId)
-      : (snapshot.activeTarget?.videoTarget.kind === 'app-window'
-          ? [snapshot.activeTarget.streamTargetId]
-          : []),
-  );
-  if (wantedIds.size === 0) {
-    return null;
-  }
-  const matched = slots.filter((s) =>
-    wantedIds.has(s.targetId)
-    || (snapshot.activeTarget?.videoTarget.pid === s.pid
-      && snapshot.activeTarget?.videoTarget.windowId === String(s.windowId)),
-  );
-  if (matched.length === 0 || matched.length >= slots.length) {
-    return null;
-  }
-  let minX = 1;
-  let minY = 1;
-  let maxX = 0;
-  let maxY = 0;
-  for (const s of matched) {
-    minX = Math.min(minX, s.nx);
-    minY = Math.min(minY, s.ny);
-    maxX = Math.max(maxX, s.nx + s.nw);
-    maxY = Math.max(maxY, s.ny + s.nh);
-  }
-  const nw = maxX - minX;
-  const nh = maxY - minY;
-  if (nw <= 0.01 || nh <= 0.01 || (nw >= 0.995 && nh >= 0.995)) {
-    return null;
-  }
-  return { nx: minX, ny: minY, nw, nh };
+  const wantedIds = snapshot.selectedTargets.length > 0
+    ? snapshot.selectedTargets.map((t) => t.streamTargetId)
+    : (snapshot.activeTarget?.videoTarget.kind === 'app-window'
+        ? [snapshot.activeTarget.streamTargetId]
+        : []);
+  return resolveRemoteTiledViewerCropRect({
+    slots: snapshot.tiledLayout?.slots,
+    wantedTargetIds: wantedIds,
+    activeTarget: snapshot.activeTarget?.videoTarget,
+  });
 }
 
 export interface MacRemoteTiledSlotProp {
@@ -975,16 +949,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
                   data-testid="mac-apps-preview-panels"
                   style={{ flex: 1, fontSize: 11, padding: '6px 8px' }}
                   onClick={() => {
-                    const previewSlots: MacRemoteTiledSlotProp[] = picked.map((t, idx) => ({
-                      targetId: t.streamTargetId,
-                      pid: t.videoTarget.pid,
-                      windowId: Number(t.videoTarget.windowId) || 0,
-                      nx: 0,
-                      ny: idx / picked.length,
-                      nw: 1,
-                      nh: 1 / picked.length,
-                      title: t.videoTarget.ownerName || t.videoTarget.title || 'App',
-                    }));
+                    const previewSlots = buildRemoteWindowPreviewSlots(picked);
                     setPreviewModeApps(picked);
                     setPanelAdjustMode(true);
                     onTiledSlotsChangeRef.current?.(previewSlots);

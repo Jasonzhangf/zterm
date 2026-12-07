@@ -414,6 +414,73 @@ export function resolveRemoteWindowNormalizedPoint(
   };
 }
 
+export interface RemoteWindowNormalizedCropRect {
+  nx: number;
+  ny: number;
+  nw: number;
+  nh: number;
+}
+
+/**
+ * Atomic cross-platform operator: given a tiled layout and the viewer's wanted
+ * target IDs, resolves the normalized [0, 1] bounding crop rect inside the shared
+ * video stream. Returns null if the viewer wants the full stream.
+ */
+export function resolveRemoteTiledViewerCropRect(params: {
+  slots: ReadonlyArray<{ targetId: string; pid: number; windowId: number; nx: number; ny: number; nw: number; nh: number }> | undefined;
+  wantedTargetIds: ReadonlyArray<string>;
+  activeTarget?: { pid?: number; windowId?: string } | null;
+}): RemoteWindowNormalizedCropRect | null {
+  const { slots, wantedTargetIds, activeTarget } = params;
+  if (!slots || slots.length < 2 || wantedTargetIds.length === 0) {
+    return null;
+  }
+  const wantedSet = new Set(wantedTargetIds);
+  const matched = slots.filter(
+    (s) => wantedSet.has(s.targetId)
+      || (activeTarget?.pid !== undefined && activeTarget.pid === s.pid && activeTarget.windowId === String(s.windowId)),
+  );
+  if (matched.length === 0 || matched.length >= slots.length) {
+    return null;
+  }
+  let minX = 1;
+  let minY = 1;
+  let maxX = 0;
+  let maxY = 0;
+  for (const s of matched) {
+    minX = Math.min(minX, s.nx);
+    minY = Math.min(minY, s.ny);
+    maxX = Math.max(maxX, s.nx + s.nw);
+    maxY = Math.max(maxY, s.ny + s.nh);
+  }
+  const nw = maxX - minX;
+  const nh = maxY - minY;
+  if (nw <= 0.01 || nh <= 0.01 || (nw >= 0.995 && nh >= 0.995)) {
+    return null;
+  }
+  return { nx: minX, ny: minY, nw, nh };
+}
+
+/**
+ * Atomic cross-platform operator: builds equal 1:1 preview slots for a list of
+ * selected targets before starting or restarting the remote video stream.
+ */
+export function buildRemoteWindowPreviewSlots<T extends { streamTargetId: string; videoTarget: { pid: number; windowId: string; ownerName?: string; title?: string } }>(
+  targets: ReadonlyArray<T>,
+): Array<{ targetId: string; pid: number; windowId: number; nx: number; ny: number; nw: number; nh: number; title: string }> {
+  if (targets.length === 0) return [];
+  return targets.map((t, idx) => ({
+    targetId: t.streamTargetId,
+    pid: t.videoTarget.pid,
+    windowId: Number(t.videoTarget.windowId) || 0,
+    nx: 0,
+    ny: idx / targets.length,
+    nw: 1,
+    nh: 1 / targets.length,
+    title: t.videoTarget.ownerName || t.videoTarget.title || 'App',
+  }));
+}
+
 export function resolveRemoteWindowVideoProfile(
   preset: RemoteWindowQualityPreset,
   surfaceSize: RemoteWindowSurfaceSize,
