@@ -114,6 +114,13 @@ async fn build_directory_update(
             "lastSeenAt": now_iso,
         }));
     }
+    // The authenticated account directory supplies the configured credential
+    // for direct WebSocket routes. RTC signaling uses the Relay account.
+    if auth_required {
+        for endpoint in &mut endpoints {
+            endpoint["authToken"] = json!(cfg.auth_token);
+        }
+    }
     endpoints.push(json!({
         "id": format!("rtc-direct:{}", cfg.daemon_host_id),
         "kind": "rtc-direct",
