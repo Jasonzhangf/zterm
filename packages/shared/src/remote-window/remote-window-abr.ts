@@ -8,6 +8,20 @@
 
 export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30] as const;
 export const REMOTE_WINDOW_ABR_GOP_LADDER = [4, 6, 8] as const;
+export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
+
+export function resolveSlowStartBitrateBps(
+  targetBitrateBps: number,
+  options?: { userLockedBitrate?: boolean; bypassSlowStart?: boolean },
+): number {
+  if (!Number.isFinite(targetBitrateBps) || targetBitrateBps <= 0) {
+    return targetBitrateBps;
+  }
+  if (options?.userLockedBitrate || options?.bypassSlowStart) {
+    return targetBitrateBps;
+  }
+  return Math.min(targetBitrateBps, REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS);
+}
 
 export const REMOTE_WINDOW_RTT_SPIKE_DELTA_MS = 120;
 export const REMOTE_WINDOW_RTT_SPIKE_MIN_MS = 180;
@@ -168,9 +182,16 @@ export interface RemoteWindowAbrState {
   ewmaLossPct: number;
 }
 
-export function createRemoteWindowAbrState(): RemoteWindowAbrState {
+export function createRemoteWindowAbrState(
+  initialBitrateBps: number | null = null,
+): RemoteWindowAbrState {
+  const seeded = typeof initialBitrateBps === 'number'
+    && Number.isFinite(initialBitrateBps)
+    && initialBitrateBps > 0
+    ? Math.round(initialBitrateBps)
+    : null;
   return {
-    adaptedBitrateBps: null,
+    adaptedBitrateBps: seeded,
     adaptedFps: null,
     adaptedGopSec: null,
     lossStreak: 0,
@@ -253,7 +274,7 @@ export function stepRemoteWindowAbr(
 
     // Gentle bitrate-first step-down over a longer stability window to avoid
     // sawtooth oscillation; GOP steps down at most one notch within [4s, 8s].
-    const bitrateFloor = Math.max(400_000, Math.round(targetBitrateBps * 0.30));
+    const bitrateFloor = Math.max(400_000, Math.min(1_200_000, Math.round(targetBitrateBps * 0.20)));
     const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * 0.82));
     const shouldTrimFps = currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 6.0;
     const lowerFps = shouldTrimFps

@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   createRemoteWindowAbrState,
   isBaselineRelativeRttSpike,
+  REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS,
   resolvePreferredVideoCodecOrder,
+  resolveSlowStartBitrateBps,
   stepRemoteWindowAbr,
   updateBaselineRttMs,
 } from './remote-window-abr';
@@ -120,6 +122,33 @@ describe('remote-window-abr shared operators', () => {
       expect(res.action).not.toBe('congestion');
     }
     expect(state.adaptedGopSec).toBe(8);
+  });
+
+  it('starts at slow-start bitrate cap and probes upward gently only when clean', () => {
+    expect(resolveSlowStartBitrateBps(10_000_000)).toBe(REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS);
+    expect(resolveSlowStartBitrateBps(2_000_000)).toBe(2_000_000);
+    expect(resolveSlowStartBitrateBps(10_000_000, { bypassSlowStart: true })).toBe(10_000_000);
+    expect(resolveSlowStartBitrateBps(10_000_000, { userLockedBitrate: true })).toBe(10_000_000);
+
+    let state = createRemoteWindowAbrState(REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS);
+    let probedUp = false;
+    for (let i = 0; i < 10; i += 1) {
+      const res = stepRemoteWindowAbr(state, {
+        packetLossPct: 0,
+        rttMs: 24,
+        targetBitrateBps: 10_000_000,
+        targetFps: 30,
+        baseGopSec: 4,
+        userLockedGop: false,
+      });
+      state = res.state;
+      if (res.action === 'recover-or-gop' && res.nextBitrateBps > REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS) {
+        probedUp = true;
+        expect(res.nextBitrateBps).toBeLessThanOrEqual(3_800_000);
+        break;
+      }
+    }
+    expect(probedUp).toBe(true);
   });
 
   it('resolves preferred video codec ordering consistently across platforms', () => {
