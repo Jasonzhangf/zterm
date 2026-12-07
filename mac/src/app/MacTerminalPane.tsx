@@ -991,6 +991,7 @@ export function MacTerminalPane({
             thumbHostKey={activeTab.persistedHostId || resolveTabTarget(activeTab, hosts)?.bridgeHost}
             preferBrowserTarget={activeTab.preferredTargetKind === 'browser'}
             transport={runtimeKey ? runtimeRegistry.getRuntime(runtimeKey) : null}
+            onReconnectTransport={runtimeKey ? () => { runtimeRegistry.reconnectRuntime(runtimeKey); } : undefined}
             bridgeSettings={bridgeSettings}
             onTiledSlotsChange={(slots) => onRemoteTiledSlotsChange?.(pane.id, activeTab.id, slots)}
             onToggleSplitDirection={() => onToggleSplitDirection?.(pane.id)}
