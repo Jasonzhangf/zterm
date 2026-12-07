@@ -1174,8 +1174,26 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
 
   const frozenTargetKey = state.phase === 'targetLocked' ? state.target.streamTargetId : '';
   useEffect(() => {
-    if (frozenTargetKey && focusDisplayCanvasRef.current && receiverFrameSize && videoHasPlayed) frozenFrameBufferRef.current.captureFromCanvas(frozenTargetKey, focusDisplayCanvasRef.current, receiverFrameSize.width, receiverFrameSize.height);
-  }, [frozenTargetKey, receiverFrameSize, videoHasPlayed]);
+    if (!frozenTargetKey || !focusDisplayCanvasRef.current || !receiverFrameSize || !videoHasPlayed) {
+      return undefined;
+    }
+    const captureFresh = () => {
+      if (focusDisplayCanvasRef.current && receiverFrameSize) {
+        frozenFrameBufferRef.current.captureFromCanvas(
+          frozenTargetKey,
+          focusDisplayCanvasRef.current,
+          receiverFrameSize.width,
+          receiverFrameSize.height,
+        );
+      }
+    };
+    captureFresh();
+    if (lockedStreamStatus !== 'streaming') {
+      return undefined;
+    }
+    const timer = window.setInterval(captureFresh, 1500);
+    return () => window.clearInterval(timer);
+  }, [frozenTargetKey, lockedStreamStatus, receiverFrameSize, videoHasPlayed]);
   const frozenFrameAvailable = Boolean(frozenTargetKey && frozenFrameBufferRef.current.hasFrame(frozenTargetKey));
   useEffect(() => {
     if (frozenFrameAvailable && focusDisplayCanvasRef.current && !videoHasPlayed) frozenFrameBufferRef.current.paintToCanvas(frozenTargetKey, focusDisplayCanvasRef.current);

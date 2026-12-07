@@ -167,6 +167,15 @@ export function RemoteWindowBottomDocks({
       return '';
     }
   });
+  const [autoCollapseAfterSend, setAutoCollapseAfterSend] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    try {
+      const raw = window.localStorage.getItem('zterm:remote-window-auto-collapse-after-send:v1');
+      return raw === null ? true : raw === '1';
+    } catch {
+      return true;
+    }
+  });
   const [favoriteApps, setFavoriteApps] = useState<Record<string, RemoteWindowFavoriteAppEntry>>(() => readRemoteWindowFavoriteApps());
   const [orbPos, setOrbPos] = useState<{ x: number; y: number } | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -285,6 +294,13 @@ export function RemoteWindowBottomDocks({
       sendInput,
     })) {
       setInputDockDraft('');
+      if (autoCollapseAfterSend) {
+        setInputDockExpanded(false);
+        const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+        if (activeEl && typeof activeEl.blur === 'function') {
+          activeEl.blur();
+        }
+      }
       if (!text.endsWith('\r') && !text.endsWith('\n')) {
         if (pendingEnterTimerRef.current !== null) {
           window.clearTimeout(pendingEnterTimerRef.current);
@@ -908,6 +924,38 @@ export function RemoteWindowBottomDocks({
                   文件
                 </button>
               ) : null}
+              <button
+                type="button"
+                data-testid="remote-window-auto-collapse-toggle"
+                aria-pressed={autoCollapseAfterSend}
+                title="开启后，发送文本会自动收起输入框与键盘"
+                onClick={() => {
+                  setAutoCollapseAfterSend((prev) => {
+                    const next = !prev;
+                    try {
+                      window.localStorage.setItem('zterm:remote-window-auto-collapse-after-send:v1', next ? '1' : '0');
+                    } catch { /* ignore */ }
+                    return next;
+                  });
+                }}
+                style={{
+                  flex: '0 0 auto',
+                  minHeight: 38,
+                  padding: '0 10px',
+                  borderRadius: 11,
+                  border: autoCollapseAfterSend
+                    ? '1px solid var(--zterm-settings-accent-border)'
+                    : '1px solid rgba(255,255,255,0.16)',
+                  background: autoCollapseAfterSend
+                    ? 'var(--zterm-settings-accent-soft)'
+                    : 'rgba(28, 34, 44, 0.72)',
+                  color: autoCollapseAfterSend ? 'var(--zterm-settings-accent)' : '#94a3b8',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {autoCollapseAfterSend ? '发后收起✓' : '发后收起'}
+              </button>
               <button
                 type="button"
                 data-testid="remote-window-standalone-send"
