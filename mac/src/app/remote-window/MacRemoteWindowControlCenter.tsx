@@ -1,10 +1,15 @@
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import {
   REMOTE_WINDOW_QUALITY_PRESETS,
   type RemoteWindowDisplayMode,
   type RemoteWindowQualityPreset,
 } from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
+import {
+  macDiagnosticsStore,
+  runMacNetworkSelfTest,
+  type MacDiagnosticProbeResult,
+} from './MacNetworkDiagnostics';
 import type {
   MacRemoteWindowCodecOption,
   MacRemoteWindowCursorMode,
@@ -93,6 +98,20 @@ export function MacRemoteWindowControlCenter({
   onStopStream,
   onStartStream,
 }: MacRemoteWindowControlCenterProps) {
+  const [diagRunning, setDiagRunning] = useState(false);
+  const [diagProbes, setDiagProbes] = useState<MacDiagnosticProbeResult[]>(
+    () => macDiagnosticsStore.getReport().probes,
+  );
+  const handleRunSelfTest = async () => {
+    if (diagRunning) return;
+    setDiagRunning(true);
+    try {
+      const results = await runMacNetworkSelfTest();
+      setDiagProbes(results);
+    } finally {
+      setDiagRunning(false);
+    }
+  };
   return (
     <div
       data-testid="mac-remote-window-network-menu"
@@ -244,6 +263,35 @@ export function MacRemoteWindowControlCenter({
           <option value="relay-only">仅 Relay 中继 (TURN)</option>
         </select>
       </label>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
+        <div style={ROW_STYLE}>
+          <span>网络协议自检</span>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            disabled={diagRunning}
+            onClick={() => void handleRunSelfTest()}
+            style={{ fontSize: 11, padding: '3px 9px' }}
+          >
+            {diagRunning ? '检测中...' : '运行自检'}
+          </button>
+        </div>
+        {diagProbes.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, opacity: 0.92 }}>
+            {diagProbes.map((probe) => (
+              <div key={probe.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ color: probe.ok ? '#86efac' : '#fca5a5', flexShrink: 0 }}>
+                  {probe.ok ? '✓' : '✗'} {probe.label}
+                </span>
+                <span style={{ opacity: 0.8, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {probe.detail}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
 
       {!compact ? (
         <>

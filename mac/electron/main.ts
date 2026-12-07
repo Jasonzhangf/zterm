@@ -1,7 +1,7 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, session, systemPreferences } from 'electron';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { networkInterfaces } from 'node:os';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir, networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { LocalTmuxManager } from './local-tmux.js';
@@ -593,6 +593,23 @@ app.whenReady().then(async () => {
     const filePath = path.join(ztermDownloadDir, safeName);
     writeFileSync(filePath, Buffer.from(raw, 'base64'));
     return { ok: true, filePath };
+  });
+  ipcMain.handle('zterm:diagnostics:write-report', async (_event, payload: unknown) => {
+    try {
+      const ztermDir = path.join(homedir(), '.zterm');
+      mkdirSync(ztermDir, { recursive: true });
+      const targetPath = path.join(ztermDir, 'mac-client-diagnostics.json');
+      const tmpPath = `${targetPath}.tmp`;
+      const raw = JSON.stringify(payload, null, 2);
+      if (raw.length > 512 * 1024) {
+        return { ok: false, error: 'diagnostics payload too large' };
+      }
+      writeFileSync(tmpPath, `${raw}\n`, 'utf8');
+      renameSync(tmpPath, targetPath);
+      return { ok: true, path: targetPath };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
   });
   ipcMain.handle('zterm:network:list-interfaces', () => {
     const ifaces = networkInterfaces();

@@ -84,4 +84,7 @@ contextBridge.exposeInMainWorld('ztermMac', {
       };
     },
   },
+  diagnostics: {
+    writeReport: (report: unknown) => ipcRenderer.invoke('zterm:diagnostics:write-report', report),
+  },
 });
