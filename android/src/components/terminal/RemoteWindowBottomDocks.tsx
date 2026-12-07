@@ -116,12 +116,25 @@ export function RemoteWindowBottomDocks({
 }: RemoteWindowBottomDocksProps) {
   const [inputDockExpanded, setInputDockExpanded] = useState(false);
   const lastRemoteTextInputFocusNonceRef = useRef(remoteTextInputFocusNonce);
+  const pendingFocusRafRef = useRef<number | null>(null);
+  const pendingFocusTimerRef = useRef<number | null>(null);
+  const cancelPendingAutoFocusTimers = () => {
+    if (pendingFocusRafRef.current !== null) {
+      window.cancelAnimationFrame(pendingFocusRafRef.current);
+      pendingFocusRafRef.current = null;
+    }
+    if (pendingFocusTimerRef.current !== null) {
+      window.clearTimeout(pendingFocusTimerRef.current);
+      pendingFocusTimerRef.current = null;
+    }
+  };
   useEffect(() => {
     if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
       return undefined;
     }
     lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
     setInputDockExpanded(true);
+    cancelPendingAutoFocusTimers();
     const focusStandaloneInput = () => {
       const el = inputDockRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-testid="remote-window-standalone-input"]');
       if (el) {
@@ -129,12 +142,15 @@ export function RemoteWindowBottomDocks({
       }
       void Keyboard.show().catch(() => undefined);
     };
-    const rafId = window.requestAnimationFrame(focusStandaloneInput);
-    const timerId = window.setTimeout(focusStandaloneInput, 65);
-    return () => {
-      window.cancelAnimationFrame(rafId);
-      window.clearTimeout(timerId);
-    };
+    pendingFocusRafRef.current = window.requestAnimationFrame(() => {
+      pendingFocusRafRef.current = null;
+      focusStandaloneInput();
+    });
+    pendingFocusTimerRef.current = window.setTimeout(() => {
+      pendingFocusTimerRef.current = null;
+      focusStandaloneInput();
+    }, 65);
+    return cancelPendingAutoFocusTimers;
   }, [remoteTextInputFocusNonce]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
   const [pcKeyboardView, setPcKeyboardView] = useState<'shortcuts' | 'main' | 'fn'>('main');
@@ -295,11 +311,17 @@ export function RemoteWindowBottomDocks({
     })) {
       setInputDockDraft('');
       if (autoCollapseAfterSend) {
-        setInputDockExpanded(false);
+        cancelPendingAutoFocusTimers();
+        const standaloneTextarea = inputDockRef.current?.querySelector<HTMLTextAreaElement>(
+          'textarea[data-testid="remote-window-standalone-input"]',
+        );
+        standaloneTextarea?.blur();
         const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-        if (activeEl && typeof activeEl.blur === 'function') {
+        if (activeEl && activeEl !== standaloneTextarea && typeof activeEl.blur === 'function') {
           activeEl.blur();
         }
+        void Keyboard.hide().catch(() => undefined);
+        setInputDockExpanded(false);
       }
       if (!text.endsWith('\r') && !text.endsWith('\n')) {
         if (pendingEnterTimerRef.current !== null) {

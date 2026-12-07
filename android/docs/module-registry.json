@@ -1683,6 +1683,7 @@
         "src/components/terminal/RemoteWindowAppSwitch.test.tsx",
         "src/components/terminal/RemoteWindowMorePanel.tsx",
         "src/components/terminal/RemoteWindowNetworkHud.tsx",
+        "src/components/terminal/RemoteWindowBottomDocks.test.tsx",
         "src/components/terminal/RemoteWindowMorePanel.test.tsx",
         "src/components/terminal/RemoteWindowCompositeStrip.tsx",
         "src/components/terminal/RemoteWindowVideoContent.tsx",
