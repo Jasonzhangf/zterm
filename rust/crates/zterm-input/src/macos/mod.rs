@@ -11,7 +11,7 @@ use keymap::{flags_from_held_keys, is_modifier_keycode, post_modifier_flags_chan
 
 pub use ax_window::{
     close_app_window, ensure_text_input_focused, focus_app_window, get_window_bounds,
-    remember_clicked_input_box, resize_app_window,
+    remember_clicked_input_box, resize_app_window, set_window_bounds,
 };
 pub use keymap::dom_code_to_macos_keycode;
 

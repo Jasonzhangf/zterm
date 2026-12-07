@@ -46,6 +46,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     var keyframeIntervalSec: UInt32
     var targetPid: Int32
     var targetWindowId: UInt32
+    var targetDisplayId: UInt32 = 0
     var showsCursor: Bool = false
     var forceNextKeyframe = true
     var lastFrameWallTime: CFAbsoluteTime = 0
@@ -167,7 +168,15 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             var outW = width
             var outH = height
 
-            if targetPid > 0, targetWindowId > 0,
+            if targetDisplayId > 0,
+               let display = content.displays.first(where: { $0.displayID == targetDisplayId }) {
+                filter = SCContentFilter(display: display, excludingWindows: [])
+                let scale = displayScaleFactor(displayId: display.displayID)
+                if outW == 0 || outH == 0 {
+                    outW = UInt32(max(320, (Double(display.width) * scale).rounded()))
+                    outH = UInt32(max(240, (Double(display.height) * scale).rounded()))
+                }
+            } else if targetPid > 0, targetWindowId > 0,
                let win = content.windows.first(where: { $0.windowID == targetWindowId }) {
                 filter = SCContentFilter(desktopIndependentWindow: win)
                 let scale = displayScaleFactor(displayId: CGMainDisplayID())
@@ -303,6 +312,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         self.switchEpoch &+= 1
         let myEpoch = self.switchEpoch
         self.forceNextKeyframe = true
+        if self.targetDisplayId > 0 && nextPid > 0 {
+            lock.unlock()
+            return
+        }
         let lockedW = self.width
         let lockedH = self.height
         lock.unlock()
@@ -557,6 +570,7 @@ public func zterm_vt_start(
     keyframeIntervalSec: UInt32,
     targetPid: Int32,
     targetWindowId: UInt32,
+    targetDisplayId: UInt32,
     showsCursor: Bool,
     onAudio: ZtermVtAudioCallback?
 ) -> UnsafeMutableRawPointer? {
@@ -573,6 +587,7 @@ public func zterm_vt_start(
         targetPid: targetPid,
         targetWindowId: targetWindowId
     )
+    context.targetDisplayId = targetDisplayId
     context.showsCursor = showsCursor
     context.onAudio = onAudio
     let ptr = Unmanaged.passRetained(context).toOpaque()

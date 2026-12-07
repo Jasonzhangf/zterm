@@ -1,8 +1,10 @@
 use crate::encoder_pool::{
-    classify_encoding_tier, reconcile_shared_encoder, release_stream_owner, ActiveStreamOwner,
-    AppState, EncoderKey, EncodingDemand, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS,
+    classify_encoding_tier, reconcile_shared_encoder, release_stream_owner,
+    release_virtual_stage_if_unused, ActiveStreamOwner, AppState, EncoderKey, EncodingDemand,
+    MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS,
 };
 use crate::input_dispatch::handle_remote_input_envelope;
+use crate::virtual_stage::VirtualStageManager;
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,26 +64,69 @@ pub(crate) async fn handle_start_v2(
     let tier = classify_encoding_tier(effective_bitrate_bps, relay_only);
     let target_pid = req.target.video_target.pid;
     let target_window_id: u32 = req.target.video_target.window_id.parse().unwrap_or(0);
+    let capture_width = req.video_profile.max_capture_width.clamp(320, 3840);
+    let capture_height = req.video_profile.max_capture_height.clamp(240, 2160);
+
+    // When streaming an app window on macOS, use the dedicated CGVirtualDisplay
+    // fixed stage so switching apps is a pure focus/raise (~15-50ms) and multiple
+    // client devices share the same hardware encoder.
+    let virtual_stage_info = if target_pid > 0
+        && target_window_id > 0
+        && VirtualStageManager::is_enabled()
+    {
+        let hi_dpi = capture_width >= 1200 || capture_height >= 1200;
+        let ppi = if hi_dpi { 220.0 } else { 110.0 };
+        let vs = Arc::clone(&state.virtual_stage);
+        tokio::task::spawn_blocking(move || {
+            let mut guard = vs.lock().ok()?;
+            let stage = guard.ensure_stage(capture_width, capture_height, ppi, hi_dpi)?;
+            guard.stage_and_focus_window(target_pid, target_window_id);
+            Some(stage)
+        })
+        .await
+        .ok()
+        .flatten()
+    } else {
+        None
+    };
+
+    let virtual_display_id = virtual_stage_info.map(|s| s.display_id).unwrap_or(0);
     let capture_cfg = CaptureConfig {
         codec,
-        width: req.video_profile.max_capture_width.clamp(320, 3840),
-        height: req.video_profile.max_capture_height.clamp(240, 2160),
+        width: virtual_stage_info
+            .map(|s| s.width_px)
+            .unwrap_or(capture_width),
+        height: virtual_stage_info
+            .map(|s| s.height_px)
+            .unwrap_or(capture_height),
         fps: req.video_profile.max_frame_rate_fps.clamp(1, 60),
         bitrate_bps: effective_bitrate_bps,
         keyframe_interval_sec: req.video_profile.keyframe_interval_sec.unwrap_or(6).clamp(1, 30),
         target_pid,
         target_window_id,
+        target_display_id: virtual_display_id,
         shows_cursor: matches!(
             req.video_profile.cursor_mode.as_deref(),
             Some("both") | Some("remote-only")
         ),
         on_audio: None,
     };
-    let encoder_key = EncoderKey {
-        target_pid,
-        target_window_id,
-        codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
-        tier,
+    let encoder_key = if virtual_display_id > 0 {
+        // Shared Virtual Stage key: all client devices watching apps on this
+        // VirtualDisplay automatically fan out from the same hardware encoder.
+        EncoderKey {
+            target_pid: -1,
+            target_window_id: virtual_display_id,
+            codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
+            tier,
+        }
+    } else {
+        EncoderKey {
+            target_pid,
+            target_window_id,
+            codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
+            tier,
+        }
     };
 
     let initial_demand = EncodingDemand {
@@ -103,6 +148,10 @@ pub(crate) async fn handle_start_v2(
             let (cap, _default_slot) = match CaptureVtSession::start(capture_cfg.clone()) {
                 Ok(res) => res,
                 Err(err) => {
+                    drop(encoders);
+                    if virtual_display_id > 0 {
+                        release_virtual_stage_if_unused(state).await;
+                    }
                     let _ = out_tx.send(json!({
                         "type": "remote-window-error",
                         "payload": {
@@ -150,6 +199,9 @@ pub(crate) async fn handle_start_v2(
     {
         Ok(res) => res,
         Err(err) => {
+            if virtual_display_id > 0 {
+                release_virtual_stage_if_unused(state).await;
+            }
             let _ = out_tx.send(json!({
                 "type": "remote-window-error",
                 "payload": {
@@ -193,6 +245,9 @@ pub(crate) async fn handle_start_v2(
                 slot_key,
                 epoch,
                 encoder_key,
+                virtual_display_id,
+                focused_pid: target_pid,
+                focused_window_id: target_window_id,
                 target_id: target_id.clone(),
                 target_title,
                 relay_only,
