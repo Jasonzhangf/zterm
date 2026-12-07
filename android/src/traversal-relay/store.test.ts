@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -28,10 +28,14 @@ function readStoredDocument(path: string) {
   };
 }
 
-function blockTemporaryWrite(path: string) {
-  const temporaryPath = `${path}.tmp`;
-  mkdirSync(temporaryPath, { recursive: true });
-  return temporaryPath;
+function blockStoreReplacement(path: string) {
+  const previous = `${path}.previous`;
+  renameSync(path, previous);
+  mkdirSync(path);
+  return () => {
+    rmdirSync(path);
+    renameSync(previous, path);
+  };
 }
 
 function writeStoredPresence(
@@ -75,12 +79,57 @@ afterEach(() => {
 });
 
 describe('TraversalRelayStore', () => {
+  it.runIf(process.platform !== 'win32')('keeps endpoint credentials private across writes and legacy reloads', () => {
+    const { path, store } = createStoreFixture();
+    chmodSync(join(path, '..'), 0o755);
+    const user = store.register('Private owner', 'fixture-password');
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+
+    const staleTemp = `${path}.tmp`;
+    writeFileSync(staleTemp, 'previous public contents', { mode: 0o644 });
+    chmodSync(staleTemp, 0o644);
+    const staleReader = openSync(staleTemp, 'r');
+    try {
+      store.publishDaemonDirectory({
+        userId: user.id,
+        deviceId: 'private-daemon',
+        hostId: 'private-host',
+        endpoints: [{
+          id: 'test-lan',
+          kind: 'lan',
+          host: '192.0.2.10',
+          port: 3333,
+          wsUrl: 'ws://192.0.2.10:3333',
+          authRequired: true,
+          authToken: 'disposable-daemon-credential',
+          lastSeenAt: '2026-12-06T00:00:00.000Z',
+        }],
+      });
+      expect(readFileSync(staleReader, 'utf-8')).toBe('previous public contents');
+    } finally {
+      closeSync(staleReader);
+    }
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+
+    chmodSync(path, 0o644);
+    const restarted = new TraversalRelayStore(path);
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    restarted.setDaemonConnected({
+      userId: user.id,
+      deviceId: 'private-daemon',
+      hostId: 'private-host',
+      connected: true,
+    });
+    expect(restarted.getAccountDirectory(user.id).devices[0]?.daemon?.endpoints[0]?.authToken)
+      .toBe('disposable-daemon-credential');
+  });
+
   it('does not publish or resurrect a failed presence write', () => {
     const { path, store } = createStoreFixture();
     const user = store.register('Jason', 'secret');
     store.login('Jason', 'secret');
 
-    const blocker = blockTemporaryWrite(path);
+    const restore = blockStoreReplacement(path);
     let failure: unknown;
     try {
       store.setClientConnected({
@@ -90,11 +139,12 @@ describe('TraversalRelayStore', () => {
       });
     } catch (error) {
       failure = error;
+    } finally {
+      restore();
     }
 
     const afterFailureMemory = store.listDevices(user.id).map((device) => device.deviceId);
     const afterFailureDisk = readStoredDocument(path).devices.map((device) => device.deviceId);
-    rmSync(blocker, { recursive: true, force: true });
 
     store.setClientConnected({
       userId: user.id,
@@ -125,16 +175,17 @@ describe('TraversalRelayStore', () => {
     const originalLastUsedAt = readStoredDocument(path).tokens[0].lastUsedAt;
     await new Promise((resolve) => setTimeout(resolve, 5));
 
-    const blocker = blockTemporaryWrite(path);
+    const restore = blockStoreReplacement(path);
     let failure: unknown;
     try {
       store.authenticate(login.token);
     } catch (error) {
       failure = error;
+    } finally {
+      restore();
     }
 
     const afterFailureLastUsedAt = readStoredDocument(path).tokens[0].lastUsedAt;
-    rmSync(blocker, { recursive: true, force: true });
 
     store.setClientConnected({
       userId: user.id,
@@ -793,17 +844,18 @@ describe('TraversalRelayStore', () => {
     createOfflineDaemonDevice(store, user.id, 'cleanup-a', 'host-a');
     createOfflineDaemonDevice(store, user.id, 'cleanup-b', 'host-b');
     const before = readFileSync(path, 'utf-8');
-    const blocker = blockTemporaryWrite(path);
+    const restore = blockStoreReplacement(path);
 
     let failure: unknown;
     try {
       store.cleanupOfflineDevices(user.id, ['cleanup-a', 'cleanup-b'], () => false);
     } catch (error) {
       failure = error;
+    } finally {
+      restore();
     }
     const afterFailureMemory = listDeviceIds(store, user.id);
     const afterFailureDisk = readFileSync(path, 'utf-8');
-    rmSync(blocker, { recursive: true, force: true });
 
     expect(failure).toBeInstanceOf(Error);
     expect(failure).not.toBeInstanceOf(DeviceCleanupRejectedError);
