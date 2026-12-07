@@ -108,17 +108,18 @@ pub(crate) fn compute_two_row_layout(
     let is_landscape = width_px > height_px;
 
     if is_landscape {
-        // PC / Desktop multi-app stage: 2 rows x 2 columns with fixed 16:10 cells.
+        // PC / Desktop multi-app stage: 2 rows x 2 columns with fixed 16:9 cells.
+        // Row-first placement ensures <=2 apps only occupy and capture row 0.
         let max_cell_w = ((usable_w - TILE_GAP) / 2.0).floor().max(320.0);
         let max_cell_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
-        let aspect_16_10 = 16.0 / 10.0;
-        let (slot_w, slot_h) = if max_cell_w / max_cell_h >= aspect_16_10 {
+        let aspect_16_9 = 16.0 / 9.0;
+        let (slot_w, slot_h) = if max_cell_w / max_cell_h >= aspect_16_9 {
             let h = max_cell_h;
-            let w = (h * aspect_16_10).floor().min(max_cell_w);
+            let w = (h * aspect_16_9).floor().min(max_cell_w);
             (w, h)
         } else {
             let w = max_cell_w;
-            let h = (w / aspect_16_10).floor().min(max_cell_h);
+            let h = (w / aspect_16_9).floor().min(max_cell_h);
             (w, h)
         };
         return DesktopStageLayout {
@@ -617,20 +618,25 @@ mod tests {
     }
 
     #[test]
-    fn computes_desktop_16_10_two_by_two_grid() {
-        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1920, 1200);
+    fn computes_desktop_16_9_two_by_two_grid() {
+        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1920, 1080);
         assert!(layout.is_landscape);
         assert_eq!(layout.cols_per_row, 2);
         assert_eq!(layout.rows, 2);
         assert_eq!(layout.slot_h, 1055.0);
-        assert_eq!(layout.slot_w, 1688.0); // 1055 * 1.6 = 1688 (exact 16:10)
+        assert_eq!(layout.slot_w, 1875.0); // floor(1055 * 16/9) = 1875 (exact 16:9)
 
+        // 2 apps -> row 0 only (rows=1, only upper half cropped & encoded)
+        let (c2, r2, occ2, emp2) = compute_multi_grid_plan(layout, 2);
+        assert_eq!((c2, r2, occ2.len(), emp2.len()), (2, 1, 2, 0));
+        assert_eq!((occ2[0].row, occ2[0].col, occ2[0].x, occ2[0].y), (0, 0, 0.0, 38.0));
+        assert_eq!((occ2[1].row, occ2[1].col, occ2[1].x, occ2[1].y), (0, 1, 1883.0, 38.0));
+
+        // 4 apps -> 2 rows x 2 cols full
         let (c4, r4, occ4, emp4) = compute_multi_grid_plan(layout, 4);
         assert_eq!((c4, r4, occ4.len(), emp4.len()), (2, 2, 4, 0));
-        assert_eq!((occ4[0].row, occ4[0].col, occ4[0].x, occ4[0].y), (0, 0, 0.0, 38.0));
-        assert_eq!((occ4[1].row, occ4[1].col, occ4[1].x, occ4[1].y), (0, 1, 1696.0, 38.0));
         assert_eq!((occ4[2].row, occ4[2].col, occ4[2].x, occ4[2].y), (1, 0, 0.0, 1101.0));
-        assert_eq!((occ4[3].row, occ4[3].col, occ4[3].x, occ4[3].y), (1, 1, 1696.0, 1101.0));
+        assert_eq!((occ4[3].row, occ4[3].col, occ4[3].x, occ4[3].y), (1, 1, 1883.0, 1101.0));
     }
 
     #[test]

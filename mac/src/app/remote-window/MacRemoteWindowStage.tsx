@@ -1204,14 +1204,14 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2;
             const origW = (videoDims && videoDims.width > 0 ? Math.round((videoDims.width * viewerCropRect.nw) / dpr) : 0)
               || activeSlotCrop?.origWidth
-              || 960;
+              || 1600;
             const origH = (videoDims && videoDims.height > 0 ? Math.round((videoDims.height * viewerCropRect.nh) / dpr) : 0)
               || activeSlotCrop?.origHeight
-              || 720;
+              || 900;
             const availW = surfaceBounds.width > 0 ? surfaceBounds.width : origW;
             const availH = surfaceBounds.height > 0 ? surfaceBounds.height : origH;
-            const rawScale = Math.min(availW / origW, availH / origH);
-            const scale = appScaleMode === 'actual' ? Math.min(1, rawScale) : rawScale;
+            // Always preserve exact 16:9 / source aspect ratio and scale smoothly with the panel
+            const scale = Math.min(availW / origW, availH / origH);
             const boxW = Math.max(1, Math.round(origW * scale));
             const boxH = Math.max(1, Math.round(origH * scale));
             return (

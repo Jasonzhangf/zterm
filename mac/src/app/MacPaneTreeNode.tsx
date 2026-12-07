@@ -252,12 +252,20 @@ export function MacPaneTreeNode({
         className="mac-pane-divider"
         hidden={compact}
         data-testid={`mac-pane-divider-${node.id}`}
+        title={isRow ? '拖拽调整左右面板宽度' : '拖拽调整上下面板高度'}
+        onMouseEnter={(e) => {
+          e.currentTarget.style.background = 'rgba(59, 130, 246, 0.65)';
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.background = 'var(--zterm-divider, rgba(148, 163, 184, 0.25))';
+        }}
         style={{
-          flex: '0 0 6px',
+          flex: '0 0 8px',
           cursor: isRow ? 'col-resize' : 'row-resize',
           background: 'var(--zterm-divider, rgba(148, 163, 184, 0.25))',
+          transition: 'background 120ms ease',
           position: 'relative',
-          zIndex: 5,
+          zIndex: 10,
           touchAction: 'none',
         }}
         onPointerDown={startDrag}

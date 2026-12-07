@@ -17,7 +17,7 @@ import {
 export type PaneDropZone = MacPaneSplitDirection | 'center';
 
 export const PANE_DOCK_CONFIG = {
-  edgeThreshold: 0.28,
+  edgeThreshold: 0.34,
   previewBackground: 'rgba(59, 130, 246, 0.28)',
   previewBorder: '2px solid #3b82f6',
   previewTransition: 'all 140ms cubic-bezier(0.2, 0, 0, 1)',
