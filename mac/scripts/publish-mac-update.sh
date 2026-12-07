@@ -78,8 +78,10 @@ if [[ "$PUBLISH_RELAY" == "true" ]]; then
   fi
 fi
 
-echo "[mac-publish] installing to local /Applications/ZTerm.app"
-bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app"
+if [[ "${ZTERM_INSTALL_LOCAL_APP:-false}" == "true" ]]; then
+  echo "[mac-publish] installing to local /Applications/ZTerm.app"
+  bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app"
+fi
 if [[ -n "${ZTERM_MAC_MBA_HOST:-}" ]]; then
   echo "[mac-publish] deploying to ${ZTERM_MAC_MBA_HOST}"
   bash "$SCRIPT_DIR/deploy-mac-app.sh" "$MAC_DIR/out/mac-arm64/ZTerm.app" "${ZTERM_MAC_MBA_HOST}" || true

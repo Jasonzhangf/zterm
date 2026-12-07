@@ -338,6 +338,10 @@ app.on('web-contents-created', (_event, contents) => {
 
     if (input.type === 'keyDown') {
       if (!hasModifier) return;
+      // Never swallow Cmd+Q or Cmd+Option+Escape so the user can always quit ZTerm locally.
+      const isLocalQuit = Boolean(input.meta && !input.control && !input.alt && !input.shift && (input.code === 'KeyQ' || input.key.toLowerCase() === 'q'));
+      const isForceQuitDialog = Boolean(input.meta && input.alt && input.code === 'Escape');
+      if (isLocalQuit || isForceQuitDialog) return;
       if (!downSet) {
         downSet = new Set<string>();
         interceptedDownCodes.set(contents.id, downSet);

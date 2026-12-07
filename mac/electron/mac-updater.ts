@@ -1,8 +1,8 @@
 import { app } from 'electron';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
@@ -338,7 +338,13 @@ export async function installMacUpdate(
       throw err;
     }
 
-    app.relaunch({ execPath: resolve(targetApp, 'Contents', 'MacOS', 'ZTerm') });
+    // Spawn a detached relauncher that waits 1s for the current process to exit
+    // and then opens the freshly replaced .app bundle via macOS LaunchServices.
+    const relauncher = spawn('/bin/sh', ['-c', 'sleep 1; open -n "$1"', '_', targetApp], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    relauncher.unref();
     app.exit(0);
     return { ok: true };
   } catch (error) {

@@ -129,19 +129,35 @@ pub(crate) async fn handle_remote_input_envelope(
                 .unwrap_or((None, 0, 0, 0, 0, Vec::new()))
         };
         if target_pid > 0 {
-            if let zterm_protocol::RemoteWindowInputEvent::Key { ref phase, ref key, ref text, meta_key, ctrl_key, .. } = event {
-                if phase == "down" {
+            match &event {
+                zterm_protocol::RemoteWindowInputEvent::Key { phase, text, .. } if phase == "down" => {
                     if text.as_ref().is_some_and(|t| !t.is_empty()) {
                         let _ = tokio::task::spawn_blocking(move || {
                             zterm_input::ensure_text_input_focused(target_pid, target_window_id);
                         }).await;
                         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-                    } else if key == "Enter" || key == "Return" || meta_key.unwrap_or(false) || ctrl_key.unwrap_or(false) {
+                    } else {
                         let _ = tokio::task::spawn_blocking(move || {
                             zterm_input::focus_app_window(target_pid);
                         }).await;
                     }
                 }
+                zterm_protocol::RemoteWindowInputEvent::Click { .. } => {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        zterm_input::focus_app_window(target_pid);
+                    }).await;
+                }
+                zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down" => {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        zterm_input::focus_app_window(target_pid);
+                    }).await;
+                }
+                zterm_protocol::RemoteWindowInputEvent::Scroll { phase, .. } if phase.as_deref() == Some("start") => {
+                    let _ = tokio::task::spawn_blocking(move || {
+                        zterm_input::focus_app_window(target_pid);
+                    }).await;
+                }
+                _ => {}
             }
         }
         let mut clicked_screen_pt: Option<(f64, f64)> = None;
