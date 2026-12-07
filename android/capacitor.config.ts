@@ -6,6 +6,7 @@ const config: CapacitorConfig = {
   webDir: 'dist',
   android: {
     path: 'native/android',
+    backgroundColor: '#1e1e1e',
   },
   server: {
     androidScheme: 'http',
