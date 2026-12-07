@@ -66,13 +66,34 @@ export function useMacRemoteWindowInputHandlers({
   } | null>(null);
   const wheelGestureRef = useRef<{ id: string; timer: number | null }>({ id: '', timer: null });
 
+  const forceReleaseStalePointer = useCallback(() => {
+    const stale = activeRemotePointerRef.current;
+    if (!stale) return;
+    activeRemotePointerRef.current = null;
+    clientRef.current?.sendInput({
+      kind: 'pointer',
+      phase: 'up',
+      pointerId: stale.pointerId,
+      button: stale.button,
+      buttons: 0,
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+      ...stale.point,
+    }, 'reliable');
+  }, [clientRef]);
+
   useEffect(() => {
-    if (phase !== 'streaming') {
-      activeRemotePointerRef.current = null;
+    if (phase !== 'streaming' || disabled) {
+      forceReleaseStalePointer();
+      isComposingRef.current = false;
     }
-  }, [phase]);
+  }, [disabled, forceReleaseStalePointer, phase]);
 
   const releaseAllRemoteModifiers = useCallback(() => {
+    forceReleaseStalePointer();
+    isComposingRef.current = false;
     sentKeyDownCodesRef.current.clear();
     clientRef.current?.sendInput({
       kind: 'key',
@@ -84,7 +105,7 @@ export function useMacRemoteWindowInputHandlers({
       altKey: false,
       shiftKey: false,
     }, 'reliable');
-  }, [clientRef]);
+  }, [clientRef, forceReleaseStalePointer]);
 
   useEffect(() => {
     const onWinBlur = () => releaseAllRemoteModifiers();
@@ -214,7 +235,12 @@ export function useMacRemoteWindowInputHandlers({
   }, [onStageFocusedChange, releaseAllRemoteModifiers]);
 
   const handlePointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    if (phase !== 'streaming' || activeRemotePointerRef.current) return;
+    if (phase !== 'streaming' || disabled) return;
+    if (activeRemotePointerRef.current) {
+      // Never lock out future clicks if a prior pointerup was missed (e.g. off-window drag or blur).
+      forceReleaseStalePointer();
+    }
+    isComposingRef.current = false;
     e.preventDefault();
     const rect = e.currentTarget.getBoundingClientRect();
     const anchorLeft = Math.max(8, Math.min(Math.max(8, rect.width - 24), Math.round(e.clientX - rect.left)));
@@ -247,7 +273,7 @@ export function useMacRemoteWindowInputHandlers({
       metaKey: e.metaKey,
       ...pt,
     }, 'reliable');
-  }, [clientRef, imeInputRef, mapPointerPoint, phase]);
+  }, [clientRef, disabled, forceReleaseStalePointer, imeInputRef, mapPointerPoint, phase]);
 
   const handlePointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
     if (phase !== 'streaming') return;
@@ -345,6 +371,7 @@ export function useMacRemoteWindowInputHandlers({
   }, [clientRef, mapPointerPoint, phase]);
 
   const handleKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (disabled) return;
     if (e.nativeEvent.isComposing || isComposingRef.current || e.key === 'Process' || e.keyCode === 229) {
       return;
     }
@@ -366,7 +393,7 @@ export function useMacRemoteWindowInputHandlers({
       altKey: e.altKey,
       shiftKey: e.shiftKey,
     }, 'reliable');
-  }, [clientRef]);
+  }, [clientRef, disabled]);
 
   const handleKeyUp = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
     const keyToken = e.code || e.key;
@@ -416,7 +443,7 @@ export function useMacRemoteWindowInputHandlers({
   }, [clientRef]);
 
   const handleImeInput = useCallback((e: ReactFormEvent<HTMLTextAreaElement>) => {
-    if (isComposingRef.current) return;
+    if (disabled || isComposingRef.current) return;
     const inputType = (e.nativeEvent as InputEvent | undefined)?.inputType || '';
     if (inputType === 'insertFromComposition' || inputType === 'insertCompositionText') {
       return;
@@ -432,7 +459,7 @@ export function useMacRemoteWindowInputHandlers({
       return;
     }
     sendImeText(text);
-  }, [sendImeText]);
+  }, [disabled, sendImeText]);
 
   const handleImeCompositionStart = useCallback((e: ReactCompositionEvent<HTMLTextAreaElement>) => {
     isComposingRef.current = true;
@@ -447,7 +474,7 @@ export function useMacRemoteWindowInputHandlers({
       lastCompositionCommitRef.current = { text, at: performance.now() };
     }
     sendImeText(text);
-  }, [sendImeText]);
+  }, [disabled, sendImeText]);
 
   return {
     imeAnchor,
