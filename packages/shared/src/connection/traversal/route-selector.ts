@@ -26,7 +26,8 @@ const HEALTH_BONUS_SCALE = 10;
 
 function routeTierIndex(path: TraversalResolvedPath, priority: TraversalResolvedPath[]) {
   // IPv4 and IPv6 are the same UDP-direct tier. Use the earliest position of
-  // either family so both share a tier without reordering unrelated paths.
+  // either family so both share a tier without reordering unrelated paths,
+  // while DEFAULT_TRAVERSAL_PATH_PRIORITY orders ipv4 before ipv6 for tie-breaks.
   if (path === 'ipv4' || path === 'ipv6') {
     const ipv6Index = priority.indexOf('ipv6');
     const ipv4Index = priority.indexOf('ipv4');

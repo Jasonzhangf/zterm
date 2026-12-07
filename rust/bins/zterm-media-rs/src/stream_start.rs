@@ -94,10 +94,18 @@ pub(crate) async fn handle_start_v2(
     };
 
     let crop_rect = stage_slot.map(|s| (s.x, s.y, s.w, s.h));
+    // Match capture canvas aspect ratio to the uniform tiled slot so SCStream
+    // renders 1:1 pixels with zero letterboxing or cropping.
+    let (final_width, final_height) = if let Some(slot) = stage_slot {
+        let aligned_w = (((capture_height as f64) * slot.w / slot.h).round().clamp(320.0, 3840.0) as u32) & !1;
+        (aligned_w, capture_height & !1)
+    } else {
+        (capture_width, capture_height)
+    };
     let capture_cfg = CaptureConfig {
         codec,
-        width: capture_width,
-        height: capture_height,
+        width: final_width,
+        height: final_height,
         fps: req.video_profile.max_frame_rate_fps.clamp(1, 60),
         bitrate_bps: effective_bitrate_bps,
         keyframe_interval_sec: req.video_profile.keyframe_interval_sec.unwrap_or(6).clamp(1, 30),

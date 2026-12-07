@@ -4,9 +4,11 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Mutex};
 use webrtc::api::interceptor_registry::register_default_interceptors;
 use webrtc::api::media_engine::{MediaEngine, MIME_TYPE_H264, MIME_TYPE_HEVC};
+use webrtc::api::setting_engine::SettingEngine;
 use webrtc::api::APIBuilder;
 use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
 use webrtc::data_channel::data_channel_message::DataChannelMessage;
+use webrtc::ice::network_type::NetworkType;
 use webrtc::ice_transport::ice_candidate::RTCIceCandidateInit;
 use webrtc::ice_transport::ice_server::RTCIceServer;
 use webrtc::interceptor::registry::Registry;
@@ -81,9 +83,16 @@ impl WebRtcStreamSession {
         let mut registry = Registry::new();
         registry = register_default_interceptors(registry, &mut m)?;
         registry.add(Box::new(RtpPacerBuilder::default()));
+        let mut se = SettingEngine::default();
+        if !allow_ipv6_ice() {
+            // Prefer stable IPv4 paths (LAN / Tailscale / IPv4 srflx / IPv4 TURN) and avoid
+            // high-loss/flapping IPv6 candidate pairs unless explicitly opted in.
+            se.set_network_types(vec![NetworkType::Udp4, NetworkType::Tcp4]);
+        }
         let api = APIBuilder::new()
             .with_media_engine(m)
             .with_interceptor_registry(registry)
+            .with_setting_engine(se)
             .build();
 
         let mut ice_servers: Vec<RTCIceServer> = ice_servers_in
@@ -288,6 +297,9 @@ impl WebRtcStreamSession {
     }
 
     pub async fn add_ice_candidate(&self, cand: RemoteWindowStreamIceCandidate) -> anyhow::Result<()> {
+        if !allow_ipv6_ice() && is_ipv6_ice_candidate(&cand.candidate) {
+            return Ok(());
+        }
         let init = RTCIceCandidateInit {
             candidate: cand.candidate,
             sdp_mid: cand.sdp_mid,
@@ -440,4 +452,22 @@ impl RTPWriter for PacedRtpWriter {
         }
         self.inner.write(pkt, attributes).await
     }
+}
+
+fn allow_ipv6_ice() -> bool {
+    std::env::var("ZTERM_WEBRTC_ALLOW_IPV6").ok().as_deref() == Some("1")
+}
+
+fn is_ipv6_ice_candidate(candidate: &str) -> bool {
+    // SDP candidate format:
+    // "candidate:<foundation> <component> <proto> <priority> <ip> <port> typ <type> ..."
+    let mut parts = candidate.split_whitespace();
+    let _foundation = parts.next();
+    let _component = parts.next();
+    let _proto = parts.next();
+    let _priority = parts.next();
+    if let Some(ip) = parts.next() {
+        return ip.contains(':');
+    }
+    false
 }
