@@ -564,7 +564,10 @@ describe('zterm public main contract', () => {
     expect(daemonStatus).toHaveBeenCalledTimes(1);
   });
 
-  it('launches a numbered slot through the exact binding and closes the connection', async () => {
+  it.each([
+    { exitCode: 0, fail: false, stderrText: '' },
+    { exitCode: 1, fail: true, stderrText: '无法连接槽位绑定的 session。\n' },
+  ])('launches the exact numbered slot and closes its connection on exit $exitCode', async ({ exitCode, fail, stderrText }) => {
     const { store } = testStore();
     const binding = boundBinding();
     const secret = 'account-access-secret';
@@ -593,20 +596,24 @@ describe('zterm public main contract', () => {
     const close = vi.fn();
     const connection = { close } as unknown as SessionConnection;
     const connectionFactory = vi.fn(async () => connection);
-    const runTerminal = vi.fn(async () => ({ exitCode: 0 }));
+    const runTerminal = vi.fn(async () => {
+      if (fail) throw new Error('terminal launch failed');
+      return { exitCode: 0 };
+    });
     const stdout = outputCapture();
+    const stderr = outputCapture();
 
-    const exitCode = await runMain(['1'], {
+    const result = await runMain(['1'], {
       store,
       accountClient,
       connectionFactory,
       runTerminal,
       stdout: stdout.stream,
-      stderr: outputCapture().stream,
+      stderr: stderr.stream,
       signal: new AbortController().signal,
     });
 
-    expect(exitCode).toBe(0);
+    expect(result).toBe(exitCode);
     expect(accountClient.me).toHaveBeenCalledWith({
       relayBaseUrl: binding.account.relayBaseUrl,
       accessToken: secret,
@@ -627,6 +634,7 @@ describe('zterm public main contract', () => {
     });
     expect(close).toHaveBeenCalledWith('main-terminal-complete');
     expect(stdout.read()).toBe('');
+    expect(stderr.read()).toBe(stderrText);
   });
 
   it('projects a snapshot through renderer and closes slot-set connections on success', async () => {
