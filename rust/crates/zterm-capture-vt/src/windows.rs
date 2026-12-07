@@ -319,6 +319,8 @@ impl CaptureVtSession {
         }
     }
 
+    pub fn set_source_rect(&self, _x: f64, _y: f64, _w: f64, _h: f64) {}
+
     pub fn switch_target(&self, target_pid: i32, target_window_id: u32) {
         {
             let mut cfg = self.inner.cfg.lock().unwrap();
