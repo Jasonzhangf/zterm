@@ -29,6 +29,7 @@ export interface UseMacRemoteWindowInputHandlersOptions {
   phase: string;
   activeTarget: RemoteWindowStreamTargetManifest | null;
   displayMode: RemoteWindowDisplayMode;
+  centeredVideo?: boolean;
   clientRef: MutableRefObject<MacRemoteWindowClient | null>;
   surfaceRef: RefObject<HTMLDivElement | null>;
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -44,6 +45,7 @@ export function useMacRemoteWindowInputHandlers({
   phase,
   activeTarget,
   displayMode,
+  centeredVideo = false,
   clientRef,
   surfaceRef,
   videoRef,
@@ -128,8 +130,8 @@ export function useMacRemoteWindowInputHandlers({
       { scale: 1, panX: 0, panY: 0 },
       displayMode,
     ).content;
-    // Video uses objectPosition: 'left center' so there is no left black bar.
-    const contentRect = displayMode === 'fit' && baseRect.width < surfaceRect.width
+    // Video uses objectPosition: 'left center' in fit mode (not when centered 1:1).
+    const contentRect = !centeredVideo && displayMode === 'fit' && baseRect.width < surfaceRect.width
       ? { ...baseRect, left: 0 }
       : baseRect;
     return resolveRemoteWindowNormalizedPoint(
@@ -139,7 +141,7 @@ export function useMacRemoteWindowInputHandlers({
       clientX,
       clientY,
     );
-  }, [activeTarget, displayMode, surfaceRef, videoRef]);
+  }, [activeTarget, centeredVideo, displayMode, surfaceRef, videoRef]);
 
   const releaseRemotePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const pointer = activeRemotePointerRef.current;
