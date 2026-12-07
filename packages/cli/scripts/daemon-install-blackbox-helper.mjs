@@ -20,12 +20,13 @@ const REQUIRED_ARGUMENTS = new Set([
   '--cli-tarball',
   '--evidence-dir',
 ]);
+const ROLLBACK_ARGUMENT = '--rollback-packages-dir';
 
 export function parseDaemonInstallBlackboxArgs(argv) {
   const values = {};
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
-    if (!REQUIRED_ARGUMENTS.has(argument)) {
+    if (!REQUIRED_ARGUMENTS.has(argument) && argument !== ROLLBACK_ARGUMENT) {
       throw new Error(`unknown argument: ${argument}`);
     }
     if (argument in values) {
@@ -47,6 +48,7 @@ export function parseDaemonInstallBlackboxArgs(argv) {
     packagesDir: values['--packages-dir'],
     cliTarball: values['--cli-tarball'],
     evidenceDir: values['--evidence-dir'],
+    ...(values[ROLLBACK_ARGUMENT] && { rollbackPackagesDir: values[ROLLBACK_ARGUMENT] }),
   };
 }
 

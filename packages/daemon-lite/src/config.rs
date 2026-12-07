@@ -25,6 +25,7 @@ pub struct DaemonConfig {
     pub config_path: PathBuf,
     pub host: String,
     pub port: u16,
+    pub media_port: u16,
     pub auth_token: String,
     pub daemon_host_id: String,
     pub device_id: String,
@@ -47,7 +48,7 @@ pub fn hostname_string() -> String {
     "openwrt-lite".to_string()
 }
 
-fn default_zterm_dir() -> PathBuf {
+pub fn default_zterm_dir() -> PathBuf {
     let home = env::var("HOME")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -119,8 +120,16 @@ fn ensure_daemon_id(zterm_dir: &Path, host: &str) -> Result<String> {
     Ok(generated)
 }
 
-pub fn load_config() -> Result<DaemonConfig> {
-    let zterm_dir = default_zterm_dir();
+pub fn load_config(zterm_dir: &Path) -> Result<DaemonConfig> {
+    project_config(zterm_dir, true)
+}
+
+#[cfg(target_os = "macos")]
+pub fn read_config(zterm_dir: &Path) -> Result<DaemonConfig> {
+    project_config(zterm_dir, false)
+}
+
+fn project_config(zterm_dir: &Path, persist_daemon_id: bool) -> Result<DaemonConfig> {
     let config_path = zterm_dir.join("config.json");
     let root = read_json_object(&config_path)?;
     let zterm = get_obj(&root, "zterm");
@@ -147,6 +156,10 @@ pub fn load_config() -> Result<DaemonConfig> {
         .and_then(|s| s.parse::<u16>().ok())
         .or_else(|| get_u16(daemon_map, "port"))
         .unwrap_or(DEFAULT_DAEMON_PORT);
+    let media_port = env_nonempty("ZTERM_MEDIA_RS_PORT")
+        .and_then(|value| value.parse::<u16>().ok())
+        .or_else(|| get_u16(daemon_map, "mediaPort"))
+        .unwrap_or(DEFAULT_MEDIA_RS_PORT);
 
     let auth_token = env_nonempty("ZTERM_AUTH_TOKEN")
         .unwrap_or_else(|| get_str(daemon_map, "authToken"));
@@ -191,15 +204,22 @@ pub fn load_config() -> Result<DaemonConfig> {
 
     let daemon_host_id = if let Some(ref r) = relay {
         r.host_id.clone()
+    } else if persist_daemon_id {
+        ensure_daemon_id(zterm_dir, &hostname)?
     } else {
-        ensure_daemon_id(&zterm_dir, &hostname)?
+        match fs::read_to_string(zterm_dir.join("daemon-id")) {
+            Ok(id) => id.trim().to_owned(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
+            Err(error) => return Err(error).context("read daemon identity"),
+        }
     };
 
     Ok(DaemonConfig {
-        zterm_dir,
+        zterm_dir: zterm_dir.to_path_buf(),
         config_path,
         host,
         port,
+        media_port,
         auth_token,
         daemon_host_id,
         device_id,
@@ -208,6 +228,7 @@ pub fn load_config() -> Result<DaemonConfig> {
 }
 
 pub fn configure_relay_cmd(
+    zterm_dir: &Path,
     relay_url: String,
     username: String,
     password_stdin: bool,
@@ -224,8 +245,7 @@ pub fn configure_relay_cmd(
         anyhow::bail!("empty password on stdin");
     }
 
-    let zterm_dir = default_zterm_dir();
-    fs::create_dir_all(&zterm_dir)?;
+    fs::create_dir_all(zterm_dir)?;
     let config_path = zterm_dir.join("config.json");
     let mut root = read_json_object(&config_path)?;
 

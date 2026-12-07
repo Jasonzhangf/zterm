@@ -739,6 +739,7 @@ mod tests {
             config_path: dir.join("config.json"),
             host: "127.0.0.1".to_string(),
             port: 0,
+            media_port: 0,
             auth_token: token.to_string(),
             daemon_host_id: id.to_string(),
             device_id: id.to_string(),

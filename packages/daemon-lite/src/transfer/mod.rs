@@ -195,7 +195,7 @@ mod tests {
         let tmp = std::env::temp_dir().join(format!("zterm-transfer-test-{}", uuid::Uuid::new_v4()));
         let tm = TransferManager::new(&tmp);
         let pty = Arc::new(PtyManager::new().expect("pty"));
-        let media = MediaBridge::new(&tmp);
+        let media = MediaBridge::new(&tmp, 0);
         let (tx, mut rx) = mpsc::channel::<OutboundFrame>(64);
 
         let payload_bytes: Vec<u8> = (0..(WS_TRANSFER_CHUNK_BYTES * 2 + 123))
