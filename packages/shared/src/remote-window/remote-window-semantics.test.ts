@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { RemoteWindowStreamTargetManifest } from '../connection/protocol';
 import {
   buildRemoteWindowAppTargetGroups,
+  buildRemoteWindowPreviewSlots,
   isDesktopDisplayTarget,
   resolveDefaultRemoteWindowTarget,
+  resolveRemoteTiledViewerCropRect,
   resolveRemoteWindowNormalizedPoint,
   resolveRemoteWindowVideoProfile,
   resolveRenderedMediaContentRect,
@@ -75,5 +77,23 @@ describe('remote-window-semantics', () => {
     expect(profile.maxCaptureWidth).toBe(3840);
     expect(profile.maxCaptureHeight).toBe(2160);
     expect(profile.maxBitrateBps).toBe(6_250_000);
+  });
+
+  it('atomically computes tiled viewer crop rects and 1:1 preview slots', () => {
+    const slots = [
+      { targetId: 'a', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 1 },
+      { targetId: 'b', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 1 },
+    ];
+    expect(resolveRemoteTiledViewerCropRect({ slots, wantedTargetIds: ['a'] })).toEqual({ nx: 0, ny: 0, nw: 0.5, nh: 1 });
+    expect(resolveRemoteTiledViewerCropRect({ slots, wantedTargetIds: ['b'] })).toEqual({ nx: 0.5, ny: 0, nw: 0.5, nh: 1 });
+    expect(resolveRemoteTiledViewerCropRect({ slots, wantedTargetIds: ['a', 'b'] })).toBeNull();
+
+    const preview = buildRemoteWindowPreviewSlots([
+      { streamTargetId: 'a', videoTarget: { pid: 1, windowId: '10', ownerName: 'AppA' } },
+      { streamTargetId: 'b', videoTarget: { pid: 2, windowId: '20', ownerName: 'AppB' } },
+    ]);
+    expect(preview).toHaveLength(2);
+    expect(preview[0]).toMatchObject({ targetId: 'a', nx: 0, ny: 0, nw: 1, nh: 0.5, title: 'AppA' });
+    expect(preview[1]).toMatchObject({ targetId: 'b', nx: 0, ny: 0.5, nw: 1, nh: 0.5, title: 'AppB' });
   });
 });
