@@ -72,6 +72,18 @@ fn resolve_capture_region(cfg: &CaptureConfig) -> (u32, u32, i32, i32, u32, u32)
     let vw = unsafe { GetSystemMetrics(SM_CXVIRTUALSCREEN) }.max(screen_w);
     let vh = unsafe { GetSystemMetrics(SM_CYVIRTUALSCREEN) }.max(screen_h);
 
+    if cfg.crop_w > 0.0 && cfg.crop_h > 0.0 {
+        let x = (cfg.crop_x.round() as i32).clamp(vx, vx + vw - 64);
+        let y = (cfg.crop_y.round() as i32).clamp(vy, vy + vh - 64);
+        let raw_w = (cfg.crop_w.round() as i32).clamp(64, vw - (x - vx));
+        let raw_h = (cfg.crop_h.round() as i32).clamp(64, vh - (y - vy));
+        let cap_w = ((raw_w as u32) / 2) * 2;
+        let cap_h = ((raw_h as u32) / 2) * 2;
+        let out_w = cap_w.min(cfg.width.max(320));
+        let out_h = cap_h.min(cfg.height.max(240));
+        return (cap_w, cap_h, x, y, (out_w / 2) * 2, (out_h / 2) * 2);
+    }
+
     if cfg.target_window_id > 0 {
         let hwnd = cfg.target_window_id as isize;
         let mut rect = Rect::default();
@@ -319,7 +331,18 @@ impl CaptureVtSession {
         }
     }
 
-    pub fn set_source_rect(&self, _x: f64, _y: f64, _w: f64, _h: f64) {}
+    pub fn set_source_rect(&self, x: f64, y: f64, w: f64, h: f64) {
+        {
+            let mut cfg = self.inner.cfg.lock().unwrap();
+            cfg.crop_x = x;
+            cfg.crop_y = y;
+            cfg.crop_w = w;
+            cfg.crop_h = h;
+        }
+        if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
+            let _ = c.kill();
+        }
+    }
 
     pub fn switch_target(&self, target_pid: i32, target_window_id: u32) {
         {
