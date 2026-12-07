@@ -97,7 +97,7 @@ public class AndroidConnectionService extends Service {
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 900L;
-    static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 750L;
+    static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 2_000L;
     private static final long MUX_READY_CONFIRMATION_TIMEOUT_MS = 5_000L;
     private static final String CANDIDATE_TIMEOUT_CODE = "candidate-timeout";
     private static final String MUX_READY_TIMEOUT_CODE = "mux-ready-timeout";

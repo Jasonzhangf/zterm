@@ -755,8 +755,8 @@ public final class AndroidConnectionServiceTransportTest {
             Object tailscale = candidateByPath(buildCandidates(runtime), "tailscale");
             Method timeout = runtime.getClass().getDeclaredMethod("candidateTimeoutMs", tailscale.getClass());
             timeout.setAccessible(true);
-            assertEquals("Tailscale with another candidate uses the fast probe deadline",
-                750L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
+            assertEquals("Tailscale with another candidate keeps the peer-relay probe deadline",
+                2_000L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
             long epoch = ((Number) field(runtime, "networkEpoch")).longValue();
             setField(runtime, "recentRouteFailuresEpoch", epoch);
             @SuppressWarnings("unchecked")
@@ -766,7 +766,7 @@ public final class AndroidConnectionServiceTransportTest {
                 350L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
             setField(runtime, "recentRouteFailuresEpoch", epoch - 1);
             assertEquals("failure memory from another network does not shorten the deadline",
-                750L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
+                2_000L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
         } finally {
             AndroidConnectionService.resetForTests();
         }
