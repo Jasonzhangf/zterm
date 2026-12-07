@@ -20,6 +20,7 @@ export const CLOSED = 3;
 
 export const WS_CANDIDATE_TIMEOUT_MS = 1800;
 const SINGLE_WS_CONNECT_TIMEOUT_MS = 12_000;
+export const TAILSCALE_WS_CANDIDATE_TIMEOUT_MS = 750;
 export const RTC_DIRECT_OPEN_STABILITY_MS = 1000;
 export const RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 5000 + RTC_DIRECT_OPEN_STABILITY_MS;
 export const RTC_DIRECT_FAILURE_RETRY_TIMEOUT_MS = 3000;
@@ -183,7 +184,13 @@ export function resolveCandidateTimeoutMs(
   candidateCount: number,
 ) {
   if (candidate.kind === 'ws') {
-    return candidateCount === 1 ? SINGLE_WS_CONNECT_TIMEOUT_MS : WS_CANDIDATE_TIMEOUT_MS;
+    if (candidateCount === 1) {
+      return SINGLE_WS_CONNECT_TIMEOUT_MS;
+    }
+    if (candidate.path === 'tailscale') {
+      return TAILSCALE_WS_CANDIDATE_TIMEOUT_MS;
+    }
+    return WS_CANDIDATE_TIMEOUT_MS;
   }
   if (candidate.path === 'rtc-direct') {
     // P1-E: contract the direct-RTC budget while a recent failure is still

@@ -295,9 +295,12 @@ describe('TraversalSocket reconnect', () => {
     vi.unstubAllGlobals();
   });
 
-  it('keeps a sole WebSocket route pending beyond the race deadline', async () => {
+  it.each([
+    { bridgeHost: '192.168.50.20' },
+    { bridgeHost: '100.66.1.82', tailscaleHost: '100.66.1.82' },
+  ])('keeps a sole WebSocket route pending beyond the race deadline for $bridgeHost', async (host) => {
     const socket = new TraversalSocket({
-      bridgeHost: '192.168.50.20',
+      ...host,
       bridgePort: 3333,
       transportMode: 'websocket',
     }, settings, { autoReconnect: false });
@@ -1782,7 +1785,7 @@ describe('tailscale candidate dynamic verification', () => {
     vi.stubGlobal('RTCPeerConnection', MockRTCPeerConnection);
   });
 
-  it('keeps a connecting tailscale candidate alive through the generic websocket deadline', async () => {
+  it('keeps a connecting Tailscale candidate alive until its own probe deadline', async () => {
     const socket = new TraversalSocket({
       bridgeHost: '203.0.113.10',
       bridgePort: 3333,
@@ -1800,21 +1803,22 @@ describe('tailscale candidate dynamic verification', () => {
 
     // A Tailscale IP is not admitted from cached health. The real authenticated
     // candidate attempt remains the dynamic reachability check.
-    await vi.advanceTimersByTimeAsync(900);
+    await vi.advanceTimersByTimeAsync(749);
     await flushMicrotasks();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(false);
-    // The generic WebSocket deadline has not elapsed yet.
-    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'error')).toBe(false);
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4')).toBe(false);
+    expect(onclose).not.toHaveBeenCalled();
 
     socket.close();
   });
 
-  it('accepts a healthy tailscale candidate after 900ms and before the generic deadline', async () => {
+  it('accepts a healthy Tailscale candidate just before the 750ms probe deadline', async () => {
     const socket = new TraversalSocket({
-      bridgeHost: '100.66.1.82',
+      bridgeHost: '203.0.113.10',
       bridgePort: 3333,
       authToken: 'token',
       tailscaleHost: '100.66.1.82',
+      ipv4Host: '203.0.113.10',
       transportMode: 'websocket',
     }, settings, {
       routeHealthCache: new TraversalRouteHealthCache(),
@@ -1826,18 +1830,19 @@ describe('tailscale candidate dynamic verification', () => {
 
     const tailscaleWs = MockWebSocket.instances.find((ws) => ws.url.includes('100.66.1.82'));
     expect(tailscaleWs).toBeDefined();
-    await vi.advanceTimersByTimeAsync(901);
+    await vi.advanceTimersByTimeAsync(749);
     await flushMicrotasks();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(false);
     tailscaleWs?.triggerOpen();
     await flushMicrotasks();
+    await vi.advanceTimersByTimeAsync(2);
 
     expect(onopen).toHaveBeenCalledTimes(1);
     expect(socket.getDiagnostics().stage).toBe('open');
     socket.close();
   });
 
-  it('fails an unreachable tailscale candidate then advances to direct IPv4 at the generic websocket deadline', async () => {
+  it('advances to direct IPv4 at 750ms and ignores a late Tailscale open', async () => {
     const socket = new TraversalSocket({
       bridgeHost: '203.0.113.10',
       bridgePort: 3333,
@@ -1850,10 +1855,15 @@ describe('tailscale candidate dynamic verification', () => {
       routeHealthScope: { accountId: 'logged-out', daemonHostId: 'daemon-1' },
     });
     const onclose = vi.fn();
+    const onopen = vi.fn();
     socket.onclose = onclose;
+    socket.onopen = onopen;
     await flushMicrotasks();
+    const tailscaleWs = MockWebSocket.instances.find((ws) => ws.url.includes('100.66.1.82'));
+    const lateOpen = tailscaleWs?.onopen;
+    expect(lateOpen).toBeTypeOf('function');
 
-    await vi.advanceTimersByTimeAsync(1800);
+    await vi.advanceTimersByTimeAsync(750);
     await flushMicrotasks();
 
     // Tier-first: the higher-tier Tailscale candidate is probed first. After
@@ -1862,9 +1872,17 @@ describe('tailscale candidate dynamic verification', () => {
     expect(socket.getDiagnostics().attempts.filter((item) => item.stage === 'error')).toHaveLength(1);
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(true);
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'connecting')).toBe(true);
+    expect(tailscaleWs?.readyState).toBe(MockWebSocket.CLOSED);
     expect(onclose).toHaveBeenCalledTimes(0);
 
-    await vi.advanceTimersByTimeAsync(1800);
+    lateOpen?.();
+    await flushMicrotasks();
+    expect(onopen).not.toHaveBeenCalled();
+    expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4' && item.stage === 'connecting')).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(1799);
+    expect(onclose).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
     await flushMicrotasks();
 
     expect(socket.getDiagnostics().attempts.filter((item) => item.stage === 'error')).toHaveLength(2);
