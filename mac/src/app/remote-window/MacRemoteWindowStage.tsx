@@ -40,6 +40,7 @@ import { useMacRemoteWindowTelemetry } from './useMacRemoteWindowTelemetry';
 import { useMacRemoteWindowInputHandlers } from './useMacRemoteWindowInputHandlers';
 import { MacRemoteWindowNetStatsCard } from './MacRemoteWindowNetStatsCard';
 import { MacRemoteWindowControlCenter } from './MacRemoteWindowControlCenter';
+import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 
 interface MacRemoteWindowStageProps {
   open: boolean;
@@ -74,6 +75,9 @@ const embeddedStreamCache = new Map<string, {
 export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumbHostKey, preferBrowserTarget = false, transport, bridgeSettings, onActiveTargetChange, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const bridgeSettingsRef = useRef(bridgeSettings);
   bridgeSettingsRef.current = bridgeSettings;
+  useEffect(() => {
+    macDiagnosticsStore.maybeRunInitialAutoProbe(bridgeSettings);
+  }, [bridgeSettings]);
   const clientRef = useRef<MacRemoteWindowClient | null>(null);
   const micRef = useRef<MacVirtualMicController | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);

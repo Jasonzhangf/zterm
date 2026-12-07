@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { macDiagnosticsStore } from './remote-window/MacNetworkDiagnostics';
 import {
   buildBridgeServerPresetIdentityId,
   formatBridgeEndpoint,
@@ -302,6 +303,9 @@ export function MacAppShell(props: MacAppShellProps) {
     updateHost,
   } = props;
   const windowId = props.windowId?.trim() || DEFAULT_RENDERER_WINDOW_ID;
+  useEffect(() => {
+    macDiagnosticsStore.maybeRunInitialAutoProbe(bridgeSettings);
+  }, [bridgeSettings]);
   const workspaceStoreRef = useRef<MacWorkspaceStore | null>(null);
   if (workspaceStoreRef.current === null) {
     workspaceStoreRef.current = createBrowserWorkspaceStore();

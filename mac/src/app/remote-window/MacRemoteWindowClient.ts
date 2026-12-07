@@ -1,4 +1,5 @@
 import { readMacNetworkPolicy } from '../server-directory/MacServerDirectory';
+import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 import {
   applyVideoReceiverPlayoutBuffer,
   createRemoteWindowAbrState,
@@ -217,6 +218,16 @@ export class MacRemoteWindowClient {
       { atMs: Date.now(), kind, detail },
       ...this.connectionHistory,
     ].slice(0, 30);
+    macDiagnosticsStore.recordEvent({
+      kind,
+      message: detail,
+      streamId: this.snapshot.streamId,
+      routePolicy: this.snapshot.routePolicy,
+      phase: this.snapshot.phase,
+      activeTargetTitle: this.snapshot.activeTarget?.videoTarget.ownerName
+        || this.snapshot.activeTarget?.videoTarget.title
+        || null,
+    });
   }
 
   subscribe(listener: (snap: MacRemoteWindowSessionSnapshot) => void): () => void {
@@ -588,7 +599,7 @@ export class MacRemoteWindowClient {
 
       this.maybeAdaptBitrateForNetwork(packetLossPct, rttMs, freezeDelta, pliDelta);
 
-      return {
+      const snapshotStats = {
         downlinkBps,
         uplinkBps,
         packetLossPct,
@@ -602,6 +613,16 @@ export class MacRemoteWindowClient {
         pathLabel,
         adaptedBitrateBps: this.abrState.adaptedBitrateBps,
       };
+      macDiagnosticsStore.recordStats(snapshotStats, {
+        routePolicy: this.snapshot.routePolicy,
+        phase: this.snapshot.phase,
+        streamId: this.snapshot.streamId,
+        targetTitle: this.snapshot.activeTarget?.videoTarget.ownerName
+          || this.snapshot.activeTarget?.videoTarget.title
+          || null,
+      });
+
+      return snapshotStats;
     } catch {
       return null;
     }

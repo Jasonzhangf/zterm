@@ -151,6 +151,10 @@ contextBridge.exposeInMainWorld('ztermMac', {
       };
     },
   },
+  diagnostics: {
+    writeReport: (report: unknown) =>
+      ipcRenderer.invoke('zterm:diagnostics:write-report', report) as Promise<{ ok: boolean; path?: string; error?: string }>,
+  },
   remoteWindow: {
     setShortcutCapture: (active: boolean) => ipcRenderer.send('zterm:remote-window:capture-shortcuts', active),
     onInterceptedKey: (listener: (payload: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => void) => {
