@@ -107,10 +107,7 @@ impl WebRtcStreamSession {
             .collect();
         if ice_servers.is_empty() {
             ice_servers.push(RTCIceServer {
-                urls: vec![
-                    "stun:stun.cloudflare.com:3478".to_string(),
-                    "stun:stun.l.google.com:19302".to_string(),
-                ],
+                urls: vec!["stun:stun.cloudflare.com:3478".to_string()],
                 ..Default::default()
             });
         }

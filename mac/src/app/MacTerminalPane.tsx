@@ -52,6 +52,7 @@ export function MacTerminalPane({
   onBindPaneHost,
   onAutoTitleTab,
   onRemoteTiledSlotsChange,
+  onToggleSplitDirection,
   renamingTab,
   onRenamingTabTitleChange,
   onCommitRenameTab,
@@ -86,6 +87,7 @@ export function MacTerminalPane({
   onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onRemoteTiledSlotsChange?: (paneId: string, tabId: string, slots: MacRemoteTiledSlotProp[]) => void;
+  onToggleSplitDirection?: (paneId: string) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
   onCommitRenameTab?: () => void;
@@ -894,6 +896,7 @@ export function MacTerminalPane({
             transport={runtimeKey ? runtimeRegistry.getRuntime(runtimeKey) : null}
             bridgeSettings={bridgeSettings}
             onTiledSlotsChange={(slots) => onRemoteTiledSlotsChange?.(pane.id, activeTab.id, slots)}
+            onToggleSplitDirection={() => onToggleSplitDirection?.(pane.id)}
             onStreamSnapshot={setStreamSnapshot}
             onActiveTargetChange={(target) => {
               if (!target || !onAutoTitleTab) return;

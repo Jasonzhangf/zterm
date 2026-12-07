@@ -747,6 +747,40 @@ export function syncRemoteTiledPanels(
   return next;
 }
 
+function flipSplitDirectionForPane(
+  node: SplitTreeNode<MacWorkbenchTab>,
+  paneId: string,
+): SplitTreeNode<MacWorkbenchTab> {
+  if (node.type === 'leaf') return node;
+  const inFirst = listSplitTreePaneIds(node.first).includes(paneId);
+  const inSecond = listSplitTreePaneIds(node.second).includes(paneId);
+  if (inFirst && !inSecond) {
+    const nextFirst = flipSplitDirectionForPane(node.first, paneId);
+    if (node.first.type === 'leaf' && node.first.pane.id === paneId) {
+      return { ...node, direction: node.direction === 'row' ? 'column' : 'row', first: nextFirst };
+    }
+    if (nextFirst !== node.first) return { ...node, first: nextFirst };
+  }
+  if (inSecond && !inFirst) {
+    const nextSecond = flipSplitDirectionForPane(node.second, paneId);
+    if (node.second.type === 'leaf' && node.second.pane.id === paneId) {
+      return { ...node, direction: node.direction === 'row' ? 'column' : 'row', second: nextSecond };
+    }
+    if (nextSecond !== node.second) return { ...node, second: nextSecond };
+  }
+  return node;
+}
+
+export function togglePaneSplitDirection(
+  state: MacWorkbenchState,
+  paneId: string,
+): MacWorkbenchState {
+  if (!state.paneTreeRoot) return state;
+  const nextTree = flipSplitDirectionForPane(state.paneTreeRoot, paneId);
+  if (nextTree === state.paneTreeRoot) return state;
+  return { ...state, paneTreeRoot: nextTree };
+}
+
 export function closeWorkspacePane(
   state: MacWorkbenchState,
   targetPaneId: string,
