@@ -3,11 +3,12 @@ import {
   applyPaneDockDrop,
   openDedicatedRemoteStreamTab,
   openRemoteStreamAsAppTab,
+  previewPaneDockLayout,
   promoteTabToAppTab,
   resolvePaneDropPreviewStyle,
   resolvePaneDropZone,
 } from './pane-dock-operator';
-import { createInitialWorkbenchState, createWebTab, setPaneContentTab } from '../workbench';
+import { createInitialWorkbenchState, createWebTab, setPaneContentTab, splitPaneInDirection } from '../workbench';
 
 describe('pane-dock-operator', () => {
   it('classifies drop zones for left/right/up/down/center and computes 50% preview boxes', () => {
@@ -93,5 +94,41 @@ describe('pane-dock-operator', () => {
       appTitle: 'Antigravity',
     });
     expect(reopenedAppA.appTabs?.length).toBe(3);
+  });
+
+  it('previews exact merged final layout when dragging left pane onto bottom of right pane', () => {
+    let state = createInitialWorkbenchState();
+    const p1 = state.workspace.panes[0]!.id;
+    const tabA = createWebTab('https://a.example', 'Panel A');
+    state = setPaneContentTab(state, p1, tabA);
+    state = splitPaneInDirection(state, p1, 'right', createWebTab('https://b.example', 'Panel B'));
+    const p2 = state.workspace.panes[1]!.id;
+
+    // Preview dragging Panel A (left) to the bottom of Panel B (right) -> [B / A] full width!
+    const preview = previewPaneDockLayout(state, p1, tabA.id, p2, 'down');
+    expect(preview).toHaveLength(2);
+    const moved = preview!.find((r) => r.isMovedTarget);
+    const sibling = preview!.find((r) => !r.isMovedTarget);
+    expect(sibling).toMatchObject({ left: 0, top: 0, width: 1, height: 0.5, title: 'Panel B' });
+    expect(moved).toMatchObject({ left: 0, top: 0.5, width: 1, height: 0.5, title: 'Panel A' });
+
+    // Committing produces the exact same vertical split layout
+    const committed = applyPaneDockDrop(state, p1, tabA.id, p2, 'down');
+    expect(committed.paneTreeRoot?.type).toBe('split');
+    if (committed.paneTreeRoot?.type === 'split') {
+      expect(committed.paneTreeRoot.direction).toBe('column');
+    }
+  });
+
+  it('supports dragging even an empty panel into a new split position', () => {
+    let state = createInitialWorkbenchState();
+    const p1 = state.workspace.panes[0]!.id;
+    const emptyTabId = state.workspace.panes[0]!.tabs[0]!.id;
+    state = splitPaneInDirection(state, p1, 'right');
+    const p2 = state.workspace.panes[1]!.id;
+
+    const preview = previewPaneDockLayout(state, p1, emptyTabId, p2, 'up');
+    expect(preview).toHaveLength(2);
+    expect(preview!.find((r) => r.isMovedTarget)).toMatchObject({ left: 0, top: 0, width: 1, height: 0.5 });
   });
 });

@@ -48,7 +48,7 @@ import type { MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import {
   applyPaneDockDrop,
   openDedicatedRemoteStreamTab,
-  promoteTabToAppTab,
+  previewPaneDockLayout,
   type PaneDropZone,
 } from './workspace/pane-dock-operator';
 import { MacTerminalPane } from './MacTerminalPane';
@@ -101,14 +101,17 @@ export function MacPaneWorkbench({
     return () => window.removeEventListener('resize', updateWidth);
   }, []);
   const [contextMenu, setContextMenu] = useState<MacPaneContextMenuState | null>(null);
+  const [dragSession, setDragSession] = useState<{ sourcePaneId: string; sourceTabId: string } | null>(null);
   const [dropPreview, setDropPreview] = useState<{ targetPaneId: string; zone: PaneDropZone } | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const handleDragStartTab = useCallback((_paneId: string, _tabId: string) => {
+  const handleDragStartTab = useCallback((paneId: string, tabId: string) => {
+    setDragSession({ sourcePaneId: paneId, sourceTabId: tabId });
     setDropPreview(null);
   }, []);
 
   const handleDragEndTab = useCallback(() => {
+    setDragSession(null);
     setDropPreview(null);
   }, []);
 
@@ -126,9 +129,21 @@ export function MacPaneWorkbench({
     targetPaneId: string,
     zone: PaneDropZone,
   ) => {
+    setDragSession(null);
     setDropPreview(null);
     setWorkbench((prev) => applyPaneDockDrop(prev, sourcePaneId, sourceTabId, targetPaneId, zone));
   }, [setWorkbench]);
+
+  const layoutPreviewRects = useMemo(() => {
+    if (!dragSession || !dropPreview) return null;
+    return previewPaneDockLayout(
+      workbench,
+      dragSession.sourcePaneId,
+      dragSession.sourceTabId,
+      dropPreview.targetPaneId,
+      dropPreview.zone,
+    );
+  }, [workbench, dragSession, dropPreview]);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -485,7 +500,8 @@ export function MacPaneWorkbench({
         onCommitRenameTab={handleCommitRenamePaneTab}
         onCancelRenameTab={handleCancelRenamePaneTab}
         splitVisible={splitVisible}
-        dropZone={dropPreview?.targetPaneId === pane.id ? dropPreview.zone : null}
+        dropZone={layoutPreviewRects ? null : (dropPreview?.targetPaneId === pane.id ? dropPreview.zone : null)}
+        isBeingDragged={dragSession?.sourcePaneId === pane.id}
         onDragStartTab={handleDragStartTab}
         onDragEndTab={handleDragEndTab}
         onPaneDragOver={handlePaneDragOver}
@@ -513,66 +529,153 @@ export function MacPaneWorkbench({
           ))}
         </nav>
       )}
-      {renderTreeMode ? (
-        <div
-          data-testid="mac-pane-workbench-tree"
-          style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, minWidth: 0, width: '100%', height: '100%' }}
-        >
-          <MacPaneTreeNode
-            node={workbench.paneTreeRoot!}
-            activePaneId={workbench.workspace.activePaneId}
-            compact={compact}
-            panes={workbench.workspace.panes}
-            hosts={hosts}
+      <div
+        data-testid="mac-pane-workbench-surface"
+        style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, width: '100%', height: '100%' }}
+      >
+        {renderTreeMode ? (
+          <div
+            data-testid="mac-pane-workbench-tree"
+            style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, minWidth: 0, width: '100%', height: '100%' }}
+          >
+            <MacPaneTreeNode
+              node={workbench.paneTreeRoot!}
+              activePaneId={workbench.workspace.activePaneId}
+              compact={compact}
+              panes={workbench.workspace.panes}
+              hosts={hosts}
+              platform={platform}
+              profile={profile}
+              runtimeRegistry={runtimeRegistry}
+              bridgeSettings={bridgeSettings}
+              onSelectTab={handleSelectTab}
+              onCloseTab={handleCloseTab}
+              onActivatePane={handleActivatePane}
+              onContextMenuTab={handleContextMenuTab}
+              onRenameTab={handleRenameTab}
+              onEmptyPaneClick={handleEmptyPaneClick}
+              onSelectPaneContent={handleSelectPaneContent}
+              onSplitPane={handleSplitPaneDirect}
+              onOpenFiles={onOpenFiles}
+              pausedTabIds={pausedTabIds}
+              onResumePausedTab={onResumePausedTab}
+              onBindPaneHost={onBindPaneHost}
+              onAutoTitleTab={handleAutoTitleTab}
+              onRemoteTiledSlotsChange={handleRemoteTiledSlotsChange}
+              onToggleSplitDirection={handleToggleSplitDirection}
+              onOpenDedicatedStreamTab={handleOpenDedicatedStreamTab}
+              onAssignPanelAppTarget={handleAssignPanelAppTarget}
+              renamingTab={renamingPaneTab}
+              onRenamingTabTitleChange={(title) => setRenamingPaneTab((prev) => (prev ? { ...prev, title } : null))}
+              onCommitRenameTab={handleCommitRenamePaneTab}
+              onCancelRenameTab={handleCancelRenamePaneTab}
+              splitVisible={splitVisible}
+              dropPreview={layoutPreviewRects ? null : dropPreview}
+              draggingPaneId={dragSession?.sourcePaneId ?? null}
+              onDragStartTab={handleDragStartTab}
+              onDragEndTab={handleDragEndTab}
+              onPaneDragOver={handlePaneDragOver}
+              onPaneDragLeave={handlePaneDragLeave}
+              onPaneDrop={handlePaneDrop}
+              onPaneRatioChange={handleTreePaneRatioChange}
+              paneIndexLookup={paneIndexLookup}
+            />
+          </div>
+        ) : null}
+        {!renderTreeMode ? (
+          <PaneStage
             platform={platform}
-            profile={profile}
-            runtimeRegistry={runtimeRegistry}
-            bridgeSettings={bridgeSettings}
-            onSelectTab={handleSelectTab}
-            onCloseTab={handleCloseTab}
+            splitVisible={splitVisible && !compact}
+            slots={compact ? slots.filter((slot) => slot.isActive) : slots}
             onActivatePane={handleActivatePane}
-            onContextMenuTab={handleContextMenuTab}
-            onRenameTab={handleRenameTab}
-            onEmptyPaneClick={handleEmptyPaneClick}
-            onSelectPaneContent={handleSelectPaneContent}
-            onSplitPane={handleSplitPaneDirect}
-            onOpenFiles={onOpenFiles}
-            pausedTabIds={pausedTabIds}
-            onResumePausedTab={onResumePausedTab}
-            onBindPaneHost={onBindPaneHost}
-            onAutoTitleTab={handleAutoTitleTab}
-            onRemoteTiledSlotsChange={handleRemoteTiledSlotsChange}
-            onToggleSplitDirection={handleToggleSplitDirection}
-            renamingTab={renamingPaneTab}
-            onRenamingTabTitleChange={(title) => setRenamingPaneTab((prev) => (prev ? { ...prev, title } : null))}
-            onCommitRenameTab={handleCommitRenamePaneTab}
-            onCancelRenameTab={handleCancelRenamePaneTab}
-            splitVisible={splitVisible}
-            dropPreview={dropPreview}
-            onDragStartTab={handleDragStartTab}
-            onDragEndTab={handleDragEndTab}
-            onPaneDragOver={handlePaneDragOver}
-            onPaneDragLeave={handlePaneDragLeave}
-            onPaneDrop={handlePaneDrop}
-            onPaneRatioChange={handleTreePaneRatioChange}
-            paneIndexLookup={paneIndexLookup}
+            onPaneRatioChange={(event) => {
+              setWorkbench((prev) => ({
+                ...prev,
+                workspace: resizePaneRatio(prev.workspace, event.sourcePaneId, event.targetPaneId, event.ratio),
+              }));
+            }}
           />
-        </div>
-      ) : null}
-      {!renderTreeMode ? (
-        <PaneStage
-          platform={platform}
-          splitVisible={splitVisible && !compact}
-          slots={compact ? slots.filter((slot) => slot.isActive) : slots}
-          onActivatePane={handleActivatePane}
-          onPaneRatioChange={(event) => {
-            setWorkbench((prev) => ({
-              ...prev,
-              workspace: resizePaneRatio(prev.workspace, event.sourcePaneId, event.targetPaneId, event.ratio),
-            }));
-          }}
-        />
-      ) : null}
+        ) : null}
+        {layoutPreviewRects && layoutPreviewRects.length > 0 ? (
+          <div
+            data-testid="mac-pane-layout-preview-overlay"
+            style={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 80,
+              pointerEvents: 'none',
+            }}
+          >
+            {layoutPreviewRects.map((rect) => (
+              <div
+                key={rect.paneId}
+                data-testid={rect.isMovedTarget ? 'mac-pane-layout-preview-moved' : 'mac-pane-layout-preview-sibling'}
+                data-preview-pane-id={rect.paneId}
+                style={{
+                  position: 'absolute',
+                  left: `${(rect.left * 100).toFixed(3)}%`,
+                  top: `${(rect.top * 100).toFixed(3)}%`,
+                  width: `${(rect.width * 100).toFixed(3)}%`,
+                  height: `${(rect.height * 100).toFixed(3)}%`,
+                  padding: 4,
+                  boxSizing: 'border-box',
+                  transition: 'all 140ms cubic-bezier(0.2, 0, 0, 1)',
+                }}
+              >
+                <div
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    borderRadius: 8,
+                    boxSizing: 'border-box',
+                    background: rect.isMovedTarget
+                      ? 'rgba(59, 130, 246, 0.30)'
+                      : 'rgba(15, 23, 42, 0.38)',
+                    border: rect.isMovedTarget
+                      ? '2px solid #38bdf8'
+                      : '1.5px dashed rgba(148, 163, 184, 0.72)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 4,
+                    padding: 8,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: 12,
+                      fontWeight: 700,
+                      color: rect.isMovedTarget ? '#eff6ff' : '#cbd5e1',
+                      background: rect.isMovedTarget ? 'rgba(30, 64, 175, 0.92)' : 'rgba(15, 23, 42, 0.84)',
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      maxWidth: '90%',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {rect.isMovedTarget
+                      ? `${rect.title} · ${
+                          dropPreview?.zone === 'up'
+                            ? '上方分屏'
+                            : dropPreview?.zone === 'down'
+                              ? '下方分屏'
+                              : dropPreview?.zone === 'left'
+                                ? '左侧分屏'
+                                : dropPreview?.zone === 'right'
+                                  ? '右侧分屏'
+                                  : '合并此格'
+                        }`
+                      : rect.title}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
       {contextMenu ? (
         <div
           ref={contextMenuRef}
@@ -605,31 +708,7 @@ export function MacPaneWorkbench({
               handleRenameTab(current.paneId, current.tabId);
             }}
           >
-            重命名标签页 (Rename Tab)
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            data-testid="mac-pane-promote-tab"
-            onClick={() => {
-              const current = contextMenu;
-              if (!current) return;
-              setContextMenu(null);
-              setWorkbench((prev) => promoteTabToAppTab(prev, current.paneId, current.tabId));
-            }}
-          >
-            ↗ 独立为标签页 (Promote to Tab)
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            data-testid="mac-pane-new-window"
-            onClick={() => {
-              setContextMenu(null);
-              void window.ztermMac?.windowManager?.createWindow?.();
-            }}
-          >
-            ↗ 新窗口 (New Window)
+            重命名面板 (Rename)
           </button>
           <button type="button" role="menuitem" data-testid="mac-pane-change-session" onClick={handleChangeContextSession}>
             Change session
