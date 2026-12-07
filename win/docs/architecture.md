@@ -10,6 +10,8 @@ The session-control controller publishes each refresh/create/close failure to `c
 
 `WindowsSidebar` is the single visible owner of session-control catalog errors (`.control-error`). `WindowsStatusBar` projects only the active terminal transport state and `status.error`; it does not accept or render a control error. See `../../android/docs/audits/2026-10-24-minimal-interaction-and-flow-audit.md` for the audit scope.
 
+The shared desktop session-control entry waits for mux readiness and issues one target request. Its catalog or error reply must match that request. The Rust daemon applies rename and close to an exact tmux session name and reports the result through the same request.
+
 Windows is split into two layers:
 
 1. Daemon backend: `daemon.windows_wezterm_backend`
@@ -23,6 +25,8 @@ Windows is split into two layers:
   - Owns Electron window, typed platform bridge, planned iTerm2-style shell layout, host/profile sidebar, session catalog projection, workspace projection, status bar, file browser projection, package integration, and Windows smoke evidence.
   - Reuses shared pane stage, app-layer workspace semantics, and terminal renderer.
   - DAGPipe graph: `android/docs/dagpipe/windows-remote-access-client.graph.json`.
+  - The terminal session holds the shared `BridgeTransportSocket`. After the mux channel connects, terminal input goes through the shared channel envelope.
+  - For an existing session, `bind_transport` resolves one matching name in the target daemon's catalog on the same mux transport. A typed catalog supplies the backend and stable ID. The opened channel must confirm that ID before input is enabled. The terminal runtime keeps that identity for transport recovery. The active pane projects a rejection through the status bar.
 
 ## Allowed Paths
 

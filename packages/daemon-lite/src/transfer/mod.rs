@@ -331,4 +331,107 @@ mod tests {
         assert_eq!(received, payload_bytes[WS_TRANSFER_CHUNK_BYTES..]);
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[tokio::test]
+    async fn proof_bearing_ws_resume_rejects_a_same_size_replacement() {
+        use sha2::{Digest, Sha256};
+
+        let tmp =
+            std::env::temp_dir().join(format!("zterm-transfer-test-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&tmp).unwrap();
+        let tm = TransferManager::new(&tmp);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let media = MediaBridge::new(&tmp);
+        let (tx, mut rx) = mpsc::channel::<OutboundFrame>(8);
+        let path = tmp.join("resume.bin");
+        let retained = vec![1; WS_TRANSFER_CHUNK_BYTES];
+        let expected_prefix = format!("{:x}", Sha256::digest(&retained));
+        let mut original = retained;
+        original.extend_from_slice(&[2, 3, 4]);
+        fs::write(&path, &original).unwrap();
+
+        let request = |id: &str, start_chunk: u64, proof: Option<&str>| {
+            let mut payload = json!({
+                "requestId": id,
+                "remotePath": path,
+                "fileName": "resume.bin",
+                "totalBytes": original.len(),
+                "startChunkIndex": start_chunk,
+            });
+            if let Some(proof) = proof {
+                payload["prefixSha256"] = json!(proof);
+            }
+            tm.handle_ws_transfer_message(
+                "t1",
+                Some("files"),
+                Some("main"),
+                "file-download-request",
+                &payload,
+                &pty,
+                &media,
+                &tx,
+            )
+        };
+        async fn receive(
+            rx: &mut mpsc::Receiver<OutboundFrame>,
+        ) -> Result<Vec<Value>, tokio::time::error::Elapsed> {
+            tokio::time::timeout(std::time::Duration::from_secs(2), async {
+                let mut frames = Vec::new();
+                loop {
+                    let frame = rx.recv().await.expect("download response");
+                    let envelope: Value = serde_json::from_str(&frame.text).unwrap();
+                    let inner = envelope["payload"]["message"].clone();
+                    let done = inner["type"] != "file-download-chunk";
+                    frames.push(inner);
+                    if done {
+                        return frames;
+                    }
+                }
+            })
+            .await
+        }
+        request("matching", 1, Some(&expected_prefix));
+        let matching = receive(&mut rx).await;
+        let replacement = tmp.join("replacement.bin");
+        fs::write(&replacement, vec![9; original.len()]).unwrap();
+        fs::rename(&replacement, &path).unwrap();
+        request("changed", 1, Some(&expected_prefix));
+        let changed = receive(&mut rx).await;
+        request("legacy-past-end", 3, None);
+        let legacy = receive(&mut rx).await;
+        request("proof-past-end", 3, Some(&expected_prefix));
+        let past_end = receive(&mut rx).await;
+        fs::remove_dir_all(tmp).unwrap();
+
+        let changed = changed.expect("changed prefix response");
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0]["type"], "file-download-error");
+        assert_eq!(changed[0]["payload"]["requestId"], "changed");
+        assert!(changed[0]["payload"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("File changed since download began"));
+
+        let matching = matching.expect("matching prefix response");
+        assert_eq!(matching.len(), 2);
+        assert_eq!(matching[0]["type"], "file-download-chunk");
+        assert_eq!(matching[0]["payload"]["chunkIndex"], 1);
+        assert_eq!(
+            matching[0]["payload"]["dataBase64"],
+            BASE64.encode([2, 3, 4])
+        );
+        assert_eq!(matching[0]["payload"]["prefixSha256"], expected_prefix);
+        assert_eq!(matching[1]["type"], "file-download-complete");
+        assert_eq!(matching[1]["payload"]["prefixSha256"], expected_prefix);
+
+        let legacy = legacy.expect("legacy past-end response");
+        assert_eq!(legacy.len(), 1);
+        assert_eq!(legacy[0]["type"], "file-download-complete");
+        assert_eq!(legacy[0]["payload"]["totalBytes"], original.len());
+        assert!(legacy[0]["payload"].get("prefixSha256").is_none());
+
+        let past_end = past_end.expect("proof past-end response");
+        assert_eq!(past_end.len(), 1);
+        assert_eq!(past_end[0]["type"], "file-download-error");
+    }
 }

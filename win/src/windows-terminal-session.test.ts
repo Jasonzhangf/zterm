@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyBufferSyncToSessionBuffer, createSessionBufferState } from '@zterm/shared';
-import { buildTerminalMuxReady, buildTerminalMuxServerChannelMessage } from '@zterm/shared/protocol';
+import { buildTerminalMuxReady, buildTerminalMuxServerChannelMessage, buildTerminalMuxServerTargetMessage } from '@zterm/shared/protocol';
 import {
   canRequestWindowsVisibleRange,
   createWindowsSessionControl,
@@ -10,13 +10,16 @@ import {
 } from './windows-terminal-session';
 
 class MockWebSocket {
+  static readonly OPEN = 1;
+  static readonly CLOSING = 2;
   static instances: MockWebSocket[] = [];
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   onerror: (() => void) | null = null;
-  onclose: (() => void) | null = null;
+  onclose: ((event: { reason: string }) => void) | null = null;
   sent: string[] = [];
   closed = false;
+  readyState = 0;
 
   constructor(readonly url: string) {
     MockWebSocket.instances.push(this);
@@ -28,19 +31,17 @@ class MockWebSocket {
 
   close() {
     this.closed = true;
-    this.onclose?.();
+    this.readyState = 3;
+    this.onclose?.({ reason: '' });
   }
 
   open() {
+    this.readyState = MockWebSocket.OPEN;
     this.onopen?.();
   }
 
-  sessions(sessions: string[]) {
-    this.onmessage?.({ data: JSON.stringify({ type: 'sessions', payload: { sessions } }) });
-  }
-
-  error(message: string) {
-    this.onmessage?.({ data: JSON.stringify({ type: 'error', payload: { message } }) });
+  receive(frame: unknown) {
+    this.onmessage?.({ data: JSON.stringify(frame) });
   }
 
   static latest() {
@@ -48,6 +49,24 @@ class MockWebSocket {
     if (!socket) throw new Error('no mock websocket');
     return socket;
   }
+}
+
+function expectControlRequest(socket: MockWebSocket, message: unknown): string {
+  socket.open();
+  expect(socket.sent.map((value) => JSON.parse(value))).toEqual([{
+    type: 'mux-hello',
+    payload: { version: 1, clientInstanceId: expect.any(String) },
+  }]);
+  const ready = buildTerminalMuxReady({ daemonHostId: 'host-1' });
+  socket.receive(ready);
+  socket.receive(ready);
+  expect(socket.sent).toHaveLength(2);
+  const request = JSON.parse(socket.sent[1]!);
+  expect(request).toEqual({
+    type: 'mux-target-message',
+    payload: { requestId: expect.any(String), message },
+  });
+  return request.payload.requestId;
 }
 
 describe('windows session control owner', () => {
@@ -67,24 +86,23 @@ describe('windows session control owner', () => {
     const listPromise = control.refresh(target);
     const listSocket = MockWebSocket.latest();
     expect(listSocket.url).toBe('ws://127.0.0.1:3333/?token=token-a');
-    listSocket.open();
-    expect(listSocket.sent).toEqual([JSON.stringify({ type: 'list-sessions' })]);
-    listSocket.sessions(['default', 'alpha']);
+    const listRequest = expectControlRequest(listSocket, { type: 'list-sessions' });
+    listSocket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['stale'] } }, 'another-request'));
+    listSocket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['default', 'alpha'] } }, listRequest));
     await expect(listPromise).resolves.toEqual(['alpha', 'default']);
     expect(control.getSnapshot().sessions).toEqual(['alpha', 'default']);
+    expect(listSocket.closed).toBe(true);
 
     const createPromise = control.create(target, 'logs');
     const createSocket = MockWebSocket.latest();
-    createSocket.open();
-    expect(createSocket.sent).toEqual([JSON.stringify({ type: 'tmux-create-session', payload: { sessionName: 'logs' } })]);
-    createSocket.sessions(['logs', 'default']);
+    const createRequest = expectControlRequest(createSocket, { type: 'tmux-create-session', payload: { sessionName: 'logs' } });
+    createSocket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['logs', 'default'] } }, createRequest));
     await expect(createPromise).resolves.toEqual(['default', 'logs']);
 
     const closePromise = control.close(target, 'logs');
     const closeSocket = MockWebSocket.latest();
-    closeSocket.open();
-    expect(closeSocket.sent).toEqual([JSON.stringify({ type: 'tmux-kill-session', payload: { sessionName: 'logs' } })]);
-    closeSocket.sessions(['default']);
+    const closeRequest = expectControlRequest(closeSocket, { type: 'tmux-kill-session', payload: { sessionName: 'logs' } });
+    closeSocket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['default'] } }, closeRequest));
     await expect(closePromise).resolves.toEqual(['default']);
   });
 
@@ -92,15 +110,90 @@ describe('windows session control owner', () => {
     const control = createWindowsSessionControl();
     const promise = control.refresh({ bridgeHost: '127.0.0.1', bridgePort: 3333 });
     const socket = MockWebSocket.latest();
-    socket.open();
-    socket.error('cannot list sessions');
+    const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+    socket.receive(buildTerminalMuxServerTargetMessage({ type: 'error', payload: { message: 'cannot list sessions' } }, requestId));
 
     await expect(promise).rejects.toThrow('cannot list sessions');
     expect(control.getSnapshot()).toMatchObject({ status: 'error', error: 'cannot list sessions' });
+    expect(socket.closed).toBe(true);
+  });
+
+  it('rejects when the transport closes before the catalog reply', async () => {
+    const control = createWindowsSessionControl();
+    const promise = control.refresh({ bridgeHost: '127.0.0.1', bridgePort: 3333 });
+    const socket = MockWebSocket.latest();
+    expectControlRequest(socket, { type: 'list-sessions' });
+    socket.onclose?.({ reason: 'Unauthorized' });
+    await expect(promise).rejects.toThrow('Unauthorized');
+  });
+
+  it('closes an unanswered mux control socket at the deadline', async () => {
+    vi.useFakeTimers();
+    try {
+      const control = createWindowsSessionControl();
+      const promise = control.refresh({ bridgeHost: '127.0.0.1', bridgePort: 3333 });
+      const socket = MockWebSocket.latest();
+      const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+      const rejected = expect(promise).rejects.toThrow('Timed out waiting for list-sessions');
+      await vi.advanceTimersByTimeAsync(10_000);
+      await rejected;
+      expect(socket.closed).toBe(true);
+      socket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['late'] } }, requestId));
+      expect(control.getSnapshot()).toMatchObject({ status: 'error', sessions: [] });
+      expect(socket.sent).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('settles and closes on a WebSocket error after negotiation', async () => {
+    const control = createWindowsSessionControl();
+    const promise = control.refresh({ bridgeHost: '127.0.0.1', bridgePort: 3333 });
+    const socket = MockWebSocket.latest();
+    const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+    socket.onerror?.();
+    await expect(promise).rejects.toThrow('WebSocket error while managing tmux sessions');
+    expect(socket.closed).toBe(true);
+    socket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['late'] } }, requestId));
+    expect(control.getSnapshot()).toMatchObject({ status: 'error', sessions: [] });
+    expect(socket.sent).toHaveLength(2);
   });
 });
 
 describe('windows terminal session shared buffer binding', () => {
+  function openCatalogChannel(socket: MockWebSocket): string {
+    const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+    const catalog = {
+      type: 'sessions' as const,
+      payload: {
+        sessions: ['default'],
+        sessionCatalog: [{ name: 'default', backend: 'herdr' as const, stableId: 'opaque-default-pane' }],
+      },
+    };
+    socket.receive(buildTerminalMuxServerTargetMessage(catalog, 'another-request'));
+    expect(socket.sent).toHaveLength(2);
+    socket.receive(buildTerminalMuxServerTargetMessage(catalog, requestId));
+    const open = JSON.parse(socket.sent[2]!);
+    expect(open).toMatchObject({
+      type: 'mux-channel-open',
+      payload: {
+        channelId: expect.any(String), sessionName: 'default', bodySubscribed: true,
+        backend: 'herdr', existingOnly: true, expectedSessionIdentity: 'opaque-default-pane',
+      },
+    });
+    return open.payload.channelId;
+  }
+
+  function connectMux(socket: MockWebSocket): string {
+    const channelId = openCatalogChannel(socket);
+    socket.receive({ type: 'mux-channel-opened', payload: { channelId, sessionName: 'default', stableId: 'opaque-default-pane' } });
+    socket.receive(buildTerminalMuxServerChannelMessage(channelId, {
+      type: 'connected',
+      payload: { sessionId: 'session-1' },
+    }));
+    return channelId;
+  }
+
   beforeEach(() => {
     MockWebSocket.instances = [];
     vi.stubGlobal('WebSocket', MockWebSocket);
@@ -137,20 +230,7 @@ describe('windows terminal session shared buffer binding', () => {
     try {
       session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
       const socket = MockWebSocket.latest();
-      socket.open();
-      expect(JSON.parse(socket.sent[0]!)).toMatchObject({ type: 'mux-hello' });
-      socket.onmessage?.({ data: JSON.stringify(buildTerminalMuxReady({ daemonHostId: 'host-1' })) });
-      const open = JSON.parse(socket.sent[1]!);
-      expect(open).toMatchObject({
-        type: 'mux-channel-open',
-        payload: { channelId: expect.any(String), sessionName: 'default', bodySubscribed: true },
-      });
-      const channelId: string = open.payload.channelId;
-      const connected = buildTerminalMuxServerChannelMessage(channelId, {
-        type: 'connected',
-        payload: { sessionId: 'session-1' },
-      });
-      socket.onmessage?.({ data: JSON.stringify(connected) });
+      const channelId = connectMux(socket);
       expect(session.getSnapshot()).toMatchObject({ status: 'connected', sessionId: 'session-1', error: '' });
       expect(socket.sent.map(raw => JSON.parse(raw))).toContainEqual({
         type: 'mux-channel-message',
@@ -161,17 +241,177 @@ describe('windows terminal session shared buffer binding', () => {
     }
   });
 
-  it('routes terminal input over the connected bridge socket', () => {
+  it('uses existing-only attachment when an older catalog lists names only', () => {
     const session = createWindowsTerminalSession();
-    session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
-    const socket = MockWebSocket.latest();
-    socket.open();
-    socket.onmessage?.({ data: JSON.stringify({ type: 'session-ticket', payload: { openRequestId: 'open-request-id', sessionTransportToken: 'ticket-1', sessionName: 'default' } }) });
-    socket.onmessage?.({ data: JSON.stringify({ type: 'connected', payload: { sessionId: 'session-1' } }) });
-    socket.sent = [];
+    try {
+      session.connect({ bridgeHost: 'legacy.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+      socket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['default'] } }, requestId));
+      expect(JSON.parse(socket.sent[2]!)).toMatchObject({
+        type: 'mux-channel-open', payload: { sessionName: 'default', existingOnly: true },
+      });
+      expect(JSON.parse(socket.sent[2]!).payload.expectedSessionIdentity).toBeUndefined();
+    } finally {
+      session.dispose();
+    }
+  });
 
-    expect(session.sendInput('ls\n')).toBe(true);
-    expect(socket.sent).toContain('ls\n');
+  it('rejects a typed catalog entry without its stable identity', () => {
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+      socket.receive(buildTerminalMuxServerTargetMessage({
+        type: 'sessions',
+        payload: { sessions: ['default'], sessionCatalog: [{ name: 'default', backend: 'tmux' }] },
+      }, requestId));
+      expect(socket.sent).toHaveLength(2);
+      expect(socket.closed).toBe(true);
+      expect(session.getSnapshot().error).toContain('Incomplete session identity');
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it.each([undefined, 'replacement-pane'])('rejects an opened channel with a missing or changed identity (%s)', (stableId) => {
+    vi.useFakeTimers();
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const channelId = openCatalogChannel(socket);
+      socket.receive({ type: 'mux-channel-opened', payload: { channelId, sessionName: 'default', stableId } });
+      socket.receive(buildTerminalMuxServerChannelMessage(channelId, {
+        type: 'connected', payload: { sessionId: 'replacement-session' },
+      }));
+      expect(session.sendInput('echo wrong')).toBe(false);
+      expect(session.getSnapshot()).toMatchObject({
+        status: 'error', error: 'The daemon did not confirm the original session: default',
+      });
+      expect(socket.closed).toBe(true);
+      vi.advanceTimersByTime(20_000);
+      expect(MockWebSocket.latest()).toBe(socket);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects an ambiguous name before opening a terminal channel', () => {
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+      socket.receive(buildTerminalMuxServerTargetMessage({
+        type: 'sessions',
+        payload: {
+          sessions: ['default'],
+          sessionCatalog: [
+            { name: 'default', backend: 'herdr', stableId: 'pane-a' },
+            { name: 'default', backend: 'tmux', stableId: 'pane-b' },
+          ],
+        },
+      }, requestId));
+      expect(socket.sent).toHaveLength(2);
+      expect(socket.closed).toBe(true);
+      expect(session.getSnapshot()).toMatchObject({ status: 'error', error: 'Ambiguous session: default' });
+    } finally {
+      session.dispose();
+    }
+  });
+
+  it('expires catalog resolution without opening a channel from a late reply', () => {
+    vi.useFakeTimers();
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      const requestId = expectControlRequest(socket, { type: 'list-sessions' });
+      vi.advanceTimersByTime(10_000);
+      expect(socket.closed).toBe(true);
+      socket.receive(buildTerminalMuxServerTargetMessage({ type: 'sessions', payload: { sessions: ['default'] } }, requestId));
+      expect(socket.sent).toHaveLength(2);
+      expect(session.getSnapshot()).toMatchObject({
+        status: 'error', error: 'Timed out waiting for the daemon session catalog',
+      });
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('recovers a transport error while catalog resolution is pending', () => {
+    vi.useFakeTimers();
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const first = MockWebSocket.latest();
+      expectControlRequest(first, { type: 'list-sessions' });
+      first.onerror?.();
+      expect(first.closed).toBe(true);
+      vi.advanceTimersByTime(1_000);
+      const second = MockWebSocket.latest();
+      expect(second).not.toBe(first);
+      connectMux(second);
+      expect(session.getSnapshot().status).toBe('connected');
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps the original identity on reconnect and stops if the daemon rejects it', () => {
+    vi.useFakeTimers();
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: 'daemon.example', bridgePort: 3333, sessionName: 'default' });
+      const first = MockWebSocket.latest();
+      connectMux(first);
+      first.close();
+      vi.advanceTimersByTime(1_000);
+      const second = MockWebSocket.latest();
+      expect(second).not.toBe(first);
+      second.open();
+      second.receive(buildTerminalMuxReady({ daemonHostId: 'host-1' }));
+      const open = JSON.parse(second.sent[1]!);
+      expect(open).toMatchObject({
+        type: 'mux-channel-open',
+        payload: { backend: 'herdr', expectedSessionIdentity: 'opaque-default-pane', existingOnly: true },
+      });
+      second.receive({
+        type: 'mux-channel-closed',
+        payload: { channelId: open.payload.channelId, reason: 'Original pane was replaced', code: 'session_identity_mismatch' },
+      });
+      expect(second.closed).toBe(true);
+      expect(session.getSnapshot()).toMatchObject({ status: 'error', error: 'Original pane was replaced' });
+      vi.advanceTimersByTime(20_000);
+      expect(MockWebSocket.latest()).toBe(second);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends terminal input through the negotiated mux channel', () => {
+    const session = createWindowsTerminalSession();
+    try {
+      session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      expect(session.sendInput('ls\n')).toBe(false);
+      const channelId = connectMux(socket);
+      socket.sent = [];
+
+      expect(session.sendInput('ls\n')).toBe(true);
+      expect(socket.sent).toEqual([JSON.stringify({
+        type: 'mux-channel-message',
+        payload: { channelId, message: { type: 'input', payload: 'ls\n' } },
+      })]);
+    } finally {
+      session.dispose();
+    }
   });
 });
 

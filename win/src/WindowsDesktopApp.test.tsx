@@ -6,12 +6,13 @@ import { createSessionBufferState } from '@zterm/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { WindowsDesktopApp } from './WindowsDesktopApp';
 import { WindowsConnectionStateIndicator } from './WindowsStatusBar';
+import type { WindowsTerminalSession } from './windows-terminal-session';
 import { createWindowsWorkspaceState, openWindowsWorkspaceTab } from './windows-workspace';
 
 const ensureMock = vi.fn();
 const retainMock = vi.fn();
 const disposeMock = vi.fn();
-const getMock = vi.fn(() => null);
+const getMock = vi.fn((): WindowsTerminalSession | null => null);
 type ControlSnapshot = { status: 'idle' | 'loading' | 'error'; error: string; sessions: string[] };
 const createControlSnapshot = (): ControlSnapshot => ({ status: 'idle', error: '', sessions: ['alpha', 'beta'] });
 let controlSnapshot: ControlSnapshot = createControlSnapshot();
@@ -77,11 +78,11 @@ afterEach(() => {
 
 type WindowsSessionStatus = 'idle' | 'connecting' | 'connected' | 'error';
 
-function sessionStub(initialStatus: WindowsSessionStatus) {
+function sessionStub(initialStatus: WindowsSessionStatus, error = 'boom') {
   const listeners = new Set<() => void>();
   const buildSnapshot = (status: WindowsSessionStatus) => ({
     status,
-    error: status === 'error' ? 'boom' : '',
+    error: status === 'error' ? error : '',
     sessionId: 'stub-session',
     buffer: createSessionBufferState({ lines: [], cols: 80, rows: 24, cacheLines: 3000, revision: 1 }),
   });
@@ -108,6 +109,17 @@ function sessionStub(initialStatus: WindowsSessionStatus) {
 }
 
 describe('WindowsDesktopApp pane/session UX', () => {
+  it('projects a rejected active terminal once in the status bar', async () => {
+    const error = 'The daemon did not confirm the original session: alpha';
+    const stub = sessionStub('error', error);
+    getMock.mockReturnValue(stub.session);
+    render(<WindowsDesktopApp />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
+    await waitFor(() => expect(screen.getAllByText(error)).toHaveLength(1));
+    expect(within(screen.getByTestId('windows-statusbar')).getByText(error)).toBeInTheDocument();
+    expect(screen.getByTestId('windows-connection-state')).toHaveAttribute('data-status', 'error');
+  });
   it('opens a session-list row directly into the active pane', async () => {
     render(<WindowsDesktopApp />);
 

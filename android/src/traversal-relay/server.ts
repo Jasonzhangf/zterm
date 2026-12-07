@@ -162,9 +162,8 @@ const UPDATES_DIR = resolveUpdatesDir(STORE_PATH);
 const BASE_PATH = resolveBasePath();
 const TURN_CONFIG = resolveTurnConfig();
 const RELAY_CLIENT_PEER_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-mkdirSync(dirname(STORE_PATH), { recursive: true });
-mkdirSync(UPDATES_DIR, { recursive: true });
 const store = new TraversalRelayStore(STORE_PATH);
+mkdirSync(UPDATES_DIR, { recursive: true });
 const slotConfigStore = new RelaySlotConfigStore(
   join(dirname(STORE_PATH), 'cli-slot-config.json'),
 );

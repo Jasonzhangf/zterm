@@ -18,6 +18,12 @@ Android/WebView. Only the actual authenticated transport handshake records
 route success. A Relay control socket's observed TCP source port is not a
 reusable daemon listener and must never be published as public direct truth.
 
+For a Rust daemon configured with direct WebSocket authentication, the
+authenticated account directory carries its configured credential on LAN and
+Tailscale endpoints. RTC signaling continues to use the Relay account.
+The Relay store keeps credential-bearing records private to its service user
+when creating, reloading or atomically replacing the store on a POSIX host.
+
 ## 2026-09-11 Direct-First WebRTC and Low-Priority TURN Lock
 
 The connection order is:

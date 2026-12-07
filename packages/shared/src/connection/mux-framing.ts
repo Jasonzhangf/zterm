@@ -1,4 +1,5 @@
 import type { BridgeServerMessage } from './protocol';
+import type { TerminalSessionBackendKind } from './terminal-session-protocol';
 
 export const MUX_TARGET_LANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'list-sessions',
@@ -21,6 +22,9 @@ export const MUX_TARGET_LANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
 export interface MuxChannelOpenInput {
   channelId: string;
   sessionName: string;
+  backend?: TerminalSessionBackendKind;
+  existingOnly?: true;
+  expectedSessionIdentity?: string;
   cols: number;
   rows: number;
   widthMode?: string;
@@ -40,6 +44,9 @@ export function buildMuxChannelOpenFrame(input: MuxChannelOpenInput): string {
     payload: {
       channelId: input.channelId,
       sessionName: input.sessionName || 'main',
+      backend: input.backend,
+      existingOnly: input.existingOnly,
+      expectedSessionIdentity: input.expectedSessionIdentity,
       cols: input.cols || 80,
       rows: input.rows || 24,
       widthMode: input.widthMode || 'mirror-fixed',
@@ -79,7 +86,8 @@ export function wrapMuxOutboundJson(data: string, channelId: string, nowMs = Dat
 export type UnwrappedMuxFrame =
   | { kind: 'ready' }
   | { kind: 'pong'; payload: Record<string, unknown> | undefined }
-  | { kind: 'message'; message: BridgeServerMessage }
+  | { kind: 'opened'; channelId: string; stableId?: string }
+  | { kind: 'message'; message: BridgeServerMessage; requestId?: string }
   | { kind: 'error'; reason: string; code?: string }
   | { kind: 'ignore' };
 
@@ -95,10 +103,20 @@ export function unwrapMuxServerFrame(rawData: string): UnwrappedMuxFrame {
       return { kind: 'ready' };
     case 'mux-pong':
       return { kind: 'pong', payload: raw.payload };
+    case 'mux-channel-opened':
+      if (typeof raw.payload?.channelId !== 'string') return { kind: 'ignore' };
+      return {
+        kind: 'opened',
+        channelId: raw.payload.channelId,
+        stableId: typeof raw.payload.stableId === 'string' ? raw.payload.stableId : undefined,
+      };
     case 'mux-channel-message':
     case 'mux-target-message': {
       const inner = raw.payload?.message as BridgeServerMessage | undefined;
       if (inner && typeof inner.type === 'string') {
+        if (raw.type === 'mux-target-message' && typeof raw.payload?.requestId === 'string') {
+          return { kind: 'message', message: inner, requestId: raw.payload.requestId };
+        }
         return { kind: 'message', message: inner };
       }
       return { kind: 'ignore' };

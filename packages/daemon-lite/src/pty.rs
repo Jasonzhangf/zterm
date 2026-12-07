@@ -434,12 +434,13 @@ impl PtyManager {
         Ok(())
     }
 
-    pub fn kill_session(&self, name: &str) -> bool {
+    pub fn kill_session(&self, name: &str) -> Result<()> {
         if let Some(ref tmux) = self.tmux {
+            tmux.kill_session(name)?;
             self.watched_tmux_sessions.lock().unwrap().remove(name);
-            return tmux.kill_session(name);
+            return Ok(());
         }
-        let mut guard = self.sessions.lock().unwrap();
-        guard.remove(name).is_some()
+        self.sessions.lock().unwrap().remove(name);
+        Ok(())
     }
 }
