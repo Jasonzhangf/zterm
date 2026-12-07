@@ -45,6 +45,7 @@ export interface MacPaneTreeNodeProps {
     mode: 'desktop' | 'fullscreen-app',
     appTarget?: { targetId: string; title: string },
   ) => void;
+  onAssignPanelAppTarget?: (paneId: string, tabId: string, slot: MacRemoteTiledSlotProp) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
   onCommitRenameTab?: () => void;
@@ -86,6 +87,7 @@ export function MacPaneTreeNode({
   onRemoteTiledSlotsChange,
   onToggleSplitDirection,
   onOpenDedicatedStreamTab,
+  onAssignPanelAppTarget,
   renamingTab,
   onRenamingTabTitleChange,
   onCommitRenameTab,
@@ -142,6 +144,7 @@ export function MacPaneTreeNode({
           onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
           onToggleSplitDirection={onToggleSplitDirection}
           onOpenDedicatedStreamTab={onOpenDedicatedStreamTab}
+          onAssignPanelAppTarget={onAssignPanelAppTarget}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}
@@ -233,6 +236,7 @@ export function MacPaneTreeNode({
           onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
           onToggleSplitDirection={onToggleSplitDirection}
           onOpenDedicatedStreamTab={onOpenDedicatedStreamTab}
+          onAssignPanelAppTarget={onAssignPanelAppTarget}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}
@@ -301,6 +305,7 @@ export function MacPaneTreeNode({
           onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
           onToggleSplitDirection={onToggleSplitDirection}
           onOpenDedicatedStreamTab={onOpenDedicatedStreamTab}
+          onAssignPanelAppTarget={onAssignPanelAppTarget}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}

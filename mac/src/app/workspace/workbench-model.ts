@@ -729,7 +729,7 @@ export function syncRemoteTiledPanels(
     const followerIds: Array<{ paneId: string; tabId: string }> = [];
     for (const p of next.workspace.panes) {
       for (const t of p.tabs) {
-        if (t.remoteStreamSourceKey === sourceTabId) {
+        if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
           followerIds.push({ paneId: p.id, tabId: t.id });
         }
       }
@@ -787,7 +787,7 @@ export function syncRemoteTiledPanels(
   const oldFollowerTabs: string[] = [];
   for (const p of next.workspace.panes) {
     for (const t of p.tabs) {
-      if (t.remoteStreamSourceKey === sourceTabId) {
+      if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
         oldFollowerTabs.push(t.id);
       }
     }

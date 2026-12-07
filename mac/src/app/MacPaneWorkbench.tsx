@@ -244,6 +244,34 @@ export function MacPaneWorkbench({
     });
   }, [hosts, setWorkbench]);
 
+  const handleAssignPanelAppTarget = useCallback((
+    paneId: string,
+    tabId: string,
+    slot: NonNullable<MacWorkbenchTab['remoteStreamSlot']>,
+  ) => {
+    setWorkbench((prev) => {
+      const pane = prev.workspace.panes.find((p) => p.id === paneId);
+      const tab = pane?.tabs.find((t) => t.id === tabId);
+      if (!pane || !tab) return prev;
+      const hostPrefix = tab.draftTarget?.name?.trim() || tab.draftTarget?.bridgeHost?.trim() || '';
+      const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
+      return {
+        ...prev,
+        workspace: {
+          ...prev.workspace,
+          panes: prev.workspace.panes.map((p) =>
+            p.id === paneId
+              ? {
+                  ...p,
+                  tabs: p.tabs.map((t) => (t.id === tabId ? { ...t, title: label, remoteStreamSlot: slot } : t)),
+                }
+              : p,
+          ),
+        },
+      };
+    });
+  }, [setWorkbench]);
+
   const handleEmptyPaneClick = useCallback((paneId: string) => {
     setContextMenu(null);
     setWorkbench((prev) => ({
@@ -291,16 +319,29 @@ export function MacPaneWorkbench({
     const existingTarget = existingTab ? resolveTabTarget(existingTab, hosts) : undefined;
     const fallbackHost = preferredHost ?? hosts[0];
     if (fallbackHost) {
-      const existingStream = workbench.workspace.panes
+      const existingPrimary = workbench.workspace.panes
         .flatMap((p) => p.tabs)
         .find((t) => {
-          if (t.kind !== 'remote-stream') return false;
+          if (t.kind !== 'remote-stream' || t.remoteStreamSourceKey) return false;
           if (t.persistedHostId === fallbackHost.id) return true;
           const tt = resolveTabTarget(t, hosts);
           return tt?.bridgeHost === fallbackHost.bridgeHost && tt?.bridgePort === fallbackHost.bridgePort;
         });
-      if (existingStream) {
-        setWorkbench((prev) => activateTab(prev, existingStream.id));
+      if (existingPrimary) {
+        // Open an unassigned follower panel bound to the existing primary stream so the user
+        // can pick an App directly inside this new panel without jumping away.
+        const followerTab: MacWorkbenchTab = {
+          id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          kind: 'remote-stream',
+          title: `${fallbackHost.name || fallbackHost.bridgeHost} · 选择应用`,
+          runtimeKey: existingPrimary.runtimeKey,
+          persistedHostId: existingPrimary.persistedHostId,
+          draftTarget: existingPrimary.draftTarget,
+          preferredTargetKind: existingPrimary.preferredTargetKind,
+          remoteStreamSourceKey: existingPrimary.id,
+          remoteStreamSlot: undefined,
+        };
+        setWorkbench((prev) => setPaneContentTab(prev, paneId, followerTab));
         return;
       }
       setWorkbench((prev) => setPaneContentTab(
@@ -438,6 +479,7 @@ export function MacPaneWorkbench({
         onRemoteTiledSlotsChange={handleRemoteTiledSlotsChange}
         onToggleSplitDirection={handleToggleSplitDirection}
         onOpenDedicatedStreamTab={handleOpenDedicatedStreamTab}
+        onAssignPanelAppTarget={handleAssignPanelAppTarget}
         renamingTab={renamingPaneTab}
         onRenamingTabTitleChange={(title) => setRenamingPaneTab((prev) => (prev ? { ...prev, title } : null))}
         onCommitRenameTab={handleCommitRenamePaneTab}

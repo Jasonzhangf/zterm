@@ -54,6 +54,7 @@ export function MacTerminalPane({
   onRemoteTiledSlotsChange,
   onToggleSplitDirection,
   onOpenDedicatedStreamTab,
+  onAssignPanelAppTarget,
   renamingTab,
   onRenamingTabTitleChange,
   onCommitRenameTab,
@@ -95,6 +96,7 @@ export function MacTerminalPane({
     mode: 'desktop' | 'fullscreen-app',
     appTarget?: { targetId: string; title: string },
   ) => void;
+  onAssignPanelAppTarget?: (paneId: string, tabId: string, slot: MacRemoteTiledSlotProp) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
   onCommitRenameTab?: () => void;
@@ -1138,6 +1140,7 @@ export function MacTerminalPane({
             onTiledSlotsChange={(slots) => onRemoteTiledSlotsChange?.(pane.id, activeTab.id, slots)}
             onToggleSplitDirection={() => onToggleSplitDirection?.(pane.id)}
             onOpenDedicatedStreamTab={(mode, appTarget) => onOpenDedicatedStreamTab?.(pane.id, activeTab.id, mode, appTarget)}
+            onAssignPanelAppTarget={(slot) => onAssignPanelAppTarget?.(pane.id, activeTab.id, slot)}
             onStreamSnapshot={setStreamSnapshot}
             onActiveTargetChange={(target) => {
               if (!target || !onAutoTitleTab) return;
