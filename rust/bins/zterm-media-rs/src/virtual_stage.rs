@@ -178,7 +178,7 @@ impl DesktopStageManager {
     }
 
     pub(crate) fn is_enabled() -> bool {
-        if !cfg!(target_os = "macos") {
+        if !cfg!(any(target_os = "macos", target_os = "windows")) {
             return false;
         }
         std::env::var("ZTERM_DESKTOP_STAGE")
