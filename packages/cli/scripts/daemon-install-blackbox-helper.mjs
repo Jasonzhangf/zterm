@@ -22,6 +22,30 @@ const REQUIRED_ARGUMENTS = new Set([
 ]);
 const ROLLBACK_ARGUMENT = '--rollback-packages-dir';
 
+export function readLinuxServicePid(path) {
+  let pid;
+  try {
+    pid = readFileSync(path, 'utf8').trim();
+  } catch (error) {
+    if (error.code === 'ENOENT') return 'absent';
+    throw error;
+  }
+  if (!/^[1-9][0-9]*$/u.test(pid)) throw new Error(`invalid service PID in ${path}`);
+  try {
+    process.kill(Number(pid), 0);
+  } catch (error) {
+    if (error.code === 'ESRCH') return { pid, running: false };
+    throw new Error(`cannot read service PID ${pid} from ${path}: ${error.message}`, { cause: error });
+  }
+  return { pid, running: true };
+}
+
+export const WINDOWS_SERVICE_SNAPSHOT_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  "$tasks = @(Get-ScheduledTask | Where-Object TaskName -eq 'ZTermDaemon')",
+  'if ($tasks.Count -eq 0) { Write-Output missing } else { Write-Output $tasks.State }',
+].join('; ');
+
 export function parseDaemonInstallBlackboxArgs(argv) {
   const values = {};
   for (let index = 0; index < argv.length; index += 1) {

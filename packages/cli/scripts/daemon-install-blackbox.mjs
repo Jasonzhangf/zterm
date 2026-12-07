@@ -22,9 +22,11 @@ import nativePayloads from '../src/daemon-native-payloads.json' with { type: 'js
 
 import {
   DAEMON_PACKAGE_NAMES,
+  WINDOWS_SERVICE_SNAPSHOT_SCRIPT,
   discoverDaemonPackages,
   localTarArguments,
   parseDaemonInstallBlackboxArgs,
+  readLinuxServicePid,
   readPackageManifest,
   readTarballPackageJson,
   redactText,
@@ -844,18 +846,6 @@ async function readLaunchAgent(label) {
   return state;
 }
 
-function readLinuxServicePid(path) {
-  let pid;
-  try {
-    pid = readFileSync(path, 'utf8').trim();
-  } catch (error) {
-    if (error.code === 'ENOENT') return 'absent';
-    throw error;
-  }
-  assert(/^[1-9][0-9]*$/u.test(pid), `invalid service PID in ${path}`);
-  return { pid, running: existsSync(`/proc/${pid}`) };
-}
-
 async function readServiceSnapshot(scenario) {
   if (process.platform === 'darwin') {
     return {
@@ -870,13 +860,9 @@ async function readServiceSnapshot(scenario) {
     });
     return { user: readPids(homedir()), isolated: readPids(scenario.home) };
   }
-  const script = [
-    "$task = Get-ScheduledTask -TaskName 'ZTermDaemon' -ErrorAction SilentlyContinue",
-    'if ($null -eq $task) { Write-Output missing } else { Write-Output $task.State }',
-  ].join('; ');
   const result = await runProcess(
     'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', script],
+    ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_SERVICE_SNAPSHOT_SCRIPT],
     { env: process.env, timeoutMs: 20_000 },
   );
   requireSuccess(result, 'read the ZTermDaemon scheduled task');

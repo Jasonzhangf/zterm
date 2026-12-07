@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,14 +7,59 @@ import test from 'node:test';
 
 import {
   DAEMON_PACKAGE_NAMES,
+  WINDOWS_SERVICE_SNAPSHOT_SCRIPT,
   discoverDaemonPackages,
   parseDaemonInstallBlackboxArgs,
+  readLinuxServicePid,
   sanitizeEvidence,
   validateDaemonPackageSet,
 } from './daemon-install-blackbox-helper.mjs';
 
 const VERSION = '9.8.7-blackbox.1';
 const [PUBLIC_PACKAGE, ...PAYLOAD_PACKAGES] = DAEMON_PACKAGE_NAMES;
+
+test('Linux service probe distinguishes absent, running, exited and unobservable processes', (context) => {
+  const directory = mkdtempSync(join(tmpdir(), 'zterm-service-pid-test-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, 'daemon.pid');
+  assert.equal(readLinuxServicePid(path), 'absent');
+  writeFileSync(path, String(process.pid));
+  const queryProcess = process.kill;
+
+  const probe = context.mock.method(process, 'kill', () => {
+    throw Object.assign(new Error('Operation not permitted'), { code: 'EPERM' });
+  });
+  assert.throws(() => readLinuxServicePid(path), /Operation not permitted/u);
+  probe.mock.mockImplementation(() => {
+    throw Object.assign(new Error('No such process'), { code: 'ESRCH' });
+  });
+  assert.deepEqual(readLinuxServicePid(path), { pid: String(process.pid), running: false });
+  probe.mock.mockImplementation(queryProcess);
+  assert.deepEqual(readLinuxServicePid(path), { pid: String(process.pid), running: true });
+});
+
+const powershell = process.platform === 'win32' ? 'powershell.exe' : process.env.ZTERM_TEST_POWERSHELL;
+
+test('Windows service probe distinguishes an absent task from a failed query', { skip: !powershell }, () => {
+  function runProbe(body) {
+    const query = `function Get-ScheduledTask { [CmdletBinding()] param([string]$TaskName); ${body} }`;
+    return spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', `${query}; ${WINDOWS_SERVICE_SNAPSHOT_SCRIPT}`], {
+      encoding: 'utf8',
+      timeout: 15_000,
+      windowsHide: true,
+    });
+  }
+  const absent = runProbe("if (-not $TaskName -or $TaskName -eq 'OtherTask') { [pscustomobject]@{TaskName='OtherTask';State='Running'} }");
+  assert.equal(absent.status, 0, absent.stderr);
+  assert.equal(absent.stdout.trim(), 'missing');
+  const running = runProbe("[pscustomobject]@{TaskName='ZTermDaemon';State='Running'}");
+  assert.equal(running.status, 0, running.stderr);
+  assert.equal(running.stdout.trim(), 'Running');
+  const denied = runProbe("Write-Error 'query denied'");
+  assert.equal(denied.status, 1, denied.stderr);
+  assert.match(denied.stderr, /query denied/u);
+  assert.equal(denied.stdout.trim(), '');
+});
 
 function metadata(name, version = VERSION) {
   return { name, version };

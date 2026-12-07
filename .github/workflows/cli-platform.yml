@@ -108,7 +108,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
 
       - name: Run CLI tests
-        run: pnpm --dir packages/cli test
+        run: |
+          pnpm --dir packages/cli test
+          node --test packages/cli/scripts/daemon-install-blackbox.test.mjs
 
       - name: Run CLI type-check
         run: pnpm --dir packages/cli type-check
