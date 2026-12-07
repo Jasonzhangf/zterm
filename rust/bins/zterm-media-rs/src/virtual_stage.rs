@@ -134,14 +134,19 @@ pub(crate) fn compute_two_row_layout(
         };
     }
 
-    // Mobile / portrait client stage: 2 rows filling height uniformly.
-    let slot_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
-
+    // Mobile / portrait client stage: match the phone viewport's exact aspect ratio
+    // using full usable display height so the app fills the phone container with zero black bars.
     let req_w = width_px.max(320) as f64;
     let req_h = height_px.max(240) as f64;
-    let proportional_w = ((req_w / req_h) * slot_h).round();
-    let min_w = MIN_UNIFORM_SLOT_W.min(usable_w);
-    let slot_w = proportional_w.clamp(min_w, usable_w);
+    let phone_aspect = (req_w / req_h).clamp(0.35, 1.0);
+    let slot_w = MIN_UNIFORM_SLOT_W.min(usable_w);
+    let desired_h = (slot_w / phone_aspect).round().clamp(480.0, usable_h);
+    let half_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
+    let (slot_h, rows) = if desired_h <= half_h + 16.0 {
+        (half_h, 2)
+    } else {
+        (desired_h.min(usable_h), 1)
+    };
 
     let cols_per_row = ((usable_w + TILE_GAP) / (slot_w + TILE_GAP))
         .floor()
@@ -155,7 +160,7 @@ pub(crate) fn compute_two_row_layout(
         slot_w,
         slot_h,
         cols_per_row,
-        rows: 2,
+        rows,
         is_landscape: false,
     }
 }
@@ -225,21 +230,24 @@ impl DesktopStageManager {
         self.staged_windows.len()
     }
 
-    /// Initializes or updates the 2-row layout on the main physical display.
-    /// Recomputes when orientation class (landscape 16:10 PC vs portrait phone) changes.
+    /// Initializes or updates the stage layout on the main physical display.
+    /// Recomputes whenever orientation class or desired aspect ratio changes.
     pub(crate) fn ensure_stage(
         &mut self,
         width_px: u32,
         height_px: u32,
     ) -> Option<DesktopStageLayout> {
-        let want_landscape = width_px > height_px;
+        let (mx, my, mw, mh) = zterm_input::main_display_bounds()?;
+        let desired = compute_two_row_layout(mx, my, mw, mh, width_px, height_px);
         if let Some(existing) = self.layout {
-            if existing.is_landscape == want_landscape {
+            if existing.is_landscape == desired.is_landscape
+                && (existing.slot_w - desired.slot_w).abs() <= 24.0
+                && (existing.slot_h - desired.slot_h).abs() <= 24.0
+            {
                 return Some(existing);
             }
         }
-        let (mx, my, mw, mh) = zterm_input::main_display_bounds()?;
-        let layout = compute_two_row_layout(mx, my, mw, mh, width_px, height_px);
+        let layout = desired;
         tracing::info!(
             main_x = layout.main_x,
             main_y = layout.main_y,
@@ -570,7 +578,8 @@ mod tests {
 
     #[test]
     fn computes_two_row_grid_slots_on_4k_desktop() {
-        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1504, 1920);
+        // Near-square portrait fits cleanly in 2 rows (slot_h = 1055)
+        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1500, 1600);
         assert_eq!(layout.rows, 2);
         assert_eq!(layout.slot_w, 960.0);
         assert_eq!(layout.slot_h, 1055.0);
@@ -589,7 +598,7 @@ mod tests {
 
     #[test]
     fn computes_contiguous_multi_app_grid_plans_with_black_masks() {
-        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1504, 1920);
+        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1500, 1600);
         // 2 apps -> row 0 side-by-side 2x1, 0 empty cells
         let (c2, r2, occ2, emp2) = compute_multi_grid_plan(layout, 2);
         assert_eq!((c2, r2, occ2.len(), emp2.len()), (2, 1, 2, 0));
@@ -622,5 +631,16 @@ mod tests {
         assert_eq!((occ4[1].row, occ4[1].col, occ4[1].x, occ4[1].y), (0, 1, 1696.0, 38.0));
         assert_eq!((occ4[2].row, occ4[2].col, occ4[2].x, occ4[2].y), (1, 0, 0.0, 1101.0));
         assert_eq!((occ4[3].row, occ4[3].col, occ4[3].x, occ4[3].y), (1, 1, 1696.0, 1101.0));
+    }
+
+    #[test]
+    fn aligns_portrait_phone_slot_height_to_phone_aspect_ratio() {
+        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1080, 2000);
+        assert!(!layout.is_landscape);
+        assert_eq!(layout.slot_w, 960.0);
+        // 960 / (1080/2000) = 1778px tall so Electron apps match the phone's exact portrait aspect ratio
+        assert_eq!(layout.slot_h, 1778.0);
+        assert_eq!(layout.rows, 1);
+        assert_eq!(layout.cols_per_row, 3);
     }
 }
