@@ -553,7 +553,7 @@
           "from": "MAC-04-WorkspaceShell",
           "to": "MAC-12-FileBrowserOpen",
           "owner_feature": "mac.file_browser_ui",
-          "caller": "MacAppShell Files button in mac/src/app/MacAppShell.tsx",
+          "caller": "MacAppShell Files action without an active terminal runtime in mac/src/app/MacAppShell.tsx",
           "callee": "MacFileBrowserPanel in mac/src/app/file-browser/MacFileBrowserPanel.tsx",
           "semantic_input": "explicit local file browser command",
           "semantic_output": "file browser panel opened without terminal runtime mutation",
