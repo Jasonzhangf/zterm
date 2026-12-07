@@ -23,6 +23,27 @@ export function useMacRemoteAudio({
   const remoteAudioPlayerRef = useRef<RemoteAudioPlaybackController | null>(null);
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
   const [remoteAudioActive, setRemoteAudioActive] = useState<boolean>(false);
+  const autoMicTriggeredRef = useRef(false);
+  const autoAudioTriggeredRef = useRef(false);
+
+  useEffect(() => {
+    if (!open || !streaming || !transport) {
+      autoMicTriggeredRef.current = false;
+      autoAudioTriggeredRef.current = false;
+    }
+  }, [open, streaming, transport]);
+
+  useEffect(() => {
+    if (!autoVirtualMic) {
+      autoMicTriggeredRef.current = false;
+    }
+  }, [autoVirtualMic]);
+
+  useEffect(() => {
+    if (!autoRemoteAudio) {
+      autoAudioTriggeredRef.current = false;
+    }
+  }, [autoRemoteAudio]);
 
   useEffect(() => {
     if (!open || !transport) {
@@ -56,13 +77,19 @@ export function useMacRemoteAudio({
     if (!open || !transport || !streaming) {
       return;
     }
-    if (autoVirtualMic && !micSnapshot.active && !micSnapshot.pending) {
-      void micRef.current?.start();
+    if (autoVirtualMic && !autoMicTriggeredRef.current) {
+      autoMicTriggeredRef.current = true;
+      if (!micSnapshot.active && !micSnapshot.pending) {
+        void micRef.current?.start();
+      }
     }
-    if (autoRemoteAudio && !remoteAudioActive) {
-      transport.sendRawJson({ type: 'remote-audio-start' });
+    if (autoRemoteAudio && !autoAudioTriggeredRef.current) {
+      autoAudioTriggeredRef.current = true;
+      if (!remoteAudioActive) {
+        transport.sendRawJson({ type: 'remote-audio-start' });
+      }
     }
-  }, [autoRemoteAudio, autoVirtualMic, micRef, micSnapshot.active, micSnapshot.pending, open, remoteAudioActive, streaming, transport]);
+  }, [autoRemoteAudio, autoVirtualMic, micRef, open, streaming, transport]);
 
   return {
     autoRemoteAudio,

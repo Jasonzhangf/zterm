@@ -128,6 +128,7 @@ export interface MacRemoteWindowTransportPort {
   getState?: () => { connection: { status: string; error?: string } };
   subscribe?: (listener: () => void) => () => void;
   getIceServers?: (routePolicy: MacRemoteWindowRoutePolicy) => RTCIceServer[];
+  reconnect?: () => void;
 }
 
 export function computeImeReflowDelta(
@@ -988,6 +989,37 @@ export class MacRemoteWindowClient {
       const message = String(typed.payload?.message || 'Remote window stream error');
       this.recordHistory('error', message);
       this.scheduleSilentRecovery(message);
+    }
+  }
+
+  public forceReconnectNow(surfaceSize: { width: number; height: number }) {
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    if (this.disconnectGraceTimer !== null) {
+      clearTimeout(this.disconnectGraceTimer);
+      this.disconnectGraceTimer = null;
+    }
+    this.retryCount = 0;
+    if (this.pc) {
+      try {
+        this.pc.close();
+      } catch {
+        // ignore close errors during forced reconnect
+      }
+      this.pc = null;
+    }
+    this.recordHistory('mode', '用户手动触发立即重连');
+    const connStatus = this.transport.getState?.().connection.status;
+    if (connStatus && connStatus !== 'connected') {
+      this.transport.reconnect?.();
+    }
+    if (this.snapshot.activeTarget) {
+      this.startStream(this.snapshot.activeTarget, surfaceSize, { takeover: true });
+    } else {
+      this.setSnapshot({ phase: 'loading-targets', streamId: null, mediaStream: null, error: '' });
+      this.requestTargets();
     }
   }
 
