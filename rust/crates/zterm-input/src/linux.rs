@@ -219,3 +219,7 @@ fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
         }
     }
 }
+
+pub fn main_display_bounds() -> Option<(f64, f64, f64, f64)> {
+    None
+}

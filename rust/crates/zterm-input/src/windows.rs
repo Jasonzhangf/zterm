@@ -434,3 +434,7 @@ fn inject_event(event: RemoteWindowInputEvent) {
         RemoteWindowInputEvent::Focus | RemoteWindowInputEvent::WindowResize { .. } => {}
     }
 }
+
+pub fn main_display_bounds() -> Option<(f64, f64, f64, f64)> {
+    None
+}
