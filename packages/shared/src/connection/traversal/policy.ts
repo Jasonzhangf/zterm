@@ -5,8 +5,8 @@ export const DEFAULT_TRAVERSAL_PATH_PRIORITY: TraversalResolvedPath[] = [
   'rtc-direct',
   'tailscale',
   'rtc-relay',
-  'ipv6',
   'ipv4',
+  'ipv6',
 ];
 
 export function normalizeTraversalPathPriority(input: unknown): TraversalResolvedPath[] {

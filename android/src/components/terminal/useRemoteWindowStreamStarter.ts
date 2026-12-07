@@ -233,15 +233,13 @@ export function useRemoteWindowStreamStarter({
     );
     const targetSessionId = activeSessionId?.trim() || '';
 
-    // Unified-canvas hot-swap fast path: only for switching windows within the same
-    // app (same bundle ID, never crossing desktop <-> app or across different apps where
-    // SCStream filter kind or shared desktop encoder ownership differs).
-    const sameAppWindowSwitch =
+    // Main-desktop 2-row tiled stage hot-swap fast path: switching between ANY two
+    // non-desktop app windows updates SCStreamConfiguration.sourceRect + focus on the
+    // existing WebRTC PeerConnection (~15ms) without tearing down ICE/DTLS.
+    const appWindowSwitch =
       state.phase === 'targetLocked'
       && !isDesktopDisplayTarget(state.target)
-      && !isDesktopDisplayTarget(effectiveTarget)
-      && Boolean(state.target.videoTarget.appBundleId?.trim())
-      && state.target.videoTarget.appBundleId === effectiveTarget.videoTarget.appBundleId;
+      && !isDesktopDisplayTarget(effectiveTarget);
     if (
       previousStreamId
       && updateFocus
@@ -249,7 +247,7 @@ export function useRemoteWindowStreamStarter({
       && !sameTargetRetry
       && !takeover
       && previousVideoWasVisible
-      && sameAppWindowSwitch
+      && appWindowSwitch
       && state.phase === 'targetLocked'
       && state.streamStatus === 'streaming'
     ) {

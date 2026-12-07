@@ -89,11 +89,23 @@ export function isTailscaleIceCandidate(payload: { candidate?: string; address?:
     || isTailscaleIceAddress(rtcCandidateAddress(payload));
 }
 
+function isIpv6IceCandidate(payload: { candidate?: string; address?: string }) {
+  if (typeof payload.address === 'string' && payload.address.includes(':')) {
+    return true;
+  }
+  const raw = typeof payload.candidate === 'string' ? payload.candidate.trim() : '';
+  if (!raw) {
+    return false;
+  }
+  const parts = raw.split(/\s+/);
+  return typeof parts[4] === 'string' && parts[4].includes(':');
+}
+
 export function shouldSignalIceCandidate(plan: TraversalPlanCandidate, payload: { candidate?: string; address?: string }) {
   if (plan.kind !== 'rtc' || plan.path !== 'rtc-direct') {
     return true;
   }
-  if (isTailscaleIceCandidate(payload)) {
+  if (isTailscaleIceCandidate(payload) || isIpv6IceCandidate(payload)) {
     return false;
   }
   // Allow host, srflx, and prflx candidates for rtc-direct. Filtering host
@@ -110,7 +122,7 @@ export function shouldAcceptIceCandidate(plan: TraversalPlanCandidate, payload: 
   if (plan.kind !== 'rtc' || plan.path !== 'rtc-direct') {
     return true;
   }
-  if (isTailscaleIceCandidate(payload)) {
+  if (isTailscaleIceCandidate(payload) || isIpv6IceCandidate(payload)) {
     return false;
   }
   const type = rtcCandidateType(payload);
@@ -129,7 +141,7 @@ export function stripRtcDirectSdp(sdp: string) {
       return true;
     }
     const payload = { candidate: line.slice(2) };
-    if (isTailscaleIceCandidate(payload)) {
+    if (isTailscaleIceCandidate(payload) || isIpv6IceCandidate(payload)) {
       return false;
     }
     const type = rtcCandidateType(payload);

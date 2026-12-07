@@ -122,6 +122,17 @@ export class TraversalRouteHealthCache {
     rttMs?: number,
   ) {
     const key = buildTraversalRouteHealthKey(scope, candidate);
+    const existing = this.entries.get(key);
+    const prevRtt = existing && existing.status === 'success' && !this.isExpired(existing)
+      && typeof existing.rttMs === 'number' && Number.isFinite(existing.rttMs)
+      ? existing.rttMs
+      : null;
+    const smoothedRtt = typeof rttMs === 'number' && Number.isFinite(rttMs)
+      ? Math.max(
+          0,
+          Math.floor(prevRtt !== null ? prevRtt * 0.7 + rttMs * 0.3 : rttMs),
+        )
+      : prevRtt ?? undefined;
     const record: TraversalRouteHealthRecord = {
       key,
       path: candidate.path,
@@ -129,7 +140,7 @@ export class TraversalRouteHealthCache {
       candidateId: candidate.id,
       status: 'success',
       updatedAt: this.now(),
-      ...(typeof rttMs === 'number' && Number.isFinite(rttMs) ? { rttMs: Math.max(0, Math.floor(rttMs)) } : {}),
+      ...(typeof smoothedRtt === 'number' ? { rttMs: smoothedRtt } : {}),
     };
     this.entries.set(key, record);
     this.persist();

@@ -342,6 +342,35 @@ export class MacRemoteWindowClient {
     options?: { takeover?: boolean },
   ) {
     if (this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') return;
+    const prevTarget = this.snapshot.activeTarget;
+    const canHotSwitch =
+      !options?.takeover
+      && this.snapshot.phase === 'streaming'
+      && Boolean(this.snapshot.streamId)
+      && Boolean(this.pc)
+      && Boolean(prevTarget)
+      && prevTarget!.streamTargetId !== target.streamTargetId
+      && (prevTarget!.videoTarget?.pid ?? 0) > 0
+      && (target.videoTarget?.pid ?? 0) > 0
+      && Boolean(target.videoTarget?.windowId);
+    if (canHotSwitch) {
+      const ok = this.transport.sendRawJson({
+        type: 'remote-window-stream-switch-target',
+        payload: {
+          requestId: `mac-rw-switch-${Date.now()}`,
+          streamId: this.snapshot.streamId,
+          targetId: target.streamTargetId,
+          targetPid: target.videoTarget.pid,
+          targetWindowId: Number(target.videoTarget.windowId) || 0,
+          target,
+        },
+      });
+      if (ok) {
+        this.setSnapshot({ activeTarget: target, error: '' });
+        this.recordHistory('stream', `快速切换目标为 ${target.videoTarget.ownerName || target.videoTarget.title}`);
+        return;
+      }
+    }
     this.stopStream(false);
     const streamId = `mac-rw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const requestId = `mac-rw-start-${Date.now()}`;

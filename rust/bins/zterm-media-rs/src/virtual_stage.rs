@@ -1,8 +1,11 @@
 use std::collections::HashMap;
 
-const TOP_MENU_MARGIN: f64 = 36.0;
-const BOTTOM_MARGIN: f64 = 16.0;
-const TILE_GAP: f64 = 12.0;
+const TOP_MENU_MARGIN: f64 = 38.0;
+const BOTTOM_MARGIN: f64 = 4.0;
+const TILE_GAP: f64 = 8.0;
+// Wide enough that Electron/Chromium apps (e.g. Antigravity min 938px, ChatGPT min 913px)
+// all honor the exact same uniform width without macOS clamping them to different sizes.
+const MIN_UNIFORM_SLOT_W: f64 = 960.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DesktopStageLayout {
@@ -45,24 +48,15 @@ pub(crate) fn compute_two_row_layout(
 ) -> DesktopStageLayout {
     let usable_w = main_w.max(360.0);
     let usable_h = (main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(480.0);
-    let max_row_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
+    // Always fill the full upper/lower half of the screen height so both rows
+    // span top-to-bottom uniformly.
+    let slot_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
 
-    let scale = if width_px >= 1200 || height_px >= 1200 {
-        2.0
-    } else {
-        1.0
-    };
-    let req_w = (width_px.max(320) as f64) / scale;
-    let req_h = (height_px.max(240) as f64) / scale;
-
-    let (slot_w, slot_h) = if req_h > max_row_h {
-        let ratio = max_row_h / req_h;
-        ((req_w * ratio).round(), max_row_h)
-    } else {
-        (req_w.round(), req_h.round())
-    };
-    let slot_w = slot_w.clamp(360.0, usable_w);
-    let slot_h = slot_h.clamp(240.0, max_row_h);
+    let req_w = width_px.max(320) as f64;
+    let req_h = height_px.max(240) as f64;
+    let proportional_w = ((req_w / req_h) * slot_h).round();
+    let min_w = MIN_UNIFORM_SLOT_W.min(usable_w);
+    let slot_w = proportional_w.clamp(min_w, usable_w);
 
     let cols_per_row = ((usable_w + TILE_GAP) / (slot_w + TILE_GAP))
         .floor()
@@ -290,17 +284,17 @@ mod tests {
     fn computes_two_row_grid_slots_on_4k_desktop() {
         let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1504, 1920);
         assert_eq!(layout.rows, 2);
-        assert_eq!(layout.slot_w, 752.0);
-        assert_eq!(layout.slot_h, 960.0);
-        assert_eq!(layout.cols_per_row, 5);
+        assert_eq!(layout.slot_w, 960.0);
+        assert_eq!(layout.slot_h, 1055.0);
+        assert_eq!(layout.cols_per_row, 3);
 
         let s0 = compute_slot_rect(layout, 0);
-        assert_eq!((s0.row, s0.col, s0.x, s0.y), (0, 0, 0.0, 36.0));
+        assert_eq!((s0.row, s0.col, s0.x, s0.y), (0, 0, 0.0, 38.0));
         let s1 = compute_slot_rect(layout, 1);
-        assert_eq!((s1.row, s1.col, s1.x, s1.y), (1, 0, 0.0, 36.0 + 960.0 + 12.0));
+        assert_eq!((s1.row, s1.col, s1.x, s1.y), (1, 0, 0.0, 38.0 + 1055.0 + 8.0));
         let s2 = compute_slot_rect(layout, 2);
-        assert_eq!((s2.row, s2.col, s2.x, s2.y), (0, 1, 752.0 + 12.0, 36.0));
+        assert_eq!((s2.row, s2.col, s2.x, s2.y), (0, 1, 960.0 + 8.0, 38.0));
         let s3 = compute_slot_rect(layout, 3);
-        assert_eq!((s3.row, s3.col, s3.x, s3.y), (1, 1, 752.0 + 12.0, 36.0 + 960.0 + 12.0));
+        assert_eq!((s3.row, s3.col, s3.x, s3.y), (1, 1, 960.0 + 8.0, 38.0 + 1055.0 + 8.0));
     }
 }
