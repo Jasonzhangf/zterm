@@ -129,6 +129,18 @@ export function normalizeHost(input: unknown): Host | null {
     return null;
   }
 
+  const rawCandidates = (candidate as { relayEndpointCandidates?: unknown }).relayEndpointCandidates;
+  const relayEndpointCandidates = Array.isArray(rawCandidates)
+    ? rawCandidates.filter(
+        (entry): entry is NonNullable<Host['relayEndpointCandidates']>[number] =>
+          Boolean(entry && typeof entry === 'object' && typeof (entry as { id?: unknown }).id === 'string'),
+      )
+    : undefined;
+  const derivedTailscaleHost =
+    asString(candidate.tailscaleHost).trim()
+    || relayEndpointCandidates?.find((entry) => entry.kind === 'tailscale' && typeof entry.host === 'string' && entry.host.trim())?.host?.trim()
+    || '';
+
   return {
     id: asString(candidate.id).trim() || buildId(),
     createdAt: asNumber(candidate.createdAt, Date.now()),
@@ -142,7 +154,8 @@ export function normalizeHost(input: unknown): Host | null {
     authToken: asString(candidate.authToken).trim(),
     relayHostId: asString((candidate as { relayHostId?: unknown }).relayHostId).trim() || undefined,
     relayDeviceId: asString((candidate as { relayDeviceId?: unknown }).relayDeviceId).trim() || undefined,
-    tailscaleHost: asString(candidate.tailscaleHost).trim() || undefined,
+    relayEndpointCandidates: relayEndpointCandidates && relayEndpointCandidates.length > 0 ? relayEndpointCandidates : undefined,
+    tailscaleHost: derivedTailscaleHost || undefined,
     ipv6Host: asString(candidate.ipv6Host).trim() || undefined,
     ipv4Host: asString(candidate.ipv4Host).trim() || undefined,
     signalUrl: asString(candidate.signalUrl).trim() || undefined,

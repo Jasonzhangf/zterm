@@ -248,6 +248,7 @@ export function projectRelayDirectoryToHosts(
     const authToken = endpoint.authToken
       || daemon.endpoints.find((candidate) => candidate.authToken)?.authToken
       || '';
+    const tailscaleHost = daemon.endpoints.find((candidate) => candidate.kind === 'tailscale' && candidate.host)?.host || undefined;
     results.push({
       name: device.deviceName || daemon.hostId,
       bridgeHost: endpoint.host || '',
@@ -260,6 +261,7 @@ export function projectRelayDirectoryToHosts(
       relayDeviceId: device.deviceId,
       relayHostId: daemon.hostId,
       daemonHostId: daemon.hostId,
+      tailscaleHost,
       relayEndpointCandidates: daemon.endpoints,
       hostPlatform: device.platform,
       hostAppVersion: device.appVersion,
