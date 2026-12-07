@@ -882,8 +882,12 @@ public final class AndroidConnectionServiceTransportTest {
             assertNotNull("mux-ready must commit the active candidate",
                 field(runtime, "committedCandidate"));
 
-            ((okhttp3.WebSocketListener) runtime).onFailure(socket,
-                new java.io.IOException("physical link down"), null);
+            // The local JVM's Android Handler stub does not execute posted callbacks.
+            Method candidateFailure = runtime.getClass().getDeclaredMethod("candidateFailure",
+                String.class, String.class, diagnostic.getClass(), Map.class, Map.class, Map.class);
+            candidateFailure.setAccessible(true);
+            candidateFailure.invoke(runtime, "websocket", "physical link down",
+                diagnostic, field(runtime, "candidateTimeouts"), candidateSockets, candidateDiagnostics);
 
             AndroidConnectionStateMachine stateMachine =
                 (AndroidConnectionStateMachine) field(runtime, "stateMachine");
