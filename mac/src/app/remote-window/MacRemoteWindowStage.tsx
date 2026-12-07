@@ -368,6 +368,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
         getIceServers: (routePolicy) =>
           transport.getIceServers?.(routePolicy)
           ?? buildIceServersFromBridgeSettings(bridgeSettingsRef.current, routePolicy),
+        reconnect: transport.reconnect ? () => transport.reconnect!() : undefined,
       };
       client = new MacRemoteWindowClient(transportWithIce);
       mic = new MacVirtualMicController(transport);
@@ -380,7 +381,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     micRef.current = mic;
     const unsub = client.subscribe(setSnapshot);
     const unsubMic = mic.subscribe(setMicSnapshot);
-    if (!cached) {
+    const livePhase = client.getSnapshot().phase;
+    if (!cached || livePhase === 'error' || (livePhase === 'idle' && !client.getSnapshot().activeTarget)) {
       client.startOrWaitForConnection();
     }
 

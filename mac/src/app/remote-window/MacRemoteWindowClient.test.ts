@@ -236,4 +236,68 @@ describe('MacRemoteWindowClient', () => {
     expect(client.getConnectionHistory()[0]?.detail).toContain('Tailscale');
     client.dispose();
   });
+
+  it('waits for transport reconnect in forceReconnectNow and auto-recovers when transport reconnects', () => {
+    let status: 'connected' | 'disconnected' | 'error' = 'connected';
+    const subscribers = new Set<() => void>();
+    const sent: Array<{ type: string }> = [];
+    let reconnectCalls = 0;
+    let onServerMessage: ((msg: { type: string; payload?: Record<string, unknown> }) => void) | null = null;
+
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        if (status !== 'connected') return false;
+        sent.push(msg as { type: string });
+        return true;
+      },
+      onServerMessage: (h) => {
+        onServerMessage = h as (msg: { type: string; payload?: Record<string, unknown> }) => void;
+        return () => {
+          onServerMessage = null;
+        };
+      },
+      getState: () => ({ connection: { status } }),
+      subscribe: (listener) => {
+        subscribers.add(listener);
+        return () => subscribers.delete(listener);
+      },
+      reconnect: () => {
+        reconnectCalls += 1;
+      },
+    });
+
+    client.startOrWaitForConnection();
+    onServerMessage!({
+      type: 'remote-window-targets-response',
+      payload: {
+        targets: [
+          {
+            streamTargetId: 'display-0',
+            capture: { displayId: 0 },
+            videoTarget: { kind: 'desktop', pid: 0, title: 'Main Display' },
+            inputTarget: { kind: 'desktop-display' },
+          },
+        ],
+      },
+    });
+    expect(sent.map((m) => m.type)).toEqual(['remote-window-targets-request', 'remote-window-stream-start-v2-request']);
+
+    // Simulate transport drop + manual forceReconnectNow
+    status = 'disconnected';
+    for (const l of subscribers) l();
+    client.forceReconnectNow({ width: 1280, height: 800 });
+    expect(reconnectCalls).toBe(1);
+    expect(client.getSnapshot().phase).toBe('connecting');
+    expect(client.getSnapshot().error).toBe('');
+
+    // Transport comes back online -> should automatically send takeover start-v2-request
+    status = 'connected';
+    for (const l of subscribers) l();
+    expect(sent.map((m) => m.type)).toEqual([
+      'remote-window-targets-request',
+      'remote-window-stream-start-v2-request',
+      'remote-window-stream-start-v2-request',
+    ]);
+    client.dispose();
+  });
 });
