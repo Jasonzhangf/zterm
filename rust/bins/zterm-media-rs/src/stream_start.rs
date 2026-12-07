@@ -79,7 +79,7 @@ pub(crate) async fn handle_start_v2(
                 None
             }
         })
-        .take(6)
+        .take(10)
         .collect();
 
     let effective_stage_targets: Vec<(i32, u32, String)> = if !effective_multi_targets.is_empty() {
