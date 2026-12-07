@@ -393,6 +393,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             })
                     })
                     .unwrap_or(0) as u32;
+                let roi_priority = payload.get("roiPriority").and_then(|v| v.as_bool()).unwrap_or(false);
                 let logical_w = payload.get("logicalWidth").and_then(|v| v.as_f64());
                 let logical_h = payload.get("logicalHeight").and_then(|v| v.as_f64());
 
@@ -403,11 +404,30 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     guard
                         .get(&stream_id)
                         .filter(|a| a.owner_conn_id == conn_id)
-                        .map(|a| (a.encoder_key, a.canvas_width, a.canvas_height))
+                        .map(|a| (a.encoder_key, a.canvas_width, a.canvas_height, !a.staged_slots.is_empty()))
                 };
 
-                if let Some((old_key, canvas_w, canvas_h)) = stream_snapshot {
-                    if DesktopStageManager::is_enabled() && target_pid > 0 && target_window_id > 0 {
+                if let Some((old_key, canvas_w, canvas_h, is_multi_tiled)) = stream_snapshot {
+                    if (roi_priority || is_multi_tiled) && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
+                        // Keep multi-app union sourceRect & staged_slots intact; focus the target ROI window
+                        // and force a keyframe so encoder prioritizes the active panel.
+                        let _ = tokio::task::spawn_blocking(move || zterm_input::focus_app_window(target_pid)).await;
+                        {
+                            let mut guard = state.active_streams.lock().await;
+                            if let Some(active) = guard.get_mut(&stream_id) {
+                                active.focused_pid = target_pid;
+                                active.focused_window_id = target_window_id;
+                                if !target_id.is_empty() {
+                                    active.target_id = target_id.clone();
+                                }
+                            }
+                        }
+                        if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
+                            cap.refresh_capture_region();
+                        }
+                        switched = true;
+                        reason = "ok_roi_focus";
+                    } else if DesktopStageManager::is_enabled() && target_pid > 0 && target_window_id > 0 {
                         // Fast Main-Desktop 2-Row Tiled Stage switch (works from Desktop OR another App):
                         // update SCStreamConfiguration.sourceRect to the target app's
                         // tiled slot coordinates + focus it (~10-20ms, zero SCShareableContent

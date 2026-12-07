@@ -114,7 +114,37 @@ export function useMacRemoteWindowInputHandlers({
       return null;
     }
     const surfaceRect = surface.getBoundingClientRect();
-    const video = videoRef.current;
+    let video = videoRef.current;
+    const panelVideos = surface.querySelectorAll?.('video[data-panel-video]') as NodeListOf<HTMLVideoElement> | undefined;
+    if (panelVideos && panelVideos.length > 0) {
+      for (const pv of Array.from(panelVideos)) {
+        const host = pv.parentElement;
+        if (!host) continue;
+        const r = host.getBoundingClientRect();
+        if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+          video = pv;
+          break;
+        }
+      }
+    }
+    if (video && video.dataset?.panelCropped === 'true') {
+      const vRect = video.getBoundingClientRect();
+      if (vRect.width > 0 && vRect.height > 0) {
+        const contentRect = {
+          left: vRect.left - surfaceRect.left,
+          top: vRect.top - surfaceRect.top,
+          width: vRect.width,
+          height: vRect.height,
+        };
+        return resolveRemoteWindowNormalizedPoint(
+          { left: surfaceRect.left, top: surfaceRect.top, width: surfaceRect.width, height: surfaceRect.height },
+          contentRect,
+          resolveRemoteWindowSourceRect(activeTarget),
+          clientX,
+          clientY,
+        );
+      }
+    }
     const intrinsicWidth = video?.videoWidth || 0;
     const intrinsicHeight = video?.videoHeight || 0;
     const sourceSize = resolveRemoteWindowDisplaySourceSize(

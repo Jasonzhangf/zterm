@@ -920,6 +920,24 @@ export class MacRemoteWindowClient {
     }
   }
 
+  focusStreamTarget(targetId: string, pid: number, windowId: number) {
+    const { streamId } = this.snapshot;
+    if (!streamId || pid <= 0 || windowId <= 0) {
+      return;
+    }
+    this.transport.sendRawJson({
+      type: 'remote-window-stream-update-focus',
+      payload: {
+        requestId: `mac-rw-focus-${Date.now()}`,
+        streamId,
+        targetId,
+        targetPid: pid,
+        targetWindowId: windowId,
+        roiPriority: true,
+      },
+    });
+  }
+
   sendInput(
     event: RemoteWindowInputEventPayload['event'],
     lane: 'reliable' | 'continuous' = 'reliable',
