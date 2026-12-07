@@ -186,10 +186,8 @@ export function useMacRemoteWindowInputHandlers({
       { scale: 1, panX: 0, panY: 0 },
       displayMode,
     ).content;
-    // Video uses objectPosition: 'left center' in fit mode (not when centered 1:1).
-    const contentRect = !centeredVideo && displayMode === 'fit' && baseRect.width < surfaceRect.width
-      ? { ...baseRect, left: 0 }
-      : baseRect;
+    // Video uses objectPosition: 'center center' in both fit and 1:1 modes.
+    const contentRect = baseRect;
     return resolveRemoteWindowNormalizedPoint(
       { left: surfaceRect.left, top: surfaceRect.top, width: surfaceRect.width, height: surfaceRect.height },
       contentRect,
