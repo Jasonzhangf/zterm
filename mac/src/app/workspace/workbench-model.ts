@@ -50,6 +50,8 @@ export interface MacRemoteStreamSlotMeta {
   ny: number;
   nw: number;
   nh: number;
+  origWidth?: number;
+  origHeight?: number;
   title: string;
 }
 
@@ -650,6 +652,61 @@ export function splitPaneInDirection(
   );
 }
 
+function buildBalancedRowSplitTree(
+  leaves: SplitTreeNode<MacWorkbenchTab>[],
+): SplitTreeNode<MacWorkbenchTab> {
+  if (leaves.length === 1) {
+    return leaves[0]!;
+  }
+  const [first, ...rest] = leaves;
+  return {
+    id: createId('split'),
+    type: 'split',
+    direction: 'row',
+    ratio: 1 / leaves.length,
+    first: first!,
+    second: buildBalancedRowSplitTree(rest),
+  };
+}
+
+function buildTwoRowNColGridTree(
+  leaves: SplitTreeNode<MacWorkbenchTab>[],
+): SplitTreeNode<MacWorkbenchTab> {
+  if (leaves.length <= 1) {
+    return leaves[0]!;
+  }
+  if (leaves.length <= 2) {
+    return buildBalancedRowSplitTree(leaves);
+  }
+  const cols = Math.ceil(leaves.length / 2);
+  const topRow = buildBalancedRowSplitTree(leaves.slice(0, cols));
+  const bottomRow = buildBalancedRowSplitTree(leaves.slice(cols));
+  return {
+    id: createId('split'),
+    type: 'split',
+    direction: 'column',
+    ratio: 0.5,
+    first: topRow,
+    second: bottomRow,
+  };
+}
+
+function replacePaneLeafInSplitTree(
+  node: SplitTreeNode<MacWorkbenchTab>,
+  targetPaneId: string,
+  replacement: SplitTreeNode<MacWorkbenchTab>,
+): SplitTreeNode<MacWorkbenchTab> {
+  if (node.type === 'leaf') {
+    return node.pane.id === targetPaneId ? replacement : node;
+  }
+  const nextFirst = replacePaneLeafInSplitTree(node.first, targetPaneId, replacement);
+  const nextSecond = replacePaneLeafInSplitTree(node.second, targetPaneId, replacement);
+  if (nextFirst === node.first && nextSecond === node.second) {
+    return node;
+  }
+  return { ...node, first: nextFirst, second: nextSecond };
+}
+
 export function syncRemoteTiledPanels(
   state: MacWorkbenchState,
   sourcePaneId: string,
@@ -666,7 +723,6 @@ export function syncRemoteTiledPanels(
   const hostPrefix = sourceTab.draftTarget?.name?.trim() || sourceTab.draftTarget?.bridgeHost?.trim() || '';
 
   if (slots.length < 2) {
-    // Clear follower panels created for this sourceTabId and clear slot crop on sourceTab
     const followerIds: Array<{ paneId: string; tabId: string }> = [];
     for (const p of next.workspace.panes) {
       for (const t of p.tabs) {
@@ -697,54 +753,108 @@ export function syncRemoteTiledPanels(
   }));
   next = withWorkspaceProjection(next, updatedPrimaryWs);
 
-  // Sync follower tabs for slots[1..N-1]
-  const wantedFollowerIds = new Set(slots.slice(1).map((s) => s.targetId));
-  const staleFollowers: Array<{ paneId: string; tabId: string }> = [];
+  const followerSlots = slots.slice(1);
+  const existingFollowers = new Map<string, { paneId: string; tabId: string }>();
   for (const p of next.workspace.panes) {
     for (const t of p.tabs) {
-      if (t.remoteStreamSourceKey === sourceTabId && (!t.remoteStreamSlot || !wantedFollowerIds.has(t.remoteStreamSlot.targetId))) {
-        staleFollowers.push({ paneId: p.id, tabId: t.id });
+      if (t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot) {
+        existingFollowers.set(t.remoteStreamSlot.targetId, { paneId: p.id, tabId: t.id });
       }
     }
-  }
-  for (const f of staleFollowers) {
-    next = closeTab(next, f.tabId);
   }
 
-  for (const slot of slots.slice(1)) {
-    let existingPaneId: string | null = null;
-    let existingTabId: string | null = null;
-    for (const p of next.workspace.panes) {
-      const hit = p.tabs.find((t) => t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot?.targetId === slot.targetId);
-      if (hit) {
-        existingPaneId = p.id;
-        existingTabId = hit.id;
-        break;
-      }
-    }
-    const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
-    if (existingPaneId && existingTabId) {
-      const ws = updateWorkspacePane(next.workspace, existingPaneId, (p) => ({
+  const allFollowerIdsMatch = existingFollowers.size === followerSlots.length
+    && followerSlots.every((slot) => existingFollowers.has(slot.targetId));
+
+  if (allFollowerIdsMatch) {
+    // Preserve user-dragged divider ratios when updating metadata for the same app set
+    for (const slot of followerSlots) {
+      const hit = existingFollowers.get(slot.targetId)!;
+      const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
+      const ws = updateWorkspacePane(next.workspace, hit.paneId, (p) => ({
         ...p,
-        tabs: p.tabs.map((t) => (t.id === existingTabId ? { ...t, title: label, remoteStreamSlot: slot } : t)),
+        tabs: p.tabs.map((t) => (t.id === hit.tabId ? { ...t, title: label, remoteStreamSlot: slot } : t)),
       }));
       next = withWorkspaceProjection(next, ws);
-    } else {
-      const followerTab: MacWorkbenchTab = {
-        id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        kind: 'remote-stream',
-        title: label,
-        runtimeKey: sourceTab.runtimeKey,
-        persistedHostId: sourceTab.persistedHostId,
-        draftTarget: sourceTab.draftTarget,
-        preferredTargetKind: sourceTab.preferredTargetKind,
-        remoteStreamSourceKey: sourceTabId,
-        remoteStreamSlot: slot,
-      };
-      next = splitPaneInDirection(next, sourcePaneId, 'down', followerTab);
+    }
+    return next;
+  }
+
+  // Follower set changed: remove old followers and rebuild a clean 2-row x N-col grid
+  const oldFollowerTabs: string[] = [];
+  for (const p of next.workspace.panes) {
+    for (const t of p.tabs) {
+      if (t.remoteStreamSourceKey === sourceTabId) {
+        oldFollowerTabs.push(t.id);
+      }
     }
   }
-  return next;
+  for (const tabId of oldFollowerTabs) {
+    next = closeTab(next, tabId);
+  }
+
+  let { paneTreeRoot } = next;
+  if (!paneTreeRoot) {
+    paneTreeRoot = buildSplitTreeFromPanes(
+      next.workspace.panes.map((p) => p.tabs[0]!),
+      next.workspace.panes.map((p) => p.id),
+      (i) => next.workspace.panes[i]?.activeTabId ?? '',
+    )?.tree;
+    if (!paneTreeRoot) return next;
+  }
+
+  const latestSourcePane = next.workspace.panes.find((p) => p.id === sourcePaneId);
+  if (!latestSourcePane) return next;
+  const sourceLeaf: SplitTreeNode<MacWorkbenchTab> = {
+    id: createId('leaf'),
+    type: 'leaf',
+    pane: {
+      id: latestSourcePane.id,
+      tabs: latestSourcePane.tabs,
+      activeTabId: latestSourcePane.activeTabId,
+    },
+  };
+
+  const gridLeaves: SplitTreeNode<MacWorkbenchTab>[] = [sourceLeaf];
+  let workspace = next.workspace;
+  for (const slot of followerSlots) {
+    const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
+    const followerTab: MacWorkbenchTab = {
+      id: createId('tab'),
+      kind: 'remote-stream',
+      title: label,
+      runtimeKey: sourceTab.runtimeKey,
+      persistedHostId: sourceTab.persistedHostId,
+      draftTarget: sourceTab.draftTarget,
+      preferredTargetKind: sourceTab.preferredTargetKind,
+      remoteStreamSourceKey: sourceTabId,
+      remoteStreamSlot: slot,
+    };
+    const followerPaneId = createId('pane');
+    const followerPane: WorkspacePane<MacWorkbenchTab> = {
+      id: followerPaneId,
+      size: 1,
+      tabs: [followerTab],
+      activeTabId: followerTab.id,
+    };
+    workspace = addPaneToWorkspace(workspace, followerPane);
+    gridLeaves.push({
+      id: createId('leaf'),
+      type: 'leaf',
+      pane: {
+        id: followerPane.id,
+        tabs: followerPane.tabs,
+        activeTabId: followerPane.activeTabId,
+      },
+    });
+  }
+
+  const gridSubtree = buildTwoRowNColGridTree(gridLeaves);
+  const nextTree = replacePaneLeafInSplitTree(paneTreeRoot, sourcePaneId, gridSubtree);
+  return withWorkspaceProjection(
+    { ...next, paneTreeRoot: nextTree },
+    setActivePane(workspace, sourcePaneId),
+  );
 }
 
 function flipSplitDirectionForPane(

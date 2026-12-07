@@ -19,6 +19,7 @@ import {
   resolveActiveTab,
   moveTabToPane,
   beginPendingSessionReplacement,
+  syncRemoteTiledPanels,
   type MacWorkbenchState,
 } from './workbench';
 import type { EditableHost } from '@zterm/shared';
@@ -231,5 +232,44 @@ describe('Mac workbench pane state', () => {
     const paneCount = state.workspace.panes.length;
     state = setLauncherOpen(state, false);
     expect(state.workspace.panes.length).toBe(paneCount);
+  });
+
+  it('syncRemoteTiledPanels builds a 2-row x N-col grid and cleans up cleanly on exit', () => {
+    let state: MacWorkbenchState = createInitialWorkbenchState();
+    state = openConnectionInWorkbench(state, makeTarget('studio'));
+    const sourcePane = state.workspace.panes[0]!;
+    const sourceTab = sourcePane.tabs[0]!;
+
+    // 2 apps -> horizontal row (not full-width vertical stack)
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, [
+      { targetId: 'a', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 1, origWidth: 960, origHeight: 1055, title: 'AppA' },
+      { targetId: 'b', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 1, origWidth: 960, origHeight: 1055, title: 'AppB' },
+    ]);
+    expect(state.workspace.panes).toHaveLength(2);
+    expect(state.paneTreeRoot?.type).toBe('split');
+    if (state.paneTreeRoot?.type === 'split') {
+      expect(state.paneTreeRoot.direction).toBe('row');
+    }
+
+    // 4 apps -> 2 rows x 2 cols (column of two rows)
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, [
+      { targetId: 'a', pid: 1, windowId: 10, nx: 0, ny: 0, nw: 0.5, nh: 0.5, origWidth: 960, origHeight: 1055, title: 'AppA' },
+      { targetId: 'b', pid: 2, windowId: 20, nx: 0.5, ny: 0, nw: 0.5, nh: 0.5, origWidth: 960, origHeight: 1055, title: 'AppB' },
+      { targetId: 'c', pid: 3, windowId: 30, nx: 0, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 960, origHeight: 1055, title: 'AppC' },
+      { targetId: 'd', pid: 4, windowId: 40, nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5, origWidth: 960, origHeight: 1055, title: 'AppD' },
+    ]);
+    expect(state.workspace.panes).toHaveLength(4);
+    if (state.paneTreeRoot?.type === 'split') {
+      expect(state.paneTreeRoot.direction).toBe('column');
+      expect(state.paneTreeRoot.first.type).toBe('split');
+      expect(state.paneTreeRoot.second.type).toBe('split');
+      if (state.paneTreeRoot.first.type === 'split') expect(state.paneTreeRoot.first.direction).toBe('row');
+      if (state.paneTreeRoot.second.type === 'split') expect(state.paneTreeRoot.second.direction).toBe('row');
+    }
+
+    // Exit preview -> clears all follower panels cleanly back to 1 pane
+    state = syncRemoteTiledPanels(state, sourcePane.id, sourceTab.id, []);
+    expect(state.workspace.panes).toHaveLength(1);
+    expect(state.workspace.panes[0]!.tabs[0]!.remoteStreamSlot).toBeUndefined();
   });
 });

@@ -88,12 +88,24 @@ describe('remote-window-semantics', () => {
     expect(resolveRemoteTiledViewerCropRect({ slots, wantedTargetIds: ['b'] })).toEqual({ nx: 0.5, ny: 0, nw: 0.5, nh: 1 });
     expect(resolveRemoteTiledViewerCropRect({ slots, wantedTargetIds: ['a', 'b'] })).toBeNull();
 
-    const preview = buildRemoteWindowPreviewSlots([
+    const preview2 = buildRemoteWindowPreviewSlots([
+      { streamTargetId: 'a', videoTarget: { pid: 1, windowId: '10', ownerName: 'AppA', windowBoundsTopLeftPx: { width: 960, height: 1055 } } },
+      { streamTargetId: 'b', videoTarget: { pid: 2, windowId: '20', ownerName: 'AppB', windowBoundsTopLeftPx: { width: 800, height: 600 } } },
+    ]);
+    expect(preview2).toHaveLength(2);
+    expect(preview2[0]).toMatchObject({ targetId: 'a', nx: 0, ny: 0, nw: 0.5, nh: 1, origWidth: 960, origHeight: 1055, title: 'AppA' });
+    expect(preview2[1]).toMatchObject({ targetId: 'b', nx: 0.5, ny: 0, nw: 0.5, nh: 1, origWidth: 800, origHeight: 600, title: 'AppB' });
+
+    const preview4 = buildRemoteWindowPreviewSlots([
       { streamTargetId: 'a', videoTarget: { pid: 1, windowId: '10', ownerName: 'AppA' } },
       { streamTargetId: 'b', videoTarget: { pid: 2, windowId: '20', ownerName: 'AppB' } },
+      { streamTargetId: 'c', videoTarget: { pid: 3, windowId: '30', ownerName: 'AppC' } },
+      { streamTargetId: 'd', videoTarget: { pid: 4, windowId: '40', ownerName: 'AppD' } },
     ]);
-    expect(preview).toHaveLength(2);
-    expect(preview[0]).toMatchObject({ targetId: 'a', nx: 0, ny: 0, nw: 1, nh: 0.5, title: 'AppA' });
-    expect(preview[1]).toMatchObject({ targetId: 'b', nx: 0, ny: 0.5, nw: 1, nh: 0.5, title: 'AppB' });
+    expect(preview4).toHaveLength(4);
+    expect(preview4[0]).toMatchObject({ targetId: 'a', nx: 0, ny: 0, nw: 0.5, nh: 0.5 });
+    expect(preview4[1]).toMatchObject({ targetId: 'b', nx: 0.5, ny: 0, nw: 0.5, nh: 0.5 });
+    expect(preview4[2]).toMatchObject({ targetId: 'c', nx: 0, ny: 0.5, nw: 0.5, nh: 0.5 });
+    expect(preview4[3]).toMatchObject({ targetId: 'd', nx: 0.5, ny: 0.5, nw: 0.5, nh: 0.5 });
   });
 });
