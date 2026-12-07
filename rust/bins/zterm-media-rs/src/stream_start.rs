@@ -1,10 +1,10 @@
 use crate::encoder_pool::{
     classify_encoding_tier, reconcile_shared_encoder, release_stream_owner,
-    release_virtual_stage_if_unused, ActiveStreamOwner, AppState, EncoderKey, EncodingDemand,
-    MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS,
+    schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState, EncoderKey,
+    EncodingDemand, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS,
 };
 use crate::input_dispatch::handle_remote_input_envelope;
-use crate::virtual_stage::VirtualStageManager;
+use crate::virtual_stage::DesktopStageManager;
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -67,21 +67,24 @@ pub(crate) async fn handle_start_v2(
     let capture_width = req.video_profile.max_capture_width.clamp(320, 3840);
     let capture_height = req.video_profile.max_capture_height.clamp(240, 2160);
 
-    // When streaming an app window on macOS, use the dedicated CGVirtualDisplay
-    // fixed stage so switching apps is a pure focus/raise (~15-50ms) and multiple
-    // client devices share the same hardware encoder.
-    let virtual_stage_info = if target_pid > 0
+    // Cancel any pending delayed stage restore when a new app stream starts
+    // (e.g. phone switching apps via stop + start-v2).
+    if target_pid > 0 && target_window_id > 0 {
+        state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
+    }
+
+    // When streaming an app window on macOS, tile it into a 2-row grid on the
+    // main desktop and capture its exact slot via SCStreamConfiguration.sourceRect.
+    // Full-desktop streams (target_pid == 0) stay full-desktop untouched.
+    let stage_slot = if target_pid > 0
         && target_window_id > 0
-        && VirtualStageManager::is_enabled()
+        && DesktopStageManager::is_enabled()
     {
-        let hi_dpi = capture_width >= 1200 || capture_height >= 1200;
-        let ppi = if hi_dpi { 220.0 } else { 110.0 };
-        let vs = Arc::clone(&state.virtual_stage);
+        let ds = Arc::clone(&state.desktop_stage);
         tokio::task::spawn_blocking(move || {
-            let mut guard = vs.lock().ok()?;
-            let stage = guard.ensure_stage(capture_width, capture_height, ppi, hi_dpi)?;
-            guard.stage_and_focus_window(target_pid, target_window_id);
-            Some(stage)
+            let mut guard = ds.lock().ok()?;
+            guard.ensure_stage(capture_width, capture_height)?;
+            guard.stage_and_focus_window(target_pid, target_window_id)
         })
         .await
         .ok()
@@ -90,43 +93,32 @@ pub(crate) async fn handle_start_v2(
         None
     };
 
-    let virtual_display_id = virtual_stage_info.map(|s| s.display_id).unwrap_or(0);
+    let crop_rect = stage_slot.map(|s| (s.x, s.y, s.w, s.h));
     let capture_cfg = CaptureConfig {
         codec,
-        width: virtual_stage_info
-            .map(|s| s.width_px)
-            .unwrap_or(capture_width),
-        height: virtual_stage_info
-            .map(|s| s.height_px)
-            .unwrap_or(capture_height),
+        width: capture_width,
+        height: capture_height,
         fps: req.video_profile.max_frame_rate_fps.clamp(1, 60),
         bitrate_bps: effective_bitrate_bps,
         keyframe_interval_sec: req.video_profile.keyframe_interval_sec.unwrap_or(6).clamp(1, 30),
         target_pid,
         target_window_id,
-        target_display_id: virtual_display_id,
+        target_display_id: 0,
+        crop_x: stage_slot.map(|s| s.x).unwrap_or(0.0),
+        crop_y: stage_slot.map(|s| s.y).unwrap_or(0.0),
+        crop_w: stage_slot.map(|s| s.w).unwrap_or(0.0),
+        crop_h: stage_slot.map(|s| s.h).unwrap_or(0.0),
         shows_cursor: matches!(
             req.video_profile.cursor_mode.as_deref(),
             Some("both") | Some("remote-only")
         ),
         on_audio: None,
     };
-    let encoder_key = if virtual_display_id > 0 {
-        // Shared Virtual Stage key: all client devices watching apps on this
-        // VirtualDisplay automatically fan out from the same hardware encoder.
-        EncoderKey {
-            target_pid: -1,
-            target_window_id: virtual_display_id,
-            codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
-            tier,
-        }
-    } else {
-        EncoderKey {
-            target_pid,
-            target_window_id,
-            codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
-            tier,
-        }
+    let encoder_key = EncoderKey {
+        target_pid,
+        target_window_id,
+        codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
+        tier,
     };
 
     let initial_demand = EncodingDemand {
@@ -149,8 +141,8 @@ pub(crate) async fn handle_start_v2(
                 Ok(res) => res,
                 Err(err) => {
                     drop(encoders);
-                    if virtual_display_id > 0 {
-                        release_virtual_stage_if_unused(state).await;
+                    if crop_rect.is_some() {
+                        schedule_desktop_stage_release_if_unused(state).await;
                     }
                     let _ = out_tx.send(json!({
                         "type": "remote-window-error",
@@ -199,8 +191,8 @@ pub(crate) async fn handle_start_v2(
     {
         Ok(res) => res,
         Err(err) => {
-            if virtual_display_id > 0 {
-                release_virtual_stage_if_unused(state).await;
+            if crop_rect.is_some() {
+                schedule_desktop_stage_release_if_unused(state).await;
             }
             let _ = out_tx.send(json!({
                 "type": "remote-window-error",
@@ -245,7 +237,7 @@ pub(crate) async fn handle_start_v2(
                 slot_key,
                 epoch,
                 encoder_key,
-                virtual_display_id,
+                crop_rect,
                 focused_pid: target_pid,
                 focused_window_id: target_window_id,
                 target_id: target_id.clone(),

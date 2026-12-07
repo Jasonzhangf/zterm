@@ -153,6 +153,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "requires exclusive interactive macOS WindowServer display slot"]
     fn creates_and_destroys_macos_virtual_display() {
         let vdisp = VirtualDisplay::create(1920, 1080, 220.0, true, 60)
             .expect("CGVirtualDisplay should be created on macOS");

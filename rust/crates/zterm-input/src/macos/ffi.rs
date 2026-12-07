@@ -77,6 +77,8 @@ pub(super) const K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW: u32 = 1 << 3;
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
+    pub(super) fn CGMainDisplayID() -> u32;
+    pub(super) fn CGDisplayBounds(display: u32) -> CGRect;
     pub(super) fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *const c_void;
     pub(super) fn CGRectMakeWithDictionaryRepresentation(dict: *const c_void, rect: *mut CGRect) -> bool;
 }

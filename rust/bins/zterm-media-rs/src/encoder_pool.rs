@@ -1,6 +1,6 @@
-use crate::virtual_stage::VirtualStageManager;
+use crate::virtual_stage::DesktopStageManager;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 use zterm_capture_vt::CaptureVtSession;
@@ -72,7 +72,7 @@ pub(crate) struct ActiveStreamOwner {
     pub slot_key: String,
     pub epoch: u64,
     pub encoder_key: EncoderKey,
-    pub virtual_display_id: u32,
+    pub crop_rect: Option<(f64, f64, f64, f64)>,
     pub focused_pid: i32,
     pub focused_window_id: u32,
     pub target_id: String,
@@ -95,7 +95,8 @@ pub(crate) struct AppState {
     /// Original (width, height) of an app window before remote auto-resize,
     /// keyed by (pid, window_id). Restored when the last subscriber leaves.
     pub original_window_bounds: Mutex<HashMap<(i32, u32), (f64, f64)>>,
-    pub virtual_stage: Arc<std::sync::Mutex<VirtualStageManager>>,
+    pub desktop_stage: Arc<std::sync::Mutex<DesktopStageManager>>,
+    pub stage_release_gen: AtomicU64,
     pub last_written_clipboard_sig: std::sync::Mutex<Option<String>>,
     pub last_written_clipboard_change_count: std::sync::Mutex<Option<i64>>,
     pub input: InputExecutor,
@@ -253,22 +254,58 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();
     }
-    if removed.virtual_display_id > 0 {
-        release_virtual_stage_if_unused(state).await;
+    if removed.crop_rect.is_some() {
+        schedule_desktop_stage_release_if_unused(state).await;
     }
 }
 
-pub(crate) async fn release_virtual_stage_if_unused(state: &Arc<AppState>) {
-    let any_virtual_remaining = state
+pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppState>) {
+    let any_staged_remaining = state
         .active_streams
         .lock()
         .await
         .values()
-        .any(|a| a.virtual_display_id > 0);
-    if !any_virtual_remaining {
-        let vs = Arc::clone(&state.virtual_stage);
+        .any(|a| a.crop_rect.is_some());
+    if any_staged_remaining {
+        return;
+    }
+    let gen = state.stage_release_gen.fetch_add(1, Ordering::Relaxed) + 1;
+    let state_clone = Arc::clone(state);
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        if state_clone.stage_release_gen.load(Ordering::Relaxed) != gen {
+            return;
+        }
+        let still_unused = !state_clone
+            .active_streams
+            .lock()
+            .await
+            .values()
+            .any(|a| a.crop_rect.is_some());
+        if still_unused {
+            let ds = Arc::clone(&state_clone.desktop_stage);
+            let _ = tokio::task::spawn_blocking(move || {
+                if let Ok(mut guard) = ds.lock() {
+                    guard.release_stage();
+                }
+            })
+            .await;
+        }
+    });
+}
+
+pub(crate) async fn release_desktop_stage_immediately_if_unused(state: &Arc<AppState>) {
+    let any_staged_remaining = state
+        .active_streams
+        .lock()
+        .await
+        .values()
+        .any(|a| a.crop_rect.is_some());
+    if !any_staged_remaining {
+        state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
+        let ds = Arc::clone(&state.desktop_stage);
         let _ = tokio::task::spawn_blocking(move || {
-            if let Ok(mut guard) = vs.lock() {
+            if let Ok(mut guard) = ds.lock() {
                 guard.release_stage();
             }
         })

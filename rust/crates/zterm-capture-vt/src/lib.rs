@@ -26,6 +26,10 @@ pub struct CaptureConfig {
     pub target_pid: i32,
     pub target_window_id: u32,
     pub target_display_id: u32,
+    pub crop_x: f64,
+    pub crop_y: f64,
+    pub crop_w: f64,
+    pub crop_h: f64,
     pub shows_cursor: bool,
     pub on_audio: Option<AudioPcmCallback>,
 }
@@ -54,6 +58,10 @@ impl Default for CaptureConfig {
             target_pid: 0,
             target_window_id: 0,
             target_display_id: 0,
+            crop_x: 0.0,
+            crop_y: 0.0,
+            crop_w: 0.0,
+            crop_h: 0.0,
             shows_cursor: false,
             on_audio: None,
         }
@@ -175,6 +183,10 @@ extern "C" {
         target_pid: i32,
         target_window_id: u32,
         target_display_id: u32,
+        crop_x: f64,
+        crop_y: f64,
+        crop_w: f64,
+        crop_h: f64,
         shows_cursor: bool,
         on_audio: Option<AudioCb>,
     ) -> *mut c_void;
@@ -188,6 +200,7 @@ extern "C" {
     );
 
     fn zterm_vt_force_keyframe(handle: *mut c_void);
+    fn zterm_vt_set_source_rect(handle: *mut c_void, x: f64, y: f64, w: f64, h: f64);
     fn zterm_vt_refresh_capture(handle: *mut c_void);
     fn zterm_vt_switch_target(handle: *mut c_void, target_pid: i32, target_window_id: u32);
     fn zterm_vt_stop(handle: *mut c_void);
@@ -293,6 +306,10 @@ impl CaptureVtSession {
                 cfg.target_pid,
                 cfg.target_window_id,
                 cfg.target_display_id,
+                cfg.crop_x,
+                cfg.crop_y,
+                cfg.crop_w,
+                cfg.crop_h,
                 cfg.shows_cursor,
                 if has_audio { Some(on_audio_trampoline) } else { None },
             )
@@ -336,6 +353,12 @@ impl CaptureVtSession {
     pub fn switch_target(&self, target_pid: i32, target_window_id: u32) {
         unsafe {
             zterm_vt_switch_target(self.handle, target_pid, target_window_id);
+        }
+    }
+
+    pub fn set_source_rect(&self, x: f64, y: f64, w: f64, h: f64) {
+        unsafe {
+            zterm_vt_set_source_rect(self.handle, x, y, w, h);
         }
     }
 
@@ -425,6 +448,10 @@ mod tests {
             target_pid: 0,
             target_window_id: 0,
             target_display_id: 0,
+            crop_x: 0.0,
+            crop_y: 0.0,
+            crop_w: 0.0,
+            crop_h: 0.0,
             shows_cursor: false,
             on_audio: None,
         })

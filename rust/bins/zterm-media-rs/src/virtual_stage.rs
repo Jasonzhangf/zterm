@@ -1,53 +1,128 @@
 use std::collections::HashMap;
-use std::time::Duration;
-use zterm_capture_vt::VirtualDisplay;
+
+const TOP_MENU_MARGIN: f64 = 36.0;
+const BOTTOM_MARGIN: f64 = 16.0;
+const TILE_GAP: f64 = 12.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct VirtualStageInfo {
-    pub display_id: u32,
+pub(crate) struct DesktopStageLayout {
+    pub main_x: f64,
+    pub main_y: f64,
+    pub main_w: f64,
+    pub main_h: f64,
+    pub slot_w: f64,
+    pub slot_h: f64,
+    pub cols_per_row: usize,
+    pub rows: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct StageSlotRect {
     pub x: f64,
     pub y: f64,
-    pub logical_w: f64,
-    pub logical_h: f64,
-    pub width_px: u32,
-    pub height_px: u32,
-    pub ppi: f64,
-    pub hi_dpi: bool,
+    pub w: f64,
+    pub h: f64,
+    pub row: usize,
+    pub col: usize,
 }
 
 #[derive(Debug, Clone, Copy)]
-struct StagedWindowOriginal {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
+struct StagedWindowEntry {
+    orig_x: f64,
+    orig_y: f64,
+    orig_w: f64,
+    orig_h: f64,
+    slot: StageSlotRect,
 }
 
-/// Manages a dedicated macOS CGVirtualDisplay stage for remote-window streaming.
+pub(crate) fn compute_two_row_layout(
+    main_x: f64,
+    main_y: f64,
+    main_w: f64,
+    main_h: f64,
+    width_px: u32,
+    height_px: u32,
+) -> DesktopStageLayout {
+    let usable_w = main_w.max(360.0);
+    let usable_h = (main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(480.0);
+    let max_row_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
+
+    let scale = if width_px >= 1200 || height_px >= 1200 {
+        2.0
+    } else {
+        1.0
+    };
+    let req_w = (width_px.max(320) as f64) / scale;
+    let req_h = (height_px.max(240) as f64) / scale;
+
+    let (slot_w, slot_h) = if req_h > max_row_h {
+        let ratio = max_row_h / req_h;
+        ((req_w * ratio).round(), max_row_h)
+    } else {
+        (req_w.round(), req_h.round())
+    };
+    let slot_w = slot_w.clamp(360.0, usable_w);
+    let slot_h = slot_h.clamp(240.0, max_row_h);
+
+    let cols_per_row = ((usable_w + TILE_GAP) / (slot_w + TILE_GAP))
+        .floor()
+        .max(1.0) as usize;
+
+    DesktopStageLayout {
+        main_x,
+        main_y,
+        main_w,
+        main_h,
+        slot_w,
+        slot_h,
+        cols_per_row,
+        rows: 2,
+    }
+}
+
+pub(crate) fn compute_slot_rect(layout: DesktopStageLayout, slot_index: usize) -> StageSlotRect {
+    // Fill upper/lower 2-row pairs column-by-column:
+    // index 0 -> (row 0, col 0), index 1 -> (row 1, col 0),
+    // index 2 -> (row 0, col 1), index 3 -> (row 1, col 1), ...
+    let row = slot_index % layout.rows;
+    let col = (slot_index / layout.rows) % layout.cols_per_row;
+    let x = layout.main_x + (col as f64) * (layout.slot_w + TILE_GAP);
+    let y = layout.main_y + TOP_MENU_MARGIN + (row as f64) * (layout.slot_h + TILE_GAP);
+    StageSlotRect {
+        x,
+        y,
+        w: layout.slot_w,
+        h: layout.slot_h,
+        row,
+        col,
+    }
+}
+
+/// Manages a 2-row tiled app stage on the main physical desktop.
 ///
 /// Lifecycle:
-/// 1. Created lazily on the first app-window stream start, sized and scaled
-///    to match the primary client's resolution and PPI/HiDPI profile.
-/// 2. Secondary client devices reuse the same VirtualDisplay and share its
-///    single hardware encoder (1-to-N fan-out).
-/// 3. Each streamed app window is moved onto the VirtualDisplay once (recording
-///    its original display position & size). Subsequent switches between already-
-///    staged apps only raise/focus the target app (~15-50ms, zero SCStream rebuild).
-/// 4. When the last virtual-stage subscriber disconnects (or on process shutdown),
-///    every staged window is restored to its original display position & size
-///    BEFORE the VirtualDisplay is destroyed.
-pub(crate) struct VirtualStageManager {
-    display: Option<VirtualDisplay>,
-    info: Option<VirtualStageInfo>,
-    staged_windows: HashMap<(i32, u32), StagedWindowOriginal>,
+/// 1. Uses the existing main display (no CGVirtualDisplay). Full-desktop streams
+///    remain full-desktop and are unaffected.
+/// 2. Each streamed app window is resized once to the target logical resolution
+///    and placed into its own non-overlapping slot in a 2-row grid (recording its
+///    original position & size).
+/// 3. Switching apps simply updates SCStreamConfiguration.sourceRect to the target
+///    app's slot coordinates and focuses the app (~10-20ms, zero SCShareableContent
+///    scan, zero updateContentFilter rebuild).
+/// 4. When all clients disconnect (or on graceful daemon shutdown), every tiled
+///    window is restored to its original position & size.
+pub(crate) struct DesktopStageManager {
+    layout: Option<DesktopStageLayout>,
+    staged_windows: HashMap<(i32, u32), StagedWindowEntry>,
+    next_slot_index: usize,
 }
 
-impl VirtualStageManager {
+impl DesktopStageManager {
     pub(crate) fn new() -> Self {
         Self {
-            display: None,
-            info: None,
+            layout: None,
             staged_windows: HashMap::new(),
+            next_slot_index: 0,
         }
     }
 
@@ -55,205 +130,177 @@ impl VirtualStageManager {
         if !cfg!(target_os = "macos") {
             return false;
         }
-        std::env::var("ZTERM_VIRTUAL_STAGE")
+        std::env::var("ZTERM_DESKTOP_STAGE")
             .ok()
             .as_deref()
             != Some("0")
     }
 
-    pub(crate) fn current_stage(&self) -> Option<VirtualStageInfo> {
-        self.info
+    pub(crate) fn current_layout(&self) -> Option<DesktopStageLayout> {
+        self.layout
     }
 
     pub(crate) fn staged_window_count(&self) -> usize {
         self.staged_windows.len()
     }
 
-    /// Ensures the VirtualDisplay exists and has valid WindowServer bounds.
-    /// If a stage is already active, reuses it (refreshes bounds) so secondary
-    /// clients share the primary device's stage without recreating it.
+    /// Initializes the 2-row layout on the main physical display if not already active.
     pub(crate) fn ensure_stage(
         &mut self,
         width_px: u32,
         height_px: u32,
-        ppi: f64,
-        hi_dpi: bool,
-    ) -> Option<VirtualStageInfo> {
-        if let (Some(vdisp), Some(mut info)) = (self.display.as_ref(), self.info) {
-            if let Some(b) = vdisp.bounds() {
-                if b.width >= 320.0 && b.height >= 240.0 {
-                    info.x = b.x;
-                    info.y = b.y;
-                    info.logical_w = b.width;
-                    info.logical_h = b.height;
-                    self.info = Some(info);
-                }
-            }
-            return Some(info);
+    ) -> Option<DesktopStageLayout> {
+        if let Some(existing) = self.layout {
+            return Some(existing);
         }
-
-        let w = width_px.clamp(640, 3840) & !1;
-        let h = height_px.clamp(480, 2160) & !1;
-        let vdisp = VirtualDisplay::create(w, h, ppi, hi_dpi, 60)?;
-        let display_id = vdisp.display_id();
-
-        // Wait up to 750ms for WindowServer to publish the new virtual display's geometry.
-        let mut resolved = None;
-        for _ in 0..25 {
-            if let Some(b) = vdisp.bounds() {
-                if b.width >= 320.0 && b.height >= 240.0 {
-                    resolved = Some(b);
-                    break;
-                }
-            }
-            std::thread::sleep(Duration::from_millis(30));
-        }
-
-        let bounds = match resolved {
-            Some(b) => b,
-            None => {
-                tracing::warn!(
-                    display_id,
-                    width_px = w,
-                    height_px = h,
-                    "CGVirtualDisplay created but WindowServer did not report valid bounds in time"
-                );
-                drop(vdisp);
-                return None;
-            }
-        };
-
-        let info = VirtualStageInfo {
-            display_id,
-            x: bounds.x,
-            y: bounds.y,
-            logical_w: bounds.width,
-            logical_h: bounds.height,
-            width_px: w,
-            height_px: h,
-            ppi,
-            hi_dpi,
-        };
+        let (mx, my, mw, mh) = zterm_input::main_display_bounds()?;
+        let layout = compute_two_row_layout(mx, my, mw, mh, width_px, height_px);
         tracing::info!(
-            display_id = info.display_id,
-            x = info.x,
-            y = info.y,
-            logical_w = info.logical_w,
-            logical_h = info.logical_h,
-            width_px = info.width_px,
-            height_px = info.height_px,
-            ppi = info.ppi,
-            hi_dpi = info.hi_dpi,
-            "created CGVirtualDisplay fixed stage"
+            main_x = layout.main_x,
+            main_y = layout.main_y,
+            main_w = layout.main_w,
+            main_h = layout.main_h,
+            slot_w = layout.slot_w,
+            slot_h = layout.slot_h,
+            cols_per_row = layout.cols_per_row,
+            rows = layout.rows,
+            "initialized main-desktop 2-row tiled stage"
         );
-        self.display = Some(vdisp);
-        self.info = Some(info);
-        Some(info)
+        self.layout = Some(layout);
+        Some(layout)
     }
 
-    /// Moves `(pid, window_id)` onto the VirtualDisplay (recording its original
-    /// display bounds if not yet staged) and focuses it. If already staged,
-    /// performs an instant focus-only switch.
-    pub(crate) fn stage_and_focus_window(&mut self, pid: i32, window_id: u32) -> bool {
-        let Some(stage) = self.info else {
-            return false;
-        };
+    /// Places `(pid, window_id)` into its 2-row tiled slot (recording original bounds
+    /// on first entry) and focuses it. If already staged, only focuses it and returns
+    /// its existing slot rect immediately.
+    pub(crate) fn stage_and_focus_window(
+        &mut self,
+        pid: i32,
+        window_id: u32,
+    ) -> Option<StageSlotRect> {
+        let layout = self.layout?;
         if pid <= 0 || window_id == 0 {
-            return false;
+            return None;
         }
         let key = (pid, window_id);
-        if self.staged_windows.contains_key(&key) {
+        if let Some(entry) = self.staged_windows.get(&key) {
+            let slot = entry.slot;
             let focused = zterm_input::focus_app_window(pid);
             tracing::info!(
                 pid,
                 window_id,
-                display_id = stage.display_id,
+                row = slot.row,
+                col = slot.col,
+                slot_x = slot.x,
+                slot_y = slot.y,
+                slot_w = slot.w,
+                slot_h = slot.h,
                 focused,
-                "instant virtual-stage focus switch (already staged)"
+                "instant desktop-stage crop switch (already tiled)"
             );
-            return focused;
+            return Some(slot);
         }
 
-        if let Some((ox, oy, ow, oh)) = zterm_input::get_window_bounds(window_id) {
-            self.staged_windows.insert(
-                key,
-                StagedWindowOriginal {
-                    x: ox,
-                    y: oy,
-                    w: ow,
-                    h: oh,
-                },
+        let (orig_x, orig_y, orig_w, orig_h) = zterm_input::get_window_bounds(window_id)
+            .unwrap_or((layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h));
+
+        let slot = compute_slot_rect(layout, self.next_slot_index);
+        self.next_slot_index += 1;
+
+        tracing::info!(
+            pid,
+            window_id,
+            orig_x,
+            orig_y,
+            orig_w,
+            orig_h,
+            row = slot.row,
+            col = slot.col,
+            slot_x = slot.x,
+            slot_y = slot.y,
+            slot_w = slot.w,
+            slot_h = slot.h,
+            "tiling app window onto main-desktop 2-row stage"
+        );
+
+        let _ = zterm_input::set_window_bounds(pid, slot.x, slot.y, slot.w, slot.h);
+        let _ = zterm_input::focus_app_window(pid);
+
+        self.staged_windows.insert(
+            key,
+            StagedWindowEntry {
+                orig_x,
+                orig_y,
+                orig_w,
+                orig_h,
+                slot,
+            },
+        );
+        Some(slot)
+    }
+
+    /// Restores every tiled window back to its original position & size.
+    pub(crate) fn release_stage(&mut self) {
+        let staged = std::mem::take(&mut self.staged_windows);
+        self.layout = None;
+        self.next_slot_index = 0;
+
+        if staged.is_empty() {
+            return;
+        }
+        tracing::info!(
+            restored_count = staged.len(),
+            "restoring tiled app windows to original desktop positions"
+        );
+        for ((pid, window_id), entry) in staged {
+            let ok = zterm_input::set_window_bounds(
+                pid,
+                entry.orig_x,
+                entry.orig_y,
+                entry.orig_w,
+                entry.orig_h,
             );
             tracing::info!(
                 pid,
                 window_id,
-                orig_x = ox,
-                orig_y = oy,
-                orig_w = ow,
-                orig_h = oh,
-                stage_x = stage.x,
-                stage_y = stage.y,
-                stage_w = stage.logical_w,
-                stage_h = stage.logical_h,
-                "moving app window onto virtual display stage"
+                orig_x = entry.orig_x,
+                orig_y = entry.orig_y,
+                orig_w = entry.orig_w,
+                orig_h = entry.orig_h,
+                ok,
+                "restored tiled app window"
             );
-        }
-
-        let moved = zterm_input::set_window_bounds(
-            pid,
-            stage.x,
-            stage.y,
-            stage.logical_w,
-            stage.logical_h,
-        );
-        let focused = zterm_input::focus_app_window(pid);
-        moved || focused
-    }
-
-    /// Restores every staged window back to its original physical display
-    /// position & size, then destroys the VirtualDisplay.
-    pub(crate) fn release_stage(&mut self) {
-        let staged = std::mem::take(&mut self.staged_windows);
-        let info = self.info.take();
-        let display = self.display.take();
-
-        if !staged.is_empty() {
-            tracing::info!(
-                restored_count = staged.len(),
-                display_id = info.map(|i| i.display_id).unwrap_or(0),
-                "restoring staged app windows to original positions before destroying virtual display"
-            );
-            for ((pid, window_id), orig) in staged {
-                let ok = zterm_input::set_window_bounds(pid, orig.x, orig.y, orig.w, orig.h);
-                tracing::info!(
-                    pid,
-                    window_id,
-                    orig_x = orig.x,
-                    orig_y = orig.y,
-                    orig_w = orig.w,
-                    orig_h = orig.h,
-                    ok,
-                    "restored staged app window"
-                );
-            }
-            // Give WindowServer a moment to commit AX moves before tearing down the virtual display.
-            std::thread::sleep(Duration::from_millis(80));
-        }
-
-        if let Some(vdisp) = display {
-            tracing::info!(
-                display_id = vdisp.display_id(),
-                "destroying CGVirtualDisplay fixed stage"
-            );
-            drop(vdisp);
         }
     }
 }
 
-impl Drop for VirtualStageManager {
+impl Drop for DesktopStageManager {
     fn drop(&mut self) {
-        if self.display.is_some() || !self.staged_windows.is_empty() {
+        if !self.staged_windows.is_empty() {
             self.release_stage();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn computes_two_row_grid_slots_on_4k_desktop() {
+        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1504, 1920);
+        assert_eq!(layout.rows, 2);
+        assert_eq!(layout.slot_w, 752.0);
+        assert_eq!(layout.slot_h, 960.0);
+        assert_eq!(layout.cols_per_row, 5);
+
+        let s0 = compute_slot_rect(layout, 0);
+        assert_eq!((s0.row, s0.col, s0.x, s0.y), (0, 0, 0.0, 36.0));
+        let s1 = compute_slot_rect(layout, 1);
+        assert_eq!((s1.row, s1.col, s1.x, s1.y), (1, 0, 0.0, 36.0 + 960.0 + 12.0));
+        let s2 = compute_slot_rect(layout, 2);
+        assert_eq!((s2.row, s2.col, s2.x, s2.y), (0, 1, 752.0 + 12.0, 36.0));
+        let s3 = compute_slot_rect(layout, 3);
+        assert_eq!((s3.row, s3.col, s3.x, s3.y), (1, 1, 752.0 + 12.0, 36.0 + 960.0 + 12.0));
     }
 }

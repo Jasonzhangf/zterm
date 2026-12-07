@@ -3,6 +3,21 @@ use std::ffi::c_void;
 use std::sync::{Mutex, OnceLock};
 use super::ffi::*;
 
+pub fn main_display_bounds() -> Option<(f64, f64, f64, f64)> {
+    unsafe {
+        let id = CGMainDisplayID();
+        if id == 0 {
+            return None;
+        }
+        let rect = CGDisplayBounds(id);
+        if rect.size.width >= 320.0 && rect.size.height >= 240.0 {
+            Some((rect.origin.x, rect.origin.y, rect.size.width, rect.size.height))
+        } else {
+            None
+        }
+    }
+}
+
 pub fn get_window_bounds(window_id: u32) -> Option<(f64, f64, f64, f64)> {
     if window_id == 0 {
         return None;

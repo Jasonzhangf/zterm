@@ -47,6 +47,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     var targetPid: Int32
     var targetWindowId: UInt32
     var targetDisplayId: UInt32 = 0
+    var cropX: Double = 0
+    var cropY: Double = 0
+    var cropW: Double = 0
+    var cropH: Double = 0
     var showsCursor: Bool = false
     var forceNextKeyframe = true
     var lastFrameWallTime: CFAbsoluteTime = 0
@@ -168,7 +172,19 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             var outW = width
             var outH = height
 
-            if targetDisplayId > 0,
+            if cropW > 0, cropH > 0 {
+                let mainId = CGMainDisplayID()
+                guard let display = content.displays.first(where: { $0.displayID == mainId }) ?? content.displays.first else {
+                    reportError("No active display found")
+                    return
+                }
+                filter = SCContentFilter(display: display, excludingWindows: [])
+                let scale = displayScaleFactor(displayId: display.displayID)
+                if outW == 0 || outH == 0 {
+                    outW = UInt32(max(320, (cropW * scale).rounded()))
+                    outH = UInt32(max(240, (cropH * scale).rounded()))
+                }
+            } else if targetDisplayId > 0,
                let display = content.displays.first(where: { $0.displayID == targetDisplayId }) {
                 filter = SCContentFilter(display: display, excludingWindows: [])
                 let scale = displayScaleFactor(displayId: display.displayID)
@@ -207,6 +223,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             cfg.width = Int(outW)
             cfg.height = Int(outH)
             cfg.scalesToFit = true
+            if cropW > 0, cropH > 0 {
+                cfg.sourceRect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH)
+            }
             if #available(macOS 14.0, *) {
                 cfg.ignoreShadowsSingleWindow = true
             }
@@ -249,6 +268,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         let activeStream = self.stream
         let w = self.width
         let h = self.height
+        let cx = self.cropX
+        let cy = self.cropY
+        let cw = self.cropW
+        let ch = self.cropH
         let isStopped = self.stopped
         lock.unlock()
 
@@ -275,6 +298,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             cfg.width = Int(w)
             cfg.height = Int(h)
             cfg.scalesToFit = true
+            if cw > 0, ch > 0 {
+                cfg.sourceRect = CGRect(x: cx, y: cy, width: cw, height: ch)
+            }
             if #available(macOS 14.0, *) {
                 cfg.ignoreShadowsSingleWindow = true
             }
@@ -297,6 +323,42 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         // Unified canvas resolution stays locked across window resizes; only force IDR.
         self.forceNextKeyframe = true
         lock.unlock()
+    }
+
+    func setSourceRect(x: Double, y: Double, w: Double, h: Double) {
+        lock.lock()
+        self.cropX = x
+        self.cropY = y
+        self.cropW = w
+        self.cropH = h
+        self.forceNextKeyframe = true
+        guard !stopped, let scStream = stream else {
+            lock.unlock()
+            return
+        }
+        let outW = self.width
+        let outH = self.height
+        let curFps = self.fps
+        let curShowsCursor = self.showsCursor
+        lock.unlock()
+
+        let cfg = SCStreamConfiguration()
+        cfg.width = Int(outW)
+        cfg.height = Int(outH)
+        cfg.scalesToFit = true
+        if w > 0, h > 0 {
+            cfg.sourceRect = CGRect(x: x, y: y, width: w, height: h)
+        }
+        if #available(macOS 14.0, *) {
+            cfg.ignoreShadowsSingleWindow = true
+        }
+        cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(curFps))
+        cfg.queueDepth = 3
+        cfg.showsCursor = curShowsCursor
+        Task {
+            try? await scStream.updateConfiguration(cfg)
+        }
     }
 
     func switchTarget(targetPid nextPid: Int32, targetWindowId nextWindowId: UInt32) {
@@ -571,6 +633,10 @@ public func zterm_vt_start(
     targetPid: Int32,
     targetWindowId: UInt32,
     targetDisplayId: UInt32,
+    cropX: Double,
+    cropY: Double,
+    cropW: Double,
+    cropH: Double,
     showsCursor: Bool,
     onAudio: ZtermVtAudioCallback?
 ) -> UnsafeMutableRawPointer? {
@@ -588,6 +654,10 @@ public func zterm_vt_start(
         targetWindowId: targetWindowId
     )
     context.targetDisplayId = targetDisplayId
+    context.cropX = cropX
+    context.cropY = cropY
+    context.cropW = cropW
+    context.cropH = cropH
     context.showsCursor = showsCursor
     context.onAudio = onAudio
     let ptr = Unmanaged.passRetained(context).toOpaque()
@@ -615,6 +685,19 @@ public func zterm_vt_force_keyframe(handle: UnsafeMutableRawPointer?) {
     guard let handle = handle else { return }
     let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
     context.requestKeyframe()
+}
+
+@_cdecl("zterm_vt_set_source_rect")
+public func zterm_vt_set_source_rect(
+    handle: UnsafeMutableRawPointer?,
+    x: Double,
+    y: Double,
+    w: Double,
+    h: Double
+) {
+    guard let handle = handle else { return }
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    context.setSourceRect(x: x, y: y, w: w, h: h)
 }
 
 @_cdecl("zterm_vt_refresh_capture")
