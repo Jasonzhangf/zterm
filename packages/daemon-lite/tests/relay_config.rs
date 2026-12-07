@@ -59,6 +59,39 @@ impl Drop for StateDir {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn macos_configure_relay_resolves_restart_in_the_configuration_command() {
+    let state = StateDir::new();
+
+    let cancelled = state.configure(&["--restart-service", "--no-restart"]);
+    assert!(
+        cancelled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cancelled.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(state.config()).unwrap()).unwrap()["mobile"]
+            ["relay"]["hostId"],
+        "new-host"
+    );
+
+    fs::remove_file(state.config()).unwrap();
+    let requested = state.configure(&["--no-restart", "--restart-service"]);
+    assert!(!requested.status.success());
+    assert!(
+        String::from_utf8_lossy(&requested.stderr)
+            .contains("Use the executable inside the installed ZTerm Daemon application"),
+        "{}",
+        String::from_utf8_lossy(&requested.stderr)
+    );
+    assert_eq!(
+        serde_json::from_slice::<Value>(&fs::read(state.config()).unwrap()).unwrap()["mobile"]
+            ["relay"]["hostId"],
+        "new-host"
+    );
+}
+
 #[test]
 fn native_configure_relay_updates_the_effective_legacy_record() {
     let state = StateDir::new();

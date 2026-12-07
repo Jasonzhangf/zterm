@@ -15,7 +15,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import nativePayloads from '../src/daemon-native-payloads.json' with { type: 'json' };
@@ -828,34 +828,47 @@ function installedSnapshot(scenario) {
   };
 }
 
-function parseState(output) {
-  const match = output.match(/(?:^|\n)\s*state\s*=\s*([^\n]+)/iu);
-  return match?.[1].trim();
+async function readLaunchAgent(label) {
+  const result = await runProcess(
+    '/bin/launchctl',
+    ['print', `gui/${process.getuid()}/${label}`],
+    { env: process.env, timeoutMs: 15_000 },
+  );
+  if (!result.error && result.exitCode === 113 && result.stderr.includes(`Could not find service "${label}"`)) {
+    return 'absent';
+  }
+  requireSuccess(result, `read the ${label} LaunchAgent`);
+  const state = result.stdout.split('\n').map((line) => line.trim())
+    .filter((line) => /^(?:path|state|pid|runs) = /u.test(line));
+  assert(state.length > 0, `missing ${label} LaunchAgent state`);
+  return state;
 }
 
-async function readServiceSnapshot() {
+function readLinuxServicePid(path) {
+  let pid;
+  try {
+    pid = readFileSync(path, 'utf8').trim();
+  } catch (error) {
+    if (error.code === 'ENOENT') return 'absent';
+    throw error;
+  }
+  assert(/^[1-9][0-9]*$/u.test(pid), `invalid service PID in ${path}`);
+  return { pid, running: existsSync(`/proc/${pid}`) };
+}
+
+async function readServiceSnapshot(scenario) {
   if (process.platform === 'darwin') {
-    const label = 'com.zterm.android.zterm-daemon';
-    const result = await runProcess(
-      'launchctl',
-      ['print', `gui/${process.getuid?.() ?? ''}/${label}`],
-      { env: process.env, timeoutMs: 15_000 },
-    );
     return {
-      available: !result.error,
-      state: parseState(result.stdout) ?? 'absent',
+      legacy: await readLaunchAgent('com.zterm.android.zterm-daemon'),
+      native: await readLaunchAgent('com.zterm.daemon'),
     };
   }
   if (process.platform === 'linux') {
-    const result = await runProcess(
-      'systemctl',
-      ['--user', 'is-active', 'zterm-daemon'],
-      { env: process.env, timeoutMs: 15_000 },
-    );
-    return {
-      available: !result.error,
-      state: result.stdout.trim() || (result.exitCode === 0 ? 'active' : 'absent'),
-    };
+    const readPids = (home) => ({
+      runner: readLinuxServicePid(join(home, '.zterm', 'run', 'zterm-daemon.pid')),
+      native: readLinuxServicePid(join(home, '.zterm', 'daemon-lite.pid')),
+    });
+    return { user: readPids(homedir()), isolated: readPids(scenario.home) };
   }
   const script = [
     "$task = Get-ScheduledTask -TaskName 'ZTermDaemon' -ErrorAction SilentlyContinue",
@@ -866,10 +879,10 @@ async function readServiceSnapshot() {
     ['-NoProfile', '-NonInteractive', '-Command', script],
     { env: process.env, timeoutMs: 20_000 },
   );
-  return {
-    available: !result.error && result.exitCode === 0,
-    state: result.stdout.trim() || 'unknown',
-  };
+  requireSuccess(result, 'read the ZTermDaemon scheduled task');
+  const state = result.stdout.trim();
+  assert(state, 'ZTermDaemon scheduled task state was missing from PowerShell output');
+  return { state };
 }
 
 function createNativeProbe(path) {
@@ -1001,29 +1014,44 @@ async function runNativeProbe(scenario) {
 }
 
 async function verifyInstalledRelayUpdate(scenario, config, daemonEntry) {
+  const macStateDir = process.platform === 'darwin'
+    ? join(scenario.home, 'Relay profile')
+    : undefined;
+  const updatedPath = macStateDir ? join(macStateDir, 'config.json') : config.path;
+  if (macStateDir) makeDirectory(macStateDir);
   const original = JSON.parse(config.body);
   original.zterm.android.relay = { hostId: 'old-effective-target', deviceName: 'Existing name' };
   original.mobile = { relay: { hostId: 'old-inactive-target' } };
-  writeFileSync(config.path, JSON.stringify(original), { mode: 0o600 });
-  try {
+  writeFileSync(updatedPath, JSON.stringify(original), { mode: 0o600 });
+  const configureRelay = (hostId, extraArgs) => {
     const invocation = formalCliInvocation(daemonEntry, [
       'configure-relay',
       '--relay-url', 'https://relay.example.invalid',
       '--username', 'fixture',
-      '--host-id', 'new-effective-target',
+      '--host-id', hostId,
       '--device-id', 'new-device',
       '--password-stdin',
+      ...extraArgs,
     ]);
-    const result = await runProcess(invocation.command, invocation.args, {
+    return runProcess(invocation.command, invocation.args, {
       windowsVerbatimArguments: invocation.windowsVerbatimArguments,
       cwd: scenario.outside,
       env: scenarioEnvironment(scenario, undefined),
       input: CONFIG_SECRETS.relay + '\n',
       timeoutMs: 30_000,
     });
+  };
+  try {
+    const result = await configureRelay(
+      'new-effective-target',
+      macStateDir ? ['--state-dir', macStateDir, '--restart-service', '--no-restart'] : [],
+    );
     requireSuccess(result, 'installed zterm-daemon configure-relay');
     assert(!`${result.stdout}\n${result.stderr}`.includes(CONFIG_SECRETS.relay), 'Relay password was printed');
-    const written = readPackageManifest(config.path);
+    const written = readPackageManifest(updatedPath);
+    if (macStateDir) {
+      assert(readFileSync(config.path, 'utf8') === config.body, 'Relay update wrote into the default state directory');
+    }
     const effective = written.zterm?.android?.relay ?? written.mobile?.relay;
     assert(effective?.hostId === 'new-effective-target', 'Relay update did not reach the effective legacy record');
     assert(effective.deviceId === 'new-device', 'Relay update lost the explicit device identity');
@@ -1033,7 +1061,24 @@ async function verifyInstalledRelayUpdate(scenario, config, daemonEntry) {
       && JSON.stringify(written.unknown) === JSON.stringify(original.unknown),
       'Relay update changed inactive or unrelated configuration',
     );
-    return { status: 'passed', effectiveHostId: effective.hostId, deviceId: effective.deviceId };
+    const receipt = { status: 'passed', effectiveHostId: effective.hostId, deviceId: effective.deviceId };
+    if (macStateDir) {
+      // An invalid default config prevents a legacy runner from attempting to restart a default service.
+      writeFileSync(config.path, '{', { mode: 0o600 });
+      const restart = await configureRelay('restart-effective-target', ['--state-dir', macStateDir, '--restart-service']);
+      assert(!restart.error && restart.exitCode === 1, 'restart of an uninstalled profile should fail explicitly');
+      assert(
+        /service is not installed|LaunchAgent at .+ belongs to another installation/u.test(restart.stderr),
+        `restart did not validate the service for the selected state directory: ${restart.stderr}`,
+      );
+      assert(
+        readPackageManifest(updatedPath).zterm?.android?.relay?.hostId === 'restart-effective-target',
+        'restart request did not save the selected profile before validating the service',
+      );
+      assert(readFileSync(config.path, 'utf8') === '{', 'restart request changed the default configuration');
+      receipt.restartTarget = 'requested-profile-without-installed-service';
+    }
+    return receipt;
   } finally {
     writeFileSync(config.path, config.body, { mode: 0o600 });
   }
@@ -1128,7 +1173,7 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
         ...evidenceSecrets,
         ...Object.values(CONFIG_SECRETS),
       ])];
-      const serviceBefore = await readServiceSnapshot();
+      const serviceBefore = await readServiceSnapshot(scenario);
       await installCli(scenario, registry, options.cliTarball);
       const serviceShim = createServiceShim(scenario);
       const npmEntry = createNpmEntryShim(scenario, serviceShim);
@@ -1139,8 +1184,7 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
         { environment: { npm_execpath: npmEntry } },
       );
       requireSuccess(install, 'zterm daemon install');
-      const serviceAfter = await readServiceSnapshot();
-      const serviceObserved = serviceBefore.available && serviceAfter.available;
+      const serviceAfter = await readServiceSnapshot(scenario);
       const serviceCalls = readServiceShimCalls(serviceShim.callLogPath);
       assert(
         JSON.stringify(serviceBefore) === JSON.stringify(serviceAfter),
@@ -1180,6 +1224,12 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
       const relayUpdate = native.daemon
         ? await verifyInstalledRelayUpdate(scenario, config, serviceShim.realEntryPath)
         : undefined;
+      if (relayUpdate) {
+        assert(
+          JSON.stringify(await readServiceSnapshot(scenario)) === JSON.stringify(serviceAfter),
+          'configure-relay changed the service state while saving or rejecting an uninstalled profile',
+        );
+      }
       let rollback;
       if (previous) {
         const result = await runDaemonInstallStage(scenario, registry, previous.version, {
@@ -1192,7 +1242,10 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
         };
         assert(readFileSync(config.path, 'utf8') === config.body, 'rollback changed shared config bytes');
         assert(readServiceShimCalls(serviceShim.callLogPath).length === 0, 'rollback invoked a service lifecycle command');
-        assert(JSON.stringify(await readServiceSnapshot()) === JSON.stringify(serviceBefore), 'rollback changed the service state');
+        assert(
+          JSON.stringify(await readServiceSnapshot(scenario)) === JSON.stringify(serviceBefore),
+          'rollback changed the service state',
+        );
       }
       return {
         status: 'passed',
@@ -1205,7 +1258,8 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
         ...(rollback && { rollback }),
         configBytesPreserved: true,
         configOutputRedacted: true,
-        serviceStateUnchanged: serviceObserved,
+        serviceStateUnchanged: true,
+        serviceState: serviceAfter,
         serviceShim: {
           callCount: serviceCalls.length,
           marker: serviceShim.marker,
@@ -1243,12 +1297,11 @@ async function runNegativeStage({
     [...(records ?? daemon.packages), ...dependencyRecords],
     async (scenario, registry) => {
       const config = writePrivateConfig(scenario);
-      const serviceBefore = await readServiceSnapshot();
+      const serviceBefore = await readServiceSnapshot(scenario);
       await installCli(scenario, registry, cliTarball);
       if (registryFailure) registry.setMetadataFailure(registryFailure);
       const install = await runDaemonInstallStage(scenario, registry, daemon.version);
-      const serviceAfter = await readServiceSnapshot();
-      const serviceObserved = serviceBefore.available && serviceAfter.available;
+      const serviceAfter = await readServiceSnapshot(scenario);
       const stage = stageSnapshot(scenario);
       const installed = installedSnapshot(scenario);
       const output = `${install.stdout}\n${install.stderr}`;
@@ -1287,7 +1340,7 @@ async function runNegativeStage({
         stage,
         globalEntryPublished: false,
         configBytesPreserved: true,
-        serviceStateUnchanged: serviceObserved,
+        serviceStateUnchanged: true,
       };
     },
   );

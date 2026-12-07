@@ -52,6 +52,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  ZTERM_DAEMON_CANDIDATE_VERSION: 0.1.7-native.${{ github.run_id }}
+  ZTERM_DAEMON_ROLLBACK_VERSION: '0.1.6'
+
 jobs:
   platform:
     name: ${{ matrix.tuple }}
@@ -168,13 +172,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(node -p 'require("./android/package.json").version')"
           BUILD_DIR="$RUNNER_TEMP/zterm-rust-build"
           EXE=""
           if [ "${{ matrix.platform }}" = "win32" ]; then EXE=".exe"; fi
           node android/scripts/prepare-daemon-platform-release.mjs \
             --output-dir "$ZTERM_PLATFORM_EVIDENCE/daemon-platform" \
-            --version "$VERSION" \
+            --version "$ZTERM_DAEMON_CANDIDATE_VERSION" \
             --rust-daemon-bin "$BUILD_DIR/daemon/release/zterm-daemon-lite$EXE" \
             --rust-media-bin "$BUILD_DIR/media/release/zterm-media-rs$EXE"
 
@@ -410,9 +413,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(node -p 'require("./android/package.json").version')"
           node android/scripts/prepare-daemon-npm-package.mjs \
-            --version "$VERSION" \
+            --version "$ZTERM_DAEMON_CANDIDATE_VERSION" \
             --release "darwin-arm64=$RUNNER_TEMP/daemon-releases/darwin-arm64" \
             --release "linux-x64=$RUNNER_TEMP/daemon-releases/linux-x64" \
             --release "win32-x64=$RUNNER_TEMP/daemon-releases/win32-x64" \
@@ -423,6 +425,27 @@ jobs:
         with:
           name: zterm-daemon-packages
           path: ${{ runner.temp }}/daemon-packages/*.tgz
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Fetch the public daemon rollback packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROLLBACK_DIR="$RUNNER_TEMP/daemon-rollback-packages"
+          mkdir -p "$ROLLBACK_DIR"
+          SPECS="$(node --input-type=module -e '
+            import { DAEMON_PACKAGE_NAMES } from "./packages/cli/scripts/daemon-install-blackbox-helper.mjs";
+            console.log(DAEMON_PACKAGE_NAMES.map(name => name + "@" + process.env.ZTERM_DAEMON_ROLLBACK_VERSION).join(" "));
+          ')"
+          read -r -a PACKAGES <<< "$SPECS"
+          npm pack --ignore-scripts --registry https://registry.npmjs.org --pack-destination "$ROLLBACK_DIR" "${PACKAGES[@]}"
+
+      - name: Upload public daemon rollback packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: zterm-daemon-rollback-packages
+          path: ${{ runner.temp }}/daemon-rollback-packages/*.tgz
           if-no-files-found: error
           retention-days: 14
 
@@ -487,6 +510,12 @@ jobs:
           name: zterm-cli-platform-${{ matrix.tuple }}
           path: ${{ runner.temp }}/cli-platform
 
+      - name: Download public daemon rollback packages
+        uses: actions/download-artifact@v4
+        with:
+          name: zterm-daemon-rollback-packages
+          path: ${{ runner.temp }}/daemon-rollback-packages
+
       - name: Run daemon install blackbox
         shell: bash
         run: |
@@ -497,6 +526,7 @@ jobs:
           test -f "$CLI_TARBALL"
           node packages/cli/scripts/daemon-install-blackbox.mjs \
             --packages-dir "$RUNNER_TEMP/daemon-packages" \
+            --rollback-packages-dir "$RUNNER_TEMP/daemon-rollback-packages" \
             --cli-tarball "$CLI_TARBALL" \
             --evidence-dir "$EVIDENCE_DIR" \
             2>&1 | tee "$EVIDENCE_DIR/run.log"

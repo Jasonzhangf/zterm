@@ -14,20 +14,6 @@ case "${1:-}" in
     shift
     exec "$node_bin" "$config" daemon-config "$@"
     ;;
-  configure-relay)
-    shift
-    args=()
-    restart=false
-    for argument in "$@"; do
-      case "$argument" in
-        --restart-service) restart=true ;;
-        --no-restart) restart=false ;;
-        *) args+=("$argument") ;;
-      esac
-    done
-    "$daemon" configure-relay "${args[@]}"
-    if [[ "$restart" == true ]]; then exec "$daemon" restart-service; fi
-    ;;
   start|stop|restart)
     action="$1-service"
     shift

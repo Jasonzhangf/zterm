@@ -49,6 +49,14 @@ enum Commands {
         device_id: Option<String>,
         #[arg(long)]
         device_name: Option<String>,
+        /// Restart the installed service for the configured state directory
+        #[cfg(target_os = "macos")]
+        #[arg(long, overrides_with_all = ["restart_service", "no_restart"])]
+        restart_service: bool,
+        /// Save the configuration without restarting the service
+        #[cfg(target_os = "macos")]
+        #[arg(long, overrides_with_all = ["no_restart", "restart_service"])]
+        no_restart: bool,
     },
     /// Show daemon status
     Status,
@@ -89,15 +97,25 @@ async fn main() -> Result<()> {
             host_id,
             device_id,
             device_name,
-        } => config::configure_relay_cmd(
-            &state_dir,
-            relay_url,
-            username,
-            password_stdin,
-            host_id,
-            device_id,
-            device_name,
-        ),
+            #[cfg(target_os = "macos")]
+            restart_service,
+            ..
+        } => {
+            config::configure_relay_cmd(
+                &state_dir,
+                relay_url,
+                username,
+                password_stdin,
+                host_id,
+                device_id,
+                device_name,
+            )?;
+            #[cfg(target_os = "macos")]
+            if restart_service {
+                macos_service::start(&config::load_config(&state_dir)?, true).await?;
+            }
+            Ok(())
+        }
         #[cfg(target_os = "macos")]
         Commands::Status => macos_service::status(&state_dir).await,
         #[cfg(not(target_os = "macos"))]
