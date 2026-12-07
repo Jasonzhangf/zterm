@@ -19,6 +19,7 @@ export const CLOSING = 2;
 export const CLOSED = 3;
 
 export const WS_CANDIDATE_TIMEOUT_MS = 1800;
+export const TAILSCALE_WS_CANDIDATE_TIMEOUT_MS = 750;
 export const RTC_DIRECT_OPEN_STABILITY_MS = 1000;
 export const RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 5000 + RTC_DIRECT_OPEN_STABILITY_MS;
 export const RTC_DIRECT_FAILURE_RETRY_TIMEOUT_MS = 3000;
@@ -178,6 +179,9 @@ export function buildInitialRtcAttemptCandidate(
 
 export function resolveCandidateTimeoutMs(candidate: TraversalPlanCandidate, health: TraversalRouteHealthRecord | null) {
   if (candidate.kind === 'ws') {
+    if (candidate.path === 'tailscale') {
+      return TAILSCALE_WS_CANDIDATE_TIMEOUT_MS;
+    }
     return WS_CANDIDATE_TIMEOUT_MS;
   }
   if (candidate.path === 'rtc-direct') {
