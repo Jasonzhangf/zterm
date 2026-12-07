@@ -190,7 +190,7 @@ impl TmuxBackend {
     pub fn rename_session(&self, name: &str, next_name: &str) -> Result<()> {
         let out = self
             .cmd()
-            .args(["rename-session", "-t", name, next_name])
+            .args(["rename-session", "-t", &format!("={name}"), next_name])
             .output()
             .context("failed to run tmux rename-session")?;
         if !out.status.success() {
@@ -202,15 +202,25 @@ impl TmuxBackend {
         Ok(())
     }
 
-    pub fn kill_session(&self, name: &str) -> bool {
-        if name.trim().is_empty() {
-            return false;
-        }
-        self.cmd()
-            .args(["kill-session", "-t", name])
+    pub fn kill_session(&self, name: &str) -> Result<()> {
+        let out = self
+            .cmd()
+            .env("LC_ALL", "C")
+            .args(["kill-session", "-t", &format!("={name}")])
             .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
+            .context("failed to run tmux kill-session")?;
+        if !out.status.success() {
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let message = stderr.trim();
+            let session_absent = message.starts_with("can't find session:")
+                || message.starts_with("no server running")
+                || (message.starts_with("error connecting to ")
+                    && message.ends_with(" (No such file or directory)"));
+            if !session_absent {
+                return Err(anyhow!("tmux kill-session failed: {message}"));
+            }
+        }
+        Ok(())
     }
 
     pub fn write_input(&self, name: &str, data: &[u8]) -> Result<()> {

@@ -110,6 +110,13 @@ impl MuxConnectionState {
         };
         let inner_type = message.get("type").and_then(|v| v.as_str()).unwrap_or("");
         let inner_payload = message.get("payload").cloned().unwrap_or(Value::Null);
+        let session_name = |field| {
+            inner_payload
+                .get(field)
+                .and_then(Value::as_str)
+                .filter(|name| !name.trim().is_empty())
+                .ok_or_else(|| anyhow::anyhow!("Missing {field}"))
+        };
 
         match inner_type {
             "list-sessions" => {
@@ -218,45 +225,49 @@ impl MuxConnectionState {
                 }]
             }
             "tmux-create-session" => {
-                let name = inner_payload
-                    .get("sessionName")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("main");
                 let cwd = inner_payload.get("cwd").and_then(|v| v.as_str());
-                let _ = self.pty.create_session_with_cwd(name, 80, 24, cwd);
-                self.build_sessions_reply(request_id)
+                let result = session_name("sessionName")
+                    .and_then(|name| self.pty.create_session_with_cwd(name, 80, 24, cwd));
+                self.build_session_mutation_reply(request_id, "tmux_create_failed", result)
             }
             "tmux-rename-session" => {
-                if let (Some(name), Some(next_name)) = (
-                    inner_payload.get("sessionName").and_then(|v| v.as_str()),
-                    inner_payload.get("nextSessionName").and_then(|v| v.as_str()),
-                ) {
-                    let _ = self.pty.rename_session(name, next_name);
-                }
-                self.build_sessions_reply(request_id)
+                let result = session_name("sessionName").and_then(|name| {
+                    self.pty.rename_session(name, session_name("nextSessionName")?)
+                });
+                self.build_session_mutation_reply(request_id, "tmux_rename_failed", result)
             }
             "tmux-kill-session" => {
-                if let Some(name) = inner_payload.get("sessionName").and_then(|v| v.as_str()) {
-                    self.pty.kill_session(name);
-                }
-                self.build_sessions_reply(request_id)
+                let result = session_name("sessionName").and_then(|name| self.pty.kill_session(name));
+                self.build_session_mutation_reply(request_id, "tmux_kill_failed", result)
             }
             _ => vec![],
         }
     }
 
-    fn build_sessions_reply(&self, request_id: Option<Value>) -> Vec<OutboundFrame> {
-        let catalog = self.pty.list_sessions();
-        let names: Vec<String> = catalog.iter().map(|c| c.name.clone()).collect();
-        let mut resp_payload = json!({
-            "message": {
-                "type": "sessions",
-                "payload": {
-                    "sessions": names,
-                    "sessionCatalog": catalog,
-                }
+    fn build_session_mutation_reply(
+        &self,
+        request_id: Option<Value>,
+        error_code: &str,
+        result: anyhow::Result<()>,
+    ) -> Vec<OutboundFrame> {
+        let message = match result {
+            Ok(()) => {
+                let catalog = self.pty.list_sessions();
+                let names: Vec<String> = catalog.iter().map(|c| c.name.clone()).collect();
+                json!({
+                    "type": "sessions",
+                    "payload": {
+                        "sessions": names,
+                        "sessionCatalog": catalog,
+                    }
+                })
             }
-        });
+            Err(error) => json!({
+                "type": "error",
+                "payload": { "message": format!("{error:#}"), "code": error_code }
+            }),
+        };
+        let mut resp_payload = json!({ "message": message });
         if let Some(req_id) = request_id {
             resp_payload["requestId"] = req_id;
         }

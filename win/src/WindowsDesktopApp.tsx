@@ -200,7 +200,7 @@ function WindowsTerminalPane({
         plusButton={{ onQuickNew: onNewPaneTab, onOpenTabManager: onNewPaneTab }}
       />
       <div className="terminal-stage">
-        {snapshot?.error ? <div className="error-banner">{snapshot.error}</div> : null}
+        {!active && snapshot?.error ? <div className="error-banner">{snapshot.error}</div> : null}
         {snapshot && session ? (
           <MacTerminalView
             sessionId={snapshot.sessionId}

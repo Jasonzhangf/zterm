@@ -6,6 +6,7 @@ import {
   killTmuxSession,
   openBridgeConnection,
   type BridgeServerMessage,
+  type BridgeSessionIdentity,
   type SessionBufferState,
   type TerminalRenderBufferProjection,
 } from '@zterm/shared';
@@ -147,6 +148,7 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let reconnectAttempts = 0;
   let lastTarget: WindowsTerminalTarget | null = null;
+  let identity: BridgeSessionIdentity | undefined;
   let snapshot: WindowsTerminalSnapshot = { status: 'idle', error: '', sessionId: '', buffer: emptyBuffer() };
   const emit = () => listeners.forEach((listener) => listener());
   const update = (next: Partial<WindowsTerminalSnapshot>) => {
@@ -165,6 +167,7 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
   };
   const disconnect = () => {
     lastTarget = null;
+    identity = undefined;
     reconnectAttempts = 0;
     generation += 1;
     clearTimers();
@@ -182,6 +185,7 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
   const connectInternal = (target: WindowsTerminalTarget, isReconnect: boolean) => {
       lastTarget = target;
       if (!isReconnect) {
+        identity = undefined;
         reconnectAttempts = 0;
       }
       const currentGeneration = ++generation;
@@ -191,6 +195,7 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
       if (previous && previous.readyState < WebSocket.CLOSING) previous.close(1000, 'windows shell disconnect');
       update({ status: 'connecting' });
       const openRequestId = crypto.randomUUID();
+      let terminalRejected = false;
       const connectionSocket = openBridgeConnection({
         bridgeHost: target.bridgeHost,
         bridgePort: target.bridgePort,
@@ -216,12 +221,15 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
         onMessage: (message) => {
           if (generation === currentGeneration) handleMessage(message);
         },
-        onError: (message) => {
-          if (generation === currentGeneration) update({ status: 'error', error: message });
+        onError: (message, code) => {
+          if (generation !== currentGeneration || terminalRejected) return;
+          terminalRejected = code === 'session_catalog_failed' || code === 'session_identity_mismatch';
+          update({ status: 'error', error: message });
         },
         onClosed: (reason) => {
           if (generation !== currentGeneration) return;
           clearTimers();
+          if (terminalRejected) return;
           if (snapshot.status !== 'idle') {
             update({ status: 'error', error: reason });
           }
@@ -241,6 +249,13 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
             }, delay);
           }
         },
+      }, {
+        existingSession: {
+          identity,
+          onResolved: (resolved) => {
+            if (generation === currentGeneration) identity = resolved;
+          },
+        },
       });
       socket = connectionSocket;
   };
@@ -256,8 +271,8 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
     },
     disconnect,
     sendInput: (data) => {
-      if (!socket || socket.readyState !== WebSocket.OPEN) return false;
-      socket.send(data);
+      if (snapshot.status !== 'connected' || !socket || socket.readyState !== WebSocket.OPEN) return false;
+      socket.send(JSON.stringify({ type: 'input', payload: data }));
       return true;
     },
     requestVisibleRange: ({ startIndex, endIndex }) => {
