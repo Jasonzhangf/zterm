@@ -1462,7 +1462,7 @@ describe('zterm public main contract', () => {
     });
   });
 
-  it('supports zterm session list, create, delete and zterm exec', async () => {
+  it('supports session commands and selects PowerShell for a Windows exec target with a custom name', async () => {
     const { store } = testStore();
     await seedSlots(store, {
       '2': {
@@ -1483,8 +1483,8 @@ describe('zterm public main contract', () => {
         devices: [
           {
             deviceId: 'coder2',
-            deviceName: 'coder2 | Ubuntu 22.04 x64 | tmux | 0.1.6',
-            platform: 'linux',
+            deviceName: 'Build workstation',
+            platform: 'win32',
             appVersion: '0.1.6',
             client: { connected: false, lastSeenAt: '2026-10-20T00:00:00.000Z' },
             daemon: {
@@ -1578,7 +1578,7 @@ describe('zterm public main contract', () => {
       return { exitCode: 0 };
     });
     const execOut = outputCapture();
-    await expect(runMain(['exec', '2', '--session', 'work', '--timeout', '5000', '--', 'echo', 'ok'], {
+    const execOptions = {
       store,
       accountClient: new AccountClient(fetchImpl),
       connectionFactory: (async () => fakeConn as unknown as Awaited<ReturnType<typeof import('./application-connection.js').createApplicationConnection>>),
@@ -1586,15 +1586,26 @@ describe('zterm public main contract', () => {
       stdout: execOut.stream,
       stderr: outputCapture().stream,
       signal: new AbortController().signal,
-    })).resolves.toBe(0);
-    expect(runExecMock).toHaveBeenCalledWith(expect.objectContaining({
+    };
+    await expect(runMain(['exec', '2', '--session', 'work', '--timeout', '5000', '--', 'echo', 'ok'], execOptions)).resolves.toBe(0);
+    expect(runExecMock).toHaveBeenNthCalledWith(1, expect.objectContaining({
       command: 'echo ok',
+      shell: 'powershell',
       timeoutMs: 5000,
       binding: expect.objectContaining({
         session: { backend: 'tmux', stableId: 's-work', name: 'work' },
       }),
     }));
     expect(execOut.read()).toBe('ok\n');
+
+    await expect(runMain(['exec', '--device', 'Build workstation', '--session', 'main', '--', 'Get-Date'], execOptions)).resolves.toBe(0);
+    expect(runExecMock).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      command: 'Get-Date',
+      shell: 'powershell',
+      binding: expect.objectContaining({
+        session: { backend: 'tmux', stableId: 's-main', name: 'main' },
+      }),
+    }));
   });
 
   it('shows and installs the bundled zterm-cli skill into a project directory', async () => {
