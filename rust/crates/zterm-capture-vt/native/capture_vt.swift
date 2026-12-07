@@ -148,8 +148,8 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             value: useHevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
         )
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
-        let maxBytesPerSec = NSNumber(value: Int64(bitrateBps) * 3 / 20) // 1.2x burst over 1s window to prevent UDP/relay bufferbloat
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerSec, NSNumber(value: 1)] as CFArray)
+        let maxBytesPerHalfSec = NSNumber(value: max(16384, Int64(bitrateBps) * 3 / 40)) // 1.2x burst over 0.5s window to cap keyframe spikes
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerHalfSec, NSNumber(value: 0.5)] as CFArray)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * keyframeIntervalSec))
