@@ -462,23 +462,57 @@ export function resolveRemoteTiledViewerCropRect(params: {
 }
 
 /**
- * Atomic cross-platform operator: builds equal 1:1 preview slots for a list of
- * selected targets before starting or restarting the remote video stream.
+ * Atomic cross-platform operator: builds 2-row x N-column grid preview slots
+ * preserving each app window's original width/height for 1:1 aspect-locked preview.
  */
-export function buildRemoteWindowPreviewSlots<T extends { streamTargetId: string; videoTarget: { pid: number; windowId: string; ownerName?: string; title?: string } }>(
+export function buildRemoteWindowPreviewSlots<
+  T extends {
+    streamTargetId: string;
+    videoTarget: {
+      pid: number;
+      windowId: string;
+      ownerName?: string;
+      title?: string;
+      windowBoundsTopLeftPx?: { width: number; height: number } | null;
+    };
+  },
+>(
   targets: ReadonlyArray<T>,
-): Array<{ targetId: string; pid: number; windowId: number; nx: number; ny: number; nw: number; nh: number; title: string }> {
-  if (targets.length === 0) return [];
-  return targets.map((t, idx) => ({
-    targetId: t.streamTargetId,
-    pid: t.videoTarget.pid,
-    windowId: Number(t.videoTarget.windowId) || 0,
-    nx: 0,
-    ny: idx / targets.length,
-    nw: 1,
-    nh: 1 / targets.length,
-    title: t.videoTarget.ownerName || t.videoTarget.title || 'App',
-  }));
+): Array<{
+  targetId: string;
+  pid: number;
+  windowId: number;
+  nx: number;
+  ny: number;
+  nw: number;
+  nh: number;
+  origWidth?: number;
+  origHeight?: number;
+  title: string;
+}> {
+  const count = targets.length;
+  if (count === 0) return [];
+  const rows = count <= 2 ? 1 : 2;
+  const cols = count <= 2 ? count : Math.ceil(count / 2);
+  return targets.map((t, idx) => {
+    const row = Math.floor(idx / cols);
+    const col = idx % cols;
+    const bounds = t.videoTarget.windowBoundsTopLeftPx;
+    const origWidth = bounds && Number.isFinite(bounds.width) && bounds.width > 0 ? Math.round(bounds.width) : undefined;
+    const origHeight = bounds && Number.isFinite(bounds.height) && bounds.height > 0 ? Math.round(bounds.height) : undefined;
+    return {
+      targetId: t.streamTargetId,
+      pid: t.videoTarget.pid,
+      windowId: Number(t.videoTarget.windowId) || 0,
+      nx: col / cols,
+      ny: row / rows,
+      nw: 1 / cols,
+      nh: 1 / rows,
+      ...(origWidth ? { origWidth } : {}),
+      ...(origHeight ? { origHeight } : {}),
+      title: t.videoTarget.ownerName || t.videoTarget.title || 'App',
+    };
+  });
 }
 
 export function resolveRemoteWindowVideoProfile(
