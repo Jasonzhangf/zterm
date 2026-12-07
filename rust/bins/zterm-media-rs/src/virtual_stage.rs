@@ -108,20 +108,15 @@ pub(crate) fn compute_two_row_layout(
     let is_landscape = width_px > height_px;
 
     if is_landscape {
-        // PC / Desktop multi-app stage: 2 rows x 2 columns with fixed 16:9 cells.
-        // Row-first placement ensures <=2 apps only occupy and capture row 0.
-        let max_cell_w = ((usable_w - TILE_GAP) / 2.0).floor().max(320.0);
-        let max_cell_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
-        let aspect_16_9 = 16.0 / 9.0;
-        let (slot_w, slot_h) = if max_cell_w / max_cell_h >= aspect_16_9 {
-            let h = max_cell_h;
-            let w = (h * aspect_16_9).floor().min(max_cell_w);
-            (w, h)
-        } else {
-            let w = max_cell_w;
-            let h = (w / aspect_16_9).floor().min(max_cell_h);
-            (w, h)
-        };
+        // PC / Desktop multi-app stage: 2 rows (height = 32 units = 2 x 16) x N columns
+        // with fixed portrait 10:16 cells so each app works well in both Mac panels and portrait phones.
+        // Row-first placement ensures <= cols_per_row apps only occupy and capture row 0.
+        let slot_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
+        let aspect_10_16 = 10.0 / 16.0;
+        let slot_w = (slot_h * aspect_10_16).floor().min(usable_w).max(200.0);
+        let cols_per_row = ((usable_w + TILE_GAP) / (slot_w + TILE_GAP))
+            .floor()
+            .max(1.0) as usize;
         return DesktopStageLayout {
             main_x,
             main_y,
@@ -129,7 +124,7 @@ pub(crate) fn compute_two_row_layout(
             main_h,
             slot_w,
             slot_h,
-            cols_per_row: 2,
+            cols_per_row,
             rows: 2,
             is_landscape: true,
         };
@@ -618,25 +613,29 @@ mod tests {
     }
 
     #[test]
-    fn computes_desktop_16_9_two_by_two_grid() {
+    fn computes_desktop_10_16_two_row_n_col_grid() {
         let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1920, 1080);
         assert!(layout.is_landscape);
-        assert_eq!(layout.cols_per_row, 2);
         assert_eq!(layout.rows, 2);
         assert_eq!(layout.slot_h, 1055.0);
-        assert_eq!(layout.slot_w, 1875.0); // floor(1055 * 16/9) = 1875 (exact 16:9)
+        assert_eq!(layout.slot_w, 659.0); // floor(1055 * 10/16) = 659 (exact 10:16 portrait)
+        assert_eq!(layout.cols_per_row, 5); // 5 cols fit across 3840px -> 2 rows x 5 cols
 
         // 2 apps -> row 0 only (rows=1, only upper half cropped & encoded)
         let (c2, r2, occ2, emp2) = compute_multi_grid_plan(layout, 2);
         assert_eq!((c2, r2, occ2.len(), emp2.len()), (2, 1, 2, 0));
         assert_eq!((occ2[0].row, occ2[0].col, occ2[0].x, occ2[0].y), (0, 0, 0.0, 38.0));
-        assert_eq!((occ2[1].row, occ2[1].col, occ2[1].x, occ2[1].y), (0, 1, 1883.0, 38.0));
+        assert_eq!((occ2[1].row, occ2[1].col, occ2[1].x, occ2[1].y), (0, 1, 667.0, 38.0));
 
-        // 4 apps -> 2 rows x 2 cols full
-        let (c4, r4, occ4, emp4) = compute_multi_grid_plan(layout, 4);
-        assert_eq!((c4, r4, occ4.len(), emp4.len()), (2, 2, 4, 0));
-        assert_eq!((occ4[2].row, occ4[2].col, occ4[2].x, occ4[2].y), (1, 0, 0.0, 1101.0));
-        assert_eq!((occ4[3].row, occ4[3].col, occ4[3].x, occ4[3].y), (1, 1, 1883.0, 1101.0));
+        // 5 apps -> row 0 full (5x1)
+        let (c5, r5, occ5, emp5) = compute_multi_grid_plan(layout, 5);
+        assert_eq!((c5, r5, occ5.len(), emp5.len()), (5, 1, 5, 0));
+        assert_eq!((occ5[4].row, occ5[4].col), (0, 4));
+
+        // 6 apps -> wraps to row 1 col 0 (5x2, 4 empty cells masked)
+        let (c6, r6, occ6, emp6) = compute_multi_grid_plan(layout, 6);
+        assert_eq!((c6, r6, occ6.len(), emp6.len()), (5, 2, 6, 4));
+        assert_eq!((occ6[5].row, occ6[5].col, occ6[5].x, occ6[5].y), (1, 0, 0.0, 1101.0));
     }
 
     #[test]
