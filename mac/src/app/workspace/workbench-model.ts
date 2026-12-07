@@ -741,7 +741,7 @@ export function syncRemoteTiledPanels(
         remoteStreamSourceKey: sourceTabId,
         remoteStreamSlot: slot,
       };
-      next = splitPaneInDirection(next, sourcePaneId, 'right', followerTab);
+      next = splitPaneInDirection(next, sourcePaneId, 'down', followerTab);
     }
   }
   return next;

@@ -151,7 +151,14 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   const [stageFocused, setStageFocused] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
-  const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>('actual');
+  const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>(() => {
+    try {
+      const saved = window.localStorage?.getItem('zterm:mac-rw-app-scale:v1');
+      return saved === 'fit' ? 'fit' : 'actual';
+    } catch {
+      return 'actual';
+    }
+  });
   const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
   const [controlCenterOpen, setControlCenterOpen] = useState(false);
   const [appsMenuOpen, setAppsMenuOpen] = useState(false);
@@ -960,25 +967,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             style={{
               position: 'relative',
               overflow: 'hidden',
-              ...(isActual1to1
-                ? (() => {
-                    const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2;
-                    const matchedTarget = snapshot.selectedTargets.find((t) => t.streamTargetId === activeSlotCrop?.targetId) ?? snapshot.activeTarget;
-                    const bounds = matchedTarget?.videoTarget?.windowBoundsTopLeftPx;
-                    const naturalW = videoDims && videoDims.width > 0
-                      ? Math.round((videoDims.width * viewerCropRect.nw) / dpr)
-                      : (bounds && bounds.width > 0 ? Math.round(bounds.width) : undefined);
-                    const naturalH = videoDims && videoDims.height > 0
-                      ? Math.round((videoDims.height * viewerCropRect.nh) / dpr)
-                      : (bounds && bounds.height > 0 ? Math.round(bounds.height) : undefined);
-                    return {
-                      width: naturalW ? `${naturalW}px` : '100%',
-                      height: naturalH ? `${naturalH}px` : '100%',
-                      maxWidth: '100%',
-                      maxHeight: '100%',
-                    };
-                  })()
-                : { width: '100%', height: '100%' }),
+              width: '100%',
+              height: '100%',
             }}
           >
             <video
@@ -1040,7 +1030,11 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             onPointerDown={(e) => e.stopPropagation()}
             onClick={(e) => {
               e.stopPropagation();
-              setAppScaleMode((m) => (m === 'actual' ? 'fit' : 'actual'));
+              setAppScaleMode((m) => {
+                const next = m === 'actual' ? 'fit' : 'actual';
+                try { window.localStorage?.setItem('zterm:mac-rw-app-scale:v1', next); } catch {}
+                return next;
+              });
             }}
             style={{
               position: 'absolute',

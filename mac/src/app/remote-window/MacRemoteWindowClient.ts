@@ -101,6 +101,10 @@ interface PersistedVideoPrefs {
   keyframeIntervalSec?: number | null;
   preferredCodec?: MacRemoteWindowCodecOption | null;
   cursorMode?: MacRemoteWindowCursorMode;
+  routePolicy?: MacRemoteWindowRoutePolicy;
+  lastStreamMode?: 'desktop' | 'app' | 'multi-app';
+  lastAppKeys?: string[];
+  learnedCeilingBps?: number | null;
 }
 
 function readPersistedVideoPrefs(): PersistedVideoPrefs {
@@ -250,7 +254,7 @@ export class MacRemoteWindowClient {
   private prevFreezeCount = 0;
   private prevPliCount = 0;
   private abrState: RemoteWindowAbrState = createRemoteWindowAbrState();
-  private learnedCeilingBps: number | null = null;
+  private learnedCeilingBps: number | null = readPersistedVideoPrefs().learnedCeilingBps ?? null;
   private autoRouteOverride: 'relay-only' | null = null;
   private routeDegradedStreak = 0;
   private lastPathLabel: string | null = null;
@@ -280,7 +284,7 @@ export class MacRemoteWindowClient {
       keyframeIntervalSec: saved.keyframeIntervalSec ?? null,
       preferredCodec: saved.preferredCodec ?? null,
       cursorMode: saved.cursorMode ?? 'local-only',
-      routePolicy: 'auto',
+      routePolicy: saved.routePolicy ?? 'auto',
       preferredLocalIp: null,
       occupied: false,
       error: '',
@@ -578,6 +582,7 @@ export class MacRemoteWindowClient {
         (t) => t.videoTarget.pid === 0 || t.videoTarget.windowId === '0',
       ) ?? resolveDefaultRemoteWindowTarget(this.snapshot.targets);
       if (desktopTarget) {
+        writePersistedVideoPrefs({ ...readPersistedVideoPrefs(), lastStreamMode: 'desktop', lastAppKeys: [] });
         this.recordHistory('mode', '切换为全屏桌面模式');
         this.startStream(desktopTarget, surfaceSize, { selectedTargets: [], fullscreenApp: false });
       }
@@ -586,6 +591,7 @@ export class MacRemoteWindowClient {
     if (appTargets.length === 1) {
       const app = appTargets[0]!;
       const appKey = resolveAppFullscreenKey(app);
+      writePersistedVideoPrefs({ ...readPersistedVideoPrefs(), lastStreamMode: 'app', lastAppKeys: appKey ? [appKey] : [] });
       const isFull = Boolean(appKey) && this.snapshot.fullscreenAppNames.includes(appKey);
       this.recordHistory(
         'mode',
@@ -594,6 +600,8 @@ export class MacRemoteWindowClient {
       this.startStream(app, surfaceSize, { selectedTargets: [], fullscreenApp: isFull });
       return;
     }
+    const keys = appTargets.map(resolveAppFullscreenKey).filter(Boolean);
+    writePersistedVideoPrefs({ ...readPersistedVideoPrefs(), lastStreamMode: 'multi-app', lastAppKeys: keys });
     const names = appTargets.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
     this.recordHistory('mode', `切换为多应用拼图模式 (${appTargets.length}): ${names}`);
     this.startStream(appTargets[0]!, surfaceSize, { selectedTargets: appTargets, fullscreenApp: false });
@@ -649,12 +657,14 @@ export class MacRemoteWindowClient {
       this.recordHistory('mode', `网络模式切换为 ${patch.routePolicy}`);
     }
     writePersistedVideoPrefs({
+      ...readPersistedVideoPrefs(),
       qualityPreset: this.snapshot.qualityPreset,
       maxFrameRateFps: this.snapshot.maxFrameRateFps,
       maxBitrateBps: this.snapshot.maxBitrateBps,
       keyframeIntervalSec: this.snapshot.keyframeIntervalSec,
       preferredCodec: this.snapshot.preferredCodec,
       cursorMode: this.snapshot.cursorMode,
+      routePolicy: this.snapshot.routePolicy,
     });
     const { streamId, activeTarget } = this.snapshot;
     if (!streamId || !activeTarget) {
@@ -862,6 +872,10 @@ export class MacRemoteWindowClient {
     this.abrState = result.state;
     if (result.state.estimatedCeilingBps !== null) {
       this.learnedCeilingBps = result.state.estimatedCeilingBps;
+      writePersistedVideoPrefs({
+        ...readPersistedVideoPrefs(),
+        learnedCeilingBps: result.state.estimatedCeilingBps,
+      });
     }
     this.routeDegradedStreak = result.lossAttribution === 'route-degraded'
       ? this.routeDegradedStreak + 1
@@ -1127,9 +1141,6 @@ export class MacRemoteWindowClient {
     }
     if (typed.type === 'remote-window-targets-response') {
       const targets = (typed.payload?.targets as RemoteWindowStreamTargetManifest[] | undefined) ?? [];
-      const nextTarget = this.snapshot.activeTarget
-        ? targets.find((t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId) ?? resolveDefaultRemoteWindowTarget(targets)
-        : resolveDefaultRemoteWindowTarget(targets);
       const explicitlyStopped = this.snapshot.phase === 'stopped';
       if (targets.length === 0 && !this.snapshot.streamId && !explicitlyStopped) {
         this.setSnapshot({
@@ -1140,13 +1151,42 @@ export class MacRemoteWindowClient {
         });
         return;
       }
+      let nextTarget = this.snapshot.activeTarget
+        ? targets.find((t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId) ?? resolveDefaultRemoteWindowTarget(targets)
+        : null;
+      let restoredMulti: RemoteWindowStreamTargetManifest[] | undefined;
+      if (!nextTarget) {
+        const saved = readPersistedVideoPrefs();
+        const savedKeys = saved.lastAppKeys ?? [];
+        if (saved.lastStreamMode === 'multi-app' && savedKeys.length >= 2) {
+          const matched = savedKeys
+            .map((k) => targets.find((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0 && resolveAppFullscreenKey(t) === k))
+            .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t));
+          if (matched.length >= 2) {
+            nextTarget = matched[0]!;
+            restoredMulti = matched;
+          }
+        } else if (saved.lastStreamMode === 'app' && savedKeys[0]) {
+          const matched = targets.find((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0 && resolveAppFullscreenKey(t) === savedKeys[0]);
+          if (matched) {
+            nextTarget = matched;
+          }
+        }
+        if (!nextTarget) {
+          nextTarget = resolveDefaultRemoteWindowTarget(targets);
+        }
+      }
       this.setSnapshot({
         phase: this.snapshot.streamId || explicitlyStopped ? this.snapshot.phase : 'idle',
         targets,
         activeTarget: nextTarget,
       });
       if (nextTarget && !this.snapshot.streamId && !explicitlyStopped) {
-        this.startStream(nextTarget, { width: 1920, height: 1080 });
+        this.startStream(
+          nextTarget,
+          this.lastSurfaceSize,
+          restoredMulti ? { selectedTargets: restoredMulti, fullscreenApp: false } : undefined,
+        );
       }
       return;
     }
