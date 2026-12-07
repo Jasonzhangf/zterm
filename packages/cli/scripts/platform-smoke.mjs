@@ -21,6 +21,7 @@ import {
 } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import nativePayloads from '../src/daemon-native-payloads.json' with { type: 'json' };
 
 import { resolveNpmInvocation } from './process-entry.mjs';
 import {
@@ -292,12 +293,8 @@ process.stdin.once('data', (chunk) => {
   writeFileSync(path, source, { mode: 0o600 });
 }
 
-export async function runPtySmoke(sandboxRoot, timeoutMs, daemonPackageRoot) {
-  const installation = resolveNodePtyInstallation(
-    daemonPackageRoot
-      ? join(daemonPackageRoot, 'runtime', 'server.cjs')
-      : join(androidDir, 'package.json'),
-  );
+export async function runPtySmoke(sandboxRoot, timeoutMs) {
+  const installation = resolveNodePtyInstallation(join(androidDir, 'package.json'));
   const stagedPackageRoot = join(sandboxRoot, 'node-pty');
   cpSync(installation.packageRoot, stagedPackageRoot, {
     recursive: true,
@@ -492,8 +489,16 @@ async function runDaemonPayloadReadOnly(daemonPackageRoot, sandboxRoot, env, tim
       `daemon platform mismatch: ${manifest.platform?.os}-${manifest.platform?.arch}`,
     );
   }
-  const missing = (manifest.runtimeComponents || []).filter(
-    (component) => typeof component !== 'string'
+  if (manifest.runtime !== undefined && manifest.runtime !== 'rust') {
+    throw new Error(`unsupported daemon payload runtime: ${manifest.runtime}`);
+  }
+  const native = manifest.runtime === 'rust' ? nativePayloads[tupleOf()] : undefined;
+  const declared = manifest.runtimeComponents ?? [];
+  const components = native
+    ? [native.daemon, native.media, ...native.support, ...(native.bundle ? [native.bundle] : [])]
+    : declared;
+  const missing = components.filter(
+    (component) => typeof component !== 'string' || !declared.includes(component)
       || !existsSync(join(daemonPackageRoot, component)),
   );
   if (missing.length > 0) {
@@ -526,6 +531,27 @@ async function runDaemonPayloadReadOnly(daemonPackageRoot, sandboxRoot, env, tim
     ZTERM_HOST: '127.0.0.1',
     ZTERM_PORT: String(port),
   };
+  const nativeVersions = {};
+  const processOptions = { cwd: sandboxRoot, env: payloadEnv, timeout: timeoutMs };
+  if (native) {
+    if (native.bundle) {
+      runProcess('/usr/bin/codesign', [
+        '--verify', '--deep', '--strict', '-R=certificate leaf[subject.CN] exists',
+        join(daemonPackageRoot, native.bundle),
+      ], processOptions);
+    }
+    for (const [program, component] of [
+      ['zterm-daemon-lite', native.daemon],
+      ['zterm-media-rs', native.media],
+    ]) {
+      const result = runProcess(join(daemonPackageRoot, component), ['--version'], processOptions);
+      const version = result.stdout.trim();
+      if (!version.startsWith(`${program} `)) {
+        throw new Error(`daemon payload has an unexpected version for ${component}`);
+      }
+      nativeVersions[program] = version;
+    }
+  }
   const config = runProcess(
     invocation.command,
     [...invocation.args, 'config'],
@@ -545,7 +571,10 @@ async function runDaemonPayloadReadOnly(daemonPackageRoot, sandboxRoot, env, tim
       allowFailure: true,
     },
   );
-  if (status.exitCode !== 1 || !/not running/iu.test(status.stdout)) {
+  const stopped = native?.bundle
+    ? status.exitCode === 0 && /^zterm daemon-lite stopped$/imu.test(status.stdout)
+    : status.exitCode === 1 && /not running/iu.test(status.stdout);
+  if (!stopped) {
     throw new Error(
       `daemon payload status did not report a stopped process: exit=${
         String(status.exitCode)
@@ -555,7 +584,9 @@ async function runDaemonPayloadReadOnly(daemonPackageRoot, sandboxRoot, env, tim
   return {
     packageName: manifest.package?.name,
     packageVersion: manifest.package?.version,
+    runtime: manifest.runtime ?? 'node',
     components: manifest.runtimeComponents.length,
+    ...(native && { nativeVersions }),
     configExitCode: config.exitCode,
     statusExitCode: status.exitCode,
     statusObservedStopped: true,
@@ -801,12 +832,12 @@ async function main() {
       runNativeSmoke('runPtySmoke', [
         sandboxRoot,
         Math.max(options.timeoutMs, 15_000),
-        daemonPackageRoot,
       ])
     ));
 
+    let daemonPayload;
     if (daemonPackageRoot) {
-      await runCheck('daemon-platform-payload-readonly', async () => (
+      daemonPayload = await runCheck('daemon-platform-payload-readonly', async () => (
         runDaemonPayloadReadOnly(
           daemonPackageRoot,
           sandboxRoot,
@@ -823,6 +854,8 @@ async function main() {
         requiredInput: '--daemon-package-root <dir>',
       });
     }
+
+    if (daemonPayload?.runtime === 'rust' && !options.daemonNativePath) return 0;
 
     const daemonNativePath = options.daemonNativePath
       || (daemonPackageRoot
@@ -904,7 +937,7 @@ async function main() {
       artifacts,
       remainingInputs: {
         fullUnixUserPath:
-          'Run the existing android/scripts/cli-blackbox.ts harness with a built DAGpipe native and tmux.',
+          'Run the managed remote CLI blackbox with a receipt for a daemon on a separate host.',
         windowsRemoteUserPath:
           'Provide a reachable Unix daemon plus test identity receipt; do not reuse WSL as the Windows client.',
         daemonPlatformManagement:

@@ -18,6 +18,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import nativePayloads from '../src/daemon-native-payloads.json' with { type: 'json' };
 
 import {
   DAEMON_PACKAGE_NAMES,
@@ -945,6 +946,34 @@ main().catch((error) => {
 async function runNativeProbe(scenario) {
   const payloadRoot = daemonPrefixPayloadRoot(scenario.prefix);
   assert(payloadRoot !== undefined, 'installed native payload cannot be resolved');
+  const manifest = readPackageManifest(join(payloadRoot, 'zterm-package.json'));
+  if (manifest.runtime === 'rust') {
+    const native = nativePayloads[`${process.platform}-${process.arch}`];
+    const settings = {
+      cwd: scenario.outside,
+      env: scenarioEnvironment(scenario, undefined),
+      timeoutMs: 30_000,
+    };
+    const result = {};
+    if (native.bundle) {
+      const signature = await runProcess('/usr/bin/codesign', [
+        '--verify', '--deep', '--strict', '-R=certificate leaf[subject.CN] exists',
+        join(payloadRoot, native.bundle),
+      ], settings);
+      requireSuccess(signature, 'installed Darwin daemon certificate signature');
+      result.signedBundle = true;
+    }
+    for (const [kind, component, program] of [
+      ['daemon', native.daemon, 'zterm-daemon-lite'],
+      ['media', native.media, 'zterm-media-rs'],
+    ]) {
+      const probe = await runProcess(join(payloadRoot, component), ['--version'], settings);
+      requireSuccess(probe, `installed ${kind} executable`);
+      assert(probe.stdout.trim().startsWith(`${program} `), `installed ${kind} version is invalid`);
+      result[kind] = probe.stdout.trim();
+    }
+    return result;
+  }
   const probePath = join(scenario.root, 'native-probe.cjs');
   createNativeProbe(probePath);
   const result = await runProcess(
@@ -976,11 +1005,15 @@ async function createDamagedPayloadTarball(record, kind, context) {
     { cwd: directory, env: process.env, timeoutMs: 120_000 },
   ), `extract ${kind} payload`);
   const packageRoot = join(extracted, 'package');
-  const dagpipePath = join(packageRoot, 'runtime', 'dagpipe.node');
+  const manifest = readPackageManifest(join(packageRoot, 'zterm-package.json'));
+  const native = nativePayloads[`${process.platform}-${process.arch}`];
+  const damagedComponent = join(packageRoot, manifest.runtime === 'rust'
+    ? (kind === 'missing-component' ? native.media : native.daemon)
+    : 'runtime/dagpipe.node');
   if (kind === 'missing-component') {
-    rmSync(dagpipePath, { force: true });
+    rmSync(damagedComponent, { force: true });
   } else if (kind === 'wrong-native') {
-    writeFileSync(dagpipePath, 'not a node native addon\n', { mode: 0o644 });
+    writeFileSync(damagedComponent, 'invalid native component\n', { mode: 0o644 });
   } else {
     throw new Error(`unknown payload damage: ${kind}`);
   }
@@ -1035,10 +1068,14 @@ async function withScenario(baseRoot, name, records, callback) {
 }
 
 async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
+  const previous = options.rollbackPackagesDir
+    ? discoverDaemonPackages(options.rollbackPackagesDir)
+    : undefined;
+  assert(previous?.version !== daemon.version, 'rollback package version matches the candidate');
   return withScenario(
     baseRoot,
     'positive',
-    [...daemon.packages, ...dependencyRecords],
+    [...daemon.packages, ...(previous?.packages ?? []), ...dependencyRecords],
     async (scenario, registry) => {
       const config = writePrivateConfig(scenario);
       evidenceSecrets = [...new Set([
@@ -1096,6 +1133,20 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
         ),
         'daemon install did not report installation-only completion',
       );
+      let rollback;
+      if (previous) {
+        const result = await runDaemonInstallStage(scenario, registry, previous.version, {
+          environment: { npm_execpath: npmEntry },
+        });
+        requireSuccess(result, 'zterm daemon install rollback');
+        rollback = {
+          version: previous.version,
+          native: await runNativeProbe(scenario),
+        };
+        assert(readFileSync(config.path, 'utf8') === config.body, 'rollback changed shared config bytes');
+        assert(readServiceShimCalls(serviceShim.callLogPath).length === 0, 'rollback invoked a service lifecycle command');
+        assert(JSON.stringify(await readServiceSnapshot()) === JSON.stringify(serviceBefore), 'rollback changed the service state');
+      }
       return {
         status: 'passed',
         version: daemon.version,
@@ -1103,6 +1154,7 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
         stage,
         installed,
         native,
+        ...(rollback && { rollback }),
         configBytesPreserved: true,
         configOutputRedacted: true,
         serviceStateUnchanged: serviceObserved,
@@ -1293,7 +1345,7 @@ async function main() {
       daemon,
       dependencyRecords,
       records: recordsWithReplacement(daemon.packages, wrongPayload),
-      expectedError: 'daemon native components failed to load',
+      expectedError: 'daemon (native components failed to load|binary .* failed its version probe|bundle requires a valid certificate signature)',
       cliTarball: options.cliTarball,
     });
     summary.status = 'passed';

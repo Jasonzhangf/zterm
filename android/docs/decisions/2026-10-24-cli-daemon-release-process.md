@@ -13,6 +13,14 @@
 
 Darwin 的原生 `zterm-daemon` 采集二进制以 macOS 15.0 为最低部署目标。全局归档与 npm payload 使用同一个 Darwin 构建入口，编译时显式传递该目标，使构建机的 macOS 版本不会抬高安装要求。
 
+Linux x64 Rust payload 使用现有四包分发和 `zterm daemon install`。平台 staging 接收 `--rust-daemon-bin` 和 `--rust-media-bin`，并在清单中记录 `runtime: "rust"`。安装器在 staging 和安装后执行两个原生程序的 `--version`。npm launcher 仍遵守 Node 最低版本要求。没有 runtime 字段的已发布 Node payload 继续校验 ABI 和 native 模块加载。`--registry` 同时用于预检下载与全局安装。安装与激活各走正式入口。
+
+Windows x64 Rust payload 沿同一个 staging、清单和安装入口。PowerShell runner 从 payload 清单选择运行时，原生分支使用包内的 `zterm-daemon.exe` 与 `zterm-media-rs.exe`，沿用现有 `config`、`status` 和服务入口。已发布 Node 包的回退沿原 runner 和 ABI 校验。Windows 正式服务、WezTerm pane 与桌面媒体仍以对应设备的运行回执验收。
+
+macOS ARM64 Rust payload 内含同一个持久证书签名的 `ZTermDaemon.app`。平台打包由 `packages/daemon-lite/scripts/package-macos-daemon-app.sh` 执行。安装器先验证证书签名，再读回包内 daemon 和媒体程序的版本。`zterm daemon install` 只安装和验证。激活时，已安装入口 `zterm-daemon install-service` 通过 LaunchServices 启动签名媒体程序的录屏请求，确认授权后注册用户域 LaunchAgent 并核对服务就绪。旧 Node 包保留原安装和 ABI 验证路径。设备验收覆盖权限允许、拒绝、实际首帧及回退。
+
+CLI Platform 在原有三个 runner 各自编译 Rust daemon 与媒体程序，再生成对应 payload。Darwin 发行 fixture 依赖现有持久证书及私钥的受管签名输入。工作流只在签名步骤加载证书，打包后清除该次 keychain。缺签名输入时保留编译结果并阻止生成 Darwin 发布件。Node PTY 和 WebRTC 检查继续从各自测试或安装依赖运行。远端 CLI 验收使用独立物理主机的专用会话 receipt。缺 receipt 时记录 `UNVERIFIED`，正式要求远端验证的运行以 `require_remote_cli=true` 启动并在缺输入时失败。
+
 CLI 与 daemon 是两个独立发布单元。每个单元分别产生结果；CLI 发布失败不自动撤回已验证的 daemon。若新 CLI 依赖新 daemon，先完成 daemon 稳定发布，再提升 CLI。
 
 ## 当前事实与执行前未知项

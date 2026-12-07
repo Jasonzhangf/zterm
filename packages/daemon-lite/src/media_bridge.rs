@@ -8,6 +8,13 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_tungstenite::{connect_async, tungstenite::Message};
 
+#[cfg(target_os = "macos")]
+pub(crate) fn bundled_media_executable(executable: &std::path::Path) -> Option<PathBuf> {
+    let directory = executable.parent().filter(|dir| dir.ends_with("Contents/MacOS"))?;
+    let media = directory.join("zterm-daemon");
+    media.is_file().then_some(media)
+}
+
 const MEDIA_MESSAGE_TYPES: &[&str] = &[
     "remote-window-stream-start-v2-request",
     "remote-window-stream-answer-v2",
@@ -51,16 +58,25 @@ pub struct MediaBridge {
 }
 
 impl MediaBridge {
-    pub fn new(zterm_dir: &std::path::Path) -> Arc<Self> {
+    pub fn new(zterm_dir: &std::path::Path, port: u16) -> Arc<Self> {
         let bin_name = if cfg!(windows) {
             "zterm-media-rs.exe"
         } else {
             "zterm-media-rs"
         };
-        let bin_path = std::env::var("ZTERM_MEDIA_RS_BIN")
+        #[cfg(target_os = "macos")]
+        let bundled = std::env::current_exe()
             .ok()
-            .filter(|s| !s.trim().is_empty())
-            .map(PathBuf::from)
+            .and_then(|exe| bundled_media_executable(&exe));
+        #[cfg(not(target_os = "macos"))]
+        let bundled: Option<PathBuf> = None;
+        let bin_path = bundled
+            .or_else(|| {
+                std::env::var("ZTERM_MEDIA_RS_BIN")
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .map(PathBuf::from)
+            })
             .or_else(|| {
                 std::env::current_exe()
                     .ok()
@@ -68,11 +84,6 @@ impl MediaBridge {
                     .filter(|p| p.exists())
             })
             .unwrap_or_else(|| zterm_dir.join("bin").join(bin_name));
-
-        let port = std::env::var("ZTERM_MEDIA_RS_PORT")
-            .ok()
-            .and_then(|s| s.parse::<u16>().ok())
-            .unwrap_or(crate::config::DEFAULT_MEDIA_RS_PORT);
 
         let ipc_token = std::env::var("ZTERM_MEDIA_IPC_TOKEN")
             .ok()

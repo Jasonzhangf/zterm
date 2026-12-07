@@ -17,16 +17,29 @@ function Resolve-PackageRoot {
 
 $PackageRoot = Resolve-PackageRoot
 $NativeDir = Join-Path $PackageRoot "runtime"
-$DagpipeNative = Join-Path $NativeDir "dagpipe.node"
-if (-not (Test-Path -LiteralPath $DagpipeNative)) {
-  throw "missing daemon DAGPIPE native: $DagpipeNative"
-}
-$env:ZTERM_DAGPIPE_NATIVE = $DagpipeNative
 $env:PATH = "$NativeDir;$env:PATH"
-$RuntimeEntry = Join-Path $NativeDir "server.cjs"
 $TerminalConfigCommand = Join-Path $PackageRoot "support\terminal-config-command.cjs"
 $NodeExe = if ($env:ZTERM_NODE_EXE) { $env:ZTERM_NODE_EXE } else { "node.exe" }
-$HomeDir = [Environment]::GetFolderPath("UserProfile")
+$HomeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath("UserProfile") }
+$Manifest = Get-Content -LiteralPath (Join-Path $PackageRoot "zterm-package.json") -Raw | ConvertFrom-Json
+if ($Manifest.runtime -ceq "rust") {
+  $RuntimeEntry = Join-Path $NativeDir "zterm-daemon.exe"
+  $RuntimeCommand = $RuntimeEntry
+  $RuntimeArguments = @("run")
+  $env:ZTERM_MEDIA_RS_BIN = Join-Path $NativeDir "zterm-media-rs.exe"
+  $env:HOME = $HomeDir
+} elseif ($null -eq $Manifest.runtime) {
+  $DagpipeNative = Join-Path $NativeDir "dagpipe.node"
+  if (-not (Test-Path -LiteralPath $DagpipeNative)) {
+    throw "missing daemon DAGPIPE native: $DagpipeNative"
+  }
+  $env:ZTERM_DAGPIPE_NATIVE = $DagpipeNative
+  $RuntimeEntry = Join-Path $NativeDir "server.cjs"
+  $RuntimeCommand = $NodeExe
+  $RuntimeArguments = @($RuntimeEntry)
+} else {
+  throw "unsupported daemon payload runtime: $($Manifest.runtime)"
+}
 $ZtermHome = Join-Path $HomeDir ".zterm"
 $RunDir = Join-Path $ZtermHome "run"
 $LogDir = Join-Path $ZtermHome "logs"
@@ -212,7 +225,8 @@ function Invoke-Run {
   Ensure-Dirs
   Ensure-WindowsBackendEnv
   Set-Location $HomeDir
-  & $NodeExe $RuntimeEntry
+  & $RuntimeCommand @RuntimeArguments
+  exit $LASTEXITCODE
 }
 
 function Invoke-StartDirect {
@@ -233,7 +247,8 @@ function Invoke-StartDirect {
   $stdoutLog = Join-Path $LogDir "daemon-$($config.Port)-$timestamp.out.log"
   $stderrLog = Join-Path $LogDir "daemon-$($config.Port)-$timestamp.err.log"
   Ensure-WindowsBackendEnv
-  $process = Start-Process -FilePath $NodeExe -ArgumentList @($RuntimeEntry) -WorkingDirectory $HomeDir -WindowStyle Hidden -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru
+  $launchArguments = $RuntimeArguments | ForEach-Object { '"{0}"' -f $_ }
+  $process = Start-Process -FilePath $RuntimeCommand -ArgumentList $launchArguments -WorkingDirectory $HomeDir -WindowStyle Hidden -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru
   Set-Content -LiteralPath $PidFile -Value ([string]$process.Id)
   if (-not (Wait-PortListening $config.Port)) {
     if (Test-PidRunning $process.Id) {
