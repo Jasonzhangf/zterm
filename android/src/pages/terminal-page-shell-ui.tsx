@@ -58,21 +58,36 @@ const TerminalQuickBarShell = ReactMemo(function TerminalQuickBarShell({
 const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
   connectionIssueVisible,
   activeSessionState,
+  authFailure = false,
+  onOpenSettings,
 }: {
   connectionIssueVisible: boolean;
   activeSessionState: Session["state"] | null | undefined;
   activeSessionLastError?: string;
+  authFailure?: boolean;
+  onOpenSettings?: () => void;
 }) {
+  const isAuthFailure = Boolean(authFailure);
   const networkBanner = !connectionIssueVisible
     ? null
     : activeSessionState === "error"
-      ? {
-          tone: "var(--zterm-settings-danger)",
-          background: "var(--zterm-settings-danger-soft)",
-          border: "var(--zterm-settings-danger-border)",
-          title: "连接失败",
-          detail: "标准自动恢复流程未能恢复连接，请检查网络或服务器状态。",
-        }
+      ? isAuthFailure
+        ? {
+            tone: "var(--zterm-settings-warning)",
+            background: "var(--zterm-settings-warning-soft)",
+            border: "var(--zterm-settings-warning)",
+            title: "账号登录已失效",
+            detail: "当前连接因账号已登出或凭证失效被拒绝，请前往设置重新登录中继账号。",
+            actionLabel: onOpenSettings ? "去登录" : null,
+          }
+        : {
+            tone: "var(--zterm-settings-danger)",
+            background: "var(--zterm-settings-danger-soft)",
+            border: "var(--zterm-settings-danger-border)",
+            title: "连接失败",
+            detail: "标准自动恢复流程未能恢复连接，请检查网络或服务器状态。",
+            actionLabel: null,
+          }
       : null;
 
   if (!networkBanner) {
@@ -82,36 +97,65 @@ const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
   return (
     <div
       data-testid="terminal-network-banner"
+      data-auth-error={isAuthFailure ? "true" : undefined}
       style={{
         position: "fixed",
         top: "calc(env(safe-area-inset-top, 0px) + 10px)",
         left: 12,
         right: 12,
         zIndex: 140,
-        pointerEvents: "none",
+        pointerEvents: networkBanner.actionLabel ? "auto" : "none",
         padding: "9px 12px",
         borderRadius: "12px",
         border: `1px solid ${networkBanner.border}`,
         background: networkBanner.background,
         color: "var(--zterm-settings-text)",
         boxShadow: "var(--zterm-settings-shadow)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        gap: "10px",
       }}
     >
-      <div
-        style={{ fontSize: "13px", fontWeight: 800, color: networkBanner.tone }}
-      >
-        {networkBanner.title}
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div
+          style={{ fontSize: "13px", fontWeight: 800, color: networkBanner.tone }}
+        >
+          {networkBanner.title}
+        </div>
+        <div
+          style={{
+            marginTop: "3px",
+            fontSize: "12px",
+            lineHeight: 1.35,
+            color: "var(--zterm-settings-muted)",
+          }}
+        >
+          {networkBanner.detail}
+        </div>
       </div>
-      <div
-        style={{
-          marginTop: "3px",
-          fontSize: "12px",
-          lineHeight: 1.35,
-          color: "var(--zterm-settings-muted)",
-        }}
-      >
-        {networkBanner.detail}
-      </div>
+      {networkBanner.actionLabel && onOpenSettings ? (
+        <button
+          type="button"
+          data-testid="terminal-network-banner-login"
+          onClick={onOpenSettings}
+          style={{
+            flexShrink: 0,
+            minHeight: "32px",
+            padding: "0 12px",
+            borderRadius: "10px",
+            border: "1px solid var(--zterm-settings-accent-border)",
+            background: "var(--zterm-settings-accent)",
+            color: "var(--zterm-settings-accent-text)",
+            fontSize: "12px",
+            fontWeight: 800,
+            cursor: "pointer",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {networkBanner.actionLabel}
+        </button>
+      ) : null}
     </div>
   );
 });

@@ -1,6 +1,7 @@
 {
   "id": "daemon.file_transfer_download",
   "version": "0.1",
+  "description": "For opted-in chunked downloads the file-read owner verifies the retained prefix before emitting suffix chunks and returns the verified prefix on that request's chunk and completion frames.",
   "inputs": [
     {
       "id": "arc.request",

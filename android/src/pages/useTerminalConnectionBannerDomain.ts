@@ -9,6 +9,14 @@ import { resolveEffectiveConnectionStatus } from './terminal-page-status-helpers
 
 export const NETWORK_BANNER_GRACE_MS = 10_000;
 
+export function isAccountAuthFailureMessage(message?: string | null): boolean {
+  const normalized = (message || '').trim();
+  if (!normalized) {
+    return false;
+  }
+  return /authentication[-_ ]?error|auth[-_](?:close|http)|mux[-_]auth|\b(?:401|403)\b|unauthorized|forbidden|invalid token|logged out|token rotated|登录已失效|账号已登出/i.test(normalized);
+}
+
 export function resolveConnectionIssueActionableKey(options: {
   sessionState: Session['state'] | SessionDebugOverlayMetrics['status'] | null | undefined;
   reconnectAttempt: number | null | undefined;
@@ -59,6 +67,8 @@ export function useTerminalConnectionBannerDomain({
     reconnectAttempt: uiSession?.reconnectAttempt,
   });
 
+  const isAuthFailure = isAccountAuthFailureMessage(uiSession?.lastError);
+
   useEffect(() => {
     if (!connectionIssueActionableKey) {
       if (connectionIssueTimerRef.current !== null) {
@@ -66,6 +76,15 @@ export function useTerminalConnectionBannerDomain({
         connectionIssueTimerRef.current = null;
       }
       setConnectionIssueVisible(false);
+      return;
+    }
+
+    if (isAuthFailure) {
+      if (connectionIssueTimerRef.current !== null) {
+        window.clearTimeout(connectionIssueTimerRef.current);
+        connectionIssueTimerRef.current = null;
+      }
+      setConnectionIssueVisible(true);
       return;
     }
 
@@ -84,7 +103,7 @@ export function useTerminalConnectionBannerDomain({
         connectionIssueTimerRef.current = null;
       }
     };
-  }, [connectionIssueActionableKey, connectionIssueVisible]);
+  }, [connectionIssueActionableKey, connectionIssueVisible, isAuthFailure]);
 
   const reconnectDialogPending =
     uiSessionEffectiveStatus === 'reconnecting' ||
@@ -120,6 +139,7 @@ export function useTerminalConnectionBannerDomain({
 
   return {
     connectionIssueVisible,
+    connectionAuthFailure: isAuthFailure,
     reconnectDialogVisible,
     uiSessionMetrics,
     uiSessionRouteLatencyFacts,
