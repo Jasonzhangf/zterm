@@ -20,7 +20,7 @@ import {
   type MacPaneSplitDirection,
   type MacWorkbenchTab,
 } from './workbench';
-import { MacRemoteWindowStage } from './remote-window/MacRemoteWindowStage';
+import { MacRemoteWindowStage, type MacRemoteTiledSlotProp } from './remote-window/MacRemoteWindowStage';
 import { useMacRuntimeState, type MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import {
   PANE_DOCK_CONFIG,
@@ -51,6 +51,7 @@ export function MacTerminalPane({
   onResumePausedTab,
   onBindPaneHost,
   onAutoTitleTab,
+  onRemoteTiledSlotsChange,
   renamingTab,
   onRenamingTabTitleChange,
   onCommitRenameTab,
@@ -84,6 +85,7 @@ export function MacTerminalPane({
   onResumePausedTab?: (tabId: string) => void;
   onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
+  onRemoteTiledSlotsChange?: (paneId: string, tabId: string, slots: MacRemoteTiledSlotProp[]) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
   onCommitRenameTab?: () => void;
@@ -885,10 +887,13 @@ export function MacTerminalPane({
             open
             embedded
             persistKey={activeTab.id}
+            sourcePersistKey={activeTab.remoteStreamSourceKey}
+            slotCrop={activeTab.remoteStreamSlot}
             thumbHostKey={activeTab.persistedHostId || resolveTabTarget(activeTab, hosts)?.bridgeHost}
             preferBrowserTarget={activeTab.preferredTargetKind === 'browser'}
             transport={runtimeKey ? runtimeRegistry.getRuntime(runtimeKey) : null}
             bridgeSettings={bridgeSettings}
+            onTiledSlotsChange={(slots) => onRemoteTiledSlotsChange?.(pane.id, activeTab.id, slots)}
             onStreamSnapshot={setStreamSnapshot}
             onActiveTargetChange={(target) => {
               if (!target || !onAutoTitleTab) return;

@@ -36,6 +36,7 @@ import {
   renamePaneTab,
   setPaneContentTab,
   splitPaneInDirection,
+  syncRemoteTiledPanels,
   beginPendingSessionReplacement,
   setLauncherOpen,
   type MacPaneSplitDirection,
@@ -207,6 +208,14 @@ export function MacPaneWorkbench({
 
   const handleAutoTitleTab = useCallback((paneId: string, tabId: string, title: string) => {
     setWorkbench((prev) => renamePaneTab(prev, paneId, tabId, title));
+  }, [setWorkbench]);
+
+  const handleRemoteTiledSlotsChange = useCallback((
+    paneId: string,
+    tabId: string,
+    slots: NonNullable<MacWorkbenchTab['remoteStreamSlot']>[],
+  ) => {
+    setWorkbench((prev) => syncRemoteTiledPanels(prev, paneId, tabId, slots));
   }, [setWorkbench]);
 
   const handleEmptyPaneClick = useCallback((paneId: string) => {
@@ -400,6 +409,7 @@ export function MacPaneWorkbench({
         onResumePausedTab={onResumePausedTab}
         onBindPaneHost={onBindPaneHost}
         onAutoTitleTab={handleAutoTitleTab}
+        onRemoteTiledSlotsChange={handleRemoteTiledSlotsChange}
         renamingTab={renamingPaneTab}
         onRenamingTabTitleChange={(title) => setRenamingPaneTab((prev) => (prev ? { ...prev, title } : null))}
         onCommitRenameTab={handleCommitRenamePaneTab}
@@ -461,6 +471,7 @@ export function MacPaneWorkbench({
             onResumePausedTab={onResumePausedTab}
             onBindPaneHost={onBindPaneHost}
             onAutoTitleTab={handleAutoTitleTab}
+            onRemoteTiledSlotsChange={handleRemoteTiledSlotsChange}
             renamingTab={renamingPaneTab}
             onRenamingTabTitleChange={(title) => setRenamingPaneTab((prev) => (prev ? { ...prev, title } : null))}
             onCommitRenameTab={handleCommitRenamePaneTab}

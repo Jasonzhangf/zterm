@@ -12,6 +12,7 @@ import type { MacPaneSplitDirection, MacWorkbenchTab } from './workbench';
 import type { MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import type { PaneDropZone } from './workspace/pane-dock-operator';
 import { MacTerminalPane } from './MacTerminalPane';
+import type { MacRemoteTiledSlotProp } from './remote-window/MacRemoteWindowStage';
 
 export interface MacPaneTreeNodeProps {
   node: SplitTreeNode<MacWorkbenchTab>;
@@ -36,6 +37,7 @@ export interface MacPaneTreeNodeProps {
   onResumePausedTab?: (tabId: string) => void;
   onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
+  onRemoteTiledSlotsChange?: (paneId: string, tabId: string, slots: MacRemoteTiledSlotProp[]) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
   onCommitRenameTab?: () => void;
@@ -74,6 +76,7 @@ export function MacPaneTreeNode({
   onResumePausedTab,
   onBindPaneHost,
   onAutoTitleTab,
+  onRemoteTiledSlotsChange,
   renamingTab,
   onRenamingTabTitleChange,
   onCommitRenameTab,
@@ -127,6 +130,7 @@ export function MacPaneTreeNode({
           onResumePausedTab={onResumePausedTab}
           onBindPaneHost={onBindPaneHost}
           onAutoTitleTab={onAutoTitleTab}
+          onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}
@@ -213,6 +217,7 @@ export function MacPaneTreeNode({
           onResumePausedTab={onResumePausedTab}
           onBindPaneHost={onBindPaneHost}
           onAutoTitleTab={onAutoTitleTab}
+          onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}
@@ -270,6 +275,7 @@ export function MacPaneTreeNode({
           onResumePausedTab={onResumePausedTab}
           onBindPaneHost={onBindPaneHost}
           onAutoTitleTab={onAutoTitleTab}
+          onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}
