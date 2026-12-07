@@ -842,13 +842,16 @@ pub fn set_window_bounds(pid: i32, x: f64, y: f64, width: f64, height: f64) -> b
             let ax_size = AXValueCreate(K_AX_VALUE_TYPE_CG_SIZE, &sz as *const CGSize as *const c_void);
             let mut moved = false;
             let mut resized = false;
-            if !ax_pos.is_null() && !attr_pos.is_null() {
-                moved = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_pos, ax_pos) == 0;
-            }
             if !ax_size.is_null() && !attr_size.is_null() {
                 resized = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_size, ax_size) == 0;
             }
-            // Re-apply position after size in case macOS clamped the window while crossing display edges.
+            if !ax_pos.is_null() && !attr_pos.is_null() {
+                moved = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_pos, ax_pos) == 0;
+            }
+            // Re-apply size and position so Electron/Chromium windows (e.g. Codex) honor exact bounds after crossing display edges.
+            if !ax_size.is_null() && !attr_size.is_null() {
+                resized = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_size, ax_size) == 0 || resized;
+            }
             if !ax_pos.is_null() && !attr_pos.is_null() {
                 let _ = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_pos, ax_pos);
             }
