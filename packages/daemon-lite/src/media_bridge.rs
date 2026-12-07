@@ -207,7 +207,11 @@ impl MediaBridge {
             let (mut write, mut read) = ws_stream.split();
             loop {
                 tokio::select! {
-                    Some(outbound) = rx.recv() => {
+                    outbound = rx.recv() => {
+                        let Some(outbound) = outbound else {
+                            let _ = write.send(Message::Close(None)).await;
+                            break;
+                        };
                         if write.send(Message::Text(outbound)).await.is_err() {
                             break;
                         }
