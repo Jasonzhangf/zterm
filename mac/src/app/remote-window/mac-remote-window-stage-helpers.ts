@@ -29,7 +29,13 @@ export function buildClipboardTextSignature(text: string): string {
 }
 
 export function buildClipboardImageSignature(pngBase64: string): string {
-  return `img:${pngBase64.length}:${fnv1aHex(pngBase64)}`;
+  const len = pngBase64.length;
+  if (len <= 4096) {
+    return `img:${len}:${fnv1aHex(pngBase64)}`;
+  }
+  const midStart = Math.max(0, Math.floor(len / 2) - 512);
+  const sample = `${pngBase64.slice(0, 1024)}|${pngBase64.slice(midStart, midStart + 1024)}|${pngBase64.slice(len - 1024)}`;
+  return `img:${len}:${fnv1aHex(sample)}`;
 }
 
 export function isUrlLikeText(text: string): boolean {
