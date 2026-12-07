@@ -1,6 +1,7 @@
 mod encoder_pool;
 mod input_dispatch;
 mod stream_start;
+mod virtual_stage;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
@@ -20,6 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use stream_start::handle_start_v2;
 use tokio::sync::{mpsc, Mutex};
+use virtual_stage::VirtualStageManager;
 use zterm_input::InputExecutor;
 use zterm_protocol::{
     RemoteClipboardDataPayload, RemoteClipboardGetPayload, RemoteClipboardSetPayload,
@@ -61,6 +63,7 @@ async fn main() -> anyhow::Result<()> {
         shared_encoders: Mutex::new(HashMap::new()),
         shared_encoder_applied: Mutex::new(HashMap::new()),
         original_window_bounds: Mutex::new(HashMap::new()),
+        virtual_stage: Arc::new(std::sync::Mutex::new(VirtualStageManager::new())),
         last_written_clipboard_sig: std::sync::Mutex::new(None),
         last_written_clipboard_change_count: std::sync::Mutex::new(None),
         input: InputExecutor::spawn(),
@@ -68,6 +71,7 @@ async fn main() -> anyhow::Result<()> {
     });
 
     let has_auth = state.ipc_token.is_some();
+    let shutdown_state = Arc::clone(&state);
     let app = Router::new()
         .route("/api/health", get(health))
         .route("/api/status", get(status))
@@ -79,8 +83,43 @@ async fn main() -> anyhow::Result<()> {
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     tracing::info!(%addr, auth = %has_auth, "zterm-media-rs listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+
+    // Ensure any staged app windows are restored to their original physical
+    // display positions before tearing down the virtual display on exit.
+    let vs = Arc::clone(&shutdown_state.virtual_stage);
+    let _ = tokio::task::spawn_blocking(move || {
+        if let Ok(mut guard) = vs.lock() {
+            guard.release_stage();
+        }
+    })
+    .await;
     Ok(())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let terminate = async {
+        if let Ok(mut sig) =
+            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            sig.recv().await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+    tokio::select! {
+        _ = ctrl_c => {},
+        _ = terminate => {},
+    }
+    tracing::info!("zterm-media-rs received shutdown signal, releasing virtual stage");
 }
 
 async fn health() -> impl IntoResponse {
@@ -153,6 +192,26 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
             })
             .collect()
     };
+    let virtual_stage_json = state
+        .virtual_stage
+        .lock()
+        .ok()
+        .and_then(|g| {
+            g.current_stage().map(|s| {
+                json!({
+                    "displayId": s.display_id,
+                    "x": s.x,
+                    "y": s.y,
+                    "logicalWidth": s.logical_w,
+                    "logicalHeight": s.logical_h,
+                    "widthPx": s.width_px,
+                    "heightPx": s.height_px,
+                    "ppi": s.ppi,
+                    "hiDpi": s.hi_dpi,
+                    "stagedWindowsCount": g.staged_window_count(),
+                })
+            })
+        });
     Json(json!({
         "ok": true,
         "activeEncoders": active_encoders,
@@ -160,6 +219,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         "totalOutboundMbps": total_outbound_mbps,
         "maxUplinkMbps": max_uplink_mbps,
         "activeStreams": active_streams,
+        "virtualStage": virtual_stage_json,
     }))
 }
 
@@ -338,15 +398,52 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
 
                 let mut switched = false;
                 let mut reason = "stream_not_found";
-                let old_encoder_key = {
+                let stream_snapshot = {
                     let guard = state.active_streams.lock().await;
                     guard
                         .get(&stream_id)
                         .filter(|a| a.owner_conn_id == conn_id)
-                        .map(|a| a.encoder_key)
+                        .map(|a| (a.encoder_key, a.virtual_display_id))
                 };
 
-                if let Some(old_key) = old_encoder_key {
+                if let Some((old_key, virtual_display_id)) = stream_snapshot {
+                    if virtual_display_id > 0 && target_pid > 0 && target_window_id > 0 {
+                        // Fast Virtual Display Stage switch: move-once + focus-only,
+                        // ZERO SCShareableContent scan, ZERO SCStream filter rebuild,
+                        // and works seamlessly with 1-to-N multi-client shared encoders.
+                        let t0 = std::time::Instant::now();
+                        let vs = Arc::clone(&state.virtual_stage);
+                        let _ = tokio::task::spawn_blocking(move || {
+                            if let Ok(mut guard) = vs.lock() {
+                                guard.stage_and_focus_window(target_pid, target_window_id);
+                            }
+                        })
+                        .await;
+                        {
+                            let mut guard = state.active_streams.lock().await;
+                            if let Some(active) = guard.get_mut(&stream_id) {
+                                active.focused_pid = target_pid;
+                                active.focused_window_id = target_window_id;
+                                if !target_id.is_empty() {
+                                    active.target_id = target_id.clone();
+                                }
+                            }
+                        }
+                        if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
+                            cap.force_keyframe();
+                        }
+                        switched = true;
+                        reason = "ok";
+                        tracing::info!(
+                            conn_id,
+                            stream_id = %stream_id,
+                            virtual_display_id,
+                            target_pid,
+                            target_window_id,
+                            elapsed_ms = t0.elapsed().as_millis() as u64,
+                            "instant virtual-stage target switch (zero SCStream rebuild)"
+                        );
+                    } else {
                     let new_key = encoder_pool::EncoderKey {
                         target_pid,
                         target_window_id,
@@ -390,6 +487,8 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             let mut guard = state.active_streams.lock().await;
                             if let Some(active) = guard.get_mut(&stream_id) {
                                 active.encoder_key = new_key;
+                                active.focused_pid = target_pid;
+                                active.focused_window_id = target_window_id;
                             }
                         }
 
@@ -472,6 +571,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             target_window_id,
                             "hot-switched stream target on locked canvas without WebRTC reconnect"
                         );
+                    }
                     }
                 }
 

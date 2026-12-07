@@ -1,3 +1,6 @@
+pub mod virtual_display;
+pub use virtual_display::{VirtualDisplay, VirtualDisplayBounds};
+
 use bytes::Bytes;
 use std::ffi::{c_void, CStr};
 use std::os::raw::c_char;
@@ -22,6 +25,7 @@ pub struct CaptureConfig {
     pub keyframe_interval_sec: u32,
     pub target_pid: i32,
     pub target_window_id: u32,
+    pub target_display_id: u32,
     pub shows_cursor: bool,
     pub on_audio: Option<AudioPcmCallback>,
 }
@@ -49,6 +53,7 @@ impl Default for CaptureConfig {
             keyframe_interval_sec: 6,
             target_pid: 0,
             target_window_id: 0,
+            target_display_id: 0,
             shows_cursor: false,
             on_audio: None,
         }
@@ -169,6 +174,7 @@ extern "C" {
         keyframe_interval_sec: u32,
         target_pid: i32,
         target_window_id: u32,
+        target_display_id: u32,
         shows_cursor: bool,
         on_audio: Option<AudioCb>,
     ) -> *mut c_void;
@@ -286,6 +292,7 @@ impl CaptureVtSession {
                 cfg.keyframe_interval_sec,
                 cfg.target_pid,
                 cfg.target_window_id,
+                cfg.target_display_id,
                 cfg.shows_cursor,
                 if has_audio { Some(on_audio_trampoline) } else { None },
             )
@@ -417,6 +424,7 @@ mod tests {
             keyframe_interval_sec: 4,
             target_pid: 0,
             target_window_id: 0,
+            target_display_id: 0,
             shows_cursor: false,
             on_audio: None,
         })

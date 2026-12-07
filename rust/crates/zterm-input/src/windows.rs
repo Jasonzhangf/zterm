@@ -238,6 +238,10 @@ pub fn focus_app_window(pid: i32) -> bool {
     false
 }
 
+pub fn set_window_bounds(pid: i32, _x: f64, _y: f64, width: f64, height: f64) -> bool {
+    resize_app_window(pid, width, height)
+}
+
 pub fn resize_app_window(pid: i32, width: f64, height: f64) -> bool {
     if pid <= 0 || width < 64.0 || height < 64.0 {
         return false;
