@@ -98,6 +98,7 @@
 - 远程窗口串流必须严格遵守「容器避让 / 视频渲染 / 触控坐标映射」三层解耦（详见 `.agents/skills/remote-window-streaming-operators/SKILL.md`）：外层容器只管底部 Dock 的 `paddingBottom` 且在 IME 弹收期间保持稳定，不得改变视频容器高度触发缩放漂移；`panY` 仅在 IME 弹起时按净键盘增量平移，不得重复扣减 `paddingBottom`；触控坐标映射只基于可见媒体节点实时 DOM 矩形输出归一化坐标，宿主端 `zterm-media-rs` 对 `app-window` 按实时窗口边界还原点击坐标，严禁依赖客户端缩放前的陈旧 `windowBoundsTopLeftPx`
 - Session preview 唯一真源是 `android/docs/goals/multiscreen-junction-preview-plan.md`：全尺寸窗格组成 coordinate-keyed lattice，手机屏幕是取景框；点击边缘格只平移 focus，不移动 session，不切 active shell。抽屉在 preview open 时只替换 focus cell，空格/stale 显示 `+`，长按只改该格，旧 `zterm:session-preview-selection:v1` 不迁移也不读写。竖屏/横屏/宽屏由 `junction-preview-layout.ts` 单一 owner 推导；preview 只能订阅当前可见且有 session 的格，禁止 scale、第二解析器、transport/resize/reconnect/buffer side effect。
 - macOS `ZTerm Daemon.app` 与 `ZTerm.app` 构建与安装签名硬底线：严禁使用临时签名（`codesign --sign -` / ad-hoc）或临时绕过规则构建、签名或安装 daemon 与 Mac app。所有 macOS `.app` 签名必须使用本机 Keychain 持久化签名证书（按 `ZTERM_MAC_SIGN_IDENTITY` → `Apple Development: ...` → `ZTerm Local Code Signing` 顺序解析），缺失有效证书时立即报错停止，严禁回退到 ad-hoc 签名；签完后须用 `codesign --verify --deep --strict` 且确认 `codesign -dv` 不含 `Signature=adhoc`。
+- 远程产品和串流验收严禁自连。客户端与被控 daemon 必须运行在两台不同的物理设备上。建立连接前核对两端物理身份，身份相同或无法确认时停止。串流只采集专用测试小窗，在普通窗口或隔离桌面验证。禁止全屏测试和雪花负载。正常结束、失败和超时均关闭本轮创建的窗口、终端、进程和会话，并回收端口及临时文件。Mac Studio 仅作为验收客户端，保护其生产 daemon。
 - 不提交大批 evidence / 构建物 / node_modules
 - MemPalace / 本地搜索只允许代码、文档、项目记忆、local skill 等源文件；`wing=zterm` 必须通过 `scripts/mempalace-mine-zterm.sh` 生成安全语料后再 mine，禁止直接索引仓库根目录；生成物、构建物、release/update 包、evidence、缓存目录、依赖目录不得进入搜索语料或本地搜索结果
 
