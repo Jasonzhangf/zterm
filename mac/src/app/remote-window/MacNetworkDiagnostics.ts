@@ -27,14 +27,18 @@ export interface MacClientDiagnosticsStatsSnapshot {
   uplinkBps: number;
   packetLossPct: number;
   rttMs: number | null;
-  fps: number;
-  width: number;
-  height: number;
-  localIp: string;
-  remoteIp: string;
-  candidateType: string;
-  pathLabel: string;
+  fps: number | null;
+  width: number | null;
+  height: number | null;
+  localIp: string | null;
+  remoteIp: string | null;
+  candidateType: string | null;
+  pathLabel: string | null;
   adaptedBitrateBps: number | null;
+  estimatedCeilingBps?: number | null;
+  measuredCleanBitrateBps?: number | null;
+  lossAttribution?: string | null;
+  diagnosis?: string | null;
 }
 
 export interface MacClientDiagnosticsReport {

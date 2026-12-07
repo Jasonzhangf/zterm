@@ -171,6 +171,12 @@ export async function negotiateRemoteWindowReceiverOffer(
   return peerConnection.localDescription || answer;
 }
 
+export type RemoteWindowLossAttribution =
+  | 'healthy'
+  | 'bitrate-overshoot'
+  | 'route-degraded'
+  | 'network-loss';
+
 export interface RemoteWindowAbrState {
   adaptedBitrateBps: number | null;
   adaptedFps: number | null;
@@ -180,6 +186,14 @@ export interface RemoteWindowAbrState {
   gopStableTicks: number;
   baselineRttMs: number | null;
   ewmaLossPct: number;
+  /** Highest observed bitrate (bps) that ran cleanly without congestion. */
+  measuredCleanBitrateBps: number | null;
+  /** Estimated link bandwidth ceiling (bps) learned from congestion overshoot. */
+  estimatedCeilingBps: number | null;
+  /** Most recent priority-classified loss attribution. */
+  lastLossAttribution: RemoteWindowLossAttribution;
+  /** Human-readable diagnosis explaining why loss occurred or link is healthy. */
+  lastDiagnosis: string;
 }
 
 export function createRemoteWindowAbrState(
@@ -199,6 +213,10 @@ export function createRemoteWindowAbrState(
     gopStableTicks: 0,
     baselineRttMs: null,
     ewmaLossPct: 0,
+    measuredCleanBitrateBps: null,
+    estimatedCeilingBps: null,
+    lastLossAttribution: 'healthy',
+    lastDiagnosis: '等待链路实测数据',
   };
 }
 
@@ -209,6 +227,8 @@ export interface RemoteWindowAbrStepInput {
   targetFps: number;
   baseGopSec: number;
   userLockedGop: boolean;
+  /** Actual observed inbound video bitrate in bps (from WebRTC inbound-rtp). */
+  receivedBitrateBps?: number | null;
   /** Video freezes observed since previous stats tick (WebRTC inbound-rtp freezeCount delta). */
   freezeDelta?: number;
   /** PLI keyframe requests sent since previous stats tick (WebRTC inbound-rtp pliCount delta). */
@@ -221,8 +241,66 @@ export interface RemoteWindowAbrStepResult {
   nextBitrateBps: number;
   nextFps: number;
   nextGopSec: number;
+  lossAttribution: RemoteWindowLossAttribution;
+  diagnosis: string;
   historyKind?: 'congestion' | 'mode';
   historyMessage?: string;
+}
+
+export function classifyLossAttribution(params: {
+  currentBitrateBps: number;
+  estimatedCeilingBps: number | null;
+  ewmaLossPct: number;
+  clampedLoss: number;
+  rttMs: number | null;
+  baselineRttMs: number | null;
+  rttCongested: boolean;
+  congested: boolean;
+}): { attribution: RemoteWindowLossAttribution; diagnosis: string } {
+  const {
+    currentBitrateBps,
+    estimatedCeilingBps,
+    ewmaLossPct,
+    clampedLoss,
+    rttMs,
+    baselineRttMs,
+    rttCongested,
+    congested,
+  } = params;
+  const reqMbps = (currentBitrateBps / 1_000_000).toFixed(1);
+  const ceilMbps = estimatedCeilingBps ? (estimatedCeilingBps / 1_000_000).toFixed(1) : null;
+
+  if (!congested) {
+    return {
+      attribution: 'healthy',
+      diagnosis: ceilMbps
+        ? `链路稳定 (当前 ${reqMbps}Mbps，实测上限 ~${ceilMbps}Mbps，RTT ${rttMs ?? '--'}ms)`
+        : `链路稳定 (当前 ${reqMbps}Mbps，RTT ${rttMs ?? '--'}ms)`,
+    };
+  }
+  // Priority 1: Bitrate overshoot (bufferbloat RTT spike or requesting above measured ceiling)
+  const overCeiling = estimatedCeilingBps !== null && currentBitrateBps > Math.round(estimatedCeilingBps * 1.08);
+  const highRateBufferbloat = rttCongested && currentBitrateBps > 2_500_000;
+  if (overCeiling || highRateBufferbloat) {
+    return {
+      attribution: 'bitrate-overshoot',
+      diagnosis: ceilMbps
+        ? `策略码率超实测上限: 请求 ${reqMbps}Mbps > 实测上限 ${ceilMbps}Mbps (RTT ${rttMs ?? '--'}ms / 基线 ${baselineRttMs ?? '--'}ms)`
+        : `策略码率过高引发缓冲膨胀: 请求 ${reqMbps}Mbps，RTT 飙升至 ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)`,
+    };
+  }
+  // Priority 2: Route degraded (even at <= 2.5 Mbps, RTT is spiking or baseline RTT is poor)
+  if (rttCongested || (baselineRttMs !== null && baselineRttMs >= 180)) {
+    return {
+      attribution: 'route-degraded',
+      diagnosis: `当前线路抖动/拥塞: 低码率 ${reqMbps}Mbps 下 RTT ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)，丢包 ${clampedLoss}%`,
+    };
+  }
+  // Priority 3: Underlying network random loss (low bitrate, RTT stays flat near baseline)
+  return {
+    attribution: 'network-loss',
+    diagnosis: `底层网络随机丢包: 码率 ${reqMbps}Mbps / RTT ${rttMs ?? '--'}ms 稳定，平滑丢包 ${ewmaLossPct}%`,
+  };
 }
 
 export function stepRemoteWindowAbr(
@@ -236,6 +314,7 @@ export function stepRemoteWindowAbr(
     targetFps,
     baseGopSec,
     userLockedGop,
+    receivedBitrateBps = null,
     freezeDelta = 0,
     pliDelta = 0,
   } = input;
@@ -251,6 +330,23 @@ export function stepRemoteWindowAbr(
   const playbackStalled = freezeDelta > 0 || pliDelta >= 2;
   const severeCongestion = clampedLoss >= 8.0 || freezeDelta >= 2;
   const congested = ewmaLossPct >= 3.0 || clampedLoss >= 5.0 || rttCongested || playbackStalled;
+  const observedGoodBps = typeof receivedBitrateBps === 'number' && Number.isFinite(receivedBitrateBps) && receivedBitrateBps > 200_000
+    ? Math.round(receivedBitrateBps)
+    : null;
+  const measuredCleanBitrateBps = !congested && ewmaLossPct < 1.2 && rttHealthy
+    ? Math.max(prev.measuredCleanBitrateBps ?? 0, observedGoodBps ?? currentBitrate)
+    : prev.measuredCleanBitrateBps;
+  let estimatedCeilingBps = prev.estimatedCeilingBps;
+  const { attribution: lossAttribution, diagnosis } = classifyLossAttribution({
+    currentBitrateBps: currentBitrate,
+    estimatedCeilingBps,
+    ewmaLossPct,
+    clampedLoss,
+    rttMs,
+    baselineRttMs,
+    rttCongested,
+    congested,
+  });
 
   if (congested) {
     const lossStreak = prev.lossStreak + 1;
@@ -264,11 +360,17 @@ export function stepRemoteWindowAbr(
           lossStreak,
           cleanStreak: 0,
           gopStableTicks: 0,
+          measuredCleanBitrateBps,
+          estimatedCeilingBps,
+          lastLossAttribution: lossAttribution,
+          lastDiagnosis: diagnosis,
         },
         action: 'none',
         nextBitrateBps: currentBitrate,
         nextFps: currentFps,
         nextGopSec: currentGop,
+        lossAttribution,
+        diagnosis,
       };
     }
 
@@ -276,6 +378,11 @@ export function stepRemoteWindowAbr(
     // sawtooth oscillation; GOP steps down at most one notch within [4s, 8s].
     const bitrateFloor = Math.max(400_000, Math.min(1_200_000, Math.round(targetBitrateBps * 0.20)));
     const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * 0.82));
+    // Learn the practical link ceiling from congestion overshoot so auto-negotiation
+    // stops slamming back above what the link can actually sustain.
+    estimatedCeilingBps = estimatedCeilingBps === null
+      ? nextBitrate
+      : Math.min(estimatedCeilingBps, nextBitrate);
     const shouldTrimFps = currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 6.0;
     const lowerFps = shouldTrimFps
       ? ([...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < currentFps) ?? Math.min(10, currentFps))
@@ -294,13 +401,19 @@ export function stepRemoteWindowAbr(
           adaptedFps: lowerFps < targetFps ? lowerFps : null,
           adaptedBitrateBps: nextBitrate < targetBitrateBps ? nextBitrate : null,
           adaptedGopSec: userLockedGop ? prev.adaptedGopSec : nextGop,
+          measuredCleanBitrateBps,
+          estimatedCeilingBps,
+          lastLossAttribution: lossAttribution,
+          lastDiagnosis: diagnosis,
         },
         action: 'congestion',
         nextBitrateBps: nextBitrate,
         nextFps: lowerFps,
         nextGopSec: nextGop,
+        lossAttribution,
+        diagnosis,
         historyKind: 'congestion',
-        historyMessage: `平滑丢包 ${ewmaLossPct}% (瞬时 ${clampedLoss}%) / RTT ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)，温和调整 ${lowerFps}fps · ${(nextBitrate / 1_000_000).toFixed(1)}Mbps · GOP ${nextGop}s`,
+        historyMessage: `${diagnosis} → 温和调整 ${lowerFps}fps · ${(nextBitrate / 1_000_000).toFixed(1)}Mbps · GOP ${nextGop}s`,
       };
     }
     return {
@@ -311,11 +424,17 @@ export function stepRemoteWindowAbr(
         lossStreak: 0,
         cleanStreak: 0,
         gopStableTicks: 0,
+        measuredCleanBitrateBps,
+        estimatedCeilingBps,
+        lastLossAttribution: lossAttribution,
+        lastDiagnosis: diagnosis,
       },
       action: 'none',
       nextBitrateBps: currentBitrate,
       nextFps: currentFps,
       nextGopSec: currentGop,
+      lossAttribution,
+      diagnosis,
     };
   }
 
@@ -341,7 +460,13 @@ export function stepRemoteWindowAbr(
     }
   }
 
-  const needsRecovery = prev.adaptedBitrateBps !== null || (prev.adaptedFps !== null && prev.adaptedFps < targetFps);
+  // Respect learned link ceiling during auto-recovery (only relax ceiling slightly
+  // after sustained clean stability, preventing sawtooth overshoot).
+  const effectiveRecoveryCap = estimatedCeilingBps !== null
+    ? Math.min(targetBitrateBps, Math.round(estimatedCeilingBps * 1.12))
+    : targetBitrateBps;
+  const needsRecovery = (prev.adaptedBitrateBps !== null && currentBitrate < effectiveRecoveryCap)
+    || (prev.adaptedFps !== null && prev.adaptedFps < targetFps);
   const gopChanged = nextGop !== currentGop;
 
   if ((needsRecovery && linkStable) || gopChanged) {
@@ -349,11 +474,14 @@ export function stepRemoteWindowAbr(
     if (gopChanged || cleanStreak >= RECOVERY_CONFIRM_TICKS) {
       const bitrateStep = Math.min(800_000, Math.max(250_000, Math.round(currentBitrate * 0.12)));
       const raisedBitrate = needsRecovery
-        ? Math.min(targetBitrateBps, currentBitrate + bitrateStep)
+        ? Math.min(effectiveRecoveryCap, currentBitrate + bitrateStep)
         : currentBitrate;
       const raisedFps = needsRecovery
         ? Math.min(targetFps, REMOTE_WINDOW_ABR_FPS_LADDER.find((f) => f > currentFps) ?? targetFps)
         : currentFps;
+      if (estimatedCeilingBps !== null && raisedBitrate > estimatedCeilingBps) {
+        estimatedCeilingBps = raisedBitrate;
+      }
       return {
         state: {
           baselineRttMs,
@@ -364,11 +492,17 @@ export function stepRemoteWindowAbr(
           adaptedBitrateBps: raisedBitrate >= targetBitrateBps ? null : raisedBitrate,
           adaptedFps: raisedFps >= targetFps ? null : raisedFps,
           adaptedGopSec,
+          measuredCleanBitrateBps,
+          estimatedCeilingBps,
+          lastLossAttribution: lossAttribution,
+          lastDiagnosis: diagnosis,
         },
         action: 'recover-or-gop',
         nextBitrateBps: raisedBitrate,
         nextFps: raisedFps,
         nextGopSec: nextGop,
+        lossAttribution,
+        diagnosis,
         historyKind,
         historyMessage,
       };
@@ -382,11 +516,17 @@ export function stepRemoteWindowAbr(
         cleanStreak,
         gopStableTicks,
         adaptedGopSec,
+        measuredCleanBitrateBps,
+        estimatedCeilingBps,
+        lastLossAttribution: lossAttribution,
+        lastDiagnosis: diagnosis,
       },
       action: 'none',
       nextBitrateBps: currentBitrate,
       nextFps: currentFps,
       nextGopSec: nextGop,
+      lossAttribution,
+      diagnosis,
     };
   }
 
@@ -399,10 +539,16 @@ export function stepRemoteWindowAbr(
       cleanStreak: 0,
       gopStableTicks,
       adaptedGopSec,
+      measuredCleanBitrateBps,
+      estimatedCeilingBps,
+      lastLossAttribution: lossAttribution,
+      lastDiagnosis: diagnosis,
     },
     action: 'none',
     nextBitrateBps: currentBitrate,
     nextFps: currentFps,
     nextGopSec: nextGop,
+    lossAttribution,
+    diagnosis,
   };
 }

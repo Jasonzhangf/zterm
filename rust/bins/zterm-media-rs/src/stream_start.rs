@@ -67,38 +67,127 @@ pub(crate) async fn handle_start_v2(
     let capture_width = req.video_profile.max_capture_width.clamp(320, 3840);
     let capture_height = req.video_profile.max_capture_height.clamp(240, 2160);
 
+    let effective_multi_targets: Vec<(i32, u32, String)> = req
+        .selected_targets
+        .iter()
+        .filter_map(|t| {
+            let pid = t.video_target.pid;
+            let wid = t.video_target.window_id.parse::<u32>().unwrap_or(0);
+            if pid > 0 && wid > 0 {
+                Some((pid, wid, t.stream_target_id.clone()))
+            } else {
+                None
+            }
+        })
+        .take(6)
+        .collect();
+
     // Cancel any pending delayed stage restore when a new app stream starts
-    // (e.g. phone switching apps via stop + start-v2).
-    if target_pid > 0 && target_window_id > 0 {
+    // (e.g. phone/Mac switching apps via stop + start-v2).
+    if (target_pid > 0 && target_window_id > 0) || !effective_multi_targets.is_empty() {
         state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
     }
 
-    // When streaming an app window on macOS, tile it into a 2-row grid on the
-    // main desktop and capture its exact slot via SCStreamConfiguration.sourceRect.
-    // Full-desktop streams (target_pid == 0) stay full-desktop untouched.
-    let stage_slot = if target_pid > 0
+    // When streaming 1 or more app windows on macOS, tile them into contiguous slots
+    // on the main desktop and capture their exact bounding rect via SCStreamConfiguration.sourceRect.
+    // Full-desktop streams (target_pid == 0 && selected_targets empty) stay full-desktop untouched.
+    let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
+    let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
+    let crop_rect: Option<(f64, f64, f64, f64)> = if effective_multi_targets.len() >= 2
+        && DesktopStageManager::is_enabled()
+    {
+        let ds = Arc::clone(&state.desktop_stage);
+        let targets_for_stage = effective_multi_targets.clone();
+        let multi_opt = tokio::task::spawn_blocking(move || {
+            let mut guard = ds.lock().ok()?;
+            guard.ensure_stage(capture_width, capture_height)?;
+            guard.stage_multiple_windows(&targets_for_stage)
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(multi) = multi_opt {
+            staged_slots = multi
+                .slots
+                .iter()
+                .map(|s| crate::encoder_pool::ActiveStagedSlot {
+                    pid: s.pid,
+                    window_id: s.window_id,
+                    target_id: s.target_id.clone(),
+                    x: s.slot.x,
+                    y: s.slot.y,
+                    w: s.slot.w,
+                    h: s.slot.h,
+                })
+                .collect();
+            tiled_layout = Some(zterm_protocol::RemoteWindowTiledLayout {
+                cols: multi.cols,
+                rows: multi.rows,
+                slots: multi
+                    .slots
+                    .iter()
+                    .map(|s| zterm_protocol::RemoteWindowTiledSlot {
+                        target_id: s.target_id.clone(),
+                        pid: s.pid,
+                        window_id: s.window_id,
+                        nx: s.nx,
+                        ny: s.ny,
+                        nw: s.nw,
+                        nh: s.nh,
+                    })
+                    .collect(),
+                mask_rects: multi
+                    .mask_rects
+                    .iter()
+                    .map(|(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect {
+                        nx: *nx,
+                        ny: *ny,
+                        nw: *nw,
+                        nh: *nh,
+                    })
+                    .collect(),
+            });
+            Some(multi.union_rect)
+        } else {
+            None
+        }
+    } else if target_pid > 0
         && target_window_id > 0
         && DesktopStageManager::is_enabled()
     {
         let ds = Arc::clone(&state.desktop_stage);
+        let want_fullscreen = req.fullscreen_app.unwrap_or(false);
         tokio::task::spawn_blocking(move || {
             let mut guard = ds.lock().ok()?;
             guard.ensure_stage(capture_width, capture_height)?;
-            guard.stage_and_focus_window(target_pid, target_window_id)
+            if want_fullscreen {
+                guard.stage_fullscreen_window(target_pid, target_window_id)
+            } else {
+                guard.stage_and_focus_window(target_pid, target_window_id)
+            }
         })
         .await
         .ok()
         .flatten()
+        .map(|s| (s.x, s.y, s.w, s.h))
     } else {
         None
     };
 
-    let crop_rect = stage_slot.map(|s| (s.x, s.y, s.w, s.h));
-    // Match capture canvas aspect ratio to the uniform tiled slot so SCStream
-    // renders 1:1 pixels with zero letterboxing or cropping.
-    let (final_width, final_height) = if let Some(slot) = stage_slot {
-        let aligned_w = (((capture_height as f64) * slot.w / slot.h).round().clamp(320.0, 3840.0) as u32) & !1;
-        (aligned_w, capture_height & !1)
+    // Match capture canvas aspect ratio to the uniform tiled slot (or multi-app union rect)
+    // so SCStream renders 1:1 pixels with zero letterboxing or cropping.
+    let (final_width, final_height) = if let Some((_cx, _cy, cw, ch)) = crop_rect {
+        let ratio = (cw / ch.max(1.0)).clamp(0.25, 4.0);
+        let mut w = ((capture_height as f64) * ratio).round();
+        let mut h = capture_height as f64;
+        if w > capture_width as f64 {
+            w = capture_width as f64;
+            h = (w / ratio).round();
+        }
+        (
+            (w.clamp(320.0, 3840.0) as u32) & !1,
+            (h.clamp(240.0, 2160.0) as u32) & !1,
+        )
     } else {
         (capture_width, capture_height)
     };
@@ -112,19 +201,29 @@ pub(crate) async fn handle_start_v2(
         target_pid,
         target_window_id,
         target_display_id: 0,
-        crop_x: stage_slot.map(|s| s.x).unwrap_or(0.0),
-        crop_y: stage_slot.map(|s| s.y).unwrap_or(0.0),
-        crop_w: stage_slot.map(|s| s.w).unwrap_or(0.0),
-        crop_h: stage_slot.map(|s| s.h).unwrap_or(0.0),
+        crop_x: crop_rect.map(|r| r.0).unwrap_or(0.0),
+        crop_y: crop_rect.map(|r| r.1).unwrap_or(0.0),
+        crop_w: crop_rect.map(|r| r.2).unwrap_or(0.0),
+        crop_h: crop_rect.map(|r| r.3).unwrap_or(0.0),
         shows_cursor: matches!(
             req.video_profile.cursor_mode.as_deref(),
             Some("both") | Some("remote-only")
         ),
         on_audio: None,
     };
+    let (enc_pid, enc_wid) = if effective_multi_targets.len() >= 2 {
+        let mut h: u32 = 2166136261;
+        for (p, w, _) in &effective_multi_targets {
+            h = (h ^ (*p as u32)).wrapping_mul(16777619);
+            h = (h ^ *w).wrapping_mul(16777619);
+        }
+        (-(effective_multi_targets.len() as i32), h)
+    } else {
+        (target_pid, target_window_id)
+    };
     let encoder_key = EncoderKey {
-        target_pid,
-        target_window_id,
+        target_pid: enc_pid,
+        target_window_id: enc_wid,
         codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
         tier,
     };
@@ -246,6 +345,7 @@ pub(crate) async fn handle_start_v2(
                 epoch,
                 encoder_key,
                 crop_rect,
+                staged_slots,
                 focused_pid: target_pid,
                 focused_window_id: target_window_id,
                 target_id: target_id.clone(),
@@ -288,6 +388,7 @@ pub(crate) async fn handle_start_v2(
             frame_rate: capture_cfg.fps,
             target_kind: "app-window".to_string(),
         },
+        tiled_layout,
         transport: RemoteWindowStreamTransportInfo {
             kind: "webrtc-video".to_string(),
         },

@@ -13,6 +13,7 @@ import {
 } from '@zterm/shared';
 import {
   MacRemoteWindowClient,
+  resolveAppFullscreenKey,
   type MacRemoteWindowCodecOption,
   type MacRemoteWindowCursorMode,
   type MacRemoteWindowRoutePolicy,
@@ -89,6 +90,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
   const [controlCenterOpen, setControlCenterOpen] = useState(false);
+  const [appsMenuOpen, setAppsMenuOpen] = useState(false);
   const [fileTransferOpen, setFileTransferOpen] = useState(false);
   const [netStatsOpen, setNetStatsOpen] = useState(false);
   const [railAnchorRect, setRailAnchorRect] = useState<{ top: number; bottom: number; left: number } | null>(null);
@@ -110,6 +112,9 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     phase: 'idle',
     targets: [],
     activeTarget: null,
+    selectedTargets: [],
+    tiledLayout: null,
+    fullscreenAppNames: [],
     streamId: null,
     mediaStream: null,
     qualityPreset: 'balanced',
@@ -370,22 +375,24 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   });
 
   useEffect(() => {
-    if (!controlCenterOpen && !netStatsOpen) return undefined;
+    if (!controlCenterOpen && !netStatsOpen && !appsMenuOpen) return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest?.(
         '[data-testid="mac-remote-window-network-menu"],[data-testid="mac-remote-window-net-stats-card"],'
+        + '[data-testid="mac-remote-window-apps-menu"],[data-testid="mac-rail-apps-mode"],'
         + '[data-testid="mac-rail-net-stats"],[data-testid="mac-rail-control-center"]',
       )) {
         return;
       }
       if (controlCenterOpen) setControlCenterOpen(false);
       if (netStatsOpen) setNetStatsOpen(false);
+      if (appsMenuOpen) setAppsMenuOpen(false);
       setRailAnchorRect(null);
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-  }, [controlCenterOpen, netStatsOpen]);
+  }, [appsMenuOpen, controlCenterOpen, netStatsOpen]);
 
   useEffect(() => {
     onActiveTargetChangeRef.current?.(snapshot.activeTarget);
@@ -642,6 +649,156 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
         />
       ) : null}
 
+      {appsMenuOpen ? (
+        <div
+          data-testid="mac-remote-window-apps-menu"
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            right: railAnchorRect ? Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8) : 76,
+            top: railAnchorRect ? Math.max(12, Math.min(railAnchorRect.top, (typeof window !== 'undefined' ? window.innerHeight : 800) - 420)) : 56,
+            zIndex: 80,
+            width: 320,
+            maxHeight: '72vh',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            padding: 12,
+            borderRadius: 12,
+            background: 'rgba(11, 15, 25, 0.96)',
+            border: '1px solid rgba(148, 163, 184, 0.25)',
+            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
+            color: '#e2e8f0',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#f8fafc' }}>
+              视图模式 · 桌面 / 单应用 / 多应用
+            </div>
+            <button
+              type="button"
+              className="mac-secondary-button"
+              style={{ fontSize: 11, padding: '2px 8px' }}
+              onClick={() => clientRef.current?.requestTargets()}
+            >
+              刷新
+            </button>
+          </div>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-apps-mode-desktop"
+            onClick={() => {
+              clientRef.current?.selectStreamTargets([], getSurfaceSize());
+              setAppsMenuOpen(false);
+            }}
+            style={{
+              width: '100%',
+              textAlign: 'left',
+              padding: '7px 10px',
+              fontSize: 12,
+              borderRadius: 8,
+              background: snapshot.selectedTargets.length === 0 ? 'rgba(56, 189, 248, 0.16)' : undefined,
+              borderColor: snapshot.selectedTargets.length === 0 ? 'rgba(56, 189, 248, 0.45)' : undefined,
+              color: snapshot.selectedTargets.length === 0 ? '#7dd3fc' : undefined,
+            }}
+          >
+            全屏桌面（完整显示主屏）
+          </button>
+          <div style={{ fontSize: 11, color: '#94a3b8' }}>
+            点击应用名只传该应用；勾选多个应用按第一排优先并列拼图传输，未选区纯黑：
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5, overflowY: 'auto', maxHeight: '44vh', paddingRight: 2 }}>
+            {snapshot.targets
+              .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
+              .map((t) => {
+                const selectedIds = new Set(snapshot.selectedTargets.map((s) => s.streamTargetId));
+                const isSelected = selectedIds.has(t.streamTargetId);
+                const appKey = resolveAppFullscreenKey(t);
+                const isFullscreenPreferred = Boolean(appKey) && snapshot.fullscreenAppNames.includes(appKey);
+                const label = t.videoTarget.ownerName || t.videoTarget.title || 'App';
+                const subTitle = t.videoTarget.title && t.videoTarget.title !== label ? t.videoTarget.title : '';
+                return (
+                  <div
+                    key={t.streamTargetId}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      padding: '5px 8px',
+                      borderRadius: 8,
+                      background: isSelected ? 'rgba(56, 189, 248, 0.12)' : 'rgba(30, 41, 59, 0.45)',
+                      border: `1px solid ${isSelected ? 'rgba(56, 189, 248, 0.4)' : 'rgba(148, 163, 184, 0.14)'}`,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      aria-label={`多选 ${label}`}
+                      onChange={() => {
+                        const current = snapshot.selectedTargets.filter((s) => s.videoTarget.kind === 'app-window' && s.videoTarget.pid > 0);
+                        const next = isSelected
+                          ? current.filter((s) => s.streamTargetId !== t.streamTargetId)
+                          : [...current, t].slice(0, 6);
+                        clientRef.current?.selectStreamTargets(next, getSurfaceSize());
+                      }}
+                      style={{ cursor: 'pointer', flexShrink: 0 }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clientRef.current?.selectStreamTargets([t], getSurfaceSize());
+                        setAppsMenuOpen(false);
+                      }}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        textAlign: 'left',
+                        background: 'transparent',
+                        border: 'none',
+                        padding: 0,
+                        color: isSelected ? '#e0f2fe' : '#e2e8f0',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {label}
+                      </div>
+                      {subTitle ? (
+                        <div style={{ fontSize: 10, color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {subTitle}
+                        </div>
+                      ) : null}
+                    </button>
+                    <button
+                      type="button"
+                      className="mac-secondary-button"
+                      title={isFullscreenPreferred ? '已记住该应用全屏串流（点击取消）' : '记住该应用全屏串流（如 Rex / Tmux）'}
+                      onClick={() => {
+                        clientRef.current?.toggleAppFullscreenPreference(t, getSurfaceSize());
+                      }}
+                      style={{
+                        fontSize: 10,
+                        padding: '2px 6px',
+                        borderRadius: 6,
+                        flexShrink: 0,
+                        background: isFullscreenPreferred ? 'rgba(16, 185, 129, 0.18)' : undefined,
+                        borderColor: isFullscreenPreferred ? 'rgba(16, 185, 129, 0.5)' : undefined,
+                        color: isFullscreenPreferred ? '#6ee7b7' : '#94a3b8',
+                      }}
+                    >
+                      {isFullscreenPreferred ? '全屏✓' : '全屏'}
+                    </button>
+                  </div>
+                );
+              })}
+          </div>
+          <div style={{ fontSize: 10, color: '#64748b' }}>
+            点击画面内对应应用自动切换输入焦点；点「全屏」会记住该应用默认全屏串流。
+          </div>
+        </div>
+      ) : null}
+
       <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
       <div
         ref={surfaceRef}
@@ -653,6 +810,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           flex: 1,
           overflow: 'hidden',
           outline: 'none',
+          background: '#000',
           cursor: snapshot.cursorMode === 'remote-only' ? 'none' : 'default',
         }}
         {...surfaceHandlers}
@@ -688,6 +846,26 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
             objectPosition: 'left center',
           }}
         />
+        {snapshot.tiledLayout?.maskRects?.length ? (
+          <div
+            data-testid="mac-tiled-black-masks"
+            style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}
+          >
+            {snapshot.tiledLayout.maskRects.map((rect, idx) => (
+              <div
+                key={`mask-${idx}`}
+                style={{
+                  position: 'absolute',
+                  left: `${rect.nx * 100}%`,
+                  top: `${rect.ny * 100}%`,
+                  width: `${rect.nw * 100}%`,
+                  height: `${rect.nh * 100}%`,
+                  background: '#000',
+                }}
+              />
+            ))}
+          </div>
+        ) : null}
         {snapshot.phase !== 'streaming' ? (
           <div
             style={{
@@ -842,6 +1020,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
       ) : null}
         <MacRemoteRightUtilityRail
           micActive={micSnapshot.active}
+          appsMenuOpen={appsMenuOpen}
+          selectedAppCount={snapshot.selectedTargets.length}
           netStatsOpen={netStatsOpen}
           netStatsRttMs={netStats?.rttMs ?? null}
           qualityPreset={snapshot.qualityPreset}
@@ -851,18 +1031,29 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           railAnchorRect={railAnchorRect}
           onRailAnchorRectChange={setRailAnchorRect}
           onOpenFileTransfer={() => setFileTransferOpen(true)}
+          onToggleAppsMenu={() => {
+            setNetStatsOpen(false);
+            setControlCenterOpen(false);
+            setAppsMenuOpen((v) => {
+              if (!v) clientRef.current?.requestTargets();
+              return !v;
+            });
+          }}
           onToggleMic={() => void micRef.current?.toggle()}
           onToggleNetStats={() => {
             setControlCenterOpen(false);
+            setAppsMenuOpen(false);
             setNetStatsOpen((v) => !v);
           }}
           onToggleControlCenter={() => {
             setNetStatsOpen(false);
+            setAppsMenuOpen(false);
             setControlCenterOpen((v) => !v);
           }}
           onDismissOuterMenus={() => {
             setNetStatsOpen(false);
             setControlCenterOpen(false);
+            setAppsMenuOpen(false);
           }}
           onUpdateVideoOptions={(options) => {
             clientRef.current?.updateVideoOptions(options, getSurfaceSize());

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifyLossAttribution,
   createRemoteWindowAbrState,
   isBaselineRelativeRttSpike,
   REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS,
@@ -149,6 +150,45 @@ describe('remote-window-abr shared operators', () => {
       }
     }
     expect(probedUp).toBe(true);
+  });
+
+  it('attributes loss by priority: bitrate overshoot vs route degraded vs network loss', () => {
+    const overshoot = classifyLossAttribution({
+      currentBitrateBps: 8_200_000,
+      estimatedCeilingBps: 3_000_000,
+      ewmaLossPct: 18,
+      clampedLoss: 40,
+      rttMs: 720,
+      baselineRttMs: 20,
+      rttCongested: true,
+      congested: true,
+    });
+    expect(overshoot.attribution).toBe('bitrate-overshoot');
+    expect(overshoot.diagnosis).toContain('策略码率超实测上限');
+
+    const routeBad = classifyLossAttribution({
+      currentBitrateBps: 2_000_000,
+      estimatedCeilingBps: 3_000_000,
+      ewmaLossPct: 8,
+      clampedLoss: 10,
+      rttMs: 420,
+      baselineRttMs: 220,
+      rttCongested: true,
+      congested: true,
+    });
+    expect(routeBad.attribution).toBe('route-degraded');
+
+    const netLoss = classifyLossAttribution({
+      currentBitrateBps: 2_000_000,
+      estimatedCeilingBps: 3_000_000,
+      ewmaLossPct: 6,
+      clampedLoss: 6,
+      rttMs: 24,
+      baselineRttMs: 20,
+      rttCongested: false,
+      congested: true,
+    });
+    expect(netLoss.attribution).toBe('network-loss');
   });
 
   it('resolves preferred video codec ordering consistently across platforms', () => {

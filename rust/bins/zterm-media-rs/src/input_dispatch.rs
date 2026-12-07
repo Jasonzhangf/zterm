@@ -112,7 +112,7 @@ pub(crate) async fn handle_remote_input_envelope(
         // For app-window streams, resolve live host window bounds from normalized
         // coordinates so clicks/scrolls stay 1:1 accurate even after auto-resize
         // or moving the window on the host without waiting for catalog refresh.
-        let (crop_rect, target_pid, target_window_id, canvas_w, canvas_h) = {
+        let (crop_rect, mut target_pid, mut target_window_id, canvas_w, canvas_h, staged_slots) = {
             let guard = state.active_streams.lock().await;
             guard
                 .get(&input_payload.stream_id)
@@ -123,9 +123,10 @@ pub(crate) async fn handle_remote_input_envelope(
                         s.focused_window_id,
                         s.canvas_width,
                         s.canvas_height,
+                        s.staged_slots.clone(),
                     )
                 })
-                .unwrap_or((None, 0, 0, 0, 0))
+                .unwrap_or((None, 0, 0, 0, 0, Vec::new()))
         };
         if target_pid > 0 {
             if let zterm_protocol::RemoteWindowInputEvent::Key { ref phase, ref key, ref text, meta_key, ctrl_key, .. } = event {
@@ -207,10 +208,39 @@ pub(crate) async fn handle_remote_input_envelope(
             zterm_protocol::RemoteWindowInputEvent::Click { x, y, .. } => {
                 clicked_screen_pt = Some((*x, *y));
             }
-            zterm_protocol::RemoteWindowInputEvent::Pointer { phase, x, y, .. } if phase == "up" => {
+            zterm_protocol::RemoteWindowInputEvent::Pointer { phase, x, y, .. }
+                if phase == "down" || phase == "up" =>
+            {
                 clicked_screen_pt = Some((*x, *y));
             }
             _ => {}
+        }
+        // In Multi-App Tiled mode, clicking/pressing inside another tiled app's slot
+        // automatically switches keyboard/IME focus to that app before injecting input.
+        if let Some((cx, cy)) = clicked_screen_pt {
+            if staged_slots.len() > 1 {
+                if let Some(hit) = staged_slots.iter().find(|s| {
+                    cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h
+                }) {
+                    if hit.pid != target_pid || hit.window_id != target_window_id {
+                        target_pid = hit.pid;
+                        target_window_id = hit.window_id;
+                        {
+                            let mut guard = state.active_streams.lock().await;
+                            if let Some(active) = guard.get_mut(&input_payload.stream_id) {
+                                active.focused_pid = hit.pid;
+                                active.focused_window_id = hit.window_id;
+                                active.target_id = hit.target_id.clone();
+                            }
+                        }
+                        let focus_pid = hit.pid;
+                        let _ = tokio::task::spawn_blocking(move || {
+                            zterm_input::focus_app_window(focus_pid);
+                        })
+                        .await;
+                    }
+                }
+            }
         }
         state.input.inject(event);
         if let Some((cx, cy)) = clicked_screen_pt {

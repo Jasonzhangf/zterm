@@ -67,12 +67,24 @@ pub(crate) struct EncodingDemand {
     pub shows_cursor: bool,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct ActiveStagedSlot {
+    pub pid: i32,
+    pub window_id: u32,
+    pub target_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
 pub(crate) struct ActiveStreamOwner {
     pub owner_conn_id: u64,
     pub slot_key: String,
     pub epoch: u64,
     pub encoder_key: EncoderKey,
     pub crop_rect: Option<(f64, f64, f64, f64)>,
+    pub staged_slots: Vec<ActiveStagedSlot>,
     pub focused_pid: i32,
     pub focused_window_id: u32,
     pub target_id: String,
