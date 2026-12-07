@@ -1,3 +1,4 @@
+use crate::virtual_stage::VirtualStageManager;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::Arc;
@@ -71,6 +72,9 @@ pub(crate) struct ActiveStreamOwner {
     pub slot_key: String,
     pub epoch: u64,
     pub encoder_key: EncoderKey,
+    pub virtual_display_id: u32,
+    pub focused_pid: i32,
+    pub focused_window_id: u32,
     pub target_id: String,
     pub target_title: String,
     pub relay_only: bool,
@@ -91,6 +95,7 @@ pub(crate) struct AppState {
     /// Original (width, height) of an app window before remote auto-resize,
     /// keyed by (pid, window_id). Restored when the last subscriber leaves.
     pub original_window_bounds: Mutex<HashMap<(i32, u32), (f64, f64)>>,
+    pub virtual_stage: Arc<std::sync::Mutex<VirtualStageManager>>,
     pub last_written_clipboard_sig: std::sync::Mutex<Option<String>>,
     pub last_written_clipboard_change_count: std::sync::Mutex<Option<i64>>,
     pub input: InputExecutor,
@@ -247,6 +252,27 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
     }
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();
+    }
+    if removed.virtual_display_id > 0 {
+        release_virtual_stage_if_unused(state).await;
+    }
+}
+
+pub(crate) async fn release_virtual_stage_if_unused(state: &Arc<AppState>) {
+    let any_virtual_remaining = state
+        .active_streams
+        .lock()
+        .await
+        .values()
+        .any(|a| a.virtual_display_id > 0);
+    if !any_virtual_remaining {
+        let vs = Arc::clone(&state.virtual_stage);
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Ok(mut guard) = vs.lock() {
+                guard.release_stage();
+            }
+        })
+        .await;
     }
 }
 

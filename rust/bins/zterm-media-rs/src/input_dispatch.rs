@@ -44,14 +44,14 @@ pub(crate) async fn handle_remote_input_envelope(
     if let zterm_protocol::RemoteWindowInputEvent::WindowResize { width, height } =
         input_payload.event
     {
-        let (pid, encoder_key) = {
+        let (pid, virtual_display_id, encoder_key) = {
             let guard = state.active_streams.lock().await;
             guard
                 .get(&input_payload.stream_id)
-                .map(|s| (s.encoder_key.target_pid, Some(s.encoder_key)))
-                .unwrap_or((0, None))
+                .map(|s| (s.focused_pid, s.virtual_display_id, Some(s.encoder_key)))
+                .unwrap_or((0, 0, None))
         };
-        if pid > 0 {
+        if pid > 0 && virtual_display_id == 0 {
             let state_for_resize = Arc::clone(state);
             tokio::spawn(async move {
                 // Record the original host window size before the first remote resize
@@ -112,12 +112,20 @@ pub(crate) async fn handle_remote_input_envelope(
         // For app-window streams, resolve live host window bounds from normalized
         // coordinates so clicks/scrolls stay 1:1 accurate even after auto-resize
         // or moving the window on the host without waiting for catalog refresh.
-        let (target_pid, target_window_id, canvas_w, canvas_h) = {
+        let (virtual_display_id, target_pid, target_window_id, canvas_w, canvas_h) = {
             let guard = state.active_streams.lock().await;
             guard
                 .get(&input_payload.stream_id)
-                .map(|s| (s.encoder_key.target_pid, s.encoder_key.target_window_id, s.canvas_width, s.canvas_height))
-                .unwrap_or((0, 0, 0, 0))
+                .map(|s| {
+                    (
+                        s.virtual_display_id,
+                        s.focused_pid,
+                        s.focused_window_id,
+                        s.canvas_width,
+                        s.canvas_height,
+                    )
+                })
+                .unwrap_or((0, 0, 0, 0, 0))
         };
         if target_pid > 0 {
             if let zterm_protocol::RemoteWindowInputEvent::Key { ref phase, ref key, ref text, meta_key, ctrl_key, .. } = event {
@@ -136,7 +144,17 @@ pub(crate) async fn handle_remote_input_envelope(
             }
         }
         let mut clicked_screen_pt: Option<(f64, f64)> = None;
-        if target_window_id > 0 {
+        if virtual_display_id > 0 || target_window_id > 0 {
+            let stage_bounds = if virtual_display_id > 0 {
+                state
+                    .virtual_stage
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.current_stage())
+                    .map(|s| (s.x, s.y, s.logical_w, s.logical_h))
+            } else {
+                None
+            };
             match &mut event {
                 zterm_protocol::RemoteWindowInputEvent::Click {
                     x,
@@ -165,7 +183,19 @@ pub(crate) async fn handle_remote_input_envelope(
                     && *normalized_y >= 0.0
                     && *normalized_y <= 1.0 =>
                 {
-                    if let Some((wx, wy, ww, wh)) = zterm_input::get_window_bounds(target_window_id)
+                    if let Some((sx, sy, sw, sh)) = stage_bounds {
+                        let (eff_nx, eff_ny) = unletterbox_normalized(
+                            *normalized_x,
+                            *normalized_y,
+                            canvas_w as f64,
+                            canvas_h as f64,
+                            sw,
+                            sh,
+                        );
+                        *x = sx + eff_nx * sw;
+                        *y = sy + eff_ny * sh;
+                    } else if let Some((wx, wy, ww, wh)) =
+                        zterm_input::get_window_bounds(target_window_id)
                     {
                         let (eff_nx, eff_ny) = unletterbox_normalized(
                             *normalized_x,

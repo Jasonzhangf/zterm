@@ -768,3 +768,88 @@ pub fn resize_app_window(pid: i32, width: f64, height: f64) -> bool {
         ok
     }
 }
+
+/// Move and resize the target application's primary/focused window to `(x, y, width, height)`
+/// in global display coordinates (e.g., onto a Virtual Display stage) and raise it.
+pub fn set_window_bounds(pid: i32, x: f64, y: f64, width: f64, height: f64) -> bool {
+    if pid <= 0
+        || !x.is_finite()
+        || !y.is_finite()
+        || !width.is_finite()
+        || !height.is_finite()
+        || width < 120.0
+        || height < 120.0
+    {
+        return false;
+    }
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        let attr_frontmost = cf_str(b"AXFrontmost\0");
+        if !attr_frontmost.is_null() {
+            let _ = AXUIElementSetAttributeValue(app, attr_frontmost, kCFBooleanTrue);
+            CFRelease(attr_frontmost);
+        }
+        let action_raise = cf_str(b"AXRaise\0");
+        let attr_focused = cf_str(b"AXFocusedWindow\0");
+        let attr_windows = cf_str(b"AXWindows\0");
+        let attr_pos = cf_str(b"AXPosition\0");
+        let attr_size = cf_str(b"AXSize\0");
+
+        let mut target_win: *const c_void = std::ptr::null();
+        let mut owned_val: *const c_void = std::ptr::null();
+        let mut windows_val: *const c_void = std::ptr::null();
+
+        if !attr_focused.is_null()
+            && AXUIElementCopyAttributeValue(app, attr_focused, &mut owned_val) == 0
+            && !owned_val.is_null()
+        {
+            target_win = owned_val;
+        } else if !attr_windows.is_null()
+            && AXUIElementCopyAttributeValue(app, attr_windows, &mut windows_val) == 0
+            && !windows_val.is_null()
+        {
+            if CFArrayGetCount(windows_val) > 0 {
+                target_win = CFArrayGetValueAtIndex(windows_val, 0);
+            }
+        }
+
+        let mut ok = false;
+        if !target_win.is_null() {
+            if !action_raise.is_null() {
+                let _ = AXUIElementPerformAction(target_win as *mut c_void, action_raise);
+            }
+            let pt = CGPoint { x, y };
+            let sz = CGSize { width, height };
+            let ax_pos = AXValueCreate(K_AX_VALUE_TYPE_CG_POINT, &pt as *const CGPoint as *const c_void);
+            let ax_size = AXValueCreate(K_AX_VALUE_TYPE_CG_SIZE, &sz as *const CGSize as *const c_void);
+            let mut moved = false;
+            let mut resized = false;
+            if !ax_pos.is_null() && !attr_pos.is_null() {
+                moved = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_pos, ax_pos) == 0;
+            }
+            if !ax_size.is_null() && !attr_size.is_null() {
+                resized = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_size, ax_size) == 0;
+            }
+            // Re-apply position after size in case macOS clamped the window while crossing display edges.
+            if !ax_pos.is_null() && !attr_pos.is_null() {
+                let _ = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_pos, ax_pos);
+            }
+            if !ax_pos.is_null() { CFRelease(ax_pos); }
+            if !ax_size.is_null() { CFRelease(ax_size); }
+            ok = moved || resized;
+        }
+
+        if !owned_val.is_null() { CFRelease(owned_val); }
+        if !windows_val.is_null() { CFRelease(windows_val); }
+        if !action_raise.is_null() { CFRelease(action_raise); }
+        if !attr_focused.is_null() { CFRelease(attr_focused); }
+        if !attr_windows.is_null() { CFRelease(attr_windows); }
+        if !attr_pos.is_null() { CFRelease(attr_pos); }
+        if !attr_size.is_null() { CFRelease(attr_size); }
+        CFRelease(app);
+        ok
+    }
+}
