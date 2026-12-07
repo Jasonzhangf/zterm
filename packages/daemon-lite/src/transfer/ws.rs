@@ -3,14 +3,17 @@ use super::TransferManager;
 use crate::media_bridge::MediaBridge;
 use crate::protocol::OutboundFrame;
 use crate::pty::PtyManager;
+use anyhow::{ensure, Result};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Seek, SeekFrom, Write};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::mpsc;
 
 impl TransferManager {
@@ -630,7 +633,9 @@ impl TransferManager {
                 let start_chunk = payload
                     .get("startChunkIndex")
                     .and_then(|v| v.as_u64())
-                    .unwrap_or(0) as usize;
+                    .unwrap_or(0);
+                let expected_total = payload.get("totalBytes").and_then(Value::as_u64);
+                let requested_proof = payload.get("prefixSha256").cloned();
 
                 let path = expand_user_path(&remote_path);
                 let out_tx = async_out_tx.clone();
@@ -654,95 +659,107 @@ impl TransferManager {
                         OutboundFrame { bulk, text }
                     };
 
-                    let mut file = match fs::File::open(&path) {
-                        Ok(f) => f,
-                        Err(err) => {
-                            let _ = out_tx
-                                .send(wrap_async(
-                                    false,
-                                    json!({
-                                        "type": "file-download-error",
-                                        "payload": { "requestId": request_id, "error": err.to_string() }
-                                    }),
-                                ))
-                                .await;
-                            return;
+                    let transfer = async {
+                        let mut file = tokio::fs::File::open(&path).await?;
+                        let original = file.metadata().await?;
+                        let total_bytes = original.len();
+                        let chunk_size = WS_TRANSFER_CHUNK_BYTES as u64;
+                        let total_chunks = total_bytes.div_ceil(chunk_size);
+                        if requested_proof.is_some() {
+                            ensure!(start_chunk <= total_chunks, "Invalid download resume index");
                         }
-                    };
-                    let total_bytes = file.metadata().map(|m| m.len()).unwrap_or(0);
-                    let total_chunks = if total_bytes == 0 {
-                        0
-                    } else {
-                        ((total_bytes as usize) + WS_TRANSFER_CHUNK_BYTES - 1) / WS_TRANSFER_CHUNK_BYTES
-                    };
-
-                    let start_offset = (start_chunk as u64) * (WS_TRANSFER_CHUNK_BYTES as u64);
-                    if start_offset > 0 && start_offset < total_bytes {
-                        if let Err(err) = file.seek(SeekFrom::Start(start_offset)) {
-                            let _ = out_tx
-                                .send(wrap_async(
-                                    false,
-                                    json!({
-                                        "type": "file-download-error",
-                                        "payload": { "requestId": request_id, "error": err.to_string() }
-                                    }),
-                                ))
-                                .await;
-                            return;
-                        }
-                    }
-
-                    let mut buf = vec![0u8; WS_TRANSFER_CHUNK_BYTES];
-                    let mut chunk_index = start_chunk;
-                    while chunk_index < total_chunks {
-                        let n = match file.read(&mut buf) {
-                            Ok(0) => break,
-                            Ok(n) => n,
-                            Err(err) => {
-                                let _ = out_tx
-                                    .send(wrap_async(
-                                        false,
-                                        json!({
-                                            "type": "file-download-error",
-                                            "payload": { "requestId": request_id, "error": err.to_string() }
-                                        }),
-                                    ))
-                                    .await;
-                                return;
+                        let start_chunk = start_chunk.min(total_chunks);
+                        let offset = start_chunk.saturating_mul(chunk_size).min(total_bytes);
+                        let mut buffer = vec![0u8; WS_TRANSFER_CHUNK_BYTES];
+                        if let Some(proof) = &requested_proof {
+                            let expected = proof.as_str().unwrap_or_default();
+                            ensure!(
+                                expected.len() == 64
+                                    && expected.bytes().all(|byte| byte.is_ascii_digit()
+                                        || (b'a'..=b'f').contains(&byte)),
+                                "Invalid download prefix proof"
+                            );
+                            ensure!(
+                                start_chunk == 0
+                                    || expected_total.is_none_or(|bytes| bytes == total_bytes),
+                                "File changed since download began"
+                            );
+                            let mut hash = Sha256::new();
+                            let mut remaining_prefix = offset;
+                            while remaining_prefix > 0 {
+                                let count = remaining_prefix.min(chunk_size) as usize;
+                                file.read_exact(&mut buffer[..count]).await?;
+                                hash.update(&buffer[..count]);
+                                remaining_prefix -= count as u64;
                             }
+                            ensure!(
+                                format!("{:x}", hash.finalize()) == expected,
+                                "File changed since download began"
+                            );
+                            let current = file.metadata().await?;
+                            ensure!(
+                                current.len() == total_bytes
+                                    && current.modified().ok() == original.modified().ok(),
+                                "File changed since download began"
+                            );
+                        } else {
+                            file.seek(SeekFrom::Start(offset)).await?;
+                        }
+
+                        let response = |kind: &str, mut payload: Value| {
+                            if let Some(proof) = &requested_proof {
+                                payload["prefixSha256"] = proof.clone();
+                            }
+                            wrap_async(true, json!({ "type": kind, "payload": payload }))
                         };
-                        let frame = wrap_async(
-                            true,
-                            json!({
-                                "type": "file-download-chunk",
-                                "payload": {
+                        let mut remaining = total_bytes - offset;
+                        for chunk_index in start_chunk..total_chunks {
+                            let count = remaining.min(chunk_size) as usize;
+                            file.read_exact(&mut buffer[..count]).await?;
+                            remaining -= count as u64;
+                            let frame = response(
+                                "file-download-chunk",
+                                json!({
                                     "requestId": request_id,
                                     "chunkIndex": chunk_index,
                                     "totalChunks": total_chunks,
                                     "fileName": file_name,
-                                    "dataBase64": BASE64.encode(&buf[..n]),
-                                }
-                            }),
-                        );
-                        if out_tx.send(frame).await.is_err() {
-                            return;
+                                    "dataBase64": BASE64.encode(&buffer[..count]),
+                                }),
+                            );
+                            if out_tx.send(frame).await.is_err() {
+                                return Ok(());
+                            }
                         }
-                        chunk_index += 1;
-                    }
-
-                    let _ = out_tx
-                        .send(wrap_async(
-                            true,
-                            json!({
-                                "type": "file-download-complete",
-                                "payload": {
+                        let current = file.metadata().await?;
+                        ensure!(
+                            current.len() == total_bytes
+                                && current.modified().ok() == original.modified().ok(),
+                            "File changed during download"
+                        );
+                        let _ = out_tx
+                            .send(response(
+                                "file-download-complete",
+                                json!({
                                     "requestId": request_id,
                                     "fileName": file_name,
                                     "totalBytes": total_bytes,
-                                }
-                            }),
-                        ))
-                        .await;
+                                }),
+                            ))
+                            .await;
+                        Ok(())
+                    };
+                    let transfer: Result<()> = tokio::select! {
+                        biased;
+                        _ = out_tx.closed() => return,
+                        result = transfer => result,
+                    };
+                    if let Err(error) = transfer {
+                        let _ = out_tx.send(wrap_async(false, json!({
+                            "type": "file-download-error",
+                            "payload": { "requestId": request_id, "error": error.to_string() }
+                        }))).await;
+                    }
                 });
 
                 vec![]

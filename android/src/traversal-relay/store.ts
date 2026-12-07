@@ -1,6 +1,7 @@
 import {
   closeSync,
   existsSync,
+  fchmodSync,
   fsyncSync,
   mkdirSync,
   openSync,
@@ -168,7 +169,7 @@ function cloneStoreData(data: TraversalRelayStoreData): TraversalRelayStoreData 
 }
 
 function ensureStoreDir(path: string) {
-  mkdirSync(dirname(path), { recursive: true });
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
 }
 
 function stableNow() {
@@ -380,6 +381,7 @@ export class TraversalRelayStore {
   private readonly possessionChallenges = new Map<string, TraversalRelayMachineChallenge>();
 
   public constructor(private readonly path: string) {
+    ensureStoreDir(this.path);
     this.data = this.load();
   }
 
@@ -387,7 +389,14 @@ export class TraversalRelayStore {
     if (!existsSync(this.path)) {
       return createEmptyStore();
     }
-    const raw = readFileSync(this.path, 'utf-8');
+    const descriptor = openSync(this.path, 'r');
+    let raw: string;
+    try {
+      fchmodSync(descriptor, 0o600);
+      raw = readFileSync(descriptor, 'utf-8');
+    } finally {
+      closeSync(descriptor);
+    }
     if (!raw.trim()) {
       return createEmptyStore();
     }
@@ -412,10 +421,10 @@ export class TraversalRelayStore {
 
   private persist(data: TraversalRelayStoreData) {
     ensureStoreDir(this.path);
-    const tempPath = `${this.path}.tmp`;
-    let descriptor: number | undefined;
+    const tempPath = `${this.path}.${randomHex(8)}.tmp`;
+    // Create a new inode so a previously opened temp file cannot read the next snapshot.
+    let descriptor: number | undefined = openSync(tempPath, 'wx', 0o600);
     try {
-      descriptor = openSync(tempPath, 'w');
       writeFileSync(descriptor, JSON.stringify(data, null, 2));
       fsyncSync(descriptor);
       closeSync(descriptor);

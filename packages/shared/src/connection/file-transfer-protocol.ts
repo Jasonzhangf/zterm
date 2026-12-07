@@ -70,6 +70,8 @@ export interface FileDownloadRequestPayload {
   fileName: string;
   totalBytes: number;
   startChunkIndex?: number;
+  /** SHA-256 in lowercase hex of the retained bytes before startChunkIndex. */
+  prefixSha256?: string;
 }
 
 export interface FileUploadStartPayload {
@@ -144,12 +146,15 @@ export interface FileDownloadChunkPayload {
   totalChunks: number;
   fileName: string;
   dataBase64: string;
+  /** Echoed by the daemon after verifying the requested prefix. */
+  prefixSha256?: string;
 }
 
 export interface FileDownloadCompletePayload {
   requestId: string;
   fileName: string;
   totalBytes: number;
+  prefixSha256?: string;
 }
 
 export interface FileDownloadErrorPayload {

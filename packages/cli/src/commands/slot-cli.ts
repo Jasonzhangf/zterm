@@ -32,6 +32,7 @@ import {
   optionValue,
   parseSlot,
   printCommandFailure,
+  printMappedError,
   refreshAuthenticatedAccount,
   sessionCatalog,
   usage,
@@ -185,7 +186,7 @@ function slotConnection(
 
 function createSlotConnectionFactory(
   accountClient: Pick<AccountClient, 'me' | 'directory'>,
-  connectionFactory: typeof createApplicationConnection,
+  connectionFactory: MainContext['connectionFactory'],
 ): SlotConnectionFactory {
   return async (options) => {
     const account = await refreshAuthenticatedAccount(
