@@ -325,7 +325,90 @@ export function MacTerminalPane({
   const terminalSizeLabel = `${runtimeState.render.cols || 0}x${runtimeState.render.rows || 0}`;
   const connectionError = 'error' in runtimeState.connection ? runtimeState.connection.error : '';
 
-  const hideSoloStreamTabs = activeTab?.kind === 'remote-stream' && pane.tabs.length === 1 && !splitVisible;
+  const [paneDragGhost, setPaneDragGhost] = useState<{ x: number; y: number; title: string } | null>(null);
+  const startPointerPaneDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !activeTab || activeTab.kind === 'empty') return;
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const anchorRect = e.currentTarget.getBoundingClientRect();
+    const title = activeTab.remoteStreamSlot?.title || activeTab.title || 'Panel';
+    let dragging = false;
+    let currentHit: { targetPaneId: string; zone: PaneDropZone } | null = null;
+
+    const findHit = (clientX: number, clientY: number): { targetPaneId: string; zone: PaneDropZone } | null => {
+      const nodes = document.querySelectorAll<HTMLElement>('[data-pane-id][data-pane-active]');
+      let best: { el: HTMLElement; rect: DOMRect; paneId: string } | null = null;
+      for (const el of Array.from(nodes)) {
+        const pid = el.getAttribute('data-pane-id');
+        if (!pid) continue;
+        // Skip leaf wrapper duplicates; prefer the MacTerminalPane root (which has no data-testid="pane-stage-frame")
+        if (el.getAttribute('data-testid') === 'pane-stage-frame') continue;
+        if (pid === pane.id && pane.tabs.length <= 1) continue;
+        const r = el.getBoundingClientRect();
+        if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom) {
+          if (!best || (r.width * r.height) < (best.rect.width * best.rect.height)) {
+            best = { el, rect: r, paneId: pid };
+          }
+        }
+      }
+      if (!best) return null;
+      return {
+        targetPaneId: best.paneId,
+        zone: resolvePaneDropZone(best.rect, clientX, clientY),
+      };
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dragging && Math.hypot(dx, dy) < 6) return;
+      if (!dragging) {
+        dragging = true;
+        onDragStartTab?.(pane.id, activeTab.id);
+      }
+      setPaneDragGhost({ x: ev.clientX, y: ev.clientY, title });
+      const hit = findHit(ev.clientX, ev.clientY);
+      currentHit = hit;
+      if (hit) {
+        onPaneDragOver?.(hit.targetPaneId, hit.zone);
+      } else {
+        onDragEndTab?.();
+      }
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+      setPaneDragGhost(null);
+    };
+
+    const onUp = () => {
+      cleanup();
+      if (!dragging) {
+        onActivatePane(pane.id);
+        onContextMenuTab(pane.id, activeTab.id, { left: anchorRect.left, top: anchorRect.bottom + 4 });
+        return;
+      }
+      if (currentHit) {
+        onPaneDrop?.(pane.id, activeTab.id, currentHit.targetPaneId, currentHit.zone);
+      } else {
+        onDragEndTab?.();
+      }
+    };
+
+    const onCancel = () => {
+      cleanup();
+      onDragEndTab?.();
+    };
+
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onCancel, true);
+  };
+
+  const hideSoloStreamTabs = activeTab?.kind === 'remote-stream' && pane.tabs.length === 1;
   const canDragActiveTab = Boolean(activeTab && activeTab.kind !== 'empty');
 
   return (
@@ -369,20 +452,121 @@ export function MacTerminalPane({
         onContextMenuTab(pane.id, activeTab?.id ?? pane.activeTabId ?? '', { left: e.clientX, top: e.clientY });
       }}
     >
+      {hideSoloStreamTabs && activeTab ? (
+        <div
+          data-testid={`mac-pane-rex-header-${pane.id}`}
+          style={{
+            height: 26,
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 6,
+            padding: '0 8px',
+            background: isActivePane ? 'rgba(30, 41, 59, 0.96)' : 'rgba(15, 23, 42, 0.94)',
+            borderBottom: isActivePane
+              ? '1px solid rgba(56, 189, 248, 0.45)'
+              : '1px solid rgba(148, 163, 184, 0.16)',
+            userSelect: 'none',
+          }}
+        >
+          <div
+            data-testid={`mac-pane-move-handle-${pane.id}`}
+            title="点击打开面板设置；按住拖拽到其他面板的上/下/左/右进行分屏"
+            onPointerDown={startPointerPaneDrag}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              minWidth: 0,
+              flex: 1,
+              height: '100%',
+              cursor: 'grab',
+              color: isActivePane ? '#e2e8f0' : '#94a3b8',
+              fontSize: 11,
+              fontWeight: 600,
+            }}
+          >
+            <span style={{ opacity: 0.75, fontSize: 12, letterSpacing: '-1px' }}>⋮⋮</span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {activeTab.remoteStreamSlot?.title || activeTab.title || 'Panel'}
+            </span>
+          </div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+            <button
+              type="button"
+              title="向右分屏"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSplitPane(pane.id, 'right');
+              }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#94a3b8',
+                cursor: 'pointer',
+                padding: '2px 5px',
+                borderRadius: 4,
+                fontSize: 12,
+                lineHeight: 1,
+              }}
+            >
+              ◫
+            </button>
+            <button
+              type="button"
+              title="向下分屏"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSplitPane(pane.id, 'down');
+              }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#94a3b8',
+                cursor: 'pointer',
+                padding: '2px 5px',
+                borderRadius: 4,
+                fontSize: 12,
+                lineHeight: 1,
+              }}
+            >
+              ⬓
+            </button>
+            <button
+              type="button"
+              title="关闭面板"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCloseTab(pane.id, activeTab.id);
+              }}
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: '#94a3b8',
+                cursor: 'pointer',
+                padding: '2px 5px',
+                borderRadius: 4,
+                fontSize: 13,
+                lineHeight: 1,
+              }}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      ) : null}
       {!hideSoloStreamTabs ? (
         <div
-          draggable={canDragActiveTab}
           data-testid={`mac-pane-drag-handle-${pane.id}`}
-          onDragStart={(e) => {
-            if (!activeTab || activeTab.kind === 'empty') return;
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData(
-              'application/x-zterm-pane-tab',
-              JSON.stringify({ sourcePaneId: pane.id, sourceTabId: activeTab.id }),
-            );
-            onDragStartTab?.(pane.id, activeTab.id);
+          onPointerDown={(e) => {
+            // Allow pointer-drag from the tab bar background / active tab when dragging out
+            if ((e.target as HTMLElement | null)?.closest('button,input')) return;
+            startPointerPaneDrag(e);
           }}
-          onDragEnd={() => onDragEndTab?.()}
           style={{ cursor: canDragActiveTab ? 'grab' : undefined }}
         >
           <PaneTabs
@@ -422,68 +606,26 @@ export function MacTerminalPane({
           ) : null}
         </div>
       ) : null}
-      {canDragActiveTab && activeTab ? (
+      {paneDragGhost ? (
         <div
-          data-testid={`mac-pane-top-left-hotspot-${pane.id}`}
-          onMouseEnter={(e) => {
-            const btn = e.currentTarget.querySelector('[data-move-handle="true"]') as HTMLElement | null;
-            if (btn) btn.style.opacity = '1';
-          }}
-          onMouseLeave={(e) => {
-            const btn = e.currentTarget.querySelector('[data-move-handle="true"]') as HTMLElement | null;
-            if (btn) btn.style.opacity = '0';
-          }}
+          data-testid="mac-pane-drag-ghost"
           style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            width: 72,
-            height: 44,
-            zIndex: 45,
-            display: 'flex',
-            alignItems: 'flex-start',
-            justifyContent: 'flex-start',
-            padding: 6,
-            pointerEvents: 'auto',
+            position: 'fixed',
+            left: paneDragGhost.x + 12,
+            top: paneDragGhost.y + 12,
+            zIndex: 9999,
+            pointerEvents: 'none',
+            padding: '5px 10px',
+            borderRadius: 8,
+            background: 'rgba(15, 23, 42, 0.94)',
+            border: '1px solid rgba(59, 130, 246, 0.75)',
+            color: '#e0f2fe',
+            fontSize: 12,
+            fontWeight: 600,
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
           }}
         >
-          <div
-            draggable
-            data-move-handle="true"
-            data-testid={`mac-pane-move-handle-${pane.id}`}
-            title="长按拖拽移动到其他面板的上/下/左/右进行分屏"
-            onPointerDown={(e) => e.stopPropagation()}
-            onDragStart={(e) => {
-              e.stopPropagation();
-              e.dataTransfer.effectAllowed = 'move';
-              e.dataTransfer.setData(
-                'application/x-zterm-pane-tab',
-                JSON.stringify({ sourcePaneId: pane.id, sourceTabId: activeTab.id }),
-              );
-              onDragStartTab?.(pane.id, activeTab.id);
-            }}
-            onDragEnd={() => onDragEndTab?.()}
-            style={{
-              opacity: 0,
-              transition: 'opacity 140ms ease',
-              cursor: 'grab',
-              userSelect: 'none',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              padding: '3px 8px',
-              borderRadius: 6,
-              fontSize: 11,
-              fontWeight: 600,
-              color: '#f8fafc',
-              background: 'rgba(15, 23, 42, 0.88)',
-              border: '1px solid rgba(148, 163, 184, 0.45)',
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.4)',
-              backdropFilter: 'blur(6px)',
-            }}
-          >
-            ✥ 移动
-          </div>
+          ✥ 移动 · {paneDragGhost.title}
         </div>
       ) : null}
       {dropZone ? (
