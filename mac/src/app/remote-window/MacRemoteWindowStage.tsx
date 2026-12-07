@@ -43,6 +43,54 @@ import { MacRemoteWindowNetStatsCard } from './MacRemoteWindowNetStatsCard';
 import { MacRemoteWindowControlCenter } from './MacRemoteWindowControlCenter';
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 
+export function resolveViewerCropRect(
+  snapshot: Pick<MacRemoteWindowSessionSnapshot, 'tiledLayout' | 'selectedTargets' | 'activeTarget'>,
+): {
+  nx: number;
+  ny: number;
+  nw: number;
+  nh: number;
+} | null {
+  const slots = snapshot.tiledLayout?.slots;
+  if (!slots || slots.length < 2) {
+    return null;
+  }
+  const wantedIds = new Set(
+    snapshot.selectedTargets.length > 0
+      ? snapshot.selectedTargets.map((t) => t.streamTargetId)
+      : (snapshot.activeTarget?.videoTarget.kind === 'app-window'
+          ? [snapshot.activeTarget.streamTargetId]
+          : []),
+  );
+  if (wantedIds.size === 0) {
+    return null;
+  }
+  const matched = slots.filter((s) =>
+    wantedIds.has(s.targetId)
+    || (snapshot.activeTarget?.videoTarget.pid === s.pid
+      && snapshot.activeTarget?.videoTarget.windowId === String(s.windowId)),
+  );
+  if (matched.length === 0 || matched.length >= slots.length) {
+    return null;
+  }
+  let minX = 1;
+  let minY = 1;
+  let maxX = 0;
+  let maxY = 0;
+  for (const s of matched) {
+    minX = Math.min(minX, s.nx);
+    minY = Math.min(minY, s.ny);
+    maxX = Math.max(maxX, s.nx + s.nw);
+    maxY = Math.max(maxY, s.ny + s.nh);
+  }
+  const nw = maxX - minX;
+  const nh = maxY - minY;
+  if (nw <= 0.01 || nh <= 0.01 || (nw >= 0.995 && nh >= 0.995)) {
+    return null;
+  }
+  return { nx: minX, ny: minY, nw, nh };
+}
+
 interface MacRemoteWindowStageProps {
   open: boolean;
   embedded?: boolean;
@@ -610,6 +658,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
                 zIndex: 1350,
               }}
           snapshot={snapshot}
+          netStats={netStats}
           displayMode={displayMode}
           autoResizeWindow={autoResizeWindow}
           autoSyncClipboard={autoSyncClipboard}
@@ -839,17 +888,44 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           ref={videoRef}
           autoPlay
           playsInline
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: displayMode === 'fill' ? 'cover' : 'contain',
-            objectPosition: 'left center',
-          }}
+          style={(() => {
+            const crop = resolveViewerCropRect(snapshot);
+            if (crop) {
+              return {
+                position: 'absolute',
+                left: `${(-crop.nx / crop.nw) * 100}%`,
+                top: `${(-crop.ny / crop.nh) * 100}%`,
+                width: `${(100 / crop.nw)}%`,
+                height: `${(100 / crop.nh)}%`,
+                objectFit: 'fill',
+              };
+            }
+            return {
+              width: '100%',
+              height: '100%',
+              objectFit: displayMode === 'fill' ? 'cover' : 'contain',
+              objectPosition: 'left center',
+            };
+          })()}
         />
         {snapshot.tiledLayout?.maskRects?.length ? (
           <div
             data-testid="mac-tiled-black-masks"
-            style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 }}
+            style={(() => {
+              const crop = resolveViewerCropRect(snapshot);
+              if (crop) {
+                return {
+                  position: 'absolute',
+                  left: `${(-crop.nx / crop.nw) * 100}%`,
+                  top: `${(-crop.ny / crop.nh) * 100}%`,
+                  width: `${(100 / crop.nw)}%`,
+                  height: `${(100 / crop.nh)}%`,
+                  pointerEvents: 'none',
+                  zIndex: 2,
+                };
+              }
+              return { position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 2 };
+            })()}
           >
             {snapshot.tiledLayout.maskRects.map((rect, idx) => (
               <div

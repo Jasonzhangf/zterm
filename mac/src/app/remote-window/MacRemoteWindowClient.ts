@@ -1,9 +1,11 @@
 import { readMacNetworkPolicy } from '../server-directory/MacServerDirectory';
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 import {
+  applyBitrateToResolution,
   applyVideoReceiverPlayoutBuffer,
   createRemoteWindowAbrState,
   negotiateRemoteWindowReceiverOffer,
+  resolveAutoRouteRecommendation,
   resolveDefaultRemoteWindowTarget,
   resolveRemoteWindowVideoProfile,
   resolveSlowStartBitrateBps,
@@ -12,6 +14,7 @@ import {
   type RemoteWindowAbrState,
   type RemoteWindowBrowserUserAgent,
   type RemoteWindowInputEventPayload,
+  type RemoteWindowLossAttribution,
   type RemoteWindowQualityPreset,
   type RemoteWindowStreamAnswerV2Payload,
   type RemoteWindowStreamStartRequestV2Payload,
@@ -133,6 +136,10 @@ export interface MacRemoteWindowNetStats {
   candidateType: string | null;
   pathLabel: string | null;
   adaptedBitrateBps: number | null;
+  estimatedCeilingBps?: number | null;
+  measuredCleanBitrateBps?: number | null;
+  lossAttribution?: RemoteWindowLossAttribution;
+  diagnosis?: string;
 }
 
 export interface MacConnectionHistoryEntry {
@@ -242,6 +249,10 @@ export class MacRemoteWindowClient {
   private prevFreezeCount = 0;
   private prevPliCount = 0;
   private abrState: RemoteWindowAbrState = createRemoteWindowAbrState();
+  private learnedCeilingBps: number | null = null;
+  private autoRouteOverride: 'relay-only' | null = null;
+  private routeDegradedStreak = 0;
+  private lastPathLabel: string | null = null;
   private disconnectGraceTimer: number | null = null;
   private connectionHistory: MacConnectionHistoryEntry[] = [];
   private lastLoggedPathKey: string | null = null;
@@ -275,6 +286,12 @@ export class MacRemoteWindowClient {
     this.unsubscribeTransport = transport.onServerMessage?.((msg) => {
       void this.handleServerMessage(msg);
     }) ?? null;
+  }
+
+  private effectiveRoutePolicy(): MacRemoteWindowRoutePolicy {
+    return this.snapshot.routePolicy === 'auto' && this.autoRouteOverride
+      ? this.autoRouteOverride
+      : this.snapshot.routePolicy;
   }
 
   getSnapshot(): MacRemoteWindowSessionSnapshot {
@@ -475,12 +492,18 @@ export class MacRemoteWindowClient {
     const requestId = `mac-rw-start-${Date.now()}`;
     const baseProfile = this.buildProfile(surfaceSize);
     const bypassSlowStart = this.snapshot.qualityPreset === 'sharp' || this.snapshot.maxBitrateBps !== null;
-    const startBitrateBps = resolveSlowStartBitrateBps(baseProfile.maxBitrateBps, { bypassSlowStart });
+    let startBitrateBps = resolveSlowStartBitrateBps(baseProfile.maxBitrateBps, { bypassSlowStart });
+    if (!bypassSlowStart && this.learnedCeilingBps !== null) {
+      startBitrateBps = Math.min(startBitrateBps, this.learnedCeilingBps);
+    }
     const isSlowStart = startBitrateBps < baseProfile.maxBitrateBps;
     const videoProfile = isSlowStart
       ? { ...baseProfile, maxBitrateBps: startBitrateBps }
       : baseProfile;
-    this.abrState = createRemoteWindowAbrState(isSlowStart ? startBitrateBps : null);
+    this.abrState = createRemoteWindowAbrState(
+      isSlowStart ? startBitrateBps : null,
+      this.learnedCeilingBps,
+    );
     if (isSlowStart) {
       this.recordHistory(
         'mode',
@@ -500,8 +523,9 @@ export class MacRemoteWindowClient {
       occupied: false,
       error: '',
     });
-    const iceServers = this.transport.getIceServers?.(this.snapshot.routePolicy) ?? [];
-    const iceTransportPolicy = this.snapshot.routePolicy === 'relay-only' ? 'relay' : 'all';
+    const effectiveRoutePolicy = this.effectiveRoutePolicy();
+    const iceServers = this.transport.getIceServers?.(effectiveRoutePolicy) ?? [];
+    const iceTransportPolicy = effectiveRoutePolicy === 'relay-only' ? 'relay' : 'all';
     const payload: RemoteWindowStreamStartRequestV2Payload = {
       requestId,
       streamId,
@@ -603,6 +627,9 @@ export class MacRemoteWindowClient {
     }
     this.setSnapshot(patch);
     if (patch.routePolicy && patch.routePolicy !== prevRoutePolicy) {
+      this.autoRouteOverride = null;
+      this.routeDegradedStreak = 0;
+      this.learnedCeilingBps = null;
       this.recordHistory('mode', `网络模式切换为 ${patch.routePolicy}`);
     }
     writePersistedVideoPrefs({
@@ -757,6 +784,7 @@ export class MacRemoteWindowClient {
         this.recordHistory('connected', `通道确认: ${pathLabel ?? 'Direct'} (${localIp ?? '?'} → ${remoteIp ?? '?'})`);
       }
 
+      this.lastPathLabel = pathLabel;
       this.maybeAdaptBitrateForNetwork(packetLossPct, rttMs, freezeDelta, pliDelta, downlinkBps);
 
       const snapshotStats = {
@@ -816,6 +844,31 @@ export class MacRemoteWindowClient {
       pliDelta,
     });
     this.abrState = result.state;
+    if (result.state.estimatedCeilingBps !== null) {
+      this.learnedCeilingBps = result.state.estimatedCeilingBps;
+    }
+    this.routeDegradedStreak = result.lossAttribution === 'route-degraded'
+      ? this.routeDegradedStreak + 1
+      : 0;
+    const routeSwitch = resolveAutoRouteRecommendation({
+      routePolicy: this.snapshot.routePolicy,
+      lossAttribution: result.lossAttribution,
+      rttMs,
+      baselineRttMs: result.state.baselineRttMs,
+      pathLabel: this.lastPathLabel,
+      routeDegradedStreak: this.routeDegradedStreak,
+      alreadyOverridden: this.autoRouteOverride !== null,
+      probes: macDiagnosticsStore.getReport().probes,
+    });
+    if (routeSwitch.switchTo === 'relay-only') {
+      this.autoRouteOverride = 'relay-only';
+      this.routeDegradedStreak = 0;
+      if (routeSwitch.reason) {
+        this.recordHistory('mode', routeSwitch.reason);
+      }
+      this.startStream(activeTarget, this.lastSurfaceSize, { takeover: true });
+      return;
+    }
     // Never override explicit 原画 (sharp) or user-locked bitrate with adaptive step-down,
     // while still recording link ceiling & priority loss attribution for diagnostics.
     if (qualityPreset === 'sharp' || maxBitrateBps !== null) {
@@ -825,6 +878,11 @@ export class MacRemoteWindowClient {
       this.recordHistory(result.historyKind, result.historyMessage);
     }
     if (result.action !== 'none') {
+      const scaled = applyBitrateToResolution(
+        baseProfile.maxCaptureWidth,
+        baseProfile.maxCaptureHeight,
+        result.nextBitrateBps,
+      );
       this.transport.sendRawJson({
         type: 'remote-window-stream-quality-request',
         payload: {
@@ -835,6 +893,8 @@ export class MacRemoteWindowClient {
           purpose: 'focus',
           videoProfile: {
             ...baseProfile,
+            maxCaptureWidth: scaled.width,
+            maxCaptureHeight: scaled.height,
             maxBitrateBps: result.nextBitrateBps,
             maxFrameRateFps: result.nextFps,
             keyframeIntervalSec: result.nextGopSec,
@@ -1067,10 +1127,11 @@ export class MacRemoteWindowClient {
         if (this.pc) {
           this.pc.close();
         }
-        const iceServers = this.transport.getIceServers?.(this.snapshot.routePolicy) ?? [];
+        const routePolicy = this.effectiveRoutePolicy();
+        const iceServers = this.transport.getIceServers?.(routePolicy) ?? [];
         const rtcConfig: RTCConfiguration = {
           ...(iceServers.length > 0 ? { iceServers } : {}),
-          ...(this.snapshot.routePolicy === 'relay-only' ? { iceTransportPolicy: 'relay' } : {}),
+          ...(routePolicy === 'relay-only' ? { iceTransportPolicy: 'relay' } : {}),
         };
         const pc = new RTCPeerConnection(
           Object.keys(rtcConfig).length > 0 ? rtcConfig : undefined,
@@ -1085,7 +1146,7 @@ export class MacRemoteWindowClient {
         };
         pc.onicecandidate = (ev) => {
           if (ev.candidate && this.snapshot.streamId === streamId) {
-            if (!shouldAllowIceCandidateForRoutePolicy(ev.candidate.candidate || '', this.snapshot.routePolicy)) {
+            if (!shouldAllowIceCandidateForRoutePolicy(ev.candidate.candidate || '', this.effectiveRoutePolicy())) {
               return;
             }
             const prefIp = this.snapshot.preferredLocalIp;
