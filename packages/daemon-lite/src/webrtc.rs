@@ -67,10 +67,12 @@ impl WebRtcPeerManager {
             let _ = tx.send(PeerSignalCmd::Signal(msg)).await;
             return;
         }
-        let tx = if let Some(existing) = self.peers.get(peer_id) {
-            existing.clone()
-        } else {
-            self.spawn_peer(peer_id.to_string())
+        let tx = match self.peers.get(peer_id) {
+            Some(existing) if !existing.is_closed() => existing.clone(),
+            _ => {
+                self.peers.remove(peer_id);
+                self.spawn_peer(peer_id.to_string())
+            }
         };
         if tx.send(PeerSignalCmd::Signal(msg)).await.is_err() {
             self.peers.remove(peer_id);
@@ -106,6 +108,24 @@ impl WebRtcPeerManager {
             }
         });
         tx
+    }
+}
+
+impl Drop for WebRtcPeerManager {
+    fn drop(&mut self) {
+        for (_, tx) in self.peers.drain() {
+            let _ = tx.try_send(PeerSignalCmd::Close);
+        }
+    }
+}
+
+struct AbortTasksOnDrop(Vec<tokio::task::JoinHandle<()>>);
+
+impl Drop for AbortTasksOnDrop {
+    fn drop(&mut self) {
+        for handle in self.0.drain(..) {
+            handle.abort();
+        }
     }
 }
 
@@ -281,19 +301,21 @@ async fn run_peer_loop(
     }
 
     let (pkt_tx, mut pkt_rx) = mpsc::channel::<(SocketAddr, SocketAddr, Vec<u8>)>(256);
+    let mut recv_tasks = Vec::with_capacity(sockets.len());
     for (local_addr, sock) in &sockets {
         let sock = Arc::clone(sock);
         let local_addr = *local_addr;
         let pkt_tx = pkt_tx.clone();
-        tokio::spawn(async move {
+        recv_tasks.push(tokio::spawn(async move {
             let mut buf = vec![0u8; 65536];
             while let Ok((n, source)) = sock.recv_from(&mut buf).await {
                 if pkt_tx.send((local_addr, source, buf[..n].to_vec())).await.is_err() {
                     break;
                 }
             }
-        });
+        }));
     }
+    let _recv_tasks_guard = AbortTasksOnDrop(recv_tasks);
 
     let mut mux = MuxConnectionState::new(daemon_host_id, Arc::clone(&pty));
     let mut pty_rx = pty.subscribe();
@@ -622,5 +644,28 @@ mod tests {
         let res = Candidate::from_sdp_string(s);
         println!("PARSED: {res:?}");
         assert!(res.is_ok(), "failed: {res:?}");
+    }
+
+    #[tokio::test]
+    async fn abort_tasks_on_drop_releases_udp_socket_without_packets() {
+        let sock = Arc::new(UdpSocket::bind("127.0.0.1:0").await.expect("bind udp"));
+        let weak = Arc::downgrade(&sock);
+        {
+            let task_sock = Arc::clone(&sock);
+            let handle = tokio::spawn(async move {
+                let mut buf = [0u8; 64];
+                let _ = task_sock.recv_from(&mut buf).await;
+            });
+            let _guard = AbortTasksOnDrop(vec![handle]);
+            tokio::task::yield_now().await;
+        }
+        drop(sock);
+        for _ in 0..20 {
+            if weak.strong_count() == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(weak.strong_count(), 0, "UDP recv task must release socket on drop");
     }
 }
