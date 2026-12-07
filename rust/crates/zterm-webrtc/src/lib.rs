@@ -10,6 +10,12 @@ use webrtc::data_channel::data_channel_message::DataChannelMessage;
 use webrtc::ice_transport::ice_candidate::RTCIceCandidateInit;
 use webrtc::ice_transport::ice_server::RTCIceServer;
 use webrtc::interceptor::registry::Registry;
+use webrtc::interceptor::stream_info::StreamInfo;
+use webrtc::interceptor::{
+    Attributes, Error as InterceptorError, Interceptor, InterceptorBuilder, RTCPReader, RTCPWriter,
+    RTPReader, RTPWriter,
+};
+type InterceptorResult<T> = std::result::Result<T, InterceptorError>;
 use webrtc::media::Sample;
 use webrtc::peer_connection::configuration::RTCConfiguration;
 use webrtc::peer_connection::policy::ice_transport_policy::RTCIceTransportPolicy;
@@ -74,6 +80,7 @@ impl WebRtcStreamSession {
         m.register_default_codecs()?;
         let mut registry = Registry::new();
         registry = register_default_interceptors(registry, &mut m)?;
+        registry.add(Box::new(RtpPacerBuilder::default()));
         let api = APIBuilder::new()
             .with_media_engine(m)
             .with_interceptor_registry(registry)
@@ -129,14 +136,32 @@ impl WebRtcStreamSession {
         if let Some(cap_for_rtcp) = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::clone) {
             tokio::spawn(async move {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
+                let mut consecutive_plis: u32 = 0;
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
                     let wants_keyframe = packets.iter().any(|pkt| {
                         pkt.as_any().downcast_ref::<webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication>().is_some()
                             || pkt.as_any().downcast_ref::<webrtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest>().is_some()
                     });
-                    if wants_keyframe && last_pli.elapsed() >= Duration::from_millis(1000) {
+                    if !wants_keyframe {
+                        continue;
+                    }
+                    let elapsed = last_pli.elapsed();
+                    if elapsed >= Duration::from_secs(8) {
+                        consecutive_plis = 0;
+                    }
+                    let cooldown = if consecutive_plis >= 2 {
+                        Duration::from_millis(4000)
+                    } else {
+                        Duration::from_millis(2500)
+                    };
+                    if elapsed >= cooldown {
                         last_pli = Instant::now();
-                        tracing::info!("received RTCP PLI/FIR from peer, forcing IDR keyframe");
+                        consecutive_plis = consecutive_plis.saturating_add(1);
+                        tracing::info!(
+                            consecutive_plis,
+                            cooldown_ms = cooldown.as_millis() as u64,
+                            "received RTCP PLI/FIR from peer, forcing IDR keyframe"
+                        );
                         cap_for_rtcp.force_keyframe();
                     }
                 }
@@ -219,7 +244,10 @@ impl WebRtcStreamSession {
                 let mut sent_frames: u64 = 0;
                 while let Some(frame) = slot_clone.take_blocking() {
                     let now = Instant::now();
-                    let dur = now.saturating_duration_since(last_ts).max(Duration::from_millis(1)).min(Duration::from_millis(200));
+                    let dur = now
+                        .saturating_duration_since(last_ts)
+                        .max(Duration::from_millis(1))
+                        .min(Duration::from_secs(5));
                     last_ts = now;
                     let len = frame.data.len();
                     let kf = frame.is_keyframe;
@@ -303,5 +331,113 @@ impl WebRtcStreamSession {
             self.slot.close();
         }
         let _ = self.pc.close().await;
+    }
+}
+
+/// Token-bucket RTP pacer that smooths large keyframe bursts (e.g. 200KB 4K IDR)
+/// into bounded micro-bursts so UDP/relay queues do not tail-drop packets and trigger PLI storms.
+const PACER_MAX_BURST_BYTES: f64 = 6_000.0;
+const PACER_RATE_BYTES_PER_SEC: f64 = 2_500_000.0; // 20 Mbps smooth pacing ceiling
+const PACER_MAX_SLEEP_MS: u64 = 25;
+
+#[derive(Default)]
+struct RtpPacerBuilder;
+
+impl InterceptorBuilder for RtpPacerBuilder {
+    fn build(&self, _id: &str) -> InterceptorResult<Arc<dyn Interceptor + Send + Sync>> {
+        Ok(Arc::new(RtpPacerInterceptor))
+    }
+}
+
+struct RtpPacerInterceptor;
+
+#[async_trait::async_trait]
+impl Interceptor for RtpPacerInterceptor {
+    async fn bind_rtcp_reader(
+        &self,
+        reader: Arc<dyn RTCPReader + Send + Sync>,
+    ) -> Arc<dyn RTCPReader + Send + Sync> {
+        reader
+    }
+
+    async fn bind_rtcp_writer(
+        &self,
+        writer: Arc<dyn RTCPWriter + Send + Sync>,
+    ) -> Arc<dyn RTCPWriter + Send + Sync> {
+        writer
+    }
+
+    async fn bind_local_stream(
+        &self,
+        info: &StreamInfo,
+        writer: Arc<dyn RTPWriter + Send + Sync>,
+    ) -> Arc<dyn RTPWriter + Send + Sync> {
+        if info.mime_type.to_lowercase().starts_with("video/") {
+            Arc::new(PacedRtpWriter {
+                inner: writer,
+                state: Mutex::new(PacerBucket {
+                    tokens_bytes: PACER_MAX_BURST_BYTES,
+                    last_refill: Instant::now(),
+                }),
+            })
+        } else {
+            writer
+        }
+    }
+
+    async fn unbind_local_stream(&self, _info: &StreamInfo) {}
+
+    async fn bind_remote_stream(
+        &self,
+        _info: &StreamInfo,
+        reader: Arc<dyn RTPReader + Send + Sync>,
+    ) -> Arc<dyn RTPReader + Send + Sync> {
+        reader
+    }
+
+    async fn unbind_remote_stream(&self, _info: &StreamInfo) {}
+
+    async fn close(&self) -> InterceptorResult<()> {
+        Ok(())
+    }
+}
+
+struct PacerBucket {
+    tokens_bytes: f64,
+    last_refill: Instant,
+}
+
+struct PacedRtpWriter {
+    inner: Arc<dyn RTPWriter + Send + Sync>,
+    state: Mutex<PacerBucket>,
+}
+
+#[async_trait::async_trait]
+impl RTPWriter for PacedRtpWriter {
+    async fn write(
+        &self,
+        pkt: &webrtc::rtp::packet::Packet,
+        attributes: &Attributes,
+    ) -> InterceptorResult<usize> {
+        let pkt_bytes = (pkt.payload.len() + 40) as f64;
+        let wait = {
+            let mut bucket = self.state.lock().await;
+            let now = Instant::now();
+            let elapsed = now.saturating_duration_since(bucket.last_refill).as_secs_f64();
+            bucket.last_refill = now;
+            bucket.tokens_bytes =
+                (bucket.tokens_bytes + elapsed * PACER_RATE_BYTES_PER_SEC).min(PACER_MAX_BURST_BYTES);
+            bucket.tokens_bytes -= pkt_bytes;
+            if bucket.tokens_bytes < 0.0 {
+                let deficit_sec = (-bucket.tokens_bytes) / PACER_RATE_BYTES_PER_SEC;
+                Duration::from_secs_f64(deficit_sec).min(Duration::from_millis(PACER_MAX_SLEEP_MS))
+            } else {
+                Duration::ZERO
+            }
+        };
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+        self.inner.write(pkt, attributes).await
     }
 }

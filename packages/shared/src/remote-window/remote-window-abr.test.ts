@@ -17,7 +17,7 @@ describe('remote-window-abr shared operators', () => {
     expect(isBaselineRelativeRttSpike(420, baseline)).toBe(true);
   });
 
-  it('steps FPS down on sustained congestion and lengthens GOP on stable zero-loss links', () => {
+  it('trims bitrate first on sustained congestion, responds to freeze/PLI storms, and lengthens GOP on stable zero-loss links', () => {
     let state = createRemoteWindowAbrState();
     const first = stepRemoteWindowAbr(state, {
       packetLossPct: 4.5,
@@ -37,8 +37,35 @@ describe('remote-window-abr shared operators', () => {
       userLockedGop: false,
     });
     expect(second.action).toBe('congestion');
-    expect(second.nextFps).toBe(24);
+    expect(second.nextBitrateBps).toBeLessThan(10_000_000);
+    expect(second.nextFps).toBe(30);
     expect(second.nextGopSec).toBe(4);
+
+    // Low-loss PLI/freeze storm still steps bitrate down
+    let stallState = createRemoteWindowAbrState();
+    stallState = stepRemoteWindowAbr(stallState, {
+      packetLossPct: 0.4,
+      rttMs: 360,
+      targetBitrateBps: 10_000_000,
+      targetFps: 30,
+      baseGopSec: 4,
+      userLockedGop: false,
+      freezeDelta: 1,
+      pliDelta: 2,
+    }).state;
+    const stallStep = stepRemoteWindowAbr(stallState, {
+      packetLossPct: 0.4,
+      rttMs: 360,
+      targetBitrateBps: 10_000_000,
+      targetFps: 30,
+      baseGopSec: 4,
+      userLockedGop: false,
+      freezeDelta: 1,
+      pliDelta: 2,
+    });
+    expect(stallStep.action).toBe('congestion');
+    expect(stallStep.nextBitrateBps).toBeLessThan(10_000_000);
+    expect(stallStep.nextFps).toBe(30);
 
     // Steady cross-ocean 300ms RTT with 0% loss recovers and never throttles
     state = createRemoteWindowAbrState();
