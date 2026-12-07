@@ -102,11 +102,9 @@ export function buildIceServersFromBridgeSettings(
     const relayStun = deriveRelayStunUrl(turnUrl, relayBaseUrl);
     if (relayStun) {
       stunUrls.push(relayStun);
+    } else {
+      stunUrls.push('stun:stun.cloudflare.com:3478');
     }
-    stunUrls.push(
-      'stun:stun.cloudflare.com:3478',
-      'stun:stun.l.google.com:19302',
-    );
     servers.push({ urls: stunUrls });
   }
   return servers;

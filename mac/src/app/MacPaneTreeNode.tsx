@@ -38,6 +38,7 @@ export interface MacPaneTreeNodeProps {
   onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onRemoteTiledSlotsChange?: (paneId: string, tabId: string, slots: MacRemoteTiledSlotProp[]) => void;
+  onToggleSplitDirection?: (paneId: string) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
   onCommitRenameTab?: () => void;
@@ -77,6 +78,7 @@ export function MacPaneTreeNode({
   onBindPaneHost,
   onAutoTitleTab,
   onRemoteTiledSlotsChange,
+  onToggleSplitDirection,
   renamingTab,
   onRenamingTabTitleChange,
   onCommitRenameTab,
@@ -131,6 +133,7 @@ export function MacPaneTreeNode({
           onBindPaneHost={onBindPaneHost}
           onAutoTitleTab={onAutoTitleTab}
           onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
+          onToggleSplitDirection={onToggleSplitDirection}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}
@@ -220,6 +223,7 @@ export function MacPaneTreeNode({
           onBindPaneHost={onBindPaneHost}
           onAutoTitleTab={onAutoTitleTab}
           onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
+          onToggleSplitDirection={onToggleSplitDirection}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}
@@ -278,6 +282,7 @@ export function MacPaneTreeNode({
           onBindPaneHost={onBindPaneHost}
           onAutoTitleTab={onAutoTitleTab}
           onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
+          onToggleSplitDirection={onToggleSplitDirection}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}

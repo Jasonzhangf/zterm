@@ -114,6 +114,7 @@ interface MacRemoteWindowStageProps {
   bridgeSettings?: BridgeSettings;
   onActiveTargetChange?: (target: RemoteWindowStreamTargetManifest | null) => void;
   onTiledSlotsChange?: (slots: MacRemoteTiledSlotProp[]) => void;
+  onToggleSplitDirection?: () => void;
   onStreamSnapshot?: (info: {
     targets: RemoteWindowStreamTargetManifest[];
     activeTarget: RemoteWindowStreamTargetManifest | null;
@@ -135,11 +136,26 @@ const embeddedStreamCache = new Map<string, {
   disposeTimer: number | null;
 }>();
 
-export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourcePersistKey, slotCrop, thumbHostKey, preferBrowserTarget = false, transport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+const panelAdjustState = new Map<string, boolean>();
+const panelAdjustListeners = new Map<string, Set<(v: boolean) => void>>();
+
+function getSharedPanelAdjust(key: string): boolean {
+  return panelAdjustState.get(key) ?? false;
+}
+
+function setSharedPanelAdjust(key: string, value: boolean): void {
+  panelAdjustState.set(key, value);
+  panelAdjustListeners.get(key)?.forEach((fn) => fn(value));
+}
+
+export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourcePersistKey, slotCrop, thumbHostKey, preferBrowserTarget = false, transport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const bridgeSettingsRef = useRef(bridgeSettings);
   bridgeSettingsRef.current = bridgeSettings;
   useEffect(() => {
-    macDiagnosticsStore.maybeRunInitialAutoProbe(bridgeSettings);
+    const timer = window.setTimeout(() => {
+      macDiagnosticsStore.maybeRunInitialAutoProbe(bridgeSettings);
+    }, 6000);
+    return () => window.clearTimeout(timer);
   }, [bridgeSettings]);
   const clientRef = useRef<MacRemoteWindowClient | null>(null);
   const micRef = useRef<MacVirtualMicController | null>(null);
@@ -159,7 +175,24 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
       return 'actual';
     }
   });
-  const [panelAdjustMode, setPanelAdjustMode] = useState(false);
+  const adjustKey = sourcePersistKey || persistKey || 'default';
+  const [panelAdjustMode, setPanelAdjustModeState] = useState(() => getSharedPanelAdjust(adjustKey));
+  useEffect(() => {
+    setPanelAdjustModeState(getSharedPanelAdjust(adjustKey));
+    let set = panelAdjustListeners.get(adjustKey);
+    if (!set) {
+      set = new Set();
+      panelAdjustListeners.set(adjustKey, set);
+    }
+    set.add(setPanelAdjustModeState);
+    return () => {
+      set?.delete(setPanelAdjustModeState);
+    };
+  }, [adjustKey]);
+  const setPanelAdjustMode = (next: boolean | ((prev: boolean) => boolean)) => {
+    const val = typeof next === 'function' ? next(getSharedPanelAdjust(adjustKey)) : next;
+    setSharedPanelAdjust(adjustKey, val);
+  };
   const [draftAppIds, setDraftAppIds] = useState<string[]>([]);
   const [previewModeApps, setPreviewModeApps] = useState<RemoteWindowStreamTargetManifest[]>([]);
   const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
@@ -1169,22 +1202,38 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             <div style={{ fontSize: 12, fontWeight: 600, color: '#e0f2fe', background: 'rgba(15, 23, 42, 0.85)', padding: '6px 12px', borderRadius: 8 }}>
               {slotCrop ? `${slotCrop.title} · ` : ''}Panel 调整模式（鼠标不透传远端，可直接拖拽分隔条）
             </div>
-            {previewModeApps.length > 0 ? (
-              <button
-                type="button"
-                className="mac-primary-button"
-                style={{ pointerEvents: 'auto', fontSize: 12, padding: '6px 14px' }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  const apps = previewModeApps;
-                  setPreviewModeApps([]);
-                  setPanelAdjustMode(false);
-                  clientRef.current?.selectStreamTargets(apps, getSurfaceSize());
-                }}
-              >
-                使能显示（开始串流 {previewModeApps.length} 个应用）
-              </button>
-            ) : null}
+            <div style={{ display: 'flex', gap: 8, pointerEvents: 'auto' }}>
+              {onToggleSplitDirection && viewerCropRect ? (
+                <button
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid="mac-panel-toggle-split-dir"
+                  style={{ fontSize: 12, padding: '6px 12px' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleSplitDirection();
+                  }}
+                >
+                  切换左右 / 上下分屏
+                </button>
+              ) : null}
+              {previewModeApps.length > 0 ? (
+                <button
+                  type="button"
+                  className="mac-primary-button"
+                  style={{ fontSize: 12, padding: '6px 14px' }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const apps = previewModeApps;
+                    setPreviewModeApps([]);
+                    setPanelAdjustMode(false);
+                    clientRef.current?.selectStreamTargets(apps, getSurfaceSize());
+                  }}
+                >
+                  使能显示（开始串流 {previewModeApps.length} 个应用）
+                </button>
+              ) : null}
+            </div>
           </div>
         ) : null}
         {!viewerCropRect && !isActual1to1 && snapshot.tiledLayout?.maskRects?.length ? (
