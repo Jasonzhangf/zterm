@@ -62,6 +62,12 @@ encapsulation when a direct HTTP binary path exists.
 7. Submit the candidate to independent architecture review; merge/push only after PASS.
 8. Clean this task's worktree, playground evidence-only resources, temp files, forwards, and processes after merge evidence is captured.
 
+## 7. Chunked download resume
+
+The optional `prefixSha256` request field is the lowercase SHA-256 digest of the bytes before `startChunkIndex`. The Rust file read owner opens the source, verifies that prefix before sending a resumed chunk, and echoes the proof on each chunk and the completion. A changed prefix or source size fails the attempt. The file reader stops when the outbound transport closes, including during prefix verification. Requests without a proof retain the existing response, including empty completion when the requested suffix starts past the end of the file.
+
+The shared client operator owns the assembly and attempt IDs. A fresh download can accept a daemon that omits the proof. A retry after such a response starts at zero under a new request ID. A nonzero attempt requires the matching proof on every frame. The client passes the bytes to the local save bridge only after it receives every chunk and checks the exact byte count. A failed attempt leaves existing local bytes intact.
+
 ## 8. Evidence
 
 - Previous replay APK: update-dist/zterm-0.1.3.3167.apk, versionCode 1100031670
