@@ -58,6 +58,7 @@ export function useRelayDeviceStream(options: {
   bridgeSettings: BridgeSettings;
   setBridgeSettings: SetBridgeSettings;
   onPersistenceError?: (error: unknown) => void;
+  onAuthenticationInvalidated?: (reason: string) => void;
 }) {
   const [relayDevices, setRelayDevices] = useState<TraversalRelayDeviceSnapshot[]>(() => (
     projectRelayDevicesFromAccountState(readTraversalRelayAccountState())
@@ -65,6 +66,7 @@ export function useRelayDeviceStream(options: {
   const runtimeRef = useRef<ReturnType<typeof createRelayDeviceStreamRuntime> | null>(null);
   const setBridgeSettingsRef = useRef<SetBridgeSettings>(options.setBridgeSettings);
   const onPersistenceErrorRef = useRef(options.onPersistenceError);
+  const onAuthenticationInvalidatedRef = useRef(options.onAuthenticationInvalidated);
   const refreshControlDirectory = useCallback((reason: string) => (
     runtimeRef.current?.refreshNow(reason) || Promise.resolve(false)
   ), []);
@@ -72,7 +74,8 @@ export function useRelayDeviceStream(options: {
   useEffect(() => {
     setBridgeSettingsRef.current = options.setBridgeSettings;
     onPersistenceErrorRef.current = options.onPersistenceError;
-  }, [options.onPersistenceError, options.setBridgeSettings]);
+    onAuthenticationInvalidatedRef.current = options.onAuthenticationInvalidated;
+  }, [options.onAuthenticationInvalidated, options.onPersistenceError, options.setBridgeSettings]);
 
   const persistBridgeSettings = useCallback((next: Parameters<SetBridgeSettings>[0]) => {
     const result = setBridgeSettingsRef.current(next);
@@ -172,6 +175,7 @@ export function useRelayDeviceStream(options: {
             ? applyTraversalRelaySettings(current, undefined)
             : current
         ));
+        onAuthenticationInvalidatedRef.current?.(reason);
       },
       runtimeDebug: (event, payload) => {
         runtimeDebug(event, payload || {});

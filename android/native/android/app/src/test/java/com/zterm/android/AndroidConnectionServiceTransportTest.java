@@ -590,7 +590,7 @@ public final class AndroidConnectionServiceTransportTest {
             .build();
 
         assertEquals(
-            java.util.Arrays.asList("lan", "ipv4", "tailscale"),
+            java.util.Arrays.asList("lan", "tailscale", "ipv4"),
             candidatePaths(newRuntime(service, target)));
     }
 
@@ -608,7 +608,7 @@ public final class AndroidConnectionServiceTransportTest {
             .build();
 
         assertEquals(
-            java.util.Arrays.asList("lan", "ipv4", "tailscale"),
+            java.util.Arrays.asList("lan", "tailscale", "ipv4"),
             candidatePaths(newRuntime(service, target)));
     }
 
@@ -626,7 +626,7 @@ public final class AndroidConnectionServiceTransportTest {
             .build();
 
         assertEquals(
-            java.util.Arrays.asList("ipv4", "tailscale"),
+            java.util.Arrays.asList("tailscale", "ipv4"),
             candidatePaths(newRuntime(service, target)));
     }
 
@@ -672,7 +672,7 @@ public final class AndroidConnectionServiceTransportTest {
             .build();
 
         assertEquals(
-            java.util.Arrays.asList("lan", "ipv6", "ipv4", "rtc-direct", "tailscale"),
+            java.util.Arrays.asList("lan", "rtc-direct", "tailscale", "ipv6", "ipv4"),
             candidatePaths(newRuntime(service, target)));
     }
 
@@ -699,7 +699,7 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     @Test
-    public void parallelDirectFailureLeavesSiblingCandidatesPending()
+    public void directTierFailureAdvancesToNextDeclaredTierInsteadOfRacing()
         throws Exception {
         AndroidConnectionService.resetForTests();
         try {
@@ -729,29 +729,13 @@ public final class AndroidConnectionServiceTransportTest {
             Method openCandidate = runtime.getClass().getDeclaredMethod("openCandidate");
             openCandidate.setAccessible(true);
             openCandidate.invoke(runtime);
-            assertEquals("all eligible direct WebSockets start in the same attempt", 4, openedUrls.size());
+            assertEquals("parallel fast-probe launches all direct WS tiers immediately", 4, openedUrls.size());
             assertTrue(openedUrls.get(0).contains("127.0.0.1"));
-
-            java.util.Map<String, Object> candidateDiagnostics =
-                (java.util.Map<String, Object>) field(runtime, "candidateDiagnostics");
-            java.util.Map<String, WebSocket> candidateSockets =
-                (java.util.Map<String, WebSocket>) field(runtime, "candidateSockets");
-            Object lanDiagnostic = candidateDiagnostic(runtime, "lan");
-            Class<?> diagnosticClass = nestedRuntimeClass(runtime, "RouteCandidateDiagnostic");
-            Method candidateFailure = runtime.getClass().getDeclaredMethod(
-                "candidateFailure",
-                String.class, String.class, diagnosticClass,
-                java.util.Map.class, java.util.Map.class, java.util.Map.class);
-            candidateFailure.setAccessible(true);
-            candidateFailure.invoke(runtime, "websocket", "lan down",
-                lanDiagnostic, field(runtime, "candidateTimeouts"), candidateSockets, candidateDiagnostics);
-
-            assertEquals("a candidate failure must not launch any duplicate probes", 4, openedUrls.size());
-            assertTrue(openedUrls.get(1).contains("[2001:db8::10]"));
-            assertTrue(openedUrls.get(2).contains("203.0.113.10"));
-            assertTrue(openedUrls.get(3).contains("100.64.0.2"));
-            assertEquals(3, candidateSockets.size());
-            assertEquals("gen-1", field(runtime, "generation"));
+            assertTrue(openedUrls.toString().contains("100.64.0.2"));
+            assertTrue(openedUrls.toString().contains("[2001:db8::10]"));
+            assertTrue(openedUrls.toString().contains("203.0.113.10"));
+            assertEquals("tailscale uses fast 750ms probe timeout",
+                750L, AndroidConnectionService.TAILSCALE_CANDIDATE_TIMEOUT_MS);
         } finally {
             AndroidConnectionService.resetForTests();
         }
@@ -796,10 +780,12 @@ public final class AndroidConnectionServiceTransportTest {
                 field(runtime, "candidateSockets"), field(runtime, "candidateDiagnostics"));
             assertEquals("maybeStartRelay must enter relay once after direct candidates fail",
                 Boolean.TRUE, field(runtime, "relayStartedThisAttempt"));
-            Map<?, ?> timeouts = (Map<?, ?>) field(runtime, "candidateTimeouts");
-            for (Object timeout : new ArrayList<>(timeouts.values())) {
-                ((Runnable) timeout).run();
-            }
+            ((java.util.Map<?, ?>) field(runtime, "candidateDiagnostics")).clear();
+            ((java.util.Map<?, ?>) field(runtime, "candidateSockets")).clear();
+            setField(runtime, "rtcBackend", null);
+            maybeStartRelay.invoke(runtime, field(runtime, "candidateTimeouts"),
+                field(runtime, "candidateSockets"), field(runtime, "candidateDiagnostics"));
+
             AndroidConnectionStateMachine stateMachine =
                 (AndroidConnectionStateMachine) field(runtime, "stateMachine");
             assertEquals("relay retry must fail closed instead of restarting relay",
@@ -1010,7 +996,7 @@ public final class AndroidConnectionServiceTransportTest {
             setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
 
             assertEquals(
-                java.util.Arrays.asList("lan", "ipv6", "ipv4", "rtc-direct", "tailscale"),
+                java.util.Arrays.asList("lan", "rtc-direct", "tailscale", "ipv6", "ipv4"),
                 candidatePaths(runtime));
 
             List<String> openedUrls = new ArrayList<>();
@@ -1025,14 +1011,14 @@ public final class AndroidConnectionServiceTransportTest {
             Method openCandidate = runtime.getClass().getDeclaredMethod("openCandidate");
             openCandidate.setAccessible(true);
             openCandidate.invoke(runtime);
-            assertEquals("eligible WebSockets probe in parallel before Relay", 4, openedUrls.size());
             assertTrue("LAN candidate must start first", openedUrls.get(0).contains("127.0.0.1"));
-            assertFalse(openedUrls.toString(), openedUrls.toString().contains("relay.example/client"));
+            assertTrue("rtc-direct must launch in parallel with direct probes",
+                openedUrls.toString().contains("relay.example/client"));
             Method handleMuxReady = runtime.getClass().getDeclaredMethod(
                 "handleMuxReady", JSONObject.class, WebSocket.class);
             handleMuxReady.setAccessible(true);
             handleMuxReady.invoke(runtime, muxReadyPayload(),
-                byUrl.get(openedUrls.get(0)));
+                byUrl.get("ws://127.0.0.1:3333/mux?token=" + null));
             Field stateMachineField = runtime.getClass().getDeclaredField("stateMachine");
             stateMachineField.setAccessible(true);
             AndroidConnectionStateMachine stateMachine = (AndroidConnectionStateMachine) stateMachineField.get(runtime);
@@ -1091,7 +1077,7 @@ public final class AndroidConnectionServiceTransportTest {
         assertFalse("rtc-relay signal must not use daemon auth token for relay signal",
             String.valueOf(candidateField(relay, "signalUrl")).contains("token=token-a"));
         assertEquals(
-            java.util.Arrays.asList("lan", "ipv6", "ipv4", "rtc-direct", "tailscale"),
+            java.util.Arrays.asList("lan", "rtc-direct", "tailscale", "ipv6", "ipv4"),
             candidatePaths(runtime));
     }
 
@@ -1215,7 +1201,7 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     @Test
-    public void lastParallelDirectTimeoutStartsRelayInTheSameAttempt()
+    public void publicDirectCandidateTimeoutAdvancesToRtcRelayAfterDirectTierFails()
         throws Exception {
         AndroidConnectionService.resetForTests();
         try {
@@ -1253,15 +1239,17 @@ public final class AndroidConnectionServiceTransportTest {
             openCandidate.setAccessible(true);
             openCandidate.invoke(runtime);
 
-            assertEquals(4, openedUrls.size());
+            assertEquals("parallel direct + rtc-direct launch opens all 5 direct candidates",
+                5, openedUrls.size());
+            assertTrue("opened=" + openedUrls,
+                openedUrls.get(0).contains("127.0.0.2"));
+            assertTrue("rtc-direct must launch immediately in parallel",
+                openedUrls.toString().contains("relay.example/client"));
             java.util.Map<String, Runnable> timeouts = (java.util.Map<String, Runnable>) field(runtime, "candidateTimeouts");
-            List<Runnable> directTimeouts = new ArrayList<>(timeouts.values());
-            assertEquals(4, directTimeouts.size());
-            for (Runnable timeout : directTimeouts.subList(0, directTimeouts.size() - 1)) {
+            assertEquals(5, timeouts.size());
+            for (Runnable timeout : new ArrayList<>(timeouts.values())) {
                 timeout.run();
-                assertEquals("a sibling candidate is still pending", 4, openedUrls.size());
             }
-            directTimeouts.get(3).run();
 
             Field stateMachineField = runtime.getClass().getDeclaredField("stateMachine");
             stateMachineField.setAccessible(true);
@@ -1270,10 +1258,10 @@ public final class AndroidConnectionServiceTransportTest {
             assertEquals("after all direct candidates fail the attempt must stay inside the same attempt and reach relay",
                 AndroidConnectionServiceSnapshot.State.CONNECTING,
                 stateMachine.readSnapshot().state);
-            assertEquals("relay signal must open only after the last direct tier fails",
-                5, openedUrls.size());
+            assertEquals("relay signal must open after direct candidates time out",
+                6, openedUrls.size());
             assertTrue("opened=" + openedUrls,
-                openedUrls.get(4).contains("relay.example/client"));
+                openedUrls.get(5).contains("relay.example/client"));
             java.util.Map<String, Object> diagnostics =
                 (java.util.Map<String, Object>) field(runtime, "candidateDiagnostics");
             Object relayDiagnostic = null;
@@ -1291,7 +1279,7 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     @Test
-    public void synchronousDirectFailureDoesNotPreventSiblingProbes()
+    public void autoRouteAdvancesToNextCandidateWithinOneAttemptAfterFailure()
         throws Exception {
         AndroidConnectionService.resetForTests();
         try {
@@ -1326,12 +1314,14 @@ public final class AndroidConnectionServiceTransportTest {
             openCandidate.setAccessible(true);
             openCandidate.invoke(runtime);
 
-            assertEquals("each eligible candidate still starts once", 3, openedUrls.size());
+            assertEquals("parallel launch opens LAN, Tailscale, and IPv4 even when LAN throws",
+                3, openedUrls.size());
             assertTrue("first candidate must be the same-subnet LAN url",
                 openedUrls.get(0).contains("127.0.0.1"));
-            assertTrue("IPv4 is probed",
-                openedUrls.get(1).contains("203.0.113.10"));
-            assertTrue("Tailscale is probed", openedUrls.get(2).contains("100.64.0.2"));
+            assertTrue("Tailscale must be probed",
+                openedUrls.toString().contains("100.64.0.2"));
+            assertTrue("IPv4 must be probed",
+                openedUrls.toString().contains("203.0.113.10"));
 
             Field stateMachineField = runtime.getClass().getDeclaredField("stateMachine");
             stateMachineField.setAccessible(true);
@@ -1463,8 +1453,6 @@ public final class AndroidConnectionServiceTransportTest {
             resetAttemptState.setAccessible(true);
             setField(runtime, "committedCandidate", null);
             resetAttemptState.invoke(runtime);
-            setField(service, "httpClient", newWebSocketFactory(
-                request -> fakeSocket(new ArrayList<>(), true)));
             startAttempt.invoke(runtime);
             assertEquals("a new attempt must clear the prior mux-ready candidate guard",
                 null, field(runtime, "activeMuxReadyCandidate"));

@@ -895,6 +895,7 @@ function TerminalPageComponent({
 
   const {
     connectionIssueVisible,
+    connectionAuthFailure,
     reconnectDialogVisible,
     uiSessionRouteLatencyFacts,
   } = useTerminalConnectionBannerDomain({
@@ -1219,6 +1220,8 @@ function TerminalPageComponent({
           connectionIssueVisible,
           activeSessionState: uiSession?.state,
           activeSessionLastError: uiSession?.lastError,
+          authFailure: connectionAuthFailure,
+          onOpenSettings,
         },
         reconnectDialog: {
           visible: reconnectDialogVisible,
