@@ -51,8 +51,12 @@ zterm exec 3 --timeout 120000 -- "apt-get update && systemctl restart xray"
 # Windows PowerShell 设备自动适配 PowerShell 退出码包裹
 zterm exec --device jason-hw-desktop -- "Get-Service ZTermDaemon"
 ```
-- **长耗时命令策略**：若命令可能超过 `30s`，**必须**主动传入 `--timeout 60000` / `120000`（或更高）；若属于更长任务（数分钟以上），建议在支持 `tmux` 的机器上用 `zterm session create` 建独立后台 session 执行，再用 `zterm exec` 轮询结果。
+- **长耗时命令策略**：若命令可能超过 `30s`，**必须**主动传入 `--timeout 60000` / `120000`（或更高）；若属于更长任务（数分钟以上），建议在支持 `tmux` 的机器上复用已有工作 session 或建单个独立后台 session 执行，再用 `zterm exec` 轮询结果。
 - **跨区直连抖动兜底**：若本机直连某节点（如 DERP 抖动）失败，可通过 `coder2` 或 `hk-vps` 的 `zterm exec` 跳板访问。
+- **会话复用与用完必关（硬规范，严禁遗留一堆临时 CMD / Session）**：
+  1. **优先复用**：执行 `zterm exec` 前先用 `zterm session list --device <target>` 查看已有会话，默认复用固定会话（如 `--session main` 或单个固定工作会话），禁止每次执行命令或安装脚本都新开一个 session / CMD。
+  2. **用完必关**：凡是通过 `zterm session create` 临时新建的 session（含 macOS/Linux tmux session、Windows CMD / PowerShell 会话），无论成功、失败还是超时，任务结束前**必须**执行 `zterm session delete --device <target> <session>` 关闭回收，并用 `zterm session list --device <target>` 核验已清除。
+  3. **不误删常驻会话**：清理时仅删除本次任务新建的临时 session，保留用户常驻的 `main`、`server`、`master` 等会话；严禁使用 `tmux kill-server` 或 `kill-session -a`。
 
 ## 3. 完整 CRUD 管理远端 Sessions（避免多任务串流）
 
