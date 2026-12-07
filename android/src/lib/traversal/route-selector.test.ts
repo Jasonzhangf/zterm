@@ -47,14 +47,14 @@ const candidates = [
 ] satisfies TraversalPlanCandidate[];
 
 describe('selectBestTraversalRoute', () => {
-  it('orders default Auto route priority as LAN -> rtc-direct -> Tailscale -> rtc-relay -> IPv6 -> IPv4', () => {
+  it('orders default Auto route priority as LAN -> rtc-direct -> Tailscale -> rtc-relay -> IPv4 -> IPv6', () => {
     expect(DEFAULT_TRAVERSAL_PATH_PRIORITY).toEqual([
       'lan',
       'rtc-direct',
       'tailscale',
       'rtc-relay',
-      'ipv6',
       'ipv4',
+      'ipv6',
     ]);
 
     const selection = selectBestTraversalRoute({
