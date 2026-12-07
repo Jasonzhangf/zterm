@@ -403,19 +403,21 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     guard
                         .get(&stream_id)
                         .filter(|a| a.owner_conn_id == conn_id)
-                        .map(|a| (a.encoder_key, a.crop_rect.is_some()))
+                        .map(|a| (a.encoder_key, a.canvas_width, a.canvas_height))
                 };
 
-                if let Some((old_key, is_desktop_stage)) = stream_snapshot {
-                    if is_desktop_stage && target_pid > 0 && target_window_id > 0 {
-                        // Fast Main-Desktop 2-Row Tiled Stage switch:
+                if let Some((old_key, canvas_w, canvas_h)) = stream_snapshot {
+                    if DesktopStageManager::is_enabled() && target_pid > 0 && target_window_id > 0 {
+                        // Fast Main-Desktop 2-Row Tiled Stage switch (works from Desktop OR another App):
                         // update SCStreamConfiguration.sourceRect to the target app's
                         // tiled slot coordinates + focus it (~10-20ms, zero SCShareableContent
                         // scan, zero updateContentFilter rebuild).
                         let t0 = std::time::Instant::now();
                         let ds = Arc::clone(&state.desktop_stage);
                         let next_slot = tokio::task::spawn_blocking(move || {
-                            ds.lock().ok()?.stage_and_focus_window(target_pid, target_window_id)
+                            let mut guard = ds.lock().ok()?;
+                            guard.ensure_stage(canvas_w.max(1280), canvas_h.max(720))?;
+                            guard.stage_and_focus_window(target_pid, target_window_id)
                         })
                         .await
                         .ok()
@@ -439,10 +441,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                     }
                                 }
                                 if let Some(cap) = encoders.get(&old_key).cloned() {
-                                    if old_key != new_key
-                                        && cap.subscriber_count() <= 1
-                                        && !encoders.contains_key(&new_key)
-                                    {
+                                    if cap.subscriber_count() > 1 {
+                                        None
+                                    } else if old_key != new_key && !encoders.contains_key(&new_key) {
                                         encoders.remove(&old_key);
                                         encoders.insert(new_key, Arc::clone(&cap));
                                         let mut applied = state.shared_encoder_applied.lock().await;
@@ -464,6 +465,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                     if let Some(active) = guard.get_mut(&stream_id) {
                                         active.encoder_key = effective_key;
                                         active.crop_rect = Some((slot.x, slot.y, slot.w, slot.h));
+                                        active.staged_slots.clear();
                                         active.focused_pid = target_pid;
                                         active.focused_window_id = target_window_id;
                                         if !target_id.is_empty() {
@@ -486,10 +488,58 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                     "instant desktop-stage sourceRect switch (zero filter rebuild)"
                                 );
                             } else {
-                                reason = "encoder_not_found";
+                                reason = "shared_encoder_busy_or_missing";
                             }
                         } else {
                             reason = "stage_slot_unavailable";
+                        }
+                    } else if target_pid == 0 && target_window_id == 0 {
+                        // Fast switch back to full desktop: clear SCStreamConfiguration.sourceRect (~10ms)
+                        let new_key = encoder_pool::EncoderKey {
+                            target_pid: 0,
+                            target_window_id: 0,
+                            codec_id: old_key.codec_id,
+                            tier: old_key.tier,
+                        };
+                        let cap_opt = {
+                            let mut encoders = state.shared_encoders.lock().await;
+                            if let Some(cap) = encoders.get(&old_key).cloned() {
+                                if cap.subscriber_count() > 1 {
+                                    None
+                                } else if old_key != new_key && !encoders.contains_key(&new_key) {
+                                    encoders.remove(&old_key);
+                                    encoders.insert(new_key, Arc::clone(&cap));
+                                    let mut applied = state.shared_encoder_applied.lock().await;
+                                    if let Some(d) = applied.remove(&old_key) {
+                                        applied.insert(new_key, d);
+                                    }
+                                    Some((cap, new_key))
+                                } else {
+                                    Some((cap, old_key))
+                                }
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some((cap, effective_key)) = cap_opt {
+                            cap.set_source_rect(0.0, 0.0, 0.0, 0.0);
+                            {
+                                let mut guard = state.active_streams.lock().await;
+                                if let Some(active) = guard.get_mut(&stream_id) {
+                                    active.encoder_key = effective_key;
+                                    active.crop_rect = None;
+                                    active.staged_slots.clear();
+                                    active.focused_pid = 0;
+                                    active.focused_window_id = 0;
+                                    if !target_id.is_empty() {
+                                        active.target_id = target_id.clone();
+                                    }
+                                }
+                            }
+                            switched = true;
+                            reason = "ok";
+                        } else {
+                            reason = "shared_encoder_busy_or_missing";
                         }
                     } else {
                     let new_key = encoder_pool::EncoderKey {

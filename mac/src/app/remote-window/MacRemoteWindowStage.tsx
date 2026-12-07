@@ -137,6 +137,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   const [stageFocused, setStageFocused] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
+  const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>('actual');
+  const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
   const [controlCenterOpen, setControlCenterOpen] = useState(false);
   const [appsMenuOpen, setAppsMenuOpen] = useState(false);
   const [fileTransferOpen, setFileTransferOpen] = useState(false);
@@ -406,6 +408,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const isAppMode = snapshot.activeTarget?.videoTarget.kind === 'app-window' || snapshot.selectedTargets.length > 0;
+  const viewerCropRect = resolveViewerCropRect(snapshot);
+  const isActual1to1 = isAppMode && appScaleMode === 'actual' && !viewerCropRect;
+
   const {
     imeAnchor,
     sendImeText,
@@ -415,6 +421,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
     phase: snapshot.phase,
     activeTarget: snapshot.activeTarget,
     displayMode,
+    centeredVideo: isActual1to1,
     clientRef,
     surfaceRef,
     videoRef,
@@ -861,6 +868,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           outline: 'none',
           background: '#000',
           cursor: snapshot.cursorMode === 'remote-only' ? 'none' : 'default',
+          ...(isActual1to1 ? { display: 'flex', alignItems: 'center', justifyContent: 'center' } : {}),
         }}
         {...surfaceHandlers}
       >
@@ -888,16 +896,34 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           ref={videoRef}
           autoPlay
           playsInline
+          onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+          onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
           style={(() => {
-            const crop = resolveViewerCropRect(snapshot);
-            if (crop) {
+            if (viewerCropRect) {
               return {
                 position: 'absolute',
-                left: `${(-crop.nx / crop.nw) * 100}%`,
-                top: `${(-crop.ny / crop.nh) * 100}%`,
-                width: `${(100 / crop.nw)}%`,
-                height: `${(100 / crop.nh)}%`,
+                left: `${(-viewerCropRect.nx / viewerCropRect.nw) * 100}%`,
+                top: `${(-viewerCropRect.ny / viewerCropRect.nh) * 100}%`,
+                width: `${(100 / viewerCropRect.nw)}%`,
+                height: `${(100 / viewerCropRect.nh)}%`,
                 objectFit: 'fill',
+              };
+            }
+            if (isActual1to1) {
+              const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2;
+              const bounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
+              const logicalW = videoDims && videoDims.width > 0
+                ? Math.round(videoDims.width / dpr)
+                : (bounds && bounds.width > 0 ? Math.round(bounds.width) : undefined);
+              const logicalH = videoDims && videoDims.height > 0
+                ? Math.round(videoDims.height / dpr)
+                : (bounds && bounds.height > 0 ? Math.round(bounds.height) : undefined);
+              return {
+                width: logicalW ? `${logicalW}px` : 'auto',
+                height: logicalH ? `${logicalH}px` : 'auto',
+                maxWidth: '100%',
+                maxHeight: '100%',
+                objectFit: 'contain',
               };
             }
             return {
@@ -908,6 +934,33 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
             };
           })()}
         />
+        {isAppMode && snapshot.phase === 'streaming' ? (
+          <button
+            type="button"
+            data-testid="mac-app-scale-toggle"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setAppScaleMode((m) => (m === 'actual' ? 'fit' : 'actual'));
+            }}
+            style={{
+              position: 'absolute',
+              top: 10,
+              right: 12,
+              zIndex: 5,
+              fontSize: 11,
+              padding: '4px 10px',
+              borderRadius: 999,
+              background: 'rgba(15, 23, 42, 0.84)',
+              color: '#e2e8f0',
+              border: '1px solid rgba(148, 163, 184, 0.35)',
+              cursor: 'pointer',
+              backdropFilter: 'blur(6px)',
+            }}
+          >
+            {appScaleMode === 'actual' ? '1:1 原尺寸 · 点击放大' : '已放大 · 切回 1:1'}
+          </button>
+        ) : null}
         {snapshot.tiledLayout?.maskRects?.length ? (
           <div
             data-testid="mac-tiled-black-masks"

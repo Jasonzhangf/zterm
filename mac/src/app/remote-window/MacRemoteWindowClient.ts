@@ -4,6 +4,7 @@ import {
   applyBitrateToResolution,
   applyVideoReceiverPlayoutBuffer,
   createRemoteWindowAbrState,
+  isDesktopDisplayTarget,
   negotiateRemoteWindowReceiverOffer,
   resolveAutoRouteRecommendation,
   resolveDefaultRemoteWindowTarget,
@@ -253,6 +254,11 @@ export class MacRemoteWindowClient {
   private autoRouteOverride: 'relay-only' | null = null;
   private routeDegradedStreak = 0;
   private lastPathLabel: string | null = null;
+  private pendingHotSwitch: {
+    requestId: string;
+    target: RemoteWindowStreamTargetManifest;
+    surfaceSize: { width: number; height: number };
+  } | null = null;
   private disconnectGraceTimer: number | null = null;
   private connectionHistory: MacConnectionHistoryEntry[] = [];
   private lastLoggedPathKey: string | null = null;
@@ -466,24 +472,34 @@ export class MacRemoteWindowClient {
       && Boolean(this.pc)
       && Boolean(prevTarget)
       && prevTarget!.streamTargetId !== target.streamTargetId
-      && (prevTarget!.videoTarget?.pid ?? 0) > 0
-      && (target.videoTarget?.pid ?? 0) > 0
-      && Boolean(target.videoTarget?.windowId);
+      && (isDesktopDisplayTarget(target)
+        || ((target.videoTarget?.pid ?? 0) > 0 && Boolean(target.videoTarget?.windowId)));
     if (canHotSwitch) {
+      const switchReqId = `mac-rw-switch-${Date.now()}`;
+      const isAppTarget = target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0;
       const ok = this.transport.sendRawJson({
         type: 'remote-window-stream-switch-target',
         payload: {
-          requestId: `mac-rw-switch-${Date.now()}`,
+          requestId: switchReqId,
           streamId: this.snapshot.streamId,
           targetId: target.streamTargetId,
-          targetPid: target.videoTarget.pid,
-          targetWindowId: Number(target.videoTarget.windowId) || 0,
+          targetPid: isAppTarget ? target.videoTarget.pid : 0,
+          targetWindowId: isAppTarget ? (Number(target.videoTarget.windowId) || 0) : 0,
           target,
         },
       });
       if (ok) {
-        this.setSnapshot({ activeTarget: target, selectedTargets: [target], tiledLayout: null, error: '' });
-        this.recordHistory('mode', `快速切换目标为 ${target.videoTarget.ownerName || target.videoTarget.title}`);
+        this.pendingHotSwitch = { requestId: switchReqId, target, surfaceSize };
+        this.setSnapshot({
+          activeTarget: target,
+          selectedTargets: isAppTarget ? [target] : [],
+          tiledLayout: null,
+          error: '',
+        });
+        this.recordHistory(
+          'mode',
+          `快速切换目标为 ${isAppTarget ? (target.videoTarget.ownerName || target.videoTarget.title) : '桌面全屏'}`,
+        );
         return;
       }
     }
@@ -1079,6 +1095,18 @@ export class MacRemoteWindowClient {
 
   private async handleServerMessage(msg: BridgeServerMessage) {
     const typed = msg as { type: string; payload?: Record<string, unknown> };
+    if (typed.type === 'remote-window-stream-switch-target-reply') {
+      const reqId = typeof typed.payload?.requestId === 'string' ? typed.payload.requestId : '';
+      const switched = typed.payload?.switched === true;
+      const pending = this.pendingHotSwitch;
+      if (pending && (!reqId || pending.requestId === reqId)) {
+        this.pendingHotSwitch = null;
+        if (!switched) {
+          this.startStream(pending.target, pending.surfaceSize, { takeover: true });
+        }
+      }
+      return;
+    }
     if (typed.type === 'remote-window-targets-response') {
       const targets = (typed.payload?.targets as RemoteWindowStreamTargetManifest[] | undefined) ?? [];
       const nextTarget = this.snapshot.activeTarget

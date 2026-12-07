@@ -67,63 +67,20 @@ pub(crate) async fn handle_start_v2(
     let capture_width = req.video_profile.max_capture_width.clamp(320, 3840);
     let capture_height = req.video_profile.max_capture_height.clamp(240, 2160);
 
-    let requested_apps: Vec<(i32, u32, String)> = {
-        let multi: Vec<(i32, u32, String)> = req
-            .selected_targets
-            .iter()
-            .filter_map(|t| {
-                let pid = t.video_target.pid;
-                let wid = t.video_target.window_id.parse::<u32>().unwrap_or(0);
-                if pid > 0 && wid > 0 {
-                    Some((pid, wid, t.stream_target_id.clone()))
-                } else {
-                    None
-                }
-            })
-            .take(6)
-            .collect();
-        if !multi.is_empty() {
-            multi
-        } else if target_pid > 0 && target_window_id > 0 {
-            vec![(target_pid, target_window_id, req.target.stream_target_id.clone())]
-        } else {
-            Vec::new()
-        }
-    };
-
-    // Merge with any peer app-window streams so phone + desktop clients share
-    // a single union-rectangle encoder while each client locally crops its own slots.
-    let effective_multi_targets: Vec<(i32, u32, String)> = if requested_apps.is_empty() {
-        Vec::new()
-    } else {
-        let mut union = requested_apps.clone();
-        let guard = state.active_streams.lock().await;
-        for owner in guard.values() {
-            if owner.slot_key == slot_key {
-                continue;
+    let effective_multi_targets: Vec<(i32, u32, String)> = req
+        .selected_targets
+        .iter()
+        .filter_map(|t| {
+            let pid = t.video_target.pid;
+            let wid = t.video_target.window_id.parse::<u32>().unwrap_or(0);
+            if pid > 0 && wid > 0 {
+                Some((pid, wid, t.stream_target_id.clone()))
+            } else {
+                None
             }
-            if !owner.staged_slots.is_empty() {
-                for s in &owner.staged_slots {
-                    if !union.iter().any(|(p, w, _)| *p == s.pid && *w == s.window_id) {
-                        union.push((s.pid, s.window_id, s.target_id.clone()));
-                    }
-                }
-            } else if owner.focused_pid > 0 && owner.focused_window_id > 0 {
-                if !union
-                    .iter()
-                    .any(|(p, w, _)| *p == owner.focused_pid && *w == owner.focused_window_id)
-                {
-                    union.push((owner.focused_pid, owner.focused_window_id, owner.target_id.clone()));
-                }
-            }
-        }
-        union.truncate(6);
-        if union.len() >= 2 {
-            union
-        } else {
-            Vec::new()
-        }
-    };
+        })
+        .take(6)
+        .collect();
 
     // Cancel any pending delayed stage restore when a new app stream starts
     // (e.g. phone/Mac switching apps via stop + start-v2).
