@@ -6,6 +6,7 @@ import {
   negotiateRemoteWindowReceiverOffer,
   resolveDefaultRemoteWindowTarget,
   resolveRemoteWindowVideoProfile,
+  resolveSlowStartBitrateBps,
   stepRemoteWindowAbr,
   type BridgeServerMessage,
   type RemoteWindowAbrState,
@@ -419,7 +420,20 @@ export class MacRemoteWindowClient {
     this.stopStream(false);
     const streamId = `mac-rw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const requestId = `mac-rw-start-${Date.now()}`;
-    const videoProfile = this.buildProfile(surfaceSize);
+    const baseProfile = this.buildProfile(surfaceSize);
+    const bypassSlowStart = this.snapshot.qualityPreset === 'sharp' || this.snapshot.maxBitrateBps !== null;
+    const startBitrateBps = resolveSlowStartBitrateBps(baseProfile.maxBitrateBps, { bypassSlowStart });
+    const isSlowStart = startBitrateBps < baseProfile.maxBitrateBps;
+    const videoProfile = isSlowStart
+      ? { ...baseProfile, maxBitrateBps: startBitrateBps }
+      : baseProfile;
+    this.abrState = createRemoteWindowAbrState(isSlowStart ? startBitrateBps : null);
+    if (isSlowStart) {
+      this.recordHistory(
+        'mode',
+        `慢启动起播: ${(startBitrateBps / 1_000_000).toFixed(1)}Mbps (目标 ${(baseProfile.maxBitrateBps / 1_000_000).toFixed(1)}Mbps，稳定后温和上探)`,
+      );
+    }
     this.setSnapshot({
       phase: 'connecting',
       activeTarget: target,
