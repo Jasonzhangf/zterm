@@ -53,7 +53,15 @@ export interface AppOverlaysAndPickersProps {
   onDismissAvailableManifest: () => void;
   onInstallReadyUpdate: () => void;
   onDismissReadyUpdate: () => void;
-  appDialog: { tone: 'info' | 'success' | 'warning' | 'error'; title: string; message?: string } | null;
+  appDialog: {
+    tone: 'info' | 'success' | 'warning' | 'error';
+    title: string;
+    message?: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    showCancel?: boolean;
+    onConfirm?: () => void;
+  } | null;
   onDismissAppDialog: () => void;
   permissionChecklist: UsePermissionChecklistResult;
 }
@@ -182,8 +190,15 @@ export function AppOverlaysAndPickers({
         tone={appDialog?.tone || 'info'}
         title={appDialog?.title || ''}
         message={appDialog?.message}
-        confirmLabel="知道了"
-        onConfirm={onDismissAppDialog}
+        confirmLabel={appDialog?.confirmLabel || '知道了'}
+        cancelLabel={appDialog?.cancelLabel || '取消'}
+        showCancel={Boolean(appDialog?.showCancel)}
+        onCancel={onDismissAppDialog}
+        onConfirm={() => {
+          const action = appDialog?.onConfirm;
+          onDismissAppDialog();
+          action?.();
+        }}
       />
 
       <PermissionChecklistModal

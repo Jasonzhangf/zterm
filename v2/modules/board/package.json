@@ -7,6 +7,10 @@
     "test:contract": "node --test tests/contract/*.test.ts",
     "test:public-consumer": "node --test tests/integration/*.test.mjs",
     "type-check": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.4.0"
   }
 }
 

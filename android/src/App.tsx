@@ -154,7 +154,12 @@ export function AppContent({
     tone: 'info' | 'success' | 'warning' | 'error';
     title: string;
     message: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    showCancel?: boolean;
+    onConfirm?: () => void;
   } | null>(null);
+  const openSettingsPageRef = useRef<(() => void) | null>(null);
   const permissionChecklistAdapter = useMemo(
     () => createAndroidPermissionChecklistAdapter(),
     [],
@@ -177,10 +182,26 @@ export function AppContent({
     }
     return result;
   }, [reportBridgeSettingsPersistenceFailure, setBridgeSettings]);
+  const reportRelayAuthenticationInvalidated = useCallback((reason: string) => {
+    setAppDialog({
+      tone: 'warning',
+      title: '账号已登出',
+      message: reason?.trim()
+        ? `中继账号登录状态已失效（${reason.trim()}），外部 WebRTC 与远程设备暂不可用，请前往设置重新登录。`
+        : '中继账号登录状态已失效，外部 WebRTC 与远程设备暂不可用，请前往设置重新登录。',
+      confirmLabel: '去登录',
+      cancelLabel: '稍后',
+      showCancel: true,
+      onConfirm: () => {
+        openSettingsPageRef.current?.();
+      },
+    });
+  }, []);
   const { relayDevices, refreshControlDirectory } = useRelayDeviceStream({
     bridgeSettings,
     setBridgeSettings,
     onPersistenceError: reportBridgeSettingsPersistenceFailure,
+    onAuthenticationInvalidated: reportRelayAuthenticationInvalidated,
   });
   const handleForegroundResumeAfterControlRefresh = useCallback((reason: 'visibilitychange' | 'resume' | 'appStateChange') => {
     void refreshControlDirectory('foreground-resume');
@@ -383,6 +404,7 @@ export function AppContent({
       }));
     },
   });
+  openSettingsPageRef.current = handleOpenSettingsPage;
 
   const handleImportConnectionShareLink = useCallback((input: string) => {
     const parsed = parseConnectionConfigShareLink(input);
