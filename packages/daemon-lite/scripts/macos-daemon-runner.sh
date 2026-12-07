@@ -25,7 +25,7 @@ case "${1:-}" in
         *) args+=("$argument") ;;
       esac
     done
-    "$node_bin" "$config" configure-relay "${args[@]}"
+    "$daemon" configure-relay "${args[@]}"
     if [[ "$restart" == true ]]; then exec "$daemon" restart-service; fi
     ;;
   start|stop|restart)

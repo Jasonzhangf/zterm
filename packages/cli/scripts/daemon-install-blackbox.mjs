@@ -46,6 +46,7 @@ const CONFIG_SECRETS = {
   auth: 'blackbox-auth-token-4f81c0',
   daemon: 'blackbox-daemon-token-772a4d',
   slot: 'blackbox-slot-token-79c873',
+  relay: 'blackbox-relay-钥匙',
 };
 const activeChildren = new Set();
 
@@ -192,9 +193,15 @@ function runProcess(command, args, options = {}) {
       detached: process.platform !== 'win32',
       windowsHide: true,
       windowsVerbatimArguments: options.windowsVerbatimArguments ?? false,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     });
     activeChildren.add(child);
+    if (child.stdin) {
+      child.stdin.once('error', (error) => {
+        state.error ??= { code: error.code || 'stdin_error', message: error.message };
+      });
+      child.stdin.end(options.input, 'utf8');
+    }
     child.stdout?.setEncoding('utf8');
     child.stderr?.setEncoding('utf8');
     child.stdout?.on('data', (chunk) => {
@@ -993,6 +1000,45 @@ async function runNativeProbe(scenario) {
   return JSON.parse(result.stdout);
 }
 
+async function verifyInstalledRelayUpdate(scenario, config, daemonEntry) {
+  const original = JSON.parse(config.body);
+  original.zterm.android.relay = { hostId: 'old-effective-target', deviceName: 'Existing name' };
+  original.mobile = { relay: { hostId: 'old-inactive-target' } };
+  writeFileSync(config.path, JSON.stringify(original), { mode: 0o600 });
+  try {
+    const invocation = formalCliInvocation(daemonEntry, [
+      'configure-relay',
+      '--relay-url', 'https://relay.example.invalid',
+      '--username', 'fixture',
+      '--host-id', 'new-effective-target',
+      '--device-id', 'new-device',
+      '--password-stdin',
+    ]);
+    const result = await runProcess(invocation.command, invocation.args, {
+      windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+      cwd: scenario.outside,
+      env: scenarioEnvironment(scenario, undefined),
+      input: CONFIG_SECRETS.relay + '\n',
+      timeoutMs: 30_000,
+    });
+    requireSuccess(result, 'installed zterm-daemon configure-relay');
+    assert(!`${result.stdout}\n${result.stderr}`.includes(CONFIG_SECRETS.relay), 'Relay password was printed');
+    const written = readPackageManifest(config.path);
+    const effective = written.zterm?.android?.relay ?? written.mobile?.relay;
+    assert(effective?.hostId === 'new-effective-target', 'Relay update did not reach the effective legacy record');
+    assert(effective.deviceId === 'new-device', 'Relay update lost the explicit device identity');
+    assert(effective.password === CONFIG_SECRETS.relay, 'Relay update changed the stdin password bytes');
+    assert(
+      JSON.stringify(written.mobile) === JSON.stringify(original.mobile)
+      && JSON.stringify(written.unknown) === JSON.stringify(original.unknown),
+      'Relay update changed inactive or unrelated configuration',
+    );
+    return { status: 'passed', effectiveHostId: effective.hostId, deviceId: effective.deviceId };
+  } finally {
+    writeFileSync(config.path, config.body, { mode: 0o600 });
+  }
+}
+
 async function createDamagedPayloadTarball(record, kind, context) {
   const directory = join(context.root, `damaged-${kind}`);
   const extracted = join(directory, 'extracted');
@@ -1080,9 +1126,7 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
       const config = writePrivateConfig(scenario);
       evidenceSecrets = [...new Set([
         ...evidenceSecrets,
-        CONFIG_SECRETS.auth,
-        CONFIG_SECRETS.daemon,
-        CONFIG_SECRETS.slot,
+        ...Object.values(CONFIG_SECRETS),
       ])];
       const serviceBefore = await readServiceSnapshot();
       await installCli(scenario, registry, options.cliTarball);
@@ -1133,6 +1177,9 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
         ),
         'daemon install did not report installation-only completion',
       );
+      const relayUpdate = native.daemon
+        ? await verifyInstalledRelayUpdate(scenario, config, serviceShim.realEntryPath)
+        : undefined;
       let rollback;
       if (previous) {
         const result = await runDaemonInstallStage(scenario, registry, previous.version, {
@@ -1154,6 +1201,7 @@ async function runPositiveStage(options, daemon, dependencyRecords, baseRoot) {
         stage,
         installed,
         native,
+        ...(relayUpdate && { relayUpdate }),
         ...(rollback && { rollback }),
         configBytesPreserved: true,
         configOutputRedacted: true,

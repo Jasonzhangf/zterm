@@ -46,6 +46,8 @@ enum Commands {
         #[arg(long)]
         host_id: String,
         #[arg(long)]
+        device_id: Option<String>,
+        #[arg(long)]
         device_name: Option<String>,
     },
     /// Show daemon status
@@ -69,7 +71,15 @@ enum Commands {
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let args: Vec<_> = std::env::args_os().collect();
+    if args.iter().any(|arg| {
+        arg.to_str().is_some_and(|value| {
+            matches!(value.split('=').next(), Some("--password" | "--password-env"))
+        })
+    }) {
+        anyhow::bail!("Relay passwords are accepted only with --password-stdin");
+    }
+    let cli = Cli::parse_from(args);
     let state_dir = std::path::absolute(cli.state_dir.unwrap_or_else(config::default_zterm_dir))?;
     match cli.command {
         Commands::ConfigureRelay {
@@ -77,8 +87,17 @@ async fn main() -> Result<()> {
             username,
             password_stdin,
             host_id,
+            device_id,
             device_name,
-        } => config::configure_relay_cmd(&state_dir, relay_url, username, password_stdin, host_id, device_name),
+        } => config::configure_relay_cmd(
+            &state_dir,
+            relay_url,
+            username,
+            password_stdin,
+            host_id,
+            device_id,
+            device_name,
+        ),
         #[cfg(target_os = "macos")]
         Commands::Status => macos_service::status(&state_dir).await,
         #[cfg(not(target_os = "macos"))]

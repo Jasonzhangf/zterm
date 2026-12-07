@@ -157,6 +157,9 @@ function normalizeTarget(options = {}) {
 }
 
 export function linuxRunner(runtime) {
+  const configureRelay = runtime === 'rust'
+    ? 'exec "${DAEMON_COMMAND[0]}" configure-relay "$@"'
+    : 'exec "$NODE_BIN" "$TERMINAL_CONFIG_COMMAND" configure-relay "$@"';
   const runtimeSetup = runtime === 'rust'
     ? `DAEMON_COMMAND=("$PACKAGE_ROOT/${nativePayloads['linux-x64'].daemon}" run)
 export ZTERM_MEDIA_RS_BIN="$PACKAGE_ROOT/${nativePayloads['linux-x64'].media}"`
@@ -288,7 +291,7 @@ Usage:
   zterm-daemon config
   zterm-daemon stop
   zterm-daemon restart
-  zterm-daemon configure-relay --relay-url URL --username USER --password-stdin --host-id HOST_ID [--device-name NAME]
+  zterm-daemon configure-relay --relay-url URL --username USER --password-stdin --host-id HOST_ID [--device-id ID] [--device-name NAME]
 USAGE
           ;;
         *)
@@ -303,7 +306,7 @@ USAGE
     ;;
   status) status_direct ;;
   config) "$NODE_BIN" "$TERMINAL_CONFIG_COMMAND" daemon-config ;;
-  configure-relay) "$NODE_BIN" "$TERMINAL_CONFIG_COMMAND" configure-relay "$@" ;;
+  configure-relay) ${configureRelay} ;;
   install-service|uninstall-service|service-status)
     echo "Linux service management is not provided by this payload runner" >&2
     exit 2
@@ -317,7 +320,7 @@ Usage:
   zterm-daemon config
   zterm-daemon stop
   zterm-daemon restart
-  zterm-daemon configure-relay --relay-url URL --username USER --password-stdin --host-id HOST_ID [--device-name NAME]
+  zterm-daemon configure-relay --relay-url URL --username USER --password-stdin --host-id HOST_ID [--device-id ID] [--device-name NAME]
 USAGE
     ;;
   *)

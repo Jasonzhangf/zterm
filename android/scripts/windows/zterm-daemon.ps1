@@ -170,6 +170,10 @@ function Ensure-WindowsBackendEnv {
 }
 
 function Invoke-ConfigureRelay([string[]]$CommandArgs) {
+  if ($Manifest.runtime -ceq "rust") {
+    [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+    $OutputEncoding = [Text.UTF8Encoding]::new($false)
+  }
   $relayUrl = ""
   $username = ""
   $password = ""
@@ -179,12 +183,17 @@ function Invoke-ConfigureRelay([string[]]$CommandArgs) {
   $passwordStdin = $false
   $restartAfterConfig = $false
   for ($i = 0; $i -lt $CommandArgs.Count; $i++) {
+    if ($CommandArgs[$i] -match '^--(?:password|password-env)(?:=|$)') {
+      throw "relay passwords are accepted only with --password-stdin"
+    }
     switch ($CommandArgs[$i]) {
       "--relay-url" { $i++; $relayUrl = $CommandArgs[$i]; continue }
       "--username" { $i++; $username = $CommandArgs[$i]; continue }
-      "--password" { throw "relay passwords are accepted only with --password-stdin" }
-      "--password-env" { throw "relay passwords are accepted only with --password-stdin" }
-      "--password-stdin" { $password = [Console]::In.ReadLine(); $passwordStdin = $true; continue }
+      "--password-stdin" {
+        $password = if ($Manifest.runtime -ceq "rust") { [Console]::In.ReadToEnd() } else { [Console]::In.ReadLine() }
+        $passwordStdin = $true
+        continue
+      }
       "--host-id" { $i++; $hostId = $CommandArgs[$i]; continue }
       "--device-id" { $i++; $deviceId = $CommandArgs[$i]; continue }
       "--device-name" { $i++; $deviceName = $CommandArgs[$i]; continue }
@@ -196,9 +205,7 @@ function Invoke-ConfigureRelay([string[]]$CommandArgs) {
   if (-not $relayUrl -or -not $username -or -not $password -or -not $hostId -or -not $passwordStdin) {
     throw "configure-relay requires --relay-url, --username, --password-stdin, and --host-id"
   }
-  Assert-TerminalConfigCommand
   $commandArgs = @(
-    $TerminalConfigCommand,
     "configure-relay",
     "--relay-url", $relayUrl,
     "--username", $username,
@@ -207,9 +214,14 @@ function Invoke-ConfigureRelay([string[]]$CommandArgs) {
   )
   if ($deviceId) { $commandArgs += @("--device-id", $deviceId) }
   if ($deviceName) { $commandArgs += @("--device-name", $deviceName) }
-  $password | & $NodeExe @commandArgs
+  if ($Manifest.runtime -ceq "rust") {
+    $password | & $RuntimeEntry @commandArgs
+  } else {
+    Assert-TerminalConfigCommand
+    $password | & $NodeExe $TerminalConfigCommand @commandArgs
+  }
   if ($LASTEXITCODE -ne 0) {
-    throw "terminal-config-command failed with exit code $LASTEXITCODE"
+    throw "configure-relay failed with exit code $LASTEXITCODE"
   }
   if ($restartAfterConfig) { Invoke-Restart }
 }
@@ -421,7 +433,7 @@ Usage:
   zterm-daemon config
   zterm-daemon stop
   zterm-daemon restart
-  zterm-daemon configure-relay --relay-url URL --username USER --password-stdin --host-id HOST_ID [--device-name NAME] [--restart-service]
+  zterm-daemon configure-relay --relay-url URL --username USER --password-stdin --host-id HOST_ID [--device-id ID] [--device-name NAME] [--restart-service]
   zterm-daemon install-service
   zterm-daemon uninstall-service
   zterm-daemon service-status

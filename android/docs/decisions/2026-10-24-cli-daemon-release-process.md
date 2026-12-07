@@ -19,6 +19,8 @@ Windows x64 Rust payload 沿同一个 staging、清单和安装入口。PowerShe
 
 macOS ARM64 Rust payload 内含同一个持久证书签名的 `ZTermDaemon.app`。平台打包由 `packages/daemon-lite/scripts/package-macos-daemon-app.sh` 执行。安装器先验证证书签名，再读回包内 daemon 和媒体程序的版本。`zterm daemon install` 只安装和验证。激活时，已安装入口 `zterm-daemon install-service` 通过 LaunchServices 启动签名媒体程序的录屏请求，确认授权后注册用户域 LaunchAgent 并核对服务就绪。旧 Node 包保留原安装和 ABI 验证路径。设备验收覆盖权限允许、拒绝、实际首帧及回退。
 
+三平台 Rust payload 的 `configure-relay` 都交给 Rust daemon 配置入口。读写共用同一 Relay 配置选择规则，已有 `zterm.android.relay` 优先更新，其余配置使用 `mobile.relay`。写入先取得共享的 `config.json.lock`，保留无关字段和显式设备身份，再原子替换配置。密码从 stdin 读取。平台 runner 仅处理已有的显式服务重启选项。
+
 CLI Platform 在原有三个 runner 各自编译 Rust daemon 与媒体程序，再生成对应 payload。Darwin 发行 fixture 依赖现有持久证书及私钥的受管签名输入。工作流只在签名步骤加载证书，打包后清除该次 keychain。缺签名输入时保留编译结果并阻止生成 Darwin 发布件。Node PTY 和 WebRTC 检查继续从各自测试或安装依赖运行。远端 CLI 验收使用独立物理主机的专用会话 receipt。缺 receipt 时记录 `UNVERIFIED`，正式要求远端验证的运行以 `require_remote_cli=true` 启动并在缺输入时失败。
 
 CLI 与 daemon 是两个独立发布单元。每个单元分别产生结果；CLI 发布失败不自动撤回已验证的 daemon。若新 CLI 依赖新 daemon，先完成 daemon 稳定发布，再提升 CLI。
