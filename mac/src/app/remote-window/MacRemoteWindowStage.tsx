@@ -43,6 +43,29 @@ import { MacRemoteWindowNetStatsCard } from './MacRemoteWindowNetStatsCard';
 import { MacRemoteWindowControlCenter } from './MacRemoteWindowControlCenter';
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 
+const SPLIT_RATIOS_STORAGE_KEY = 'zterm:mac-rw-split-ratios:v1';
+
+function readSavedSplitRatios(key: string): number[] | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const raw = window.localStorage.getItem(`${SPLIT_RATIOS_STORAGE_KEY}:${key}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) && parsed.every((n) => typeof n === 'number' && n > 0) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedSplitRatios(key: string, ratios: number[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(`${SPLIT_RATIOS_STORAGE_KEY}:${key}`, JSON.stringify(ratios));
+  } catch {
+    // ignore
+  }
+}
+
 export function resolveViewerCropRect(
   snapshot: Pick<MacRemoteWindowSessionSnapshot, 'tiledLayout' | 'selectedTargets' | 'activeTarget'>,
 ): {
@@ -139,6 +162,14 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
   const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>('actual');
   const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
+  const [splitRatios, setSplitRatios] = useState<number[]>([]);
+  const [focusedPanelId, setFocusedPanelId] = useState<string>('');
+  const splitterDragRef = useRef<{
+    leftIdx: number;
+    startX: number;
+    containerW: number;
+    origRatios: number[];
+  } | null>(null);
   const [controlCenterOpen, setControlCenterOpen] = useState(false);
   const [appsMenuOpen, setAppsMenuOpen] = useState(false);
   const [fileTransferOpen, setFileTransferOpen] = useState(false);
@@ -409,8 +440,57 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
   }, []);
 
   const isAppMode = snapshot.activeTarget?.videoTarget.kind === 'app-window' || snapshot.selectedTargets.length > 0;
+  const tiledSlots = snapshot.tiledLayout?.slots ?? [];
+  const isMultiPanel = isAppMode && tiledSlots.length >= 2;
   const viewerCropRect = resolveViewerCropRect(snapshot);
-  const isActual1to1 = isAppMode && appScaleMode === 'actual' && !viewerCropRect;
+  const isActual1to1 = isAppMode && appScaleMode === 'actual' && !isMultiPanel && !viewerCropRect;
+  const splitKey = persistKey || 'default';
+
+  useEffect(() => {
+    if (!isMultiPanel) {
+      setSplitRatios([]);
+      return;
+    }
+    const saved = readSavedSplitRatios(splitKey);
+    if (saved && saved.length === tiledSlots.length) {
+      setSplitRatios(saved);
+    } else {
+      setSplitRatios(tiledSlots.map(() => 1));
+    }
+    setFocusedPanelId((prev) => (tiledSlots.some((s) => s.targetId === prev) ? prev : (tiledSlots[0]?.targetId ?? '')));
+  }, [isMultiPanel, splitKey, tiledSlots.length]);
+
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const drag = splitterDragRef.current;
+      if (!drag || drag.containerW <= 0) return;
+      const totalRatio = drag.origRatios.reduce((a, b) => a + b, 0);
+      const deltaRatio = ((e.clientX - drag.startX) / drag.containerW) * totalRatio;
+      const a = drag.origRatios[drag.leftIdx] ?? 1;
+      const b = drag.origRatios[drag.leftIdx + 1] ?? 1;
+      const pairSum = a + b;
+      const minR = Math.max(0.15, pairSum * 0.15);
+      const nextA = Math.max(minR, Math.min(pairSum - minR, a + deltaRatio));
+      const nextB = pairSum - nextA;
+      setSplitRatios(drag.origRatios.map((r, i) => (i === drag.leftIdx ? nextA : i === drag.leftIdx + 1 ? nextB : r)));
+    };
+    const onUp = () => {
+      if (!splitterDragRef.current) return;
+      splitterDragRef.current = null;
+      setSplitRatios((prev) => {
+        if (prev.length >= 2) writeSavedSplitRatios(splitKey, prev);
+        return prev;
+      });
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+  }, [splitKey]);
 
   const {
     imeAnchor,
@@ -869,6 +949,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
           background: '#000',
           cursor: snapshot.cursorMode === 'remote-only' ? 'none' : 'default',
           ...(isActual1to1 ? { display: 'flex', alignItems: 'center', justifyContent: 'center' } : {}),
+          ...(isMultiPanel ? { display: 'flex', flexDirection: 'row', alignItems: 'stretch' } : {}),
         }}
         {...surfaceHandlers}
       >
@@ -892,48 +973,177 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
             padding: 0,
           }}
         />
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-          onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-          style={(() => {
-            if (viewerCropRect) {
-              return {
-                position: 'absolute',
-                left: `${(-viewerCropRect.nx / viewerCropRect.nw) * 100}%`,
-                top: `${(-viewerCropRect.ny / viewerCropRect.nh) * 100}%`,
-                width: `${(100 / viewerCropRect.nw)}%`,
-                height: `${(100 / viewerCropRect.nh)}%`,
-                objectFit: 'fill',
-              };
-            }
-            if (isActual1to1) {
+        {isMultiPanel ? (
+          <>
+            {tiledSlots.map((slot, idx) => {
+              const ratio = splitRatios[idx] ?? 1;
+              const isFocused = focusedPanelId === slot.targetId || (!focusedPanelId && idx === 0);
+              const matchedTarget = snapshot.selectedTargets.find((t) => t.streamTargetId === slot.targetId);
+              const panelTitle = matchedTarget?.videoTarget?.ownerName?.trim()
+                || matchedTarget?.videoTarget?.title?.trim()
+                || slot.targetId;
               const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2;
-              const bounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
-              const logicalW = videoDims && videoDims.width > 0
-                ? Math.round(videoDims.width / dpr)
+              const bounds = matchedTarget?.videoTarget?.windowBoundsTopLeftPx;
+              const naturalW = videoDims && videoDims.width > 0
+                ? Math.round((videoDims.width * slot.nw) / dpr)
                 : (bounds && bounds.width > 0 ? Math.round(bounds.width) : undefined);
-              const logicalH = videoDims && videoDims.height > 0
-                ? Math.round(videoDims.height / dpr)
+              const naturalH = videoDims && videoDims.height > 0
+                ? Math.round((videoDims.height * slot.nh) / dpr)
                 : (bounds && bounds.height > 0 ? Math.round(bounds.height) : undefined);
+              return (
+                <div key={slot.targetId || idx} style={{ display: 'flex', flex: ratio, minWidth: 160, height: '100%' }}>
+                  <div
+                    data-testid={`mac-app-panel-${idx}`}
+                    onPointerDown={() => {
+                      setFocusedPanelId(slot.targetId);
+                      if (slot.pid > 0 && slot.windowId > 0) {
+                        clientRef.current?.focusStreamTarget(slot.targetId, slot.pid, slot.windowId);
+                      }
+                    }}
+                    style={{
+                      position: 'relative',
+                      flex: 1,
+                      minWidth: 0,
+                      height: '100%',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      background: '#000',
+                      boxShadow: isFocused ? 'inset 0 0 0 1.5px rgba(59, 130, 246, 0.8)' : 'none',
+                    }}
+                  >
+                    <div
+                      style={{
+                        position: 'relative',
+                        overflow: 'hidden',
+                        ...(appScaleMode === 'actual'
+                          ? {
+                              width: naturalW ? `${naturalW}px` : '100%',
+                              height: naturalH ? `${naturalH}px` : '100%',
+                              maxWidth: '100%',
+                              maxHeight: '100%',
+                            }
+                          : {
+                              width: '100%',
+                              height: '100%',
+                            }),
+                      }}
+                    >
+                      <video
+                        ref={idx === 0 ? videoRef : (el) => {
+                          if (el && snapshot.mediaStream && el.srcObject !== snapshot.mediaStream) {
+                            el.srcObject = snapshot.mediaStream;
+                            void el.play().catch(() => {});
+                          }
+                        }}
+                        autoPlay
+                        playsInline
+                        muted={idx > 0}
+                        data-panel-video={idx}
+                        data-panel-cropped="true"
+                        onLoadedMetadata={idx === 0 ? (e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight }) : undefined}
+                        onResize={idx === 0 ? (e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight }) : undefined}
+                        style={{
+                          position: 'absolute',
+                          left: `${(-slot.nx / slot.nw) * 100}%`,
+                          top: `${(-slot.ny / slot.nh) * 100}%`,
+                          width: `${100 / slot.nw}%`,
+                          height: `${100 / slot.nh}%`,
+                          objectFit: 'fill',
+                        }}
+                      />
+                    </div>
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 8,
+                        left: 10,
+                        zIndex: 4,
+                        fontSize: 10,
+                        padding: '2px 7px',
+                        borderRadius: 6,
+                        background: isFocused ? 'rgba(30, 58, 138, 0.78)' : 'rgba(15, 23, 42, 0.72)',
+                        color: '#e2e8f0',
+                        border: '1px solid rgba(148, 163, 184, 0.25)',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      {panelTitle}{isFocused ? ' · ROI 优先' : ''}
+                    </div>
+                  </div>
+                  {idx < tiledSlots.length - 1 ? (
+                    <div
+                      data-testid={`mac-app-splitter-${idx}`}
+                      title="拖拽调整分屏比例"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        const containerW = surfaceRef.current?.getBoundingClientRect().width || window.innerWidth;
+                        splitterDragRef.current = {
+                          leftIdx: idx,
+                          startX: e.clientX,
+                          containerW,
+                          origRatios: splitRatios.length === tiledSlots.length
+                            ? [...splitRatios]
+                            : tiledSlots.map(() => 1),
+                        };
+                      }}
+                      style={{
+                        width: 5,
+                        flexShrink: 0,
+                        cursor: 'col-resize',
+                        background: 'rgba(148, 163, 184, 0.22)',
+                      }}
+                    />
+                  ) : null}
+                </div>
+              );
+            })}
+          </>
+        ) : (
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+            onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+            style={(() => {
+              if (viewerCropRect) {
+                return {
+                  position: 'absolute',
+                  left: `${(-viewerCropRect.nx / viewerCropRect.nw) * 100}%`,
+                  top: `${(-viewerCropRect.ny / viewerCropRect.nh) * 100}%`,
+                  width: `${(100 / viewerCropRect.nw)}%`,
+                  height: `${(100 / viewerCropRect.nh)}%`,
+                  objectFit: 'fill',
+                };
+              }
+              if (isActual1to1) {
+                const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2;
+                const bounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
+                const logicalW = videoDims && videoDims.width > 0
+                  ? Math.round(videoDims.width / dpr)
+                  : (bounds && bounds.width > 0 ? Math.round(bounds.width) : undefined);
+                const logicalH = videoDims && videoDims.height > 0
+                  ? Math.round(videoDims.height / dpr)
+                  : (bounds && bounds.height > 0 ? Math.round(bounds.height) : undefined);
+                return {
+                  width: logicalW ? `${logicalW}px` : 'auto',
+                  height: logicalH ? `${logicalH}px` : 'auto',
+                  maxWidth: '100%',
+                  maxHeight: '100%',
+                  objectFit: 'contain',
+                };
+              }
               return {
-                width: logicalW ? `${logicalW}px` : 'auto',
-                height: logicalH ? `${logicalH}px` : 'auto',
-                maxWidth: '100%',
-                maxHeight: '100%',
-                objectFit: 'contain',
+                width: '100%',
+                height: '100%',
+                objectFit: displayMode === 'fill' ? 'cover' : 'contain',
+                objectPosition: 'left center',
               };
-            }
-            return {
-              width: '100%',
-              height: '100%',
-              objectFit: displayMode === 'fill' ? 'cover' : 'contain',
-              objectPosition: 'left center',
-            };
-          })()}
-        />
+            })()}
+          />
+        )}
         {isAppMode && snapshot.phase === 'streaming' ? (
           <button
             type="button"
@@ -947,7 +1157,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
               position: 'absolute',
               top: 10,
               right: 12,
-              zIndex: 5,
+              zIndex: 8,
               fontSize: 11,
               padding: '4px 10px',
               borderRadius: 999,
@@ -961,7 +1171,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, thumb
             {appScaleMode === 'actual' ? '1:1 原尺寸 · 点击放大' : '已放大 · 切回 1:1'}
           </button>
         ) : null}
-        {snapshot.tiledLayout?.maskRects?.length ? (
+        {!isMultiPanel && !isActual1to1 && snapshot.tiledLayout?.maskRects?.length ? (
           <div
             data-testid="mac-tiled-black-masks"
             style={(() => {
