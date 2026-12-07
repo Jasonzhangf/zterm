@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
@@ -62,6 +63,7 @@ public class MainActivity extends BridgeActivity {
         Log.i(TAG, "onCreate()");
         Window window = getWindow();
         if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(0xFF1E1E1E));
             window.setNavigationBarColor(0xFF0B0F17);
             window.setStatusBarColor(0xFF0B0F17);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -97,8 +99,16 @@ public class MainActivity extends BridgeActivity {
                         Window w = getWindow();
                         if (w == null) return;
                         int barColor = isLight ? 0xFFF0F2F4 : 0xFF0B0F17;
+                        w.setBackgroundDrawable(new ColorDrawable(barColor));
                         w.setStatusBarColor(barColor);
                         w.setNavigationBarColor(barColor);
+                        if (getBridge() != null && getBridge().getWebView() != null) {
+                            WebView bridgeWv = getBridge().getWebView();
+                            bridgeWv.setBackgroundColor(barColor);
+                            if (bridgeWv.getParent() instanceof View) {
+                                ((View) bridgeWv.getParent()).setBackgroundColor(barColor);
+                            }
+                        }
                         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(w, w.getDecorView());
                         if (c != null) {
                             c.setAppearanceLightStatusBars(isLight);
@@ -125,8 +135,11 @@ public class MainActivity extends BridgeActivity {
                     false
                 );
             }
-            // WebView 自身背景与终端表面一致：内容/首帧未就绪时也不露白屏
+            // WebView 与父容器背景与深色主题一致：后台切前台或首帧重绘时绝不露白屏
             wv.setBackgroundColor(0xFF1E1E1E);
+            if (wv.getParent() instanceof View) {
+                ((View) wv.getParent()).setBackgroundColor(0xFF1E1E1E);
+            }
             // Block Android WebView native long-press so its floating selection
             // ActionMode toolbar (全选 / 剪切 / 复制 / 分享) does NOT appear.
             // JS touch events are received in real-time BEFORE this listener
