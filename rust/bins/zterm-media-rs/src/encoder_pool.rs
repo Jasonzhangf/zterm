@@ -10,7 +10,7 @@ use zterm_webrtc::WebRtcStreamSession;
 
 pub(crate) const RELAY_MAX_BITRATE_BPS: u32 = 4_000_000;
 pub(crate) const MIN_ENCODER_BITRATE_BPS: u32 = 500_000;
-const DEFAULT_HOST_MAX_UPLINK_MBPS: u32 = 24;
+const DEFAULT_HOST_MAX_UPLINK_MBPS: u32 = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum EncodingTier {

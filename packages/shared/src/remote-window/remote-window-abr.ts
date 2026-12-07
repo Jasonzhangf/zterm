@@ -7,10 +7,17 @@
  */
 
 export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30] as const;
+export const REMOTE_WINDOW_ABR_GOP_LADDER = [4, 6, 8] as const;
 
 export const REMOTE_WINDOW_RTT_SPIKE_DELTA_MS = 120;
 export const REMOTE_WINDOW_RTT_SPIKE_MIN_MS = 180;
 export const REMOTE_WINDOW_RTT_HEALTHY_DELTA_MS = 80;
+
+const CONGESTION_CONFIRM_TICKS = 4;
+const SEVERE_CONGESTION_CONFIRM_TICKS = 2;
+const RECOVERY_CONFIRM_TICKS = 8;
+const GOP_STEP_6S_TICKS = 20;
+const GOP_STEP_8S_TICKS = 45;
 
 export type RemoteWindowPreferredCodec = 'auto' | 'h265' | 'hevc' | 'h264' | 'vp9' | 'vp8' | 'av1';
 
@@ -158,6 +165,7 @@ export interface RemoteWindowAbrState {
   cleanStreak: number;
   gopStableTicks: number;
   baselineRttMs: number | null;
+  ewmaLossPct: number;
 }
 
 export function createRemoteWindowAbrState(): RemoteWindowAbrState {
@@ -169,6 +177,7 @@ export function createRemoteWindowAbrState(): RemoteWindowAbrState {
     cleanStreak: 0,
     gopStableTicks: 0,
     baselineRttMs: null,
+    ewmaLossPct: 0,
   };
 }
 
@@ -210,6 +219,8 @@ export function stepRemoteWindowAbr(
     pliDelta = 0,
   } = input;
   const baselineRttMs = updateBaselineRttMs(prev.baselineRttMs, rttMs);
+  const clampedLoss = Number.isFinite(packetLossPct) ? Math.max(0, packetLossPct) : 0;
+  const ewmaLossPct = Number(((prev.ewmaLossPct ?? 0) * 0.75 + clampedLoss * 0.25).toFixed(2));
   const currentGop = prev.adaptedGopSec ?? baseGopSec;
   const currentFps = prev.adaptedFps ?? targetFps;
   const currentBitrate = prev.adaptedBitrateBps ?? targetBitrateBps;
@@ -217,15 +228,18 @@ export function stepRemoteWindowAbr(
   const rttCongested = isBaselineRelativeRttSpike(rttMs, baselineRttMs);
   const rttHealthy = isBaselineRelativeRttHealthy(rttMs, baselineRttMs);
   const playbackStalled = freezeDelta > 0 || pliDelta >= 2;
-  const congested = packetLossPct >= 2.0 || rttCongested || playbackStalled;
+  const severeCongestion = clampedLoss >= 8.0 || freezeDelta >= 2;
+  const congested = ewmaLossPct >= 3.0 || clampedLoss >= 5.0 || rttCongested || playbackStalled;
 
   if (congested) {
     const lossStreak = prev.lossStreak + 1;
-    if (lossStreak < 2) {
+    const requiredTicks = severeCongestion ? SEVERE_CONGESTION_CONFIRM_TICKS : CONGESTION_CONFIRM_TICKS;
+    if (lossStreak < requiredTicks) {
       return {
         state: {
           ...prev,
           baselineRttMs,
+          ewmaLossPct,
           lossStreak,
           cleanStreak: 0,
           gopStableTicks: 0,
@@ -237,21 +251,22 @@ export function stepRemoteWindowAbr(
       };
     }
 
-    // Bitrate-first congestion control: trim bitrate first to shrink frame bursts
-    // while keeping motion smooth (30fps); only reduce FPS once bitrate is near its floor
-    // or loss is severe.
+    // Gentle bitrate-first step-down over a longer stability window to avoid
+    // sawtooth oscillation; GOP steps down at most one notch within [4s, 8s].
     const bitrateFloor = Math.max(400_000, Math.round(targetBitrateBps * 0.30));
-    const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * 0.78));
-    const shouldTrimFps = currentBitrate <= Math.round(bitrateFloor * 1.15) || packetLossPct >= 7.0;
+    const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * 0.82));
+    const shouldTrimFps = currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 6.0;
     const lowerFps = shouldTrimFps
       ? ([...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < currentFps) ?? Math.min(10, currentFps))
       : currentFps;
-    const nextGop = userLockedGop ? currentGop : 4;
+    const lowerGop = [...REMOTE_WINDOW_ABR_GOP_LADDER].reverse().find((g) => g < currentGop) ?? 4;
+    const nextGop = userLockedGop ? currentGop : Math.min(currentGop, lowerGop);
 
     if (lowerFps < currentFps || nextBitrate < currentBitrate || nextGop < currentGop) {
       return {
         state: {
           baselineRttMs,
+          ewmaLossPct,
           lossStreak: 0,
           cleanStreak: 0,
           gopStableTicks: 0,
@@ -264,13 +279,14 @@ export function stepRemoteWindowAbr(
         nextFps: lowerFps,
         nextGopSec: nextGop,
         historyKind: 'congestion',
-        historyMessage: `丢包 ${packetLossPct}% / RTT ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)，平滑调整 ${lowerFps}fps · ${(nextBitrate / 1_000_000).toFixed(1)}Mbps · GOP ${nextGop}s`,
+        historyMessage: `平滑丢包 ${ewmaLossPct}% (瞬时 ${clampedLoss}%) / RTT ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)，温和调整 ${lowerFps}fps · ${(nextBitrate / 1_000_000).toFixed(1)}Mbps · GOP ${nextGop}s`,
       };
     }
     return {
       state: {
         ...prev,
         baselineRttMs,
+        ewmaLossPct,
         lossStreak: 0,
         cleanStreak: 0,
         gopStableTicks: 0,
@@ -288,31 +304,31 @@ export function stepRemoteWindowAbr(
   let historyKind: 'congestion' | 'mode' | undefined;
   let historyMessage: string | undefined;
 
-  if (!userLockedGop && packetLossPct < 1.5 && rttHealthy) {
+  const linkStable = ewmaLossPct < 1.2 && clampedLoss < 2.0 && rttHealthy;
+  if (!userLockedGop && linkStable) {
     gopStableTicks += 1;
-    const narrowBoost = prev.adaptedBitrateBps !== null ? 2 : 1;
-    const effectiveTicks = gopStableTicks * narrowBoost;
-    const targetGop = effectiveTicks >= 50 ? 20
-      : effectiveTicks >= 35 ? 16
-      : effectiveTicks >= 20 ? 12
-      : effectiveTicks >= 10 ? 8
+    // Narrow GOP adjustment range [4s, 6s, 8s] over a long stability window
+    // so encoder GOP never swings wildly between 4s and 20s.
+    const targetGop = gopStableTicks >= GOP_STEP_8S_TICKS ? 8
+      : gopStableTicks >= GOP_STEP_6S_TICKS ? 6
       : 4;
     if (targetGop > currentGop) {
       nextGop = targetGop;
       adaptedGopSec = nextGop;
       historyKind = 'mode';
-      historyMessage = `网络持续稳定，动态拉长 GOP 至 ${nextGop}s 以提升画质`;
+      historyMessage = `网络长期稳定，温和调整 GOP 至 ${nextGop}s`;
     }
   }
 
   const needsRecovery = prev.adaptedBitrateBps !== null || (prev.adaptedFps !== null && prev.adaptedFps < targetFps);
   const gopChanged = nextGop !== currentGop;
 
-  if ((needsRecovery && packetLossPct < 1.5 && rttHealthy) || gopChanged) {
+  if ((needsRecovery && linkStable) || gopChanged) {
     const cleanStreak = needsRecovery ? prev.cleanStreak + 1 : prev.cleanStreak;
-    if (gopChanged || cleanStreak >= 2) {
+    if (gopChanged || cleanStreak >= RECOVERY_CONFIRM_TICKS) {
+      const bitrateStep = Math.min(800_000, Math.max(250_000, Math.round(currentBitrate * 0.12)));
       const raisedBitrate = needsRecovery
-        ? Math.min(targetBitrateBps, Math.max(currentBitrate + 1_500_000, Math.round(currentBitrate * 1.25)))
+        ? Math.min(targetBitrateBps, currentBitrate + bitrateStep)
         : currentBitrate;
       const raisedFps = needsRecovery
         ? Math.min(targetFps, REMOTE_WINDOW_ABR_FPS_LADDER.find((f) => f > currentFps) ?? targetFps)
@@ -320,8 +336,9 @@ export function stepRemoteWindowAbr(
       return {
         state: {
           baselineRttMs,
+          ewmaLossPct,
           lossStreak: 0,
-          cleanStreak: cleanStreak >= 2 ? 0 : cleanStreak,
+          cleanStreak: cleanStreak >= RECOVERY_CONFIRM_TICKS ? 0 : cleanStreak,
           gopStableTicks,
           adaptedBitrateBps: raisedBitrate >= targetBitrateBps ? null : raisedBitrate,
           adaptedFps: raisedFps >= targetFps ? null : raisedFps,
@@ -339,6 +356,7 @@ export function stepRemoteWindowAbr(
       state: {
         ...prev,
         baselineRttMs,
+        ewmaLossPct,
         lossStreak: 0,
         cleanStreak,
         gopStableTicks,
@@ -355,6 +373,7 @@ export function stepRemoteWindowAbr(
     state: {
       ...prev,
       baselineRttMs,
+      ewmaLossPct,
       lossStreak: 0,
       cleanStreak: 0,
       gopStableTicks,

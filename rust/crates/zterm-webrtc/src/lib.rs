@@ -346,11 +346,32 @@ impl WebRtcStreamSession {
     }
 }
 
-/// Token-bucket RTP pacer that smooths large keyframe bursts (e.g. 200KB 4K IDR)
-/// into bounded micro-bursts so UDP/relay queues do not tail-drop packets and trigger PLI storms.
+/// Global host-wide token-bucket RTP pacer shared across ALL concurrent
+/// WebRtcStreamSessions. Smooths large keyframe bursts (e.g. 200KB 4K IDR) and
+/// interleaves packets when desktop + phone stream simultaneously so they never
+/// collide on the host uplink queue and trigger mutual PLI storms.
 const PACER_MAX_BURST_BYTES: f64 = 6_000.0;
-const PACER_RATE_BYTES_PER_SEC: f64 = 2_500_000.0; // 20 Mbps smooth pacing ceiling
+const DEFAULT_PACER_MAX_MBPS: f64 = 12.0;
 const PACER_MAX_SLEEP_MS: u64 = 25;
+
+fn pacer_rate_bytes_per_sec() -> f64 {
+    let mbps = std::env::var("ZTERM_PACER_MAX_MBPS")
+        .ok()
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .map(|v| v.clamp(2.0, 200.0))
+        .unwrap_or(DEFAULT_PACER_MAX_MBPS);
+    (mbps * 1_000_000.0) / 8.0
+}
+
+fn global_pacer_bucket() -> &'static Arc<Mutex<PacerBucket>> {
+    static BUCKET: std::sync::OnceLock<Arc<Mutex<PacerBucket>>> = std::sync::OnceLock::new();
+    BUCKET.get_or_init(|| {
+        Arc::new(Mutex::new(PacerBucket {
+            tokens_bytes: PACER_MAX_BURST_BYTES,
+            last_refill: Instant::now(),
+        }))
+    })
+}
 
 #[derive(Default)]
 struct RtpPacerBuilder;
@@ -387,10 +408,7 @@ impl Interceptor for RtpPacerInterceptor {
         if info.mime_type.to_lowercase().starts_with("video/") {
             Arc::new(PacedRtpWriter {
                 inner: writer,
-                state: Mutex::new(PacerBucket {
-                    tokens_bytes: PACER_MAX_BURST_BYTES,
-                    last_refill: Instant::now(),
-                }),
+                state: Arc::clone(global_pacer_bucket()),
             })
         } else {
             writer
@@ -421,7 +439,7 @@ struct PacerBucket {
 
 struct PacedRtpWriter {
     inner: Arc<dyn RTPWriter + Send + Sync>,
-    state: Mutex<PacerBucket>,
+    state: Arc<Mutex<PacerBucket>>,
 }
 
 #[async_trait::async_trait]
@@ -432,16 +450,17 @@ impl RTPWriter for PacedRtpWriter {
         attributes: &Attributes,
     ) -> InterceptorResult<usize> {
         let pkt_bytes = (pkt.payload.len() + 40) as f64;
+        let rate = pacer_rate_bytes_per_sec();
         let wait = {
             let mut bucket = self.state.lock().await;
             let now = Instant::now();
             let elapsed = now.saturating_duration_since(bucket.last_refill).as_secs_f64();
             bucket.last_refill = now;
             bucket.tokens_bytes =
-                (bucket.tokens_bytes + elapsed * PACER_RATE_BYTES_PER_SEC).min(PACER_MAX_BURST_BYTES);
+                (bucket.tokens_bytes + elapsed * rate).min(PACER_MAX_BURST_BYTES);
             bucket.tokens_bytes -= pkt_bytes;
             if bucket.tokens_bytes < 0.0 {
-                let deficit_sec = (-bucket.tokens_bytes) / PACER_RATE_BYTES_PER_SEC;
+                let deficit_sec = (-bucket.tokens_bytes) / rate;
                 Duration::from_secs_f64(deficit_sec).min(Duration::from_millis(PACER_MAX_SLEEP_MS))
             } else {
                 Duration::ZERO
