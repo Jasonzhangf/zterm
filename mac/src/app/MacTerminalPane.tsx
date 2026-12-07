@@ -200,7 +200,8 @@ export function MacTerminalPane({
       const scale = Math.min(videoBox.width / vw, videoBox.height / vh);
       renderedW = vw * scale;
       renderedH = vh * scale;
-      // objectPosition: 'left center' in MacRemoteWindowStage
+      // objectPosition: 'center center' in MacRemoteWindowStage
+      offsetX += (videoBox.width - renderedW) / 2;
       offsetY += (videoBox.height - renderedH) / 2;
     }
     const win = target.videoTarget.windowBoundsTopLeftPx;

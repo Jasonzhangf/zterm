@@ -109,11 +109,13 @@ interface MacRemoteWindowStageProps {
 }
 
 const BACKGROUND_TAB_KEEPALIVE_MS = 5 * 60 * 1000;
+const REPARENT_STOP_GRACE_MS = 300;
 
 const embeddedStreamCache = new Map<string, {
   client: MacRemoteWindowClient;
   mic: MacVirtualMicController;
   transport: MacRemoteWindowTransportPort;
+  stopTimer: number | null;
   disposeTimer: number | null;
 }>();
 
@@ -140,10 +142,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
   const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>(() => {
     try {
-      const saved = window.localStorage?.getItem('zterm:mac-rw-app-scale:v1');
-      return saved === 'fit' ? 'fit' : 'actual';
+      const saved = window.localStorage?.getItem('zterm:mac-rw-app-scale:v2');
+      return saved === 'actual' ? 'actual' : 'fit';
     } catch {
-      return 'actual';
+      return 'fit';
     }
   });
   const adjustKey = sourcePersistKey || persistKey || 'default';
@@ -327,6 +329,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
 
     let cached = persistKey ? embeddedStreamCache.get(persistKey) : undefined;
     if (cached && cached.transport !== transport) {
+      if (cached.stopTimer !== null) window.clearTimeout(cached.stopTimer);
       if (cached.disposeTimer !== null) window.clearTimeout(cached.disposeTimer);
       cached.client.dispose();
       cached.mic.dispose();
@@ -337,6 +340,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     let client: MacRemoteWindowClient;
     let mic: MacVirtualMicController;
     if (cached) {
+      if (cached.stopTimer !== null) {
+        window.clearTimeout(cached.stopTimer);
+        cached.stopTimer = null;
+      }
       if (cached.disposeTimer !== null) {
         window.clearTimeout(cached.disposeTimer);
         cached.disposeTimer = null;
@@ -360,7 +367,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
       client = new MacRemoteWindowClient(transportWithIce);
       mic = new MacVirtualMicController(transport);
       if (persistKey) {
-        embeddedStreamCache.set(persistKey, { client, mic, transport, disposeTimer: null });
+        embeddedStreamCache.set(persistKey, { client, mic, transport, stopTimer: null, disposeTimer: null });
       }
     }
 
@@ -383,10 +390,20 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
         micRef.current = null;
       }
       if (persistKey) {
-        // Switching away from this App Tab immediately stops its encoder so tabs never fight.
-        client.stopStream(false);
+        // Defer stopStream briefly so reparenting/moving a panel across the split tree
+        // reclaims the live WebRTC stream seamlessly without touching encode/decode.
         const entry = embeddedStreamCache.get(persistKey);
         if (entry && entry.client === client) {
+          if (entry.stopTimer !== null) {
+            window.clearTimeout(entry.stopTimer);
+          }
+          entry.stopTimer = window.setTimeout(() => {
+            const latest = embeddedStreamCache.get(persistKey);
+            if (latest && latest.client === client) {
+              latest.stopTimer = null;
+              client.stopStream(false);
+            }
+          }, REPARENT_STOP_GRACE_MS);
           entry.disposeTimer = window.setTimeout(() => {
             const latest = embeddedStreamCache.get(persistKey);
             if (latest && latest.client === client) {
@@ -713,11 +730,14 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     if (!video) {
       return;
     }
-    video.srcObject = snapshot.mediaStream ?? null;
-    if (snapshot.mediaStream) {
+    const nextStream = snapshot.mediaStream ?? null;
+    if (video.srcObject !== nextStream) {
+      video.srcObject = nextStream;
+    }
+    if (nextStream) {
       void video.play().catch(() => {});
     }
-  }, [snapshot.mediaStream]);
+  }, [snapshot.mediaStream, Boolean(viewerCropRect), isLayoutPreview]);
 
   if (!open) {
     return null;
@@ -1404,7 +1424,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
                   width: '100%',
                   height: '100%',
                   objectFit: displayMode === 'fill' ? 'cover' : 'contain',
-                  objectPosition: 'left center',
+                  objectPosition: 'center center',
                 }}
           />
         )}
@@ -1453,7 +1473,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
                   e.stopPropagation();
                   setAppScaleMode((m) => {
                     const next = m === 'actual' ? 'fit' : 'actual';
-                    try { window.localStorage?.setItem('zterm:mac-rw-app-scale:v1', next); } catch {}
+                    try { window.localStorage?.setItem('zterm:mac-rw-app-scale:v2', next); } catch {}
                     return next;
                   });
                 }}
