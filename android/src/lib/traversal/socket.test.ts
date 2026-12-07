@@ -1779,7 +1779,7 @@ describe('tailscale candidate dynamic verification', () => {
 
     // A Tailscale IP is not admitted from cached health. The real authenticated
     // candidate attempt remains the dynamic reachability check.
-    await vi.advanceTimersByTimeAsync(749);
+    await vi.advanceTimersByTimeAsync(1999);
     await flushMicrotasks();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(false);
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'ipv4')).toBe(false);
@@ -1805,7 +1805,7 @@ describe('tailscale candidate dynamic verification', () => {
 
     const tailscaleWs = MockWebSocket.instances.find((ws) => ws.url.includes('100.66.1.82'));
     expect(tailscaleWs).toBeDefined();
-    await vi.advanceTimersByTimeAsync(749);
+    await vi.advanceTimersByTimeAsync(1999);
     await flushMicrotasks();
     expect(socket.getDiagnostics().attempts.some((item) => item.path === 'tailscale' && item.stage === 'error')).toBe(false);
     tailscaleWs?.triggerOpen();
@@ -1817,7 +1817,7 @@ describe('tailscale candidate dynamic verification', () => {
     socket.close();
   });
 
-  it('advances to direct IPv4 at 750ms and ignores a late Tailscale open', async () => {
+  it('advances to direct IPv4 at 2000ms and ignores a late Tailscale open', async () => {
     const socket = new TraversalSocket({
       bridgeHost: '203.0.113.10',
       bridgePort: 3333,
@@ -1838,7 +1838,7 @@ describe('tailscale candidate dynamic verification', () => {
     const lateOpen = tailscaleWs?.onopen;
     expect(lateOpen).toBeTypeOf('function');
 
-    await vi.advanceTimersByTimeAsync(750);
+    await vi.advanceTimersByTimeAsync(2000);
     await flushMicrotasks();
 
     // Tier-first: the higher-tier Tailscale candidate is probed first. After
