@@ -541,15 +541,15 @@ describe('TraversalSocket reconnect', () => {
     const socket = createSocket({}, { autoReconnect: true });
     await flushMicrotasks();
 
-    expect(MockWebSocket.instances[0].url).toContain('240e:1234::10');
+    expect(MockWebSocket.instances[0].url).toContain('203.0.113.10');
     MockWebSocket.instances[0].triggerOpen();
     MockWebSocket.instances[0].triggerClose(1006, 'first close');
 
     await vi.advanceTimersByTimeAsync(300);
     await flushMicrotasks();
-    // Reconnect batch: ipv6 is quarantined (failure) so only ipv4 is selectable.
+    // Reconnect batch: ipv4 is quarantined (failure) so only ipv6 is selectable.
     expect(MockWebSocket.instances).toHaveLength(3);
-    expect(MockWebSocket.instances[2].url).toContain('203.0.113.10');
+    expect(MockWebSocket.instances[2].url).toContain('240e:1234::10');
 
     MockWebSocket.instances[2].triggerOpen();
     MockWebSocket.instances[2].triggerClose(1006, 'second close');
@@ -579,14 +579,14 @@ describe('TraversalSocket reconnect', () => {
     });
     await flushMicrotasks();
 
-    expect(MockWebSocket.instances[0].url).toContain('240e:1234::10');
+    expect(MockWebSocket.instances[0].url).toContain('203.0.113.10');
     MockWebSocket.instances[0].triggerOpen();
     MockWebSocket.instances[0].triggerClose(1006, 'heartbeat server activity timeout');
 
     expect(routeHealthCache.get(scope, {
-      id: 'direct:ipv6:240e:1234::10:3333',
-      path: 'ipv6',
-      endpoint: '240e:1234::10:3333',
+      id: 'direct:ipv4:203.0.113.10:3333',
+      path: 'ipv4',
+      endpoint: '203.0.113.10:3333',
     })).toMatchObject({
       status: 'failure',
       error: 'heartbeat server activity timeout',
@@ -598,7 +598,7 @@ describe('TraversalSocket reconnect', () => {
     });
     await flushMicrotasks();
 
-    expect(MockWebSocket.instances[1].url).toContain('203.0.113.10');
+    expect(MockWebSocket.instances[1].url).toContain('240e:1234::10');
     firstSocket.close(1000, 'test cleanup');
     secondSocket.close(1000, 'test cleanup');
   });
@@ -615,15 +615,15 @@ describe('TraversalSocket reconnect', () => {
     });
     await flushMicrotasks();
 
-    expect(MockWebSocket.instances[0].url).toContain('240e:1234::10');
+    expect(MockWebSocket.instances[0].url).toContain('203.0.113.10');
     MockWebSocket.instances[0].triggerOpen();
     firstSocket.reportFailure('heartbeat server activity timeout');
     firstSocket.close(4000, 'heartbeat server activity timeout');
 
     expect(routeHealthCache.get(scope, {
-      id: 'direct:ipv6:240e:1234::10:3333',
-      path: 'ipv6',
-      endpoint: '240e:1234::10:3333',
+      id: 'direct:ipv4:203.0.113.10:3333',
+      path: 'ipv4',
+      endpoint: '203.0.113.10:3333',
     })).toMatchObject({
       status: 'failure',
       error: 'heartbeat server activity timeout',
@@ -635,7 +635,7 @@ describe('TraversalSocket reconnect', () => {
     });
     await flushMicrotasks();
 
-    expect(MockWebSocket.instances[1].url).toContain('203.0.113.10');
+    expect(MockWebSocket.instances[1].url).toContain('240e:1234::10');
     secondSocket.close(1000, 'test cleanup');
   });
 
@@ -657,12 +657,12 @@ describe('TraversalSocket reconnect', () => {
     const diagnostics = socket.getDiagnostics();
     expect(diagnostics).toMatchObject({
       stage: 'open',
-      resolvedPath: 'ipv6',
-      resolvedEndpoint: '240e:1234::10:3333',
+      resolvedPath: 'ipv4',
+      resolvedEndpoint: '203.0.113.10:3333',
     });
     expect(diagnostics.attempts[0]).toMatchObject({
-      candidateId: 'direct:ipv6:240e:1234::10:3333',
-      path: 'ipv6',
+      candidateId: 'direct:ipv4:203.0.113.10:3333',
+      path: 'ipv4',
       stage: 'open',
       ok: true,
       rttMs: 42,
@@ -670,13 +670,13 @@ describe('TraversalSocket reconnect', () => {
     expect(routeHealthCache.get(
       { accountId: 'user-1', daemonHostId: 'daemon-1' },
       {
-        id: 'direct:ipv6:240e:1234::10:3333',
-        path: 'ipv6',
-        endpoint: '240e:1234::10:3333',
+        id: 'direct:ipv4:203.0.113.10:3333',
+        path: 'ipv4',
+        endpoint: '203.0.113.10:3333',
       },
     )).toMatchObject({
-      candidateId: 'direct:ipv6:240e:1234::10:3333',
-      path: 'ipv6',
+      candidateId: 'direct:ipv4:203.0.113.10:3333',
+      path: 'ipv4',
       status: 'success',
       rttMs: 42,
     });
@@ -1333,19 +1333,19 @@ describe('TraversalSocket reconnect', () => {
     });
     await flushMicrotasks();
 
-    expect(MockWebSocket.instances[0].url).toContain('240e:1234::10');
+    expect(MockWebSocket.instances[0].url).toContain('203.0.113.10');
     MockWebSocket.instances[0].triggerClose(1008, '401 unauthorized');
     await flushMicrotasks();
 
     expect(MockWebSocket.instances).toHaveLength(2);
-    expect(MockWebSocket.instances[1].url).toContain('203.0.113.10');
+    expect(MockWebSocket.instances[1].url).toContain('240e:1234::10');
     MockWebSocket.instances[1].triggerOpen();
 
     const diagnostics = socket.getDiagnostics();
     expect(diagnostics).toMatchObject({
       stage: 'open',
-      resolvedPath: 'ipv4',
-      resolvedEndpoint: '203.0.113.10:3333',
+      resolvedPath: 'ipv6',
+      resolvedEndpoint: '240e:1234::10:3333',
     });
     expect(diagnostics.attempts.map((item) => ({
       path: item.path,
@@ -1354,13 +1354,13 @@ describe('TraversalSocket reconnect', () => {
       reason: item.reason,
     }))).toEqual([
       {
-        path: 'ipv6',
+        path: 'ipv4',
         stage: 'closed',
         ok: false,
         reason: '401 unauthorized',
       },
       {
-        path: 'ipv4',
+        path: 'ipv6',
         stage: 'open',
         ok: true,
         reason: undefined,
@@ -1383,10 +1383,10 @@ describe('TraversalSocket reconnect', () => {
       },
     });
     await flushMicrotasks();
-    expect(MockWebSocket.instances[0].url).toContain('240e:1234::10');
+    expect(MockWebSocket.instances[0].url).toContain('203.0.113.10');
     MockWebSocket.instances[0].triggerClose(1008, '401 unauthorized');
     await flushMicrotasks();
-    expect(MockWebSocket.instances[1].url).toContain('203.0.113.10');
+    expect(MockWebSocket.instances[1].url).toContain('240e:1234::10');
     MockWebSocket.instances[1].triggerOpen();
     firstSocket.close(1000, 'test close');
 
@@ -1398,7 +1398,7 @@ describe('TraversalSocket reconnect', () => {
       },
     });
     await flushMicrotasks();
-    expect(MockWebSocket.instances[2].url).toContain('203.0.113.10');
+    expect(MockWebSocket.instances[2].url).toContain('240e:1234::10');
     secondSocket.close(1000, 'test close');
 
     currentTime = 1_051;
@@ -1411,7 +1411,7 @@ describe('TraversalSocket reconnect', () => {
     });
     await flushMicrotasks();
 
-    expect(MockWebSocket.instances[3].url).toContain('240e:1234::10');
+    expect(MockWebSocket.instances[3].url).toContain('203.0.113.10');
     thirdSocket.close(1000, 'test close');
   });
 
@@ -1452,13 +1452,13 @@ describe('TraversalSocket reconnect', () => {
     // Every candidate is quarantined: the fallback pool probes all of them in
     // parallel (both ws candidates race in the same batch).
     expect(MockWebSocket.instances).toHaveLength(2);
-    expect(MockWebSocket.instances[0].url).toContain('240e:1234::10');
+    expect(MockWebSocket.instances[0].url).toContain('203.0.113.10');
 
     MockWebSocket.instances[0].triggerOpen();
     expect(socket.getDiagnostics()).toMatchObject({
       stage: 'open',
-      resolvedPath: 'ipv6',
-      resolvedEndpoint: '240e:1234::10:3333',
+      resolvedPath: 'ipv4',
+      resolvedEndpoint: '203.0.113.10:3333',
     });
   });
 

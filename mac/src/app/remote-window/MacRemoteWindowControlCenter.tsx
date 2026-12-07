@@ -210,11 +210,10 @@ export function MacRemoteWindowControlCenter({
               }}
               style={SELECT_STYLE}
             >
-              <option value={0}>跟随预设</option>
-              <option value={2}>2 秒 (短 GOP · 快速恢复)</option>
+              <option value={0}>跟随预设 (4-8s)</option>
+              <option value={4}>4 秒 (短 GOP · 快速恢复)</option>
               <option value={6}>6 秒 (均衡 GOP)</option>
-              <option value={10}>10 秒 (长 GOP · 高画质)</option>
-              <option value={15}>15 秒 (超长 GOP)</option>
+              <option value={8}>8 秒 (稳态 GOP)</option>
             </select>
           </label>
 
