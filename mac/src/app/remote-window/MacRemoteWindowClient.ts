@@ -1436,6 +1436,16 @@ export class MacRemoteWindowClient {
         occupied: false,
         error: '',
       });
+      this.connectingWatchdogTimer = setTimeout(() => {
+        this.connectingWatchdogTimer = null;
+        const latest = this.transport.getState?.().connection;
+        if (latest && latest.status !== 'connected' && this.snapshot.phase !== 'streaming') {
+          this.setSnapshot({
+            phase: 'error',
+            error: latest.error || '主机连接超时，请点击立即重连',
+          });
+        }
+      }, 10_000);
       return;
     }
     if (this.snapshot.activeTarget) {

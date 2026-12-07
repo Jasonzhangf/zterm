@@ -86,6 +86,7 @@ interface MacRemoteWindowStageProps {
   thumbHostKey?: string;
   preferBrowserTarget?: boolean;
   transport: MacRemoteWindowTransportPort | null;
+  onReconnectTransport?: () => void;
   bridgeSettings?: BridgeSettings;
   onActiveTargetChange?: (target: RemoteWindowStreamTargetManifest | null) => void;
   onTiledSlotsChange?: (slots: MacRemoteTiledSlotProp[]) => void;
@@ -115,9 +116,11 @@ const embeddedStreamCache = new Map<string, {
   disposeTimer: number | null;
 }>();
 
-export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, thumbHostKey, preferBrowserTarget = false, transport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, thumbHostKey, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const bridgeSettingsRef = useRef(bridgeSettings);
   bridgeSettingsRef.current = bridgeSettings;
+  const onReconnectTransportRef = useRef(onReconnectTransport);
+  onReconnectTransportRef.current = onReconnectTransport;
   useEffect(() => {
     const timer = window.setTimeout(() => {
       macDiagnosticsStore.maybeRunInitialAutoProbe(bridgeSettings);
@@ -348,7 +351,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
         getIceServers: (routePolicy) =>
           transport.getIceServers?.(routePolicy)
           ?? buildIceServersFromBridgeSettings(bridgeSettingsRef.current, routePolicy),
-        reconnect: transport.reconnect ? () => transport.reconnect!() : undefined,
+        reconnect: () => {
+          transport.reconnect?.();
+          onReconnectTransportRef.current?.();
+        },
       };
       client = new MacRemoteWindowClient(transportWithIce);
       mic = new MacVirtualMicController(transport);
