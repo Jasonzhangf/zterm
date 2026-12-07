@@ -246,8 +246,12 @@ pub async fn run_relay_loop(
 
         let (mut write, mut read) = ws_stream.split();
         let (signal_out_tx, mut signal_out_rx) = mpsc::channel::<(String, Value)>(128);
+        let relay_stun_host = url::Url::parse(&base)
+            .ok()
+            .and_then(|u| u.host_str().map(|h| format!("{h}:3479")));
         let mut rtc_peers = WebRtcPeerManager::new(
             cfg.daemon_host_id.clone(),
+            relay_stun_host,
             Arc::clone(&pty),
             Arc::clone(&media),
             Arc::clone(&catalog),
