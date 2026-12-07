@@ -47,6 +47,7 @@ import {
 import type { MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import {
   applyPaneDockDrop,
+  openDedicatedRemoteStreamTab,
   promoteTabToAppTab,
   type PaneDropZone,
 } from './workspace/pane-dock-operator';
@@ -222,6 +223,26 @@ export function MacPaneWorkbench({
   const handleToggleSplitDirection = useCallback((paneId: string) => {
     setWorkbench((prev) => togglePaneSplitDirection(prev, paneId));
   }, [setWorkbench]);
+
+  const handleOpenDedicatedStreamTab = useCallback((
+    paneId: string,
+    tabId: string,
+    mode: 'desktop' | 'fullscreen-app',
+    appTarget?: { targetId: string; title: string },
+  ) => {
+    setWorkbench((prev) => {
+      const pane = prev.workspace.panes.find((p) => p.id === paneId);
+      const tab = pane?.tabs.find((t) => t.id === tabId);
+      const target = tab ? resolveTabTarget(tab, hosts) : null;
+      if (!target) return prev;
+      return openDedicatedRemoteStreamTab(prev, target, hosts, {
+        persistedHostId: tab?.persistedHostId,
+        mode,
+        targetId: appTarget?.targetId,
+        appTitle: appTarget?.title,
+      });
+    });
+  }, [hosts, setWorkbench]);
 
   const handleEmptyPaneClick = useCallback((paneId: string) => {
     setContextMenu(null);
@@ -416,6 +437,7 @@ export function MacPaneWorkbench({
         onAutoTitleTab={handleAutoTitleTab}
         onRemoteTiledSlotsChange={handleRemoteTiledSlotsChange}
         onToggleSplitDirection={handleToggleSplitDirection}
+        onOpenDedicatedStreamTab={handleOpenDedicatedStreamTab}
         renamingTab={renamingPaneTab}
         onRenamingTabTitleChange={(title) => setRenamingPaneTab((prev) => (prev ? { ...prev, title } : null))}
         onCommitRenameTab={handleCommitRenamePaneTab}

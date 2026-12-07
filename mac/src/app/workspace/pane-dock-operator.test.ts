@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyPaneDockDrop,
+  openDedicatedRemoteStreamTab,
   openRemoteStreamAsAppTab,
   promoteTabToAppTab,
   resolvePaneDropPreviewStyle,
@@ -53,5 +54,44 @@ describe('pane-dock-operator', () => {
 
     const docked = applyPaneDockDrop(promoted, promoted.workspace.panes[0]!.id, webTab.id, promoted.workspace.panes[0]!.id, 'center');
     expect(docked.workspace.panes).toHaveLength(1);
+  });
+
+  it('opens separate dedicated App Tabs for desktop and 16:9 fullscreen apps without colliding', () => {
+    const base = createInitialWorkbenchState();
+    const target = {
+      name: 'Mac Studio',
+      bridgeHost: '100.66.1.82',
+      bridgePort: 3333,
+      sessionName: 'main',
+      authToken: 'tok',
+      authType: 'password' as const,
+      tags: [],
+      pinned: false,
+    };
+    const withDesktop = openDedicatedRemoteStreamTab(base, target, [], {
+      persistedHostId: 'mac-studio',
+      mode: 'desktop',
+    });
+    expect(withDesktop.appTabs?.length).toBe(2);
+    expect(withDesktop.workspace.panes[0]?.tabs[0]?.remoteStreamMode).toBe('desktop');
+
+    const withAppA = openDedicatedRemoteStreamTab(withDesktop, target, [], {
+      persistedHostId: 'mac-studio',
+      mode: 'fullscreen-app',
+      targetId: 'win-100',
+      appTitle: 'Antigravity',
+    });
+    expect(withAppA.appTabs?.length).toBe(3);
+    expect(withAppA.workspace.panes[0]?.tabs[0]?.remoteStreamMode).toBe('fullscreen-app');
+    expect(withAppA.workspace.panes[0]?.tabs[0]?.remoteStreamTargetId).toBe('win-100');
+
+    // Re-opening same fullscreen app reuses its tab instead of duplicating
+    const reopenedAppA = openDedicatedRemoteStreamTab(withAppA, target, [], {
+      persistedHostId: 'mac-studio',
+      mode: 'fullscreen-app',
+      targetId: 'win-100',
+      appTitle: 'Antigravity',
+    });
+    expect(reopenedAppA.appTabs?.length).toBe(3);
   });
 });

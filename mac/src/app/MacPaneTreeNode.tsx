@@ -39,6 +39,12 @@ export interface MacPaneTreeNodeProps {
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onRemoteTiledSlotsChange?: (paneId: string, tabId: string, slots: MacRemoteTiledSlotProp[]) => void;
   onToggleSplitDirection?: (paneId: string) => void;
+  onOpenDedicatedStreamTab?: (
+    paneId: string,
+    tabId: string,
+    mode: 'desktop' | 'fullscreen-app',
+    appTarget?: { targetId: string; title: string },
+  ) => void;
   renamingTab?: { paneId: string; tabId: string; title: string } | null;
   onRenamingTabTitleChange?: (title: string) => void;
   onCommitRenameTab?: () => void;
@@ -79,6 +85,7 @@ export function MacPaneTreeNode({
   onAutoTitleTab,
   onRemoteTiledSlotsChange,
   onToggleSplitDirection,
+  onOpenDedicatedStreamTab,
   renamingTab,
   onRenamingTabTitleChange,
   onCommitRenameTab,
@@ -134,6 +141,7 @@ export function MacPaneTreeNode({
           onAutoTitleTab={onAutoTitleTab}
           onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
           onToggleSplitDirection={onToggleSplitDirection}
+          onOpenDedicatedStreamTab={onOpenDedicatedStreamTab}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}
@@ -224,6 +232,7 @@ export function MacPaneTreeNode({
           onAutoTitleTab={onAutoTitleTab}
           onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
           onToggleSplitDirection={onToggleSplitDirection}
+          onOpenDedicatedStreamTab={onOpenDedicatedStreamTab}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}
@@ -283,6 +292,7 @@ export function MacPaneTreeNode({
           onAutoTitleTab={onAutoTitleTab}
           onRemoteTiledSlotsChange={onRemoteTiledSlotsChange}
           onToggleSplitDirection={onToggleSplitDirection}
+          onOpenDedicatedStreamTab={onOpenDedicatedStreamTab}
           renamingTab={renamingTab}
           onRenamingTabTitleChange={onRenamingTabTitleChange}
           onCommitRenameTab={onCommitRenameTab}

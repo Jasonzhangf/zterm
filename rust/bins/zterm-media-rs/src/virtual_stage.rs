@@ -17,6 +17,7 @@ pub(crate) struct DesktopStageLayout {
     pub slot_h: f64,
     pub cols_per_row: usize,
     pub rows: usize,
+    pub is_landscape: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -104,8 +105,36 @@ pub(crate) fn compute_two_row_layout(
 ) -> DesktopStageLayout {
     let usable_w = main_w.max(360.0);
     let usable_h = (main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(480.0);
-    // Always fill the full upper/lower half of the screen height so both rows
-    // span top-to-bottom uniformly.
+    let is_landscape = width_px > height_px;
+
+    if is_landscape {
+        // PC / Desktop multi-app stage: 2 rows x 2 columns with fixed 16:10 cells.
+        let max_cell_w = ((usable_w - TILE_GAP) / 2.0).floor().max(320.0);
+        let max_cell_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
+        let aspect_16_10 = 16.0 / 10.0;
+        let (slot_w, slot_h) = if max_cell_w / max_cell_h >= aspect_16_10 {
+            let h = max_cell_h;
+            let w = (h * aspect_16_10).floor().min(max_cell_w);
+            (w, h)
+        } else {
+            let w = max_cell_w;
+            let h = (w / aspect_16_10).floor().min(max_cell_h);
+            (w, h)
+        };
+        return DesktopStageLayout {
+            main_x,
+            main_y,
+            main_w,
+            main_h,
+            slot_w,
+            slot_h,
+            cols_per_row: 2,
+            rows: 2,
+            is_landscape: true,
+        };
+    }
+
+    // Mobile / portrait client stage: 2 rows filling height uniformly.
     let slot_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
 
     let req_w = width_px.max(320) as f64;
@@ -127,6 +156,7 @@ pub(crate) fn compute_two_row_layout(
         slot_h,
         cols_per_row,
         rows: 2,
+        is_landscape: false,
     }
 }
 
@@ -195,14 +225,18 @@ impl DesktopStageManager {
         self.staged_windows.len()
     }
 
-    /// Initializes the 2-row layout on the main physical display if not already active.
+    /// Initializes or updates the 2-row layout on the main physical display.
+    /// Recomputes when orientation class (landscape 16:10 PC vs portrait phone) changes.
     pub(crate) fn ensure_stage(
         &mut self,
         width_px: u32,
         height_px: u32,
     ) -> Option<DesktopStageLayout> {
+        let want_landscape = width_px > height_px;
         if let Some(existing) = self.layout {
-            return Some(existing);
+            if existing.is_landscape == want_landscape {
+                return Some(existing);
+            }
         }
         let (mx, my, mw, mh) = zterm_input::main_display_bounds()?;
         let layout = compute_two_row_layout(mx, my, mw, mh, width_px, height_px);
@@ -215,6 +249,7 @@ impl DesktopStageManager {
             slot_h = layout.slot_h,
             cols_per_row = layout.cols_per_row,
             rows = layout.rows,
+            is_landscape = layout.is_landscape,
             "initialized main-desktop 2-row tiled stage"
         );
         self.layout = Some(layout);
@@ -302,11 +337,13 @@ impl DesktopStageManager {
         if pid <= 0 || window_id == 0 {
             return None;
         }
+        let usable_h = (layout.main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(480.0);
+        let h_16_9 = (layout.main_w * 9.0 / 16.0).floor().min(usable_h);
         let full_slot = StageSlotRect {
             x: layout.main_x,
             y: layout.main_y + TOP_MENU_MARGIN,
             w: layout.main_w,
-            h: (layout.main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(480.0),
+            h: h_16_9.max(480.0),
             row: 0,
             col: 0,
         };
@@ -515,5 +552,22 @@ mod tests {
         assert_eq!((occ4[3].row, occ4[3].col), (1, 0));
         assert_eq!((emp4[0].row, emp4[0].col), (1, 1));
         assert_eq!((emp4[1].row, emp4[1].col), (1, 2));
+    }
+
+    #[test]
+    fn computes_desktop_16_10_two_by_two_grid() {
+        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1920, 1200);
+        assert!(layout.is_landscape);
+        assert_eq!(layout.cols_per_row, 2);
+        assert_eq!(layout.rows, 2);
+        assert_eq!(layout.slot_h, 1055.0);
+        assert_eq!(layout.slot_w, 1688.0); // 1055 * 1.6 = 1688 (exact 16:10)
+
+        let (c4, r4, occ4, emp4) = compute_multi_grid_plan(layout, 4);
+        assert_eq!((c4, r4, occ4.len(), emp4.len()), (2, 2, 4, 0));
+        assert_eq!((occ4[0].row, occ4[0].col, occ4[0].x, occ4[0].y), (0, 0, 0.0, 38.0));
+        assert_eq!((occ4[1].row, occ4[1].col, occ4[1].x, occ4[1].y), (0, 1, 1696.0, 38.0));
+        assert_eq!((occ4[2].row, occ4[2].col, occ4[2].x, occ4[2].y), (1, 0, 0.0, 1101.0));
+        assert_eq!((occ4[3].row, occ4[3].col, occ4[3].x, occ4[3].y), (1, 1, 1696.0, 1101.0));
     }
 }

@@ -68,6 +68,8 @@ export interface MacWorkbenchTab extends WorkspaceTab {
   preferredTargetKind?: 'browser' | 'any';
   remoteStreamSourceKey?: string;
   remoteStreamSlot?: MacRemoteStreamSlotMeta;
+  remoteStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
+  remoteStreamTargetId?: string;
 }
 
 export type MacPaneSplitDirection = 'up' | 'down' | 'left' | 'right';
@@ -611,11 +613,12 @@ export function splitPaneInDirection(
   targetPaneId: string,
   direction: MacPaneSplitDirection,
   tab?: MacWorkbenchTab,
+  options?: { allowExceedMaxPanes?: boolean },
 ): MacWorkbenchState {
   if (!state.workspace.panes.some((p) => p.id === targetPaneId)) {
     return state;
   }
-  if (state.workspace.panes.length >= MAX_WORKSPACE_PANES) {
+  if (!options?.allowExceedMaxPanes && state.workspace.panes.length >= MAX_WORKSPACE_PANES) {
     return state;
   }
   let { paneTreeRoot } = state;
