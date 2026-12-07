@@ -97,7 +97,7 @@ public class AndroidConnectionService extends Service {
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 900L;
-    static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 750L;
+    static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 2_000L;
     static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 3_500L;
     static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 6_000L;
     static final long DIRECT_FIRST_WINDOW_MS = 600L;

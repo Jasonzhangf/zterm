@@ -734,8 +734,8 @@ public final class AndroidConnectionServiceTransportTest {
             assertTrue(openedUrls.toString().contains("100.64.0.2"));
             assertTrue(openedUrls.toString().contains("[2001:db8::10]"));
             assertTrue(openedUrls.toString().contains("203.0.113.10"));
-            assertEquals("tailscale uses fast 750ms probe timeout",
-                750L, AndroidConnectionService.TAILSCALE_CANDIDATE_TIMEOUT_MS);
+            assertEquals("tailscale uses fast 2000ms probe timeout",
+                2_000L, AndroidConnectionService.TAILSCALE_CANDIDATE_TIMEOUT_MS);
         } finally {
             AndroidConnectionService.resetForTests();
         }
