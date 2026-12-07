@@ -300,4 +300,56 @@ describe('MacRemoteWindowClient', () => {
     ]);
     client.dispose();
   });
+
+  it('always defaults to Fullscreen Desktop on startup even with stale app prefs, and keeps single-app non-fullscreen', () => {
+    window.localStorage.setItem(
+      'zterm:mac-rw-video-prefs:v1',
+      JSON.stringify({ lastStreamMode: 'app', lastAppKeys: ['Codex'] }),
+    );
+    const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+    let onServerMessage: ((msg: { type: string; payload?: Record<string, unknown> }) => void) | null = null;
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => {
+        sent.push(msg as { type: string; payload?: Record<string, unknown> });
+        return true;
+      },
+      onServerMessage: (h) => {
+        onServerMessage = h as (msg: { type: string; payload?: Record<string, unknown> }) => void;
+        return () => {
+          onServerMessage = null;
+        };
+      },
+      getState: () => ({ connection: { status: 'connected' } }),
+      subscribe: () => () => {},
+    });
+
+    const desktopTarget = {
+      streamTargetId: 'display:0',
+      capture: { displayId: 0 },
+      videoTarget: { kind: 'desktop', pid: 0, windowId: '0', title: 'Main Display' },
+      inputTarget: { kind: 'desktop-display' },
+    };
+    const appTarget = {
+      streamTargetId: 'win-42',
+      capture: { displayId: 0 },
+      videoTarget: { kind: 'app-window', pid: 42, windowId: '42', ownerName: 'Codex', title: 'Codex' },
+      inputTarget: { kind: 'app-window' },
+    };
+
+    client.startOrWaitForConnection();
+    onServerMessage!({
+      type: 'remote-window-targets-response',
+      payload: { targets: [desktopTarget, appTarget] },
+    });
+
+    // Startup MUST default to Fullscreen Desktop, ignoring stale lastStreamMode='app'
+    expect(client.getSnapshot().activeTarget?.streamTargetId).toBe('display:0');
+
+    // Selecting a single app MUST NOT set fullscreenApp=true
+    client.selectStreamTargets([appTarget as any], { width: 900, height: 600 });
+    const startReqs = sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
+    const lastStart = startReqs[startReqs.length - 1];
+    expect(lastStart?.payload?.fullscreenApp).toBeUndefined();
+    client.dispose();
+  });
 });

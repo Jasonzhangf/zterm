@@ -82,22 +82,31 @@ pub(crate) async fn handle_start_v2(
         .take(6)
         .collect();
 
+    let effective_stage_targets: Vec<(i32, u32, String)> = if !effective_multi_targets.is_empty() {
+        effective_multi_targets
+    } else if target_pid > 0 && target_window_id > 0 {
+        vec![(target_pid, target_window_id, req.target.stream_target_id.clone())]
+    } else {
+        Vec::new()
+    };
+
     // Cancel any pending delayed stage restore when a new app stream starts
     // (e.g. phone/Mac switching apps via stop + start-v2).
-    if (target_pid > 0 && target_window_id > 0) || !effective_multi_targets.is_empty() {
+    if !effective_stage_targets.is_empty() {
         state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
     }
 
-    // When streaming 1 or more app windows on macOS, tile them into contiguous slots
-    // on the main desktop and capture their exact bounding rect via SCStreamConfiguration.sourceRect.
-    // Full-desktop streams (target_pid == 0 && selected_targets empty) stay full-desktop untouched.
+    // Unified AppStageMode: for 1..N app windows on macOS, stage them in order onto the
+    // fixed 16:9 2x2 grid (or portrait phone viewport), capture their exact union rect via
+    // SCStreamConfiguration.sourceRect, and emit the authoritative tiled_layout.
+    // Full-desktop streams (effective_stage_targets empty) stay full-desktop untouched.
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
-    let crop_rect: Option<(f64, f64, f64, f64)> = if effective_multi_targets.len() >= 2
+    let crop_rect: Option<(f64, f64, f64, f64)> = if !effective_stage_targets.is_empty()
         && DesktopStageManager::is_enabled()
     {
         let ds = Arc::clone(&state.desktop_stage);
-        let targets_for_stage = effective_multi_targets.clone();
+        let targets_for_stage = effective_stage_targets.clone();
         let multi_opt = tokio::task::spawn_blocking(move || {
             let mut guard = ds.lock().ok()?;
             guard.ensure_stage(capture_width, capture_height)?;
@@ -151,25 +160,6 @@ pub(crate) async fn handle_start_v2(
         } else {
             None
         }
-    } else if target_pid > 0
-        && target_window_id > 0
-        && DesktopStageManager::is_enabled()
-    {
-        let ds = Arc::clone(&state.desktop_stage);
-        let want_fullscreen = req.fullscreen_app.unwrap_or(false);
-        tokio::task::spawn_blocking(move || {
-            let mut guard = ds.lock().ok()?;
-            guard.ensure_stage(capture_width, capture_height)?;
-            if want_fullscreen {
-                guard.stage_fullscreen_window(target_pid, target_window_id)
-            } else {
-                guard.stage_and_focus_window(target_pid, target_window_id)
-            }
-        })
-        .await
-        .ok()
-        .flatten()
-        .map(|s| (s.x, s.y, s.w, s.h))
     } else {
         None
     };
@@ -211,13 +201,13 @@ pub(crate) async fn handle_start_v2(
         ),
         on_audio: None,
     };
-    let (enc_pid, enc_wid) = if effective_multi_targets.len() >= 2 {
+    let (enc_pid, enc_wid) = if effective_stage_targets.len() >= 2 {
         let mut h: u32 = 2166136261;
-        for (p, w, _) in &effective_multi_targets {
+        for (p, w, _) in &effective_stage_targets {
             h = (h ^ (*p as u32)).wrapping_mul(16777619);
             h = (h ^ *w).wrapping_mul(16777619);
         }
-        (-(effective_multi_targets.len() as i32), h)
+        (-(effective_stage_targets.len() as i32), h)
     } else {
         (target_pid, target_window_id)
     };

@@ -102,8 +102,6 @@ interface PersistedVideoPrefs {
   preferredCodec?: MacRemoteWindowCodecOption | null;
   cursorMode?: MacRemoteWindowCursorMode;
   routePolicy?: MacRemoteWindowRoutePolicy;
-  lastStreamMode?: 'desktop' | 'app' | 'multi-app';
-  lastAppKeys?: string[];
   learnedCeilingBps?: number | null;
 }
 
@@ -478,24 +476,23 @@ export class MacRemoteWindowClient {
       : (this.snapshot.selectedTargets.length >= 2 && target.videoTarget.kind === 'app-window'
         ? this.snapshot.selectedTargets
         : []);
-    const isMultiApp = effectiveSelected.length >= 2;
-    const appKey = resolveAppFullscreenKey(target);
-    const wantFullscreenApp = !isMultiApp
-      && target.videoTarget.kind === 'app-window'
-      && target.videoTarget.pid > 0
-      && (options?.fullscreenApp ?? (Boolean(appKey) && this.snapshot.fullscreenAppNames.includes(appKey)));
+    const isAppStream = effectiveSelected.length >= 1
+      || (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0);
+    // Single-app streaming always runs in pane mode (never fullscreen).
+    const wantFullscreenApp = false;
+    // Only hot-switch when transitioning to Fullscreen Desktop; all AppStageMode transitions
+    // go through start-v2 so HostStage arranges windows and emits authoritative tiledLayout.
     const canHotSwitch =
       !options?.takeover
-      && !isMultiApp
+      && !isAppStream
       && !wantFullscreenApp
-      && this.snapshot.selectedTargets.length < 2
+      && this.snapshot.selectedTargets.length === 0
       && this.snapshot.phase === 'streaming'
       && Boolean(this.snapshot.streamId)
       && Boolean(this.pc)
       && Boolean(prevTarget)
       && prevTarget!.streamTargetId !== target.streamTargetId
-      && (isDesktopDisplayTarget(target)
-        || ((target.videoTarget?.pid ?? 0) > 0 && Boolean(target.videoTarget?.windowId)));
+      && isDesktopDisplayTarget(target);
     if (canHotSwitch) {
       const switchReqId = `mac-rw-switch-${Date.now()}`;
       const isAppTarget = target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0;
@@ -548,7 +545,7 @@ export class MacRemoteWindowClient {
         `慢启动起播: ${(startBitrateBps / 1_000_000).toFixed(1)}Mbps (目标 ${(baseProfile.maxBitrateBps / 1_000_000).toFixed(1)}Mbps，稳定后温和上探)`,
       );
     }
-    const nextSelectedTargets = isMultiApp
+    const nextSelectedTargets = effectiveSelected.length >= 1
       ? effectiveSelected
       : (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0 ? [target] : []);
     this.setSnapshot({
@@ -573,7 +570,7 @@ export class MacRemoteWindowClient {
       mediaPlan: 'single-focus',
       mediaPlanVersion: 2,
       target,
-      ...(isMultiApp ? { selectedTargets: effectiveSelected } : {}),
+      ...(nextSelectedTargets.length >= 1 ? { selectedTargets: nextSelectedTargets } : {}),
       ...(wantFullscreenApp ? { fullscreenApp: true } : {}),
       ...(iceServers.length > 0 ? { iceServers: iceServers as unknown as Array<Record<string, unknown>> } : {}),
       iceTransportPolicy,
@@ -608,7 +605,6 @@ export class MacRemoteWindowClient {
         (t) => t.videoTarget.pid === 0 || t.videoTarget.windowId === '0',
       ) ?? resolveDefaultRemoteWindowTarget(this.snapshot.targets);
       if (desktopTarget) {
-        writePersistedVideoPrefs({ ...readPersistedVideoPrefs(), lastStreamMode: 'desktop', lastAppKeys: [] });
         this.recordHistory('mode', '切换为全屏桌面模式');
         this.startStream(desktopTarget, surfaceSize, { selectedTargets: [], fullscreenApp: false });
       }
@@ -616,18 +612,13 @@ export class MacRemoteWindowClient {
     }
     if (appTargets.length === 1) {
       const app = appTargets[0]!;
-      const appKey = resolveAppFullscreenKey(app);
-      writePersistedVideoPrefs({ ...readPersistedVideoPrefs(), lastStreamMode: 'app', lastAppKeys: appKey ? [appKey] : [] });
-      const isFull = Boolean(appKey) && this.snapshot.fullscreenAppNames.includes(appKey);
       this.recordHistory(
         'mode',
-        `切换为${isFull ? '全屏应用' : '单应用'}模式: ${app.videoTarget.ownerName || app.videoTarget.title}`,
+        `切换为单应用面板模式: ${app.videoTarget.ownerName || app.videoTarget.title}`,
       );
-      this.startStream(app, surfaceSize, { selectedTargets: [], fullscreenApp: isFull });
+      this.startStream(app, surfaceSize, { selectedTargets: [], fullscreenApp: false });
       return;
     }
-    const keys = appTargets.map(resolveAppFullscreenKey).filter(Boolean);
-    writePersistedVideoPrefs({ ...readPersistedVideoPrefs(), lastStreamMode: 'multi-app', lastAppKeys: keys });
     const names = appTargets.map((t) => t.videoTarget.ownerName || t.videoTarget.title).join(' + ');
     this.recordHistory('mode', `切换为多应用拼图模式 (${appTargets.length}): ${names}`);
     this.startStream(appTargets[0]!, surfaceSize, { selectedTargets: appTargets, fullscreenApp: false });
@@ -1184,42 +1175,16 @@ export class MacRemoteWindowClient {
         });
         return;
       }
-      let nextTarget = this.snapshot.activeTarget
+      const nextTarget = this.snapshot.activeTarget
         ? targets.find((t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId) ?? resolveDefaultRemoteWindowTarget(targets)
-        : null;
-      let restoredMulti: RemoteWindowStreamTargetManifest[] | undefined;
-      if (!nextTarget) {
-        const saved = readPersistedVideoPrefs();
-        const savedKeys = saved.lastAppKeys ?? [];
-        if (saved.lastStreamMode === 'multi-app' && savedKeys.length >= 2) {
-          const matched = savedKeys
-            .map((k) => targets.find((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0 && resolveAppFullscreenKey(t) === k))
-            .filter((t): t is RemoteWindowStreamTargetManifest => Boolean(t));
-          if (matched.length >= 2) {
-            nextTarget = matched[0]!;
-            restoredMulti = matched;
-          }
-        } else if (saved.lastStreamMode === 'app' && savedKeys[0]) {
-          const matched = targets.find((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0 && resolveAppFullscreenKey(t) === savedKeys[0]);
-          if (matched) {
-            nextTarget = matched;
-          }
-        }
-        if (!nextTarget) {
-          nextTarget = resolveDefaultRemoteWindowTarget(targets);
-        }
-      }
+        : resolveDefaultRemoteWindowTarget(targets);
       this.setSnapshot({
         phase: this.snapshot.streamId || explicitlyStopped ? this.snapshot.phase : 'idle',
         targets,
         activeTarget: nextTarget,
       });
       if (nextTarget && !this.snapshot.streamId && !explicitlyStopped) {
-        this.startStream(
-          nextTarget,
-          this.lastSurfaceSize,
-          restoredMulti ? { selectedTargets: restoredMulti, fullscreenApp: false } : undefined,
-        );
+        this.startStream(nextTarget, this.lastSurfaceSize, { selectedTargets: [], fullscreenApp: false });
       }
       return;
     }

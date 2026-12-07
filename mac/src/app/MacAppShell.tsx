@@ -270,6 +270,29 @@ function createInitialWorkbenchForWindow(
 
 const MAC_APP_TABS_LAYOUT_PREFIX = 'zterm:mac-app-tabs-layout:v1:';
 
+function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['appTabs']>): NonNullable<MacWorkbenchState['appTabs']> {
+  // Strip ephemeral runtime tiled-slot crop rects on restart so Fullscreen Desktop
+  // is never cropped by a stale previous-session slot, and never restore fullscreen-app mode.
+  return appTabs.map((appTab) => ({
+    ...appTab,
+    workspace: {
+      ...appTab.workspace,
+      panes: appTab.workspace.panes.map((pane) => ({
+        ...pane,
+        tabs: pane.tabs.map((tab) => (
+          tab.kind === 'remote-stream'
+            ? {
+                ...tab,
+                remoteStreamSlot: undefined,
+                remoteStreamMode: tab.remoteStreamMode === 'fullscreen-app' ? undefined : tab.remoteStreamMode,
+              }
+            : tab
+        )),
+      })),
+    },
+  }));
+}
+
 function loadMacAppTabsLayout(windowId: string): { appTabs: MacWorkbenchState['appTabs']; activeAppTabId?: string } | null {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return null;
@@ -277,7 +300,7 @@ function loadMacAppTabsLayout(windowId: string): { appTabs: MacWorkbenchState['a
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { appTabs?: MacWorkbenchState['appTabs']; activeAppTabId?: string };
     if (!Array.isArray(parsed?.appTabs) || parsed.appTabs.length === 0) return null;
-    return { appTabs: parsed.appTabs, activeAppTabId: parsed.activeAppTabId };
+    return { appTabs: sanitizeRestoredAppTabs(parsed.appTabs), activeAppTabId: parsed.activeAppTabId };
   } catch {
     return null;
   }

@@ -465,7 +465,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   const onTiledSlotsChangeRef = useRef(onTiledSlotsChange);
   onTiledSlotsChangeRef.current = onTiledSlotsChange;
 
-  const isAppMode = Boolean(slotCrop) || snapshot.activeTarget?.videoTarget.kind === 'app-window' || snapshot.selectedTargets.length > 0;
+  const hasLiveTiledLayout = Boolean(snapshot.tiledLayout && snapshot.tiledLayout.slots.length > 0);
+  const isAppMode = (hasLiveTiledLayout && Boolean(slotCrop))
+    || snapshot.activeTarget?.videoTarget.kind === 'app-window'
+    || snapshot.selectedTargets.length > 0;
   useEffect(() => {
     if (sourcePersistKey) return;
     dispatchSharedAppStreamModeAction(adjustKey, { type: 'SYNC_EXTERNAL_MODE', isAppMode });
@@ -511,11 +514,16 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   const activePreviewSlot: MacRemoteTiledSlotProp | null = isLayoutPreview
     ? (slotCrop ?? appModeState.previewSlots[0] ?? null)
     : null;
-  const activeSlotCrop: MacRemoteTiledSlotProp | null = slotCrop
+  // Only apply a slotCrop when the live stream actually carries a tiledLayout;
+  // never crop Fullscreen Desktop with a stale persisted slotCrop after restart.
+  const matchedLiveSlotCrop = hasLiveTiledLayout && slotCrop
+    ? (enrichedTiledSlots.find((s) => s.targetId === slotCrop.targetId) ?? slotCrop)
+    : null;
+  const activeSlotCrop: MacRemoteTiledSlotProp | null = matchedLiveSlotCrop
     ?? (enrichedTiledSlots.length >= 2 ? enrichedTiledSlots[0]! : null);
   const viewerCropRect = isLayoutPreview ? null : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
-  const isFullscreenAppTab = dedicatedStreamMode === 'fullscreen-app';
-  const isActual1to1 = isAppMode && !isFullscreenAppTab && appScaleMode === 'actual';
+  const isFullscreenAppTab = false;
+  const isActual1to1 = isAppMode && appScaleMode === 'actual';
 
   const dedicatedAutoAppliedRef = useRef<string>('');
   useEffect(() => {
@@ -681,27 +689,9 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     }
     const syncSurfaceAndRemoteWindow = (w: number, h: number) => {
       if (w < 100 || h < 100) return;
+      // HostStage owns fixed 16:9 app window geometry on the host; client only updates
+      // its preferred render surface size without fighting HostStage with window-resize.
       clientRef.current?.updateVideoOptions({}, { width: w, height: h });
-      if (autoResizeWindow && snapshot.activeTarget?.videoTarget.kind === 'app-window') {
-        const nextSize = computeDesktopRemoteWindowResizeSize({
-          target: snapshot.activeTarget,
-          surfaceSize: { width: w, height: h },
-        });
-        if (nextSize) {
-          const resizeKey = `${snapshot.streamId ?? ''}:${snapshot.activeTarget.streamTargetId}:${nextSize.width}x${nextSize.height}`;
-          if (lastResizedWindowKeyRef.current !== resizeKey) {
-            lastResizedWindowKeyRef.current = resizeKey;
-            clientRef.current?.sendInput({
-              kind: 'window-resize',
-              width: nextSize.width,
-              height: nextSize.height,
-            }, 'reliable');
-            window.setTimeout(() => {
-              clientRef.current?.requestTargets();
-            }, 400);
-          }
-        }
-      }
     };
     const initialRect = surface.getBoundingClientRect();
     let timer: number | null = window.setTimeout(() => {
