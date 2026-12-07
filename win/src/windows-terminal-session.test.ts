@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyBufferSyncToSessionBuffer, createSessionBufferState } from '@zterm/shared';
+import { buildTerminalMuxReady, buildTerminalMuxServerChannelMessage } from '@zterm/shared/protocol';
 import {
   canRequestWindowsVisibleRange,
   createWindowsSessionControl,
@@ -133,24 +134,31 @@ describe('windows terminal session shared buffer binding', () => {
 
   it('accepts the connected frame from the generation it just opened', () => {
     const session = createWindowsTerminalSession();
-    session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
-    const socket = MockWebSocket.latest();
-    socket.open();
-    socket.onmessage?.({
-      data: JSON.stringify({
-        type: 'session-ticket',
-        payload: { openRequestId: 'open-request-id', sessionTransportToken: 'ticket-1', sessionName: 'default' },
-      }),
-    });
-    socket.onmessage?.({
-      data: JSON.stringify({
+    try {
+      session.connect({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName: 'default' });
+      const socket = MockWebSocket.latest();
+      socket.open();
+      expect(JSON.parse(socket.sent[0]!)).toMatchObject({ type: 'mux-hello' });
+      socket.onmessage?.({ data: JSON.stringify(buildTerminalMuxReady({ daemonHostId: 'host-1' })) });
+      const open = JSON.parse(socket.sent[1]!);
+      expect(open).toMatchObject({
+        type: 'mux-channel-open',
+        payload: { channelId: expect.any(String), sessionName: 'default', bodySubscribed: true },
+      });
+      const channelId: string = open.payload.channelId;
+      const connected = buildTerminalMuxServerChannelMessage(channelId, {
         type: 'connected',
         payload: { sessionId: 'session-1' },
-      }),
-    });
-
-    expect(session.getSnapshot()).toMatchObject({ status: 'connected', sessionId: 'session-1', error: '' });
-    expect(socket.sent).toContain(JSON.stringify({ type: 'buffer-head-request' }));
+      });
+      socket.onmessage?.({ data: JSON.stringify(connected) });
+      expect(session.getSnapshot()).toMatchObject({ status: 'connected', sessionId: 'session-1', error: '' });
+      expect(socket.sent.map(raw => JSON.parse(raw))).toContainEqual({
+        type: 'mux-channel-message',
+        payload: { channelId, message: { type: 'buffer-head-request' } },
+      });
+    } finally {
+      session.dispose();
+    }
   });
 
   it('routes terminal input over the connected bridge socket', () => {

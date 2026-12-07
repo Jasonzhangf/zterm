@@ -1,3 +1,4 @@
+import type { AuthenticatedAccount } from '../account-client.js';
 import { readStoredCliAuth } from './auth.js';
 import {
   matchServerChoice,

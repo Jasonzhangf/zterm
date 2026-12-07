@@ -97,6 +97,7 @@ public class AndroidConnectionService extends Service {
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 900L;
+    static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 750L;
     static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 3_500L;
     static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 6_000L;
     static final long DIRECT_FIRST_WINDOW_MS = 600L;
@@ -977,7 +978,7 @@ public class AndroidConnectionService extends Service {
     }
 
     private final class TargetRuntime extends WebSocketListener {
-        private static final String[] DIRECT_TIER_ORDER = {"lan", "ipv6", "ipv4", "rtc-direct", "tailscale"};
+        private static final String[] DIRECT_TIER_ORDER = {"lan", "rtc-direct", "tailscale", "ipv6", "ipv4"};
         final AndroidConnectionServiceTarget target;
         volatile AndroidConnectionServiceRoutePolicy routePolicy;
         volatile List<RouteCandidateDiagnostic> routeDiagnostics;
@@ -1198,12 +1199,30 @@ public class AndroidConnectionService extends Service {
                 processPendingDirectOpenFailures(candidateTimeouts, candidateSockets, candidateDiagnostics);
                 return;
             }
-            // Parallel-probe all fast direct WebSocket routes (lan, ipv6, ipv4, tailscale)
-            // immediately instead of waiting serially for dead tiers; start rtc-relay after
-            // DIRECT_FIRST_WINDOW_MS (600ms) or immediately when fast routes fail.
+            // Parallel-probe fast direct WebSocket routes (lan, tailscale, ipv6, ipv4) AND
+            // launch WebRTC NAT hole-punching (rtc-direct) immediately in parallel so a
+            // blackholed Tailscale IP never stalls connectivity and WebRTC direct punching
+            // is preferred. Only fast-path rtc-relay immediately if rtc-direct already failed
+            // within the same network epoch and rtc-relay was the last successful path.
             boolean launchedAnyDirect = false;
+            boolean launchedRtcDirect = false;
+            boolean recentRtcDirectFailure = recentRouteFailuresEpoch == networkEpoch
+                && recentRouteFailuresAt.get("rtc-direct") != null
+                && (System.currentTimeMillis() - recentRouteFailuresAt.get("rtc-direct")) < ROUTE_FAILURE_TTL_MS;
+            boolean fastPathRelay = lastSuccessfulNetworkEpoch == networkEpoch
+                && "rtc-relay".equals(lastSuccessfulPath)
+                && recentRtcDirectFailure;
+
             for (int i = 0; i < DIRECT_TIER_ORDER.length; i += 1) {
                 if ("rtc-direct".equals(DIRECT_TIER_ORDER[i])) {
+                    if (fastPathRelay) {
+                        continue;
+                    }
+                    if (launchDirectTier(i, candidateTimeouts, candidateSockets, candidateDiagnostics)) {
+                        launchedAnyDirect = true;
+                        launchedRtcDirect = true;
+                        fastPathTier = i;
+                    }
                     continue;
                 }
                 if (launchDirectTier(i, candidateTimeouts, candidateSockets, candidateDiagnostics)) {
@@ -1211,25 +1230,17 @@ public class AndroidConnectionService extends Service {
                 }
             }
             activeDirectTier = DIRECT_TIER_ORDER.length;
-            boolean launchedFastPath = false;
-            if (lastSuccessfulNetworkEpoch == networkEpoch && lastSuccessfulPath != null) {
-                if ("rtc-relay".equals(lastSuccessfulPath)) {
-                    maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
-                    launchedFastPath = true;
-                } else if ("rtc-direct".equals(lastSuccessfulPath)) {
-                    for (int i = 0; i < DIRECT_TIER_ORDER.length; i += 1) {
-                        if ("rtc-direct".equals(DIRECT_TIER_ORDER[i])) {
-                            launchedFastPath = launchDirectTier(i, candidateTimeouts, candidateSockets, candidateDiagnostics);
-                            if (launchedFastPath) {
-                                fastPathTier = i;
-                            }
-                            break;
-                        }
-                    }
-                }
+            boolean launchedFastPath = launchedRtcDirect;
+            if (fastPathRelay) {
+                maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
+                launchedFastPath = true;
             }
             if (launchedAnyDirect || launchedFastPath) {
-                if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO && !relayStartedThisAttempt) {
+                // Only schedule the 600ms relay timer when rtc-direct is NOT actively punching;
+                // otherwise wait for rtc-direct to succeed or fail so rtcBackend is not clobbered.
+                if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO
+                    && !relayStartedThisAttempt
+                    && !launchedRtcDirect) {
                     final String expectedGen = generation;
                     workerHandler.postDelayed(() -> {
                         if (!stopped && expectedGen != null && expectedGen.equals(generation)
@@ -1446,9 +1457,10 @@ public class AndroidConnectionService extends Service {
             int diagnosticTier = directTierIndex(diagnostic.path);
             if (diagnosticTier >= 0 && diagnosticTier != activeDirectTier) {
                 if (activeDirectTier >= DIRECT_TIER_ORDER.length
-                    && candidateDiagnostics.isEmpty()
-                    && candidateSockets.isEmpty()
-                    && rtcBackend == null) {
+                    && (("rtc-direct".equals(diagnostic.path) && rtcBackend == null && !relayStartedThisAttempt)
+                        || (candidateDiagnostics.isEmpty()
+                            && candidateSockets.isEmpty()
+                            && rtcBackend == null))) {
                     maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
                 }
                 // A later tier must not be reached until the active tier drains.
@@ -1538,9 +1550,13 @@ public class AndroidConnectionService extends Service {
 
         private long candidateTimeoutMs(RouteCandidate candidate) {
             if (!candidate.rtc) {
-                return "lan".equals(candidate.path)
-                    ? WEBSOCKET_CANDIDATE_TIMEOUT_MS
-                    : 1_800L;
+                if ("lan".equals(candidate.path)) {
+                    return WEBSOCKET_CANDIDATE_TIMEOUT_MS;
+                }
+                if ("tailscale".equals(candidate.path)) {
+                    return TAILSCALE_CANDIDATE_TIMEOUT_MS;
+                }
+                return 1_200L;
             }
             return "rtc-relay".equals(candidate.path)
                 ? RTC_RELAY_CANDIDATE_TIMEOUT_MS
@@ -1695,10 +1711,10 @@ public class AndroidConnectionService extends Service {
             if (resolveSameSubnetLanHost() != null) {
                 addCandidate(candidates, seenUrls, AndroidConnectionServiceRoutePolicy.Path.LAN);
             }
-            addCandidate(candidates, seenUrls, AndroidConnectionServiceRoutePolicy.Path.IPV6);
-            addCandidate(candidates, seenUrls, AndroidConnectionServiceRoutePolicy.Path.IPV4);
             addRtcCandidate(candidates, AndroidConnectionServiceRoutePolicy.Path.RTC_DIRECT);
             addCandidate(candidates, seenUrls, AndroidConnectionServiceRoutePolicy.Path.TAILSCALE);
+            addCandidate(candidates, seenUrls, AndroidConnectionServiceRoutePolicy.Path.IPV6);
+            addCandidate(candidates, seenUrls, AndroidConnectionServiceRoutePolicy.Path.IPV4);
             if (candidates.isEmpty()) {
                 addRtcCandidate(candidates, AndroidConnectionServiceRoutePolicy.Path.RTC_RELAY);
             }
@@ -1777,7 +1793,6 @@ public class AndroidConnectionService extends Service {
                 if (!stunUrl.equals(target.turnUrl)
                     && (stunUrl.startsWith("stun:") || stunUrl.startsWith("stuns:"))) {
                     servers.put(new JSONObject().put("urls", new JSONArray().put(stunUrl)));
-                    return;
                 }
             }
             for (String url : java.util.Arrays.asList(
