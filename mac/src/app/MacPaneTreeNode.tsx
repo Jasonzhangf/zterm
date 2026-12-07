@@ -52,6 +52,7 @@ export interface MacPaneTreeNodeProps {
   onCancelRenameTab?: () => void;
   splitVisible: boolean;
   dropPreview: { targetPaneId: string; zone: PaneDropZone } | null;
+  draggingPaneId?: string | null;
   onDragStartTab: (paneId: string, tabId: string) => void;
   onDragEndTab: () => void;
   onPaneDragOver: (paneId: string, zone: PaneDropZone) => void;
@@ -94,6 +95,7 @@ export function MacPaneTreeNode({
   onCancelRenameTab,
   splitVisible,
   dropPreview,
+  draggingPaneId,
   onDragStartTab,
   onDragEndTab,
   onPaneDragOver,
@@ -151,6 +153,7 @@ export function MacPaneTreeNode({
           onCancelRenameTab={onCancelRenameTab}
           splitVisible={splitVisible}
           dropZone={dropPreview?.targetPaneId === pane.id ? dropPreview.zone : null}
+          isBeingDragged={draggingPaneId === pane.id}
           onDragStartTab={onDragStartTab}
           onDragEndTab={onDragEndTab}
           onPaneDragOver={onPaneDragOver}
@@ -243,6 +246,7 @@ export function MacPaneTreeNode({
           onCancelRenameTab={onCancelRenameTab}
           splitVisible={splitVisible}
           dropPreview={dropPreview}
+          draggingPaneId={draggingPaneId}
           onDragStartTab={onDragStartTab}
           onDragEndTab={onDragEndTab}
           onPaneDragOver={onPaneDragOver}
@@ -312,6 +316,7 @@ export function MacPaneTreeNode({
           onCancelRenameTab={onCancelRenameTab}
           splitVisible={splitVisible}
           dropPreview={dropPreview}
+          draggingPaneId={draggingPaneId}
           onDragStartTab={onDragStartTab}
           onDragEndTab={onDragEndTab}
           onPaneDragOver={onPaneDragOver}

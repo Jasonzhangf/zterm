@@ -61,6 +61,7 @@ export function MacTerminalPane({
   onCancelRenameTab,
   splitVisible,
   dropZone,
+  isBeingDragged,
   onDragStartTab,
   onDragEndTab,
   onPaneDragOver,
@@ -103,6 +104,7 @@ export function MacTerminalPane({
   onCancelRenameTab?: () => void;
   splitVisible?: boolean;
   dropZone?: PaneDropZone | null;
+  isBeingDragged?: boolean;
   onDragStartTab?: (paneId: string, tabId: string) => void;
   onDragEndTab?: () => void;
   onPaneDragOver?: (paneId: string, zone: PaneDropZone) => void;
@@ -329,7 +331,8 @@ export function MacTerminalPane({
 
   const [paneDragGhost, setPaneDragGhost] = useState<{ x: number; y: number; title: string } | null>(null);
   const startPointerPaneDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || !activeTab || activeTab.kind === 'empty') return;
+    if (e.button !== 0 || !activeTab) return;
+    e.preventDefault();
     e.stopPropagation();
     const startX = e.clientX;
     const startY = e.clientY;
@@ -337,6 +340,8 @@ export function MacTerminalPane({
     const title = activeTab.remoteStreamSlot?.title || activeTab.title || 'Panel';
     let dragging = false;
     let currentHit: { targetPaneId: string; zone: PaneDropZone } | null = null;
+    const prevBodyCursor = document.body.style.cursor;
+    const prevBodySelect = document.body.style.userSelect;
 
     const findHit = (clientX: number, clientY: number): { targetPaneId: string; zone: PaneDropZone } | null => {
       const nodes = document.querySelectorAll<HTMLElement>('[data-pane-id][data-pane-active]');
@@ -364,18 +369,21 @@ export function MacTerminalPane({
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
-      if (!dragging && Math.hypot(dx, dy) < 6) return;
+      if (!dragging && Math.hypot(dx, dy) < 5) return;
       if (!dragging) {
         dragging = true;
+        document.body.style.cursor = 'grabbing';
+        document.body.style.userSelect = 'none';
         onDragStartTab?.(pane.id, activeTab.id);
       }
       setPaneDragGhost({ x: ev.clientX, y: ev.clientY, title });
       const hit = findHit(ev.clientX, ev.clientY);
+      const prevHit = currentHit;
       currentHit = hit;
       if (hit) {
         onPaneDragOver?.(hit.targetPaneId, hit.zone);
-      } else {
-        onDragEndTab?.();
+      } else if (prevHit) {
+        onPaneDragLeave?.(prevHit.targetPaneId);
       }
     };
 
@@ -383,7 +391,18 @@ export function MacTerminalPane({
       window.removeEventListener('pointermove', onMove, true);
       window.removeEventListener('pointerup', onUp, true);
       window.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      document.body.style.cursor = prevBodyCursor;
+      document.body.style.userSelect = prevBodySelect;
       setPaneDragGhost(null);
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        cleanup();
+        onDragEndTab?.();
+      }
     };
 
     const onUp = () => {
@@ -408,16 +427,29 @@ export function MacTerminalPane({
     window.addEventListener('pointermove', onMove, true);
     window.addEventListener('pointerup', onUp, true);
     window.addEventListener('pointercancel', onCancel, true);
+    window.addEventListener('keydown', onKeyDown, true);
   };
 
   const hideSoloStreamTabs = activeTab?.kind === 'remote-stream' && pane.tabs.length === 1;
-  const canDragActiveTab = Boolean(activeTab && activeTab.kind !== 'empty');
+  const canDragActiveTab = Boolean(activeTab);
 
   return (
     <div
       data-pane-id={pane.id}
       data-pane-active={isActivePane ? 'true' : 'false'}
-      style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0 }}
+      data-pane-dragging={isBeingDragged ? 'true' : 'false'}
+      style={{
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        flex: 1,
+        minHeight: 0,
+        minWidth: 0,
+        opacity: isBeingDragged ? 0.42 : 1,
+        outline: isBeingDragged ? '1.5px dashed rgba(56, 189, 248, 0.7)' : undefined,
+        outlineOffset: isBeingDragged ? '-2px' : undefined,
+        transition: 'opacity 120ms ease',
+      }}
       onDragOver={(e) => {
         if (!onPaneDragOver) return;
         if (!e.dataTransfer.types.includes('application/x-zterm-pane-tab')) return;
@@ -454,7 +486,7 @@ export function MacTerminalPane({
         onContextMenuTab(pane.id, activeTab?.id ?? pane.activeTabId ?? '', { left: e.clientX, top: e.clientY });
       }}
     >
-      {hideSoloStreamTabs && activeTab ? (
+      {activeTab ? (
         <div
           data-testid={`mac-pane-rex-header-${pane.id}`}
           style={{
@@ -474,7 +506,7 @@ export function MacTerminalPane({
         >
           <div
             data-testid={`mac-pane-move-handle-${pane.id}`}
-            title="点击打开面板设置；按住拖拽到其他面板的上/下/左/右进行分屏"
+            title="按住拖拽可移动此面板并预览合并布局；点击打开面板设置"
             onPointerDown={startPointerPaneDrag}
             style={{
               display: 'inline-flex',
@@ -483,13 +515,14 @@ export function MacTerminalPane({
               minWidth: 0,
               flex: 1,
               height: '100%',
-              cursor: 'grab',
+              cursor: isBeingDragged ? 'grabbing' : 'grab',
               color: isActivePane ? '#e2e8f0' : '#94a3b8',
               fontSize: 11,
               fontWeight: 600,
+              touchAction: 'none',
             }}
           >
-            <span style={{ opacity: 0.75, fontSize: 12, letterSpacing: '-1px' }}>⋮⋮</span>
+            <span style={{ opacity: 0.85, fontSize: 12, letterSpacing: '-1px' }}>⋮⋮</span>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {activeTab.remoteStreamSlot?.title || activeTab.title || 'Panel'}
             </span>

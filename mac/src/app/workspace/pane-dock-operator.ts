@@ -1,4 +1,4 @@
-import type { EditableHost, Host } from '@zterm/shared';
+import type { EditableHost, Host, SplitTreeNode } from '@zterm/shared';
 import {
   activateAppTab,
   activateTab,
@@ -15,6 +15,16 @@ import {
 } from '../workbench';
 
 export type PaneDropZone = MacPaneSplitDirection | 'center';
+
+export interface PaneLayoutRect {
+  paneId: string;
+  title: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  isMovedTarget?: boolean;
+}
 
 export const PANE_DOCK_CONFIG = {
   edgeThreshold: 0.34,
@@ -69,11 +79,23 @@ export function applyPaneDockDrop(
 ): MacWorkbenchState {
   const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
   const tab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
-  if (!sourcePane || !tab || tab.kind === 'empty') return state;
+  if (!sourcePane || !tab) return state;
   if (sourcePaneId === targetPaneId && zone === 'center') return state;
   if (sourcePaneId === targetPaneId && sourcePane.tabs.length <= 1) return state;
 
   if (zone === 'center') {
+    if (tab.kind === 'empty') {
+      // Swapping/merging an empty panel into center is a no-op unless there are multiple panes;
+      // close the empty source pane and focus target pane.
+      if (state.workspace.panes.length > 1 && sourcePane.tabs.length === 1) {
+        const closed = closeWorkspacePane(state, sourcePaneId);
+        return {
+          ...closed,
+          workspace: { ...closed.workspace, activePaneId: targetPaneId },
+        };
+      }
+      return state;
+    }
     const moved = moveTabToPane(state, sourcePaneId, sourceTabId, targetPaneId);
     const updatedSource = moved.workspace.panes.find((p) => p.id === sourcePaneId);
     if (updatedSource && updatedSource.tabs.length === 1 && updatedSource.tabs[0]?.kind === 'empty' && moved.workspace.panes.length > 1) {
@@ -94,13 +116,97 @@ export function applyPaneDockDrop(
         ...next.workspace,
         panes: next.workspace.panes.map((p) =>
           p.id === sourcePaneId
-            ? { ...p, tabs: remaining.length > 0 ? remaining : [fallbackTab], activeTabId: remaining.length > 0 ? fallbackTab.id : fallbackTab.id }
+            ? { ...p, tabs: remaining.length > 0 ? remaining : [fallbackTab], activeTabId: fallbackTab.id }
             : p,
         ),
       },
     };
   }
   return splitPaneInDirection(next, targetPaneId, zone, tab, { allowExceedMaxPanes: true });
+}
+
+export function computePaneLayoutRects(
+  state: MacWorkbenchState,
+  movedTabId?: string,
+): PaneLayoutRect[] {
+  const paneMap = new Map(state.workspace.panes.map((p) => [p.id, p]));
+  const resolveTitle = (paneId: string): string => {
+    const pane = paneMap.get(paneId);
+    const active = pane?.tabs.find((t) => t.id === pane.activeTabId) ?? pane?.tabs[0];
+    return active?.remoteStreamSlot?.title || active?.title || 'Panel';
+  };
+  const hasMovedTab = (paneId: string): boolean => {
+    if (!movedTabId) return false;
+    const pane = paneMap.get(paneId);
+    return Boolean(pane?.tabs.some((t) => t.id === movedTabId));
+  };
+
+  const results: PaneLayoutRect[] = [];
+  const walk = (
+    node: SplitTreeNode<MacWorkbenchTab>,
+    left: number,
+    top: number,
+    width: number,
+    height: number,
+  ) => {
+    if (node.type === 'leaf') {
+      results.push({
+        paneId: node.pane.id,
+        title: resolveTitle(node.pane.id),
+        left,
+        top,
+        width,
+        height,
+        isMovedTarget: hasMovedTab(node.pane.id),
+      });
+      return;
+    }
+    const ratio = Math.max(0.1, Math.min(0.9, node.ratio));
+    if (node.direction === 'row') {
+      const w1 = width * ratio;
+      walk(node.first, left, top, w1, height);
+      walk(node.second, left + w1, top, width - w1, height);
+    } else {
+      const h1 = height * ratio;
+      walk(node.first, left, top, width, h1);
+      walk(node.second, left, top + h1, width, height - h1);
+    }
+  };
+
+  if (state.paneTreeRoot) {
+    walk(state.paneTreeRoot, 0, 0, 1, 1);
+    return results;
+  }
+
+  const panes = state.workspace.panes;
+  const totalSize = panes.reduce((sum, p) => sum + (p.size > 0 ? p.size : 1), 0) || 1;
+  let cursorX = 0;
+  for (const pane of panes) {
+    const w = (pane.size > 0 ? pane.size : 1) / totalSize;
+    results.push({
+      paneId: pane.id,
+      title: resolveTitle(pane.id),
+      left: cursorX,
+      top: 0,
+      width: w,
+      height: 1,
+      isMovedTarget: hasMovedTab(pane.id),
+    });
+    cursorX += w;
+  }
+  return results;
+}
+
+export function previewPaneDockLayout(
+  state: MacWorkbenchState,
+  sourcePaneId: string,
+  sourceTabId: string,
+  targetPaneId: string,
+  zone: PaneDropZone,
+): PaneLayoutRect[] | null {
+  const next = applyPaneDockDrop(state, sourcePaneId, sourceTabId, targetPaneId, zone);
+  if (next === state) return null;
+  return computePaneLayoutRects(next, sourceTabId);
 }
 
 export function promoteTabToAppTab(
