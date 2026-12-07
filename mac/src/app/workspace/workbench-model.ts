@@ -42,6 +42,17 @@ import {
   type MacWorkspaceRecord,
 } from './workspace-store';
 
+export interface MacRemoteStreamSlotMeta {
+  targetId: string;
+  pid: number;
+  windowId: number;
+  nx: number;
+  ny: number;
+  nw: number;
+  nh: number;
+  title: string;
+}
+
 export interface MacWorkbenchTab extends WorkspaceTab {
   id: string;
   kind: 'empty' | 'connection' | 'local-tmux' | 'remote-stream' | 'web';
@@ -53,6 +64,8 @@ export interface MacWorkbenchTab extends WorkspaceTab {
   localSessionName?: string;
   webUrl?: string;
   preferredTargetKind?: 'browser' | 'any';
+  remoteStreamSourceKey?: string;
+  remoteStreamSlot?: MacRemoteStreamSlotMeta;
 }
 
 export type MacPaneSplitDirection = 'up' | 'down' | 'left' | 'right';
@@ -635,6 +648,103 @@ export function splitPaneInDirection(
     { ...state, paneTreeRoot: finalTree },
     setActivePane(workspace, ws.activePaneId),
   );
+}
+
+export function syncRemoteTiledPanels(
+  state: MacWorkbenchState,
+  sourcePaneId: string,
+  sourceTabId: string,
+  slots: readonly MacRemoteStreamSlotMeta[],
+): MacWorkbenchState {
+  const sourcePane = state.workspace.panes.find((p) => p.id === sourcePaneId);
+  const sourceTab = sourcePane?.tabs.find((t) => t.id === sourceTabId);
+  if (!sourcePane || !sourceTab) {
+    return state;
+  }
+
+  let next = state;
+  const hostPrefix = sourceTab.draftTarget?.name?.trim() || sourceTab.draftTarget?.bridgeHost?.trim() || '';
+
+  if (slots.length < 2) {
+    // Clear follower panels created for this sourceTabId and clear slot crop on sourceTab
+    const followerIds: Array<{ paneId: string; tabId: string }> = [];
+    for (const p of next.workspace.panes) {
+      for (const t of p.tabs) {
+        if (t.remoteStreamSourceKey === sourceTabId) {
+          followerIds.push({ paneId: p.id, tabId: t.id });
+        }
+      }
+    }
+    if (!sourceTab.remoteStreamSlot && followerIds.length === 0) {
+      return state;
+    }
+    const clearedWorkspace = updateWorkspacePane(next.workspace, sourcePaneId, (p) => ({
+      ...p,
+      tabs: p.tabs.map((t) => (t.id === sourceTabId ? { ...t, remoteStreamSlot: undefined } : t)),
+    }));
+    next = withWorkspaceProjection(next, clearedWorkspace);
+    for (const f of followerIds) {
+      next = closeTab(next, f.tabId);
+    }
+    return next;
+  }
+
+  // Update primary tab's slot[0]
+  const firstSlot = slots[0]!;
+  const updatedPrimaryWs = updateWorkspacePane(next.workspace, sourcePaneId, (p) => ({
+    ...p,
+    tabs: p.tabs.map((t) => (t.id === sourceTabId ? { ...t, remoteStreamSlot: firstSlot } : t)),
+  }));
+  next = withWorkspaceProjection(next, updatedPrimaryWs);
+
+  // Sync follower tabs for slots[1..N-1]
+  const wantedFollowerIds = new Set(slots.slice(1).map((s) => s.targetId));
+  const staleFollowers: Array<{ paneId: string; tabId: string }> = [];
+  for (const p of next.workspace.panes) {
+    for (const t of p.tabs) {
+      if (t.remoteStreamSourceKey === sourceTabId && (!t.remoteStreamSlot || !wantedFollowerIds.has(t.remoteStreamSlot.targetId))) {
+        staleFollowers.push({ paneId: p.id, tabId: t.id });
+      }
+    }
+  }
+  for (const f of staleFollowers) {
+    next = closeTab(next, f.tabId);
+  }
+
+  for (const slot of slots.slice(1)) {
+    let existingPaneId: string | null = null;
+    let existingTabId: string | null = null;
+    for (const p of next.workspace.panes) {
+      const hit = p.tabs.find((t) => t.remoteStreamSourceKey === sourceTabId && t.remoteStreamSlot?.targetId === slot.targetId);
+      if (hit) {
+        existingPaneId = p.id;
+        existingTabId = hit.id;
+        break;
+      }
+    }
+    const label = hostPrefix ? `${hostPrefix} · ${slot.title}` : slot.title;
+    if (existingPaneId && existingTabId) {
+      const ws = updateWorkspacePane(next.workspace, existingPaneId, (p) => ({
+        ...p,
+        tabs: p.tabs.map((t) => (t.id === existingTabId ? { ...t, title: label, remoteStreamSlot: slot } : t)),
+      }));
+      next = withWorkspaceProjection(next, ws);
+    } else {
+      const followerTab: MacWorkbenchTab = {
+        id: `tab-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        kind: 'remote-stream',
+        title: label,
+        runtimeKey: sourceTab.runtimeKey,
+        persistedHostId: sourceTab.persistedHostId,
+        draftTarget: sourceTab.draftTarget,
+        preferredTargetKind: sourceTab.preferredTargetKind,
+        remoteStreamSourceKey: sourceTabId,
+        remoteStreamSlot: slot,
+      };
+      next = splitPaneInDirection(next, sourcePaneId, 'right', followerTab);
+    }
+  }
+  return next;
 }
 
 export function closeWorkspacePane(
