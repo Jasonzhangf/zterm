@@ -1,7 +1,37 @@
 import type { CSSProperties } from 'react';
-import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowQualityPreset } from '@zterm/shared';
+import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowLossAttribution, type RemoteWindowQualityPreset } from '@zterm/shared';
 import type { MacConnectionHistoryEntry, MacRemoteWindowNetStats } from './MacRemoteWindowClient';
 import type { MacHostHealthMediaLoad } from '../server-directory/MacServerDirectory';
+
+export function formatAbrDiagnosisSummary(netStats: MacRemoteWindowNetStats | null | undefined): {
+  ceilingText: string;
+  attributionLabel: string;
+  attributionColor: string;
+  diagnosisText: string;
+} {
+  const ceilingBps = netStats?.estimatedCeilingBps ?? null;
+  const cleanBps = netStats?.measuredCleanBitrateBps ?? null;
+  const ceilingText = ceilingBps
+    ? `${(ceilingBps / 1_000_000).toFixed(1)} Mbps`
+    : cleanBps
+      ? `≥ ${(cleanBps / 1_000_000).toFixed(1)} Mbps (探测中)`
+      : '探测中';
+
+  const attr: RemoteWindowLossAttribution = netStats?.lossAttribution ?? 'healthy';
+  const metaMap: Record<RemoteWindowLossAttribution, { label: string; color: string }> = {
+    'bitrate-overshoot': { label: '策略码率超上限', color: '#fbbf24' },
+    'route-degraded': { label: '线路抖动', color: '#fb923c' },
+    'network-loss': { label: '底层网络丢包', color: '#f87171' },
+    healthy: { label: '链路健康', color: '#86efac' },
+  };
+  const meta = metaMap[attr] ?? metaMap.healthy;
+  return {
+    ceilingText,
+    attributionLabel: meta.label,
+    attributionColor: meta.color,
+    diagnosisText: netStats?.diagnosis || '等待链路实测数据',
+  };
+}
 
 export interface MacRemoteWindowLocalInterface {
   name: string;
@@ -84,6 +114,39 @@ export function MacRemoteWindowNetStatsCard({
           {netStats?.adaptedBitrateBps ? ' (自适应)' : ''}
         </span>
       </div>
+      {(() => {
+        const diag = formatAbrDiagnosisSummary(netStats);
+        return (
+          <div
+            data-testid="mac-remote-window-abr-diagnosis"
+            style={{
+              marginTop: 2,
+              paddingTop: 6,
+              borderTop: '1px solid rgba(255,255,255,0.1)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 3,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ opacity: 0.75 }}>实测带宽上限</span>
+              <span data-testid="mac-remote-window-ceiling-value">{diag.ceilingText}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ opacity: 0.75 }}>丢包归因</span>
+              <span
+                data-testid="mac-remote-window-loss-attribution"
+                style={{ color: diag.attributionColor, fontWeight: 600 }}
+              >
+                {diag.attributionLabel}
+              </span>
+            </div>
+            <div style={{ fontSize: 10, opacity: 0.82, lineHeight: 1.35 }}>
+              {diag.diagnosisText}
+            </div>
+          </div>
+        );
+      })()}
       {hostLoad ? (
         <div
           data-testid="mac-remote-window-host-load"

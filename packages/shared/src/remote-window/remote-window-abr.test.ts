@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyBitrateToResolution,
   classifyLossAttribution,
   createRemoteWindowAbrState,
   isBaselineRelativeRttSpike,
   REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS,
+  resolveAutoRouteRecommendation,
   resolvePreferredVideoCodecOrder,
   resolveSlowStartBitrateBps,
   stepRemoteWindowAbr,
@@ -195,5 +197,23 @@ describe('remote-window-abr shared operators', () => {
     expect(resolvePreferredVideoCodecOrder('h264')[0]).toBe('H264');
     expect(resolvePreferredVideoCodecOrder('hevc')[0]).toBe('H265');
     expect(resolvePreferredVideoCodecOrder('auto')).toEqual(['H265', 'HEVC', 'VP9', 'AV1', 'H264', 'VP8']);
+  });
+
+  it('scales capture resolution proportionally with adapted bitrate and recommends relay on degraded route', () => {
+    expect(applyBitrateToResolution(3840, 2160, 6_000_000)).toEqual({ width: 3840, height: 2160, scale: 1 });
+    expect(applyBitrateToResolution(3840, 2160, 3_000_000)).toEqual({ width: 2880, height: 1620, scale: 0.75 });
+    expect(applyBitrateToResolution(3840, 2160, 1_500_000)).toEqual({ width: 1920, height: 1080, scale: 0.5 });
+
+    const rec = resolveAutoRouteRecommendation({
+      routePolicy: 'auto',
+      lossAttribution: 'route-degraded',
+      rttMs: 420,
+      baselineRttMs: 210,
+      pathLabel: 'Tailscale',
+      routeDegradedStreak: 3,
+      alreadyOverridden: false,
+      probes: [{ id: 'webrtc-turn-relay', ok: true, rttMs: 28 }],
+    });
+    expect(rec.switchTo).toBe('relay-only');
   });
 });

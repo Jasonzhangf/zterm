@@ -10,6 +10,70 @@ export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30] as const;
 export const REMOTE_WINDOW_ABR_GOP_LADDER = [4, 6, 8] as const;
 export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
 
+export function applyBitrateToResolution(
+  baseWidth: number,
+  baseHeight: number,
+  bitrateBps: number,
+): { width: number; height: number; scale: number } {
+  const safeW = Math.max(320, Math.round(baseWidth));
+  const safeH = Math.max(240, Math.round(baseHeight));
+  const scale = bitrateBps >= 4_500_000 ? 1.0 : bitrateBps >= 2_200_000 ? 0.75 : 0.5;
+  if (scale >= 1.0) {
+    return { width: safeW & ~1, height: safeH & ~1, scale: 1.0 };
+  }
+  const minW = Math.min(safeW, 1280);
+  const minH = Math.min(safeH, 720);
+  const w = Math.max(minW, Math.round(safeW * scale)) & ~1;
+  const h = Math.max(minH, Math.round(safeH * scale)) & ~1;
+  return { width: w, height: h, scale };
+}
+
+export function resolveAutoRouteRecommendation(params: {
+  routePolicy: string;
+  lossAttribution: RemoteWindowLossAttribution;
+  rttMs: number | null;
+  baselineRttMs: number | null;
+  pathLabel: string | null;
+  routeDegradedStreak: number;
+  alreadyOverridden: boolean;
+  probes: ReadonlyArray<{ id: string; ok: boolean; rttMs: number | null }>;
+}): { switchTo: 'relay-only' | null; reason: string | null } {
+  const {
+    routePolicy,
+    lossAttribution,
+    rttMs,
+    baselineRttMs,
+    pathLabel,
+    routeDegradedStreak,
+    alreadyOverridden,
+    probes,
+  } = params;
+  if (routePolicy !== 'auto' || alreadyOverridden) {
+    return { switchTo: null, reason: null };
+  }
+  if (pathLabel?.toLowerCase().includes('relay')) {
+    return { switchTo: null, reason: null };
+  }
+  const degraded = lossAttribution === 'route-degraded'
+    || (baselineRttMs !== null && baselineRttMs >= 180)
+    || (rttMs !== null && rttMs >= 260);
+  if (!degraded || routeDegradedStreak < 3) {
+    return { switchTo: null, reason: null };
+  }
+  const relayProbe = probes.find((p) => p.id === 'webrtc-turn-relay');
+  if (!relayProbe?.ok || relayProbe.rttMs === null) {
+    return { switchTo: null, reason: null };
+  }
+  const currentObservedRtt = rttMs ?? baselineRttMs ?? 999;
+  if (relayProbe.rttMs < currentObservedRtt * 0.75) {
+    return {
+      switchTo: 'relay-only',
+      reason: `当前路由高延迟抖动 (${currentObservedRtt}ms)，Auto 自动切换至 Relay TURN (${relayProbe.rttMs}ms)`,
+    };
+  }
+  return { switchTo: null, reason: null };
+}
+
 export function resolveSlowStartBitrateBps(
   targetBitrateBps: number,
   options?: { userLockedBitrate?: boolean; bypassSlowStart?: boolean },
@@ -198,11 +262,17 @@ export interface RemoteWindowAbrState {
 
 export function createRemoteWindowAbrState(
   initialBitrateBps: number | null = null,
+  initialCeilingBps: number | null = null,
 ): RemoteWindowAbrState {
   const seeded = typeof initialBitrateBps === 'number'
     && Number.isFinite(initialBitrateBps)
     && initialBitrateBps > 0
     ? Math.round(initialBitrateBps)
+    : null;
+  const seededCeiling = typeof initialCeilingBps === 'number'
+    && Number.isFinite(initialCeilingBps)
+    && initialCeilingBps > 0
+    ? Math.round(initialCeilingBps)
     : null;
   return {
     adaptedBitrateBps: seeded,
@@ -214,7 +284,7 @@ export function createRemoteWindowAbrState(
     baselineRttMs: null,
     ewmaLossPct: 0,
     measuredCleanBitrateBps: null,
-    estimatedCeilingBps: null,
+    estimatedCeilingBps: seededCeiling,
     lastLossAttribution: 'healthy',
     lastDiagnosis: '等待链路实测数据',
   };
@@ -256,6 +326,7 @@ export function classifyLossAttribution(params: {
   baselineRttMs: number | null;
   rttCongested: boolean;
   congested: boolean;
+  playbackStalled?: boolean;
 }): { attribution: RemoteWindowLossAttribution; diagnosis: string } {
   const {
     currentBitrateBps,
@@ -266,6 +337,7 @@ export function classifyLossAttribution(params: {
     baselineRttMs,
     rttCongested,
     congested,
+    playbackStalled = false,
   } = params;
   const reqMbps = (currentBitrateBps / 1_000_000).toFixed(1);
   const ceilMbps = estimatedCeilingBps ? (estimatedCeilingBps / 1_000_000).toFixed(1) : null;
@@ -296,7 +368,13 @@ export function classifyLossAttribution(params: {
       diagnosis: `当前线路抖动/拥塞: 低码率 ${reqMbps}Mbps 下 RTT ${rttMs ?? '--'}ms (基线 ${baselineRttMs ?? '--'}ms)，丢包 ${clampedLoss}%`,
     };
   }
-  // Priority 3: Underlying network random loss (low bitrate, RTT stays flat near baseline)
+  // Priority 3: Underlying network random loss vs isolated frame freeze
+  if (playbackStalled && ewmaLossPct < 0.5 && clampedLoss < 0.5) {
+    return {
+      attribution: 'network-loss',
+      diagnosis: `瞬时卡顿/关键帧恢复: 码率 ${reqMbps}Mbps / RTT ${rttMs ?? '--'}ms，平滑丢包 ${ewmaLossPct}%`,
+    };
+  }
   return {
     attribution: 'network-loss',
     diagnosis: `底层网络随机丢包: 码率 ${reqMbps}Mbps / RTT ${rttMs ?? '--'}ms 稳定，平滑丢包 ${ewmaLossPct}%`,
@@ -346,6 +424,7 @@ export function stepRemoteWindowAbr(
     baselineRttMs,
     rttCongested,
     congested,
+    playbackStalled,
   });
 
   if (congested) {

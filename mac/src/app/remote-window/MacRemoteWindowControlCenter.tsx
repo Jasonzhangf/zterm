@@ -10,10 +10,12 @@ import {
   runMacNetworkSelfTest,
   type MacDiagnosticProbeResult,
 } from './MacNetworkDiagnostics';
+import { formatAbrDiagnosisSummary } from './MacRemoteWindowNetStatsCard';
 import type {
   MacRemoteWindowCodecOption,
   MacRemoteWindowCursorMode,
   MacRemoteWindowFpsOption,
+  MacRemoteWindowNetStats,
   MacRemoteWindowRoutePolicy,
   MacRemoteWindowSessionSnapshot,
 } from './MacRemoteWindowClient';
@@ -45,6 +47,7 @@ export interface MacRemoteWindowControlCenterProps {
   style: CSSProperties;
   compact?: boolean;
   snapshot: MacRemoteWindowSessionSnapshot;
+  netStats?: MacRemoteWindowNetStats | null;
   displayMode: RemoteWindowDisplayMode;
   autoResizeWindow: boolean;
   autoSyncClipboard: boolean;
@@ -78,6 +81,7 @@ export function MacRemoteWindowControlCenter({
   style,
   compact = false,
   snapshot,
+  netStats = null,
   displayMode,
   autoResizeWindow,
   autoSyncClipboard,
@@ -265,6 +269,32 @@ export function MacRemoteWindowControlCenter({
       </label>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
+        {(() => {
+          const diag = formatAbrDiagnosisSummary(netStats);
+          return (
+            <div
+              data-testid="mac-control-center-abr-diagnosis"
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 3,
+                padding: '6px 8px',
+                borderRadius: 8,
+                background: 'rgba(15, 23, 42, 0.72)',
+                border: '1px solid rgba(148, 163, 184, 0.16)',
+                fontSize: 11,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span style={{ opacity: 0.78 }}>实测上限: {diag.ceilingText}</span>
+                <span style={{ color: diag.attributionColor, fontWeight: 600 }}>{diag.attributionLabel}</span>
+              </div>
+              <div style={{ fontSize: 10, opacity: 0.82, lineHeight: 1.35 }}>
+                {diag.diagnosisText}
+              </div>
+            </div>
+          );
+        })()}
         <div style={ROW_STYLE}>
           <span>网络协议自检</span>
           <button
