@@ -95,6 +95,7 @@ interface MacRemoteWindowStageProps {
     mode: 'desktop' | 'fullscreen-app',
     appTarget?: { targetId: string; title: string },
   ) => void;
+  onAssignPanelAppTarget?: (slot: MacRemoteTiledSlotProp) => void;
   onStreamSnapshot?: (info: {
     targets: RemoteWindowStreamTargetManifest[];
     activeTarget: RemoteWindowStreamTargetManifest | null;
@@ -116,7 +117,7 @@ const embeddedStreamCache = new Map<string, {
   disposeTimer: number | null;
 }>();
 
-export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, thumbHostKey, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, thumbHostKey, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onAssignPanelAppTarget, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const bridgeSettingsRef = useRef(bridgeSettings);
   bridgeSettingsRef.current = bridgeSettings;
   const onReconnectTransportRef = useRef(onReconnectTransport);
@@ -1092,7 +1093,124 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             padding: 0,
           }}
         />
-        {isLayoutPreview ? (
+        {Boolean(sourcePersistKey) && !slotCrop ? (
+          <div
+            data-testid="mac-in-panel-app-picker"
+            onPointerDown={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              height: '100%',
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 20,
+              boxSizing: 'border-box',
+              background: '#090e19',
+              color: '#e2e8f0',
+              gap: 12,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div style={{ fontSize: 14, fontWeight: 700, color: '#f8fafc' }}>
+                选择要在此 Panel 串流的 App
+              </div>
+              <button
+                type="button"
+                className="mac-secondary-button"
+                style={{ fontSize: 11, padding: '3px 8px' }}
+                onClick={() => clientRef.current?.requestTargets()}
+              >
+                刷新列表
+              </button>
+            </div>
+            <div style={{ fontSize: 11, color: '#94a3b8' }}>
+              选中后将按从左到右、从上到下的顺序自动以 16:9 排布并串流到当前 Panel
+            </div>
+            <div
+              style={{
+                width: '100%',
+                maxWidth: 420,
+                maxHeight: '65%',
+                overflowY: 'auto',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+              }}
+            >
+              {snapshot.targets
+                .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
+                .map((t) => {
+                  const label = t.videoTarget.ownerName || t.videoTarget.title || 'App';
+                  const subTitle = t.videoTarget.title && t.videoTarget.title !== label ? t.videoTarget.title : '';
+                  const alreadyUsed = snapshot.selectedTargets.some((s) => s.streamTargetId === t.streamTargetId);
+                  return (
+                    <button
+                      key={t.streamTargetId}
+                      type="button"
+                      data-testid={`mac-in-panel-pick-app-${t.streamTargetId}`}
+                      onClick={() => {
+                        const bounds = t.videoTarget.windowBoundsTopLeftPx;
+                        onAssignPanelAppTarget?.({
+                          targetId: t.streamTargetId,
+                          pid: t.videoTarget.pid,
+                          windowId: Number(t.videoTarget.windowId) || 0,
+                          nx: 0,
+                          ny: 0,
+                          nw: 1,
+                          nh: 1,
+                          ...(bounds && bounds.width > 0 ? { origWidth: Math.round(bounds.width) } : {}),
+                          ...(bounds && bounds.height > 0 ? { origHeight: Math.round(bounds.height) } : {}),
+                          title: label,
+                        });
+                        const existingApps = snapshot.selectedTargets.filter(
+                          (s) => s.videoTarget.kind === 'app-window' && s.videoTarget.pid > 0,
+                        );
+                        const base = existingApps.length > 0
+                          ? existingApps
+                          : (snapshot.activeTarget?.videoTarget.kind === 'app-window' && snapshot.activeTarget.videoTarget.pid > 0
+                            ? [snapshot.activeTarget]
+                            : []);
+                        const ordered = base.some((s) => s.streamTargetId === t.streamTargetId)
+                          ? base
+                          : [...base, t].slice(0, 4);
+                        dispatchSharedAppStreamModeAction(adjustKey, { type: 'COMMIT_APP_STREAM' });
+                        clientRef.current?.selectStreamTargets(ordered, getSurfaceSize());
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        width: '100%',
+                        textAlign: 'left',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        background: alreadyUsed ? 'rgba(56, 189, 248, 0.14)' : 'rgba(30, 41, 59, 0.65)',
+                        border: `1px solid ${alreadyUsed ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.2)'}`,
+                        color: '#f1f5f9',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {label}
+                        </div>
+                        {subTitle ? (
+                          <div style={{ fontSize: 10, color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {subTitle}
+                          </div>
+                        ) : null}
+                      </div>
+                      <span style={{ fontSize: 11, color: alreadyUsed ? '#7dd3fc' : '#64748b', flexShrink: 0 }}>
+                        {alreadyUsed ? '已选' : '选择 →'}
+                      </span>
+                    </button>
+                  );
+                })}
+            </div>
+          </div>
+        ) : isLayoutPreview ? (
           (() => {
             const origW = activePreviewSlot?.origWidth || 960;
             const origH = activePreviewSlot?.origHeight || 720;
