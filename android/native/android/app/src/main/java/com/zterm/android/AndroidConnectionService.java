@@ -1559,18 +1559,26 @@ public class AndroidConnectionService extends Service {
             if (!candidate.rtc && singleWebSocketRoute) {
                 return httpClient.connectTimeoutMillis();
             }
-            if (!candidate.rtc) {
-                if ("lan".equals(candidate.path)) {
-                    return WEBSOCKET_CANDIDATE_TIMEOUT_MS;
-                }
-                if ("tailscale".equals(candidate.path)) {
-                    return TAILSCALE_CANDIDATE_TIMEOUT_MS;
-                }
-                return 1_200L;
+            final long delayMs;
+            if (candidate.rtc) {
+                delayMs = isRelayCandidate(candidate)
+                    ? RTC_RELAY_CANDIDATE_TIMEOUT_MS : RTC_DIRECT_CANDIDATE_TIMEOUT_MS;
+            } else if ("lan".equals(candidate.path)) {
+                delayMs = WEBSOCKET_CANDIDATE_TIMEOUT_MS;
+            } else if ("tailscale".equals(candidate.path)) {
+                delayMs = TAILSCALE_CANDIDATE_TIMEOUT_MS;
+            } else {
+                delayMs = 1_200L;
             }
-            return "rtc-relay".equals(candidate.path)
-                ? RTC_RELAY_CANDIDATE_TIMEOUT_MS
-                : RTC_DIRECT_CANDIDATE_TIMEOUT_MS;
+            if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO
+                && !isRelayCandidate(candidate)
+                && recentRouteFailuresEpoch == networkEpoch) {
+                Long failedAt = recentRouteFailuresAt.get(candidate.path);
+                if (failedAt != null && System.currentTimeMillis() - failedAt < ROUTE_FAILURE_TTL_MS) {
+                    return Math.min(delayMs, 350L);
+                }
+            }
+            return delayMs;
         }
 
         private void openRtcCandidate(RouteCandidate candidate, RouteCandidateDiagnostic diagnostic) {

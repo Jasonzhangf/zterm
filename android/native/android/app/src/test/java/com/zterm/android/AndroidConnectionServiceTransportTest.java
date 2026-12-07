@@ -757,6 +757,16 @@ public final class AndroidConnectionServiceTransportTest {
             timeout.setAccessible(true);
             assertEquals("Tailscale with another candidate uses the fast probe deadline",
                 750L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
+            long epoch = ((Number) field(runtime, "networkEpoch")).longValue();
+            setField(runtime, "recentRouteFailuresEpoch", epoch);
+            @SuppressWarnings("unchecked")
+            Map<String, Long> failures = (Map<String, Long>) field(runtime, "recentRouteFailuresAt");
+            failures.put("tailscale", System.currentTimeMillis());
+            assertEquals("a recent direct failure shortens multi-candidate probing",
+                350L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
+            setField(runtime, "recentRouteFailuresEpoch", epoch - 1);
+            assertEquals("failure memory from another network does not shorten the deadline",
+                750L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
         } finally {
             AndroidConnectionService.resetForTests();
         }
