@@ -30,6 +30,7 @@ export interface UseMacRemoteWindowInputHandlersOptions {
   activeTarget: RemoteWindowStreamTargetManifest | null;
   displayMode: RemoteWindowDisplayMode;
   centeredVideo?: boolean;
+  disabled?: boolean;
   clientRef: MutableRefObject<MacRemoteWindowClient | null>;
   surfaceRef: RefObject<HTMLDivElement | null>;
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -46,6 +47,7 @@ export function useMacRemoteWindowInputHandlers({
   activeTarget,
   displayMode,
   centeredVideo = false,
+  disabled = false,
   clientRef,
   surfaceRef,
   videoRef,
@@ -109,6 +111,9 @@ export function useMacRemoteWindowInputHandlers({
   }, [clientRef]);
 
   const mapPointerPoint = useCallback((clientX: number, clientY: number) => {
+    if (disabled) {
+      return null;
+    }
     const surface = surfaceRef.current;
     if (!surface || !activeTarget) {
       return null;
@@ -171,7 +176,7 @@ export function useMacRemoteWindowInputHandlers({
       clientX,
       clientY,
     );
-  }, [activeTarget, centeredVideo, displayMode, surfaceRef, videoRef]);
+  }, [activeTarget, centeredVideo, disabled, displayMode, surfaceRef, videoRef]);
 
   const releaseRemotePointer = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const pointer = activeRemotePointerRef.current;
