@@ -290,6 +290,8 @@ export interface RemoteWindowStreamStartRequestV2Payload {
   mediaPlan: RemoteWindowStreamMediaPlan;
   mediaPlanVersion: 2;
   target: RemoteWindowStreamTargetManifest;
+  selectedTargets?: RemoteWindowStreamTargetManifest[];
+  fullscreenApp?: boolean;
   iceServers?: Array<Record<string, unknown>>;
   iceTransportPolicy?: 'all' | 'relay';
   videoProfile: RemoteWindowVideoProfile;
@@ -396,6 +398,30 @@ export interface RemoteWindowStreamStartedPayload {
   };
 }
 
+export interface RemoteWindowNormalizedRect {
+  nx: number;
+  ny: number;
+  nw: number;
+  nh: number;
+}
+
+export interface RemoteWindowTiledSlot {
+  targetId: string;
+  pid: number;
+  windowId: number;
+  nx: number;
+  ny: number;
+  nw: number;
+  nh: number;
+}
+
+export interface RemoteWindowTiledLayout {
+  cols: number;
+  rows: number;
+  slots: RemoteWindowTiledSlot[];
+  maskRects?: RemoteWindowNormalizedRect[];
+}
+
 export interface RemoteWindowStreamStartedOfferV2Payload {
   requestId: string;
   streamId: string;
@@ -413,6 +439,7 @@ export interface RemoteWindowStreamStartedOfferV2Payload {
     targetKind: 'app-window' | 'iterm2-pane';
   };
   canvasLayout?: RemoteWindowCanvasLayoutV1;
+  tiledLayout?: RemoteWindowTiledLayout;
   transport: {
     kind: 'webrtc-video';
     selectedRoute?: string;

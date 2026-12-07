@@ -120,6 +120,10 @@ pub struct RemoteWindowStreamStartRequestV2Payload {
     pub media_plan_version: u8,
     pub target: RemoteWindowStreamTargetManifest,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub selected_targets: Vec<RemoteWindowStreamTargetManifest>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fullscreen_app: Option<bool>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ice_servers: Vec<RemoteWindowIceServer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ice_transport_policy: Option<String>,
@@ -161,6 +165,37 @@ pub struct RemoteWindowStreamTransportInfo {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct RemoteWindowNormalizedRect {
+    pub nx: f64,
+    pub ny: f64,
+    pub nw: f64,
+    pub nh: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowTiledSlot {
+    pub target_id: String,
+    pub pid: i32,
+    pub window_id: u32,
+    pub nx: f64,
+    pub ny: f64,
+    pub nw: f64,
+    pub nh: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteWindowTiledLayout {
+    pub cols: usize,
+    pub rows: usize,
+    pub slots: Vec<RemoteWindowTiledSlot>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mask_rects: Vec<RemoteWindowNormalizedRect>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct RemoteWindowStreamOfferPayload {
     pub request_id: String,
     pub stream_id: String,
@@ -172,6 +207,8 @@ pub struct RemoteWindowStreamOfferPayload {
     pub offer: RemoteWindowStreamRtcDescription,
     pub media_bindings: Vec<RemoteWindowStreamMediaBinding>,
     pub capture: RemoteWindowStreamCaptureInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiled_layout: Option<RemoteWindowTiledLayout>,
     pub transport: RemoteWindowStreamTransportInfo,
 }
 

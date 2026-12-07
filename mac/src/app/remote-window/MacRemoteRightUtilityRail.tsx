@@ -15,6 +15,8 @@ export interface MacRailAnchorRect {
 
 export interface MacRemoteRightUtilityRailProps {
   micActive: boolean;
+  appsMenuOpen?: boolean;
+  selectedAppCount?: number;
   netStatsOpen: boolean;
   netStatsRttMs: number | null;
   qualityPreset: RemoteWindowQualityPreset;
@@ -24,6 +26,7 @@ export interface MacRemoteRightUtilityRailProps {
   railAnchorRect: MacRailAnchorRect | null;
   onRailAnchorRectChange: (rect: MacRailAnchorRect | null) => void;
   onOpenFileTransfer: () => void;
+  onToggleAppsMenu?: () => void;
   onToggleMic: () => void;
   onToggleNetStats: () => void;
   onToggleControlCenter: () => void;
@@ -41,6 +44,8 @@ export interface MacRemoteRightUtilityRailProps {
 
 export function MacRemoteRightUtilityRail({
   micActive,
+  appsMenuOpen = false,
+  selectedAppCount = 0,
   netStatsOpen,
   netStatsRttMs,
   qualityPreset,
@@ -50,6 +55,7 @@ export function MacRemoteRightUtilityRail({
   railAnchorRect,
   onRailAnchorRectChange,
   onOpenFileTransfer,
+  onToggleAppsMenu,
   onToggleMic,
   onToggleNetStats,
   onToggleControlCenter,
@@ -107,6 +113,40 @@ export function MacRemoteRightUtilityRail({
         <MinimalIcon name="file-transfer" size={16} />
         <span>文件传输</span>
       </button>
+
+      <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
+      <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>视图</div>
+      {onToggleAppsMenu ? (
+        <button
+          type="button"
+          className="mac-secondary-button"
+          data-testid="mac-rail-apps-mode"
+          onClick={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+            setRouteMenuOpen(false);
+            setQualityMenuOpen(false);
+            onToggleAppsMenu();
+          }}
+          title="切换全屏桌面 / 单应用 / 多应用并列拼图模式"
+          style={{
+            width: 58,
+            padding: '7px 2px',
+            fontSize: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 3,
+            borderRadius: 8,
+            background: appsMenuOpen || selectedAppCount > 0 ? 'rgba(56, 189, 248, 0.14)' : undefined,
+            color: appsMenuOpen || selectedAppCount > 0 ? '#7dd3fc' : undefined,
+            borderColor: appsMenuOpen || selectedAppCount > 0 ? 'rgba(56, 189, 248, 0.45)' : undefined,
+          }}
+        >
+          <MinimalIcon name="display" size={15} />
+          <span>{selectedAppCount >= 2 ? `拼图·${selectedAppCount}` : selectedAppCount === 1 ? '单应用' : '全桌面'}</span>
+        </button>
+      ) : null}
 
       <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
       <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>快捷区</div>

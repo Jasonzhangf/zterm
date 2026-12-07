@@ -29,6 +29,62 @@ pub(crate) struct StageSlotRect {
     pub col: usize,
 }
 
+#[derive(Debug, Clone)]
+pub(crate) struct StagedMultiSlot {
+    pub pid: i32,
+    pub window_id: u32,
+    pub target_id: String,
+    pub slot: StageSlotRect,
+    pub nx: f64,
+    pub ny: f64,
+    pub nw: f64,
+    pub nh: f64,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct MultiStageResult {
+    pub union_rect: (f64, f64, f64, f64),
+    pub cols: usize,
+    pub rows: usize,
+    pub slots: Vec<StagedMultiSlot>,
+    pub mask_rects: Vec<(f64, f64, f64, f64)>,
+}
+
+pub(crate) fn compute_multi_grid_plan(
+    layout: DesktopStageLayout,
+    count: usize,
+) -> (usize, usize, Vec<StageSlotRect>, Vec<StageSlotRect>) {
+    let max_cols = layout.cols_per_row.max(1);
+    let max_cells = max_cols * layout.rows.max(1);
+    let clamped = count.clamp(1, max_cells);
+    // Row-first placement: fill row 0 left-to-right first; wrap to row 1 only after row 0 is full.
+    let cols = clamped.min(max_cols);
+    let rows = if clamped <= max_cols { 1 } else { 2 };
+    let mut occupied = Vec::with_capacity(clamped);
+    let mut empty = Vec::new();
+    let total_cells = cols * rows;
+    for idx in 0..total_cells {
+        let row = idx / cols;
+        let col = idx % cols;
+        let x = layout.main_x + (col as f64) * (layout.slot_w + TILE_GAP);
+        let y = layout.main_y + TOP_MENU_MARGIN + (row as f64) * (layout.slot_h + TILE_GAP);
+        let rect = StageSlotRect {
+            x,
+            y,
+            w: layout.slot_w,
+            h: layout.slot_h,
+            row,
+            col,
+        };
+        if idx < clamped {
+            occupied.push(rect);
+        } else {
+            empty.push(rect);
+        }
+    }
+    (cols, rows, occupied, empty)
+}
+
 #[derive(Debug, Clone, Copy)]
 struct StagedWindowEntry {
     orig_x: f64,
@@ -75,11 +131,12 @@ pub(crate) fn compute_two_row_layout(
 }
 
 pub(crate) fn compute_slot_rect(layout: DesktopStageLayout, slot_index: usize) -> StageSlotRect {
-    // Fill upper/lower 2-row pairs column-by-column:
-    // index 0 -> (row 0, col 0), index 1 -> (row 1, col 0),
-    // index 2 -> (row 0, col 1), index 3 -> (row 1, col 1), ...
-    let row = slot_index % layout.rows;
-    let col = (slot_index / layout.rows) % layout.cols_per_row;
+    // Row-first placement: fill row 0 left-to-right first, then wrap to row 1:
+    // index 0 -> (row 0, col 0), index 1 -> (row 0, col 1), index 2 -> (row 0, col 2),
+    // index 3 -> (row 1, col 0), ...
+    let cols = layout.cols_per_row.max(1);
+    let row = (slot_index / cols) % layout.rows.max(1);
+    let col = slot_index % cols;
     let x = layout.main_x + (col as f64) * (layout.slot_w + TILE_GAP);
     let y = layout.main_y + TOP_MENU_MARGIN + (row as f64) * (layout.slot_h + TILE_GAP);
     StageSlotRect {
@@ -233,6 +290,147 @@ impl DesktopStageManager {
         Some(slot)
     }
 
+    /// Places a single app window at full usable desktop bounds (e.g. Rex / Tmux
+    /// when user marked the app as fullscreen-preferred), still recording original
+    /// bounds so `release_stage` restores it on disconnect.
+    pub(crate) fn stage_fullscreen_window(
+        &mut self,
+        pid: i32,
+        window_id: u32,
+    ) -> Option<StageSlotRect> {
+        let layout = self.layout?;
+        if pid <= 0 || window_id == 0 {
+            return None;
+        }
+        let full_slot = StageSlotRect {
+            x: layout.main_x,
+            y: layout.main_y + TOP_MENU_MARGIN,
+            w: layout.main_w,
+            h: (layout.main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(480.0),
+            row: 0,
+            col: 0,
+        };
+        let key = (pid, window_id);
+        if !self.staged_windows.contains_key(&key) {
+            let (orig_x, orig_y, orig_w, orig_h) = zterm_input::get_window_bounds(window_id)
+                .unwrap_or((layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h));
+            self.staged_windows.insert(
+                key,
+                StagedWindowEntry {
+                    orig_x,
+                    orig_y,
+                    orig_w,
+                    orig_h,
+                    slot: full_slot,
+                },
+            );
+        } else if let Some(entry) = self.staged_windows.get_mut(&key) {
+            entry.slot = full_slot;
+        }
+        let _ = zterm_input::set_window_bounds(pid, full_slot.x, full_slot.y, full_slot.w, full_slot.h);
+        let _ = zterm_input::focus_app_window(pid);
+        tracing::info!(
+            pid,
+            window_id,
+            x = full_slot.x,
+            y = full_slot.y,
+            w = full_slot.w,
+            h = full_slot.h,
+            "staged app window in fullscreen mode"
+        );
+        Some(full_slot)
+    }
+
+    /// Tiles 1..=6 selected app windows row-first (fill row 0 left-to-right first,
+    /// then wrap to row 1) and returns their union capture rect, per-app normalized
+    /// slots, and any empty cell mask rects to render black on clients.
+    pub(crate) fn stage_multiple_windows(
+        &mut self,
+        windows: &[(i32, u32, String)],
+    ) -> Option<MultiStageResult> {
+        let layout = self.layout?;
+        let max_cells = layout.cols_per_row.max(1) * layout.rows.max(1);
+        let valid: Vec<(i32, u32, String)> = windows
+            .iter()
+            .filter(|(pid, wid, _)| *pid > 0 && *wid > 0)
+            .take(max_cells)
+            .cloned()
+            .collect();
+        if valid.is_empty() {
+            return None;
+        }
+        let (cols, rows, occupied_slots, empty_slots) = compute_multi_grid_plan(layout, valid.len());
+        let mut min_x = f64::INFINITY;
+        let mut min_y = f64::INFINITY;
+        let mut max_x = f64::NEG_INFINITY;
+        let mut max_y = f64::NEG_INFINITY;
+        for rect in occupied_slots.iter().chain(empty_slots.iter()) {
+            min_x = min_x.min(rect.x);
+            min_y = min_y.min(rect.y);
+            max_x = max_x.max(rect.x + rect.w);
+            max_y = max_y.max(rect.y + rect.h);
+        }
+        let union_w = (max_x - min_x).max(1.0);
+        let union_h = (max_y - min_y).max(1.0);
+
+        let mut staged_slots = Vec::with_capacity(valid.len());
+        for ((pid, window_id, target_id), slot) in valid.iter().zip(occupied_slots.iter()) {
+            let key = (*pid, *window_id);
+            if !self.staged_windows.contains_key(&key) {
+                let (orig_x, orig_y, orig_w, orig_h) = zterm_input::get_window_bounds(*window_id)
+                    .unwrap_or((layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h));
+                self.staged_windows.insert(
+                    key,
+                    StagedWindowEntry {
+                        orig_x,
+                        orig_y,
+                        orig_w,
+                        orig_h,
+                        slot: *slot,
+                    },
+                );
+            } else if let Some(entry) = self.staged_windows.get_mut(&key) {
+                entry.slot = *slot;
+            }
+            let _ = zterm_input::set_window_bounds(*pid, slot.x, slot.y, slot.w, slot.h);
+            staged_slots.push(StagedMultiSlot {
+                pid: *pid,
+                window_id: *window_id,
+                target_id: target_id.clone(),
+                slot: *slot,
+                nx: (slot.x - min_x) / union_w,
+                ny: (slot.y - min_y) / union_h,
+                nw: slot.w / union_w,
+                nh: slot.h / union_h,
+            });
+        }
+        // Raise all selected windows (focusing the first one last so it owns keyboard focus).
+        for (pid, _, _) in valid.iter().rev() {
+            let _ = zterm_input::focus_app_window(*pid);
+        }
+        let mask_rects = empty_slots
+            .iter()
+            .map(|r| ((r.x - min_x) / union_w, (r.y - min_y) / union_h, r.w / union_w, r.h / union_h))
+            .collect();
+        tracing::info!(
+            selected_count = valid.len(),
+            cols,
+            rows,
+            union_x = min_x,
+            union_y = min_y,
+            union_w,
+            union_h,
+            "tiled multiple app windows onto main-desktop stage"
+        );
+        Some(MultiStageResult {
+            union_rect: (min_x, min_y, union_w, union_h),
+            cols,
+            rows,
+            slots: staged_slots,
+            mask_rects,
+        })
+    }
+
     /// Restores every tiled window back to its original position & size.
     pub(crate) fn release_stage(&mut self) {
         let staged = std::mem::take(&mut self.staged_windows);
@@ -288,13 +486,34 @@ mod tests {
         assert_eq!(layout.slot_h, 1055.0);
         assert_eq!(layout.cols_per_row, 3);
 
+        // Row-first: row 0 fills cols 0, 1, 2 before wrapping to row 1 col 0
         let s0 = compute_slot_rect(layout, 0);
         assert_eq!((s0.row, s0.col, s0.x, s0.y), (0, 0, 0.0, 38.0));
         let s1 = compute_slot_rect(layout, 1);
-        assert_eq!((s1.row, s1.col, s1.x, s1.y), (1, 0, 0.0, 38.0 + 1055.0 + 8.0));
+        assert_eq!((s1.row, s1.col, s1.x, s1.y), (0, 1, 960.0 + 8.0, 38.0));
         let s2 = compute_slot_rect(layout, 2);
-        assert_eq!((s2.row, s2.col, s2.x, s2.y), (0, 1, 960.0 + 8.0, 38.0));
+        assert_eq!((s2.row, s2.col, s2.x, s2.y), (0, 2, 2.0 * (960.0 + 8.0), 38.0));
         let s3 = compute_slot_rect(layout, 3);
-        assert_eq!((s3.row, s3.col, s3.x, s3.y), (1, 1, 960.0 + 8.0, 38.0 + 1055.0 + 8.0));
+        assert_eq!((s3.row, s3.col, s3.x, s3.y), (1, 0, 0.0, 38.0 + 1055.0 + 8.0));
+    }
+
+    #[test]
+    fn computes_contiguous_multi_app_grid_plans_with_black_masks() {
+        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1504, 1920);
+        // 2 apps -> row 0 side-by-side 2x1, 0 empty cells
+        let (c2, r2, occ2, emp2) = compute_multi_grid_plan(layout, 2);
+        assert_eq!((c2, r2, occ2.len(), emp2.len()), (2, 1, 2, 0));
+        assert_eq!((occ2[0].row, occ2[0].col), (0, 0));
+        assert_eq!((occ2[1].row, occ2[1].col), (0, 1));
+        // 3 apps -> row 0 full 3x1, 0 empty cells
+        let (c3, r3, occ3, emp3) = compute_multi_grid_plan(layout, 3);
+        assert_eq!((c3, r3, occ3.len(), emp3.len()), (3, 1, 3, 0));
+        assert_eq!((occ3[2].row, occ3[2].col), (0, 2));
+        // 4 apps -> wraps to row 1 col 0 (3x2 grid, 2 empty cells at (1,1) and (1,2) masked black)
+        let (c4, r4, occ4, emp4) = compute_multi_grid_plan(layout, 4);
+        assert_eq!((c4, r4, occ4.len(), emp4.len()), (3, 2, 4, 2));
+        assert_eq!((occ4[3].row, occ4[3].col), (1, 0));
+        assert_eq!((emp4[0].row, emp4[0].col), (1, 1));
+        assert_eq!((emp4[1].row, emp4[1].col), (1, 2));
     }
 }
