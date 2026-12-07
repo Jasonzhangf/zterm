@@ -225,6 +225,10 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Rebuild Linux node-pty for the installed CLI smoke
+        if: matrix.platform == 'linux'
+        run: pnpm --dir android rebuild node-pty
+
       - name: Run installed CLI platform smoke
         shell: bash
         run: |
