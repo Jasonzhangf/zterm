@@ -168,6 +168,8 @@ export class MacRemoteWindowClient {
   private prevBytesSent = 0;
   private prevPacketsLost = 0;
   private prevPacketsRecv = 0;
+  private prevFreezeCount = 0;
+  private prevPliCount = 0;
   private abrState: RemoteWindowAbrState = createRemoteWindowAbrState();
   private disconnectGraceTimer: number | null = null;
   private connectionHistory: MacConnectionHistoryEntry[] = [];
@@ -451,6 +453,8 @@ export class MacRemoteWindowClient {
       let bytesSent = 0;
       let packetsLost = 0;
       let packetsRecv = 0;
+      let freezeCount = 0;
+      let pliCount = 0;
       let fps: number | null = null;
       let width: number | null = null;
       let height: number | null = null;
@@ -472,6 +476,8 @@ export class MacRemoteWindowClient {
           bytesRecv += Number(report.bytesReceived ?? 0);
           packetsLost += Number(report.packetsLost ?? 0);
           packetsRecv += Number(report.packetsReceived ?? 0);
+          freezeCount += Number((report as { freezeCount?: number }).freezeCount ?? 0);
+          pliCount += Number((report as { pliCount?: number }).pliCount ?? 0);
           if (typeof report.framesPerSecond === 'number') fps = Math.round(report.framesPerSecond);
           if (typeof report.frameWidth === 'number') width = report.frameWidth;
           if (typeof report.frameHeight === 'number') height = report.frameHeight;
@@ -521,6 +527,8 @@ export class MacRemoteWindowClient {
       const uplinkBps = this.prevStatsAtMs > 0 ? Math.max(0, Math.round(((bytesSent - this.prevBytesSent) * 8) / dtSec)) : 0;
       const deltaLost = this.prevStatsAtMs > 0 ? Math.max(0, packetsLost - this.prevPacketsLost) : 0;
       const deltaRecv = this.prevStatsAtMs > 0 ? Math.max(0, packetsRecv - this.prevPacketsRecv) : 0;
+      const freezeDelta = this.prevStatsAtMs > 0 ? Math.max(0, freezeCount - this.prevFreezeCount) : 0;
+      const pliDelta = this.prevStatsAtMs > 0 ? Math.max(0, pliCount - this.prevPliCount) : 0;
       const packetLossPct = deltaLost + deltaRecv > 0 ? Number(((deltaLost * 100) / (deltaLost + deltaRecv)).toFixed(2)) : 0;
 
       this.prevStatsAtMs = nowMs;
@@ -528,6 +536,8 @@ export class MacRemoteWindowClient {
       this.prevBytesSent = bytesSent;
       this.prevPacketsLost = packetsLost;
       this.prevPacketsRecv = packetsRecv;
+      this.prevFreezeCount = freezeCount;
+      this.prevPliCount = pliCount;
 
       const localCand = localCandidateId ? candidates.get(localCandidateId) : undefined;
       const remoteCand = remoteCandidateId ? candidates.get(remoteCandidateId) : undefined;
@@ -546,7 +556,7 @@ export class MacRemoteWindowClient {
         this.recordHistory('connected', `通道确认: ${pathLabel ?? 'Direct'} (${localIp ?? '?'} → ${remoteIp ?? '?'})`);
       }
 
-      this.maybeAdaptBitrateForNetwork(packetLossPct, rttMs);
+      this.maybeAdaptBitrateForNetwork(packetLossPct, rttMs, freezeDelta, pliDelta);
 
       return {
         downlinkBps,
@@ -567,7 +577,12 @@ export class MacRemoteWindowClient {
     }
   }
 
-  private maybeAdaptBitrateForNetwork(packetLossPct: number, rttMs: number | null) {
+  private maybeAdaptBitrateForNetwork(
+    packetLossPct: number,
+    rttMs: number | null,
+    freezeDelta = 0,
+    pliDelta = 0,
+  ) {
     const { streamId, activeTarget, qualityPreset, maxBitrateBps } = this.snapshot;
     if (!streamId || !activeTarget || this.snapshot.phase !== 'streaming') {
       return;
@@ -584,6 +599,8 @@ export class MacRemoteWindowClient {
       targetFps: baseProfile.maxFrameRateFps,
       baseGopSec: baseProfile.keyframeIntervalSec ?? 4,
       userLockedGop: this.snapshot.keyframeIntervalSec !== null,
+      freezeDelta,
+      pliDelta,
     });
     this.abrState = result.state;
     if (result.historyKind && result.historyMessage) {
@@ -721,6 +738,8 @@ export class MacRemoteWindowClient {
     this.prevBytesSent = 0;
     this.prevPacketsLost = 0;
     this.prevPacketsRecv = 0;
+    this.prevFreezeCount = 0;
+    this.prevPliCount = 0;
     this.abrState = createRemoteWindowAbrState();
     this.lastLoggedPathKey = null;
     const { streamId, activeTarget } = this.snapshot;

@@ -179,6 +179,10 @@ export interface RemoteWindowAbrStepInput {
   targetFps: number;
   baseGopSec: number;
   userLockedGop: boolean;
+  /** Video freezes observed since previous stats tick (WebRTC inbound-rtp freezeCount delta). */
+  freezeDelta?: number;
+  /** PLI keyframe requests sent since previous stats tick (WebRTC inbound-rtp pliCount delta). */
+  pliDelta?: number;
 }
 
 export interface RemoteWindowAbrStepResult {
@@ -195,7 +199,16 @@ export function stepRemoteWindowAbr(
   prev: RemoteWindowAbrState,
   input: RemoteWindowAbrStepInput,
 ): RemoteWindowAbrStepResult {
-  const { packetLossPct, rttMs, targetBitrateBps, targetFps, baseGopSec, userLockedGop } = input;
+  const {
+    packetLossPct,
+    rttMs,
+    targetBitrateBps,
+    targetFps,
+    baseGopSec,
+    userLockedGop,
+    freezeDelta = 0,
+    pliDelta = 0,
+  } = input;
   const baselineRttMs = updateBaselineRttMs(prev.baselineRttMs, rttMs);
   const currentGop = prev.adaptedGopSec ?? baseGopSec;
   const currentFps = prev.adaptedFps ?? targetFps;
@@ -203,7 +216,8 @@ export function stepRemoteWindowAbr(
 
   const rttCongested = isBaselineRelativeRttSpike(rttMs, baselineRttMs);
   const rttHealthy = isBaselineRelativeRttHealthy(rttMs, baselineRttMs);
-  const congested = packetLossPct >= 3.0 || rttCongested;
+  const playbackStalled = freezeDelta > 0 || pliDelta >= 2;
+  const congested = packetLossPct >= 2.0 || rttCongested || playbackStalled;
 
   if (congested) {
     const lossStreak = prev.lossStreak + 1;
@@ -223,13 +237,15 @@ export function stepRemoteWindowAbr(
       };
     }
 
-    const lowerFps = [...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < currentFps)
-      ?? Math.min(10, currentFps);
-    const shouldTrimBitrate = currentFps <= 15 || packetLossPct >= 7;
-    const bitrateFloor = Math.max(400_000, Math.round(targetBitrateBps * 0.35));
-    const nextBitrate = shouldTrimBitrate
-      ? Math.max(bitrateFloor, Math.round(currentBitrate * 0.85))
-      : currentBitrate;
+    // Bitrate-first congestion control: trim bitrate first to shrink frame bursts
+    // while keeping motion smooth (30fps); only reduce FPS once bitrate is near its floor
+    // or loss is severe.
+    const bitrateFloor = Math.max(400_000, Math.round(targetBitrateBps * 0.30));
+    const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * 0.78));
+    const shouldTrimFps = currentBitrate <= Math.round(bitrateFloor * 1.15) || packetLossPct >= 7.0;
+    const lowerFps = shouldTrimFps
+      ? ([...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < currentFps) ?? Math.min(10, currentFps))
+      : currentFps;
     const nextGop = userLockedGop ? currentGop : 4;
 
     if (lowerFps < currentFps || nextBitrate < currentBitrate || nextGop < currentGop) {
