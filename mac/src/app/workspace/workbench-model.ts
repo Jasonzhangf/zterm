@@ -875,6 +875,15 @@ export function resolveTabTarget(tab: MacWorkbenchTab | null | undefined, hosts:
         pinned: persisted.pinned,
         lastConnected: persisted.lastConnected,
         autoCommand: persisted.autoCommand,
+        relayHostId: persisted.relayHostId,
+        daemonHostId: persisted.daemonHostId,
+        relayDeviceId: persisted.relayDeviceId,
+        relayEndpointCandidates: persisted.relayEndpointCandidates,
+        tailscaleHost: persisted.tailscaleHost,
+        ipv6Host: persisted.ipv6Host,
+        ipv4Host: persisted.ipv4Host,
+        signalUrl: persisted.signalUrl,
+        transportMode: persisted.transportMode,
       } satisfies EditableHost;
     }
   }

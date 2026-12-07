@@ -9,6 +9,7 @@ import {
   type BridgeTarget,
   type BridgeSettings,
   type Host,
+  type RelayEndpointCandidate,
   DEFAULT_BRIDGE_PORT,
 } from '@zterm/shared';
 
@@ -44,6 +45,15 @@ export interface MacServerDirectoryServer {
   isOnline: boolean;
   lastConnected: number;
   primaryHostId?: string;
+  relayHostId?: string;
+  daemonHostId?: string;
+  relayDeviceId?: string;
+  relayEndpointCandidates?: RelayEndpointCandidate[];
+  tailscaleHost?: string;
+  ipv6Host?: string;
+  ipv4Host?: string;
+  signalUrl?: string;
+  transportMode?: Host['transportMode'];
   refreshState?: MacServerDirectoryRefreshState;
   sessions: MacServerDirectorySession[];
 }
@@ -79,6 +89,15 @@ export interface MacServerDirectoryOpenIntent {
     authType: 'password';
     tags: string[];
     pinned: boolean;
+    relayHostId?: string;
+    daemonHostId?: string;
+    relayDeviceId?: string;
+    relayEndpointCandidates?: RelayEndpointCandidate[];
+    tailscaleHost?: string;
+    ipv6Host?: string;
+    ipv4Host?: string;
+    signalUrl?: string;
+    transportMode?: Host['transportMode'];
   };
   persistedHostId?: string;
 }
@@ -256,6 +275,15 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
       isOnline,
       lastConnected,
       primaryHostId: primaryHost?.id,
+      relayHostId: primaryHost?.relayHostId,
+      daemonHostId: primaryHost?.daemonHostId,
+      relayDeviceId: primaryHost?.relayDeviceId,
+      relayEndpointCandidates: primaryHost?.relayEndpointCandidates,
+      tailscaleHost: primaryHost?.tailscaleHost,
+      ipv6Host: primaryHost?.ipv6Host,
+      ipv4Host: primaryHost?.ipv4Host,
+      signalUrl: primaryHost?.signalUrl,
+      transportMode: primaryHost?.transportMode,
       refreshState: refreshStates[server.id],
       sessions: mergeSessions(savedSessions, projectedLiveSessions),
     };
@@ -401,6 +429,15 @@ export function resolveMacServerDirectoryOpenIntent(
       authType: 'password',
       tags: [],
       pinned: false,
+      relayHostId: server.relayHostId,
+      daemonHostId: server.daemonHostId,
+      relayDeviceId: server.relayDeviceId,
+      relayEndpointCandidates: server.relayEndpointCandidates,
+      tailscaleHost: server.tailscaleHost,
+      ipv6Host: server.ipv6Host,
+      ipv4Host: server.ipv4Host,
+      signalUrl: server.signalUrl,
+      transportMode: server.transportMode,
     },
     persistedHostId: session?.savedHostId,
   };

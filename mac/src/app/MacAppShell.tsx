@@ -135,6 +135,15 @@ function toEditableHost(host: Host): EditableHost {
     pinned: host.pinned,
     lastConnected: host.lastConnected,
     autoCommand: host.autoCommand,
+    relayHostId: host.relayHostId,
+    daemonHostId: host.daemonHostId,
+    relayDeviceId: host.relayDeviceId,
+    relayEndpointCandidates: host.relayEndpointCandidates,
+    tailscaleHost: host.tailscaleHost,
+    ipv6Host: host.ipv6Host,
+    ipv4Host: host.ipv4Host,
+    signalUrl: host.signalUrl,
+    transportMode: host.transportMode,
   };
 }
 
@@ -727,11 +736,8 @@ export function MacAppShell(props: MacAppShellProps) {
     const host = hosts.find((h) => h.id === server.id || h.bridgeHost === server.endpointLabel.split(':')[0]);
     if (host) {
       openUnifiedRemoteStream({
-        name: host.name,
-        bridgeHost: host.bridgeHost,
-        bridgePort: host.bridgePort,
+        ...toEditableHost(host),
         sessionName: host.sessionName || server.sessions[0]?.sessionName || 'main',
-        authToken: host.authToken,
         authType: host.authType ?? 'none',
         tags: host.tags ?? [],
         pinned: host.pinned ?? false,
@@ -747,6 +753,15 @@ export function MacAppShell(props: MacAppShellProps) {
       authType: 'password',
       tags: [],
       pinned: server.pinned,
+      relayHostId: server.relayHostId,
+      daemonHostId: server.daemonHostId,
+      relayDeviceId: server.relayDeviceId,
+      relayEndpointCandidates: server.relayEndpointCandidates,
+      tailscaleHost: server.tailscaleHost,
+      ipv6Host: server.ipv6Host,
+      ipv4Host: server.ipv4Host,
+      signalUrl: server.signalUrl,
+      transportMode: server.transportMode,
     }, server.primaryHostId ?? server.id);
   };
 
@@ -802,7 +817,8 @@ export function MacAppShell(props: MacAppShellProps) {
       const existing = hosts.find(
         (h) =>
           (item.relayHostId && (h.relayHostId === item.relayHostId || h.daemonHostId === item.relayHostId))
-          || (h.bridgeHost === item.bridgeHost && h.bridgePort === item.bridgePort),
+          || (h.bridgeHost === item.bridgeHost && h.bridgePort === item.bridgePort)
+          || Boolean(item.relayEndpointCandidates?.some((c) => c.host && c.host === h.bridgeHost && (c.port || DEFAULT_BRIDGE_PORT) === h.bridgePort)),
       );
       if (existing) {
         updateHost(existing.id, {
