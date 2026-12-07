@@ -151,6 +151,8 @@ export function MacPaneTreeNode({
   const secondPct = `${((1 - node.ratio) * 100).toFixed(3)}%`;
   const startDrag = (event: React.PointerEvent<HTMLDivElement>) => {
     event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     const container = containerRef.current;
     if (!container) return;
     const apply = (clientX: number, clientY: number) => {
@@ -238,11 +240,11 @@ export function MacPaneTreeNode({
         hidden={compact}
         data-testid={`mac-pane-divider-${node.id}`}
         style={{
-          flex: '0 0 2px',
+          flex: '0 0 6px',
           cursor: isRow ? 'col-resize' : 'row-resize',
-          background: 'var(--zterm-divider, rgba(255,255,255,0.08))',
+          background: 'var(--zterm-divider, rgba(148, 163, 184, 0.25))',
           position: 'relative',
-          zIndex: 2,
+          zIndex: 5,
           touchAction: 'none',
         }}
         onPointerDown={startDrag}
