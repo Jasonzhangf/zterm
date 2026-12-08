@@ -117,11 +117,12 @@ export function useRemoteWindowAutoReconnect({
     if (isForeground && !wasForeground) {
       const awayMs = backgroundedAtRef.current !== null ? Date.now() - backgroundedAtRef.current : 0;
       backgroundedAtRef.current = null;
-      const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming' && Boolean(state.streamId);
+      const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
       const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-      // Keep healthy live streams running across background/foreground transitions without
-      // tearing down WebRTC; only restart if the stream actually dropped or errored while away.
-      if (pickerSuppressed || healthyStreaming) {
+      // Keep healthy live WebRTC stream across background transitions (<60s) so foreground
+      // resume is instant without tearing down and renegotiating the peer. Only restart if
+      // the stream actually died or exceeded the 60s background keepalive window.
+      if (pickerSuppressed || (healthyStreaming && awayMs < 60_000)) {
         return;
       }
       if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
@@ -147,9 +148,9 @@ export function useRemoteWindowAutoReconnect({
       if (document.visibilityState === 'visible' && backgroundedAtRef.current !== null) {
         const awayMs = Date.now() - backgroundedAtRef.current;
         backgroundedAtRef.current = null;
-        const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming' && Boolean(state.streamId);
+        const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
         const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-        if (pickerSuppressed || healthyStreaming) {
+        if (pickerSuppressed || (healthyStreaming && awayMs < 60_000)) {
           return;
         }
         if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {

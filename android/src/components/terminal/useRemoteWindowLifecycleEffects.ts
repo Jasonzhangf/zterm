@@ -147,27 +147,49 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   } = params;
 
   const wasBackgroundedForSuppressRef = useRef(false);
+  const backgroundStreamIdleTimerRef = useRef<number | null>(null);
   useEffect(() => {
+    if (backgroundStreamIdleTimerRef.current !== null) {
+      window.clearTimeout(backgroundStreamIdleTimerRef.current);
+      backgroundStreamIdleTimerRef.current = null;
+    }
     if (appForegroundActive !== false) {
-      if (wasBackgroundedForSuppressRef.current) {
+      if (wasBackgroundedForSuppressRef.current && suppressBackgroundCloseUntilRef.current > 0) {
         wasBackgroundedForSuppressRef.current = false;
-        if (state.phase === 'targetLocked') {
-          rearmBoundVideoPlayback();
-        }
-        if (suppressBackgroundCloseUntilRef.current > 0) {
-          const t = window.setTimeout(() => { suppressBackgroundCloseUntilRef.current = 0; }, 3000);
-          return () => window.clearTimeout(t);
-        }
+        const t = window.setTimeout(() => { suppressBackgroundCloseUntilRef.current = 0; }, 3000);
+        return () => window.clearTimeout(t);
       }
       return undefined;
     }
     wasBackgroundedForSuppressRef.current = true;
     if (Date.now() < suppressBackgroundCloseUntilRef.current) return undefined;
     if (state.phase === 'targetLocked') {
-      // Keep the stream and WebRTC connection alive while backgrounded (the foreground service
-      // maintains transport continuity) so returning to foreground resumes instantaneously
-      // without a 3-6s stop + cold WebRTC renegotiation cycle.
-      return undefined;
+      // Keep the WebRTC stream connection alive across brief background transitions so
+      // foreground resume is instant (no cold capture/ICE renegotiation). Only pause local
+      // video playback immediately and release the host stream after 60s continuous background.
+      if (!pipActive && activeSessionId && state.streamId) {
+        videoElementRef.current?.pause?.();
+        const sid = activeSessionId;
+        const stId = state.streamId;
+        backgroundStreamIdleTimerRef.current = window.setTimeout(() => {
+          backgroundStreamIdleTimerRef.current = null;
+          stopStream?.(sid, stId);
+          activeStreamIdRef.current = null;
+          activeCanvasStreamIdRef.current = null;
+          activeFocusStreamIdRef.current = null;
+          pendingFocusStreamIdRef.current = null;
+          lastAutoResizedKeyRef.current = null;
+          ephemeralRecoverySmoothRef.current = false;
+          setReceiverMediaStream(null);
+          setOverviewMediaStream(null);
+        }, 60_000);
+      }
+      return () => {
+        if (backgroundStreamIdleTimerRef.current !== null) {
+          window.clearTimeout(backgroundStreamIdleTimerRef.current);
+          backgroundStreamIdleTimerRef.current = null;
+        }
+      };
     }
     if (state.phase === 'closed') return undefined;
     lastReportedBodySuppressionRef.current = false;
@@ -175,12 +197,22 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     handleClose();
     return undefined;
   }, [
+    activeCanvasStreamIdRef,
+    activeFocusStreamIdRef,
+    activeSessionId,
+    activeStreamIdRef,
     appForegroundActive,
+    ephemeralRecoverySmoothRef,
     handleClose,
+    lastAutoResizedKeyRef,
     lastReportedBodySuppressionRef,
     onBodySubscriptionSuppressedChange,
-    rearmBoundVideoPlayback,
+    pendingFocusStreamIdRef,
+    pipActive,
+    setOverviewMediaStream,
+    setReceiverMediaStream,
     state,
+    stopStream,
     suppressBackgroundCloseUntilRef,
   ]);
 
