@@ -79,12 +79,21 @@ export interface TerminalConnectionState {
 }
 
 export type BridgeStreamMode = 'active' | 'idle';
+export type BridgeConnectionPlaneMode = 'terminal' | 'control-only';
+
+export interface BridgeTransportConnectOptions {
+  mode?: BridgeConnectionPlaneMode;
+}
 
 export interface BridgeTransportController {
   getState: () => TerminalConnectionState;
   getScheduleState: () => SessionScheduleState;
   subscribe: (listener: () => void) => () => void;
-  connect: (host: EditableHost | Host, handlers?: { onServerMessage?: (message: BridgeServerMessage) => void }) => void;
+  connect: (
+    host: EditableHost | Host,
+    handlers?: { onServerMessage?: (message: BridgeServerMessage) => void },
+    options?: BridgeTransportConnectOptions,
+  ) => void;
   disconnect: () => void;
   setActivityMode: (mode: BridgeStreamMode) => void;
   requestBufferHead: () => void;
@@ -163,7 +172,11 @@ export function createBridgeTransportController(): BridgeTransportController {
   let reconnectTimerId: number | null = null;
   let reconnectAttempts = 0;
   let hasConnectedOnce = false;
-  let lastConnectArgs: { host: EditableHost | Host; handlers?: { onServerMessage?: (message: BridgeServerMessage) => void } } | null = null;
+  let lastConnectArgs: {
+    host: EditableHost | Host;
+    handlers?: { onServerMessage?: (message: BridgeServerMessage) => void };
+    options?: BridgeTransportConnectOptions;
+  } | null = null;
   let lastPongAt = 0;
   let viewport = { cols: 80, rows: 24 };
   let activityMode: BridgeStreamMode = 'active';
@@ -256,7 +269,9 @@ export function createBridgeTransportController(): BridgeTransportController {
     host: EditableHost | Host,
     handlers: { onServerMessage?: (message: BridgeServerMessage) => void } | undefined,
     isReconnect: boolean,
+    options?: BridgeTransportConnectOptions,
   ) => {
+      const planeMode: BridgeConnectionPlaneMode = options?.mode ?? 'terminal';
       const normalizedTarget = normalizeTarget(host);
       const hasRelayIdentity = Boolean(
         host.relayHostId
@@ -267,12 +282,12 @@ export function createBridgeTransportController(): BridgeTransportController {
         setState((current) => ({ ...current, status: 'error', error: '先填写 bridge host 再连接。' }));
         return;
       }
-      if (!normalizedTarget.sessionName) {
+      if (planeMode === 'terminal' && !normalizedTarget.sessionName) {
         setState((current) => ({ ...current, status: 'error', error: '先选择一个 session 再连接。' }));
         return;
       }
 
-      lastConnectArgs = { host, handlers };
+      lastConnectArgs = { host, handlers, options };
       if (!isReconnect) {
         reconnectAttempts = 0;
         hasConnectedOnce = false;
@@ -352,7 +367,9 @@ export function createBridgeTransportController(): BridgeTransportController {
             error: '',
             connectedSessionId: sessionId,
           }));
-          sendMessage({ type: 'schedule-list', payload: { sessionName: normalizedTarget.sessionName } });
+          if (planeMode === 'terminal') {
+            sendMessage({ type: 'schedule-list', payload: { sessionName: normalizedTarget.sessionName } });
+          }
         },
         onError: (message) => {
           if (token !== connectionToken) {
@@ -405,7 +422,7 @@ export function createBridgeTransportController(): BridgeTransportController {
             reconnectTimerId = window.setTimeout(() => {
               reconnectTimerId = null;
               if (token !== connectionToken || !lastConnectArgs) return;
-              connectInternal(args.host, args.handlers, true);
+              connectInternal(args.host, args.handlers, true, args.options);
             }, delay);
           }
         },
@@ -497,12 +514,15 @@ export function createBridgeTransportController(): BridgeTransportController {
             ftHandler(message);
           }
         },
-      }, useTraversal ? {
-        traversal: {
-          target: traversalTarget,
-          settings: traversalSettings ?? { transportMode: 'auto' },
-        },
-      } : {});
+      }, {
+        mode: planeMode,
+        ...(useTraversal ? {
+          traversal: {
+            target: traversalTarget,
+            settings: traversalSettings ?? { transportMode: 'auto' },
+          },
+        } : {}),
+      });
   };
 
   return {
@@ -512,8 +532,8 @@ export function createBridgeTransportController(): BridgeTransportController {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    connect: (host, handlers) => {
-      connectInternal(host, handlers, false);
+    connect: (host, handlers, options) => {
+      connectInternal(host, handlers, false, options);
     },
     disconnect,
     setActivityMode,

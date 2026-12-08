@@ -2,6 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
 import type { ClipboardHistoryItem } from './MacFloatingQuickBar';
 import {
+  dispatchClipboardGetOp,
+  dispatchClipboardSetImageOp,
+  dispatchClipboardSetTextOp,
+} from './remote-operations';
+import {
   buildClipboardImageSignature,
   buildClipboardTextSignature,
   CLIPBOARD_SYNC_STORAGE_KEY,
@@ -73,10 +78,7 @@ export function useMacRemoteClipboardSync({
           if (!force && lastSyncedClipboardSigRef.current === sig) return;
           lastSyncedClipboardSigRef.current = sig;
           suppressRemotePullUntilRef.current = Date.now() + 4000;
-          transport.sendRawJson({
-            type: 'remote-clipboard-set',
-            payload: { imagePngBase64: pngBase64 },
-          });
+          dispatchClipboardSetImageOp(transport, pngBase64);
           recordClipboardHistory({ signature: sig, kind: 'image', source: 'local', imagePngBase64: pngBase64 });
           showFeedback('已同步图片到远端剪贴板');
           return;
@@ -90,10 +92,7 @@ export function useMacRemoteClipboardSync({
         if (!force && lastSyncedClipboardSigRef.current === sig) return;
         lastSyncedClipboardSigRef.current = sig;
         suppressRemotePullUntilRef.current = Date.now() + 4000;
-        transport.sendRawJson({
-          type: 'remote-clipboard-set',
-          payload: { text },
-        });
+        dispatchClipboardSetTextOp(transport, text);
         recordClipboardHistory({
           signature: sig,
           kind: isUrlLikeText(text) ? 'link' : 'text',
@@ -112,13 +111,11 @@ export function useMacRemoteClipboardSync({
   const pullRemoteClipboardOnce = useCallback(() => {
     if (!transport || !streaming) return;
     if (Date.now() < suppressRemotePullUntilRef.current) return;
-    transport.sendRawJson({
-      type: 'remote-clipboard-get',
-      payload: {
-        requestId: `mac-clip-get-${Date.now()}`,
-        lastSignature: lastSyncedClipboardSigRef.current || undefined,
-      },
-    });
+    dispatchClipboardGetOp(
+      transport,
+      `mac-clip-get-${Date.now()}`,
+      lastSyncedClipboardSigRef.current || undefined,
+    );
   }, [streaming, transport]);
 
   useEffect(() => {
