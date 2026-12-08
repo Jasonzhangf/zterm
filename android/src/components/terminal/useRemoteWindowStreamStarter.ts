@@ -406,7 +406,7 @@ export function useRemoteWindowStreamStarter({
       return;
     }
 
-    const handoff = previousStreamId && !sameTargetRetry
+    const handoff = previousStreamId
       ? {
           epoch: ++handoffEpochRef.current,
           previousStreamId,
@@ -519,8 +519,6 @@ export function useRemoteWindowStreamStarter({
           if (previousFocusStreamId) {
             stopStaleStream(previousFocusStreamId, committedStreamId);
           }
-        } else if (sameTargetRetry && previousStreamId) {
-          stopStaleStream(previousStreamId, committedStreamId);
         }
       })
       .catch((error) => {
@@ -536,9 +534,10 @@ export function useRemoteWindowStreamStarter({
             }
             const previousWasInvalidated = handoffPreviousInvalidatedRef.current === handoff.previousStreamId;
             handoffPreviousInvalidatedRef.current = null;
-            if (previousWasInvalidated) {
-              // The server already closed previousStreamId for this slot_key;
-              // do not restore a dead previous stream or the overlay gets stuck at 0.00M.
+            if (previousWasInvalidated || sameTargetRetry) {
+              // The server already closed previousStreamId for this slot_key, or this was
+              // a same-target recovery retry (not a cross-window switch): do not surface a
+              // misleading "窗口切换失败" handoff toast or leave a dead stream in 'streaming'.
               activeStreamIdRef.current = focusStreamId;
               activeCanvasStreamIdRef.current = null;
               activeFocusStreamIdRef.current = null;
