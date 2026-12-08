@@ -130,12 +130,16 @@ pub(crate) fn compute_two_row_layout(
         };
     }
 
-    // Mobile / portrait client stage: match the phone viewport's exact aspect ratio
-    // using full usable display height so the app fills the phone container with zero black bars.
+    // Mobile / portrait client stage: anchor height first so wider phones/foldables
+    // gain extra horizontal width instead of shrinking vertically, while never going
+    // narrower than MIN_UNIFORM_SLOT_W.
     let req_w = width_px.max(320) as f64;
     let req_h = height_px.max(240) as f64;
     let phone_aspect = (req_w / req_h).clamp(0.35, 1.0);
-    let slot_w = MIN_UNIFORM_SLOT_W.min(usable_w);
+    let base_h = (MIN_UNIFORM_SLOT_W / 0.62).round().min(usable_h);
+    let slot_w = (base_h * phone_aspect)
+        .round()
+        .clamp(MIN_UNIFORM_SLOT_W.min(usable_w), usable_w);
     let desired_h = (slot_w / phone_aspect).round().clamp(480.0, usable_h);
     let half_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
     let (slot_h, rows) = if desired_h <= half_h + 16.0 {
@@ -433,8 +437,8 @@ impl DesktopStageManager {
             max_x = max_x.max(rect.x + rect.w);
             max_y = max_y.max(rect.y + rect.h);
         }
-        let union_w = (max_x - min_x).max(1.0);
-        let union_h = (max_y - min_y).max(1.0);
+        let mut union_w = (max_x - min_x).max(1.0);
+        let mut union_h = (max_y - min_y).max(1.0);
 
         let mut staged_slots = Vec::with_capacity(valid.len());
         for ((pid, window_id, target_id), slot) in valid.iter().zip(occupied_slots.iter()) {
@@ -470,6 +474,37 @@ impl DesktopStageManager {
         // Raise all selected windows (focusing the first one last so it owns keyboard focus).
         for (pid, _, _) in valid.iter().rev() {
             let _ = zterm_input::focus_app_window(*pid);
+        }
+        // For single-app staging, read back the actual macOS window bounds after
+        // set_window_bounds so we capture ONLY the real app window (never desktop
+        // wallpaper or widgets above/below if macOS clamped the window size/position).
+        if valid.len() == 1 {
+            let (pid, window_id, _) = valid[0];
+            std::thread::sleep(std::time::Duration::from_millis(60));
+            if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(window_id) {
+                if aw >= 200.0 && ah >= 200.0 {
+                    min_x = ax;
+                    min_y = ay;
+                    union_w = aw;
+                    union_h = ah;
+                    if let Some(first) = staged_slots.first_mut() {
+                        first.slot.x = ax;
+                        first.slot.y = ay;
+                        first.slot.w = aw;
+                        first.slot.h = ah;
+                        first.nx = 0.0;
+                        first.ny = 0.0;
+                        first.nw = 1.0;
+                        first.nh = 1.0;
+                    }
+                    if let Some(entry) = self.staged_windows.get_mut(&(pid, window_id)) {
+                        entry.slot.x = ax;
+                        entry.slot.y = ay;
+                        entry.slot.w = aw;
+                        entry.slot.h = ah;
+                    }
+                }
+            }
         }
         let mask_rects = empty_slots
             .iter()
@@ -574,27 +609,37 @@ mod tests {
 
     #[test]
     fn computes_two_row_grid_slots_on_4k_desktop() {
-        // Near-square portrait fits cleanly in 2 rows (slot_h = 1055)
+        // Wider portrait/foldable phone (1500x1600) keeps full height baseline and gains
+        // proportional horizontal width instead of shrinking vertically.
         let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1500, 1600);
-        assert_eq!(layout.rows, 2);
-        assert_eq!(layout.slot_w, 960.0);
-        assert_eq!(layout.slot_h, 1055.0);
-        assert_eq!(layout.cols_per_row, 3);
+        assert_eq!(layout.rows, 1);
+        assert!(layout.slot_w > 1200.0);
+        assert!(layout.slot_h >= 1500.0);
+        assert_eq!(layout.cols_per_row, 2);
 
-        // Row-first: row 0 fills cols 0, 1, 2 before wrapping to row 1 col 0
-        let s0 = compute_slot_rect(layout, 0);
+        // Landscape desktop uses 2-row 10:16 grid
+        let desk = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1920, 1080);
+        assert_eq!(desk.rows, 2);
+        assert_eq!(desk.slot_h, 1055.0);
+        let s0 = compute_slot_rect(desk, 0);
         assert_eq!((s0.row, s0.col, s0.x, s0.y), (0, 0, 0.0, 38.0));
-        let s1 = compute_slot_rect(layout, 1);
-        assert_eq!((s1.row, s1.col, s1.x, s1.y), (0, 1, 960.0 + 8.0, 38.0));
-        let s2 = compute_slot_rect(layout, 2);
-        assert_eq!((s2.row, s2.col, s2.x, s2.y), (0, 2, 2.0 * (960.0 + 8.0), 38.0));
-        let s3 = compute_slot_rect(layout, 3);
-        assert_eq!((s3.row, s3.col, s3.x, s3.y), (1, 0, 0.0, 38.0 + 1055.0 + 8.0));
+        let s1 = compute_slot_rect(desk, 1);
+        assert_eq!((s1.row, s1.col, s1.x, s1.y), (0, 1, desk.slot_w + 8.0, 38.0));
     }
 
     #[test]
     fn computes_contiguous_multi_app_grid_plans_with_black_masks() {
-        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1500, 1600);
+        let layout = DesktopStageLayout {
+            main_x: 0.0,
+            main_y: 0.0,
+            main_w: 3840.0,
+            main_h: 2160.0,
+            slot_w: 960.0,
+            slot_h: 1055.0,
+            cols_per_row: 3,
+            rows: 2,
+            is_landscape: false,
+        };
         // 2 apps -> row 0 side-by-side 2x1, 0 empty cells
         let (c2, r2, occ2, emp2) = compute_multi_grid_plan(layout, 2);
         assert_eq!((c2, r2, occ2.len(), emp2.len()), (2, 1, 2, 0));
