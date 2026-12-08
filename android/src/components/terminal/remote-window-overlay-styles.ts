@@ -87,7 +87,7 @@ export const styles: Record<string, CSSProperties> = {
     position: 'absolute',
     left: 12,
     right: 12,
-    top: 'calc(clamp(36px, max(var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)), 72px) + 58px)',
+    top: 'calc(max(var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 58px)',
     maxHeight: 'min(70vh, 560px)',
     zIndex: 31,
     display: 'flex',
