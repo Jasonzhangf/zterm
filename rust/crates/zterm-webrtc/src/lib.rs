@@ -269,9 +269,20 @@ impl WebRtcStreamSession {
         }));
 
         let state_tx = event_tx.clone();
+        let cap_for_state = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::clone);
         pc.on_peer_connection_state_change(Box::new(move |s| {
             let tx = state_tx.clone();
+            let cap_connected = cap_for_state.clone();
             Box::pin(async move {
+                if s == RTCPeerConnectionState::Connected {
+                    // The initial keyframe is often emitted before ICE/DTLS completes and gets
+                    // dropped in flight. Force an immediate IDR the moment transport connects so
+                    // the receiver never decodes orphaned P-frames into corrupted blocks.
+                    if let Some(cap) = cap_connected {
+                        cap.force_keyframe();
+                        tracing::info!("webrtc connected: forced immediate IDR keyframe");
+                    }
+                }
                 let _ = tx.send(WebRtcEvent::StateChanged(s));
             })
         }));
@@ -409,13 +420,13 @@ fn update_dynamic_pacer_bps(encoder_bitrate_bps: u32) {
 }
 
 /// Single-owner adaptive VBR QoS controller aligned with RustDesk `video_qos.rs`:
-/// - Separates excess queuing jitter from learned baseline jitter.
-/// - Requires 2 consecutive moderate congestion samples to avoid single-packet jitter oscillation.
+/// - Uses actual RTCP packet loss (`fraction_lost`) for congestion detection (NOT VFR
+///   interarrival jitter, which spikes on ScreenCaptureKit static-screen pauses even on 0%-loss LAN).
+/// - Requires 2 consecutive moderate loss samples to avoid single-packet oscillation.
 /// - Applies immediate multiplicative decrease on severe packet loss (>= 8%).
 /// - Guards bitrate restoration against rapid re-congestion oscillation.
 struct VideoQosController {
     current_bitrate_bps: u32,
-    min_jitter_baseline_ms: Option<u32>,
     consecutive_bad_samples: u32,
     restore_guard_samples: u32,
     last_adjust: Instant,
@@ -423,14 +434,12 @@ struct VideoQosController {
 }
 
 impl VideoQosController {
-    const FLOOR_BPS: u32 = 500_000;
-    const EXCESS_JITTER_THRESHOLD_MS: u32 = 45;
+    const FLOOR_BPS: u32 = 1_200_000;
 
     fn new(initial_bitrate_bps: u32) -> Self {
         let now = Instant::now();
         Self {
             current_bitrate_bps: initial_bitrate_bps.max(Self::FLOOR_BPS),
-            min_jitter_baseline_ms: None,
             consecutive_bad_samples: 0,
             restore_guard_samples: 0,
             last_adjust: now - Duration::from_secs(10),
@@ -445,26 +454,15 @@ impl VideoQosController {
     fn on_rtcp_sample(
         &mut self,
         fraction_lost: u8,
-        jitter_ms: u32,
+        _jitter_ms: u32,
         ceiling_bps: u32,
         now: Instant,
     ) -> Option<(u32, &'static str)> {
-        let ceiling = ceiling_bps.max(Self::FLOOR_BPS);
+        let floor = Self::FLOOR_BPS.min(ceiling_bps.max(500_000));
+        let ceiling = ceiling_bps.max(floor);
         if self.current_bitrate_bps > ceiling {
             self.current_bitrate_bps = ceiling;
         }
-        let baseline = match self.min_jitter_baseline_ms {
-            None => {
-                self.min_jitter_baseline_ms = Some(jitter_ms);
-                jitter_ms
-            }
-            Some(prev) => {
-                let next = prev.min(jitter_ms);
-                self.min_jitter_baseline_ms = Some(next);
-                next
-            }
-        };
-        let excess_jitter_ms = jitter_ms.saturating_sub(baseline);
         let loss_ratio = (fraction_lost as f64) / 255.0;
 
         if loss_ratio >= 0.08 && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(1500) {
@@ -472,7 +470,7 @@ impl VideoQosController {
             self.restore_guard_samples = 0;
             self.last_adjust = now;
             self.clean_since = now;
-            let next_bps = ((self.current_bitrate_bps as u64 * 65) / 100).max(Self::FLOOR_BPS as u64) as u32;
+            let next_bps = ((self.current_bitrate_bps as u64 * 65) / 100).max(floor as u64) as u32;
             if next_bps != self.current_bitrate_bps {
                 self.current_bitrate_bps = next_bps;
                 return Some((next_bps, "severe-loss-cut"));
@@ -480,8 +478,7 @@ impl VideoQosController {
             return None;
         }
 
-        let moderate_congestion = loss_ratio >= 0.03 || excess_jitter_ms >= Self::EXCESS_JITTER_THRESHOLD_MS;
-        if moderate_congestion {
+        if loss_ratio >= 0.03 {
             self.consecutive_bad_samples += 1;
             self.clean_since = now;
             let required_samples = if self.restore_guard_samples > 0 { 1 } else { 2 };
@@ -490,15 +487,13 @@ impl VideoQosController {
             {
                 let reason = if self.restore_guard_samples > 0 {
                     "restore-guard-rollback"
-                } else if loss_ratio >= 0.03 {
-                    "confirmed-moderate-loss"
                 } else {
-                    "confirmed-queue-jitter"
+                    "confirmed-moderate-loss"
                 };
                 self.consecutive_bad_samples = 0;
                 self.restore_guard_samples = 0;
                 self.last_adjust = now;
-                let next_bps = ((self.current_bitrate_bps as u64 * 80) / 100).max(Self::FLOOR_BPS as u64) as u32;
+                let next_bps = ((self.current_bitrate_bps as u64 * 80) / 100).max(floor as u64) as u32;
                 if next_bps != self.current_bitrate_bps {
                     self.current_bitrate_bps = next_bps;
                     return Some((next_bps, reason));
@@ -546,14 +541,13 @@ mod qos_tests {
     }
 
     #[test]
-    fn jitter_baseline_separation_ignores_stable_high_jitter_and_catches_queue_buildup() {
+    fn vfr_static_screen_jitter_spikes_with_zero_loss_never_cut_bitrate() {
         let mut qos = VideoQosController::new(4_000_000);
         let t0 = Instant::now();
-        assert_eq!(qos.on_rtcp_sample(0, 60, 4_000_000, t0), None);
-        assert_eq!(qos.on_rtcp_sample(0, 70, 4_000_000, t0 + Duration::from_secs(1)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 110, 4_000_000, t0 + Duration::from_secs(2)), None);
-        let res = qos.on_rtcp_sample(0, 115, 4_000_000, t0 + Duration::from_secs(3));
-        assert_eq!(res, Some((3_200_000, "confirmed-queue-jitter")));
+        assert_eq!(qos.on_rtcp_sample(0, 10, 4_000_000, t0), None);
+        assert_eq!(qos.on_rtcp_sample(0, 113, 4_000_000, t0 + Duration::from_secs(1)), None);
+        assert_eq!(qos.on_rtcp_sample(0, 120, 4_000_000, t0 + Duration::from_secs(2)), None);
+        assert_eq!(qos.current_bitrate_bps(), 4_000_000);
     }
 
     #[test]
