@@ -445,9 +445,7 @@ async fn run_peer_loop(
                                             send_mux_frames(&mut rtc, control_cid, bulk_cid, replies);
                                             handled_by_media = true;
                                         } else if is_media_message(inner_type) {
-                                            if ch_id.is_some() {
-                                                media_channel_id = ch_id.clone();
-                                            }
+                                            media_channel_id = ch_id.clone();
                                             handled_by_media = media.forward(&mux.transport_id, inner, media_tx.clone());
                                         }
                                     }

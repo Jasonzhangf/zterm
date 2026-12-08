@@ -1,6 +1,11 @@
 import { readMacNetworkPolicy } from '../server-directory/MacServerDirectory';
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
 import {
+  buildKeyTapEvents,
+  dispatchBrowserUserAgentOp,
+  dispatchRemoteInputOp,
+} from './remote-operations';
+import {
   applyBitrateToResolution,
   applyVideoReceiverPlayoutBuffer,
   createRemoteWindowAbrState,
@@ -227,8 +232,6 @@ export function computeImeReflowDelta(
     insertText: nextChars.slice(common).join(''),
   };
 }
-
-const DATA_CHANNEL_BUFFERED_LIMIT_BYTES = 64 * 1024;
 
 export class MacRemoteWindowClient {
   private transport: MacRemoteWindowTransportPort;
@@ -978,39 +981,18 @@ export class MacRemoteWindowClient {
       return;
     }
     const now = Date.now();
-    const payload: RemoteWindowInputEventPayload = {
+    dispatchRemoteInputOp({
+      transport: this.transport,
+      channels: {
+        reliable: this.inputChannel,
+        continuous: this.fastInputChannel,
+      },
       streamId,
       targetId: activeTarget.streamTargetId,
-      deliveryKind: lane === 'continuous' ? 'sample' : 'action',
-      sampledAtMs: now,
-      ...(lane === 'reliable' ? { deadlineMs: now + 8000 } : {}),
       event,
-    };
-    const preferredChannel = lane === 'continuous'
-      ? (this.fastInputChannel && this.fastInputChannel.readyState === 'open' ? this.fastInputChannel : this.inputChannel)
-      : this.inputChannel;
-    if (
-      preferredChannel
-      && preferredChannel.readyState === 'open'
-      && (typeof preferredChannel.bufferedAmount !== 'number' || preferredChannel.bufferedAmount < DATA_CHANNEL_BUFFERED_LIMIT_BYTES)
-    ) {
-      try {
-        preferredChannel.send(JSON.stringify(payload));
-        return;
-      } catch {
-        // fallback to WebSocket signaling channel
-      }
-    }
-    this.transport.sendRawJson({
-      type: 'remote-window-input',
-      control: {
-        version: 1,
-        sequence: `mac-rw-in-${now}-${this.inputSeq++}`,
-        lane,
-        attempt: 1,
-        sentAtMs: now,
-      },
-      payload,
+      lane,
+      sequence: `mac-rw-in-${now}-${this.inputSeq++}`,
+      nowMs: now,
     });
   }
 
@@ -1018,16 +1000,11 @@ export class MacRemoteWindowClient {
     target: RemoteWindowStreamTargetManifest,
     userAgent: RemoteWindowBrowserUserAgent,
   ): boolean {
-    if (target.videoTarget.kind !== 'app-window') {
-      return false;
-    }
-    return this.transport.sendRawJson({
-      type: 'remote-window-browser-user-agent-request',
-      payload: {
-        requestId: `mac-rw-ua-${Date.now()}-${this.inputSeq++}`,
-        target,
-        userAgent,
-      },
+    return dispatchBrowserUserAgentOp({
+      transport: this.transport,
+      target,
+      userAgent,
+      requestId: `mac-rw-ua-${Date.now()}-${this.inputSeq++}`,
     });
   }
 
@@ -1035,25 +1012,9 @@ export class MacRemoteWindowClient {
     key: string,
     modifiers?: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; code?: string },
   ) {
-    const code = modifiers?.code || (
-      key.length === 1 && /^[a-z]$/i.test(key)
-        ? `Key${key.toUpperCase()}`
-        : key.length === 1 && /^[0-9]$/.test(key)
-          ? `Digit${key}`
-          : key
-    );
-    const base = {
-      kind: 'key' as const,
-      key,
-      code,
-      ...(key.length === 1 ? { text: key } : {}),
-      metaKey: Boolean(modifiers?.metaKey),
-      ctrlKey: Boolean(modifiers?.ctrlKey),
-      altKey: Boolean(modifiers?.altKey),
-      shiftKey: Boolean(modifiers?.shiftKey),
-    };
-    this.sendInput({ ...base, phase: 'down' }, 'reliable');
-    this.sendInput({ ...base, phase: 'up' }, 'reliable');
+    const [downEvent, upEvent] = buildKeyTapEvents(key, modifiers);
+    this.sendInput(downEvent, 'reliable');
+    this.sendInput(upEvent, 'reliable');
   }
 
   pasteTextToRemote(text: string) {

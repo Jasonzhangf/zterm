@@ -26,6 +26,13 @@ export interface BridgeConnectionHandlers {
 }
 
 export interface BridgeConnectionOptions {
+  /**
+   * Connection plane mode:
+   * - `'terminal'` (default): negotiates transport (`mux-hello`/`mux-ready`) and opens a TUI channel (`mux-channel-open`).
+   * - `'control-only'`: negotiates transport (`mux-hello`/`mux-ready`) only; emits `onConnected` immediately
+   *   for host control plane, remote streaming, and operations without touching tmux or TUI channels.
+   */
+  mode?: 'terminal' | 'control-only';
   existingSession?: {
     identity?: BridgeSessionIdentity;
     onResolved?: (identity: BridgeSessionIdentity) => void;
@@ -210,6 +217,13 @@ export function openBridgeConnection(
         if (ready) break;
         ready = true;
         traversalSocket?.confirmTransportReady();
+        if (options.mode === 'control-only') {
+          handlers.onConnected?.({
+            sessionId: 'control',
+            ...(frame.daemonHostId ? { daemonHostId: frame.daemonHostId } : {}),
+          });
+          break;
+        }
         if (existingSession && !existingSession.identity) {
           try {
             catalogTimer = setTimeout(() => rejectBinding('Timed out waiting for the daemon session catalog'), 10_000);

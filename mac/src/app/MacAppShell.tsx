@@ -182,6 +182,7 @@ function resolveTabRuntimeEnsureTarget(
     kind: 'remote',
     runtimeKey,
     target,
+    connectionPlane: tab.kind === 'remote-stream' ? 'control-only' : 'terminal',
   };
 }
 

@@ -1,12 +1,42 @@
 import type { BridgeServerMessage } from './protocol';
 import type { TerminalSessionBackendKind } from './terminal-session-protocol';
 
-export const MUX_TARGET_LANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+/**
+ * Explicit 5-layer message classification (single truth source):
+ *   1. Transport:     `mux-hello`, `mux-ready`, `mux-ping`, `mux-pong`, `mux-error`
+ *   2. Control Plane: host/session catalog, target discovery, schedules
+ *   3. Stream:        WebRTC video/audio negotiation & lifecycle (`remote-window-stream-*`)
+ *   4. Operations:    atomic host/input/clipboard/audio/window actions
+ *   5. Terminal TUI:  session-bound PTY/tmux channel (`mux-channel-open` / `mux-channel-message`)
+ *
+ * Control Plane, Stream, and Operations are host-scoped (`mux-target-message`) and MUST NOT
+ * require an open Terminal TUI channel or tmux session.
+ */
+export type ZTermMessageLayer = 'transport' | 'control' | 'stream' | 'operation' | 'tui';
+
+export const CONTROL_PLANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'list-sessions',
   'tmux-create-session',
   'tmux-rename-session',
   'tmux-kill-session',
   'terminal-snapshot-request',
+  'remote-window-targets-request',
+]);
+
+export const STREAM_SIGNALING_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+  'remote-window-stream-start-v2-request',
+  'remote-window-stream-answer-v2',
+  'remote-window-stream-ice-candidate',
+  'remote-window-stream-quality-request',
+  'remote-window-stream-update-focus',
+  'remote-window-stream-switch-target',
+  'remote-window-stream-stop-request',
+]);
+
+export const OPERATION_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+  'remote-window-input',
+  'remote-window-close-request',
+  'remote-window-browser-user-agent-request',
   'remote-clipboard-set',
   'remote-clipboard-get',
   'remote-clipboard-paste',
@@ -18,6 +48,20 @@ export const MUX_TARGET_LANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   'remote-audio-start',
   'remote-audio-stop',
 ]);
+
+export const MUX_TARGET_LANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
+  ...CONTROL_PLANE_MESSAGE_TYPES,
+  ...STREAM_SIGNALING_MESSAGE_TYPES,
+  ...OPERATION_MESSAGE_TYPES,
+]);
+
+export function classifyOutboundMessageLayer(msgType: string): ZTermMessageLayer {
+  if (msgType.startsWith('mux-') || msgType === 'ping') return 'transport';
+  if (CONTROL_PLANE_MESSAGE_TYPES.has(msgType)) return 'control';
+  if (STREAM_SIGNALING_MESSAGE_TYPES.has(msgType)) return 'stream';
+  if (OPERATION_MESSAGE_TYPES.has(msgType)) return 'operation';
+  return 'tui';
+}
 
 export interface MuxChannelOpenInput {
   channelId: string;
@@ -84,7 +128,7 @@ export function wrapMuxOutboundJson(data: string, channelId: string, nowMs = Dat
 }
 
 export type UnwrappedMuxFrame =
-  | { kind: 'ready' }
+  | { kind: 'ready'; daemonHostId?: string }
   | { kind: 'pong'; payload: Record<string, unknown> | undefined }
   | { kind: 'opened'; channelId: string; stableId?: string }
   | { kind: 'message'; message: BridgeServerMessage; requestId?: string }
@@ -100,7 +144,10 @@ export function unwrapMuxServerFrame(rawData: string): UnwrappedMuxFrame {
   }
   switch (raw.type) {
     case 'mux-ready':
-      return { kind: 'ready' };
+      return {
+        kind: 'ready',
+        daemonHostId: typeof raw.payload?.daemonHostId === 'string' ? raw.payload.daemonHostId : undefined,
+      };
     case 'mux-pong':
       return { kind: 'pong', payload: raw.payload };
     case 'mux-channel-opened':

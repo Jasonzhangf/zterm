@@ -16,6 +16,7 @@ export type MacRuntimeEnsureTarget =
       kind: 'remote';
       runtimeKey: MacRuntimeKey;
       target: EditableHost | Host;
+      connectionPlane?: 'terminal' | 'control-only';
     }
   | {
       kind: 'local-tmux';
@@ -92,9 +93,13 @@ function requireRuntimeKey(runtimeKey: MacRuntimeKey | string | null | undefined
   return normalized;
 }
 
-function buildRemoteTargetSignature(target: EditableHost | Host) {
+function buildRemoteTargetSignature(
+  target: EditableHost | Host,
+  connectionPlane: 'terminal' | 'control-only' = 'terminal',
+) {
   return JSON.stringify({
     kind: 'remote',
+    connectionPlane,
     name: target.name,
     bridgeHost: target.bridgeHost,
     bridgePort: target.bridgePort,
@@ -114,7 +119,7 @@ function buildEnsureTargetSignature(target: MacRuntimeEnsureTarget) {
       sessionName: target.sessionName.trim(),
     });
   }
-  return buildRemoteTargetSignature(target.target);
+  return buildRemoteTargetSignature(target.target, target.connectionPlane ?? 'terminal');
 }
 
 function subscribeNoop() {
@@ -213,7 +218,9 @@ export function createMacRuntimeRegistry(factory: MacRuntimeFactory = createTerm
         title: target.title,
       });
     } else {
-      entry.runtime.connectRemote(target.target);
+      entry.runtime.connectRemote(target.target, {
+        mode: target.connectionPlane ?? 'terminal',
+      });
     }
     recordAlphaP0RuntimeRegistryEvent('runtimeConnectCalls', { runtimeKey, target });
     entry.connectedSignature = nextSignature;
