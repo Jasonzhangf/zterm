@@ -15,13 +15,22 @@ export interface UnifiedStreamCanvasProfile {
 
 const FONT_SCALE_STORAGE_KEY = 'zterm:remote-window-font-scale:v1';
 
+// Decoupled 3-layer geometry contract:
+// 1. Transport canvas resolution is FIXED (1920 long edge matching viewport aspect ratio)
+//    across all font presets so changing font size never recreates the encoder or renegotiates.
+// 2. Source host window size preserves the client viewport aspect ratio (铺满对齐) and scales
+//    by exact 1:1 (大) / 1.5:1 (中) / 2:1 (小) above macOS Electron minimum width (960px).
+// 3. Client render viewport displays the fixed-resolution stream 1:1 without distortion.
+const FIXED_TRANSPORT_LONG_EDGE_PX = 1920;
+const MIN_HOST_WINDOW_BASELINE_W = 960;
+
 const PRESET_SPECS: Record<
   RemoteWindowFontScalePreset,
   { label: string; windowScale: number; targetLongEdgePx: number }
 > = {
-  large: { label: '大', windowScale: 1.0, targetLongEdgePx: 1600 },
-  medium: { label: '中', windowScale: 1.35, targetLongEdgePx: 1920 },
-  small: { label: '小', windowScale: 1.75, targetLongEdgePx: 2160 },
+  large: { label: '大', windowScale: 1.0, targetLongEdgePx: FIXED_TRANSPORT_LONG_EDGE_PX },
+  medium: { label: '中', windowScale: 1.5, targetLongEdgePx: FIXED_TRANSPORT_LONG_EDGE_PX },
+  small: { label: '小', windowScale: 2.0, targetLongEdgePx: FIXED_TRANSPORT_LONG_EDGE_PX },
 };
 
 export const REMOTE_WINDOW_FONT_SCALE_PRESETS: readonly {
@@ -83,16 +92,18 @@ export function resolveUnifiedStreamCanvasProfile(options: {
     canvasW = roundTo16(canvasH * aspect, 240, 2560);
   }
 
-  // Remote logical window size uses the same aspect ratio scaled by preset density,
-  // clamped cleanly to host display bounds when known so windows never overflow off-screen.
+  // Remote logical window size uses the same aspect ratio scaled by 1:1 / 1.5:1 / 2:1
+  // above macOS app minimum width (960px), clamped cleanly to host display bounds while
+  // preserving exact aspect ratio so windows never overflow off-screen.
   const maxWinW = options.displayBounds && options.displayBounds.width > 400
     ? Math.max(400, Math.floor(options.displayBounds.width - 32))
-    : 1920;
+    : 3808;
   const maxWinH = options.displayBounds && options.displayBounds.height > 400
     ? Math.max(400, Math.floor(options.displayBounds.height - 72))
-    : 1920;
+    : 2088;
 
-  let logicalW = Math.round(vpW * spec.windowScale);
+  const baseW = Math.max(vpW, MIN_HOST_WINDOW_BASELINE_W);
+  let logicalW = Math.round(baseW * spec.windowScale);
   let logicalH = Math.round(logicalW / aspect);
   if (logicalW > maxWinW) {
     logicalW = maxWinW;
