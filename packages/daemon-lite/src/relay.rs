@@ -7,9 +7,11 @@ use crate::public_v1::PublicV1Runtime;
 use crate::remote_window_catalog::RemoteWindowCatalog;
 use crate::transfer::TransferManager;
 use crate::webrtc::WebRtcPeerManager;
+use crate::ws::run_relay_mux_peer;
 use anyhow::{Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -245,7 +247,7 @@ pub async fn run_relay_loop(
         };
 
         let (mut write, mut read) = ws_stream.split();
-        let (signal_out_tx, mut signal_out_rx) = mpsc::channel::<(String, Value)>(128);
+        let (signal_out_tx, mut signal_out_rx) = mpsc::channel::<(String, Value)>(256);
         let relay_stun_host = url::Url::parse(&base)
             .ok()
             .and_then(|u| u.host_str().map(|h| format!("{h}:3479")));
@@ -257,8 +259,9 @@ pub async fn run_relay_loop(
             Arc::clone(&catalog),
             Arc::clone(&transfer),
             Arc::clone(&delivery),
-            signal_out_tx,
+            signal_out_tx.clone(),
         );
+        let mut ws_relay_peers: HashMap<String, mpsc::Sender<Value>> = HashMap::new();
         let mut publish_tick = tokio::time::interval(Duration::from_secs(30));
         let mut last_rx = tokio::time::Instant::now();
         const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(75);
@@ -313,11 +316,36 @@ pub async fn run_relay_loop(
                                             parsed.get("peerId").and_then(|v| v.as_str()),
                                             parsed.get("message").cloned(),
                                         ) {
-                                            rtc_peers.handle_signal(pid, msg).await;
+                                            let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                                            if msg_type.starts_with("mux-") {
+                                                let tx = ws_relay_peers
+                                                    .entry(pid.to_string())
+                                                    .or_insert_with(|| {
+                                                        let (in_tx, in_rx) = mpsc::channel::<Value>(256);
+                                                        tokio::spawn(run_relay_mux_peer(
+                                                            pid.to_string(),
+                                                            cfg.daemon_host_id.clone(),
+                                                            Arc::clone(&pty),
+                                                            Arc::clone(&media),
+                                                            Arc::clone(&catalog),
+                                                            Arc::clone(&transfer),
+                                                            Arc::clone(&delivery),
+                                                            in_rx,
+                                                            signal_out_tx.clone(),
+                                                        ));
+                                                        in_tx
+                                                    });
+                                                if tx.try_send(msg).is_err() {
+                                                    ws_relay_peers.remove(pid);
+                                                }
+                                            } else {
+                                                rtc_peers.handle_signal(pid, msg).await;
+                                            }
                                         }
                                     }
                                     "relay-peer-close" => {
                                         if let Some(pid) = parsed.get("peerId").and_then(|v| v.as_str()) {
+                                            ws_relay_peers.remove(pid);
                                             rtc_peers.close_peer(pid).await;
                                         }
                                     }

@@ -43,7 +43,7 @@ final class AndroidRouteDecisionEngine {
         AndroidRouteProfileStore.RouteProfile profile = profileStore.readProfile(targetKey);
         return profile != null
             && profile.networkEpoch == networkEpoch
-            && "rtc-relay".equals(profile.lastGoodPath)
+            && ("rtc-relay".equals(profile.lastGoodPath) || "ws-relay".equals(profile.lastGoodPath))
             && profileStore.hasRecentFailure(targetKey, "rtc-direct", networkEpoch, nowMs);
     }
 

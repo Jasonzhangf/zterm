@@ -103,6 +103,7 @@ public class AndroidConnectionService extends Service {
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 2_500L;
     static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 3_000L;
+    static final long WS_RELAY_CANDIDATE_TIMEOUT_MS = 4_000L;
     static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 4_500L;
     static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 12_000L;
     static final long DIRECT_FIRST_WINDOW_MS = 600L;
@@ -1391,7 +1392,8 @@ public class AndroidConnectionService extends Service {
         }
 
         private boolean isRelayCandidate(RouteCandidate candidate) {
-            return candidate != null && "rtc-relay".equals(candidate.path);
+            return candidate != null
+                && ("rtc-relay".equals(candidate.path) || "ws-relay".equals(candidate.path));
         }
 
         private void maybeStartRelay(Map<String, Runnable> candidateTimeouts,
@@ -1423,12 +1425,18 @@ public class AndroidConnectionService extends Service {
                     relayCandidate = relayOnly.get(0);
                 }
             }
-            if (relayCandidate == null) {
+            RouteCandidate wsRelayCandidate = buildWsRelayCandidate();
+            if (relayCandidate == null && wsRelayCandidate == null) {
                 transportFailure("no-route-candidates", "direct route tier exhausted without usable candidate");
                 return;
             }
             relayStartedThisAttempt = true;
-            runCandidate(relayCandidate, candidateTimeouts, candidateSockets, candidateDiagnostics);
+            if (wsRelayCandidate != null) {
+                runCandidate(wsRelayCandidate, candidateTimeouts, candidateSockets, candidateDiagnostics);
+            }
+            if (relayCandidate != null) {
+                runCandidate(relayCandidate, candidateTimeouts, candidateSockets, candidateDiagnostics);
+            }
             processPendingDirectOpenFailures(candidateTimeouts, candidateSockets, candidateDiagnostics);
         }
 
@@ -1624,6 +1632,9 @@ public class AndroidConnectionService extends Service {
                 }
                 if ("tailscale".equals(candidate.path)) {
                     return TAILSCALE_CANDIDATE_TIMEOUT_MS;
+                }
+                if ("ws-relay".equals(candidate.path)) {
+                    return WS_RELAY_CANDIDATE_TIMEOUT_MS;
                 }
                 return 1_200L;
             }
@@ -1844,6 +1855,23 @@ public class AndroidConnectionService extends Service {
             }
             candidates.add(new RouteCandidate(path.wireName(), signal, true, signal,
                 servers, policy));
+        }
+
+        private RouteCandidate buildWsRelayCandidate() {
+            String rtcHostId = rtcHostId();
+            if (!target.signalUrlFromRelay || !nonEmpty(target.signalUrl) || !nonEmpty(rtcHostId)) {
+                return null;
+            }
+            String url = appendQuery(target.signalUrl, "hostId", rtcHostId);
+            if (nonEmpty(target.relayDeviceId)) {
+                String attemptDeviceId = target.relayDeviceId + "-ws-"
+                    + UUID.randomUUID().toString().substring(0, 8);
+                url = appendQuery(url, "deviceId", attemptDeviceId);
+            }
+            if (nonEmpty(target.signalToken)) {
+                url = appendQuery(url, "token", target.signalToken);
+            }
+            return new RouteCandidate("ws-relay", url);
         }
 
         private String rtcHostId() {
@@ -4042,7 +4070,13 @@ public class AndroidConnectionService extends Service {
         }
 
         private static String resolvedRelayTransportFor(RouteCandidate candidate) {
-            if (candidate == null || !candidate.rtc) {
+            if (candidate == null) {
+                return null;
+            }
+            if ("ws-relay".equals(candidate.path)) {
+                return "ws-relay";
+            }
+            if (!candidate.rtc) {
                 return null;
             }
             if ("rtc-relay".equals(candidate.path)) {
