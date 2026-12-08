@@ -27,7 +27,7 @@ description: 跨平台远程窗口串流唯一算子契约（@zterm/shared + zte
 
 - **唯一生产媒体引擎**：`rust/bins/zterm-media-rs`（拆分为 `main.rs` WS/HTTP 路由、`stream_start.rs` 建流生命周期、`encoder_pool.rs` 共享编码器池与多端需求聚合、`input_dispatch.rs` 输入与窗口缩放分发）+ 6 个职责单一 crate（`zterm-protocol`、`zterm-capture-vt`、`zterm-webrtc`、`zterm-input`、`zterm-clipboard`、`zterm-virtual-mic`）。
 - **单轨降级真相**：`zterm-media-rs` 始终如实回报 `mediaPlan: "single-focus"`；客户端即使为多窗口 App 附带了 `compositeWindows`，收到服务端 `single-focus` 降级时也应平滑切入单轨 `focus` 播放，不得因缺 `overview` 轨报错回退。
-- **多端并发共享编码器聚合**：`zterm-media-rs` 按 `EncoderKey`（`pid + window_id + codec`）跟踪每个活跃订阅端的 `EncodingDemand`（`bitrate_bps / fps / gop / shows_cursor`），统一取最大码率、最大帧率、最小 GOP；低码率手机端加入或降档不得拖低或打断桌面端。
+- **多端并发共享编码器聚合**：`zterm-media-rs` 按 `EncoderKey`（`pid + window_id + codec + tier + relay_only`）隔离中继流与直连流，跟踪每个活跃订阅端的 `EncodingDemand`（`bitrate_bps / fps / gop / shows_cursor`），统一取最大码率、最大帧率、最小 GOP；共享编码器（`subscriber_count() > 1`）时单个拥塞订阅者只调自身 `pacer_bps`，严禁调用 `apply_congestion_bitrate` 拖低同编码器的其他设备。
 - **窗口缩放刷新**：窗口执行 `WindowResize` 后必须调用平台 `refresh_capture_region()`（macOS 走 `zterm_vt_refresh_capture` + `scalesToFit = true`，Linux 重启 `x11grab` 区域）并强制关键帧，保证画幅与输入坐标 1:1 对齐。
 - **DTLS 曲线兼容**：`rust/patches/webrtc-dtls` 修复了 `webrtc-dtls 0.11.0` 盲取 `supported_groups[0]` 导致 Chromium 131+（`X25519MLKEM768`）握手 `ErrInvalidNamedCurve` 失败的问题；升级上游 `webrtc-dtls` 前保留该 patch。
 
@@ -42,3 +42,26 @@ description: 跨平台远程窗口串流唯一算子契约（@zterm/shared + zte
    - 视频渲染层 `panY` 只在 IME 弹起时按净键盘高度做平移，禁止把已由 `paddingBottom` 扣除的快捷栏高度再减一次；
    - 触控坐标映射层只读取当前可见 `<canvas>`/`<video>` 的真实 DOM `getBoundingClientRect()` 计算归一化坐标 `(normalizedX, normalizedY)`，宿主端 `zterm-media-rs` 对 `app-window` 流按实时窗口边界 `get_window_bounds(window_id)` 还原屏幕坐标，确保外层容器移动、IME 弹收或窗口自动缩放后点击坐标永远 1:1 精确。
 6. 参考已拆分的模块化标杆结构：Mac 侧 `MacRemoteWindowStage.tsx` + `MacRemoteWindowControlCenter.tsx` + `MacRemoteWindowNetStatsCard.tsx` + `mac-remote-window-stage-helpers.ts`；Android 侧 `RemoteWindowOverlayController.tsx` + `useRemoteWindowSurfaceInput.ts` + `RemoteWindowQuickBarBody.tsx`。
+
+## 实战验证的硬性红线（2026-12-08 线上闭环沉淀）
+
+以下条款均来自真机（多台 Android 手机 + MacBook Pro + Mac Studio）高并发实测根因，修改串流/连接链路时必须遵守：
+
+1. **零花屏与参考链完整（`zterm-capture-vt` + `zterm-webrtc`）**：
+   - 编码帧队列必须使用 6 帧参考链完整 FIFO，严禁 1-slot 覆盖丢弃 IDR 关键帧；背压溢出时丢弃陈旧 P 帧、置 `awaiting_keyframe` 门控并立即补发 IDR。
+   - RTP `sample.duration` 必须按硬件采集 `frame.pts_us` 差值计算，禁止用出队墙钟差值（否则引发 500ms+ jitter buffer 漂移）。
+   - 收到 RTCP PLI/FIR 时必须先 `replay_last_keyframe_to(&slot)` 回放缓存 IDR 再置位 `force_keyframe()`，防止 macOS `SCStream` 桌面静止无回调时 PLI 空转卡死。
+   - 每条 `WebRtcStreamSession` 必须持有独立的 `PacerBucket` 与 `pacer_bps`（2x 突发余量、8–40 Mbps 区间），禁止全局共享 pacer。
+2. **单主码率控制（零双控制打架）**：
+   - 仅由服务端 `zterm-webrtc::VideoQosController` 按真实 RTCP `fraction_lost` 驱动 VBR 升降码率；禁止用 VFR 静态画面 `jitter_ms` 触发降码率；禁止在 VideoToolbox 同时设置 `kVTCompressionPropertyKey_Quality` 与 `AverageBitRate`/`DataRateLimits`。
+   - 客户端起播直接传完整目标上限 `maxBitrateBps`，禁止在客户端叠第二套 3 Mbps 慢启动或 20 秒定时 ABR 下发 `remote-window-stream-quality-request` 反压服务端。
+3. **多设备窗口坐标对齐与非阻塞输入（`zterm-media-rs`）**：
+   - 同一应用窗口已有活跃订阅者时，新订阅者禁止再次 `ensure_stage` / 改写宿主机窗口尺寸，必须继承活跃采集流的 `(crop_rect, staged_slots)` 与画布尺寸；显式 `WindowResize` 必须同步更新该窗口所有订阅者的 `crop_rect` 与采集 `sourceRect`。
+   - 单应用窗口调用 `set_window_bounds` 后必须回读 macOS 实际 `get_window_bounds` 作为 `sourceRect`，防止窗口被系统夹紧时把上方桌面壁纸和小组件截进画面；竖屏手机按统一高度基准算宽度，避免宽屏/折叠屏手机反而越宽越矮。
+   - 输入分发严禁在 Tokio 异步工作线程同步调用 WindowServer/AX IPC：`get_window_bounds` 走 250ms 缓存 + `spawn_blocking`，全屏桌面流（`target_pid == 0`）跳过 Accessibility 输入框探测。
+4. **局域网 ICE 优先、无粘性 Relay 与前台探活**：
+   - `zterm-webrtc` 须将 Tailscale CGNAT（`100.64.0.0/10`）`typ host` 候选优先级降至 `1900000000`（低于局域网 `2122xxxxxx`，高于 `srflx`/`relay`），保证局域网内必选局域网直连，外出时仍自动回落 Tailscale。
+   - Mac 客户端 `autoRouteOverride` 必须在传输重连、用户停止与新起流时清零，且中继会话禁止污染 `localStorage` 中的 `learnedCeilingBps`。
+   - Android `MainActivity.onResume()` 必须通知 `AndroidConnectionService.notifyForegroundResume()` 执行 1.2s `mux-ping` 探活，对无底层传输或过期 `networkEpoch` 的僵尸 `mux-ready` 立即失败重连；显式重试 `handlePrepareStreamHost` 对所有非 `connected`（含卡在 `connecting`）会话必须执行 `reconnectSession`。
+   - 部署 macOS `/Applications/ZTerm Daemon.app` 时，必须把新版 `zterm-daemon-lite` 同时覆盖 `ZTerm Daemon` 与 `zterm-daemon-lite` 两个二进制（launchd 实际启动前者），并用本机 Keychain 持久证书 `--deep --strict` 签名验证。
+   - 完整 Ontology 与 DAGPipe 真源见 `android/docs/decisions/2026-12-08-multi-client-online-stream-input-truth.md` 与 `android/docs/dagpipe/multi-client-online-stream-input.graph.json`。
