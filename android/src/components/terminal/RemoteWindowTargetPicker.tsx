@@ -4,6 +4,7 @@ import type {
 } from '../../lib/types';
 import {
   buildRemoteWindowAppTargetGroups,
+  formatRemoteWindowAppName,
   formatTargetKind,
   formatTargetSubtitle,
   isRemoteWindowChromeTarget,
@@ -157,7 +158,7 @@ export function RemoteWindowTargetPicker({
                 style={styles.targetRow}
               >
                 <span style={styles.targetKind}>{formatTargetKind(target)}</span>
-                <span style={styles.targetMain}>{target.videoTarget.title || target.videoTarget.appBundleId}</span>
+                <span style={styles.targetMain}>{formatRemoteWindowAppName(target)}</span>
                 <span style={styles.targetMeta}>{formatTargetSubtitle(target)}</span>
               </AmbientButton>
             )) : null}

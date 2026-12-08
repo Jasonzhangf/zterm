@@ -1351,6 +1351,19 @@ function TerminalPageComponent({
           : null,
           bottomProjection: (
           <>
+            {pendingStreamLaunchIntent ? (
+              <div
+                data-testid="remote-window-direct-launch-shield"
+                aria-hidden="true"
+                style={{
+                  position: 'fixed',
+                  inset: 0,
+                  zIndex: 90,
+                  background: '#0b0f17',
+                  pointerEvents: 'auto',
+                }}
+              />
+            ) : null}
             {!sessionDrawerOpen && renderDebugConsole ? renderDebugConsole(debugOverlayProps) : null}
             {!fileTransferOpen && renderRemoteWindow ? renderRemoteWindow({
               ...sharedRemoteWindowSlotProps,

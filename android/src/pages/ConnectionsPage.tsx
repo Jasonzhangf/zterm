@@ -68,6 +68,27 @@ interface ConnectionsPageProps {
 }
 
 
+function formatConnectionsStreamAppName(target: RemoteWindowStreamTargetManifest): string {
+  const windowId = target.videoTarget.windowId || '';
+  if (
+    windowId.startsWith('display:')
+    || target.videoTarget.appBundleId === 'com.zterm.desktop'
+    || target.streamTargetId.startsWith('display:')
+    || target.videoTarget.kind === 'desktop'
+  ) {
+    return '全屏桌面';
+  }
+  const owner = target.videoTarget.ownerName?.trim();
+  if (owner) return owner;
+  const bundleId = target.videoTarget.appBundleId?.trim();
+  if (bundleId) {
+    const tail = bundleId.split('.').filter(Boolean).pop();
+    if (tail) return tail.charAt(0).toUpperCase() + tail.slice(1);
+    return bundleId;
+  }
+  return target.videoTarget.title?.trim() || target.streamTargetId;
+}
+
 export function ConnectionsPage({
   savedConnections = [],
   activeSessions = [],
@@ -352,7 +373,7 @@ export function ConnectionsPage({
         hostId: ownerMachine.host?.id,
         streamTargetId: target.streamTargetId,
         appBundleId: target.videoTarget.appBundleId || '',
-        title: target.videoTarget.title || target.videoTarget.appBundleId || target.streamTargetId,
+        title: formatConnectionsStreamAppName(target),
         savedAt: Date.now(),
       };
       writeLastStreamSession(record);
@@ -986,7 +1007,7 @@ export function ConnectionsPage({
                 <div data-testid="stream-entry-target-list" style={{ display: 'grid', gap: '8px' }}>
                   {(resolvedStreamSessionId ? (streamTargetsBySession[resolvedStreamSessionId] || []) : []).map((target) => {
                     const isDesktop = target.videoTarget.windowId.startsWith('display:');
-                    const title = target.videoTarget.title || target.videoTarget.appBundleId || target.streamTargetId;
+                    const title = formatConnectionsStreamAppName(target);
                     const bounds = target.videoTarget.windowBoundsTopLeftPx;
                     return (
                       <AmbientButton

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
   buildRemoteWindowAppTargetGroups,
+  formatRemoteWindowAppName,
   formatTargetSubtitle,
   readRemoteWindowFavoriteApps,
   safeRemoteWindowGroupId,
@@ -90,7 +91,7 @@ export function RemoteWindowAppSwitch({
         style={active ? styles.appSwitchTargetRowActive : styles.appSwitchTargetRow}
       >
         <span style={styles.appSwitchTargetTitle}>
-          {target.videoTarget.title || target.videoTarget.appBundleId || target.streamTargetId}
+          {formatRemoteWindowAppName(target)}
         </span>
         <span style={styles.appSwitchTargetMeta}>{formatTargetSubtitle(target)}</span>
       </AmbientButton>
