@@ -521,6 +521,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
       purpose?: RemoteWindowStreamPurpose;
       target: RemoteWindowStreamTargetManifest;
       iceServers?: RTCIceServer[];
+      iceTransportPolicy?: 'all' | 'relay';
       sendIceCandidate: (candidate: RemoteWindowStreamIceCandidatePayload['candidate'], requestId?: string) => void;
       startRemote: (offer: RemoteWindowStreamRtcDescription) => Promise<RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload>;
       protocolVersion?: 1 | 2;
@@ -533,7 +534,10 @@ export function createRemoteWindowReceiverRuntime(input?: {
       if (activeStreams.has(streamId)) {
         throw new Error(`Remote window stream already exists: ${streamId}`);
       }
-      const peerConnection = createPeerConnection()({ iceServers: options.iceServers ?? [] });
+      const peerConnection = createPeerConnection()({
+        iceServers: options.iceServers ?? [],
+        ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
+      });
       const mediaStream = createMediaStream()();
       const mediaPlan = (options.target.compositeWindows ?? []).length > 0
         ? 'overview-plus-focus' as const
@@ -611,6 +615,22 @@ export function createRemoteWindowReceiverRuntime(input?: {
             entry.inputChannel = event.channel;
           } else if (event.channel?.label === 'zterm-input-fast') {
             entry.fastInputChannel = event.channel;
+          }
+        };
+        peerConnection.oniceconnectionstatechange = () => {
+          if (!isCurrent(entry)) {
+            return;
+          }
+          if (peerConnection.iceConnectionState === 'failed') {
+            if (entry.disconnectTimerId !== null) {
+              clearTimeoutFn(entry.disconnectTimerId);
+              entry.disconnectTimerId = null;
+            }
+            cleanupEntry(entry, 'WebRTC ICE connection failed');
+            input?.onConnectionLost?.({
+              streamId,
+              reason: 'WebRTC ICE connection failed',
+            });
           }
         };
         peerConnection.onconnectionstatechange = () => {

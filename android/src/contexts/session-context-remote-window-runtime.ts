@@ -125,6 +125,7 @@ interface RemoteWindowReceiverRuntimeLike {
     purpose?: RemoteWindowStreamPurpose;
     target: RemoteWindowStreamTargetManifest;
     iceServers?: RTCIceServer[];
+    iceTransportPolicy?: 'all' | 'relay';
     sendIceCandidate: (candidate: RemoteWindowStreamIceCandidate, requestId?: string) => void;
     startRemote: (offer: { type: 'offer'; sdp: string }) => Promise<RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload>;
     protocolVersion?: 1 | 2;
@@ -374,6 +375,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   target: RemoteWindowStreamTargetManifest;
   videoProfile: RemoteWindowVideoProfile;
   iceServers?: RTCIceServer[];
+  iceTransportPolicy?: 'all' | 'relay';
   bridgeSettings?: BridgeSettings | null;
   sessions: Session[];
   daemonConnection: ClientDaemonConnection;
@@ -414,6 +416,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
     purpose: options.purpose,
     target: options.target,
     iceServers,
+    ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
     protocolVersion: 2,
     sendIceCandidate: (candidate, requestId) => {
       options.remoteWindowMessageRuntime.sendStreamIceCandidate(targetSessionId, {
@@ -435,6 +438,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       mediaPlanVersion: 2,
       target: options.target,
       iceServers: iceServers?.map((server) => ({ ...server })) as Array<Record<string, unknown>> | undefined,
+      ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
       videoProfile: options.videoProfile,
       sendSocketPayload: options.sendSocketPayload,
     }),

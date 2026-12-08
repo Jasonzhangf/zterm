@@ -151,7 +151,12 @@ export interface RemoteWindowOverlayProps {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean },
+    options: {
+      videoProfile: RemoteWindowVideoProfile;
+      purpose?: RemoteWindowStreamPurpose;
+      takeover?: boolean;
+      iceTransportPolicy?: 'all' | 'relay';
+    },
   ) => Promise<RemoteWindowStreamStartResult>;
   updateStreamQuality?: (
     sessionId: string,
@@ -794,11 +799,16 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const handoffPreviousInvalidatedRef = useRef<string | null>(null);
   const frozenFrameBufferRef = useRef<RemoteWindowFrozenFrameBuffer>(new RemoteWindowFrozenFrameBuffer());
   const ephemeralRecoverySmoothRef = useRef(false);
+  const pendingIceTransportPolicyRef = useRef<'all' | 'relay' | undefined>(undefined);
   const startSelectedTargetRef = useRef<((target: RemoteWindowStreamTargetManifest, catalogTargets: RemoteWindowStreamTargetManifest[], streamRequestEpoch: number) => void) | null>(null);
   const { handleRetryFailedStream, reconnectStatusText, silentRetryActive } = useRemoteWindowAutoReconnect({
     state, activeSessionId, sessionTransportReady, appForegroundActive: appForegroundActive !== false || pipActive,
     suppressForegroundRestartUntilRef: suppressBackgroundCloseUntilRef,
-    onRetryTarget: (target, targets, opts) => { ephemeralRecoverySmoothRef.current = Boolean(opts?.ephemeralSmoothFallback); startSelectedTargetRef.current?.(target, targets, ++streamRequestEpochRef.current); },
+    onRetryTarget: (target, targets, opts) => {
+      ephemeralRecoverySmoothRef.current = Boolean(opts?.ephemeralSmoothFallback);
+      pendingIceTransportPolicyRef.current = opts?.iceTransportPolicy;
+      startSelectedTargetRef.current?.(target, targets, ++streamRequestEpochRef.current);
+    },
   });
   const publishRemoteWindowInputContext = useCallback(() => {
     if (!inputContext) {
@@ -1023,6 +1033,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     activeHandoffRef,
     handoffPreviousInvalidatedRef,
     ephemeralRecoverySmoothRef,
+    pendingIceTransportPolicyRef,
     collectStreamStatsRef,
     setPlayoutPresetRef,
     startStream,

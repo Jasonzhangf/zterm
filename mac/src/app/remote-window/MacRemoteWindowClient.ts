@@ -15,6 +15,7 @@ import {
   resolveDefaultRemoteWindowTarget,
   resolveRemoteWindowVideoProfile,
   resolveSlowStartBitrateBps,
+  resolveStreamRouteEscalationStep,
   stepRemoteWindowAbr,
   type BridgeServerMessage,
   type RemoteWindowAbrState,
@@ -265,6 +266,7 @@ export class MacRemoteWindowClient {
     surfaceSize: { width: number; height: number };
   } | null = null;
   private disconnectGraceTimer: number | null = null;
+  private offerWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private connectingWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
   private userStopped = false;
   private connectionHistory: MacConnectionHistoryEntry[] = [];
@@ -587,13 +589,28 @@ export class MacRemoteWindowClient {
       this.setSnapshot({ phase: 'error', error: '无法发送串流请求：连接已断开' });
       return;
     }
+    const normalizedEscalationPolicy = this.snapshot.routePolicy === 'relay-only'
+      ? 'relay-only'
+      : this.snapshot.routePolicy === 'auto'
+        ? 'auto'
+        : 'direct-only';
+    const escalationStep = resolveStreamRouteEscalationStep(this.retryCount, normalizedEscalationPolicy);
+    const offerTimeoutMs = escalationStep?.offerTimeoutMs ?? 4_000;
+    const watchdogTimeoutMs = escalationStep?.watchdogTimeoutMs ?? 6_000;
+    this.offerWatchdogTimer = setTimeout(() => {
+      this.offerWatchdogTimer = null;
+      if (this.snapshot.streamId === streamId && this.snapshot.phase === 'connecting' && !this.pc) {
+        this.recordHistory('disconnected', `未收到远端信令 offer（${Math.round(offerTimeoutMs / 1000)}s），主动重建传输并切换路径`);
+        this.scheduleSilentRecovery('远端信令无响应', { forceTransportReconnect: true });
+      }
+    }, offerTimeoutMs);
     this.connectingWatchdogTimer = setTimeout(() => {
       this.connectingWatchdogTimer = null;
       if (this.snapshot.streamId === streamId && this.snapshot.phase === 'connecting') {
-        this.recordHistory('disconnected', '视频流建立超时（12s），自动重连');
+        this.recordHistory('disconnected', `视频流建立超时（${Math.round(watchdogTimeoutMs / 1000)}s），主动切换下一路径`);
         this.scheduleSilentRecovery('视频流建立超时');
       }
-    }, 12_000);
+    }, watchdogTimeoutMs);
   }
 
   selectStreamTargets(
@@ -1027,6 +1044,10 @@ export class MacRemoteWindowClient {
     if (confirmCleanup) {
       this.userStopped = true;
     }
+    if (this.offerWatchdogTimer !== null) {
+      clearTimeout(this.offerWatchdogTimer);
+      this.offerWatchdogTimer = null;
+    }
     if (this.connectingWatchdogTimer !== null) {
       clearTimeout(this.connectingWatchdogTimer);
       this.connectingWatchdogTimer = null;
@@ -1159,6 +1180,10 @@ export class MacRemoteWindowClient {
         || this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') {
         return;
       }
+      if (this.offerWatchdogTimer !== null) {
+        clearTimeout(this.offerWatchdogTimer);
+        this.offerWatchdogTimer = null;
+      }
       this.setSnapshot({ tiledLayout });
       try {
         if (this.inputChannel) {
@@ -1216,11 +1241,26 @@ export class MacRemoteWindowClient {
             clearTimeout(this.retryTimer);
             this.retryTimer = null;
           }
+          if (this.offerWatchdogTimer !== null) {
+            clearTimeout(this.offerWatchdogTimer);
+            this.offerWatchdogTimer = null;
+          }
           if (this.connectingWatchdogTimer !== null) {
             clearTimeout(this.connectingWatchdogTimer);
             this.connectingWatchdogTimer = null;
           }
           this.setSnapshot({ phase: 'streaming', mediaStream: stream, occupied: false, error: '' });
+        };
+        pc.oniceconnectionstatechange = () => {
+          if (this.pc !== pc) return;
+          if (pc.iceConnectionState === 'failed') {
+            if (this.disconnectGraceTimer !== null) {
+              clearTimeout(this.disconnectGraceTimer);
+              this.disconnectGraceTimer = null;
+            }
+            this.recordHistory('disconnected', 'WebRTC ICE 建连失败，立即切换下一路径');
+            this.scheduleSilentRecovery('WebRTC ICE 建连失败');
+          }
         };
         pc.onconnectionstatechange = () => {
           if (this.pc !== pc) return;
@@ -1338,11 +1378,16 @@ export class MacRemoteWindowClient {
       clearTimeout(this.disconnectGraceTimer);
       this.disconnectGraceTimer = null;
     }
+    if (this.offerWatchdogTimer !== null) {
+      clearTimeout(this.offerWatchdogTimer);
+      this.offerWatchdogTimer = null;
+    }
     if (this.connectingWatchdogTimer !== null) {
       clearTimeout(this.connectingWatchdogTimer);
       this.connectingWatchdogTimer = null;
     }
     this.retryCount = 0;
+    this.autoRouteOverride = null;
     if (this.pc) {
       try {
         this.pc.close();
@@ -1382,9 +1427,17 @@ export class MacRemoteWindowClient {
     }
   }
 
-  private scheduleSilentRecovery(reason: string) {
+  private scheduleSilentRecovery(reason: string, options?: { forceTransportReconnect?: boolean }) {
     if (this.userStopped) return;
     this.ensureTransportRecoveryListener();
+    if (this.offerWatchdogTimer !== null) {
+      clearTimeout(this.offerWatchdogTimer);
+      this.offerWatchdogTimer = null;
+    }
+    if (this.connectingWatchdogTimer !== null) {
+      clearTimeout(this.connectingWatchdogTimer);
+      this.connectingWatchdogTimer = null;
+    }
     const target = this.snapshot.activeTarget;
     const connStatus = this.transport.getState?.().connection.status;
     if (connStatus && connStatus !== 'connected') {
@@ -1398,12 +1451,21 @@ export class MacRemoteWindowClient {
       });
       return;
     }
-    const backoff = [400, 1000, 2000, 3500];
-    if (target && this.retryCount < backoff.length) {
-      const delayMs = backoff[this.retryCount] ?? 2000;
-      this.retryCount += 1;
+    const nextAttempt = this.retryCount + 1;
+    const normalizedEscalationPolicy = this.snapshot.routePolicy === 'relay-only'
+      ? 'relay-only'
+      : this.snapshot.routePolicy === 'auto'
+        ? 'auto'
+        : 'direct-only';
+    const escalationStep = resolveStreamRouteEscalationStep(nextAttempt, normalizedEscalationPolicy);
+    if (target && escalationStep) {
+      this.retryCount = nextAttempt;
+      if (this.snapshot.routePolicy === 'auto') {
+        this.autoRouteOverride = escalationStep.effectiveRoutePolicy === 'relay-only' ? 'relay-only' : null;
+      }
       if (this.retryTimer !== null) {
         clearTimeout(this.retryTimer);
+        this.retryTimer = null;
       }
       this.setSnapshot({
         phase: 'connecting',
@@ -1412,21 +1474,37 @@ export class MacRemoteWindowClient {
         occupied: false,
         error: '',
       });
+      const shouldReconnectTransport = Boolean(options?.forceTransportReconnect || escalationStep.reconnectControlTransport);
+      this.recordHistory('mode', `路径升级 #${nextAttempt}: ${escalationStep.label}`);
+      if (shouldReconnectTransport && typeof this.transport.reconnect === 'function') {
+        this.transport.reconnect();
+        this.retryTimer = setTimeout(() => {
+          this.retryTimer = null;
+          if (!this.userStopped && this.snapshot.activeTarget && !this.snapshot.streamId) {
+            const latestConn = this.transport.getState?.().connection.status;
+            if (!latestConn || latestConn === 'connected') {
+              this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, { takeover: true });
+            }
+          }
+        }, Math.max(800, escalationStep.retryDelayMs)) as unknown as number;
+        return;
+      }
       this.retryTimer = setTimeout(() => {
         this.retryTimer = null;
-        if (this.snapshot.activeTarget) {
+        if (!this.userStopped && this.snapshot.activeTarget) {
           this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, { takeover: true });
         }
-      }, delayMs) as unknown as number;
+      }, escalationStep.retryDelayMs) as unknown as number;
       return;
     }
     this.retryCount = 0;
+    this.autoRouteOverride = null;
     this.setSnapshot({
       phase: 'error',
       streamId: null,
       mediaStream: null,
       occupied: false,
-      error: reason ? `无法恢复连接：${reason}` : '无法恢复连接，请检查网络后重试',
+      error: reason ? `已穷尽所有直连与中继路径仍无法恢复：${reason}` : '已穷尽所有路径，请检查网络后重试',
     });
   }
 }

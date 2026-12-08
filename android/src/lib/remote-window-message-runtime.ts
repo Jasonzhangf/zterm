@@ -761,6 +761,7 @@ export function createRemoteWindowMessageRuntime(input?: {
       mediaPlan: RemoteWindowStreamStartRequestV2Payload['mediaPlan'];
       mediaPlanVersion: 2;
       iceServers?: Array<Record<string, unknown>>;
+      iceTransportPolicy?: 'all' | 'relay';
       videoProfile: RemoteWindowVideoProfile;
       sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
     }) {
@@ -798,6 +799,7 @@ export function createRemoteWindowMessageRuntime(input?: {
               mediaPlanVersion: 2,
               target: options.target,
               ...(options.iceServers ? { iceServers: options.iceServers } : {}),
+              ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
               videoProfile: options.videoProfile,
             } satisfies RemoteWindowStreamStartRequestV2Payload,
           });
