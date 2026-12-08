@@ -247,7 +247,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
       style={isCornerFullscreen ? {
         ...styles.lockedToolbar,
         position: 'absolute',
-        top: `calc(max(${nativeSafeTopPx}px, var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 6px)`,
+        top: `calc(clamp(36px, max(${nativeSafeTopPx}px, var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)), 72px) + 8px)`,
         left: 8,
         right: 8,
         background: 'transparent',

@@ -95,7 +95,7 @@ export function RemoteWindowQuickBarBody({
     } catch { /* ignore */ }
     window.dispatchEvent(new Event('zterm-rw-direct-ime-change'));
     if (next && !keyboardVisible) {
-      onToggleKeyboard();
+      onToggleKeyboard?.();
     }
   };
   const [inputFocused, setInputFocused] = useState(false);
