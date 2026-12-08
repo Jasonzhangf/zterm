@@ -508,10 +508,11 @@ fn execute_event(
                 return;
             }
             let utf16: Vec<u16> = unicode_str.encode_utf16().collect();
-            // For long text (>12 UTF-16 code units, e.g. voice-to-text sentences),
-            // chunked CGEventKeyboardSetUnicodeString can reorder in Chromium/Electron TSM.
-            // Use atomic NSPasteboard + Cmd+V and restore the previous clipboard text.
-            if utf16.len() > 12 {
+            let has_non_ascii = !unicode_str.is_ascii();
+            // For long text (>12 UTF-16 code units) OR any non-ASCII text (Chinese/CJK/emoji/full-width punctuation),
+            // CGEventKeyboardSetUnicodeString with vk=0 is dropped or reordered by Chromium/Electron TSM and macOS IMEs.
+            // Use atomic NSPasteboard + Cmd+V and restore the previous clipboard contents.
+            if utf16.len() > 12 || has_non_ascii {
                 let already_transient = zterm_clipboard::is_transient_paste_active();
                 let prev_png = if already_transient {
                     None
