@@ -149,31 +149,24 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   const wasBackgroundedForSuppressRef = useRef(false);
   useEffect(() => {
     if (appForegroundActive !== false) {
-      if (wasBackgroundedForSuppressRef.current && suppressBackgroundCloseUntilRef.current > 0) {
+      if (wasBackgroundedForSuppressRef.current) {
         wasBackgroundedForSuppressRef.current = false;
-        const t = window.setTimeout(() => { suppressBackgroundCloseUntilRef.current = 0; }, 3000);
-        return () => window.clearTimeout(t);
+        if (state.phase === 'targetLocked') {
+          rearmBoundVideoPlayback();
+        }
+        if (suppressBackgroundCloseUntilRef.current > 0) {
+          const t = window.setTimeout(() => { suppressBackgroundCloseUntilRef.current = 0; }, 3000);
+          return () => window.clearTimeout(t);
+        }
       }
       return undefined;
     }
     wasBackgroundedForSuppressRef.current = true;
     if (Date.now() < suppressBackgroundCloseUntilRef.current) return undefined;
     if (state.phase === 'targetLocked') {
-      // Atomically release the remote stream and clear local stream-instance refs on
-      // background (unless PiP is active) while preserving `state.target` and `state.mode`.
-      // This ensures the host restores the window cleanly and foreground resume performs
-      // one clean restart of the exact same target with fresh aspect-ratio negotiation.
-      if (!pipActive && activeSessionId && state.streamId) {
-        stopStream?.(activeSessionId, state.streamId);
-        activeStreamIdRef.current = null;
-        activeCanvasStreamIdRef.current = null;
-        activeFocusStreamIdRef.current = null;
-        pendingFocusStreamIdRef.current = null;
-        lastAutoResizedKeyRef.current = null;
-        ephemeralRecoverySmoothRef.current = false;
-        setReceiverMediaStream(null);
-        setOverviewMediaStream(null);
-      }
+      // Keep the stream and WebRTC connection alive while backgrounded (the foreground service
+      // maintains transport continuity) so returning to foreground resumes instantaneously
+      // without a 3-6s stop + cold WebRTC renegotiation cycle.
       return undefined;
     }
     if (state.phase === 'closed') return undefined;
@@ -182,22 +175,12 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     handleClose();
     return undefined;
   }, [
-    activeCanvasStreamIdRef,
-    activeFocusStreamIdRef,
-    activeSessionId,
-    activeStreamIdRef,
     appForegroundActive,
-    ephemeralRecoverySmoothRef,
     handleClose,
-    lastAutoResizedKeyRef,
     lastReportedBodySuppressionRef,
     onBodySubscriptionSuppressedChange,
-    pendingFocusStreamIdRef,
-    pipActive,
-    setOverviewMediaStream,
-    setReceiverMediaStream,
+    rearmBoundVideoPlayback,
     state,
-    stopStream,
     suppressBackgroundCloseUntilRef,
   ]);
 

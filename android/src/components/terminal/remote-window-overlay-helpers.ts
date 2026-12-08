@@ -217,7 +217,6 @@ export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManife
     windowId.startsWith('display:')
     || target.videoTarget.appBundleId === 'com.zterm.desktop'
     || target.streamTargetId.startsWith('display:')
-    || target.videoTarget.kind === 'desktop'
   ) {
     return '全屏桌面';
   }

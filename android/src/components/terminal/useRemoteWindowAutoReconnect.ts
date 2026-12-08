@@ -117,13 +117,11 @@ export function useRemoteWindowAutoReconnect({
     if (isForeground && !wasForeground) {
       const awayMs = backgroundedAtRef.current !== null ? Date.now() - backgroundedAtRef.current : 0;
       backgroundedAtRef.current = null;
-      const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
+      const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming' && Boolean(state.streamId);
       const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-      // Opening Android's photo/file picker keeps the live WebRTC stream intact;
-      // never tear down and refresh the screen on picker return.
-      // For real backgrounding (>= 1.5s away), Android suspends UDP/ICE sockets,
-      // so recreate the peer immediately instead of waiting 10-15s for ICE timeout.
-      if (pickerSuppressed || (healthyStreaming && awayMs < 1_500)) {
+      // Keep healthy live streams running across background/foreground transitions without
+      // tearing down WebRTC; only restart if the stream actually dropped or errored while away.
+      if (pickerSuppressed || healthyStreaming) {
         return;
       }
       if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
@@ -149,9 +147,9 @@ export function useRemoteWindowAutoReconnect({
       if (document.visibilityState === 'visible' && backgroundedAtRef.current !== null) {
         const awayMs = Date.now() - backgroundedAtRef.current;
         backgroundedAtRef.current = null;
-        const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
+        const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming' && Boolean(state.streamId);
         const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-        if (pickerSuppressed || (healthyStreaming && awayMs < 1_500)) {
+        if (pickerSuppressed || healthyStreaming) {
           return;
         }
         if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
