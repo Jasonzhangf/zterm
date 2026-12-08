@@ -273,8 +273,9 @@ impl WebRtcStreamSession {
             Box::pin(async move {
                 if let Some(c) = c {
                     if let Ok(json) = c.to_json() {
+                        let candidate = deprioritize_tailscale_host_candidate(&json.candidate);
                         let _ = tx.send(WebRtcEvent::IceCandidate(RemoteWindowStreamIceCandidate {
-                            candidate: json.candidate,
+                            candidate,
                             sdp_mid: json.sdp_mid,
                             sdp_m_line_index: json.sdp_mline_index,
                             username_fragment: json.username_fragment,
@@ -388,7 +389,8 @@ impl WebRtcStreamSession {
     }
 
     pub async fn set_answer(&self, answer_sdp: &str) -> anyhow::Result<()> {
-        let desc = RTCSessionDescription::answer(answer_sdp.to_string())?;
+        let normalized_sdp = deprioritize_tailscale_in_sdp(answer_sdp);
+        let desc = RTCSessionDescription::answer(normalized_sdp)?;
         self.pc.set_remote_description(desc).await?;
         *self.remote_desc_set.lock().await = true;
         let pending = {
@@ -406,7 +408,7 @@ impl WebRtcStreamSession {
             return Ok(());
         }
         let init = RTCIceCandidateInit {
-            candidate: cand.candidate,
+            candidate: deprioritize_tailscale_host_candidate(&cand.candidate),
             sdp_mid: cand.sdp_mid,
             sdp_mline_index: cand.sdp_m_line_index,
             username_fragment: cand.username_fragment,
@@ -732,6 +734,62 @@ impl RTPWriter for PacedRtpWriter {
         }
         self.inner.write(pkt, attributes).await
     }
+}
+
+fn is_tailscale_cgnat_ip(ip: &str) -> bool {
+    let Ok(addr) = ip.parse::<std::net::Ipv4Addr>() else {
+        return false;
+    };
+    let octets = addr.octets();
+    octets[0] == 100 && (64..=127).contains(&octets[1])
+}
+
+/// Lower Tailscale CGNAT (100.64.0.0/10) `typ host` ICE candidate priority below
+/// RFC1918 LAN (`2122xxxxxx`) while keeping it above `srflx` (`1685xxxxxx`) and
+/// `relay` (`41xxxxxx`). On a shared LAN, WebRTC controlling ICE always nominates
+/// Gigabit LAN over Tailscale WireGuard TUN; away from LAN, Tailscale still wins.
+fn deprioritize_tailscale_host_candidate(candidate: &str) -> String {
+    const TAILSCALE_HOST_PRIORITY: u64 = 1_900_000_000;
+    let trimmed = candidate.trim();
+    let has_attr_prefix = trimmed.starts_with("a=");
+    let body = trimmed.strip_prefix("a=").unwrap_or(trimmed);
+    let mut parts: Vec<&str> = body.split_whitespace().collect();
+    if parts.len() < 8 || !parts[0].starts_with("candidate:") {
+        return candidate.to_string();
+    }
+    let ip = parts[4];
+    let is_host = parts.get(6) == Some(&"typ") && parts.get(7) == Some(&"host");
+    if !is_host || !is_tailscale_cgnat_ip(ip) {
+        return candidate.to_string();
+    }
+    let Ok(prio) = parts[3].parse::<u64>() else {
+        return candidate.to_string();
+    };
+    if prio <= TAILSCALE_HOST_PRIORITY {
+        return candidate.to_string();
+    }
+    let prio_str = TAILSCALE_HOST_PRIORITY.to_string();
+    parts[3] = &prio_str;
+    if has_attr_prefix {
+        format!("a={}", parts.join(" "))
+    } else {
+        parts.join(" ")
+    }
+}
+
+fn deprioritize_tailscale_in_sdp(sdp: &str) -> String {
+    let mut out = String::with_capacity(sdp.len());
+    for line in sdp.split_inclusive('\n') {
+        let stripped = line.trim_end_matches(&['\r', '\n'][..]);
+        if stripped.starts_with("a=candidate:") {
+            let ending = &line[stripped.len()..];
+            out.push_str(&deprioritize_tailscale_host_candidate(stripped));
+            out.push_str(ending);
+        } else {
+            out.push_str(line);
+        }
+    }
+    out
 }
 
 fn allow_ipv6_ice() -> bool {
