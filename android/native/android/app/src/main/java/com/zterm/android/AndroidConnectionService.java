@@ -116,6 +116,19 @@ public class AndroidConnectionService extends Service {
     private static final List<AndroidConnectionServiceListener> STATIC_LISTENERS = new ArrayList<>();
     private static final Map<String, AndroidConnectionServiceSnapshot> LAST_SNAPSHOTS =
         new ConcurrentHashMap<>();
+    private static volatile AndroidConnectionService activeInstance;
+
+    static void notifyForegroundResume() {
+        AndroidConnectionService instance = activeInstance;
+        if (instance == null || instance.workerHandler == null) {
+            return;
+        }
+        instance.workerHandler.post(() -> {
+            for (TargetRuntime runtime : instance.targets.values()) {
+                runtime.probeOnBindOrResume();
+            }
+        });
+    }
 
     private Handler workerHandler;
     private java.util.function.BiConsumer<Runnable, Long> sendRetryScheduler;
@@ -211,6 +224,7 @@ public class AndroidConnectionService extends Service {
             }
         });
         clientInstanceId = "android-service-" + UUID.randomUUID();
+        activeInstance = this;
         publishServiceIdle();
     }
 
@@ -243,6 +257,9 @@ public class AndroidConnectionService extends Service {
 
     @Override
     public void onDestroy() {
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
         for (TargetRuntime runtime : targets.values()) {
             runtime.close("service-destroy");
         }
@@ -1165,33 +1182,36 @@ public class AndroidConnectionService extends Service {
             AndroidConnectionServiceSnapshot.State state = stateMachine == null
                 ? null : stateMachine.readSnapshot().state;
             if (state != null && isConnectedState(state)) {
+                if ((socket == null && rtcBackend == null) || transportNetworkGeneration != networkEpoch) {
+                    transportFailure("stale-connected-transport",
+                        "connected state missing live transport or stale network epoch on resume");
+                    return;
+                }
                 long now = System.currentTimeMillis();
-                if (socket != null || rtcBackend != null) {
-                    final String expectedGeneration = generation;
-                    final long probeSentAt = now;
-                    JSONObject payload = new JSONObject();
-                    try {
-                        payload.put("sentAt", probeSentAt);
-                    } catch (JSONException ignored) {
-                    }
-                    JSONObject frame = new JSONObject();
-                    try {
-                        frame.put("type", "mux-ping");
-                        frame.put("payload", payload);
-                        send(frame);
-                        workerHandler.postDelayed(() -> {
-                            if (stopped || expectedGeneration == null
-                                || !expectedGeneration.equals(generation)
-                                || (socket == null && rtcBackend == null)) {
-                                return;
-                            }
-                            if (lastActivityAt < probeSentAt) {
-                                transportFailure("foreground-probe-timeout",
-                                    "mux socket unresponsive after resume probe");
-                            }
-                        }, 1_200L);
-                    } catch (JSONException ignored) {
-                    }
+                final String expectedGeneration = generation;
+                final long probeSentAt = now;
+                JSONObject payload = new JSONObject();
+                try {
+                    payload.put("sentAt", probeSentAt);
+                } catch (JSONException ignored) {
+                }
+                JSONObject frame = new JSONObject();
+                try {
+                    frame.put("type", "mux-ping");
+                    frame.put("payload", payload);
+                    send(frame);
+                    workerHandler.postDelayed(() -> {
+                        if (stopped || expectedGeneration == null
+                            || !expectedGeneration.equals(generation)
+                            || (socket == null && rtcBackend == null)) {
+                            return;
+                        }
+                        if (lastActivityAt < probeSentAt) {
+                            transportFailure("foreground-probe-timeout",
+                                "mux socket unresponsive after resume probe");
+                        }
+                    }, 1_200L);
+                } catch (JSONException ignored) {
                 }
                 return;
             }

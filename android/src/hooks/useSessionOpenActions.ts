@@ -1188,9 +1188,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     if (existing) {
       if (existing.state !== 'connected') {
         switchSession(existing.id);
-        if (existing.state !== 'connecting') {
-          reconnectSession(existing.id);
-        }
+        reconnectSession(existing.id);
       }
       return existing.id;
     }

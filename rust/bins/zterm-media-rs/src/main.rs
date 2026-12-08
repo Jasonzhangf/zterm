@@ -448,6 +448,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 target_window_id,
                                 codec_id: old_key.codec_id,
                                 tier: old_key.tier,
+                                relay_only: old_key.relay_only,
                             };
                             let cap_opt = {
                                 let mut encoders = state.shared_encoders.lock().await;
@@ -520,6 +521,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             target_window_id: 0,
                             codec_id: old_key.codec_id,
                             tier: old_key.tier,
+                            relay_only: old_key.relay_only,
                         };
                         let cap_opt = {
                             let mut encoders = state.shared_encoders.lock().await;
@@ -567,6 +569,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         target_window_id,
                         codec_id: old_key.codec_id,
                         tier: old_key.tier,
+                        relay_only: old_key.relay_only,
                     };
                     let cap_opt = {
                         let mut encoders = state.shared_encoders.lock().await;

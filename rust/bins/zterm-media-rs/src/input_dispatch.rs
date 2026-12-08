@@ -1,11 +1,34 @@
 use crate::encoder_pool::AppState;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use zterm_protocol::RemoteWindowInputEventPayload;
 
 static LAST_FOCUS_CACHE: OnceLock<Mutex<(i32, u32, Instant)>> = OnceLock::new();
+static WINDOW_BOUNDS_CACHE: OnceLock<Mutex<HashMap<u32, ((f64, f64, f64, f64), Instant)>>> = OnceLock::new();
+
+async fn get_window_bounds_cached(window_id: u32) -> Option<(f64, f64, f64, f64)> {
+    let cache = WINDOW_BOUNDS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some((bounds, at)) = guard.get(&window_id) {
+            if at.elapsed() < Duration::from_millis(250) {
+                return Some(*bounds);
+            }
+        }
+    }
+    let fresh = tokio::task::spawn_blocking(move || zterm_input::get_window_bounds(window_id))
+        .await
+        .ok()
+        .flatten();
+    if let Some(bounds) = fresh {
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(window_id, (bounds, Instant::now()));
+        }
+    }
+    fresh
+}
 
 fn should_refresh_window_focus(pid: i32, wid: u32) -> bool {
     let lock = LAST_FOCUS_CACHE.get_or_init(|| {
@@ -261,7 +284,7 @@ pub(crate) async fn handle_remote_input_envelope(
                         *x = sx + eff_nx * sw;
                         *y = sy + eff_ny * sh;
                     } else if let Some((wx, wy, ww, wh)) =
-                        zterm_input::get_window_bounds(target_window_id)
+                        get_window_bounds_cached(target_window_id).await
                     {
                         let (eff_nx, eff_ny) = unletterbox_normalized(
                             *normalized_x,
@@ -278,14 +301,19 @@ pub(crate) async fn handle_remote_input_envelope(
                 _ => {}
             }
         }
+        let mut should_probe_ime_box = false;
         match &event {
             zterm_protocol::RemoteWindowInputEvent::Click { x, y, .. } => {
                 clicked_screen_pt = Some((*x, *y));
+                should_probe_ime_box = true;
             }
             zterm_protocol::RemoteWindowInputEvent::Pointer { phase, x, y, .. }
                 if phase == "down" || phase == "up" =>
             {
                 clicked_screen_pt = Some((*x, *y));
+                if phase == "up" {
+                    should_probe_ime_box = true;
+                }
             }
             _ => {}
         }
@@ -317,40 +345,42 @@ pub(crate) async fn handle_remote_input_envelope(
             }
         }
         state.input.inject(event);
-        if let Some((cx, cy)) = clicked_screen_pt {
-            let out_for_ime = out_tx.clone();
-            let stream_id_for_ime = input_payload.stream_id.clone();
-            let target_id_for_ime = input_payload.target_id.clone();
-            tokio::spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(70)).await;
-                let is_input = tokio::task::spawn_blocking(move || {
-                    zterm_input::remember_clicked_input_box(target_pid, target_window_id, cx, cy)
-                })
-                .await
-                .unwrap_or(false);
-                if is_input {
-                    let now_ms = std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .map(|d| d.as_millis() as u64)
-                        .unwrap_or(0);
-                    let _ = out_for_ime.send(json!({
-                        "type": "remote-window-input-ack",
-                        "control": {
-                            "version": 1,
-                            "sequence": format!("ime-focus-{now_ms}"),
-                            "accepted": true,
-                            "retryable": false,
-                            "duplicate": false,
-                            "receivedAtMs": now_ms,
-                        },
-                        "payload": {
-                            "streamId": stream_id_for_ime,
-                            "targetId": target_id_for_ime,
-                            "textInputFocused": true,
-                        },
-                    }));
-                }
-            });
+        if should_probe_ime_box && target_pid > 0 {
+            if let Some((cx, cy)) = clicked_screen_pt {
+                let out_for_ime = out_tx.clone();
+                let stream_id_for_ime = input_payload.stream_id.clone();
+                let target_id_for_ime = input_payload.target_id.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(70)).await;
+                    let is_input = tokio::task::spawn_blocking(move || {
+                        zterm_input::remember_clicked_input_box(target_pid, target_window_id, cx, cy)
+                    })
+                    .await
+                    .unwrap_or(false);
+                    if is_input {
+                        let now_ms = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0);
+                        let _ = out_for_ime.send(json!({
+                            "type": "remote-window-input-ack",
+                            "control": {
+                                "version": 1,
+                                "sequence": format!("ime-focus-{now_ms}"),
+                                "accepted": true,
+                                "retryable": false,
+                                "duplicate": false,
+                                "receivedAtMs": now_ms,
+                            },
+                            "payload": {
+                                "streamId": stream_id_for_ime,
+                                "targetId": target_id_for_ime,
+                                "textInputFocused": true,
+                            },
+                        }));
+                    }
+                });
+            }
         }
     }
     if let Some(seq) = ack_sequence {

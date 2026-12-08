@@ -240,6 +240,7 @@ public class MainActivity extends BridgeActivity {
         super.onResume();
         boolean inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode();
         Log.i(TAG, "onResume() inPip=" + inPip);
+        AndroidConnectionService.notifyForegroundResume();
         dispatchPipStateToWebView(inPip);
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebView wv = getBridge().getWebView();
