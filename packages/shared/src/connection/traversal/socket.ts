@@ -72,6 +72,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
 
   private readonly candidates: TraversalPlanCandidate[];
 
+  private readonly hasTargetAuthToken: boolean;
+
   private readonly traversalPathPriority: TraversalPlanCandidate['path'][];
 
   private backend: Backend | null = null;
@@ -142,6 +144,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       candidateScope,
     );
     this.candidates = plan.candidates;
+    this.hasTargetAuthToken = Boolean(target.authToken?.trim());
     this.traversalPathPriority = plan.candidates
       .map((candidate) => candidate.path)
       .filter((path, index, paths) => paths.indexOf(path) === index);
@@ -909,7 +912,12 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       if (this.closedByClient || this.initialTerminalSent) {
         return;
       }
-      if (decision.action === 'terminate') {
+      const canFallbackPastDirectWsAuth = attempt.candidate.kind === 'ws'
+        && decision.action === 'terminate'
+        && decision.category === 'auth'
+        && !this.hasTargetAuthToken
+        && this.candidates.some((candidate) => candidate.kind === 'rtc');
+      if (decision.action === 'terminate' && !canFallbackPastDirectWsAuth) {
         finishTerminal(attempt, failure);
         return;
       }
