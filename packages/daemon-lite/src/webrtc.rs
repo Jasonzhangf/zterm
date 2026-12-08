@@ -23,7 +23,7 @@ pub enum PeerSignalCmd {
 }
 
 pub struct WebRtcPeerManager {
-    peers: HashMap<String, mpsc::Sender<PeerSignalCmd>>,
+    peers: HashMap<String, (mpsc::Sender<PeerSignalCmd>, Instant)>,
     daemon_host_id: String,
     relay_stun_host: Option<String>,
     pty: Arc<PtyManager>,
@@ -61,17 +61,17 @@ impl WebRtcPeerManager {
     pub async fn handle_signal(&mut self, peer_id: &str, msg: Value) {
         let msg_type = msg.get("type").and_then(|v| v.as_str()).unwrap_or("");
         if msg_type == "rtc-close" {
-            self.close_peer(peer_id).await;
+            self.force_close_peer(peer_id).await;
             return;
         }
         if msg_type == "rtc-init" {
-            self.close_peer(peer_id).await;
+            self.force_close_peer(peer_id).await;
             let tx = self.spawn_peer(peer_id.to_string());
             let _ = tx.send(PeerSignalCmd::Signal(msg)).await;
             return;
         }
         let tx = match self.peers.get(peer_id) {
-            Some(existing) if !existing.is_closed() => existing.clone(),
+            Some((existing, _)) if !existing.is_closed() => existing.clone(),
             _ => {
                 self.peers.remove(peer_id);
                 self.spawn_peer(peer_id.to_string())
@@ -83,14 +83,26 @@ impl WebRtcPeerManager {
     }
 
     pub async fn close_peer(&mut self, peer_id: &str) {
-        if let Some(tx) = self.peers.remove(peer_id) {
+        // Guard against stale relay-peer-close arriving from a previous rtc-direct
+        // signaling socket that closed moments after rtc-relay opened with the same peer_id.
+        if let Some((_, created_at)) = self.peers.get(peer_id) {
+            if created_at.elapsed() < Duration::from_millis(1500) {
+                eprintln!("[webrtc {peer_id}] ignoring stale relay-peer-close ({}ms after spawn)", created_at.elapsed().as_millis());
+                return;
+            }
+        }
+        self.force_close_peer(peer_id).await;
+    }
+
+    async fn force_close_peer(&mut self, peer_id: &str) {
+        if let Some((tx, _)) = self.peers.remove(peer_id) {
             let _ = tx.send(PeerSignalCmd::Close).await;
         }
     }
 
     fn spawn_peer(&mut self, peer_id: String) -> mpsc::Sender<PeerSignalCmd> {
         let (tx, rx) = mpsc::channel(64);
-        self.peers.insert(peer_id.clone(), tx.clone());
+        self.peers.insert(peer_id.clone(), (tx.clone(), Instant::now()));
         let daemon_host_id = self.daemon_host_id.clone();
         let relay_stun_host = self.relay_stun_host.clone();
         let pty = Arc::clone(&self.pty);
@@ -117,7 +129,7 @@ impl WebRtcPeerManager {
 
 impl Drop for WebRtcPeerManager {
     fn drop(&mut self) {
-        for (_, tx) in self.peers.drain() {
+        for (_, (tx, _)) in self.peers.drain() {
             let _ = tx.try_send(PeerSignalCmd::Close);
         }
     }

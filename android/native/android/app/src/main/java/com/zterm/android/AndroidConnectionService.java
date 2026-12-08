@@ -1856,7 +1856,12 @@ public class AndroidConnectionService extends Service {
             }
             String signal = appendQuery(target.signalUrl, "hostId", rtcHostId);
             if (nonEmpty(target.relayDeviceId)) {
-                signal = appendQuery(signal, "deviceId", target.relayDeviceId);
+                // Use a unique per-attempt deviceId suffix so closing a timed-out
+                // rtc-direct signaling socket can never emit a colliding relay-peer-close
+                // that kills the newly-opened rtc-relay peer on the daemon.
+                String attemptDeviceId = target.relayDeviceId + "-"
+                    + UUID.randomUUID().toString().substring(0, 8);
+                signal = appendQuery(signal, "deviceId", attemptDeviceId);
             }
             if (target.signalUrlFromRelay) {
                 if (nonEmpty(target.signalToken)) {
@@ -2349,6 +2354,10 @@ public class AndroidConnectionService extends Service {
             for (RouteCandidate candidate : buildCandidates()) {
                 if (candidate == null || candidate.rtc || candidate.path == null
                     || candidate.path.equals(currentPath)) {
+                    continue;
+                }
+                if (recentRouteFailuresEpoch == networkEpoch
+                    && recentRouteFailuresAt.containsKey(candidate.path)) {
                     continue;
                 }
                 if (routeBandwidthRank(candidate.path) >= currentRank
