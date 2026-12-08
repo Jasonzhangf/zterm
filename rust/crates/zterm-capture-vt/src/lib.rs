@@ -274,6 +274,7 @@ pub struct CaptureVtSession {
     state: Box<CallbackState>,
     canvas_width: u32,
     canvas_height: u32,
+    encoding_params: Mutex<(u32, u32, u32, bool)>,
 }
 
 unsafe impl Send for CaptureVtSession {}
@@ -323,6 +324,12 @@ impl CaptureVtSession {
                 state,
                 canvas_width: cfg.width & !1,
                 canvas_height: cfg.height & !1,
+                encoding_params: Mutex::new((
+                    cfg.bitrate_bps,
+                    cfg.fps,
+                    cfg.keyframe_interval_sec,
+                    cfg.shows_cursor,
+                )),
             },
             slot,
         ))
@@ -333,8 +340,30 @@ impl CaptureVtSession {
     }
 
     pub fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
+        if let Ok(mut params) = self.encoding_params.lock() {
+            *params = (bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
+        }
         unsafe {
             zterm_vt_update(self.handle, bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
+        }
+    }
+
+    pub fn max_bitrate_bps(&self) -> u32 {
+        self.encoding_params
+            .lock()
+            .map(|p| p.0)
+            .unwrap_or(8_000_000)
+    }
+
+    pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
+        let (max_bps, fps, kf, shows_cursor) = self
+            .encoding_params
+            .lock()
+            .map(|p| *p)
+            .unwrap_or((8_000_000, 30, 6, true));
+        let clamped = target_bitrate_bps.clamp(400_000, max_bps.max(400_000));
+        unsafe {
+            zterm_vt_update(self.handle, clamped, fps, kf, shows_cursor);
         }
     }
 

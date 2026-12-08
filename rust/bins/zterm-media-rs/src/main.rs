@@ -871,7 +871,11 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         .and_then(|c| c.get("sequence"))
                         .and_then(|s| s.as_str())
                         .map(|s| s.to_string());
-                    handle_remote_input_envelope(&state, &out_tx, input_payload, seq).await;
+                    let state_for_input = Arc::clone(&state);
+                    let out_for_input = out_tx.clone();
+                    tokio::spawn(async move {
+                        handle_remote_input_envelope(&state_for_input, &out_for_input, input_payload, seq).await;
+                    });
                 }
             }
             "remote-clipboard-set" => {

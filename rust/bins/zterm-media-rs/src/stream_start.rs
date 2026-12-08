@@ -391,6 +391,17 @@ pub(crate) async fn handle_start_v2(
     let state_clone = Arc::clone(state);
     let out_clone = out_tx.clone();
     let stream_id = req.stream_id.clone();
+    let (dc_input_tx, mut dc_input_rx) =
+        mpsc::unbounded_channel::<(RemoteWindowInputEventPayload, Option<String>)>();
+    {
+        let input_state = Arc::clone(&state_clone);
+        let input_out = out_clone.clone();
+        tokio::spawn(async move {
+            while let Some((input_payload, seq)) = dc_input_rx.recv().await {
+                handle_remote_input_envelope(&input_state, &input_out, input_payload, seq).await;
+            }
+        });
+    }
     tokio::spawn(async move {
         while let Some(ev) = ev_rx.recv().await {
             match ev {
@@ -417,24 +428,12 @@ pub(crate) async fn handle_start_v2(
                                     .and_then(|c| c.get("sequence"))
                                     .and_then(|s| s.as_str())
                                     .map(|s| s.to_string());
-                                handle_remote_input_envelope(
-                                    &state_clone,
-                                    &out_clone,
-                                    input_payload,
-                                    seq,
-                                )
-                                .await;
+                                let _ = dc_input_tx.send((input_payload, seq));
                             }
                         } else if let Ok(input_payload) =
                             serde_json::from_value::<RemoteWindowInputEventPayload>(val)
                         {
-                            handle_remote_input_envelope(
-                                &state_clone,
-                                &out_clone,
-                                input_payload,
-                                None,
-                            )
-                            .await;
+                            let _ = dc_input_tx.send((input_payload, None));
                         }
                     }
                 }

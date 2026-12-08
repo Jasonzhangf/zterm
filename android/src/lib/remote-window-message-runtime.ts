@@ -562,7 +562,7 @@ export function createRemoteWindowMessageRuntime(input?: {
   };
 
   const scheduleContinuousInputFlush = () => {
-    if (continuousFlushTimer !== null || reliableInputQueue.length > 0) {
+    if (continuousFlushTimer !== null) {
       return;
     }
     continuousFlushTimer = setTimeoutFn(() => {
