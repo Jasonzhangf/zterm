@@ -50,6 +50,7 @@ export interface ClientDaemonConnection {
   readSessionResource(sessionId: string): SessionTransportResource;
   readSessionSocket(sessionId: string): BridgeTransportSocket | null;
   readSessionTargetSocket?: (sessionId: string) => BridgeTransportSocket | null;
+  readOpenTargetSocket(sessionId: string, purpose: string): BridgeTransportSocket;
   readOpenSessionSocket(sessionId: string, purpose: string): BridgeTransportSocket;
   openSessionTargetTransport?: (options: ClientDaemonConnectionOpenTargetTransportOptions) => BridgeTransportSocket;
   sendSessionMessage(sessionId: string, message: ClientMessage): boolean;
@@ -96,6 +97,16 @@ export function createClientDaemonConnection(options: {
   const readSessionSocket = (sessionId: string) => readSessionResource(sessionId).socket || null;
   const readSessionTargetSocket = (sessionId: string) => readSessionResource(sessionId).terminalSocket || null;
 
+  const readOpenTargetSocket = (sessionId: string, purpose: string) => {
+    const resource = readSessionResource(sessionId);
+    const candidate = resource.terminalSocket
+      || (resource.targetKey ? options.readTargetTerminalSocket?.(resource.targetKey) || null : null);
+    if (candidate && candidate.readyState === WebSocket.OPEN) {
+      return candidate;
+    }
+    throw new Error(`${purpose} requires an open daemon connection (socket=${formatSocketReadyState(candidate)}, target=${resource.targetKey || 'missing'})`);
+  };
+
   const readOpenSessionSocket = (sessionId: string, purpose: string) => {
     const resource = readSessionResource(sessionId);
     // Session-bound feature messages are wrapped into the mux channel. A
@@ -135,6 +146,7 @@ export function createClientDaemonConnection(options: {
     readSessionResource,
     readSessionSocket,
     readSessionTargetSocket,
+    readOpenTargetSocket,
     readOpenSessionSocket,
     openSessionTargetTransport: (openOptions) => {
       if (!options.openSessionTargetTransport) {

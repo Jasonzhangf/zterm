@@ -26,6 +26,10 @@ import type {
   SessionProviderAssembliesSharedOptions,
   SessionProviderCoreAssembliesResult,
 } from "./session-context-provider-assembly-types";
+import {
+  isRemoteWindowControlMessage,
+} from "../lib/remote-window-message-runtime";
+import type { ServerMessage } from "../lib/types";
 import type {
   AttachmentAssetDataPayload,
   AttachmentHistoryPayload,
@@ -441,9 +445,13 @@ export function useSessionProviderCoreAssemblies(
         virtualMicControllerRef.current.handleServerState(payload.message.payload as VirtualMicStatePayload);
         return true;
       }
-      const rawMsg = payload.message as { type?: string; payload?: unknown };
-      if (rawMsg.type === 'remote-audio-data') {
-        const audio = rawMsg.payload as { dataBase64?: string; sampleRate?: number };
+      const rawMsg = payload.message as ServerMessage;
+      if (isRemoteWindowControlMessage(rawMsg)) {
+        remoteWindowMessageRuntimeRef.current.dispatch(rawMsg);
+        return true;
+      }
+      if ((rawMsg as { type?: string }).type === 'remote-audio-data') {
+        const audio = (rawMsg as { payload?: unknown }).payload as { dataBase64?: string; sampleRate?: number };
         if (audio?.dataBase64) {
           void import('@zterm/shared').then(({ RemoteAudioPlaybackController }) => {
             const win = window as unknown as { __ztermRemoteAudioPlayer?: InstanceType<typeof RemoteAudioPlaybackController> };

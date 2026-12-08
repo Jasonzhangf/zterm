@@ -68,6 +68,19 @@ describe('client.daemon_connection interface', () => {
     expect(connection.readOpenSessionSocket('session-1', 'remote window catalog')).toBe(targetSocket);
   });
 
+  it('exposes an open physical target socket independently of TUI channel state', () => {
+    const targetSocket = { readyState: WebSocket.OPEN };
+    const connection = createClientDaemonConnection({
+      readSessionTransportResource: () => createResource(null, {
+        terminalSocket: targetSocket,
+        channel: { channelId: 'channel:session-1', state: 'closed' },
+      }),
+      sendSocketPayload: vi.fn(),
+    });
+
+    expect(connection.readOpenTargetSocket('session-1', 'Remote window catalog')).toBe(targetSocket);
+  });
+
   it('rejects an open target socket when the bound mux channel is closed', () => {
     const targetSocket = { readyState: WebSocket.OPEN };
     const connection = createClientDaemonConnection({

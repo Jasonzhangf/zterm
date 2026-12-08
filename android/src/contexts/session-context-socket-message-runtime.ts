@@ -8,7 +8,7 @@ import { hasSessionLocalWindow } from './session-buffer-planner-helpers';
 import { normalizeIncomingBufferPayload, normalizeTerminalCursorState } from '../lib/wire-ingress/buffer-wire-normalize';
 import { runtimeDebugPrechecked, setRuntimeDebugEnabled } from '../lib/runtime-debug';
 import { isFileTransferMessage } from '../lib/file-transfer-message-runtime';
-import { isRemoteWindowControlMessage, type RemoteWindowControlMessage } from '../lib/remote-window-message-runtime';
+import { type RemoteWindowControlMessage } from '../lib/remote-window-message-runtime';
 import { handleTerminalInputAck } from './session-context-input-runtime';
 import type { SessionReconnectStore } from '../lib/session-reconnect-store';
 import type {
@@ -253,21 +253,6 @@ export function handleSocketServerMessageRuntime(options: {
     case 'file-upload-error':
       if (isFileTransferMessage(msg)) {
         options.fileTransferMessageRuntime.dispatch(msg);
-      }
-      break;
-    case 'remote-window-targets-response':
-    case 'remote-window-stream-started':
-    case 'remote-window-stream-offer-v2':
-    case 'remote-window-stream-ice-candidate':
-    case 'remote-window-stream-status':
-    case 'remote-window-stream-focus-result':
-    case 'remote-window-stream-quality-result':
-    case 'remote-window-browser-user-agent-result':
-    case 'remote-window-close-result':
-    case 'remote-window-input-ack':
-    case 'remote-window-error':
-      if (options.remoteWindowMessageRuntime && isRemoteWindowControlMessage(msg)) {
-        options.remoteWindowMessageRuntime.dispatch(msg);
       }
       break;
     case 'input-ack':

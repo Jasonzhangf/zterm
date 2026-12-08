@@ -781,13 +781,7 @@ describe('session-context-socket-message-runtime remote window messages', () => 
       updateSessionSync: vi.fn(),
     });
 
-    expect(remoteWindowDispatch).toHaveBeenCalledWith({
-      type: 'remote-window-targets-response',
-      payload: {
-        requestId: 'rw-1',
-        targets: [],
-      },
-    });
+    expect(remoteWindowDispatch).not.toHaveBeenCalled();
     expect(fileTransferDispatch).not.toHaveBeenCalled();
   });
 
@@ -891,14 +885,7 @@ describe('session-context-socket-message-runtime remote window messages', () => 
       });
     }
 
-    expect(remoteWindowDispatch).toHaveBeenCalledTimes(5);
-    expect(remoteWindowDispatch.mock.calls.map((call) => call[0].type)).toEqual([
-      'remote-window-stream-started',
-      'remote-window-stream-ice-candidate',
-      'remote-window-stream-status',
-      'remote-window-stream-focus-result',
-      'remote-window-input-ack',
-    ]);
+    expect(remoteWindowDispatch).not.toHaveBeenCalled();
     expect(fileTransferDispatch).not.toHaveBeenCalled();
   });
 });
