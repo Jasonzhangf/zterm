@@ -153,11 +153,12 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             key: kVTCompressionPropertyKey_ProfileLevel,
             value: useHevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
         )
-        // Constrained VBR: AverageBitRate tracks adaptive congestion target, Quality guides
-        // crisp low-bitrate static text, and DataRateLimits caps 1.0s burst at 1.5x average.
+        // Constrained VBR: AverageBitRate tracks adaptive congestion target and DataRateLimits
+        // allows 2.0x 1.0s burst headroom so crisp IDR and fast-scroll Retina frames never smear.
+        // Do NOT set kVTCompressionPropertyKey_Quality alongside AverageBitRate/DataRateLimits on
+        // Apple Silicon hardware H.264 — it conflicts with rate control and causes macroblock artifacts.
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_Quality, value: NSNumber(value: 0.72))
-        let maxBytesPerSec = NSNumber(value: max(32768, Int64(bitrateBps) * 3 / 16))
+        let maxBytesPerSec = NSNumber(value: max(65536, Int64(bitrateBps) / 4))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerSec, NSNumber(value: 1.0)] as CFArray)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
