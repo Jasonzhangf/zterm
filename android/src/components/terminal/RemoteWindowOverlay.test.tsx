@@ -758,7 +758,7 @@ describe('RemoteWindowOverlay', () => {
     await waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
 
     expect(startStream.mock.calls[0]?.[3].videoProfile).toMatchObject({
-      maxBitrateBps: 600_000,
+      maxBitrateBps: 3_000_000,
       maxFrameRateFps: 30,
     });
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
@@ -806,7 +806,7 @@ describe('RemoteWindowOverlay', () => {
     // started stream id instead of waiting for a focus ref to catch up.
     expect(updateStreamQuality.mock.calls.at(-1)![1].streamId).toBe(startStream.mock.calls[0]![2]);
     const autoQualityBitrate = updateStreamQuality.mock.calls.at(-1)![1].videoProfile.maxBitrateBps;
-    expect(autoQualityBitrate).toBe(600_000);
+    expect(autoQualityBitrate).toBe(3_000_000);
 
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
     fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '1.5' } });
@@ -816,7 +816,7 @@ describe('RemoteWindowOverlay', () => {
 
     fireEvent.change(screen.getByTestId('remote-window-bitrate-cap-input'), { target: { value: '' } });
     await waitFor(() => {
-      expect(updateStreamQuality.mock.calls.at(-1)![1].videoProfile.maxBitrateBps).toBe(600_000);
+      expect(updateStreamQuality.mock.calls.at(-1)![1].videoProfile.maxBitrateBps).toBe(3_000_000);
     });
 
     // Commit a quality preference with a 5 Mbps cap, then restart: the next
@@ -1879,7 +1879,7 @@ describe('RemoteWindowOverlay', () => {
       purpose: 'focus',
       videoProfile: expect.objectContaining({
         preference: 'quality',
-        maxBitrateBps: 600_000,
+        maxBitrateBps: 3_000_000,
         maxFrameRateFps: 15,
         maxCaptureWidth: expect.any(Number),
         maxCaptureHeight: expect.any(Number),
