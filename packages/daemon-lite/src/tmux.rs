@@ -17,6 +17,7 @@ pub struct TmuxBackend {
     tmux_bin: String,
     tmux_tmpdir: Option<PathBuf>,
     revisions: Mutex<HashMap<String, (u64, [u8; 32])>>,
+    mirrors: Mutex<HashMap<String, (String, BufferSnapshot)>>,
     width_leases: Mutex<HashMap<String, HashMap<String, WidthLeaseHolder>>>,
 }
 
@@ -78,6 +79,7 @@ impl TmuxBackend {
                 tmux_bin,
                 tmux_tmpdir,
                 revisions: Mutex::new(HashMap::new()),
+                mirrors: Mutex::new(HashMap::new()),
                 width_leases: Mutex::new(HashMap::new()),
             })
         }
@@ -199,6 +201,8 @@ impl TmuxBackend {
                 String::from_utf8_lossy(&out.stderr).trim()
             ));
         }
+        self.mirrors.lock().unwrap().remove(name);
+        self.revisions.lock().unwrap().remove(name);
         Ok(())
     }
 
@@ -220,6 +224,8 @@ impl TmuxBackend {
                 return Err(anyhow!("tmux kill-session failed: {message}"));
             }
         }
+        self.mirrors.lock().unwrap().remove(name);
+        self.revisions.lock().unwrap().remove(name);
         Ok(())
     }
 
@@ -297,16 +303,40 @@ impl TmuxBackend {
         }
     }
 
+    /// Read-path mirror access: returns the in-memory cached mirror snapshot in O(1)
+    /// without spawning tmux subprocesses on the request path (read/write decoupling).
+    /// Only falls back to a one-shot capture on cold cache miss or explicit `max_lines`
+    /// detached snapshot preview (which does not overwrite the live mirror).
     pub fn snapshot(&self, name: &str, max_lines: Option<usize>) -> Option<(String, BufferSnapshot)> {
-        let entry = self.list_sessions().into_iter().find(|s| s.name == name)?;
+        if let Some(limit) = max_lines {
+            return self.capture_from_tmux(name, limit, false);
+        }
+        if let Some(cached) = self.mirrors.lock().unwrap().get(name).cloned() {
+            return Some(cached);
+        }
+        let captured = self.capture_from_tmux(name, 200, true)?;
+        self.mirrors
+            .lock()
+            .unwrap()
+            .insert(name.to_string(), captured.clone());
+        Some(captured)
+    }
+
+    fn capture_from_tmux(
+        &self,
+        name: &str,
+        max_lines: usize,
+        update_revision: bool,
+    ) -> Option<(String, BufferSnapshot)> {
+        let target = format!("={name}");
         let meta_out = self
             .cmd()
             .args([
                 "display-message",
                 "-p",
                 "-t",
-                name,
-                "#{pane_width}|ZTERM|#{pane_height}|ZTERM|#{cursor_x}|ZTERM|#{cursor_y}|ZTERM|#{cursor_flag}|ZTERM|#{history_size}",
+                &target,
+                "#{pid}|ZTERM|#{session_id}|ZTERM|#{session_created}|ZTERM|#{pane_width}|ZTERM|#{pane_height}|ZTERM|#{cursor_x}|ZTERM|#{cursor_y}|ZTERM|#{cursor_flag}|ZTERM|#{history_size}",
             ])
             .output()
             .ok()?;
@@ -315,33 +345,37 @@ impl TmuxBackend {
         }
         let meta_str = String::from_utf8_lossy(&meta_out.stdout);
         let parts: Vec<&str> = meta_str.trim().split("|ZTERM|").collect();
-        if parts.len() < 6 {
+        if parts.len() < 9 {
             return None;
         }
-        let cols = parts[0].parse::<u16>().unwrap_or(80).max(20);
-        let rows = parts[1].parse::<u16>().unwrap_or(24).max(4);
-        let cur_col = parts[2].parse::<u16>().unwrap_or(0);
-        let cur_row = parts[3].parse::<u16>().unwrap_or(0);
-        let cursor_visible = parts[4].trim() != "0";
-        let history_size = parts[5].parse::<usize>().unwrap_or(0);
+        let server_pid = parts[0].trim();
+        let session_id = parts[1].trim();
+        let created_at = parts[2].trim().parse::<u64>().unwrap_or(0);
+        let stable_id = Self::make_stable_id(server_pid, session_id, created_at);
+        let cols = parts[3].parse::<u16>().unwrap_or(80).max(20);
+        let rows = parts[4].parse::<u16>().unwrap_or(24).max(4);
+        let cur_col = parts[5].parse::<u16>().unwrap_or(0);
+        let cur_row = parts[6].parse::<u16>().unwrap_or(0);
+        let cursor_visible = parts[7].trim() != "0";
+        let history_size = parts[8].parse::<usize>().unwrap_or(0);
 
-        let scrollback_want = max_lines.unwrap_or(200).min(1000);
+        let scrollback_want = max_lines.min(1000);
         let start_arg = format!("-{scrollback_want}");
         let cap_out = self
             .cmd()
-            .args(["capture-pane", "-p", "-J", "-t", name, "-S", &start_arg])
+            .args(["capture-pane", "-p", "-J", "-t", &target, "-S", &start_arg])
             .output()
             .ok()?;
         if !cap_out.status.success() {
             return None;
         }
 
-        let mut hasher = Sha256::new();
-        hasher.update(&cap_out.stdout);
-        hasher.update(meta_str.as_bytes());
-        let digest: [u8; 32] = hasher.finalize().into();
+        let revision = if update_revision {
+            let mut hasher = Sha256::new();
+            hasher.update(&cap_out.stdout);
+            hasher.update(meta_str.as_bytes());
+            let digest: [u8; 32] = hasher.finalize().into();
 
-        let revision = {
             let mut rev_map = self.revisions.lock().unwrap();
             let rec = rev_map.entry(name.to_string()).or_insert((1, digest));
             if rec.1 != digest {
@@ -349,6 +383,13 @@ impl TmuxBackend {
                 rec.1 = digest;
             }
             rec.0
+        } else {
+            self.revisions
+                .lock()
+                .unwrap()
+                .get(name)
+                .map(|(r, _)| *r)
+                .unwrap_or(1)
         };
 
         let raw_text = String::from_utf8_lossy(&cap_out.stdout);
@@ -383,14 +424,22 @@ impl TmuxBackend {
             },
             lines,
         };
-        Some((entry.stable_id, snap))
+        Some((stable_id, snap))
     }
 
     pub fn poll_changed_session(&self, name: &str) -> Option<u64> {
         let prev = self.revisions.lock().unwrap().get(name).map(|(r, _)| *r);
-        let (_, snap) = self.snapshot(name, Some(200))?;
-        if prev != Some(snap.revision) {
-            Some(snap.revision)
+        let Some((stable_id, snap)) = self.capture_from_tmux(name, 200, true) else {
+            self.mirrors.lock().unwrap().remove(name);
+            return None;
+        };
+        let rev = snap.revision;
+        self.mirrors
+            .lock()
+            .unwrap()
+            .insert(name.to_string(), (stable_id, snap));
+        if prev != Some(rev) {
+            Some(rev)
         } else {
             None
         }

@@ -97,13 +97,22 @@ impl WebRtcStreamSession {
 
         let mut ice_servers: Vec<RTCIceServer> = ice_servers_in
             .into_iter()
-            .filter(|s| !s.urls.is_empty())
-            .map(|s| RTCIceServer {
-                urls: s.urls,
-                username: s.username.unwrap_or_default(),
-                credential: s.credential.unwrap_or_default(),
-                ..Default::default()
+            .map(|s| {
+                // webrtc-ice 0.12 only supports UDP relay URLs; strip `?transport=tcp`
+                // so gather_candidates_relay does not warn on unsupported TCP TURN entries.
+                let urls: Vec<String> = s
+                    .urls
+                    .into_iter()
+                    .filter(|u| !u.to_ascii_lowercase().contains("transport=tcp"))
+                    .collect();
+                RTCIceServer {
+                    urls,
+                    username: s.username.unwrap_or_default(),
+                    credential: s.credential.unwrap_or_default(),
+                    ..Default::default()
+                }
             })
+            .filter(|s| !s.urls.is_empty())
             .collect();
         if ice_servers.is_empty() {
             ice_servers.push(RTCIceServer {
