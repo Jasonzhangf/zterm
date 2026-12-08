@@ -57,15 +57,24 @@ pub(crate) async fn handle_start_v2(
     } else {
         30_000_000
     };
+    let capture_width = req.video_profile.max_capture_width.clamp(320, 3840);
+    let capture_height = req.video_profile.max_capture_height.clamp(240, 2160);
+    let pixels = (capture_width as u64) * (capture_height as u64);
+    let pixel_bitrate_floor = if pixels >= 2_000_000 {
+        2_500_000
+    } else if pixels >= 1_000_000 {
+        1_500_000
+    } else {
+        MIN_ENCODER_BITRATE_BPS
+    };
     let effective_bitrate_bps = req
         .video_profile
         .max_bitrate_bps
+        .max(pixel_bitrate_floor.min(max_allowed_bps))
         .clamp(MIN_ENCODER_BITRATE_BPS, max_allowed_bps);
     let tier = classify_encoding_tier(effective_bitrate_bps, relay_only);
     let target_pid = req.target.video_target.pid;
     let target_window_id: u32 = req.target.video_target.window_id.parse().unwrap_or(0);
-    let capture_width = req.video_profile.max_capture_width.clamp(320, 3840);
-    let capture_height = req.video_profile.max_capture_height.clamp(240, 2160);
 
     let effective_multi_targets: Vec<(i32, u32, String)> = req
         .selected_targets

@@ -43,6 +43,7 @@ pub struct WebRtcStreamSession {
     pc: Arc<RTCPeerConnection>,
     capture: Mutex<Option<Arc<CaptureVtSession>>>,
     slot: Arc<LatestFrameSlot>,
+    pacer_bps: Arc<AtomicU64>,
     pending_candidates: Mutex<Vec<RTCIceCandidateInit>>,
     remote_desc_set: Mutex<bool>,
 }
@@ -79,11 +80,19 @@ impl WebRtcStreamSession {
         relay_only: bool,
         event_tx: mpsc::UnboundedSender<WebRtcEvent>,
     ) -> anyhow::Result<(Arc<Self>, String)> {
+        let initial_pacer_bps = shared_capture
+            .as_ref()
+            .or(owned_capture.as_ref())
+            .map(|c| c.max_bitrate_bps())
+            .unwrap_or(4_000_000);
+        let pacer_bps = Arc::new(AtomicU64::new(compute_stream_pacer_bps(initial_pacer_bps)));
         let mut m = MediaEngine::default();
         m.register_default_codecs()?;
         let mut registry = Registry::new();
         registry = register_default_interceptors(registry, &mut m)?;
-        registry.add(Box::new(RtpPacerBuilder::default()));
+        registry.add(Box::new(RtpPacerBuilder {
+            pacer_bps: Arc::clone(&pacer_bps),
+        }));
         let mut se = SettingEngine::default();
         if !allow_ipv6_ice() {
             // Prefer stable IPv4 paths (LAN / Tailscale / IPv4 srflx / IPv4 TURN) and avoid
@@ -150,21 +159,21 @@ impl WebRtcStreamSession {
             .await?;
 
         if let Some(cap_for_rtcp) = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::clone) {
+            let pacer_for_rtcp = Arc::clone(&pacer_bps);
             tokio::spawn(async move {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_plis: u32 = 0;
-                let initial_bps = cap_for_rtcp.max_bitrate_bps().max(1_000_000);
+                let initial_bps = cap_for_rtcp.max_bitrate_bps().max(1_200_000);
                 let mut qos = VideoQosController::new(initial_bps);
-                update_dynamic_pacer_bps(qos.current_bitrate_bps());
+                pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps()), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
                     // 1. Single-owner VideoQoS controller (RustDesk video_qos.rs model):
-                    //    jitter baseline separation + 2-sample confirmation + AIMD + restore guard.
+                    //    packet-loss congestion detection + 2-sample confirmation + AIMD + restore guard.
                     let mut sample: Option<(u8, u32)> = None;
                     for pkt in &packets {
                         if let Some(rr) = pkt.as_any().downcast_ref::<webrtc::rtcp::receiver_report::ReceiverReport>() {
                             for report in &rr.reports {
-                                // RTP video clock is 90kHz -> jitter in ms = jitter / 90.
                                 let jitter_ms = report.jitter / 90;
                                 sample = Some(match sample {
                                     None => (report.fraction_lost, jitter_ms),
@@ -177,12 +186,12 @@ impl WebRtcStreamSession {
                         }
                     }
                     if let Some((frac, jitter_ms)) = sample {
-                        let ceiling_bps = cap_for_rtcp.max_bitrate_bps().max(500_000);
+                        let ceiling_bps = cap_for_rtcp.max_bitrate_bps().max(1_200_000);
                         if let Some((next_bps, reason)) =
                             qos.on_rtcp_sample(frac, jitter_ms, ceiling_bps, Instant::now())
                         {
                             cap_for_rtcp.apply_congestion_bitrate(next_bps);
-                            update_dynamic_pacer_bps(next_bps);
+                            pacer_for_rtcp.store(compute_stream_pacer_bps(next_bps), Ordering::Relaxed);
                             tracing::info!(
                                 loss_pct = ((frac as f64 / 255.0) * 100.0) as u32,
                                 jitter_ms,
@@ -295,6 +304,7 @@ impl WebRtcStreamSession {
             pc,
             capture: Mutex::new(shared_capture.or(owned_capture)),
             slot: Arc::clone(&slot),
+            pacer_bps,
             pending_candidates: Mutex::new(Vec::new()),
             remote_desc_set: Mutex::new(false),
         });
@@ -373,8 +383,10 @@ impl WebRtcStreamSession {
     }
 
     pub async fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
+        self.pacer_bps.store(compute_stream_pacer_bps(bitrate_bps), Ordering::Relaxed);
         if let Some(cap) = self.capture.lock().await.as_ref() {
             cap.update_encoding(bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
+            cap.force_keyframe();
         }
     }
 
@@ -404,19 +416,17 @@ impl WebRtcStreamSession {
     }
 }
 
-/// Global host-wide token-bucket RTP pacer shared across ALL concurrent
-/// WebRtcStreamSessions. Smooths large keyframe bursts (e.g. 200KB 4K IDR) and
-/// interleaves packets when desktop + phone stream simultaneously so they never
-/// collide on the host uplink queue and trigger mutual PLI storms.
-const PACER_MAX_BURST_BYTES: f64 = 6_000.0;
-const DEFAULT_PACER_MAX_MBPS: f64 = 12.0;
-const PACER_MAX_SLEEP_MS: u64 = 25;
-static DYNAMIC_PACER_BPS: AtomicU64 = AtomicU64::new(0);
+/// Per-stream token-bucket RTP pacer. Each WebRtcStreamSession owns its own
+/// isolated bucket and rate ceiling so concurrent streams never starve each other
+/// and large Retina IDR keyframes drain smoothly without stalling.
+const PACER_MAX_BURST_BYTES: f64 = 24_000.0;
+const DEFAULT_PACER_MAX_MBPS: f64 = 40.0;
+const PACER_MAX_SLEEP_MS: u64 = 12;
 
-fn update_dynamic_pacer_bps(encoder_bitrate_bps: u32) {
-    // Allow 1.35x headroom above VBR average bitrate for smooth IDR/motion bursts.
-    let target_bps = ((encoder_bitrate_bps as u64) * 135) / 100;
-    DYNAMIC_PACER_BPS.store(target_bps.max(1_500_000), Ordering::Relaxed);
+fn compute_stream_pacer_bps(encoder_bitrate_bps: u32) -> u64 {
+    // Allow 2.0x burst headroom with an 8 Mbps floor so Retina IDR keyframes never
+    // stall in the pacer when a stream starts or switches quality.
+    ((encoder_bitrate_bps as u64) * 2).max(8_000_000)
 }
 
 /// Single-owner adaptive VBR QoS controller aligned with RustDesk `video_qos.rs`:
@@ -561,42 +571,37 @@ mod qos_tests {
     }
 }
 
-fn pacer_rate_bytes_per_sec() -> f64 {
+fn pacer_rate_bytes_per_sec(stream_pacer_bps: &AtomicU64) -> f64 {
     let max_mbps = std::env::var("ZTERM_PACER_MAX_MBPS")
         .ok()
         .and_then(|v| v.trim().parse::<f64>().ok())
-        .map(|v| v.clamp(2.0, 200.0))
+        .map(|v| v.clamp(8.0, 200.0))
         .unwrap_or(DEFAULT_PACER_MAX_MBPS);
     let max_bps = max_mbps * 1_000_000.0;
-    let dyn_bps = DYNAMIC_PACER_BPS.load(Ordering::Relaxed) as f64;
+    let dyn_bps = stream_pacer_bps.load(Ordering::Relaxed) as f64;
     let effective_bps = if dyn_bps > 0.0 {
-        dyn_bps.clamp(1_500_000.0, max_bps)
+        dyn_bps.clamp(8_000_000.0, max_bps)
     } else {
         max_bps
     };
     effective_bps / 8.0
 }
 
-fn global_pacer_bucket() -> &'static Arc<Mutex<PacerBucket>> {
-    static BUCKET: std::sync::OnceLock<Arc<Mutex<PacerBucket>>> = std::sync::OnceLock::new();
-    BUCKET.get_or_init(|| {
-        Arc::new(Mutex::new(PacerBucket {
-            tokens_bytes: PACER_MAX_BURST_BYTES,
-            last_refill: Instant::now(),
-        }))
-    })
+struct RtpPacerBuilder {
+    pacer_bps: Arc<AtomicU64>,
 }
-
-#[derive(Default)]
-struct RtpPacerBuilder;
 
 impl InterceptorBuilder for RtpPacerBuilder {
     fn build(&self, _id: &str) -> InterceptorResult<Arc<dyn Interceptor + Send + Sync>> {
-        Ok(Arc::new(RtpPacerInterceptor))
+        Ok(Arc::new(RtpPacerInterceptor {
+            pacer_bps: Arc::clone(&self.pacer_bps),
+        }))
     }
 }
 
-struct RtpPacerInterceptor;
+struct RtpPacerInterceptor {
+    pacer_bps: Arc<AtomicU64>,
+}
 
 #[async_trait::async_trait]
 impl Interceptor for RtpPacerInterceptor {
@@ -622,7 +627,11 @@ impl Interceptor for RtpPacerInterceptor {
         if info.mime_type.to_lowercase().starts_with("video/") {
             Arc::new(PacedRtpWriter {
                 inner: writer,
-                state: Arc::clone(global_pacer_bucket()),
+                pacer_bps: Arc::clone(&self.pacer_bps),
+                state: Arc::new(Mutex::new(PacerBucket {
+                    tokens_bytes: PACER_MAX_BURST_BYTES,
+                    last_refill: Instant::now(),
+                })),
             })
         } else {
             writer
@@ -653,6 +662,7 @@ struct PacerBucket {
 
 struct PacedRtpWriter {
     inner: Arc<dyn RTPWriter + Send + Sync>,
+    pacer_bps: Arc<AtomicU64>,
     state: Arc<Mutex<PacerBucket>>,
 }
 
@@ -664,7 +674,7 @@ impl RTPWriter for PacedRtpWriter {
         attributes: &Attributes,
     ) -> InterceptorResult<usize> {
         let pkt_bytes = (pkt.payload.len() + 40) as f64;
-        let rate = pacer_rate_bytes_per_sec();
+        let rate = pacer_rate_bytes_per_sec(&self.pacer_bps);
         let wait = {
             let mut bucket = self.state.lock().await;
             let now = Instant::now();
