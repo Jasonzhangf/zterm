@@ -98,6 +98,9 @@ public class AndroidConnectionService extends Service {
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
     static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 900L;
     static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 2_000L;
+    private static final long MUX_READY_CONFIRMATION_TIMEOUT_MS = 5_000L;
+    private static final String CANDIDATE_TIMEOUT_CODE = "candidate-timeout";
+    private static final String MUX_READY_TIMEOUT_CODE = "mux-ready-timeout";
     static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 3_500L;
     static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 6_000L;
     static final long DIRECT_FIRST_WINDOW_MS = 600L;
@@ -1028,6 +1031,7 @@ public class AndroidConnectionService extends Service {
         /** Decaying route-failure memory (5-min TTL, cleared on network epoch change). */
         private static final long ROUTE_FAILURE_TTL_MS = 300_000L;
         private final java.util.Map<String, Long> recentRouteFailuresAt = new java.util.HashMap<>();
+        private boolean singleWebSocketRoute;
         private long recentRouteFailuresEpoch = -1L;
         private long cachedLocalSubnetsEpoch = -1L;
         private long cachedLocalSubnetsAtMs = 0L;
@@ -1190,6 +1194,7 @@ public class AndroidConnectionService extends Service {
                 transportFailure("no-route-candidates", "no usable route candidate");
                 return;
             }
+            singleWebSocketRoute = candidates.size() == 1 && !candidates.get(0).rtc;
             pendingDirectOpenFailures.clear();
             if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.MANUAL) {
                 activeDirectTier = -1;
@@ -1302,7 +1307,8 @@ public class AndroidConnectionService extends Service {
             ensureRouteDiagnostics().add(diagnostic);
             candidateDiagnostics.put(diagnostic.candidateId, diagnostic);
             injectRouteDiagnostics();
-            scheduleCandidateTimeout(candidate, diagnostic, candidateTimeouts);
+            scheduleCandidateTimeout(diagnostic, candidateTimeoutMs(candidate),
+                CANDIDATE_TIMEOUT_CODE, candidate.path + " candidate timeout");
             if (candidate.rtc) {
                 openRtcCandidate(candidate, diagnostic);
                 return;
@@ -1352,7 +1358,9 @@ public class AndroidConnectionService extends Service {
                 }
             }
             if (relayCandidate == null) {
-                transportFailure("no-route-candidates", "direct route tier exhausted without usable candidate");
+                if (!singleWebSocketRoute || candidateDiagnostics.isEmpty()) {
+                    transportFailure("no-route-candidates", "direct route tier exhausted without usable candidate");
+                }
                 return;
             }
             relayStartedThisAttempt = true;
@@ -1437,7 +1445,13 @@ public class AndroidConnectionService extends Service {
             Runnable timeout = candidateTimeouts.remove(diagnostic.candidateId);
             if (timeout != null) workerHandler.removeCallbacks(timeout);
             WebSocket candidateSocket = candidateSockets.remove(diagnostic.candidateId);
-            closeQuietly(candidateSocket);
+            if (candidateSocket != null && singleWebSocketRoute
+                && (CANDIDATE_TIMEOUT_CODE.equals(code) || MUX_READY_TIMEOUT_CODE.equals(code))) {
+                // An expired single route cannot wait for Upgrade or for a peer close reply.
+                candidateSocket.cancel();
+            } else {
+                closeQuietly(candidateSocket);
+            }
             candidateDiagnostics.remove(diagnostic.candidateId);
             injectRouteDiagnostics();
             if (committedCandidate != null) {
@@ -1519,48 +1533,52 @@ public class AndroidConnectionService extends Service {
             return null;
         }
 
-        private void scheduleCandidateTimeout(RouteCandidate candidate, RouteCandidateDiagnostic diagnostic,
-                                             Map<String, Runnable> candidateTimeouts) {
+        private void scheduleCandidateTimeout(RouteCandidateDiagnostic diagnostic, long delayMs,
+                                              String code, String message) {
             final String timeoutGeneration = generation;
             final long timeoutNetworkEpoch = networkEpoch;
-            final RouteCandidateDiagnostic timeoutDiagnostic = diagnostic;
-            Runnable timeout = () -> {
-                if (stopped || generation == null || !generation.equals(timeoutGeneration)
-                    || transportNetworkGeneration != timeoutNetworkEpoch
-                    || !isConnectingState()) {
-                    return;
+            Runnable timeout = new Runnable() {
+                @Override
+                public void run() {
+                    if (stopped || generation == null || !generation.equals(timeoutGeneration)
+                        || transportNetworkGeneration != timeoutNetworkEpoch
+                        || candidateTimeouts.get(diagnostic.candidateId) != this
+                        || !isConnectingState()) {
+                        return;
+                    }
+                    candidateFailure(code, message, diagnostic,
+                        candidateTimeouts, candidateSockets, candidateDiagnostics);
                 }
-                candidateFailure("candidate-timeout", candidate.path + " candidate timeout",
-                    timeoutDiagnostic, candidateTimeouts, candidateSockets, candidateDiagnostics);
             };
-            candidateTimeouts.put(timeoutDiagnostic.candidateId, timeout);
-            long delayMs = candidateTimeoutMs(candidate);
+            Runnable previous = candidateTimeouts.put(diagnostic.candidateId, timeout);
+            if (previous != null) workerHandler.removeCallbacks(previous);
+            workerHandler.postDelayed(timeout, delayMs);
+        }
+
+        private long candidateTimeoutMs(RouteCandidate candidate) {
+            if (!candidate.rtc && singleWebSocketRoute) {
+                return httpClient.connectTimeoutMillis();
+            }
+            final long delayMs;
+            if (candidate.rtc) {
+                delayMs = isRelayCandidate(candidate)
+                    ? RTC_RELAY_CANDIDATE_TIMEOUT_MS : RTC_DIRECT_CANDIDATE_TIMEOUT_MS;
+            } else if ("lan".equals(candidate.path)) {
+                delayMs = WEBSOCKET_CANDIDATE_TIMEOUT_MS;
+            } else if ("tailscale".equals(candidate.path)) {
+                delayMs = TAILSCALE_CANDIDATE_TIMEOUT_MS;
+            } else {
+                delayMs = 1_200L;
+            }
             if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO
                 && !isRelayCandidate(candidate)
                 && recentRouteFailuresEpoch == networkEpoch) {
                 Long failedAt = recentRouteFailuresAt.get(candidate.path);
                 if (failedAt != null && System.currentTimeMillis() - failedAt < ROUTE_FAILURE_TTL_MS) {
-                    // Shorter timeout for recently-failed direct paths within the same network epoch
-                    // (decays after 5 min or on network change, preventing permanent Relay lock-in).
-                    delayMs = Math.min(delayMs, 350L);
+                    return Math.min(delayMs, 350L);
                 }
             }
-            workerHandler.postDelayed(timeout, delayMs);
-        }
-
-        private long candidateTimeoutMs(RouteCandidate candidate) {
-            if (!candidate.rtc) {
-                if ("lan".equals(candidate.path)) {
-                    return WEBSOCKET_CANDIDATE_TIMEOUT_MS;
-                }
-                if ("tailscale".equals(candidate.path)) {
-                    return TAILSCALE_CANDIDATE_TIMEOUT_MS;
-                }
-                return 1_200L;
-            }
-            return "rtc-relay".equals(candidate.path)
-                ? RTC_RELAY_CANDIDATE_TIMEOUT_MS
-                : RTC_DIRECT_CANDIDATE_TIMEOUT_MS;
+            return delayMs;
         }
 
         private void openRtcCandidate(RouteCandidate candidate, RouteCandidateDiagnostic diagnostic) {
@@ -2159,6 +2177,9 @@ public class AndroidConnectionService extends Service {
                     candidateFailure("websocket-send", "mux-hello send returned false",
                         candidateDiagnostics.get(candidateId),
                         candidateTimeouts, candidateSockets, candidateDiagnostics);
+                } else if (singleWebSocketRoute && candidateTimeouts.containsKey(candidateId)) {
+                    scheduleCandidateTimeout(candidateDiagnostics.get(candidateId),
+                        MUX_READY_CONFIRMATION_TIMEOUT_MS, MUX_READY_TIMEOUT_CODE, "mux-ready confirmation timeout");
                 }
             } catch (RuntimeException error) {
                 candidateFailure("websocket-send", String.valueOf(error.getMessage()),

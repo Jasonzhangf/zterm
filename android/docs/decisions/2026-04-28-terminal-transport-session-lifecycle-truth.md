@@ -610,6 +610,8 @@ foreground/background/tab switch 只影响取数，不得 fresh recreate transpo
 - **socket 建连阶段**（TraversalSocket 候选尝试）不设客户端短超时：候选失败由物理层驱动（全候选失败 → 显式 `onclose`/`onerror` 回调），禁止 4s 超时在候选链走完前砍断连接并误记失败。
 - **mux 协商段**（socket open → `mux-hello` → `mux-ready` → channel-open → `mux-channel-opened`）才设置超时（4s handshake / 10s ready）。
 - 兜底：socket 建连阶段必须保证"全候选失败必然回调"；若某平台无法保证，兜底超时必须 > 候选串行最坏时长（当前 ≈13.9s），不得用 4s 级别兜底。
+- Android 原生自动选路在 600ms 直连优先窗口结束时尝试启动合格的 Relay 候选。只有唯一候选是 WebSocket 且没有合格 Relay 时，允许继续等待该候选。自动选路在同一网络代次内对近期失败的直连候选保留 350ms 探测上限，直至失败记录过期。多候选保持主线的窗口、竞速和失败语义。
+- 共享 TraversalSocket 和 Android 原生的单一 WebSocket 候选使用 12 秒建连预算，近期失败也保留该预算。WebSocket Upgrade 完成即结束建连计时，随后有独立的 5 秒等待 mux-ready。mux-ready、候选失败或 generation 退出均结算相应期限。
 
 ### 8.2 reconnect host probe 不重复握手（P0-B）
 - probe 只做可达性判定，禁止对同一 `host:port` 先建短命 ws 再建正式连接（双连）。

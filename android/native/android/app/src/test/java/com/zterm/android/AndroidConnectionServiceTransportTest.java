@@ -699,7 +699,7 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     @Test
-    public void directTierFailureAdvancesToNextDeclaredTierInsteadOfRacing()
+    public void parallelDirectFailureLeavesSiblingCandidatesPending()
         throws Exception {
         AndroidConnectionService.resetForTests();
         try {
@@ -729,13 +729,192 @@ public final class AndroidConnectionServiceTransportTest {
             Method openCandidate = runtime.getClass().getDeclaredMethod("openCandidate");
             openCandidate.setAccessible(true);
             openCandidate.invoke(runtime);
-            assertEquals("parallel fast-probe launches all direct WS tiers immediately", 4, openedUrls.size());
+            assertEquals("all eligible direct WebSockets start in the same attempt", 4, openedUrls.size());
             assertTrue(openedUrls.get(0).contains("127.0.0.1"));
-            assertTrue(openedUrls.toString().contains("100.64.0.2"));
-            assertTrue(openedUrls.toString().contains("[2001:db8::10]"));
-            assertTrue(openedUrls.toString().contains("203.0.113.10"));
-            assertEquals("tailscale uses fast 2000ms probe timeout",
-                2_000L, AndroidConnectionService.TAILSCALE_CANDIDATE_TIMEOUT_MS);
+
+            java.util.Map<String, Object> candidateDiagnostics =
+                (java.util.Map<String, Object>) field(runtime, "candidateDiagnostics");
+            java.util.Map<String, WebSocket> candidateSockets =
+                (java.util.Map<String, WebSocket>) field(runtime, "candidateSockets");
+            Object lanDiagnostic = candidateDiagnostic(runtime, "lan");
+            Class<?> diagnosticClass = nestedRuntimeClass(runtime, "RouteCandidateDiagnostic");
+            Method candidateFailure = runtime.getClass().getDeclaredMethod(
+                "candidateFailure",
+                String.class, String.class, diagnosticClass,
+                java.util.Map.class, java.util.Map.class, java.util.Map.class);
+            candidateFailure.setAccessible(true);
+            candidateFailure.invoke(runtime, "websocket", "lan down",
+                lanDiagnostic, field(runtime, "candidateTimeouts"), candidateSockets, candidateDiagnostics);
+
+            assertEquals("a candidate failure must not launch any duplicate probes", 4, openedUrls.size());
+            assertTrue(openedUrls.get(1).contains("100.64.0.2"));
+            assertTrue(openedUrls.get(2).contains("[2001:db8::10]"));
+            assertTrue(openedUrls.get(3).contains("203.0.113.10"));
+            assertEquals(3, candidateSockets.size());
+            assertEquals("gen-1", field(runtime, "generation"));
+            Object tailscale = candidateByPath(buildCandidates(runtime), "tailscale");
+            Method timeout = runtime.getClass().getDeclaredMethod("candidateTimeoutMs", tailscale.getClass());
+            timeout.setAccessible(true);
+            assertEquals("Tailscale with another candidate keeps the peer-relay probe deadline",
+                2_000L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
+            long epoch = ((Number) field(runtime, "networkEpoch")).longValue();
+            setField(runtime, "recentRouteFailuresEpoch", epoch);
+            @SuppressWarnings("unchecked")
+            Map<String, Long> failures = (Map<String, Long>) field(runtime, "recentRouteFailuresAt");
+            failures.put("tailscale", System.currentTimeMillis());
+            assertEquals("a recent direct failure shortens multi-candidate probing",
+                350L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
+            setField(runtime, "recentRouteFailuresEpoch", epoch - 1);
+            assertEquals("failure memory from another network does not shorten the deadline",
+                2_000L, ((Number) timeout.invoke(runtime, tailscale)).longValue());
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
+
+    @Test
+    public void soloWebSocketSurvivesFallbackWindowAndRecentFailure() throws Exception {
+        assertSoloWebSocketDeadline(SoloWebSocketOutcome.READY);
+    }
+
+    @Test
+    public void soloWebSocketThatNeverUpgradesCancelsAtDialDeadline() throws Exception {
+        assertSoloWebSocketDeadline(SoloWebSocketOutcome.DIAL_TIMEOUT);
+    }
+
+    @Test
+    public void soloWebSocketThatNeverReceivesMuxReadyClosesAtNegotiationDeadline() throws Exception {
+        assertSoloWebSocketDeadline(SoloWebSocketOutcome.MUX_TIMEOUT);
+    }
+
+    private enum SoloWebSocketOutcome { DIAL_TIMEOUT, MUX_TIMEOUT, READY }
+
+    private static void assertSoloWebSocketDeadline(SoloWebSocketOutcome outcome) throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            AndroidConnectionService service = new AndroidConnectionService();
+            AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
+                .targetKey("target-sole-lan")
+                .bridgeHost("127.0.0.2")
+                .bridgePort(3333)
+                .build();
+            Object runtime = newRuntime(service, target);
+            AndroidConnectionStateMachine stateMachine = connectingStateMachine(target);
+            setField(runtime, "stateMachine", stateMachine);
+            setField(runtime, "generation", "gen-1");
+            setField(runtime, "transportNetworkGeneration", 0L);
+            setField(runtime, "recentRouteFailuresEpoch", field(runtime, "networkEpoch"));
+            setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
+            List<String> socketShutdown = new ArrayList<>();
+            okhttp3.OkHttpClient client = newWebSocketFactory(
+                request -> fakeSocket(new ArrayList<>(), true, socketShutdown::add));
+            setField(service, "httpClient", client);
+            @SuppressWarnings("unchecked")
+            Map<String, Long> failures = (Map<String, Long>) field(runtime, "recentRouteFailuresAt");
+            failures.put("lan", System.currentTimeMillis());
+
+            Method openCandidate = runtime.getClass().getDeclaredMethod("openCandidate");
+            openCandidate.setAccessible(true);
+            openCandidate.invoke(runtime);
+            @SuppressWarnings("unchecked")
+            Map<String, WebSocket> sockets = (Map<String, WebSocket>) field(runtime, "candidateSockets");
+            assertEquals(1, sockets.size());
+            Method fallback = runtime.getClass().getDeclaredMethod(
+                "maybeStartRelay", Map.class, Map.class, Map.class);
+            fallback.setAccessible(true);
+            fallback.invoke(runtime, field(runtime, "candidateTimeouts"),
+                sockets, field(runtime, "candidateDiagnostics"));
+            assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, stateMachine.readSnapshot().state);
+            assertEquals(1, sockets.size());
+
+            Object candidate = candidateByPath(buildCandidates(runtime), "lan");
+            Method timeout = runtime.getClass().getDeclaredMethod("candidateTimeoutMs", candidate.getClass());
+            timeout.setAccessible(true);
+            assertEquals(client.connectTimeoutMillis(), ((Number) timeout.invoke(runtime, candidate)).longValue());
+
+            String candidateId = sockets.keySet().iterator().next();
+            WebSocket socket = sockets.get(candidateId);
+            @SuppressWarnings("unchecked")
+            Map<String, Runnable> timers = (Map<String, Runnable>) field(runtime, "candidateTimeouts");
+            Runnable connectTimeout = timers.get(candidateId);
+            assertNotNull(connectTimeout);
+            Runnable deadline = connectTimeout;
+            if (outcome != SoloWebSocketOutcome.DIAL_TIMEOUT) {
+                Method sendCandidateHello = runtime.getClass().getDeclaredMethod(
+                    "sendCandidateHello", WebSocket.class, String.class);
+                sendCandidateHello.setAccessible(true);
+                sendCandidateHello.invoke(runtime, socket, candidateId);
+                deadline = timers.get(candidateId);
+                assertNotNull(deadline);
+                assertTrue("Upgrade must replace the connect deadline", deadline != connectTimeout);
+                connectTimeout.run();
+                assertEquals(AndroidConnectionServiceSnapshot.State.CONNECTING, stateMachine.readSnapshot().state);
+                assertEquals(1, sockets.size());
+            }
+
+            if (outcome == SoloWebSocketOutcome.READY) {
+                Method ready = runtime.getClass().getDeclaredMethod(
+                    "handleMuxReady", JSONObject.class, WebSocket.class);
+                ready.setAccessible(true);
+                ready.invoke(runtime, muxReadyPayload(), socket);
+                assertNotNull(field(runtime, "committedCandidate"));
+                assertTrue(timers.isEmpty());
+                deadline.run();
+                assertEquals("gen-1", field(runtime, "generation"));
+                assertTrue(socketShutdown.isEmpty());
+            } else {
+                deadline.run();
+                assertEquals(AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT,
+                    stateMachine.readSnapshot().state);
+                assertTrue(timers.isEmpty());
+                assertTrue(sockets.isEmpty());
+                assertEquals(null, field(runtime, "generation"));
+                assertEquals("an expired socket must terminate without waiting for a close reply",
+                    java.util.Collections.singletonList("cancel"), socketShutdown);
+            }
+        } finally {
+            AndroidConnectionService.resetForTests();
+        }
+    }
+
+    @Test
+    public void multipleWebSocketsWithoutRelayExhaustAtTheDirectWindow() throws Exception {
+        AndroidConnectionService.resetForTests();
+        try {
+            AndroidConnectionService service = new AndroidConnectionService();
+            AndroidConnectionServiceTarget target = new AndroidConnectionServiceTarget.Builder()
+                .targetKey("target-multiple-direct-without-relay")
+                .bridgeHost("127.0.0.2")
+                .lanHost("127.0.0.2")
+                .ipv4Host("203.0.113.10")
+                .bridgePort(3333)
+                .build();
+            Object runtime = newRuntime(service, target);
+            AndroidConnectionStateMachine stateMachine = connectingStateMachine(target);
+            setField(runtime, "stateMachine", stateMachine);
+            setField(runtime, "generation", "gen-1");
+            setField(runtime, "transportNetworkGeneration", 0L);
+            setField(service, "networkGeneration", 0L);
+            setField(service, "workerHandler", new Handler(Looper.getMainLooper()));
+            setField(service, "httpClient", newWebSocketFactory(
+                request -> fakeSocket(new ArrayList<>(), true)));
+
+            Method openCandidate = runtime.getClass().getDeclaredMethod("openCandidate");
+            openCandidate.setAccessible(true);
+            openCandidate.invoke(runtime);
+            Map<?, ?> sockets = (Map<?, ?>) field(runtime, "candidateSockets");
+            Map<?, ?> diagnostics = (Map<?, ?>) field(runtime, "candidateDiagnostics");
+            Map<?, ?> timers = (Map<?, ?>) field(runtime, "candidateTimeouts");
+            assertEquals(2, sockets.size());
+            Method fallback = runtime.getClass().getDeclaredMethod(
+                "maybeStartRelay", Map.class, Map.class, Map.class);
+            fallback.setAccessible(true);
+            fallback.invoke(runtime, timers, sockets, diagnostics);
+
+            assertEquals(AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT,
+                stateMachine.readSnapshot().state);
+            assertTrue(sockets.isEmpty());
+            assertTrue(timers.isEmpty());
         } finally {
             AndroidConnectionService.resetForTests();
         }
@@ -780,12 +959,10 @@ public final class AndroidConnectionServiceTransportTest {
                 field(runtime, "candidateSockets"), field(runtime, "candidateDiagnostics"));
             assertEquals("maybeStartRelay must enter relay once after direct candidates fail",
                 Boolean.TRUE, field(runtime, "relayStartedThisAttempt"));
-            ((java.util.Map<?, ?>) field(runtime, "candidateDiagnostics")).clear();
-            ((java.util.Map<?, ?>) field(runtime, "candidateSockets")).clear();
-            setField(runtime, "rtcBackend", null);
-            maybeStartRelay.invoke(runtime, field(runtime, "candidateTimeouts"),
-                field(runtime, "candidateSockets"), field(runtime, "candidateDiagnostics"));
-
+            Map<?, ?> timeouts = (Map<?, ?>) field(runtime, "candidateTimeouts");
+            for (Object timeout : new ArrayList<>(timeouts.values())) {
+                ((Runnable) timeout).run();
+            }
             AndroidConnectionStateMachine stateMachine =
                 (AndroidConnectionStateMachine) field(runtime, "stateMachine");
             assertEquals("relay retry must fail closed instead of restarting relay",
@@ -1011,6 +1188,7 @@ public final class AndroidConnectionServiceTransportTest {
             Method openCandidate = runtime.getClass().getDeclaredMethod("openCandidate");
             openCandidate.setAccessible(true);
             openCandidate.invoke(runtime);
+            assertEquals("one RTC and four WebSockets probe in parallel", 5, openedUrls.size());
             assertTrue("LAN candidate must start first", openedUrls.get(0).contains("127.0.0.1"));
             assertTrue("rtc-direct must launch in parallel with direct probes",
                 openedUrls.toString().contains("relay.example/client"));
@@ -1018,7 +1196,7 @@ public final class AndroidConnectionServiceTransportTest {
                 "handleMuxReady", JSONObject.class, WebSocket.class);
             handleMuxReady.setAccessible(true);
             handleMuxReady.invoke(runtime, muxReadyPayload(),
-                byUrl.get("ws://127.0.0.1:3333/mux?token=" + null));
+                byUrl.get(openedUrls.get(0)));
             Field stateMachineField = runtime.getClass().getDeclaredField("stateMachine");
             stateMachineField.setAccessible(true);
             AndroidConnectionStateMachine stateMachine = (AndroidConnectionStateMachine) stateMachineField.get(runtime);
@@ -1201,7 +1379,7 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     @Test
-    public void publicDirectCandidateTimeoutAdvancesToRtcRelayAfterDirectTierFails()
+    public void lastParallelDirectTimeoutStartsRelayInTheSameAttempt()
         throws Exception {
         AndroidConnectionService.resetForTests();
         try {
@@ -1279,7 +1457,7 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     @Test
-    public void autoRouteAdvancesToNextCandidateWithinOneAttemptAfterFailure()
+    public void synchronousDirectFailureDoesNotPreventSiblingProbes()
         throws Exception {
         AndroidConnectionService.resetForTests();
         try {
@@ -1314,14 +1492,11 @@ public final class AndroidConnectionServiceTransportTest {
             openCandidate.setAccessible(true);
             openCandidate.invoke(runtime);
 
-            assertEquals("parallel launch opens LAN, Tailscale, and IPv4 even when LAN throws",
-                3, openedUrls.size());
+            assertEquals("each eligible candidate still starts once", 3, openedUrls.size());
             assertTrue("first candidate must be the same-subnet LAN url",
                 openedUrls.get(0).contains("127.0.0.1"));
-            assertTrue("Tailscale must be probed",
-                openedUrls.toString().contains("100.64.0.2"));
-            assertTrue("IPv4 must be probed",
-                openedUrls.toString().contains("203.0.113.10"));
+            assertTrue("Tailscale is probed", openedUrls.get(1).contains("100.64.0.2"));
+            assertTrue("IPv4 is probed", openedUrls.get(2).contains("203.0.113.10"));
 
             Field stateMachineField = runtime.getClass().getDeclaredField("stateMachine");
             stateMachineField.setAccessible(true);
@@ -1453,6 +1628,8 @@ public final class AndroidConnectionServiceTransportTest {
             resetAttemptState.setAccessible(true);
             setField(runtime, "committedCandidate", null);
             resetAttemptState.invoke(runtime);
+            setField(service, "httpClient", newWebSocketFactory(
+                request -> fakeSocket(new ArrayList<>(), true)));
             startAttempt.invoke(runtime);
             assertEquals("a new attempt must clear the prior mux-ready candidate guard",
                 null, field(runtime, "activeMuxReadyCandidate"));
@@ -1707,6 +1884,11 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     private static WebSocket fakeSocket(List<String> sent, boolean result) {
+        return fakeSocket(sent, result, name -> { });
+    }
+
+    private static WebSocket fakeSocket(List<String> sent, boolean result,
+                                        java.util.function.Consumer<String> onShutdown) {
         return (WebSocket) Proxy.newProxyInstance(
             WebSocket.class.getClassLoader(),
             new Class<?>[] { WebSocket.class },
@@ -1714,6 +1896,9 @@ public final class AndroidConnectionServiceTransportTest {
                 if ("send".equals(method.getName())) {
                     sent.add(String.valueOf(args[0]));
                     return result;
+                }
+                if ("close".equals(method.getName()) || "cancel".equals(method.getName())) {
+                    onShutdown.accept(method.getName());
                 }
                 if ("toString".equals(method.getName())) return "fake-websocket";
                 if (method.getReturnType() == boolean.class) return false;

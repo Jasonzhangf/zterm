@@ -1,140 +1,204 @@
-import { spawn, spawnSync } from 'child_process';
-import { createServer } from 'http';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { execFileSync } from 'node:child_process';
+import { networkInterfaces } from 'node:os';
+import { posix } from 'node:path';
 import { randomUUID } from 'crypto';
 import { setTimeout as delay } from 'timers/promises';
 import { WebSocket } from 'ws';
 import wrtc from '@roamhq/wrtc';
+import {
+  buildTerminalMuxHello,
+  buildTerminalMuxTargetMessage,
+  isTerminalMuxServerFrame,
+} from '../../packages/shared/src/connection/protocol';
 import { buildTraversalPlan } from '../src/lib/traversal/config';
 import { selectBestTraversalRoute } from '../src/lib/traversal/route-selector';
+import type { TraversalRelayClientSettings } from '../src/lib/bridge-settings';
+import type { TraversalRelayAuthPayload } from '../src/lib/traversal-relay-client';
+import { createNodeTraversalFactory } from '../../packages/cli/src/node-platform';
+import { WebRtcBackend } from '../../packages/shared/src/connection/traversal/socket-backends';
+import type { RtcTraversalCandidate, TraversalResolvedPath } from '../../packages/shared/src/connection/traversal/types';
+import { fixtureRemoteAddresses, numericAddress, restrictFixtureRtcPlatform } from './traversal-relay-smoke-peer';
 
-const { RTCPeerConnection, RTCSessionDescription, RTCIceCandidate } = wrtc as unknown as {
-  RTCPeerConnection: typeof globalThis.RTCPeerConnection;
-  RTCSessionDescription: typeof globalThis.RTCSessionDescription;
-  RTCIceCandidate: typeof globalThis.RTCIceCandidate;
-};
-
-const scriptDir = dirname(fileURLToPath(import.meta.url));
-const androidDir = join(scriptDir, '..');
-const relayHostId = `local-smoke-${Date.now()}`;
-const relayDeviceId = `device-${Date.now()}`;
-const relayClientDeviceId = `client-${Date.now()}`;
-const relayDeviceName = 'local-smoke-daemon';
-const relayUsername = `smoke-${Date.now()}`;
-const relayPassword = `smoke-${randomUUID()}`;
-const tmuxSession = `zterm-relay-smoke-${Date.now()}`;
-const tempRoot = mkdtempSync(join(tmpdir(), 'zterm-traversal-smoke-'));
-const tempHome = join(tempRoot, 'home');
-const relayUpdatesDir = join(tempRoot, 'relay-updates');
-mkdirSync(tempHome, { recursive: true });
-mkdirSync(relayUpdatesDir, { recursive: true });
-writeFileSync(join(relayUpdatesDir, 'zterm-relay-smoke.apk'), 'relay update smoke apk bytes');
-writeFileSync(join(relayUpdatesDir, 'latest.json'), `${JSON.stringify({
-  versionName: '0.0.0-relay-smoke',
-  versionCode: 1,
-  apkUrl: 'zterm-relay-smoke.apk',
-  sha256: 'relay-smoke-sha',
-  notes: [],
-}, null, 2)}\n`);
-
-const tsxBin = join(androidDir, 'node_modules', '.bin', 'tsx');
-
-async function findAvailablePort(host: string) {
-  return await new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.unref();
-    server.once('error', reject);
-    server.listen(0, host, () => {
-      const address = server.address();
-      if (!address || typeof address === 'string') {
-        server.close(() => reject(new Error('failed to resolve dynamic smoke port')));
-        return;
-      }
-      const { port } = address;
-      server.close((error) => {
-        if (error) {
-          reject(error);
-          return;
-        }
-        resolve(port);
-      });
-    });
-  });
+function requireFixtureValue(name: string) {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`${name} is required for the isolated Relay smoke fixture`);
+  return value;
 }
 
-let relayPort = 0;
-let daemonPort = 0;
-let relayUrl = '';
-
-let globalAccessToken = '';
-
-function waitForExit(child: ReturnType<typeof spawn>) {
-  return new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
-    child.once('exit', (code, signal) => resolve({ code, signal }));
-  });
+function fixtureHttpUrl(name: string) {
+  const url = new URL(requireFixtureValue(name));
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error(`${name} must be an HTTP(S) endpoint without credentials, query, or fragment`);
+  }
+  return url;
 }
 
-function closeResource(label: string, close: () => void) {
+const relayUrl = fixtureHttpUrl('RELAY_BASE_URL').toString().replace(/\/$/, '');
+const daemonUrl = fixtureHttpUrl('ZTERM_SMOKE_DAEMON_URL');
+const fixtureSshHost = requireFixtureValue('ZTERM_SMOKE_DAEMON_SSH_HOST');
+const relayHostId = requireFixtureValue('ZTERM_SMOKE_DAEMON_HOST_ID');
+const relayDeviceId = requireFixtureValue('ZTERM_SMOKE_DAEMON_DEVICE_ID');
+const tmuxSession = requireFixtureValue('ZTERM_SMOKE_TMUX_SESSION');
+const relayUsername = requireFixtureValue('RELAY_USERNAME');
+const relayPassword = requireFixtureValue('RELAY_PASSWORD');
+const relayClientDeviceId = `smoke-client-${randomUUID()}`;
+const daemonPort = Number(daemonUrl.port || (daemonUrl.protocol === 'https:' ? 443 : 80));
+
+const inspectHost = String.raw`
+set -eu
+system=$(uname -s)
+case "$system" in
+  Darwin)
+    hardware=$(/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice | awk -F '"' '/IOPlatformUUID/ {print $4}')
+    ;;
+  Linux)
+    hardware=$(cat /sys/class/dmi/id/product_uuid)
+    ;;
+  *)
+    exit 1
+    ;;
+esac
+test -n "$hardware"
+printf 'hardware:%s\n' "$hardware"
+[ "$#" -ne 0 ] || exit 0
+
+case "$system" in
+  Darwin)
+    /sbin/ifconfig -a | awk '$1 == "inet" || $1 == "inet6" {print "address:" $2}'
+    ;;
+  Linux)
+    ip -o addr show | awk '$3 == "inet" || $3 == "inet6" {split($4, interface, "/"); print "address:" interface[1]}'
+    ;;
+esac
+
+listeners=$(lsof -nP -a -iTCP:"$1" -sTCP:LISTEN -Fpn) || [ "$?" -eq 1 ]
+printf '%s\n' "$listeners"
+for pid in $(printf '%s\n' "$listeners" | awk '/^p[0-9]+$/ {print substr($0, 2)}'); do
+  case "$system" in
+    Darwin) binary=$(ps -p "$pid" -o comm=) ;;
+    Linux) binary=$(readlink "/proc/$pid/exe") ;;
+  esac
+  printf 'executable:%s:%s\n' "$pid" "$binary"
+done
+`;
+
+function inspectFixtureHost(command: string, args: string[]) {
   try {
-    close();
-  } catch (error) {
-    console.warn(`[traversal-relay-local-smoke] Failed to close ${label}:`, error);
-  }
-}
-
-async function waitForHealth(url: string, label: string, timeoutMs = 15_000) {
-  const deadline = Date.now() + timeoutMs;
-  let lastError = 'unknown';
-  while (Date.now() < deadline) {
-    try {
-      const response = await fetch(url);
-      if (response.ok) {
-        return await response.json();
-      }
-      lastError = `HTTP ${response.status}`;
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : String(error);
+    const stdout = execFileSync(command, args, {
+      input: inspectHost,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: 10_000,
+    });
+    const hardware = stdout.match(/^hardware:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/im)?.[1];
+    if (!hardware || /^0{8}(?:-0{4}){3}-0{12}$/.test(hardware)) {
+      throw new Error('Missing hardware UUID');
     }
-    await delay(250);
+    return { hardware: hardware.toLowerCase(), records: stdout.split('\n') };
+  } catch {
+    throw new Error('Could not authenticate the Relay smoke fixture and read its hardware and listener evidence');
   }
-  throw new Error(`${label} health timeout: ${lastError}`);
 }
 
-async function registerAndLogin() {
-  const registerResponse = await fetch(`${relayUrl}/api/auth/register`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ username: relayUsername, password: relayPassword }),
-  });
-  const registerBody = await registerResponse.json();
-  if (!registerResponse.ok) {
-    throw new Error(`register failed: ${JSON.stringify(registerBody)}`);
+function verifyRemoteDaemonListener() {
+  const address = numericAddress(daemonUrl.hostname);
+  const local = Object.values(networkInterfaces()).flatMap((entries) => entries ?? []).map((entry) => entry.address);
+  if (!fixtureRemoteAddresses([address], local).has(address)) {
+    throw new Error('Relay smoke requires a direct address on a separate physical host');
   }
 
-  const loginResponse = await fetch(`${relayUrl}/api/auth/login`, {
+  const localHost = inspectFixtureHost('/bin/sh', ['-s']);
+  const remote = inspectFixtureHost('ssh', [
+    '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=5',
+    '-o', 'ClearAllForwardings=yes', '-o', 'ControlPath=none', '-o', 'PermitLocalCommand=no',
+    '--', fixtureSshHost, '/bin/sh', '-s', '--', String(daemonPort),
+  ]);
+  if (localHost.hardware === remote.hardware) {
+    throw new Error('Relay smoke requires a daemon on a separate physical host');
+  }
+  const addresses = fixtureRemoteAddresses(remote.records
+    .filter((line) => line.startsWith('address:'))
+    .map((line) => line.slice('address:'.length)), local);
+  if (!addresses.has(address)) {
+    throw new Error('Daemon endpoint is not a direct address on the authenticated fixture host');
+  }
+
+  const listeners = new Set<number>();
+  const executables = new Map<number, string>();
+  let processId = 0;
+  for (const line of remote.records) {
+    if (/^p[1-9][0-9]*$/.test(line)) processId = Number(line.slice(1));
+    if (line.startsWith('n')) {
+      const boundary = line.lastIndexOf(':');
+      const boundAddress = line.slice(1, boundary);
+      if (Number(line.slice(boundary + 1)) === daemonPort
+          && (boundAddress === '*' || numericAddress(boundAddress) === address)) {
+        listeners.add(processId);
+      }
+    }
+    const executable = line.match(/^executable:([1-9][0-9]*):(.+)$/);
+    if (executable) executables.set(Number(executable[1]), posix.basename(executable[2].trim()));
+  }
+  const [pid] = listeners;
+  if (listeners.size !== 1 || !pid || !['zterm-daemon-lite', 'ZTerm Daemon'].includes(executables.get(pid) ?? '')) {
+    throw new Error('Daemon endpoint is not owned by one Rust daemon listener on the authenticated fixture host');
+  }
+  return { addresses, pid };
+}
+
+async function verifyDaemonHealth(pid: number) {
+  const response = await fixtureFetch(new URL('/health', daemonUrl));
+  const health = await response.json();
+  if (!response.ok || !health?.ok || health.pid !== pid
+      || health.daemonHostId !== relayHostId || health.deviceId !== relayDeviceId) {
+    throw new Error('Remote daemon health does not match the verified listener and fixture identity');
+  }
+}
+
+function fixtureFetch(url: string | URL, options?: RequestInit) {
+  return fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(5_000) });
+}
+
+
+
+async function login(): Promise<TraversalRelayClientSettings> {
+  const response = await fixtureFetch(`${relayUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ username: relayUsername, password: relayPassword }),
   });
-  const loginBody = await loginResponse.json() as { accessToken?: string };
-  if (!loginResponse.ok || !loginBody.accessToken) {
-    throw new Error(`login failed: ${JSON.stringify(loginBody)}`);
+  const body = await response.json() as TraversalRelayAuthPayload;
+  if (!response.ok || !body.accessToken || !body.user?.id
+      || !body.ws?.devices || !body.ws.host || !body.ws.client) {
+    throw new Error(`Relay fixture login failed: HTTP ${response.status}`);
   }
-  return loginBody.accessToken;
+  return {
+    relayBaseUrl: relayUrl,
+    accessToken: body.accessToken,
+    userId: body.user.id,
+    username: body.user.username,
+    deviceId: relayClientDeviceId,
+    deviceName: 'local-smoke-client',
+    platform: 'smoke-client',
+    wsDevicesUrl: body.ws.devices,
+    wsHostUrl: body.ws.host,
+    wsClientUrl: body.ws.client,
+    turnUrl: body.turn?.url ?? '',
+    turnUsername: body.turn?.username ?? '',
+    turnCredential: body.turn?.credential ?? '',
+    updatedAt: Date.now(),
+  };
 }
 
 async function fetchRelayUpdateSmoke() {
   const manifestUrl = `${relayUrl}/updates/latest.json`;
-  const manifestResponse = await fetch(manifestUrl);
+  const manifestResponse = await fixtureFetch(manifestUrl);
   const manifest = await manifestResponse.json() as { apkUrl?: string; versionCode?: number; versionName?: string };
   if (!manifestResponse.ok || manifest.apkUrl !== 'zterm-relay-smoke.apk') {
     throw new Error(`relay update manifest smoke failed: HTTP ${manifestResponse.status} ${JSON.stringify(manifest)}`);
   }
   const apkUrl = new URL(manifest.apkUrl, manifestUrl).toString();
-  const apkResponse = await fetch(apkUrl);
+  const apkResponse = await fixtureFetch(apkUrl);
   const apkText = await apkResponse.text();
   if (!apkResponse.ok || apkText !== 'relay update smoke apk bytes') {
     throw new Error(`relay update apk smoke failed: HTTP ${apkResponse.status} body=${JSON.stringify(apkText)}`);
@@ -148,43 +212,23 @@ async function fetchRelayUpdateSmoke() {
   };
 }
 
-async function waitForDaemonRelayRegistration(timeoutMs = 15_000) {
-  const deadline = Date.now() + timeoutMs;
+async function waitForDaemonRelayRegistration(accessToken: string) {
+  const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
-    const [health, devicesPayload] = await Promise.all([
-      fetch(`http://127.0.0.1:${daemonPort}/health`)
-        .then((response) => response.json())
-        .catch((error) => {
-          console.warn('[traversal-relay-local-smoke] daemon health probe failed:', error);
-          return null;
-        }),
-      fetch(`${relayUrl}/api/devices`, {
-        headers: {
-          authorization: `Bearer ${globalAccessToken}`,
-        },
-      })
-        .then((response) => response.json())
-        .catch((error) => {
-          console.warn('[traversal-relay-local-smoke] relay devices probe failed:', error);
-          return null;
-        }),
-    ]);
-    if (
-      health?.ok
-      && Array.isArray(devicesPayload?.devices)
-      && devicesPayload.devices.some((device: any) =>
-        device?.deviceId === relayDeviceId
-        && device?.daemon?.connected === true
-        && device?.daemon?.hostId === relayHostId)
-    ) {
-      return {
-        health,
-        devices: devicesPayload.devices,
-      };
+    const response = await fixtureFetch(`${relayUrl}/api/devices`, {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    const payload = await response.json();
+    if (response.ok && Array.isArray(payload?.devices) && payload.devices.some((device: any) =>
+      device?.deviceId === relayDeviceId
+      && device?.daemon?.connected === true
+      && device?.daemon?.hostId === relayHostId
+    )) {
+      return;
     }
     await delay(250);
   }
-  throw new Error('daemon relay registration timeout');
+  throw new Error('Daemon fixture did not register with the Relay');
 }
 
 function directoryContainsSmokeSession(directory: any) {
@@ -200,13 +244,13 @@ function directoryContainsSmokeSession(directory: any) {
       && device.daemon.sessions.some((session: any) => session?.name === tmuxSession));
 }
 
-async function waitForAccountDirectory(timeoutMs = 15_000) {
+async function waitForAccountDirectory(accessToken: string, timeoutMs = 15_000) {
   const deadline = Date.now() + timeoutMs;
   let lastPayload: unknown = null;
   while (Date.now() < deadline) {
-    const response = await fetch(`${relayUrl}/api/directory`, {
+    const response = await fixtureFetch(`${relayUrl}/api/directory`, {
       headers: {
-        authorization: `Bearer ${globalAccessToken}`,
+        authorization: `Bearer ${accessToken}`,
       },
     });
     const payload = await response.json();
@@ -274,12 +318,11 @@ async function waitForDirectoryStreamSnapshot(socket: WebSocket, timeoutMs = 10_
   });
 }
 
-function selectSmokeRouteFromDirectory(directory: any) {
+function selectSmokeRouteFromDirectory(directory: any, settings: TraversalRelayClientSettings) {
   const daemonDevice = Array.isArray(directory?.devices)
     ? directory.devices.find((device: any) => device?.daemon?.hostId === relayHostId)
     : null;
   const endpoints = daemonDevice?.daemon?.endpoints || [];
-  const relayWsBase = relayUrl.replace(/^http/, 'ws');
   const plan = buildTraversalPlan(
     {
       bridgeHost: '',
@@ -296,47 +339,38 @@ function selectSmokeRouteFromDirectory(directory: any) {
       turnCredential: '',
       transportMode: 'auto',
       traversalPathPriority: ['tailscale', 'ipv6', 'ipv4', 'rtc-relay'],
-      traversalRelay: {
-        relayBaseUrl: relayUrl,
-        accessToken: globalAccessToken,
-        userId: String(directory?.user?.id || ''),
-        username: String(directory?.user?.username || relayUsername),
-        deviceId: relayClientDeviceId,
-        deviceName: 'local-smoke-client',
-        platform: 'smoke-client',
-        wsDevicesUrl: `${relayWsBase}/ws/devices`,
-        wsHostUrl: `${relayWsBase}/ws/host`,
-        wsClientUrl: `${relayWsBase}/ws/client`,
-        turnUrl: 'turn:127.0.0.1:3478?transport=udp',
-        turnUsername: 'smoke-turn',
-        turnCredential: 'smoke-turn',
-        updatedAt: Date.now(),
-      },
+      traversalRelay: settings,
     },
   );
   const selection = selectBestTraversalRoute({
     candidates: plan.candidates,
     scope: {
-      accountId: String(directory?.user?.id || ''),
+      accountId: settings.userId,
       daemonHostId: relayHostId,
     },
   });
   if (!selection.selected) {
-    throw new Error(`route selection failed: ${JSON.stringify(selection.diagnostics)}`);
+    throw new Error('Relay directory did not yield a selectable route');
   }
+  const rtcCandidate = plan.candidates.find((candidate) => candidate.kind === 'rtc' && candidate.path === 'rtc-direct');
+  if (!rtcCandidate || rtcCandidate.kind !== 'rtc') throw new Error('Relay directory omitted the RTC direct route');
   return {
     selected: selection.selected,
-    diagnostics: selection.diagnostics,
+    rtcCandidate,
   };
 }
 
-async function connectDeviceStream(accessToken: string) {
+async function connectDeviceStream(settings: TraversalRelayClientSettings) {
+  const url = new URL(settings.wsDevicesUrl);
+  url.searchParams.set('token', settings.accessToken);
+  url.searchParams.set('deviceId', settings.deviceId);
+  url.searchParams.set('deviceName', settings.deviceName);
+  url.searchParams.set('platform', settings.platform);
+  url.searchParams.set('appVersion', 'smoke');
   return await new Promise<{ socket: WebSocket; firstSnapshot: unknown[] }>((resolve, reject) => {
-    const socket = new WebSocket(
-      `ws://127.0.0.1:${relayPort}/ws/devices?token=${encodeURIComponent(accessToken)}&deviceId=${encodeURIComponent(relayClientDeviceId)}&deviceName=${encodeURIComponent('local-smoke-client')}&platform=smoke-client&appVersion=smoke`,
-    );
+    const socket = new WebSocket(url, { handshakeTimeout: 5_000 });
     const timeout = setTimeout(() => {
-      reject(new Error('device stream timeout'));
+      finishReject(new Error('device stream timeout'));
     }, 10_000);
     timeout.unref?.();
     let settled = false;
@@ -356,6 +390,7 @@ async function connectDeviceStream(accessToken: string) {
       }
       settled = true;
       clearTimeout(timeout);
+      socket.terminate();
       reject(error);
     };
 
@@ -387,195 +422,89 @@ async function connectDeviceStream(accessToken: string) {
   });
 }
 
-async function rtcClientSmoke(accessToken: string) {
-  return await new Promise<Record<string, unknown>>((resolve, reject) => {
-    const signalSocket = new WebSocket(
-      `ws://127.0.0.1:${relayPort}/ws/client?token=${encodeURIComponent(accessToken)}&hostId=${encodeURIComponent(relayHostId)}&deviceId=${encodeURIComponent(relayClientDeviceId)}`,
-    );
-    const peerConnection = new RTCPeerConnection({ iceServers: [] });
-    const channel = peerConnection.createDataChannel('zterm', { ordered: true });
-    let settled = false;
-
-    const fail = (error: Error) => {
-      if (settled) return;
-      settled = true;
-      closeResource('data channel', () => channel.close());
-      closeResource('peer connection', () => peerConnection.close());
-      closeResource('signal socket', () => signalSocket.close());
-      reject(error);
-    };
-
-    signalSocket.on('open', async () => {
-      try {
-        signalSocket.send(JSON.stringify({
-          type: 'rtc-init',
-          payload: { iceServers: [] },
-        }));
-        const offer = await peerConnection.createOffer();
-        await peerConnection.setLocalDescription(offer);
-        signalSocket.send(JSON.stringify({ type: 'rtc-offer', payload: { sdp: offer.sdp, type: offer.type } }));
-      } catch (error) {
-        fail(error instanceof Error ? error : new Error(String(error)));
-      }
+async function rtcClientSmoke(candidate: RtcTraversalCandidate, addresses: ReadonlySet<string>) {
+  const { platform } = createNodeTraversalFactory({ WebSocket, ...wrtc });
+  const backend = new WebRtcBackend(candidate, restrictFixtureRtcPlatform(platform, addresses));
+  const requestId = randomUUID();
+  let pending = 'RTC control channel open';
+  let resolvedPath: TraversalResolvedPath | undefined;
+  let peerAddress = '';
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await new Promise<{ path: TraversalResolvedPath; sessions: string[] }>((resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error(`RTC smoke timed out waiting for ${pending}`)), 15_000);
+      backend.start({
+        onpath: (path, _relayTransport, pair) => {
+          resolvedPath = path;
+          peerAddress = numericAddress(pair?.remote?.address ?? '');
+        },
+        onopen: () => {
+          if (resolvedPath !== 'rtc-direct' || !addresses.has(peerAddress)) {
+            reject(new Error('RTC peer is not on the authenticated fixture host'));
+            return;
+          }
+          pending = 'mux-ready';
+          backend.send(JSON.stringify(buildTerminalMuxHello(relayClientDeviceId, relayClientDeviceId)));
+        },
+        onmessage: ({ data }) => {
+          try {
+            const frame: unknown = JSON.parse(String(data));
+            if (!isTerminalMuxServerFrame(frame)) throw new Error('Invalid terminal mux response from Rust daemon');
+            if (frame.type === 'mux-ready') {
+              if (frame.payload.daemonHostId !== relayHostId) throw new Error('Unexpected terminal mux daemon host');
+              pending = 'correlated sessions reply';
+              backend.send(JSON.stringify(buildTerminalMuxTargetMessage({ type: 'list-sessions' }, requestId)));
+              return;
+            }
+            if (frame.type !== 'mux-target-message' || frame.payload.requestId !== requestId) return;
+            const { message } = frame.payload;
+            if (message.type !== 'sessions' || !Array.isArray(message.payload.sessions)
+                || !message.payload.sessions.includes(tmuxSession)) {
+              throw new Error('Correlated terminal session reply omitted the isolated tmux session');
+            }
+            if (resolvedPath !== 'rtc-direct' || !addresses.has(peerAddress)) {
+              throw new Error('RTC peer changed before the correlated session reply');
+            }
+            resolve({ path: resolvedPath, sessions: message.payload.sessions });
+          } catch (error) {
+            reject(error);
+          }
+        },
+        onerror: (reason) => reject(new Error(reason || 'RTC transport reported an error')),
+        onfailure: (failure) => reject(new Error(`RTC transport failed at ${failure.stage}: ${failure.kind}`)),
+        onclose: () => reject(new Error(`RTC transport closed while waiting for ${pending}`)),
+      });
     });
-
-    signalSocket.on('message', async (raw) => {
-      try {
-        const message = JSON.parse(String(raw)) as { type: string; payload?: Record<string, unknown> };
-        if (message.type === 'rtc-answer') {
-          await peerConnection.setRemoteDescription(new RTCSessionDescription({
-            type: 'answer',
-            sdp: String(message.payload?.sdp || ''),
-          }));
-          return;
-        }
-        if (message.type === 'rtc-candidate' && message.payload?.candidate) {
-          await peerConnection.addIceCandidate(new RTCIceCandidate(message.payload as RTCIceCandidateInit));
-          return;
-        }
-        if (message.type === 'rtc-error') {
-          fail(new Error(String(message.payload?.message || 'rtc error')));
-        }
-      } catch (error) {
-        fail(error instanceof Error ? error : new Error(String(error)));
-      }
-    });
-
-    signalSocket.on('error', () => fail(new Error('relay signal websocket error')));
-    signalSocket.on('close', () => {
-      if (!settled) {
-        fail(new Error('relay signal websocket closed before completion'));
-      }
-    });
-
-    peerConnection.onicecandidate = (event) => {
-      if (!event.candidate || signalSocket.readyState !== WebSocket.OPEN) {
-        return;
-      }
-      signalSocket.send(JSON.stringify({ type: 'rtc-candidate', payload: event.candidate.toJSON() }));
-    };
-
-    channel.onopen = () => {
-      channel.send(JSON.stringify({ type: 'list-sessions' }));
-    };
-
-    channel.onmessage = (event) => {
-      try {
-        const payload = JSON.parse(String(event.data)) as { type?: string; payload?: { sessions?: string[] } };
-        if (payload.type === 'sessions' && Array.isArray(payload.payload?.sessions)) {
-          settled = true;
-          resolve({
-            ok: true,
-            hostId: relayHostId,
-            sessions: payload.payload.sessions,
-          });
-          closeResource('data channel', () => channel.close());
-          closeResource('peer connection', () => peerConnection.close());
-          closeResource('signal socket', () => signalSocket.close());
-        }
-      } catch (error) {
-        fail(error instanceof Error ? error : new Error(String(error)));
-      }
-    };
-
-    setTimeout(() => fail(new Error('rtc smoke timeout')), 12_000).unref?.();
-  });
+  } finally {
+    clearTimeout(timeout);
+    backend.close();
+  }
 }
 
 async function main() {
-  relayPort = await findAvailablePort('127.0.0.1');
-  daemonPort = await findAvailablePort('127.0.0.1');
-  relayUrl = `http://127.0.0.1:${relayPort}`;
-
-  const relayEnv = {
-    ...process.env,
-    ZTERM_TRAVERSAL_HOST: '127.0.0.1',
-    ZTERM_TRAVERSAL_PORT: String(relayPort),
-    // Local smoke must always probe the relay server at its root health path.
-    // Inherited deployment env may set a non-empty base path like /relay.
-    ZTERM_TRAVERSAL_BASE_PATH: '',
-    ZTERM_TRAVERSAL_DATA_DIR: join(tempRoot, 'relay-data'),
-    ZTERM_TRAVERSAL_UPDATES_DIR: relayUpdatesDir,
-  };
-
-  const daemonEnv = {
-    ...process.env,
-    HOME: tempHome,
-    ZTERM_HOST: '127.0.0.1',
-    ZTERM_PORT: String(daemonPort),
-    ZTERM_TRAVERSAL_RELAY_URL: relayUrl,
-    ZTERM_TRAVERSAL_USERNAME: relayUsername,
-    ZTERM_TRAVERSAL_PASSWORD: relayPassword,
-    ZTERM_TRAVERSAL_HOST_ID: relayHostId,
-    ZTERM_TRAVERSAL_DEVICE_ID: relayDeviceId,
-    ZTERM_TRAVERSAL_DEVICE_NAME: relayDeviceName,
-    ZTERM_TRAVERSAL_PLATFORM: 'darwin',
-    ZTERM_TRAVERSAL_APP_VERSION: 'smoke',
-    ZTERM_TRAVERSAL_DAEMON_VERSION: 'smoke-daemon',
-  };
-
-  const relayProc = spawn(tsxBin, ['src/traversal-relay/server.ts'], {
-    cwd: androidDir,
-    env: relayEnv,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const daemonProc = spawn(tsxBin, ['src/server/server.ts'], {
-    cwd: androidDir,
-    env: daemonEnv,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-
-  const relayStdout: string[] = [];
-  const daemonStdout: string[] = [];
-  relayProc.stdout.on('data', (chunk) => relayStdout.push(String(chunk)));
-  relayProc.stderr.on('data', (chunk) => relayStdout.push(String(chunk)));
-  daemonProc.stdout.on('data', (chunk) => daemonStdout.push(String(chunk)));
-  daemonProc.stderr.on('data', (chunk) => daemonStdout.push(String(chunk)));
-
+  const proof = verifyRemoteDaemonListener();
+  await verifyDaemonHealth(proof.pid);
+  const relayUpdateSmoke = await fetchRelayUpdateSmoke();
+  const settings = await login();
+  await waitForDaemonRelayRegistration(settings.accessToken);
+  const { socket } = await connectDeviceStream(settings);
   try {
-    await waitForHealth(`${relayUrl}/health`, 'relay');
-    const relayUpdateSmoke = await fetchRelayUpdateSmoke();
-    const tmuxCreate = spawnSync('tmux', ['new-session', '-d', '-s', tmuxSession, 'printf "relay smoke ready\\n"; exec bash'], {
-      encoding: 'utf-8',
-    });
-    if (tmuxCreate.status !== 0) {
-      throw new Error(`tmux new-session failed: ${tmuxCreate.stderr || tmuxCreate.stdout}`);
-    }
-
-    const accessToken = await registerAndLogin();
-    globalAccessToken = accessToken;
-    const deviceStream = await connectDeviceStream(accessToken);
-    const daemonRegistration = await waitForDaemonRelayRegistration();
-    const accountDirectory = await waitForAccountDirectory();
-    const directoryStreamSnapshot = await waitForDirectoryStreamSnapshot(deviceStream.socket);
-    const routeSelection = selectSmokeRouteFromDirectory(accountDirectory);
-    const rtcResult = await rtcClientSmoke(accessToken);
-    closeResource('device stream socket', () => deviceStream.socket.close());
-
+    const accountDirectory = await waitForAccountDirectory(settings.accessToken);
+    await waitForDirectoryStreamSnapshot(socket);
+    const routeSelection = selectSmokeRouteFromDirectory(accountDirectory, settings);
+    const rtcResult = await rtcClientSmoke(routeSelection.rtcCandidate, proof.addresses);
+    await verifyDaemonHealth(proof.pid);
     process.stdout.write(`${JSON.stringify({
       ok: true,
-      relayUrl,
       relayHostId,
       relayDeviceId,
-      relayClientDeviceId,
-      relayUsername,
       tmuxSession,
-      daemonRegistration,
-      accountDirectory,
-      deviceStreamSnapshot: deviceStream.firstSnapshot,
-      directoryStreamSnapshot,
-      routeSelection,
       relayUpdateSmoke,
+      selectedRoute: routeSelection.selected.path,
       rtcResult,
     }, null, 2)}\n`);
   } finally {
-    spawnSync('tmux', ['kill-session', '-t', tmuxSession], { encoding: 'utf-8' });
-    daemonProc.kill('SIGINT');
-    relayProc.kill('SIGINT');
-    await Promise.all([waitForExit(daemonProc), waitForExit(relayProc)]).catch((error) => {
-      console.warn('[traversal-relay-local-smoke] Failed while waiting child exit:', error);
-    });
-    rmSync(tempRoot, { recursive: true, force: true });
+    socket.terminate();
   }
 }
 

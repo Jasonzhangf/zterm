@@ -19,6 +19,7 @@ export const CLOSING = 2;
 export const CLOSED = 3;
 
 export const WS_CANDIDATE_TIMEOUT_MS = 1800;
+const SINGLE_WS_CONNECT_TIMEOUT_MS = 12_000;
 export const TAILSCALE_WS_CANDIDATE_TIMEOUT_MS = 2_000;
 export const RTC_DIRECT_OPEN_STABILITY_MS = 1000;
 export const RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 5000 + RTC_DIRECT_OPEN_STABILITY_MS;
@@ -189,8 +190,15 @@ export function buildInitialRtcAttemptCandidate(
   };
 }
 
-export function resolveCandidateTimeoutMs(candidate: TraversalPlanCandidate, health: TraversalRouteHealthRecord | null) {
+export function resolveCandidateTimeoutMs(
+  candidate: TraversalPlanCandidate,
+  health: TraversalRouteHealthRecord | null,
+  candidateCount: number,
+) {
   if (candidate.kind === 'ws') {
+    if (candidateCount === 1) {
+      return SINGLE_WS_CONNECT_TIMEOUT_MS;
+    }
     if (candidate.path === 'tailscale') {
       return TAILSCALE_WS_CANDIDATE_TIMEOUT_MS;
     }
