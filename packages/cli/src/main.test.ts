@@ -1630,4 +1630,130 @@ describe('zterm public main contract', () => {
     const installed = readFileSync(`${homeDir}/.agents/skills/zterm-cli/SKILL.md`, 'utf8');
     expect(installed).toContain('zterm session rename');
   });
+
+  it('supports session --ttl, session ttl, session prune, and exec shared main reuse', async () => {
+    const { store } = testStore();
+    await seedSlots(store, {
+      '1': slotFor(1, { alias: 'coder2', name: 'main' }),
+    });
+    const fetchImpl = vi.fn(async () => jsonResponse({
+      user: { id: 'user-1', username: 'jason' },
+      directory: {
+        schemaVersion: 1,
+        user: { id: 'user-1', username: 'jason' },
+        updatedAt: '2026-10-20T00:00:00.000Z',
+        devices: [
+          {
+            deviceId: 'd-coder2',
+            deviceName: 'coder2',
+            platform: 'linux',
+            appVersion: '0.1.6',
+            client: { connected: false, lastSeenAt: '2026-10-20T00:00:00.000Z' },
+            daemon: {
+              hostId: 'coder2',
+              version: '0.1.6',
+              presence: { connected: true, lastSeenAt: '2026-10-20T00:00:00.000Z' },
+              endpoints: [],
+              sessions: [
+                { name: 'main', updatedAt: '2026-10-20T00:00:00.000Z' },
+                { name: 'work', updatedAt: '2026-10-20T00:00:00.000Z' },
+              ],
+              lastPublishedAt: '2026-10-20T00:00:00.000Z',
+            },
+          },
+        ],
+      },
+    })) as typeof fetch;
+
+    const fakeConn = {
+      listSessions: vi.fn(async () => ({
+        sessions: ['main', 'work'],
+        sessionCatalog: [
+          { name: 'main', backend: 'tmux', stableId: 's-main', cwd: '/root' },
+          { name: 'work', backend: 'tmux', stableId: 's-work', cwd: '/root' },
+        ],
+      })),
+      createSession: vi.fn(async () => ({
+        sessions: ['main', 'work', 'diag'],
+        sessionCatalog: [
+          { name: 'main', backend: 'tmux', stableId: 's-main', cwd: '/root' },
+          { name: 'work', backend: 'tmux', stableId: 's-work', cwd: '/root' },
+          { name: 'diag', backend: 'tmux', stableId: 's-diag', cwd: '/root' },
+        ],
+      })),
+      updateSessionTtl: vi.fn(async () => ({
+        sessions: ['main', 'work'],
+        sessionCatalog: [
+          { name: 'main', backend: 'tmux', stableId: 's-main', cwd: '/root' },
+          { name: 'work', backend: 'tmux', stableId: 's-work', cwd: '/root' },
+        ],
+      })),
+      killSession: vi.fn(async () => ({
+        sessions: ['main'],
+        sessionCatalog: [{ name: 'main', backend: 'tmux', stableId: 's-main', cwd: '/root' }],
+      })),
+      close: vi.fn(async () => {}),
+    };
+    const connFactory = (async () => fakeConn as unknown as Awaited<ReturnType<typeof import('./application-connection.js').createApplicationConnection>>);
+
+    const createErr = outputCapture();
+    const createCode = await runMain(['session', 'create', '--device', 'coder2', 'diag', '--ttl', '2h'], {
+      store,
+      accountClient: new AccountClient(fetchImpl),
+      connectionFactory: connFactory,
+      stdout: outputCapture().stream,
+      stderr: createErr.stream,
+      signal: new AbortController().signal,
+    });
+    expect(createErr.read()).toBe('');
+    expect(createCode).toBe(0);
+    expect(fakeConn.createSession).toHaveBeenCalledWith(
+      { sessionName: 'diag', ttlMs: 7_200_000 },
+      expect.any(AbortSignal),
+    );
+
+    await expect(runMain(['session', 'ttl', '--device', 'coder2', 'work', '4h'], {
+      store,
+      accountClient: new AccountClient(fetchImpl),
+      connectionFactory: connFactory,
+      stdout: outputCapture().stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(fakeConn.updateSessionTtl).toHaveBeenCalledWith(
+      { sessionName: 'work', ttlMs: 14_400_000 },
+      expect.any(AbortSignal),
+    );
+
+    const pruneOut = outputCapture();
+    await expect(runMain(['session', 'prune', '--device', 'coder2', '--keep', 'main'], {
+      store,
+      accountClient: new AccountClient(fetchImpl),
+      connectionFactory: connFactory,
+      stdout: pruneOut.stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(fakeConn.killSession).toHaveBeenCalledWith({ sessionName: 'work' }, expect.any(AbortSignal));
+    expect(pruneOut.read()).toContain('已回收 session：work');
+
+    const runExecMock = vi.fn(async (opts: Parameters<typeof import('./exec-session.js').runExecSession>[0]) => {
+      opts.stdout.write('ok\n');
+      return { exitCode: 0 };
+    });
+    await expect(runMain(['exec', '--device', 'coder2', '--', 'pwd'], {
+      store,
+      accountClient: new AccountClient(fetchImpl),
+      connectionFactory: connFactory,
+      runExec: runExecMock,
+      stdout: outputCapture().stream,
+      stderr: outputCapture().stream,
+      signal: new AbortController().signal,
+    })).resolves.toBe(0);
+    expect(runExecMock).toHaveBeenCalledWith(expect.objectContaining({
+      binding: expect.objectContaining({
+        session: { backend: 'tmux', stableId: 's-main', name: 'main' },
+      }),
+    }));
+  });
 });

@@ -142,6 +142,8 @@ impl TmuxBackend {
                 } else {
                     cwd.to_string()
                 },
+                ttl_ms: None,
+                expires_at_ms: None,
             });
         }
         entries.sort_by(|a, b| a.name.cmp(&b.name));

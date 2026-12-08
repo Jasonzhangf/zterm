@@ -38,6 +38,42 @@ pub struct BufferSnapshot {
     pub lines: Vec<CompactIndexedLine>,
 }
 
+pub const DEFAULT_SESSION_TTL_MS: u64 = 30 * 60 * 1000;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionLease {
+    pub ttl_ms: Option<u64>,
+    pub expires_at_ms: u64,
+}
+
+pub fn resolve_ttl_ms(requested_ttl_ms: Option<u64>) -> Option<u64> {
+    match requested_ttl_ms {
+        Some(0) => None,
+        Some(ms) => Some(ms),
+        None => Some(DEFAULT_SESSION_TTL_MS),
+    }
+}
+
+pub fn collect_expired_sessions(leases: &HashMap<String, SessionLease>, now: u64) -> Vec<String> {
+    leases
+        .iter()
+        .filter_map(|(name, lease)| {
+            if lease.ttl_ms.is_some() && now >= lease.expires_at_ms {
+                Some(name.clone())
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionCatalogEntry {
@@ -45,6 +81,10 @@ pub struct SessionCatalogEntry {
     pub backend: String,
     pub stable_id: String,
     pub cwd: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ttl_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub expires_at_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +106,7 @@ struct PtySessionState {
 
 pub struct PtyManager {
     sessions: Arc<Mutex<HashMap<String, PtySessionState>>>,
+    leases: Arc<Mutex<HashMap<String, SessionLease>>>,
     tmux: Option<Arc<TmuxBackend>>,
     watched_tmux_sessions: Arc<Mutex<HashSet<String>>>,
     updates_tx: broadcast::Sender<SessionUpdateEvent>,
@@ -186,14 +227,18 @@ impl PtyManager {
         let (updates_tx, _) = broadcast::channel(256);
         let tmux = TmuxBackend::detect().map(Arc::new);
         let watched_tmux_sessions = Arc::new(Mutex::new(HashSet::new()));
+        let sessions = Arc::new(Mutex::new(HashMap::new()));
+        let leases = Arc::new(Mutex::new(HashMap::new()));
         let mgr = Self {
-            sessions: Arc::new(Mutex::new(HashMap::new())),
+            sessions: Arc::clone(&sessions),
+            leases: Arc::clone(&leases),
             tmux: tmux.clone(),
             watched_tmux_sessions: Arc::clone(&watched_tmux_sessions),
             updates_tx: updates_tx.clone(),
         };
-        if let Some(tmux_ref) = tmux {
+        if let Some(ref tmux_ref) = tmux {
             let watched = Arc::clone(&watched_tmux_sessions);
+            let tmux_poll = Arc::clone(tmux_ref);
             std::thread::spawn(move || {
                 loop {
                     std::thread::sleep(std::time::Duration::from_millis(50));
@@ -205,7 +250,7 @@ impl PtyManager {
                         g.iter().cloned().collect()
                     };
                     for name in names {
-                        if let Some(revision) = tmux_ref.poll_changed_session(&name) {
+                        if let Some(revision) = tmux_poll.poll_changed_session(&name) {
                             let _ = updates_tx.send(SessionUpdateEvent {
                                 session_name: name,
                                 revision,
@@ -215,8 +260,32 @@ impl PtyManager {
                 }
             });
         } else {
-            mgr.create_session("main", 80, 24)?;
+            mgr.create_session_with_options("main", 80, 24, None, Some(0))?;
         }
+
+        let reaper_sessions = Arc::clone(&sessions);
+        let reaper_leases = Arc::clone(&leases);
+        let reaper_tmux = tmux;
+        let reaper_watched = Arc::clone(&watched_tmux_sessions);
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(10));
+                let expired = {
+                    let g = reaper_leases.lock().unwrap();
+                    collect_expired_sessions(&g, now_ms())
+                };
+                for name in expired {
+                    reaper_leases.lock().unwrap().remove(&name);
+                    if let Some(ref tmux_ref) = reaper_tmux {
+                        let _ = tmux_ref.kill_session(&name);
+                        reaper_watched.lock().unwrap().remove(&name);
+                    } else {
+                        reaper_sessions.lock().unwrap().remove(&name);
+                    }
+                    eprintln!("reaped expired session: {name}");
+                }
+            }
+        });
         Ok(mgr)
     }
 
@@ -229,12 +298,49 @@ impl PtyManager {
     }
 
     pub fn watch_session(&self, name: &str) {
+        self.touch_session(name);
         if self.tmux.is_some() {
             self.watched_tmux_sessions
                 .lock()
                 .unwrap()
                 .insert(name.to_string());
         }
+    }
+
+    pub fn touch_session(&self, name: &str) {
+        let mut leases = self.leases.lock().unwrap();
+        if let Some(lease) = leases.get_mut(name) {
+            if let Some(ms) = lease.ttl_ms {
+                lease.expires_at_ms = now_ms().saturating_add(ms);
+            }
+        }
+    }
+
+    pub fn update_session_ttl(&self, name: &str, requested_ttl_ms: Option<u64>) -> Result<()> {
+        let exists = self.list_sessions().iter().any(|s| s.name == name);
+        if !exists {
+            anyhow::bail!("session not found: {name}");
+        }
+        let mut leases = self.leases.lock().unwrap();
+        let next_ttl = match requested_ttl_ms {
+            Some(0) => None,
+            Some(ms) => Some(ms),
+            None => leases
+                .get(name)
+                .and_then(|l| l.ttl_ms)
+                .or(Some(DEFAULT_SESSION_TTL_MS)),
+        };
+        let expires_at_ms = next_ttl
+            .map(|ms| now_ms().saturating_add(ms))
+            .unwrap_or(0);
+        leases.insert(
+            name.to_string(),
+            SessionLease {
+                ttl_ms: next_ttl,
+                expires_at_ms,
+            },
+        );
+        Ok(())
     }
 
     pub fn acquire_adaptive_width(&self, session: &str, holder_id: &str, cols: u16, rows: u16) {
@@ -256,7 +362,7 @@ impl PtyManager {
     }
 
     pub fn create_session(&self, name: &str, cols: u16, rows: u16) -> Result<()> {
-        self.create_session_with_cwd(name, cols, rows, None)
+        self.create_session_with_options(name, cols, rows, None, None)
     }
 
     pub fn create_session_with_cwd(
@@ -266,8 +372,37 @@ impl PtyManager {
         rows: u16,
         cwd: Option<&str>,
     ) -> Result<()> {
+        self.create_session_with_options(name, cols, rows, cwd, None)
+    }
+
+    pub fn create_session_with_options(
+        &self,
+        name: &str,
+        cols: u16,
+        rows: u16,
+        cwd: Option<&str>,
+        requested_ttl_ms: Option<u64>,
+    ) -> Result<()> {
+        let effective_ttl = resolve_ttl_ms(requested_ttl_ms);
+        let record_lease = || {
+            let mut leases = self.leases.lock().unwrap();
+            let should_insert = !leases.contains_key(name) || requested_ttl_ms.is_some();
+            if should_insert {
+                leases.insert(
+                    name.to_string(),
+                    SessionLease {
+                        ttl_ms: effective_ttl,
+                        expires_at_ms: effective_ttl
+                            .map(|ms| now_ms().saturating_add(ms))
+                            .unwrap_or(0),
+                    },
+                );
+            }
+        };
         if let Some(ref tmux) = self.tmux {
-            return tmux.create_session(name, cols, rows, cwd);
+            tmux.create_session(name, cols, rows, cwd)?;
+            record_lease();
+            return Ok(());
         }
         let mut guard = self.sessions.lock().unwrap();
         if guard.contains_key(name) {
@@ -305,6 +440,7 @@ impl PtyManager {
         };
         guard.insert(name.to_string(), state);
         drop(guard);
+        record_lease();
 
         let sessions = Arc::clone(&self.sessions);
         let updates_tx = self.updates_tx.clone();
@@ -341,19 +477,31 @@ impl PtyManager {
     }
 
     pub fn list_sessions(&self) -> Vec<SessionCatalogEntry> {
+        let leases = self.leases.lock().unwrap();
+        let attach_lease = |mut entry: SessionCatalogEntry| -> SessionCatalogEntry {
+            if let Some(lease) = leases.get(&entry.name) {
+                entry.ttl_ms = lease.ttl_ms;
+                entry.expires_at_ms = lease.ttl_ms.map(|_| lease.expires_at_ms);
+            }
+            entry
+        };
         if let Some(ref tmux) = self.tmux {
-            return tmux.list_sessions();
+            return tmux.list_sessions().into_iter().map(attach_lease).collect();
         }
         let guard = self.sessions.lock().unwrap();
         let mut list: Vec<_> = guard
             .values()
-            .map(|s| SessionCatalogEntry {
-                name: s.name.clone(),
-                backend: "tmux".to_string(),
-                stable_id: s.stable_id.clone(),
-                cwd: dirs::home_dir()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| "/".to_string()),
+            .map(|s| {
+                attach_lease(SessionCatalogEntry {
+                    name: s.name.clone(),
+                    backend: "tmux".to_string(),
+                    stable_id: s.stable_id.clone(),
+                    cwd: dirs::home_dir()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "/".to_string()),
+                    ttl_ms: None,
+                    expires_at_ms: None,
+                })
             })
             .collect();
         list.sort_by(|a, b| a.name.cmp(&b.name));
@@ -382,6 +530,7 @@ impl PtyManager {
     }
 
     pub fn write_input(&self, name: &str, data: &[u8]) -> Result<()> {
+        self.touch_session(name);
         if let Some(ref tmux) = self.tmux {
             return tmux.write_input(name, data);
         }
@@ -395,14 +544,24 @@ impl PtyManager {
     }
 
     pub fn rename_session(&self, name: &str, next_name: &str) -> Result<()> {
+        let rename_lease = || {
+            let mut leases = self.leases.lock().unwrap();
+            if let Some(lease) = leases.remove(name) {
+                leases.insert(next_name.to_string(), lease);
+            }
+        };
         if let Some(ref tmux) = self.tmux {
-            return tmux.rename_session(name, next_name);
+            tmux.rename_session(name, next_name)?;
+            rename_lease();
+            return Ok(());
         }
         let mut guard = self.sessions.lock().unwrap();
         if let Some(mut state) = guard.remove(name) {
             state.name = next_name.to_string();
             state.stable_id = make_stable_id(next_name);
             guard.insert(next_name.to_string(), state);
+            drop(guard);
+            rename_lease();
             Ok(())
         } else {
             anyhow::bail!("session not found: {name}")
@@ -435,6 +594,7 @@ impl PtyManager {
     }
 
     pub fn kill_session(&self, name: &str) -> Result<()> {
+        self.leases.lock().unwrap().remove(name);
         if let Some(ref tmux) = self.tmux {
             tmux.kill_session(name)?;
             self.watched_tmux_sessions.lock().unwrap().remove(name);
@@ -442,5 +602,45 @@ impl PtyManager {
         }
         self.sessions.lock().unwrap().remove(name);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_default_30m_custom_and_persistent_ttls() {
+        assert_eq!(resolve_ttl_ms(None), Some(DEFAULT_SESSION_TTL_MS));
+        assert_eq!(resolve_ttl_ms(Some(0)), None);
+        assert_eq!(resolve_ttl_ms(Some(7_200_000)), Some(7_200_000));
+    }
+
+    #[test]
+    fn collects_only_expired_sessions_with_finite_ttl() {
+        let mut leases = HashMap::new();
+        leases.insert(
+            "persistent".to_string(),
+            SessionLease {
+                ttl_ms: None,
+                expires_at_ms: 0,
+            },
+        );
+        leases.insert(
+            "fresh".to_string(),
+            SessionLease {
+                ttl_ms: Some(1_800_000),
+                expires_at_ms: 2_000,
+            },
+        );
+        leases.insert(
+            "expired".to_string(),
+            SessionLease {
+                ttl_ms: Some(1_800_000),
+                expires_at_ms: 1_000,
+            },
+        );
+        let expired = collect_expired_sessions(&leases, 1_500);
+        assert_eq!(expired, vec!["expired".to_string()]);
     }
 }

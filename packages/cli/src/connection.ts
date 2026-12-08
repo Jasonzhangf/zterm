@@ -211,7 +211,7 @@ export class SessionConnection {
   }
 
   public async createSession(
-    input: { sessionName: string; cwd?: string },
+    input: { sessionName: string; cwd?: string; ttlMs?: number },
     signal?: AbortSignal,
   ): Promise<SessionListResult> {
     const sessionName = asNonEmptyString(input.sessionName);
@@ -227,12 +227,39 @@ export class SessionConnection {
       payload: {
         sessionName,
         ...(input.cwd ? { cwd: input.cwd } : {}),
+        ...(input.ttlMs !== undefined ? { ttlMs: input.ttlMs } : {}),
       },
     };
     return await this.requestTarget(
       'create-session',
       message,
       { stage: 'create-session', signal },
+    ) as SessionListResult;
+  }
+
+  public async updateSessionTtl(
+    input: { sessionName: string; ttlMs?: number },
+    signal?: AbortSignal,
+  ): Promise<SessionListResult> {
+    const sessionName = asNonEmptyString(input.sessionName);
+    if (!sessionName) {
+      throw new SessionConnectionError('sessionName is required', {
+        stage: 'update-session-ttl',
+        code: 'invalid_input',
+      });
+    }
+    await this.waitForReady('update-session-ttl', signal);
+    const message = {
+      type: 'tmux-update-session-ttl' as const,
+      payload: {
+        sessionName,
+        ...(input.ttlMs !== undefined ? { ttlMs: input.ttlMs } : {}),
+      },
+    };
+    return await this.requestTarget(
+      'update-session-ttl',
+      message,
+      { stage: 'update-session-ttl', signal },
     ) as SessionListResult;
   }
 
