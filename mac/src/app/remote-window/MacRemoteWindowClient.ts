@@ -391,6 +391,9 @@ export class MacRemoteWindowClient {
       prevStatus = nextStatus;
       if (nextStatus === 'connected') {
         if (this.userStopped) return;
+        this.retryCount = 0;
+        this.autoRouteOverride = null;
+        this.routeDegradedStreak = 0;
         const { phase, activeTarget } = this.snapshot;
         if (phase === 'loading-targets' || (phase === 'error' && !activeTarget)) {
           this.requestTargets();
@@ -468,10 +471,20 @@ export class MacRemoteWindowClient {
   startStream(
     target: RemoteWindowStreamTargetManifest,
     surfaceSize: { width: number; height: number },
-    options?: { takeover?: boolean; selectedTargets?: RemoteWindowStreamTargetManifest[]; fullscreenApp?: boolean },
+    options?: {
+      takeover?: boolean;
+      selectedTargets?: RemoteWindowStreamTargetManifest[];
+      fullscreenApp?: boolean;
+      preserveAutoRouteOverride?: boolean;
+    },
   ) {
     if (this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') return;
     this.userStopped = false;
+    if (!options?.preserveAutoRouteOverride) {
+      this.retryCount = 0;
+      this.autoRouteOverride = null;
+      this.routeDegradedStreak = 0;
+    }
     this.ensureTransportRecoveryListener();
     this.lastSurfaceSize = surfaceSize;
     const prevTarget = this.snapshot.activeTarget;
@@ -532,6 +545,10 @@ export class MacRemoteWindowClient {
     const requestId = `mac-rw-start-${Date.now()}`;
     const baseProfile = this.buildProfile(surfaceSize);
     const bypassSlowStart = this.snapshot.qualityPreset === 'sharp' || this.snapshot.maxBitrateBps !== null;
+    const effectiveRoutePolicy = this.effectiveRoutePolicy();
+    if (effectiveRoutePolicy !== 'relay-only' && this.learnedCeilingBps !== null && this.learnedCeilingBps < 3_000_000) {
+      this.learnedCeilingBps = null;
+    }
     let startBitrateBps = resolveSlowStartBitrateBps(baseProfile.maxBitrateBps, { bypassSlowStart });
     if (!bypassSlowStart && this.learnedCeilingBps !== null) {
       startBitrateBps = Math.min(startBitrateBps, this.learnedCeilingBps);
@@ -563,7 +580,6 @@ export class MacRemoteWindowClient {
       occupied: false,
       error: '',
     });
-    const effectiveRoutePolicy = this.effectiveRoutePolicy();
     const iceServers = this.transport.getIceServers?.(effectiveRoutePolicy) ?? [];
     const iceTransportPolicy = effectiveRoutePolicy === 'relay-only' ? 'relay' : 'all';
     const payload: RemoteWindowStreamStartRequestV2Payload = {
@@ -907,7 +923,9 @@ export class MacRemoteWindowClient {
       pliDelta,
     });
     this.abrState = result.state;
-    if (result.state.estimatedCeilingBps !== null) {
+    const isRelayPath = this.effectiveRoutePolicy() === 'relay-only'
+      || Boolean(this.lastPathLabel?.toLowerCase().includes('relay'));
+    if (result.state.estimatedCeilingBps !== null && !isRelayPath) {
       this.learnedCeilingBps = result.state.estimatedCeilingBps;
       writePersistedVideoPrefs({
         ...readPersistedVideoPrefs(),
@@ -933,7 +951,7 @@ export class MacRemoteWindowClient {
       if (routeSwitch.reason) {
         this.recordHistory('mode', routeSwitch.reason);
       }
-      this.startStream(activeTarget, this.lastSurfaceSize, { takeover: true });
+      this.startStream(activeTarget, this.lastSurfaceSize, { takeover: true, preserveAutoRouteOverride: true });
       return;
     }
     // Never override explicit 原画 (sharp) or user-locked bitrate with adaptive step-down,
@@ -1043,6 +1061,9 @@ export class MacRemoteWindowClient {
   stopStream(confirmCleanup = true) {
     if (confirmCleanup) {
       this.userStopped = true;
+      this.retryCount = 0;
+      this.autoRouteOverride = null;
+      this.routeDegradedStreak = 0;
     }
     if (this.offerWatchdogTimer !== null) {
       clearTimeout(this.offerWatchdogTimer);
@@ -1483,7 +1504,10 @@ export class MacRemoteWindowClient {
           if (!this.userStopped && this.snapshot.activeTarget && !this.snapshot.streamId) {
             const latestConn = this.transport.getState?.().connection.status;
             if (!latestConn || latestConn === 'connected') {
-              this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, { takeover: true });
+              this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
+                takeover: true,
+                preserveAutoRouteOverride: true,
+              });
             }
           }
         }, Math.max(800, escalationStep.retryDelayMs)) as unknown as number;
@@ -1492,7 +1516,10 @@ export class MacRemoteWindowClient {
       this.retryTimer = setTimeout(() => {
         this.retryTimer = null;
         if (!this.userStopped && this.snapshot.activeTarget) {
-          this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, { takeover: true });
+          this.startStream(this.snapshot.activeTarget, this.lastSurfaceSize, {
+            takeover: true,
+            preserveAutoRouteOverride: true,
+          });
         }
       }, escalationStep.retryDelayMs) as unknown as number;
       return;
