@@ -1252,7 +1252,7 @@ describe('session context remote window runtime', () => {
   });
 
   it('awaits a reopening physical daemon connection before starting remote window stream', async () => {
-    const openSocket = makeSocket(1);
+    const openSocket = makeSocket();
     const target = makeTarget();
     let channelState: 'closed' | 'opening' | 'open' = 'closed';
     let currentTime = 1_000;
@@ -1293,7 +1293,7 @@ describe('session context remote window runtime', () => {
         targetId: 'pane-1',
         videoProfile: qualityVideoProfile,
         transport: { kind: 'webrtc-video' as const },
-      },
+      } as any,
     }));
 
     const result = await requestRemoteWindowStreamStartRuntime({
