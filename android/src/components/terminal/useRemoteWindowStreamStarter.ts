@@ -406,7 +406,7 @@ export function useRemoteWindowStreamStarter({
       return;
     }
 
-    const handoff = previousStreamId
+    const handoff = previousStreamId && !sameTargetRetry
       ? {
           epoch: ++handoffEpochRef.current,
           previousStreamId,
@@ -519,6 +519,8 @@ export function useRemoteWindowStreamStarter({
           if (previousFocusStreamId) {
             stopStaleStream(previousFocusStreamId, committedStreamId);
           }
+        } else if (sameTargetRetry && previousStreamId) {
+          stopStaleStream(previousStreamId, committedStreamId);
         }
       })
       .catch((error) => {

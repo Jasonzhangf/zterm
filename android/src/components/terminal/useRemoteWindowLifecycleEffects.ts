@@ -164,9 +164,9 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     wasBackgroundedForSuppressRef.current = true;
     if (Date.now() < suppressBackgroundCloseUntilRef.current) return undefined;
     if (state.phase === 'targetLocked') {
-      // Keep the WebRTC stream connection alive across brief background transitions so
+      // Keep the WebRTC stream connection alive across background transitions (>= 5 min) so
       // foreground resume is instant (no cold capture/ICE renegotiation). Only pause local
-      // video playback immediately and release the host stream after 60s continuous background.
+      // video playback immediately and release the host stream after 5 min continuous background.
       if (!pipActive && activeSessionId && state.streamId) {
         videoElementRef.current?.pause?.();
         const sid = activeSessionId;
@@ -182,7 +182,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
           ephemeralRecoverySmoothRef.current = false;
           setReceiverMediaStream(null);
           setOverviewMediaStream(null);
-        }, 60_000);
+        }, 300_000);
       }
       return () => {
         if (backgroundStreamIdleTimerRef.current !== null) {
@@ -284,8 +284,8 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     const videoEnded = !receiverMediaStream || (typeof receiverMediaStream.getVideoTracks === 'function' && receiverMediaStream.getVideoTracks().every((t) => t.readyState === 'ended'));
     const pickerOverlayResume = Date.now() < suppressBackgroundCloseUntilRef.current;
     // Normal `becameFg` recovery is owned by `useRemoteWindowAutoReconnect` (single deduplicated restart).
-    // Only trigger recovery here on `exitedPip` or when video died without background transition.
-    if (exitedPip && (lockedStreamStatus === 'error' || videoEnded) && !state.streamErrorMessage?.includes('其他设备')) {
+    // Also trigger recovery if the video track already ended while backgrounded or after exiting PiP.
+    if ((exitedPip || (becameFg && videoEnded && !pickerOverlayResume)) && (lockedStreamStatus === 'error' || videoEnded) && !state.streamErrorMessage?.includes('其他设备')) {
       handleRetryFailedStream(false);
     } else if (lockedStreamStatus === 'streaming' && !videoEnded) {
       if (!pickerOverlayResume) {

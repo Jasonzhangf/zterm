@@ -131,10 +131,10 @@ export function useRemoteWindowAutoReconnect({
       backgroundedAtRef.current = null;
       const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
       const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-      // Keep healthy live WebRTC stream across background transitions (<60s) so foreground
+      // Keep healthy live WebRTC stream across background transitions (<5 min) so foreground
       // resume is instant without tearing down and renegotiating the peer. Only restart if
-      // the stream actually died or exceeded the 60s background keepalive window.
-      if (pickerSuppressed || (healthyStreaming && awayMs < 60_000)) {
+      // the stream actually died or exceeded the 5-minute background keepalive window.
+      if (pickerSuppressed || (healthyStreaming && awayMs < 300_000)) {
         return;
       }
       if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
@@ -162,7 +162,7 @@ export function useRemoteWindowAutoReconnect({
         backgroundedAtRef.current = null;
         const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
         const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-        if (pickerSuppressed || (healthyStreaming && awayMs < 60_000)) {
+        if (pickerSuppressed || (healthyStreaming && awayMs < 300_000)) {
           return;
         }
         if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {

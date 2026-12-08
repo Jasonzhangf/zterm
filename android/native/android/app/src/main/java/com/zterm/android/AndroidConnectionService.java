@@ -93,6 +93,8 @@ public class AndroidConnectionService extends Service {
     /** WakeLock must outlast max backoff + full heartbeat budget + margin. */
     private static final long NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS =
         MAX_BACKOFF_MS + HEARTBEAT_MISSES_BEFORE_RECONNECT * HEARTBEAT_INTERVAL_MS + 5_000L;
+    /** Keep CPU awake >= 5 minutes (6 min lease, refreshed on mux-pong) while targets are bound so background physical connections do not freeze in Doze. */
+    private static final long BACKGROUND_KEEPALIVE_WAKELOCK_TIMEOUT_MS = 360_000L;
     static final int SEND_RETRY_MAX = 3;
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
@@ -593,6 +595,7 @@ public class AndroidConnectionService extends Service {
             return;
         }
         persistBoundTarget(target);
+        acquireWakeLock(BACKGROUND_KEEPALIVE_WAKELOCK_TIMEOUT_MS);
         if (AndroidRtcTransportBackend.canPreinitializeNativeWebRtc(this)) {
             AndroidRtcTransportBackend.prewarmSignalingOrigin(httpClient, target.signalUrl);
         }
@@ -951,14 +954,16 @@ public class AndroidConnectionService extends Service {
     }
 
     private void acquireWakeLock(long timeoutMs) {
-        if (powerManager == null || wakeLock != null && wakeLock.isHeld()) {
+        if (powerManager == null) {
             return;
         }
         try {
-            wakeLock = powerManager.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                getPackageName() + ":android-connection");
-            wakeLock.setReferenceCounted(false);
+            if (wakeLock == null) {
+                wakeLock = powerManager.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    getPackageName() + ":android-connection");
+                wakeLock.setReferenceCounted(false);
+            }
             wakeLock.acquire(timeoutMs);
         } catch (RuntimeException error) {
             Log.w(TAG, "wake lock acquire rejected: " + error.getMessage());
@@ -2222,6 +2227,7 @@ public class AndroidConnectionService extends Service {
                 case "mux-pong":
                     heartbeatMisses = 0;
                     lastPingAt = 0L;
+                    acquireWakeLock(BACKGROUND_KEEPALIVE_WAKELOCK_TIMEOUT_MS);
                     stateMachine.dispatch(AndroidConnectionServiceEvent.heartbeatPong(
                         generation, System.currentTimeMillis()), System.currentTimeMillis());
                     break;
@@ -2302,6 +2308,7 @@ public class AndroidConnectionService extends Service {
             // opens with 0 buffered bytes and emits no onBufferedAmountChange callback.
             publishCurrentTransportFlow(System.currentTimeMillis());
             publishServerFrame(AndroidConnectionServiceServerFrameEvent.Kind.MUX_READY, payload);
+            acquireWakeLock(BACKGROUND_KEEPALIVE_WAKELOCK_TIMEOUT_MS);
             replayDesiredChannels();
             refreshNotification();
             if (shouldScheduleHeartbeat) {
