@@ -1,6 +1,7 @@
 import type { CSSProperties, KeyboardEvent, MutableRefObject, PointerEvent, ReactNode, RefObject, WheelEvent } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { RemoteWindowDesktopCandidateLayer } from './RemoteWindowDesktopCandidateLayer';
+import { formatRemoteWindowAppName } from './remote-window-overlay-helpers';
 import {
   RemoteWindowCompositeStrip,
   findCompositeStripTarget,
@@ -234,7 +235,7 @@ export function RemoteWindowLockedVideoStage({
 
   const items = lockedAppWindowGroup.targets.map((groupTarget) => {
     const active = groupTarget.streamTargetId === target.streamTargetId;
-    const title = groupTarget.videoTarget.title || groupTarget.videoTarget.windowId || groupTarget.streamTargetId;
+    const title = formatRemoteWindowAppName(groupTarget);
     return {
       id: groupTarget.streamTargetId,
       testId: `remote-window-video-window-option-${groupTarget.streamTargetId}`,

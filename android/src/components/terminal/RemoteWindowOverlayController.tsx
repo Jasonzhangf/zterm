@@ -29,9 +29,12 @@ import {
 } from '../../lib/remote-window-dual-stream-runtime';
 import {
   applyRemoteWindowFirstDecodedFrame,
+  applyRemoteWindowTargetCatalog,
+  beginRemoteWindowTargetEnumeration,
   closeRemoteWindowOverlay,
   enterRemoteWindowFullscreen,
   initialRemoteWindowOverlayState,
+  selectRemoteWindowTarget,
   shrinkRemoteWindowOverlay,
   type RemoteWindowStreamHandoffState,
   type RemoteWindowOverlayState,
@@ -68,7 +71,7 @@ import {
   initialFullscreenDisplayMode,
   resolveAspectRect,
   resolveZoomedContentRect, resolveFloatingOverlaySizing,
-  resolveRemoteWindowDisplaySourceSize, formatTargetKind,
+  resolveRemoteWindowDisplaySourceSize, formatRemoteWindowAppName, formatTargetKind,
   isDesktopDisplayTarget, isRemoteWindowInputSupported,
   getRemoteWindowAppGroupId,
   buildRemoteWindowAppTargetGroups,
@@ -238,7 +241,18 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   renderStreamQuickBar, pendingStreamLaunchIntent = null, onStreamLaunchIntentConsumed,
   browserEntryEnabled = true, browserOnly = false,
 }: RemoteWindowOverlayProps) {
-  const [state, setState] = useState<RemoteWindowOverlayState>(initialRemoteWindowOverlayState);
+  const [state, setState] = useState<RemoteWindowOverlayState>(() => {
+    if (pendingStreamLaunchIntent && pendingStreamLaunchIntent.sessionId === activeSessionId) {
+      const started = beginRemoteWindowTargetEnumeration(initialRemoteWindowOverlayState);
+      const picker = applyRemoteWindowTargetCatalog(started.state, started.requestEpoch, {
+        requestId: `direct-launch-${pendingStreamLaunchIntent.nonce}`,
+        targets: [pendingStreamLaunchIntent.target],
+      });
+      const locked = selectRemoteWindowTarget(picker, pendingStreamLaunchIntent.target.streamTargetId);
+      return enterRemoteWindowFullscreen(locked);
+    }
+    return initialRemoteWindowOverlayState;
+  });
   const suppressBackgroundCloseUntilRef = useRef(0);
   const [pasteShortcut, setPasteShortcut] = useState<RemoteWindowPasteShortcut>(() => readRemoteWindowPasteShortcut());
   const [resolutionScale, setResolutionScale] = useState<RemoteWindowResolutionScale>(() => readRemoteWindowResolutionScale());
@@ -669,7 +683,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         sessionId: input.sessionId,
         streamId: input.streamId,
         targetId: input.target.streamTargetId || null,
-        targetTitle: input.target.videoTarget.title || input.target.videoTarget.appBundleId || null,
+        targetTitle: formatRemoteWindowAppName(input.target),
         event: input.events[0] || { kind: 'focus' },
       });
       return false;
@@ -1384,7 +1398,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     >
       {renderProjection.showLockedToolbar ? <RemoteWindowLockedToolbar
           ref={lockedToolbarRef}
-          activeTitle={state.target.videoTarget.title || state.target.videoTarget.appBundleId}
+          activeTitle={formatRemoteWindowAppName(state.target)}
           appSwitchContent={lockedAppSwitchContent}
           appSwitchOpen={appSwitchOpen}
           dragHandleProps={{ onPointerDown: floatingDragHandlers.onPointerDown, onPointerMove: floatingDragHandlers.onPointerMove, onPointerUp: floatingDragHandlers.onPointerUp, onPointerCancel: floatingDragHandlers.onPointerCancel, onTouchStart: floatingDragHandlers.onTouchStart, onTouchMove: floatingDragHandlers.onTouchMove, onTouchEnd: floatingDragHandlers.onTouchEnd, onTouchCancel: floatingDragHandlers.onTouchCancel, style: { ...styles.lockedTopBar, cursor: state.mode === 'floating' ? 'move' : 'default', touchAction: 'none', userSelect: 'none' } }}

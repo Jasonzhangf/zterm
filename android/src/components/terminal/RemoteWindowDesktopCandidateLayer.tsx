@@ -3,6 +3,7 @@ import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import {
   findCandidateWindowAtPoint,
+  formatRemoteWindowAppName,
   isDesktopDisplayTarget,
   readRememberedRemoteWindowTarget,
   writeRememberedRemoteWindowTarget,
@@ -176,7 +177,7 @@ export function RemoteWindowDesktopCandidatePill({
       }}
     >
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 160 }}>
-        {candidateTarget.videoTarget.title || candidateTarget.videoTarget.ownerName} ({Math.round(candidateTarget.videoTarget.windowBoundsTopLeftPx.width)}×{Math.round(candidateTarget.videoTarget.windowBoundsTopLeftPx.height)})
+        {formatRemoteWindowAppName(candidateTarget)} ({Math.round(candidateTarget.videoTarget.windowBoundsTopLeftPx.width)}×{Math.round(candidateTarget.videoTarget.windowBoundsTopLeftPx.height)})
       </span>
       <button
         type="button"
@@ -263,7 +264,7 @@ export function RemoteWindowDesktopCandidateLayer({
         const topPct = ((b.y - displayBounds.y) / displayH) * 100;
         const widthPct = (b.width / displayW) * 100;
         const heightPct = (b.height / displayH) * 100;
-        const title = target.videoTarget.title || target.videoTarget.ownerName || target.videoTarget.appBundleId;
+        const title = formatRemoteWindowAppName(target);
         return (
           <div
             key={target.streamTargetId}
