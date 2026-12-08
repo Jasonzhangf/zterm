@@ -153,75 +153,43 @@ impl WebRtcStreamSession {
             tokio::spawn(async move {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_plis: u32 = 0;
-                let mut current_bitrate_bps: u32 = cap_for_rtcp.max_bitrate_bps().max(1_000_000);
-                let mut last_bwe_adjust = Instant::now() - Duration::from_secs(10);
-                let mut clean_since = Instant::now();
-                update_dynamic_pacer_bps(current_bitrate_bps);
+                let initial_bps = cap_for_rtcp.max_bitrate_bps().max(1_000_000);
+                let mut qos = VideoQosController::new(initial_bps);
+                update_dynamic_pacer_bps(qos.current_bitrate_bps());
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
-                    // 1. Adaptive AIMD congestion control from RTCP ReceiverReport fraction_lost.
-                    let mut max_fraction_lost: Option<u8> = None;
+                    // 1. Single-owner VideoQoS controller (RustDesk video_qos.rs model):
+                    //    jitter baseline separation + 2-sample confirmation + AIMD + restore guard.
+                    let mut sample: Option<(u8, u32)> = None;
                     for pkt in &packets {
                         if let Some(rr) = pkt.as_any().downcast_ref::<webrtc::rtcp::receiver_report::ReceiverReport>() {
                             for report in &rr.reports {
-                                max_fraction_lost = Some(
-                                    max_fraction_lost.map_or(report.fraction_lost, |prev| prev.max(report.fraction_lost)),
-                                );
+                                // RTP video clock is 90kHz -> jitter in ms = jitter / 90.
+                                let jitter_ms = report.jitter / 90;
+                                sample = Some(match sample {
+                                    None => (report.fraction_lost, jitter_ms),
+                                    Some((prev_loss, prev_jitter)) => (
+                                        prev_loss.max(report.fraction_lost),
+                                        prev_jitter.max(jitter_ms),
+                                    ),
+                                });
                             }
                         }
                     }
-                    if let Some(frac) = max_fraction_lost {
-                        let loss_ratio = (frac as f64) / 255.0;
+                    if let Some((frac, jitter_ms)) = sample {
                         let ceiling_bps = cap_for_rtcp.max_bitrate_bps().max(500_000);
-                        if current_bitrate_bps > ceiling_bps {
-                            current_bitrate_bps = ceiling_bps;
-                        }
-                        if loss_ratio >= 0.08 && last_bwe_adjust.elapsed() >= Duration::from_millis(1500) {
-                            let next_bps = ((current_bitrate_bps as u64 * 65) / 100).max(500_000) as u32;
-                            if next_bps != current_bitrate_bps {
-                                current_bitrate_bps = next_bps;
-                                cap_for_rtcp.apply_congestion_bitrate(current_bitrate_bps);
-                                update_dynamic_pacer_bps(current_bitrate_bps);
-                                tracing::info!(
-                                    loss_pct = (loss_ratio * 100.0) as u32,
-                                    bitrate_kbps = current_bitrate_bps / 1000,
-                                    "RTCP congestion: severe loss, cutting VBR bitrate"
-                                );
-                            }
-                            last_bwe_adjust = Instant::now();
-                            clean_since = Instant::now();
-                        } else if loss_ratio >= 0.03 && last_bwe_adjust.elapsed() >= Duration::from_millis(2000) {
-                            let next_bps = ((current_bitrate_bps as u64 * 80) / 100).max(500_000) as u32;
-                            if next_bps != current_bitrate_bps {
-                                current_bitrate_bps = next_bps;
-                                cap_for_rtcp.apply_congestion_bitrate(current_bitrate_bps);
-                                update_dynamic_pacer_bps(current_bitrate_bps);
-                                tracing::info!(
-                                    loss_pct = (loss_ratio * 100.0) as u32,
-                                    bitrate_kbps = current_bitrate_bps / 1000,
-                                    "RTCP congestion: moderate loss, stepping down VBR bitrate"
-                                );
-                            }
-                            last_bwe_adjust = Instant::now();
-                            clean_since = Instant::now();
-                        } else if loss_ratio >= 0.01 {
-                            clean_since = Instant::now();
-                        } else if clean_since.elapsed() >= Duration::from_secs(4)
-                            && last_bwe_adjust.elapsed() >= Duration::from_millis(2500)
-                            && current_bitrate_bps < ceiling_bps
+                        if let Some((next_bps, reason)) =
+                            qos.on_rtcp_sample(frac, jitter_ms, ceiling_bps, Instant::now())
                         {
-                            let next_bps = (((current_bitrate_bps as u64 * 112) / 100) + 150_000)
-                                .min(ceiling_bps as u64) as u32;
-                            if next_bps != current_bitrate_bps {
-                                current_bitrate_bps = next_bps;
-                                cap_for_rtcp.apply_congestion_bitrate(current_bitrate_bps);
-                                update_dynamic_pacer_bps(current_bitrate_bps);
-                                tracing::info!(
-                                    bitrate_kbps = current_bitrate_bps / 1000,
-                                    "RTCP congestion: clean link, ramping up VBR bitrate"
-                                );
-                            }
-                            last_bwe_adjust = Instant::now();
+                            cap_for_rtcp.apply_congestion_bitrate(next_bps);
+                            update_dynamic_pacer_bps(next_bps);
+                            tracing::info!(
+                                loss_pct = ((frac as f64 / 255.0) * 100.0) as u32,
+                                jitter_ms,
+                                bitrate_kbps = next_bps / 1000,
+                                reason,
+                                "VideoQoS adjusted VBR bitrate"
+                            );
                         }
                     }
 
@@ -438,6 +406,165 @@ fn update_dynamic_pacer_bps(encoder_bitrate_bps: u32) {
     // Allow 1.35x headroom above VBR average bitrate for smooth IDR/motion bursts.
     let target_bps = ((encoder_bitrate_bps as u64) * 135) / 100;
     DYNAMIC_PACER_BPS.store(target_bps.max(1_500_000), Ordering::Relaxed);
+}
+
+/// Single-owner adaptive VBR QoS controller aligned with RustDesk `video_qos.rs`:
+/// - Separates excess queuing jitter from learned baseline jitter.
+/// - Requires 2 consecutive moderate congestion samples to avoid single-packet jitter oscillation.
+/// - Applies immediate multiplicative decrease on severe packet loss (>= 8%).
+/// - Guards bitrate restoration against rapid re-congestion oscillation.
+struct VideoQosController {
+    current_bitrate_bps: u32,
+    min_jitter_baseline_ms: Option<u32>,
+    consecutive_bad_samples: u32,
+    restore_guard_samples: u32,
+    last_adjust: Instant,
+    clean_since: Instant,
+}
+
+impl VideoQosController {
+    const FLOOR_BPS: u32 = 500_000;
+    const EXCESS_JITTER_THRESHOLD_MS: u32 = 45;
+
+    fn new(initial_bitrate_bps: u32) -> Self {
+        let now = Instant::now();
+        Self {
+            current_bitrate_bps: initial_bitrate_bps.max(Self::FLOOR_BPS),
+            min_jitter_baseline_ms: None,
+            consecutive_bad_samples: 0,
+            restore_guard_samples: 0,
+            last_adjust: now - Duration::from_secs(10),
+            clean_since: now,
+        }
+    }
+
+    fn current_bitrate_bps(&self) -> u32 {
+        self.current_bitrate_bps
+    }
+
+    fn on_rtcp_sample(
+        &mut self,
+        fraction_lost: u8,
+        jitter_ms: u32,
+        ceiling_bps: u32,
+        now: Instant,
+    ) -> Option<(u32, &'static str)> {
+        let ceiling = ceiling_bps.max(Self::FLOOR_BPS);
+        if self.current_bitrate_bps > ceiling {
+            self.current_bitrate_bps = ceiling;
+        }
+        let baseline = match self.min_jitter_baseline_ms {
+            None => {
+                self.min_jitter_baseline_ms = Some(jitter_ms);
+                jitter_ms
+            }
+            Some(prev) => {
+                let next = prev.min(jitter_ms);
+                self.min_jitter_baseline_ms = Some(next);
+                next
+            }
+        };
+        let excess_jitter_ms = jitter_ms.saturating_sub(baseline);
+        let loss_ratio = (fraction_lost as f64) / 255.0;
+
+        if loss_ratio >= 0.08 && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(1500) {
+            self.consecutive_bad_samples = 0;
+            self.restore_guard_samples = 0;
+            self.last_adjust = now;
+            self.clean_since = now;
+            let next_bps = ((self.current_bitrate_bps as u64 * 65) / 100).max(Self::FLOOR_BPS as u64) as u32;
+            if next_bps != self.current_bitrate_bps {
+                self.current_bitrate_bps = next_bps;
+                return Some((next_bps, "severe-loss-cut"));
+            }
+            return None;
+        }
+
+        let moderate_congestion = loss_ratio >= 0.03 || excess_jitter_ms >= Self::EXCESS_JITTER_THRESHOLD_MS;
+        if moderate_congestion {
+            self.consecutive_bad_samples += 1;
+            self.clean_since = now;
+            let required_samples = if self.restore_guard_samples > 0 { 1 } else { 2 };
+            if self.consecutive_bad_samples >= required_samples
+                && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(2000)
+            {
+                let reason = if self.restore_guard_samples > 0 {
+                    "restore-guard-rollback"
+                } else if loss_ratio >= 0.03 {
+                    "confirmed-moderate-loss"
+                } else {
+                    "confirmed-queue-jitter"
+                };
+                self.consecutive_bad_samples = 0;
+                self.restore_guard_samples = 0;
+                self.last_adjust = now;
+                let next_bps = ((self.current_bitrate_bps as u64 * 80) / 100).max(Self::FLOOR_BPS as u64) as u32;
+                if next_bps != self.current_bitrate_bps {
+                    self.current_bitrate_bps = next_bps;
+                    return Some((next_bps, reason));
+                }
+            }
+            return None;
+        }
+
+        self.consecutive_bad_samples = 0;
+        if self.restore_guard_samples > 0 {
+            self.restore_guard_samples -= 1;
+        }
+        if loss_ratio >= 0.01 {
+            self.clean_since = now;
+            return None;
+        }
+        if now.saturating_duration_since(self.clean_since) >= Duration::from_secs(4)
+            && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(2500)
+            && self.current_bitrate_bps < ceiling
+        {
+            let next_bps = (((self.current_bitrate_bps as u64 * 112) / 100) + 150_000)
+                .min(ceiling as u64) as u32;
+            self.last_adjust = now;
+            if next_bps != self.current_bitrate_bps {
+                self.current_bitrate_bps = next_bps;
+                self.restore_guard_samples = 2;
+                return Some((next_bps, "clean-link-ramp"));
+            }
+        }
+        None
+    }
+}
+
+#[cfg(test)]
+mod qos_tests {
+    use super::*;
+
+    #[test]
+    fn moderate_congestion_requires_two_consecutive_samples() {
+        let mut qos = VideoQosController::new(4_000_000);
+        let t0 = Instant::now();
+        assert_eq!(qos.on_rtcp_sample(10, 10, 4_000_000, t0), None);
+        let res = qos.on_rtcp_sample(10, 10, 4_000_000, t0 + Duration::from_secs(1));
+        assert_eq!(res, Some((3_200_000, "confirmed-moderate-loss")));
+    }
+
+    #[test]
+    fn jitter_baseline_separation_ignores_stable_high_jitter_and_catches_queue_buildup() {
+        let mut qos = VideoQosController::new(4_000_000);
+        let t0 = Instant::now();
+        assert_eq!(qos.on_rtcp_sample(0, 60, 4_000_000, t0), None);
+        assert_eq!(qos.on_rtcp_sample(0, 70, 4_000_000, t0 + Duration::from_secs(1)), None);
+        assert_eq!(qos.on_rtcp_sample(0, 110, 4_000_000, t0 + Duration::from_secs(2)), None);
+        let res = qos.on_rtcp_sample(0, 115, 4_000_000, t0 + Duration::from_secs(3));
+        assert_eq!(res, Some((3_200_000, "confirmed-queue-jitter")));
+    }
+
+    #[test]
+    fn severe_loss_cuts_immediately_and_clean_link_ramps_back_up() {
+        let mut qos = VideoQosController::new(4_000_000);
+        let t0 = Instant::now();
+        let cut = qos.on_rtcp_sample(25, 5, 4_000_000, t0);
+        assert_eq!(cut, Some((2_600_000, "severe-loss-cut")));
+        let ramp = qos.on_rtcp_sample(0, 5, 4_000_000, t0 + Duration::from_secs(5));
+        assert!(matches!(ramp, Some((bps, "clean-link-ramp")) if bps > 2_600_000 && bps <= 4_000_000));
+    }
 }
 
 fn pacer_rate_bytes_per_sec() -> f64 {
