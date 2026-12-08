@@ -149,6 +149,7 @@ interface RemoteWindowReceiverRuntimeLike {
 // transport cannot become ready in time.
 export const REMOTE_WINDOW_CATALOG_OPEN_WAIT_TIMEOUT_MS = 8_000;
 export const REMOTE_WINDOW_CATALOG_OPEN_WAIT_INTERVAL_MS = 50;
+export const REMOTE_WINDOW_STREAM_OPEN_WAIT_TIMEOUT_MS = 10_000;
 
 function resolveRemoteWindowTransport(options: {
   sessionId: string;
@@ -198,6 +199,9 @@ function isRemoteWindowCatalogTransportAwaitable(
   if (resource.socket && resource.socket.readyState === 1) {
     return false;
   }
+  if (resource.socket && resource.socket.readyState === 0) {
+    return true;
+  }
   return Boolean(resource.terminalSocket);
 }
 
@@ -207,10 +211,11 @@ function defaultRemoteWindowCatalogSleep(ms: number): Promise<void> {
   });
 }
 
-export async function awaitRemoteWindowCatalogTransport(options: {
+async function awaitRemoteWindowTransport(options: {
   sessionId: string;
   sessions: Session[];
   daemonConnection: ClientDaemonConnection;
+  operationLabel: 'catalog' | 'stream';
   timeoutMs?: number;
   pollIntervalMs?: number;
   now?: () => number;
@@ -218,15 +223,18 @@ export async function awaitRemoteWindowCatalogTransport(options: {
 }): Promise<BridgeTransportSocket> {
   const targetSessionId = options.sessionId.trim();
   if (!targetSessionId) {
-    throw new Error('No target session for remote window catalog');
+    throw new Error(`No target session for remote window ${options.operationLabel}`);
   }
   const session = options.sessions.find((item) => item.id === targetSessionId) || null;
   if (!session) {
-    throw new Error('Remote window catalog session no longer exists');
+    throw new Error(`Remote window ${options.operationLabel} session no longer exists`);
   }
   const now = options.now ?? (() => Date.now());
   const sleep = options.sleep ?? defaultRemoteWindowCatalogSleep;
-  const timeoutMs = Math.max(0, options.timeoutMs ?? REMOTE_WINDOW_CATALOG_OPEN_WAIT_TIMEOUT_MS);
+  const defaultTimeout = options.operationLabel === 'stream'
+    ? REMOTE_WINDOW_STREAM_OPEN_WAIT_TIMEOUT_MS
+    : REMOTE_WINDOW_CATALOG_OPEN_WAIT_TIMEOUT_MS;
+  const timeoutMs = Math.max(0, options.timeoutMs ?? defaultTimeout);
   const pollIntervalMs = Math.max(
     1,
     Math.floor(options.pollIntervalMs ?? REMOTE_WINDOW_CATALOG_OPEN_WAIT_INTERVAL_MS),
@@ -236,10 +244,10 @@ export async function awaitRemoteWindowCatalogTransport(options: {
     try {
       return options.daemonConnection.readOpenSessionSocket(
         targetSessionId,
-        'Remote window catalog',
+        `Remote window ${options.operationLabel}`,
       );
     } catch (error) {
-      const resource = options.daemonConnection.readSessionResource(targetSessionId);
+      const resource = options.daemonConnection.readSessionResource?.(targetSessionId);
       if (!isRemoteWindowCatalogTransportAwaitable(resource)) {
         throw error;
       }
@@ -251,6 +259,36 @@ export async function awaitRemoteWindowCatalogTransport(options: {
       await sleep(Math.min(pollIntervalMs, Math.max(1, Math.floor(remaining))));
     }
   }
+}
+
+export async function awaitRemoteWindowCatalogTransport(options: {
+  sessionId: string;
+  sessions: Session[];
+  daemonConnection: ClientDaemonConnection;
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<BridgeTransportSocket> {
+  return awaitRemoteWindowTransport({
+    ...options,
+    operationLabel: 'catalog',
+  });
+}
+
+export async function awaitRemoteWindowStreamTransport(options: {
+  sessionId: string;
+  sessions: Session[];
+  daemonConnection: ClientDaemonConnection;
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+}): Promise<BridgeTransportSocket> {
+  return awaitRemoteWindowTransport({
+    ...options,
+    operationLabel: 'stream',
+  });
 }
 
 function normalizeRemoteWindowIceServers(
@@ -382,6 +420,10 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   remoteWindowMessageRuntime: RemoteWindowStreamMessageRuntimeLike;
   remoteWindowReceiverRuntime: RemoteWindowReceiverRuntimeLike;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  streamOpenTimeoutMs?: number;
+  streamOpenPollIntervalMs?: number;
 }): Promise<RemoteWindowReceiverStartResult> {
   const targetSessionId = options.sessionId.trim();
   const streamId = options.streamId.trim();
@@ -389,10 +431,16 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
     throw new Error('Remote window stream start requires sessionId and streamId');
   }
 
-  const ws = resolveRemoteWindowStreamTransport({
+  // Bottom-up layered recovery: verify/await Layer 1+2 physical daemon transport
+  // before dispatching Layer 3 WebRTC stream start.
+  const ws = await awaitRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
     daemonConnection: options.daemonConnection,
+    timeoutMs: options.streamOpenTimeoutMs,
+    pollIntervalMs: options.streamOpenPollIntervalMs,
+    now: options.now,
+    sleep: options.sleep,
   });
   const session = options.sessions.find((item) => item.id === targetSessionId)!;
   const iceServers = options.iceServers

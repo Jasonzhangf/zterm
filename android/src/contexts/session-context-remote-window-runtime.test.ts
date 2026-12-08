@@ -1250,4 +1250,84 @@ describe('session context remote window runtime', () => {
     })).rejects.toThrow('Remote window close requires sessionId, streamId, and targetId');
     expect(requestStreamClose).not.toHaveBeenCalled();
   });
+
+  it('awaits a reopening physical daemon connection before starting remote window stream', async () => {
+    const openSocket = makeSocket(1);
+    const target = makeTarget();
+    let channelState: 'closed' | 'opening' | 'open' = 'closed';
+    let currentTime = 1_000;
+    let pollCount = 0;
+    const daemonConnection = {
+      readSessionResource: vi.fn(() => ({
+        sessionId: 'session-1',
+        socket: channelState === 'open' ? openSocket : null,
+        terminalSocket: openSocket,
+        channel: { state: channelState },
+      })),
+      readOpenSessionSocket: vi.fn((_sessionId: string, purpose: string) => {
+        if (channelState === 'open') {
+          return openSocket;
+        }
+        throw new Error(`${purpose} requires an open daemon connection (socket=missing, channel=${channelState})`);
+      }),
+    } as unknown as ClientDaemonConnection;
+
+    const sleep = vi.fn(async (ms: number) => {
+      currentTime += ms;
+      pollCount += 1;
+      if (pollCount === 1) {
+        channelState = 'opening';
+      } else {
+        channelState = 'open';
+      }
+    });
+
+    const startStream = vi.fn(async () => ({
+      streamId: 'stream-reopen',
+      mediaStream: { id: 'media-reopen' } as MediaStream,
+      bindings: [],
+      commitDecodedFrame: () => false,
+      replaceLaneBinding: async () => false,
+      started: {
+        streamId: 'stream-reopen',
+        targetId: 'pane-1',
+        videoProfile: qualityVideoProfile,
+        transport: { kind: 'webrtc-video' as const },
+      },
+    }));
+
+    const result = await requestRemoteWindowStreamStartRuntime({
+      sessionId: 'session-1',
+      streamId: 'stream-reopen',
+      purpose: 'focus',
+      target,
+      videoProfile: qualityVideoProfile,
+      sessions: [baseSession],
+      daemonConnection,
+      remoteWindowMessageRuntime: {
+        requestTargets: vi.fn(),
+        requestStreamStart: vi.fn(),
+        sendStreamAnswerV2: vi.fn(),
+        requestStreamClose: vi.fn(),
+        sendStreamQuality: vi.fn(),
+        sendStreamUpdateFocus: vi.fn(),
+        sendStreamIceCandidate: vi.fn(),
+        stopStream: vi.fn(),
+        sendInputEvent: vi.fn(),
+      },
+      remoteWindowReceiverRuntime: {
+        startStream,
+        stopStream: vi.fn(),
+      },
+      sendSocketPayload: vi.fn(),
+      now: () => currentTime,
+      sleep,
+      streamOpenTimeoutMs: 5_000,
+      streamOpenPollIntervalMs: 50,
+    });
+
+    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(result.streamId).toBe('stream-reopen');
+  });
 });
