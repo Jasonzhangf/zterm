@@ -23,6 +23,9 @@ Define the single-owner ontology, isolation invariants, and execution DAG for mu
 3. **One client typing/clicking stalls other clients' video**:
    - Previously, `input_dispatch.rs` called `zterm_input::get_window_bounds()` synchronously on the Tokio worker thread on every pointer/scroll/click event and spawned Accessibility IPC (`remember_clicked_input_box`) on both pointer down and up even for full-screen desktop (`target_pid == 0`).
    - Closed by caching window bounds (250ms TTL) + `spawn_blocking` and restricting AX input-box lookup to app-window (`target_pid > 0`) `Click` / `Pointer up` events only.
+4. **Two phones watching the same staged app window get mismatched click coordinates**:
+   - Previously, when Phone 2 connected to an already-staged app window `(pid, win)`, `stream_start.rs` re-ran `desktop_stage.ensure_stage(w2, h2)` + `stage_multiple_windows()`, resizing the host window behind Phone 1's back and storing Phone 2's new `crop_rect` while reusing Phone 1's `CaptureVtSession` (whose `sourceRect` and `canvas` still matched Phone 1).
+   - Closed by inheriting the live staged `(crop_rect, staged_slots)` whenever another active subscriber is already staging `(enc_pid, enc_wid)`, and synchronizing `crop_rect` + `set_source_rect` across all subscribers of `(pid, wid)` on explicit `WindowResize`.
 
 ## DAGPipe Graph Reference
 - Graph: [multi-client-online-stream-input.graph.json](../dagpipe/multi-client-online-stream-input.graph.json)

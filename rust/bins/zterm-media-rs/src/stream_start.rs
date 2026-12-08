@@ -105,15 +105,82 @@ pub(crate) async fn handle_start_v2(
         state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
     }
 
+    let (enc_pid, enc_wid) = if effective_stage_targets.len() >= 2 {
+        let mut h: u32 = 2166136261;
+        for (p, w, _) in &effective_stage_targets {
+            h = (h ^ (*p as u32)).wrapping_mul(16777619);
+            h = (h ^ *w).wrapping_mul(16777619);
+        }
+        (-(effective_stage_targets.len() as i32), h)
+    } else {
+        (target_pid, target_window_id)
+    };
+    let encoder_key = EncoderKey {
+        target_pid: enc_pid,
+        target_window_id: enc_wid,
+        codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
+        tier,
+        relay_only,
+    };
+
     // Unified AppStageMode: for 1..N app windows on macOS, stage them in order onto the
     // fixed 16:9 2x2 grid (or portrait phone viewport), capture their exact union rect via
     // SCStreamConfiguration.sourceRect, and emit the authoritative tiled_layout.
-    // Full-desktop streams (effective_stage_targets empty) stay full-desktop untouched.
+    // Multi-client invariant: if another active subscriber is ALREADY staging this exact
+    // target, NEVER re-stage/resize the host window behind its back; inherit the live
+    // (crop_rect, staged_slots) so every subscriber's coordinate mapping stays 1:1 exact
+    // with the actual captured video frame.
+    let existing_staged = if !effective_stage_targets.is_empty() {
+        let guard = state.active_streams.lock().await;
+        guard
+            .values()
+            .find(|a| {
+                a.encoder_key.target_pid == enc_pid
+                    && a.encoder_key.target_window_id == enc_wid
+                    && a.crop_rect.is_some()
+            })
+            .map(|a| (a.crop_rect, a.staged_slots.clone()))
+    } else {
+        None
+    };
+
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
-    let crop_rect: Option<(f64, f64, f64, f64)> = if !effective_stage_targets.is_empty()
-        && DesktopStageManager::is_enabled()
+    let crop_rect: Option<(f64, f64, f64, f64)> = if let Some((existing_crop, existing_slots)) =
+        existing_staged
     {
+        tracing::info!(
+            enc_pid,
+            enc_wid,
+            crop = ?existing_crop,
+            "reusing live staged window geometry for multi-client coordinate consistency"
+        );
+        if let Some((ux, uy, uw, uh)) = existing_crop {
+            let safe_uw = uw.max(1.0);
+            let safe_uh = uh.max(1.0);
+            let cols = existing_slots.len().clamp(1, 3);
+            let rows = if existing_slots.len() > 3 { 2 } else { 1 };
+            tiled_layout = Some(zterm_protocol::RemoteWindowTiledLayout {
+                cols,
+                rows,
+                slots: existing_slots
+                    .iter()
+                    .map(|s| zterm_protocol::RemoteWindowTiledSlot {
+                        target_id: s.target_id.clone(),
+                        pid: s.pid,
+                        window_id: s.window_id,
+                        nx: (s.x - ux) / safe_uw,
+                        ny: (s.y - uy) / safe_uh,
+                        nw: s.w / safe_uw,
+                        nh: s.h / safe_uh,
+                    })
+                    .collect(),
+                mask_rects: Vec::new(),
+            });
+        }
+        staged_slots = existing_slots;
+        existing_crop
+    } else if !effective_stage_targets.is_empty() && DesktopStageManager::is_enabled() {
         let ds = Arc::clone(&state.desktop_stage);
         let targets_for_stage = effective_stage_targets.clone();
         let multi_opt = tokio::task::spawn_blocking(move || {
@@ -210,24 +277,6 @@ pub(crate) async fn handle_start_v2(
         ),
         on_audio: None,
     };
-    let (enc_pid, enc_wid) = if effective_stage_targets.len() >= 2 {
-        let mut h: u32 = 2166136261;
-        for (p, w, _) in &effective_stage_targets {
-            h = (h ^ (*p as u32)).wrapping_mul(16777619);
-            h = (h ^ *w).wrapping_mul(16777619);
-        }
-        (-(effective_stage_targets.len() as i32), h)
-    } else {
-        (target_pid, target_window_id)
-    };
-    let encoder_key = EncoderKey {
-        target_pid: enc_pid,
-        target_window_id: enc_wid,
-        codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
-        tier,
-        relay_only,
-    };
-
     let initial_demand = EncodingDemand {
         bitrate_bps: capture_cfg.bitrate_bps,
         fps: capture_cfg.fps,
