@@ -101,10 +101,10 @@ public class AndroidConnectionService extends Service {
     static final int SEND_RETRY_MAX = 3;
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
-    static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 900L;
-    static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 2_000L;
-    static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 3_500L;
-    static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 6_000L;
+    static final long WEBSOCKET_CANDIDATE_TIMEOUT_MS = 2_500L;
+    static final long TAILSCALE_CANDIDATE_TIMEOUT_MS = 3_000L;
+    static final long RTC_DIRECT_CANDIDATE_TIMEOUT_MS = 4_500L;
+    static final long RTC_RELAY_CANDIDATE_TIMEOUT_MS = 12_000L;
     static final long DIRECT_FIRST_WINDOW_MS = 600L;
     private static final int MUX_PROTOCOL_VERSION = 1;
     private static final int MAX_NOTIFICATION_SESSION_ACTIONS = 3;
@@ -1638,8 +1638,10 @@ public class AndroidConnectionService extends Service {
                 Long failedAt = recentRouteFailuresAt.get(candidate.path);
                 if (failedAt != null && System.currentTimeMillis() - failedAt < ROUTE_FAILURE_TTL_MS) {
                     // Shorter timeout for recently-failed direct paths within the same network epoch
-                    // (decays after 5 min or on network change, preventing permanent Relay lock-in).
-                    delayMs = Math.min(delayMs, 350L);
+                    // (decays after 5 min or on network change, preventing permanent Relay lock-in),
+                    // but keep LAN >= 1200ms so WiFi power-save wakeup spikes still succeed.
+                    long minRetryTimeoutMs = "lan".equals(candidate.path) ? 1_200L : 500L;
+                    delayMs = Math.min(delayMs, minRetryTimeoutMs);
                 }
             }
             workerHandler.postDelayed(timeout, delayMs);
