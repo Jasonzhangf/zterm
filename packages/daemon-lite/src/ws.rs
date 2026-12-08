@@ -70,6 +70,209 @@ enum MediaReplyLane {
     Channel(String),
 }
 
+/// Shared single-owner mux transport loop used by both direct WebSocket (`ws.rs`)
+/// and lightweight Relay WebSocket fallback (`relay.rs`, aligned with RustDesk `hbbr`).
+pub(crate) async fn run_relay_mux_peer(
+    peer_id: String,
+    daemon_host_id: String,
+    pty: Arc<PtyManager>,
+    media: Arc<MediaBridge>,
+    catalog: Arc<RemoteWindowCatalog>,
+    transfer: Arc<TransferManager>,
+    delivery: Arc<DeliveryManager>,
+    mut inbound_rx: tokio::sync::mpsc::Receiver<serde_json::Value>,
+    signal_out_tx: tokio::sync::mpsc::Sender<(String, serde_json::Value)>,
+) {
+    let mut mux = MuxConnectionState::new(daemon_host_id, Arc::clone(&pty));
+    let mut pty_rx = pty.subscribe();
+    let (media_tx, mut media_rx) = tokio::sync::mpsc::channel::<serde_json::Value>(128);
+    let (transfer_tx, mut transfer_rx) = tokio::sync::mpsc::channel::<OutboundFrame>(256);
+    let mut delivery_push_rx = delivery.subscribe_push();
+    let mut media_lane = MediaReplyLane::Target;
+    let mut client_device_id: Option<String> = None;
+
+    let send_text = |text: String, tx: &tokio::sync::mpsc::Sender<(String, serde_json::Value)>, pid: &str| {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
+            tx.try_send((pid.to_string(), val)).is_ok()
+        } else {
+            true
+        }
+    };
+
+    loop {
+        tokio::select! {
+            incoming = inbound_rx.recv() => {
+                let Some(parsed) = incoming else {
+                    media.close_transport(&mux.transport_id);
+                    return;
+                };
+                let outer_type = parsed.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let (lane, inner_opt) = if outer_type == "mux-channel-message" {
+                    let cid = parsed
+                        .get("payload")
+                        .and_then(|p| p.get("channelId"))
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    (
+                        MediaReplyLane::Channel(cid),
+                        parsed.get("payload").and_then(|p| p.get("message")),
+                    )
+                } else if outer_type == "mux-target-message" {
+                    (
+                        MediaReplyLane::Target,
+                        parsed.get("payload").and_then(|p| p.get("message")),
+                    )
+                } else {
+                    (MediaReplyLane::Target, None)
+                };
+
+                if let Some(inner) = inner_opt {
+                    let inner_type = inner.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                    if inner_type == "remote-window-targets-request" {
+                        let req_id = inner
+                            .get("payload")
+                            .and_then(|p| p.get("requestId"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let resp_payload = catalog.list_targets(req_id).await;
+                        let resp_msg = json!({
+                            "type": "remote-window-targets-response",
+                            "payload": resp_payload,
+                        });
+                        let wrapped = match &lane {
+                            MediaReplyLane::Target => json!({
+                                "type": "mux-target-message",
+                                "payload": { "message": resp_msg }
+                            }),
+                            MediaReplyLane::Channel(cid) => json!({
+                                "type": "mux-channel-message",
+                                "payload": { "channelId": cid, "message": resp_msg }
+                            }),
+                        };
+                        if signal_out_tx.send((peer_id.clone(), wrapped)).await.is_err() {
+                            media.close_transport(&mux.transport_id);
+                            return;
+                        }
+                        continue;
+                    }
+                    if DeliveryManager::is_delivery_message(inner_type) {
+                        let inner_payload = inner.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+                        let replies = delivery.handle_ws_delivery_message(
+                            inner_type,
+                            &inner_payload,
+                            &mut client_device_id,
+                        );
+                        for frame in replies {
+                            if !send_text(frame.text, &signal_out_tx, &peer_id) {
+                                media.close_transport(&mux.transport_id);
+                                return;
+                            }
+                        }
+                        continue;
+                    }
+                    if TransferManager::is_transfer_message(inner_type) {
+                        let ch_id = match &lane {
+                            MediaReplyLane::Channel(cid) => Some(cid.as_str()),
+                            MediaReplyLane::Target => None,
+                        };
+                        let sess_name = ch_id
+                            .and_then(|cid| mux.channels.get(cid))
+                            .map(|att| att.session_name.as_str());
+                        let inner_payload = inner.get("payload").cloned().unwrap_or(serde_json::Value::Null);
+                        let replies = transfer.handle_ws_transfer_message(
+                            &mux.transport_id,
+                            ch_id,
+                            sess_name,
+                            inner_type,
+                            &inner_payload,
+                            &pty,
+                            &media,
+                            &transfer_tx,
+                        );
+                        for frame in replies {
+                            if !send_text(frame.text, &signal_out_tx, &peer_id) {
+                                media.close_transport(&mux.transport_id);
+                                return;
+                            }
+                        }
+                        continue;
+                    }
+                    if is_media_message(inner_type) {
+                        media_lane = lane;
+                        if media.forward(&mux.transport_id, inner, media_tx.clone()) {
+                            continue;
+                        }
+                    }
+                }
+                let text = parsed.to_string();
+                let replies = mux.handle_text(&text);
+                for frame in replies {
+                    if !send_text(frame.text, &signal_out_tx, &peer_id) {
+                        media.close_transport(&mux.transport_id);
+                        return;
+                    }
+                }
+            }
+            Ok(_) = delivery_push_rx.recv() => {
+                if let Some(ref dev_id) = client_device_id {
+                    if let Some(frame) = delivery.build_pending_frame_for_device(dev_id) {
+                        if !send_text(frame.text, &signal_out_tx, &peer_id) {
+                            media.close_transport(&mux.transport_id);
+                            return;
+                        }
+                    }
+                }
+            }
+            Some(transfer_frame) = transfer_rx.recv() => {
+                if !send_text(transfer_frame.text, &signal_out_tx, &peer_id) {
+                    media.close_transport(&mux.transport_id);
+                    return;
+                }
+            }
+            Some(media_reply) = media_rx.recv() => {
+                let reply_type = media_reply.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let wrapped = match &media_lane {
+                    MediaReplyLane::Target => json!({
+                        "type": "mux-target-message",
+                        "payload": { "message": media_reply }
+                    }),
+                    MediaReplyLane::Channel(cid) => {
+                        if is_target_lane_media_reply(reply_type) {
+                            json!({
+                                "type": "mux-target-message",
+                                "payload": { "message": media_reply }
+                            })
+                        } else {
+                            json!({
+                                "type": "mux-channel-message",
+                                "payload": { "channelId": cid, "message": media_reply }
+                            })
+                        }
+                    }
+                };
+                if signal_out_tx.send((peer_id.clone(), wrapped)).await.is_err() {
+                    media.close_transport(&mux.transport_id);
+                    return;
+                }
+            }
+            evt = pty_rx.recv() => {
+                if let Ok(update) = evt {
+                    if !mux.channels.is_empty() {
+                        let frames = mux.build_updates_for_session(&update.session_name);
+                        for frame in frames {
+                            if !send_text(frame.text, &signal_out_tx, &peer_id) {
+                                media.close_transport(&mux.transport_id);
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 async fn handle_ws_socket(
     socket: WebSocket,
     daemon_host_id: String,
