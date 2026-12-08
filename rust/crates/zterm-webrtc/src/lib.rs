@@ -309,10 +309,11 @@ impl WebRtcStreamSession {
             remote_desc_set: Mutex::new(false),
         });
 
-        // Dedicated blocking frame-pump thread: reads 1-slot drop-oldest hardware NALUs
-        // and feeds RTP directly. Never accumulates stale frames.
+        // Dedicated blocking frame-pump thread: reads reference-integrity encoded NALUs
+        // (never drops an IDR or emits orphaned P-frames) and feeds RTP directly.
         let track_clone = Arc::clone(&video_track);
         let slot_clone = Arc::clone(&slot);
+        let cap_for_pump = session.capture.lock().await.as_ref().map(Arc::clone);
         let rt_handle = tokio::runtime::Handle::current();
         std::thread::Builder::new()
             .name("zterm-webrtc-pump".to_string())
@@ -320,6 +321,12 @@ impl WebRtcStreamSession {
                 let mut last_ts = Instant::now();
                 let mut sent_frames: u64 = 0;
                 while let Some(frame) = slot_clone.take_blocking() {
+                    if slot_clone.take_needs_keyframe() {
+                        if let Some(ref cap) = cap_for_pump {
+                            cap.force_keyframe();
+                            tracing::info!("encoded queue overflow: forced immediate IDR keyframe");
+                        }
+                    }
                     let now = Instant::now();
                     let dur = now
                         .saturating_duration_since(last_ts)

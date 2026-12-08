@@ -93,8 +93,8 @@ export function computeResolutionScaledBitrateBps(
   const safeW = Math.max(320, Math.min(3840, Number.isFinite(width) ? width : 3840));
   const safeH = Math.max(240, Math.min(2160, Number.isFinite(height) ? height : 2160));
   const safeFps = Math.max(5, Math.min(60, Number.isFinite(fps) ? fps : 30));
-  const presetRatio = preset === 'sharp' ? 1.0 : preset === 'balanced' ? 10 / 22 : 4 / 22;
-  const floorBps = preset === 'sharp' ? 1_000_000 : preset === 'balanced' ? 600_000 : 350_000;
+  const presetRatio = preset === 'sharp' ? 1.0 : preset === 'balanced' ? 0.85 : 0.7;
+  const floorBps = preset === 'sharp' ? 4_000_000 : preset === 'balanced' ? 3_000_000 : 2_500_000;
   const pixelRateRatio = ((safeW * safeH) / REMOTE_WINDOW_REF_4K_PIXELS) * (safeFps / 30);
   const scaled = Math.round(REMOTE_WINDOW_REF_4K30_SHARP_BPS * presetRatio * pixelRateRatio);
   return Math.max(floorBps, Math.min(30_000_000, scaled));

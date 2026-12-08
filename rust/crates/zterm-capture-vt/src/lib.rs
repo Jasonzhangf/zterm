@@ -2,9 +2,10 @@ pub mod virtual_display;
 pub use virtual_display::{VirtualDisplay, VirtualDisplayBounds};
 
 use bytes::Bytes;
+use std::collections::VecDeque;
 use std::ffi::{c_void, CStr};
 use std::os::raw::c_char;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,37 +102,96 @@ pub struct EncodedFrame {
     pub height: u32,
 }
 
-/// 1-slot drop-oldest queue: guarantees zero frame backlog and zero accumulation of latency.
+struct FrameQueueState {
+    queue: VecDeque<EncodedFrame>,
+    /// True after a P-frame overflow drop; all subsequent P-frames are discarded until
+    /// a fresh IDR keyframe arrives so the decoder NEVER sees a broken reference chain.
+    awaiting_keyframe: bool,
+}
+
+/// Reference-integrity encoded video queue:
+/// - NEVER drops or overwrites an IDR keyframe with a P-frame.
+/// - Preserves strict FIFO P-frame order across normal bursts (up to 6 frames).
+/// - On genuine backpressure overflow, drops stale P-frames, gates further P-frames
+///   until a fresh IDR arrives, and signals `needs_keyframe` so the encoder emits an
+///   immediate IDR.
 pub struct LatestFrameSlot {
-    inner: Mutex<Option<EncodedFrame>>,
+    inner: Mutex<FrameQueueState>,
     cv: Condvar,
     dropped_frames: AtomicU64,
+    needs_keyframe: AtomicBool,
     closed: Mutex<bool>,
 }
 
 impl LatestFrameSlot {
+    const MAX_QUEUED_FRAMES: usize = 6;
+
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
-            inner: Mutex::new(None),
+            inner: Mutex::new(FrameQueueState {
+                queue: VecDeque::with_capacity(Self::MAX_QUEUED_FRAMES),
+                awaiting_keyframe: false,
+            }),
             cv: Condvar::new(),
             dropped_frames: AtomicU64::new(0),
+            needs_keyframe: AtomicBool::new(false),
             closed: Mutex::new(false),
         })
     }
 
     pub fn push(&self, frame: EncodedFrame) {
         let mut guard = self.inner.lock().unwrap();
-        if guard.is_some() {
-            self.dropped_frames.fetch_add(1, Ordering::Relaxed);
+        if frame.is_keyframe {
+            // A fresh IDR is self-contained: supersede any stale queued frames cleanly
+            // without breaking the H.264/HEVC reference chain.
+            if !guard.queue.is_empty() {
+                self.dropped_frames
+                    .fetch_add(guard.queue.len() as u64, Ordering::Relaxed);
+                guard.queue.clear();
+            }
+            guard.awaiting_keyframe = false;
+            self.needs_keyframe.store(false, Ordering::Relaxed);
+            guard.queue.push_back(frame);
+            self.cv.notify_one();
+            return;
         }
-        *guard = Some(frame);
+
+        if guard.awaiting_keyframe {
+            // Never emit orphaned P-frames after a drop; wait for the requested IDR.
+            self.dropped_frames.fetch_add(1, Ordering::Relaxed);
+            return;
+        }
+
+        if guard.queue.len() < Self::MAX_QUEUED_FRAMES {
+            guard.queue.push_back(frame);
+            self.cv.notify_one();
+            return;
+        }
+
+        // Queue overflow on a P-frame: NEVER evict a queued IDR keyframe!
+        // Keep any queued IDR at the front, drop trailing P-frames, gate further
+        // P-frames until a fresh IDR arrives, and request an immediate IDR.
+        let has_front_idr = guard.queue.front().map_or(false, |f| f.is_keyframe);
+        if has_front_idr {
+            let removed = guard.queue.len().saturating_sub(1);
+            guard.queue.truncate(1);
+            self.dropped_frames
+                .fetch_add((removed + 1) as u64, Ordering::Relaxed);
+        } else {
+            let removed = guard.queue.len();
+            guard.queue.clear();
+            self.dropped_frames
+                .fetch_add((removed + 1) as u64, Ordering::Relaxed);
+        }
+        guard.awaiting_keyframe = true;
+        self.needs_keyframe.store(true, Ordering::Relaxed);
         self.cv.notify_one();
     }
 
     pub fn take_blocking(&self) -> Option<EncodedFrame> {
         let mut guard = self.inner.lock().unwrap();
         loop {
-            if let Some(frame) = guard.take() {
+            if let Some(frame) = guard.queue.pop_front() {
                 return Some(frame);
             }
             if *self.closed.lock().unwrap() {
@@ -141,6 +201,10 @@ impl LatestFrameSlot {
         }
     }
 
+    pub fn take_needs_keyframe(&self) -> bool {
+        self.needs_keyframe.swap(false, Ordering::Relaxed)
+    }
+
     pub fn close(&self) {
         *self.closed.lock().unwrap() = true;
         self.cv.notify_all();
@@ -148,6 +212,51 @@ impl LatestFrameSlot {
 
     pub fn dropped_count(&self) -> u64 {
         self.dropped_frames.load(Ordering::Relaxed)
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    fn mk_frame(pts: i64, is_keyframe: bool) -> EncodedFrame {
+        EncodedFrame {
+            data: Bytes::from_static(b"nal"),
+            pts_us: pts,
+            is_keyframe,
+            width: 1920,
+            height: 1080,
+        }
+    }
+
+    #[test]
+    fn p_frames_never_overwrite_queued_idr_keyframe() {
+        let slot = LatestFrameSlot::new();
+        slot.push(mk_frame(1, true));
+        for i in 2..=10 {
+            slot.push(mk_frame(i, false));
+        }
+        // First frame out MUST still be the IDR keyframe, never overwritten by P-frames!
+        let first = slot.take_blocking().unwrap();
+        assert!(first.is_keyframe);
+        assert_eq!(first.pts_us, 1);
+        assert!(slot.take_needs_keyframe());
+    }
+
+    #[test]
+    fn overflow_gates_orphaned_p_frames_until_fresh_idr_arrives() {
+        let slot = LatestFrameSlot::new();
+        for i in 1..=7 {
+            slot.push(mk_frame(i, false));
+        }
+        assert!(slot.take_needs_keyframe());
+        // Subsequent orphaned P-frame must be rejected.
+        slot.push(mk_frame(8, false));
+        // Fresh IDR clears gate and is delivered immediately.
+        slot.push(mk_frame(9, true));
+        let frame = slot.take_blocking().unwrap();
+        assert!(frame.is_keyframe);
+        assert_eq!(frame.pts_us, 9);
     }
 }
 
@@ -442,26 +551,29 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn latest_frame_slot_drops_oldest_and_never_backlogs() {
+    fn latest_frame_slot_preserves_idr_and_p_frame_order_without_dropping_idr() {
         let slot = LatestFrameSlot::new();
         slot.push(EncodedFrame {
-            data: Bytes::from_static(b"old"),
+            data: Bytes::from_static(b"idr"),
             pts_us: 1,
             is_keyframe: true,
             width: 100,
             height: 100,
         });
         slot.push(EncodedFrame {
-            data: Bytes::from_static(b"new"),
+            data: Bytes::from_static(b"p1"),
             pts_us: 2,
             is_keyframe: false,
             width: 100,
             height: 100,
         });
-        assert_eq!(slot.dropped_count(), 1);
-        let got = slot.take_blocking().unwrap();
-        assert_eq!(got.pts_us, 2);
-        assert_eq!(got.data.as_ref(), b"new");
+        assert_eq!(slot.dropped_count(), 0);
+        let first = slot.take_blocking().unwrap();
+        assert_eq!(first.pts_us, 1);
+        assert!(first.is_keyframe);
+        let second = slot.take_blocking().unwrap();
+        assert_eq!(second.pts_us, 2);
+        assert!(!second.is_keyframe);
     }
 
     #[test]
