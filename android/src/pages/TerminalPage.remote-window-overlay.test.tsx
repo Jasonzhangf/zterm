@@ -1065,12 +1065,15 @@ describe('TerminalPage remote window overlay', () => {
 
     view.rerender(renderPage(false));
     await waitFor(() => {
-      expect(onStopRemoteWindowStream).toHaveBeenCalledTimes(1);
+      // Brief background keeps the WebRTC stream warm (no immediate stopStream)
+      // so foreground resume is instant without cold renegotiation.
+      expect(onStopRemoteWindowStream).not.toHaveBeenCalled();
       expect(screen.getByTestId('remote-window-locked-overlay')).toBeTruthy();
     });
 
     view.rerender(renderPage(true));
     await waitFor(() => {
+      expect(onStopRemoteWindowStream).not.toHaveBeenCalled();
       expect(screen.getByTestId('remote-window-locked-overlay')).toBeTruthy();
     });
   });
