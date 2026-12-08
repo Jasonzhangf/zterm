@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { resolveStreamRouteEscalationStep } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
@@ -14,7 +15,7 @@ export interface UseRemoteWindowAutoReconnectOptions {
   onRetryTarget: (
     target: RemoteWindowStreamTargetManifest,
     targets: RemoteWindowStreamTargetManifest[],
-    options?: { ephemeralSmoothFallback?: boolean },
+    options?: { ephemeralSmoothFallback?: boolean; iceTransportPolicy?: 'all' | 'relay' },
   ) => void;
 }
 
@@ -42,7 +43,10 @@ export function useRemoteWindowAutoReconnect({
     }
   }, []);
 
-  const handleRetryFailedStream = useCallback((fallbackToSmooth = false) => {
+  const handleRetryFailedStream = useCallback((
+    fallbackToSmooth = false,
+    iceTransportPolicy?: 'all' | 'relay',
+  ) => {
     if (state.phase !== 'targetLocked' || !activeSessionId?.trim()) {
       return;
     }
@@ -50,6 +54,7 @@ export function useRemoteWindowAutoReconnect({
     setWaitingForNetworkOnline(false);
     onRetryTarget(state.target, state.targets, {
       ephemeralSmoothFallback: fallbackToSmooth,
+      ...(iceTransportPolicy ? { iceTransportPolicy } : {}),
     });
   }, [activeSessionId, clearReconnectTimer, onRetryTarget, state]);
 
@@ -100,8 +105,15 @@ export function useRemoteWindowAutoReconnect({
     }
     reconnectTimerRef.current = window.setTimeout(() => {
       reconnectTimerRef.current = null;
-      setReconnectAttempt((attempt) => attempt + 1);
-      handleRetryFailedStream(decision.fallbackToSmooth || decision.phase === 'exhausted');
+      const nextAttempt = reconnectAttempt + 1;
+      const escalationStep = resolveStreamRouteEscalationStep(nextAttempt, 'auto');
+      const nextIcePolicy: 'all' | 'relay' = escalationStep?.iceTransportPolicy
+        ?? (nextAttempt % 2 === 1 ? 'relay' : 'all');
+      setReconnectAttempt(nextAttempt);
+      handleRetryFailedStream(
+        decision.fallbackToSmooth || decision.phase === 'exhausted',
+        nextIcePolicy,
+      );
     }, delayMs);
     return () => clearReconnectTimer();
   }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, reconnectAttempt, sessionTransportReady, state]);

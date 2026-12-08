@@ -410,7 +410,7 @@ export function buildSessionContextValueRuntime(options: {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay' },
   ) => Promise<RemoteWindowReceiverStartResult>;
   updateRemoteWindowStreamQuality: (
     sessionId: string,

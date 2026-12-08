@@ -230,7 +230,12 @@ export function createSessionInteractionRuntime(options: {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    startOptions: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean },
+    startOptions: {
+      videoProfile: RemoteWindowVideoProfile;
+      purpose?: RemoteWindowStreamPurpose;
+      takeover?: boolean;
+      iceTransportPolicy?: 'all' | 'relay';
+    },
   ) => {
     if (isDagpipeNativeCapable()) {
       const remoteWindowGate = await runDagpipePhase4RemoteWindow({
@@ -266,6 +271,7 @@ export function createSessionInteractionRuntime(options: {
       sessionId,
       streamId,
       ...(startOptions.takeover ? { takeover: true } : {}),
+      ...(startOptions.iceTransportPolicy ? { iceTransportPolicy: startOptions.iceTransportPolicy } : {}),
       purpose: startOptions.purpose,
       target,
       videoProfile: startOptions.videoProfile,

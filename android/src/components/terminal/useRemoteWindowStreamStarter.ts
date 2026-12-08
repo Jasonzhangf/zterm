@@ -99,13 +99,19 @@ export interface UseRemoteWindowStreamStarterOptions {
   activeHandoffRef: MutableRefObject<RemoteWindowStreamHandoffState | null>;
   handoffPreviousInvalidatedRef: MutableRefObject<string | null>;
   ephemeralRecoverySmoothRef: MutableRefObject<boolean>;
+  pendingIceTransportPolicyRef?: MutableRefObject<'all' | 'relay' | undefined>;
   collectStreamStatsRef: MutableRefObject<(() => Promise<RemoteWindowVideoStatsSample | null>) | null>;
   setPlayoutPresetRef: MutableRefObject<((preset: RemoteWindowQualityPreset) => void) | null>;
   startStream?: (
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean },
+    options: {
+      videoProfile: RemoteWindowVideoProfile;
+      purpose?: RemoteWindowStreamPurpose;
+      takeover?: boolean;
+      iceTransportPolicy?: 'all' | 'relay';
+    },
   ) => Promise<RemoteWindowStreamStartResult>;
   stopStream?: (sessionId: string, streamId: string) => unknown;
   updateFocus?: (
@@ -168,6 +174,7 @@ export function useRemoteWindowStreamStarter({
   activeHandoffRef,
   handoffPreviousInvalidatedRef,
   ephemeralRecoverySmoothRef,
+  pendingIceTransportPolicyRef,
   collectStreamStatsRef,
   setPlayoutPresetRef,
   startStream,
@@ -201,6 +208,10 @@ export function useRemoteWindowStreamStarter({
   ) => {
     const takeover = pendingTakeoverRef.current;
     pendingTakeoverRef.current = false;
+    const requestedIceTransportPolicy = pendingIceTransportPolicyRef?.current;
+    if (pendingIceTransportPolicyRef) {
+      pendingIceTransportPolicyRef.current = undefined;
+    }
     const effectiveTarget = updateFocus && shouldAutoCompositeRemoteWindowTarget(target)
       ? attachSameAppCompositeWindows(target, catalogTargets)
       : target;
@@ -427,6 +438,7 @@ export function useRemoteWindowStreamStarter({
       videoProfile,
       purpose: 'focus',
       ...(takeover ? { takeover: true } : {}),
+      ...(requestedIceTransportPolicy ? { iceTransportPolicy: requestedIceTransportPolicy } : {}),
     })
       .then((focusResult) => {
         const committedResult = focusResult;
