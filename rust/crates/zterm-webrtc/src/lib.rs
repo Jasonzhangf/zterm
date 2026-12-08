@@ -160,6 +160,7 @@ impl WebRtcStreamSession {
 
         if let Some(cap_for_rtcp) = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::clone) {
             let pacer_for_rtcp = Arc::clone(&pacer_bps);
+            let slot_for_rtcp = Arc::clone(&slot);
             tokio::spawn(async move {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_plis: u32 = 0;
@@ -232,8 +233,9 @@ impl WebRtcStreamSession {
                         tracing::info!(
                             consecutive_plis,
                             cooldown_ms = cooldown.as_millis() as u64,
-                            "received RTCP PLI/FIR from peer, forcing IDR keyframe"
+                            "received RTCP PLI/FIR from peer, replaying cached IDR and forcing fresh keyframe"
                         );
+                        cap_for_rtcp.replay_last_keyframe_to(&slot_for_rtcp);
                         cap_for_rtcp.force_keyframe();
                     }
                 }
