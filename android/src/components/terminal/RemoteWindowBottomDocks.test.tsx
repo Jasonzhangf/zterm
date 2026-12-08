@@ -3,12 +3,21 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Keyboard } from '@capacitor/keyboard';
+import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 vi.mock('@capacitor/keyboard', () => ({
   Keyboard: {
     show: vi.fn().mockResolvedValue(undefined),
+    hide: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+
+vi.mock('../../plugins/ImeAnchorPlugin', () => ({
+  ImeAnchor: {
+    setEditorActive: vi.fn().mockResolvedValue({}),
+    show: vi.fn().mockResolvedValue({}),
     hide: vi.fn().mockResolvedValue(undefined),
   },
 }));
@@ -173,5 +182,17 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
     expect(props.onRequestKeyboard).toHaveBeenCalledTimes(2);
     expect(Keyboard.show).toHaveBeenCalled();
+
+    // Switching back from direct-IME to floating composer disables native ImeAnchor focus lock
+    // so typing into the standalone textarea works without focus-stealing loops.
+    window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '0');
+    window.dispatchEvent(new Event('zterm-rw-direct-ime-change'));
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={3} />);
+    vi.advanceTimersByTime(100);
+    const restoredTextarea = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    expect(restoredTextarea).toBeTruthy();
+    expect(ImeAnchor.setEditorActive).toHaveBeenCalledWith({ active: true });
+    fireEvent.change(restoredTextarea, { target: { value: 'after direct ime' } });
+    expect(restoredTextarea.value).toBe('after direct ime');
   });
 });

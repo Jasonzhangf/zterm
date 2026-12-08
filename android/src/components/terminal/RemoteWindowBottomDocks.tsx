@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Keyboard } from '@capacitor/keyboard';
+import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowIcon } from './remote-window-icons';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
@@ -152,12 +153,26 @@ export function RemoteWindowBottomDocks({
         setDirectImeInput(next);
         if (next) {
           setInputDockExpanded(false);
+        } else {
+          // Leaving direct-IME mode: release native ImeAnchor focus lock so WebView
+          // floating composer textarea can focus and receive typing without focus-stealing loops.
+          void ImeAnchor.setEditorActive({ active: true }).catch(() => undefined);
         }
       } catch { /* ignore */ }
     };
     window.addEventListener('zterm-rw-direct-ime-change', syncDirectIme);
     return () => window.removeEventListener('zterm-rw-direct-ime-change', syncDirectIme);
   }, []);
+
+  useEffect(() => {
+    if (!inputDockExpanded) {
+      return undefined;
+    }
+    void ImeAnchor.setEditorActive({ active: true }).catch(() => undefined);
+    return () => {
+      void ImeAnchor.setEditorActive({ active: false }).catch(() => undefined);
+    };
+  }, [inputDockExpanded]);
 
   useEffect(() => {
     if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
@@ -172,6 +187,7 @@ export function RemoteWindowBottomDocks({
       return undefined;
     }
     setInputDockExpanded(true);
+    void ImeAnchor.setEditorActive({ active: true }).catch(() => undefined);
     cancelPendingAutoFocusTimers();
     const focusStandaloneInput = () => {
       const el = inputDockRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-testid="remote-window-standalone-input"]');
@@ -908,6 +924,9 @@ export function RemoteWindowBottomDocks({
               rows={2}
               data-testid="remote-window-standalone-input"
               value={inputDockDraft}
+              onFocus={() => {
+                void ImeAnchor.setEditorActive({ active: true }).catch(() => undefined);
+              }}
               onChange={(e) => {
                 setInputDockDraft(e.target.value);
                 const el = e.currentTarget;
