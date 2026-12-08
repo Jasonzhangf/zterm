@@ -128,11 +128,49 @@ export function RemoteWindowBottomDocks({
       pendingFocusTimerRef.current = null;
     }
   };
+  const [directImeInput, setDirectImeInput] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('zterm:remote-window-direct-ime:v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const directImeInputRef = useRef(directImeInput);
+  directImeInputRef.current = directImeInput;
+  const setDirectImeInputPersisted = (next: boolean) => {
+    setDirectImeInput(next);
+    try {
+      window.localStorage.setItem('zterm:remote-window-direct-ime:v1', next ? '1' : '0');
+    } catch { /* ignore */ }
+    window.dispatchEvent(new Event('zterm-rw-direct-ime-change'));
+  };
+  useEffect(() => {
+    const syncDirectIme = () => {
+      try {
+        const next = window.localStorage.getItem('zterm:remote-window-direct-ime:v1') === '1';
+        setDirectImeInput(next);
+        if (next) {
+          setInputDockExpanded(false);
+        }
+      } catch { /* ignore */ }
+    };
+    window.addEventListener('zterm-rw-direct-ime-change', syncDirectIme);
+    return () => window.removeEventListener('zterm-rw-direct-ime-change', syncDirectIme);
+  }, []);
+
   useEffect(() => {
     if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
       return undefined;
     }
     lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
+    if (directImeInputRef.current) {
+      setInputDockExpanded(false);
+      setPcKeyboardOpen(false);
+      onRequestKeyboard();
+      void Keyboard.show().catch(() => undefined);
+      return undefined;
+    }
     setInputDockExpanded(true);
     cancelPendingAutoFocusTimers();
     const focusStandaloneInput = () => {
@@ -151,7 +189,7 @@ export function RemoteWindowBottomDocks({
       focusStandaloneInput();
     }, 65);
     return cancelPendingAutoFocusTimers;
-  }, [remoteTextInputFocusNonce]);
+  }, [onRequestKeyboard, remoteTextInputFocusNonce]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
   const [pcKeyboardView, setPcKeyboardView] = useState<'shortcuts' | 'main' | 'fn'>('main');
   const [pcComboMode, setPcComboMode] = useState(false);
@@ -550,6 +588,10 @@ export function RemoteWindowBottomDocks({
               const nextY = Math.max(64, Math.min(window.innerHeight - 66, Math.round(drag.originY + (e.clientY - drag.startClientY))));
               try { window.localStorage.setItem('zterm:remote-window-input-orb-pos:v1', JSON.stringify({ x: nextX, y: nextY })); } catch { /* ignore */ }
             }
+          } else if (directImeInputRef.current) {
+            setInputDockExpanded(false);
+            setPcKeyboardOpen(false);
+            onRequestKeyboard();
           } else {
             setInputDockExpanded((v) => !v);
           }
@@ -558,7 +600,13 @@ export function RemoteWindowBottomDocks({
         onClick={(e) => {
           // Support keyboard / synthetic test clicks where pointer events did not run.
           if (e.detail === 0) {
-            setInputDockExpanded((v) => !v);
+            if (directImeInputRef.current) {
+              setInputDockExpanded(false);
+              setPcKeyboardOpen(false);
+              onRequestKeyboard();
+            } else {
+              setInputDockExpanded((v) => !v);
+            }
           }
         }}
         style={{
@@ -946,6 +994,38 @@ export function RemoteWindowBottomDocks({
                   文件
                 </button>
               ) : null}
+              <button
+                type="button"
+                data-testid="remote-window-direct-ime-toggle"
+                aria-pressed={directImeInput}
+                title="开启后，隐藏悬浮输入框，点击直接弹出输入法直输远端"
+                onClick={() => {
+                  const next = !directImeInput;
+                  setDirectImeInputPersisted(next);
+                  if (next) {
+                    setInputDockExpanded(false);
+                    setPcKeyboardOpen(false);
+                    onRequestKeyboard();
+                  }
+                }}
+                style={{
+                  flex: '0 0 auto',
+                  minHeight: 38,
+                  padding: '0 10px',
+                  borderRadius: 11,
+                  border: directImeInput
+                    ? '1px solid var(--zterm-settings-accent-border)'
+                    : '1px solid rgba(255,255,255,0.16)',
+                  background: directImeInput
+                    ? 'var(--zterm-settings-accent-soft)'
+                    : 'rgba(28, 34, 44, 0.72)',
+                  color: directImeInput ? 'var(--zterm-settings-accent)' : '#94a3b8',
+                  fontSize: 12,
+                  fontWeight: 600,
+                }}
+              >
+                {directImeInput ? '直输✓' : '直输'}
+              </button>
               <button
                 type="button"
                 data-testid="remote-window-auto-collapse-toggle"
