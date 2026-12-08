@@ -334,7 +334,7 @@ describe('TerminalPage remote window overlay', () => {
         purpose: 'focus',
         videoProfile: expect.objectContaining({
           preference: 'quality',
-          maxBitrateBps: 600_000,
+          maxBitrateBps: 3_000_000,
           maxFrameRateFps: 30,
           maxCaptureWidth: expect.any(Number),
           maxCaptureHeight: expect.any(Number),
