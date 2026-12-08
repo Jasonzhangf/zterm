@@ -129,6 +129,7 @@ public class AndroidConnectionService extends Service {
     private long networkGeneration;
     private OkHttpClient httpClient;
     private final Map<String, TargetRuntime> targets = new ConcurrentHashMap<>();
+    final AndroidRouteProfileStore routeProfileStore = new AndroidRouteProfileStore();
     private final Map<String, String> policyByTargetKey = new ConcurrentHashMap<>();
     private String defaultPolicyKey;
     private final Map<String, Integer> notificationPulseUpdateCounts = new ConcurrentHashMap<>();
@@ -309,23 +310,7 @@ public class AndroidConnectionService extends Service {
     }
 
     static int routeBandwidthRank(String path) {
-        if (path == null) return 0;
-        switch (path) {
-            case "lan":
-                return 5;
-            case "ipv6":
-            case "ipv4":
-                return 4;
-            case "rtc-direct":
-            case "tailscale":
-                // Tailscale can route through DERP relay (TCP), so tie it with
-                // P2P rtc-direct and let measured RTT decide upgrades.
-                return 3;
-            case "rtc-relay":
-                return 1;
-            default:
-                return 0;
-        }
+        return AndroidRouteDecisionEngine.routeBandwidthRank(path);
     }
 
     @Nullable
@@ -1120,12 +1105,6 @@ public class AndroidConnectionService extends Service {
             new java.util.ArrayList<>();
         volatile RouteCandidateDiagnostic activeMuxReadyCandidate;
         volatile RouteCandidateDiagnostic activeRtcCandidate;
-        volatile String lastSuccessfulPath;
-        volatile long lastSuccessfulNetworkEpoch = -1L;
-        /** Decaying route-failure memory (5-min TTL, cleared on network epoch change). */
-        private static final long ROUTE_FAILURE_TTL_MS = 300_000L;
-        private final java.util.Map<String, Long> recentRouteFailuresAt = new java.util.HashMap<>();
-        private long recentRouteFailuresEpoch = -1L;
         private long cachedLocalSubnetsEpoch = -1L;
         private long cachedLocalSubnetsAtMs = 0L;
         private List<int[]> cachedLocalIpv4Subnets = null;
@@ -1303,12 +1282,8 @@ public class AndroidConnectionService extends Service {
             // within the same network epoch and rtc-relay was the last successful path.
             boolean launchedAnyDirect = false;
             boolean launchedRtcDirect = false;
-            boolean recentRtcDirectFailure = recentRouteFailuresEpoch == networkEpoch
-                && recentRouteFailuresAt.get("rtc-direct") != null
-                && (System.currentTimeMillis() - recentRouteFailuresAt.get("rtc-direct")) < ROUTE_FAILURE_TTL_MS;
-            boolean fastPathRelay = lastSuccessfulNetworkEpoch == networkEpoch
-                && "rtc-relay".equals(lastSuccessfulPath)
-                && recentRtcDirectFailure;
+            boolean fastPathRelay = AndroidRouteDecisionEngine.shouldFastPathRelay(
+                routeProfileStore, target.targetKey, networkEpoch, System.currentTimeMillis());
 
             for (int i = 0; i < DIRECT_TIER_ORDER.length; i += 1) {
                 if ("rtc-direct".equals(DIRECT_TIER_ORDER[i])) {
@@ -1460,11 +1435,11 @@ public class AndroidConnectionService extends Service {
         private void commitCandidate(RouteCandidateDiagnostic diagnostic, RouteCandidate candidate) {
             if (diagnostic == null || committedCandidate != null) return;
             committedCandidate = diagnostic;
-            lastSuccessfulPath = candidate.path;
-            lastSuccessfulNetworkEpoch = networkEpoch;
-            recentRouteFailuresAt.remove(candidate.path);
+            long nowMs = System.currentTimeMillis();
+            routeProfileStore.recordSuccess(
+                target.targetKey, candidate.path, endpointFor(candidate), lastMuxRttMs, networkEpoch, nowMs);
             diagnostic.selected = true;
-            diagnostic.succeed(System.currentTimeMillis());
+            diagnostic.succeed(nowMs);
             String existingIcePair = candidate.rtc && stateMachine != null
                 ? stateMachine.readSnapshot().selectedIcePairJson : null;
             stateMachine.dispatch(AndroidConnectionServiceEvent.transportResolved(
@@ -1516,11 +1491,8 @@ public class AndroidConnectionService extends Service {
             }
             diagnostic.fail(code, message, System.currentTimeMillis());
             if (diagnostic.candidate != null && diagnostic.candidate.path != null) {
-                if (recentRouteFailuresEpoch != networkEpoch) {
-                    recentRouteFailuresAt.clear();
-                    recentRouteFailuresEpoch = networkEpoch;
-                }
-                recentRouteFailuresAt.put(diagnostic.candidate.path, System.currentTimeMillis());
+                routeProfileStore.recordFailure(
+                    target.targetKey, diagnostic.candidate.path, networkEpoch, System.currentTimeMillis());
             }
             if (activeRtcCandidate != null
                 && activeRtcCandidate.candidateId.equals(diagnostic.candidateId)) {
@@ -1634,15 +1606,13 @@ public class AndroidConnectionService extends Service {
             long delayMs = candidateTimeoutMs(candidate);
             if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO
                 && !isRelayCandidate(candidate)
-                && recentRouteFailuresEpoch == networkEpoch) {
-                Long failedAt = recentRouteFailuresAt.get(candidate.path);
-                if (failedAt != null && System.currentTimeMillis() - failedAt < ROUTE_FAILURE_TTL_MS) {
-                    // Shorter timeout for recently-failed direct paths within the same network epoch
-                    // (decays after 5 min or on network change, preventing permanent Relay lock-in),
-                    // but keep LAN >= 1200ms so WiFi power-save wakeup spikes still succeed.
-                    long minRetryTimeoutMs = "lan".equals(candidate.path) ? 1_200L : 500L;
-                    delayMs = Math.min(delayMs, minRetryTimeoutMs);
-                }
+                && routeProfileStore.hasRecentFailure(
+                    target.targetKey, candidate.path, networkEpoch, System.currentTimeMillis())) {
+                // Shorter timeout for recently-failed direct paths within the same network epoch
+                // (decays automatically or on network change, preventing permanent Relay lock-in),
+                // but keep LAN >= 1200ms so WiFi power-save wakeup spikes still succeed.
+                long minRetryTimeoutMs = "lan".equals(candidate.path) ? 1_200L : 500L;
+                delayMs = Math.min(delayMs, minRetryTimeoutMs);
             }
             workerHandler.postDelayed(timeout, delayMs);
         }
@@ -1807,7 +1777,7 @@ public class AndroidConnectionService extends Service {
                 }
                 return candidates;
             }
-            if (resolveSameSubnetLanHost() != null) {
+            if (AndroidRouteDecisionEngine.resolveSameSubnetLanHost(target, readLocalIpv4Subnets()) != null) {
                 addCandidate(candidates, seenUrls, AndroidConnectionServiceRoutePolicy.Path.LAN);
             }
             addRtcCandidate(candidates, AndroidConnectionServiceRoutePolicy.Path.RTC_DIRECT);
@@ -1924,7 +1894,8 @@ public class AndroidConnectionService extends Service {
         private void addCandidate(List<RouteCandidate> candidates,
                                   Set<String> seenUrls,
                                   AndroidConnectionServiceRoutePolicy.Path path) {
-            String host = hostFor(path);
+            String host = AndroidRouteDecisionEngine.hostFor(
+                target, routePolicy, path, readLocalIpv4Subnets());
             if (host == null || host.trim().isEmpty()) {
                 return;
             }
@@ -1932,108 +1903,6 @@ public class AndroidConnectionService extends Service {
             if (url != null && seenUrls.add(url)) {
                 candidates.add(new RouteCandidate(path.wireName(), url));
             }
-        }
-
-        private String resolveSameSubnetLanHost() {
-            if (target.lanHosts != null) {
-                for (String host : target.lanHosts) {
-                    if (nonEmpty(host) && isLocalLanHost(host)) {
-                        return host.trim();
-                    }
-                }
-            }
-            if (nonEmpty(target.lanHost) && isLocalLanHost(target.lanHost)) {
-                return target.lanHost.trim();
-            }
-            if (nonEmpty(target.bridgeHost) && isLocalLanHost(target.bridgeHost)) {
-                return target.bridgeHost.trim();
-            }
-            return null;
-        }
-
-        private String hostFor(AndroidConnectionServiceRoutePolicy.Path path) {
-            switch (path) {
-                case LAN:
-                    String sameSubnetLan = resolveSameSubnetLanHost();
-                    if (sameSubnetLan != null) {
-                        return sameSubnetLan;
-                    }
-                    if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.MANUAL) {
-                        if (nonEmpty(target.lanHost)) return target.lanHost;
-                        if (target.lanHosts != null && !target.lanHosts.isEmpty()) {
-                            return target.lanHosts.get(0);
-                        }
-                        if (nonEmpty(target.bridgeHost) && !isLikelyTailscale(target.bridgeHost)) {
-                            return target.bridgeHost;
-                        }
-                    }
-                    return null;
-                case TAILSCALE:
-                    if (nonEmpty(target.tailscaleHost)) return target.tailscaleHost;
-                    if (isLikelyTailscale(target.bridgeHost)) return target.bridgeHost;
-                    return null;
-                case IPV6:
-                    if (nonEmpty(target.ipv6Host)) return target.ipv6Host;
-                    if (isLikelyIpv6(target.bridgeHost)) return target.bridgeHost;
-                    return null;
-                case IPV4:
-                    if (nonEmpty(target.ipv4Host)) return target.ipv4Host;
-                    if (!isLikelyTailscale(target.bridgeHost) && !isLikelyIpv6(target.bridgeHost)
-                        && (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.MANUAL
-                            || !isPrivateOrLoopbackIpv4(target.bridgeHost))) {
-                        return target.bridgeHost;
-                    }
-                    return null;
-                case RTC_DIRECT:
-                    return null;
-                case RTC_RELAY:
-                    if (nonEmpty(target.relayHostId) && nonEmpty(target.bridgeHost)) {
-                        return target.bridgeHost;
-                    }
-                    return null;
-                default:
-                    return null;
-            }
-        }
-
-        private boolean isPrivateOrLoopbackIpv4(String host) {
-            if (host == null || host.trim().isEmpty()) return false;
-            String value = host.trim();
-            if (value.contains("://")) {
-                value = value.replaceFirst("^[a-z]+://", "").split("/", 2)[0].split(":", 2)[0];
-            }
-            String[] parts = value.split("\\.");
-            if (parts.length != 4) return false;
-            try {
-                int first = Integer.parseInt(parts[0]);
-                int second = Integer.parseInt(parts[1]);
-                if (first == 10 || first == 127) return true;
-                if (first == 192 && second == 168) return true;
-                if (first == 172 && second >= 16 && second <= 31) return true;
-            } catch (NumberFormatException ignored) {
-                return false;
-            }
-            return false;
-        }
-
-        private Integer parseNumericIpv4(String host) {
-            if (host == null) return null;
-            String value = host.trim();
-            if (value.isEmpty()) return null;
-            String[] parts = value.split("\\.");
-            if (parts.length != 4) return null;
-            int acc = 0;
-            for (String part : parts) {
-                if (part.isEmpty() || part.length() > 3) return null;
-                try {
-                    int octet = Integer.parseInt(part);
-                    if (octet < 0 || octet > 255) return null;
-                    acc = (acc << 8) | octet;
-                } catch (NumberFormatException ignored) {
-                    return null;
-                }
-            }
-            return acc;
         }
 
         private List<int[]> readLocalIpv4Subnets() {
@@ -2065,22 +1934,6 @@ public class AndroidConnectionService extends Service {
             cachedLocalSubnetsEpoch = networkEpoch;
             cachedLocalSubnetsAtMs = now;
             return subnets;
-        }
-
-        private boolean isLocalLanHost(String host) {
-            Integer remoteValue = parseNumericIpv4(host);
-            if (remoteValue == null) {
-                return false;
-            }
-            if (((remoteValue >>> 24) & 0xff) == 127) {
-                return true;
-            }
-            for (int[] subnet : readLocalIpv4Subnets()) {
-                if ((remoteValue & subnet[1]) == subnet[0]) {
-                    return true;
-                }
-            }
-            return false;
         }
 
         private String buildWebSocketUrl(String host, int port, String authToken) {
@@ -2347,22 +2200,15 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             final String currentPath = committedCandidate.candidate.path;
-            final int currentRank = routeBandwidthRank(currentPath);
-            // Already on highest-bandwidth local LAN with healthy low RTT: skip probing.
-            if (currentRank >= 5 && lastMuxRttMs >= 0L && lastMuxRttMs < 80L) {
-                return;
-            }
+            final long probeNowMs = System.currentTimeMillis();
             List<RouteCandidate> betterDirectCandidates = new ArrayList<>();
             for (RouteCandidate candidate : buildCandidates()) {
-                if (candidate == null || candidate.rtc || candidate.path == null
-                    || candidate.path.equals(currentPath)) {
+                if (candidate == null || candidate.rtc || candidate.path == null) {
                     continue;
                 }
-                if (recentRouteFailuresEpoch == networkEpoch
-                    && recentRouteFailuresAt.containsKey(candidate.path)) {
-                    continue;
-                }
-                if (routeBandwidthRank(candidate.path) >= currentRank
+                if (AndroidRouteDecisionEngine.shouldProbeUpgrade(
+                        currentPath, lastMuxRttMs, candidate.path,
+                        routeProfileStore, target.targetKey, networkEpoch, probeNowMs)
                     && buildHealthProbeUrl(candidate.url) != null) {
                     betterDirectCandidates.add(candidate);
                 }
@@ -3983,6 +3829,16 @@ public class AndroidConnectionService extends Service {
                 stateMachine.dispatch(AndroidConnectionServiceEvent.backoffTimerFired(
                     System.currentTimeMillis()), System.currentTimeMillis());
                 startAttempt();
+                return;
+            }
+            if ("default-network-lost".equals(reason)
+                && networkCallback != null
+                && activeDefaultNetwork == null) {
+                // Device is confirmed offline by ConnectivityManager; stay parked in
+                // BACKOFF_RECONNECT without spinning retry timers until onDefaultNetworkAvailable.
+                backoffIndex = 0;
+                backoffPending = false;
+                backoffTimerGeneration += 1;
                 return;
             }
             scheduleBackoff();
