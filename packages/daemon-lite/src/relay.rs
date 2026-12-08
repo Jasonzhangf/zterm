@@ -260,10 +260,16 @@ pub async fn run_relay_loop(
             signal_out_tx,
         );
         let mut publish_tick = tokio::time::interval(Duration::from_secs(30));
+        let mut last_rx = tokio::time::Instant::now();
+        const RELAY_RX_TIMEOUT: Duration = Duration::from_secs(75);
 
         loop {
             tokio::select! {
                 _ = publish_tick.tick() => {
+                    if last_rx.elapsed() > RELAY_RX_TIMEOUT {
+                        eprintln!("relay ws heartbeat timeout (>75s without pong/rx), reconnecting...");
+                        break;
+                    }
                     let update = build_directory_update(&cfg, &pty, &public_v1, &media).await;
                     if write.send(Message::Text(update.to_string())).await.is_err() {
                         break;
@@ -291,6 +297,7 @@ pub async fn run_relay_loop(
                 incoming = read.next() => {
                     match incoming {
                         Some(Ok(Message::Text(text))) => {
+                            last_rx = tokio::time::Instant::now();
                             if let Ok(parsed) = serde_json::from_str::<Value>(&text) {
                                 match parsed.get("type").and_then(|v| v.as_str()).unwrap_or("") {
                                     "relay-ready" => {
@@ -320,6 +327,9 @@ pub async fn run_relay_loop(
                                     _ => {}
                                 }
                             }
+                        }
+                        Some(Ok(Message::Pong(_))) | Some(Ok(Message::Ping(_))) | Some(Ok(Message::Binary(_))) => {
+                            last_rx = tokio::time::Instant::now();
                         }
                         Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
                         _ => {}

@@ -87,14 +87,17 @@ public class AndroidConnectionService extends Service {
     static final String EXTRA_REASON = "reason";
 
     private static final long HEARTBEAT_INTERVAL_MS = 10_000L;
+    private static final long HEARTBEAT_BACKGROUND_INTERVAL_MS = 25_000L;
+    private static final long HEARTBEAT_WAKELOCK_LEASE_MS = 3_500L;
+    private static final long ROUTE_PROBE_FOREGROUND_INTERVAL_MS = 45_000L;
+    private static final long ROUTE_PROBE_BACKGROUND_INTERVAL_MS = 120_000L;
+    private static final long ROUTE_PROBE_HTTP_TIMEOUT_MS = 1_500L;
     private static final int HEARTBEAT_MISSES_BEFORE_RECONNECT = 2;
     private static final long INITIAL_BACKOFF_MS = 1_000L;
     private static final long MAX_BACKOFF_MS = 30_000L;
     /** WakeLock must outlast max backoff + full heartbeat budget + margin. */
     private static final long NETWORK_RECOVERY_WAKELOCK_TIMEOUT_MS =
         MAX_BACKOFF_MS + HEARTBEAT_MISSES_BEFORE_RECONNECT * HEARTBEAT_INTERVAL_MS + 5_000L;
-    /** Keep CPU awake >= 5 minutes (6 min lease, refreshed on mux-pong) while targets are bound so background physical connections do not freeze in Doze. */
-    private static final long BACKGROUND_KEEPALIVE_WAKELOCK_TIMEOUT_MS = 360_000L;
     static final int SEND_RETRY_MAX = 3;
     static final long SEND_RETRY_DELAY_MS = 200L;
     static final long PHYSICAL_ERROR_DEBOUNCE_MS = 5_000L;
@@ -131,6 +134,7 @@ public class AndroidConnectionService extends Service {
     private final Map<String, Integer> notificationPulseUpdateCounts = new ConcurrentHashMap<>();
     private final Map<String, Long> notificationPulseGenerations = new ConcurrentHashMap<>();
     private String clientInstanceId;
+    private volatile boolean uiBound;
 
     /** Maximum per-channel pending frame window for transient transport outages. */
     static final int TARGET_RUNTIME_MAX_PENDING_FRAMES_PER_CHANNEL = 256;
@@ -256,7 +260,91 @@ public class AndroidConnectionService extends Service {
     @Nullable
     @Override
     public IBinder onBind(Intent intent) {
+        uiBound = true;
         return new LocalBinder();
+    }
+
+    @Override
+    public void onRebind(Intent intent) {
+        uiBound = true;
+        super.onRebind(intent);
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        uiBound = false;
+        return true;
+    }
+
+    private boolean isLowPowerBackgroundMode() {
+        if (!uiBound) {
+            return true;
+        }
+        try {
+            return powerManager != null && !powerManager.isInteractive();
+        } catch (RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private long currentHeartbeatIntervalMs() {
+        return isLowPowerBackgroundMode() ? HEARTBEAT_BACKGROUND_INTERVAL_MS : HEARTBEAT_INTERVAL_MS;
+    }
+
+    private long currentRouteProbeIntervalMs() {
+        return isLowPowerBackgroundMode() ? ROUTE_PROBE_BACKGROUND_INTERVAL_MS : ROUTE_PROBE_FOREGROUND_INTERVAL_MS;
+    }
+
+    private boolean hasReconnectingTarget() {
+        for (TargetRuntime runtime : targets.values()) {
+            if (runtime.stateMachine == null) continue;
+            AndroidConnectionServiceSnapshot.State st = runtime.stateMachine.readSnapshot().state;
+            if (st == AndroidConnectionServiceSnapshot.State.RESOLVING_TARGET
+                || st == AndroidConnectionServiceSnapshot.State.CONNECTING
+                || st == AndroidConnectionServiceSnapshot.State.BACKOFF_RECONNECT) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static int routeBandwidthRank(String path) {
+        if (path == null) return 0;
+        switch (path) {
+            case "lan":
+                return 5;
+            case "tailscale":
+                return 4;
+            case "ipv6":
+            case "ipv4":
+                return 3;
+            case "rtc-direct":
+                return 2;
+            case "rtc-relay":
+                return 1;
+            default:
+                return 0;
+        }
+    }
+
+    @Nullable
+    static String buildHealthProbeUrl(String wsUrl) {
+        if (wsUrl == null || wsUrl.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            URI uri = new URI(wsUrl.trim());
+            String scheme = "wss".equalsIgnoreCase(uri.getScheme()) ? "https" : "http";
+            String host = uri.getHost();
+            if (host == null || host.trim().isEmpty()) {
+                return null;
+            }
+            int port = uri.getPort();
+            String authority = port > 0 ? (host.contains(":") ? "[" + host + "]:" + port : host + ":" + port) : host;
+            return scheme + "://" + authority + "/health";
+        } catch (URISyntaxException ignored) {
+            return null;
+        }
     }
 
     /**
@@ -595,7 +683,7 @@ public class AndroidConnectionService extends Service {
             return;
         }
         persistBoundTarget(target);
-        acquireWakeLock(BACKGROUND_KEEPALIVE_WAKELOCK_TIMEOUT_MS);
+        acquireWakeLock(HEARTBEAT_WAKELOCK_LEASE_MS);
         if (AndroidRtcTransportBackend.canPreinitializeNativeWebRtc(this)) {
             AndroidRtcTransportBackend.prewarmSignalingOrigin(httpClient, target.signalUrl);
         }
@@ -1000,6 +1088,9 @@ public class AndroidConnectionService extends Service {
         volatile int heartbeatMisses;
         volatile long lastActivityAt;
         volatile long lastPingAt;
+        volatile long lastPingIntervalMs = HEARTBEAT_INTERVAL_MS;
+        volatile long lastMuxRttMs = -1L;
+        volatile boolean routeProbeInFlight;
         volatile long transportNetworkGeneration;
         /**
          * Target-scoped network epoch. Only a retirement that affects this target
@@ -2177,23 +2268,29 @@ public class AndroidConnectionService extends Service {
             if (expectedGeneration == null) {
                 return;
             }
+            final long intervalMs = currentHeartbeatIntervalMs();
+            lastPingIntervalMs = intervalMs;
             workerHandler.postDelayed(() -> {
                 if (stopped || !expectedGeneration.equals(generation) || (socket == null && rtcBackend == null)) {
                     return;
                 }
                 heartbeatTick();
-            }, HEARTBEAT_INTERVAL_MS);
+            }, intervalMs);
         }
 
         void heartbeatTick() {
             long now = System.currentTimeMillis();
-            if (lastPingAt != 0L && now - lastPingAt >= HEARTBEAT_INTERVAL_MS) {
+            long expectedInterval = Math.max(HEARTBEAT_INTERVAL_MS, lastPingIntervalMs);
+            if (lastPingAt != 0L && now - lastPingAt >= expectedInterval) {
                 heartbeatMisses += 1;
                 if (heartbeatMisses >= HEARTBEAT_MISSES_BEFORE_RECONNECT) {
                     transportFailure("heartbeat-timeout", "mux heartbeat budget exhausted");
                     return;
                 }
             }
+            // Brief WakeLock lease solely for the in-flight ping/pong round-trip;
+            // released immediately upon mux-pong so CPU sleeps >99% in background.
+            acquireWakeLock(HEARTBEAT_WAKELOCK_LEASE_MS);
             lastPingAt = now;
             JSONObject payload = new JSONObject();
             try {
@@ -2212,6 +2309,115 @@ public class AndroidConnectionService extends Service {
             scheduleHeartbeat();
         }
 
+        private void scheduleRouteOptimizationProbe() {
+            final String expectedGeneration = generation;
+            if (expectedGeneration == null) {
+                return;
+            }
+            final long intervalMs = currentRouteProbeIntervalMs();
+            workerHandler.postDelayed(() -> {
+                if (stopped || !expectedGeneration.equals(generation) || (socket == null && rtcBackend == null)) {
+                    return;
+                }
+                routeOptimizationProbeTick(expectedGeneration);
+            }, intervalMs);
+        }
+
+        private void routeOptimizationProbeTick(final String expectedGeneration) {
+            if (stopped || !expectedGeneration.equals(generation)) {
+                return;
+            }
+            scheduleRouteOptimizationProbe();
+            if (routeProbeInFlight || httpClient == null || routePolicy == null
+                || routePolicy.mode != AndroidConnectionServiceRoutePolicy.Mode.AUTO
+                || committedCandidate == null || committedCandidate.candidate == null) {
+                return;
+            }
+            AndroidConnectionServiceSnapshot.State currentState = stateMachine == null
+                ? null : stateMachine.readSnapshot().state;
+            if (currentState == null || !isConnectedState(currentState)) {
+                return;
+            }
+            final String currentPath = committedCandidate.candidate.path;
+            final int currentRank = routeBandwidthRank(currentPath);
+            // Already on highest-bandwidth local LAN with healthy low RTT: skip probing.
+            if (currentRank >= 5 && lastMuxRttMs >= 0L && lastMuxRttMs < 80L) {
+                return;
+            }
+            List<RouteCandidate> betterDirectCandidates = new ArrayList<>();
+            for (RouteCandidate candidate : buildCandidates()) {
+                if (candidate == null || candidate.rtc) {
+                    continue;
+                }
+                if (routeBandwidthRank(candidate.path) > currentRank
+                    && buildHealthProbeUrl(candidate.url) != null) {
+                    betterDirectCandidates.add(candidate);
+                }
+            }
+            if (betterDirectCandidates.isEmpty()) {
+                return;
+            }
+            routeProbeInFlight = true;
+            final java.util.concurrent.atomic.AtomicInteger remaining =
+                new java.util.concurrent.atomic.AtomicInteger(betterDirectCandidates.size());
+            final java.util.concurrent.atomic.AtomicBoolean upgraded =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+            OkHttpClient probeClient = httpClient.newBuilder()
+                .connectTimeout(ROUTE_PROBE_HTTP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .readTimeout(ROUTE_PROBE_HTTP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .callTimeout(ROUTE_PROBE_HTTP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .build();
+            for (final RouteCandidate candidate : betterDirectCandidates) {
+                final String probeUrl = buildHealthProbeUrl(candidate.url);
+                if (probeUrl == null) {
+                    if (remaining.decrementAndGet() == 0) {
+                        routeProbeInFlight = false;
+                    }
+                    continue;
+                }
+                final long probeStartedAt = System.currentTimeMillis();
+                Request req = new Request.Builder().url(probeUrl).get().build();
+                probeClient.newCall(req).enqueue(new okhttp3.Callback() {
+                    @Override
+                    public void onFailure(okhttp3.Call call, java.io.IOException e) {
+                        if (remaining.decrementAndGet() == 0) {
+                            postToWorker(() -> routeProbeInFlight = false);
+                        }
+                    }
+
+                    @Override
+                    public void onResponse(okhttp3.Call call, Response response) {
+                        boolean ok = response.isSuccessful();
+                        long rttMs = Math.max(0L, System.currentTimeMillis() - probeStartedAt);
+                        response.close();
+                        postToWorker(() -> {
+                            if (remaining.decrementAndGet() == 0) {
+                                routeProbeInFlight = false;
+                            }
+                            if (!ok || stopped || !expectedGeneration.equals(generation)
+                                || routePolicy == null
+                                || routePolicy.mode != AndroidConnectionServiceRoutePolicy.Mode.AUTO) {
+                                return;
+                            }
+                            int liveRank = committedCandidate != null && committedCandidate.candidate != null
+                                ? routeBandwidthRank(committedCandidate.candidate.path) : 0;
+                            int candRank = routeBandwidthRank(candidate.path);
+                            boolean betterBandwidthAndLatency = candRank > liveRank
+                                && (rttMs < 150L || (lastMuxRttMs > 0L && rttMs + 20L < lastMuxRttMs));
+                            if (betterBandwidthAndLatency && upgraded.compareAndSet(false, true)) {
+                                Log.i(TAG, "periodic route probe upgrading " + currentPath
+                                    + " (rtt=" + lastMuxRttMs + "ms) -> " + candidate.path
+                                    + " (probeRtt=" + rttMs + "ms)");
+                                closeCurrent("route-upgrade-" + candidate.path);
+                                resetAttemptState();
+                                startAttempt();
+                            }
+                        });
+                    }
+                });
+            }
+        }
+
         private void handleServerText(String text, WebSocket webSocket) throws JSONException {
             JSONObject frame = new JSONObject(text);
             String type = frame.optString("type", "");
@@ -2226,10 +2432,17 @@ public class AndroidConnectionService extends Service {
                     break;
                 case "mux-pong":
                     heartbeatMisses = 0;
+                    long pongNow = System.currentTimeMillis();
+                    long pongSentAt = payload.optLong("sentAt", 0L);
+                    if (pongSentAt > 0L) {
+                        lastMuxRttMs = Math.max(0L, pongNow - pongSentAt);
+                    }
                     lastPingAt = 0L;
-                    acquireWakeLock(BACKGROUND_KEEPALIVE_WAKELOCK_TIMEOUT_MS);
+                    if (!hasReconnectingTarget()) {
+                        releaseWakeLock();
+                    }
                     stateMachine.dispatch(AndroidConnectionServiceEvent.heartbeatPong(
-                        generation, System.currentTimeMillis()), System.currentTimeMillis());
+                        generation, pongNow), pongNow);
                     break;
                 case "mux-channel-opened":
                     handleChannelOpened(payload);
@@ -2308,11 +2521,14 @@ public class AndroidConnectionService extends Service {
             // opens with 0 buffered bytes and emits no onBufferedAmountChange callback.
             publishCurrentTransportFlow(System.currentTimeMillis());
             publishServerFrame(AndroidConnectionServiceServerFrameEvent.Kind.MUX_READY, payload);
-            acquireWakeLock(BACKGROUND_KEEPALIVE_WAKELOCK_TIMEOUT_MS);
+            if (!hasReconnectingTarget()) {
+                releaseWakeLock();
+            }
             replayDesiredChannels();
             refreshNotification();
             if (shouldScheduleHeartbeat) {
                 scheduleHeartbeat();
+                scheduleRouteOptimizationProbe();
                 scheduleBackoffReset();
             }
         }
