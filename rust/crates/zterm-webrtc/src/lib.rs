@@ -279,17 +279,24 @@ impl WebRtcStreamSession {
 
         let state_tx = event_tx.clone();
         let cap_for_state = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::clone);
+        let pc_for_state = Arc::downgrade(&pc);
         pc.on_peer_connection_state_change(Box::new(move |s| {
             let tx = state_tx.clone();
             let cap_connected = cap_for_state.clone();
+            let pc_weak = pc_for_state.clone();
             Box::pin(async move {
                 if s == RTCPeerConnectionState::Connected {
-                    // The initial keyframe is often emitted before ICE/DTLS completes and gets
-                    // dropped in flight. Force an immediate IDR the moment transport connects so
-                    // the receiver never decodes orphaned P-frames into corrupted blocks.
                     if let Some(cap) = cap_connected {
                         cap.force_keyframe();
                         tracing::info!("webrtc connected: forced immediate IDR keyframe");
+                    }
+                    if let Some(pc_ref) = pc_weak.upgrade() {
+                        if let Some(pair) = pc_ref.sctp().transport().ice_transport().get_selected_candidate_pair().await {
+                            tracing::info!(
+                                pair = %pair,
+                                "webrtc connected: selected ICE candidate pair"
+                            );
+                        }
                     }
                 }
                 let _ = tx.send(WebRtcEvent::StateChanged(s));
@@ -319,6 +326,7 @@ impl WebRtcStreamSession {
             .name("zterm-webrtc-pump".to_string())
             .spawn(move || {
                 let mut last_ts = Instant::now();
+                let mut last_pts_us: Option<i64> = None;
                 let mut sent_frames: u64 = 0;
                 while let Some(frame) = slot_clone.take_blocking() {
                     if slot_clone.take_needs_keyframe() {
@@ -328,11 +336,26 @@ impl WebRtcStreamSession {
                         }
                     }
                     let now = Instant::now();
-                    let dur = now
+                    let wall_dur = now
                         .saturating_duration_since(last_ts)
                         .max(Duration::from_millis(1))
                         .min(Duration::from_secs(5));
                     last_ts = now;
+                    // Use true capture PTS delta so RTP timestamps match the hardware capture
+                    // clock instead of pump-thread dequeue timing (prevents 500ms+ jitter buffer
+                    // drift on Chromium/Electron receivers).
+                    let dur = match last_pts_us {
+                        Some(prev) if frame.pts_us > prev => {
+                            let delta_us = (frame.pts_us - prev) as u64;
+                            Duration::from_micros(delta_us)
+                                .max(Duration::from_millis(1))
+                                .min(Duration::from_secs(5))
+                        }
+                        _ => wall_dur,
+                    };
+                    if frame.pts_us > 0 {
+                        last_pts_us = Some(frame.pts_us);
+                    }
                     let len = frame.data.len();
                     let kf = frame.is_keyframe;
                     let sample = Sample {
