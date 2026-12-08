@@ -475,13 +475,33 @@ impl DesktopStageManager {
         for (pid, _, _) in valid.iter().rev() {
             let _ = zterm_input::focus_app_window(*pid);
         }
-        // For single-app staging, read back the actual macOS window bounds after
-        // set_window_bounds so we capture ONLY the real app window (never desktop
-        // wallpaper or widgets above/below if macOS clamped the window size/position).
+        // For single-app staging, wait for Electron/macOS window resize to settle
+        // (up to 360ms, 60ms poll) and read back actual bounds so we capture the
+        // complete settled window (never mid-resize cropped right edge or wallpaper).
         if valid.len() == 1 {
             let (pid, window_id, _) = valid[0];
-            std::thread::sleep(std::time::Duration::from_millis(60));
-            if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(window_id) {
+            let mut last_bounds: Option<(f64, f64, f64, f64)> = None;
+            let mut settled: Option<(f64, f64, f64, f64)> = None;
+            for step in 0..6 {
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                if let Some(cur) = zterm_input::get_window_bounds(window_id) {
+                    if let Some(prev) = last_bounds {
+                        let stable = (cur.0 - prev.0).abs() <= 1.0
+                            && (cur.1 - prev.1).abs() <= 1.0
+                            && (cur.2 - prev.2).abs() <= 1.0
+                            && (cur.3 - prev.3).abs() <= 1.0;
+                        let matches_target = (cur.2 - union_w).abs() <= 8.0
+                            && (cur.3 - union_h).abs() <= 8.0;
+                        if stable && (matches_target || step >= 3) {
+                            settled = Some(cur);
+                            break;
+                        }
+                    }
+                    last_bounds = Some(cur);
+                    settled = Some(cur);
+                }
+            }
+            if let Some((ax, ay, aw, ah)) = settled {
                 if aw >= 200.0 && ah >= 200.0 {
                     min_x = ax;
                     min_y = ay;
