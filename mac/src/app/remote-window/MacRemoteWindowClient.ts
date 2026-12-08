@@ -544,29 +544,12 @@ export class MacRemoteWindowClient {
     const streamId = `mac-rw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const requestId = `mac-rw-start-${Date.now()}`;
     const baseProfile = this.buildProfile(surfaceSize);
-    const bypassSlowStart = this.snapshot.qualityPreset === 'sharp' || this.snapshot.maxBitrateBps !== null;
     const effectiveRoutePolicy = this.effectiveRoutePolicy();
-    if (effectiveRoutePolicy !== 'relay-only' && this.learnedCeilingBps !== null && this.learnedCeilingBps < 3_000_000) {
-      this.learnedCeilingBps = null;
-    }
-    let startBitrateBps = resolveSlowStartBitrateBps(baseProfile.maxBitrateBps, { bypassSlowStart });
-    if (!bypassSlowStart && this.learnedCeilingBps !== null) {
-      startBitrateBps = Math.min(startBitrateBps, this.learnedCeilingBps);
-    }
-    const isSlowStart = startBitrateBps < baseProfile.maxBitrateBps;
-    const videoProfile = isSlowStart
-      ? { ...baseProfile, maxBitrateBps: startBitrateBps }
-      : baseProfile;
-    this.abrState = createRemoteWindowAbrState(
-      isSlowStart ? startBitrateBps : null,
-      this.learnedCeilingBps,
-    );
-    if (isSlowStart) {
-      this.recordHistory(
-        'mode',
-        `慢启动起播: ${(startBitrateBps / 1_000_000).toFixed(1)}Mbps (目标 ${(baseProfile.maxBitrateBps / 1_000_000).toFixed(1)}Mbps，稳定后温和上探)`,
-      );
-    }
+    // Single-owner bitrate control: pass the full target maxBitrateBps to the host
+    // so server-side VideoQoS owns VBR ramp/congestion without client-side 3Mbps
+    // slow-start clamping fighting the server every 20 seconds.
+    const videoProfile = baseProfile;
+    this.abrState = createRemoteWindowAbrState(null, null);
     const nextSelectedTargets = effectiveSelected.length >= 1
       ? effectiveSelected
       : (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0 ? [target] : []);
@@ -954,39 +937,13 @@ export class MacRemoteWindowClient {
       this.startStream(activeTarget, this.lastSurfaceSize, { takeover: true, preserveAutoRouteOverride: true });
       return;
     }
-    // Never override explicit 原画 (sharp) or user-locked bitrate with adaptive step-down,
-    // while still recording link ceiling & priority loss attribution for diagnostics.
-    if (qualityPreset === 'sharp' || maxBitrateBps !== null) {
-      return;
-    }
-    if (result.historyKind && result.historyMessage) {
-      this.recordHistory(result.historyKind, result.historyMessage);
-    }
-    if (result.action !== 'none') {
-      const scaled = applyBitrateToResolution(
-        baseProfile.maxCaptureWidth,
-        baseProfile.maxCaptureHeight,
-        result.nextBitrateBps,
-      );
-      this.transport.sendRawJson({
-        type: 'remote-window-stream-quality-request',
-        payload: {
-          requestId: `mac-rw-abr-${Date.now()}`,
-          streamId,
-          targetId: activeTarget.streamTargetId,
-          mediaPlan: 'single-focus',
-          purpose: 'focus',
-          videoProfile: {
-            ...baseProfile,
-            maxCaptureWidth: scaled.width,
-            maxCaptureHeight: scaled.height,
-            maxBitrateBps: result.nextBitrateBps,
-            maxFrameRateFps: result.nextFps,
-            keyframeIntervalSec: result.nextGopSec,
-          },
-        },
-      });
-    }
+    // Single-owner bitrate control: server VideoQoS owns real-time VBR ramp/cut from
+    // RTCP Receiver Reports. Client-side telemetry only records diagnostics & auto-route
+    // recommendations and never sends conflicting quality-request clamps.
+    void qualityPreset;
+    void maxBitrateBps;
+    void baseProfile;
+    return;
   }
 
   focusStreamTarget(targetId: string, pid: number, windowId: number) {
