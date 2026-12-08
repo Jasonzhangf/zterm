@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MINIMAL_ICON_SPECS } from '@zterm/shared/ui/minimal-icons';
-import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { AmbientButton, AmbientInput } from '../ambient';
 import type { RemoteWindowShortcutAction } from '../../lib/remote-window-shortcut-actions';
 
@@ -97,8 +96,6 @@ export function RemoteWindowQuickBarBody({
     window.dispatchEvent(new Event('zterm-rw-direct-ime-change'));
     if (next && !keyboardVisible) {
       onToggleKeyboard?.();
-    } else if (!next) {
-      void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
     }
   };
   const [inputFocused, setInputFocused] = useState(false);
