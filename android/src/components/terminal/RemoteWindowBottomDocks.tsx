@@ -156,7 +156,7 @@ export function RemoteWindowBottomDocks({
         } else {
           // Leaving direct-IME mode: release native ImeAnchor focus lock so WebView
           // floating composer textarea can focus and receive typing without focus-stealing loops.
-          void ImeAnchor.setEditorActive({ active: true }).catch(() => undefined);
+          void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
         }
       } catch { /* ignore */ }
     };
@@ -168,9 +168,9 @@ export function RemoteWindowBottomDocks({
     if (!inputDockExpanded) {
       return undefined;
     }
-    void ImeAnchor.setEditorActive({ active: true }).catch(() => undefined);
+    void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
     return () => {
-      void ImeAnchor.setEditorActive({ active: false }).catch(() => undefined);
+      void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
     };
   }, [inputDockExpanded]);
 
@@ -187,7 +187,7 @@ export function RemoteWindowBottomDocks({
       return undefined;
     }
     setInputDockExpanded(true);
-    void ImeAnchor.setEditorActive({ active: true }).catch(() => undefined);
+    void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
     cancelPendingAutoFocusTimers();
     const focusStandaloneInput = () => {
       const el = inputDockRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-testid="remote-window-standalone-input"]');
@@ -925,7 +925,7 @@ export function RemoteWindowBottomDocks({
               data-testid="remote-window-standalone-input"
               value={inputDockDraft}
               onFocus={() => {
-                void ImeAnchor.setEditorActive({ active: true }).catch(() => undefined);
+                void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
               }}
               onChange={(e) => {
                 setInputDockDraft(e.target.value);

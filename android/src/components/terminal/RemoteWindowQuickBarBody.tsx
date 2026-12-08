@@ -98,7 +98,7 @@ export function RemoteWindowQuickBarBody({
     if (next && !keyboardVisible) {
       onToggleKeyboard?.();
     } else if (!next) {
-      void ImeAnchor.setEditorActive({ active: true }).catch(() => undefined);
+      void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
     }
   };
   const [inputFocused, setInputFocused] = useState(false);
