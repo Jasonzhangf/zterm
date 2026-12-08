@@ -328,14 +328,13 @@ impl TmuxBackend {
         max_lines: usize,
         update_revision: bool,
     ) -> Option<(String, BufferSnapshot)> {
-        let target = format!("={name}");
         let meta_out = self
             .cmd()
             .args([
                 "display-message",
                 "-p",
                 "-t",
-                &target,
+                name,
                 "#{pid}|ZTERM|#{session_id}|ZTERM|#{session_created}|ZTERM|#{pane_width}|ZTERM|#{pane_height}|ZTERM|#{cursor_x}|ZTERM|#{cursor_y}|ZTERM|#{cursor_flag}|ZTERM|#{history_size}",
             ])
             .output()
@@ -345,7 +344,7 @@ impl TmuxBackend {
         }
         let meta_str = String::from_utf8_lossy(&meta_out.stdout);
         let parts: Vec<&str> = meta_str.trim().split("|ZTERM|").collect();
-        if parts.len() < 9 {
+        if parts.len() < 9 || parts[1].trim().is_empty() {
             return None;
         }
         let server_pid = parts[0].trim();
@@ -363,7 +362,7 @@ impl TmuxBackend {
         let start_arg = format!("-{scrollback_want}");
         let cap_out = self
             .cmd()
-            .args(["capture-pane", "-p", "-J", "-t", &target, "-S", &start_arg])
+            .args(["capture-pane", "-p", "-J", "-t", name, "-S", &start_arg])
             .output()
             .ok()?;
         if !cap_out.status.success() {
