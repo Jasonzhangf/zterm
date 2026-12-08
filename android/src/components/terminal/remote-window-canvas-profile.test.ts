@@ -2,22 +2,45 @@ import { describe, expect, it } from 'vitest';
 import { resolveUnifiedStreamCanvasProfile } from './remote-window-canvas-profile';
 
 describe('resolveUnifiedStreamCanvasProfile', () => {
-  it('produces three distinct 16px-aligned base canvas resolutions for small, medium, and large presets', () => {
-    const large = resolveUnifiedStreamCanvasProfile({ viewportWidthCss: 412, viewportHeightCss: 860, preset: 'large' });
-    const medium = resolveUnifiedStreamCanvasProfile({ viewportWidthCss: 412, viewportHeightCss: 860, preset: 'medium' });
-    const small = resolveUnifiedStreamCanvasProfile({ viewportWidthCss: 412, viewportHeightCss: 860, preset: 'small' });
+  it('keeps identical 16px-aligned transport canvas resolution across large (1:1), medium (1.5:1), and small (2:1) font presets while scaling source window size', () => {
+    const large = resolveUnifiedStreamCanvasProfile({
+      viewportWidthCss: 500,
+      viewportHeightCss: 630,
+      preset: 'large',
+      displayBounds: { width: 3840, height: 2160 },
+    });
+    const medium = resolveUnifiedStreamCanvasProfile({
+      viewportWidthCss: 500,
+      viewportHeightCss: 630,
+      preset: 'medium',
+      displayBounds: { width: 3840, height: 2160 },
+    });
+    const small = resolveUnifiedStreamCanvasProfile({
+      viewportWidthCss: 500,
+      viewportHeightCss: 630,
+      preset: 'small',
+      displayBounds: { width: 3840, height: 2160 },
+    });
 
-    expect(large.canvasHeight).toBe(1600);
+    // Fixed transport resolution across all presets (no encoder recreation / renegotiation)
+    expect(large.canvasHeight).toBe(1920);
     expect(medium.canvasHeight).toBe(1920);
-    expect(small.canvasHeight).toBe(2160);
+    expect(small.canvasHeight).toBe(1920);
+    expect(large.canvasWidth).toBe(medium.canvasWidth);
+    expect(medium.canvasWidth).toBe(small.canvasWidth);
 
     for (const p of [large, medium, small]) {
       expect(p.canvasWidth % 16).toBe(0);
       expect(p.canvasHeight % 16).toBe(0);
     }
 
-    expect(large.logicalWindowWidth).toBeLessThan(medium.logicalWindowWidth);
-    expect(medium.logicalWindowWidth).toBeLessThan(small.logicalWindowWidth);
+    // Source window scales 1:1 -> 1.5:1 -> 2:1 above 960px macOS app minimum width
+    expect(large.windowScale).toBe(1.0);
+    expect(medium.windowScale).toBe(1.5);
+    expect(small.windowScale).toBe(2.0);
+    expect(large.logicalWindowWidth).toBe(960);
+    expect(medium.logicalWindowWidth).toBe(1440);
+    expect(small.logicalWindowWidth).toBeGreaterThan(medium.logicalWindowWidth);
   });
 
   it('keeps identical canvas resolution regardless of host display bounds so APP switching never recreates the encoder', () => {
