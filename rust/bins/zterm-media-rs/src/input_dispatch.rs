@@ -93,7 +93,7 @@ pub(crate) async fn handle_remote_input_envelope(
                         s.focused_pid,
                         s.focused_window_id,
                         s.crop_rect.is_some(),
-                        !s.staged_slots.is_empty(),
+                        s.staged_slots.len() > 1,
                         Some(s.encoder_key),
                     )
                 })
@@ -111,13 +111,34 @@ pub(crate) async fn handle_remote_input_envelope(
                     .ok()
                     .and_then(|mut stage| stage.resize_staged_window(pid, wid, width, height));
                 if let Some(slot) = updated_slot {
-                    // Read actual bounds back in case the app enforced a minimum width/height
-                    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-                    let actual = tokio::task::spawn_blocking(move || zterm_input::get_window_bounds(wid))
-                        .await
-                        .ok()
-                        .flatten();
-                    let (rx, ry, rw, rh) = actual.unwrap_or((slot.x, slot.y, slot.w, slot.h));
+                    // Wait for Electron/macOS window resize to settle (up to 360ms) so
+                    // sourceRect and multi-client crop_rect match the final settled bounds.
+                    let mut last_bounds: Option<(f64, f64, f64, f64)> = None;
+                    let mut settled: Option<(f64, f64, f64, f64)> = None;
+                    for step in 0..6 {
+                        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+                        if let Some(cur) = tokio::task::spawn_blocking(move || zterm_input::get_window_bounds(wid))
+                            .await
+                            .ok()
+                            .flatten()
+                        {
+                            if let Some(prev) = last_bounds {
+                                let stable = (cur.0 - prev.0).abs() <= 1.0
+                                    && (cur.1 - prev.1).abs() <= 1.0
+                                    && (cur.2 - prev.2).abs() <= 1.0
+                                    && (cur.3 - prev.3).abs() <= 1.0;
+                                let matches_target = (cur.2 - slot.w).abs() <= 8.0
+                                    && (cur.3 - slot.h).abs() <= 8.0;
+                                if stable && (matches_target || step >= 3) {
+                                    settled = Some(cur);
+                                    break;
+                                }
+                            }
+                            last_bounds = Some(cur);
+                            settled = Some(cur);
+                        }
+                    }
+                    let (rx, ry, rw, rh) = settled.unwrap_or((slot.x, slot.y, slot.w, slot.h));
                     {
                         let mut guard = state_for_stage.active_streams.lock().await;
                         for (sid, s) in guard.iter_mut() {
@@ -125,6 +146,12 @@ pub(crate) async fn handle_remote_input_envelope(
                                 || (s.encoder_key.target_pid == pid && s.encoder_key.target_window_id == wid)
                             {
                                 s.crop_rect = Some((rx, ry, rw, rh));
+                                if s.staged_slots.len() == 1 {
+                                    s.staged_slots[0].x = rx;
+                                    s.staged_slots[0].y = ry;
+                                    s.staged_slots[0].w = rw;
+                                    s.staged_slots[0].h = rh;
+                                }
                             }
                         }
                     }
@@ -142,6 +169,17 @@ pub(crate) async fn handle_remote_input_envelope(
                     for cap in matching_caps {
                         cap.set_source_rect(rx, ry, rw, rh);
                     }
+                    tracing::info!(
+                        pid,
+                        wid,
+                        req_w = width,
+                        req_h = height,
+                        settled_x = rx,
+                        settled_y = ry,
+                        settled_w = rw,
+                        settled_h = rh,
+                        "applied WindowResize to staged window and synced sourceRect across subscribers"
+                    );
                 }
             });
         } else if pid > 0 && !has_crop_stage {
