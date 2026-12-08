@@ -112,6 +112,7 @@ describe('session tmux target management runtime', () => {
       daemonConnection: {
         readSessionResource: vi.fn(() => resource),
         readSessionSocket: vi.fn(() => resource.socket),
+        readOpenTargetSocket: vi.fn(() => resource.terminalSocket as any),
         readOpenSessionSocket: vi.fn(() => resource.socket as any),
         sendSessionMessage: vi.fn(),
         sendSessionRaw: vi.fn(),

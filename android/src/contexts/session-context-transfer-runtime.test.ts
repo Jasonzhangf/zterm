@@ -79,6 +79,7 @@ describe('session-context-transfer-runtime', () => {
       daemonConnection: {
         readSessionResource: vi.fn(() => ({ socket: ws } as any)),
         readSessionSocket: vi.fn(() => ws),
+        readOpenTargetSocket: vi.fn(() => ws),
         readOpenSessionSocket: vi.fn(() => ws),
         sendSessionMessage: vi.fn(),
         sendSessionRaw: vi.fn(),

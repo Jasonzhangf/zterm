@@ -21,9 +21,9 @@ import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 const smoothVideoProfile = buildRemoteWindowVideoProfile('smooth');
 const qualityVideoProfile = buildRemoteWindowVideoProfile('quality');
 
-function makeSocket() {
+function makeSocket(readyState = 1) {
   return {
-    readyState: 1,
+    readyState,
     send: vi.fn(),
     close: vi.fn(),
     addEventListener: vi.fn(),
@@ -38,21 +38,14 @@ function makeDaemonConnection(resourceOrFactory: any = makeSocket()) {
       : {
           sessionId,
           socket: resourceOrFactory,
-          terminalSocket: null,
+          terminalSocket: resourceOrFactory,
           targetKey: 'daemon=mac-studio',
           channel: null,
         }
   );
-  const readOpenSessionSocket = vi.fn((sessionId: string, purpose: string) => {
+  const readOpenTargetSocket = vi.fn((sessionId: string, purpose: string) => {
     const resource = readResource(sessionId) || null;
-    const channelState = resource?.channel?.state;
-    const ws = channelState
-      ? channelState === 'open'
-        ? resource.socket
-        : channelState === 'opening'
-          ? resource.terminalSocket || resource.socket
-          : null
-      : resource?.socket || null;
+    const ws = resource?.terminalSocket || null;
     if (ws && ws.readyState === 1) {
       return ws;
     }
@@ -65,16 +58,28 @@ function makeDaemonConnection(resourceOrFactory: any = makeSocket()) {
           : ws.readyState === 3
             ? 'closed'
             : `unknown:${ws.readyState}`;
-    throw new Error(`${purpose} requires an open daemon connection (socket=${socketState}, target=${resource?.targetKey || 'daemon=mac-studio'}, channel=${resource?.channel?.state || 'missing'})`);
+    throw new Error(`${purpose} requires an open daemon connection (socket=${socketState}, target=${resource?.targetKey || 'daemon=mac-studio'})`);
+  });
+  const readOpenSessionSocket = vi.fn((sessionId: string, purpose: string) => {
+    const resource = readResource(sessionId) || null;
+    const ws = resource?.socket || null;
+    if (ws && ws.readyState === 1) {
+      return ws;
+    }
+    throw new Error(`${purpose} requires an open daemon connection`);
   });
   return {
     readSessionResource: vi.fn(readResource),
     readSessionSocket: vi.fn((sessionId: string) => readResource(sessionId)?.socket || null),
     readSessionTargetSocket: vi.fn((sessionId: string) => readResource(sessionId)?.terminalSocket || null),
+    readOpenTargetSocket,
     readOpenSessionSocket,
     sendSessionRaw: vi.fn(),
     sendSessionMessage: vi.fn(),
-  } as unknown as ClientDaemonConnection & { readOpenSessionSocket: ReturnType<typeof vi.fn> };
+  } as unknown as ClientDaemonConnection & {
+    readOpenTargetSocket: ReturnType<typeof vi.fn>;
+    readOpenSessionSocket: ReturnType<typeof vi.fn>;
+  };
 }
 
 function makeTarget(): RemoteWindowStreamTargetManifest {
@@ -133,10 +138,10 @@ describe('session context remote window runtime', () => {
       sendSocketPayload,
     })).resolves.toMatchObject({ requestId: 'rw-1' });
 
-    expect(daemonConnection.readOpenSessionSocket).toHaveBeenCalledWith('session-1', 'Remote window catalog');
+    expect(daemonConnection.readOpenTargetSocket).toHaveBeenCalledWith('session-1', 'Remote window catalog');
     expect(requestTargets).toHaveBeenCalledWith('session-1', {
       ws,
-      sendSocketPayload,
+      sendSocketPayload: expect.any(Function),
     });
   });
 
@@ -302,26 +307,18 @@ describe('session context remote window runtime', () => {
     });
   });
 
-  it('keeps waiting when the opening channel has not projected its terminal socket yet', async () => {
+  it('keeps waiting while the physical target socket is connecting', async () => {
     let reads = 0;
-    const targetSocket = makeSocket();
+    const connectingSocket = makeSocket(0);
+    const targetSocket = makeSocket(1);
     const daemonConnection = makeDaemonConnection((sessionId: string) => {
       reads += 1;
       return {
         sessionId,
-        socket: reads >= 3 ? targetSocket : null,
-        terminalSocket: reads >= 3 ? targetSocket : null,
+        socket: null,
+        terminalSocket: reads >= 3 ? targetSocket : connectingSocket,
         targetKey: 'daemon=mac-studio',
-        channel: {
-          channelId: 'channel:session-1',
-          sessionId: 'session-1',
-          sessionName: 'tmux-1',
-          targetKey: 'daemon=mac-studio',
-          state: reads >= 3 ? 'open' : 'opening',
-          bodySubscribed: true,
-          openedAt: 1,
-          closedAt: null,
-        },
+        channel: null,
       };
     });
     const requestTargets = vi.fn(async () => ({ requestId: 'rw-delayed-socket', targets: [], errors: [] }));
@@ -425,56 +422,7 @@ describe('session context remote window runtime', () => {
     });
   });
 
-  it('waits through a closed channel reopen before sending the catalog request', async () => {
-    const targetSocket = makeSocket();
-    let channelState: 'closed' | 'opening' | 'open' = 'closed';
-    const daemonConnection = makeDaemonConnection((sessionId: string) => ({
-      sessionId,
-      socket: channelState === 'open' ? targetSocket : null,
-      terminalSocket: channelState === 'opening' ? null : targetSocket,
-      targetKey: 'daemon=mac-studio',
-      channel: {
-        channelId: 'channel:session-1',
-        sessionId: 'session-1',
-        sessionName: 'tmux-1',
-        targetKey: 'daemon=mac-studio',
-        state: channelState,
-        bodySubscribed: false,
-        openedAt: 1,
-        closedAt: channelState === 'closed' ? 2 : null,
-      },
-    }));
-    const requestTargets = vi.fn(async () => ({
-      requestId: 'rw-reopened',
-      targets: [],
-      errors: [],
-    }));
-    let now = 1_000;
-    const sleep = vi.fn(async () => {
-      now += 60;
-      channelState = channelState === 'closed' ? 'opening' : 'open';
-    });
-
-    await expect(requestRemoteWindowTargetsRuntime({
-      sessionId: 'session-1',
-      sessions: [{ ...baseSession, state: 'connecting', bridgeHost: '100.66.1.82', bridgePort: 3333 }],
-      daemonConnection,
-      remoteWindowMessageRuntime: { requestTargets },
-      sendSocketPayload: vi.fn(),
-      now: () => now,
-      sleep,
-      catalogOpenTimeoutMs: 2_000,
-      catalogOpenPollIntervalMs: 50,
-    })).resolves.toMatchObject({ requestId: 'rw-reopened' });
-
-    expect(sleep).toHaveBeenCalledTimes(2);
-    expect(requestTargets).toHaveBeenCalledWith('session-1', {
-      ws: targetSocket,
-      sendSocketPayload: expect.any(Function),
-    });
-  });
-
-  it('keeps waiting for a closed channel but rejects its stale open target socket at timeout', async () => {
+  it('uses an open physical target socket immediately even when the TUI channel is closed', async () => {
     const targetSocket = makeSocket();
     const daemonConnection = makeDaemonConnection((sessionId: string) => ({
       sessionId,
@@ -491,6 +439,41 @@ describe('session context remote window runtime', () => {
         openedAt: 1,
         closedAt: 2,
       },
+    }));
+    const requestTargets = vi.fn(async () => ({
+      requestId: 'rw-decoupled',
+      targets: [],
+      errors: [],
+    }));
+    const sleep = vi.fn(async () => undefined);
+
+    await expect(requestRemoteWindowTargetsRuntime({
+      sessionId: 'session-1',
+      sessions: [baseSession],
+      daemonConnection,
+      remoteWindowMessageRuntime: { requestTargets },
+      sendSocketPayload: vi.fn(),
+      now: () => 1_000,
+      sleep,
+      catalogOpenTimeoutMs: 100,
+      catalogOpenPollIntervalMs: 50,
+    })).resolves.toMatchObject({ requestId: 'rw-decoupled' });
+
+    expect(sleep).not.toHaveBeenCalled();
+    expect(requestTargets).toHaveBeenCalledWith('session-1', {
+      ws: targetSocket,
+      sendSocketPayload: expect.any(Function),
+    });
+  });
+
+  it('rejects a connecting physical target socket once the catalog wait timeout expires', async () => {
+    const connectingSocket = makeSocket(0);
+    const daemonConnection = makeDaemonConnection((sessionId: string) => ({
+      sessionId,
+      socket: null,
+      terminalSocket: connectingSocket,
+      targetKey: 'daemon=mac-studio',
+      channel: null,
     }));
     const requestTargets = vi.fn();
     let now = 1_000;
@@ -509,7 +492,7 @@ describe('session context remote window runtime', () => {
       catalogOpenTimeoutMs: 100,
       catalogOpenPollIntervalMs: 50,
     })).rejects.toThrow(
-      'Remote window catalog requires an open daemon connection (socket=missing, target=daemon=mac-studio, channel=closed)',
+      'Remote window catalog requires an open daemon connection (socket=connecting, target=daemon=mac-studio)',
     );
 
     expect(sleep).toHaveBeenCalled();
@@ -528,7 +511,7 @@ describe('session context remote window runtime', () => {
       sendSocketPayload: vi.fn(),
     })).rejects.toThrow('No target session for remote window catalog');
 
-    expect(daemonConnection.readOpenSessionSocket).not.toHaveBeenCalled();
+    expect(daemonConnection.readOpenTargetSocket).not.toHaveBeenCalled();
     expect(requestTargets).not.toHaveBeenCalled();
   });
 
@@ -619,18 +602,19 @@ describe('session context remote window runtime', () => {
       streamId: 'stream-1',
       purpose: 'focus',
       candidate: { candidate: 'candidate:local' },
-      sendSocketPayload,
+      sendSocketPayload: expect.any(Function),
     });
     expect(requestStreamStart).toHaveBeenCalledWith('session-1', {
       ws,
       streamId: 'stream-1',
+      clientInstanceId: 'android-session-1-focus',
       purpose: 'focus',
       mediaPlan: 'single-focus' as const,
       mediaPlanVersion: 2 as const,
       target,
       iceServers: undefined,
       videoProfile: qualityVideoProfile,
-      sendSocketPayload,
+      sendSocketPayload: expect.any(Function),
     });
   });
 
@@ -931,7 +915,7 @@ describe('session context remote window runtime', () => {
     expect(stopMessage).toHaveBeenCalledWith('session-1', {
       ws,
       streamId: 'stream-1',
-      sendSocketPayload,
+      sendSocketPayload: expect.any(Function),
     });
   });
 
@@ -1021,7 +1005,7 @@ describe('session context remote window runtime', () => {
         targetId: 'target-1',
         videoProfile: qualityVideoProfile,
       },
-      sendSocketPayload,
+      sendSocketPayload: expect.any(Function),
     });
   });
 
@@ -1072,8 +1056,18 @@ describe('session context remote window runtime', () => {
           x: 100,
         }),
       },
-      sendSocketPayload,
+      sendSocketPayload: expect.any(Function),
     });
+    const wrappedSender = sendInputEvent.mock.calls[0][1].sendSocketPayload;
+    wrappedSender('session-1', ws, JSON.stringify({ type: 'remote-window-input', payload: { streamId: 'stream-1' } }));
+    expect(sendSocketPayload).toHaveBeenCalledWith(
+      'session-1',
+      ws,
+      JSON.stringify({
+        type: 'mux-target-message',
+        payload: { message: { type: 'remote-window-input', payload: { streamId: 'stream-1' } } },
+      }),
+    );
   });
 
   it('rejects remote-window input without an open stream transport', () => {
@@ -1223,7 +1217,7 @@ describe('session context remote window runtime', () => {
       ws,
       streamId: 'stream-1',
       targetId: 'target-1',
-      sendSocketPayload,
+      sendSocketPayload: expect.any(Function),
     });
     expect(result.status).toBe('closed');
   });
@@ -1252,33 +1246,32 @@ describe('session context remote window runtime', () => {
   });
 
   it('awaits a reopening physical daemon connection before starting remote window stream', async () => {
-    const openSocket = makeSocket();
+    const connectingSocket = makeSocket(0);
+    const openSocket = makeSocket(1);
     const target = makeTarget();
-    let channelState: 'closed' | 'opening' | 'open' = 'closed';
+    let targetReady = false;
     let currentTime = 1_000;
     let pollCount = 0;
     const daemonConnection = {
       readSessionResource: vi.fn(() => ({
         sessionId: 'session-1',
-        socket: channelState === 'open' ? openSocket : null,
-        terminalSocket: openSocket,
-        channel: { state: channelState },
+        socket: null,
+        terminalSocket: targetReady ? openSocket : connectingSocket,
+        channel: null,
       })),
-      readOpenSessionSocket: vi.fn((_sessionId: string, purpose: string) => {
-        if (channelState === 'open') {
+      readOpenTargetSocket: vi.fn((_sessionId: string, purpose: string) => {
+        if (targetReady) {
           return openSocket;
         }
-        throw new Error(`${purpose} requires an open daemon connection (socket=missing, channel=${channelState})`);
+        throw new Error(`${purpose} requires an open daemon connection (socket=connecting)`);
       }),
     } as unknown as ClientDaemonConnection;
 
     const sleep = vi.fn(async (ms: number) => {
       currentTime += ms;
       pollCount += 1;
-      if (pollCount === 1) {
-        channelState = 'opening';
-      } else {
-        channelState = 'open';
+      if (pollCount >= 2) {
+        targetReady = true;
       }
     });
 

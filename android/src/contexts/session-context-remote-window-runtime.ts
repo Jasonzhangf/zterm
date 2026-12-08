@@ -151,6 +151,32 @@ export const REMOTE_WINDOW_CATALOG_OPEN_WAIT_TIMEOUT_MS = 8_000;
 export const REMOTE_WINDOW_CATALOG_OPEN_WAIT_INTERVAL_MS = 50;
 export const REMOTE_WINDOW_STREAM_OPEN_WAIT_TIMEOUT_MS = 10_000;
 
+function wrapRemoteWindowTargetPayload(
+  sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void,
+) {
+  return (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => {
+    if (typeof data === 'string') {
+      try {
+        const parsed = JSON.parse(data) as { type?: string };
+        if (parsed && typeof parsed.type === 'string' && !parsed.type.startsWith('mux-')) {
+          sendSocketPayload(
+            sessionId,
+            ws,
+            JSON.stringify({
+              type: 'mux-target-message',
+              payload: { message: parsed },
+            }),
+          );
+          return;
+        }
+      } catch {
+        // Fall through to raw send if payload is not JSON.
+      }
+    }
+    sendSocketPayload(sessionId, ws, data);
+  };
+}
+
 function resolveRemoteWindowTransport(options: {
   sessionId: string;
   sessions: Session[];
@@ -162,7 +188,7 @@ function resolveRemoteWindowTransport(options: {
   if (!session) {
     throw new Error(`Remote window ${options.operationLabel} session no longer exists`);
   }
-  return options.daemonConnection.readOpenSessionSocket(
+  return options.daemonConnection.readOpenTargetSocket(
     targetSessionId,
     `Remote window ${options.operationLabel}`,
   );
@@ -174,35 +200,10 @@ function isRemoteWindowCatalogTransportAwaitable(
   if (!resource) {
     return false;
   }
-  const channelState = resource.channel?.state;
-  // A session-bound catalog request is wrapped into the mux channel. A stale
-  // open physical socket is not sufficient when that channel is already
-  // closed; wait only while it is still opening.
-  if (channelState === 'open') {
-    return false;
+  if (resource.terminalSocket) {
+    return resource.terminalSocket.readyState === 0;
   }
-  // A background service can close the channel before it reopens the same
-  // session. Keep polling that bounded transition instead of failing the
-  // catalog request during the closed -> opening -> open window. The stale
-  // physical socket is still not reused because the caller only accepts the
-  // effective socket published by readOpenSessionSocket.
-  if (
-    channelState === 'closed'
-    || channelState === 'closing'
-    || channelState === 'opening'
-  ) {
-    return true;
-  }
-  if (channelState) {
-    return false;
-  }
-  if (resource.socket && resource.socket.readyState === 1) {
-    return false;
-  }
-  if (resource.socket && resource.socket.readyState === 0) {
-    return true;
-  }
-  return Boolean(resource.terminalSocket);
+  return Boolean(resource.socket && resource.socket.readyState === 0);
 }
 
 function defaultRemoteWindowCatalogSleep(ms: number): Promise<void> {
@@ -242,7 +243,7 @@ async function awaitRemoteWindowTransport(options: {
   const deadline = now() + timeoutMs;
   while (true) {
     try {
-      return options.daemonConnection.readOpenSessionSocket(
+      return options.daemonConnection.readOpenTargetSocket(
         targetSessionId,
         `Remote window ${options.operationLabel}`,
       );
@@ -399,9 +400,10 @@ export async function requestRemoteWindowTargetsRuntime(options: {
   // The daemon owns the catalog snapshot and refreshes it on its own cadence.
   // The client reads that snapshot on every open; it keeps no projection cache
   // and never drives a trusted enumeration.
+  const sendTargetPayload = wrapRemoteWindowTargetPayload(options.sendSocketPayload);
   return options.remoteWindowMessageRuntime.requestTargets(targetSessionId, {
     ws,
-    sendSocketPayload: options.sendSocketPayload,
+    sendSocketPayload: sendTargetPayload,
   });
 }
 
@@ -452,9 +454,10 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   const mediaPlan = (options.target.compositeWindows ?? []).length > 0
     ? 'overview-plus-focus' as const
     : 'single-focus' as const;
+  const sendTargetPayload = wrapRemoteWindowTargetPayload(options.sendSocketPayload);
   const readLiveWs = () => {
     try {
-      return options.daemonConnection.readOpenSessionSocket?.(targetSessionId, 'remote-window-stream') ?? ws;
+      return options.daemonConnection.readOpenTargetSocket(targetSessionId, 'remote-window-stream');
     } catch {
       return ws;
     }
@@ -473,7 +476,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
         purpose: options.purpose,
         requestId,
         candidate,
-        sendSocketPayload: options.sendSocketPayload,
+        sendSocketPayload: sendTargetPayload,
       });
     },
     startRemote: () => options.remoteWindowMessageRuntime.requestStreamStart(targetSessionId, {
@@ -488,7 +491,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       iceServers: iceServers?.map((server) => ({ ...server })) as Array<Record<string, unknown>> | undefined,
       ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
       videoProfile: options.videoProfile,
-      sendSocketPayload: options.sendSocketPayload,
+      sendSocketPayload: sendTargetPayload,
     }),
     sendAnswer: (answer) => {
       if (!options.remoteWindowMessageRuntime.sendStreamAnswerV2) {
@@ -497,7 +500,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       options.remoteWindowMessageRuntime.sendStreamAnswerV2(targetSessionId, {
         ws: readLiveWs(),
         payload: answer,
-        sendSocketPayload: options.sendSocketPayload,
+        sendSocketPayload: sendTargetPayload,
       });
     },
   });
@@ -523,7 +526,7 @@ export function updateRemoteWindowStreamQualityRuntime(options: {
   return options.remoteWindowMessageRuntime.sendStreamQuality(targetSessionId, {
     ws,
     payload: options.payload,
-    sendSocketPayload: options.sendSocketPayload,
+    sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 }
 
@@ -552,7 +555,7 @@ export function updateRemoteWindowFocusRuntime(options: {
     streamId,
     revision: options.revision ?? 1,
     target: options.target,
-    sendSocketPayload: options.sendSocketPayload,
+    sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 }
 
@@ -581,7 +584,7 @@ export async function stopRemoteWindowStreamRuntime(options: {
     ws,
     streamId,
     purpose: options.purpose,
-    sendSocketPayload: options.sendSocketPayload,
+    sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
   return {
     localStopped,
@@ -613,7 +616,7 @@ export function closeRemoteWindowStreamRuntime(options: {
     ws,
     streamId,
     targetId,
-    sendSocketPayload: options.sendSocketPayload,
+    sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 }
 
@@ -664,7 +667,7 @@ export function sendRemoteWindowInputRuntime(options: {
   return options.remoteWindowMessageRuntime.sendInputEvent(targetSessionId, {
     ws,
     payload: options.payload,
-    sendSocketPayload: options.sendSocketPayload,
+    sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 }
 
@@ -691,7 +694,7 @@ export function setRemoteWindowBrowserUserAgentRuntime(options: {
     ws,
     target: options.target,
     userAgent: options.userAgent,
-    sendSocketPayload: options.sendSocketPayload,
+    sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 }
 
@@ -708,13 +711,6 @@ export function resizeRemoteWindowTargetRuntime(options: {
   if (!targetSessionId || options.payload.event.kind !== 'window-resize') {
     throw new Error('Remote window target resize requires sessionId and window-resize event');
   }
-  const streamId = options.payload.streamId?.trim();
-  if (
-    streamId
-    && options.remoteWindowReceiverRuntime?.sendStreamInput?.(streamId, options.payload, 'reliable')
-  ) {
-    return `dc-resize-${streamId}-${Date.now()}`;
-  }
   const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,
@@ -727,6 +723,6 @@ export function resizeRemoteWindowTargetRuntime(options: {
   return sendWindowResizeEvent(targetSessionId, {
     ws,
     payload: options.payload,
-    sendSocketPayload: options.sendSocketPayload,
+    sendSocketPayload: wrapRemoteWindowTargetPayload(options.sendSocketPayload),
   });
 }
