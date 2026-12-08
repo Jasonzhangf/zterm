@@ -155,4 +155,23 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(screen.getByTestId('remote-window-standalone-input')).toBeTruthy();
     expect(Keyboard.hide).not.toHaveBeenCalled();
   });
+
+  it('hides floating composer and opens IME directly when direct-IME mode is enabled', () => {
+    const props = createProps();
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+    vi.advanceTimersByTime(100);
+    expect(screen.getByTestId('remote-window-standalone-input')).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId('remote-window-direct-ime-toggle'));
+    expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
+    expect(props.onRequestKeyboard).toHaveBeenCalledTimes(1);
+
+    // Subsequent remote input focus opens IME directly without re-opening floating composer
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={2} />);
+    expect(screen.queryByTestId('remote-window-standalone-input')).toBeNull();
+    expect(props.onRequestKeyboard).toHaveBeenCalledTimes(2);
+    expect(Keyboard.show).toHaveBeenCalled();
+  });
 });

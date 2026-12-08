@@ -70,6 +70,34 @@ export function RemoteWindowQuickBarBody({
   onTogglePcKeyboard,
 }: RemoteWindowQuickBarBodyProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [directImeInput, setDirectImeInput] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('zterm:remote-window-direct-ime:v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    const syncDirectIme = () => {
+      try {
+        setDirectImeInput(window.localStorage.getItem('zterm:remote-window-direct-ime:v1') === '1');
+      } catch { /* ignore */ }
+    };
+    window.addEventListener('zterm-rw-direct-ime-change', syncDirectIme);
+    return () => window.removeEventListener('zterm-rw-direct-ime-change', syncDirectIme);
+  }, []);
+  const handleToggleDirectIme = () => {
+    const next = !directImeInput;
+    setDirectImeInput(next);
+    try {
+      window.localStorage.setItem('zterm:remote-window-direct-ime:v1', next ? '1' : '0');
+    } catch { /* ignore */ }
+    window.dispatchEvent(new Event('zterm-rw-direct-ime-change'));
+    if (next && !keyboardVisible) {
+      onToggleKeyboard();
+    }
+  };
   const [inputFocused, setInputFocused] = useState(false);
   const [draft, setDraft] = useState('');
   const [transferStatus, setTransferStatus] = useState<string | null>(null);
@@ -376,6 +404,23 @@ export function RemoteWindowQuickBarBody({
                   电脑键盘
                 </AmbientButton>
               ) : null}
+              <AmbientButton
+                type="button"
+                data-testid="remote-window-quickbar-direct-ime"
+                aria-label="直输模式"
+                aria-pressed={directImeInput}
+                title="开启后隐藏悬浮输入框，点击直接弹出输入法直输远端"
+                onClick={handleToggleDirectIme}
+                style={{
+                  ...REMOTE_WINDOW_BUTTON_STYLE,
+                  padding: '0 10px',
+                  background: directImeInput ? 'var(--zterm-skeu-material-active)' : REMOTE_WINDOW_BUTTON_STYLE.background,
+                  borderColor: directImeInput ? 'var(--zterm-panel-accent-border)' : 'var(--zterm-settings-border)',
+                  color: directImeInput ? 'var(--zterm-settings-accent)' : REMOTE_WINDOW_BUTTON_STYLE.color,
+                }}
+              >
+                {directImeInput ? '直输✓' : '直输'}
+              </AmbientButton>
               <AmbientButton type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入" title="将手机剪贴板文本输入到远程窗口" onClick={() => onPastePhoneClipboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
               <AmbientButton type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
               <AmbientButton type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
