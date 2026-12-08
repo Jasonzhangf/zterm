@@ -313,13 +313,14 @@ public class AndroidConnectionService extends Service {
         switch (path) {
             case "lan":
                 return 5;
-            case "tailscale":
-                return 4;
             case "ipv6":
             case "ipv4":
-                return 3;
+                return 4;
             case "rtc-direct":
-                return 2;
+            case "tailscale":
+                // Tailscale can route through DERP relay (TCP), so tie it with
+                // P2P rtc-direct and let measured RTT decide upgrades.
+                return 3;
             case "rtc-relay":
                 return 1;
             default:
@@ -2346,10 +2347,11 @@ public class AndroidConnectionService extends Service {
             }
             List<RouteCandidate> betterDirectCandidates = new ArrayList<>();
             for (RouteCandidate candidate : buildCandidates()) {
-                if (candidate == null || candidate.rtc) {
+                if (candidate == null || candidate.rtc || candidate.path == null
+                    || candidate.path.equals(currentPath)) {
                     continue;
                 }
-                if (routeBandwidthRank(candidate.path) > currentRank
+                if (routeBandwidthRank(candidate.path) >= currentRank
                     && buildHealthProbeUrl(candidate.url) != null) {
                     betterDirectCandidates.add(candidate);
                 }
@@ -2402,8 +2404,10 @@ public class AndroidConnectionService extends Service {
                             int liveRank = committedCandidate != null && committedCandidate.candidate != null
                                 ? routeBandwidthRank(committedCandidate.candidate.path) : 0;
                             int candRank = routeBandwidthRank(candidate.path);
-                            boolean betterBandwidthAndLatency = candRank > liveRank
-                                && (rttMs < 150L || (lastMuxRttMs > 0L && rttMs + 20L < lastMuxRttMs));
+                            boolean betterBandwidthAndLatency = (candRank > liveRank
+                                && (rttMs < 150L || (lastMuxRttMs > 0L && rttMs + 20L < lastMuxRttMs)))
+                                || (candRank == liveRank
+                                && lastMuxRttMs > 0L && rttMs + 20L < lastMuxRttMs);
                             if (betterBandwidthAndLatency && upgraded.compareAndSet(false, true)) {
                                 Log.i(TAG, "periodic route probe upgrading " + currentPath
                                     + " (rtt=" + lastMuxRttMs + "ms) -> " + candidate.path
