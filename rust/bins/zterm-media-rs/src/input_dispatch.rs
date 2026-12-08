@@ -120,15 +120,27 @@ pub(crate) async fn handle_remote_input_envelope(
                     let (rx, ry, rw, rh) = actual.unwrap_or((slot.x, slot.y, slot.w, slot.h));
                     {
                         let mut guard = state_for_stage.active_streams.lock().await;
-                        if let Some(s) = guard.get_mut(&stream_id_owned) {
-                            s.crop_rect = Some((rx, ry, rw, rh));
+                        for (sid, s) in guard.iter_mut() {
+                            if sid == &stream_id_owned
+                                || (s.encoder_key.target_pid == pid && s.encoder_key.target_window_id == wid)
+                            {
+                                s.crop_rect = Some((rx, ry, rw, rh));
+                            }
                         }
                     }
-                    if let Some(key) = encoder_key {
-                        let cap = state_for_stage.shared_encoders.lock().await.get(&key).cloned();
-                        if let Some(cap) = cap {
-                            cap.set_source_rect(rx, ry, rw, rh);
-                        }
+                    let matching_caps: Vec<_> = {
+                        let encoders = state_for_stage.shared_encoders.lock().await;
+                        encoders
+                            .iter()
+                            .filter(|(k, _)| {
+                                encoder_key == Some(**k)
+                                    || (k.target_pid == pid && k.target_window_id == wid)
+                            })
+                            .map(|(_, c)| Arc::clone(c))
+                            .collect()
+                    };
+                    for cap in matching_caps {
+                        cap.set_source_rect(rx, ry, rw, rh);
                     }
                 }
             });
