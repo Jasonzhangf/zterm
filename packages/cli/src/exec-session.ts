@@ -135,6 +135,7 @@ export async function runExecSession(
   let openedChannelId: string | null = null;
   let channelClosed = false;
   let commandDispatched = false;
+  let finishing = false;
   let settled = false;
   let reliableQueue: ReliableInputQueue | null = null;
   let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
@@ -207,17 +208,37 @@ export async function runExecSession(
     reliableQueue.enqueueText(wrapExecCommand(options.command, markerId, shell));
   }
 
-  async function finish(result: ExecSessionResult) {
-    if (settled) return;
-    settled = true;
+  async function finish(result: ExecSessionResult, opts?: { interrupt?: boolean }) {
+    if (finishing || settled) return;
+    finishing = true;
     if (timeoutTimer) {
       clearTimeout(timeoutTimer);
       timeoutTimer = null;
     }
     openAbort.abort();
+    options.signal?.removeEventListener('abort', onAbort);
+
+    if (opts?.interrupt && commandDispatched && channel && !channelClosed) {
+      try {
+        channel.send({
+          type: 'input',
+          payload: {
+            version: 1,
+            seq: Date.now(),
+            data: '\x03',
+            sentAt: Date.now(),
+            attempt: 1,
+          },
+        });
+        await new Promise((resolve) => setTimeout(resolve, 80));
+      } catch {
+        // Best-effort Ctrl-C interrupt before closing timed-out/aborted exec channel.
+      }
+    }
+
+    settled = true;
     unsubscribe?.();
     unsubscribe = null;
-    options.signal?.removeEventListener('abort', onAbort);
     reliableQueue?.close();
     try {
       options.connection.close('exec-complete');
@@ -228,7 +249,7 @@ export async function runExecSession(
   }
 
   function onAbort() {
-    void finish({ exitCode: 130, message: 'zterm exec 已取消。' });
+    void finish({ exitCode: 130, message: 'zterm exec 已取消。' }, { interrupt: true });
   }
 
   if (options.signal?.aborted) {
@@ -237,7 +258,7 @@ export async function runExecSession(
   options.signal?.addEventListener('abort', onAbort, { once: true });
 
   timeoutTimer = setTimeout(() => {
-    if (settled) return;
+    if (finishing || settled) return;
     if (openedChannelId) {
       const snap = mirror.snapshot(openedChannelId);
       if (snap && snap.body.endIndex > snap.body.startIndex) {
@@ -248,10 +269,13 @@ export async function runExecSession(
         }
       }
     }
+    const reason = commandDispatched
+      ? `zterm exec 超时（${timeoutMs}ms，已发送中断信号）。`
+      : `zterm exec 超时（${timeoutMs}ms，通道未就绪/无初始快照）。`;
     void finish({
       exitCode: 124,
-      message: `zterm exec 超时（${timeoutMs}ms）。`,
-    });
+      message: reason,
+    }, { interrupt: true });
   }, timeoutMs);
 
   unsubscribe = options.connection.onEvent((event: SessionConnectionEvent) => {
@@ -306,71 +330,74 @@ export async function runExecSession(
     }
   });
 
-  try {
-    channel = await options.connection.openExisting(
-      {
-        backend: options.binding.session.backend,
-        stableId: options.binding.session.stableId,
-        sessionName: options.binding.session.name,
+  void (async () => {
+    try {
+      channel = await options.connection.openExisting(
+        {
+          backend: options.binding.session.backend,
+          stableId: options.binding.session.stableId,
+          sessionName: options.binding.session.name,
+          cols: DEFAULT_EXEC_COLS,
+          rows: DEFAULT_EXEC_ROWS,
+          widthMode: 'mirror-fixed',
+          bodySubscribed: true,
+        },
+        openAbort.signal,
+      );
+      if (finishing || settled) return;
+      openedChannelId = channel.id;
+      mirror.registerSession(channel.id, {
         cols: DEFAULT_EXEC_COLS,
         rows: DEFAULT_EXEC_ROWS,
-        widthMode: 'mirror-fixed',
-        bodySubscribed: true,
-      },
-      openAbort.signal,
-    );
-    openedChannelId = channel.id;
-    mirror.registerSession(channel.id, {
-      cols: DEFAULT_EXEC_COLS,
-      rows: DEFAULT_EXEC_ROWS,
-    });
-    const generation = `${channel.id}:exec`;
-    const activeChannel = channel;
-    reliableQueue = createReliableInputQueue({
-      policy: cliNoReplayPolicy,
-      readTransport: () => ({
-        available: !settled && !channelClosed,
-        ready: !settled && !channelClosed,
-        backpressured: false,
-        channel: activeChannel.id,
-        generation,
-      }),
-      send(item) {
-        if (settled || channelClosed) {
-          throw new Error('input_transport_unavailable');
-        }
-        const payload: TerminalReliableInputPayload = {
+      });
+      const generation = `${channel.id}:exec`;
+      const activeChannel = channel;
+      reliableQueue = createReliableInputQueue({
+        policy: cliNoReplayPolicy,
+        readTransport: () => ({
+          available: !settled && !channelClosed,
+          ready: !settled && !channelClosed,
+          backpressured: false,
+          channel: activeChannel.id,
+          generation,
+        }),
+        send(item) {
+          if (settled || channelClosed) {
+            throw new Error('input_transport_unavailable');
+          }
+          const payload: TerminalReliableInputPayload = {
+            version: 1,
+            seq: item.seq,
+            data: item.data,
+            sentAt: item.sentAt,
+            attempt: item.attempt,
+          };
+          activeChannel.send({ type: 'input', payload });
+        },
+        onSettled: (settlement: ReliableInputSettlement) => {
+          if (settlement.outcome === 'rejected' && !settled) {
+            void finish({
+              exitCode: 1,
+              message: `远端拒绝了输入（${settlement.error?.code || 'input_rejected'}）。`,
+            });
+          }
+        },
+      });
+      activeChannel.send({
+        type: 'body-subscription',
+        payload: {
           version: 1,
-          seq: item.seq,
-          data: item.data,
-          sentAt: item.sentAt,
-          attempt: item.attempt,
-        };
-        activeChannel.send({ type: 'input', payload });
-      },
-      onSettled: (settlement: ReliableInputSettlement) => {
-        if (settlement.outcome === 'rejected' && !settled) {
-          void finish({
-            exitCode: 1,
-            message: `远端拒绝了输入（${settlement.error?.code || 'input_rejected'}）。`,
-          });
-        }
-      },
-    });
-    activeChannel.send({
-      type: 'body-subscription',
-      payload: {
-        version: 1,
-        subscribed: true,
-      },
-    });
-    dispatchCommandWhenReady();
-  } catch (error) {
-    if (!settled) {
-      const msg = error instanceof Error ? error.message : String(error);
-      await finish({ exitCode: 1, message: `无法打开远端会话：${msg}` });
+          subscribed: true,
+        },
+      });
+      dispatchCommandWhenReady();
+    } catch (error) {
+      if (!finishing && !settled) {
+        const msg = error instanceof Error ? error.message : String(error);
+        await finish({ exitCode: 1, message: `无法打开远端会话：${msg}` });
+      }
     }
-  }
+  })();
 
   return donePromise;
 }

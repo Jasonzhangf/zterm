@@ -29,10 +29,10 @@ import {
 } from './cli-context.js';
 
 export const EXEC_HELP = `用法：
-  zterm exec <slot> [--session <name>] [--timeout <ms>] [--] <command...>
-  zterm exec --device <nameOrId> [--session <name>] [--timeout <ms>] [--] <command...>
+  zterm exec <slot> [--session <name>] [--timeout <ms|60s|2m>] [--] <command...>
+  zterm exec --device <nameOrId> [--session <name>] [--timeout <ms|60s|2m>] [--] <command...>
 
-非交互式在远端会话执行命令，输出 stdout 并返回命令真实退出码（超时默认 30000ms，返回 124）。
+非交互式在远端会话执行命令，输出 stdout 并返回命令真实退出码（默认超时 30000ms，返回 124 并发送中断信号）。
 `;
 
 export const SESSION_HELP = `用法：
@@ -46,18 +46,11 @@ export const SESSION_HELP = `用法：
 在远端机器上查看、创建、续期、清理、重命名或删除 session（默认新建 30 分钟后自动回收，--ttl 0 表示常驻）。
 `;
 
-export function parseTtlDurationMs(raw: string): number | undefined {
-  const trimmed = raw.trim().toLowerCase();
-  if (!trimmed || trimmed === 'touch' || trimmed === 'renew') return undefined;
-  if (trimmed === '0' || trimmed === 'none' || trimmed === 'never' || trimmed === 'persistent') {
-    return 0;
-  }
-  const match = /^(\d+)(ms|s|m|h|d)?$/.exec(trimmed);
-  if (!match) {
-    throw new Error(`无效的 TTL 时长 "${raw}"（示例：30m、2h、1d、600s、0）`);
-  }
+function parseDurationUnitMs(raw: string, defaultUnit: 'ms' | 'm'): number | undefined {
+  const match = /^(\d+)(ms|s|m|h|d)?$/.exec(raw.trim().toLowerCase());
+  if (!match) return undefined;
   const value = Number(match[1]);
-  const unit = match[2] ?? 'm';
+  const unit = (match[2] as 'ms' | 's' | 'm' | 'h' | 'd' | undefined) ?? defaultUnit;
   const mult =
     unit === 'ms' ? 1 :
     unit === 's' ? 1000 :
@@ -65,6 +58,27 @@ export function parseTtlDurationMs(raw: string): number | undefined {
     unit === 'h' ? 3_600_000 :
     86_400_000;
   return value * mult;
+}
+
+export function parseTtlDurationMs(raw: string): number | undefined {
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed === 'touch' || trimmed === 'renew') return undefined;
+  if (trimmed === '0' || trimmed === 'none' || trimmed === 'never' || trimmed === 'persistent') {
+    return 0;
+  }
+  const parsed = parseDurationUnitMs(trimmed, 'm');
+  if (parsed === undefined) {
+    throw new Error(`无效的 TTL 时长 "${raw}"（示例：30m、2h、1d、600s、0）`);
+  }
+  return parsed;
+}
+
+export function parseTimeoutDurationMs(raw: string): number | undefined {
+  const parsed = parseDurationUnitMs(raw, 'ms');
+  if (parsed === undefined || !Number.isInteger(parsed) || parsed <= 0) {
+    return undefined;
+  }
+  return parsed;
 }
 
 export async function resolveRemoteTarget(
@@ -378,9 +392,9 @@ export async function runExec(args: string[], context: MainContext): Promise<num
     }
     if (arg === '--timeout') {
       const next = args[i + 1];
-      const parsed = next ? Number(next) : Number.NaN;
-      if (!Number.isInteger(parsed) || parsed <= 0) {
-        return usage(context.stderr, '--timeout 必须是正整数（毫秒）。');
+      const parsed = next ? parseTimeoutDurationMs(next) : undefined;
+      if (parsed === undefined) {
+        return usage(context.stderr, '--timeout 必须是正数时长（默认毫秒，支持 60s / 2m）。');
       }
       timeoutMs = parsed;
       i += 2;
