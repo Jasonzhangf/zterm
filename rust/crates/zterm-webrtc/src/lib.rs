@@ -190,12 +190,19 @@ impl WebRtcStreamSession {
                         if let Some((next_bps, reason)) =
                             qos.on_rtcp_sample(frac, jitter_ms, ceiling_bps, Instant::now())
                         {
-                            cap_for_rtcp.apply_congestion_bitrate(next_bps);
+                            // Multi-client isolation: only adjust the shared hardware encoder
+                            // bitrate when this subscriber has exclusive ownership. When multiple
+                            // subscribers share an encoder, adjust only this subscriber's isolated
+                            // RTP pacer so one congested client never crushes other clients.
+                            if cap_for_rtcp.subscriber_count() <= 1 {
+                                cap_for_rtcp.apply_congestion_bitrate(next_bps);
+                            }
                             pacer_for_rtcp.store(compute_stream_pacer_bps(next_bps), Ordering::Relaxed);
                             tracing::info!(
                                 loss_pct = ((frac as f64 / 255.0) * 100.0) as u32,
                                 jitter_ms,
                                 bitrate_kbps = next_bps / 1000,
+                                shared_subs = cap_for_rtcp.subscriber_count(),
                                 reason,
                                 "VideoQoS adjusted VBR bitrate"
                             );

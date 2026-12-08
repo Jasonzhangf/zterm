@@ -225,6 +225,7 @@ pub(crate) async fn handle_start_v2(
         target_window_id: enc_wid,
         codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
         tier,
+        relay_only,
     };
 
     let initial_demand = EncodingDemand {

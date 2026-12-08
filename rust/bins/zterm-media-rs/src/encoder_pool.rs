@@ -57,6 +57,7 @@ pub(crate) struct EncoderKey {
     pub target_window_id: u32,
     pub codec_id: u8,
     pub tier: EncodingTier,
+    pub relay_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -370,12 +371,14 @@ mod tests {
             target_window_id: 1,
             codec_id: 1,
             tier: EncodingTier::High,
+            relay_only: false,
         };
         let phone_key = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
             codec_id: 0,
             tier: EncodingTier::Low,
+            relay_only: true,
         };
         let mut demands = HashMap::new();
         demands.insert(

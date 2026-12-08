@@ -1,0 +1,56 @@
+{
+  "id": "multi_client.online_stream_input",
+  "version": "0.1",
+  "inputs": [
+    { "id": "arc.client_event", "schema": "Object" }
+  ],
+  "nodes": [
+    {
+      "id": "verify_transport_liveness",
+      "operator": "client.transport.verify_liveness_on_resume_or_retry",
+      "operator_version": "0.1",
+      "inputs": ["arc.client_event"],
+      "output": { "id": "arc.live_transport_context", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    },
+    {
+      "id": "isolate_encoder_and_subscriber",
+      "operator": "media.encoder_pool.resolve_isolated_subscriber",
+      "operator_version": "0.1",
+      "inputs": ["arc.live_transport_context"],
+      "output": { "id": "arc.isolated_media_stream", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    },
+    {
+      "id": "dispatch_nonblocking_input",
+      "operator": "media.input.dispatch_off_tokio_serialized",
+      "operator_version": "0.1",
+      "inputs": ["arc.live_transport_context"],
+      "output": { "id": "arc.input_sink_result", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    },
+    {
+      "id": "settle_multi_client_turn",
+      "operator": "multi_client.settle_isolated_outcome",
+      "operator_version": "0.1",
+      "inputs": ["arc.isolated_media_stream", "arc.input_sink_result"],
+      "output": { "id": "arc.multi_client_outcome", "schema": "Object" },
+      "input_selector": { "include": [], "exclude": [], "predicate": null },
+      "output_selector": { "include": [], "exclude": [], "predicate": null },
+      "iterator": "Whole"
+    }
+  ],
+  "edges": [
+    { "from": "verify_transport_liveness", "to": "isolate_encoder_and_subscriber", "arc_id": "arc.live_transport_context" },
+    { "from": "verify_transport_liveness", "to": "dispatch_nonblocking_input", "arc_id": "arc.live_transport_context" },
+    { "from": "isolate_encoder_and_subscriber", "to": "settle_multi_client_turn", "arc_id": "arc.isolated_media_stream" },
+    { "from": "dispatch_nonblocking_input", "to": "settle_multi_client_turn", "arc_id": "arc.input_sink_result" }
+  ],
+  "outputs": ["arc.multi_client_outcome"]
+}
