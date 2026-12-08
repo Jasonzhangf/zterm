@@ -126,7 +126,7 @@ describe('MacRemoteWindowClient', () => {
     expect(startReq?.payload?.videoProfile).toMatchObject({
       maxCaptureWidth: 3840,
       maxCaptureHeight: 2160,
-      maxBitrateBps: 1_234_568,
+      maxBitrateBps: 3_000_000,
       preferredCodec: 'h264',
       keyframeIntervalSec: 6,
     });
@@ -137,7 +137,7 @@ describe('MacRemoteWindowClient', () => {
     expect(qualityReq?.payload?.videoProfile).toMatchObject({
       maxCaptureWidth: 3840,
       maxCaptureHeight: 2160,
-      maxBitrateBps: 2_716_049,
+      maxBitrateBps: 4_000_000,
       preferredCodec: 'h264',
       keyframeIntervalSec: 10,
     });
@@ -351,5 +351,78 @@ describe('MacRemoteWindowClient', () => {
     const lastStart = startReqs[startReqs.length - 1];
     expect(lastStart?.payload?.fullscreenApp).toBeUndefined();
     client.dispose();
+  });
+
+  it('clears relay-only autoRouteOverride on fresh startStream and transport reconnect so LAN streams do not stay trapped on TURN', () => {
+    vi.useFakeTimers();
+    try {
+      const sent: Array<{ type: string; payload?: Record<string, unknown> }> = [];
+      let onServerMessage: ((msg: { type: string; payload?: Record<string, unknown> }) => void) | null = null;
+      let status: 'connected' | 'disconnected' = 'connected';
+      const subscribers = new Set<() => void>();
+      const client = new MacRemoteWindowClient({
+        sendRawJson: (msg) => {
+          sent.push(msg as { type: string; payload?: Record<string, unknown> });
+          return true;
+        },
+        onServerMessage: (h) => {
+          onServerMessage = h as (msg: { type: string; payload?: Record<string, unknown> }) => void;
+          return () => {
+            onServerMessage = null;
+          };
+        },
+        getState: () => ({ connection: { status } }),
+        subscribe: (l) => {
+          subscribers.add(l);
+          return () => subscribers.delete(l);
+        },
+      });
+
+      const desktopTarget = {
+        streamTargetId: 'display:0',
+        capture: { displayId: 0 },
+        videoTarget: { kind: 'desktop', pid: 0, windowId: '0', title: 'Main Display' },
+        inputTarget: { kind: 'desktop-display' },
+      } as any;
+
+      client.startStream(desktopTarget, { width: 1920, height: 1080 });
+      const getStartPolicies = () =>
+        sent
+          .filter((m) => m.type === 'remote-window-stream-start-v2-request')
+          .map((m) => m.payload?.iceTransportPolicy);
+
+      expect(getStartPolicies()).toEqual(['all']);
+
+      // Simulate transient stream error -> escalation step 1 forces relay-only
+      onServerMessage!({
+        type: 'remote-window-error',
+        payload: { message: 'transient host restart' },
+      });
+      vi.advanceTimersByTime(500);
+      expect(getStartPolicies()).toEqual(['all', 'relay']);
+
+      // Subsequent fresh startStream MUST reset autoRouteOverride back to 'all'
+      client.startStream(desktopTarget, { width: 1920, height: 1080 });
+      expect(getStartPolicies()).toEqual(['all', 'relay', 'all']);
+
+      // Escalate to relay-only again, then simulate transport disconnect + reconnect
+      onServerMessage!({
+        type: 'remote-window-error',
+        payload: { message: 'daemon restart' },
+      });
+      vi.advanceTimersByTime(500);
+      expect(getStartPolicies()).toEqual(['all', 'relay', 'all', 'relay']);
+
+      status = 'disconnected';
+      for (const l of subscribers) l();
+      status = 'connected';
+      for (const l of subscribers) l();
+      // Transport recovery MUST also reset autoRouteOverride back to 'all'
+      expect(getStartPolicies()[getStartPolicies().length - 1]).toBe('all');
+
+      client.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
