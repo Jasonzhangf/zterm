@@ -1,4 +1,5 @@
 use bytes::Bytes;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Mutex};
@@ -152,7 +153,79 @@ impl WebRtcStreamSession {
             tokio::spawn(async move {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_plis: u32 = 0;
+                let mut current_bitrate_bps: u32 = cap_for_rtcp.max_bitrate_bps().max(1_000_000);
+                let mut last_bwe_adjust = Instant::now() - Duration::from_secs(10);
+                let mut clean_since = Instant::now();
+                update_dynamic_pacer_bps(current_bitrate_bps);
+
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
+                    // 1. Adaptive AIMD congestion control from RTCP ReceiverReport fraction_lost.
+                    let mut max_fraction_lost: Option<u8> = None;
+                    for pkt in &packets {
+                        if let Some(rr) = pkt.as_any().downcast_ref::<webrtc::rtcp::receiver_report::ReceiverReport>() {
+                            for report in &rr.reports {
+                                max_fraction_lost = Some(
+                                    max_fraction_lost.map_or(report.fraction_lost, |prev| prev.max(report.fraction_lost)),
+                                );
+                            }
+                        }
+                    }
+                    if let Some(frac) = max_fraction_lost {
+                        let loss_ratio = (frac as f64) / 255.0;
+                        let ceiling_bps = cap_for_rtcp.max_bitrate_bps().max(500_000);
+                        if current_bitrate_bps > ceiling_bps {
+                            current_bitrate_bps = ceiling_bps;
+                        }
+                        if loss_ratio >= 0.08 && last_bwe_adjust.elapsed() >= Duration::from_millis(1500) {
+                            let next_bps = ((current_bitrate_bps as u64 * 65) / 100).max(500_000) as u32;
+                            if next_bps != current_bitrate_bps {
+                                current_bitrate_bps = next_bps;
+                                cap_for_rtcp.apply_congestion_bitrate(current_bitrate_bps);
+                                update_dynamic_pacer_bps(current_bitrate_bps);
+                                tracing::info!(
+                                    loss_pct = (loss_ratio * 100.0) as u32,
+                                    bitrate_kbps = current_bitrate_bps / 1000,
+                                    "RTCP congestion: severe loss, cutting VBR bitrate"
+                                );
+                            }
+                            last_bwe_adjust = Instant::now();
+                            clean_since = Instant::now();
+                        } else if loss_ratio >= 0.03 && last_bwe_adjust.elapsed() >= Duration::from_millis(2000) {
+                            let next_bps = ((current_bitrate_bps as u64 * 80) / 100).max(500_000) as u32;
+                            if next_bps != current_bitrate_bps {
+                                current_bitrate_bps = next_bps;
+                                cap_for_rtcp.apply_congestion_bitrate(current_bitrate_bps);
+                                update_dynamic_pacer_bps(current_bitrate_bps);
+                                tracing::info!(
+                                    loss_pct = (loss_ratio * 100.0) as u32,
+                                    bitrate_kbps = current_bitrate_bps / 1000,
+                                    "RTCP congestion: moderate loss, stepping down VBR bitrate"
+                                );
+                            }
+                            last_bwe_adjust = Instant::now();
+                            clean_since = Instant::now();
+                        } else if loss_ratio >= 0.01 {
+                            clean_since = Instant::now();
+                        } else if clean_since.elapsed() >= Duration::from_secs(4)
+                            && last_bwe_adjust.elapsed() >= Duration::from_millis(2500)
+                            && current_bitrate_bps < ceiling_bps
+                        {
+                            let next_bps = (((current_bitrate_bps as u64 * 112) / 100) + 150_000)
+                                .min(ceiling_bps as u64) as u32;
+                            if next_bps != current_bitrate_bps {
+                                current_bitrate_bps = next_bps;
+                                cap_for_rtcp.apply_congestion_bitrate(current_bitrate_bps);
+                                update_dynamic_pacer_bps(current_bitrate_bps);
+                                tracing::info!(
+                                    bitrate_kbps = current_bitrate_bps / 1000,
+                                    "RTCP congestion: clean link, ramping up VBR bitrate"
+                                );
+                            }
+                            last_bwe_adjust = Instant::now();
+                        }
+                    }
+
+                    // 2. Faster PLI/FIR recovery (900ms initial cooldown instead of 2500ms).
                     let wants_keyframe = packets.iter().any(|pkt| {
                         pkt.as_any().downcast_ref::<webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication>().is_some()
                             || pkt.as_any().downcast_ref::<webrtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest>().is_some()
@@ -161,13 +234,13 @@ impl WebRtcStreamSession {
                         continue;
                     }
                     let elapsed = last_pli.elapsed();
-                    if elapsed >= Duration::from_secs(8) {
+                    if elapsed >= Duration::from_secs(6) {
                         consecutive_plis = 0;
                     }
                     let cooldown = if consecutive_plis >= 2 {
-                        Duration::from_millis(4000)
-                    } else {
                         Duration::from_millis(2500)
+                    } else {
+                        Duration::from_millis(900)
                     };
                     if elapsed >= cooldown {
                         last_pli = Instant::now();
@@ -359,14 +432,28 @@ impl WebRtcStreamSession {
 const PACER_MAX_BURST_BYTES: f64 = 6_000.0;
 const DEFAULT_PACER_MAX_MBPS: f64 = 12.0;
 const PACER_MAX_SLEEP_MS: u64 = 25;
+static DYNAMIC_PACER_BPS: AtomicU64 = AtomicU64::new(0);
+
+fn update_dynamic_pacer_bps(encoder_bitrate_bps: u32) {
+    // Allow 1.35x headroom above VBR average bitrate for smooth IDR/motion bursts.
+    let target_bps = ((encoder_bitrate_bps as u64) * 135) / 100;
+    DYNAMIC_PACER_BPS.store(target_bps.max(1_500_000), Ordering::Relaxed);
+}
 
 fn pacer_rate_bytes_per_sec() -> f64 {
-    let mbps = std::env::var("ZTERM_PACER_MAX_MBPS")
+    let max_mbps = std::env::var("ZTERM_PACER_MAX_MBPS")
         .ok()
         .and_then(|v| v.trim().parse::<f64>().ok())
         .map(|v| v.clamp(2.0, 200.0))
         .unwrap_or(DEFAULT_PACER_MAX_MBPS);
-    (mbps * 1_000_000.0) / 8.0
+    let max_bps = max_mbps * 1_000_000.0;
+    let dyn_bps = DYNAMIC_PACER_BPS.load(Ordering::Relaxed) as f64;
+    let effective_bps = if dyn_bps > 0.0 {
+        dyn_bps.clamp(1_500_000.0, max_bps)
+    } else {
+        max_bps
+    };
+    effective_bps / 8.0
 }
 
 fn global_pacer_bucket() -> &'static Arc<Mutex<PacerBucket>> {

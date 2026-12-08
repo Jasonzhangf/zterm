@@ -645,8 +645,13 @@ export function sendRemoteWindowInputRuntime(options: {
   }
   const lane = classifyRemoteWindowInputLane(options.payload);
   const streamId = options.payload.streamId?.trim();
+  // Decouple reliable input/control (keys, clicks, actions) from the video stream's
+  // WebRTC PeerConnection so video IDR bursts or stream congestion never stall typing
+  // or clicks. Only best-effort continuous pointer/scroll samples use the unordered
+  // fast DataChannel; reliable actions always travel on the independent control plane.
   if (
-    streamId
+    lane === 'continuous'
+    && streamId
     && options.remoteWindowReceiverRuntime?.sendStreamInput?.(streamId, options.payload, lane)
   ) {
     return `dc-${streamId}-${Date.now()}`;

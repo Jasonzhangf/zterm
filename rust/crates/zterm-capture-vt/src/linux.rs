@@ -264,6 +264,23 @@ impl CaptureVtSession {
         }
     }
 
+    pub fn max_bitrate_bps(&self) -> u32 {
+        self.inner.cfg.lock().map(|c| c.bitrate_bps).unwrap_or(8_000_000)
+    }
+
+    pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
+        let (cur_bps, fps, kf, shows_cursor) = self
+            .inner
+            .cfg
+            .lock()
+            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
+            .unwrap_or((8_000_000, 30, 6, true));
+        let clamped = target_bitrate_bps.clamp(400_000, cur_bps.max(400_000));
+        if clamped.abs_diff(cur_bps) * 5 >= cur_bps {
+            self.update_encoding(clamped, fps, kf, shows_cursor);
+        }
+    }
+
     pub fn force_keyframe(&self) {
         if let Some(kf) = self.inner.last_keyframe.lock().unwrap().clone() {
             let subs = self.inner.subscribers.lock().unwrap();

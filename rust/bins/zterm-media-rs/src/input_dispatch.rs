@@ -1,8 +1,25 @@
 use crate::encoder_pool::AppState;
 use serde_json::{json, Value};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use zterm_protocol::RemoteWindowInputEventPayload;
+
+static LAST_FOCUS_CACHE: OnceLock<Mutex<(i32, u32, Instant)>> = OnceLock::new();
+
+fn should_refresh_window_focus(pid: i32, wid: u32) -> bool {
+    let lock = LAST_FOCUS_CACHE.get_or_init(|| {
+        Mutex::new((0, 0, Instant::now() - Duration::from_secs(10)))
+    });
+    if let Ok(mut guard) = lock.lock() {
+        let now = Instant::now();
+        if guard.0 == pid && guard.1 == wid && now.duration_since(guard.2) < Duration::from_millis(2000) {
+            return false;
+        }
+        *guard = (pid, wid, now);
+    }
+    true
+}
 
 pub(crate) fn make_ptt_key_event(
     phase: &str,
@@ -169,14 +186,14 @@ pub(crate) async fn handle_remote_input_envelope(
                 })
                 .unwrap_or((None, 0, 0, 0, 0, Vec::new()))
         };
-        if target_pid > 0 {
+        if target_pid > 0 && should_refresh_window_focus(target_pid, target_window_id) {
             match &event {
                 zterm_protocol::RemoteWindowInputEvent::Key { phase, text, .. } if phase == "down" => {
                     if text.as_ref().is_some_and(|t| !t.is_empty()) {
                         let _ = tokio::task::spawn_blocking(move || {
                             zterm_input::ensure_text_input_focused(target_pid, target_window_id);
                         }).await;
-                        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                     } else {
                         let _ = tokio::task::spawn_blocking(move || {
                             zterm_input::focus_app_window(target_pid);

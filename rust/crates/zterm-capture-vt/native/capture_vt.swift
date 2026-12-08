@@ -147,14 +147,18 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     func applyEncoderProperties(_ vt: VTCompressionSession, bitrateBps: UInt32, fps: UInt32, keyframeIntervalSec: UInt32) {
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AllowTemporalCompression, value: kCFBooleanTrue)
         VTSessionSetProperty(
             vt,
             key: kVTCompressionPropertyKey_ProfileLevel,
             value: useHevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
         )
+        // Constrained VBR: AverageBitRate tracks adaptive congestion target, Quality guides
+        // crisp low-bitrate static text, and DataRateLimits caps 1.0s burst at 1.5x average.
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
-        let maxBytesPerHalfSec = NSNumber(value: max(16384, Int64(bitrateBps) * 3 / 40)) // 1.2x burst over 0.5s window to cap keyframe spikes
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerHalfSec, NSNumber(value: 0.5)] as CFArray)
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_Quality, value: NSNumber(value: 0.72))
+        let maxBytesPerSec = NSNumber(value: max(32768, Int64(bitrateBps) * 3 / 16))
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerSec, NSNumber(value: 1.0)] as CFArray)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * keyframeIntervalSec))
