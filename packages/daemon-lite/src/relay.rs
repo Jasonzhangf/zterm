@@ -1,4 +1,4 @@
-use crate::config::DaemonConfig;
+use crate::config::{current_platform_name, DaemonConfig};
 use crate::delivery::DeliveryManager;
 use crate::media_bridge::MediaBridge;
 use crate::net_probe::{detect_lan_ip, detect_tailscale_ip};
@@ -163,14 +163,6 @@ async fn build_directory_update(
         "type": "directory-update",
         "directory": directory
     })
-}
-
-fn current_platform_name() -> &'static str {
-    match std::env::consts::OS {
-        "macos" => "darwin",
-        "windows" => "win32",
-        other => other,
-    }
 }
 
 pub async fn run_relay_loop(

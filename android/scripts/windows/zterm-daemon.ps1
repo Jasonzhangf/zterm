@@ -17,16 +17,29 @@ function Resolve-PackageRoot {
 
 $PackageRoot = Resolve-PackageRoot
 $NativeDir = Join-Path $PackageRoot "runtime"
-$DagpipeNative = Join-Path $NativeDir "dagpipe.node"
-if (-not (Test-Path -LiteralPath $DagpipeNative)) {
-  throw "missing daemon DAGPIPE native: $DagpipeNative"
-}
-$env:ZTERM_DAGPIPE_NATIVE = $DagpipeNative
 $env:PATH = "$NativeDir;$env:PATH"
-$RuntimeEntry = Join-Path $NativeDir "server.cjs"
 $TerminalConfigCommand = Join-Path $PackageRoot "support\terminal-config-command.cjs"
 $NodeExe = if ($env:ZTERM_NODE_EXE) { $env:ZTERM_NODE_EXE } else { "node.exe" }
-$HomeDir = [Environment]::GetFolderPath("UserProfile")
+$HomeDir = if ($env:USERPROFILE) { $env:USERPROFILE } else { [Environment]::GetFolderPath("UserProfile") }
+$Manifest = Get-Content -LiteralPath (Join-Path $PackageRoot "zterm-package.json") -Raw | ConvertFrom-Json
+if ($Manifest.runtime -ceq "rust") {
+  $RuntimeEntry = Join-Path $NativeDir "zterm-daemon.exe"
+  $RuntimeCommand = $RuntimeEntry
+  $RuntimeArguments = @("run")
+  $env:ZTERM_MEDIA_RS_BIN = Join-Path $NativeDir "zterm-media-rs.exe"
+  $env:HOME = $HomeDir
+} elseif ($null -eq $Manifest.runtime) {
+  $DagpipeNative = Join-Path $NativeDir "dagpipe.node"
+  if (-not (Test-Path -LiteralPath $DagpipeNative)) {
+    throw "missing daemon DAGPIPE native: $DagpipeNative"
+  }
+  $env:ZTERM_DAGPIPE_NATIVE = $DagpipeNative
+  $RuntimeEntry = Join-Path $NativeDir "server.cjs"
+  $RuntimeCommand = $NodeExe
+  $RuntimeArguments = @($RuntimeEntry)
+} else {
+  throw "unsupported daemon payload runtime: $($Manifest.runtime)"
+}
 $ZtermHome = Join-Path $HomeDir ".zterm"
 $RunDir = Join-Path $ZtermHome "run"
 $LogDir = Join-Path $ZtermHome "logs"
@@ -157,6 +170,10 @@ function Ensure-WindowsBackendEnv {
 }
 
 function Invoke-ConfigureRelay([string[]]$CommandArgs) {
+  if ($Manifest.runtime -ceq "rust") {
+    [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
+    $OutputEncoding = [Text.UTF8Encoding]::new($false)
+  }
   $relayUrl = ""
   $username = ""
   $password = ""
@@ -166,12 +183,17 @@ function Invoke-ConfigureRelay([string[]]$CommandArgs) {
   $passwordStdin = $false
   $restartAfterConfig = $false
   for ($i = 0; $i -lt $CommandArgs.Count; $i++) {
+    if ($CommandArgs[$i] -match '^--(?:password|password-env)(?:=|$)') {
+      throw "relay passwords are accepted only with --password-stdin"
+    }
     switch ($CommandArgs[$i]) {
       "--relay-url" { $i++; $relayUrl = $CommandArgs[$i]; continue }
       "--username" { $i++; $username = $CommandArgs[$i]; continue }
-      "--password" { throw "relay passwords are accepted only with --password-stdin" }
-      "--password-env" { throw "relay passwords are accepted only with --password-stdin" }
-      "--password-stdin" { $password = [Console]::In.ReadLine(); $passwordStdin = $true; continue }
+      "--password-stdin" {
+        $password = if ($Manifest.runtime -ceq "rust") { [Console]::In.ReadToEnd() } else { [Console]::In.ReadLine() }
+        $passwordStdin = $true
+        continue
+      }
       "--host-id" { $i++; $hostId = $CommandArgs[$i]; continue }
       "--device-id" { $i++; $deviceId = $CommandArgs[$i]; continue }
       "--device-name" { $i++; $deviceName = $CommandArgs[$i]; continue }
@@ -183,9 +205,7 @@ function Invoke-ConfigureRelay([string[]]$CommandArgs) {
   if (-not $relayUrl -or -not $username -or -not $password -or -not $hostId -or -not $passwordStdin) {
     throw "configure-relay requires --relay-url, --username, --password-stdin, and --host-id"
   }
-  Assert-TerminalConfigCommand
   $commandArgs = @(
-    $TerminalConfigCommand,
     "configure-relay",
     "--relay-url", $relayUrl,
     "--username", $username,
@@ -194,9 +214,14 @@ function Invoke-ConfigureRelay([string[]]$CommandArgs) {
   )
   if ($deviceId) { $commandArgs += @("--device-id", $deviceId) }
   if ($deviceName) { $commandArgs += @("--device-name", $deviceName) }
-  $password | & $NodeExe @commandArgs
+  if ($Manifest.runtime -ceq "rust") {
+    $password | & $RuntimeEntry @commandArgs
+  } else {
+    Assert-TerminalConfigCommand
+    $password | & $NodeExe $TerminalConfigCommand @commandArgs
+  }
   if ($LASTEXITCODE -ne 0) {
-    throw "terminal-config-command failed with exit code $LASTEXITCODE"
+    throw "configure-relay failed with exit code $LASTEXITCODE"
   }
   if ($restartAfterConfig) { Invoke-Restart }
 }
@@ -212,7 +237,8 @@ function Invoke-Run {
   Ensure-Dirs
   Ensure-WindowsBackendEnv
   Set-Location $HomeDir
-  & $NodeExe $RuntimeEntry
+  & $RuntimeCommand @RuntimeArguments
+  exit $LASTEXITCODE
 }
 
 function Invoke-StartDirect {
@@ -233,7 +259,8 @@ function Invoke-StartDirect {
   $stdoutLog = Join-Path $LogDir "daemon-$($config.Port)-$timestamp.out.log"
   $stderrLog = Join-Path $LogDir "daemon-$($config.Port)-$timestamp.err.log"
   Ensure-WindowsBackendEnv
-  $process = Start-Process -FilePath $NodeExe -ArgumentList @($RuntimeEntry) -WorkingDirectory $HomeDir -WindowStyle Hidden -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru
+  $launchArguments = $RuntimeArguments | ForEach-Object { '"{0}"' -f $_ }
+  $process = Start-Process -FilePath $RuntimeCommand -ArgumentList $launchArguments -WorkingDirectory $HomeDir -WindowStyle Hidden -RedirectStandardOutput $stdoutLog -RedirectStandardError $stderrLog -PassThru
   Set-Content -LiteralPath $PidFile -Value ([string]$process.Id)
   if (-not (Wait-PortListening $config.Port)) {
     if (Test-PidRunning $process.Id) {
@@ -406,7 +433,7 @@ Usage:
   zterm-daemon config
   zterm-daemon stop
   zterm-daemon restart
-  zterm-daemon configure-relay --relay-url URL --username USER --password-stdin --host-id HOST_ID [--device-name NAME] [--restart-service]
+  zterm-daemon configure-relay --relay-url URL --username USER --password-stdin --host-id HOST_ID [--device-id ID] [--device-name NAME] [--restart-service]
   zterm-daemon install-service
   zterm-daemon uninstall-service
   zterm-daemon service-status

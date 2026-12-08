@@ -316,6 +316,12 @@ impl CaptureVtSession {
         }
     }
 
+    pub fn dimensions(&self) -> (u32, u32) {
+        let cfg = self.inner.cfg.lock().unwrap().clone();
+        let (_, _, _, _, width, height) = resolve_capture_region(&cfg);
+        (width, height)
+    }
+
     pub fn force_keyframe(&self) {
         if let Some(kf) = self.inner.last_keyframe.lock().unwrap().clone() {
             let subs = self.inner.subscribers.lock().unwrap();

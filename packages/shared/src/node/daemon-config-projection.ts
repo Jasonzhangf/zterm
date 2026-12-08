@@ -243,3 +243,21 @@ export async function readDaemonConfigProjection(
 ) {
   return projectDaemonConfig(await store.read(), env);
 }
+
+export function formatDaemonConfigProjection(projection: DaemonConfigProjection): string {
+  const fields = [
+    `configPath=${projection.configPath}`,
+    `configFound=${projection.configFound ? 'yes' : 'no'}`,
+  ];
+  for (const [name, value] of Object.entries({
+    host: projection.host,
+    port: projection.port,
+    sessionName: projection.sessionName,
+    cacheLines: projection.cacheLines,
+  })) {
+    fields.push(`${name}=${value.value} source=${value.sourceName}`);
+  }
+  fields.push(`auth=${projection.auth.configured ? 'configured' : 'not-configured'} source=${projection.auth.sourceName}`);
+  fields.push(`runtimeLoaded=${projection.runtimeLoaded}`);
+  return `${fields.join('\n')}\n`;
+}

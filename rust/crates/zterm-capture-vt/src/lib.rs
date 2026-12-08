@@ -7,6 +7,23 @@ use std::os::raw::c_char;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 
+#[cfg(target_os = "macos")]
+pub fn request_screen_recording(result: &std::path::Path) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use std::io::Write;
+
+    extern "C" {
+        fn zterm_macos_request_screen_recording() -> bool;
+    }
+    let mut output = std::fs::File::create_new(result).context("create Screen Recording result")?;
+    let decision = if unsafe { zterm_macos_request_screen_recording() } {
+        b"granted\n".as_slice()
+    } else {
+        b"denied\n".as_slice()
+    };
+    output.write_all(decision).context("write Screen Recording result")
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VideoCodec {
     H264,

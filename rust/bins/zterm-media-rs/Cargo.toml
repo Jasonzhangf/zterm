@@ -19,3 +19,6 @@ zterm-input = { path = "../../crates/zterm-input" }
 zterm-protocol = { path = "../../crates/zterm-protocol" }
 zterm-virtual-mic = { path = "../../crates/zterm-virtual-mic" }
 zterm-webrtc = { path = "../../crates/zterm-webrtc" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
