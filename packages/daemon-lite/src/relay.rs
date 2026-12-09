@@ -150,7 +150,19 @@ async fn build_directory_update(
         })
         .collect();
 
-    let apps = public_v1.registered_apps_snapshot();
+    let mut apps = public_v1.registered_apps_snapshot();
+    if media.is_available() {
+        apps.push(crate::public_v1::RegisteredApp {
+            app_id: "zterm-media".to_string(),
+            instance_id: "media-sidecar".to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            protocol_version: 1,
+            status: "online".to_string(),
+            capabilities: vec!["remote-window-stream".to_string()],
+            metadata: None,
+            updated_at: now_iso.clone(),
+        });
+    }
     let mut directory = json!({
         "endpoints": endpoints,
         "sessions": sessions,
@@ -159,7 +171,6 @@ async fn build_directory_update(
     if !apps.is_empty() {
         directory["apps"] = serde_json::to_value(&apps).unwrap_or_else(|_| json!([]));
     }
-    let _ = media;
 
     json!({
         "type": "directory-update",

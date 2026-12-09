@@ -4,11 +4,13 @@ import {
   fetchTmuxSessions,
   formatBridgeEndpoint,
   getResolvedSessionName,
+  resolveHostStreamCapability,
   sortBridgeServers,
   type BridgeServerPreset,
   type BridgeTarget,
   type BridgeSettings,
   type Host,
+  type RelayDirectoryDevice,
   type RelayEndpointCandidate,
   DEFAULT_BRIDGE_PORT,
 } from '@zterm/shared';
@@ -38,6 +40,9 @@ export interface MacServerDirectoryServer {
   name: string;
   endpointLabel: string;
   daemonLabel: string;
+  platform?: string;
+  daemonVersion?: string;
+  supportsStream: boolean;
   targetHost: string;
   targetPort: number;
   authToken?: string;
@@ -71,6 +76,7 @@ export interface MacServerDirectoryLiveSessionSnapshot {
 export interface MacServerDirectoryInput {
   bridgeSettings: BridgeSettings;
   hosts: Host[];
+  relayDevices?: RelayDirectoryDevice[];
   liveSessions?: MacServerDirectoryLiveSessionSnapshot[];
   refreshStates?: Record<string, MacServerDirectoryRefreshState>;
   openSessionKeys?: string[];
@@ -268,6 +274,20 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
       name: (server.name && server.name !== server.targetHost ? server.name : primaryHost?.name?.trim()) || server.targetHost,
       endpointLabel: formatBridgeEndpoint({ bridgeHost: server.targetHost, bridgePort: server.targetPort }),
       daemonLabel: identity.daemonLabel,
+      ...(() => {
+        const relayMatch = (input.relayDevices ?? []).find((d) => (
+          (d.daemon?.hostId && (d.daemon.hostId === (primaryHost?.daemonHostId || primaryHost?.relayHostId || server.relayHostId)))
+          || (d.deviceId && d.deviceId === (primaryHost?.relayDeviceId || server.relayDeviceId))
+        ));
+        const platform = relayMatch?.platform;
+        const daemonVersion = relayMatch?.daemon?.version;
+        const supportsStream = resolveHostStreamCapability({
+          platform,
+          daemonVersion,
+          relayApps: relayMatch?.daemon?.apps,
+        });
+        return { platform, daemonVersion, supportsStream };
+      })(),
       targetHost: server.targetHost,
       targetPort: server.targetPort,
       authToken: server.authToken,
@@ -361,6 +381,7 @@ export interface MacHostActiveStreamSummary {
 
 export interface MacHostHealthMediaLoad {
   rttMs: number;
+  mediaAvailable?: boolean;
   onlineClients: number;
   activeEncoders: number;
   activeStreamsCount: number;
@@ -384,17 +405,18 @@ export async function fetchMacHostHealthMediaLoad(
       signal: controller.signal,
     });
     if (!res.ok) return null;
-    const data = (await res.json()) as { mediaLoad?: Partial<MacHostHealthMediaLoad> };
+    const data = (await res.json()) as { mediaAvailable?: boolean; mediaLoad?: Partial<MacHostHealthMediaLoad> };
     const ml = data?.mediaLoad;
-    if (!ml) return null;
+    if (!ml && typeof data?.mediaAvailable !== 'boolean') return null;
     return {
       rttMs: Math.max(1, Date.now() - startedAt),
-      onlineClients: Number(ml.onlineClients ?? 0),
-      activeEncoders: Number(ml.activeEncoders ?? 0),
-      activeStreamsCount: Number(ml.activeStreamsCount ?? 0),
-      totalOutboundMbps: Number(ml.totalOutboundMbps ?? 0),
-      maxUplinkMbps: Number(ml.maxUplinkMbps ?? 24),
-      activeStreams: Array.isArray(ml.activeStreams) ? ml.activeStreams : [],
+      ...(typeof data?.mediaAvailable === 'boolean' ? { mediaAvailable: data.mediaAvailable } : {}),
+      onlineClients: Number(ml?.onlineClients ?? 0),
+      activeEncoders: Number(ml?.activeEncoders ?? 0),
+      activeStreamsCount: Number(ml?.activeStreamsCount ?? 0),
+      totalOutboundMbps: Number(ml?.totalOutboundMbps ?? 0),
+      maxUplinkMbps: Number(ml?.maxUplinkMbps ?? 24),
+      activeStreams: Array.isArray(ml?.activeStreams) ? ml.activeStreams : [],
     };
   } catch {
     return null;

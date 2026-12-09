@@ -56,7 +56,7 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
     maxBitrateBps: 16_000_000,
     maxCaptureWidth: 3840,
     maxCaptureHeight: 2160,
-    keyframeIntervalSec: 6,
+    keyframeIntervalSec: 12,
     preferredCodec: 'h264',
   },
   sharp: {
@@ -66,7 +66,7 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
     maxBitrateBps: 22_000_000,
     maxCaptureWidth: 3840,
     maxCaptureHeight: 2160,
-    keyframeIntervalSec: 10,
+    keyframeIntervalSec: 15,
     preferredCodec: 'h264',
   },
   smooth: {
@@ -76,7 +76,7 @@ export const REMOTE_WINDOW_QUALITY_PRESETS: Record<
     maxBitrateBps: 4_000_000,
     maxCaptureWidth: 3840,
     maxCaptureHeight: 2160,
-    keyframeIntervalSec: 4,
+    keyframeIntervalSec: 6,
     preferredCodec: 'h264',
   },
 };
@@ -104,11 +104,13 @@ export function applyVideoReceiverPlayoutBuffer(
   receiver: unknown,
   preset: RemoteWindowQualityPreset | 'quality' = 'balanced',
 ): number {
+  // Small jitter/playout buffer absorbs transient network jitter so the stream
+  // stays smooth without flapping on single-packet micro-delays.
   const delaySec = preset === 'smooth'
-    ? 0
+    ? 0.025
     : preset === 'sharp' || preset === 'quality'
-      ? 0.04
-      : 0.02;
+      ? 0.07
+      : 0.05;
   if (!receiver || typeof receiver !== 'object') {
     return delaySec;
   }

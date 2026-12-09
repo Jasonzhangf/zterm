@@ -564,14 +564,15 @@ impl VideoQosController {
         }
         let loss_ratio = (fraction_lost as f64) / 255.0;
 
-        if loss_ratio >= 0.08 && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(1500) {
+        if loss_ratio >= 0.08 && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(2500) {
             self.consecutive_bad_samples = 0;
             self.restore_guard_samples = 0;
             self.last_adjust = now;
             self.clean_since = now;
-            // Preserve rendering resolution and shed FPS aggressively (2 steps) alongside VBR cut.
-            let next_bps = ((self.current_bitrate_bps as u64 * 65) / 100).max(floor as u64) as u32;
-            let next_fps = Self::step_down_fps(self.current_fps, 2);
+            // Sustained severe loss: preserve resolution, trim bitrate (-25%) and step FPS down modestly (1 notch)
+            // so balanced playback stays smooth instead of dropping abruptly into stutter.
+            let next_bps = ((self.current_bitrate_bps as u64 * 75) / 100).max(floor as u64) as u32;
+            let next_fps = Self::step_down_fps(self.current_fps, 1);
             if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
                 self.current_bitrate_bps = next_bps;
                 self.current_fps = next_fps;
@@ -583,9 +584,11 @@ impl VideoQosController {
         if loss_ratio >= 0.03 {
             self.consecutive_bad_samples += 1;
             self.clean_since = now;
-            let required_samples = if self.restore_guard_samples > 0 { 1 } else { 2 };
+            // Require 3 sustained moderate loss samples (2 during restore guard) so
+            // instantaneous single-packet drops never flap link status or stutter.
+            let required_samples = if self.restore_guard_samples > 0 { 2 } else { 3 };
             if self.consecutive_bad_samples >= required_samples
-                && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(2000)
+                && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(3000)
             {
                 let reason = if self.restore_guard_samples > 0 {
                     "restore-guard-rollback"
@@ -595,7 +598,7 @@ impl VideoQosController {
                 self.consecutive_bad_samples = 0;
                 self.restore_guard_samples = 0;
                 self.last_adjust = now;
-                let next_bps = ((self.current_bitrate_bps as u64 * 80) / 100).max(floor as u64) as u32;
+                let next_bps = ((self.current_bitrate_bps as u64 * 85) / 100).max(floor as u64) as u32;
                 let next_fps = Self::step_down_fps(self.current_fps, 1);
                 if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
                     self.current_bitrate_bps = next_bps;
@@ -638,12 +641,13 @@ mod qos_tests {
     use super::*;
 
     #[test]
-    fn moderate_congestion_requires_two_consecutive_samples() {
+    fn moderate_congestion_requires_three_sustained_samples() {
         let mut qos = VideoQosController::new(4_000_000, 30);
         let t0 = Instant::now();
         assert_eq!(qos.on_rtcp_sample(10, 10, 4_000_000, 30, t0), None);
-        let res = qos.on_rtcp_sample(10, 10, 4_000_000, 30, t0 + Duration::from_secs(1));
-        assert_eq!(res, Some((3_200_000, 24, "confirmed-moderate-loss")));
+        assert_eq!(qos.on_rtcp_sample(10, 10, 4_000_000, 30, t0 + Duration::from_secs(1)), None);
+        let res = qos.on_rtcp_sample(10, 10, 4_000_000, 30, t0 + Duration::from_secs(2));
+        assert_eq!(res, Some((3_400_000, 24, "confirmed-moderate-loss")));
     }
 
     #[test]
@@ -657,13 +661,13 @@ mod qos_tests {
     }
 
     #[test]
-    fn severe_loss_cuts_fps_aggressively_and_clean_link_ramps_back_up() {
+    fn severe_loss_trims_modestly_and_clean_link_ramps_back_up() {
         let mut qos = VideoQosController::new(4_000_000, 30);
         let t0 = Instant::now();
         let cut = qos.on_rtcp_sample(25, 5, 4_000_000, 30, t0);
-        assert_eq!(cut, Some((2_600_000, 20, "severe-loss-cut")));
+        assert_eq!(cut, Some((3_000_000, 24, "severe-loss-cut")));
         let ramp = qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(5));
-        assert!(matches!(ramp, Some((bps, fps, "clean-link-ramp")) if bps > 2_600_000 && bps <= 4_000_000 && fps == 24));
+        assert!(matches!(ramp, Some((bps, fps, "clean-link-ramp")) if bps > 3_000_000 && bps <= 4_000_000 && fps == 30));
     }
 }
 

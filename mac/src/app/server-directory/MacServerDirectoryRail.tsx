@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { resolveHostStreamCapability } from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
 import {
   fetchMacHostHealthMediaLoad,
@@ -150,6 +151,13 @@ export function MacServerDirectoryRail({
         {projection.servers.map((server) => {
           const isSelected = projection.selectedServerId === server.id;
           const isEditing = editingServerId === server.id;
+          const liveHealth = healthByServerId[server.id];
+          const supportsStream = typeof liveHealth?.mediaAvailable === 'boolean'
+            ? liveHealth.mediaAvailable
+            : (server.supportsStream ?? resolveHostStreamCapability({
+              platform: server.platform,
+              daemonVersion: server.daemonVersion,
+            }));
           return (
             <section
               key={server.id}
@@ -256,7 +264,7 @@ export function MacServerDirectoryRail({
                   <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(255,255,255,0.08)', color: '#cbd5e1' }}>
                     TUI
                   </span>
-                  {!(server.daemonLabel || '').toLowerCase().includes('lite') ? (
+                  {supportsStream ? (
                     <span style={{ fontSize: 10, padding: '1px 5px', borderRadius: 4, background: 'rgba(34,197,94,0.18)', color: '#86efac' }}>
                       串流
                     </span>
@@ -302,7 +310,6 @@ export function MacServerDirectoryRail({
               </div>
               {(() => {
                 const thumb = readMacServerThumb(server.targetHost) || readMacServerThumb(server.id);
-                const supportsStream = !(server.daemonLabel || '').toLowerCase().includes('lite');
                 return (
                   <div
                     data-testid={`mac-server-thumb-${server.id}`}
@@ -363,18 +370,20 @@ export function MacServerDirectoryRail({
                 >
                   TUI
                 </button>
-                <button
-                  className="mac-server-refresh-button"
-                  type="button"
-                  data-testid={`mac-server-stream-${server.id}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectServer?.(server.id);
-                    onLaunchStream?.(server.id);
-                  }}
-                >
-                  串流
-                </button>
+                {supportsStream ? (
+                  <button
+                    className="mac-server-refresh-button"
+                    type="button"
+                    data-testid={`mac-server-stream-${server.id}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectServer?.(server.id);
+                      onLaunchStream?.(server.id);
+                    }}
+                  >
+                    串流
+                  </button>
+                ) : null}
                 <button
                   className="mac-server-refresh-button"
                   type="button"

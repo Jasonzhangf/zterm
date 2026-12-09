@@ -58,6 +58,7 @@ export * from './terminal/gap-utils';
 export * from "./terminal/mac-terminal-view";
 export * from './remote-window/remote-window-semantics';
 export * from './remote-window/remote-window-abr';
+export * from './remote-window/stream-capability';
 export * from './remote-window/stream-route-escalation';
 export * from './remote-window/remote-audio-playback';
 export * from './remote-window/remote-window-browser';

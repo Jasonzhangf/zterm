@@ -128,7 +128,7 @@ describe('MacRemoteWindowClient', () => {
       maxCaptureHeight: 2160,
       maxBitrateBps: 3_000_000,
       preferredCodec: 'h264',
-      keyframeIntervalSec: 6,
+      keyframeIntervalSec: 12,
     });
     client.updateVideoOptions({ qualityPreset: 'sharp', maxBitrateBps: null, keyframeIntervalSec: null, preferredCodec: null }, { width: 900, height: 650 });
     const qualityReq = sent.find((m) => m.type === 'remote-window-stream-quality-request') as {
@@ -139,7 +139,7 @@ describe('MacRemoteWindowClient', () => {
       maxCaptureHeight: 2160,
       maxBitrateBps: 4_000_000,
       preferredCodec: 'h264',
-      keyframeIntervalSec: 10,
+      keyframeIntervalSec: 15,
     });
     client.dispose();
   });

@@ -553,6 +553,7 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
   readPrioritySessionId: () => string | null;
   setTargetMuxReady: (targetKey: string, ready: boolean) => unknown;
   onMuxReadyCapabilities?: (capabilities: TerminalMuxCapabilities) => void;
+  onControlOnlySessionReady?: (sessionId: string) => void;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
   handleTargetMuxServerFrame: (
     frame: TerminalMuxServerFrame,
@@ -667,6 +668,11 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
               sessionId: channel.sessionId,
               channelId: channel.channelId,
             });
+            continue;
+          }
+          if (host.sessionName === '__zterm_stream_control__') {
+            options.writeSessionTerminalChannelState(channel.sessionId, 'open');
+            options.onControlOnlySessionReady?.(channel.sessionId);
             continue;
           }
           sendSessionMuxChannelOpenRuntime({

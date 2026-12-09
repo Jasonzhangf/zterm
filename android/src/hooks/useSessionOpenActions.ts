@@ -1177,35 +1177,39 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
   });
 
   const handlePrepareStreamHost = useCallback((host: Host) => {
-    const openTabSessionIds = new Set(openTabStateRef.current.tabs.map((tab) => tab.sessionId));
     const existing = sessionsRef.current.find((session) => (
-      openTabSessionIds.has(session.id)
-      && (
+      (
         (host.daemonHostId && session.daemonHostId === host.daemonHostId)
         || (host.bridgeHost && session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort)
       )
+      && (session.sessionName === '__zterm_stream_control__' || session.state === 'connected')
     ));
     if (existing) {
       if (existing.state !== 'connected') {
-        switchSession(existing.id);
         reconnectSession(existing.id);
       }
       return existing.id;
     }
     const target = buildBridgeTargetFromHost(host);
-    const preferredSessionName = host.sessionName.trim() || 'main';
     const draft = buildDraftFromTmuxSession(
       hosts,
       bridgeSettingsRef.current.servers,
       target,
-      preferredSessionName,
+      '__zterm_stream_control__',
     );
-    return openDraftAsSession(draft, {
-      rememberName: host.name || target.bridgeHost || target.daemonHostId || target.relayHostId,
-      activate: true,
-      navigate: false,
-    }).sessionId;
-  }, [hosts, openDraftAsSession, openTabStateRef, reconnectSession, sessionsRef, switchSession]);
+    const streamControlHost = buildTransientHostFromDraft({
+      ...draft,
+      name: host.name || target.bridgeHost || target.daemonHostId || target.relayHostId || 'Stream',
+      sessionName: '__zterm_stream_control__',
+      lastConnected: Date.now(),
+    });
+    // Create a control-only transport for remote-window streaming without opening
+    // a TUI tab or attaching a remote tmux session.
+    return createSession(streamControlHost, {
+      activate: false,
+      connect: true,
+    });
+  }, [createSession, hosts, reconnectSession, sessionsRef]);
 
   const closePicker = useCallback(() => {
     setPickerMode(null);
