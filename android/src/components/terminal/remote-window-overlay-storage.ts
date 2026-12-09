@@ -20,7 +20,7 @@ export const REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY =
 export const REMOTE_WINDOW_DISPLAY_ORIENTATION_STORAGE_KEY =
   'zterm:remote-window:display-orientation-v1';
 export const REMOTE_WINDOW_FULLSCREEN_DISPLAY_MODE_STORAGE_KEY =
-  'zterm:remote-window:fullscreen-display-mode-v1';
+  'zterm:remote-window:fullscreen-display-mode-v2';
 export const REMOTE_WINDOW_RESIZE_POLICY_STORAGE_KEY =
   'zterm:remote-window:resize-policy-v1';
 export const REMOTE_WINDOW_AUDIO_ENABLED_STORAGE_KEY =
