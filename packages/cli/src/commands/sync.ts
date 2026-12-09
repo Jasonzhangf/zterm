@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import {
   buildBasicAuthHeader,
+  deleteTargetFile,
   downloadFileResumable,
   isHttpUrl,
   readRemoteText,
@@ -23,8 +24,16 @@ export interface SyncCommandContext {
   fetchImpl?: typeof fetch;
 }
 
+export interface SyncManifestFileEntry {
+  path: string;
+  size: number;
+  sha256: string;
+  mtimeMs: number;
+  mode: number;
+}
+
 export interface SyncManifest {
-  schemaVersion: 'zterm-folder-sync/v1';
+  schemaVersion: 'zterm-folder-sync/v2';
   channel: string;
   version: string;
   contentHash: string;
@@ -32,9 +41,7 @@ export interface SyncManifest {
   publisherHost: string;
   totalFiles: number;
   totalBytes: number;
-  archiveFile: string;
-  archiveSize: number;
-  archiveSha256: string;
+  files: SyncManifestFileEntry[];
   excludes: string[];
 }
 
@@ -42,12 +49,9 @@ export interface SyncLocalState {
   channel: string;
   version: string;
   contentHash: string;
-  archiveSha256: string;
   syncedAt: string;
   source: string;
-  totalBytes: number;
-  resumedBytes: number;
-  transferredBytes: number;
+  files: Record<string, { size: number; mtimeMs: number; sha256: string }>;
 }
 
 export interface SyncScheduleJob {
@@ -59,7 +63,7 @@ export interface SyncScheduleJob {
   intervalMinutes: number;
   exclude?: string[];
   preserve?: string[];
-  keep?: number;
+  concurrency?: number;
   chunkKb?: number;
   bandwidthKbps?: number;
   retries?: number;
@@ -68,30 +72,22 @@ export interface SyncScheduleJob {
 }
 
 const SYNC_HELP = `用法：
-  zterm sync publish --source <localDir> --target <dirOrUrl> [--name <channel>] [--exclude <csv>] [--keep <n>] [--auth <user:pass>] [--force] [--json]
-  zterm sync pull --source <dirOrUrl> --dest <localDir> [--name <channel>] [--preserve <csv>] [--chunk-kb <kb>] [--bandwidth-kbps <kbps>] [--retries <n>] [--auth <user:pass>] [--force] [--json]
-  zterm sync schedule add --id <jobId> --mode publish|pull --source <src> --target <dst> [--interval <min>] [--name <channel>] [--exclude <csv>] [--preserve <csv>] [--bandwidth-kbps <kbps>] [--chunk-kb <kb>] [--auth <user:pass>] [--json]
+  zterm sync publish --source <localDir> --target <dirOrUrl> [--name <channel>] [--exclude <csv>] [--concurrency <n>] [--auth <user:pass>] [--force] [--json]
+  zterm sync pull --source <dirOrUrl> --dest <localDir> [--name <channel>] [--preserve <csv>] [--concurrency <n>] [--chunk-kb <kb>] [--bandwidth-kbps <kbps>] [--retries <n>] [--auth <user:pass>] [--force] [--json]
+  zterm sync schedule add --id <jobId> --mode publish|pull --source <src> --target <dst> [--interval <min>] [--name <channel>] [--exclude <csv>] [--preserve <csv>] [--concurrency <n>] [--bandwidth-kbps <kbps>] [--chunk-kb <kb>] [--auth <user:pass>] [--json]
   zterm sync schedule list [--json]
   zterm sync schedule remove --id <jobId> [--json]
   zterm sync schedule run [--id <jobId>] [--json]
   zterm sync status [--dest <dir>] [--json]
 
-通用文件夹发布与断点续传同步工具：
-  - 支持任意本地/挂载目录（如 T2S SMB）或 HTTP/WebDAV 作为同步中心。
-  - 拉取端自动支持 HTTP Range 分片断点续传、SHA-256 校验、令牌桶限速与原子切换。
-  - schedule 命令自动注册 macOS LaunchAgent 或 Linux crontab，实现开机/后台定期自动同步。
+通用增量文件级同步与断点续传工具（免压缩/免解压，支持多文件夹独立任务）：
+  - 发布端仅增量上传新增或变更的文件，删除远端多余文件，零压缩开销。
+  - 拉取端逐文件比对 SHA-256，仅并发拉取变更文件，大文件支持 HTTP Range 分片断点续传与令牌桶限速。
+  - 支持任意多个文件夹通过不同 --id 分别配置定时发布或定时拉取（macOS LaunchAgent / Linux crontab）。
 `;
 
 function writeOut(stream: { write: (chunk: string) => unknown }, text: string) {
   stream.write(text.endsWith('\n') ? text : `${text}\n`);
-}
-
-function joinTarget(base: string, ...parts: string[]): string {
-  if (isHttpUrl(base)) {
-    const cleanBase = base.replace(/\/+$/, '');
-    return `${cleanBase}/${parts.map((p) => p.replace(/^\/+|\/+$/g, '')).join('/')}`;
-  }
-  return join(resolvePath(base), ...parts);
 }
 
 function resolvePath(raw: string): string {
@@ -99,6 +95,19 @@ function resolvePath(raw: string): string {
   if (trimmed === '~') return homedir();
   if (trimmed.startsWith('~/')) return join(homedir(), trimmed.slice(2));
   return resolve(trimmed);
+}
+
+function joinTarget(base: string, ...parts: string[]): string {
+  if (isHttpUrl(base)) {
+    const cleanBase = base.replace(/\/+$/, '');
+    const encoded = parts
+      .flatMap((p) => p.split('/'))
+      .filter(Boolean)
+      .map((seg) => encodeURIComponent(seg))
+      .join('/');
+    return `${cleanBase}/${encoded}`;
+  }
+  return join(resolvePath(base), ...parts);
 }
 
 function ztermHome(env?: NodeJS.ProcessEnv): string {
@@ -113,9 +122,9 @@ function parseCsv(raw: string | undefined): string[] {
     .filter(Boolean);
 }
 
-function shouldExclude(relPath: string, excludes: string[]): boolean {
+function shouldMatchPath(relPath: string, patterns: string[]): boolean {
   const parts = relPath.split('/');
-  for (const pat of excludes) {
+  for (const pat of patterns) {
     const clean = pat.replace(/^\/+|\/+$/g, '');
     if (!clean) continue;
     if (relPath === clean || relPath.startsWith(`${clean}/`) || parts.includes(clean)) {
@@ -125,11 +134,33 @@ function shouldExclude(relPath: string, excludes: string[]): boolean {
   return false;
 }
 
-async function scanDirectoryContentHash(
+function formatVersionStamp(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}`;
+}
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<void>,
+): Promise<void> {
+  const limit = Math.max(1, Math.min(16, concurrency));
+  let cursor = 0;
+  const runners = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const idx = cursor++;
+      await worker(items[idx]);
+    }
+  });
+  await Promise.all(runners);
+}
+
+async function scanDirectoryFiles(
   rootDir: string,
   excludes: string[],
-): Promise<{ contentHash: string; totalFiles: number; totalBytes: number }> {
-  const entries: Array<{ rel: string; size: number; mtimeMs: number }> = [];
+  previousByPath?: Map<string, SyncManifestFileEntry>,
+): Promise<{ files: SyncManifestFileEntry[]; contentHash: string; totalBytes: number }> {
+  const files: SyncManifestFileEntry[] = [];
 
   async function walk(current: string) {
     const items = await readdir(current, { withFileTypes: true });
@@ -137,14 +168,25 @@ async function scanDirectoryContentHash(
     for (const item of items) {
       const full = join(current, item.name);
       const rel = relative(rootDir, full).split('\\').join('/');
-      if (shouldExclude(rel, excludes)) continue;
+      if (shouldMatchPath(rel, excludes)) continue;
       if (item.isDirectory()) {
         await walk(full);
       } else if (item.isFile() || item.isSymbolicLink()) {
         const st = await stat(full).catch(() => null);
-        if (st && st.isFile()) {
-          entries.push({ rel, size: st.size, mtimeMs: Math.trunc(st.mtimeMs) });
-        }
+        if (!st || !st.isFile()) continue;
+        const mtimeMs = Math.trunc(st.mtimeMs);
+        const prev = previousByPath?.get(rel);
+        const sha256 =
+          prev && prev.size === st.size && prev.mtimeMs === mtimeMs
+            ? prev.sha256
+            : await sha256File(full);
+        files.push({
+          path: rel,
+          size: st.size,
+          sha256,
+          mtimeMs,
+          mode: st.mode & 0o777,
+        });
       }
     }
   }
@@ -152,42 +194,30 @@ async function scanDirectoryContentHash(
   await walk(rootDir);
   const hash = createHash('sha256');
   let totalBytes = 0;
-  for (const e of entries) {
-    totalBytes += e.size;
-    hash.update(`${e.rel}\0${e.size}\0${e.mtimeMs}\n`);
+  for (const f of files) {
+    totalBytes += f.size;
+    hash.update(`${f.path}\0${f.size}\0${f.sha256}\n`);
   }
   return {
+    files,
     contentHash: hash.digest('hex'),
-    totalFiles: entries.length,
     totalBytes,
   };
 }
 
-function formatVersionStamp(now = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}`;
-}
-
-async function createTarGz(sourceDir: string, outArchive: string, excludes: string[]): Promise<void> {
-  const tarArgs = ['-czf', outArchive];
-  for (const pat of excludes) {
-    tarArgs.push('--exclude', pat);
-  }
-  tarArgs.push('-C', sourceDir, '.');
-  await execFileAsync('tar', tarArgs, { maxBuffer: 16 * 1024 * 1024 });
-}
-
-async function extractTarGz(archivePath: string, destDir: string): Promise<void> {
-  await mkdir(destDir, { recursive: true });
-  await execFileAsync('tar', ['-xzf', archivePath, '-C', destDir], { maxBuffer: 16 * 1024 * 1024 });
-}
-
+/**
+ * Incremental file-level folder publisher (ZERO tar/gzip compression):
+ * - Compares local files against target `latest/manifest.json`
+ * - Uploads ONLY added or changed files into `<target>/latest/files/<relPath>`
+ * - Removes files deleted from source
+ * - Atomically writes updated `<target>/latest/manifest.json`
+ */
 export async function publishFolderSync(options: {
   sourceDir: string;
   target: string;
   channel: string;
   excludes?: string[];
-  keepArchives?: number;
+  concurrency?: number;
   auth?: string;
   force?: boolean;
   fetchImpl?: typeof fetch;
@@ -206,123 +236,139 @@ export async function publishFolderSync(options: {
     ...(options.excludes ?? []),
   ])];
   const authHeader = buildBasicAuthHeader(options.auth);
-  const scan = await scanDirectoryContentHash(srcRoot, excludes);
   const manifestUrlOrPath = joinTarget(options.target, 'latest', 'manifest.json');
 
-  if (!options.force) {
-    const existingRaw = await readRemoteText(manifestUrlOrPath, {
-      authHeader,
-      fetchImpl: options.fetchImpl,
-      signal: options.signal,
-    }).catch(() => null);
-    if (existingRaw) {
-      try {
-        const existing = JSON.parse(existingRaw) as Partial<SyncManifest>;
-        if (existing.contentHash && existing.contentHash === scan.contentHash) {
-          return {
-            ok: true,
-            changed: false,
-            channel: options.channel,
-            version: existing.version ?? 'unchanged',
-            totalFiles: scan.totalFiles,
-            totalBytes: scan.totalBytes,
-            target: options.target,
-          };
+  let existingManifest: SyncManifest | null = null;
+  const prevByPath = new Map<string, SyncManifestFileEntry>();
+  const existingRaw = await readRemoteText(manifestUrlOrPath, {
+    authHeader,
+    fetchImpl: options.fetchImpl,
+    signal: options.signal,
+  }).catch(() => null);
+  if (existingRaw) {
+    try {
+      const parsed = JSON.parse(existingRaw) as Partial<SyncManifest>;
+      if (parsed.schemaVersion === 'zterm-folder-sync/v2' && Array.isArray(parsed.files)) {
+        existingManifest = parsed as SyncManifest;
+        for (const f of existingManifest.files) {
+          prevByPath.set(f.path, f);
         }
-      } catch {
-        // ignore invalid old manifest
       }
+    } catch {
+      existingManifest = null;
     }
   }
 
-  const version = formatVersionStamp();
-  const archiveFile = `${options.channel}-latest.tar.gz`;
-  const tempDir = join(ztermHome(), 'sync-tmp');
-  await mkdir(tempDir, { recursive: true });
-  const tempArchive = join(tempDir, `${options.channel}-${version}-${process.pid}.tar.gz`);
-
-  try {
-    await createTarGz(srcRoot, tempArchive, excludes);
-    const archiveStat = await stat(tempArchive);
-    const archiveSha256 = await sha256File(tempArchive);
-
-    const manifest: SyncManifest = {
-      schemaVersion: 'zterm-folder-sync/v1',
-      channel: options.channel,
-      version,
-      contentHash: scan.contentHash,
-      publishedAt: new Date().toISOString(),
-      publisherHost: hostname(),
-      totalFiles: scan.totalFiles,
-      totalBytes: scan.totalBytes,
-      archiveFile,
-      archiveSize: archiveStat.size,
-      archiveSha256,
-      excludes,
-    };
-
-    const latestArchiveDest = joinTarget(options.target, 'latest', archiveFile);
-    await writeTargetFileAtomic({
-      localSourcePath: tempArchive,
-      target: latestArchiveDest,
-      authHeader,
-      fetchImpl: options.fetchImpl,
-      signal: options.signal,
-    });
-
-    const keep = Math.max(0, options.keepArchives ?? 10);
-    if (keep > 0) {
-      const archiveHistName = `${options.channel}-${version}.tar.gz`;
-      const archiveHistDest = joinTarget(options.target, 'archives', archiveHistName);
-      await writeTargetFileAtomic({
-        localSourcePath: tempArchive,
-        target: archiveHistDest,
-        authHeader,
-        fetchImpl: options.fetchImpl,
-        signal: options.signal,
-      }).catch(() => {});
-
-      if (!isHttpUrl(options.target)) {
-        const archivesDir = joinTarget(options.target, 'archives');
-        const files = (await readdir(archivesDir).catch(() => []))
-          .filter((f) => f.startsWith(`${options.channel}-`) && f.endsWith('.tar.gz'))
-          .sort();
-        while (files.length > keep) {
-          const oldest = files.shift();
-          if (oldest) await rm(join(archivesDir, oldest), { force: true }).catch(() => {});
-        }
-      }
-    }
-
-    await writeTargetFileAtomic({
-      textContent: `${JSON.stringify(manifest, null, 2)}\n`,
-      target: manifestUrlOrPath,
-      authHeader,
-      fetchImpl: options.fetchImpl,
-      signal: options.signal,
-    });
-
+  const scan = await scanDirectoryFiles(srcRoot, excludes, prevByPath);
+  if (!options.force && existingManifest && existingManifest.contentHash === scan.contentHash) {
     return {
       ok: true,
-      changed: true,
+      changed: false,
       channel: options.channel,
-      version,
-      totalFiles: scan.totalFiles,
+      version: existingManifest.version,
+      totalFiles: scan.files.length,
       totalBytes: scan.totalBytes,
-      archiveSize: archiveStat.size,
-      archiveSha256,
+      uploadedFiles: 0,
+      uploadedBytes: 0,
+      deletedFiles: 0,
       target: options.target,
     };
-  } finally {
-    await rm(tempArchive, { force: true }).catch(() => {});
   }
+
+  const toUpload: SyncManifestFileEntry[] = [];
+  const nextPaths = new Set<string>();
+  for (const f of scan.files) {
+    nextPaths.add(f.path);
+    const prev = prevByPath.get(f.path);
+    if (options.force || !prev || prev.sha256 !== f.sha256 || prev.size !== f.size) {
+      toUpload.push(f);
+    }
+  }
+
+  const toDelete: string[] = [];
+  if (existingManifest) {
+    for (const prev of existingManifest.files) {
+      if (!nextPaths.has(prev.path)) {
+        toDelete.push(prev.path);
+      }
+    }
+  }
+
+  let uploadedBytes = 0;
+  await runWithConcurrency(toUpload, options.concurrency ?? 4, async (entry) => {
+    const localPath = join(srcRoot, ...entry.path.split('/'));
+    const destTarget = joinTarget(options.target, 'latest', 'files', ...entry.path.split('/'));
+    await writeTargetFileAtomic({
+      localSourcePath: localPath,
+      target: destTarget,
+      authHeader,
+      fetchImpl: options.fetchImpl,
+      signal: options.signal,
+    });
+    uploadedBytes += entry.size;
+  });
+
+  await runWithConcurrency(toDelete, options.concurrency ?? 4, async (relPath) => {
+    const destTarget = joinTarget(options.target, 'latest', 'files', ...relPath.split('/'));
+    await deleteTargetFile({
+      target: destTarget,
+      authHeader,
+      fetchImpl: options.fetchImpl,
+      signal: options.signal,
+    });
+  });
+
+  const version = formatVersionStamp();
+  const manifest: SyncManifest = {
+    schemaVersion: 'zterm-folder-sync/v2',
+    channel: options.channel,
+    version,
+    contentHash: scan.contentHash,
+    publishedAt: new Date().toISOString(),
+    publisherHost: hostname(),
+    totalFiles: scan.files.length,
+    totalBytes: scan.totalBytes,
+    files: scan.files,
+    excludes,
+  };
+
+  await writeTargetFileAtomic({
+    textContent: `${JSON.stringify(manifest, null, 2)}\n`,
+    target: manifestUrlOrPath,
+    authHeader,
+    fetchImpl: options.fetchImpl,
+    signal: options.signal,
+  });
+
+  return {
+    ok: true,
+    changed: true,
+    channel: options.channel,
+    version,
+    totalFiles: scan.files.length,
+    totalBytes: scan.totalBytes,
+    uploadedFiles: toUpload.length,
+    uploadedBytes,
+    deletedFiles: toDelete.length,
+    target: options.target,
+  };
 }
 
+/**
+ * Incremental file-level folder puller (ZERO tar/gzip decompression):
+ * - Fetches `latest/manifest.json`
+ * - Skips every unchanged local file
+ * - Concurrently downloads ONLY added/changed files with per-file HTTP Range
+ *   resumable `.part` transfer, token-bucket bandwidth pacing, and SHA-256 verification
+ * - Atomically replaces each updated file in place and prunes deleted upstream files
+ *   while preserving `--preserve` subpaths (e.g. `.system`).
+ */
 export async function pullFolderSync(options: {
   source: string;
   destDir: string;
   channel?: string;
   preserve?: string[];
+  concurrency?: number;
   chunkKb?: number;
   bandwidthKbps?: number;
   maxRetries?: number;
@@ -343,114 +389,158 @@ export async function pullFolderSync(options: {
     throw new Error(`未找到同步清单：${manifestSource}`);
   }
   const manifest = JSON.parse(rawManifest) as SyncManifest;
-  if (!manifest.archiveFile || !manifest.archiveSha256) {
-    throw new Error(`同步清单格式无效：${manifestSource}`);
+  if (manifest.schemaVersion !== 'zterm-folder-sync/v2' || !Array.isArray(manifest.files)) {
+    throw new Error(`同步清单版本不受支持（需要 zterm-folder-sync/v2）：${manifestSource}`);
   }
 
+  await mkdir(destRoot, { recursive: true });
   const stateFile = join(destRoot, '.zterm-sync-state.json');
-  if (!options.force) {
-    try {
-      const prev = JSON.parse(await readFile(stateFile, 'utf8')) as Partial<SyncLocalState>;
-      if (prev.archiveSha256 === manifest.archiveSha256 && prev.version === manifest.version) {
-        return {
-          ok: true,
-          updated: false,
-          channel: manifest.channel,
-          version: manifest.version,
-          destDir: destRoot,
-          resumedBytes: 0,
-          transferredBytes: 0,
-        };
-      }
-    } catch {
-      // first sync or missing state
-    }
+  let prevState: SyncLocalState | null = null;
+  try {
+    prevState = JSON.parse(await readFile(stateFile, 'utf8')) as SyncLocalState;
+  } catch {
+    prevState = null;
   }
 
-  const partDir = join(destRoot, '.zterm-sync-part');
-  const partPath = join(partDir, `${manifest.archiveFile}.${manifest.archiveSha256.slice(0, 12)}.part`);
-  const archiveSource = joinTarget(options.source, 'latest', manifest.archiveFile);
-
-  const dl = await downloadFileResumable({
-    source: archiveSource,
-    partPath,
-    expectedSize: manifest.archiveSize,
-    expectedSha256: manifest.archiveSha256,
-    chunkBytes: (options.chunkKb ?? 1024) * 1024,
-    bandwidthKbps: options.bandwidthKbps,
-    maxRetries: options.maxRetries ?? 5,
-    authHeader,
-    fetchImpl: options.fetchImpl,
-    signal: options.signal,
-  });
-
-  const stagingDir = `${destRoot}.zterm-staging-${process.pid}-${Date.now()}`;
-  const backupDir = `${destRoot}.zterm-prev-${process.pid}-${Date.now()}`;
-  const preserveList = [...new Set(options.preserve ?? [])];
-
-  try {
-    await extractTarGz(partPath, stagingDir);
-
-    // Carry over preserved local subpaths (e.g. .system) from existing destRoot
-    for (const rel of preserveList) {
-      const cleanRel = rel.replace(/^\/+|\/+$/g, '');
-      if (!cleanRel) continue;
-      const existingItem = join(destRoot, cleanRel);
-      const targetItem = join(stagingDir, cleanRel);
-      const existingStat = await stat(existingItem).catch(() => null);
-      if (existingStat) {
-        await rm(targetItem, { recursive: true, force: true }).catch(() => {});
-        await mkdir(dirname(targetItem), { recursive: true });
-        await rename(existingItem, targetItem);
-      }
-    }
-
-    const nextState: SyncLocalState = {
-      channel: manifest.channel,
-      version: manifest.version,
-      contentHash: manifest.contentHash,
-      archiveSha256: manifest.archiveSha256,
-      syncedAt: new Date().toISOString(),
-      source: options.source,
-      totalBytes: dl.totalBytes,
-      resumedBytes: dl.resumedBytes,
-      transferredBytes: dl.transferredBytes,
-    };
-    await writeFile(join(stagingDir, '.zterm-sync-state.json'), `${JSON.stringify(nextState, null, 2)}\n`, 'utf8');
-
-    const destExists = await stat(destRoot).then(() => true).catch(() => false);
-    if (destExists) {
-      await rename(destRoot, backupDir);
-    }
-    try {
-      await rename(stagingDir, destRoot);
-    } catch (swapErr) {
-      if (destExists) {
-        await rename(backupDir, destRoot).catch(() => {});
-      }
-      throw swapErr;
-    }
-    if (destExists) {
-      await rm(backupDir, { recursive: true, force: true }).catch(() => {});
-    }
-    await rm(partDir, { recursive: true, force: true }).catch(() => {});
-
+  if (!options.force && prevState && prevState.contentHash === manifest.contentHash) {
     return {
       ok: true,
-      updated: true,
+      updated: false,
       channel: manifest.channel,
       version: manifest.version,
       destDir: destRoot,
-      totalFiles: manifest.totalFiles,
-      totalBytes: dl.totalBytes,
-      resumedBytes: dl.resumedBytes,
-      transferredBytes: dl.transferredBytes,
-      throughputKBps: dl.throughputKBps,
+      downloadedFiles: 0,
+      skippedFiles: manifest.files.length,
+      deletedFiles: 0,
+      resumedBytes: 0,
+      transferredBytes: 0,
     };
-  } catch (err) {
-    await rm(stagingDir, { recursive: true, force: true }).catch(() => {});
-    throw err;
   }
+
+  const preserveList = [...new Set([
+    '.zterm-sync-state.json',
+    '.zterm-sync-part',
+    ...(options.preserve ?? []),
+  ])];
+
+  const toDownload: SyncManifestFileEntry[] = [];
+  let skippedFiles = 0;
+  const manifestPaths = new Set<string>();
+
+  for (const entry of manifest.files) {
+    manifestPaths.add(entry.path);
+    if (shouldMatchPath(entry.path, preserveList)) {
+      skippedFiles += 1;
+      continue;
+    }
+    const localFile = join(destRoot, ...entry.path.split('/'));
+    if (!options.force) {
+      const localStat = await stat(localFile).catch(() => null);
+      if (localStat && localStat.isFile() && localStat.size === entry.size) {
+        const cached = prevState?.files?.[entry.path];
+        if (cached && cached.size === entry.size && cached.mtimeMs === Math.trunc(localStat.mtimeMs) && cached.sha256 === entry.sha256) {
+          skippedFiles += 1;
+          continue;
+        }
+        const actualSha = await sha256File(localFile).catch(() => '');
+        if (actualSha === entry.sha256) {
+          skippedFiles += 1;
+          continue;
+        }
+      }
+    }
+    toDownload.push(entry);
+  }
+
+  const partDir = join(destRoot, '.zterm-sync-part');
+  let resumedBytes = 0;
+  let transferredBytes = 0;
+  const startedAt = Date.now();
+  const perWorkerBandwidthKbps = options.bandwidthKbps
+    ? Math.max(16, Math.floor(options.bandwidthKbps / Math.max(1, Math.min(options.concurrency ?? 4, toDownload.length || 1))))
+    : undefined;
+
+  await runWithConcurrency(toDownload, options.concurrency ?? 4, async (entry) => {
+    const fileSource = joinTarget(options.source, 'latest', 'files', ...entry.path.split('/'));
+    const safeKey = createHash('sha256').update(`${entry.path}:${entry.sha256}`).digest('hex').slice(0, 16);
+    const partPath = join(partDir, `${safeKey}.part`);
+    const dl = await downloadFileResumable({
+      source: fileSource,
+      partPath,
+      expectedSize: entry.size,
+      expectedSha256: entry.sha256,
+      chunkBytes: (options.chunkKb ?? 1024) * 1024,
+      bandwidthKbps: perWorkerBandwidthKbps,
+      maxRetries: options.maxRetries ?? 5,
+      authHeader,
+      fetchImpl: options.fetchImpl,
+      signal: options.signal,
+    });
+    resumedBytes += dl.resumedBytes;
+    transferredBytes += dl.transferredBytes;
+
+    const finalPath = join(destRoot, ...entry.path.split('/'));
+    await mkdir(dirname(finalPath), { recursive: true });
+    await rename(partPath, finalPath);
+    if (entry.mode) {
+      await chmod(finalPath, entry.mode).catch(() => {});
+    }
+  });
+
+  // Prune files removed upstream while strictly respecting --preserve
+  let deletedFiles = 0;
+  if (prevState?.files) {
+    for (const prevPath of Object.keys(prevState.files)) {
+      if (!manifestPaths.has(prevPath) && !shouldMatchPath(prevPath, preserveList)) {
+        await rm(join(destRoot, ...prevPath.split('/')), { force: true }).catch(() => {});
+        deletedFiles += 1;
+      }
+    }
+  }
+
+  // Record updated local file cache
+  const nextFilesCache: Record<string, { size: number; mtimeMs: number; sha256: string }> = {};
+  for (const entry of manifest.files) {
+    if (shouldMatchPath(entry.path, preserveList)) continue;
+    const localFile = join(destRoot, ...entry.path.split('/'));
+    const st = await stat(localFile).catch(() => null);
+    if (st && st.isFile()) {
+      nextFilesCache[entry.path] = {
+        size: st.size,
+        mtimeMs: Math.trunc(st.mtimeMs),
+        sha256: entry.sha256,
+      };
+    }
+  }
+
+  const nextState: SyncLocalState = {
+    channel: manifest.channel,
+    version: manifest.version,
+    contentHash: manifest.contentHash,
+    syncedAt: new Date().toISOString(),
+    source: options.source,
+    files: nextFilesCache,
+  };
+  await writeFile(stateFile, `${JSON.stringify(nextState, null, 2)}\n`, 'utf8');
+  await rm(partDir, { recursive: true, force: true }).catch(() => {});
+
+  const elapsedMs = Math.max(1, Date.now() - startedAt);
+  const throughputKBps = Math.round(((transferredBytes / 1024) / (elapsedMs / 1000)) * 10) / 10;
+
+  return {
+    ok: true,
+    updated: true,
+    channel: manifest.channel,
+    version: manifest.version,
+    destDir: destRoot,
+    totalFiles: manifest.files.length,
+    downloadedFiles: toDownload.length,
+    skippedFiles,
+    deletedFiles,
+    resumedBytes,
+    transferredBytes,
+    throughputKBps,
+  };
 }
 
 async function readScheduleJobs(env?: NodeJS.ProcessEnv): Promise<SyncScheduleJob[]> {
@@ -483,7 +573,7 @@ function buildJobArgv(job: SyncScheduleJob): string[] {
   ];
   if (job.exclude?.length) argv.push('--exclude', job.exclude.join(','));
   if (job.preserve?.length) argv.push('--preserve', job.preserve.join(','));
-  if (job.keep !== undefined) argv.push('--keep', String(job.keep));
+  if (job.concurrency !== undefined) argv.push('--concurrency', String(job.concurrency));
   if (job.chunkKb !== undefined) argv.push('--chunk-kb', String(job.chunkKb));
   if (job.bandwidthKbps !== undefined) argv.push('--bandwidth-kbps', String(job.bandwidthKbps));
   if (job.retries !== undefined) argv.push('--retries', String(job.retries));
@@ -539,7 +629,6 @@ ${programArgs.map((a) => `    <string>${escapeXml(a)}</string>`).join('\n')}
     return `launchd:${plistPath}`;
   }
 
-  // Linux crontab
   const marker = `# zterm-sync:${safeId}`;
   const mins = Math.max(1, Math.min(59, Math.round(job.intervalMinutes)));
   const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -631,7 +720,7 @@ export async function runSyncCommand(
         target,
         channel,
         excludes: parseCsv(typeof flags.exclude === 'string' ? flags.exclude : undefined),
-        keepArchives: typeof flags.keep === 'string' ? Number(flags.keep) : 10,
+        concurrency: typeof flags.concurrency === 'string' ? Number(flags.concurrency) : 4,
         auth: typeof flags.auth === 'string' ? flags.auth : context.env?.ZTERM_SYNC_AUTH,
         force: flags.force === true,
         fetchImpl: context.fetchImpl,
@@ -640,11 +729,11 @@ export async function runSyncCommand(
       if (jsonOutput) {
         writeOut(context.stdout, JSON.stringify(result, null, 2));
       } else if (!result.changed) {
-        writeOut(context.stdout, `未检测到变化（${result.channel} · ${result.version} · ${result.totalFiles} 个文件），跳过发布。`);
+        writeOut(context.stdout, `未检测到变化（${result.channel} · ${result.version} · ${result.totalFiles} 文件），跳过发布。`);
       } else {
         writeOut(
           context.stdout,
-          `发布成功：${result.channel} v${result.version}（${result.totalFiles} 文件，压缩后 ${result.archiveSize} bytes）→ ${result.target}`,
+          `增量发布成功：${result.channel} v${result.version}（更新 ${result.uploadedFiles}/${result.totalFiles} 文件，删除 ${result.deletedFiles}，传输 ${result.uploadedBytes} bytes）→ ${result.target}`,
         );
       }
       return 0;
@@ -664,6 +753,7 @@ export async function runSyncCommand(
         destDir: dest,
         channel: typeof flags.name === 'string' ? flags.name : undefined,
         preserve: parseCsv(typeof flags.preserve === 'string' ? flags.preserve : undefined),
+        concurrency: typeof flags.concurrency === 'string' ? Number(flags.concurrency) : 4,
         chunkKb: typeof flags['chunk-kb'] === 'string' ? Number(flags['chunk-kb']) : 1024,
         bandwidthKbps: typeof flags['bandwidth-kbps'] === 'string' ? Number(flags['bandwidth-kbps']) : undefined,
         maxRetries: typeof flags.retries === 'string' ? Number(flags.retries) : 5,
@@ -675,12 +765,12 @@ export async function runSyncCommand(
       if (jsonOutput) {
         writeOut(context.stdout, JSON.stringify(result, null, 2));
       } else if (!result.updated) {
-        writeOut(context.stdout, `已是最新（${result.channel} v${result.version}）→ ${result.destDir}`);
+        writeOut(context.stdout, `已是最新（${result.channel} v${result.version}，跳过 ${result.skippedFiles} 文件）→ ${result.destDir}`);
       } else {
         const resumeNote = result.resumedBytes > 0 ? `，断点续传 ${result.resumedBytes} bytes` : '';
         writeOut(
           context.stdout,
-          `同步完成：${result.channel} v${result.version}（${result.totalFiles} 文件，传输 ${result.transferredBytes} bytes${resumeNote}，${result.throughputKBps} KB/s）→ ${result.destDir}`,
+          `增量同步完成：${result.channel} v${result.version}（拉取 ${result.downloadedFiles}、跳过 ${result.skippedFiles}、删除 ${result.deletedFiles}，传输 ${result.transferredBytes} bytes${resumeNote}，${result.throughputKBps} KB/s）→ ${result.destDir}`,
         );
       }
       return 0;
@@ -728,7 +818,7 @@ export async function runSyncCommand(
           intervalMinutes: typeof subFlags.interval === 'string' ? Math.max(1, Number(subFlags.interval) || 30) : 30,
           exclude: parseCsv(typeof subFlags.exclude === 'string' ? subFlags.exclude : undefined),
           preserve: parseCsv(typeof subFlags.preserve === 'string' ? subFlags.preserve : undefined),
-          keep: typeof subFlags.keep === 'string' ? Number(subFlags.keep) : undefined,
+          concurrency: typeof subFlags.concurrency === 'string' ? Number(subFlags.concurrency) : undefined,
           chunkKb: typeof subFlags['chunk-kb'] === 'string' ? Number(subFlags['chunk-kb']) : undefined,
           bandwidthKbps: typeof subFlags['bandwidth-kbps'] === 'string' ? Number(subFlags['bandwidth-kbps']) : undefined,
           retries: typeof subFlags.retries === 'string' ? Number(subFlags.retries) : undefined,
@@ -774,7 +864,7 @@ export async function runSyncCommand(
               target: job.target,
               channel: job.name,
               excludes: job.exclude,
-              keepArchives: job.keep,
+              concurrency: job.concurrency,
               auth: job.auth,
               fetchImpl: context.fetchImpl,
               signal: context.signal,
@@ -785,6 +875,7 @@ export async function runSyncCommand(
               destDir: job.target,
               channel: job.name,
               preserve: job.preserve,
+              concurrency: job.concurrency,
               chunkKb: job.chunkKb,
               bandwidthKbps: job.bandwidthKbps,
               maxRetries: job.retries,
