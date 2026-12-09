@@ -803,7 +803,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const ephemeralRecoverySmoothRef = useRef(false);
   const pendingIceTransportPolicyRef = useRef<'all' | 'relay' | undefined>(undefined);
   const startSelectedTargetRef = useRef<((target: RemoteWindowStreamTargetManifest, catalogTargets: RemoteWindowStreamTargetManifest[], streamRequestEpoch: number) => void) | null>(null);
-  const { handleRetryFailedStream, reconnectStatusText, silentRetryActive } = useRemoteWindowAutoReconnect({
+  const { handleRetryFailedStream, reconnectStatusText, silentRetryActive, recoveringForeground } = useRemoteWindowAutoReconnect({
     state, activeSessionId, sessionTransportReady, appForegroundActive: appForegroundActive !== false || pipActive,
     suppressForegroundRestartUntilRef: suppressBackgroundCloseUntilRef,
     onRetryTarget: (target, targets, opts) => {
@@ -1228,7 +1228,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const lockedVideoContent = state.phase === 'targetLocked' ? (
     <RemoteWindowVideoContent
       streamStarted={state.streamStarted} streamStatus={state.streamStatus} streamErrorMessage={state.streamErrorMessage}
-      reconnectStatusText={reconnectStatusText} frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive}
+      reconnectStatusText={reconnectStatusText} frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive} recoveringForeground={recoveringForeground}
       onRetryStream={() => handleRetryFailedStream(true)}
       target={state.target}
       receiverAttached={Boolean(receiverMediaStream)}

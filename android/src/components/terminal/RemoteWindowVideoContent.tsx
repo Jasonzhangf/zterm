@@ -11,6 +11,7 @@ export interface RemoteWindowVideoContentProps {
   reconnectStatusText?: string | null;
   frozenFrameAvailable?: boolean;
   silentRetryActive?: boolean;
+  recoveringForeground?: boolean;
   onRetryStream?: () => void;
   target: RemoteWindowStreamTargetManifest;
   receiverAttached: boolean;
@@ -32,6 +33,7 @@ export function RemoteWindowVideoContent({
   reconnectStatusText,
   frozenFrameAvailable = false,
   silentRetryActive = false,
+  recoveringForeground = false,
   onRetryStream,
   target,
   receiverAttached,
@@ -104,6 +106,45 @@ export function RemoteWindowVideoContent({
               opacity: 1,
             }}
           />
+        ) : null}
+        {recoveringForeground && streamStatus !== 'error' ? (
+          <div
+            data-testid="remote-window-foreground-recovering"
+            style={{
+              ...styles.videoStatus,
+              position: 'absolute',
+              zIndex: 4,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              gap: 8,
+              padding: '12px 16px',
+              borderRadius: 12,
+              background: 'rgba(15, 23, 36, 0.86)',
+              backdropFilter: 'blur(8px)',
+            }}
+          >
+            <span>正在恢复串流画面…</span>
+            {onRetryStream ? (
+              <button
+                type="button"
+                data-testid="remote-window-foreground-retry"
+                onClick={onRetryStream}
+                style={{
+                  padding: '6px 14px',
+                  borderRadius: 8,
+                  border: '1px solid rgba(255,255,255,0.28)',
+                  background: 'rgba(24, 34, 48, 0.92)',
+                  color: '#f3f6fb',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                立即重连
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {streamStatus === 'error' && !silentRetryActive ? (
           <div
