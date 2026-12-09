@@ -1163,6 +1163,8 @@ public class AndroidConnectionService extends Service {
             new java.util.LinkedHashMap<>();
         private final java.util.Map<String, WebSocket> candidateSockets =
             new java.util.LinkedHashMap<>();
+        private final java.util.Map<String, AndroidRtcTransportBackend> candidateRtcBackends =
+            new java.util.LinkedHashMap<>();
         private final java.util.Map<String, RouteCandidateDiagnostic> candidateDiagnostics =
             new java.util.LinkedHashMap<>();
         private final java.util.Set<String> drainingPendingFrames =
@@ -1466,7 +1468,8 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             if (relayStartedThisAttempt) {
-                if (!candidateDiagnostics.isEmpty() || rtcBackend != null || !candidateSockets.isEmpty()) {
+                if (!candidateDiagnostics.isEmpty() || rtcBackend != null
+                    || !candidateRtcBackends.isEmpty() || !candidateSockets.isEmpty()) {
                     return;
                 }
                 transportFailure("route-exhausted", "all route candidates exhausted");
@@ -1486,8 +1489,15 @@ public class AndroidConnectionService extends Service {
                     relayCandidate = relayOnly.get(0);
                 }
             }
-            RouteCandidate wsRelayCandidate = buildWsRelayCandidate();
-            if (relayCandidate == null && wsRelayCandidate == null) {
+            boolean wsRelayAlreadyRunning = false;
+            for (RouteCandidateDiagnostic d : candidateDiagnostics.values()) {
+                if (d != null && "ws-relay".equals(d.path)) {
+                    wsRelayAlreadyRunning = true;
+                    break;
+                }
+            }
+            RouteCandidate wsRelayCandidate = wsRelayAlreadyRunning ? null : buildWsRelayCandidate();
+            if (relayCandidate == null && wsRelayCandidate == null && !wsRelayAlreadyRunning) {
                 transportFailure("no-route-candidates", "direct route tier exhausted without usable candidate");
                 return;
             }
@@ -1567,10 +1577,21 @@ public class AndroidConnectionService extends Service {
                 && activeRtcCandidate.candidateId.equals(diagnostic.candidateId)) {
                 activeRtcCandidate = null;
             }
-            if (diagnostic.candidate != null && diagnostic.candidate.rtc
-                && (committedCandidate == null
-                    || !committedCandidate.candidateId.equals(diagnostic.candidateId))) {
-                closeRtcQuietly();
+            if (diagnostic.candidate != null && diagnostic.candidate.rtc) {
+                AndroidRtcTransportBackend failedRtc = candidateRtcBackends.remove(diagnostic.candidateId);
+                if (failedRtc != null && failedRtc != rtcBackend) {
+                    failedRtc.closeQuietly("rtc candidate failed");
+                }
+                if (committedCandidate != null
+                    && committedCandidate.candidateId.equals(diagnostic.candidateId)) {
+                    closeRtcQuietly();
+                } else if (rtcBackend != null && activeRtcCandidate == null
+                    && candidateRtcBackends.isEmpty()) {
+                    // Only clear committed rtcBackend if no other RTC candidate owns it.
+                    if (committedCandidate == null) {
+                        closeRtcQuietly();
+                    }
+                }
             }
             Runnable timeout = candidateTimeouts.remove(diagnostic.candidateId);
             if (timeout != null) workerHandler.removeCallbacks(timeout);
@@ -1586,7 +1607,8 @@ public class AndroidConnectionService extends Service {
                 return;
             }
             if (isRelayCandidate(diagnostic.candidate)) {
-                if (!candidateDiagnostics.isEmpty() || !candidateSockets.isEmpty()) {
+                if (!candidateDiagnostics.isEmpty() || !candidateSockets.isEmpty()
+                    || !candidateRtcBackends.isEmpty()) {
                     return;
                 }
                 transportFailure("route-exhausted", "relay candidate failed after all direct tiers");
@@ -1595,9 +1617,10 @@ public class AndroidConnectionService extends Service {
             int diagnosticTier = directTierIndex(diagnostic.path);
             if (diagnosticTier >= 0 && diagnosticTier != activeDirectTier) {
                 if (activeDirectTier >= DIRECT_TIER_ORDER.length
-                    && (("rtc-direct".equals(diagnostic.path) && rtcBackend == null && !relayStartedThisAttempt)
+                    && (("rtc-direct".equals(diagnostic.path) && !relayStartedThisAttempt)
                         || (candidateDiagnostics.isEmpty()
                             && candidateSockets.isEmpty()
+                            && candidateRtcBackends.isEmpty()
                             && rtcBackend == null))) {
                     maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
                 }
@@ -1635,14 +1658,24 @@ public class AndroidConnectionService extends Service {
                         loser.fail("route-lost-race", "lost to committed candidate", System.currentTimeMillis());
                     }
                     closeQuietly(candidateSockets.remove(id));
+                    AndroidRtcTransportBackend loserRtc = candidateRtcBackends.remove(id);
+                    if (loserRtc != null && loserRtc != rtcBackend) {
+                        loserRtc.closeQuietly("route-lost-race");
+                    }
                     Runnable timeout = candidateTimeouts.remove(id);
                     if (timeout != null) workerHandler.removeCallbacks(timeout);
                     candidateDiagnostics.remove(id);
                 }
             } else {
                 for (WebSocket candidateSocket : candidateSockets.values()) closeQuietly(candidateSocket);
+                for (AndroidRtcTransportBackend pendingRtc : candidateRtcBackends.values()) {
+                    if (pendingRtc != null && pendingRtc != rtcBackend) {
+                        pendingRtc.closeQuietly(reason);
+                    }
+                }
                 for (Runnable timeout : candidateTimeouts.values()) workerHandler.removeCallbacks(timeout);
                 candidateSockets.clear();
+                candidateRtcBackends.clear();
                 candidateTimeouts.clear();
                 candidateDiagnostics.clear();
             }
@@ -1719,13 +1752,28 @@ public class AndroidConnectionService extends Service {
                         return holder[0];
                     }
 
+                    private boolean isOwnedRtc() {
+                        AndroidRtcTransportBackend me = self();
+                        return me != null && (rtcBackend == me
+                            || candidateRtcBackends.get(diagnostic.candidateId) == me);
+                    }
+
                     @Override
                     public void onRtcOpen() {
                         workerHandler.post(() -> {
-                            if (stopped || rtcBackend != self() || generation == null
+                            if (stopped || !isOwnedRtc() || generation == null
                                 || transportNetworkGeneration != networkEpoch) {
                                 return;
                             }
+                            if (committedCandidate != null || (rtcBackend != null && rtcBackend != self())) {
+                                AndroidRtcTransportBackend loser = candidateRtcBackends.remove(diagnostic.candidateId);
+                                if (loser != null) {
+                                    loser.closeQuietly("rtc lost race");
+                                }
+                                return;
+                            }
+                            rtcBackend = self();
+                            candidateRtcBackends.remove(diagnostic.candidateId);
                             handleRtcOpen(diagnostic, candidate);
                         });
                     }
@@ -1759,12 +1807,15 @@ public class AndroidConnectionService extends Service {
                     @Override
                     public void onRtcError(String message) {
                         Runnable handle = () -> {
-                            if (stopped || rtcBackend != self() || generation == null
+                            if (stopped || !isOwnedRtc() || generation == null
                                 || transportNetworkGeneration != networkEpoch) {
                                 return;
                             }
                             if (committedCandidate == null
                                 || !committedCandidate.candidateId.equals(diagnostic.candidateId)) {
+                                if (rtcBackend == self()) {
+                                    rtcBackend = null;
+                                }
                                 candidateFailure("rtc", message, diagnostic,
                                     candidateTimeouts, candidateSockets, candidateDiagnostics);
                                 return;
@@ -1781,7 +1832,7 @@ public class AndroidConnectionService extends Service {
                     @Override
                     public void onRtcClosed(int code, String reason) {
                         Runnable handle = () -> {
-                            if (stopped || rtcBackend != self() || generation == null
+                            if (stopped || !isOwnedRtc() || generation == null
                                 || transportNetworkGeneration != networkEpoch) {
                                 return;
                             }
@@ -1789,6 +1840,9 @@ public class AndroidConnectionService extends Service {
                                 authFailure("auth-close-" + code, reason == null ? "rtc signaling auth closed" : reason);
                             } else if (committedCandidate == null
                                 || !committedCandidate.candidateId.equals(diagnostic.candidateId)) {
+                                if (rtcBackend == self()) {
+                                    rtcBackend = null;
+                                }
                                 candidateFailure("rtc-closed-" + code,
                                     reason == null ? "rtc closed" : reason,
                                     diagnostic,
@@ -1821,12 +1875,13 @@ public class AndroidConnectionService extends Service {
                     }
                 });
             holder[0] = backend;
-            rtcBackend = backend;
+            candidateRtcBackends.put(diagnostic.candidateId, backend);
             Log.i(TAG, "opening " + candidate.path + " rtc for " + target.targetKey);
             try {
                 backend.open();
             } catch (RuntimeException error) {
-                if (stopped || rtcBackend != backend || generation == null
+                if (stopped || candidateRtcBackends.get(diagnostic.candidateId) != backend
+                    || generation == null
                     || transportNetworkGeneration != networkEpoch) {
                     return;
                 }
@@ -2091,11 +2146,18 @@ public class AndroidConnectionService extends Service {
                 || transportNetworkGeneration != networkEpoch) {
                 return;
             }
-            if (diagnosticForSocket(webSocket) == null) return;
+            RouteCandidateDiagnostic diag = diagnosticForSocket(webSocket);
+            if (diag == null) return;
             try {
                 handleServerText(text, webSocket);
             } catch (JSONException | IllegalArgumentException error) {
-                transportFailure("invalid-mux-frame", String.valueOf(error.getMessage()));
+                if (committedCandidate == null
+                    || !committedCandidate.candidateId.equals(diag.candidateId)) {
+                    candidateFailure("invalid-mux-frame", String.valueOf(error.getMessage()),
+                        diag, candidateTimeouts, candidateSockets, candidateDiagnostics);
+                } else {
+                    transportFailure("invalid-mux-frame", String.valueOf(error.getMessage()));
+                }
             }
         });
     }
@@ -4061,6 +4123,14 @@ public class AndroidConnectionService extends Service {
             activeRtcCandidate = null;
             if (current != null) {
                 current.closeQuietly("service close");
+            }
+            if (!candidateRtcBackends.isEmpty()) {
+                for (AndroidRtcTransportBackend pending : candidateRtcBackends.values()) {
+                    if (pending != null && pending != current) {
+                        pending.closeQuietly("service close");
+                    }
+                }
+                candidateRtcBackends.clear();
             }
         }
 

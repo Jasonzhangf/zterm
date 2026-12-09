@@ -16,6 +16,7 @@ import {
   isDesktopDisplayTarget,
   negotiateRemoteWindowReceiverOffer,
   recordActivePathTelemetry,
+  RemoteInputPacketLane,
   resolveAutoRouteRecommendation,
   resolveDefaultRemoteWindowTarget,
   resolveRemoteWindowResolutionDimensions,
@@ -255,6 +256,29 @@ export class MacRemoteWindowClient {
   private pendingRemoteIceCandidates: RTCIceCandidateInit[] = [];
   private listeners = new Set<(snap: MacRemoteWindowSessionSnapshot) => void>();
   private inputSeq = 1;
+  private readonly inputPacketLane = new RemoteInputPacketLane({
+    coalesceWindowMs: 8,
+    dispatch: ({ event, lane }) => {
+      const { streamId, activeTarget } = this.snapshot;
+      if (!streamId || !activeTarget) {
+        return;
+      }
+      const now = Date.now();
+      dispatchRemoteInputOp({
+        transport: this.transport,
+        channels: {
+          reliable: null,
+          continuous: null,
+        },
+        streamId,
+        targetId: activeTarget.streamTargetId,
+        event,
+        lane,
+        sequence: `mac-rw-in-${now}-${this.inputSeq++}`,
+        nowMs: now,
+      });
+    },
+  });
   private retryCount = 0;
   private retryTimer: number | null = null;
   private lastSurfaceSize: { width: number; height: number } = { width: 1920, height: 1080 };
@@ -1075,23 +1099,9 @@ export class MacRemoteWindowClient {
     if (!streamId || !activeTarget) {
       return;
     }
-    const now = Date.now();
-    // Fully decouple control/input send-receive from the video WebRTC PeerConnection:
-    // always dispatch input over the independent control transport instead of
-    // piggybacking on video media DataChannels.
-    dispatchRemoteInputOp({
-      transport: this.transport,
-      channels: {
-        reliable: null,
-        continuous: null,
-      },
-      streamId,
-      targetId: activeTarget.streamTargetId,
-      event,
-      lane,
-      sequence: `mac-rw-in-${now}-${this.inputSeq++}`,
-      nowMs: now,
-    });
+    // Dedicated low-latency input packetizer/coalescer decoupled from video RTP/DataChannels:
+    // discrete actions dispatch immediately, while continuous moves/scrolls coalesce cleanly.
+    this.inputPacketLane.enqueue(event, lane);
   }
 
   setBrowserUserAgent(
@@ -1122,6 +1132,7 @@ export class MacRemoteWindowClient {
   }
 
   stopStream(confirmCleanup = true) {
+    this.inputPacketLane.clear();
     if (confirmCleanup) {
       this.userStopped = true;
       this.retryCount = 0;
@@ -1207,6 +1218,7 @@ export class MacRemoteWindowClient {
   }
 
   dispose() {
+    this.inputPacketLane.dispose();
     this.unsubscribeConnection?.();
     this.unsubscribeConnection = null;
     this.stopStream(false);

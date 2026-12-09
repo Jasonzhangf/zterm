@@ -1,0 +1,108 @@
+import type { RemoteWindowInputEventPayload } from '../connection/protocol';
+
+export type RemoteWindowInputEvent = RemoteWindowInputEventPayload['event'];
+
+export interface RemoteInputPacketDispatch {
+  event: RemoteWindowInputEvent;
+  lane: 'reliable' | 'continuous';
+}
+
+export interface RemoteInputPacketLaneOptions {
+  /** Micro-window (ms) for coalescing high-frequency continuous samples (move / scroll). */
+  coalesceWindowMs?: number;
+  dispatch: (packet: RemoteInputPacketDispatch) => void;
+}
+
+/**
+ * Dedicated low-latency input packetizer/coalescer strictly decoupled from
+ * video/media streaming frames.
+ *
+ * - Discrete reliable actions (pointer down/up, click, key, windowResize, scroll start/end)
+ *   flush any pending coalesced sample and dispatch immediately with zero delay.
+ * - Continuous pointer moves replace any pending move so stale coordinates never queue.
+ * - Continuous scroll samples accumulate deltaX/deltaY within a short micro-window
+ *   (default 8ms) into a single compact packet so trackpad/touch gestures never flood
+ *   the control transport.
+ */
+export class RemoteInputPacketLane {
+  private readonly coalesceWindowMs: number;
+  private readonly dispatchFn: (packet: RemoteInputPacketDispatch) => void;
+  private pendingMove: RemoteWindowInputEvent | null = null;
+  private pendingScroll: Extract<RemoteWindowInputEvent, { kind: 'scroll' }> | null = null;
+  private flushTimer: ReturnType<typeof setTimeout> | null = null;
+  private disposed = false;
+
+  constructor(options: RemoteInputPacketLaneOptions) {
+    this.coalesceWindowMs = Math.max(0, options.coalesceWindowMs ?? 8);
+    this.dispatchFn = options.dispatch;
+  }
+
+  enqueue(event: RemoteWindowInputEvent, lane: 'reliable' | 'continuous' = 'reliable'): void {
+    if (this.disposed) return;
+
+    if (lane === 'continuous' && this.coalesceWindowMs > 0) {
+      if (event.kind === 'pointer' && event.phase === 'move') {
+        this.pendingMove = event;
+        this.scheduleFlush();
+        return;
+      }
+      if (event.kind === 'scroll' && event.phase !== 'start' && event.phase !== 'end') {
+        if (this.pendingScroll) {
+          this.pendingScroll = {
+            ...event,
+            deltaX: (this.pendingScroll.deltaX ?? 0) + (event.deltaX ?? 0),
+            deltaY: (this.pendingScroll.deltaY ?? 0) + (event.deltaY ?? 0),
+          };
+        } else {
+          this.pendingScroll = { ...event };
+        }
+        this.scheduleFlush();
+        return;
+      }
+    }
+
+    // Discrete reliable actions always flush pending continuous samples first
+    // so clicks/keys land at the exact latest cursor position without waiting.
+    this.flush();
+    this.dispatchFn({ event, lane });
+  }
+
+  flush(): void {
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    const move = this.pendingMove;
+    const scroll = this.pendingScroll;
+    this.pendingMove = null;
+    this.pendingScroll = null;
+    if (move) {
+      this.dispatchFn({ event: move, lane: 'continuous' });
+    }
+    if (scroll) {
+      this.dispatchFn({ event: scroll, lane: 'continuous' });
+    }
+  }
+
+  clear(): void {
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
+    this.pendingMove = null;
+    this.pendingScroll = null;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    this.clear();
+  }
+
+  private scheduleFlush(): void {
+    if (this.flushTimer !== null) return;
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      this.flush();
+    }, this.coalesceWindowMs);
+  }
+}
