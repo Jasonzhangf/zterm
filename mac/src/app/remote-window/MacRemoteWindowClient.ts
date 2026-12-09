@@ -274,8 +274,11 @@ export class MacRemoteWindowClient {
       dispatchRemoteInputOp({
         transport: this.transport,
         channels: {
-          reliable: null,
-          continuous: null,
+          // Dedicated small-packet UDP/SCTP DataChannels directly to zterm-media-rs:
+          // continuous moves/scrolls use unordered maxRetransmits=0 (`zterm-input-fast`),
+          // discrete clicks/keys use ordered small-packet (`zterm-input`), avoiding TCP WS HOL blocking.
+          reliable: this.inputChannel,
+          continuous: this.fastInputChannel,
         },
         streamId,
         targetId: activeTarget.streamTargetId,
@@ -403,7 +406,12 @@ export class MacRemoteWindowClient {
       ?? this.snapshot.activeTarget?.capture?.displayBoundsTopLeftPx
       ?? null;
     const captureResolution = activeRect && activeRect.width > 0 && activeRect.height > 0
-      ? { width: activeRect.width, height: activeRect.height }
+      ? {
+          // Multiply Retina logical window/display bounds by devicePixelRatio so 4K
+          // streams are not starved at 1080p logical-point bitrate (~4 Mbps).
+          width: Math.min(3840, Math.round(activeRect.width * dpr)),
+          height: Math.min(2160, Math.round(activeRect.height * dpr)),
+        }
       : null;
     const base = resolveRemoteWindowVideoProfile(this.snapshot.qualityPreset, surfaceSize, {
       devicePixelRatio: dpr,
@@ -1002,7 +1010,7 @@ export class MacRemoteWindowClient {
       } else if (verdict.verdict === 'rollback') {
         const rollbackToRelay = verdict.rollbackToPathId === 'relay-only';
         this.postSwitchGuard = null;
-        this.autoRouteCooldownUntilMs = nowMs + 90_000;
+        this.autoRouteCooldownUntilMs = nowMs + 180_000;
         this.autoRouteOverride = rollbackToRelay ? 'relay-only' : null;
         this.autoRouteRelayEnteredAtMs = rollbackToRelay ? nowMs : null;
         this.recordHistory('mode', verdict.reason);
@@ -1020,7 +1028,7 @@ export class MacRemoteWindowClient {
       this.snapshot.routePolicy === 'auto'
       && this.autoRouteOverride === 'relay-only'
       && this.autoRouteRelayEnteredAtMs !== null
-      && nowMs - this.autoRouteRelayEnteredAtMs >= 45_000
+      && nowMs - this.autoRouteRelayEnteredAtMs >= 120_000
       && nowMs >= this.autoRouteCooldownUntilMs
     ) {
       const stunProbe = macDiagnosticsStore.getReport().probes.find((p) => p.id === 'webrtc-stun-ipv4');

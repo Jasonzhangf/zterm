@@ -21,7 +21,7 @@ export interface RemoteInputDataChannels {
   continuous?: RTCDataChannel | null;
 }
 
-const DATA_CHANNEL_BUFFERED_LIMIT_BYTES = 64 * 1024;
+const DATA_CHANNEL_BUFFERED_LIMIT_BYTES = 16 * 1024;
 
 export function buildKeyTapEvents(
   key: string,
