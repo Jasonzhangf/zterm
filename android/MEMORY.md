@@ -1,5 +1,16 @@
 # MEMORY — Long-Term Memory
 
+## 2026-12-09 Remote-Window Streaming, Capability Gating, QoS/ROI, Stage & Sync Ontology
+
+- 串流与 TUI 会话彻底解耦：串流走独立 control-only 传输平面（Mac `connectionPlane='control-only'`、Android `__zterm_stream_control__`），`mux-ready` 后直接就绪用于 `mux-target-message`，严禁发送 `mux-channel-open` 创建或 attach 远端 tmux 会话；UI 独立展示「活跃串流」与「历史串流」，不绑入 TUI 活跃会话列表。
+- 可串流能力唯一门禁：Daemon 仅在 `media.is_available()` 为真时于 Relay `directory.apps` 注册 `zterm-media`（能力 `remote-window-stream`）并在 `/health` 返回 `mediaAvailable: true`。双端统一消费 `packages/shared/src/remote-window/stream-capability.ts#resolveHostStreamCapability`；无头 Linux VPS 或未适配主机严禁显示可串流入口。
+- Daemon 全局 10:12 应用舞台与服务端同步字号档位：应用坐标/尺寸/排版唯一 owner 为 `zterm-media-rs` `virtual_stage.rs`（固定 10:12、严格从上到下从左到右不回绕、溢出 unstaged、选中按 LRU 淘汰、500ms 边界监控、`~/.zterm/stage-layout-config.json` 持久化 `xlarge 1:1 / large 1.5:1 / standard 2:1` 并同步各端，客户端仅居中渲染）。
+- 输入与图传通道解耦：客户端输入经 `RemoteInputPacketLane` 独立分包/合并，`daemon-lite` `MediaBridge` 走独立高优先级 `input_sessions` IPC 管道，连续采样跳过同步 ack，前端 `pointerdown` 不触发整页 React 重渲染。
+- 分辨率锁定、持续窗口 QoS、长 GOP 与焦点 ROI 优先级：`balanced`/`quality` 全程锁定渲染分辨率（仅 `smooth` 允许降到 1080P）；接收端保留小缓冲（流畅 25ms、均衡 50ms、原画 70ms）；服务端 `VideoQosController` 采用持续窗口（3 样本 + 3s 冷却）防横跳；均衡模式温和同降码率（-12%）与帧率（1 档，下限 15fps），画质模式优先降帧率，固定宽带稳定链路启用长 GOP（均衡 12s、原画 15s，稳定期阶梯至 20s）；多面板并发时焦点 App（`is_focused=true`）保留 100% 码率与满帧率，非焦点背景面板降至 35% 码率与 ≤ 8fps。
+- 并行选路与三节点诊断：`AndroidConnectionService` 隔离候选失败与 `candidateRtcBackends` Map，支持 WebRTC 直连 → Tailscale → TURN Relay 优选与回切守卫；4 层诊断展示 `Client <-> Relay <-> Daemon` 每段状态并支持经 Relay WS 上报快照。
+- 通用 `zterm sync` v2：文件级增量 diff（零 tar/gzip）、多文件夹并发、HTTP Range 断点续传与令牌桶限速；Mac Studio T2S 共享存储挂载点为 `/Users/fanzhang/Mounts/T2S`。
+- Ontology 规则真源已同步至 `~/.humanagent/ontology/zterm.md`。
+
 ## 2026-08-16 zterm-runtime-v2 active-v2 lifecycle
 
 - AppSDK `zterm-runtime-v2` active-v2 was frozen and published at
