@@ -60,7 +60,7 @@ describe('useRemoteWindowPlayback owner', () => {
     const receiver = stream('telemetry');
     const videoElementRef = { current: video };
     const overviewVideoElementRef = { current: null };
-    renderHook(() => useRemoteWindowPlayback({
+    const { result } = renderHook(() => useRemoteWindowPlayback({
       receiverMediaStream: receiver,
       overviewMediaStream: null,
       streamStatus: 'streaming',
@@ -78,8 +78,11 @@ describe('useRemoteWindowPlayback owner', () => {
     });
     act(() => resolvePlay());
     await waitFor(() => expect(onVideoDebug.mock.calls[onVideoDebug.mock.calls.length - 1]?.[0].playingAt).toEqual(expect.any(Number)));
+    // hasDecodedFrame must stay false until a real decoded frame arrives via rVFC.
+    expect(result.current.hasDecodedFrame).toBe(false);
     act(() => frameCallbacks[0]?.());
     await waitFor(() => expect(onVideoDebug.mock.calls[onVideoDebug.mock.calls.length - 1]?.[0].decodedFirstFrameAt).toEqual(expect.any(Number)));
+    expect(result.current.hasDecodedFrame).toBe(true);
   });
 
   it('rejects a late frame reveal from the previous receiver epoch', async () => {

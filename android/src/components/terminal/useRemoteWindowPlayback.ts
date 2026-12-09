@@ -76,6 +76,8 @@ export function useRemoteWindowPlayback({
 }: UseRemoteWindowPlaybackOptions) {
   const [videoHasPlayed, setVideoHasPlayed] = useState(false);
   const videoHasPlayedRef = useRef(false);
+  const [hasDecodedFrame, setHasDecodedFrame] = useState(false);
+  const hasDecodedFrameRef = useRef(false);
   const [liveDiagnostics, setLiveDiagnostics] = useState<RemoteWindowLiveDiagnostics | null>(null);
   const [videoDebugSnapshot, setVideoDebugSnapshot] = useState<RemoteWindowVideoDebugSnapshot | null>(null);
   const frameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
@@ -110,6 +112,10 @@ export function useRemoteWindowPlayback({
   const updateVisibility = useCallback((visible: boolean) => {
     videoHasPlayedRef.current = visible;
     setVideoHasPlayed(visible);
+    if (!visible) {
+      hasDecodedFrameRef.current = false;
+      setHasDecodedFrame(false);
+    }
   }, []);
 
   const publishDebugSnapshot = useCallback((lastEvent: string, options?: { visible?: boolean; error?: string }) => {
@@ -274,6 +280,10 @@ export function useRemoteWindowPlayback({
             // stage. Capture-started proves data left the Mac; this proves a
             // frame reached the screen surface.
             onFirstDecodedFrame?.({ streamId: receiverPlaybackBinding?.streamId ?? '', width, height });
+          }
+          if (!hasDecodedFrameRef.current) {
+            hasDecodedFrameRef.current = true;
+            setHasDecodedFrame(true);
           }
           if (!videoHasPlayedRef.current) reveal(video, stream, track, epoch, 'frame');
           const received = playbackStatsRef.current.framesReceived;
@@ -548,12 +558,19 @@ export function useRemoteWindowPlayback({
   ]);
 
   useEffect(() => {
-    if (streamStatus !== 'streaming' || !receiverMediaStream) {
+    const waitingOrStreaming = streamStatus === 'streaming'
+      || streamStatus === 'awaiting-first-data'
+      || streamStatus === 'awaiting-first-frame';
+    if (!waitingOrStreaming || !receiverMediaStream) {
       return;
     }
+    const FIRST_FRAME_STALL_TIMEOUT_MS = 10_000;
     const timer = window.setInterval(() => {
       const video = videoElementRef.current;
       const track = typeof receiverMediaStream.getTracks === 'function' ? receiverMediaStream.getTracks()[0] : undefined;
+      if (video && video.paused && !video.ended && video.srcObject === receiverMediaStream && typeof video.play === 'function') {
+        void Promise.resolve(video.play()).catch(() => undefined);
+      }
       const next: RemoteWindowLiveDiagnostics = {
         sampledAt: Date.now(),
         currentTime: video?.currentTime ?? -1,
@@ -570,6 +587,17 @@ export function useRemoteWindowPlayback({
       setLiveDiagnostics(next);
       if (track?.readyState === 'ended') {
         onProjectionError?.('remote window video track ended');
+        return;
+      }
+      const hasRvfc = typeof (video as (HTMLVideoElement & { requestVideoFrameCallback?: unknown }) | null)?.requestVideoFrameCallback === 'function';
+      const attachedAt = playbackStatsRef.current.trackAttachedAt;
+      if (
+        hasRvfc
+        && playbackStatsRef.current.framesReceived === 0
+        && attachedAt !== null
+        && Date.now() - attachedAt >= FIRST_FRAME_STALL_TIMEOUT_MS
+      ) {
+        onProjectionError?.('remote window video stream stalled with 0 decoded frames');
       }
     }, 1000);
     return () => window.clearInterval(timer);
@@ -581,6 +609,7 @@ export function useRemoteWindowPlayback({
   }, []);
 
   return {
+    hasDecodedFrame,
     invalidatePlayback,
     liveDiagnostics,
     publishDebugSnapshot,

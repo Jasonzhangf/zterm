@@ -78,8 +78,28 @@ describe('RemoteWindowVideoContent view owner', () => {
     expect(canvas).toBeTruthy();
     expect(canvas.style.objectFit).toBe('contain');
     expect(canvas.style.objectPosition).toBe('50% 50%');
+    expect(canvas.style.opacity).toBe('0');
     const video = screen.getByTestId('remote-window-video');
     expect(video.style.opacity).toBe('0');
+  });
+
+  it('reveals focus display canvas only after a real or frozen frame is available', () => {
+    const common = {
+      streamStarted: true,
+      streamStatus: 'streaming',
+      target,
+      receiverAttached: true,
+      overviewCropVisible: false,
+      focusedVideoStyle: null,
+      ...refs,
+      onVideoLifecycle: vi.fn(),
+    };
+    const { rerender } = render(<RemoteWindowVideoContent {...common} videoHasPlayed={false} frozenFrameAvailable={false} />);
+    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('0');
+    rerender(<RemoteWindowVideoContent {...common} videoHasPlayed={false} frozenFrameAvailable />);
+    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+    rerender(<RemoteWindowVideoContent {...common} videoHasPlayed frozenFrameAvailable={false} />);
+    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
   });
 
   it('renders explicit starting, error, and waiting truth', () => {
