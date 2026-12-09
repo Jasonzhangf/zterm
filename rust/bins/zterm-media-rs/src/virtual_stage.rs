@@ -455,20 +455,6 @@ impl DesktopStageManager {
         (0..max_capacity).find(|idx| !occupied.contains(idx))
     }
 
-    fn find_lru_eviction_victim(&self, protected: &HashSet<(i32, u32)>) -> Option<((i32, u32), usize)> {
-        self.app_registry
-            .iter()
-            .filter_map(|(&key, entry)| {
-                let slot_idx = entry.slot_index?;
-                if protected.contains(&key) {
-                    return None;
-                }
-                Some((key, slot_idx, entry.last_used_seq))
-            })
-            .min_by_key(|(_, _, seq)| *seq)
-            .map(|(key, slot_idx, _)| (key, slot_idx))
-    }
-
     fn apply_bounds_os(pid: i32, window_id: u32, rect: StageSlotRect) {
         #[cfg(target_os = "macos")]
         let _ = zterm_input::set_window_bounds_for_window(pid, window_id, rect.x, rect.y, rect.w, rect.h);
@@ -557,19 +543,30 @@ impl DesktopStageManager {
             }
         }
 
-        let (assigned_slot, evicted_key) = if let Some(free_idx) = self.find_first_free_slot(max_cap) {
-            (free_idx, None)
-        } else {
-            let mut protected_with_self = protected.clone();
-            protected_with_self.insert(key);
-            let (victim_key, victim_slot) = self
-                .find_lru_eviction_victim(&protected_with_self)
-                .or_else(|| self.find_lru_eviction_victim(&HashSet::from([key])))?;
+        // Delegate pure slot assignment & LRU eviction to crate::stage_fsm::StageMemory.
+        let mut fsm = crate::stage_fsm::StageMemory::new(max_cap);
+        fsm.seq_counter = self.usage_clock;
+        for (&k, entry) in &self.app_registry {
+            fsm.last_used_seq.insert(k, entry.last_used_seq);
+            let st = match entry.slot_index {
+                Some(idx) if idx < max_cap => crate::stage_fsm::StageWindowState::Staged(idx),
+                _ => crate::stage_fsm::StageWindowState::OverflowMinimized,
+            };
+            fsm.slots.insert(k, st);
+        }
+        let mut protected_with_self = protected.clone();
+        protected_with_self.insert(key);
+        let plan = fsm
+            .assign_or_evict(key, &protected_with_self)
+            .or_else(|_| fsm.assign_or_evict(key, &HashSet::from([key])))
+            .ok()?;
+        let assigned_slot = plan.assigned_slot;
+        let evicted_key = plan.evicted_to_minimize;
+        if let Some(victim_key) = evicted_key {
             if let Some(victim) = self.app_registry.get_mut(&victim_key) {
                 victim.slot_index = None;
             }
-            (victim_slot, Some(victim_key))
-        };
+        }
 
         let rect = compute_slot_rect(layout, assigned_slot)?;
         if let Some(entry) = self.app_registry.get_mut(&key) {

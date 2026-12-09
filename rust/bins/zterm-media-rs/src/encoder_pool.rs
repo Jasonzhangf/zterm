@@ -196,16 +196,25 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
         let mut grouped: HashMap<EncoderKey, Vec<EncodingDemand>> = HashMap::new();
         for active in guard.values() {
             let conn_streams = streams_per_conn.get(&active.owner_conn_id).copied().unwrap_or(1);
-            let effective_demand = if conn_streams > 1 && !active.is_focused {
-                EncodingDemand {
-                    bitrate_bps: ((active.demand.bitrate_bps as u64 * 35) / 100)
-                        .max(MIN_ENCODER_BITRATE_BPS as u64) as u32,
-                    fps: active.demand.fps.min(8),
-                    gop: active.demand.gop.max(15),
+            let is_focused_roi = !(conn_streams > 1 && !active.is_focused);
+            let fsm_mem = crate::encoder_fsm::EncoderMemory::initial(
+                active.demand.bitrate_bps,
+                active.demand.fps,
+                active.demand.gop,
+            );
+            let effective_demand = match crate::encoder_fsm::apply_encoder_event(
+                fsm_mem,
+                crate::encoder_fsm::EncoderEvent::SubscriberAttached {
+                    is_focused: is_focused_roi,
+                },
+            ) {
+                Ok(plan) => EncodingDemand {
+                    bitrate_bps: plan.effective_bitrate_bps.max(MIN_ENCODER_BITRATE_BPS),
+                    fps: plan.effective_fps,
+                    gop: plan.effective_gop_sec,
                     shows_cursor: active.demand.shows_cursor,
-                }
-            } else {
-                active.demand
+                },
+                Err(_) => active.demand,
             };
             grouped
                 .entry(active.encoder_key)
