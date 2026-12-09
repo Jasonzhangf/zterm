@@ -1,6 +1,11 @@
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
+import {
+  createInitialViewportZoomPanMemory,
+  enabledViewportZoomPanOperations,
+  projectViewportZoomView,
+} from '@zterm/shared';
 import { RemoteWindowIcon } from './remote-window-icons';
 import { styles } from './remote-window-overlay-styles';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
@@ -452,7 +457,10 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                 else onToggleDisplayMode?.();
               }}
               style={fullscreenDisplayMode === 'fill' ? styles.headerModeButtonActive : styles.headerModeButton}
-              title="选择显示模式：适应 / 铺满"
+              title={projectViewportZoomView(
+                createInitialViewportZoomPanMemory(0, fullscreenDisplayMode),
+                enabledViewportZoomPanOperations(createInitialViewportZoomPanMemory(0, fullscreenDisplayMode)),
+              ).modeLabel}
             >
               {fullscreenDisplayMode === 'fill' ? '铺满' : '适应'}
             </AmbientButton>
