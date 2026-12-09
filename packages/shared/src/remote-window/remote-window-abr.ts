@@ -6,9 +6,10 @@
  * (Windows, Web, iPad) so congestion control and codec ranking never diverge.
  */
 
-export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30] as const;
+export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 60] as const;
 export const REMOTE_WINDOW_ABR_GOP_LADDER = [4, 6, 8] as const;
 export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
+export type RemoteWindowAbrPreference = 'smooth' | 'balanced' | 'quality';
 
 export type RemoteWindowResolutionMode = 'native' | '2160p' | '1080p' | '720p' | 'half';
 
@@ -352,6 +353,18 @@ export interface RemoteWindowAbrStepInput {
   targetFps: number;
   baseGopSec: number;
   userLockedGop: boolean;
+  /**
+   * Trade-off preference under bandwidth pressure only (not a hard ceiling):
+   * - `smooth`: favor FPS first under congestion (trim bitrate before FPS)
+   * - `quality`: favor clarity/bitrate first under congestion (trim FPS before heavy bitrate cuts)
+   * - `balanced`: balanced bitrate + FPS adaptation
+   * On healthy links, all preferences smoothly ramp up toward high quality + high FPS.
+   */
+  preference?: RemoteWindowAbrPreference;
+  /** Optional upper bitrate ceiling for smooth upward ramp when the link is healthy. */
+  maxCeilingBitrateBps?: number;
+  /** Optional upper FPS ceiling for smooth upward ramp when the link is healthy. */
+  maxCeilingFps?: number;
   /** Actual observed inbound video bitrate in bps (from WebRTC inbound-rtp). */
   receivedBitrateBps?: number | null;
   /** Video freezes observed since previous stats tick (WebRTC inbound-rtp freezeCount delta). */
@@ -447,10 +460,19 @@ export function stepRemoteWindowAbr(
     targetFps,
     baseGopSec,
     userLockedGop,
+    preference = 'balanced',
+    maxCeilingBitrateBps,
+    maxCeilingFps,
     receivedBitrateBps = null,
     freezeDelta = 0,
     pliDelta = 0,
   } = input;
+  const effectiveCeilingBitrateBps = typeof maxCeilingBitrateBps === 'number' && Number.isFinite(maxCeilingBitrateBps)
+    ? Math.max(targetBitrateBps, Math.round(maxCeilingBitrateBps))
+    : targetBitrateBps;
+  const effectiveCeilingFps = typeof maxCeilingFps === 'number' && Number.isFinite(maxCeilingFps)
+    ? Math.max(targetFps, Math.round(maxCeilingFps))
+    : targetFps;
   const baselineRttMs = updateBaselineRttMs(prev.baselineRttMs, rttMs);
   const clampedLoss = Number.isFinite(packetLossPct) ? Math.max(0, packetLossPct) : 0;
   const ewmaLossPct = Number(((prev.ewmaLossPct ?? 0) * 0.75 + clampedLoss * 0.25).toFixed(2));
@@ -508,16 +530,23 @@ export function stepRemoteWindowAbr(
       };
     }
 
-    // Gentle bitrate-first step-down over a longer stability window to avoid
-    // sawtooth oscillation; GOP steps down at most one notch within [4s, 8s].
+    // Preference-biased gentle step-down to avoid abrupt jumps or sawtooth oscillation:
+    // - `smooth`: protect FPS, trim bitrate smoothly first (-15%)
+    // - `quality`: protect clarity/bitrate (-8%), step FPS down one notch first
+    // - `balanced`: moderate bitrate trim (-16%) and FPS step-down on sustained loss
     const bitrateFloor = Math.max(400_000, Math.min(1_200_000, Math.round(targetBitrateBps * 0.20)));
-    const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * 0.82));
+    const bitrateDropFactor = preference === 'quality' ? 0.92 : preference === 'smooth' ? 0.85 : 0.82;
+    const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * bitrateDropFactor));
     // Learn the practical link ceiling from congestion overshoot so auto-negotiation
     // stops slamming back above what the link can actually sustain.
     estimatedCeilingBps = estimatedCeilingBps === null
       ? nextBitrate
       : Math.min(estimatedCeilingBps, nextBitrate);
-    const shouldTrimFps = currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 6.0;
+    const shouldTrimFps = preference === 'quality'
+      ? currentFps > 15
+      : preference === 'smooth'
+        ? (currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 7.0)
+        : (currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 5.5);
     const lowerFps = shouldTrimFps
       ? ([...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < currentFps) ?? Math.min(10, currentFps))
       : currentFps;
@@ -595,23 +624,25 @@ export function stepRemoteWindowAbr(
   }
 
   // Respect learned link ceiling during auto-recovery (only relax ceiling slightly
-  // after sustained clean stability, preventing sawtooth overshoot).
+  // after sustained clean stability, preventing sawtooth overshoot). On healthy
+  // links, all preferences smoothly ramp up toward high quality + high FPS.
   const effectiveRecoveryCap = estimatedCeilingBps !== null
-    ? Math.min(targetBitrateBps, Math.round(estimatedCeilingBps * 1.12))
-    : targetBitrateBps;
-  const needsRecovery = (prev.adaptedBitrateBps !== null && currentBitrate < effectiveRecoveryCap)
-    || (prev.adaptedFps !== null && prev.adaptedFps < targetFps);
+    ? Math.min(effectiveCeilingBitrateBps, Math.round(estimatedCeilingBps * 1.12))
+    : effectiveCeilingBitrateBps;
+  const needsBitrateRamp = currentBitrate < effectiveRecoveryCap;
+  const needsFpsRamp = currentFps < effectiveCeilingFps;
+  const needsRecovery = needsBitrateRamp || needsFpsRamp;
   const gopChanged = nextGop !== currentGop;
 
   if ((needsRecovery && linkStable) || gopChanged) {
     const cleanStreak = needsRecovery ? prev.cleanStreak + 1 : prev.cleanStreak;
     if (gopChanged || cleanStreak >= RECOVERY_CONFIRM_TICKS) {
       const bitrateStep = Math.min(800_000, Math.max(250_000, Math.round(currentBitrate * 0.12)));
-      const raisedBitrate = needsRecovery
+      const raisedBitrate = needsBitrateRamp
         ? Math.min(effectiveRecoveryCap, currentBitrate + bitrateStep)
         : currentBitrate;
-      const raisedFps = needsRecovery
-        ? Math.min(targetFps, REMOTE_WINDOW_ABR_FPS_LADDER.find((f) => f > currentFps) ?? targetFps)
+      const raisedFps = needsFpsRamp
+        ? Math.min(effectiveCeilingFps, REMOTE_WINDOW_ABR_FPS_LADDER.find((f) => f > currentFps) ?? effectiveCeilingFps)
         : currentFps;
       if (estimatedCeilingBps !== null && raisedBitrate > estimatedCeilingBps) {
         estimatedCeilingBps = raisedBitrate;
@@ -623,8 +654,8 @@ export function stepRemoteWindowAbr(
           lossStreak: 0,
           cleanStreak: cleanStreak >= RECOVERY_CONFIRM_TICKS ? 0 : cleanStreak,
           gopStableTicks,
-          adaptedBitrateBps: raisedBitrate >= targetBitrateBps ? null : raisedBitrate,
-          adaptedFps: raisedFps >= targetFps ? null : raisedFps,
+          adaptedBitrateBps: raisedBitrate === targetBitrateBps ? null : raisedBitrate,
+          adaptedFps: raisedFps === targetFps ? null : raisedFps,
           adaptedGopSec,
           measuredCleanBitrateBps,
           estimatedCeilingBps,

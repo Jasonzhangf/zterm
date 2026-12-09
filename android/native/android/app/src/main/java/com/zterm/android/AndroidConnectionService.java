@@ -1367,27 +1367,21 @@ public class AndroidConnectionService extends Service {
             if (launchedAnyDirect || launchedFastPath) {
                 if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO
                     && !relayStartedThisAttempt) {
-                    final String expectedGen = generation;
+                    // Parallel fast-ping + Relay negotiation: launch ws-relay immediately
+                    // alongside direct probes instead of blind-waiting 1.2s-4.5s on stale IPs.
+                    // If a direct route commits first, commitCandidate supersedes ws-relay cleanly.
+                    RouteCandidate wsRelayCandidate = buildWsRelayCandidate();
+                    if (wsRelayCandidate != null) {
+                        runCandidate(wsRelayCandidate, candidateTimeouts, candidateSockets, candidateDiagnostics);
+                    }
                     if (!launchedRtcDirect) {
+                        final String expectedGen = generation;
                         workerHandler.postDelayed(() -> {
                             if (!stopped && expectedGen != null && expectedGen.equals(generation)
                                 && committedCandidate == null && !relayStartedThisAttempt) {
                                 maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
                             }
                         }, DIRECT_FIRST_WINDOW_MS);
-                    } else {
-                        // ws-relay uses its own WebSocket and never clobbers rtcBackend.
-                        // Launch it after 1.2s if direct routes + rtc-direct have not committed yet
-                        // so Android connects on the first try (~1.3s) instead of waiting 4.5s+ / 12s timeout.
-                        workerHandler.postDelayed(() -> {
-                            if (!stopped && expectedGen != null && expectedGen.equals(generation)
-                                && committedCandidate == null && !relayStartedThisAttempt) {
-                                RouteCandidate wsRelayCandidate = buildWsRelayCandidate();
-                                if (wsRelayCandidate != null) {
-                                    runCandidate(wsRelayCandidate, candidateTimeouts, candidateSockets, candidateDiagnostics);
-                                }
-                            }
-                        }, 1_200L);
                     }
                 }
                 processPendingDirectOpenFailures(candidateTimeouts, candidateSockets, candidateDiagnostics);

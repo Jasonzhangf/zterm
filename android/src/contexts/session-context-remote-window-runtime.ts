@@ -635,19 +635,6 @@ export function closeRemoteWindowStreamRuntime(options: {
   });
 }
 
-function classifyRemoteWindowInputLane(
-  payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
-): 'reliable' | 'continuous' {
-  const { event, deliveryKind } = payload;
-  if (event.kind === 'pointer' && event.phase === 'move') {
-    return 'continuous';
-  }
-  if (event.kind === 'scroll' && deliveryKind !== 'action') {
-    return 'continuous';
-  }
-  return 'reliable';
-}
-
 export function sendRemoteWindowInputRuntime(options: {
   sessionId: string;
   payload: Omit<RemoteWindowInputEventPayload, 'requestId'>;
@@ -661,19 +648,10 @@ export function sendRemoteWindowInputRuntime(options: {
   if (!targetSessionId) {
     throw new Error('Remote window input requires sessionId');
   }
-  const lane = classifyRemoteWindowInputLane(options.payload);
-  const streamId = options.payload.streamId?.trim();
-  // Decouple reliable input/control (keys, clicks, actions) from the video stream's
-  // WebRTC PeerConnection so video IDR bursts or stream congestion never stall typing
-  // or clicks. Only best-effort continuous pointer/scroll samples use the unordered
-  // fast DataChannel; reliable actions always travel on the independent control plane.
-  if (
-    lane === 'continuous'
-    && streamId
-    && options.remoteWindowReceiverRuntime?.sendStreamInput?.(streamId, options.payload, lane)
-  ) {
-    return `dc-${streamId}-${Date.now()}`;
-  }
+  // Fully decouple ALL control/input send-receive (both reliable keys/clicks and
+  // continuous pointer/scroll events) from the video stream's WebRTC PeerConnection.
+  // Input/control and video media have independent lifecycles and transports so
+  // video IDR bursts, congestion, or media reconnects never stall or drop input.
   const ws = resolveRemoteWindowStreamTransport({
     sessionId: targetSessionId,
     sessions: options.sessions,

@@ -988,11 +988,14 @@ export class MacRemoteWindowClient {
       return;
     }
     const now = Date.now();
+    // Fully decouple control/input send-receive from the video WebRTC PeerConnection:
+    // always dispatch input over the independent control transport instead of
+    // piggybacking on video media DataChannels.
     dispatchRemoteInputOp({
       transport: this.transport,
       channels: {
-        reliable: this.inputChannel,
-        continuous: this.fastInputChannel,
+        reliable: null,
+        continuous: null,
       },
       streamId,
       targetId: activeTarget.streamTargetId,
