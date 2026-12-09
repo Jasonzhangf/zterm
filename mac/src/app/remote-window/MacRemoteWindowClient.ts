@@ -8,13 +8,19 @@ import {
 import {
   applyBitrateToResolution,
   applyVideoReceiverPlayoutBuffer,
+  computePathQualityScore,
+  createInitialPathHealth,
+  createPostSwitchGuard,
   createRemoteWindowAbrState,
+  evaluatePostSwitchHealth,
   isDesktopDisplayTarget,
   negotiateRemoteWindowReceiverOffer,
+  recordActivePathTelemetry,
   resolveAutoRouteRecommendation,
   resolveDefaultRemoteWindowTarget,
   resolveRemoteWindowResolutionDimensions,
   resolveRemoteWindowVideoProfile,
+  type PostSwitchGuardState,
   type RemoteWindowResolutionMode,
   resolveSlowStartBitrateBps,
   resolveStreamRouteEscalationStep,
@@ -262,6 +268,9 @@ export class MacRemoteWindowClient {
   private abrState: RemoteWindowAbrState = createRemoteWindowAbrState();
   private learnedCeilingBps: number | null = readPersistedVideoPrefs().learnedCeilingBps ?? null;
   private autoRouteOverride: 'relay-only' | null = null;
+  private autoRouteRelayEnteredAtMs: number | null = null;
+  private autoRouteCooldownUntilMs = 0;
+  private postSwitchGuard: PostSwitchGuardState | null = null;
   private routeDegradedStreak = 0;
   private lastPathLabel: string | null = null;
   private pendingHotSwitch: {
@@ -931,6 +940,76 @@ export class MacRemoteWindowClient {
         learnedCeilingBps: result.state.estimatedCeilingBps,
       });
     }
+
+    const nowMs = Date.now();
+    const activeKind = isRelayPath ? 'relay' : 'webrtc-p2p';
+    const activeId = isRelayPath ? 'relay-only' : 'direct';
+    const liveHealth = recordActivePathTelemetry(
+      createInitialPathHealth({
+        id: activeId,
+        kind: activeKind,
+        label: isRelayPath ? 'Relay TURN' : (this.lastPathLabel || 'WebRTC 直连/打洞'),
+        url: activeId,
+      }),
+      {
+        rttMs,
+        bandwidthBps: receivedBitrateBps ?? result.nextBitrateBps,
+        lossPct: packetLossPct,
+      },
+      nowMs,
+    );
+    const liveScore = computePathQualityScore(liveHealth, 'direct-preferred');
+
+    // 1. Post-switch verification & auto-rollback: if the newly switched path
+    // performs worse than the previous path, automatically roll back with cooldown.
+    if (this.postSwitchGuard && this.snapshot.routePolicy === 'auto') {
+      const verdict = evaluatePostSwitchHealth(this.postSwitchGuard, liveHealth, 'direct-preferred');
+      if (verdict.verdict === 'confirmed') {
+        this.postSwitchGuard = null;
+      } else if (verdict.verdict === 'observing') {
+        this.postSwitchGuard = verdict.guard;
+      } else if (verdict.verdict === 'rollback') {
+        const rollbackToRelay = verdict.rollbackToPathId === 'relay-only';
+        this.postSwitchGuard = null;
+        this.autoRouteCooldownUntilMs = nowMs + 90_000;
+        this.autoRouteOverride = rollbackToRelay ? 'relay-only' : null;
+        this.autoRouteRelayEnteredAtMs = rollbackToRelay ? nowMs : null;
+        this.recordHistory('mode', verdict.reason);
+        this.startStream(activeTarget, this.lastSurfaceSize, {
+          takeover: true,
+          preserveAutoRouteOverride: rollbackToRelay,
+        });
+        return;
+      }
+    }
+
+    // 2. Fallback recovery (upgrade back from Relay): never stay permanently stuck
+    // on Relay when WebRTC UDP hole-punching / direct path is healthy again.
+    if (
+      this.snapshot.routePolicy === 'auto'
+      && this.autoRouteOverride === 'relay-only'
+      && this.autoRouteRelayEnteredAtMs !== null
+      && nowMs - this.autoRouteRelayEnteredAtMs >= 45_000
+      && nowMs >= this.autoRouteCooldownUntilMs
+    ) {
+      const stunProbe = macDiagnosticsStore.getReport().probes.find((p) => p.id === 'webrtc-stun-ipv4');
+      if (stunProbe?.ok) {
+        this.postSwitchGuard = createPostSwitchGuard({
+          previousPathId: 'relay-only',
+          previousScore: liveScore,
+          previousLossPct: packetLossPct,
+          newPathId: 'direct',
+          nowMs,
+        });
+        this.autoRouteOverride = null;
+        this.autoRouteRelayEnteredAtMs = null;
+        this.routeDegradedStreak = 0;
+        this.recordHistory('mode', 'WebRTC 打洞/直连探活正常，尝试从 Relay 自动回切更优路径');
+        this.startStream(activeTarget, this.lastSurfaceSize, { takeover: true });
+        return;
+      }
+    }
+
     this.routeDegradedStreak = result.lossAttribution === 'route-degraded'
       ? this.routeDegradedStreak + 1
       : 0;
@@ -941,11 +1020,19 @@ export class MacRemoteWindowClient {
       baselineRttMs: result.state.baselineRttMs,
       pathLabel: this.lastPathLabel,
       routeDegradedStreak: this.routeDegradedStreak,
-      alreadyOverridden: this.autoRouteOverride !== null,
+      alreadyOverridden: this.autoRouteOverride !== null || nowMs < this.autoRouteCooldownUntilMs,
       probes: macDiagnosticsStore.getReport().probes,
     });
     if (routeSwitch.switchTo === 'relay-only') {
+      this.postSwitchGuard = createPostSwitchGuard({
+        previousPathId: 'direct',
+        previousScore: liveScore,
+        previousLossPct: packetLossPct,
+        newPathId: 'relay-only',
+        nowMs,
+      });
       this.autoRouteOverride = 'relay-only';
+      this.autoRouteRelayEnteredAtMs = nowMs;
       this.routeDegradedStreak = 0;
       if (routeSwitch.reason) {
         this.recordHistory('mode', routeSwitch.reason);

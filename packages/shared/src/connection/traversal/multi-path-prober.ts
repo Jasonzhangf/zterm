@@ -1,17 +1,20 @@
 /**
- * Pure multi-path periodic background prober and policy-driven route switcher.
+ * Pure multi-path periodic background prober, quality-scored route selector,
+ * fallback recovery (upgrade back), and post-switch verification with auto-rollback.
  *
  * Each target machine can have multiple identities / IPs / transport paths
- * (LAN, Tailscale, IPv4, IPv6, Relay). This operator:
- *  1. Probes all eligible paths in parallel on a periodic schedule.
- *  2. Applies exponential cooldown backoff to unreachable paths so dead IPs
- *     (e.g. an out-of-network LAN IP like 192.168.0.3) are never hammered.
- *  3. Tracks EWMA RTT and consecutive healthy streaks per path.
- *  4. Recommends switching to a better path only when policy + hysteresis
- *     thresholds are met, preventing ping-pong oscillation.
+ * (LAN, WebRTC UDP P2P, Tailscale, IPv4, IPv6, Relay):
+ *  1. Active path reuses live telemetry (`recordActivePathTelemetry`) with zero extra probes.
+ *  2. Standby paths are probed periodically in the background (low-frequency when idle,
+ *     higher-frequency when connected) with exponential failure cooldown backoff.
+ *  3. Route selection combines static preference (LAN > WebRTC P2P > Tailscale > Relay),
+ *     real measured bandwidth, RTT, packet loss, and rolling historical performance.
+ *  4. Fallback recovery upgrades back from Relay once a better path is proven stable.
+ *  5. Post-switch verification monitors the new path after switching and automatically
+ *     rolls back to the previous path if performance degrades.
  */
 
-export type MachinePathKind = 'lan' | 'tailscale' | 'ipv4' | 'ipv6' | 'relay';
+export type MachinePathKind = 'lan' | 'webrtc-p2p' | 'ipv4' | 'ipv6' | 'tailscale' | 'relay';
 
 export type MultiPathSwitchPolicy = 'latency-first' | 'stability-first' | 'direct-preferred';
 
@@ -22,21 +25,35 @@ export interface MachinePathCandidate {
   url: string;
 }
 
+export interface PathHistorySample {
+  atMs: number;
+  ok: boolean;
+  rttMs: number | null;
+  bandwidthBps: number | null;
+  lossPct: number | null;
+}
+
 export interface MachinePathHealth {
   candidate: MachinePathCandidate;
   status: 'unknown' | 'healthy' | 'cooldown' | 'unreachable';
   ewmaRttMs: number | null;
   lastRttMs: number | null;
+  measuredBandwidthBps: number | null;
+  ewmaLossPct: number;
   consecutiveSuccesses: number;
   consecutiveFailures: number;
   cooldownUntilMs: number | null;
   lastCheckedAtMs: number | null;
   lastError: string | null;
+  /** Rolling history window of recent probes/telemetry (up to 20 samples). */
+  history: PathHistorySample[];
 }
 
 export interface MultiPathProbeOutcome {
   ok: boolean;
   rttMs: number | null;
+  bandwidthBps?: number | null;
+  lossPct?: number | null;
   error?: string | null;
 }
 
@@ -45,13 +62,39 @@ export interface MultiPathSelectionResult {
   shouldSwitch: boolean;
   reason: string;
   bestHealth: MachinePathHealth | null;
+  bestScore: number | null;
 }
+
+export interface PostSwitchGuardState {
+  previousPathId: string;
+  previousScore: number;
+  previousLossPct: number;
+  newPathId: string;
+  switchedAtMs: number;
+  postCleanSamples: number;
+  postDegradedSamples: number;
+}
+
+export type PostSwitchVerdict =
+  | { verdict: 'observing'; guard: PostSwitchGuardState }
+  | { verdict: 'confirmed' }
+  | { verdict: 'rollback'; rollbackToPathId: string; reason: string };
 
 const BASE_FAILURE_COOLDOWN_MS = 10_000;
 const MAX_FAILURE_COOLDOWN_MS = 120_000;
+const ROLLBACK_PENALTY_COOLDOWN_MS = 60_000;
+const MAX_HISTORY_SAMPLES = 20;
 const SWITCH_MIN_CONSECUTIVE_SUCCESSES = 3;
-const SWITCH_RTT_IMPROVEMENT_RATIO = 0.25;
-const SWITCH_RTT_IMPROVEMENT_MIN_MS = 15;
+const SWITCH_SCORE_HYSTERESIS = 8;
+
+const STATIC_PREFERENCE_WEIGHT: Record<MachinePathKind, number> = {
+  lan: 22,
+  'webrtc-p2p': 18,
+  ipv4: 14,
+  ipv6: 13,
+  tailscale: 10,
+  relay: 0,
+};
 
 export function createInitialPathHealth(candidate: MachinePathCandidate): MachinePathHealth {
   return {
@@ -59,11 +102,14 @@ export function createInitialPathHealth(candidate: MachinePathCandidate): Machin
     status: 'unknown',
     ewmaRttMs: null,
     lastRttMs: null,
+    measuredBandwidthBps: null,
+    ewmaLossPct: 0,
     consecutiveSuccesses: 0,
     consecutiveFailures: 0,
     cooldownUntilMs: null,
     lastCheckedAtMs: null,
     lastError: null,
+    history: [],
   };
 }
 
@@ -80,25 +126,48 @@ export function recordMultiPathProbeResult(
   outcome: MultiPathProbeOutcome,
   nowMs: number,
 ): MachinePathHealth {
+  const sampleRtt = typeof outcome.rttMs === 'number' && Number.isFinite(outcome.rttMs) && outcome.rttMs >= 0
+    ? Math.round(outcome.rttMs)
+    : null;
+  const sampleBw = typeof outcome.bandwidthBps === 'number' && Number.isFinite(outcome.bandwidthBps) && outcome.bandwidthBps > 0
+    ? Math.round(outcome.bandwidthBps)
+    : null;
+  const sampleLoss = typeof outcome.lossPct === 'number' && Number.isFinite(outcome.lossPct) && outcome.lossPct >= 0
+    ? Number(outcome.lossPct.toFixed(2))
+    : null;
+
+  const history: PathHistorySample[] = [
+    ...prev.history.slice(-(MAX_HISTORY_SAMPLES - 1)),
+    { atMs: nowMs, ok: outcome.ok, rttMs: sampleRtt, bandwidthBps: sampleBw, lossPct: sampleLoss },
+  ];
+
   if (outcome.ok) {
-    const rtt = typeof outcome.rttMs === 'number' && Number.isFinite(outcome.rttMs) && outcome.rttMs >= 0
-      ? Math.round(outcome.rttMs)
-      : prev.lastRttMs;
-    const ewmaRttMs = rtt === null
+    const ewmaRttMs = sampleRtt === null
       ? prev.ewmaRttMs
       : prev.ewmaRttMs === null
-        ? rtt
-        : Math.round(prev.ewmaRttMs * 0.7 + rtt * 0.3);
+        ? sampleRtt
+        : Math.round(prev.ewmaRttMs * 0.7 + sampleRtt * 0.3);
+    const measuredBandwidthBps = sampleBw === null
+      ? prev.measuredBandwidthBps
+      : prev.measuredBandwidthBps === null
+        ? sampleBw
+        : Math.round(prev.measuredBandwidthBps * 0.65 + sampleBw * 0.35);
+    const ewmaLossPct = sampleLoss === null
+      ? Number((prev.ewmaLossPct * 0.8).toFixed(2))
+      : Number((prev.ewmaLossPct * 0.7 + sampleLoss * 0.3).toFixed(2));
     return {
       candidate: prev.candidate,
       status: 'healthy',
       ewmaRttMs,
-      lastRttMs: rtt,
+      lastRttMs: sampleRtt ?? prev.lastRttMs,
+      measuredBandwidthBps,
+      ewmaLossPct,
       consecutiveSuccesses: prev.consecutiveSuccesses + 1,
       consecutiveFailures: 0,
       cooldownUntilMs: null,
       lastCheckedAtMs: nowMs,
       lastError: null,
+      history,
     };
   }
 
@@ -111,28 +180,86 @@ export function recordMultiPathProbeResult(
     candidate: prev.candidate,
     status: failures >= 3 ? 'unreachable' : 'cooldown',
     ewmaRttMs: prev.ewmaRttMs,
-    lastRttMs: outcome.rttMs ?? prev.lastRttMs,
+    lastRttMs: sampleRtt ?? prev.lastRttMs,
+    measuredBandwidthBps: prev.measuredBandwidthBps,
+    ewmaLossPct: Math.min(100, Number((prev.ewmaLossPct * 0.7 + 15).toFixed(2))),
     consecutiveSuccesses: 0,
     consecutiveFailures: failures,
     cooldownUntilMs: nowMs + backoffMs,
     lastCheckedAtMs: nowMs,
     lastError: outcome.error || 'probe failed',
+    history,
   };
 }
 
-function pathPolicyRank(health: MachinePathHealth, policy: MultiPathSwitchPolicy): number {
-  const rtt = health.ewmaRttMs ?? health.lastRttMs ?? 500;
-  const isDirect = health.candidate.kind !== 'relay';
-  if (policy === 'direct-preferred') {
-    const directBonus = isDirect ? 0 : 1_000;
-    return directBonus + rtt;
+/**
+ * Reuse live active-path telemetry directly (zero extra probe traffic on the active link).
+ */
+export function recordActivePathTelemetry(
+  prev: MachinePathHealth,
+  telemetry: { rttMs?: number | null; bandwidthBps?: number | null; lossPct?: number | null },
+  nowMs: number,
+): MachinePathHealth {
+  return recordMultiPathProbeResult(
+    prev,
+    {
+      ok: true,
+      rttMs: telemetry.rttMs ?? null,
+      bandwidthBps: telemetry.bandwidthBps ?? null,
+      lossPct: telemetry.lossPct ?? 0,
+    },
+    nowMs,
+  );
+}
+
+/**
+ * Penalize a path after a post-switch rollback so it enters cooldown and does not
+ * immediately trigger a ping-pong re-switch.
+ */
+export function applyPostSwitchRollbackPenalty(
+  prev: MachinePathHealth,
+  nowMs: number,
+  reason: string,
+): MachinePathHealth {
+  return {
+    ...prev,
+    status: 'cooldown',
+    consecutiveSuccesses: 0,
+    consecutiveFailures: Math.max(2, prev.consecutiveFailures + 1),
+    cooldownUntilMs: nowMs + ROLLBACK_PENALTY_COOLDOWN_MS,
+    lastCheckedAtMs: nowMs,
+    lastError: reason,
+  };
+}
+
+export function computeHistoricalSuccessRate(health: MachinePathHealth): number {
+  if (health.history.length === 0) {
+    return health.status === 'healthy' ? 1 : 0;
   }
-  if (policy === 'stability-first') {
-    const stabilityBonus = Math.min(health.consecutiveSuccesses, 10) * 15;
-    return rtt - stabilityBonus;
-  }
-  // latency-first
-  return rtt;
+  const okCount = health.history.filter((s) => s.ok).length;
+  return okCount / health.history.length;
+}
+
+/**
+ * Composite real quality score (0..100+):
+ * static preference + measured bandwidth + EWMA RTT + rolling historical reliability - loss penalty.
+ */
+export function computePathQualityScore(
+  health: MachinePathHealth,
+  policy: MultiPathSwitchPolicy = 'direct-preferred',
+): number {
+  if (health.status !== 'healthy') return -100;
+  const prefBase = STATIC_PREFERENCE_WEIGHT[health.candidate.kind] ?? 0;
+  const prefScore = policy === 'direct-preferred' ? prefBase : Math.round(prefBase * 0.45);
+  const rtt = health.ewmaRttMs ?? health.lastRttMs ?? 120;
+  const rttScore = Math.max(0, Math.min(20, Math.round(20 - rtt / 12.5)));
+  const bwMbps = (health.measuredBandwidthBps ?? 6_000_000) / 1_000_000;
+  const bwScore = Math.max(0, Math.min(35, Math.round((bwMbps / 25) * 35)));
+  const histRate = computeHistoricalSuccessRate(health);
+  const histWeight = policy === 'stability-first' ? 30 : 23;
+  const histScore = Math.round(histRate * histWeight);
+  const lossPenalty = Math.round((health.ewmaLossPct ?? 0) * 4.5);
+  return prefScore + rttScore + bwScore + histScore - lossPenalty;
 }
 
 export function selectBestHealthyPath(
@@ -147,74 +274,144 @@ export function selectBestHealthyPath(
       shouldSwitch: false,
       reason: '当前没有实测健康的候选链路',
       bestHealth: null,
+      bestScore: null,
     };
   }
 
-  const sorted = [...healthy].sort((a, b) => pathPolicyRank(a, policy) - pathPolicyRank(b, policy));
-  const best = sorted[0];
+  const scored = healthy
+    .map((h) => ({ health: h, score: computePathQualityScore(h, policy) }))
+    .sort((a, b) => b.score - a.score);
+  const best = scored[0];
 
   if (!currentPathId) {
     return {
-      recommendedPathId: best.candidate.id,
+      recommendedPathId: best.health.candidate.id,
       shouldSwitch: true,
-      reason: `选中健康链路 ${best.candidate.label} (${best.ewmaRttMs ?? '--'}ms)`,
-      bestHealth: best,
+      reason: `选中最优健康链路 ${best.health.candidate.label} (评分 ${best.score} · ${best.health.ewmaRttMs ?? '--'}ms)`,
+      bestHealth: best.health,
+      bestScore: best.score,
     };
   }
 
   const current = table.find((h) => h.candidate.id === currentPathId) ?? null;
   if (!current || current.status !== 'healthy') {
     return {
-      recommendedPathId: best.candidate.id,
-      shouldSwitch: best.candidate.id !== currentPathId,
-      reason: `当前链路不可用，切换至健康链路 ${best.candidate.label} (${best.ewmaRttMs ?? '--'}ms)`,
-      bestHealth: best,
+      recommendedPathId: best.health.candidate.id,
+      shouldSwitch: best.health.candidate.id !== currentPathId,
+      reason: `当前链路不可用，切换至 ${best.health.candidate.label} (评分 ${best.score})`,
+      bestHealth: best.health,
+      bestScore: best.score,
     };
   }
 
-  if (best.candidate.id === current.candidate.id) {
+  const currentScore = computePathQualityScore(current, policy);
+  if (best.health.candidate.id === current.candidate.id) {
     return {
       recommendedPathId: current.candidate.id,
       shouldSwitch: false,
-      reason: `保持当前最优链路 ${current.candidate.label} (${current.ewmaRttMs ?? '--'}ms)`,
+      reason: `保持当前最优链路 ${current.candidate.label} (评分 ${currentScore})`,
       bestHealth: current,
+      bestScore: currentScore,
     };
   }
 
-  // Hysteresis guard: only switch away from a healthy current path when the
-  // challenger is proven stable and materially better.
-  if (best.consecutiveSuccesses < SWITCH_MIN_CONSECUTIVE_SUCCESSES) {
+  // Hysteresis guard: require consecutive healthy probes before switching away from a healthy path.
+  if (best.health.consecutiveSuccesses < SWITCH_MIN_CONSECUTIVE_SUCCESSES) {
     return {
       recommendedPathId: current.candidate.id,
       shouldSwitch: false,
-      reason: `候选链路 ${best.candidate.label} 连续健康次数不足 (${best.consecutiveSuccesses}/${SWITCH_MIN_CONSECUTIVE_SUCCESSES})，暂保持当前链路`,
+      reason: `候选链路 ${best.health.candidate.label} 连续健康次数不足 (${best.health.consecutiveSuccesses}/${SWITCH_MIN_CONSECUTIVE_SUCCESSES})，暂保持当前链路`,
       bestHealth: current,
+      bestScore: currentScore,
     };
   }
 
-  const curRtt = current.ewmaRttMs ?? current.lastRttMs ?? 500;
-  const bestRtt = best.ewmaRttMs ?? best.lastRttMs ?? 500;
-  const rttGain = curRtt - bestRtt;
-  const directUpgrade = policy === 'direct-preferred'
-    && current.candidate.kind === 'relay'
-    && best.candidate.kind !== 'relay';
+  const directUpgradeFromRelay = current.candidate.kind === 'relay'
+    && best.health.candidate.kind !== 'relay'
+    && best.score >= currentScore;
 
-  if (directUpgrade || (rttGain >= SWITCH_RTT_IMPROVEMENT_MIN_MS && rttGain >= curRtt * SWITCH_RTT_IMPROVEMENT_RATIO)) {
+  if (directUpgradeFromRelay || best.score >= currentScore + SWITCH_SCORE_HYSTERESIS) {
     return {
-      recommendedPathId: best.candidate.id,
+      recommendedPathId: best.health.candidate.id,
       shouldSwitch: true,
-      reason: directUpgrade
-        ? `直连链路 ${best.candidate.label} (${bestRtt}ms) 已稳定，从 Relay 平滑升级`
-        : `链路 ${best.candidate.label} (${bestRtt}ms) 持续优于当前 ${current.candidate.label} (${curRtt}ms)，建议切换`,
-      bestHealth: best,
+      reason: directUpgradeFromRelay
+        ? `直连/打洞链路 ${best.health.candidate.label} (评分 ${best.score}) 稳定恢复，从 Relay 回切`
+        : `链路 ${best.health.candidate.label} (评分 ${best.score}) 综合质量明显优于当前 ${current.candidate.label} (评分 ${currentScore})，建议切换`,
+      bestHealth: best.health,
+      bestScore: best.score,
     };
   }
 
   return {
     recommendedPathId: current.candidate.id,
     shouldSwitch: false,
-    reason: `当前链路 ${current.candidate.label} (${curRtt}ms) 仍稳定，无需频繁切换`,
+    reason: `当前链路 ${current.candidate.label} (评分 ${currentScore}) 仍稳定，无需频繁切换`,
     bestHealth: current,
+    bestScore: currentScore,
+  };
+}
+
+export function createPostSwitchGuard(options: {
+  previousPathId: string;
+  previousScore: number;
+  previousLossPct: number;
+  newPathId: string;
+  nowMs: number;
+}): PostSwitchGuardState {
+  return {
+    previousPathId: options.previousPathId,
+    previousScore: options.previousScore,
+    previousLossPct: options.previousLossPct,
+    newPathId: options.newPathId,
+    switchedAtMs: options.nowMs,
+    postCleanSamples: 0,
+    postDegradedSamples: 0,
+  };
+}
+
+/**
+ * Post-switch verification: if the newly selected path turns out worse than the
+ * previous path (unhealthy, significantly higher loss, or much lower quality score),
+ * immediately recommend rolling back to the previous path.
+ */
+export function evaluatePostSwitchHealth(
+  guard: PostSwitchGuardState,
+  newHealth: MachinePathHealth,
+  policy: MultiPathSwitchPolicy = 'direct-preferred',
+): PostSwitchVerdict {
+  if (newHealth.status !== 'healthy') {
+    return {
+      verdict: 'rollback',
+      rollbackToPathId: guard.previousPathId,
+      reason: `切换至 ${newHealth.candidate.label} 后链路不可达，自动回滚至原链路`,
+    };
+  }
+  const newScore = computePathQualityScore(newHealth, policy);
+  const lossWorse = newHealth.ewmaLossPct >= 5 && newHealth.ewmaLossPct > guard.previousLossPct + 2.5;
+  const scoreWorse = newScore < guard.previousScore - 10;
+
+  if (lossWorse || scoreWorse) {
+    const degraded = guard.postDegradedSamples + 1;
+    if (degraded >= 2) {
+      return {
+        verdict: 'rollback',
+        rollbackToPathId: guard.previousPathId,
+        reason: `切换至 ${newHealth.candidate.label} 后质量变差 (评分 ${newScore} < 原评分 ${guard.previousScore}，丢包 ${newHealth.ewmaLossPct}%)，自动回滚`,
+      };
+    }
+    return {
+      verdict: 'observing',
+      guard: { ...guard, postDegradedSamples: degraded, postCleanSamples: 0 },
+    };
+  }
+
+  const clean = guard.postCleanSamples + 1;
+  if (clean >= 3) {
+    return { verdict: 'confirmed' };
+  }
+  return {
+    verdict: 'observing',
+    guard: { ...guard, postCleanSamples: clean, postDegradedSamples: 0 },
   };
 }
 
@@ -258,8 +455,18 @@ export function createMultiPathBackgroundProber(options: {
     running = true;
     try {
       const nowMs = Date.now();
+      const activeId = options.getCurrentPathId?.() ?? null;
       const nextTable = await Promise.all(
         table.map(async (entry) => {
+          // Skip extra probes on the active path when it already received recent live telemetry.
+          if (
+            !force
+            && activeId === entry.candidate.id
+            && entry.lastCheckedAtMs !== null
+            && nowMs - entry.lastCheckedAtMs < currentIntervalMs()
+          ) {
+            return entry;
+          }
           if (!isPathDueForProbe(entry, nowMs, force)) {
             return entry;
           }
@@ -276,7 +483,7 @@ export function createMultiPathBackgroundProber(options: {
         }),
       );
       table = nextTable;
-      const selection = selectBestHealthyPath(table, options.getCurrentPathId?.() ?? null, policy);
+      const selection = selectBestHealthyPath(table, activeId, policy);
       options.onTableUpdate?.(table, selection);
       return table;
     } finally {
@@ -296,6 +503,18 @@ export function createMultiPathBackgroundProber(options: {
       if (timer !== null) {
         reschedule();
       }
+    },
+    updateActiveTelemetry(pathId: string, telemetry: { rttMs?: number | null; bandwidthBps?: number | null; lossPct?: number | null }) {
+      const nowMs = Date.now();
+      table = table.map((entry) =>
+        entry.candidate.id === pathId ? recordActivePathTelemetry(entry, telemetry, nowMs) : entry,
+      );
+    },
+    penalizeAfterRollback(pathId: string, reason: string) {
+      const nowMs = Date.now();
+      table = table.map((entry) =>
+        entry.candidate.id === pathId ? applyPostSwitchRollbackPenalty(entry, nowMs, reason) : entry,
+      );
     },
     getIntervalMs(): number {
       return currentIntervalMs();
