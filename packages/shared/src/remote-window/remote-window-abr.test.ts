@@ -215,7 +215,7 @@ describe('remote-window-abr shared operators', () => {
       rttMs: 420,
       baselineRttMs: 210,
       pathLabel: 'Tailscale',
-      routeDegradedStreak: 3,
+      routeDegradedStreak: 8,
       alreadyOverridden: false,
       probes: [{ id: 'webrtc-turn-relay', ok: true, rttMs: 28 }],
     });

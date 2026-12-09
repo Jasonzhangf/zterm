@@ -118,8 +118,10 @@ export function resolveAutoRouteRecommendation(params: {
   }
   const degraded = lossAttribution === 'route-degraded'
     || (baselineRttMs !== null && baselineRttMs >= 180)
-    || (rttMs !== null && rttMs >= 260);
-  if (!degraded || routeDegradedStreak < 3) {
+    || (rttMs !== null && rttMs >= 350);
+  // Require a sustained degraded window (~16s / 8 ticks) before tearing down a live
+  // direct/Tailscale stream for Relay, preventing transient RTT blips from flapping.
+  if (!degraded || routeDegradedStreak < 8) {
     return { switchTo: null, reason: null };
   }
   const relayProbe = probes.find((p) => p.id === 'webrtc-turn-relay');
