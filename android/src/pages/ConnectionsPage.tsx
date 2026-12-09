@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  readRemoteStreamHistory,
+  recordRemoteStreamHistory,
+  resolveHostStreamCapability,
+  type RemoteStreamHistoryEntry,
+} from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import { AmbientButton } from '../components/ambient';
 import { AmbientInput } from '../components/ambient';
@@ -56,6 +62,7 @@ let coldStartAutoResumeConsumed = false;
 interface ConnectionsPageProps {
   savedConnections?: Host[];
   activeSessions?: ConnectionsHomeActiveSession[];
+  streamControlSessions?: ConnectionsHomeActiveSession[];
   activeSessionId?: string | null;
   relayDevices?: TraversalRelayDeviceSnapshot[];
   onResumeSession?: (sessionId: string) => void;
@@ -92,6 +99,7 @@ function formatConnectionsStreamAppName(target: RemoteWindowStreamTargetManifest
 export function ConnectionsPage({
   savedConnections = [],
   activeSessions = [],
+  streamControlSessions = [],
   activeSessionId = null,
   relayDevices = [],
   onResumeSession,
@@ -160,16 +168,40 @@ export function ConnectionsPage({
     },
   );
 
+  const allStreamLookupSessions = useMemo(
+    () => [...streamControlSessions, ...orderedActiveSessions],
+    [orderedActiveSessions, streamControlSessions],
+  );
+  const [streamHistory, setStreamHistory] = useState<RemoteStreamHistoryEntry[]>(() => readRemoteStreamHistory());
+  const [hostHealthByKey, setHostHealthByKey] = useState<Record<string, HostHealthMediaLoad & { mediaAvailable?: boolean }>>({});
+
+  const resolveHostCanStream = useCallback((host: Host | null, relayDevice?: TraversalRelayDeviceSnapshot | null): boolean => {
+    const health = host ? hostHealthByKey[host.id] : undefined;
+    const matchedRelay = relayDevice ?? (host ? relayDevices.find((d) => (
+      (host.daemonHostId && d.daemon?.hostId === host.daemonHostId)
+      || (host.relayHostId && d.daemon?.hostId === host.relayHostId)
+      || (host.relayDeviceId && d.deviceId === host.relayDeviceId)
+    )) : undefined);
+    return resolveHostStreamCapability({
+      platform: matchedRelay?.platform,
+      daemonVersion: (matchedRelay as { daemonVersion?: string; version?: string } | undefined)?.daemonVersion
+        ?? (matchedRelay?.daemon as { version?: string } | undefined)?.version,
+      relayApps: (matchedRelay?.daemon as { apps?: ReadonlyArray<{ appId: string; status: 'online' | 'busy' | 'degraded' | 'offline'; capabilities: string[] }> } | undefined)?.apps,
+      healthMediaAvailable: health?.mediaAvailable,
+    });
+  }, [hostHealthByKey, relayDevices]);
+
   const streamableMachines = useMemo(() => {
     const byKey = new Map<string, { key: string; label: string; sessionId: string | null; host: Host | null }>();
-    for (const session of orderedActiveSessions) {
+    for (const session of allStreamLookupSessions) {
       if (session.state !== 'connected') continue;
+      const matchedHost = savedConnections.find((h) => (
+        (session.daemonHostId && h.daemonHostId === session.daemonHostId)
+        || (h.bridgeHost && h.bridgeHost === session.bridgeHost && h.bridgePort === session.bridgePort)
+      )) || null;
+      if (!resolveHostCanStream(matchedHost)) continue;
       const key = (session.daemonHostId || session.connectionName || `${session.bridgeHost}:${session.bridgePort}` || session.id).trim();
       if (!byKey.has(key)) {
-        const matchedHost = savedConnections.find((h) => (
-          (session.daemonHostId && h.daemonHostId === session.daemonHostId)
-          || (h.bridgeHost && h.bridgeHost === session.bridgeHost && h.bridgePort === session.bridgePort)
-        )) || null;
         byKey.set(key, {
           key,
           label: matchedHost
@@ -184,16 +216,15 @@ export function ConnectionsPage({
     }
     for (const device of relayDevices) {
       if (!device.daemon?.connected) continue;
-      const isFullLinuxHost = device.platform === 'linux' && !String((device as { daemonVersion?: string; version?: string }).daemonVersion || (device as { version?: string }).version || '').startsWith('lite-');
-      if (device.platform !== 'darwin' && device.platform !== 'win32' && !isFullLinuxHost) continue;
-      const key = (device.daemon.hostId || device.deviceId || device.deviceName).trim();
-      if (byKey.has(key)) continue;
       const matchedHost = savedConnections.find((h) => (
         h.daemonHostId === device.daemon.hostId
         || h.relayHostId === device.daemon.hostId
         || formatServerDisplayLabel(h.name) === device.deviceName
         || h.name === device.deviceName
       )) || null;
+      if (!resolveHostCanStream(matchedHost, device)) continue;
+      const key = (device.daemon.hostId || device.deviceId || device.deviceName).trim();
+      if (byKey.has(key)) continue;
       byKey.set(key, {
         key,
         label: matchedHost ? resolvePreferredServerName(matchedHost, relayDevices) : device.deviceName,
@@ -202,13 +233,13 @@ export function ConnectionsPage({
       });
     }
     return Array.from(byKey.values());
-  }, [orderedActiveSessions, relayDevices, savedConnections]);
+  }, [allStreamLookupSessions, relayDevices, resolveHostCanStream, savedConnections]);
 
   const resolvedStreamMachine = useMemo(() => {
     if (!selectedStreamTarget) {
       return null;
     }
-    const connectedSession = orderedActiveSessions.find((session) => (
+    const connectedSession = allStreamLookupSessions.find((session) => (
       session.state === 'connected'
       && (
         session.id === selectedStreamTarget.sessionId
@@ -223,17 +254,17 @@ export function ConnectionsPage({
       ...selectedStreamTarget,
       sessionId: connectedSession?.id ?? null,
     };
-  }, [orderedActiveSessions, selectedStreamTarget]);
+  }, [allStreamLookupSessions, selectedStreamTarget]);
   const resolvedStreamSessionId = resolvedStreamMachine?.sessionId ?? null;
 
   const resolvedStreamPendingSession = useMemo(() => {
     if (!resolvedStreamMachine) return null;
-    return orderedActiveSessions.find((session) => (
+    return allStreamLookupSessions.find((session) => (
       session.id === selectedStreamTarget?.sessionId
       || (resolvedStreamMachine.host?.daemonHostId && session.daemonHostId === resolvedStreamMachine.host.daemonHostId)
       || (resolvedStreamMachine.host?.bridgeHost && session.bridgeHost === resolvedStreamMachine.host.bridgeHost && session.bridgePort === resolvedStreamMachine.host.bridgePort)
     )) || null;
-  }, [orderedActiveSessions, resolvedStreamMachine, selectedStreamTarget]);
+  }, [allStreamLookupSessions, resolvedStreamMachine, selectedStreamTarget]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -291,7 +322,6 @@ export function ConnectionsPage({
   const [lastStreamSession, setLastStreamSession] = useState<LastStreamSessionRecord | null>(() => readLastStreamSession());
   const [autoResumeStream, setAutoResumeStream] = useState<boolean>(() => readAutoResumeStreamEnabled());
   const [networkPolicy, setNetworkPolicy] = useState<RemoteWindowNetworkPolicy>(() => readStoredNetworkPolicy());
-  const [hostHealthByKey, setHostHealthByKey] = useState<Record<string, HostHealthMediaLoad>>({});
   const pendingResumeRecordRef = useRef<LastStreamSessionRecord | null>(null);
   const didAutoResumeOnMountRef = useRef(false);
 
@@ -299,7 +329,7 @@ export function ConnectionsPage({
     if (typeof window === 'undefined' || typeof fetch !== 'function') return undefined;
     if (savedConnections.length === 0) return undefined;
     let cancelled = false;
-    const probeSingleCandidate = async (candidateHost: string, port: number): Promise<HostHealthMediaLoad | null> => {
+    const probeSingleCandidate = async (candidateHost: string, port: number): Promise<(HostHealthMediaLoad & { mediaAvailable?: boolean }) | null> => {
       const startedAt = Date.now();
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 1500);
@@ -309,20 +339,22 @@ export function ConnectionsPage({
         });
         if (!res.ok) return null;
         const data = (await res.json()) as {
+          mediaAvailable?: boolean;
           mediaLoad?: Partial<HostHealthMediaLoad>;
         };
         const ml = data?.mediaLoad;
-        if (!ml) return null;
+        if (!ml && typeof data?.mediaAvailable !== 'boolean') return null;
         return {
           probedHost: candidateHost,
           routeKind: classifyDirectRouteKind(candidateHost),
           rttMs: Math.max(1, Date.now() - startedAt),
-          onlineClients: Number(ml.onlineClients ?? 0),
-          activeEncoders: Number(ml.activeEncoders ?? 0),
-          activeStreamsCount: Number(ml.activeStreamsCount ?? 0),
-          totalOutboundMbps: Number(ml.totalOutboundMbps ?? 0),
-          maxUplinkMbps: Number(ml.maxUplinkMbps ?? 24),
-          activeStreams: Array.isArray(ml.activeStreams) ? ml.activeStreams : [],
+          ...(typeof data?.mediaAvailable === 'boolean' ? { mediaAvailable: data.mediaAvailable } : {}),
+          onlineClients: Number(ml?.onlineClients ?? 0),
+          activeEncoders: Number(ml?.activeEncoders ?? 0),
+          activeStreamsCount: Number(ml?.activeStreamsCount ?? 0),
+          totalOutboundMbps: Number(ml?.totalOutboundMbps ?? 0),
+          maxUplinkMbps: Number(ml?.maxUplinkMbps ?? 24),
+          activeStreams: Array.isArray(ml?.activeStreams) ? ml.activeStreams : [],
         };
       } catch {
         return null;
@@ -388,6 +420,14 @@ export function ConnectionsPage({
       };
       writeLastStreamSession(record);
       setLastStreamSession(record);
+      setStreamHistory(recordRemoteStreamHistory({
+        hostKey: ownerMachine.key,
+        hostId: ownerMachine.host?.id,
+        hostLabel: ownerMachine.label,
+        targetId: target.streamTargetId,
+        targetTitle: record.title,
+        targetKind: target.videoTarget.windowId.startsWith('display:') ? 'desktop' : 'app-window',
+      }));
     }
     onConnectStreamTarget?.(sessionId, target);
   };
@@ -607,19 +647,6 @@ export function ConnectionsPage({
     }
     autoEnterStreamRef.current = true;
     triggerPrepareStreamHost({ key, label, host });
-  };
-
-  const openStreamEntryForSession = (sessionId: string) => {
-    autoEnterStreamRef.current = false;
-    streamLoadGenRef.current += 1;
-    setStreamConnectError(null);
-    setStreamTargetsError(null);
-    const matched = streamableMachines.find((m) => m.sessionId === sessionId);
-    setSelectedStreamTarget(matched ?? { key: sessionId, label: sessionId, host: null, sessionId });
-    setEntryMode('stream');
-    if (onRequestStreamTargets && !streamTargetsBySession[sessionId]) {
-      void loadStreamTargets(sessionId);
-    }
   };
 
   // Freeze server card order on page entry: sorted once with smoothed usage/recency
@@ -1098,6 +1125,110 @@ export function ConnectionsPage({
             )}
           </section>
         ) : null}
+        {(() => {
+          const activeLiveStreams = savedConnections.flatMap((host) => {
+            const health = hostHealthByKey[host.id];
+            if (!health?.activeStreams?.length) return [];
+            const label = resolvePreferredServerName(host, relayDevices);
+            return health.activeStreams.map((s) => ({ host, hostLabel: label, stream: s }));
+          });
+          const hasStreamPanel = activeLiveStreams.length > 0 || streamHistory.length > 0;
+          if (!hasStreamPanel) return null;
+          return (
+            <section aria-label="活跃与历史串流" data-testid="home-stream-activity-section" style={{ display: 'grid', gap: '8px' }}>
+              {activeLiveStreams.length > 0 ? (
+                <>
+                  <div style={sectionHeaderStyle}>
+                    <h2 style={sectionTitleStyle}>活跃串流</h2>
+                    <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
+                      {activeLiveStreams.length}
+                    </span>
+                  </div>
+                  <div style={{ display: 'grid', gap: '8px' }}>
+                    {activeLiveStreams.map(({ host, hostLabel, stream }) => (
+                      <AmbientButton
+                        key={`${host.id}:${stream.streamId}`}
+                        type="button"
+                        data-testid="active-stream-row"
+                        onClick={() => {
+                          setEntryMode('stream');
+                          handleSelectStreamServer(host);
+                        }}
+                        style={{
+                          width: '100%',
+                          padding: '10px 12px',
+                          borderRadius: '12px',
+                          border: '1px solid var(--zterm-panel-accent-border)',
+                          background: 'var(--zterm-panel-active)',
+                          color: 'var(--zterm-panel-text)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span style={{ minWidth: 0, flex: 1 }}>
+                          <span style={{ display: 'block', fontSize: '13px', fontWeight: 850, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            ▶ {hostLabel} · {stream.targetTitle}
+                          </span>
+                          <span style={{ display: 'block', marginTop: '2px', fontSize: '11px', color: mobileTheme.colors.lightMuted }}>
+                            {(stream.bitrateBps / 1_000_000).toFixed(1)} Mbps · {stream.fps} fps
+                          </span>
+                        </span>
+                        <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--zterm-panel-accent)', whiteSpace: 'nowrap' }}>
+                          接管 →
+                        </span>
+                      </AmbientButton>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              {streamHistory.length > 0 ? (
+                <>
+                  <div style={sectionHeaderStyle}>
+                    <h2 style={sectionTitleStyle}>历史串流</h2>
+                    <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '12px', fontWeight: 800 }}>
+                      {streamHistory.length}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {streamHistory.slice(0, 5).map((entry) => {
+                      const matchedMachine = streamableMachines.find((m) => (
+                        m.key === entry.hostKey || (entry.hostId && m.host?.id === entry.hostId)
+                      ));
+                      return (
+                        <AmbientButton
+                          key={entry.id}
+                          type="button"
+                          data-testid="history-stream-chip"
+                          onClick={() => {
+                            if (matchedMachine?.host) {
+                              setEntryMode('stream');
+                              handleSelectStreamServer(matchedMachine.host);
+                            }
+                          }}
+                          style={{
+                            height: '32px',
+                            padding: '0 10px',
+                            borderRadius: '10px',
+                            border: '1px solid var(--zterm-panel-border)',
+                            background: 'var(--zterm-panel-surface)',
+                            color: 'var(--zterm-panel-text)',
+                            fontSize: '12px',
+                            fontWeight: 700,
+                          }}
+                        >
+                          {entry.hostLabel} · {entry.targetTitle}
+                        </AmbientButton>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : null}
+            </section>
+          );
+        })()}
         {orderedActiveSessions.length > 0 ? (
           <section aria-labelledby="active-connections-title" style={{ display: 'grid', gap: '10px' }}>
             <div style={sectionHeaderStyle}>
@@ -1110,7 +1241,6 @@ export function ConnectionsPage({
               {orderedActiveSessions.map((session) => {
                 const label = getSessionLabel(session);
                 const stateColor = getSessionStateColor(session.state);
-                const canStream = session.state === 'connected';
                 return (
                   <div key={session.id} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                   <AmbientButton
@@ -1154,28 +1284,6 @@ export function ConnectionsPage({
                       {session.id === activeSessionId ? '当前' : getSessionStateLabel(session.state)}
                     </span>
                   </AmbientButton>
-                  {canStream && onRequestStreamTargets ? (
-                    <AmbientButton
-                      type="button"
-                      data-testid="active-session-stream-entry"
-                      aria-label={`串流 ${label}`}
-                      onClick={() => openStreamEntryForSession(session.id)}
-                      style={{
-                        height: '44px',
-                        padding: '0 12px',
-                        borderRadius: '12px',
-                        border: '1px solid var(--zterm-panel-accent-border)',
-                        background: 'var(--zterm-panel-active)',
-                        color: 'var(--zterm-panel-accent)',
-                        fontSize: '12px',
-                        fontWeight: 900,
-                        whiteSpace: 'nowrap',
-                        flexShrink: 0,
-                      }}
-                    >
-                      可串流
-                    </AmbientButton>
-                  ) : null}
                   </div>
                 );
               })}

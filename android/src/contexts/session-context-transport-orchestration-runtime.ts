@@ -1028,6 +1028,10 @@ export function createSessionTransportOrchestrationRuntime(options: {
       },
       startMuxHandshakeTimeout: startMuxHandshakeTimeoutForSession,
       onMuxReadyCapabilities: options.onMuxReadyCapabilities,
+      onControlOnlySessionReady: (readySessionId) => {
+        options.clearSessionHandshakeTimeout(readySessionId);
+        options.updateSessionSync(readySessionId, { state: 'connected' });
+      },
       runtimeDebug: options.runtimeDebug,
       finalizeFailure: (message) => {
         submitTargetSocketFailure(targetKey, bindOptions.ws, message);

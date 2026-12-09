@@ -48,9 +48,9 @@ describe('remote-window-abr shared operators', () => {
       userLockedGop: false,
     });
     expect(fourth.action).toBe('congestion');
-    expect(fourth.nextBitrateBps).toBe(8_600_000);
+    expect(fourth.nextBitrateBps).toBe(8_800_000);
     expect(fourth.nextFps).toBe(24);
-    expect(fourth.nextGopSec).toBe(4);
+    expect(fourth.nextGopSec).toBe(6);
 
     // Recovery requires 8 sustained clean ticks (no 2-tick sawtooth oscillation)
     let recState = fourth.state;
@@ -78,9 +78,9 @@ describe('remote-window-abr shared operators', () => {
         userLockedGop: false,
       });
       recState = res.state;
-      if (res.action === 'recover-or-gop' && res.nextBitrateBps > 8_600_000) {
+      if (res.action === 'recover-or-gop' && res.nextBitrateBps > 8_800_000) {
         recovered = true;
-        expect(res.nextBitrateBps).toBeLessThanOrEqual(9_400_000);
+        expect(res.nextBitrateBps).toBeLessThanOrEqual(9_600_000);
         break;
       }
     }
@@ -110,9 +110,9 @@ describe('remote-window-abr shared operators', () => {
     });
     expect(stallStep.action).toBe('congestion');
     expect(stallStep.nextBitrateBps).toBeLessThan(10_000_000);
-    expect(stallStep.nextFps).toBe(18);
+    expect(stallStep.nextFps).toBe(24);
 
-    // Steady cross-ocean 300ms RTT with 0% loss gently steps GOP to 6s then caps at 8s
+    // Steady cross-ocean 300ms RTT with 0% loss steps GOP up to 15s (long GOP on stable links)
     state = createRemoteWindowAbrState();
     for (let i = 0; i < 60; i += 1) {
       const res = stepRemoteWindowAbr(state, {
@@ -120,13 +120,13 @@ describe('remote-window-abr shared operators', () => {
         rttMs: 300 + (i % 3) * 10,
         targetBitrateBps: 10_000_000,
         targetFps: 30,
-        baseGopSec: 4,
+        baseGopSec: 6,
         userLockedGop: false,
       });
       state = res.state;
       expect(res.action).not.toBe('congestion');
     }
-    expect(state.adaptedGopSec).toBe(8);
+    expect(state.adaptedGopSec).toBe(15);
   });
 
   it('starts at slow-start bitrate cap and probes upward gently only when clean', () => {

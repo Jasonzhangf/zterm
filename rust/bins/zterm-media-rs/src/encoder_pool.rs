@@ -114,6 +114,7 @@ pub(crate) struct ActiveStreamOwner {
     pub relay_only: bool,
     pub canvas_width: u32,
     pub canvas_height: u32,
+    pub is_focused: bool,
     pub demand: EncodingDemand,
     pub webrtc: Arc<WebRtcStreamSession>,
     pub remote_audio_enabled: Arc<AtomicBool>,
@@ -185,12 +186,31 @@ pub(crate) fn allocate_uplink_budget(
 pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
     let raw_by_key: HashMap<EncoderKey, EncodingDemand> = {
         let guard = state.active_streams.lock().await;
+        // Count active streams per client so ROI priority throttles unfocused/background
+        // panels (35% bitrate, <= 8fps, longer GOP) while keeping the focused App at full
+        // bitrate and full FPS.
+        let mut streams_per_conn: HashMap<u64, usize> = HashMap::new();
+        for active in guard.values() {
+            *streams_per_conn.entry(active.owner_conn_id).or_insert(0) += 1;
+        }
         let mut grouped: HashMap<EncoderKey, Vec<EncodingDemand>> = HashMap::new();
         for active in guard.values() {
+            let conn_streams = streams_per_conn.get(&active.owner_conn_id).copied().unwrap_or(1);
+            let effective_demand = if conn_streams > 1 && !active.is_focused {
+                EncodingDemand {
+                    bitrate_bps: ((active.demand.bitrate_bps as u64 * 35) / 100)
+                        .max(MIN_ENCODER_BITRATE_BPS as u64) as u32,
+                    fps: active.demand.fps.min(8),
+                    gop: active.demand.gop.max(15),
+                    shows_cursor: active.demand.shows_cursor,
+                }
+            } else {
+                active.demand
+            };
             grouped
                 .entry(active.encoder_key)
                 .or_default()
-                .push(active.demand);
+                .push(effective_demand);
         }
         grouped
             .into_iter()

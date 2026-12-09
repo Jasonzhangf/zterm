@@ -765,6 +765,15 @@ export function AppContent({
     ensureTerminalPageVisible();
   }, [ensureTerminalPageVisible, handleSwitchSessionWithHistory]);
 
+  const streamControlSessions = useMemo(
+    () => state.sessions.filter((s) => s.sessionName === '__zterm_stream_control__'),
+    [state.sessions],
+  );
+  const tuiHomeSessions = useMemo(
+    () => terminalSessions.filter((s) => s.sessionName !== '__zterm_stream_control__'),
+    [terminalSessions],
+  );
+
   const handleConnectStreamTarget = useCallback((
     sessionId: string,
     target: import('./lib/types').RemoteWindowStreamTargetManifest,
@@ -783,7 +792,8 @@ export function AppContent({
         {pageState.kind === 'connections' && (
           <ConnectionsPage
             savedConnections={homeSavedConnections}
-            activeSessions={terminalSessions}
+            activeSessions={tuiHomeSessions}
+            streamControlSessions={streamControlSessions}
             activeSessionId={terminalActiveSession?.id || null}
             relayDevices={relayDevices}
             onResumeSession={handleResumeHomeSession}

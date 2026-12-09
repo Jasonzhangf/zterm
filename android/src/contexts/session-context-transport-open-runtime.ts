@@ -175,7 +175,8 @@ export function openSessionMuxChannelByIntentRuntime(options: {
     // even when this intent was queued against a pre-existing socket.
     options.startHandshakeTimeout?.();
     if (options.isSessionTargetMuxReady(sessionId)) {
-      if (channel.state === 'open') {
+      if (channel.state === 'open' || options.intent.resolvedSessionName === '__zterm_stream_control__') {
+        options.updateSessionTerminalChannelState(sessionId, 'open');
         options.runtimeDebug(`session.mux.${debugScope}.channel-reuse`, {
           sessionId,
           channelId: channel.channelId,

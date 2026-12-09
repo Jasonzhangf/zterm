@@ -659,6 +659,7 @@ async fn handle_health(State(state): State<WsServerState>) -> Response {
         "updatesDir": state.updates_dir.display().to_string(),
         "daemonHostId": state.daemon_host_id,
         "deviceId": state.device_id,
+        "mediaAvailable": state.media.is_available(),
         "mediaLoad": {
             "onlineClients": active_streams_count,
             "activeEncoders": active_encoders,

@@ -428,14 +428,21 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         let _ = tokio::task::spawn_blocking(move || zterm_input::focus_app_window(target_pid)).await;
                         {
                             let mut guard = state.active_streams.lock().await;
+                            for (sid, active) in guard.iter_mut() {
+                                if active.owner_conn_id == conn_id {
+                                    active.is_focused = sid == &stream_id;
+                                }
+                            }
                             if let Some(active) = guard.get_mut(&stream_id) {
                                 active.focused_pid = target_pid;
                                 active.focused_window_id = target_window_id;
+                                active.is_focused = true;
                                 if !target_id.is_empty() {
                                     active.target_id = target_id.clone();
                                 }
                             }
                         }
+                        reconcile_shared_encoder(old_key, &state).await;
                         if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
                             cap.refresh_capture_region();
                         }

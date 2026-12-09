@@ -490,6 +490,11 @@ pub(crate) async fn handle_start_v2(
     let remote_audio_enabled = Arc::new(AtomicBool::new(false));
     {
         let mut guard = state.active_streams.lock().await;
+        for active in guard.values_mut() {
+            if active.owner_conn_id == conn_id {
+                active.is_focused = false;
+            }
+        }
         guard.insert(
             req.stream_id.clone(),
             ActiveStreamOwner {
@@ -506,6 +511,7 @@ pub(crate) async fn handle_start_v2(
                 relay_only,
                 canvas_width: canvas_w,
                 canvas_height: canvas_h,
+                is_focused: true,
                 demand: initial_demand,
                 webrtc: Arc::clone(&webrtc),
                 remote_audio_enabled: Arc::clone(&remote_audio_enabled),

@@ -7,7 +7,7 @@
  */
 
 export const REMOTE_WINDOW_ABR_FPS_LADDER = [5, 8, 10, 15, 18, 24, 30, 60] as const;
-export const REMOTE_WINDOW_ABR_GOP_LADDER = [4, 6, 8] as const;
+export const REMOTE_WINDOW_ABR_GOP_LADDER = [6, 10, 15, 20] as const;
 export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
 export type RemoteWindowAbrPreference = 'smooth' | 'balanced' | 'quality';
 
@@ -537,34 +537,37 @@ export function stepRemoteWindowAbr(
     }
 
     // Preference-biased step-down:
-    // - `balanced` / `quality`: preserve resolution and step FPS down aggressively first
-    //   (2 notches on severe congestion, 1 notch on moderate congestion) while trimming bitrate gently.
-    // - `smooth`: protect FPS, trim bitrate first (-15%) and only drop FPS near floor/high loss.
+    // - `balanced`: trim BOTH bitrate (-12%) and FPS modestly (1 notch, floor 15fps unless at bitrate floor)
+    // - `quality`: shed FPS aggressively first (up to 2 notches on severe loss) while trimming bitrate lightly (-6%)
+    // - `smooth`: protect FPS first, trim bitrate (-18%) and only drop FPS near floor/high loss.
     const bitrateFloor = Math.max(400_000, Math.min(1_200_000, Math.round(targetBitrateBps * 0.20)));
-    const bitrateDropFactor = preference === 'quality' ? 0.92 : preference === 'smooth' ? 0.85 : 0.86;
+    const bitrateDropFactor = preference === 'quality' ? 0.94 : preference === 'smooth' ? 0.82 : 0.88;
     const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * bitrateDropFactor));
     // Learn the practical link ceiling from congestion overshoot so auto-negotiation
     // stops slamming back above what the link can actually sustain.
     estimatedCeilingBps = estimatedCeilingBps === null
       ? nextBitrate
       : Math.min(estimatedCeilingBps, nextBitrate);
+    const fpsFloorForPref = preference === 'balanced' && currentBitrate > Math.round(bitrateFloor * 1.25)
+      ? 15
+      : REMOTE_WINDOW_ABR_FPS_LADDER[0];
     const shouldTrimFps = preference === 'smooth'
       ? (currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 7.0)
-      : currentFps > REMOTE_WINDOW_ABR_FPS_LADDER[0];
+      : currentFps > fpsFloorForPref;
     const stepDownFps = (fps: number, steps: number): number => {
       let next = fps;
       for (let i = 0; i < steps; i++) {
-        const candidate = [...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < next);
+        const candidate = [...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < next && f >= fpsFloorForPref);
         if (candidate === undefined) break;
         next = candidate;
       }
       return next;
     };
-    const fpsDropSteps = preference === 'smooth' ? 1 : severeCongestion ? 2 : 1;
+    const fpsDropSteps = preference === 'quality' && severeCongestion ? 2 : 1;
     const lowerFps = shouldTrimFps
       ? stepDownFps(currentFps, fpsDropSteps)
       : currentFps;
-    const lowerGop = [...REMOTE_WINDOW_ABR_GOP_LADDER].reverse().find((g) => g < currentGop) ?? 4;
+    const lowerGop = [...REMOTE_WINDOW_ABR_GOP_LADDER].reverse().find((g) => g < currentGop) ?? 6;
     const nextGop = userLockedGop ? currentGop : Math.min(currentGop, lowerGop);
 
     if (lowerFps < currentFps || nextBitrate < currentBitrate || nextGop < currentGop) {
@@ -624,11 +627,12 @@ export function stepRemoteWindowAbr(
   const linkStable = ewmaLossPct < 1.2 && clampedLoss < 2.0 && rttHealthy;
   if (!userLockedGop && linkStable) {
     gopStableTicks += 1;
-    // Narrow GOP adjustment range [4s, 6s, 8s] over a long stability window
-    // so encoder GOP never swings wildly between 4s and 20s.
-    const targetGop = gopStableTicks >= GOP_STEP_8S_TICKS ? 8
-      : gopStableTicks >= GOP_STEP_6S_TICKS ? 6
-      : 4;
+    // Long GOP on stable fixed networks [6s, 10s, 15s, 20s] dramatically reduces
+    // periodic 4K IDR keyframe bursts while keeping recovery crisp on loss.
+    const targetGop = gopStableTicks >= GOP_STEP_8S_TICKS * 2 ? 20
+      : gopStableTicks >= GOP_STEP_8S_TICKS ? 15
+      : gopStableTicks >= GOP_STEP_6S_TICKS ? 10
+      : 6;
     if (targetGop > currentGop) {
       nextGop = targetGop;
       adaptedGopSec = nextGop;

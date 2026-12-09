@@ -233,7 +233,8 @@ function resolveWorkbenchOpenSessionKeys(workbench: MacWorkbenchState, hosts: Ho
   const sessionKeys = new Set<string>();
   workbench.workspace.panes.forEach((pane) => {
     pane.tabs.forEach((tab) => {
-      if (tab.kind !== 'connection' && tab.kind !== 'remote-stream') {
+      // Only TUI terminal tabs mark a TUI session as open; remote-stream tabs are decoupled from TUI.
+      if (tab.kind !== 'connection') {
         return;
       }
       const target = resolveTabTarget(tab, hosts);
@@ -431,11 +432,12 @@ export function MacAppShell(props: MacAppShellProps) {
   const serverDirectoryProjection = useMemo(() => projectMacServerDirectory({
     bridgeSettings,
     hosts,
+    relayDevices: relayAccount?.directory?.devices,
     liveSessions: Object.values(serverLiveSessions),
     refreshStates: serverRefreshStates,
     openSessionKeys,
     selectedServerId,
-  }), [bridgeSettings, hosts, openSessionKeys, selectedServerId, serverLiveSessions, serverRefreshStates]);
+  }), [bridgeSettings, hosts, openSessionKeys, relayAccount?.directory?.devices, selectedServerId, serverLiveSessions, serverRefreshStates]);
 
   useEffect(() => {
     const off = (window as unknown as { ztermMac?: { menu?: { onNewTab?: (cb: () => void) => () => void } } })
@@ -777,7 +779,7 @@ export function MacAppShell(props: MacAppShellProps) {
     if (host) {
       openUnifiedRemoteStream({
         ...toEditableHost(host),
-        sessionName: host.sessionName || server.sessions[0]?.sessionName || 'main',
+        sessionName: '',
         authType: host.authType ?? 'none',
         tags: host.tags ?? [],
         pinned: host.pinned ?? false,
@@ -788,7 +790,7 @@ export function MacAppShell(props: MacAppShellProps) {
       name: server.endpointLabel || server.id,
       bridgeHost: server.targetHost || '127.0.0.1',
       bridgePort: server.targetPort || DEFAULT_BRIDGE_PORT,
-      sessionName: server.sessions[0]?.sessionName || 'main',
+      sessionName: '',
       authToken: server.authToken || '',
       authType: 'password',
       tags: [],
