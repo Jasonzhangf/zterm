@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyNetworkRouteEvent,
+  classifyPathKindFromLabel,
+  createInitialNetworkRouteMemory,
+  deriveIceTransportPolicy,
+  enabledNetworkRouteOperations,
+  evaluateNetworkRouteTransition,
+  NETWORK_ROUTE_CONSTANTS,
+  selectBestRouteCandidate,
+} from './network-route-fsm';
+
+describe('network-route-fsm operator', () => {
+  it('never forces relay-only on daemon restart or control-plane drop', () => {
+    let mem = createInitialNetworkRouteMemory('auto', 1_000);
+    mem = applyNetworkRouteEvent(mem, { type: 'USER_START' }, { nowMs: 1_000 }).memory;
+    expect(mem.state).toBe('PROBING_DIRECT_FIRST');
+    expect(deriveIceTransportPolicy(mem)).toBe('all');
+
+    mem = applyNetworkRouteEvent(
+      mem,
+      { type: 'ICE_CONNECTED', path: { kind: 'lan', label: 'LAN 192.168.0.3 <-> 192.168.0.27', rttMs: 2 } },
+      { nowMs: 1_200 },
+    ).memory;
+    expect(mem.state).toBe('CONNECTED_DIRECT');
+
+    // Daemon restarts: control drop + offer timeout must stay in PROBING_DIRECT_FIRST (icePolicy=all)
+    const r1 = applyNetworkRouteEvent(mem, { type: 'CONTROL_DROP', reason: 'daemon restart' }, { nowMs: 5_000 });
+    expect(r1.plan?.nextState).toBe('PROBING_DIRECT_FIRST');
+    expect(r1.plan?.iceTransportPolicy).toBe('all');
+    expect(r1.plan?.reconnectControlTransport).toBe(true);
+
+    const r2 = applyNetworkRouteEvent(r1.memory, { type: 'OFFER_TIMEOUT' }, { nowMs: 9_000 });
+    expect(r2.plan?.nextState).toBe('PROBING_DIRECT_FIRST');
+    expect(r2.plan?.iceTransportPolicy).toBe('all');
+  });
+
+  it('only falls back to FALLBACK_RELAY after 3 direct ICE failures and always records enteredStateAtMs', () => {
+    let mem = createInitialNetworkRouteMemory('auto', 1_000);
+    mem = applyNetworkRouteEvent(mem, { type: 'USER_START' }, { nowMs: 1_000 }).memory;
+
+    const f1 = applyNetworkRouteEvent(mem, { type: 'ICE_FAILED' }, { nowMs: 2_000 });
+    expect(f1.plan?.nextState).toBe('PROBING_DIRECT_FIRST');
+    expect(f1.plan?.iceTransportPolicy).toBe('all');
+    expect(f1.plan?.reconnectControlTransport).toBe(true);
+
+    const f2 = applyNetworkRouteEvent(f1.memory, { type: 'ICE_FAILED' }, { nowMs: 4_000 });
+    expect(f2.plan?.nextState).toBe('PROBING_DIRECT_FIRST');
+    expect(f2.plan?.iceTransportPolicy).toBe('all');
+
+    const f3 = applyNetworkRouteEvent(f2.memory, { type: 'ICE_FAILED' }, { nowMs: 6_000 });
+    expect(f3.plan?.nextState).toBe('FALLBACK_RELAY');
+    expect(f3.plan?.iceTransportPolicy).toBe('relay');
+    expect(f3.memory.enteredStateAtMs).toBe(6_000);
+  });
+
+  it('auto-recovers from FALLBACK_RELAY after 30s without requiring manual diagnostics, and confirms good direct switch', () => {
+    let mem = createInitialNetworkRouteMemory('auto', 1_000);
+    mem = applyNetworkRouteEvent(mem, { type: 'USER_START' }, { nowMs: 1_000 }).memory;
+    mem = applyNetworkRouteEvent(
+      mem,
+      { type: 'ICE_CONNECTED', path: { kind: 'relay', label: 'Relay TURN 159.75.134.56', rttMs: 90 } },
+      { nowMs: 2_000 },
+    ).memory;
+    expect(mem.state).toBe('FALLBACK_RELAY');
+    expect(mem.enteredStateAtMs).toBe(2_000);
+
+    // Before 30s: autoRecoverToDirect disabled
+    const opsEarly = enabledNetworkRouteOperations(mem, { nowMs: 20_000 });
+    expect(opsEarly.find((o) => o.op === 'autoRecoverToDirect')?.enabled).toBe(false);
+
+    // At 32s (30s elapsed): triggers RECOVERY_PROBING with icePolicy=all
+    const rec = applyNetworkRouteEvent(
+      mem,
+      { type: 'TELEMETRY_SAMPLE', rttMs: 90, lossPct: 2, bandwidthBps: 4_000_000, routeDegraded: false },
+      { nowMs: 2_000 + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS },
+    );
+    expect(rec.plan?.nextState).toBe('RECOVERY_PROBING');
+    expect(rec.plan?.iceTransportPolicy).toBe('all');
+    expect(rec.plan?.restartStream).toBe(true);
+    expect(rec.memory.postSwitchGuard).not.toBeNull();
+
+    // Direct LAN connects -> enters POST_SWITCH_VERIFY
+    const conn = applyNetworkRouteEvent(
+      rec.memory,
+      { type: 'ICE_CONNECTED', path: { kind: 'lan', label: 'LAN 192.168.0.3 <-> 192.168.0.27', rttMs: 2 } },
+      { nowMs: 33_000 },
+    );
+    expect(conn.plan?.nextState).toBe('POST_SWITCH_VERIFY');
+
+    // Good telemetry after observation window confirms CONNECTED_DIRECT
+    let verified = conn.memory;
+    for (let i = 0; i < 6; i += 1) {
+      verified = applyNetworkRouteEvent(
+        verified,
+        { type: 'TELEMETRY_SAMPLE', rttMs: 2, lossPct: 0, bandwidthBps: 18_000_000, routeDegraded: false },
+        { nowMs: 36_000 + i * 3_000 },
+      ).memory;
+    }
+    expect(verified.state).toBe('CONNECTED_DIRECT');
+    expect(verified.postSwitchGuard).toBeNull();
+  });
+
+  it('refuses illegal transitions with zero state mutation and locks manual policy', () => {
+    const idle = createInitialNetworkRouteMemory('auto', 1_000);
+    const refused = evaluateNetworkRouteTransition(idle, { type: 'USER_STOP' }, { nowMs: 1_500 });
+    expect(refused.ok).toBe(false);
+
+    const folded = applyNetworkRouteEvent(idle, { type: 'USER_STOP' }, { nowMs: 1_500 });
+    expect(folded.memory).toBe(idle);
+    expect(folded.refusedReason).toBeTruthy();
+
+    let manual = applyNetworkRouteEvent(idle, { type: 'USER_START', policy: 'lan-direct' }, { nowMs: 2_000 }).memory;
+    expect(manual.state).toBe('MANUAL_LOCKED');
+    const ops = enabledNetworkRouteOperations(manual, { nowMs: 60_000 });
+    expect(ops.find((o) => o.op === 'autoFallbackToRelay')?.enabled).toBe(false);
+    expect(ops.find((o) => o.op === 'autoRecoverToDirect')?.enabled).toBe(false);
+  });
+
+  it('ranks candidates LAN > P2P > Tailscale > Relay and classifies labels accurately', () => {
+    const mem = createInitialNetworkRouteMemory('auto', 1_000);
+    const best = selectBestRouteCandidate(mem, [
+      { id: 'relay', kind: 'relay', rttMs: 40, lossPct: 0, available: true },
+      { id: 'ts', kind: 'tailscale', rttMs: 20, lossPct: 0, available: true },
+      { id: 'p2p', kind: 'p2p', rttMs: 15, lossPct: 0, available: true },
+      { id: 'lan', kind: 'lan', rttMs: 2, lossPct: 0, available: true },
+    ]);
+    expect(best?.id).toBe('lan');
+    expect(classifyPathKindFromLabel('Tailscale · 100.86.84.63 -> 100.66.1.82')).toBe('tailscale');
+    expect(classifyPathKindFromLabel('LAN 192.168.0.3 <-> 192.168.0.27')).toBe('lan');
+    expect(classifyPathKindFromLabel('Relay (TURN) 159.75.134.56')).toBe('relay');
+  });
+});

@@ -5,7 +5,7 @@ import {
 } from './stream-route-escalation';
 
 describe('stream-route-escalation', () => {
-  it('exhausts auto -> relay-only -> transport-reconnect+auto -> relay-only -> transport-reconnect+relay-only', () => {
+  it('exhausts auto -> transport-reconnect+auto -> extended-auto before last-resort relay-only', () => {
     const steps = listStreamRouteEscalationSteps('auto');
     expect(steps.map((s) => ({
       policy: s.iceTransportPolicy,
@@ -13,21 +13,22 @@ describe('stream-route-escalation', () => {
       reconnect: s.reconnectControlTransport,
     }))).toEqual([
       { policy: 'all', route: 'auto', reconnect: false },
-      { policy: 'relay', route: 'relay-only', reconnect: false },
       { policy: 'all', route: 'auto', reconnect: true },
+      { policy: 'all', route: 'auto', reconnect: false },
       { policy: 'relay', route: 'relay-only', reconnect: false },
       { policy: 'relay', route: 'relay-only', reconnect: true },
     ]);
     expect(resolveStreamRouteEscalationStep(steps.length, 'auto')).toBeNull();
   });
 
-  it('uses fast fail timeouts instead of 12s-25s blind waits on initial attempts', () => {
+  it('never strips LAN/direct candidates on the first retry during transient daemon restarts', () => {
     const step0 = resolveStreamRouteEscalationStep(0, 'auto')!;
     const step1 = resolveStreamRouteEscalationStep(1, 'auto')!;
     expect(step0.offerTimeoutMs).toBeLessThanOrEqual(4_000);
     expect(step0.watchdogTimeoutMs).toBeLessThanOrEqual(6_000);
-    expect(step1.iceTransportPolicy).toBe('relay');
-    expect(step1.retryDelayMs).toBeLessThanOrEqual(200);
+    expect(step1.iceTransportPolicy).toBe('all');
+    expect(step1.effectiveRoutePolicy).toBe('auto');
+    expect(step1.reconnectControlTransport).toBe(true);
   });
 
   it('honors explicit relay-only and direct-only policies while still escalating transport reconnect', () => {

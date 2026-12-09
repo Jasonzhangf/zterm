@@ -7,20 +7,23 @@ import {
 } from './remote-operations';
 import {
   applyBitrateToResolution,
+  applyNetworkRouteEvent,
   applyVideoReceiverPlayoutBuffer,
-  computePathQualityScore,
-  createInitialPathHealth,
-  createPostSwitchGuard,
+  classifyPathKindFromLabel,
+  createInitialNetworkRouteMemory,
   createRemoteWindowAbrState,
-  evaluatePostSwitchHealth,
+  deriveEffectiveRoutePolicy,
+  deriveIceTransportPolicy,
   isDesktopDisplayTarget,
   negotiateRemoteWindowReceiverOffer,
   normalizeStageFontTierConfig,
   readSelectedStageFontTier,
   readStageFontTierConfig,
-  recordActivePathTelemetry,
   RemoteInputPacketLane,
-  resolveAutoRouteRecommendation,
+  type NetworkRouteEvent,
+  type NetworkRouteMemory,
+  type NetworkRouteTransitionPlan,
+  type NetworkRouteUserPolicy,
   type RemoteWindowStageFontTierConfig,
   type RemoteWindowStageFontTierId,
   writeSelectedStageFontTier,
@@ -28,10 +31,8 @@ import {
   resolveDefaultRemoteWindowTarget,
   resolveRemoteWindowResolutionDimensions,
   resolveRemoteWindowVideoProfile,
-  type PostSwitchGuardState,
   type RemoteWindowResolutionMode,
   resolveSlowStartBitrateBps,
-  resolveStreamRouteEscalationStep,
   stepRemoteWindowAbr,
   type BridgeServerMessage,
   type RemoteWindowAbrState,
@@ -289,7 +290,6 @@ export class MacRemoteWindowClient {
       });
     },
   });
-  private retryCount = 0;
   private retryTimer: number | null = null;
   private lastSurfaceSize: { width: number; height: number } = { width: 1920, height: 1080 };
   private prevStatsAtMs = 0;
@@ -301,11 +301,8 @@ export class MacRemoteWindowClient {
   private prevPliCount = 0;
   private abrState: RemoteWindowAbrState = createRemoteWindowAbrState();
   private learnedCeilingBps: number | null = readPersistedVideoPrefs().learnedCeilingBps ?? null;
-  private autoRouteOverride: 'relay-only' | null = null;
-  private autoRouteRelayEnteredAtMs: number | null = null;
-  private autoRouteCooldownUntilMs = 0;
-  private postSwitchGuard: PostSwitchGuardState | null = null;
-  private routeDegradedStreak = 0;
+  /** Single immutable FSM memory owner for all connection/route decisions. */
+  private routeMemory: NetworkRouteMemory = createInitialNetworkRouteMemory('auto');
   private lastPathLabel: string | null = null;
   private pendingHotSwitch: {
     requestId: string;
@@ -352,10 +349,31 @@ export class MacRemoteWindowClient {
     }) ?? null;
   }
 
+  private mapRoutePolicyToFsm(policy: MacRemoteWindowRoutePolicy): NetworkRouteUserPolicy {
+    if (policy === 'relay-only') return 'relay-only';
+    if (policy === 'direct-only' || policy === 'webrtc-udp-ipv4' || policy === 'webrtc-udp-ipv6') {
+      return 'direct-only';
+    }
+    return 'auto';
+  }
+
+  private dispatchRouteEvent(event: NetworkRouteEvent): NetworkRouteTransitionPlan | undefined {
+    const nowMs = Date.now();
+    const report = macDiagnosticsStore.getReport();
+    const stunProbe = report.probes.find((p) => p.id === 'webrtc-stun-ipv4');
+    const diagnosticsFresh = Boolean(stunProbe && nowMs - stunProbe.testedAt < 60_000);
+    const result = applyNetworkRouteEvent(this.routeMemory, event, {
+      nowMs,
+      diagnosticsProvedDirectDead: Boolean(diagnosticsFresh && stunProbe && !stunProbe.ok),
+      relayAvailable: true,
+    });
+    this.routeMemory = result.memory;
+    return result.plan;
+  }
+
   private effectiveRoutePolicy(): MacRemoteWindowRoutePolicy {
-    return this.snapshot.routePolicy === 'auto' && this.autoRouteOverride
-      ? this.autoRouteOverride
-      : this.snapshot.routePolicy;
+    if (this.snapshot.routePolicy !== 'auto') return this.snapshot.routePolicy;
+    return deriveEffectiveRoutePolicy(this.routeMemory) === 'relay-only' ? 'relay-only' : 'auto';
   }
 
   getSnapshot(): MacRemoteWindowSessionSnapshot {
@@ -454,9 +472,10 @@ export class MacRemoteWindowClient {
       prevStatus = nextStatus;
       if (nextStatus === 'connected') {
         if (this.userStopped) return;
-        this.retryCount = 0;
-        this.autoRouteOverride = null;
-        this.routeDegradedStreak = 0;
+        this.routeMemory = createInitialNetworkRouteMemory(
+          this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+          Date.now(),
+        );
         const { phase, activeTarget } = this.snapshot;
         if (phase === 'loading-targets' || (phase === 'error' && !activeTarget)) {
           this.requestTargets();
@@ -544,9 +563,19 @@ export class MacRemoteWindowClient {
     if (this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') return;
     this.userStopped = false;
     if (!options?.preserveAutoRouteOverride) {
-      this.retryCount = 0;
-      this.autoRouteOverride = null;
-      this.routeDegradedStreak = 0;
+      this.routeMemory = createInitialNetworkRouteMemory(
+        this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+        Date.now(),
+      );
+      this.dispatchRouteEvent({
+        type: 'USER_START',
+        policy: this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+      });
+    } else if (this.routeMemory.state === 'IDLE') {
+      this.dispatchRouteEvent({
+        type: 'USER_START',
+        policy: this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+      });
     }
     this.ensureTransportRecoveryListener();
     this.lastSurfaceSize = surfaceSize;
@@ -627,7 +656,7 @@ export class MacRemoteWindowClient {
       error: '',
     });
     const iceServers = this.transport.getIceServers?.(effectiveRoutePolicy) ?? [];
-    const iceTransportPolicy = effectiveRoutePolicy === 'relay-only' ? 'relay' : 'all';
+    const iceTransportPolicy = deriveIceTransportPolicy(this.routeMemory);
     const payload: RemoteWindowStreamStartRequestV2Payload = {
       requestId,
       streamId,
@@ -651,19 +680,13 @@ export class MacRemoteWindowClient {
       this.setSnapshot({ phase: 'error', error: '无法发送串流请求：连接已断开' });
       return;
     }
-    const normalizedEscalationPolicy = this.snapshot.routePolicy === 'relay-only'
-      ? 'relay-only'
-      : this.snapshot.routePolicy === 'auto'
-        ? 'auto'
-        : 'direct-only';
-    const escalationStep = resolveStreamRouteEscalationStep(this.retryCount, normalizedEscalationPolicy);
-    const offerTimeoutMs = escalationStep?.offerTimeoutMs ?? 4_000;
-    const watchdogTimeoutMs = escalationStep?.watchdogTimeoutMs ?? 6_000;
+    const offerTimeoutMs = iceTransportPolicy === 'relay' ? 5_000 : 4_000;
+    const watchdogTimeoutMs = iceTransportPolicy === 'relay' ? 8_000 : 6_000;
     this.offerWatchdogTimer = setTimeout(() => {
       this.offerWatchdogTimer = null;
       if (this.snapshot.streamId === streamId && this.snapshot.phase === 'connecting' && !this.pc) {
-        this.recordHistory('disconnected', `未收到远端信令 offer（${Math.round(offerTimeoutMs / 1000)}s），主动重建传输并切换路径`);
-        this.scheduleSilentRecovery('远端信令无响应', { forceTransportReconnect: true });
+        this.recordHistory('disconnected', `未收到远端信令 offer（${Math.round(offerTimeoutMs / 1000)}s），重建控制面并保持直连优先`);
+        this.scheduleSilentRecovery('远端信令无响应', { cause: 'offer-timeout', forceTransportReconnect: true });
       }
     }, offerTimeoutMs);
     this.connectingWatchdogTimer = setTimeout(() => {
@@ -750,8 +773,10 @@ export class MacRemoteWindowClient {
     }
     this.setSnapshot(patch);
     if (patch.routePolicy && patch.routePolicy !== prevRoutePolicy) {
-      this.autoRouteOverride = null;
-      this.routeDegradedStreak = 0;
+      this.dispatchRouteEvent({
+        type: 'USER_SET_POLICY',
+        policy: this.mapRoutePolicyToFsm(patch.routePolicy),
+      });
       this.learnedCeilingBps = null;
       this.recordHistory('mode', `网络模式切换为 ${patch.routePolicy}`);
     }
@@ -970,7 +995,7 @@ export class MacRemoteWindowClient {
       pliDelta,
     });
     this.abrState = result.state;
-    const isRelayPath = this.effectiveRoutePolicy() === 'relay-only'
+    const isRelayPath = deriveIceTransportPolicy(this.routeMemory) === 'relay'
       || Boolean(this.lastPathLabel?.toLowerCase().includes('relay'));
     if (result.state.estimatedCeilingBps !== null && !isRelayPath) {
       this.learnedCeilingBps = result.state.estimatedCeilingBps;
@@ -980,103 +1005,20 @@ export class MacRemoteWindowClient {
       });
     }
 
-    const nowMs = Date.now();
-    const activeKind = isRelayPath ? 'relay' : 'webrtc-p2p';
-    const activeId = isRelayPath ? 'relay-only' : 'direct';
-    const liveHealth = recordActivePathTelemetry(
-      createInitialPathHealth({
-        id: activeId,
-        kind: activeKind,
-        label: isRelayPath ? 'Relay TURN' : (this.lastPathLabel || 'WebRTC 直连/打洞'),
-        url: activeId,
-      }),
-      {
-        rttMs,
-        bandwidthBps: receivedBitrateBps ?? result.nextBitrateBps,
-        lossPct: packetLossPct,
-      },
-      nowMs,
-    );
-    const liveScore = computePathQualityScore(liveHealth, 'direct-preferred');
-
-    // 1. Post-switch verification & auto-rollback: if the newly switched path
-    // performs worse than the previous path, automatically roll back with cooldown.
-    if (this.postSwitchGuard && this.snapshot.routePolicy === 'auto') {
-      const verdict = evaluatePostSwitchHealth(this.postSwitchGuard, liveHealth, 'direct-preferred');
-      if (verdict.verdict === 'confirmed') {
-        this.postSwitchGuard = null;
-      } else if (verdict.verdict === 'observing') {
-        this.postSwitchGuard = verdict.guard;
-      } else if (verdict.verdict === 'rollback') {
-        const rollbackToRelay = verdict.rollbackToPathId === 'relay-only';
-        this.postSwitchGuard = null;
-        this.autoRouteCooldownUntilMs = nowMs + 180_000;
-        this.autoRouteOverride = rollbackToRelay ? 'relay-only' : null;
-        this.autoRouteRelayEnteredAtMs = rollbackToRelay ? nowMs : null;
-        this.recordHistory('mode', verdict.reason);
-        this.startStream(activeTarget, this.lastSurfaceSize, {
-          takeover: true,
-          preserveAutoRouteOverride: rollbackToRelay,
-        });
-        return;
-      }
-    }
-
-    // 2. Fallback recovery (upgrade back from Relay): never stay permanently stuck
-    // on Relay when WebRTC UDP hole-punching / direct path is healthy again.
-    if (
-      this.snapshot.routePolicy === 'auto'
-      && this.autoRouteOverride === 'relay-only'
-      && this.autoRouteRelayEnteredAtMs !== null
-      && nowMs - this.autoRouteRelayEnteredAtMs >= 120_000
-      && nowMs >= this.autoRouteCooldownUntilMs
-    ) {
-      const stunProbe = macDiagnosticsStore.getReport().probes.find((p) => p.id === 'webrtc-stun-ipv4');
-      if (stunProbe?.ok) {
-        this.postSwitchGuard = createPostSwitchGuard({
-          previousPathId: 'relay-only',
-          previousScore: liveScore,
-          previousLossPct: packetLossPct,
-          newPathId: 'direct',
-          nowMs,
-        });
-        this.autoRouteOverride = null;
-        this.autoRouteRelayEnteredAtMs = null;
-        this.routeDegradedStreak = 0;
-        this.recordHistory('mode', 'WebRTC 打洞/直连探活正常，尝试从 Relay 自动回切更优路径');
-        this.startStream(activeTarget, this.lastSurfaceSize, { takeover: true });
-        return;
-      }
-    }
-
-    this.routeDegradedStreak = result.lossAttribution === 'route-degraded'
-      ? this.routeDegradedStreak + 1
-      : 0;
-    const routeSwitch = resolveAutoRouteRecommendation({
-      routePolicy: this.snapshot.routePolicy,
-      lossAttribution: result.lossAttribution,
+    // Thin FSM executor: feed live telemetry into the shared pure network-route-fsm.
+    const routePlan = this.dispatchRouteEvent({
+      type: 'TELEMETRY_SAMPLE',
       rttMs,
-      baselineRttMs: result.state.baselineRttMs,
-      pathLabel: this.lastPathLabel,
-      routeDegradedStreak: this.routeDegradedStreak,
-      alreadyOverridden: this.autoRouteOverride !== null || nowMs < this.autoRouteCooldownUntilMs,
-      probes: macDiagnosticsStore.getReport().probes,
+      lossPct: packetLossPct,
+      bandwidthBps: receivedBitrateBps ?? result.nextBitrateBps,
+      routeDegraded: result.lossAttribution === 'route-degraded',
     });
-    if (routeSwitch.switchTo === 'relay-only') {
-      this.postSwitchGuard = createPostSwitchGuard({
-        previousPathId: 'direct',
-        previousScore: liveScore,
-        previousLossPct: packetLossPct,
-        newPathId: 'relay-only',
-        nowMs,
+    if (routePlan?.restartStream) {
+      this.recordHistory('mode', routePlan.reason);
+      this.startStream(activeTarget, this.lastSurfaceSize, {
+        takeover: true,
+        preserveAutoRouteOverride: true,
       });
-      this.autoRouteOverride = 'relay-only';
-      this.autoRouteRelayEnteredAtMs = nowMs;
-      this.routeDegradedStreak = 0;
-      if (routeSwitch.reason) {
-        this.recordHistory('mode', routeSwitch.reason);
-      }
-      this.startStream(activeTarget, this.lastSurfaceSize, { takeover: true, preserveAutoRouteOverride: true });
       return;
     }
     // Single-owner bitrate control: server VideoQoS owns real-time VBR ramp/cut from
@@ -1177,9 +1119,7 @@ export class MacRemoteWindowClient {
     this.inputPacketLane.clear();
     if (confirmCleanup) {
       this.userStopped = true;
-      this.retryCount = 0;
-      this.autoRouteOverride = null;
-      this.routeDegradedStreak = 0;
+      this.dispatchRouteEvent({ type: 'USER_STOP' });
     }
     if (this.offerWatchdogTimer !== null) {
       clearTimeout(this.offerWatchdogTimer);
@@ -1387,7 +1327,14 @@ export class MacRemoteWindowClient {
         pc.ontrack = (ev) => {
           applyVideoReceiverPlayoutBuffer(ev.receiver, this.snapshot.qualityPreset);
           const stream = ev.streams[0] ?? new MediaStream([ev.track]);
-          this.retryCount = 0;
+          const pathLabel = this.lastPathLabel || (deriveIceTransportPolicy(this.routeMemory) === 'relay' ? 'Relay TURN' : 'WebRTC Direct');
+          this.dispatchRouteEvent({
+            type: 'ICE_CONNECTED',
+            path: {
+              kind: classifyPathKindFromLabel(pathLabel),
+              label: pathLabel,
+            },
+          });
           if (this.retryTimer !== null) {
             clearTimeout(this.retryTimer);
             this.retryTimer = null;
@@ -1537,8 +1484,10 @@ export class MacRemoteWindowClient {
       clearTimeout(this.connectingWatchdogTimer);
       this.connectingWatchdogTimer = null;
     }
-    this.retryCount = 0;
-    this.autoRouteOverride = null;
+    this.routeMemory = createInitialNetworkRouteMemory(
+      this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+      Date.now(),
+    );
     if (this.pc) {
       try {
         this.pc.close();
@@ -1578,7 +1527,10 @@ export class MacRemoteWindowClient {
     }
   }
 
-  private scheduleSilentRecovery(reason: string, options?: { forceTransportReconnect?: boolean }) {
+  private scheduleSilentRecovery(
+    reason: string,
+    options?: { cause?: 'control-drop' | 'offer-timeout' | 'ice-failed'; forceTransportReconnect?: boolean },
+  ) {
     if (this.userStopped) return;
     this.ensureTransportRecoveryListener();
     if (this.offerWatchdogTimer !== null) {
@@ -1592,6 +1544,7 @@ export class MacRemoteWindowClient {
     const target = this.snapshot.activeTarget;
     const connStatus = this.transport.getState?.().connection.status;
     if (connStatus && connStatus !== 'connected') {
+      this.dispatchRouteEvent({ type: 'CONTROL_DROP', reason });
       this.transport.reconnect?.();
       this.setSnapshot({
         phase: target ? 'connecting' : 'loading-targets',
@@ -1602,18 +1555,13 @@ export class MacRemoteWindowClient {
       });
       return;
     }
-    const nextAttempt = this.retryCount + 1;
-    const normalizedEscalationPolicy = this.snapshot.routePolicy === 'relay-only'
-      ? 'relay-only'
-      : this.snapshot.routePolicy === 'auto'
-        ? 'auto'
-        : 'direct-only';
-    const escalationStep = resolveStreamRouteEscalationStep(nextAttempt, normalizedEscalationPolicy);
-    if (target && escalationStep) {
-      this.retryCount = nextAttempt;
-      if (this.snapshot.routePolicy === 'auto') {
-        this.autoRouteOverride = escalationStep.effectiveRoutePolicy === 'relay-only' ? 'relay-only' : null;
-      }
+    const fsmEvent: NetworkRouteEvent = options?.cause === 'offer-timeout'
+      ? { type: 'OFFER_TIMEOUT', reason }
+      : options?.cause === 'control-drop'
+        ? { type: 'CONTROL_DROP', reason }
+        : { type: 'ICE_FAILED', reason };
+    const plan = this.dispatchRouteEvent(fsmEvent);
+    if (target && plan && plan.nextState !== 'FAILED_EXHAUSTED' && plan.restartStream) {
       if (this.retryTimer !== null) {
         clearTimeout(this.retryTimer);
         this.retryTimer = null;
@@ -1625,8 +1573,8 @@ export class MacRemoteWindowClient {
         occupied: false,
         error: '',
       });
-      const shouldReconnectTransport = Boolean(options?.forceTransportReconnect || escalationStep.reconnectControlTransport);
-      this.recordHistory('mode', `路径升级 #${nextAttempt}: ${escalationStep.label}`);
+      const shouldReconnectTransport = Boolean(options?.forceTransportReconnect || plan.reconnectControlTransport);
+      this.recordHistory('mode', plan.reason);
       if (shouldReconnectTransport && typeof this.transport.reconnect === 'function') {
         this.transport.reconnect();
         this.retryTimer = setTimeout(() => {
@@ -1640,7 +1588,7 @@ export class MacRemoteWindowClient {
               });
             }
           }
-        }, Math.max(800, escalationStep.retryDelayMs)) as unknown as number;
+        }, Math.max(800, plan.retryDelayMs)) as unknown as number;
         return;
       }
       this.retryTimer = setTimeout(() => {
@@ -1651,11 +1599,9 @@ export class MacRemoteWindowClient {
             preserveAutoRouteOverride: true,
           });
         }
-      }, escalationStep.retryDelayMs) as unknown as number;
+      }, plan.retryDelayMs) as unknown as number;
       return;
     }
-    this.retryCount = 0;
-    this.autoRouteOverride = null;
     this.setSnapshot({
       phase: 'error',
       streamId: null,
