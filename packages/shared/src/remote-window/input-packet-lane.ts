@@ -1,4 +1,12 @@
 import type { RemoteWindowInputEventPayload } from '../connection/protocol';
+import {
+  applyNetworkTransportPlaneEvent,
+  createInitialNetworkTransportPlaneMemory,
+  enabledNetworkTransportPlaneOperations,
+  type EnabledNetworkTransportPlaneOp,
+  type NetworkTransportPlaneEvent,
+  type NetworkTransportPlaneMemory,
+} from '../fsm/network-transport-plane-fsm';
 
 export type RemoteWindowInputEvent = RemoteWindowInputEventPayload['event'];
 
@@ -31,17 +39,33 @@ export class RemoteInputPacketLane {
   private pendingScroll: Extract<RemoteWindowInputEvent, { kind: 'scroll' }> | null = null;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
+  private transportPlane: NetworkTransportPlaneMemory = createInitialNetworkTransportPlaneMemory();
 
   constructor(options: RemoteInputPacketLaneOptions) {
     this.coalesceWindowMs = Math.max(0, options.coalesceWindowMs ?? 8);
     this.dispatchFn = options.dispatch;
   }
 
+  notifyTransportEvent(event: NetworkTransportPlaneEvent): {
+    memory: NetworkTransportPlaneMemory;
+    activeLane: 'fast-dc' | 'reliable-dc' | 'control-ws' | 'none';
+  } {
+    const res = applyNetworkTransportPlaneEvent(this.transportPlane, event);
+    this.transportPlane = res.memory;
+    return res;
+  }
+
+  getTransportEnabledOps(): EnabledNetworkTransportPlaneOp[] {
+    return enabledNetworkTransportPlaneOperations(this.transportPlane);
+  }
+
   enqueue(event: RemoteWindowInputEvent, lane: 'reliable' | 'continuous' = 'reliable'): void {
     if (this.disposed) return;
 
     if (lane === 'continuous' && this.coalesceWindowMs > 0) {
+      const dropMove = this.getTransportEnabledOps().find((o) => o.op === 'dropCoalescableMove')?.enabled;
       if (event.kind === 'pointer' && event.phase === 'move') {
+        if (dropMove) return;
         this.pendingMove = event;
         this.scheduleFlush();
         return;
