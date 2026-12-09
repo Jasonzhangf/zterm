@@ -437,13 +437,27 @@ export function dispatchRemoteWindowStandaloneText(options: {
   streamId?: string | null;
   targetId: string;
   text: string;
-  sendInput?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
-}): boolean {
-  const { activeSessionId, streamId, targetId, text, sendInput } = options;
-  if (!text || !activeSessionId || !sendInput || !streamId) return false;
-  sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'down', key: text, code: '', text } });
-  sendInput(activeSessionId, { streamId, targetId, event: { kind: 'key', phase: 'up', key: text, code: '', text } });
-  return true;
+  idempotencyKey?: string;
+  sendInput?: (
+    sessionId: string,
+    payload: Omit<RemoteWindowInputEventPayload, 'requestId'> & { requestId?: string },
+  ) => unknown;
+}): string | null {
+  const { activeSessionId, streamId, targetId, text, idempotencyKey, sendInput } = options;
+  if (!text || !activeSessionId || !sendInput || !streamId) return null;
+  const seq = sendInput(activeSessionId, {
+    streamId,
+    targetId,
+    ...(idempotencyKey ? { requestId: idempotencyKey } : {}),
+    event: { kind: 'key', phase: 'down', key: text, code: '', text },
+  });
+  sendInput(activeSessionId, {
+    streamId,
+    targetId,
+    ...(idempotencyKey ? { requestId: `${idempotencyKey}:up` } : {}),
+    event: { kind: 'key', phase: 'up', key: text, code: '', text },
+  });
+  return typeof seq === 'string' && seq.trim() ? seq.trim() : (idempotencyKey || 'sent');
 }
 
 export function dispatchRemoteWindowStandaloneEnter(options: {

@@ -68,6 +68,7 @@
         "src/lib/app-foreground-refresh.ts",
         "src/lib/app-version.ts",
         "src/lib/browser-storage.ts",
+        "src/lib/frozen-list-order.ts",
         "src/lib/mobile-ui.ts",
         "src/lib/page-state.ts",
         "src/plugins/",

@@ -189,6 +189,16 @@ export function useRemoteWindowControlMessages({
       if (msg.payload.streamId !== activeStreamIdRef.current) {
         return;
       }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('zterm-rw-input-ack', {
+          detail: {
+            sequence: msg.control.sequence,
+            streamId: msg.payload.streamId,
+            targetId: msg.payload.targetId,
+            duplicate: Boolean(msg.control.duplicate),
+          },
+        }));
+      }
       if (msg.payload.textInputFocused === true) {
         setRemoteTextInputFocusNonce((n) => n + 1);
       }

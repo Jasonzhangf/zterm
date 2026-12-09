@@ -88,6 +88,7 @@ import {
 import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowDeveloperDiagnostics } from './RemoteWindowDeveloperDiagnostics';
 import {
+  buildFontScaleWindowResizeEvent,
   readRemoteWindowFontScalePreset,
   writeRemoteWindowFontScalePreset,
   type RemoteWindowFontScalePreset,
@@ -1448,12 +1449,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           bitrateTier={bitrateTier}
           fontScalePreset={fontScalePreset}
           onSelectFontScalePreset={(next) => {
-            setFontScalePreset(next);
-            fontScalePresetRef.current = next;
-            writeRemoteWindowFontScalePreset(next);
-            if (state.phase === 'targetLocked' && state.streamStarted) {
-              const nextEpoch = ++streamRequestEpochRef.current;
-              startSelectedTarget(state.target, state.targets, nextEpoch);
+            setFontScalePreset(next); fontScalePresetRef.current = next; writeRemoteWindowFontScalePreset(next);
+            if (state.phase === 'targetLocked' && state.streamStarted && state.streamId && activeSessionId && resizeTargetWindow && state.target.videoTarget.kind === 'app-window' && !isDesktopDisplayTarget(state.target)) {
+              lastAutoResizedKeyRef.current = `${state.streamId}:${state.mode}:${state.target.streamTargetId}:font-${next}`;
+              resizeTargetWindow(activeSessionId, buildFontScaleWindowResizeEvent({ streamId: state.streamId, targetId: state.target.streamTargetId, preset: next, viewportSize: baseSurfaceSize, displayBounds: state.target.capture?.displayBoundsTopLeftPx }));
             }
           }}
           virtualMicActive={virtualMicActive}

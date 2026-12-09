@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useFrozenEntryOrder } from "../../lib/frozen-list-order";
 import { RemoteWindowQuickBarBody } from "./RemoteWindowQuickBarBody";
 import { useQuickBarSwipeGesture } from "./useQuickBarSwipeGesture";
 import { useQuickBarTransferActions } from "./useQuickBarTransferActions";
@@ -31,7 +32,6 @@ import {
   buildVisibleShortcutRowActions,
   normalizeSequenceForImmediateSend,
   resolveOverlayViewportMetrics,
-  sortShortcutActions,
   type DraftQuickAction,
 } from "./terminal-quickbar-helpers";
 import { shouldAllowQuickBarShellPointerEvent } from "./terminal-quickbar-shell-guards";
@@ -252,18 +252,22 @@ function TerminalQuickBarComponent({
   const [localRemoteWindowShortcuts, setLocalRemoteWindowShortcuts] = useState<RemoteWindowShortcutAction[]>(
     () => readStoredRemoteWindowShortcutActions(),
   );
-  const resolvedRemoteWindowShortcuts = useMemo(() => {
-    const base = remoteWindowShortcutActions ?? localRemoteWindowShortcuts;
-    if (!shortcutSmartSort || !shortcutFrequencyMap) {
-      return sortRemoteWindowShortcutActions(base);
-    }
-    return [...base].sort((left, right) => {
-      const lf = shortcutFrequencyMap[left.id] || 0;
-      const rf = shortcutFrequencyMap[right.id] || 0;
-      if (lf !== rf) return rf - lf;
+  // Freeze smart-sorted shortcut order on entry so tapping a shortcut never jumps
+  // buttons under the user's thumb; re-sort only when smart-sort mode itself toggles.
+  const remoteWindowShortcutBase = remoteWindowShortcutActions ?? localRemoteWindowShortcuts;
+  const resolvedRemoteWindowShortcuts = useFrozenEntryOrder(
+    remoteWindowShortcutBase,
+    (action) => action.id,
+    (left, right) => {
+      if (shortcutSmartSort && shortcutFrequencyMap) {
+        const lf = shortcutFrequencyMap[left.id] || 0;
+        const rf = shortcutFrequencyMap[right.id] || 0;
+        if (lf !== rf) return rf - lf;
+      }
       return left.order - right.order;
-    });
-  }, [remoteWindowShortcutActions, localRemoteWindowShortcuts, shortcutSmartSort, shortcutFrequencyMap]);
+    },
+    shortcutSmartSort ? 'smart' : 'manual',
+  );
 
   const persistRemoteWindowShortcuts = useCallback((nextActions: RemoteWindowShortcutAction[]) => {
     const sorted = sortRemoteWindowShortcutActions(nextActions);
@@ -282,23 +286,25 @@ function TerminalQuickBarComponent({
     () => quickActions.slice().sort((a, b) => a.order - b.order),
     [quickActions],
   );
-  const sortedShortcutActions = useMemo(() => {
-    if (!shortcutSmartSort || !shortcutFrequencyMap)
-      return sortShortcutActions(shortcutActions);
-    const freq = shortcutFrequencyMap;
-    return [...shortcutActions].sort((left, right) => {
+  const sortedShortcutActions = useFrozenEntryOrder(
+    shortcutActions,
+    (action) => action.id,
+    (left, right) => {
       if (left.row !== right.row) {
         return (
           SHORTCUT_ROW_ORDER.indexOf(left.row) -
           SHORTCUT_ROW_ORDER.indexOf(right.row)
         );
       }
-      const lf = freq[left.id] || 0;
-      const rf = freq[right.id] || 0;
-      if (lf !== rf) return rf - lf; // higher frequency first
-      return left.order - right.order; // fallback to manual order
-    });
-  }, [shortcutActions, shortcutSmartSort, shortcutFrequencyMap]);
+      if (shortcutSmartSort && shortcutFrequencyMap) {
+        const lf = shortcutFrequencyMap[left.id] || 0;
+        const rf = shortcutFrequencyMap[right.id] || 0;
+        if (lf !== rf) return rf - lf;
+      }
+      return left.order - right.order;
+    },
+    shortcutSmartSort ? 'smart' : 'manual',
+  );
   const floatingPanelBottomPx = 124;
   const [overlayViewportMetrics, setOverlayViewportMetrics] = useState(() =>
     resolveOverlayViewportMetrics(keyboardInsetPx),

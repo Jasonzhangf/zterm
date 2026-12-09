@@ -585,9 +585,10 @@ export function createRemoteWindowMessageRuntime(input?: {
         deadlineMs: pending.payload.deadlineMs ?? sampledAtMs + REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS,
       }),
     };
+    const explicitSeq = (pending.payload as RemoteWindowInputEventPayload & { requestId?: string }).requestId?.trim();
     const control: RemoteWindowInputDeliveryControl = {
       version: 1,
-      sequence: buildInputSequence(),
+      sequence: explicitSeq || buildInputSequence(),
       lane: continuous ? 'continuous' : 'reliable',
       attempt: 1,
       sentAtMs: now(),

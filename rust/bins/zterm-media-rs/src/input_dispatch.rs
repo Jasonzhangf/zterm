@@ -8,6 +8,42 @@ use zterm_protocol::RemoteWindowInputEventPayload;
 
 static LAST_FOCUS_CACHE: OnceLock<Mutex<(i32, u32, Instant)>> = OnceLock::new();
 static WINDOW_BOUNDS_CACHE: OnceLock<Mutex<HashMap<u32, ((f64, f64, f64, f64), Instant)>>> = OnceLock::new();
+static RECENT_INPUT_SEQUENCES: OnceLock<Mutex<HashMap<(String, String), Instant>>> = OnceLock::new();
+
+const INPUT_DEDUP_TTL: Duration = Duration::from_secs(60);
+const INPUT_DEDUP_MAX_ENTRIES: usize = 2048;
+
+/// Records `(stream_id, sequence)` in a bounded TTL cache and returns `true`
+/// if this sequence was already executed within `INPUT_DEDUP_TTL`.
+pub(crate) fn check_and_record_input_sequence_in(
+    map: &mut HashMap<(String, String), Instant>,
+    stream_id: &str,
+    sequence: &str,
+    now: Instant,
+) -> bool {
+    let key = (stream_id.to_string(), sequence.to_string());
+    if let Some(prev) = map.get(&key) {
+        if now.saturating_duration_since(*prev) < INPUT_DEDUP_TTL {
+            return true;
+        }
+    }
+    if map.len() >= INPUT_DEDUP_MAX_ENTRIES {
+        map.retain(|_, ts| now.saturating_duration_since(*ts) < INPUT_DEDUP_TTL);
+        if map.len() >= INPUT_DEDUP_MAX_ENTRIES {
+            map.clear();
+        }
+    }
+    map.insert(key, now);
+    false
+}
+
+fn is_duplicate_input_sequence(stream_id: &str, sequence: &str) -> bool {
+    let cache = RECENT_INPUT_SEQUENCES.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(mut guard) = cache.lock() {
+        return check_and_record_input_sequence_in(&mut guard, stream_id, sequence, Instant::now());
+    }
+    false
+}
 
 async fn get_window_bounds_cached(window_id: u32) -> Option<(f64, f64, f64, f64)> {
     let cache = WINDOW_BOUNDS_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
@@ -81,6 +117,30 @@ pub(crate) async fn handle_remote_input_envelope(
     input_payload: RemoteWindowInputEventPayload,
     ack_sequence: Option<String>,
 ) {
+    if let Some(ref seq) = ack_sequence {
+        if !seq.is_empty() && is_duplicate_input_sequence(&input_payload.stream_id, seq) {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let _ = out_tx.send(json!({
+                "type": "remote-window-input-ack",
+                "control": {
+                    "version": 1,
+                    "sequence": seq,
+                    "accepted": true,
+                    "retryable": false,
+                    "duplicate": true,
+                    "receivedAtMs": now_ms,
+                },
+                "payload": {
+                    "streamId": input_payload.stream_id,
+                    "targetId": input_payload.target_id,
+                },
+            }));
+            return;
+        }
+    }
     if let zterm_protocol::RemoteWindowInputEvent::WindowResize { width, height } =
         input_payload.event
     {
@@ -508,5 +568,16 @@ mod tests {
 
         let (_, bot_y) = unletterbox_normalized(0.5, 0.75, 1000.0, 2000.0, 800.0, 800.0);
         assert!((bot_y - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn deduplicates_retransmitted_input_sequence_within_ttl() {
+        let mut cache = HashMap::new();
+        let t0 = Instant::now();
+        assert!(!check_and_record_input_sequence_in(&mut cache, "s1", "draft-1", t0));
+        assert!(check_and_record_input_sequence_in(&mut cache, "s1", "draft-1", t0 + Duration::from_secs(5)));
+        assert!(!check_and_record_input_sequence_in(&mut cache, "s1", "draft-2", t0 + Duration::from_secs(5)));
+        assert!(!check_and_record_input_sequence_in(&mut cache, "s2", "draft-1", t0 + Duration::from_secs(5)));
+        assert!(!check_and_record_input_sequence_in(&mut cache, "s1", "draft-1", t0 + Duration::from_secs(61)));
     }
 }

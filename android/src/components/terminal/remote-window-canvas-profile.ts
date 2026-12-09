@@ -126,3 +126,31 @@ export function resolveUnifiedStreamCanvasProfile(options: {
     windowScale: spec.windowScale,
   };
 }
+
+export function buildFontScaleWindowResizeEvent(options: {
+  streamId: string;
+  targetId: string;
+  preset: RemoteWindowFontScalePreset;
+  viewportSize: { width: number; height: number } | null;
+  displayBounds?: { width: number; height: number } | null;
+}) {
+  const vp = options.viewportSize ?? {
+    width: typeof window !== 'undefined' ? window.innerWidth : 412,
+    height: typeof window !== 'undefined' ? window.innerHeight : 860,
+  };
+  const profile = resolveUnifiedStreamCanvasProfile({
+    viewportWidthCss: vp.width,
+    viewportHeightCss: vp.height,
+    preset: options.preset,
+    displayBounds: options.displayBounds ?? null,
+  });
+  return {
+    streamId: options.streamId,
+    targetId: options.targetId,
+    event: {
+      kind: 'window-resize' as const,
+      width: profile.logicalWindowWidth,
+      height: profile.logicalWindowHeight,
+    },
+  };
+}

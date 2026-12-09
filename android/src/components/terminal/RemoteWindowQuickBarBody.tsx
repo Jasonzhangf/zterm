@@ -99,7 +99,25 @@ export function RemoteWindowQuickBarBody({
     }
   };
   const [inputFocused, setInputFocused] = useState(false);
-  const [draft, setDraft] = useState('');
+  const QUICKBAR_DRAFT_STORAGE_KEY = 'zterm:remote-window-quickbar-draft:v1';
+  const [draft, setDraft] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.localStorage.getItem(QUICKBAR_DRAFT_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (draft) {
+        window.localStorage.setItem(QUICKBAR_DRAFT_STORAGE_KEY, draft);
+      } else {
+        window.localStorage.removeItem(QUICKBAR_DRAFT_STORAGE_KEY);
+      }
+    } catch { /* ignore */ }
+  }, [draft]);
   const [transferStatus, setTransferStatus] = useState<string | null>(null);
   const isComboShortcut = useCallback((action: RemoteWindowShortcutAction) => (
     Boolean(action.keyInput && (action.keyInput.metaKey || action.keyInput.ctrlKey || action.keyInput.altKey || action.keyInput.shiftKey))

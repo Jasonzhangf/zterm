@@ -195,4 +195,42 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     fireEvent.change(restoredTextarea, { target: { value: 'after direct ime' } });
     expect(restoredTextarea.value).toBe('after direct ime');
   });
+
+  it('persists unsent draft across unmount/remount, retries with same idempotency key, and clears only on ACK', () => {
+    const props = createProps();
+    const { rerender, unmount } = render(<RemoteWindowBottomDocks {...props} />);
+    rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={1} />);
+    vi.advanceTimersByTime(100);
+
+    const textarea = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'important unsent message' } });
+    expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBe('important unsent message');
+
+    // Simulate closing UI / killing app and reopening: draft must still be there!
+    unmount();
+    const props2 = createProps();
+    const view2 = render(<RemoteWindowBottomDocks {...props2} />);
+    view2.rerender(<RemoteWindowBottomDocks {...props2} remoteTextInputFocusNonce={1} />);
+    vi.advanceTimersByTime(100);
+    const restored = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    expect(restored.value).toBe('important unsent message');
+
+    // Send without ACK -> draft stays persisted and retries with exact same requestId
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBe('important unsent message');
+    const firstPayload = vi.mocked(props2.sendInput).mock.calls[0]?.[1] as { requestId?: string };
+    expect(firstPayload.requestId).toBeTruthy();
+
+    vi.advanceTimersByTime(2600);
+    // Retry #2 uses the EXACT same idempotency key
+    const retryPayload = vi.mocked(props2.sendInput).mock.calls[2]?.[1] as { requestId?: string };
+    expect(retryPayload.requestId).toBe(firstPayload.requestId);
+    expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBe('important unsent message');
+
+    // Daemon confirms receipt via zterm-rw-input-ack -> draft clears from localStorage
+    window.dispatchEvent(new CustomEvent('zterm-rw-input-ack', {
+      detail: { sequence: firstPayload.requestId, streamId: 'stream-1', targetId: 'app-window:101', duplicate: false },
+    }));
+    expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBeNull();
+  });
 });
