@@ -496,10 +496,8 @@ fn compute_stream_pacer_bps(encoder_bitrate_bps: u32) -> u64 {
 struct VideoQosController {
     current_bitrate_bps: u32,
     current_fps: u32,
-    consecutive_bad_samples: u32,
-    restore_guard_samples: u32,
-    last_adjust: Instant,
-    clean_since: Instant,
+    epoch: Instant,
+    fsm_memory: qos_fsm::VideoQosMemory,
 }
 
 impl VideoQosController {
@@ -507,14 +505,11 @@ impl VideoQosController {
     const FPS_LADDER: [u32; 8] = [5, 8, 10, 15, 20, 24, 30, 60];
 
     fn new(initial_bitrate_bps: u32, initial_fps: u32) -> Self {
-        let now = Instant::now();
         Self {
             current_bitrate_bps: initial_bitrate_bps.max(Self::FLOOR_BPS),
             current_fps: initial_fps.clamp(Self::FPS_LADDER[0], 60),
-            consecutive_bad_samples: 0,
-            restore_guard_samples: 0,
-            last_adjust: now - Duration::from_secs(10),
-            clean_since: now,
+            epoch: Instant::now() - Duration::from_secs(10),
+            fsm_memory: qos_fsm::VideoQosMemory::initial(0),
         }
     }
 
@@ -550,7 +545,7 @@ impl VideoQosController {
     fn on_rtcp_sample(
         &mut self,
         fraction_lost: u8,
-        _jitter_ms: u32,
+        jitter_ms: u32,
         ceiling_bps: u32,
         ceiling_fps: u32,
         now: Instant,
@@ -564,75 +559,37 @@ impl VideoQosController {
         if self.current_fps > fps_cap {
             self.current_fps = fps_cap;
         }
-        let loss_ratio = (fraction_lost as f64) / 255.0;
 
-        if loss_ratio >= 0.08 && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(2500) {
-            self.consecutive_bad_samples = 0;
-            self.restore_guard_samples = 0;
-            self.last_adjust = now;
-            self.clean_since = now;
-            // Sustained severe loss: preserve resolution, trim bitrate (-25%) and step FPS down modestly (1 notch)
-            // so balanced playback stays smooth instead of dropping abruptly into stutter.
-            let next_bps = ((self.current_bitrate_bps as u64 * 75) / 100).max(floor as u64) as u32;
-            let next_fps = Self::step_down_fps(self.current_fps, 1);
-            if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
-                self.current_bitrate_bps = next_bps;
-                self.current_fps = next_fps;
-                return Some((next_bps, next_fps, "severe-loss-cut"));
-            }
-            return None;
-        }
+        let loss_pct = (((fraction_lost as u32) * 100) / 255).min(100) as u8;
+        let now_ms = now.saturating_duration_since(self.epoch).as_millis() as u64;
+        let plan = qos_fsm::apply_qos_sample(
+            self.fsm_memory,
+            qos_fsm::VideoQosSample {
+                loss_pct,
+                jitter_ms,
+                now_ms,
+            },
+        );
+        self.fsm_memory = plan.next_memory;
 
-        if loss_ratio >= 0.03 {
-            self.consecutive_bad_samples += 1;
-            self.clean_since = now;
-            // Require 3 sustained moderate loss samples (2 during restore guard) so
-            // instantaneous single-packet drops never flap link status or stutter.
-            let required_samples = if self.restore_guard_samples > 0 { 2 } else { 3 };
-            if self.consecutive_bad_samples >= required_samples
-                && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(3000)
-            {
-                let reason = if self.restore_guard_samples > 0 {
-                    "restore-guard-rollback"
-                } else {
-                    "confirmed-moderate-loss"
-                };
-                self.consecutive_bad_samples = 0;
-                self.restore_guard_samples = 0;
-                self.last_adjust = now;
-                let next_bps = ((self.current_bitrate_bps as u64 * 85) / 100).max(floor as u64) as u32;
-                let next_fps = Self::step_down_fps(self.current_fps, 1);
-                if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
-                    self.current_bitrate_bps = next_bps;
-                    self.current_fps = next_fps;
-                    return Some((next_bps, next_fps, reason));
-                }
-            }
-            return None;
-        }
-
-        self.consecutive_bad_samples = 0;
-        if self.restore_guard_samples > 0 {
-            self.restore_guard_samples -= 1;
-        }
-        if loss_ratio >= 0.01 {
-            self.clean_since = now;
-            return None;
-        }
-        if now.saturating_duration_since(self.clean_since) >= Duration::from_secs(4)
-            && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(2500)
-            && (self.current_bitrate_bps < ceiling || self.current_fps < fps_cap)
-        {
-            let next_bps = (((self.current_bitrate_bps as u64 * 112) / 100) + 150_000)
-                .min(ceiling as u64) as u32;
-            let next_fps = Self::step_up_fps(self.current_fps, fps_cap);
-            self.last_adjust = now;
-            if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
-                self.current_bitrate_bps = next_bps;
-                self.current_fps = next_fps;
-                self.restore_guard_samples = 2;
-                return Some((next_bps, next_fps, "clean-link-ramp"));
-            }
+        let (next_bps, next_fps) = match plan.action? {
+            qos_fsm::VideoQosOp::CutSevere => (
+                ((self.current_bitrate_bps as u64 * 75) / 100).max(floor as u64) as u32,
+                Self::step_down_fps(self.current_fps, 1),
+            ),
+            qos_fsm::VideoQosOp::TrimModerate => (
+                ((self.current_bitrate_bps as u64 * 85) / 100).max(floor as u64) as u32,
+                Self::step_down_fps(self.current_fps, 1),
+            ),
+            qos_fsm::VideoQosOp::RampUp => (
+                (((self.current_bitrate_bps as u64 * 112) / 100) + 150_000).min(ceiling as u64) as u32,
+                Self::step_up_fps(self.current_fps, fps_cap),
+            ),
+        };
+        if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
+            self.current_bitrate_bps = next_bps;
+            self.current_fps = next_fps;
+            return Some((next_bps, next_fps, plan.reason));
         }
         None
     }

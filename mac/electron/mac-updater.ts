@@ -1,3 +1,8 @@
+import {
+  applyAppUpdateOtaEvent,
+  createInitialAppUpdateOtaMemory,
+  type AppUpdateOtaMemory,
+} from '@zterm/shared/fsm/app-update-ota-fsm';
 import { app, BrowserWindow } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
@@ -6,6 +11,19 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
+
+let macOtaMemory: AppUpdateOtaMemory | null = null;
+
+function ensureMacOtaMemory(currentVersion: string): AppUpdateOtaMemory {
+  if (!macOtaMemory) {
+    macOtaMemory = createInitialAppUpdateOtaMemory(currentVersion, Date.now());
+  }
+  return macOtaMemory;
+}
+
+export function getMacUpdateOtaSnapshot(): AppUpdateOtaMemory {
+  return ensureMacOtaMemory(getMacAppVersionInfo().versionName);
+}
 
 export const MAC_DEFAULT_LOCAL_MANIFEST_URL = 'http://127.0.0.1:3333/updates/mac-latest.json';
 export const MAC_DEFAULT_STUDIO_MANIFEST_URL = 'http://100.66.1.82:3333/updates/mac-latest.json';
@@ -189,6 +207,8 @@ export async function checkForMacUpdates(options: {
   }
 
   if (valid.length === 0) {
+    const mem = ensureMacOtaMemory(info.versionName);
+    macOtaMemory = applyAppUpdateOtaEvent(mem, { type: 'FAIL', message: lastError }, { nowMs: Date.now() }).memory;
     return {
       status: 'error',
       currentVersionName: info.versionName,
@@ -204,7 +224,21 @@ export async function checkForMacUpdates(options: {
     return a.priority - b.priority;
   });
   const best = valid[0];
+  const mem = ensureMacOtaMemory(info.versionName);
+  const checking = mem.state === 'CHECKING'
+    ? mem
+    : applyAppUpdateOtaEvent(mem, { type: 'CHECK_START' }, { nowMs: Date.now() }).memory;
   if (best.manifest.versionCode > info.versionCode) {
+    macOtaMemory = applyAppUpdateOtaEvent(
+      checking,
+      {
+        type: 'CHECK_AVAILABLE',
+        versionName: best.manifest.versionName,
+        versionCode: best.manifest.versionCode,
+        packageUrl: best.manifest.resolvedPackageUrl,
+      },
+      { nowMs: Date.now() },
+    ).memory;
     return {
       status: 'update-available',
       currentVersionName: info.versionName,
@@ -213,6 +247,7 @@ export async function checkForMacUpdates(options: {
       latest: best.manifest,
     };
   }
+  macOtaMemory = applyAppUpdateOtaEvent(checking, { type: 'CHECK_UP_TO_DATE' }, { nowMs: Date.now() }).memory;
   return {
     status: 'up-to-date',
     currentVersionName: info.versionName,
@@ -299,11 +334,41 @@ export async function installMacUpdate(
   packageUrl: string,
   onProgress?: (progress: MacUpdateProgress) => void,
 ): Promise<{ ok: boolean; error?: string }> {
+  const info = getMacAppVersionInfo();
+  let mem = ensureMacOtaMemory(info.versionName);
+  // Allow direct install trigger when UI passes packageUrl directly after check
+  if (mem.state !== 'UPDATE_AVAILABLE') {
+    const startCheck = applyAppUpdateOtaEvent(mem, { type: 'CHECK_START' }, { nowMs: Date.now() });
+    if (startCheck.refusedReason) {
+      return { ok: false, error: `更新任务正在进行中（${mem.state}），请勿重复触发` };
+    }
+    mem = applyAppUpdateOtaEvent(
+      startCheck.memory,
+      { type: 'CHECK_AVAILABLE', versionName: 'pending', versionCode: info.versionCode + 1, packageUrl },
+      { nowMs: Date.now() },
+    ).memory;
+  }
+  const downloadStart = applyAppUpdateOtaEvent(mem, { type: 'DOWNLOAD_START' }, { nowMs: Date.now() });
+  if (downloadStart.refusedReason) {
+    return { ok: false, error: downloadStart.refusedReason };
+  }
+  macOtaMemory = downloadStart.memory;
+
   const tempRoot = mkdtempSync(join(app.getPath('temp'), 'zterm-mac-update-'));
   try {
     const archivePath = join(tempRoot, 'update.tar.gz');
-    await downloadFileWithProgress(packageUrl, archivePath, onProgress);
+    await downloadFileWithProgress(packageUrl, archivePath, (p) => {
+      if (typeof p.percent === 'number' && macOtaMemory) {
+        macOtaMemory = applyAppUpdateOtaEvent(
+          macOtaMemory,
+          { type: 'DOWNLOAD_PROGRESS', percent: p.percent },
+          { nowMs: Date.now() },
+        ).memory;
+      }
+      onProgress?.(p);
+    });
 
+    macOtaMemory = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_COMPLETE' }, { nowMs: Date.now() }).memory;
     onProgress?.({ phase: 'extracting' });
     const extractDir = join(tempRoot, 'extracted');
     mkdirSync(extractDir, { recursive: true });
@@ -314,6 +379,7 @@ export async function installMacUpdate(
       throw new Error('更新包内未找到 ZTerm.app');
     }
 
+    macOtaMemory = applyAppUpdateOtaEvent(macOtaMemory, { type: 'EXTRACT_COMPLETE' }, { nowMs: Date.now() }).memory;
     onProgress?.({ phase: 'installing' });
     const targetApp = resolveInstallTargetAppPath();
     const parentDir = dirname(targetApp);
@@ -338,6 +404,8 @@ export async function installMacUpdate(
       throw err;
     }
 
+    const installed = applyAppUpdateOtaEvent(macOtaMemory, { type: 'INSTALL_COMPLETE' }, { nowMs: Date.now() });
+    macOtaMemory = installed.memory;
     onProgress?.({ phase: 'restarting' });
 
     // Spawn a detached relauncher that waits for the current PID to fully exit,
@@ -372,7 +440,11 @@ export async function installMacUpdate(
     }, 300);
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    const message = error instanceof Error ? error.message : String(error);
+    if (macOtaMemory) {
+      macOtaMemory = applyAppUpdateOtaEvent(macOtaMemory, { type: 'FAIL', message }, { nowMs: Date.now() }).memory;
+    }
+    return { ok: false, error: message };
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }

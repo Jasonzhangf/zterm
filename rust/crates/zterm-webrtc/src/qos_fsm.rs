@@ -86,7 +86,7 @@ pub fn enabled_qos_operations(memory: VideoQosMemory, now_ms: u64) -> [EnabledVi
 }
 
 pub fn apply_qos_sample(memory: VideoQosMemory, sample: VideoQosSample) -> VideoQosPlan {
-    if sample.loss_pct >= 12 {
+    if sample.loss_pct >= 8 {
         return VideoQosPlan {
             next_memory: VideoQosMemory {
                 state: VideoQosState::SevereCut,
@@ -99,7 +99,7 @@ pub fn apply_qos_sample(memory: VideoQosMemory, sample: VideoQosSample) -> Video
         };
     }
 
-    if sample.loss_pct >= 3 || sample.jitter_ms >= 60 {
+    if sample.loss_pct >= 3 {
         let next_streak = memory.moderate_streak.saturating_add(1);
         let probe_mem = VideoQosMemory {
             state: VideoQosState::ModerateObserving,
@@ -117,7 +117,7 @@ pub fn apply_qos_sample(memory: VideoQosMemory, sample: VideoQosSample) -> Video
                     last_change_ms: sample.now_ms,
                 },
                 action: Some(VideoQosOp::TrimModerate),
-                reason: "sustained-moderate-trim",
+                reason: "confirmed-moderate-loss",
             };
         }
         return VideoQosPlan {

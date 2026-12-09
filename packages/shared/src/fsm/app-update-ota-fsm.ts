@@ -4,8 +4,6 @@
  * and drives both runtime guards and UI update buttons from one enabledOps table.
  */
 
-import type { FsmEnabledOp } from './index';
-
 export type AppUpdateOtaState =
   | 'IDLE'
   | 'CHECKING'
@@ -19,7 +17,11 @@ export type AppUpdateOtaState =
 
 export type AppUpdateOtaOp = 'check' | 'downloadAndInstall' | 'cancel' | 'retry';
 
-export type EnabledAppUpdateOtaOp = FsmEnabledOp<AppUpdateOtaOp>;
+export interface EnabledAppUpdateOtaOp {
+  op: AppUpdateOtaOp;
+  enabled: boolean;
+  reason?: string;
+}
 
 export interface AppUpdateOtaMemory {
   state: AppUpdateOtaState;

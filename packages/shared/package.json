@@ -35,6 +35,11 @@
       "import": "./dist/terminal/tmux-socket-path.js",
       "default": "./dist/terminal/tmux-socket-path.js"
     },
+    "./fsm/app-update-ota-fsm": {
+      "types": "./dist/fsm/app-update-ota-fsm.d.ts",
+      "import": "./dist/fsm/app-update-ota-fsm.js",
+      "default": "./dist/fsm/app-update-ota-fsm.js"
+    },
     "./schedule-types": "./src/schedule/types.ts",
     "./terminal/color": "./src/terminal/color.ts",
     "./terminal/theme": "./src/terminal/theme.ts",
