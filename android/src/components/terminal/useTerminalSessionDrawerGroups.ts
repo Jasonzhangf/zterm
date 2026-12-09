@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useFrozenEntryOrder } from '../../lib/frozen-list-order';
 import {
   UNSCOPED_HOST_GROUP_KEY,
   UNSCOPED_HOST_GROUP_LABEL,
@@ -227,7 +228,7 @@ export function useTerminalSessionDrawerGroups({
   const hostHiddenCount = hasHostScopedSummaries
     ? (selectedHostSummary?.hiddenSessionCount ?? 0)
     : hiddenSessionCount;
-  const cwdGroups = useMemo(() => {
+  const rawCwdGroups = useMemo(() => {
     interface DrawerFolder {
       cwd: string;
       /** Primary rows rendered by default for this project folder. */
@@ -318,6 +319,14 @@ export function useTerminalSessionDrawerGroups({
       });
     });
   }, [activeFilterMode, visibleSessions, visibleUnfilteredSessions]);
+  // Freeze drawer folder order while the drawer is open so switching active sessions
+  // does not jump folders around; re-sort once on drawer open or host/filter switch.
+  const cwdGroups = useFrozenEntryOrder(
+    rawCwdGroups,
+    (folder) => folder.cwd,
+    () => 0,
+    open ? `${effectiveHostKey ?? ''}:${activeFilterMode}` : '__closed__',
+  );
   const activeFolderCwd = cwdGroups.find((group) => (
     group.items.some((session) => session.active)
     || group.otherItems.some((session) => session.active)

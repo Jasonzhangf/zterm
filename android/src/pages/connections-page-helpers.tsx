@@ -227,11 +227,14 @@ export function writeServerUsage(usage: Record<string, ServerUsageRecord>) {
 
 export function computeServerProbabilityScore(host: Host, usage: ServerUsageRecord | undefined, nowMs: number): number {
   const isPinned = Boolean(host.pinned || usage?.pinned);
-  const count = usage?.count ?? 0;
+  const count = Math.max(0, usage?.count ?? 0);
   const lastUsedAt = Math.max(usage?.lastUsedAt ?? 0, host.lastConnected || 0);
   const ageHours = lastUsedAt > 0 ? Math.max(0, (nowMs - lastUsedAt) / (1000 * 60 * 60)) : 720;
-  const recencyBoost = Math.max(0, 100 - ageHours * 0.5);
-  return (isPinned ? 1_000_000 : 0) + count * 100 + recencyBoost;
+  // Smoothed score: logarithmic usage weight + smooth exponential recency decay (72h tau)
+  // so a single tap or brief spike does not violently reorder servers on next entry.
+  const frequencyScore = Math.log1p(count) * 40;
+  const recencyScore = lastUsedAt > 0 ? 60 * Math.exp(-ageHours / 72) : 0;
+  return (isPinned ? 1_000_000 : 0) + frequencyScore + recencyScore;
 }
 
 export type ConnectionsHomeActiveSession = Pick<

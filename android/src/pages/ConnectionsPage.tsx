@@ -3,6 +3,7 @@ import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import { AmbientButton } from '../components/ambient';
 import { AmbientInput } from '../components/ambient';
 import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
+import { useFrozenEntryOrder } from '../lib/frozen-list-order';
 import { formatServerDisplayLabel } from '../lib/server-identity';
 import {
   mobileTheme,
@@ -125,20 +126,10 @@ export function ConnectionsPage({
     onFocusSettingsButtonConsumed?.();
   }, [focusSettingsButtonNonce, onFocusSettingsButtonConsumed]);
 
-  const orderedActiveSessions = useMemo(() => {
-    const rank = (state: ConnectionsHomeActiveSession['state']) => (
-      state === 'connected' ? 0 : (state === 'connecting' || state === 'reconnecting') ? 1 : 2
-    );
-    const sorted = [...activeSessions].sort((left, right) => {
-      if (left.id === activeSessionId) return -1;
-      if (right.id === activeSessionId) return 1;
-      const rankDiff = rank(left.state) - rank(right.state);
-      if (rankDiff !== 0) return rankDiff;
-      return getSessionLabel(left).localeCompare(getSessionLabel(right));
-    });
+  const dedupedActiveSessions = useMemo(() => {
     const seen = new Set<string>();
     const deduped: ConnectionsHomeActiveSession[] = [];
-    for (const session of sorted) {
+    for (const session of activeSessions) {
       const hostKey = (session.daemonHostId?.trim() || `${session.bridgeHost.trim()}:${session.bridgePort}`).toLowerCase();
       const sessionKey = (session.sessionName?.trim() || session.title?.trim() || session.id).toLowerCase();
       const key = `${hostKey}::${sessionKey}`;
@@ -147,7 +138,27 @@ export function ConnectionsPage({
       deduped.push(session);
     }
     return deduped;
-  }, [activeSessionId, activeSessions]);
+  }, [activeSessions]);
+
+  // Freeze active-session order on page entry so status transitions never jump rows.
+  const orderedActiveSessions = useFrozenEntryOrder(
+    dedupedActiveSessions,
+    (session) => {
+      const hostKey = (session.daemonHostId?.trim() || `${session.bridgeHost.trim()}:${session.bridgePort}`).toLowerCase();
+      const sessionKey = (session.sessionName?.trim() || session.title?.trim() || session.id).toLowerCase();
+      return `${hostKey}::${sessionKey}`;
+    },
+    (left, right) => {
+      const rank = (state: ConnectionsHomeActiveSession['state']) => (
+        state === 'connected' ? 0 : (state === 'connecting' || state === 'reconnecting') ? 1 : 2
+      );
+      if (left.id === activeSessionId) return -1;
+      if (right.id === activeSessionId) return 1;
+      const rankDiff = rank(left.state) - rank(right.state);
+      if (rankDiff !== 0) return rankDiff;
+      return getSessionLabel(left).localeCompare(getSessionLabel(right));
+    },
+  );
 
   const streamableMachines = useMemo(() => {
     const byKey = new Map<string, { key: string; label: string; sessionId: string | null; host: Host | null }>();
@@ -611,9 +622,14 @@ export function ConnectionsPage({
     }
   };
 
-  const orderedSavedConnections = useMemo(() => {
-    const nowMs = Date.now();
-    return [...savedConnections].sort((left, right) => {
+  // Freeze server card order on page entry: sorted once with smoothed usage/recency
+  // score, never reshuffled while the user is interacting with the page.
+  const entryNowMsRef = useRef<number>(Date.now());
+  const orderedSavedConnections = useFrozenEntryOrder(
+    savedConnections,
+    (host) => host.id,
+    (left, right) => {
+      const nowMs = entryNowMsRef.current;
       const leftScore = computeServerProbabilityScore(left, serverUsage[getServerPrefKey(left)], nowMs);
       const rightScore = computeServerProbabilityScore(right, serverUsage[getServerPrefKey(right)], nowMs);
       if (rightScore !== leftScore) {
@@ -621,8 +637,8 @@ export function ConnectionsPage({
       }
       const timeDelta = (right.lastConnected || right.createdAt) - (left.lastConnected || left.createdAt);
       return timeDelta || left.name.localeCompare(right.name);
-    });
-  }, [savedConnections, serverUsage]);
+    },
+  );
 
   const recordServerUsage = (host: Host) => {
     const key = getServerPrefKey(host);

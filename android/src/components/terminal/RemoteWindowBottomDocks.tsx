@@ -49,7 +49,10 @@ export interface RemoteWindowBottomDocksProps {
       availableOutgoingBitrateBps?: number | null;
     } | null;
   } | null;
-  sendInput?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
+  sendInput?: (
+    sessionId: string,
+    payload: Omit<RemoteWindowInputEventPayload, 'requestId'> & { requestId?: string },
+  ) => unknown;
   onImagePaste?: (
     sessionId: string,
     file: File,
@@ -217,7 +220,34 @@ export function RemoteWindowBottomDocks({
   });
   const [measuredInputDockHeightPx, setMeasuredInputDockHeightPx] = useState(0);
   const [netStatsOpen, setNetStatsOpen] = useState(false);
-  const [inputDockDraft, setInputDockDraft] = useState('');
+  const ACTIVE_DRAFT_STORAGE_KEY = 'zterm:remote-window-active-draft:v1';
+  const [inputDockDraft, setInputDockDraft] = useState<string>(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.localStorage.getItem(ACTIVE_DRAFT_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const inputDockDraftRef = useRef(inputDockDraft);
+  inputDockDraftRef.current = inputDockDraft;
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (inputDockDraft) {
+        window.localStorage.setItem(ACTIVE_DRAFT_STORAGE_KEY, inputDockDraft);
+      } else {
+        window.localStorage.removeItem(ACTIVE_DRAFT_STORAGE_KEY);
+      }
+    } catch { /* ignore */ }
+  }, [inputDockDraft]);
+  const pendingDraftSendRef = useRef<{
+    text: string;
+    sequence: string;
+    targetId: string;
+    attempts: number;
+    retryTimerId: number | null;
+  } | null>(null);
   const [dialogUploadPreviews, setDialogUploadPreviews] = useState<Array<{
     id: string;
     url: string;
@@ -282,7 +312,46 @@ export function RemoteWindowBottomDocks({
       window.clearTimeout(pendingEnterTimerRef.current);
       pendingEnterTimerRef.current = null;
     }
+    if (pendingDraftSendRef.current?.retryTimerId != null) {
+      window.clearTimeout(pendingDraftSendRef.current.retryTimerId);
+      pendingDraftSendRef.current.retryTimerId = null;
+    }
   }, []);
+
+  // Only clear persisted draft once daemon confirms receipt via remote-window-input-ack.
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onInputAck = (event: Event) => {
+      const detail = (event as CustomEvent<{ sequence?: string; streamId?: string; targetId?: string }>).detail;
+      const pending = pendingDraftSendRef.current;
+      if (!pending || !detail?.sequence || detail.sequence !== pending.sequence) {
+        return;
+      }
+      if (pending.retryTimerId !== null) {
+        window.clearTimeout(pending.retryTimerId);
+      }
+      pendingDraftSendRef.current = null;
+      if (inputDockDraftRef.current === pending.text) {
+        try {
+          window.localStorage.removeItem(ACTIVE_DRAFT_STORAGE_KEY);
+        } catch { /* ignore */ }
+        setInputDockDraft('');
+      }
+      setDialogTransferStatus(null);
+      if (!pending.text.endsWith('\r') && !pending.text.endsWith('\n')) {
+        if (pendingEnterTimerRef.current !== null) {
+          window.clearTimeout(pendingEnterTimerRef.current);
+        }
+        const ackTargetId = pending.targetId;
+        pendingEnterTimerRef.current = window.setTimeout(() => {
+          pendingEnterTimerRef.current = null;
+          dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId: ackTargetId, sendInput });
+        }, REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.autoEnterDelayMs);
+      }
+    };
+    window.addEventListener('zterm-rw-input-ack', onInputAck);
+    return () => window.removeEventListener('zterm-rw-input-ack', onInputAck);
+  }, [activeSessionId, sendInput, streamId]);
 
   useEffect(() => {
     const onFavChange = () => setFavoriteApps(readRemoteWindowFavoriteApps());
@@ -355,38 +424,81 @@ export function RemoteWindowBottomDocks({
     setLastSentDraft(text);
     try {
       window.localStorage.setItem('zterm:remote-window-last-sent-draft:v1', text);
+      window.localStorage.setItem(ACTIVE_DRAFT_STORAGE_KEY, text);
     } catch { /* ignore */ }
-    if (dispatchRemoteWindowStandaloneText({
+
+    const prevPending = pendingDraftSendRef.current;
+    if (prevPending?.retryTimerId != null) {
+      window.clearTimeout(prevPending.retryTimerId);
+    }
+    const idempotencyKey = prevPending && prevPending.text === text
+      ? prevPending.sequence
+      : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const targetId = activeTarget.streamTargetId;
+
+    const dispatchedSeq = dispatchRemoteWindowStandaloneText({
       activeSessionId,
       streamId,
-      targetId: activeTarget.streamTargetId,
+      targetId,
       text,
+      idempotencyKey,
       sendInput,
-    })) {
-      setInputDockDraft('');
-      if (autoCollapseAfterSend) {
-        cancelPendingAutoFocusTimers();
-        const standaloneTextarea = inputDockRef.current?.querySelector<HTMLTextAreaElement>(
-          'textarea[data-testid="remote-window-standalone-input"]',
-        );
-        standaloneTextarea?.blur();
-        const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-        if (activeEl && activeEl !== standaloneTextarea && typeof activeEl.blur === 'function') {
-          activeEl.blur();
+    });
+    if (!dispatchedSeq) {
+      setDialogTransferStatus('连接未就绪，内容已保存在本地');
+      return;
+    }
+
+    const MAX_IDEMPOTENT_ATTEMPTS = 6;
+    const RETRY_INTERVAL_MS = 2500;
+    const record = {
+      text,
+      sequence: dispatchedSeq,
+      targetId,
+      attempts: 1,
+      retryTimerId: null as number | null,
+    };
+    pendingDraftSendRef.current = record;
+
+    const scheduleRetry = () => {
+      record.retryTimerId = window.setTimeout(() => {
+        if (pendingDraftSendRef.current !== record) return;
+        if (record.attempts >= MAX_IDEMPOTENT_ATTEMPTS) {
+          record.retryTimerId = null;
+          setDialogTransferStatus('发送未确认，草稿已保留，可重试');
+          return;
         }
-        void Keyboard.hide().catch(() => undefined);
-        setInputDockExpanded(false);
-      }
-      if (!text.endsWith('\r') && !text.endsWith('\n')) {
-        if (pendingEnterTimerRef.current !== null) {
-          window.clearTimeout(pendingEnterTimerRef.current);
+        record.attempts += 1;
+        setDialogTransferStatus(`等待远端确认，重试中 (${record.attempts}/${MAX_IDEMPOTENT_ATTEMPTS})…`);
+        try {
+          dispatchRemoteWindowStandaloneText({
+            activeSessionId,
+            streamId,
+            targetId: record.targetId,
+            text: record.text,
+            idempotencyKey: record.sequence,
+            sendInput,
+          });
+        } catch {
+          // Keep retrying with the same idempotencyKey until budget expires.
         }
-        const targetId = activeTarget.streamTargetId;
-        pendingEnterTimerRef.current = window.setTimeout(() => {
-          pendingEnterTimerRef.current = null;
-          dispatchRemoteWindowStandaloneEnter({ activeSessionId, streamId, targetId, sendInput });
-        }, REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.autoEnterDelayMs);
+        scheduleRetry();
+      }, RETRY_INTERVAL_MS);
+    };
+    scheduleRetry();
+
+    if (autoCollapseAfterSend) {
+      cancelPendingAutoFocusTimers();
+      const standaloneTextarea = inputDockRef.current?.querySelector<HTMLTextAreaElement>(
+        'textarea[data-testid="remote-window-standalone-input"]',
+      );
+      standaloneTextarea?.blur();
+      const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      if (activeEl && activeEl !== standaloneTextarea && typeof activeEl.blur === 'function') {
+        activeEl.blur();
       }
+      void Keyboard.hide().catch(() => undefined);
+      setInputDockExpanded(false);
     }
   };
 
