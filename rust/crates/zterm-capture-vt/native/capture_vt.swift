@@ -766,8 +766,12 @@ private func ztermCatalogBestDisplay(for frame: CGRect, displays: [CGDirectDispl
 @_cdecl("zterm_list_window_targets_json")
 public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
     let displays = ztermCatalogActiveDisplays()
-    let windowInfoList = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    // Use `.optionAll` instead of `.optionOnScreenOnly` so minimized apps (including
+    // unrelated apps minimized by desktop stage noise reduction) remain enumerable
+    // on phones and can be selected and un-minimized on demand.
+    let windowInfoList = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
     var windows: [[String: Any]] = []
+    var seenWindowIds = Set<String>()
 
     if let mainDisplayId = displays.first {
         let mainBounds = CGDisplayBounds(mainDisplayId)
@@ -795,12 +799,16 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
             let width = (bounds["Width"] as? NSNumber)?.doubleValue,
             let height = (bounds["Height"] as? NSNumber)?.doubleValue
         else { continue }
-        if width < 40 || height < 40 { continue }
+        if width < 160 || height < 120 { continue }
         let pid = pidNumber.intValue
+        guard let runningApp = NSRunningApplication(processIdentifier: pid_t(pid)),
+              runningApp.activationPolicy == .regular
+        else { continue }
         let ownerName = info[kCGWindowOwnerName as String] as? String ?? ""
         let rawTitle = info[kCGWindowName as String] as? String ?? ""
-        let appBundleId = NSRunningApplication(processIdentifier: pid_t(pid))?.bundleIdentifier ?? ""
+        let appBundleId = runningApp.bundleIdentifier ?? ""
         let windowId = (info[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? ""
+        if windowId.isEmpty || !seenWindowIds.insert(windowId).inserted { continue }
         let title = rawTitle.isEmpty ? (ownerName.isEmpty ? appBundleId : ownerName) : rawTitle
         let frameRect = CGRect(x: x, y: y, width: width, height: height)
         var entry: [String: Any] = [

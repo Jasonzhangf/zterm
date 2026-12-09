@@ -333,14 +333,29 @@ export function resolveRemoteWindowStreamIceServers(options: {
       relayHostId: options.session.daemonHostId,
       transportMode: 'webrtc',
     }, options.bridgeSettings);
-    const preferredPath = resolvedPath === 'rtc-relay' ? 'rtc-relay' : 'rtc-direct';
-    const candidate = plan.candidates.find((item) => (
-      item.kind === 'rtc'
-      && item.path === preferredPath
-    )) ?? plan.candidates.find((item) => item.kind === 'rtc');
-    return candidate && candidate.kind === 'rtc'
-      ? normalizeRemoteWindowIceServers(candidate.iceServers)
-      : undefined;
+    // When already on rtc-relay, return its exact TURN-only iceServers.
+    // Otherwise (ws-relay / tailscale / lan / rtc-direct), merge BOTH rtc-direct STUN
+    // and rtc-relay TURN servers so symmetric-CGNAT cellular phones always have TURN.
+    if (resolvedPath === 'rtc-relay') {
+      const relayCandidate = plan.candidates.find((item) => item.kind === 'rtc' && item.path === 'rtc-relay');
+      if (relayCandidate && relayCandidate.kind === 'rtc') {
+        return normalizeRemoteWindowIceServers(relayCandidate.iceServers);
+      }
+    }
+    const mergedIceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [];
+    const seenUrls = new Set<string>();
+    const rtcCandidates = plan.candidates
+      .filter((item): item is Extract<(typeof plan.candidates)[number], { kind: 'rtc' }> => item.kind === 'rtc');
+    for (const candidate of rtcCandidates) {
+      for (const server of candidate.iceServers) {
+        const key = `${Array.isArray(server.urls) ? server.urls.join(',') : server.urls}|${server.username ?? ''}`;
+        if (!seenUrls.has(key)) {
+          seenUrls.add(key);
+          mergedIceServers.push(server);
+        }
+      }
+    }
+    return normalizeRemoteWindowIceServers(mergedIceServers);
   } catch {
     return undefined;
   }

@@ -79,8 +79,21 @@ pub(crate) async fn handle_start_v2(
     } else {
         30_000_000
     };
-    let capture_width = req.video_profile.max_capture_width.clamp(320, 3840);
-    let capture_height = req.video_profile.max_capture_height.clamp(240, 2160);
+    let (raw_w, raw_h) = (
+        req.video_profile.max_capture_width.clamp(320, 3840),
+        req.video_profile.max_capture_height.clamp(240, 2160),
+    );
+    // Over public TURN relay, cap capture resolution to 1920x1080 (preserving aspect
+    // ratio) so 4K IDR bursts never saturate the relay UDP queue into 80%+ packet loss.
+    let (capture_width, capture_height) = if relay_only && (raw_w > 1920 || raw_h > 1080) {
+        let scale = (1920.0 / raw_w as f64).min(1080.0 / raw_h as f64);
+        (
+            (((raw_w as f64 * scale).round() as u32).clamp(320, 1920)) & !1,
+            (((raw_h as f64 * scale).round() as u32).clamp(240, 1080)) & !1,
+        )
+    } else {
+        (raw_w, raw_h)
+    };
     let pixels = (capture_width as u64) * (capture_height as u64);
     let pixel_bitrate_floor = if pixels >= 2_000_000 {
         2_500_000
