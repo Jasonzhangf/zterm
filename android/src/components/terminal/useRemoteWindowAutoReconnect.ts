@@ -134,10 +134,10 @@ export function useRemoteWindowAutoReconnect({
       backgroundedAtRef.current = null;
       const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
       const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-      // Keep healthy live WebRTC stream across background transitions (<5 min) so foreground
-      // resume is instant without tearing down and renegotiating the peer. Only restart if
-      // the stream actually died or exceeded the 5-minute background keepalive window.
-      if (pickerSuppressed || (healthyStreaming && awayMs < 300_000)) {
+      // Only skip brief (<3s) notification-shade flickers. After real backgrounding on
+      // Android, WebView suspends WebRTC ICE/video decoders while UI state still reports
+      // 'streaming', so trigger a single clean foreground restart once transport is ready.
+      if (pickerSuppressed || (healthyStreaming && awayMs < 3_000)) {
         return;
       }
       if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
@@ -165,7 +165,7 @@ export function useRemoteWindowAutoReconnect({
         backgroundedAtRef.current = null;
         const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
         const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-        if (pickerSuppressed || (healthyStreaming && awayMs < 300_000)) {
+        if (pickerSuppressed || (healthyStreaming && awayMs < 3_000)) {
           return;
         }
         if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {

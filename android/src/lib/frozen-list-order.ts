@@ -79,6 +79,7 @@ export function useFrozenEntryOrder<T>(
 ): T[] {
   const frozenKeysRef = useRef<string[]>([]);
   const lastResetKeyRef = useRef<string | number | boolean | undefined>(resetKey);
+  const lastResultRef = useRef<T[]>([]);
 
   if (lastResetKeyRef.current !== resetKey) {
     lastResetKeyRef.current = resetKey;
@@ -87,5 +88,10 @@ export function useFrozenEntryOrder<T>(
 
   const { ordered, nextKeys } = applyFrozenKeyOrder(items, getKey, compare, frozenKeysRef.current);
   frozenKeysRef.current = nextKeys;
+  const prev = lastResultRef.current;
+  if (prev.length === ordered.length && ordered.every((item, idx) => item === prev[idx])) {
+    return prev;
+  }
+  lastResultRef.current = ordered;
   return ordered;
 }

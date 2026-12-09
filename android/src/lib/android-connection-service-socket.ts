@@ -355,13 +355,31 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
       return;
     }
     if (snapshot.state === 'mux-ready' || snapshot.state === 'channels-ready' || snapshot.state === 'healthy') {
-      if ((snapshot.generation != null && this.retiredGenerations.has(snapshot.generation))
-        || (this.readyGeneration && snapshot.generation !== this.readyGeneration)
-        || (this.pendingGeneration && snapshot.generation !== this.pendingGeneration)) return;
+      if (snapshot.generation != null && this.retiredGenerations.has(snapshot.generation)) return;
       const payload = isRecord(snapshot.muxReadyPayload)
         ? snapshot.muxReadyPayload
         : this.muxReadyPayloadGeneration === snapshot.generation ? this.muxReadyPayload : null;
       if (!snapshot.generation || !payload) return;
+      // If the native AndroidConnectionService reconnected in the background while
+      // WebView was frozen, its generation advanced without WebView seeing the
+      // intermediate CONNECTING/BACKOFF snapshot. Adopt the Service's live generation
+      // immediately instead of deadlocking forever on a retired readyGeneration.
+      if (this.readyGeneration && snapshot.generation !== this.readyGeneration) {
+        this.clearProjectedChannels('service-reconnect', 'native_reconnect');
+        this.retiredGenerations.add(this.readyGeneration);
+        this.readyGeneration = null;
+        this.muxReadyGeneration = null;
+        this.muxReadyPayload = null;
+        this.muxReadyPayloadGeneration = null;
+        this.projectedOpenGeneration = null;
+        this.readyChannelIds.clear();
+        this.projectedChannelIds.clear();
+        this.projectedChannelsGeneration = null;
+      }
+      if (this.pendingGeneration && snapshot.generation !== this.pendingGeneration) {
+        this.retiredGenerations.add(this.pendingGeneration);
+        this.pendingGeneration = null;
+      }
       this.readyGeneration = snapshot.generation;
       this.pendingGeneration = null;
       this.muxReadyPayload = { ...payload };
