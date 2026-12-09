@@ -18,6 +18,7 @@ export interface RemoteWindowVideoContentProps {
   audioEnabled?: boolean;
   overviewCropVisible: boolean;
   videoHasPlayed: boolean;
+  hasDecodedFrame?: boolean;
   focusedVideoStyle: CSSProperties | null;
   overviewCanvasRef: RefObject<HTMLCanvasElement | null>;
   videoElementRef: RefObject<HTMLVideoElement | null>;
@@ -40,6 +41,7 @@ export function RemoteWindowVideoContent({
   audioEnabled = false,
   overviewCropVisible,
   videoHasPlayed,
+  hasDecodedFrame,
   focusedVideoStyle,
   overviewCanvasRef,
   videoElementRef,
@@ -47,6 +49,7 @@ export function RemoteWindowVideoContent({
   focusDisplayCanvasRef,
   onVideoLifecycle,
 }: RemoteWindowVideoContentProps) {
+  const canvasHasFrame = hasDecodedFrame ?? videoHasPlayed;
   const wallpaper = (
     <div
       data-testid="remote-window-video-wallpaper"
@@ -65,7 +68,7 @@ export function RemoteWindowVideoContent({
     return (
       <>
         {wallpaper}
-        {!videoHasPlayed && !frozenFrameAvailable ? (
+        {!canvasHasFrame && !frozenFrameAvailable ? (
           <div data-testid="remote-window-stage-status" style={{ ...styles.videoStatus, position: 'absolute', zIndex: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
             <span>{formatRemoteWindowStageLabel(streamStatus)}</span>
           </div>
@@ -103,7 +106,10 @@ export function RemoteWindowVideoContent({
               objectFit: 'contain',
               objectPosition: '50% 50%',
               zIndex: 2,
-              opacity: 1,
+              // Keep the alpha:false 2D canvas hidden until a real decoded or
+              // frozen frame has been painted; an undrawn alpha:false canvas is
+              // opaque solid black and would cover the wallpaper/status overlay.
+              opacity: canvasHasFrame || frozenFrameAvailable ? 1 : 0,
             }}
           />
         ) : null}

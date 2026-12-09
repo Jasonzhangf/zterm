@@ -450,6 +450,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const qualityStreamId = state.phase === 'targetLocked' ? state.streamId ?? null : null;
   const qualityTargetId = state.phase === 'targetLocked' ? state.target.streamTargetId : null;
   const {
+    hasDecodedFrame,
     invalidatePlayback,
     liveDiagnostics: liveDiag,
     publishDebugSnapshot: publishVideoDebugSnapshot, rearmBoundPlayback: rearmBoundVideoPlayback,
@@ -805,6 +806,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const startSelectedTargetRef = useRef<((target: RemoteWindowStreamTargetManifest, catalogTargets: RemoteWindowStreamTargetManifest[], streamRequestEpoch: number) => void) | null>(null);
   const { handleRetryFailedStream, reconnectStatusText, silentRetryActive, recoveringForeground } = useRemoteWindowAutoReconnect({
     state, activeSessionId, sessionTransportReady, appForegroundActive: appForegroundActive !== false || pipActive,
+    videoHasPlayed: hasDecodedFrame,
     suppressForegroundRestartUntilRef: suppressBackgroundCloseUntilRef,
     onRetryTarget: (target, targets, opts) => {
       ephemeralRecoverySmoothRef.current = Boolean(opts?.ephemeralSmoothFallback);
@@ -1201,7 +1203,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
 
   const frozenTargetKey = state.phase === 'targetLocked' ? state.target.streamTargetId : '';
   useEffect(() => {
-    if (!frozenTargetKey || !focusDisplayCanvasRef.current || !receiverFrameSize || !videoHasPlayed) {
+    if (!frozenTargetKey || !focusDisplayCanvasRef.current || !receiverFrameSize || !hasDecodedFrame) {
       return undefined;
     }
     const captureFresh = () => {
@@ -1220,11 +1222,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     }
     const timer = window.setInterval(captureFresh, 1500);
     return () => window.clearInterval(timer);
-  }, [frozenTargetKey, lockedStreamStatus, receiverFrameSize, videoHasPlayed]);
+  }, [frozenTargetKey, hasDecodedFrame, lockedStreamStatus, receiverFrameSize]);
   const frozenFrameAvailable = Boolean(frozenTargetKey && frozenFrameBufferRef.current.hasFrame(frozenTargetKey));
   useEffect(() => {
-    if (frozenFrameAvailable && focusDisplayCanvasRef.current && !videoHasPlayed) frozenFrameBufferRef.current.paintToCanvas(frozenTargetKey, focusDisplayCanvasRef.current);
-  }, [frozenFrameAvailable, frozenTargetKey, videoHasPlayed]);
+    if (frozenFrameAvailable && focusDisplayCanvasRef.current && !hasDecodedFrame) frozenFrameBufferRef.current.paintToCanvas(frozenTargetKey, focusDisplayCanvasRef.current);
+  }, [frozenFrameAvailable, frozenTargetKey, hasDecodedFrame]);
   const lockedVideoContent = state.phase === 'targetLocked' ? (
     <RemoteWindowVideoContent
       streamStarted={state.streamStarted} streamStatus={state.streamStatus} streamErrorMessage={state.streamErrorMessage}
@@ -1235,6 +1237,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       audioEnabled={audioEnabled}
       overviewCropVisible={overviewCropVisible}
       videoHasPlayed={videoHasPlayed}
+      hasDecodedFrame={hasDecodedFrame}
       focusedVideoStyle={focusedVideoStyle}
       overviewCanvasRef={compositeOverviewCanvasRef}
       videoElementRef={videoElementRef}

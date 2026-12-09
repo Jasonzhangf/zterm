@@ -16,6 +16,7 @@ export interface UseRemoteWindowAutoReconnectOptions {
   activeSessionId?: string | null;
   sessionTransportReady?: boolean;
   appForegroundActive?: boolean;
+  videoHasPlayed?: boolean;
   suppressForegroundRestartUntilRef?: { current: number };
   onRetryTarget: (
     target: RemoteWindowStreamTargetManifest,
@@ -29,6 +30,7 @@ export function useRemoteWindowAutoReconnect({
   activeSessionId,
   sessionTransportReady = true,
   appForegroundActive,
+  videoHasPlayed = false,
   suppressForegroundRestartUntilRef,
   onRetryTarget,
 }: UseRemoteWindowAutoReconnectOptions) {
@@ -72,10 +74,20 @@ export function useRemoteWindowAutoReconnect({
     }
     lastForegroundRestartAtRef.current = now;
     pendingForegroundRestartRef.current = false;
-    setRecoveringForeground(false);
+    // Keep recoveringForeground visible until the replacement stream decodes its first real frame.
+    setRecoveringForeground(true);
     setReconnectAttempt(0);
     handleRetryFailedStream(false);
   }, [handleRetryFailedStream]);
+
+  useEffect(() => {
+    if (!recoveringForeground) {
+      return;
+    }
+    if (videoHasPlayed || state.phase !== 'targetLocked' || state.streamStatus === 'error') {
+      setRecoveringForeground(false);
+    }
+  }, [recoveringForeground, state.phase, state.phase === 'targetLocked' ? state.streamStatus : null, videoHasPlayed]);
 
   const autoReconnectSuppressed = state.phase === 'targetLocked'
     && state.streamStatus === 'error'
@@ -218,7 +230,7 @@ export function useRemoteWindowAutoReconnect({
       // Transport just recovered from offline/background: recreate WebRTC peer immediately
       // instead of waiting for stale ICE sockets to time out.
       pendingForegroundRestartRef.current = false;
-      setRecoveringForeground(false);
+      setRecoveringForeground(true);
       setWaitingForNetworkOnline(false);
       setReconnectAttempt(0);
       handleRetryFailedStream(false);

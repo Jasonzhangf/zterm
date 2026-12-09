@@ -284,13 +284,12 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     const videoEnded = !receiverMediaStream || (typeof receiverMediaStream.getVideoTracks === 'function' && receiverMediaStream.getVideoTracks().every((t) => t.readyState === 'ended'));
     const pickerOverlayResume = Date.now() < suppressBackgroundCloseUntilRef.current;
     // Normal `becameFg` recovery is owned by `useRemoteWindowAutoReconnect` (single deduplicated restart).
-    // Also trigger recovery if the video track already ended while backgrounded or after exiting PiP.
+    // Never re-arm the pre-background MediaStream on `becameFg` because that races with
+    // `invalidatePlayback()` from the foreground restart and revives a dead black video surface.
     if ((exitedPip || (becameFg && videoEnded && !pickerOverlayResume)) && (lockedStreamStatus === 'error' || videoEnded) && !state.streamErrorMessage?.includes('其他设备')) {
       handleRetryFailedStream(false);
-    } else if (lockedStreamStatus === 'streaming' && !videoEnded) {
-      if (!pickerOverlayResume) {
-        rearmBoundVideoPlayback();
-      }
+    } else if (exitedPip && lockedStreamStatus === 'streaming' && !videoEnded) {
+      rearmBoundVideoPlayback();
       void videoElementRef.current?.play?.().catch(() => {});
     }
   }, [
