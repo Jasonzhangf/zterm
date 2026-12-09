@@ -14,14 +14,17 @@ import {
   createRemoteWindowAbrState,
   deriveEffectiveRoutePolicy,
   deriveIceTransportPolicy,
+  enabledNetworkRouteOperations,
   isDesktopDisplayTarget,
   negotiateRemoteWindowReceiverOffer,
   normalizeStageFontTierConfig,
   readSelectedStageFontTier,
   readStageFontTierConfig,
   RemoteInputPacketLane,
+  type EnabledNetworkRouteOp,
   type NetworkRouteEvent,
   type NetworkRouteMemory,
+  type NetworkRouteState,
   type NetworkRouteTransitionPlan,
   type NetworkRouteUserPolicy,
   type RemoteWindowStageFontTierConfig,
@@ -222,6 +225,8 @@ export interface MacRemoteWindowSessionSnapshot {
   preferredCodec: MacRemoteWindowCodecOption | null;
   cursorMode: MacRemoteWindowCursorMode;
   routePolicy: MacRemoteWindowRoutePolicy;
+  routeState: NetworkRouteState;
+  enabledRouteOps: readonly EnabledNetworkRouteOp[];
   preferredLocalIp: string | null;
   occupied: boolean;
   error: string;
@@ -335,6 +340,8 @@ export class MacRemoteWindowClient {
       preferredCodec: saved.preferredCodec ?? null,
       cursorMode: saved.cursorMode ?? 'local-only',
       routePolicy: saved.routePolicy ?? 'auto',
+      routeState: 'IDLE',
+      enabledRouteOps: enabledNetworkRouteOperations(createInitialNetworkRouteMemory(saved.routePolicy === 'relay-only' ? 'relay-only' : 'auto'), { nowMs: Date.now() }),
       preferredLocalIp: null,
       occupied: false,
       error: '',
@@ -368,6 +375,16 @@ export class MacRemoteWindowClient {
       relayAvailable: true,
     });
     this.routeMemory = result.memory;
+    const nextOps = enabledNetworkRouteOperations(this.routeMemory, {
+      nowMs,
+      diagnosticsProvedDirectDead: Boolean(diagnosticsFresh && stunProbe && !stunProbe.ok),
+      relayAvailable: true,
+    });
+    this.snapshot = {
+      ...this.snapshot,
+      routeState: this.routeMemory.state,
+      enabledRouteOps: nextOps,
+    };
     return result.plan;
   }
 

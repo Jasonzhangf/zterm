@@ -1,3 +1,5 @@
+pub mod qos_fsm;
+
 use bytes::Bytes;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
