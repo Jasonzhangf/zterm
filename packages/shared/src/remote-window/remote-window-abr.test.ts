@@ -238,4 +238,47 @@ describe('remote-window-abr shared operators', () => {
     expect(ok).toBe(true);
     expect((applied as { degradationPreference?: string })?.degradationPreference).toBe('maintain-resolution');
   });
+
+  it('treats smooth/quality as congestion trade-off bias and smoothly ramps up toward high quality + high FPS on healthy links', () => {
+    // Under moderate congestion: quality trims FPS first while keeping higher bitrate;
+    // smooth preserves FPS while trimming bitrate first.
+    let qualityState = createRemoteWindowAbrState(8_000_000);
+    let smoothState = createRemoteWindowAbrState(8_000_000);
+    let qRes = stepRemoteWindowAbr(qualityState, {
+      packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
+    });
+    let sRes = stepRemoteWindowAbr(smoothState, {
+      packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
+    });
+    for (let i = 0; i < 4; i++) {
+      qRes = stepRemoteWindowAbr(qRes.state, {
+        packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'quality',
+      });
+      sRes = stepRemoteWindowAbr(sRes.state, {
+        packetLossPct: 6, rttMs: 40, targetBitrateBps: 8_000_000, targetFps: 30, baseGopSec: 4, userLockedGop: true, preference: 'smooth',
+      });
+    }
+    expect(qRes.nextFps).toBeLessThan(30);
+    expect(qRes.nextBitrateBps).toBeGreaterThan(sRes.nextBitrateBps);
+    expect(sRes.nextFps).toBe(30);
+
+    // On a healthy link, even smooth preference smoothly ramps up toward high bitrate + 60fps.
+    let rampState = createRemoteWindowAbrState(4_000_000);
+    let rampRes = stepRemoteWindowAbr(rampState, {
+      packetLossPct: 0, rttMs: 25, targetBitrateBps: 4_000_000, targetFps: 30,
+      maxCeilingBitrateBps: 12_000_000, maxCeilingFps: 60,
+      baseGopSec: 4, userLockedGop: true, preference: 'smooth',
+    });
+    for (let i = 0; i < 7; i++) {
+      rampRes = stepRemoteWindowAbr(rampRes.state, {
+        packetLossPct: 0, rttMs: 25, targetBitrateBps: 4_000_000, targetFps: 30,
+        maxCeilingBitrateBps: 12_000_000, maxCeilingFps: 60,
+        baseGopSec: 4, userLockedGop: true, preference: 'smooth',
+      });
+    }
+    expect(rampRes.action).toBe('recover-or-gop');
+    expect(rampRes.nextBitrateBps).toBeGreaterThan(4_000_000);
+    expect(rampRes.nextBitrateBps).toBeLessThan(6_000_000); // smooth small step, no abrupt jump
+    expect(rampRes.nextFps).toBe(60);
+  });
 });
