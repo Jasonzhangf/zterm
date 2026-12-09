@@ -97,4 +97,73 @@ describe('4-layer network diagnostics', () => {
     expect(result.id).toBe('diag-999');
     expect(result.serverUrl).toBe('http://100.77.11.8:8765/api/v1/diagnostics/report');
   });
+
+  it('uploads report via Relay WebSocket when direct daemon HTTP is unreachable', async () => {
+    const sentFrames: string[] = [];
+    const origWebSocket = globalThis.WebSocket;
+    class FakeWebSocket {
+      onopen: (() => void) | null = null;
+      onmessage: ((ev: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      onclose: ((ev: { code: number; reason?: string }) => void) | null = null;
+      constructor(public readonly url: string) {
+        setTimeout(() => this.onopen?.(), 0);
+      }
+      send(data: string) {
+        sentFrames.push(data);
+      }
+      close() {}
+    }
+    (globalThis as unknown as { WebSocket: typeof FakeWebSocket }).WebSocket = FakeWebSocket;
+    const fetchMock = vi.fn(async () => {
+      throw new Error('Failed to fetch');
+    });
+
+    try {
+      const result = await uploadFourLayerDiagnosticsReport(
+        {
+          schemaVersion: 'zterm-4layer-diag/v1',
+          generatedAt: '2026-12-08T00:00:00.000Z',
+          clientPlatform: 'android',
+          targetLabel: 'Mac Studio',
+          serverUploadUrl: 'http://100.77.11.8:8765',
+          layers: [],
+          checks: [
+            {
+              id: 'daemon-http-tailscale',
+              layer: 'server',
+              label: '目标 Daemon',
+              status: 'fail',
+              ok: false,
+              rttMs: null,
+              detail: 'Failed to fetch',
+              testedAt: Date.now(),
+            },
+          ],
+        },
+        {
+          serverBaseUrl: 'http://100.77.11.8:8765',
+          authToken: 'tok-123',
+          relayWs: {
+            wsDevicesUrl: 'wss://relay.example.com/ws/devices',
+            accessToken: 'relay-token',
+            deviceId: 'android-dev-1',
+            deviceName: 'Pixel',
+          },
+          fetchImpl: fetchMock as unknown as typeof fetch,
+        },
+      );
+
+      expect(result.ok).toBe(true);
+      expect(result.serverUrl).toBe('wss://relay.example.com/ws/devices');
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(sentFrames).toHaveLength(1);
+      const frame = JSON.parse(sentFrames[0]);
+      expect(frame.type).toBe('client-debug-snapshot');
+      expect(frame.payload.deviceId).toBe('android-dev-1');
+      expect(frame.payload.reason).toBe('four-layer-diagnostics-upload');
+    } finally {
+      (globalThis as unknown as { WebSocket: typeof WebSocket }).WebSocket = origWebSocket;
+    }
+  });
 });

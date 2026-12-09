@@ -206,6 +206,27 @@ export function SettingsPage({
   const [diagReport, setDiagReport] = useState<FourLayerDiagnosticsReport | null>(null);
   const [diagUploading, setDiagUploading] = useState(false);
   const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
+  const [diagTargetOverride] = useState<{ label?: string; host?: string; port?: number } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = window.sessionStorage.getItem('zterm:diag-target-machine');
+      if (!raw) return null;
+      window.sessionStorage.removeItem('zterm:diag-target-machine');
+      return JSON.parse(raw) as { label?: string; host?: string; port?: number };
+    } catch {
+      return null;
+    }
+  });
+  const diagAutoRunRef = useRef<boolean>((() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const flag = window.sessionStorage.getItem('zterm:diag-auto-run') === '1';
+      if (flag) window.sessionStorage.removeItem('zterm:diag-auto-run');
+      return flag;
+    } catch {
+      return false;
+    }
+  })());
 
   const resolveDaemonCandidates = useCallback(() => {
     const candidates: Array<{ id: string; label: string; url: string }> = [];
@@ -220,6 +241,9 @@ export function SettingsPage({
       seen.add(url);
       candidates.push({ id, label, url });
     };
+    if (diagTargetOverride?.host) {
+      add('selected', `Daemon (${diagTargetOverride.label || diagTargetOverride.host})`, diagTargetOverride.host, diagTargetOverride.port);
+    }
     const defaultServer = getDefaultBridgeServer(draft);
     if (defaultServer) {
       add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
@@ -229,7 +253,7 @@ export function SettingsPage({
       add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
     }
     return candidates;
-  }, [draft]);
+  }, [diagTargetOverride, draft]);
 
   const handleRunFourLayerDiagnostics = useCallback(async () => {
     if (diagRunning) return;
@@ -247,7 +271,7 @@ export function SettingsPage({
         : [];
       const report = await runFourLayerNetworkDiagnostics({
         clientPlatform: 'android',
-        targetLabel: getDefaultBridgeServer(draft)?.name || daemonBaseUrl || relayBaseUrl || '手机客户端',
+        targetLabel: diagTargetOverride?.label || getDefaultBridgeServer(draft)?.name || daemonBaseUrl || relayBaseUrl || '手机客户端',
         relayBaseUrl,
         daemonBaseUrl,
         daemonCandidates,
@@ -260,7 +284,14 @@ export function SettingsPage({
     } finally {
       setDiagRunning(false);
     }
-  }, [diagRunning, draft, resolveDaemonCandidates]);
+  }, [diagRunning, diagTargetOverride, draft, resolveDaemonCandidates]);
+
+  useEffect(() => {
+    if (diagAutoRunRef.current) {
+      diagAutoRunRef.current = false;
+      void handleRunFourLayerDiagnostics();
+    }
+  }, [handleRunFourLayerDiagnostics]);
 
   const handleUploadFourLayerDiagnostics = useCallback(async () => {
     if (!diagReport || diagUploading) return;
@@ -273,9 +304,18 @@ export function SettingsPage({
       const authToken = isRelayTarget
         ? (draft.traversalRelay?.accessToken || draft.targetAuthToken || null)
         : (getDefaultBridgeServer(draft)?.authToken || draft.targetAuthToken || null);
+      const relayWs = draft.traversalRelay?.wsDevicesUrl && draft.traversalRelay?.accessToken
+        ? {
+            wsDevicesUrl: draft.traversalRelay.wsDevicesUrl,
+            accessToken: draft.traversalRelay.accessToken,
+            deviceId: draft.traversalRelay.deviceId || 'zterm-android-diag',
+            deviceName: draft.traversalRelay.deviceName || 'Android Client',
+          }
+        : null;
       const result = await uploadFourLayerDiagnosticsReport(diagReport, {
         serverBaseUrl,
         authToken,
+        relayWs,
       });
       setDiagUploadResult(result);
     } finally {
