@@ -46,7 +46,11 @@ pub struct MediaBridge {
     port: u16,
     ipc_token: String,
     child: Mutex<Option<Child>>,
+    /// Dedicated media/signaling/clipboard/audio IPC lane per transport.
     sessions: Mutex<HashMap<String, mpsc::Sender<String>>>,
+    /// Separate low-latency priority input IPC lane (`remote-window-input` only)
+    /// so gestures and keystrokes never queue behind clipboard PNGs, audio, or video signaling.
+    input_sessions: Mutex<HashMap<String, mpsc::Sender<String>>>,
     http_client: reqwest::Client,
 }
 
@@ -90,6 +94,7 @@ impl MediaBridge {
             ipc_token,
             child: Mutex::new(None),
             sessions: Mutex::new(HashMap::new()),
+            input_sessions: Mutex::new(HashMap::new()),
             http_client,
         });
 
@@ -166,7 +171,13 @@ impl MediaBridge {
             Err(_) => return false,
         };
 
-        let existing = self.sessions.lock().unwrap().get(transport_id).cloned();
+        let is_input_lane = message.get("type").and_then(|v| v.as_str()) == Some("remote-window-input");
+        let lane_map = if is_input_lane {
+            &self.input_sessions
+        } else {
+            &self.sessions
+        };
+        let existing = lane_map.lock().unwrap().get(transport_id).cloned();
         if let Some(tx) = existing {
             if tx.try_send(raw.clone()).is_ok() {
                 return true;
@@ -174,9 +185,9 @@ impl MediaBridge {
         }
 
         self.ensure_running();
-        let (tx, mut rx) = mpsc::channel::<String>(128);
+        let (tx, mut rx) = mpsc::channel::<String>(if is_input_lane { 256 } else { 128 });
         let _ = tx.try_send(raw);
-        self.sessions
+        lane_map
             .lock()
             .unwrap()
             .insert(transport_id.to_string(), tx);
@@ -201,7 +212,8 @@ impl MediaBridge {
                 }
             }
             let Some(ws_stream) = connected else {
-                bridge.sessions.lock().unwrap().remove(&tid);
+                let target_map = if is_input_lane { &bridge.input_sessions } else { &bridge.sessions };
+                target_map.lock().unwrap().remove(&tid);
                 return;
             };
             let (mut write, mut read) = ws_stream.split();
@@ -231,13 +243,15 @@ impl MediaBridge {
                     }
                 }
             }
-            bridge.sessions.lock().unwrap().remove(&tid);
+            let target_map = if is_input_lane { &bridge.input_sessions } else { &bridge.sessions };
+            target_map.lock().unwrap().remove(&tid);
         });
         true
     }
 
     pub fn close_transport(&self, transport_id: &str) {
         self.sessions.lock().unwrap().remove(transport_id);
+        self.input_sessions.lock().unwrap().remove(transport_id);
     }
 
     pub fn shutdown(&self) {

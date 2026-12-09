@@ -57,7 +57,7 @@ export function useMacRemoteWindowInputHandlers({
   const isComposingRef = useRef(false);
   const lastCompositionCommitRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const sentKeyDownCodesRef = useRef<Set<string>>(new Set());
-  const [imeAnchor, setImeAnchor] = useState<{ left: number; top: number }>({ left: 24, top: 24 });
+  const [imeAnchor] = useState<{ left: number; top: number }>({ left: 24, top: 24 });
   const lastPointerMoveSentRef = useRef(0);
   const activeRemotePointerRef = useRef<{
     pointerId: number;
@@ -243,7 +243,8 @@ export function useMacRemoteWindowInputHandlers({
     const rect = e.currentTarget.getBoundingClientRect();
     const anchorLeft = Math.max(8, Math.min(Math.max(8, rect.width - 24), Math.round(e.clientX - rect.left)));
     const anchorTop = Math.max(8, Math.min(Math.max(8, rect.height - 24), Math.round(e.clientY - rect.top)));
-    setImeAnchor({ left: anchorLeft, top: anchorTop });
+    // Update the hidden IME textarea directly on DOM without triggering a React re-render
+    // of the full remote-window stage on every pointerdown.
     if (imeInputRef.current) {
       imeInputRef.current.style.left = `${anchorLeft}px`;
       imeInputRef.current.style.top = `${anchorTop}px`;

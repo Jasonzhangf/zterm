@@ -493,26 +493,29 @@ pub(crate) async fn handle_remote_input_envelope(
             }
         }
     }
-    if let Some(seq) = ack_sequence {
-        let now_ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
-        let _ = out_tx.send(json!({
-            "type": "remote-window-input-ack",
-            "control": {
-                "version": 1,
-                "sequence": seq,
-                "accepted": true,
-                "retryable": false,
-                "duplicate": false,
-                "receivedAtMs": now_ms,
-            },
-            "payload": {
-                "streamId": input_payload.stream_id,
-                "targetId": input_payload.target_id,
-            },
-        }));
+    let is_continuous_sample = input_payload.delivery_kind.as_deref() == Some("sample");
+    if !is_continuous_sample {
+        if let Some(seq) = ack_sequence {
+            let now_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let _ = out_tx.send(json!({
+                "type": "remote-window-input-ack",
+                "control": {
+                    "version": 1,
+                    "sequence": seq,
+                    "accepted": true,
+                    "retryable": false,
+                    "duplicate": false,
+                    "receivedAtMs": now_ms,
+                },
+                "payload": {
+                    "streamId": input_payload.stream_id,
+                    "targetId": input_payload.target_id,
+                },
+            }));
+        }
     }
 }
 
