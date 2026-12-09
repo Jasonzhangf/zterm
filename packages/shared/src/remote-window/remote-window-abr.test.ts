@@ -48,8 +48,8 @@ describe('remote-window-abr shared operators', () => {
       userLockedGop: false,
     });
     expect(fourth.action).toBe('congestion');
-    expect(fourth.nextBitrateBps).toBe(8_200_000);
-    expect(fourth.nextFps).toBe(30);
+    expect(fourth.nextBitrateBps).toBe(8_600_000);
+    expect(fourth.nextFps).toBe(24);
     expect(fourth.nextGopSec).toBe(4);
 
     // Recovery requires 8 sustained clean ticks (no 2-tick sawtooth oscillation)
@@ -78,9 +78,9 @@ describe('remote-window-abr shared operators', () => {
         userLockedGop: false,
       });
       recState = res.state;
-      if (res.action === 'recover-or-gop' && res.nextBitrateBps > 8_200_000) {
+      if (res.action === 'recover-or-gop' && res.nextBitrateBps > 8_600_000) {
         recovered = true;
-        expect(res.nextBitrateBps).toBeLessThanOrEqual(9_000_000);
+        expect(res.nextBitrateBps).toBeLessThanOrEqual(9_400_000);
         break;
       }
     }
@@ -110,7 +110,7 @@ describe('remote-window-abr shared operators', () => {
     });
     expect(stallStep.action).toBe('congestion');
     expect(stallStep.nextBitrateBps).toBeLessThan(10_000_000);
-    expect(stallStep.nextFps).toBe(30);
+    expect(stallStep.nextFps).toBe(18);
 
     // Steady cross-ocean 300ms RTT with 0% loss gently steps GOP to 6s then caps at 8s
     state = createRemoteWindowAbrState();
@@ -201,10 +201,13 @@ describe('remote-window-abr shared operators', () => {
     expect(resolvePreferredVideoCodecOrder('auto')).toEqual(['H265', 'HEVC', 'VP9', 'AV1', 'H264', 'VP8']);
   });
 
-  it('scales capture resolution proportionally with adapted bitrate and recommends relay on degraded route', () => {
-    expect(applyBitrateToResolution(3840, 2160, 6_000_000)).toEqual({ width: 3840, height: 2160, scale: 1 });
-    expect(applyBitrateToResolution(3840, 2160, 3_000_000)).toEqual({ width: 2880, height: 1620, scale: 0.75 });
-    expect(applyBitrateToResolution(3840, 2160, 1_500_000)).toEqual({ width: 1920, height: 1080, scale: 0.5 });
+  it('locks capture resolution in balanced/quality and only downscales in smooth mode', () => {
+    expect(applyBitrateToResolution(3840, 2160, 6_000_000, 'balanced')).toEqual({ width: 3840, height: 2160, scale: 1 });
+    expect(applyBitrateToResolution(3840, 2160, 3_000_000, 'balanced')).toEqual({ width: 3840, height: 2160, scale: 1 });
+    expect(applyBitrateToResolution(3840, 2160, 1_500_000, 'balanced')).toEqual({ width: 3840, height: 2160, scale: 1 });
+    expect(applyBitrateToResolution(3840, 2160, 1_500_000, 'quality')).toEqual({ width: 3840, height: 2160, scale: 1 });
+    expect(applyBitrateToResolution(3840, 2160, 3_000_000, 'smooth')).toEqual({ width: 2880, height: 1620, scale: 0.75 });
+    expect(applyBitrateToResolution(3840, 2160, 1_500_000, 'smooth')).toEqual({ width: 1920, height: 1080, scale: 0.5 });
 
     const rec = resolveAutoRouteRecommendation({
       routePolicy: 'auto',

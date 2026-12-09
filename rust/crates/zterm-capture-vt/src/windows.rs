@@ -320,6 +320,10 @@ impl CaptureVtSession {
         self.inner.cfg.lock().map(|c| c.bitrate_bps).unwrap_or(8_000_000)
     }
 
+    pub fn max_fps(&self) -> u32 {
+        self.inner.cfg.lock().map(|c| c.fps).unwrap_or(30)
+    }
+
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
         let (cur_bps, fps, kf, shows_cursor) = self
             .inner
@@ -330,6 +334,20 @@ impl CaptureVtSession {
         let clamped = target_bitrate_bps.clamp(400_000, cur_bps.max(400_000));
         if clamped.abs_diff(cur_bps) * 5 >= cur_bps {
             self.update_encoding(clamped, fps, kf, shows_cursor);
+        }
+    }
+
+    pub fn apply_congestion_encoding(&self, target_bitrate_bps: u32, target_fps: u32) {
+        let (cur_bps, cur_fps, kf, shows_cursor) = self
+            .inner
+            .cfg
+            .lock()
+            .map(|c| (c.bitrate_bps, c.fps, c.keyframe_interval_sec, c.shows_cursor))
+            .unwrap_or((8_000_000, 30, 6, true));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, cur_bps.max(400_000));
+        let clamped_fps = target_fps.clamp(5, cur_fps.max(5));
+        if clamped_fps != cur_fps || clamped_bps.abs_diff(cur_bps) * 5 >= cur_bps {
+            self.update_encoding(clamped_bps, clamped_fps, kf, shows_cursor);
         }
     }
 

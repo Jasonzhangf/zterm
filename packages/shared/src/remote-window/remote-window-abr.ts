@@ -6,7 +6,7 @@
  * (Windows, Web, iPad) so congestion control and codec ranking never diverge.
  */
 
-export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30, 60] as const;
+export const REMOTE_WINDOW_ABR_FPS_LADDER = [5, 8, 10, 15, 18, 24, 30, 60] as const;
 export const REMOTE_WINDOW_ABR_GOP_LADDER = [4, 6, 8] as const;
 export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
 export type RemoteWindowAbrPreference = 'smooth' | 'balanced' | 'quality';
@@ -70,9 +70,15 @@ export function applyBitrateToResolution(
   baseWidth: number,
   baseHeight: number,
   bitrateBps: number,
+  preference: RemoteWindowAbrPreference = 'balanced',
 ): { width: number; height: number; scale: number } {
   const safeW = Math.max(320, Math.round(baseWidth));
   const safeH = Math.max(240, Math.round(baseHeight));
+  // Only `smooth` mode may step down rendering resolution (e.g. to 1080p) under low bitrate.
+  // `balanced` and `quality` preserve the requested rendering resolution and shed FPS instead.
+  if (preference !== 'smooth') {
+    return { width: safeW & ~1, height: safeH & ~1, scale: 1.0 };
+  }
   const scale = bitrateBps >= 4_500_000 ? 1.0 : bitrateBps >= 2_200_000 ? 0.75 : 0.5;
   if (scale >= 1.0) {
     return { width: safeW & ~1, height: safeH & ~1, scale: 1.0 };
@@ -530,25 +536,33 @@ export function stepRemoteWindowAbr(
       };
     }
 
-    // Preference-biased gentle step-down to avoid abrupt jumps or sawtooth oscillation:
-    // - `smooth`: protect FPS, trim bitrate smoothly first (-15%)
-    // - `quality`: protect clarity/bitrate (-8%), step FPS down one notch first
-    // - `balanced`: moderate bitrate trim (-16%) and FPS step-down on sustained loss
+    // Preference-biased step-down:
+    // - `balanced` / `quality`: preserve resolution and step FPS down aggressively first
+    //   (2 notches on severe congestion, 1 notch on moderate congestion) while trimming bitrate gently.
+    // - `smooth`: protect FPS, trim bitrate first (-15%) and only drop FPS near floor/high loss.
     const bitrateFloor = Math.max(400_000, Math.min(1_200_000, Math.round(targetBitrateBps * 0.20)));
-    const bitrateDropFactor = preference === 'quality' ? 0.92 : preference === 'smooth' ? 0.85 : 0.82;
+    const bitrateDropFactor = preference === 'quality' ? 0.92 : preference === 'smooth' ? 0.85 : 0.86;
     const nextBitrate = Math.max(bitrateFloor, Math.round(currentBitrate * bitrateDropFactor));
     // Learn the practical link ceiling from congestion overshoot so auto-negotiation
     // stops slamming back above what the link can actually sustain.
     estimatedCeilingBps = estimatedCeilingBps === null
       ? nextBitrate
       : Math.min(estimatedCeilingBps, nextBitrate);
-    const shouldTrimFps = preference === 'quality'
-      ? currentFps > 15
-      : preference === 'smooth'
-        ? (currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 7.0)
-        : (currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 5.5);
+    const shouldTrimFps = preference === 'smooth'
+      ? (currentBitrate <= Math.round(bitrateFloor * 1.15) || ewmaLossPct >= 7.0)
+      : currentFps > REMOTE_WINDOW_ABR_FPS_LADDER[0];
+    const stepDownFps = (fps: number, steps: number): number => {
+      let next = fps;
+      for (let i = 0; i < steps; i++) {
+        const candidate = [...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < next);
+        if (candidate === undefined) break;
+        next = candidate;
+      }
+      return next;
+    };
+    const fpsDropSteps = preference === 'smooth' ? 1 : severeCongestion ? 2 : 1;
     const lowerFps = shouldTrimFps
-      ? ([...REMOTE_WINDOW_ABR_FPS_LADDER].reverse().find((f) => f < currentFps) ?? Math.min(10, currentFps))
+      ? stepDownFps(currentFps, fpsDropSteps)
       : currentFps;
     const lowerGop = [...REMOTE_WINDOW_ABR_GOP_LADDER].reverse().find((g) => g < currentGop) ?? 4;
     const nextGop = userLockedGop ? currentGop : Math.min(currentGop, lowerGop);

@@ -74,14 +74,14 @@ export function mapRemoteWindowBitrateTierToQualityPreset(
 
 export function readRemoteWindowResolutionScale(): RemoteWindowResolutionScale {
   try {
-    if (typeof window === 'undefined' || !window.localStorage) return 'half';
+    if (typeof window === 'undefined' || !window.localStorage) return 'native';
     const raw = window.localStorage.getItem(REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY);
     if (raw === 'native' || raw === '2160p' || raw === '1080p' || raw === '720p' || raw === 'half') {
       return raw;
     }
-    return 'half';
+    return 'native';
   } catch {
-    return 'half';
+    return 'native';
   }
 }
 
@@ -564,8 +564,12 @@ export function buildRemoteWindowVideoProfile(
   if (level === 0 || cause === 'none') {
     return base;
   }
-  const emergencyWidth = Math.max(360, Math.min(base.maxCaptureWidth, Math.floor(base.maxCaptureWidth / 2 / 2) * 2 || 360));
-  const emergencyHeight = Math.max(240, Math.min(base.maxCaptureHeight, Math.floor(base.maxCaptureHeight / 2 / 2) * 2 || 240));
+  const emergencyWidth = preference === 'smooth'
+    ? Math.max(360, Math.min(base.maxCaptureWidth, Math.floor(base.maxCaptureWidth / 2 / 2) * 2 || 360))
+    : base.maxCaptureWidth;
+  const emergencyHeight = preference === 'smooth'
+    ? Math.max(240, Math.min(base.maxCaptureHeight, Math.floor(base.maxCaptureHeight / 2 / 2) * 2 || 240))
+    : base.maxCaptureHeight;
   if (cause === 'latency') {
     if (level >= 4) {
       return {

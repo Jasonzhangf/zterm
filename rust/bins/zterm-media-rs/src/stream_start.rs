@@ -79,13 +79,15 @@ pub(crate) async fn handle_start_v2(
     } else {
         30_000_000
     };
+    let is_smooth = req.video_profile.preference.eq_ignore_ascii_case("smooth");
     let (raw_w, raw_h) = (
         req.video_profile.max_capture_width.clamp(320, 3840),
         req.video_profile.max_capture_height.clamp(240, 2160),
     );
-    // Over public TURN relay, cap capture resolution to 1920x1080 (preserving aspect
-    // ratio) so 4K IDR bursts never saturate the relay UDP queue into 80%+ packet loss.
-    let (capture_width, capture_height) = if relay_only && (raw_w > 1920 || raw_h > 1080) {
+    // Resolution lock policy: only `smooth` mode may cap capture resolution to 1920x1080
+    // over public TURN relay. `balanced` / `quality` keep the requested rendering resolution
+    // and shed FPS aggressively instead.
+    let (capture_width, capture_height) = if relay_only && is_smooth && (raw_w > 1920 || raw_h > 1080) {
         let scale = (1920.0 / raw_w as f64).min(1080.0 / raw_h as f64);
         (
             (((raw_w as f64 * scale).round() as u32).clamp(320, 1920)) & !1,
@@ -354,11 +356,16 @@ pub(crate) async fn handle_start_v2(
     } else {
         (capture_width, capture_height)
     };
+    let initial_fps = if relay_only && !is_smooth {
+        req.video_profile.max_frame_rate_fps.clamp(1, 15)
+    } else {
+        req.video_profile.max_frame_rate_fps.clamp(1, 60)
+    };
     let capture_cfg = CaptureConfig {
         codec,
         width: final_width,
         height: final_height,
-        fps: req.video_profile.max_frame_rate_fps.clamp(1, 60),
+        fps: initial_fps,
         bitrate_bps: effective_bitrate_bps,
         keyframe_interval_sec: req.video_profile.keyframe_interval_sec.unwrap_or(6).clamp(1, 30),
         target_pid,

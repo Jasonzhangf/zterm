@@ -165,7 +165,8 @@ impl WebRtcStreamSession {
                 let mut last_pli = Instant::now() - Duration::from_secs(10);
                 let mut consecutive_plis: u32 = 0;
                 let initial_bps = cap_for_rtcp.max_bitrate_bps().max(1_200_000);
-                let mut qos = VideoQosController::new(initial_bps);
+                let initial_fps = cap_for_rtcp.max_fps().clamp(5, 60);
+                let mut qos = VideoQosController::new(initial_bps, initial_fps);
                 pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps()), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
@@ -188,24 +189,26 @@ impl WebRtcStreamSession {
                     }
                     if let Some((frac, jitter_ms)) = sample {
                         let ceiling_bps = cap_for_rtcp.max_bitrate_bps().max(1_200_000);
-                        if let Some((next_bps, reason)) =
-                            qos.on_rtcp_sample(frac, jitter_ms, ceiling_bps, Instant::now())
+                        let ceiling_fps = cap_for_rtcp.max_fps().clamp(5, 60);
+                        if let Some((next_bps, next_fps, reason)) =
+                            qos.on_rtcp_sample(frac, jitter_ms, ceiling_bps, ceiling_fps, Instant::now())
                         {
                             // Multi-client isolation: only adjust the shared hardware encoder
-                            // bitrate when this subscriber has exclusive ownership. When multiple
+                            // bitrate/FPS when this subscriber has exclusive ownership. When multiple
                             // subscribers share an encoder, adjust only this subscriber's isolated
                             // RTP pacer so one congested client never crushes other clients.
                             if cap_for_rtcp.subscriber_count() <= 1 {
-                                cap_for_rtcp.apply_congestion_bitrate(next_bps);
+                                cap_for_rtcp.apply_congestion_encoding(next_bps, next_fps);
                             }
                             pacer_for_rtcp.store(compute_stream_pacer_bps(next_bps), Ordering::Relaxed);
                             tracing::info!(
                                 loss_pct = ((frac as f64 / 255.0) * 100.0) as u32,
                                 jitter_ms,
                                 bitrate_kbps = next_bps / 1000,
+                                fps = next_fps,
                                 shared_subs = cap_for_rtcp.subscriber_count(),
                                 reason,
-                                "VideoQoS adjusted VBR bitrate"
+                                "VideoQoS adjusted VBR bitrate and FPS"
                             );
                         }
                     }
@@ -490,6 +493,7 @@ fn compute_stream_pacer_bps(encoder_bitrate_bps: u32) -> u64 {
 /// - Guards bitrate restoration against rapid re-congestion oscillation.
 struct VideoQosController {
     current_bitrate_bps: u32,
+    current_fps: u32,
     consecutive_bad_samples: u32,
     restore_guard_samples: u32,
     last_adjust: Instant,
@@ -498,11 +502,13 @@ struct VideoQosController {
 
 impl VideoQosController {
     const FLOOR_BPS: u32 = 1_200_000;
+    const FPS_LADDER: [u32; 8] = [5, 8, 10, 15, 20, 24, 30, 60];
 
-    fn new(initial_bitrate_bps: u32) -> Self {
+    fn new(initial_bitrate_bps: u32, initial_fps: u32) -> Self {
         let now = Instant::now();
         Self {
             current_bitrate_bps: initial_bitrate_bps.max(Self::FLOOR_BPS),
+            current_fps: initial_fps.clamp(Self::FPS_LADDER[0], 60),
             consecutive_bad_samples: 0,
             restore_guard_samples: 0,
             last_adjust: now - Duration::from_secs(10),
@@ -514,17 +520,47 @@ impl VideoQosController {
         self.current_bitrate_bps
     }
 
+    fn step_down_fps(current: u32, steps: usize) -> u32 {
+        let mut next = current;
+        for _ in 0..steps {
+            if let Some(&lower) = Self::FPS_LADDER.iter().rev().find(|&&f| f < next) {
+                next = lower;
+            } else {
+                break;
+            }
+        }
+        next.max(Self::FPS_LADDER[0])
+    }
+
+    fn step_up_fps(current: u32, ceiling_fps: u32) -> u32 {
+        let cap = ceiling_fps.clamp(Self::FPS_LADDER[0], 60);
+        if current >= cap {
+            return cap;
+        }
+        Self::FPS_LADDER
+            .iter()
+            .copied()
+            .find(|&f| f > current)
+            .map(|f| f.min(cap))
+            .unwrap_or(cap)
+    }
+
     fn on_rtcp_sample(
         &mut self,
         fraction_lost: u8,
         _jitter_ms: u32,
         ceiling_bps: u32,
+        ceiling_fps: u32,
         now: Instant,
-    ) -> Option<(u32, &'static str)> {
+    ) -> Option<(u32, u32, &'static str)> {
         let floor = Self::FLOOR_BPS.min(ceiling_bps.max(500_000));
         let ceiling = ceiling_bps.max(floor);
+        let fps_cap = ceiling_fps.clamp(Self::FPS_LADDER[0], 60);
         if self.current_bitrate_bps > ceiling {
             self.current_bitrate_bps = ceiling;
+        }
+        if self.current_fps > fps_cap {
+            self.current_fps = fps_cap;
         }
         let loss_ratio = (fraction_lost as f64) / 255.0;
 
@@ -533,10 +569,13 @@ impl VideoQosController {
             self.restore_guard_samples = 0;
             self.last_adjust = now;
             self.clean_since = now;
+            // Preserve rendering resolution and shed FPS aggressively (2 steps) alongside VBR cut.
             let next_bps = ((self.current_bitrate_bps as u64 * 65) / 100).max(floor as u64) as u32;
-            if next_bps != self.current_bitrate_bps {
+            let next_fps = Self::step_down_fps(self.current_fps, 2);
+            if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
                 self.current_bitrate_bps = next_bps;
-                return Some((next_bps, "severe-loss-cut"));
+                self.current_fps = next_fps;
+                return Some((next_bps, next_fps, "severe-loss-cut"));
             }
             return None;
         }
@@ -557,9 +596,11 @@ impl VideoQosController {
                 self.restore_guard_samples = 0;
                 self.last_adjust = now;
                 let next_bps = ((self.current_bitrate_bps as u64 * 80) / 100).max(floor as u64) as u32;
-                if next_bps != self.current_bitrate_bps {
+                let next_fps = Self::step_down_fps(self.current_fps, 1);
+                if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
                     self.current_bitrate_bps = next_bps;
-                    return Some((next_bps, reason));
+                    self.current_fps = next_fps;
+                    return Some((next_bps, next_fps, reason));
                 }
             }
             return None;
@@ -575,15 +616,17 @@ impl VideoQosController {
         }
         if now.saturating_duration_since(self.clean_since) >= Duration::from_secs(4)
             && now.saturating_duration_since(self.last_adjust) >= Duration::from_millis(2500)
-            && self.current_bitrate_bps < ceiling
+            && (self.current_bitrate_bps < ceiling || self.current_fps < fps_cap)
         {
             let next_bps = (((self.current_bitrate_bps as u64 * 112) / 100) + 150_000)
                 .min(ceiling as u64) as u32;
+            let next_fps = Self::step_up_fps(self.current_fps, fps_cap);
             self.last_adjust = now;
-            if next_bps != self.current_bitrate_bps {
+            if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
                 self.current_bitrate_bps = next_bps;
+                self.current_fps = next_fps;
                 self.restore_guard_samples = 2;
-                return Some((next_bps, "clean-link-ramp"));
+                return Some((next_bps, next_fps, "clean-link-ramp"));
             }
         }
         None
@@ -596,31 +639,31 @@ mod qos_tests {
 
     #[test]
     fn moderate_congestion_requires_two_consecutive_samples() {
-        let mut qos = VideoQosController::new(4_000_000);
+        let mut qos = VideoQosController::new(4_000_000, 30);
         let t0 = Instant::now();
-        assert_eq!(qos.on_rtcp_sample(10, 10, 4_000_000, t0), None);
-        let res = qos.on_rtcp_sample(10, 10, 4_000_000, t0 + Duration::from_secs(1));
-        assert_eq!(res, Some((3_200_000, "confirmed-moderate-loss")));
+        assert_eq!(qos.on_rtcp_sample(10, 10, 4_000_000, 30, t0), None);
+        let res = qos.on_rtcp_sample(10, 10, 4_000_000, 30, t0 + Duration::from_secs(1));
+        assert_eq!(res, Some((3_200_000, 24, "confirmed-moderate-loss")));
     }
 
     #[test]
     fn vfr_static_screen_jitter_spikes_with_zero_loss_never_cut_bitrate() {
-        let mut qos = VideoQosController::new(4_000_000);
+        let mut qos = VideoQosController::new(4_000_000, 30);
         let t0 = Instant::now();
-        assert_eq!(qos.on_rtcp_sample(0, 10, 4_000_000, t0), None);
-        assert_eq!(qos.on_rtcp_sample(0, 113, 4_000_000, t0 + Duration::from_secs(1)), None);
-        assert_eq!(qos.on_rtcp_sample(0, 120, 4_000_000, t0 + Duration::from_secs(2)), None);
+        assert_eq!(qos.on_rtcp_sample(0, 10, 4_000_000, 30, t0), None);
+        assert_eq!(qos.on_rtcp_sample(0, 113, 4_000_000, 30, t0 + Duration::from_secs(1)), None);
+        assert_eq!(qos.on_rtcp_sample(0, 120, 4_000_000, 30, t0 + Duration::from_secs(2)), None);
         assert_eq!(qos.current_bitrate_bps(), 4_000_000);
     }
 
     #[test]
-    fn severe_loss_cuts_immediately_and_clean_link_ramps_back_up() {
-        let mut qos = VideoQosController::new(4_000_000);
+    fn severe_loss_cuts_fps_aggressively_and_clean_link_ramps_back_up() {
+        let mut qos = VideoQosController::new(4_000_000, 30);
         let t0 = Instant::now();
-        let cut = qos.on_rtcp_sample(25, 5, 4_000_000, t0);
-        assert_eq!(cut, Some((2_600_000, "severe-loss-cut")));
-        let ramp = qos.on_rtcp_sample(0, 5, 4_000_000, t0 + Duration::from_secs(5));
-        assert!(matches!(ramp, Some((bps, "clean-link-ramp")) if bps > 2_600_000 && bps <= 4_000_000));
+        let cut = qos.on_rtcp_sample(25, 5, 4_000_000, 30, t0);
+        assert_eq!(cut, Some((2_600_000, 20, "severe-loss-cut")));
+        let ramp = qos.on_rtcp_sample(0, 5, 4_000_000, 30, t0 + Duration::from_secs(5));
+        assert!(matches!(ramp, Some((bps, fps, "clean-link-ramp")) if bps > 2_600_000 && bps <= 4_000_000 && fps == 24));
     }
 }
 
