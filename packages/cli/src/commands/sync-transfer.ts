@@ -371,3 +371,21 @@ export async function writeTargetFileAtomic(options: {
     throw err;
   }
 }
+
+export async function deleteTargetFile(options: {
+  target: string;
+  authHeader?: string;
+  fetchImpl?: typeof fetch;
+  signal?: AbortSignal;
+}): Promise<void> {
+  if (isHttpUrl(options.target)) {
+    const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    await fetchFn(options.target, {
+      method: 'DELETE',
+      headers: options.authHeader ? { Authorization: options.authHeader } : undefined,
+      signal: options.signal,
+    }).catch(() => {});
+    return;
+  }
+  await rm(options.target, { force: true }).catch(() => {});
+}
