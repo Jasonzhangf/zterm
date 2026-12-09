@@ -4,7 +4,7 @@ use crate::encoder_pool::{
     EncoderKey, EncodingDemand, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS,
 };
 use crate::input_dispatch::handle_remote_input_envelope;
-use crate::virtual_stage::{DesktopStageManager, StageCornerAnchor};
+use crate::virtual_stage::DesktopStageManager;
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -209,27 +209,6 @@ pub(crate) async fn handle_start_v2(
         return;
     }
 
-    // Determine corner anchor for concurrent distinct APPs:
-    // If another distinct APP is already streaming on this Host, anchor the second APP
-    // at BottomRight while the first stays at TopLeft so their capture rects never overlap.
-    let stage_anchor = if effective_stage_targets.len() == 1 {
-        let has_other_distinct_app = {
-            let guard = state.active_streams.lock().await;
-            guard.values().any(|s| {
-                s.focused_pid > 0
-                    && s.focused_window_id > 0
-                    && (s.focused_pid != target_pid || s.focused_window_id != target_window_id)
-            })
-        };
-        if has_other_distinct_app {
-            StageCornerAnchor::BottomRight
-        } else {
-            StageCornerAnchor::GridOrigin
-        }
-    } else {
-        StageCornerAnchor::GridOrigin
-    };
-
     // Collect all currently active streamed windows so we keep every streamed APP visible
     // (or all desktop apps visible if any full-desktop stream is active) while minimizing
     // unrelated desktop apps after layout to eliminate visual noise.
@@ -257,10 +236,10 @@ pub(crate) async fn handle_start_v2(
         keep_visible_windows.clear();
     }
 
-    // Unified Desktop Stage:
-    // 1. Relayout ALL visible desktop apps onto the 2-row x N-column 10:16 grid first.
-    // 2. Minimize unrelated apps (never moving them off-screen) when streaming specific APPs;
-    //    keep all apps visible when full-desktop is active.
+    // Daemon-owned Global 10:12 Desktop Stage:
+    // 1. Discover visible desktop apps and fill only empty slots up to max_capacity (overflow stays unstaged).
+    // 2. Stage selected APPs in their fixed slots or via LRU eviction when full.
+    // 3. Minimize unrelated apps when streaming specific APPs; keep all visible for full-desktop.
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
     let crop_rect: Option<(f64, f64, f64, f64)> = if DesktopStageManager::is_enabled() {
@@ -268,13 +247,13 @@ pub(crate) async fn handle_start_v2(
         let targets_for_stage = effective_stage_targets.clone();
         let multi_opt = tokio::task::spawn_blocking(move || {
             let mut guard = ds.lock().ok()?;
-            guard.ensure_stage(capture_width, capture_height)?;
-            guard.relayout_all_desktop_apps();
+            guard.ensure_stage()?;
+            guard.discover_and_fill_empty_slots();
             if targets_for_stage.is_empty() {
                 guard.sync_minimized_noise(&[]);
                 return None;
             }
-            let staged = guard.stage_multiple_windows_with_anchor(&targets_for_stage, stage_anchor);
+            let staged = guard.stage_selected_windows(&targets_for_stage);
             guard.sync_minimized_noise(&keep_visible_windows);
             staged
         })

@@ -161,6 +161,11 @@ export interface TerminalPageProps {
     sessionId: string,
     payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
   ) => string;
+  onSendRemoteWindowStageControl?: (
+    sessionId: string,
+    type: 'remote-window-stage-relayout-request' | 'remote-window-stage-font-scale-request',
+    payload: Record<string, unknown>,
+  ) => void;
   onRemoteWindowMessage?: (handler: (msg: RemoteWindowControlMessage) => void) => () => void;
   onRemoteWindowInputOutcome?: (
     handler: (outcome: RemoteWindowInputDeliveryOutcomeV1) => void,
@@ -259,6 +264,7 @@ export function terminalPagePropsEqual(
     && prev.onCloseRemoteWindowStream === next.onCloseRemoteWindowStream
     && prev.onSendRemoteWindowInput === next.onSendRemoteWindowInput
     && prev.onResizeRemoteWindowTarget === next.onResizeRemoteWindowTarget
+    && prev.onSendRemoteWindowStageControl === next.onSendRemoteWindowStageControl
     && prev.onRemoteWindowMessage === next.onRemoteWindowMessage
     && prev.onRemoteWindowInputOutcome === next.onRemoteWindowInputOutcome
     && prev.quickActions === next.quickActions
