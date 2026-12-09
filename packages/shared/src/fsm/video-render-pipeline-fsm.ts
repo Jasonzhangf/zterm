@@ -1,10 +1,16 @@
 /**
- * Pure zero-IO FSM operator for remote-window video render pipeline.
+ * Pure zero-IO declarative table-driven FSM operator for remote-window video render pipeline.
  * Unifies decode surface readiness, live focus canvas painting, overview crop fallback,
  * frozen-frame placeholder preservation, and terminal error state.
  */
 
 import type { FsmEnabledOp } from './index';
+import {
+  evaluateEnabledOpsTable,
+  evaluateFsmTable,
+  type FsmEnabledOpRow,
+  type FsmTransitionRow,
+} from './table-engine';
 
 export type VideoRenderPipelineState =
   | 'IDLE'
@@ -40,6 +46,128 @@ export type VideoRenderPipelineEvent =
   | { type: 'RENDER_FAILED'; message: string }
   | { type: 'DETACH_STREAM' };
 
+export const VIDEO_RENDER_PIPELINE_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
+  VideoRenderPipelineState,
+  VideoRenderPipelineMemory,
+  VideoRenderPipelineOp
+>[] = [
+  {
+    op: 'paintLiveFocus',
+    allowedStates: ['RENDERING_LIVE_FOCUS', 'AWAITING_FIRST_FRAME'],
+    disabledReason: (m) => `live focus inactive in ${m.state}`,
+  },
+  {
+    op: 'paintOverviewCrop',
+    allowedStates: ['RENDERING_OVERVIEW_CROP'],
+    disabledReason: (m) => `overview crop inactive in ${m.state}`,
+  },
+  {
+    op: 'showFrozenPlaceholder',
+    allowedStates: ['RENDERING_FROZEN_PLACEHOLDER'],
+    guard: (m) => m.hasFrozenFrame,
+    disabledReason: (m) => `frozen frame unavailable in ${m.state}`,
+  },
+  {
+    op: 'clearSurface',
+    allowedStates: [
+      'AWAITING_FIRST_FRAME',
+      'RENDERING_LIVE_FOCUS',
+      'RENDERING_OVERVIEW_CROP',
+      'RENDERING_FROZEN_PLACEHOLDER',
+      'RENDER_ERROR',
+    ],
+    disabledReason: 'already IDLE',
+  },
+];
+
+export const VIDEO_RENDER_PIPELINE_TRANSITION_TABLE: readonly FsmTransitionRow<
+  VideoRenderPipelineState,
+  VideoRenderPipelineMemory,
+  VideoRenderPipelineEvent,
+  number
+>[] = [
+  {
+    from: '*',
+    on: 'ATTACH_STREAM',
+    to: (_m, e) => (e.type === 'ATTACH_STREAM' && e.hasFrozenFrame ? 'RENDERING_FROZEN_PLACEHOLDER' : 'AWAITING_FIRST_FRAME'),
+    reduce: (m, e, nowMs, to) => ({
+      ...m,
+      state: to,
+      hasFrozenFrame: e.type === 'ATTACH_STREAM' ? e.hasFrozenFrame : m.hasFrozenFrame,
+      enteredStateAtMs: nowMs,
+      lastError: null,
+    }),
+  },
+  {
+    from: 'IDLE',
+    on: 'ENTER_OVERVIEW_CROP',
+    refuse: 'cannot enter overview crop in IDLE',
+  },
+  {
+    from: '*',
+    on: 'ENTER_OVERVIEW_CROP',
+    to: 'RENDERING_OVERVIEW_CROP',
+    reduce: (m, _e, nowMs, to) => ({ ...m, state: to, enteredStateAtMs: nowMs, lastError: null }),
+  },
+  {
+    from: 'IDLE',
+    on: 'LIVE_FRAME_DECODED',
+    refuse: 'ignore decoded frame in IDLE',
+  },
+  {
+    from: '*',
+    on: 'LIVE_FRAME_DECODED',
+    guard: (_m, e) => e.type === 'LIVE_FRAME_DECODED' && (e.width <= 0 || e.height <= 0),
+    refuse: 'invalid decoded frame dimensions',
+  },
+  {
+    from: '*',
+    on: 'LIVE_FRAME_DECODED',
+    to: 'RENDERING_LIVE_FOCUS',
+    reduce: (m, e, nowMs, to) => {
+      if (e.type !== 'LIVE_FRAME_DECODED') return m;
+      return {
+        ...m,
+        state: to,
+        decodedWidth: e.width,
+        decodedHeight: e.height,
+        presentedFrames: e.presentedFrames,
+        hasFrozenFrame: true,
+        enteredStateAtMs: m.state === 'RENDERING_LIVE_FOCUS' ? m.enteredStateAtMs : nowMs,
+        lastError: null,
+      };
+    },
+  },
+  {
+    from: 'IDLE',
+    on: 'STREAM_RECONNECTING',
+    refuse: 'already IDLE',
+  },
+  {
+    from: '*',
+    on: 'STREAM_RECONNECTING',
+    to: (m) => (m.hasFrozenFrame ? 'RENDERING_FROZEN_PLACEHOLDER' : 'AWAITING_FIRST_FRAME'),
+    reduce: (m, _e, nowMs, to) => ({ ...m, state: to, enteredStateAtMs: nowMs }),
+  },
+  {
+    from: '*',
+    on: 'RENDER_FAILED',
+    to: 'RENDER_ERROR',
+    reduce: (m, e, nowMs, to) => ({
+      ...m,
+      state: to,
+      enteredStateAtMs: nowMs,
+      lastError: e.type === 'RENDER_FAILED' ? e.message : m.lastError,
+    }),
+  },
+  {
+    from: '*',
+    on: 'DETACH_STREAM',
+    to: 'IDLE',
+    reduce: (_m, _e, nowMs) => createInitialVideoRenderPipelineMemory(nowMs),
+  },
+];
+
 export function createInitialVideoRenderPipelineMemory(nowMs = Date.now()): VideoRenderPipelineMemory {
   return {
     state: 'IDLE',
@@ -55,18 +183,7 @@ export function createInitialVideoRenderPipelineMemory(nowMs = Date.now()): Vide
 export function enabledVideoRenderPipelineOperations(
   memory: VideoRenderPipelineMemory,
 ): EnabledVideoRenderPipelineOp[] {
-  const s = memory.state;
-  const paintLiveFocus = s === 'RENDERING_LIVE_FOCUS' || s === 'AWAITING_FIRST_FRAME';
-  const paintOverviewCrop = s === 'RENDERING_OVERVIEW_CROP';
-  const showFrozenPlaceholder = s === 'RENDERING_FROZEN_PLACEHOLDER' && memory.hasFrozenFrame;
-  const clearSurface = s !== 'IDLE';
-
-  return [
-    { op: 'paintLiveFocus', enabled: paintLiveFocus, ...(paintLiveFocus ? {} : { reason: `live focus inactive in ${s}` }) },
-    { op: 'paintOverviewCrop', enabled: paintOverviewCrop, ...(paintOverviewCrop ? {} : { reason: `overview crop inactive in ${s}` }) },
-    { op: 'showFrozenPlaceholder', enabled: showFrozenPlaceholder, ...(showFrozenPlaceholder ? {} : { reason: `frozen frame unavailable in ${s}` }) },
-    { op: 'clearSurface', enabled: clearSurface, ...(clearSurface ? {} : { reason: 'already IDLE' }) },
-  ];
+  return evaluateEnabledOpsTable(VIDEO_RENDER_PIPELINE_ENABLED_OPS_TABLE, memory, undefined);
 }
 
 export function applyVideoRenderPipelineEvent(
@@ -74,55 +191,44 @@ export function applyVideoRenderPipelineEvent(
   event: VideoRenderPipelineEvent,
   nowMs = Date.now(),
 ): { memory: VideoRenderPipelineMemory; refusedReason?: string } {
-  switch (event.type) {
-    case 'ATTACH_STREAM':
-      return {
-        memory: {
-          ...memory,
-          state: event.hasFrozenFrame ? 'RENDERING_FROZEN_PLACEHOLDER' : 'AWAITING_FIRST_FRAME',
-          hasFrozenFrame: event.hasFrozenFrame,
-          enteredStateAtMs: nowMs,
-          lastError: null,
-        },
-      };
-    case 'ENTER_OVERVIEW_CROP':
-      if (memory.state === 'IDLE') return { memory, refusedReason: 'cannot enter overview crop in IDLE' };
-      return {
-        memory: { ...memory, state: 'RENDERING_OVERVIEW_CROP', enteredStateAtMs: nowMs, lastError: null },
-      };
-    case 'LIVE_FRAME_DECODED':
-      if (memory.state === 'IDLE') return { memory, refusedReason: 'ignore decoded frame in IDLE' };
-      if (event.width <= 0 || event.height <= 0) {
-        return { memory, refusedReason: 'invalid decoded frame dimensions' };
-      }
-      return {
-        memory: {
-          ...memory,
-          state: 'RENDERING_LIVE_FOCUS',
-          decodedWidth: event.width,
-          decodedHeight: event.height,
-          presentedFrames: event.presentedFrames,
-          hasFrozenFrame: true,
-          enteredStateAtMs: memory.state === 'RENDERING_LIVE_FOCUS' ? memory.enteredStateAtMs : nowMs,
-          lastError: null,
-        },
-      };
-    case 'STREAM_RECONNECTING':
-      if (memory.state === 'IDLE') return { memory, refusedReason: 'already IDLE' };
-      return {
-        memory: {
-          ...memory,
-          state: memory.hasFrozenFrame ? 'RENDERING_FROZEN_PLACEHOLDER' : 'AWAITING_FIRST_FRAME',
-          enteredStateAtMs: nowMs,
-        },
-      };
-    case 'RENDER_FAILED':
-      return {
-        memory: { ...memory, state: 'RENDER_ERROR', enteredStateAtMs: nowMs, lastError: event.message },
-      };
-    case 'DETACH_STREAM':
-      return {
-        memory: createInitialVideoRenderPipelineMemory(nowMs),
-      };
-  }
+  const result = evaluateFsmTable(VIDEO_RENDER_PIPELINE_TRANSITION_TABLE, memory, event, nowMs);
+  return result.refusedReason !== undefined
+    ? { memory: result.memory, refusedReason: result.refusedReason }
+    : { memory: result.memory };
+}
+
+/**
+ * Pure declarative UI projection derived from VideoRenderPipelineState.
+ */
+export interface VideoRenderVisibilityProjection {
+  readonly showWallpaper: boolean;
+  readonly showStageStatus: boolean;
+  readonly focusCanvasOpacity: 0 | 1;
+  readonly showOverviewCrop: boolean;
+}
+
+export const VIDEO_RENDER_VISIBILITY_TABLE: Readonly<Record<VideoRenderPipelineState, VideoRenderVisibilityProjection>> = {
+  IDLE: { showWallpaper: true, showStageStatus: true, focusCanvasOpacity: 0, showOverviewCrop: false },
+  AWAITING_FIRST_FRAME: { showWallpaper: true, showStageStatus: true, focusCanvasOpacity: 0, showOverviewCrop: false },
+  RENDERING_LIVE_FOCUS: { showWallpaper: false, showStageStatus: false, focusCanvasOpacity: 1, showOverviewCrop: false },
+  RENDERING_OVERVIEW_CROP: { showWallpaper: false, showStageStatus: false, focusCanvasOpacity: 0, showOverviewCrop: true },
+  RENDERING_FROZEN_PLACEHOLDER: { showWallpaper: false, showStageStatus: false, focusCanvasOpacity: 1, showOverviewCrop: false },
+  RENDER_ERROR: { showWallpaper: true, showStageStatus: false, focusCanvasOpacity: 0, showOverviewCrop: false },
+};
+
+export function deriveVideoRenderPipelineState(input: {
+  streamStarted: boolean;
+  receiverAttached: boolean;
+  streamStatus: string;
+  overviewCropVisible: boolean;
+  hasDecodedFrame: boolean;
+  frozenFrameAvailable: boolean;
+}): VideoRenderPipelineState {
+  if (input.streamStatus === 'error' && !input.frozenFrameAvailable) return 'RENDER_ERROR';
+  if (!input.streamStarted && !input.frozenFrameAvailable) return 'IDLE';
+  if (input.overviewCropVisible) return 'RENDERING_OVERVIEW_CROP';
+  if (input.hasDecodedFrame) return 'RENDERING_LIVE_FOCUS';
+  if (input.frozenFrameAvailable) return 'RENDERING_FROZEN_PLACEHOLDER';
+  if (input.streamStarted && input.receiverAttached) return 'AWAITING_FIRST_FRAME';
+  return 'IDLE';
 }
