@@ -67,6 +67,78 @@ describe('4-layer network diagnostics', () => {
     expect(report.layers[1].status).toBe('pass');
     expect(report.layers[3].status).toBe('pass');
     expect(report.serverUploadUrl).toBe('http://100.77.11.8:8765');
+    expect(report.topology).toBeDefined();
+    expect(report.topology?.relayNode.reachable).toBe(true);
+    expect(report.topology?.links.some((l) => l.segment === 'client-to-daemon' && l.reachable)).toBe(true);
+  });
+
+  it('inspects Relay <-> Daemon live status via /api/devices and populates 3-node topology', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/updates/latest.json')) {
+        return new Response(JSON.stringify({ version: '1.0.0' }), { status: 200 });
+      }
+      if (url.endsWith('/api/devices')) {
+        return new Response(JSON.stringify({
+          ok: true,
+          devices: [
+            {
+              deviceId: 'mac-studio',
+              deviceName: 'Mac Studio',
+              daemonHostId: 'mac-studio',
+              daemonConnected: true,
+              daemonLastSeenAt: new Date(Date.now() - 4000).toISOString(),
+              daemonEndpoints: [
+                { kind: 'lan', host: '192.168.0.3', port: 3333 },
+                { kind: 'tailscale', host: '100.66.1.82', port: 3333 },
+                { kind: 'rtc-direct', relayHostId: 'mac-studio' },
+                { kind: 'relay-rtc', relayHostId: 'mac-studio' },
+              ],
+            },
+          ],
+        }), { status: 200 });
+      }
+      if (url.includes('192.168.0.3')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      throw new Error('Failed to fetch');
+    });
+
+    const gatherMock = vi.fn(async (_servers: RTCIceServer[], policy: RTCIceTransportPolicy) => {
+      if (policy === 'relay') {
+        return {
+          candidates: ['candidate:1 1 udp 16777215 159.75.134.56 50000 typ relay raddr 0.0.0.0 rport 0'],
+          firstCandidateMs: 88,
+          error: null,
+        };
+      }
+      return {
+        candidates: ['candidate:2 1 udp 1686052607 154.40.58.131 51001 typ srflx raddr 192.168.0.5 rport 51000'],
+        firstCandidateMs: 14,
+        error: null,
+      };
+    });
+
+    const report = await runFourLayerNetworkDiagnostics({
+      clientPlatform: 'android',
+      targetLabel: 'Mac Studio',
+      relayBaseUrl: 'https://relay.codewhisper.cc:18443/relay',
+      daemonBaseUrl: 'http://100.66.1.82:3333',
+      relayAccessToken: 'relay-tok-1',
+      targetDaemonHostId: 'mac-studio',
+      hasRelayAccount: true,
+      hasTurnCredentials: true,
+      relayIceServers: [{ urls: 'turn:relay.codewhisper.cc:3479', username: 'u', credential: 'p' }],
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      gatherIceCandidates: gatherMock,
+    });
+
+    expect(report.topology?.daemonNode.relayOnline).toBe(true);
+    expect(report.topology?.daemonNode.advertisedEndpoints).toHaveLength(4);
+    expect(report.topology?.links.some((l) => l.segment === 'relay-to-daemon' && l.reachable)).toBe(true);
+    expect(report.topology?.links.some((l) => l.endpoint === '192.168.0.3' && l.reachable)).toBe(true);
+    expect(report.topology?.links.some((l) => l.endpoint === '100.66.1.82' && !l.reachable)).toBe(true);
+    expect(report.topology?.relationshipSummary).toContain('Mac Studio');
   });
 
   it('uploads report to /api/v1/diagnostics/report with Bearer auth token', async () => {

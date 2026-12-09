@@ -22,12 +22,48 @@ export interface DiagnosticLayerSummary {
   checks: DiagnosticCheckItem[];
 }
 
+export interface DiagnosticLinkEntry {
+  id: string;
+  segment: 'client-to-relay' | 'relay-to-daemon' | 'client-to-daemon';
+  label: string;
+  endpoint: string;
+  reachable: boolean;
+  active?: boolean;
+  rttMs: number | null;
+  detail: string;
+}
+
+export interface DiagnosticTopologySummary {
+  clientNode: {
+    label: string;
+    publicIpv4: string | null;
+    relayLoggedIn: boolean;
+  };
+  relayNode: {
+    label: string;
+    reachable: boolean;
+    rttMs: number | null;
+    turnRelayIp: string | null;
+    turnRttMs: number | null;
+  };
+  daemonNode: {
+    label: string;
+    hostId: string | null;
+    relayOnline: boolean | null;
+    relayLastSeenAgoSec: number | null;
+    advertisedEndpoints: Array<{ kind: string; address: string }>;
+  };
+  relationshipSummary: string;
+  links: DiagnosticLinkEntry[];
+}
+
 export interface FourLayerDiagnosticsReport {
   schemaVersion: 'zterm-4layer-diag/v1';
   generatedAt: string;
   clientPlatform: 'mac' | 'android' | 'web';
   targetLabel: string;
   serverUploadUrl: string | null;
+  topology?: DiagnosticTopologySummary;
   layers: DiagnosticLayerSummary[];
   checks: DiagnosticCheckItem[];
   metadata?: Record<string, unknown>;
@@ -47,6 +83,10 @@ export interface FourLayerDiagnosticsInput {
   /** Optional list of all known daemon endpoints for this machine (active IP, Tailscale, LAN, etc.). */
   daemonCandidates?: DiagnosticDaemonCandidate[];
   authToken?: string | null;
+  /** Optional Relay Bearer access token used to inspect Relay <-> Daemon live status via /api/devices. */
+  relayAccessToken?: string | null;
+  /** Optional target daemon hostId/deviceId on Relay (e.g. 'mac-studio'). */
+  targetDaemonHostId?: string | null;
   hasRelayAccount?: boolean;
   hasTurnCredentials?: boolean;
   stunIceServers?: RTCIceServer[];
@@ -235,6 +275,154 @@ function summarizeLayer(layer: DiagnosticLayerId, checks: DiagnosticCheckItem[])
   };
 }
 
+interface RelayDeviceEndpointRaw {
+  kind?: string;
+  host?: string;
+  port?: number;
+  wsUrl?: string;
+  relayHostId?: string;
+}
+
+interface RelayDeviceRaw {
+  deviceId?: string;
+  deviceName?: string;
+  daemonHostId?: string;
+  daemonConnected?: boolean;
+  daemonLastSeenAt?: string;
+  lastSeenAt?: string;
+  daemonEndpoints?: RelayDeviceEndpointRaw[];
+}
+
+interface RelayDaemonObservation {
+  hostId: string | null;
+  label: string | null;
+  relayOnline: boolean;
+  relayLastSeenAgoSec: number | null;
+  advertisedEndpoints: Array<{ kind: string; address: string; host?: string; port?: number }>;
+  queryRttMs: number | null;
+  error?: string;
+}
+
+function endpointKindLabel(kind: string): string {
+  switch (kind) {
+    case 'lan': return 'LAN 局域网';
+    case 'tailscale': return 'Tailscale';
+    case 'ipv4': return '公网 IPv4';
+    case 'ipv6': return '公网 IPv6';
+    case 'rtc-direct': return 'WebRTC P2P 打洞';
+    case 'relay-rtc': return 'Relay TURN 中继';
+    default: return kind;
+  }
+}
+
+async function queryRelayDaemonObservation(options: {
+  relayBaseUrl: string;
+  relayAccessToken: string;
+  targetDaemonHostId?: string | null;
+  targetLabel?: string | null;
+  candidateHosts: string[];
+  fetchFn: typeof fetch;
+}): Promise<RelayDaemonObservation | null> {
+  const url = `${options.relayBaseUrl}/api/devices`;
+  const ctrl = new AbortController();
+  const startedAt = Date.now();
+  const timer = setTimeout(() => ctrl.abort(), 3500);
+  try {
+    const resp = await options.fetchFn(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${options.relayAccessToken}` },
+      signal: ctrl.signal,
+    });
+    const rttMs = Date.now() - startedAt;
+    if (!resp.ok) {
+      return {
+        hostId: options.targetDaemonHostId ?? null,
+        label: options.targetLabel ?? null,
+        relayOnline: false,
+        relayLastSeenAgoSec: null,
+        advertisedEndpoints: [],
+        queryRttMs: rttMs,
+        error: `HTTP ${resp.status}`,
+      };
+    }
+    const json = (await resp.json()) as { devices?: RelayDeviceRaw[] };
+    const devices = Array.isArray(json?.devices) ? json.devices : [];
+    const daemonDevices = devices.filter((d) =>
+      Boolean(d.daemonHostId || (Array.isArray(d.daemonEndpoints) && d.daemonEndpoints.length > 0)),
+    );
+    const wantedHostId = (options.targetDaemonHostId ?? '').trim().toLowerCase();
+    const wantedLabel = (options.targetLabel ?? '').trim().toLowerCase();
+    const hostSet = new Set(options.candidateHosts.map((h) => h.trim().toLowerCase()).filter(Boolean));
+
+    const matched = (
+      (wantedHostId
+        ? daemonDevices.find(
+            (d) =>
+              d.daemonHostId?.toLowerCase() === wantedHostId
+              || d.deviceId?.toLowerCase() === wantedHostId,
+          )
+        : undefined)
+      || daemonDevices.find((d) =>
+        (d.daemonEndpoints ?? []).some((ep) => ep.host && hostSet.has(ep.host.trim().toLowerCase())),
+      )
+      || (wantedLabel
+        ? daemonDevices.find(
+            (d) =>
+              d.deviceName?.trim().toLowerCase() === wantedLabel
+              || d.daemonHostId?.trim().toLowerCase() === wantedLabel
+              || d.deviceId?.trim().toLowerCase() === wantedLabel,
+          )
+        : undefined)
+      || (() => {
+        const online = daemonDevices.filter((d) => d.daemonConnected);
+        return online.length === 1 ? online[0] : undefined;
+      })()
+    );
+
+    if (!matched) {
+      return {
+        hostId: options.targetDaemonHostId ?? null,
+        label: options.targetLabel ?? null,
+        relayOnline: false,
+        relayLastSeenAgoSec: null,
+        advertisedEndpoints: [],
+        queryRttMs: rttMs,
+        error: 'Relay 上未找到匹配的目标 Daemon',
+      };
+    }
+    const tsRaw = matched.daemonLastSeenAt || matched.lastSeenAt || '';
+    const tsMs = tsRaw ? Date.parse(tsRaw) : NaN;
+    const agoSec = Number.isFinite(tsMs) ? Math.max(0, Math.round((Date.now() - tsMs) / 1000)) : null;
+    const advertisedEndpoints = (matched.daemonEndpoints ?? []).map((ep) => {
+      const kind = (ep.kind || 'unknown').trim();
+      const address = ep.host
+        ? `${ep.host}:${ep.port ?? 3333}`
+        : ep.relayHostId || ep.wsUrl || kind;
+      return { kind, address, host: ep.host, port: ep.port };
+    });
+    return {
+      hostId: matched.daemonHostId || matched.deviceId || null,
+      label: matched.deviceName || matched.daemonHostId || matched.deviceId || null,
+      relayOnline: Boolean(matched.daemonConnected),
+      relayLastSeenAgoSec: agoSec,
+      advertisedEndpoints,
+      queryRttMs: rttMs,
+    };
+  } catch (err) {
+    return {
+      hostId: options.targetDaemonHostId ?? null,
+      label: options.targetLabel ?? null,
+      relayOnline: false,
+      relayLastSeenAgoSec: null,
+      advertisedEndpoints: [],
+      queryRttMs: Date.now() - startedAt,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function runFourLayerNetworkDiagnostics(
   input: FourLayerDiagnosticsInput,
 ): Promise<FourLayerDiagnosticsReport> {
@@ -343,9 +531,11 @@ export async function runFourLayerNetworkDiagnostics(
 
   // Layer 2: Server Connection
   let relayHttpsOk = false;
+  let relayHttpsRttMs: number | null = null;
   if (relayBaseUrl) {
     const relayProbe = await probeHttpUrl(`${relayBaseUrl}/updates/latest.json`, fetchFn, 4000);
     relayHttpsOk = relayProbe.ok;
+    relayHttpsRttMs = relayProbe.rttMs;
     checks.push({
       id: 'relay-https',
       layer: 'server',
@@ -371,7 +561,62 @@ export async function runFourLayerNetworkDiagnostics(
     });
   }
 
+  // Query Relay <-> Target Daemon live status and advertised endpoints
+  let relayDaemonObs: RelayDaemonObservation | null = null;
+  const relayToken = (input.relayAccessToken ?? '').trim();
+  if (relayBaseUrl && relayToken && relayHttpsOk) {
+    const knownHosts = daemonCandidates
+      .map((c) => parseHostname(c.url) || '')
+      .filter(Boolean);
+    relayDaemonObs = await queryRelayDaemonObservation({
+      relayBaseUrl,
+      relayAccessToken: relayToken,
+      targetDaemonHostId: input.targetDaemonHostId,
+      targetLabel: input.targetLabel,
+      candidateHosts: knownHosts,
+      fetchFn,
+    });
+    if (relayDaemonObs) {
+      // Merge any direct endpoints advertised by Daemon on Relay so client probes ALL of them
+      const existingUrls = new Set(daemonCandidates.map((c) => c.url));
+      for (const ep of relayDaemonObs.advertisedEndpoints) {
+        if (!ep.host || (ep.kind !== 'lan' && ep.kind !== 'tailscale' && ep.kind !== 'ipv4' && ep.kind !== 'ipv6')) {
+          continue;
+        }
+        const hostFmt = ep.host.includes(':') && !ep.host.startsWith('[') ? `[${ep.host}]` : ep.host;
+        const epUrl = `http://${hostFmt}:${ep.port ?? 3333}`;
+        if (!existingUrls.has(epUrl)) {
+          existingUrls.add(epUrl);
+          daemonCandidates.push({
+            id: `relay-ep-${ep.kind}`,
+            label: `Daemon (${endpointKindLabel(ep.kind)})`,
+            url: epUrl,
+          });
+        }
+      }
+      checks.push({
+        id: 'relay-to-daemon',
+        layer: 'server',
+        label: `Relay ↔ ${relayDaemonObs.label || '目标 Daemon'}`,
+        status: relayDaemonObs.relayOnline ? 'pass' : 'fail',
+        ok: relayDaemonObs.relayOnline,
+        rttMs: relayDaemonObs.queryRttMs,
+        detail: relayDaemonObs.relayOnline
+          ? `在线 · 心跳 ${relayDaemonObs.relayLastSeenAgoSec ?? 0}s 前 · 上报 ${relayDaemonObs.advertisedEndpoints.length} 条路径`
+          : relayDaemonObs.error || '目标 Daemon 在 Relay 上离线',
+        testedAt: Date.now(),
+      });
+    }
+  }
+
   let reachableDaemonUrl: string | null = null;
+  const directDaemonProbes: Array<{
+    candidate: DiagnosticDaemonCandidate;
+    host: string;
+    ok: boolean;
+    rttMs: number | null;
+    detail: string;
+  }> = [];
   if (daemonCandidates.length > 0) {
     const probeResults = await Promise.all(
       daemonCandidates.map(async (candidate) => ({
@@ -385,6 +630,18 @@ export async function runFourLayerNetworkDiagnostics(
       if (probe.ok && !reachableDaemonUrl) {
         reachableDaemonUrl = candidate.url;
       }
+      const detail = probe.ok
+        ? `HTTP ${probe.status} (${probe.rttMs}ms · ${host})`
+        : relayHttpsOk
+          ? `直连不可达 (${host})，可经 WebRTC 打洞或 Relay 接入`
+          : `${probe.error || '连接失败'} (${host})`;
+      directDaemonProbes.push({
+        candidate,
+        host,
+        ok: probe.ok,
+        rttMs: probe.rttMs,
+        detail,
+      });
       checks.push({
         id: `daemon-${candidate.id}`,
         layer: 'server',
@@ -392,11 +649,7 @@ export async function runFourLayerNetworkDiagnostics(
         status: probe.ok ? 'pass' : (anyReachable || relayHttpsOk) ? 'warn' : 'fail',
         ok: probe.ok,
         rttMs: probe.rttMs,
-        detail: probe.ok
-          ? `HTTP ${probe.status} (${probe.rttMs}ms · ${host})`
-          : relayHttpsOk
-            ? `直连不可达 (${host})，可经 WebRTC 打洞或 Relay 接入`
-            : `${probe.error || '连接失败'} (${host})`,
+        detail,
         testedAt: Date.now(),
       });
     }
@@ -528,6 +781,161 @@ export async function runFourLayerNetworkDiagnostics(
     summarizeLayer(layer, checks.filter((c) => c.layer === layer)),
   );
 
+  // Build 3-node topology & per-link reachability/latency summary
+  const relayHostLabel = parseHostname(relayBaseUrl) || 'Relay 服务器';
+  const stunIpv4Check = checks.find((c) => c.id === 'webrtc-stun-ipv4');
+  const stunIpv6Check = checks.find((c) => c.id === 'webrtc-stun-ipv6');
+  const turnCheck = checks.find((c) => c.id === 'webrtc-turn-relay');
+  const publicIpv4 = ipv4Srflx.length > 0 ? extractCandidateIp(ipv4Srflx[0]) : null;
+  const turnRelayMatch = turnCheck?.detail.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
+  const turnRelayIp = turnRelayMatch ? turnRelayMatch[1] : null;
+  const activePathLower = (stats?.pathLabel ?? '').toLowerCase();
+
+  const topologyLinks: DiagnosticLinkEntry[] = [
+    {
+      id: 'link-client-relay-https',
+      segment: 'client-to-relay',
+      label: 'Relay HTTPS 信令',
+      endpoint: relayHostLabel,
+      reachable: relayHttpsOk,
+      rttMs: relayHttpsRttMs,
+      detail: relayHttpsOk ? `通 (${relayHttpsRttMs ?? '--'}ms)` : '不通',
+    },
+    {
+      id: 'link-client-stun-ipv4',
+      segment: 'client-to-relay',
+      label: 'WebRTC IPv4 打洞 (STUN)',
+      endpoint: publicIpv4 ? `出口 ${publicIpv4}` : 'STUN',
+      reachable: Boolean(stunIpv4Check?.ok),
+      rttMs: stunIpv4Check?.rttMs ?? null,
+      detail: stunIpv4Check?.ok ? `通 (${stunIpv4Check.rttMs ?? '--'}ms)` : '不通',
+    },
+    {
+      id: 'link-client-turn-relay',
+      segment: 'client-to-relay',
+      label: 'Relay TURN 中继',
+      endpoint: turnRelayIp || relayHostLabel,
+      reachable: Boolean(turnCheck?.ok),
+      rttMs: turnCheck?.rttMs ?? null,
+      detail: turnCheck?.ok ? `通 (${turnCheck.rttMs ?? '--'}ms)` : (turnCheck?.detail || '不通'),
+    },
+  ];
+
+  if (relayDaemonObs) {
+    topologyLinks.push({
+      id: 'link-relay-daemon-ctrl',
+      segment: 'relay-to-daemon',
+      label: `Relay ↔ ${relayDaemonObs.label || '目标 Daemon'} 控制通道`,
+      endpoint: relayDaemonObs.hostId || input.targetLabel || 'daemon',
+      reachable: relayDaemonObs.relayOnline,
+      rttMs: relayDaemonObs.queryRttMs,
+      detail: relayDaemonObs.relayOnline
+        ? `在线 · 心跳 ${relayDaemonObs.relayLastSeenAgoSec ?? 0}s 前`
+        : relayDaemonObs.error || '离线',
+    });
+    for (const ep of relayDaemonObs.advertisedEndpoints) {
+      topologyLinks.push({
+        id: `link-relay-ep-${ep.kind}-${ep.address}`,
+        segment: 'relay-to-daemon',
+        label: `Daemon 上报: ${endpointKindLabel(ep.kind)}`,
+        endpoint: ep.address,
+        reachable: relayDaemonObs.relayOnline,
+        rttMs: null,
+        detail: relayDaemonObs.relayOnline ? '已在 Relay 注册' : 'Daemon 离线',
+      });
+    }
+  }
+
+  for (const probe of directDaemonProbes) {
+    const labelLower = probe.candidate.label.toLowerCase();
+    const isActive = Boolean(
+      activePathLower
+      && (
+        (activePathLower.includes('tailscale') && (labelLower.includes('tailscale') || probe.host.startsWith('100.')))
+        || (activePathLower.includes('lan') && (labelLower.includes('lan') || probe.host.startsWith('192.168.') || probe.host.startsWith('10.')))
+        || activePathLower.includes(probe.host.toLowerCase())
+      ),
+    );
+    topologyLinks.push({
+      id: `link-client-daemon-${probe.candidate.id}`,
+      segment: 'client-to-daemon',
+      label: probe.candidate.label,
+      endpoint: probe.host,
+      reachable: probe.ok,
+      active: isActive,
+      rttMs: probe.rttMs,
+      detail: probe.ok ? `直连通 (${probe.rttMs ?? '--'}ms)` : `直连不通 (${probe.rttMs ?? '--'}ms)`,
+    });
+  }
+
+  const daemonReadyOnRelay = relayDaemonObs ? relayDaemonObs.relayOnline : relayHttpsOk;
+  const p2pReady = Boolean((stunIpv4Check?.ok || stunIpv6Check?.ok) && daemonReadyOnRelay);
+  const turnReady = Boolean(turnCheck?.ok && daemonReadyOnRelay);
+  topologyLinks.push({
+    id: 'link-client-daemon-p2p',
+    segment: 'client-to-daemon',
+    label: 'WebRTC P2P 打洞 (rtc-direct)',
+    endpoint: relayDaemonObs?.hostId || input.targetLabel || 'daemon',
+    reachable: p2pReady,
+    active: activePathLower.includes('webrtc') || activePathLower.includes('rtc-direct') || activePathLower.includes('p2p'),
+    rttMs: stunIpv4Check?.rttMs ?? null,
+    detail: p2pReady ? `可用 (STUN ${stunIpv4Check?.rttMs ?? '--'}ms)` : '不可用',
+  });
+  topologyLinks.push({
+    id: 'link-client-daemon-turn',
+    segment: 'client-to-daemon',
+    label: 'Relay TURN 中继 (rtc-relay)',
+    endpoint: turnRelayIp || relayHostLabel,
+    reachable: turnReady,
+    active: activePathLower.includes('relay') || activePathLower.includes('turn'),
+    rttMs: turnCheck?.rttMs ?? null,
+    detail: turnReady ? `可用 (TURN ${turnCheck?.rttMs ?? '--'}ms)` : '不可用',
+  });
+
+  const reachableDirects = directDaemonProbes.filter((p) => p.ok);
+  const daemonDisplayName = relayDaemonObs?.label || input.targetLabel || '目标 Daemon';
+  let relationshipSummary: string;
+  if (!relayHttpsOk && reachableDirects.length === 0) {
+    relationshipSummary = `本机到 Relay 与 ${daemonDisplayName} 直连均不通，请先检查本机网络或代理设置。`;
+  } else if (relayDaemonObs && !relayDaemonObs.relayOnline && reachableDirects.length === 0) {
+    relationshipSummary = `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，但 Relay ↔ ${daemonDisplayName} 离线且无可用直连，请检查目标机器 Daemon。`;
+  } else if (reachableDirects.length > 0) {
+    const fastest = reachableDirects.reduce((a, b) => ((a.rttMs ?? 9999) <= (b.rttMs ?? 9999) ? a : b));
+    relationshipSummary = `本机 → ${daemonDisplayName} 直连可达 (${fastest.host} · ${fastest.rttMs ?? '--'}ms)，Relay ${relayHttpsOk ? `在线 (${relayHttpsRttMs ?? '--'}ms)` : '不可达'}${relayDaemonObs ? (relayDaemonObs.relayOnline ? ' · 双端已注册' : ' · Daemon 未连 Relay') : ''}。`;
+  } else if (p2pReady || turnReady) {
+    const avail = [p2pReady ? 'WebRTC P2P 打洞' : null, turnReady ? 'Relay TURN 中继' : null].filter(Boolean).join(' / ');
+    relationshipSummary = `本机 → Relay 正常 (${relayHttpsRttMs ?? '--'}ms)，Relay ↔ ${daemonDisplayName} 在线；直连 IP 不可达，可通过 ${avail} 接入。`;
+  } else {
+    relationshipSummary = `本机 → Relay ${relayHttpsOk ? '通' : '不通'}，但无可用直连或 WebRTC/TURN 通道到达 ${daemonDisplayName}。`;
+  }
+
+  const topology: DiagnosticTopologySummary = {
+    clientNode: {
+      label: input.clientPlatform === 'mac' ? 'Mac 客户端' : input.clientPlatform === 'android' ? 'Android 客户端' : 'Web 客户端',
+      publicIpv4,
+      relayLoggedIn: Boolean(input.hasRelayAccount),
+    },
+    relayNode: {
+      label: relayHostLabel,
+      reachable: relayHttpsOk,
+      rttMs: relayHttpsRttMs,
+      turnRelayIp,
+      turnRttMs: turnCheck?.rttMs ?? null,
+    },
+    daemonNode: {
+      label: daemonDisplayName,
+      hostId: relayDaemonObs?.hostId ?? input.targetDaemonHostId ?? null,
+      relayOnline: relayDaemonObs ? relayDaemonObs.relayOnline : null,
+      relayLastSeenAgoSec: relayDaemonObs?.relayLastSeenAgoSec ?? null,
+      advertisedEndpoints: (relayDaemonObs?.advertisedEndpoints ?? []).map((ep) => ({
+        kind: ep.kind,
+        address: ep.address,
+      })),
+    },
+    relationshipSummary,
+    links: topologyLinks,
+  };
+
   const serverUploadUrl = reachableDaemonUrl || daemonBaseUrl || relayBaseUrl || null;
 
   return {
@@ -536,6 +944,7 @@ export async function runFourLayerNetworkDiagnostics(
     clientPlatform: input.clientPlatform,
     targetLabel: input.targetLabel || daemonBaseUrl || relayBaseUrl || 'local',
     serverUploadUrl,
+    topology,
     layers,
     checks,
     metadata: {
