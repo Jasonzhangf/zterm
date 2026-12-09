@@ -3,9 +3,20 @@ use std::collections::HashMap;
 const TOP_MENU_MARGIN: f64 = 38.0;
 const BOTTOM_MARGIN: f64 = 4.0;
 const TILE_GAP: f64 = 8.0;
-// Wide enough that Electron/Chromium apps (e.g. Antigravity min 938px, ChatGPT min 913px)
-// all honor the exact same uniform width without macOS clamping them to different sizes.
-const MIN_UNIFORM_SLOT_W: f64 = 960.0;
+/// Unified 2-row x N-column portrait cell aspect ratio (10:16 = 0.625).
+/// Vertically the usable desktop is always split into 2 rows (32 units = 2 x 16).
+const UNIFIED_CELL_ASPECT: f64 = 10.0 / 16.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StageCornerAnchor {
+    /// Default deterministic 2-row x N-column grid origin (overlap allowed when OS min-width > cell_w).
+    GridOrigin,
+    /// First concurrent distinct APP: anchored at top-left of usable desktop.
+    TopLeft,
+    /// Second concurrent distinct APP: anchored at bottom-right of usable desktop so
+    /// the two active APP capture regions never overlap.
+    BottomRight,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct DesktopStageLayout {
@@ -95,63 +106,25 @@ struct StagedWindowEntry {
     slot: StageSlotRect,
 }
 
+/// Computes the single unified 2-row x N-column 10:16 base grid on the main physical
+/// display. Every client (Mac desktop or Android phone) shares the exact same grid
+/// coordinates and 10:16 aspect ratio; overlap is allowed when macOS enforces a wider
+/// OS minimum width for an app window, while its grid origin stays deterministic.
 pub(crate) fn compute_two_row_layout(
     main_x: f64,
     main_y: f64,
     main_w: f64,
     main_h: f64,
-    width_px: u32,
-    height_px: u32,
+    _width_px: u32,
+    _height_px: u32,
 ) -> DesktopStageLayout {
     let usable_w = main_w.max(360.0);
     let usable_h = (main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(480.0);
-    let is_landscape = width_px > height_px;
-
-    if is_landscape {
-        // PC / Desktop multi-app stage: 2 rows (height = 32 units = 2 x 16) x N columns
-        // with fixed portrait 10:16 cells so each app works well in both Mac panels and portrait phones.
-        // Row-first placement ensures <= cols_per_row apps only occupy and capture row 0.
-        let slot_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
-        let aspect_10_16 = 10.0 / 16.0;
-        let slot_w = (slot_h * aspect_10_16).floor().min(usable_w).max(200.0);
-        let cols_per_row = ((usable_w + TILE_GAP) / (slot_w + TILE_GAP))
-            .floor()
-            .max(1.0) as usize;
-        return DesktopStageLayout {
-            main_x,
-            main_y,
-            main_w,
-            main_h,
-            slot_w,
-            slot_h,
-            cols_per_row,
-            rows: 2,
-            is_landscape: true,
-        };
-    }
-
-    // Mobile / portrait client stage: anchor height first so wider phones/foldables
-    // gain extra horizontal width instead of shrinking vertically, while never going
-    // narrower than MIN_UNIFORM_SLOT_W.
-    let req_w = width_px.max(320) as f64;
-    let req_h = height_px.max(240) as f64;
-    let phone_aspect = (req_w / req_h).clamp(0.35, 1.0);
-    let base_h = (MIN_UNIFORM_SLOT_W / 0.62).round().min(usable_h);
-    let slot_w = (base_h * phone_aspect)
-        .round()
-        .clamp(MIN_UNIFORM_SLOT_W.min(usable_w), usable_w);
-    let desired_h = (slot_w / phone_aspect).round().clamp(480.0, usable_h);
-    let half_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
-    let (slot_h, rows) = if desired_h <= half_h + 16.0 {
-        (half_h, 2)
-    } else {
-        (desired_h.min(usable_h), 1)
-    };
-
+    let slot_h = ((usable_h - TILE_GAP) / 2.0).floor().max(240.0);
+    let slot_w = (slot_h * UNIFIED_CELL_ASPECT).floor().min(usable_w).max(200.0);
     let cols_per_row = ((usable_w + TILE_GAP) / (slot_w + TILE_GAP))
         .floor()
         .max(1.0) as usize;
-
     DesktopStageLayout {
         main_x,
         main_y,
@@ -160,8 +133,41 @@ pub(crate) fn compute_two_row_layout(
         slot_w,
         slot_h,
         cols_per_row,
-        rows,
-        is_landscape: false,
+        rows: 2,
+        is_landscape: true,
+    }
+}
+
+/// Computes a non-overlapping corner-anchored rectangle for concurrent distinct APPs:
+/// `TopLeft` grows down-right from `(main_x, main_y + TOP_MENU_MARGIN)`;
+/// `BottomRight` grows up-left from `(main_x + usable_w, main_y + TOP_MENU_MARGIN + usable_h)`.
+pub(crate) fn compute_corner_anchored_rect(
+    layout: DesktopStageLayout,
+    anchor: StageCornerAnchor,
+    w: f64,
+    h: f64,
+) -> StageSlotRect {
+    let usable_w = layout.main_w.max(360.0);
+    let usable_h = (layout.main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(320.0);
+    let cw = w.clamp(200.0, usable_w).round();
+    let ch = h.clamp(240.0, usable_h).round();
+    match anchor {
+        StageCornerAnchor::TopLeft | StageCornerAnchor::GridOrigin => StageSlotRect {
+            x: layout.main_x,
+            y: layout.main_y + TOP_MENU_MARGIN,
+            w: cw,
+            h: ch,
+            row: 0,
+            col: 0,
+        },
+        StageCornerAnchor::BottomRight => StageSlotRect {
+            x: (layout.main_x + usable_w - cw).max(layout.main_x),
+            y: (layout.main_y + TOP_MENU_MARGIN + usable_h - ch).max(layout.main_y + TOP_MENU_MARGIN),
+            w: cw,
+            h: ch,
+            row: 1,
+            col: layout.cols_per_row.saturating_sub(1),
+        },
     }
 }
 
@@ -355,65 +361,14 @@ impl DesktopStageManager {
         Some(slot)
     }
 
-    /// Places a single app window at full usable desktop bounds (e.g. Rex / Tmux
-    /// when user marked the app as fullscreen-preferred), still recording original
-    /// bounds so `release_stage` restores it on disconnect.
-    pub(crate) fn stage_fullscreen_window(
-        &mut self,
-        pid: i32,
-        window_id: u32,
-    ) -> Option<StageSlotRect> {
-        let layout = self.layout?;
-        if pid <= 0 || window_id == 0 {
-            return None;
-        }
-        let usable_h = (layout.main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN).max(480.0);
-        let h_16_9 = (layout.main_w * 9.0 / 16.0).floor().min(usable_h);
-        let full_slot = StageSlotRect {
-            x: layout.main_x,
-            y: layout.main_y + TOP_MENU_MARGIN,
-            w: layout.main_w,
-            h: h_16_9.max(480.0),
-            row: 0,
-            col: 0,
-        };
-        let key = (pid, window_id);
-        if !self.staged_windows.contains_key(&key) {
-            let (orig_x, orig_y, orig_w, orig_h) = zterm_input::get_window_bounds(window_id)
-                .unwrap_or((layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h));
-            self.staged_windows.insert(
-                key,
-                StagedWindowEntry {
-                    orig_x,
-                    orig_y,
-                    orig_w,
-                    orig_h,
-                    slot: full_slot,
-                },
-            );
-        } else if let Some(entry) = self.staged_windows.get_mut(&key) {
-            entry.slot = full_slot;
-        }
-        let _ = zterm_input::set_window_bounds(pid, full_slot.x, full_slot.y, full_slot.w, full_slot.h);
-        let _ = zterm_input::focus_app_window(pid);
-        tracing::info!(
-            pid,
-            window_id,
-            x = full_slot.x,
-            y = full_slot.y,
-            w = full_slot.w,
-            h = full_slot.h,
-            "staged app window in fullscreen mode"
-        );
-        Some(full_slot)
-    }
-
-    /// Tiles 1..=6 selected app windows row-first (fill row 0 left-to-right first,
-    /// then wrap to row 1) and returns their union capture rect, per-app normalized
-    /// slots, and any empty cell mask rects to render black on clients.
-    pub(crate) fn stage_multiple_windows(
+    /// Tiles 1..=N selected app windows onto the unified 2-row x N-column 10:16 stage.
+    /// For single-app streams with `StageCornerAnchor::BottomRight` (second concurrent
+    /// distinct APP on the same host), places the window at the bottom-right corner so
+    /// its capture rect never overlaps the top-left APP.
+    pub(crate) fn stage_multiple_windows_with_anchor(
         &mut self,
         windows: &[(i32, u32, String)],
+        anchor: StageCornerAnchor,
     ) -> Option<MultiStageResult> {
         let layout = self.layout?;
         let max_cells = layout.cols_per_row.max(1) * layout.rows.max(1);
@@ -426,7 +381,14 @@ impl DesktopStageManager {
         if valid.is_empty() {
             return None;
         }
-        let (cols, rows, occupied_slots, empty_slots) = compute_multi_grid_plan(layout, valid.len());
+        let (cols, rows, occupied_slots, empty_slots) = if valid.len() == 1
+            && matches!(anchor, StageCornerAnchor::TopLeft | StageCornerAnchor::BottomRight)
+        {
+            let rect = compute_corner_anchored_rect(layout, anchor, layout.slot_w, layout.slot_h);
+            (1, 1, vec![rect], Vec::new())
+        } else {
+            compute_multi_grid_plan(layout, valid.len())
+        };
         let mut min_x = f64::INFINITY;
         let mut min_y = f64::INFINITY;
         let mut max_x = f64::NEG_INFINITY;
@@ -634,23 +596,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn computes_two_row_grid_slots_on_4k_desktop() {
-        // Wider portrait/foldable phone (1500x1600) keeps full height baseline and gains
-        // proportional horizontal width instead of shrinking vertically.
-        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1500, 1600);
-        assert_eq!(layout.rows, 1);
-        assert!(layout.slot_w > 1200.0);
-        assert!(layout.slot_h >= 1500.0);
-        assert_eq!(layout.cols_per_row, 2);
-
-        // Landscape desktop uses 2-row 10:16 grid
+    fn computes_unified_two_row_10_16_grid_for_both_desktop_and_mobile() {
         let desk = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1920, 1080);
+        let phone = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1080, 2000);
+        assert_eq!(desk, phone);
         assert_eq!(desk.rows, 2);
         assert_eq!(desk.slot_h, 1055.0);
+        assert_eq!(desk.slot_w, 659.0); // floor(1055 * 10/16) = 659 (exact 10:16 portrait)
+        assert_eq!(desk.cols_per_row, 5); // 2 rows x 5 cols
         let s0 = compute_slot_rect(desk, 0);
         assert_eq!((s0.row, s0.col, s0.x, s0.y), (0, 0, 0.0, 38.0));
         let s1 = compute_slot_rect(desk, 1);
         assert_eq!((s1.row, s1.col, s1.x, s1.y), (0, 1, desk.slot_w + 8.0, 38.0));
+    }
+
+    #[test]
+    fn separates_two_concurrent_apps_to_top_left_and_bottom_right_without_overlap() {
+        let layout = compute_two_row_layout(0.0, 0.0, 2560.0, 1440.0, 1080, 2000);
+        let top_left = compute_corner_anchored_rect(layout, StageCornerAnchor::TopLeft, 960.0, 695.0);
+        let bottom_right = compute_corner_anchored_rect(layout, StageCornerAnchor::BottomRight, 960.0, 695.0);
+        assert_eq!((top_left.x, top_left.y), (0.0, 38.0));
+        assert_eq!((bottom_right.x, bottom_right.y), (2560.0 - 960.0, 1440.0 - 4.0 - 695.0));
+        // Non-overlapping horizontally AND vertically
+        assert!(top_left.x + top_left.w <= bottom_right.x);
+        assert!(top_left.y + top_left.h <= bottom_right.y);
     }
 
     #[test]
@@ -707,16 +676,5 @@ mod tests {
         let (c6, r6, occ6, emp6) = compute_multi_grid_plan(layout, 6);
         assert_eq!((c6, r6, occ6.len(), emp6.len()), (5, 2, 6, 4));
         assert_eq!((occ6[5].row, occ6[5].col, occ6[5].x, occ6[5].y), (1, 0, 0.0, 1101.0));
-    }
-
-    #[test]
-    fn aligns_portrait_phone_slot_height_to_phone_aspect_ratio() {
-        let layout = compute_two_row_layout(0.0, 0.0, 3840.0, 2160.0, 1080, 2000);
-        assert!(!layout.is_landscape);
-        assert_eq!(layout.slot_w, 960.0);
-        // 960 / (1080/2000) = 1778px tall so Electron apps match the phone's exact portrait aspect ratio
-        assert_eq!(layout.slot_h, 1778.0);
-        assert_eq!(layout.rows, 1);
-        assert_eq!(layout.cols_per_row, 3);
     }
 }

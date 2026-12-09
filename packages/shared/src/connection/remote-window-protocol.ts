@@ -103,12 +103,24 @@ export interface RemoteWindowStreamTargetsResponsePayload {
   errors?: RemoteWindowStreamErrorPayload[];
 }
 
+export interface RemoteWindowActiveEncoderStreamSummary {
+  streamId: string;
+  targetId: string;
+  targetTitle: string;
+  width: number;
+  height: number;
+  subscriberCount: number;
+  isDesktop: boolean;
+}
+
 export interface RemoteWindowStreamErrorPayload {
   requestId: string;
   streamId?: string;
   code: string;
   message: string;
   failureStage?: RemoteWindowStreamFailureStage;
+  maxEncoders?: number;
+  activeStreams?: RemoteWindowActiveEncoderStreamSummary[];
 }
 
 export interface RemoteWindowStreamRtcDescription {
@@ -294,6 +306,7 @@ export interface RemoteWindowStreamStartRequestV2Payload {
   fullscreenApp?: boolean;
   iceServers?: Array<Record<string, unknown>>;
   iceTransportPolicy?: 'all' | 'relay';
+  evictStreamId?: string;
   videoProfile: RemoteWindowVideoProfile;
 }
 

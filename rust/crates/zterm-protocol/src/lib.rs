@@ -127,6 +127,8 @@ pub struct RemoteWindowStreamStartRequestV2Payload {
     pub ice_servers: Vec<RemoteWindowIceServer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ice_transport_policy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evict_stream_id: Option<String>,
     pub video_profile: RemoteWindowVideoProfile,
 }
 

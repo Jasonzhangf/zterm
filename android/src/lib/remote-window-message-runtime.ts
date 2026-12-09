@@ -210,6 +210,18 @@ export function isRemoteWindowControlMessage(msg: ServerMessage): msg is RemoteW
 
 const FALLBACK_CLIENT_INSTANCE_ID = `rw-client-${Math.random().toString(36).slice(2, 10)}`;
 
+let pendingEvictStreamIdForNextStart: string | null = null;
+
+export function setPendingRemoteWindowEvictStreamId(streamId: string | null): void {
+  pendingEvictStreamIdForNextStart = streamId?.trim() || null;
+}
+
+function consumePendingRemoteWindowEvictStreamId(): string | undefined {
+  const next = pendingEvictStreamIdForNextStart;
+  pendingEvictStreamIdForNextStart = null;
+  return next || undefined;
+}
+
 function resolveDefaultRemoteWindowClientInstanceId(): string {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
@@ -787,6 +799,8 @@ export function createRemoteWindowMessageRuntime(input?: {
         pendingStreamStarts.set(requestId, pending);
         armPendingStreamTimeout(requestId);
 
+        const evictStreamId = (options as { evictStreamId?: string }).evictStreamId?.trim()
+          || consumePendingRemoteWindowEvictStreamId();
         try {
           sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
             type: 'remote-window-stream-start-v2-request',
@@ -801,6 +815,7 @@ export function createRemoteWindowMessageRuntime(input?: {
               target: options.target,
               ...(options.iceServers ? { iceServers: options.iceServers } : {}),
               ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
+              ...(evictStreamId ? { evictStreamId } : {}),
               videoProfile: options.videoProfile,
             } satisfies RemoteWindowStreamStartRequestV2Payload,
           });
@@ -1129,6 +1144,15 @@ export function createRemoteWindowMessageRuntime(input?: {
       if (streamPending && (!payload.streamId || payload.streamId === streamPending.streamId)) {
         pendingStreamStarts.delete(payload.requestId);
         clearPendingTimeout(streamPending);
+        if (payload.code === 'remote_window_encoder_budget_exceeded' && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('zterm-rw-encoder-budget-conflict', {
+            detail: {
+              maxEncoders: payload.maxEncoders ?? 2,
+              activeStreams: payload.activeStreams ?? [],
+              message: payload.message,
+            },
+          }));
+        }
         streamPending.reject(buildRemoteWindowError(payload));
         return true;
       }

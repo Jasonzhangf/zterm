@@ -75,7 +75,9 @@ export function useRemoteWindowAutoReconnect({
       state.streamErrorMessage?.includes('已被其他设备')
       || state.streamErrorMessage?.includes('正在被其他设备')
       || state.streamErrorMessage?.includes('remote_window_stream_occupied')
-      || state.streamErrorMessage?.includes('remote_window_takeover'),
+      || state.streamErrorMessage?.includes('remote_window_takeover')
+      || state.streamErrorMessage?.includes('编码资源已满')
+      || state.streamErrorMessage?.includes('remote_window_encoder_budget_exceeded'),
     );
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
 
