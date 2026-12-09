@@ -18,6 +18,7 @@ export * from './network-transport-plane-fsm';
 export * from './video-render-pipeline-fsm';
 export * from './workspace-ui-shell-fsm';
 export * from './viewport-zoom-pan-fsm';
+export * from './ui-projection-tables';
 
 export interface FsmEnabledOp<TOp extends string = string> {
   op: TOp;

@@ -4,10 +4,9 @@ import {
   applyAppUpdateOtaEvent,
   buildBridgeServerPresetIdentityId,
   createInitialAppUpdateOtaMemory,
-  enabledAppUpdateOtaOperations,
   formatBridgeEndpoint,
   formatBridgeSessionTarget,
-  isFsmOpEnabled,
+  projectOtaButtonView,
   setDefaultBridgeServer,
   upsertBridgeServer,
   type AppUpdateOtaMemory,
@@ -1129,84 +1128,78 @@ export function MacAppShell(props: MacAppShellProps) {
         >
           {layoutSavedToast ? '✓ 已保存' : '💾 保存布局'}
         </button>
-        <button
-          className="mac-secondary-button"
-          type="button"
-          data-testid="mac-check-update-button"
-          onClick={() => {
-            const ops = enabledAppUpdateOtaOperations(macOtaMemory);
-            if (isFsmOpEnabled(ops, 'downloadAndInstall') && macOtaMemory.packageUrl) {
-              const updater = (window.ztermMac as {
-                appUpdate?: {
-                  installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
-                  onProgress?: (listener: (p: { phase: 'downloading' | 'extracting' | 'installing' | 'restarting'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => () => void;
-                };
-              } | undefined)?.appUpdate;
-              if (!updater) return;
-              const startRes = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_START' }, { nowMs: Date.now() });
-              if (startRes.refusedReason) return;
-              setMacOtaMemory(startRes.memory);
-              setMacOtaProgressLabel('连接下载…');
-              const offProgress = updater.onProgress?.((p) => {
-                const nowMs = Date.now();
-                const label = p.phase === 'downloading'
-                  ? (typeof p.percent === 'number'
-                    ? `下载中 ${p.percent}%`
-                    : p.receivedBytes
-                      ? `下载中 ${(p.receivedBytes / (1024 * 1024)).toFixed(1)}MB`
-                      : '下载中…')
-                  : p.phase === 'extracting'
-                    ? '解压中…'
-                    : p.phase === 'restarting'
-                      ? '正在自动重启…'
-                      : '安装中…';
-                setMacOtaProgressLabel(label);
-                setMacOtaMemory((prev) => {
-                  if (p.phase === 'downloading' && typeof p.percent === 'number') {
-                    return applyAppUpdateOtaEvent(prev, { type: 'DOWNLOAD_PROGRESS', percent: p.percent }, { nowMs }).memory;
-                  }
-                  if (p.phase === 'extracting') {
-                    return applyAppUpdateOtaEvent(prev, { type: 'DOWNLOAD_COMPLETE' }, { nowMs }).memory;
-                  }
-                  if (p.phase === 'installing') {
-                    return applyAppUpdateOtaEvent(prev, { type: 'EXTRACT_COMPLETE' }, { nowMs }).memory;
-                  }
-                  if (p.phase === 'restarting') {
-                    return applyAppUpdateOtaEvent(prev, { type: 'INSTALL_COMPLETE' }, { nowMs }).memory;
-                  }
-                  return prev;
-                });
-              });
-              void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {
-                offProgress?.();
-                if (!res.ok) {
-                  setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: res.error || '更新失败' }, { nowMs: Date.now() }).memory);
+        {(() => {
+          const otaView = projectOtaButtonView(macOtaMemory, macOtaProgressLabel);
+          return (
+            <button
+              className="mac-secondary-button"
+              type="button"
+              data-testid="mac-check-update-button"
+              disabled={otaView.disabled}
+              onClick={() => {
+                if (otaView.action === 'downloadAndInstall' && macOtaMemory.packageUrl) {
+                  const updater = (window.ztermMac as {
+                    appUpdate?: {
+                      installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
+                      onProgress?: (listener: (p: { phase: 'downloading' | 'extracting' | 'installing' | 'restarting'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => () => void;
+                    };
+                  } | undefined)?.appUpdate;
+                  if (!updater) return;
+                  const startRes = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_START' }, { nowMs: Date.now() });
+                  if (startRes.refusedReason) return;
+                  setMacOtaMemory(startRes.memory);
+                  setMacOtaProgressLabel('连接下载…');
+                  const offProgress = updater.onProgress?.((p) => {
+                    const nowMs = Date.now();
+                    const label = p.phase === 'downloading'
+                      ? (typeof p.percent === 'number'
+                        ? `下载中 ${p.percent}%`
+                        : p.receivedBytes
+                          ? `下载中 ${(p.receivedBytes / (1024 * 1024)).toFixed(1)}MB`
+                          : '下载中…')
+                      : p.phase === 'extracting'
+                        ? '解压中…'
+                        : p.phase === 'restarting'
+                          ? '正在自动重启…'
+                          : '安装中…';
+                    setMacOtaProgressLabel(label);
+                    setMacOtaMemory((prev) => {
+                      if (p.phase === 'downloading' && typeof p.percent === 'number') {
+                        return applyAppUpdateOtaEvent(prev, { type: 'DOWNLOAD_PROGRESS', percent: p.percent }, { nowMs }).memory;
+                      }
+                      if (p.phase === 'extracting') {
+                        return applyAppUpdateOtaEvent(prev, { type: 'DOWNLOAD_COMPLETE' }, { nowMs }).memory;
+                      }
+                      if (p.phase === 'installing') {
+                        return applyAppUpdateOtaEvent(prev, { type: 'EXTRACT_COMPLETE' }, { nowMs }).memory;
+                      }
+                      if (p.phase === 'restarting') {
+                        return applyAppUpdateOtaEvent(prev, { type: 'INSTALL_COMPLETE' }, { nowMs }).memory;
+                      }
+                      return prev;
+                    });
+                  });
+                  void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {
+                    offProgress?.();
+                    if (!res.ok) {
+                      setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: res.error || '更新失败' }, { nowMs: Date.now() }).memory);
+                    }
+                  }).catch((err: unknown) => {
+                    offProgress?.();
+                    const msg = err instanceof Error ? err.message : String(err);
+                    setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: msg }, { nowMs: Date.now() }).memory);
+                  });
+                } else if (otaView.action === 'check') {
+                  void runMacUpdateCheck(true);
                 }
-              }).catch((err: unknown) => {
-                offProgress?.();
-                const msg = err instanceof Error ? err.message : String(err);
-                setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: msg }, { nowMs: Date.now() }).memory);
-              });
-            } else if (isFsmOpEnabled(ops, 'check')) {
-              void runMacUpdateCheck(true);
-            }
-          }}
-          title={macOtaMemory.errorMessage || '检查并安装 Mac 客户端更新'}
-          style={macOtaMemory.state === 'UPDATE_AVAILABLE' ? { borderColor: 'rgba(56, 189, 248, 0.5)', color: '#7dd3fc' } : undefined}
-        >
-          {macOtaMemory.state === 'DOWNLOADING'
-            || macOtaMemory.state === 'VERIFYING_AND_EXTRACTING'
-            || macOtaMemory.state === 'INSTALLING'
-            || macOtaMemory.state === 'RESTARTING'
-            ? (macOtaProgressLabel || '正在更新…')
-            : macOtaMemory.state === 'CHECKING'
-              ? '检查中…'
-              : macOtaMemory.state === 'UPDATE_AVAILABLE'
-                ? `⬆ 升级 ${macOtaMemory.availableVersion}`
-                : macOtaMemory.state === 'UP_TO_DATE'
-                  ? (macOtaMemory.currentVersion ? `✓ v${macOtaMemory.currentVersion} 最新` : '✓ 已是最新')
-                  : (macOtaMemory.currentVersion ? `检查更新 v${macOtaMemory.currentVersion}` : '检查更新')}
-        </button>
+              }}
+              title={otaView.tooltip}
+              style={otaView.tone === 'info' && otaView.action === 'downloadAndInstall' ? { borderColor: 'rgba(56, 189, 248, 0.5)', color: '#7dd3fc' } : undefined}
+            >
+              {otaView.label}
+            </button>
+          );
+        })()}
         <button
           className="mac-secondary-button"
           type="button"
