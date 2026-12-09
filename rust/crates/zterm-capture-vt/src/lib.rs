@@ -464,6 +464,13 @@ impl CaptureVtSession {
             .unwrap_or(8_000_000)
     }
 
+    pub fn max_fps(&self) -> u32 {
+        self.encoding_params
+            .lock()
+            .map(|p| p.1)
+            .unwrap_or(30)
+    }
+
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
         let (max_bps, fps, kf, shows_cursor) = self
             .encoding_params
@@ -473,6 +480,19 @@ impl CaptureVtSession {
         let clamped = target_bitrate_bps.clamp(400_000, max_bps.max(400_000));
         unsafe {
             zterm_vt_update(self.handle, clamped, fps, kf, shows_cursor);
+        }
+    }
+
+    pub fn apply_congestion_encoding(&self, target_bitrate_bps: u32, target_fps: u32) {
+        let (max_bps, max_fps, kf, shows_cursor) = self
+            .encoding_params
+            .lock()
+            .map(|p| *p)
+            .unwrap_or((8_000_000, 30, 6, true));
+        let clamped_bps = target_bitrate_bps.clamp(400_000, max_bps.max(400_000));
+        let clamped_fps = target_fps.clamp(5, max_fps.max(5));
+        unsafe {
+            zterm_vt_update(self.handle, clamped_bps, clamped_fps, kf, shows_cursor);
         }
     }
 
