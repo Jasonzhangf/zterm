@@ -1182,7 +1182,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         (host.daemonHostId && session.daemonHostId === host.daemonHostId)
         || (host.bridgeHost && session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort)
       )
-      && (session.sessionName === '__zterm_stream_control__' || session.state === 'connected')
+      && session.sessionName === '__zterm_stream_control__'
     ));
     if (existing) {
       if (existing.state !== 'connected') {

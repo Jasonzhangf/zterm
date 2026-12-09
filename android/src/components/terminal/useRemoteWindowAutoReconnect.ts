@@ -34,6 +34,7 @@ export function useRemoteWindowAutoReconnect({
 }: UseRemoteWindowAutoReconnectOptions) {
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [waitingForNetworkOnline, setWaitingForNetworkOnline] = useState(false);
+  const [recoveringForeground, setRecoveringForeground] = useState(false);
   const reconnectTimerRef = useRef<number | null>(null);
   const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
@@ -71,6 +72,7 @@ export function useRemoteWindowAutoReconnect({
     }
     lastForegroundRestartAtRef.current = now;
     pendingForegroundRestartRef.current = false;
+    setRecoveringForeground(false);
     setReconnectAttempt(0);
     handleRetryFailedStream(false);
   }, [handleRetryFailedStream]);
@@ -149,12 +151,11 @@ export function useRemoteWindowAutoReconnect({
     if (isForeground && !wasForeground) {
       const awayMs = backgroundedAtRef.current !== null ? Date.now() - backgroundedAtRef.current : 0;
       backgroundedAtRef.current = null;
-      const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
       const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-      // Only skip brief (<3s) notification-shade flickers. After real backgrounding on
-      // Android, WebView suspends WebRTC ICE/video decoders while UI state still reports
-      // 'streaming', so trigger a single clean foreground restart once transport is ready.
-      if (pickerSuppressed || (healthyStreaming && awayMs < 3_000)) {
+      // After any real backgrounding (>=200ms) on Android, WebView suspends WebRTC ICE
+      // and wipes the hardware video surface while UI state still reports 'streaming'.
+      // Always trigger a single clean foreground restart once transport is ready.
+      if (pickerSuppressed) {
         return;
       }
       if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
@@ -163,6 +164,7 @@ export function useRemoteWindowAutoReconnect({
         } else {
           // Wait for sessionTransportReady to flip true, then immediately recreate stream.
           pendingForegroundRestartRef.current = true;
+          setRecoveringForeground(true);
         }
       }
     }
@@ -180,9 +182,8 @@ export function useRemoteWindowAutoReconnect({
       if (document.visibilityState === 'visible' && backgroundedAtRef.current !== null) {
         const awayMs = Date.now() - backgroundedAtRef.current;
         backgroundedAtRef.current = null;
-        const healthyStreaming = state.phase === 'targetLocked' && state.streamStatus === 'streaming';
         const pickerSuppressed = Date.now() < (suppressForegroundRestartUntilRef?.current ?? 0);
-        if (pickerSuppressed || (healthyStreaming && awayMs < 3_000)) {
+        if (pickerSuppressed) {
           return;
         }
         if (awayMs >= 200 && state.phase === 'targetLocked' && !autoReconnectSuppressed && activeSessionId?.trim()) {
@@ -190,6 +191,7 @@ export function useRemoteWindowAutoReconnect({
             triggerSingleForegroundRestart();
           } else {
             pendingForegroundRestartRef.current = true;
+            setRecoveringForeground(true);
           }
         }
       }
@@ -216,6 +218,7 @@ export function useRemoteWindowAutoReconnect({
       // Transport just recovered from offline/background: recreate WebRTC peer immediately
       // instead of waiting for stale ICE sockets to time out.
       pendingForegroundRestartRef.current = false;
+      setRecoveringForeground(false);
       setWaitingForNetworkOnline(false);
       setReconnectAttempt(0);
       handleRetryFailedStream(false);
@@ -285,9 +288,13 @@ export function useRemoteWindowAutoReconnect({
       : `正在自动重连 (${reconnectAttempt + 1})...`
     : null;
 
+  const activeRecoveringForeground = state.phase === 'targetLocked'
+    && (recoveringForeground || !sessionTransportReady);
+
   return {
     handleRetryFailedStream,
     reconnectStatusText,
     silentRetryActive,
+    recoveringForeground: activeRecoveringForeground,
   };
 }
