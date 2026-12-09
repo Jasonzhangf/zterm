@@ -263,16 +263,49 @@ export async function runMacNetworkSelfTest(
   return results;
 }
 
-function resolveMacDaemonHttpBaseUrl(bridgeSettings?: BridgeSettings): string {
-  const host = bridgeSettings?.targetHost?.trim();
-  const port = bridgeSettings?.targetPort;
-  if (!host) return '';
-  if (/^https?:\/\//i.test(host)) {
-    return host.replace(/\/+$/, '');
+function buildHttpUrlForHostPort(host: string, port?: number | null): string {
+  const trimmed = host.trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed.replace(/\/+$/, '');
   }
-  const safePort = typeof port === 'number' && Number.isFinite(port) && port > 0 ? port : 8765;
-  const formattedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  const safePort = typeof port === 'number' && Number.isFinite(port) && port > 0 ? port : 3333;
+  const formattedHost = trimmed.includes(':') && !trimmed.startsWith('[') ? `[${trimmed}]` : trimmed;
   return `http://${formattedHost}:${safePort}`;
+}
+
+function resolveMacDaemonCandidates(
+  bridgeSettings?: BridgeSettings,
+  activeRemoteIp?: string | null,
+  activePathLabel?: string | null,
+): Array<{ id: string; label: string; url: string }> {
+  const port = bridgeSettings?.targetPort ?? 3333;
+  const candidates: Array<{ id: string; label: string; url: string }> = [];
+  const seen = new Set<string>();
+  const add = (id: string, label: string, rawHost: string | null | undefined, customPort?: number | null) => {
+    if (!rawHost) return;
+    const url = buildHttpUrlForHostPort(rawHost, customPort ?? port);
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    candidates.push({ id, label, url });
+  };
+
+  // 1. Prioritize the actual currently-connected remote IP (e.g. Tailscale 100.66.1.82)
+  if (activeRemoteIp && activeRemoteIp.trim()) {
+    const tag = activePathLabel ? `当前通道 ${activePathLabel}` : '当前活跃通道';
+    add('active', `Daemon (${tag})`, activeRemoteIp, port);
+  }
+  // 2. Configured targetHost (e.g. LAN 192.168.0.3 or Tailscale preset)
+  if (bridgeSettings?.targetHost) {
+    add('configured', 'Daemon (配置直连)', bridgeSettings.targetHost, port);
+  }
+  // 3. Any additional saved server presets matching the same host/daemon
+  for (const server of bridgeSettings?.servers ?? []) {
+    if (server.targetHost) {
+      add(`preset-${server.id}`, `Daemon (${server.name || server.targetHost})`, server.targetHost, server.targetPort ?? port);
+    }
+  }
+  return candidates;
 }
 
 export async function runMacFourLayerDiagnostics(
@@ -285,8 +318,13 @@ export async function runMacFourLayerDiagnostics(
     || relayAccount?.relayBaseUrl?.trim()
     || ''
   ).replace(/\/+$/, '');
-  const daemonBaseUrl = resolveMacDaemonHttpBaseUrl(effectiveSettings);
   const current = macDiagnosticsStore.getReport();
+  const daemonCandidates = resolveMacDaemonCandidates(
+    effectiveSettings,
+    current.latestStats?.remoteIp,
+    current.latestStats?.pathLabel,
+  );
+  const daemonBaseUrl = daemonCandidates[0]?.url ?? '';
   const stunIceServers = buildIceServersFromBridgeSettings(effectiveSettings, 'webrtc-udp-ipv4');
   const relayIceServers = buildIceServersFromBridgeSettings(effectiveSettings, 'relay-only');
   const report = await runFourLayerNetworkDiagnostics({
@@ -294,6 +332,7 @@ export async function runMacFourLayerDiagnostics(
     targetLabel: current.activeTargetTitle || daemonBaseUrl || relayBaseUrl || 'Mac 客户端',
     relayBaseUrl,
     daemonBaseUrl,
+    daemonCandidates,
     authToken: effectiveSettings?.targetAuthToken || relayAccount?.accessToken || null,
     hasRelayAccount: current.relaySummary.hasAccount,
     hasTurnCredentials: current.relaySummary.hasTurnUrl && current.relaySummary.hasTurnUsername && current.relaySummary.hasTurnCredential,
@@ -342,16 +381,23 @@ export async function sendMacDiagnosticsToServer(
 ): Promise<DiagnosticsUploadResult> {
   const effectiveSettings = bridgeSettings ?? macDiagnosticsStore.getBridgeSettings();
   const relayAccount = readMacRelayAccount();
-  const daemonBaseUrl = resolveMacDaemonHttpBaseUrl(effectiveSettings);
+  const current = macDiagnosticsStore.getReport();
+  const daemonCandidates = resolveMacDaemonCandidates(
+    effectiveSettings,
+    current.latestStats?.remoteIp,
+    current.latestStats?.pathLabel,
+  );
   const relayBaseUrl = (
     effectiveSettings?.traversalRelay?.relayBaseUrl?.trim()
     || relayAccount?.relayBaseUrl?.trim()
     || ''
   ).replace(/\/+$/, '');
-  const serverBaseUrl = daemonBaseUrl || report.serverUploadUrl || relayBaseUrl;
-  const authToken = daemonBaseUrl
-    ? (effectiveSettings?.targetAuthToken || null)
-    : (relayAccount?.accessToken || effectiveSettings?.targetAuthToken || null);
+  // Always prefer the proven HTTP-200 reachable daemon URL discovered by Layer 2
+  const serverBaseUrl = report.serverUploadUrl || daemonCandidates[0]?.url || relayBaseUrl;
+  const isRelayTarget = Boolean(relayBaseUrl && serverBaseUrl === relayBaseUrl);
+  const authToken = isRelayTarget
+    ? (relayAccount?.accessToken || effectiveSettings?.targetAuthToken || null)
+    : (effectiveSettings?.targetAuthToken || null);
   return uploadFourLayerDiagnosticsReport(report, {
     serverBaseUrl,
     authToken,

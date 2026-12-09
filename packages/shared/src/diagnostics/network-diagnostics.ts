@@ -33,11 +33,19 @@ export interface FourLayerDiagnosticsReport {
   metadata?: Record<string, unknown>;
 }
 
+export interface DiagnosticDaemonCandidate {
+  id: string;
+  label: string;
+  url: string;
+}
+
 export interface FourLayerDiagnosticsInput {
   clientPlatform: 'mac' | 'android' | 'web';
   targetLabel?: string;
   relayBaseUrl?: string | null;
   daemonBaseUrl?: string | null;
+  /** Optional list of all known daemon endpoints for this machine (active IP, Tailscale, LAN, etc.). */
+  daemonCandidates?: DiagnosticDaemonCandidate[];
   authToken?: string | null;
   hasRelayAccount?: boolean;
   hasTurnCredentials?: boolean;
@@ -189,11 +197,16 @@ async function probeHttpUrl(
       error: resp.ok ? null : `HTTP ${resp.status}`,
     };
   } catch (err) {
+    const rttMs = Date.now() - t0;
+    const isAbort = ctrl.signal.aborted
+      || (err instanceof Error && (err.name === 'AbortError' || /aborted/i.test(err.message)));
     return {
       ok: false,
       status: null,
-      rttMs: Date.now() - t0,
-      error: err instanceof Error ? err.message : String(err),
+      rttMs,
+      error: isAbort
+        ? `连接超时 (${timeoutMs}ms)`
+        : (err instanceof Error ? err.message : String(err)),
     };
   } finally {
     clearTimeout(timer);
@@ -229,6 +242,21 @@ export async function runFourLayerNetworkDiagnostics(
   const gatherFn = input.gatherIceCandidates ?? defaultGatherIceCandidates;
   const relayBaseUrl = normalizeBaseUrl(input.relayBaseUrl);
   const daemonBaseUrl = normalizeBaseUrl(input.daemonBaseUrl);
+  const daemonCandidates: DiagnosticDaemonCandidate[] = (() => {
+    const seen = new Set<string>();
+    const list: DiagnosticDaemonCandidate[] = [];
+    for (const item of input.daemonCandidates ?? []) {
+      const normalized = normalizeBaseUrl(item.url);
+      if (!normalized || seen.has(normalized)) continue;
+      seen.add(normalized);
+      list.push({ id: item.id, label: item.label, url: normalized });
+    }
+    if (daemonBaseUrl && !seen.has(daemonBaseUrl)) {
+      seen.add(daemonBaseUrl);
+      list.push({ id: 'daemon-http', label: '目标 Daemon 服务连接', url: daemonBaseUrl });
+    }
+    return list;
+  })();
   const checks: DiagnosticCheckItem[] = [];
 
   // Layer 1: DNS
@@ -236,8 +264,8 @@ export async function runFourLayerNetworkDiagnostics(
   if (relayBaseUrl) {
     dnsTargets.push({ id: 'dns-relay', label: 'Relay 域名解析', url: relayBaseUrl });
   }
-  if (daemonBaseUrl) {
-    dnsTargets.push({ id: 'dns-daemon', label: '目标主机域名解析', url: daemonBaseUrl });
+  for (const candidate of daemonCandidates) {
+    dnsTargets.push({ id: `dns-${candidate.id}`, label: `主机解析 (${candidate.label})`, url: candidate.url });
   }
   if (dnsTargets.length === 0) {
     checks.push({
@@ -341,20 +369,33 @@ export async function runFourLayerNetworkDiagnostics(
     });
   }
 
-  if (daemonBaseUrl) {
-    const daemonProbe = await probeHttpUrl(`${daemonBaseUrl}/health`, fetchFn, 4000);
-    checks.push({
-      id: 'daemon-http',
-      layer: 'server',
-      label: '目标 Daemon 服务连接',
-      status: daemonProbe.ok ? 'pass' : 'fail',
-      ok: daemonProbe.ok,
-      rttMs: daemonProbe.rttMs,
-      detail: daemonProbe.ok
-        ? `HTTP ${daemonProbe.status} (${daemonProbe.rttMs}ms)`
-        : daemonProbe.error || '连接失败',
-      testedAt: Date.now(),
-    });
+  let reachableDaemonUrl: string | null = null;
+  if (daemonCandidates.length > 0) {
+    const probeResults = await Promise.all(
+      daemonCandidates.map(async (candidate) => ({
+        candidate,
+        probe: await probeHttpUrl(`${candidate.url}/health`, fetchFn, 3500),
+      })),
+    );
+    const anyReachable = probeResults.some((r) => r.probe.ok);
+    for (const { candidate, probe } of probeResults) {
+      const host = parseHostname(candidate.url) ?? candidate.url;
+      if (probe.ok && !reachableDaemonUrl) {
+        reachableDaemonUrl = candidate.url;
+      }
+      checks.push({
+        id: `daemon-${candidate.id}`,
+        layer: 'server',
+        label: candidate.label,
+        status: probe.ok ? 'pass' : anyReachable ? 'warn' : 'fail',
+        ok: probe.ok,
+        rttMs: probe.rttMs,
+        detail: probe.ok
+          ? `HTTP ${probe.status} (${probe.rttMs}ms · ${host})`
+          : `${probe.error || '连接失败'} (${host})`,
+        testedAt: Date.now(),
+      });
+    }
   } else {
     checks.push({
       id: 'daemon-http',
@@ -483,7 +524,7 @@ export async function runFourLayerNetworkDiagnostics(
     summarizeLayer(layer, checks.filter((c) => c.layer === layer)),
   );
 
-  const serverUploadUrl = daemonBaseUrl || relayBaseUrl || null;
+  const serverUploadUrl = reachableDaemonUrl || daemonBaseUrl || relayBaseUrl || null;
 
   return {
     schemaVersion: 'zterm-4layer-diag/v1',

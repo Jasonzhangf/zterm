@@ -207,16 +207,28 @@ export function SettingsPage({
   const [diagUploading, setDiagUploading] = useState(false);
   const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
 
-  const resolveActiveDaemonHttpBaseUrl = useCallback(() => {
-    const server = getDefaultBridgeServer(draft);
-    const host = (server?.targetHost || draft.targetHost || '').trim();
-    if (!host) return '';
-    if (/^https?:\/\//i.test(host)) {
-      return host.replace(/\/+$/, '');
+  const resolveDaemonCandidates = useCallback(() => {
+    const candidates: Array<{ id: string; label: string; url: string }> = [];
+    const seen = new Set<string>();
+    const add = (id: string, label: string, rawHost: string | undefined, rawPort: number | undefined) => {
+      const host = (rawHost || '').trim();
+      if (!host) return;
+      const url = /^https?:\/\//i.test(host)
+        ? host.replace(/\/+$/, '')
+        : `http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${rawPort || 3333}`;
+      if (seen.has(url)) return;
+      seen.add(url);
+      candidates.push({ id, label, url });
+    };
+    const defaultServer = getDefaultBridgeServer(draft);
+    if (defaultServer) {
+      add('default', `Daemon (${defaultServer.name || defaultServer.targetHost})`, defaultServer.targetHost, defaultServer.targetPort);
     }
-    const port = server?.targetPort || draft.targetPort || 8765;
-    const formattedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
-    return `http://${formattedHost}:${port}`;
+    add('target', 'Daemon (配置直连)', draft.targetHost, draft.targetPort);
+    for (const srv of draft.servers ?? []) {
+      add(`srv-${srv.id}`, `Daemon (${srv.name || srv.targetHost})`, srv.targetHost, srv.targetPort);
+    }
+    return candidates;
   }, [draft]);
 
   const handleRunFourLayerDiagnostics = useCallback(async () => {
@@ -224,7 +236,8 @@ export function SettingsPage({
     setDiagRunning(true);
     setDiagUploadResult(null);
     try {
-      const daemonBaseUrl = resolveActiveDaemonHttpBaseUrl();
+      const daemonCandidates = resolveDaemonCandidates();
+      const daemonBaseUrl = daemonCandidates[0]?.url || '';
       const relayBaseUrl = draft.traversalRelay?.relayBaseUrl?.trim() || '';
       const turnUrl = draft.traversalRelay?.turnUrl?.trim() || draft.turnServerUrl?.trim() || '';
       const turnUsername = draft.traversalRelay?.turnUsername?.trim() || draft.turnUsername?.trim() || '';
@@ -237,6 +250,7 @@ export function SettingsPage({
         targetLabel: getDefaultBridgeServer(draft)?.name || daemonBaseUrl || relayBaseUrl || '手机客户端',
         relayBaseUrl,
         daemonBaseUrl,
+        daemonCandidates,
         authToken: getDefaultBridgeServer(draft)?.authToken || draft.targetAuthToken || draft.traversalRelay?.accessToken || null,
         hasRelayAccount: Boolean(draft.traversalRelay?.accessToken),
         hasTurnCredentials: Boolean(turnUrl && turnUsername && turnCredential),
@@ -246,18 +260,19 @@ export function SettingsPage({
     } finally {
       setDiagRunning(false);
     }
-  }, [diagRunning, draft, resolveActiveDaemonHttpBaseUrl]);
+  }, [diagRunning, draft, resolveDaemonCandidates]);
 
   const handleUploadFourLayerDiagnostics = useCallback(async () => {
     if (!diagReport || diagUploading) return;
     setDiagUploading(true);
     try {
-      const daemonBaseUrl = resolveActiveDaemonHttpBaseUrl();
+      const daemonCandidates = resolveDaemonCandidates();
       const relayBaseUrl = draft.traversalRelay?.relayBaseUrl?.trim() || '';
-      const serverBaseUrl = daemonBaseUrl || diagReport.serverUploadUrl || relayBaseUrl;
-      const authToken = daemonBaseUrl
-        ? (getDefaultBridgeServer(draft)?.authToken || draft.targetAuthToken || null)
-        : (draft.traversalRelay?.accessToken || draft.targetAuthToken || null);
+      const serverBaseUrl = diagReport.serverUploadUrl || daemonCandidates[0]?.url || relayBaseUrl;
+      const isRelayTarget = Boolean(relayBaseUrl && serverBaseUrl === relayBaseUrl);
+      const authToken = isRelayTarget
+        ? (draft.traversalRelay?.accessToken || draft.targetAuthToken || null)
+        : (getDefaultBridgeServer(draft)?.authToken || draft.targetAuthToken || null);
       const result = await uploadFourLayerDiagnosticsReport(diagReport, {
         serverBaseUrl,
         authToken,
@@ -266,7 +281,7 @@ export function SettingsPage({
     } finally {
       setDiagUploading(false);
     }
-  }, [diagReport, diagUploading, draft, resolveActiveDaemonHttpBaseUrl]);
+  }, [diagReport, diagUploading, draft, resolveDaemonCandidates]);
   const [remoteWindowVideoPreference, setRemoteWindowVideoPreference] = useState<RemoteWindowVideoPreference>(() => (
     readRemoteWindowVideoPreferenceGlobalDefault() || 'smooth'
   ));
