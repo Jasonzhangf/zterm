@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  applyWorkspaceUiShellEvent,
   buildRemoteWindowPreviewSlots,
   computeDesktopRemoteWindowResizeSize,
+  createInitialWorkspaceUiShellMemory,
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
@@ -12,6 +14,7 @@ import {
   type BridgeSettings,
   type RemoteWindowDisplayMode,
   type RemoteWindowStreamTargetManifest,
+  type WorkspaceUiShellMemory,
 } from '@zterm/shared';
 import {
   MacRemoteWindowClient,
@@ -157,9 +160,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   const inputLockedByMode = isRemoteInputLockedForMode(appModeState.mode);
   const [surfaceBounds, setSurfaceBounds] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
-  const [controlCenterOpen, setControlCenterOpen] = useState(false);
+  const [uiShellMemory, setUiShellMemory] = useState<WorkspaceUiShellMemory>(() => createInitialWorkspaceUiShellMemory());
+  const controlCenterOpen = uiShellMemory.activePanel === 'CONTROL_CENTER';
+  const netStatsOpen = uiShellMemory.activePanel === 'NETWORK_HUD';
   const [fileTransferOpen, setFileTransferOpen] = useState(false);
-  const [netStatsOpen, setNetStatsOpen] = useState(false);
   const [railAnchorRect, setRailAnchorRect] = useState<{ top: number; bottom: number; left: number } | null>(null);
   const [autoResizeWindow, setAutoResizeWindow] = useState<boolean>(true);
   const lastResizedWindowKeyRef = useRef<string>('');
@@ -607,8 +611,9 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
       )) {
         return;
       }
-      if (controlCenterOpen) setControlCenterOpen(false);
-      if (netStatsOpen) setNetStatsOpen(false);
+      if (controlCenterOpen || netStatsOpen) {
+        setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+      }
       if (appsMenuOpen) cancelAppPicker();
       setRailAnchorRect(null);
     };
@@ -848,7 +853,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
           }}
           onSyncClipboardNow={() => void syncLocalClipboardOnce(true)}
           onSendKeyTap={railAnchorRect ? undefined : (key, mods) => clientRef.current?.sendKeyTap(key, mods)}
-          onOpenFileTransfer={railAnchorRect ? undefined : () => { setControlCenterOpen(false); setFileTransferOpen(true); }}
+          onOpenFileTransfer={railAnchorRect ? undefined : () => {
+            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+            setFileTransferOpen(true);
+          }}
           onRefreshTargets={() => clientRef.current?.requestTargets()}
           onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
           onStageFontScaleChange={(tier, tiers) => void clientRef.current?.requestStageFontScale(tier, tiers)}
@@ -1753,8 +1761,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
           onRailAnchorRectChange={setRailAnchorRect}
           onOpenFileTransfer={() => setFileTransferOpen(true)}
           onToggleAppsMenu={() => {
-            setNetStatsOpen(false);
-            setControlCenterOpen(false);
+            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
             if (appsMenuOpen) {
               cancelAppPicker();
             } else {
@@ -1770,18 +1777,15 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
           onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
           onToggleMic={() => void micRef.current?.toggle()}
           onToggleNetStats={() => {
-            setControlCenterOpen(false);
             cancelAppPicker();
-            setNetStatsOpen((v) => !v);
+            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel: 'NETWORK_HUD' }).memory);
           }}
           onToggleControlCenter={() => {
             cancelAppPicker();
-            setNetStatsOpen(false);
-            setControlCenterOpen((v) => !v);
+            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel: 'CONTROL_CENTER' }).memory);
           }}
           onDismissOuterMenus={() => {
-            setNetStatsOpen(false);
-            setControlCenterOpen(false);
+            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
             cancelAppPicker();
           }}
           onUpdateVideoOptions={(options) => {
