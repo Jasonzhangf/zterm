@@ -118,11 +118,43 @@ public class AndroidConnectionService extends Service {
         new ConcurrentHashMap<>();
     private static volatile AndroidConnectionService activeInstance;
 
+    static boolean isRunning() {
+        return activeInstance != null;
+    }
+
+    static void notifyForegroundPause() {
+        AndroidConnectionService instance = activeInstance;
+        if (instance == null) {
+            return;
+        }
+        instance.uiForeground = false;
+    }
+
+    static void notifyUiAttached(AndroidConnectionServiceListener listener) {
+        AndroidConnectionService instance = activeInstance;
+        if (instance == null || instance.workerHandler == null || listener == null) {
+            return;
+        }
+        instance.uiForeground = true;
+        instance.workerHandler.post(() -> {
+            for (TargetRuntime runtime : instance.targets.values()) {
+                if (runtime.stateMachine != null) {
+                    AndroidConnectionServiceSnapshot snap = runtime.stateMachine.readSnapshot();
+                    if (snap != null) {
+                        listener.onEvent(AndroidConnectionServiceEventEnvelope.stateChanged(snap));
+                    }
+                }
+                runtime.probeOnBindOrResume();
+            }
+        });
+    }
+
     static void notifyForegroundResume() {
         AndroidConnectionService instance = activeInstance;
         if (instance == null || instance.workerHandler == null) {
             return;
         }
+        instance.uiForeground = true;
         instance.workerHandler.post(() -> {
             for (TargetRuntime runtime : instance.targets.values()) {
                 runtime.probeOnBindOrResume();
@@ -150,6 +182,7 @@ public class AndroidConnectionService extends Service {
     private final Map<String, Long> notificationPulseGenerations = new ConcurrentHashMap<>();
     private String clientInstanceId;
     private volatile boolean uiBound;
+    private volatile boolean uiForeground = true;
 
     /** Maximum per-channel pending frame window for transient transport outages. */
     static final int TARGET_RUNTIME_MAX_PENDING_FRAMES_PER_CHANNEL = 256;
@@ -296,7 +329,7 @@ public class AndroidConnectionService extends Service {
     }
 
     private boolean isLowPowerBackgroundMode() {
-        if (!uiBound) {
+        if (!uiBound || !uiForeground) {
             return true;
         }
         try {
@@ -1187,6 +1220,9 @@ public class AndroidConnectionService extends Service {
                         "connected state missing live transport or stale network epoch on resume");
                     return;
                 }
+                // Re-publish current Service-owned snapshot immediately so a resumed or
+                // recreated Activity/WebView synchronizes to the live generation right away.
+                publishSnapshot(stateMachine.readSnapshot());
                 long now = System.currentTimeMillis();
                 final String expectedGeneration = generation;
                 final long probeSentAt = now;

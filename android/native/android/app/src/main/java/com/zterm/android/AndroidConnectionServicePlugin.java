@@ -97,6 +97,10 @@ public final class AndroidConnectionServicePlugin extends Plugin {
     @Override
     public void load() {
         AndroidConnectionService.registerListenerForTests(serviceListener);
+        if (AndroidConnectionService.isRunning()) {
+            bindToStartedService();
+            AndroidConnectionService.notifyUiAttached(serviceListener);
+        }
     }
 
     @Override
