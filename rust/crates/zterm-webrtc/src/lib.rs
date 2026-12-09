@@ -230,13 +230,25 @@ impl WebRtcStreamSession {
                     if elapsed >= cooldown {
                         last_pli = Instant::now();
                         consecutive_plis = consecutive_plis.saturating_add(1);
-                        tracing::info!(
-                            consecutive_plis,
-                            cooldown_ms = cooldown.as_millis() as u64,
-                            "received RTCP PLI/FIR from peer, replaying cached IDR and forcing fresh keyframe"
-                        );
-                        cap_for_rtcp.replay_last_keyframe_to(&slot_for_rtcp);
-                        cap_for_rtcp.force_keyframe();
+                        // Avoid double-IDR bursts (cached IDR + fresh IDR back-to-back) which
+                        // overwhelm Wi-Fi / TURN UDP buffers and trigger 70-90% loss spirals.
+                        // Replay cached IDR on first PLI for instant static-screen recovery;
+                        // force a single fresh keyframe at the current VBR bitrate otherwise.
+                        if consecutive_plis == 1 {
+                            tracing::info!(
+                                consecutive_plis,
+                                cooldown_ms = cooldown.as_millis() as u64,
+                                "received RTCP PLI/FIR from peer, replaying cached IDR"
+                            );
+                            cap_for_rtcp.replay_last_keyframe_to(&slot_for_rtcp);
+                        } else {
+                            tracing::info!(
+                                consecutive_plis,
+                                cooldown_ms = cooldown.as_millis() as u64,
+                                "received RTCP PLI/FIR from peer, forcing fresh keyframe"
+                            );
+                            cap_for_rtcp.force_keyframe();
+                        }
                     }
                 }
             });
