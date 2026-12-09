@@ -1,10 +1,10 @@
 use crate::encoder_pool::{
-    classify_encoding_tier, reconcile_shared_encoder, release_stream_owner,
-    schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState, EncoderKey,
-    EncodingDemand, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS,
+    can_admit_encoder, classify_encoding_tier, host_max_encoders, reconcile_shared_encoder,
+    release_stream_owner, schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState,
+    EncoderKey, EncodingDemand, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS,
 };
 use crate::input_dispatch::handle_remote_input_envelope;
-use crate::virtual_stage::DesktopStageManager;
+use crate::virtual_stage::{DesktopStageManager, StageCornerAnchor};
 use base64::Engine as _;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -45,6 +45,28 @@ pub(crate) async fn handle_start_v2(
     };
     for old in prev_owned {
         release_stream_owner(old, state).await;
+    }
+
+    // Explicit user-confirmed eviction: release the chosen active stream before
+    // checking encoder budget so the freed encoder slot can be reused immediately.
+    if let Some(evict_id) = req
+        .evict_stream_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let evicted = {
+            let mut guard = state.active_streams.lock().await;
+            guard.remove(evict_id)
+        };
+        if let Some(owner) = evicted {
+            tracing::info!(
+                evicted_stream_id = %evict_id,
+                evicted_target = %owner.target_title,
+                "evicting active stream by explicit user selection"
+            );
+            release_stream_owner(owner, state).await;
+        }
     }
 
     let codec = match req.video_profile.preferred_codec.as_deref() {
@@ -123,8 +145,82 @@ pub(crate) async fn handle_start_v2(
         relay_only,
     };
 
+    // Host encoder budget gate: sharing an existing encoder (same APP/desktop + tier)
+    // is unlimited. When a new distinct encoder would exceed the Host hardware budget,
+    // return a typed conflict payload with the active streams so the user can choose
+    // which stream to evict.
+    let max_encoders = host_max_encoders();
+    let existing_encoder_keys: Vec<EncoderKey> = {
+        let encoders = state.shared_encoders.lock().await;
+        encoders.keys().copied().collect()
+    };
+    if !can_admit_encoder(&existing_encoder_keys, encoder_key, max_encoders) {
+        let active_streams_summary: Vec<Value> = {
+            let guard = state.active_streams.lock().await;
+            let mut sub_counts: std::collections::HashMap<EncoderKey, usize> =
+                std::collections::HashMap::new();
+            for s in guard.values() {
+                *sub_counts.entry(s.encoder_key).or_insert(0) += 1;
+            }
+            guard
+                .iter()
+                .map(|(sid, s)| {
+                    json!({
+                        "streamId": sid,
+                        "targetId": s.target_id,
+                        "targetTitle": s.target_title,
+                        "width": s.canvas_width,
+                        "height": s.canvas_height,
+                        "subscriberCount": sub_counts.get(&s.encoder_key).copied().unwrap_or(1),
+                        "isDesktop": s.focused_pid <= 0 || s.focused_window_id == 0,
+                    })
+                })
+                .collect()
+        };
+        tracing::warn!(
+            max_encoders,
+            active_encoders = existing_encoder_keys.len(),
+            requested_pid = enc_pid,
+            requested_wid = enc_wid,
+            "rejecting stream start: host encoder budget exceeded"
+        );
+        let _ = out_tx.send(json!({
+            "type": "remote-window-error",
+            "payload": {
+                "requestId": req.request_id,
+                "streamId": req.stream_id,
+                "code": "remote_window_encoder_budget_exceeded",
+                "message": format!("主机编码资源已满（上限 {max_encoders} 路独立编码），请选择要下线的串流"),
+                "maxEncoders": max_encoders,
+                "activeStreams": active_streams_summary,
+            }
+        }));
+        return;
+    }
+
+    // Determine corner anchor for concurrent distinct APPs:
+    // If another distinct APP is already streaming on this Host, anchor the second APP
+    // at BottomRight while the first stays at TopLeft so their capture rects never overlap.
+    let stage_anchor = if effective_stage_targets.len() == 1 {
+        let has_other_distinct_app = {
+            let guard = state.active_streams.lock().await;
+            guard.values().any(|s| {
+                s.focused_pid > 0
+                    && s.focused_window_id > 0
+                    && (s.focused_pid != target_pid || s.focused_window_id != target_window_id)
+            })
+        };
+        if has_other_distinct_app {
+            StageCornerAnchor::BottomRight
+        } else {
+            StageCornerAnchor::GridOrigin
+        }
+    } else {
+        StageCornerAnchor::GridOrigin
+    };
+
     // Unified AppStageMode (stateless last-writer-wins): for 1..N app windows on macOS,
-    // compute the host window layout directly from the latest caller's viewport/settings,
+    // compute the host window layout directly on the unified 2-row x N-column 10:16 grid,
     // settle actual macOS bounds, and sync the resulting (crop_rect, staged_slots) +
     // SCStream sourceRect across all existing subscribers watching this window without
     // changing their locked encoder resolution or holding per-client preference state.
@@ -138,7 +234,7 @@ pub(crate) async fn handle_start_v2(
         let multi_opt = tokio::task::spawn_blocking(move || {
             let mut guard = ds.lock().ok()?;
             guard.ensure_stage(capture_width, capture_height)?;
-            guard.stage_multiple_windows(&targets_for_stage)
+            guard.stage_multiple_windows_with_anchor(&targets_for_stage, stage_anchor)
         })
         .await
         .ok()

@@ -11,6 +11,27 @@ use zterm_webrtc::WebRtcStreamSession;
 pub(crate) const RELAY_MAX_BITRATE_BPS: u32 = 8_000_000;
 pub(crate) const MIN_ENCODER_BITRATE_BPS: u32 = 500_000;
 const DEFAULT_HOST_MAX_UPLINK_MBPS: u32 = 100;
+/// Default concurrent distinct hardware encoders per Host (e.g. 1x 4K desktop + 1x APP,
+/// or 2x distinct APPs). Clients watching the SAME target/tier share 1 encoder (unlimited).
+const DEFAULT_HOST_MAX_ENCODERS: usize = 2;
+
+pub(crate) fn host_max_encoders() -> usize {
+    std::env::var("ZTERM_MAX_ENCODERS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .map(|v| v.clamp(1, 8))
+        .unwrap_or(DEFAULT_HOST_MAX_ENCODERS)
+}
+
+/// Returns `true` if `requested` can be admitted under `max_encoders`.
+/// Reusing an already-active `EncoderKey` (same APP/desktop + tier) is always free.
+pub(crate) fn can_admit_encoder(
+    active_keys: &[EncoderKey],
+    requested: EncoderKey,
+    max_encoders: usize,
+) -> bool {
+    active_keys.contains(&requested) || active_keys.len() < max_encoders.max(1)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum EncodingTier {
@@ -406,5 +427,38 @@ mod tests {
         assert!(desktop_bps + phone_bps <= 24_000_000);
         assert_eq!(desktop_bps, 16_500_000);
         assert_eq!(phone_bps, 7_500_000);
+    }
+
+    #[test]
+    fn enforces_host_encoder_budget_while_allowing_unlimited_same_target_reuse() {
+        let desktop_key = EncoderKey {
+            target_pid: 0,
+            target_window_id: 0,
+            codec_id: 0,
+            tier: EncodingTier::High,
+            relay_only: false,
+        };
+        let app_a = EncoderKey {
+            target_pid: 100,
+            target_window_id: 1,
+            codec_id: 0,
+            tier: EncodingTier::High,
+            relay_only: false,
+        };
+        let app_b = EncoderKey {
+            target_pid: 200,
+            target_window_id: 2,
+            codec_id: 0,
+            tier: EncodingTier::High,
+            relay_only: false,
+        };
+        // 1x 4K desktop + 1x APP A active (2/2 budget used):
+        let active = vec![desktop_key, app_a];
+        // Another phone joining APP A shares the same encoder -> allowed!
+        assert!(can_admit_encoder(&active, app_a, 2));
+        // A new distinct APP B exceeds 2/2 budget -> blocked for user eviction choice!
+        assert!(!can_admit_encoder(&active, app_b, 2));
+        // Once APP A or desktop is evicted -> admitted!
+        assert!(can_admit_encoder(&[desktop_key], app_b, 2));
     }
 }
