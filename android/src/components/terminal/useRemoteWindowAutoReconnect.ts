@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { resolveStreamRouteEscalationStep } from '@zterm/shared';
+import {
+  applyNetworkRouteEvent,
+  createInitialNetworkRouteMemory,
+  deriveIceTransportPolicy,
+  type NetworkRouteMemory,
+} from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
@@ -30,6 +35,7 @@ export function useRemoteWindowAutoReconnect({
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [waitingForNetworkOnline, setWaitingForNetworkOnline] = useState(false);
   const reconnectTimerRef = useRef<number | null>(null);
+  const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
   const prevForegroundActiveRef = useRef(appForegroundActive !== false);
   const backgroundedAtRef = useRef<number | null>(null);
@@ -99,6 +105,7 @@ export function useRemoteWindowAutoReconnect({
     });
     if (decision.resetAttempt) {
       setReconnectAttempt(0);
+      routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
     }
     setWaitingForNetworkOnline(decision.phase === 'awaiting-online');
     const delayMs = decision.delayMs ?? (decision.phase === 'exhausted' ? 5_000 : null);
@@ -107,13 +114,21 @@ export function useRemoteWindowAutoReconnect({
     }
     reconnectTimerRef.current = window.setTimeout(() => {
       reconnectTimerRef.current = null;
+      const nowMs = Date.now();
       const nextAttempt = reconnectAttempt + 1;
-      // Keep iceTransportPolicy='all' (direct LAN/P2P + TURN parallel) for the first 2
-      // retries so transient daemon restarts never force a LAN phone onto public TURN.
-      const escalationStep = resolveStreamRouteEscalationStep(nextAttempt, 'auto');
-      const nextIcePolicy: 'all' | 'relay' = nextAttempt <= 2
-        ? 'all'
-        : (escalationStep?.iceTransportPolicy ?? 'all');
+      if (routeMemoryRef.current.state === 'IDLE') {
+        routeMemoryRef.current = applyNetworkRouteEvent(
+          routeMemoryRef.current,
+          { type: 'USER_START', policy: 'auto' },
+          { nowMs },
+        ).memory;
+      }
+      const event = !sessionTransportReady
+        ? ({ type: 'CONTROL_DROP', reason: 'transport not ready' } as const)
+        : ({ type: 'ICE_FAILED', reason: 'stream error' } as const);
+      const folded = applyNetworkRouteEvent(routeMemoryRef.current, event, { nowMs });
+      routeMemoryRef.current = folded.memory;
+      const nextIcePolicy = deriveIceTransportPolicy(routeMemoryRef.current);
       setReconnectAttempt(nextAttempt);
       handleRetryFailedStream(
         decision.fallbackToSmooth || decision.phase === 'exhausted',
