@@ -4,6 +4,7 @@ import { createApplicationConnection } from './application-connection.js';
 import { loginCommand, logoutCommand } from './commands/auth.js';
 import { resolveSlotCommand, selectSlotCommand } from './commands/slots.js';
 import { runDeliverCommand } from './commands/deliver.js';
+import { runSyncCommand } from './commands/sync.js';
 import {
   getDaemonConfig,
   getDaemonStatus,
@@ -68,6 +69,7 @@ const HELP = `用法：
   zterm daemon config
   zterm deliver --file <path> [--to <device1,device2|all>] [--message <text>] [--json]
   zterm deliver list|status [<attachmentId>] [--json]
+  zterm sync publish|pull|schedule|status [--help]
   zterm app stream|send|send-file|status|ack|consume
   zterm api --help
   zterm help [api]
@@ -201,6 +203,8 @@ async function dispatch(argv: string[], context: MainContext): Promise<number> {
       return runDaemon(args, context);
     case 'deliver':
       return runDeliverCommand(args, context);
+    case 'sync':
+      return runSyncCommand(args, context);
     case 'app':
       return runAppCommand(args, context);
     case 'api':
