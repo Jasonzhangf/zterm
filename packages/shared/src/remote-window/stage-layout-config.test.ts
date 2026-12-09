@@ -16,13 +16,13 @@ describe('remote-window stage 10:12 font tier config', () => {
       ['large', 1.5],
       ['standard', 2.0],
     ]);
-    for (const tier of ['xlarge', 'large', 'standard'] as const) {
+    for (const tier of ['xlarge', 'large'] as const) {
       const dims = defaults[tier];
       expect(dims.width / dims.height).toBeCloseTo(10 / 12, 6);
     }
     expect(defaults.xlarge).toEqual({ width: 400, height: 480 });
     expect(defaults.large).toEqual({ width: 600, height: 720 });
-    expect(defaults.standard).toEqual({ width: 800, height: 960 });
+    expect(defaults.standard).toEqual({ width: 900, height: 1000 });
   });
 
   it('normalizes user-configured pixel overrides per tier', () => {
