@@ -51,8 +51,8 @@ export const REMOTE_WINDOW_STAGE_FONT_TIERS: readonly RemoteWindowStageFontTierM
     label: '标准',
     ratioLabel: '2:1',
     scale: 2.0,
-    defaultWidth: Math.round(REMOTE_WINDOW_STAGE_BASE_WIDTH * 2.0),
-    defaultHeight: Math.round(REMOTE_WINDOW_STAGE_BASE_HEIGHT * 2.0),
+    defaultWidth: 900,
+    defaultHeight: 1000,
   },
 ] as const;
 
@@ -62,7 +62,7 @@ export function createDefaultStageFontTierConfig(): RemoteWindowStageFontTierCon
   return {
     xlarge: { width: 400, height: 480 },
     large: { width: 600, height: 720 },
-    standard: { width: 800, height: 960 },
+    standard: { width: 900, height: 1000 },
   };
 }
 

@@ -60,7 +60,7 @@ impl Default for StageFontTierConfig {
             active_tier: StageFontTier::Standard,
             xlarge: StageTierDimensions { width: 400.0, height: 480.0 },
             large: StageTierDimensions { width: 600.0, height: 720.0 },
-            standard: StageTierDimensions { width: 800.0, height: 960.0 },
+            standard: StageTierDimensions { width: 900.0, height: 1000.0 },
         }
     }
 }
@@ -1111,11 +1111,11 @@ mod tests {
         let cfg = StageFontTierConfig::default();
         assert_eq!(cfg.xlarge, StageTierDimensions { width: 400.0, height: 480.0 });
         assert_eq!(cfg.large, StageTierDimensions { width: 600.0, height: 720.0 });
-        assert_eq!(cfg.standard, StageTierDimensions { width: 800.0, height: 960.0 });
+        assert_eq!(cfg.standard, StageTierDimensions { width: 900.0, height: 1000.0 });
 
-        // Standard (2:1 = 800x960) on 3840x2160 -> 4 cols x 2 rows = 8 capacity
+        // Standard (900x1000) on 3840x2160 -> 4 cols x 2 rows = 8 capacity
         let layout = compute_stage_layout(0.0, 0.0, 3840.0, 2160.0, cfg.standard.width, cfg.standard.height);
-        assert_eq!((layout.slot_w, layout.slot_h), (800.0, 960.0));
+        assert_eq!((layout.slot_w, layout.slot_h), (900.0, 1000.0));
         assert_eq!((layout.cols_per_row, layout.rows, layout.max_capacity()), (4, 2, 8));
 
         // Row 0 left-to-right, then row 1 left-to-right, no modulo wrap
