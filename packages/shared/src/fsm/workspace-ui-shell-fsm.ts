@@ -1,10 +1,16 @@
 /**
- * Pure zero-IO FSM operator for mutually exclusive workspace / right-rail UI panels
+ * Pure zero-IO declarative table-driven FSM operator for mutually exclusive workspace / right-rail UI panels
  * (Network HUD, Quality/Mode Popover, Control Center, Diagnostics, App Picker, PiP).
  * Eliminates conflicting open booleans across Mac and Android shells.
  */
 
 import type { FsmEnabledOp } from './index';
+import {
+  evaluateEnabledOpsTable,
+  evaluateFsmTable,
+  type FsmEnabledOpRow,
+  type FsmTransitionRow,
+} from './table-engine';
 
 export type WorkspaceUiPanelId =
   | 'NONE'
@@ -26,6 +32,7 @@ export type WorkspaceUiShellOp =
 export type EnabledWorkspaceUiShellOp = FsmEnabledOp<WorkspaceUiShellOp>;
 
 export interface WorkspaceUiShellMemory {
+  state: WorkspaceUiPanelId;
   activePanel: WorkspaceUiPanelId;
   previousPanel: WorkspaceUiPanelId;
   enteredStateAtMs: number;
@@ -38,8 +45,83 @@ export type WorkspaceUiShellEvent =
   | { type: 'ENTER_PIP' }
   | { type: 'EXIT_PIP' };
 
+const NON_PIP_PANELS: readonly WorkspaceUiPanelId[] = [
+  'NONE',
+  'NETWORK_HUD',
+  'QUALITY_MENU',
+  'ROUTE_MENU',
+  'CONTROL_CENTER',
+  'DIAGNOSTICS',
+  'APP_PICKER',
+];
+
+const OPEN_PANELS: readonly WorkspaceUiPanelId[] = [
+  'NETWORK_HUD',
+  'QUALITY_MENU',
+  'ROUTE_MENU',
+  'CONTROL_CENTER',
+  'DIAGNOSTICS',
+  'APP_PICKER',
+];
+
+export const WORKSPACE_UI_SHELL_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
+  WorkspaceUiPanelId,
+  WorkspaceUiShellMemory,
+  WorkspaceUiShellOp
+>[] = [
+  { op: 'openPanel', allowedStates: NON_PIP_PANELS, disabledReason: 'panels disabled in PiP' },
+  { op: 'togglePanel', allowedStates: NON_PIP_PANELS, disabledReason: 'panels disabled in PiP' },
+  { op: 'closePanel', allowedStates: OPEN_PANELS, disabledReason: 'no open panel' },
+  { op: 'enterPip', allowedStates: NON_PIP_PANELS, disabledReason: 'already in PiP' },
+  { op: 'exitPip', allowedStates: ['PIP_COMPACT'], disabledReason: 'not in PiP' },
+];
+
+export const WORKSPACE_UI_SHELL_TRANSITION_TABLE: readonly FsmTransitionRow<
+  WorkspaceUiPanelId,
+  WorkspaceUiShellMemory,
+  WorkspaceUiShellEvent,
+  number
+>[] = [
+  { from: 'PIP_COMPACT', on: 'OPEN_PANEL', refuse: 'cannot open panel in PiP' },
+  {
+    from: NON_PIP_PANELS,
+    on: 'OPEN_PANEL',
+    to: (_m, e) => (e.type === 'OPEN_PANEL' ? e.panel : 'NONE'),
+    reduce: (m, _e, nowMs, to) => ({ state: to, activePanel: to, previousPanel: m.activePanel, enteredStateAtMs: nowMs }),
+  },
+  { from: 'PIP_COMPACT', on: 'TOGGLE_PANEL', refuse: 'cannot toggle panel in PiP' },
+  {
+    from: NON_PIP_PANELS,
+    on: 'TOGGLE_PANEL',
+    to: (m, e) => (e.type === 'TOGGLE_PANEL' ? (m.activePanel === e.panel ? 'NONE' : e.panel) : m.activePanel),
+    reduce: (m, _e, nowMs, to) => ({ state: to, activePanel: to, previousPanel: m.activePanel, enteredStateAtMs: nowMs }),
+  },
+  {
+    from: OPEN_PANELS,
+    on: 'CLOSE_PANEL',
+    to: 'NONE',
+    reduce: (m, _e, nowMs) => ({ state: 'NONE', activePanel: 'NONE', previousPanel: m.activePanel, enteredStateAtMs: nowMs }),
+  },
+  { from: ['NONE', 'PIP_COMPACT'], on: 'CLOSE_PANEL', refuse: 'no active panel to close' },
+  {
+    from: NON_PIP_PANELS,
+    on: 'ENTER_PIP',
+    to: 'PIP_COMPACT',
+    reduce: (m, _e, nowMs) => ({ state: 'PIP_COMPACT', activePanel: 'PIP_COMPACT', previousPanel: m.activePanel, enteredStateAtMs: nowMs }),
+  },
+  { from: 'PIP_COMPACT', on: 'ENTER_PIP', refuse: 'already in PiP' },
+  {
+    from: 'PIP_COMPACT',
+    on: 'EXIT_PIP',
+    to: 'NONE',
+    reduce: (_m, _e, nowMs) => ({ state: 'NONE', activePanel: 'NONE', previousPanel: 'PIP_COMPACT', enteredStateAtMs: nowMs }),
+  },
+  { from: NON_PIP_PANELS, on: 'EXIT_PIP', refuse: 'not in PiP' },
+];
+
 export function createInitialWorkspaceUiShellMemory(nowMs = Date.now()): WorkspaceUiShellMemory {
   return {
+    state: 'NONE',
     activePanel: 'NONE',
     previousPanel: 'NONE',
     enteredStateAtMs: nowMs,
@@ -49,16 +131,7 @@ export function createInitialWorkspaceUiShellMemory(nowMs = Date.now()): Workspa
 export function enabledWorkspaceUiShellOperations(
   memory: WorkspaceUiShellMemory,
 ): EnabledWorkspaceUiShellOp[] {
-  const inPip = memory.activePanel === 'PIP_COMPACT';
-  const hasPanel = memory.activePanel !== 'NONE' && !inPip;
-
-  return [
-    { op: 'openPanel', enabled: !inPip, ...(inPip ? { reason: 'panels disabled in PiP' } : {}) },
-    { op: 'togglePanel', enabled: !inPip, ...(inPip ? { reason: 'panels disabled in PiP' } : {}) },
-    { op: 'closePanel', enabled: hasPanel, ...(hasPanel ? {} : { reason: 'no open panel' }) },
-    { op: 'enterPip', enabled: !inPip, ...(inPip ? { reason: 'already in PiP' } : {}) },
-    { op: 'exitPip', enabled: inPip, ...(inPip ? {} : { reason: 'not in PiP' }) },
-  ];
+  return evaluateEnabledOpsTable(WORKSPACE_UI_SHELL_ENABLED_OPS_TABLE, memory, undefined);
 }
 
 export function applyWorkspaceUiShellEvent(
@@ -66,38 +139,8 @@ export function applyWorkspaceUiShellEvent(
   event: WorkspaceUiShellEvent,
   nowMs = Date.now(),
 ): { memory: WorkspaceUiShellMemory; refusedReason?: string } {
-  const ops = enabledWorkspaceUiShellOperations(memory);
-  const enabled = (op: WorkspaceUiShellOp) => ops.find((o) => o.op === op)?.enabled ?? false;
-
-  switch (event.type) {
-    case 'OPEN_PANEL':
-      if (!enabled('openPanel')) return { memory, refusedReason: 'cannot open panel in PiP' };
-      return {
-        memory: { activePanel: event.panel, previousPanel: memory.activePanel, enteredStateAtMs: nowMs },
-      };
-    case 'TOGGLE_PANEL':
-      if (!enabled('togglePanel')) return { memory, refusedReason: 'cannot toggle panel in PiP' };
-      return {
-        memory: {
-          activePanel: memory.activePanel === event.panel ? 'NONE' : event.panel,
-          previousPanel: memory.activePanel,
-          enteredStateAtMs: nowMs,
-        },
-      };
-    case 'CLOSE_PANEL':
-      if (!enabled('closePanel')) return { memory, refusedReason: 'no active panel to close' };
-      return {
-        memory: { activePanel: 'NONE', previousPanel: memory.activePanel, enteredStateAtMs: nowMs },
-      };
-    case 'ENTER_PIP':
-      if (!enabled('enterPip')) return { memory, refusedReason: 'already in PiP' };
-      return {
-        memory: { activePanel: 'PIP_COMPACT', previousPanel: memory.activePanel, enteredStateAtMs: nowMs },
-      };
-    case 'EXIT_PIP':
-      if (!enabled('exitPip')) return { memory, refusedReason: 'not in PiP' };
-      return {
-        memory: { activePanel: 'NONE', previousPanel: 'PIP_COMPACT', enteredStateAtMs: nowMs },
-      };
-  }
+  const result = evaluateFsmTable(WORKSPACE_UI_SHELL_TRANSITION_TABLE, memory, event, nowMs);
+  return result.refusedReason !== undefined
+    ? { memory: result.memory, refusedReason: result.refusedReason }
+    : { memory: result.memory };
 }

@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
+  applyWorkspaceUiShellEvent,
+  createInitialWorkspaceUiShellMemory,
   REMOTE_WINDOW_QUALITY_PRESETS,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
   type RemoteWindowQualityPreset,
   type RemoteWindowResolutionMode,
+  type WorkspaceUiShellMemory,
 } from '@zterm/shared';
 import type {
   MacRemoteWindowCodecOption,
@@ -79,10 +82,15 @@ export function MacRemoteRightUtilityRail({
   onUpdateVideoOptions,
   onSelectRoutePolicy,
 }: MacRemoteRightUtilityRailProps) {
-  const [routeMenuOpen, setRouteMenuOpen] = useState(false);
-  const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+  const [railPanelMemory, setRailPanelMemory] = useState<WorkspaceUiShellMemory>(() => createInitialWorkspaceUiShellMemory());
+  const routeMenuOpen = railPanelMemory.activePanel === 'ROUTE_MENU';
+  const qualityMenuOpen = railPanelMemory.activePanel === 'QUALITY_MENU';
+  const linkTestOpen = railPanelMemory.activePanel === 'DIAGNOSTICS';
+  const closeRailPanel = () => setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+  const toggleRailPanel = (panel: 'ROUTE_MENU' | 'QUALITY_MENU' | 'DIAGNOSTICS') => {
+    setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel }).memory);
+  };
   const [relayoutFeedback, setRelayoutFeedback] = useState(false);
-  const [linkTestOpen, setLinkTestOpen] = useState(false);
   const [linkTestRunning, setLinkTestRunning] = useState(false);
   const [linkTestReport, setLinkTestReport] = useState<FourLayerDiagnosticsReport | null>(
     () => macDiagnosticsStore.getFourLayerReport(),
@@ -114,7 +122,7 @@ export function MacRemoteRightUtilityRail({
   };
 
   useEffect(() => {
-    if (!routeMenuOpen && !qualityMenuOpen && !linkTestOpen) return undefined;
+    if (railPanelMemory.activePanel === 'NONE') return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest?.(
@@ -124,13 +132,11 @@ export function MacRemoteRightUtilityRail({
       )) {
         return;
       }
-      setRouteMenuOpen(false);
-      setQualityMenuOpen(false);
-      setLinkTestOpen(false);
+      closeRailPanel();
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-  }, [linkTestOpen, qualityMenuOpen, routeMenuOpen]);
+  }, [railPanelMemory.activePanel]);
 
   return (
     <aside
@@ -173,8 +179,7 @@ export function MacRemoteRightUtilityRail({
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect();
             onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
-            setRouteMenuOpen(false);
-            setQualityMenuOpen(false);
+            closeRailPanel();
             onToggleAppsMenu();
           }}
           title="切换全屏桌面 / 单应用 / 多应用并列拼图模式"
@@ -257,8 +262,7 @@ export function MacRemoteRightUtilityRail({
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
-          setRouteMenuOpen(false);
-          setQualityMenuOpen(false);
+          closeRailPanel();
           onToggleNetStats();
         }}
         title="实时网络状态与通道切换"
@@ -286,9 +290,8 @@ export function MacRemoteRightUtilityRail({
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
-          setRouteMenuOpen(false);
           onDismissOuterMenus();
-          setQualityMenuOpen((v) => !v);
+          toggleRailPanel('QUALITY_MENU');
         }}
         title="画质模式（自适应 / 流畅优先 / 画质优先）与码率调节"
         style={{
@@ -456,9 +459,8 @@ export function MacRemoteRightUtilityRail({
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
-          setQualityMenuOpen(false);
           onDismissOuterMenus();
-          setRouteMenuOpen((v) => !v);
+          toggleRailPanel('ROUTE_MENU');
         }}
         title="快速切换网络模式（自动 / 仅直连 / 仅中继）"
         style={{
@@ -514,7 +516,7 @@ export function MacRemoteRightUtilityRail({
               className="mac-secondary-button"
               data-testid={`mac-rail-route-option-${policy}`}
               onClick={() => {
-                setRouteMenuOpen(false);
+                closeRailPanel();
                 onSelectRoutePolicy(policy);
               }}
               style={{
@@ -543,9 +545,7 @@ export function MacRemoteRightUtilityRail({
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
-          setQualityMenuOpen(false);
-          setRouteMenuOpen(false);
-          setLinkTestOpen(false);
+          closeRailPanel();
           onToggleControlCenter();
         }}
         title="画质与控制中心"
@@ -564,10 +564,8 @@ export function MacRemoteRightUtilityRail({
         onClick={(e) => {
           const rect = e.currentTarget.getBoundingClientRect();
           onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
-          setQualityMenuOpen(false);
-          setRouteMenuOpen(false);
           onDismissOuterMenus();
-          setLinkTestOpen((v) => !v);
+          toggleRailPanel('DIAGNOSTICS');
         }}
         title="分层次链路测试（1. DNS → 2. 服务器连接 → 3. 网络通道 → 4. 上层逻辑）"
         style={{

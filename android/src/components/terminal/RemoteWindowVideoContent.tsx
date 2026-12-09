@@ -1,4 +1,8 @@
 import type { CSSProperties, RefObject } from 'react';
+import {
+  deriveVideoRenderPipelineState,
+  VIDEO_RENDER_VISIBILITY_TABLE,
+} from '@zterm/shared';
 import ztermRemoteWindowLogoUrl from '../../../../assets/logo_engraved.png';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { formatRemoteWindowStageLabel, formatTargetSubtitle } from './remote-window-overlay-helpers';
@@ -50,6 +54,15 @@ export function RemoteWindowVideoContent({
   onVideoLifecycle,
 }: RemoteWindowVideoContentProps) {
   const canvasHasFrame = hasDecodedFrame ?? videoHasPlayed;
+  const renderPipelineState = deriveVideoRenderPipelineState({
+    streamStarted,
+    receiverAttached,
+    streamStatus,
+    overviewCropVisible,
+    hasDecodedFrame: canvasHasFrame,
+    frozenFrameAvailable,
+  });
+  const renderVisibility = VIDEO_RENDER_VISIBILITY_TABLE[renderPipelineState];
   const wallpaper = (
     <div
       data-testid="remote-window-video-wallpaper"
@@ -68,12 +81,12 @@ export function RemoteWindowVideoContent({
     return (
       <>
         {wallpaper}
-        {!canvasHasFrame && !frozenFrameAvailable ? (
+        {renderVisibility.showStageStatus ? (
           <div data-testid="remote-window-stage-status" style={{ ...styles.videoStatus, position: 'absolute', zIndex: 3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
             <span>{formatRemoteWindowStageLabel(streamStatus)}</span>
           </div>
         ) : null}
-        {overviewCropVisible ? (
+        {renderVisibility.showOverviewCrop ? (
           <canvas
             ref={overviewCanvasRef}
             data-testid="remote-window-overview-crop"
@@ -106,10 +119,8 @@ export function RemoteWindowVideoContent({
               objectFit: 'contain',
               objectPosition: '50% 50%',
               zIndex: 2,
-              // Keep the alpha:false 2D canvas hidden until a real decoded or
-              // frozen frame has been painted; an undrawn alpha:false canvas is
-              // opaque solid black and would cover the wallpaper/status overlay.
-              opacity: canvasHasFrame || frozenFrameAvailable ? 1 : 0,
+              // Driven declaratively by VIDEO_RENDER_VISIBILITY_TABLE[renderPipelineState].
+              opacity: renderVisibility.focusCanvasOpacity,
             }}
           />
         ) : null}

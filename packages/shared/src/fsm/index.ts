@@ -8,6 +8,7 @@
  * 4. isFsmOpEnabled(ops, op) helper for UI & runtime gate consumers
  */
 
+export * from './table-engine';
 export * from '../remote-window/network-route-fsm';
 export * from './remote-window-stream-fsm';
 export * from './app-update-ota-fsm';
@@ -18,6 +19,7 @@ export * from './network-transport-plane-fsm';
 export * from './video-render-pipeline-fsm';
 export * from './workspace-ui-shell-fsm';
 export * from './viewport-zoom-pan-fsm';
+export * from './app-page-navigation-fsm';
 export * from './ui-projection-tables';
 
 export interface FsmEnabledOp<TOp extends string = string> {
