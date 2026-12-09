@@ -401,6 +401,7 @@ export async function sendMacDiagnosticsToServer(
   return uploadFourLayerDiagnosticsReport(report, {
     serverBaseUrl,
     authToken,
+    sendViaTransport: async (payload) => macDiagnosticsStore.sendReportViaLiveTransport(payload),
   });
 }
 
@@ -416,6 +417,7 @@ class MacDiagnosticsStore {
   private lastDiskFlushAt = 0;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private bridgeSettingsRef: BridgeSettings | undefined;
+  private liveTransportSender: ((message: unknown) => boolean) | null = null;
   private autoProbeStarted = false;
 
   constructor() {
@@ -441,6 +443,29 @@ class MacDiagnosticsStore {
 
   setBridgeSettings(settings?: BridgeSettings) {
     this.bridgeSettingsRef = settings;
+  }
+
+  setLiveTransportSender(sender: ((message: unknown) => boolean) | null) {
+    this.liveTransportSender = sender;
+  }
+
+  async sendReportViaLiveTransport(report: FourLayerDiagnosticsReport): Promise<DiagnosticsUploadResult | null> {
+    if (!this.liveTransportSender) return null;
+    const requestId = `diag-ws-${Date.now()}`;
+    const sent = this.liveTransportSender({
+      type: 'diagnostics-report-upload',
+      payload: {
+        requestId,
+        report,
+      },
+    });
+    if (!sent) return null;
+    return {
+      ok: true,
+      id: requestId,
+      savedAt: new Date().toISOString(),
+      serverUrl: 'relay-mux://diagnostics-report-upload',
+    };
   }
 
   getBridgeSettings(): BridgeSettings | undefined {

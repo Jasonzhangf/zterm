@@ -342,8 +342,10 @@ export async function runFourLayerNetworkDiagnostics(
   }
 
   // Layer 2: Server Connection
+  let relayHttpsOk = false;
   if (relayBaseUrl) {
     const relayProbe = await probeHttpUrl(`${relayBaseUrl}/updates/latest.json`, fetchFn, 4000);
+    relayHttpsOk = relayProbe.ok;
     checks.push({
       id: 'relay-https',
       layer: 'server',
@@ -387,12 +389,14 @@ export async function runFourLayerNetworkDiagnostics(
         id: `daemon-${candidate.id}`,
         layer: 'server',
         label: candidate.label,
-        status: probe.ok ? 'pass' : anyReachable ? 'warn' : 'fail',
+        status: probe.ok ? 'pass' : (anyReachable || relayHttpsOk) ? 'warn' : 'fail',
         ok: probe.ok,
         rttMs: probe.rttMs,
         detail: probe.ok
           ? `HTTP ${probe.status} (${probe.rttMs}ms · ${host})`
-          : `${probe.error || '连接失败'} (${host})`,
+          : relayHttpsOk
+            ? `直连不可达 (${host})，可经 WebRTC 打洞或 Relay 接入`
+            : `${probe.error || '连接失败'} (${host})`,
         testedAt: Date.now(),
       });
     }
@@ -548,10 +552,26 @@ export async function uploadFourLayerDiagnosticsReport(
   options: {
     serverBaseUrl: string;
     authToken?: string | null;
+    /**
+     * Optional active WS/Relay/WebRTC transport uploader. Used when direct HTTP
+     * is unreachable (e.g. phone on 5G / cross-network where Relay or WebRTC is
+     * connected while direct LAN/Tailscale HTTP fails).
+     */
+    sendViaTransport?: (report: FourLayerDiagnosticsReport) => Promise<DiagnosticsUploadResult | null>;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
   },
 ): Promise<DiagnosticsUploadResult> {
+  if (options.sendViaTransport) {
+    try {
+      const viaTransport = await options.sendViaTransport(report);
+      if (viaTransport && viaTransport.ok) {
+        return viaTransport;
+      }
+    } catch {
+      // Fall through to HTTP upload if live transport upload fails.
+    }
+  }
   const base = normalizeBaseUrl(options.serverBaseUrl);
   if (!base) {
     return {

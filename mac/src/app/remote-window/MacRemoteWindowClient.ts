@@ -303,6 +303,7 @@ export class MacRemoteWindowClient {
 
   constructor(transport: MacRemoteWindowTransportPort) {
     this.transport = transport;
+    macDiagnosticsStore.setLiveTransportSender((message) => this.transport.sendRawJson(message));
     this.unsubscribeTransport = transport.onServerMessage?.((msg) => {
       void this.handleServerMessage(msg);
     }) ?? null;
