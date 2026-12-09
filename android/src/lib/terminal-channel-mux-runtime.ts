@@ -1,3 +1,11 @@
+import {
+  applyClientTransportMuxEvent,
+  createInitialClientTransportMuxMemory,
+  enabledClientTransportMuxOperations,
+  type ClientTransportMuxMemory,
+  type EnabledClientTransportMuxOp,
+} from '@zterm/shared';
+
 export type SessionTerminalChannelState = 'opening' | 'open' | 'closing' | 'closed';
 
 export interface SessionTerminalChannelRuntime {
@@ -16,6 +24,7 @@ export interface SessionTerminalChannelRuntime {
 
 export interface TerminalChannelTargetRuntime {
   channels: Map<string, SessionTerminalChannelRuntime>;
+  muxFsm: ClientTransportMuxMemory;
 }
 
 export interface TerminalChannelSessionBinding {
@@ -54,8 +63,13 @@ export function ensureTerminalChannelTarget(
   if (existing) {
     return existing;
   }
+  const nowMs = Date.now();
+  let muxFsm = createInitialClientTransportMuxMemory(nowMs);
+  muxFsm = applyClientTransportMuxEvent(muxFsm, { type: 'CONNECT' }, { nowMs }).memory;
+  muxFsm = applyClientTransportMuxEvent(muxFsm, { type: 'TRANSPORT_OPENED', generation: muxFsm.generation }, { nowMs }).memory;
   const created: TerminalChannelTargetRuntime = {
     channels: new Map(),
+    muxFsm,
   };
   store.targets.set(normalizedTargetKey, created);
   return created;
@@ -216,6 +230,11 @@ export function ensureSessionTerminalChannel(
     terminalConnected: false,
   };
   target.channels.set(channelId, channel);
+  target.muxFsm = applyClientTransportMuxEvent(
+    target.muxFsm,
+    { type: 'CHANNEL_OPEN_START', channelId },
+    { nowMs: channel.openedAt, channelId },
+  ).memory;
   binding.channelId = channelId;
   return channel;
 }
@@ -249,12 +268,42 @@ export function updateSessionTerminalChannelState(
   if (!channel) {
     return null;
   }
+  const nowMs = Math.max(0, Math.floor(now || 0));
+  const target = store.targets.get(channel.targetKey);
+  if (target) {
+    if (state === 'open') {
+      target.muxFsm = applyClientTransportMuxEvent(
+        target.muxFsm,
+        { type: 'CHANNEL_OPEN_ACK', generation: target.muxFsm.generation, channelId: channel.channelId },
+        { nowMs, channelId: channel.channelId },
+      ).memory;
+    } else if (state === 'closed') {
+      target.muxFsm = applyClientTransportMuxEvent(
+        target.muxFsm,
+        { type: 'CHANNEL_CLOSE', channelId: channel.channelId },
+        { nowMs, channelId: channel.channelId },
+      ).memory;
+    }
+  }
   channel.state = state;
   if (state !== 'open') resetTerminalChannelInputReadiness(channel);
   if (state === 'closed') {
-    channel.closedAt = Math.max(0, Math.floor(now || 0));
+    channel.closedAt = nowMs;
   }
   return channel;
+}
+
+export function getTerminalChannelMuxEnabledOps(
+  store: TerminalChannelMuxStore,
+  targetKey: string,
+  channelId?: string,
+  nowMs = Date.now(),
+): EnabledClientTransportMuxOp[] {
+  const target = store.targets.get(normalizeKeyText(targetKey));
+  if (!target) {
+    return enabledClientTransportMuxOperations(createInitialClientTransportMuxMemory(nowMs), { nowMs, channelId });
+  }
+  return enabledClientTransportMuxOperations(target.muxFsm, { nowMs, channelId });
 }
 
 type ChannelInputReadiness = Pick<SessionTerminalChannelRuntime, 'state' | 'inputReadiness' | 'terminalConnected'>;
