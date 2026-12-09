@@ -232,6 +232,7 @@ describe('ConnectionsPage server home', () => {
       sessionName: 'main',
       authType: 'password' as const,
       tags: [],
+      pinned: false,
       createdAt: 1,
     };
     const linuxVpsHost = {
@@ -243,6 +244,7 @@ describe('ConnectionsPage server home', () => {
       sessionName: 'main',
       authType: 'password' as const,
       tags: [],
+      pinned: false,
       createdAt: 2,
     };
 
@@ -267,14 +269,14 @@ describe('ConnectionsPage server home', () => {
             deviceName: 'Mac Studio',
             platform: 'darwin',
             client: { connected: false, lastSeenAt: '2026-12-09T00:00:00Z' },
-            daemon: { hostId: 'daemon-mac', connected: true, lastSeenAt: '2026-12-09T00:00:00Z', endpoints: [] },
+            daemon: { hostId: 'daemon-mac', version: '0.1.6', connected: true, lastSeenAt: '2026-12-09T00:00:00Z', endpoints: [] },
           },
           {
             deviceId: 'dev-vps',
             deviceName: 'Linux VPS',
             platform: 'linux',
             client: { connected: false, lastSeenAt: '2026-12-09T00:00:00Z' },
-            daemon: { hostId: 'daemon-vps', connected: true, lastSeenAt: '2026-12-09T00:00:00Z', endpoints: [] },
+            daemon: { hostId: 'daemon-vps', version: '0.1.6', connected: true, lastSeenAt: '2026-12-09T00:00:00Z', endpoints: [] },
           },
         ]}
         activeSessionId="session-mac"
