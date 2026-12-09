@@ -125,6 +125,7 @@ function TerminalPageComponent({
   sessions,
   sessionGroups = [],
   activeSession,
+  streamSession = null,
   getSessionDebugMetrics,
   getSessionTraversalDiagnostics,
   sessionBufferStore = null,
@@ -1119,8 +1120,10 @@ function TerminalPageComponent({
     getRemoteWindowInputDebug,
   });
 
+  const effectiveStreamSession = streamSession ?? activeSession;
+  const effectiveStreamSessionId = effectiveStreamSession?.id ?? uiSessionId;
   const sharedRemoteWindowSlotProps = {
-    activeSessionId: uiSessionId,
+    activeSessionId: effectiveStreamSessionId,
     appForegroundActive,
     streamInvalidation: remoteWindowStreamInvalidation,
     requestTargets: onRequestRemoteWindowTargets,
@@ -1356,20 +1359,47 @@ function TerminalPageComponent({
             {pendingStreamLaunchIntent ? (
               <div
                 data-testid="remote-window-direct-launch-shield"
-                aria-hidden="true"
                 style={{
                   position: 'fixed',
                   inset: 0,
                   zIndex: 90,
                   background: '#0b0f17',
+                  color: '#e5edf7',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 12,
                   pointerEvents: 'auto',
                 }}
-              />
+              >
+                <span style={{ fontSize: 14, fontWeight: 600 }}>正在连接远程串流…</span>
+                <button
+                  type="button"
+                  data-testid="remote-window-direct-launch-cancel"
+                  onClick={() => {
+                    onStreamLaunchIntentConsumed?.(pendingStreamLaunchIntent.nonce);
+                    onOpenConnections();
+                  }}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: 8,
+                    border: '1px solid rgba(255,255,255,0.28)',
+                    background: 'rgba(24, 34, 48, 0.92)',
+                    color: '#f3f6fb',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  取消
+                </button>
+              </div>
             ) : null}
             {!sessionDrawerOpen && renderDebugConsole ? renderDebugConsole(debugOverlayProps) : null}
             {!fileTransferOpen && renderRemoteWindow ? renderRemoteWindow({
               ...sharedRemoteWindowSlotProps,
-              sessionTransportReady: activeSession?.state === 'connected',
+              sessionTransportReady: effectiveStreamSession?.state === 'connected',
               routeLatencyFacts: uiSessionRouteLatencyFacts,
               onOpenResourceDrawer: openRemoteWindowInResourceDrawer && Boolean(fileBrowserSessionPort && renderFileBrowser)
                 ? handleOpenResourceDrawer

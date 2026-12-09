@@ -759,8 +759,11 @@ export function AppContent({
     sessionId: string;
     target: import('./lib/types').RemoteWindowStreamTargetManifest;
   } | null>(null);
+  const [activeStreamSessionId, setActiveStreamSessionId] = useState<string | null>(null);
 
   const handleResumeHomeSession = useCallback((sessionId: string) => {
+    setActiveStreamSessionId(null);
+    setPendingStreamLaunchIntent(null);
     handleSwitchSessionWithHistory(sessionId);
     ensureTerminalPageVisible();
   }, [ensureTerminalPageVisible, handleSwitchSessionWithHistory]);
@@ -768,6 +771,10 @@ export function AppContent({
   const streamControlSessions = useMemo(
     () => state.sessions.filter((s) => s.sessionName === '__zterm_stream_control__'),
     [state.sessions],
+  );
+  const activeStreamSession = useMemo(
+    () => (activeStreamSessionId ? state.sessions.find((s) => s.id === activeStreamSessionId) ?? null : null),
+    [activeStreamSessionId, state.sessions],
   );
   const tuiHomeSessions = useMemo(
     () => terminalSessions.filter((s) => s.sessionName !== '__zterm_stream_control__'),
@@ -778,10 +785,10 @@ export function AppContent({
     sessionId: string,
     target: import('./lib/types').RemoteWindowStreamTargetManifest,
   ) => {
-    handleSwitchSessionWithHistory(sessionId);
+    setActiveStreamSessionId(sessionId);
     ensureTerminalPageVisible();
     setPendingStreamLaunchIntent({ nonce: Date.now(), sessionId, target });
-  }, [ensureTerminalPageVisible, handleSwitchSessionWithHistory]);
+  }, [ensureTerminalPageVisible]);
 
   const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin);
   const appRootStyle = useMemo(() => buildAppRootContainerStyle(appTheme), [appTheme]);
@@ -938,6 +945,7 @@ export function AppContent({
             sessions={terminalSessions}
             sessionGroups={sessionGroups}
             activeSession={terminalActiveSession}
+            streamSession={activeStreamSession}
             getSessionDebugMetrics={getSessionDebugMetrics}
             getSessionTraversalDiagnostics={getSessionTraversalDiagnostics}
             sessionBufferStore={sessionRenderBufferStore}
@@ -948,7 +956,11 @@ export function AppContent({
             onForceRelaySession={handleForceRelaySession}
             onUseAutoSession={handleUseAutoSession}
             onUseWebSocketSession={handleUseWebSocketSession}
-            onOpenConnections={handleOpenConnectionsPageWithAudit}
+            onOpenConnections={() => {
+              setActiveStreamSessionId(null);
+              setPendingStreamLaunchIntent(null);
+              handleOpenConnectionsPageWithAudit();
+            }}
             onOpenQuickTabPicker={handleOpenQuickTabPicker}
             onOpenDrawerRemoteSession={handleOpenGroupSession}
             onRenameRemoteSession={handleRenameRemoteSession}

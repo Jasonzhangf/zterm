@@ -69,6 +69,7 @@ export interface TerminalPageProps {
   sessions: Session[];
   sessionGroups?: SessionGroupHistory[];
   activeSession: Session | null;
+  streamSession?: Session | null;
   getSessionDebugMetrics?: (sessionId: string) => SessionDebugOverlayMetrics | null;
   getSessionTraversalDiagnostics?: (sessionId: string) => TraversalDiagnostics | null;
   sessionBufferStore?: SessionRenderBufferStore | null;
@@ -305,5 +306,6 @@ export function terminalPagePropsEqual(
     && prev.shortcutFrequencyMap === next.shortcutFrequencyMap
     && prev.onShortcutUse === next.onShortcutUse
     && prev.pendingStreamLaunchIntent === next.pendingStreamLaunchIntent
+    && prev.streamSession === next.streamSession
   );
 }

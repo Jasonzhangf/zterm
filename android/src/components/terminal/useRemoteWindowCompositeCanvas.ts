@@ -51,14 +51,7 @@ export function useRemoteWindowCompositeCanvas({
   focusProjectionRef.current = { layout, focusedWindow, overviewMediaStream, pipActive };
 
   useEffect(() => {
-    if (!receiverMediaStream || !focusDisplayCanvasRef) {
-      return;
-    }
-    const video = videoElementRef.current;
-    if (!video) {
-      return;
-    }
-    if (!subscribeDecodedFrame) {
+    if (!receiverMediaStream || !focusDisplayCanvasRef || !subscribeDecodedFrame) {
       return;
     }
     let cancelled = false;
@@ -70,7 +63,8 @@ export function useRemoteWindowCompositeCanvas({
         return;
       }
       if (frame.lane !== 'focus') return;
-      if (frame.video !== video || video.srcObject !== receiverMediaStream) return;
+      const video = videoElementRef.current;
+      if (!video || frame.video !== video || video.srcObject !== receiverMediaStream) return;
       const presentedFrames = Number.isFinite(frame.presentedFrames)
         ? Number(frame.presentedFrames)
         : null;
@@ -136,14 +130,7 @@ export function useRemoteWindowCompositeCanvas({
   }, [focusDisplayCanvasRef, onProjectionError, receiverMediaStream, subscribeDecodedFrame, videoElementRef]);
 
   useEffect(() => {
-    if (!layout || !receiverMediaStream || !overviewMediaStream) {
-      return;
-    }
-    const video = overviewVideoElementRef.current;
-    if (!video) {
-      return;
-    }
-    if (!subscribeDecodedFrame) {
+    if (!layout || !receiverMediaStream || !overviewMediaStream || !subscribeDecodedFrame) {
       return;
     }
     let cancelled = false;
@@ -156,7 +143,8 @@ export function useRemoteWindowCompositeCanvas({
         return;
       }
       if (frame.lane !== 'overview') return;
-      if (frame.video !== video || video.srcObject !== overviewMediaStream) return;
+      const video = overviewVideoElementRef.current;
+      if (!video || frame.video !== video || video.srcObject !== overviewMediaStream) return;
       const presentedFrames = Number.isFinite(frame.presentedFrames)
         ? Number(frame.presentedFrames)
         : null;

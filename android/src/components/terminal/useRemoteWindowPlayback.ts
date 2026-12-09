@@ -538,6 +538,28 @@ export function useRemoteWindowPlayback({
     };
   }, [cancelPlaybackFrameCallback, publishDebugSnapshot, receiverMediaStream, requestPlayback, updateVisibility, videoElementRef]);
 
+  // Self-heal if <video> mounts or remounts on a later commit after receiverMediaStream was already set
+  // (for example across foreground resume or portal remounts), so video.srcObject is never left null.
+  useEffect(() => {
+    const video = videoElementRef.current;
+    if (!video || !receiverMediaStream) {
+      return;
+    }
+    if (video.srcObject === receiverMediaStream) {
+      return;
+    }
+    const epoch = ++playbackEpochRef.current;
+    cancelPlaybackFrameCallback();
+    const track = receiverMediaStream.getVideoTracks?.()[0] || null;
+    playbackBindingRef.current = {
+      epoch,
+      stream: receiverMediaStream,
+      track,
+      trackId: track?.id || null,
+    };
+    requestPlayback(receiverMediaStream, epoch, track);
+  });
+
   useEffect(() => {
     if (!overviewMediaStream) {
       overviewEpochRef.current += 1;
