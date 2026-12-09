@@ -144,7 +144,7 @@ pub(crate) async fn handle_remote_input_envelope(
     if let zterm_protocol::RemoteWindowInputEvent::WindowResize { width, height } =
         input_payload.event
     {
-        let (pid, wid, has_crop_stage, is_multi_tiled, encoder_key) = {
+        let (pid, wid, has_crop_stage, _is_multi_tiled, encoder_key) = {
             let guard = state.active_streams.lock().await;
             guard
                 .get(&input_payload.stream_id)
@@ -159,89 +159,16 @@ pub(crate) async fn handle_remote_input_envelope(
                 })
                 .unwrap_or((0, 0, false, false, None))
         };
-        if pid > 0 && has_crop_stage && !is_multi_tiled {
-            // Single-app staged stream (e.g. Android adaptive/fill/preserve resize):
-            // resize through the single DesktopStageManager owner and update sourceRect immediately.
-            let state_for_stage = Arc::clone(state);
-            let stream_id_owned = input_payload.stream_id.clone();
-            tokio::spawn(async move {
-                let updated_slot = state_for_stage
-                    .desktop_stage
-                    .lock()
-                    .ok()
-                    .and_then(|mut stage| stage.resize_staged_window(pid, wid, width, height));
-                if let Some(slot) = updated_slot {
-                    // Wait for Electron/macOS window resize to settle (up to 360ms) so
-                    // sourceRect and multi-client crop_rect match the final settled bounds.
-                    let mut last_bounds: Option<(f64, f64, f64, f64)> = None;
-                    let mut settled: Option<(f64, f64, f64, f64)> = None;
-                    for step in 0..6 {
-                        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
-                        if let Some(cur) = tokio::task::spawn_blocking(move || zterm_input::get_window_bounds(wid))
-                            .await
-                            .ok()
-                            .flatten()
-                        {
-                            if let Some(prev) = last_bounds {
-                                let stable = (cur.0 - prev.0).abs() <= 1.0
-                                    && (cur.1 - prev.1).abs() <= 1.0
-                                    && (cur.2 - prev.2).abs() <= 1.0
-                                    && (cur.3 - prev.3).abs() <= 1.0;
-                                let matches_target = (cur.2 - slot.w).abs() <= 8.0
-                                    && (cur.3 - slot.h).abs() <= 8.0;
-                                if stable && (matches_target || step >= 3) {
-                                    settled = Some(cur);
-                                    break;
-                                }
-                            }
-                            last_bounds = Some(cur);
-                            settled = Some(cur);
-                        }
-                    }
-                    let (rx, ry, rw, rh) = settled.unwrap_or((slot.x, slot.y, slot.w, slot.h));
-                    {
-                        let mut guard = state_for_stage.active_streams.lock().await;
-                        for (sid, s) in guard.iter_mut() {
-                            if sid == &stream_id_owned
-                                || (s.encoder_key.target_pid == pid && s.encoder_key.target_window_id == wid)
-                            {
-                                s.crop_rect = Some((rx, ry, rw, rh));
-                                if s.staged_slots.len() == 1 {
-                                    s.staged_slots[0].x = rx;
-                                    s.staged_slots[0].y = ry;
-                                    s.staged_slots[0].w = rw;
-                                    s.staged_slots[0].h = rh;
-                                }
-                            }
-                        }
-                    }
-                    let matching_caps: Vec<_> = {
-                        let encoders = state_for_stage.shared_encoders.lock().await;
-                        encoders
-                            .iter()
-                            .filter(|(k, _)| {
-                                encoder_key == Some(**k)
-                                    || (k.target_pid == pid && k.target_window_id == wid)
-                            })
-                            .map(|(_, c)| Arc::clone(c))
-                            .collect()
-                    };
-                    for cap in matching_caps {
-                        cap.set_source_rect(rx, ry, rw, rh);
-                    }
-                    tracing::info!(
-                        pid,
-                        wid,
-                        req_w = width,
-                        req_h = height,
-                        settled_x = rx,
-                        settled_y = ry,
-                        settled_w = rw,
-                        settled_h = rh,
-                        "applied WindowResize to staged window and synced sourceRect across subscribers"
-                    );
-                }
-            });
+        if pid > 0 && has_crop_stage {
+            // Daemon is the single global owner of staged APP window geometry (10:12 + font tier).
+            // Ignore arbitrary client WindowResize events so multiple clients never fight over window bounds.
+            tracing::debug!(
+                pid,
+                wid,
+                req_w = width,
+                req_h = height,
+                "ignoring client WindowResize on daemon-staged window; use remote-window-stage-font-scale-request"
+            );
         } else if pid > 0 && !has_crop_stage {
             let state_for_resize = Arc::clone(state);
             tokio::spawn(async move {

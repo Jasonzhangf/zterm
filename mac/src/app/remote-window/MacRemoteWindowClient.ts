@@ -15,9 +15,16 @@ import {
   evaluatePostSwitchHealth,
   isDesktopDisplayTarget,
   negotiateRemoteWindowReceiverOffer,
+  normalizeStageFontTierConfig,
+  readSelectedStageFontTier,
+  readStageFontTierConfig,
   recordActivePathTelemetry,
   RemoteInputPacketLane,
   resolveAutoRouteRecommendation,
+  type RemoteWindowStageFontTierConfig,
+  type RemoteWindowStageFontTierId,
+  writeSelectedStageFontTier,
+  writeStageFontTierConfig,
   resolveDefaultRemoteWindowTarget,
   resolveRemoteWindowResolutionDimensions,
   resolveRemoteWindowVideoProfile,
@@ -1091,6 +1098,33 @@ export class MacRemoteWindowClient {
     });
   }
 
+  /** Requests daemon one-click priority relayout (row-major 10:12, overflow unstaged). */
+  requestStageRelayout(): boolean {
+    return this.transport.sendRawJson({
+      type: 'remote-window-stage-relayout-request',
+      payload: {
+        requestId: `mac-stage-relayout-${Date.now()}`,
+      },
+    });
+  }
+
+  /** Syncs selected font-scale tier & optional custom pixel dimensions to daemon (single owner). */
+  requestStageFontScale(
+    tier: RemoteWindowStageFontTierId,
+    tiers?: RemoteWindowStageFontTierConfig,
+  ): boolean {
+    writeSelectedStageFontTier(tier);
+    const normalized = tiers ? writeStageFontTierConfig(tiers) : readStageFontTierConfig();
+    return this.transport.sendRawJson({
+      type: 'remote-window-stage-font-scale-request',
+      payload: {
+        requestId: `mac-stage-font-${Date.now()}`,
+        tier,
+        tiers: normalized,
+      },
+    });
+  }
+
   sendInput(
     event: RemoteWindowInputEventPayload['event'],
     lane: 'reliable' | 'continuous' = 'reliable',
@@ -1229,6 +1263,19 @@ export class MacRemoteWindowClient {
 
   private async handleServerMessage(msg: BridgeServerMessage) {
     const typed = msg as { type: string; payload?: Record<string, unknown> };
+    if (typed.type === 'remote-window-stage-layout-state') {
+      const stage = typed.payload?.stage as {
+        activeTier?: string;
+        tiers?: Partial<RemoteWindowStageFontTierConfig>;
+      } | undefined;
+      if (stage?.activeTier === 'xlarge' || stage?.activeTier === 'large' || stage?.activeTier === 'standard') {
+        writeSelectedStageFontTier(stage.activeTier);
+      }
+      if (stage?.tiers) {
+        writeStageFontTierConfig(normalizeStageFontTierConfig(stage.tiers));
+      }
+      return;
+    }
     if (typed.type === 'remote-window-stream-switch-target-reply') {
       const reqId = typeof typed.payload?.requestId === 'string' ? typed.payload.requestId : '';
       const switched = typed.payload?.switched === true;

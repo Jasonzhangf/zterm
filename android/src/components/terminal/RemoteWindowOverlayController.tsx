@@ -89,7 +89,6 @@ import {
 import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowDeveloperDiagnostics } from './RemoteWindowDeveloperDiagnostics';
 import {
-  buildFontScaleWindowResizeEvent,
   readRemoteWindowFontScalePreset,
   writeRemoteWindowFontScalePreset,
   type RemoteWindowFontScalePreset,
@@ -186,7 +185,7 @@ export interface RemoteWindowOverlayProps {
     sessionId: string,
     payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
   ) => void;
-  resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => string;
+  resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => string; sendStageControl?: (sessionId: string, type: 'remote-window-stage-relayout-request' | 'remote-window-stage-font-scale-request', payload: Record<string, unknown>) => void;
   onInputDebug?: (event: RemoteWindowTouchInputDebugEvent) => void;
   bottomInsetPx?: number; bottomChromeInsetPx?: number; embedded?: boolean; embeddedFullscreen?: boolean; onExitEmbeddedFullscreen?: () => void; onCloseEmbedded?: () => void;
   onOpenResourceDrawer?: (tab: 'web' | 'stream') => void;
@@ -230,6 +229,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   requestScreenshot,
   sendInput,
   resizeTargetWindow,
+  sendStageControl,
   onInputDebug,
   bottomInsetPx = 0, bottomChromeInsetPx = 0, embedded = false, embeddedFullscreen = false, onExitEmbeddedFullscreen, onCloseEmbedded,
   onOpenResourceDrawer,
@@ -1394,7 +1394,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       }}
       bitrateTier={bitrateTier}
       onBitrateTierChange={(next) => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }}
-      computedCaptureSummary={formatRemoteWindowCaptureSummary({ target: state.target, resolutionScale, bitrateTier, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })} networkHudOpen={networkHudOpen} onNetworkHudOpenChange={(open) => { setNetworkHudOpen(open); writeRemoteWindowNetworkHudOpen(open); }} videoCodec={videoCodec} onVideoCodecChange={(c) => { setVideoCodec(c); writeRemoteWindowVideoCodec(c); }}
+      computedCaptureSummary={formatRemoteWindowCaptureSummary({ target: state.target, resolutionScale, bitrateTier, maxBitrateCapMbps: qualitySettings.maxBitrateCapMbps, maxFrameRateFps: qualitySettings.maxFrameRateFps })} networkHudOpen={networkHudOpen} onNetworkHudOpenChange={(open) => { setNetworkHudOpen(open); writeRemoteWindowNetworkHudOpen(open); }} videoCodec={videoCodec} onVideoCodecChange={(c) => { setVideoCodec(c); writeRemoteWindowVideoCodec(c); }} onStageRelayout={activeSessionId && sendStageControl ? () => sendStageControl(activeSessionId, 'remote-window-stage-relayout-request', { requestId: `android-stage-relayout-${Date.now()}` }) : undefined} onStageFontScaleChange={activeSessionId && sendStageControl ? (tier, tiers) => sendStageControl(activeSessionId, 'remote-window-stage-font-scale-request', { requestId: `android-stage-font-${Date.now()}`, tier, tiers }) : undefined}
       developerDiagnostics={<RemoteWindowDeveloperDiagnostics activeSessionId={activeSessionId} appForegroundActive={appForegroundActive !== false} canvasLayout={canvasLayout} liveDiagnostics={liveDiag} receiverAttached={Boolean(receiverMediaStream)} receiverFrameSize={receiverFrameSize} state={state} videoDebugSnapshot={videoDebugSnapshot} videoHasPlayed={videoHasPlayed} viewportDebugSnapshot={viewportDebugSnapshot} startupTelemetry={receiverStartupTelemetry} streamCapability={streamCapability} />}
     />
   ) : null;
@@ -1449,13 +1449,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           onToggleOrientation={() => handleDisplayOrientationChange(displayOrientation === 'portrait' ? 'landscape' : displayOrientation === 'landscape' ? 'follow-device' : 'portrait')} fullscreenDisplayMode={fullscreenDisplayMode} onToggleDisplayMode={handleToggleFullscreenDisplayMode} onSelectDisplayMode={handleDisplayModeChange} resizePolicy={resizePolicy} onSelectResizePolicy={handleResizePolicyChange} onSelectInputMode={(nextMode) => { setInputMode(nextMode); inputModeRef.current = nextMode; writeRemoteWindowInputMode(nextMode); }}
           bitrateTier={bitrateTier}
           fontScalePreset={fontScalePreset}
-          onSelectFontScalePreset={(next) => {
-            setFontScalePreset(next); fontScalePresetRef.current = next; writeRemoteWindowFontScalePreset(next);
-            if (state.phase === 'targetLocked' && state.streamStarted && state.streamId && activeSessionId && resizeTargetWindow && state.target.videoTarget.kind === 'app-window' && !isDesktopDisplayTarget(state.target)) {
-              lastAutoResizedKeyRef.current = `${state.streamId}:${state.mode}:${state.target.streamTargetId}:font-${next}`;
-              resizeTargetWindow(activeSessionId, buildFontScaleWindowResizeEvent({ streamId: state.streamId, targetId: state.target.streamTargetId, preset: next, viewportSize: baseSurfaceSize, displayBounds: state.target.capture?.displayBoundsTopLeftPx }));
-            }
-          }}
+          onSelectFontScalePreset={(next) => { setFontScalePreset(next); fontScalePresetRef.current = next; writeRemoteWindowFontScalePreset(next); if (activeSessionId && sendStageControl) { const raw = String(next); sendStageControl(activeSessionId, 'remote-window-stage-font-scale-request', { requestId: `android-stage-font-${Date.now()}`, tier: raw === 'extra-large' || raw === 'xlarge' ? 'xlarge' : raw === 'large' ? 'large' : 'standard' }); } }}
           virtualMicActive={virtualMicActive}
           virtualMicPending={virtualMicPending}
           onToggleVirtualMic={onToggleVirtualMic}

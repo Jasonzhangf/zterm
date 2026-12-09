@@ -846,6 +846,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
           onSendKeyTap={railAnchorRect ? undefined : (key, mods) => clientRef.current?.sendKeyTap(key, mods)}
           onOpenFileTransfer={railAnchorRect ? undefined : () => { setControlCenterOpen(false); setFileTransferOpen(true); }}
           onRefreshTargets={() => clientRef.current?.requestTargets()}
+          onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
+          onStageFontScaleChange={(tier, tiers) => void clientRef.current?.requestStageFontScale(tier, tiers)}
           onStopStream={() => clientRef.current?.stopStream()}
           onStartStream={() => {
             if (snapshot.activeTarget) clientRef.current?.startStream(snapshot.activeTarget, getSurfaceSize());
@@ -1386,38 +1388,50 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             );
           })()
         ) : (
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted={Boolean(sourcePersistKey)}
-            onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-            onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
-            style={isActual1to1
-              ? (() => {
-                  const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2;
-                  const bounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
-                  const logicalW = videoDims && videoDims.width > 0
-                    ? Math.round(videoDims.width / dpr)
-                    : (bounds && bounds.width > 0 ? Math.round(bounds.width) : undefined);
-                  const logicalH = videoDims && videoDims.height > 0
-                    ? Math.round(videoDims.height / dpr)
-                    : (bounds && bounds.height > 0 ? Math.round(bounds.height) : undefined);
-                  return {
-                    width: logicalW ? `${logicalW}px` : 'auto',
-                    height: logicalH ? `${logicalH}px` : 'auto',
-                    maxWidth: '100%',
-                    maxHeight: '100%',
-                    objectFit: 'contain',
-                  };
-                })()
-              : {
-                  width: '100%',
-                  height: '100%',
-                  objectFit: displayMode === 'fill' ? 'cover' : 'contain',
-                  objectPosition: 'center center',
-                }}
-          />
+          <div
+            style={{
+              width: '100%',
+              height: '100%',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              overflow: 'hidden',
+            }}
+          >
+            <video
+              ref={videoRef}
+              autoPlay
+              playsInline
+              muted={Boolean(sourcePersistKey)}
+              onLoadedMetadata={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+              onResize={(e) => setVideoDims({ width: e.currentTarget.videoWidth, height: e.currentTarget.videoHeight })}
+              style={isActual1to1
+                ? (() => {
+                    const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) ? window.devicePixelRatio : 2;
+                    const bounds = snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx;
+                    const logicalW = videoDims && videoDims.width > 0
+                      ? Math.round(videoDims.width / dpr)
+                      : (bounds && bounds.width > 0 ? Math.round(bounds.width) : undefined);
+                    const logicalH = videoDims && videoDims.height > 0
+                      ? Math.round(videoDims.height / dpr)
+                      : (bounds && bounds.height > 0 ? Math.round(bounds.height) : undefined);
+                    return {
+                      width: logicalW ? `${logicalW}px` : 'auto',
+                      height: logicalH ? `${logicalH}px` : 'auto',
+                      maxWidth: '100%',
+                      maxHeight: '100%',
+                      objectFit: 'contain',
+                      objectPosition: 'center center',
+                    };
+                  })()
+                : {
+                    width: '100%',
+                    height: '100%',
+                    objectFit: displayMode === 'fill' ? 'cover' : 'contain',
+                    objectPosition: 'center center',
+                  }}
+            />
+          </div>
         )}
         {!isLayoutPreview && (isAppMode || snapshot.phase === 'streaming') ? (
           <div

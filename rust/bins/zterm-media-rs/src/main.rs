@@ -82,6 +82,34 @@ async fn main() -> anyhow::Result<()> {
         .route("/", get(ws_handler))
         .with_state(state);
 
+    // Spawn daemon-side continuous bounds monitor (500ms) so any window move/resize
+    // on the host desktop updates the global stage registry and active encoder sourceRects.
+    {
+        let monitor_state = Arc::clone(&shutdown_state);
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let ds = Arc::clone(&monitor_state.desktop_stage);
+                let changed = tokio::task::spawn_blocking(move || {
+                    let Ok(mut guard) = ds.lock() else {
+                        return Vec::new();
+                    };
+                    if guard.staged_window_count() == 0 {
+                        return Vec::new();
+                    }
+                    guard.poll_and_sync_bounds()
+                })
+                .await
+                .unwrap_or_default();
+                if !changed.is_empty() {
+                    sync_stage_bounds_to_active_streams(&monitor_state, &changed).await;
+                }
+            }
+        });
+    }
+
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     tracing::info!(%addr, auth = %has_auth, "zterm-media-rs listening");
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -197,21 +225,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         .desktop_stage
         .lock()
         .ok()
-        .and_then(|g| {
-            g.current_layout().map(|l| {
-                json!({
-                    "mainX": l.main_x,
-                    "mainY": l.main_y,
-                    "mainWidth": l.main_w,
-                    "mainHeight": l.main_h,
-                    "slotWidth": l.slot_w,
-                    "slotHeight": l.slot_h,
-                    "colsPerRow": l.cols_per_row,
-                    "rows": l.rows,
-                    "stagedWindowsCount": g.staged_window_count(),
-                })
-            })
-        });
+        .map(|g| g.snapshot_json());
     Json(json!({
         "ok": true,
         "activeEncoders": active_encoders,
@@ -436,7 +450,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         let ds = Arc::clone(&state.desktop_stage);
                         let next_slot = tokio::task::spawn_blocking(move || {
                             let mut guard = ds.lock().ok()?;
-                            guard.ensure_stage(canvas_w.max(1280), canvas_h.max(720))?;
+                            guard.ensure_stage()?;
                             guard.stage_and_focus_window(target_pid, target_window_id)
                         })
                         .await
@@ -867,6 +881,84 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     });
                 });
             }
+            "remote-window-stage-relayout-request" => {
+                let request_id = payload
+                    .get("requestId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let state_clone = Arc::clone(&state);
+                let out_clone = out_tx.clone();
+                tokio::spawn(async move {
+                    let ds = Arc::clone(&state_clone.desktop_stage);
+                    let (changed, snap) = tokio::task::spawn_blocking(move || {
+                        let Ok(mut guard) = ds.lock() else {
+                            return (Vec::new(), json!(null));
+                        };
+                        let _ = guard.ensure_stage();
+                        let changed = guard.relayout_by_priority();
+                        let snap = guard.snapshot_json();
+                        (changed, snap)
+                    })
+                    .await
+                    .unwrap_or_else(|_| (Vec::new(), json!(null)));
+                    if !changed.is_empty() {
+                        sync_stage_bounds_to_active_streams(&state_clone, &changed).await;
+                    }
+                    let _ = out_clone.send(json!({
+                        "type": "remote-window-stage-layout-state",
+                        "payload": {
+                            "requestId": request_id,
+                            "stage": snap,
+                        }
+                    }));
+                });
+            }
+            "remote-window-stage-font-scale-request" => {
+                let request_id = payload
+                    .get("requestId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let tier = payload
+                    .get("tier")
+                    .and_then(|v| v.as_str())
+                    .and_then(virtual_stage::StageFontTier::from_str_lossy);
+                let parse_dims = |key: &str| -> Option<virtual_stage::StageTierDimensions> {
+                    let obj = payload.get("tiers").and_then(|t| t.get(key))?;
+                    let width = obj.get("width").and_then(|v| v.as_f64())?;
+                    let height = obj.get("height").and_then(|v| v.as_f64())?;
+                    Some(virtual_stage::StageTierDimensions { width, height })
+                };
+                let xlarge = parse_dims("xlarge");
+                let large = parse_dims("large");
+                let standard = parse_dims("standard");
+                let state_clone = Arc::clone(&state);
+                let out_clone = out_tx.clone();
+                tokio::spawn(async move {
+                    let ds = Arc::clone(&state_clone.desktop_stage);
+                    let (changed, snap) = tokio::task::spawn_blocking(move || {
+                        let Ok(mut guard) = ds.lock() else {
+                            return (Vec::new(), json!(null));
+                        };
+                        let changed = guard.update_font_tier_config(tier, xlarge, large, standard);
+                        let snap = guard.snapshot_json();
+                        (changed, snap)
+                    })
+                    .await
+                    .unwrap_or_else(|_| (Vec::new(), json!(null)));
+                    if !changed.is_empty() {
+                        sync_stage_bounds_to_active_streams(&state_clone, &changed).await;
+                    }
+                    let _ = out_clone.send(json!({
+                        "type": "remote-window-stage-layout-state",
+                        "payload": {
+                            "requestId": request_id,
+                            "stage": snap,
+                        }
+                    }));
+                });
+            }
             "remote-window-input" => {
                 if let Ok(input_payload) = serde_json::from_value::<RemoteWindowInputEventPayload>(payload) {
                     let seq = envelope
@@ -1106,4 +1198,40 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     }
     release_desktop_stage_immediately_if_unused(&state).await;
     writer.abort();
+}
+
+async fn sync_stage_bounds_to_active_streams(
+    state: &Arc<AppState>,
+    changed: &[(i32, u32, f64, f64, f64, f64)],
+) {
+    if changed.is_empty() {
+        return;
+    }
+    for &(pid, wid, rx, ry, rw, rh) in changed {
+        {
+            let mut guard = state.active_streams.lock().await;
+            for s in guard.values_mut() {
+                if s.encoder_key.target_pid == pid && s.encoder_key.target_window_id == wid {
+                    s.crop_rect = Some((rx, ry, rw, rh));
+                    if s.staged_slots.len() == 1 {
+                        s.staged_slots[0].x = rx;
+                        s.staged_slots[0].y = ry;
+                        s.staged_slots[0].w = rw;
+                        s.staged_slots[0].h = rh;
+                    }
+                }
+            }
+        }
+        let matching_caps: Vec<_> = {
+            let encoders = state.shared_encoders.lock().await;
+            encoders
+                .iter()
+                .filter(|(k, _)| k.target_pid == pid && k.target_window_id == wid)
+                .map(|(_, c)| Arc::clone(c))
+                .collect()
+        };
+        for cap in matching_caps {
+            cap.set_source_rect(rx, ry, rw, rh);
+        }
+    }
 }

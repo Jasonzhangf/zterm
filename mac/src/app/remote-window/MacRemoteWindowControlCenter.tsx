@@ -1,11 +1,16 @@
 import { useState, type CSSProperties } from 'react';
 import {
   REMOTE_WINDOW_QUALITY_PRESETS,
+  REMOTE_WINDOW_STAGE_FONT_TIERS,
+  readSelectedStageFontTier,
+  readStageFontTierConfig,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
   type RemoteWindowDisplayMode,
   type RemoteWindowQualityPreset,
   type RemoteWindowResolutionMode,
+  type RemoteWindowStageFontTierConfig,
+  type RemoteWindowStageFontTierId,
 } from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
 import {
@@ -77,6 +82,8 @@ export interface MacRemoteWindowControlCenterProps {
   onSendKeyTap?: (key: string, mods?: { metaKey?: boolean; shiftKey?: boolean; code?: string }) => void;
   onOpenFileTransfer?: () => void;
   onRefreshTargets: () => void;
+  onStageRelayout?: () => void;
+  onStageFontScaleChange?: (tier: RemoteWindowStageFontTierId, tiers: RemoteWindowStageFontTierConfig) => void;
   onStopStream?: () => void;
   onStartStream?: () => void;
 }
@@ -103,9 +110,13 @@ export function MacRemoteWindowControlCenter({
   onSendKeyTap,
   onOpenFileTransfer,
   onRefreshTargets,
+  onStageRelayout,
+  onStageFontScaleChange,
   onStopStream,
   onStartStream,
 }: MacRemoteWindowControlCenterProps) {
+  const [stageTier, setStageTier] = useState<RemoteWindowStageFontTierId>(() => readSelectedStageFontTier());
+  const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
   const [diagRunning, setDiagRunning] = useState(false);
   const [diagReport, setDiagReport] = useState<FourLayerDiagnosticsReport | null>(
     () => macDiagnosticsStore.getFourLayerReport(),
@@ -300,6 +311,87 @@ export function MacRemoteWindowControlCenter({
           <option value="relay-only">仅 Relay 中继 (TURN)</option>
         </select>
       </label>
+
+      {onStageRelayout || onStageFontScaleChange ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, color: '#cbd5e1' }}>
+            <span>全局 APP 排布（10:12 · 服务器同步）</span>
+            {onStageRelayout ? (
+              <button
+                type="button"
+                data-testid="mac-stage-relayout-btn"
+                className="mac-secondary-button"
+                disabled={!hasTransport}
+                onClick={onStageRelayout}
+                style={{ fontSize: 11, padding: '2px 8px' }}
+              >
+                一键重排
+              </button>
+            ) : null}
+          </div>
+          {onStageFontScaleChange ? (
+            <>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {REMOTE_WINDOW_STAGE_FONT_TIERS.map((meta) => {
+                  const active = stageTier === meta.id;
+                  return (
+                    <button
+                      key={meta.id}
+                      type="button"
+                      data-testid={`mac-stage-tier-${meta.id}`}
+                      className="mac-secondary-button"
+                      disabled={!hasTransport}
+                      onClick={() => {
+                        setStageTier(meta.id);
+                        onStageFontScaleChange(meta.id, stageTiers);
+                      }}
+                      style={{ flex: 1, fontSize: 11, padding: '3px 4px', ...toggleStyle(active) }}
+                    >
+                      {meta.label} {meta.ratioLabel}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11 }}>
+                <span style={{ color: '#94a3b8', flexShrink: 0 }}>像素</span>
+                <input
+                  type="number"
+                  min={240}
+                  max={2400}
+                  value={stageTiers[stageTier].width}
+                  onChange={(e) => {
+                    const width = Number(e.target.value) || stageTiers[stageTier].width;
+                    setStageTiers((prev) => ({ ...prev, [stageTier]: { ...prev[stageTier], width } }));
+                  }}
+                  style={{ ...SELECT_STYLE, width: 64, fontSize: 11 }}
+                />
+                <span>×</span>
+                <input
+                  type="number"
+                  min={288}
+                  max={2880}
+                  value={stageTiers[stageTier].height}
+                  onChange={(e) => {
+                    const height = Number(e.target.value) || stageTiers[stageTier].height;
+                    setStageTiers((prev) => ({ ...prev, [stageTier]: { ...prev[stageTier], height } }));
+                  }}
+                  style={{ ...SELECT_STYLE, width: 64, fontSize: 11 }}
+                />
+                <button
+                  type="button"
+                  data-testid="mac-stage-tier-apply"
+                  className="mac-secondary-button"
+                  disabled={!hasTransport}
+                  onClick={() => onStageFontScaleChange(stageTier, stageTiers)}
+                  style={{ fontSize: 11, padding: '3px 8px', marginLeft: 'auto' }}
+                >
+                  同步
+                </button>
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
         {(() => {

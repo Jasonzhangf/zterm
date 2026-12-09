@@ -16,6 +16,8 @@ const MEDIA_MESSAGE_TYPES: &[&str] = &[
     "remote-window-stream-update-focus",
     "remote-window-stream-switch-target",
     "remote-window-stream-stop-request",
+    "remote-window-stage-relayout-request",
+    "remote-window-stage-font-scale-request",
     "remote-window-close-request",
     "remote-window-input",
     "remote-clipboard-set",

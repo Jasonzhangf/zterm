@@ -13,8 +13,15 @@ import {
 import {
   readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
+  readSelectedStageFontTier,
+  readStageFontTierConfig,
+  REMOTE_WINDOW_STAGE_FONT_TIERS,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
+  writeSelectedStageFontTier,
+  writeStageFontTierConfig,
+  type RemoteWindowStageFontTierConfig,
+  type RemoteWindowStageFontTierId,
 } from '@zterm/shared';
 import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowIcon } from './remote-window-icons';
@@ -55,6 +62,8 @@ export interface RemoteWindowMorePanelProps {
   onNetworkHudOpenChange?: (open: boolean) => void;
   videoCodec?: RemoteWindowVideoCodecPreference;
   onVideoCodecChange?: (codec: RemoteWindowVideoCodecPreference) => void;
+  onStageRelayout?: () => void;
+  onStageFontScaleChange?: (tier: RemoteWindowStageFontTierId, tiers: RemoteWindowStageFontTierConfig) => void;
 }
 
 export function RemoteWindowMorePanel({
@@ -91,7 +100,11 @@ export function RemoteWindowMorePanel({
   onNetworkHudOpenChange,
   videoCodec = 'auto',
   onVideoCodecChange,
+  onStageRelayout,
+  onStageFontScaleChange,
 }: RemoteWindowMorePanelProps) {
+  const [stageTier, setStageTier] = useState<RemoteWindowStageFontTierId>(() => readSelectedStageFontTier());
+  const [stageTiers, setStageTiers] = useState<RemoteWindowStageFontTierConfig>(() => readStageFontTierConfig());
   const [draftPreference, setDraftPreference] = useState<RemoteWindowVideoPreference>(qualitySettings.preference);
   const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
   const [autoRemoteAudio, setAutoRemoteAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
@@ -333,6 +346,80 @@ export function RemoteWindowMorePanel({
           <option value="on" style={{ background: '#182230', color: '#f3f6fb' }}>开启</option>
         </AmbientSelect>
       </label>
+      {onStageRelayout || onStageFontScaleChange ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', padding: '8px 0', borderTop: '1px solid rgba(148,163,184,0.16)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', fontWeight: 700 }}>
+            <span>全局 APP 排布（10:12 · 服务器同步）</span>
+            {onStageRelayout ? (
+              <AmbientButton
+                type="button"
+                data-testid="android-stage-relayout-btn"
+                onClick={() => {
+                  onStageRelayout();
+                  onDismiss();
+                }}
+              >
+                一键重排
+              </AmbientButton>
+            ) : null}
+          </div>
+          {onStageFontScaleChange ? (
+            <>
+              <div style={{ display: 'flex', gap: '6px' }}>
+                {REMOTE_WINDOW_STAGE_FONT_TIERS.map((meta) => (
+                  <AmbientButton
+                    key={meta.id}
+                    type="button"
+                    data-testid={`android-stage-tier-${meta.id}`}
+                    selected={stageTier === meta.id}
+                    onClick={() => {
+                      setStageTier(meta.id);
+                      writeSelectedStageFontTier(meta.id);
+                      onStageFontScaleChange(meta.id, stageTiers);
+                    }}
+                    style={{ flex: 1 }}
+                  >
+                    {meta.label} {meta.ratioLabel}
+                  </AmbientButton>
+                ))}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px' }}>
+                <span>像素</span>
+                <AmbientInput
+                  type="number"
+                  value={String(stageTiers[stageTier].width)}
+                  onChange={(e) => {
+                    const width = Number(e.currentTarget.value) || stageTiers[stageTier].width;
+                    setStageTiers((prev) => ({ ...prev, [stageTier]: { ...prev[stageTier], width } }));
+                  }}
+                  style={{ width: '72px' }}
+                />
+                <span>×</span>
+                <AmbientInput
+                  type="number"
+                  value={String(stageTiers[stageTier].height)}
+                  onChange={(e) => {
+                    const height = Number(e.currentTarget.value) || stageTiers[stageTier].height;
+                    setStageTiers((prev) => ({ ...prev, [stageTier]: { ...prev[stageTier], height } }));
+                  }}
+                  style={{ width: '72px' }}
+                />
+                <AmbientButton
+                  type="button"
+                  data-testid="android-stage-tier-apply"
+                  onClick={() => {
+                    const saved = writeStageFontTierConfig(stageTiers);
+                    setStageTiers(saved);
+                    onStageFontScaleChange(stageTier, saved);
+                  }}
+                >
+                  同步
+                </AmbientButton>
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       <label style={styles.moreField}>
         <span>网络状态浮窗</span>
         <AmbientSelect

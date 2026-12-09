@@ -990,6 +990,9 @@ export function AppContent({
             onCloseRemoteWindowStream={closeRemoteWindowStream}
             onSendRemoteWindowInput={sendRemoteWindowInput}
             onResizeRemoteWindowTarget={resizeRemoteWindowTarget}
+            onSendRemoteWindowStageControl={(sessionId, type, payload) => {
+              sendMessageRaw(sessionId, { type, payload });
+            }}
             quickActions={quickActions}
             shortcutActions={shortcutActions}
             remoteWindowShortcutActions={remoteWindowShortcutActions}
