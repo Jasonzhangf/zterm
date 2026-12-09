@@ -30,6 +30,7 @@ struct WsServerState {
     auth_token: String,
     port: u16,
     updates_dir: PathBuf,
+    diagnostics_dir: PathBuf,
     pty: Arc<PtyManager>,
     media: Arc<MediaBridge>,
     catalog: Arc<RemoteWindowCatalog>,
@@ -729,6 +730,100 @@ async fn handle_deliveries_get(
     state.delivery.handle_http_get(&id)
 }
 
+async fn handle_diagnostics_report_post(
+    State(state): State<WsServerState>,
+    headers: HeaderMap,
+    Query(q): Query<WsTokenQuery>,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    if !is_ws_authorized(&headers, q.token.as_deref(), &state.auth_token) {
+        return (
+            StatusCode::UNAUTHORIZED,
+            [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+            Json(json!({ "ok": false, "error": "Unauthorized" })),
+        )
+            .into_response();
+    }
+    if !body.is_object() {
+        return (
+            StatusCode::BAD_REQUEST,
+            [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+            Json(json!({ "ok": false, "error": "diagnostics payload must be a JSON object" })),
+        )
+            .into_response();
+    }
+    if let Err(err) = tokio::fs::create_dir_all(&state.diagnostics_dir).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+            Json(json!({ "ok": false, "error": format!("failed to prepare diagnostics dir: {err}") })),
+        )
+            .into_response();
+    }
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let report_id = format!("diag-{now_ms}");
+    let saved_at = now_ms.to_string();
+    let envelope = json!({
+        "id": report_id,
+        "savedAtMs": now_ms,
+        "daemonHostId": state.daemon_host_id,
+        "deviceId": state.device_id,
+        "report": body,
+    });
+    let file_path = state.diagnostics_dir.join(format!("{report_id}.json"));
+    let serialized = match serde_json::to_vec_pretty(&envelope) {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+                Json(json!({ "ok": false, "error": format!("serialize diagnostics failed: {err}") })),
+            )
+                .into_response();
+        }
+    };
+    if let Err(err) = tokio::fs::write(&file_path, serialized).await {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+            Json(json!({ "ok": false, "error": format!("write diagnostics failed: {err}") })),
+        )
+            .into_response();
+    }
+    // Keep only the latest 20 client diagnostic reports so disk usage stays bounded.
+    if let Ok(mut rd) = tokio::fs::read_dir(&state.diagnostics_dir).await {
+        let mut names: Vec<String> = Vec::new();
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            if let Ok(name) = entry.file_name().into_string() {
+                if name.starts_with("diag-") && name.ends_with(".json") {
+                    names.push(name);
+                }
+            }
+        }
+        names.sort();
+        if names.len() > 20 {
+            for old in &names[..names.len() - 20] {
+                let _ = tokio::fs::remove_file(state.diagnostics_dir.join(old)).await;
+            }
+        }
+    }
+    (
+        StatusCode::OK,
+        [(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+        Json(json!({
+            "ok": true,
+            "id": report_id,
+            "savedAt": saved_at,
+            "daemonHostId": state.daemon_host_id,
+            "deviceId": state.device_id,
+        })),
+    )
+        .into_response()
+}
+
 pub fn build_daemon_router(
     cfg: &DaemonConfig,
     pty: Arc<PtyManager>,
@@ -744,6 +839,7 @@ pub fn build_daemon_router(
         auth_token: cfg.auth_token.clone(),
         port: cfg.port,
         updates_dir: cfg.zterm_dir.join("updates"),
+        diagnostics_dir: cfg.zterm_dir.join("diagnostics"),
         pty,
         media,
         catalog,
@@ -788,6 +884,12 @@ pub fn build_daemon_router(
             get(handle_files_download_get)
                 .head(handle_files_download_head)
                 .options(handle_cors_options),
+        )
+        .route(
+            "/api/v1/diagnostics/report",
+            post(handle_diagnostics_report_post)
+                .options(handle_cors_options)
+                .layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
         )
         .with_state(state)
         .merge(v1_router(public_v1))

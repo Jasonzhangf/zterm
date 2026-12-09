@@ -257,7 +257,10 @@ export function RemoteWindowMorePanel({
           }}
           style={styles.bitrateSelect}
         >
-          <option value="native" style={{ background: '#182230', color: '#f3f6fb' }}>原始分辨率（默认）</option>
+          <option value="native" style={{ background: '#182230', color: '#f3f6fb' }}>原始分辨率（锁定原生像素）</option>
+          <option value="2160p" style={{ background: '#182230', color: '#f3f6fb' }}>4K (2160P)</option>
+          <option value="1080p" style={{ background: '#182230', color: '#f3f6fb' }}>1080P</option>
+          <option value="720p" style={{ background: '#182230', color: '#f3f6fb' }}>720P</option>
           <option value="half" style={{ background: '#182230', color: '#f3f6fb' }}>1/2 分辨率（宽高减半）</option>
         </AmbientSelect>
       </label>

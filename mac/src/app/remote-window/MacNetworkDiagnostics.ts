@@ -1,4 +1,10 @@
-import type { BridgeSettings } from '@zterm/shared';
+import {
+  runFourLayerNetworkDiagnostics,
+  uploadFourLayerDiagnosticsReport,
+  type BridgeSettings,
+  type DiagnosticsUploadResult,
+  type FourLayerDiagnosticsReport,
+} from '@zterm/shared';
 import { readMacRelayAccount } from '../server-directory/MacRelayAccount';
 import { buildIceServersFromBridgeSettings } from './mac-remote-window-stage-helpers';
 import type { MacRemoteWindowRoutePolicy } from './MacRemoteWindowClient';
@@ -257,6 +263,101 @@ export async function runMacNetworkSelfTest(
   return results;
 }
 
+function resolveMacDaemonHttpBaseUrl(bridgeSettings?: BridgeSettings): string {
+  const host = bridgeSettings?.targetHost?.trim();
+  const port = bridgeSettings?.targetPort;
+  if (!host) return '';
+  if (/^https?:\/\//i.test(host)) {
+    return host.replace(/\/+$/, '');
+  }
+  const safePort = typeof port === 'number' && Number.isFinite(port) && port > 0 ? port : 8765;
+  const formattedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  return `http://${formattedHost}:${safePort}`;
+}
+
+export async function runMacFourLayerDiagnostics(
+  bridgeSettings?: BridgeSettings,
+): Promise<FourLayerDiagnosticsReport> {
+  const effectiveSettings = bridgeSettings ?? macDiagnosticsStore.getBridgeSettings();
+  const relayAccount = readMacRelayAccount();
+  const relayBaseUrl = (
+    effectiveSettings?.traversalRelay?.relayBaseUrl?.trim()
+    || relayAccount?.relayBaseUrl?.trim()
+    || ''
+  ).replace(/\/+$/, '');
+  const daemonBaseUrl = resolveMacDaemonHttpBaseUrl(effectiveSettings);
+  const current = macDiagnosticsStore.getReport();
+  const stunIceServers = buildIceServersFromBridgeSettings(effectiveSettings, 'webrtc-udp-ipv4');
+  const relayIceServers = buildIceServersFromBridgeSettings(effectiveSettings, 'relay-only');
+  const report = await runFourLayerNetworkDiagnostics({
+    clientPlatform: 'mac',
+    targetLabel: current.activeTargetTitle || daemonBaseUrl || relayBaseUrl || 'Mac 客户端',
+    relayBaseUrl,
+    daemonBaseUrl,
+    authToken: effectiveSettings?.targetAuthToken || relayAccount?.accessToken || null,
+    hasRelayAccount: current.relaySummary.hasAccount,
+    hasTurnCredentials: current.relaySummary.hasTurnUrl && current.relaySummary.hasTurnUsername && current.relaySummary.hasTurnCredential,
+    stunIceServers,
+    relayIceServers,
+    activePhase: current.phase,
+    activeRoutePolicy: current.routePolicy,
+    activeStreamId: current.activeStreamId,
+    activeTargetTitle: current.activeTargetTitle,
+    latestStats: current.latestStats
+      ? {
+          rttMs: current.latestStats.rttMs,
+          packetLossPct: current.latestStats.packetLossPct,
+          fps: current.latestStats.fps,
+          width: current.latestStats.width,
+          height: current.latestStats.height,
+          pathLabel: current.latestStats.pathLabel,
+          diagnosis: current.latestStats.diagnosis,
+        }
+      : null,
+  });
+  const legacyProbes: MacDiagnosticProbeResult[] = report.checks
+    .filter((c): c is typeof c & { id: MacDiagnosticProbeResult['id'] } =>
+      c.id === 'relay-https'
+      || c.id === 'webrtc-stun-ipv4'
+      || c.id === 'webrtc-stun-ipv6'
+      || c.id === 'webrtc-turn-relay')
+    .map((c) => ({
+      id: c.id,
+      label: c.label,
+      ok: c.ok,
+      rttMs: c.rttMs,
+      detail: c.detail,
+      testedAt: c.testedAt,
+    }));
+  if (legacyProbes.length > 0) {
+    macDiagnosticsStore.setProbes(legacyProbes, effectiveSettings);
+  }
+  macDiagnosticsStore.setFourLayerReport(report);
+  return report;
+}
+
+export async function sendMacDiagnosticsToServer(
+  report: FourLayerDiagnosticsReport,
+  bridgeSettings?: BridgeSettings,
+): Promise<DiagnosticsUploadResult> {
+  const effectiveSettings = bridgeSettings ?? macDiagnosticsStore.getBridgeSettings();
+  const relayAccount = readMacRelayAccount();
+  const daemonBaseUrl = resolveMacDaemonHttpBaseUrl(effectiveSettings);
+  const relayBaseUrl = (
+    effectiveSettings?.traversalRelay?.relayBaseUrl?.trim()
+    || relayAccount?.relayBaseUrl?.trim()
+    || ''
+  ).replace(/\/+$/, '');
+  const serverBaseUrl = daemonBaseUrl || report.serverUploadUrl || relayBaseUrl;
+  const authToken = daemonBaseUrl
+    ? (effectiveSettings?.targetAuthToken || null)
+    : (relayAccount?.accessToken || effectiveSettings?.targetAuthToken || null);
+  return uploadFourLayerDiagnosticsReport(report, {
+    serverBaseUrl,
+    authToken,
+  });
+}
+
 class MacDiagnosticsStore {
   private routePolicy: MacRemoteWindowRoutePolicy = 'auto';
   private phase = 'idle';
@@ -264,6 +365,7 @@ class MacDiagnosticsStore {
   private activeTargetTitle: string | null = null;
   private latestStats: MacClientDiagnosticsStatsSnapshot | null = null;
   private probes: MacDiagnosticProbeResult[] = [];
+  private fourLayerReport: FourLayerDiagnosticsReport | null = null;
   private history: MacConnectionHistoryEntry[] = [];
   private lastDiskFlushAt = 0;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -293,6 +395,19 @@ class MacDiagnosticsStore {
 
   setBridgeSettings(settings?: BridgeSettings) {
     this.bridgeSettingsRef = settings;
+  }
+
+  getBridgeSettings(): BridgeSettings | undefined {
+    return this.bridgeSettingsRef;
+  }
+
+  setFourLayerReport(report: FourLayerDiagnosticsReport) {
+    this.fourLayerReport = report;
+    this.scheduleFlush(true);
+  }
+
+  getFourLayerReport(): FourLayerDiagnosticsReport | null {
+    return this.fourLayerReport;
   }
 
   maybeRunInitialAutoProbe(settings?: BridgeSettings) {

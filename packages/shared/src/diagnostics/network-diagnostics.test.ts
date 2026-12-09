@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  runFourLayerNetworkDiagnostics,
+  uploadFourLayerDiagnosticsReport,
+} from './network-diagnostics';
+
+describe('4-layer network diagnostics', () => {
+  it('runs all four layers (DNS, server, channel, application) and summarizes results', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/updates/latest.json')) {
+        return new Response(JSON.stringify({ version: '1.0.0' }), { status: 200 });
+      }
+      if (url.endsWith('/health')) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const gatherMock = vi.fn(async (_servers: RTCIceServer[], policy: RTCIceTransportPolicy) => {
+      if (policy === 'relay') {
+        return {
+          candidates: ['candidate:1 1 udp 16777215 198.51.100.10 50000 typ relay raddr 0.0.0.0 rport 0'],
+          firstCandidateMs: 42,
+          error: null,
+        };
+      }
+      return {
+        candidates: [
+          'candidate:1 1 udp 2122260223 192.168.1.20 51000 typ host',
+          'candidate:2 1 udp 1686052607 203.0.113.5 51001 typ srflx raddr 192.168.1.20 rport 51000',
+        ],
+        firstCandidateMs: 25,
+        error: null,
+      };
+    });
+
+    const report = await runFourLayerNetworkDiagnostics({
+      clientPlatform: 'mac',
+      targetLabel: 'Studio',
+      relayBaseUrl: 'https://relay.example.com',
+      daemonBaseUrl: 'http://100.77.11.8:8765',
+      authToken: 'secret-token',
+      hasRelayAccount: true,
+      hasTurnCredentials: true,
+      relayIceServers: [{ urls: 'turn:turn.example.com:3478', username: 'u', credential: 'p' }],
+      activePhase: 'streaming',
+      activeRoutePolicy: 'auto',
+      activeStreamId: 'stream-1',
+      latestStats: {
+        rttMs: 28,
+        packetLossPct: 0.2,
+        fps: 30,
+        width: 3840,
+        height: 2160,
+        pathLabel: 'LAN',
+        diagnosis: '链路健康',
+      },
+      dnsLookup: async (hostname) => ({ ok: true, addresses: ['203.0.113.10'], rttMs: 8 }),
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      gatherIceCandidates: gatherMock,
+    });
+
+    expect(report.schemaVersion).toBe('zterm-4layer-diag/v1');
+    expect(report.layers.map((l) => l.layer)).toEqual(['dns', 'server', 'channel', 'application']);
+    expect(report.layers[0].status).toBe('pass');
+    expect(report.layers[1].status).toBe('pass');
+    expect(report.layers[3].status).toBe('pass');
+    expect(report.serverUploadUrl).toBe('http://100.77.11.8:8765');
+  });
+
+  it('uploads report to /api/v1/diagnostics/report with Bearer auth token', async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      expect(init?.method).toBe('POST');
+      expect((init?.headers as Record<string, string>)?.Authorization).toBe('Bearer tok-123');
+      return new Response(JSON.stringify({ ok: true, id: 'diag-999', savedAt: '123456' }), { status: 200 });
+    });
+
+    const result = await uploadFourLayerDiagnosticsReport(
+      {
+        schemaVersion: 'zterm-4layer-diag/v1',
+        generatedAt: '2026-12-08T00:00:00.000Z',
+        clientPlatform: 'android',
+        targetLabel: 'Mac Studio',
+        serverUploadUrl: 'http://100.77.11.8:8765',
+        layers: [],
+        checks: [],
+      },
+      {
+        serverBaseUrl: 'http://100.77.11.8:8765/',
+        authToken: 'tok-123',
+        fetchImpl: fetchMock as unknown as typeof fetch,
+      },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.id).toBe('diag-999');
+    expect(result.serverUrl).toBe('http://100.77.11.8:8765/api/v1/diagnostics/report');
+  });
+});

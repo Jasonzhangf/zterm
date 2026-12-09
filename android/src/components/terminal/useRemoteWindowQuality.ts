@@ -165,7 +165,7 @@ export function useRemoteWindowQuality({
     const effectiveTier: RemoteWindowBitrateTier | undefined = bitrateTier
       ? (videoPreference === 'smooth' ? 'smooth' : bitrateTier)
       : undefined;
-    const areaScaled = effectiveTier && target && (typeof maxBitrateCapBps !== 'number' || !Number.isFinite(maxBitrateCapBps))
+    const areaScaled = effectiveTier && target
       ? resolveRemoteWindowAreaScaledProfile({
           target,
           resolutionScale,
@@ -179,16 +179,18 @@ export function useRemoteWindowQuality({
       false,
       {
         ...(target ? { target } : {}),
+        ...(resolutionScale ? { resolutionScale } : {}),
         ...(typeof maxBitrateCapBps === 'number' ? { maxBitrateCapBps } : {}),
       },
     );
     const fpsBound = applyRemoteWindowMaxFrameRate(profile, maxFrameRateFps);
     if (areaScaled) {
+      const hasManualCap = typeof maxBitrateCapBps === 'number' && Number.isFinite(maxBitrateCapBps);
       return {
         ...fpsBound,
         maxCaptureWidth: areaScaled.maxCaptureWidth,
         maxCaptureHeight: areaScaled.maxCaptureHeight,
-        maxBitrateBps: areaScaled.maxBitrateBps,
+        maxBitrateBps: hasManualCap ? Math.min(areaScaled.maxBitrateBps, maxBitrateCapBps) : areaScaled.maxBitrateBps,
       };
     }
     return {
@@ -281,6 +283,7 @@ export function useRemoteWindowQuality({
     const decision = resolveRemoteWindowVideoAdaptiveDecision({
       preference: videoPreference,
       target: target ?? undefined,
+      resolutionScale,
       previous: adaptiveStateRef.current,
       sample: null,
       userMaxBitrateBps: desiredProfileRef.current.maxBitrateBps,
@@ -288,7 +291,7 @@ export function useRemoteWindowQuality({
     });
     adaptiveStateRef.current = decision.state;
     setAdaptiveCause(decision.cause);
-  }, [target, videoPreference]);
+  }, [resolutionScale, target, videoPreference]);
 
   // One serial media tick. The policy runs over the applied adaptive state and
   // the same real sample the receiver just produced; only a matching applied
@@ -308,6 +311,7 @@ export function useRemoteWindowQuality({
     const decision = resolveRemoteWindowVideoAdaptiveDecision({
       preference: videoPreference,
       target: target ?? undefined,
+      resolutionScale,
       previous: adaptiveStateRef.current,
       sample,
       userMaxBitrateBps: desiredProfileRef.current.maxBitrateBps,

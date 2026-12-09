@@ -1,10 +1,21 @@
 import { useEffect, useState } from 'react';
-import { REMOTE_WINDOW_QUALITY_PRESETS, type RemoteWindowQualityPreset } from '@zterm/shared';
+import {
+  REMOTE_WINDOW_QUALITY_PRESETS,
+  type DiagnosticsUploadResult,
+  type FourLayerDiagnosticsReport,
+  type RemoteWindowQualityPreset,
+  type RemoteWindowResolutionMode,
+} from '@zterm/shared';
 import type {
   MacRemoteWindowCodecOption,
   MacRemoteWindowFpsOption,
   MacRemoteWindowRoutePolicy,
 } from './MacRemoteWindowClient';
+import {
+  macDiagnosticsStore,
+  runMacFourLayerDiagnostics,
+  sendMacDiagnosticsToServer,
+} from './MacNetworkDiagnostics';
 import { MinimalIcon } from '../../components/MinimalIcon';
 
 export interface MacRailAnchorRect {
@@ -20,6 +31,7 @@ export interface MacRemoteRightUtilityRailProps {
   netStatsOpen: boolean;
   netStatsRttMs: number | null;
   qualityPreset: RemoteWindowQualityPreset;
+  resolutionMode?: RemoteWindowResolutionMode;
   maxBitrateBps: number | null;
   maxFrameRateFps: number;
   routePolicy: MacRemoteWindowRoutePolicy;
@@ -33,6 +45,7 @@ export interface MacRemoteRightUtilityRailProps {
   onDismissOuterMenus: () => void;
   onUpdateVideoOptions: (options: {
     qualityPreset?: RemoteWindowQualityPreset;
+    resolutionMode?: RemoteWindowResolutionMode;
     maxBitrateBps?: number | null;
     keyframeIntervalSec?: number | null;
     preferredCodec?: MacRemoteWindowCodecOption | null;
@@ -49,6 +62,7 @@ export function MacRemoteRightUtilityRail({
   netStatsOpen,
   netStatsRttMs,
   qualityPreset,
+  resolutionMode = 'native',
   maxBitrateBps,
   maxFrameRateFps,
   routePolicy,
@@ -65,23 +79,55 @@ export function MacRemoteRightUtilityRail({
 }: MacRemoteRightUtilityRailProps) {
   const [routeMenuOpen, setRouteMenuOpen] = useState(false);
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+  const [linkTestOpen, setLinkTestOpen] = useState(false);
+  const [linkTestRunning, setLinkTestRunning] = useState(false);
+  const [linkTestReport, setLinkTestReport] = useState<FourLayerDiagnosticsReport | null>(
+    () => macDiagnosticsStore.getFourLayerReport(),
+  );
+  const [linkTestUploading, setLinkTestUploading] = useState(false);
+  const [linkTestUploadResult, setLinkTestUploadResult] = useState<DiagnosticsUploadResult | null>(null);
+
+  const handleRunLinkTest = async () => {
+    if (linkTestRunning) return;
+    setLinkTestRunning(true);
+    setLinkTestUploadResult(null);
+    try {
+      const report = await runMacFourLayerDiagnostics();
+      setLinkTestReport(report);
+    } finally {
+      setLinkTestRunning(false);
+    }
+  };
+
+  const handleUploadLinkTest = async () => {
+    if (!linkTestReport || linkTestUploading) return;
+    setLinkTestUploading(true);
+    try {
+      const result = await sendMacDiagnosticsToServer(linkTestReport);
+      setLinkTestUploadResult(result);
+    } finally {
+      setLinkTestUploading(false);
+    }
+  };
 
   useEffect(() => {
-    if (!routeMenuOpen && !qualityMenuOpen) return undefined;
+    if (!routeMenuOpen && !qualityMenuOpen && !linkTestOpen) return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
       if (target?.closest?.(
         '[data-testid="mac-rail-route-policy"],[data-testid="mac-rail-route-menu"],'
-        + '[data-testid="mac-rail-quality-preset"],[data-testid="mac-rail-quality-menu"]',
+        + '[data-testid="mac-rail-quality-preset"],[data-testid="mac-rail-quality-menu"],'
+        + '[data-testid="mac-rail-link-test"],[data-testid="mac-rail-link-test-panel"]',
       )) {
         return;
       }
       setRouteMenuOpen(false);
       setQualityMenuOpen(false);
+      setLinkTestOpen(false);
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-  }, [qualityMenuOpen, routeMenuOpen]);
+  }, [linkTestOpen, qualityMenuOpen, routeMenuOpen]);
 
   return (
     <aside
@@ -282,6 +328,37 @@ export function MacRemoteRightUtilityRail({
               );
             })}
           </div>
+          <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 6 }}>分辨率锁定</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+            {([
+              ['native', '原生'],
+              ['2160p', '4K'],
+              ['1080p', '1080P'],
+              ['720p', '720P'],
+              ['half', '1/2'],
+            ] as const).map(([mode, label]) => {
+              const active = resolutionMode === mode;
+              return (
+                <button
+                  key={mode}
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid={`mac-rail-resolution-option-${mode}`}
+                  onClick={() => onUpdateVideoOptions({ resolutionMode: mode })}
+                  style={{
+                    fontSize: 11,
+                    padding: '3px 7px',
+                    borderRadius: 6,
+                    background: active ? 'rgba(226, 232, 240, 0.09)' : undefined,
+                    color: active ? '#f1f5f9' : undefined,
+                    borderColor: active ? 'rgba(226, 232, 240, 0.34)' : undefined,
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
           <div style={{ fontSize: 11, color: '#94a3b8', fontWeight: 600, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 6 }}>码率上限</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
             {([
@@ -436,6 +513,7 @@ export function MacRemoteRightUtilityRail({
           onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
           setQualityMenuOpen(false);
           setRouteMenuOpen(false);
+          setLinkTestOpen(false);
           onToggleControlCenter();
         }}
         title="画质与控制中心"
@@ -444,6 +522,142 @@ export function MacRemoteRightUtilityRail({
         <MinimalIcon name="settings" size={15} />
         <span>控制中心</span>
       </button>
+
+      <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
+      <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>测试</div>
+      <button
+        type="button"
+        className="mac-secondary-button"
+        data-testid="mac-rail-link-test"
+        onClick={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          onRailAnchorRectChange({ top: rect.top, bottom: rect.bottom, left: rect.left });
+          setQualityMenuOpen(false);
+          setRouteMenuOpen(false);
+          onDismissOuterMenus();
+          setLinkTestOpen((v) => !v);
+        }}
+        title="分层次链路测试（1. DNS → 2. 服务器连接 → 3. 网络通道 → 4. 上层逻辑）"
+        style={{
+          width: 58,
+          padding: '6px 2px',
+          fontSize: 10,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 3,
+          borderRadius: 8,
+          background: linkTestOpen ? 'rgba(56, 189, 248, 0.14)' : undefined,
+          color: linkTestOpen ? '#7dd3fc' : undefined,
+          borderColor: linkTestOpen ? 'rgba(56, 189, 248, 0.45)' : undefined,
+        }}
+      >
+        <MinimalIcon name="network" size={15} />
+        <span>链路测试</span>
+      </button>
+      {linkTestOpen && railAnchorRect ? (
+        <div
+          data-testid="mac-rail-link-test-panel"
+          style={{
+            position: 'fixed',
+            right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
+            top: Math.max(12, Math.min(railAnchorRect.top - 220, (typeof window !== 'undefined' ? window.innerHeight : 800) - 420)),
+            width: 340,
+            maxHeight: 420,
+            overflowY: 'auto',
+            background: 'rgba(15, 23, 36, 0.98)',
+            border: '1px solid rgba(255,255,255,0.16)',
+            borderRadius: 12,
+            padding: 12,
+            zIndex: 1390,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            boxShadow: '0 16px 40px rgba(0,0,0,0.6)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <strong style={{ fontSize: 12, color: '#f1f5f9' }}>分层次链路测试</strong>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button
+                type="button"
+                data-testid="mac-rail-link-test-run"
+                className="mac-secondary-button"
+                disabled={linkTestRunning}
+                onClick={() => void handleRunLinkTest()}
+                style={{ fontSize: 11, padding: '3px 8px' }}
+              >
+                {linkTestRunning ? '测试中...' : '运行 4 层测试'}
+              </button>
+              <button
+                type="button"
+                data-testid="mac-rail-link-test-upload"
+                className="mac-secondary-button"
+                disabled={!linkTestReport || linkTestUploading}
+                onClick={() => void handleUploadLinkTest()}
+                style={{ fontSize: 11, padding: '3px 8px' }}
+              >
+                {linkTestUploading ? '发送中...' : '发送到服务器'}
+              </button>
+            </div>
+          </div>
+          <div style={{ fontSize: 10, color: '#94a3b8' }}>
+            1. DNS 解析 → 2. 服务器连接 → 3. 网络通道 → 4. 上层逻辑
+          </div>
+          {linkTestUploadResult ? (
+            <div
+              data-testid="mac-rail-link-test-upload-status"
+              style={{
+                fontSize: 11,
+                color: linkTestUploadResult.ok ? '#86efac' : '#fca5a5',
+              }}
+            >
+              {linkTestUploadResult.ok
+                ? `已发送到服务器（${linkTestUploadResult.id ?? 'ok'}）`
+                : `发送失败：${linkTestUploadResult.error ?? '未知错误'}`}
+            </div>
+          ) : null}
+          {linkTestReport ? (
+            <div data-testid="mac-rail-link-test-layers" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {linkTestReport.layers.map((layer) => (
+                <div
+                  key={layer.layer}
+                  style={{
+                    padding: '6px 8px',
+                    borderRadius: 8,
+                    background: 'rgba(15, 23, 42, 0.72)',
+                    border: '1px solid rgba(148, 163, 184, 0.16)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 3,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, fontWeight: 600 }}>
+                    <span>{layer.title}</span>
+                    <span style={{ color: layer.status === 'pass' ? '#86efac' : layer.status === 'fail' ? '#fca5a5' : '#fbbf24' }}>
+                      {layer.passedCount}/{layer.totalCount}
+                    </span>
+                  </div>
+                  {layer.checks.map((check) => (
+                    <div key={check.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 10 }}>
+                      <span style={{ color: check.ok ? '#86efac' : check.status === 'fail' ? '#fca5a5' : '#fbbf24', flexShrink: 0 }}>
+                        {check.ok ? '✓' : check.status === 'fail' ? '✗' : '!'} {check.label}
+                      </span>
+                      <span style={{ opacity: 0.85, textAlign: 'right', wordBreak: 'break-word' }}>
+                        {check.detail}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ fontSize: 11, color: '#94a3b8', padding: '6px 0' }}>
+              点击「运行 4 层测试」开始逐层排查当前链路。
+            </div>
+          )}
+        </div>
+      ) : null}
     </aside>
   );
 }

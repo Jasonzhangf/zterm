@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyBitrateToResolution,
+  applyRemoteWindowSenderDegradationPreference,
+  resolveRemoteWindowResolutionDimensions,
   classifyLossAttribution,
   createRemoteWindowAbrState,
   isBaselineRelativeRttSpike,
@@ -215,5 +217,25 @@ describe('remote-window-abr shared operators', () => {
       probes: [{ id: 'webrtc-turn-relay', ok: true, rttMs: 28 }],
     });
     expect(rec.switchTo).toBe('relay-only');
+  });
+
+  it('resolves explicit manual resolution modes and locks sender degradationPreference to maintain-resolution', async () => {
+    expect(resolveRemoteWindowResolutionDimensions({ width: 3840, height: 2160 }, 'native')).toEqual({ width: 3840, height: 2160 });
+    expect(resolveRemoteWindowResolutionDimensions({ width: 3840, height: 2160 }, '2160p')).toEqual({ width: 3840, height: 2160 });
+    expect(resolveRemoteWindowResolutionDimensions({ width: 3840, height: 2160 }, '1080p')).toEqual({ width: 1920, height: 1080 });
+    expect(resolveRemoteWindowResolutionDimensions({ width: 3840, height: 2160 }, '720p')).toEqual({ width: 1280, height: 720 });
+    expect(resolveRemoteWindowResolutionDimensions({ width: 3840, height: 2160 }, 'half')).toEqual({ width: 1920, height: 1080 });
+
+    const params: { degradationPreference?: string; encodings: unknown[] } = { encodings: [] };
+    let applied: unknown = null;
+    const mockSender = {
+      getParameters: () => params,
+      setParameters: async (next: unknown) => {
+        applied = next;
+      },
+    } as unknown as RTCRtpSender;
+    const ok = await applyRemoteWindowSenderDegradationPreference(mockSender);
+    expect(ok).toBe(true);
+    expect((applied as { degradationPreference?: string })?.degradationPreference).toBe('maintain-resolution');
   });
 });

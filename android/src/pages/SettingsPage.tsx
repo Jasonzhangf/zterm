@@ -49,7 +49,13 @@ import {
 } from '../lib/remote-window-video-quality';
 import type { RemoteWindowVideoPreference, TraversalRelayDeviceSnapshot } from '../lib/types';
 import { buildAppUpdateManifestCandidates, pickPreferredTailscaleManifestCandidate } from '../lib/app-update-relay-manifest';
-import type { BridgeSettingsWriteResult } from '@zterm/shared';
+import {
+  runFourLayerNetworkDiagnostics,
+  uploadFourLayerDiagnosticsReport,
+  type BridgeSettingsWriteResult,
+  type DiagnosticsUploadResult,
+  type FourLayerDiagnosticsReport,
+} from '@zterm/shared';
 import type { AppUpdatePreferencesWriteResult } from '../lib/app-update-runtime';
 import {
   normalizeSessionDrawerFilterConfig,
@@ -196,6 +202,71 @@ export function SettingsPage({
   const [draft, setDraft] = useState({ ...settings, servers: sortBridgeServers(settings.servers) });
   const [updateDraft, setUpdateDraft] = useState(updatePreferences);
   const [runtimeDebugEnabled, setRuntimeDebugEnabledState] = useState(() => isRuntimeDebugEnabled());
+  const [diagRunning, setDiagRunning] = useState(false);
+  const [diagReport, setDiagReport] = useState<FourLayerDiagnosticsReport | null>(null);
+  const [diagUploading, setDiagUploading] = useState(false);
+  const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
+
+  const resolveActiveDaemonHttpBaseUrl = useCallback(() => {
+    const server = getDefaultBridgeServer(draft);
+    const host = (server?.targetHost || draft.targetHost || '').trim();
+    if (!host) return '';
+    if (/^https?:\/\//i.test(host)) {
+      return host.replace(/\/+$/, '');
+    }
+    const port = server?.targetPort || draft.targetPort || 8765;
+    const formattedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+    return `http://${formattedHost}:${port}`;
+  }, [draft]);
+
+  const handleRunFourLayerDiagnostics = useCallback(async () => {
+    if (diagRunning) return;
+    setDiagRunning(true);
+    setDiagUploadResult(null);
+    try {
+      const daemonBaseUrl = resolveActiveDaemonHttpBaseUrl();
+      const relayBaseUrl = draft.traversalRelay?.relayBaseUrl?.trim() || '';
+      const turnUrl = draft.traversalRelay?.turnUrl?.trim() || draft.turnServerUrl?.trim() || '';
+      const turnUsername = draft.traversalRelay?.turnUsername?.trim() || draft.turnUsername?.trim() || '';
+      const turnCredential = draft.traversalRelay?.turnCredential?.trim() || draft.turnCredential?.trim() || '';
+      const relayIceServers: RTCIceServer[] = turnUrl
+        ? [{ urls: turnUrl, ...(turnUsername ? { username: turnUsername } : {}), ...(turnCredential ? { credential: turnCredential } : {}) }]
+        : [];
+      const report = await runFourLayerNetworkDiagnostics({
+        clientPlatform: 'android',
+        targetLabel: getDefaultBridgeServer(draft)?.name || daemonBaseUrl || relayBaseUrl || '手机客户端',
+        relayBaseUrl,
+        daemonBaseUrl,
+        authToken: getDefaultBridgeServer(draft)?.authToken || draft.targetAuthToken || draft.traversalRelay?.accessToken || null,
+        hasRelayAccount: Boolean(draft.traversalRelay?.accessToken),
+        hasTurnCredentials: Boolean(turnUrl && turnUsername && turnCredential),
+        relayIceServers,
+      });
+      setDiagReport(report);
+    } finally {
+      setDiagRunning(false);
+    }
+  }, [diagRunning, draft, resolveActiveDaemonHttpBaseUrl]);
+
+  const handleUploadFourLayerDiagnostics = useCallback(async () => {
+    if (!diagReport || diagUploading) return;
+    setDiagUploading(true);
+    try {
+      const daemonBaseUrl = resolveActiveDaemonHttpBaseUrl();
+      const relayBaseUrl = draft.traversalRelay?.relayBaseUrl?.trim() || '';
+      const serverBaseUrl = daemonBaseUrl || diagReport.serverUploadUrl || relayBaseUrl;
+      const authToken = daemonBaseUrl
+        ? (getDefaultBridgeServer(draft)?.authToken || draft.targetAuthToken || null)
+        : (draft.traversalRelay?.accessToken || draft.targetAuthToken || null);
+      const result = await uploadFourLayerDiagnosticsReport(diagReport, {
+        serverBaseUrl,
+        authToken,
+      });
+      setDiagUploadResult(result);
+    } finally {
+      setDiagUploading(false);
+    }
+  }, [diagReport, diagUploading, draft, resolveActiveDaemonHttpBaseUrl]);
   const [remoteWindowVideoPreference, setRemoteWindowVideoPreference] = useState<RemoteWindowVideoPreference>(() => (
     readRemoteWindowVideoPreferenceGlobalDefault() || 'smooth'
   ));
@@ -683,9 +754,85 @@ export function SettingsPage({
         {(activeCategory === 'all' || activeCategory === 'system') ? (
         <SettingsGroup
           title="系统与诊断"
-          subtitle={runtimeDebugEnabled ? '调试日志已开启' : '调试日志已关闭'}
+          subtitle={runtimeDebugEnabled ? '调试日志已开启' : '4 层网络诊断 · 调试日志'}
           forceOpen={activeCategory === 'system'}
         >
+          <div style={settingsSectionStyle()}>
+            <SettingsSectionTitle>4 层网络诊断</SettingsSectionTitle>
+            <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
+              按 1. DNS 解析 → 2. 服务器连接 → 3. 网络通道 → 4. 上层逻辑 分层检测当前链路，检测完成后可将报告发送到当前连接的服务器。
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
+              <AmbientButton
+                type="button"
+                data-testid="android-4layer-diag-run"
+                disabled={diagRunning}
+                onClick={() => void handleRunFourLayerDiagnostics()}
+              >
+                {diagRunning ? '检测中...' : '运行 4 层诊断'}
+              </AmbientButton>
+              <AmbientButton
+                type="button"
+                data-testid="android-4layer-diag-upload"
+                disabled={!diagReport || diagUploading}
+                onClick={() => void handleUploadFourLayerDiagnostics()}
+              >
+                {diagUploading ? '发送中...' : '发送到服务器'}
+              </AmbientButton>
+            </div>
+            {diagUploadResult ? (
+              <div
+                data-testid="android-4layer-diag-upload-status"
+                style={{
+                  marginTop: '10px',
+                  fontSize: '12px',
+                  color: diagUploadResult.ok ? '#86efac' : '#fca5a5',
+                }}
+              >
+                {diagUploadResult.ok
+                  ? `已发送到服务器（报告编号：${diagUploadResult.id ?? 'ok'}）`
+                  : `发送失败：${diagUploadResult.error ?? '未知错误'}`}
+              </div>
+            ) : null}
+            {diagReport ? (
+              <div
+                data-testid="android-4layer-diag-layers"
+                style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '12px' }}
+              >
+                {diagReport.layers.map((layer) => (
+                  <div
+                    key={layer.layer}
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      background: 'rgba(15, 23, 42, 0.55)',
+                      border: '1px solid rgba(148, 163, 184, 0.18)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: 700, marginBottom: '6px' }}>
+                      <span>{layer.title}</span>
+                      <span style={{ color: layer.status === 'pass' ? '#86efac' : layer.status === 'fail' ? '#fca5a5' : '#fbbf24' }}>
+                        {layer.passedCount}/{layer.totalCount}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontSize: '12px' }}>
+                      {layer.checks.map((check) => (
+                        <div key={check.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                          <span style={{ color: check.ok ? '#86efac' : check.status === 'fail' ? '#fca5a5' : '#fbbf24', flexShrink: 0 }}>
+                            {check.ok ? '✓' : check.status === 'fail' ? '✗' : '!'} {check.label}
+                          </span>
+                          <span style={{ color: settingsTheme.muted, textAlign: 'right', wordBreak: 'break-word' }}>
+                            {check.detail}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
           <div style={settingsSectionStyle()}>
             <SettingsSectionTitle>调试日志（daemon）</SettingsSectionTitle>
             <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>

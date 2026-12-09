@@ -1,8 +1,10 @@
 import {
   computeResolutionScaledBitrateBps,
   isBaselineRelativeRttSpike,
+  resolveRemoteWindowResolutionDimensions,
   updateBaselineRttMs,
   type RemoteWindowQualityPreset,
+  type RemoteWindowResolutionMode,
 } from '@zterm/shared';
 import type {
   RemoteWindowStreamTargetManifest,
@@ -36,7 +38,7 @@ export const REMOTE_WINDOW_QUALITY_FRAME_RATE_OPTIONS = [15, 30, 60] as const;
 export const REMOTE_WINDOW_VIDEO_CAP_MIN_MBPS = 0.5;
 export const REMOTE_WINDOW_VIDEO_CAP_MAX_MBPS = 30;
 
-export type RemoteWindowResolutionScale = 'native' | 'half';
+export type RemoteWindowResolutionScale = RemoteWindowResolutionMode;
 export type RemoteWindowBitrateTier = 'ultra-good' | 'good' | 'ok' | 'smooth';
 export type RemoteWindowVideoCodecPreference = 'auto' | 'h265' | 'h264' | 'vp8' | 'av1' | 'vp9';
 
@@ -74,7 +76,10 @@ export function readRemoteWindowResolutionScale(): RemoteWindowResolutionScale {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return 'half';
     const raw = window.localStorage.getItem(REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY);
-    return raw === 'native' ? 'native' : 'half';
+    if (raw === 'native' || raw === '2160p' || raw === '1080p' || raw === '720p' || raw === 'half') {
+      return raw;
+    }
+    return 'half';
   } catch {
     return 'half';
   }
@@ -124,9 +129,12 @@ export function resolveRemoteWindowAreaScaledProfile(options: {
   const bounds = options.target.videoTarget.cropRectTopLeftPx ?? options.target.videoTarget.windowBoundsTopLeftPx;
   const nativeW = Math.max(2, Math.round(bounds?.width ?? 1920));
   const nativeH = Math.max(2, Math.round(bounds?.height ?? 1080));
-  const divisor = options.resolutionScale === 'half' ? 2 : 1;
-  const maxCaptureWidth = Math.max(2, Math.round(nativeW / divisor / 2) * 2);
-  const maxCaptureHeight = Math.max(2, Math.round(nativeH / divisor / 2) * 2);
+  const resolved = resolveRemoteWindowResolutionDimensions(
+    { width: nativeW, height: nativeH },
+    options.resolutionScale,
+  );
+  const maxCaptureWidth = resolved.width;
+  const maxCaptureHeight = resolved.height;
   const maxFrameRateFps = options.maxFrameRateFps ?? 30;
   const maxBitrateBps = computeResolutionScaledBitrateBps(
     mapRemoteWindowBitrateTierToQualityPreset(options.bitrateTier),
@@ -509,6 +517,7 @@ export function buildRemoteWindowVideoProfile(
     level?: 0 | 1 | 2 | 3 | 4;
     target?: RemoteWindowStreamTargetManifest;
     qualityTier?: RemoteWindowVideoQualityTier;
+    resolutionScale?: RemoteWindowResolutionScale;
     budgetMultiplier?: RemoteWindowVideoBudgetMultiplier;
     maxBitrateCapBps?: number | null;
   } = {},
@@ -522,7 +531,9 @@ export function buildRemoteWindowVideoProfile(
   const maxBitrateCapBps = finitePositiveNumber(options.maxBitrateCapBps);
   const capBitrate = (bps: number) => Math.min(bps, maxBitrateCapBps ?? Number.POSITIVE_INFINITY);
   const targetSize = options.target
-    ? resolveRemoteWindowQualityStreamSize(getRemoteWindowSourceRect(options.target), qualityTier)
+    ? (options.resolutionScale
+        ? resolveRemoteWindowResolutionDimensions(getRemoteWindowSourceRect(options.target), options.resolutionScale)
+        : resolveRemoteWindowQualityStreamSize(getRemoteWindowSourceRect(options.target), qualityTier))
     : null;
   const tierBitrate = capBitrate(REMOTE_WINDOW_VIDEO_QUALITY_TIERS[qualityTier].baseBitrateBps * budgetMultiplier);
   const base: RemoteWindowVideoProfile = preference === 'smooth'
@@ -553,26 +564,30 @@ export function buildRemoteWindowVideoProfile(
   if (level === 0 || cause === 'none') {
     return base;
   }
+  const emergencyWidth = Math.max(360, Math.min(base.maxCaptureWidth, Math.floor(base.maxCaptureWidth / 2 / 2) * 2 || 360));
+  const emergencyHeight = Math.max(240, Math.min(base.maxCaptureHeight, Math.floor(base.maxCaptureHeight / 2 / 2) * 2 || 240));
   if (cause === 'latency') {
     if (level >= 4) {
       return {
         ...base,
         maxBitrateBps: capBitrate(250_000),
         maxFrameRateFps: 3,
-        maxCaptureWidth: Math.min(base.maxCaptureWidth, 360),
-        maxCaptureHeight: Math.min(base.maxCaptureHeight, 640),
+        maxCaptureWidth: emergencyWidth,
+        maxCaptureHeight: emergencyHeight,
         maxFrameAgeMs: 250,
         overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 80_000),
         overviewMaxFrameRateFps: 1,
       };
     }
     if (level === 3) {
+      // Strict resolution lock: preserve user-selected resolution through level 3,
+      // absorbing network pressure via FPS and bitrate first.
       return {
         ...base,
         maxBitrateBps: capBitrate(600_000),
         maxFrameRateFps: 8,
-        maxCaptureWidth: Math.min(base.maxCaptureWidth, 540),
-        maxCaptureHeight: Math.min(base.maxCaptureHeight, 960),
+        maxCaptureWidth: base.maxCaptureWidth,
+        maxCaptureHeight: base.maxCaptureHeight,
         maxFrameAgeMs: 200,
         overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 100_000),
         overviewMaxFrameRateFps: 1,
@@ -583,6 +598,8 @@ export function buildRemoteWindowVideoProfile(
         ...base,
         maxBitrateBps: capBitrate(preference === 'smooth' ? 1_000_000 : 3_000_000),
         maxFrameRateFps: 15,
+        maxCaptureWidth: base.maxCaptureWidth,
+        maxCaptureHeight: base.maxCaptureHeight,
         maxFrameAgeMs: preference === 'smooth' ? 100 : 140,
         overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 120_000),
         overviewMaxFrameRateFps: 1,
@@ -590,30 +607,34 @@ export function buildRemoteWindowVideoProfile(
     }
     return {
       ...base,
+      maxCaptureWidth: base.maxCaptureWidth,
+      maxCaptureHeight: base.maxCaptureHeight,
       maxFrameAgeMs: preference === 'smooth' ? 80 : 120,
       overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 150_000),
       overviewMaxFrameRateFps: 1,
     };
   }
   if (level >= 4) {
+    // Emergency floor only: extreme continuous packet loss + severe freeze/drops.
     return {
       ...base,
       maxBitrateBps: capBitrate(250_000),
       maxFrameRateFps: 3,
-      maxCaptureWidth: Math.min(base.maxCaptureWidth, 360),
-      maxCaptureHeight: Math.min(base.maxCaptureHeight, 640),
+      maxCaptureWidth: emergencyWidth,
+      maxCaptureHeight: emergencyHeight,
       maxFrameAgeMs: 250,
       overviewMaxBitrateBps: 80_000,
       overviewMaxFrameRateFps: 1,
     };
   }
   if (level === 3) {
+    // Strict resolution lock: keep user resolution at level 3, tighten FPS/bitrate.
     return {
       ...base,
       maxBitrateBps: capBitrate(600_000),
       maxFrameRateFps: 8,
-      maxCaptureWidth: Math.min(base.maxCaptureWidth, 540),
-      maxCaptureHeight: Math.min(base.maxCaptureHeight, 960),
+      maxCaptureWidth: base.maxCaptureWidth,
+      maxCaptureHeight: base.maxCaptureHeight,
       maxFrameAgeMs: 200,
       overviewMaxBitrateBps: 100_000,
       overviewMaxFrameRateFps: 1,
@@ -625,8 +646,8 @@ export function buildRemoteWindowVideoProfile(
         ...base,
         maxBitrateBps: capBitrate(cause === 'network' ? 1_000_000 : 1_500_000),
         maxFrameRateFps: 15,
-        maxCaptureWidth: 720,
-        maxCaptureHeight: 720,
+        maxCaptureWidth: base.maxCaptureWidth,
+        maxCaptureHeight: base.maxCaptureHeight,
         maxFrameAgeMs: cause === 'network' ? 120 : 100,
         overviewMaxBitrateBps: 100_000,
         overviewMaxFrameRateFps: 1,
@@ -636,8 +657,8 @@ export function buildRemoteWindowVideoProfile(
       ...base,
       maxBitrateBps: capBitrate(2_500_000),
       maxFrameRateFps: 30,
-      maxCaptureWidth: 720,
-      maxCaptureHeight: 720,
+      maxCaptureWidth: base.maxCaptureWidth,
+      maxCaptureHeight: base.maxCaptureHeight,
       maxFrameAgeMs: cause === 'network' ? 100 : 90,
       overviewMaxBitrateBps: 150_000,
       overviewMaxFrameRateFps: 1,
@@ -772,6 +793,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
   preference: RemoteWindowVideoPreference;
   target?: RemoteWindowStreamTargetManifest | null;
   qualityTier?: RemoteWindowVideoQualityTier;
+  resolutionScale?: RemoteWindowResolutionScale;
   budgetMultiplier?: RemoteWindowVideoBudgetMultiplier;
   interactionActive?: boolean;
   previous?: RemoteWindowVideoAdaptiveState | null;
@@ -798,6 +820,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
       level,
       target: options.target ?? undefined,
       qualityTier: options.qualityTier,
+      resolutionScale: options.resolutionScale,
       budgetMultiplier: options.budgetMultiplier,
       maxBitrateCapBps: capBps,
     });
@@ -897,7 +920,7 @@ export function resolveRemoteWindowVideoAdaptiveDecision(options: {
   const stableSinceMs = previous.stableSinceMs ?? sample.sampledAtMs;
   const restoreStableMs = Math.max(1, Math.floor(options.restoreStableMs ?? 12_000));
   if (sample.sampledAtMs - stableSinceMs >= restoreStableMs) {
-    const level = Math.max(0, previous.level - 1) as 0 | 1;
+    const level = Math.max(0, previous.level - 1) as 0 | 1 | 2 | 3;
     const state: RemoteWindowVideoAdaptiveState = {
       pressureCause: level === 0 ? 'none' : previous.pressureCause,
       level,
@@ -938,6 +961,7 @@ export function resolveInitialRemoteWindowVideoProfile(
   profileOptions: {
     target?: RemoteWindowStreamTargetManifest;
     qualityTier?: RemoteWindowVideoQualityTier;
+    resolutionScale?: RemoteWindowResolutionScale;
     budgetMultiplier?: RemoteWindowVideoBudgetMultiplier;
     maxBitrateCapBps?: number | null;
   } = {},
