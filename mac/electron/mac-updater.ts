@@ -338,14 +338,28 @@ export async function installMacUpdate(
       throw err;
     }
 
-    // Spawn a detached relauncher that waits 1s for the current process to exit
-    // and then opens the freshly replaced .app bundle via macOS LaunchServices.
-    const relauncher = spawn('/bin/sh', ['-c', 'sleep 1; open -n "$1"', '_', targetApp], {
+    // Spawn a detached relauncher that waits for the current PID to fully exit
+    // before opening the freshly replaced .app bundle via macOS LaunchServices.
+    // Delay app.exit(0) briefly so /bin/sh finishes exec before process teardown.
+    const currentPid = process.pid;
+    const relaunchScript = [
+      `PID=${currentPid}`,
+      'APP="$1"',
+      'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do',
+      '  if ! kill -0 "$PID" 2>/dev/null; then break; fi',
+      '  sleep 0.3',
+      'done',
+      'sleep 0.5',
+      '/usr/bin/open -a "$APP" || /usr/bin/open -n "$APP"',
+    ].join('\n');
+    const relauncher = spawn('/bin/sh', ['-c', relaunchScript, '_', targetApp], {
       detached: true,
       stdio: 'ignore',
     });
     relauncher.unref();
-    app.exit(0);
+    setTimeout(() => {
+      app.exit(0);
+    }, 350);
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };

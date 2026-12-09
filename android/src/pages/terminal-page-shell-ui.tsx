@@ -85,8 +85,8 @@ const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
             background: "var(--zterm-settings-danger-soft)",
             border: "var(--zterm-settings-danger-border)",
             title: "连接失败",
-            detail: "标准自动恢复流程未能恢复连接，请检查网络或服务器状态。",
-            actionLabel: null,
+            detail: "标准自动恢复流程未能恢复连接，请点击网络诊断排查当前服务器链路。",
+            actionLabel: onOpenSettings ? "网络诊断" : null,
           }
       : null;
 
@@ -137,8 +137,17 @@ const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
       {networkBanner.actionLabel && onOpenSettings ? (
         <button
           type="button"
-          data-testid="terminal-network-banner-login"
-          onClick={onOpenSettings}
+          data-testid={isAuthFailure ? "terminal-network-banner-login" : "terminal-network-banner-diagnostics"}
+          onClick={() => {
+            if (!isAuthFailure && typeof window !== "undefined") {
+              try {
+                window.sessionStorage.setItem("zterm:settings-initial-category", "system");
+              } catch {
+                // ignore storage failure
+              }
+            }
+            onOpenSettings();
+          }}
           style={{
             flexShrink: 0,
             minHeight: "32px",

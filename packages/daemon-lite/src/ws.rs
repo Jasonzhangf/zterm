@@ -157,6 +157,54 @@ pub(crate) async fn run_relay_mux_peer(
                         }
                         continue;
                     }
+                    if inner_type == "diagnostics-report-upload" {
+                        let req_id = inner
+                            .get("payload")
+                            .and_then(|p| p.get("requestId"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("");
+                        let report_body = inner
+                            .get("payload")
+                            .and_then(|p| p.get("report"))
+                            .cloned()
+                            .unwrap_or(serde_json::Value::Null);
+                        let diag_dir = dirs::home_dir()
+                            .unwrap_or_else(|| PathBuf::from("."))
+                            .join(".zterm")
+                            .join("diagnostics");
+                        let save_res = save_diagnostics_report_to_dir(
+                            &diag_dir,
+                            &mux.daemon_host_id,
+                            &peer_id,
+                            report_body,
+                        )
+                        .await;
+                        let resp_msg = match save_res {
+                            Ok((id, saved_at)) => json!({
+                                "type": "diagnostics-report-upload-result",
+                                "payload": { "requestId": req_id, "ok": true, "id": id, "savedAt": saved_at }
+                            }),
+                            Err(err) => json!({
+                                "type": "diagnostics-report-upload-result",
+                                "payload": { "requestId": req_id, "ok": false, "error": err }
+                            }),
+                        };
+                        let wrapped = match &lane {
+                            MediaReplyLane::Target => json!({
+                                "type": "mux-target-message",
+                                "payload": { "message": resp_msg }
+                            }),
+                            MediaReplyLane::Channel(cid) => json!({
+                                "type": "mux-channel-message",
+                                "payload": { "channelId": cid, "message": resp_msg }
+                            }),
+                        };
+                        if signal_out_tx.send((peer_id.clone(), wrapped)).await.is_err() {
+                            media.close_transport(&mux.transport_id);
+                            return;
+                        }
+                        continue;
+                    }
                     if DeliveryManager::is_delivery_message(inner_type) {
                         let inner_payload = inner.get("payload").cloned().unwrap_or(serde_json::Value::Null);
                         let replies = delivery.handle_ws_delivery_message(
@@ -333,6 +381,54 @@ async fn handle_ws_socket(
                                         "type": "remote-window-targets-response",
                                         "payload": resp_payload,
                                     });
+                                    let wrapped = match &lane {
+                                        MediaReplyLane::Target => json!({
+                                            "type": "mux-target-message",
+                                            "payload": { "message": resp_msg }
+                                        }),
+                                        MediaReplyLane::Channel(cid) => json!({
+                                            "type": "mux-channel-message",
+                                            "payload": { "channelId": cid, "message": resp_msg }
+                                        }),
+                                    };
+                                    if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
+                                        media.close_transport(&mux.transport_id);
+                                        return;
+                                    }
+                                    continue;
+                                }
+                                if inner_type == "diagnostics-report-upload" {
+                                    let req_id = inner
+                                        .get("payload")
+                                        .and_then(|p| p.get("requestId"))
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("");
+                                    let report_body = inner
+                                        .get("payload")
+                                        .and_then(|p| p.get("report"))
+                                        .cloned()
+                                        .unwrap_or(serde_json::Value::Null);
+                                    let diag_dir = dirs::home_dir()
+                                        .unwrap_or_else(|| PathBuf::from("."))
+                                        .join(".zterm")
+                                        .join("diagnostics");
+                                    let save_res = save_diagnostics_report_to_dir(
+                                        &diag_dir,
+                                        &mux.daemon_host_id,
+                                        &mux.transport_id,
+                                        report_body,
+                                    )
+                                    .await;
+                                    let resp_msg = match save_res {
+                                        Ok((id, saved_at)) => json!({
+                                            "type": "diagnostics-report-upload-result",
+                                            "payload": { "requestId": req_id, "ok": true, "id": id, "savedAt": saved_at }
+                                        }),
+                                        Err(err) => json!({
+                                            "type": "diagnostics-report-upload-result",
+                                            "payload": { "requestId": req_id, "ok": false, "error": err }
+                                        }),
+                                    };
                                     let wrapped = match &lane {
                                         MediaReplyLane::Target => json!({
                                             "type": "mux-target-message",
@@ -728,6 +824,56 @@ async fn handle_deliveries_get(
         return (StatusCode::UNAUTHORIZED, "Unauthorized").into_response();
     }
     state.delivery.handle_http_get(&id)
+}
+
+async fn save_diagnostics_report_to_dir(
+    diagnostics_dir: &PathBuf,
+    daemon_host_id: &str,
+    device_id: &str,
+    body: serde_json::Value,
+) -> Result<(String, String), String> {
+    if !body.is_object() {
+        return Err("diagnostics payload must be a JSON object".to_string());
+    }
+    tokio::fs::create_dir_all(diagnostics_dir)
+        .await
+        .map_err(|e| format!("failed to prepare diagnostics dir: {e}"))?;
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let report_id = format!("diag-{now_ms}");
+    let saved_at = now_ms.to_string();
+    let envelope = json!({
+        "id": report_id,
+        "savedAtMs": now_ms,
+        "daemonHostId": daemon_host_id,
+        "deviceId": device_id,
+        "report": body,
+    });
+    let file_path = diagnostics_dir.join(format!("{report_id}.json"));
+    let serialized = serde_json::to_vec_pretty(&envelope)
+        .map_err(|e| format!("serialize diagnostics failed: {e}"))?;
+    tokio::fs::write(&file_path, serialized)
+        .await
+        .map_err(|e| format!("write diagnostics failed: {e}"))?;
+    if let Ok(mut rd) = tokio::fs::read_dir(diagnostics_dir).await {
+        let mut names: Vec<String> = Vec::new();
+        while let Ok(Some(entry)) = rd.next_entry().await {
+            if let Ok(name) = entry.file_name().into_string() {
+                if name.starts_with("diag-") && name.ends_with(".json") {
+                    names.push(name);
+                }
+            }
+        }
+        names.sort();
+        if names.len() > 20 {
+            for old in &names[..names.len() - 20] {
+                let _ = tokio::fs::remove_file(diagnostics_dir.join(old)).await;
+            }
+        }
+    }
+    Ok((report_id, saved_at))
 }
 
 async fn handle_diagnostics_report_post(

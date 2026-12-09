@@ -395,6 +395,7 @@ export function MacAppShell(props: MacAppShellProps) {
   const [layoutSavedToast, setLayoutSavedToast] = useState(false);
   const [macUpdateState, setMacUpdateState] = useState<{
     status: 'idle' | 'checking' | 'up-to-date' | 'update-available' | 'installing' | 'error';
+    currentVersionName?: string;
     versionName?: string;
     packageUrl?: string;
     progressLabel?: string;
@@ -628,25 +629,36 @@ export function MacAppShell(props: MacAppShellProps) {
       };
     } | undefined)?.appUpdate;
     if (!updater) return;
-    if (manual) setMacUpdateState({ status: 'checking' });
+    if (manual) setMacUpdateState((prev) => ({ ...prev, status: 'checking' }));
     try {
       const res = await updater.checkForUpdates();
       if (res.status === 'update-available' && res.latest) {
         setMacUpdateState({
           status: 'update-available',
+          currentVersionName: res.currentVersionName,
           versionName: res.latest.versionName,
           packageUrl: res.latest.resolvedPackageUrl,
         });
       } else if (manual) {
         setMacUpdateState({
           status: res.status === 'error' ? 'error' : 'up-to-date',
+          currentVersionName: res.currentVersionName,
           versionName: res.currentVersionName,
           error: res.error,
         });
+      } else if (res.currentVersionName) {
+        setMacUpdateState((prev) => ({
+          ...prev,
+          currentVersionName: res.currentVersionName,
+        }));
       }
     } catch (err) {
       if (manual) {
-        setMacUpdateState({ status: 'error', error: err instanceof Error ? err.message : String(err) });
+        setMacUpdateState((prev) => ({
+          ...prev,
+          status: 'error',
+          error: err instanceof Error ? err.message : String(err),
+        }));
       }
     }
   }, []);
@@ -1160,8 +1172,8 @@ export function MacAppShell(props: MacAppShellProps) {
               : macUpdateState.status === 'update-available'
                 ? `⬆ 升级 ${macUpdateState.versionName}`
                 : macUpdateState.status === 'up-to-date'
-                  ? '✓ 已是最新'
-                  : '检查更新'}
+                  ? (macUpdateState.currentVersionName ? `✓ v${macUpdateState.currentVersionName} 最新` : '✓ 已是最新')
+                  : (macUpdateState.currentVersionName ? `检查更新 v${macUpdateState.currentVersionName}` : '检查更新')}
         </button>
         <button
           className="mac-secondary-button"

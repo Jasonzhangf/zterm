@@ -295,7 +295,27 @@ export function SettingsPage({
   ));
   const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin'>> | null>(null);
   const updateDraftEditedRef = useRef(false);
-  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>('all');
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() => {
+    if (typeof window === 'undefined') return 'all';
+    try {
+      const requested = window.sessionStorage.getItem('zterm:settings-initial-category');
+      if (requested) {
+        window.sessionStorage.removeItem('zterm:settings-initial-category');
+        if (
+          requested === 'connection'
+          || requested === 'terminal'
+          || requested === 'input'
+          || requested === 'remote-window'
+          || requested === 'system'
+        ) {
+          return requested;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return 'all';
+  });
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const settingsTheme = useMemo(() => resolveSettingsTheme(draft.terminalShellSkin), [draft.terminalShellSkin]);
   const terminalShellSkinOptions = TERMINAL_SHELL_SKIN_OPTIONS.filter((option) => option.id !== 'blue');
