@@ -106,9 +106,12 @@ export function useRemoteWindowAutoReconnect({
     reconnectTimerRef.current = window.setTimeout(() => {
       reconnectTimerRef.current = null;
       const nextAttempt = reconnectAttempt + 1;
+      // Keep iceTransportPolicy='all' (direct LAN/P2P + TURN parallel) for the first 2
+      // retries so transient daemon restarts never force a LAN phone onto public TURN.
       const escalationStep = resolveStreamRouteEscalationStep(nextAttempt, 'auto');
-      const nextIcePolicy: 'all' | 'relay' = escalationStep?.iceTransportPolicy
-        ?? (nextAttempt % 2 === 1 ? 'relay' : 'all');
+      const nextIcePolicy: 'all' | 'relay' = nextAttempt <= 2
+        ? 'all'
+        : (escalationStep?.iceTransportPolicy ?? 'all');
       setReconnectAttempt(nextAttempt);
       handleRetryFailedStream(
         decision.fallbackToSmooth || decision.phase === 'exhausted',

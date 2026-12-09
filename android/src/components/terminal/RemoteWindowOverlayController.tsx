@@ -89,6 +89,7 @@ import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowDeveloperDiagnostics } from './RemoteWindowDeveloperDiagnostics';
 import {
   readRemoteWindowFontScalePreset,
+  resolveUnifiedStreamCanvasProfile,
   writeRemoteWindowFontScalePreset,
   type RemoteWindowFontScalePreset,
 } from './remote-window-canvas-profile';
@@ -1451,9 +1452,38 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
             setFontScalePreset(next);
             fontScalePresetRef.current = next;
             writeRemoteWindowFontScalePreset(next);
-            if (state.phase === 'targetLocked' && state.streamStarted) {
-              const nextEpoch = ++streamRequestEpochRef.current;
-              startSelectedTarget(state.target, state.targets, nextEpoch);
+            // Decoupled geometry: transport resolution is fixed across font presets,
+            // so switching font size directly sends WindowResize to the daemon without
+            // tearing down or renegotiating WebRTC.
+            if (
+              state.phase === 'targetLocked'
+              && state.streamStarted
+              && state.streamId
+              && activeSessionId
+              && resizeTargetWindow
+              && state.target.videoTarget.kind === 'app-window'
+              && !isDesktopDisplayTarget(state.target)
+            ) {
+              const vp = baseSurfaceSize ?? {
+                width: typeof window !== 'undefined' ? window.innerWidth : 412,
+                height: typeof window !== 'undefined' ? window.innerHeight : 860,
+              };
+              const profile = resolveUnifiedStreamCanvasProfile({
+                viewportWidthCss: vp.width,
+                viewportHeightCss: vp.height,
+                preset: next,
+                displayBounds: state.target.capture?.displayBoundsTopLeftPx ?? null,
+              });
+              lastAutoResizedKeyRef.current = `${state.streamId}:${state.mode}:${state.target.streamTargetId}:font-${next}`;
+              resizeTargetWindow(activeSessionId, {
+                streamId: state.streamId,
+                targetId: state.target.streamTargetId,
+                event: {
+                  kind: 'window-resize',
+                  width: profile.logicalWindowWidth,
+                  height: profile.logicalWindowHeight,
+                },
+              });
             }
           }}
           virtualMicActive={virtualMicActive}

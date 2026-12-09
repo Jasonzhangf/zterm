@@ -787,6 +787,17 @@ pub fn resize_app_window(pid: i32, width: f64, height: f64) -> bool {
 /// Move and resize the target application's primary/focused window to `(x, y, width, height)`
 /// in global display coordinates (e.g., onto a Virtual Display stage) and raise it.
 pub fn set_window_bounds(pid: i32, x: f64, y: f64, width: f64, height: f64) -> bool {
+    set_window_bounds_for_window(pid, 0, x, y, width, height)
+}
+
+pub fn set_window_bounds_for_window(
+    pid: i32,
+    window_id: u32,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+) -> bool {
     if pid <= 0
         || !x.is_finite()
         || !y.is_finite()
@@ -797,6 +808,11 @@ pub fn set_window_bounds(pid: i32, x: f64, y: f64, width: f64, height: f64) -> b
     {
         return false;
     }
+    let expected_bounds = if window_id > 0 {
+        get_window_bounds(window_id)
+    } else {
+        None
+    };
     unsafe {
         let app = AXUIElementCreateApplication(pid);
         if app.is_null() {
@@ -817,16 +833,69 @@ pub fn set_window_bounds(pid: i32, x: f64, y: f64, width: f64, height: f64) -> b
         let mut owned_val: *const c_void = std::ptr::null();
         let mut windows_val: *const c_void = std::ptr::null();
 
-        if !attr_focused.is_null()
+        // When window_id is known, match the exact AXWindow by its live CGWindow bounds
+        // so multi-window apps (e.g. Antigravity / Chrome) always resize the streamed window.
+        if let Some((ex, ey, ew, eh)) = expected_bounds {
+            if !attr_windows.is_null()
+                && !attr_pos.is_null()
+                && !attr_size.is_null()
+                && AXUIElementCopyAttributeValue(app, attr_windows, &mut windows_val) == 0
+                && !windows_val.is_null()
+            {
+                let count = CFArrayGetCount(windows_val);
+                let mut best_dist = f64::INFINITY;
+                for idx in 0..count {
+                    let cand = CFArrayGetValueAtIndex(windows_val, idx);
+                    if cand.is_null() {
+                        continue;
+                    }
+                    let mut p_val: *const c_void = std::ptr::null();
+                    let mut s_val: *const c_void = std::ptr::null();
+                    if AXUIElementCopyAttributeValue(cand as *mut c_void, attr_pos, &mut p_val) == 0
+                        && !p_val.is_null()
+                        && AXUIElementCopyAttributeValue(cand as *mut c_void, attr_size, &mut s_val) == 0
+                        && !s_val.is_null()
+                    {
+                        let mut cp = CGPoint { x: 0.0, y: 0.0 };
+                        let mut cs = CGSize { width: 0.0, height: 0.0 };
+                        let ok_p = AXValueGetValue(
+                            p_val,
+                            K_AX_VALUE_TYPE_CG_POINT,
+                            &mut cp as *mut CGPoint as *mut c_void,
+                        );
+                        let ok_s = AXValueGetValue(
+                            s_val,
+                            K_AX_VALUE_TYPE_CG_SIZE,
+                            &mut cs as *mut CGSize as *mut c_void,
+                        );
+                        if ok_p && ok_s {
+                            let dist = (cp.x - ex).abs()
+                                + (cp.y - ey).abs()
+                                + (cs.width - ew).abs()
+                                + (cs.height - eh).abs();
+                            if dist < best_dist && dist <= 24.0 {
+                                best_dist = dist;
+                                target_win = cand;
+                            }
+                        }
+                    }
+                    if !p_val.is_null() { CFRelease(p_val); }
+                    if !s_val.is_null() { CFRelease(s_val); }
+                }
+            }
+        }
+
+        if target_win.is_null()
+            && !attr_focused.is_null()
             && AXUIElementCopyAttributeValue(app, attr_focused, &mut owned_val) == 0
             && !owned_val.is_null()
         {
             target_win = owned_val;
-        } else if !attr_windows.is_null()
-            && AXUIElementCopyAttributeValue(app, attr_windows, &mut windows_val) == 0
-            && !windows_val.is_null()
-        {
-            if CFArrayGetCount(windows_val) > 0 {
+        } else if target_win.is_null() {
+            if windows_val.is_null() && !attr_windows.is_null() {
+                let _ = AXUIElementCopyAttributeValue(app, attr_windows, &mut windows_val);
+            }
+            if !windows_val.is_null() && CFArrayGetCount(windows_val) > 0 {
                 target_win = CFArrayGetValueAtIndex(windows_val, 0);
             }
         }

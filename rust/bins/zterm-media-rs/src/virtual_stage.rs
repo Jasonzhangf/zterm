@@ -459,6 +459,9 @@ impl DesktopStageManager {
             } else if let Some(entry) = self.staged_windows.get_mut(&key) {
                 entry.slot = *slot;
             }
+            #[cfg(target_os = "macos")]
+            let _ = zterm_input::set_window_bounds_for_window(*pid, *window_id, slot.x, slot.y, slot.w, slot.h);
+            #[cfg(not(target_os = "macos"))]
             let _ = zterm_input::set_window_bounds(*pid, slot.x, slot.y, slot.w, slot.h);
             staged_slots.push(StagedMultiSlot {
                 pid: *pid,
@@ -576,6 +579,9 @@ impl DesktopStageManager {
         entry.slot.y = new_y;
         entry.slot.w = new_w;
         entry.slot.h = new_h;
+        #[cfg(target_os = "macos")]
+        let _ = zterm_input::set_window_bounds_for_window(pid, window_id, new_x, new_y, new_w, new_h);
+        #[cfg(not(target_os = "macos"))]
         let _ = zterm_input::set_window_bounds(pid, new_x, new_y, new_w, new_h);
         Some(entry.slot)
     }
