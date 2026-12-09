@@ -185,6 +185,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     streamId: null,
     mediaStream: null,
     qualityPreset: 'balanced',
+    resolutionMode: 'native',
     maxFrameRateFps: 30,
     maxBitrateBps: null,
     keyframeIntervalSec: null,
@@ -1726,6 +1727,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
           netStatsOpen={netStatsOpen}
           netStatsRttMs={netStats?.rttMs ?? null}
           qualityPreset={snapshot.qualityPreset}
+          resolutionMode={snapshot.resolutionMode}
           maxBitrateBps={snapshot.maxBitrateBps ?? null}
           maxFrameRateFps={snapshot.maxFrameRateFps}
           routePolicy={snapshot.routePolicy}

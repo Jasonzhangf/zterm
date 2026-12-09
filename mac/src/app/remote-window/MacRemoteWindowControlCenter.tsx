@@ -1,14 +1,17 @@
 import { useState, type CSSProperties } from 'react';
 import {
   REMOTE_WINDOW_QUALITY_PRESETS,
+  type DiagnosticsUploadResult,
+  type FourLayerDiagnosticsReport,
   type RemoteWindowDisplayMode,
   type RemoteWindowQualityPreset,
+  type RemoteWindowResolutionMode,
 } from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
 import {
   macDiagnosticsStore,
-  runMacNetworkSelfTest,
-  type MacDiagnosticProbeResult,
+  runMacFourLayerDiagnostics,
+  sendMacDiagnosticsToServer,
 } from './MacNetworkDiagnostics';
 import { formatAbrDiagnosisSummary } from './MacRemoteWindowNetStatsCard';
 import type {
@@ -56,6 +59,7 @@ export interface MacRemoteWindowControlCenterProps {
   hasTransport: boolean;
   onUpdateVideoOptions: (opts: {
     qualityPreset?: RemoteWindowQualityPreset;
+    resolutionMode?: RemoteWindowResolutionMode;
     maxFrameRateFps?: MacRemoteWindowFpsOption;
     maxBitrateBps?: number | null;
     keyframeIntervalSec?: number | null;
@@ -103,17 +107,30 @@ export function MacRemoteWindowControlCenter({
   onStartStream,
 }: MacRemoteWindowControlCenterProps) {
   const [diagRunning, setDiagRunning] = useState(false);
-  const [diagProbes, setDiagProbes] = useState<MacDiagnosticProbeResult[]>(
-    () => macDiagnosticsStore.getReport().probes,
+  const [diagReport, setDiagReport] = useState<FourLayerDiagnosticsReport | null>(
+    () => macDiagnosticsStore.getFourLayerReport(),
   );
+  const [diagUploading, setDiagUploading] = useState(false);
+  const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
   const handleRunSelfTest = async () => {
     if (diagRunning) return;
     setDiagRunning(true);
+    setDiagUploadResult(null);
     try {
-      const results = await runMacNetworkSelfTest();
-      setDiagProbes(results);
+      const report = await runMacFourLayerDiagnostics();
+      setDiagReport(report);
     } finally {
       setDiagRunning(false);
+    }
+  };
+  const handleUploadDiagnostics = async () => {
+    if (!diagReport || diagUploading) return;
+    setDiagUploading(true);
+    try {
+      const result = await sendMacDiagnosticsToServer(diagReport);
+      setDiagUploadResult(result);
+    } finally {
+      setDiagUploading(false);
     }
   };
   return (
@@ -163,6 +180,22 @@ export function MacRemoteWindowControlCenter({
           {(Object.keys(REMOTE_WINDOW_QUALITY_PRESETS) as RemoteWindowQualityPreset[]).map((key) => (
             <option key={key} value={key}>{REMOTE_WINDOW_QUALITY_PRESETS[key].label}</option>
           ))}
+        </select>
+      </label>
+
+      <label style={ROW_STYLE}>
+        <span>分辨率锁定</span>
+        <select
+          data-testid="mac-remote-window-resolution-mode"
+          value={snapshot.resolutionMode}
+          onChange={(e) => onUpdateVideoOptions({ resolutionMode: e.target.value as RemoteWindowResolutionMode })}
+          style={SELECT_STYLE}
+        >
+          <option value="native">原始分辨率（锁定原生）</option>
+          <option value="2160p">4K (2160P)</option>
+          <option value="1080p">1080P</option>
+          <option value="720p">720P</option>
+          <option value="half">1/2 分辨率</option>
         </select>
       </label>
 
@@ -296,27 +329,78 @@ export function MacRemoteWindowControlCenter({
           );
         })()}
         <div style={ROW_STYLE}>
-          <span>网络协议自检</span>
-          <button
-            type="button"
-            className="mac-secondary-button"
-            disabled={diagRunning}
-            onClick={() => void handleRunSelfTest()}
-            style={{ fontSize: 11, padding: '3px 9px' }}
-          >
-            {diagRunning ? '检测中...' : '运行自检'}
-          </button>
+          <span>4 层网络诊断</span>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button
+              type="button"
+              data-testid="mac-4layer-diag-run"
+              className="mac-secondary-button"
+              disabled={diagRunning}
+              onClick={() => void handleRunSelfTest()}
+              style={{ fontSize: 11, padding: '3px 9px' }}
+            >
+              {diagRunning ? '检测中...' : '运行诊断'}
+            </button>
+            <button
+              type="button"
+              data-testid="mac-4layer-diag-upload"
+              className="mac-secondary-button"
+              disabled={!diagReport || diagUploading}
+              onClick={() => void handleUploadDiagnostics()}
+              style={{ fontSize: 11, padding: '3px 9px' }}
+            >
+              {diagUploading ? '发送中...' : '发送到服务器'}
+            </button>
+          </div>
         </div>
-        {diagProbes.length > 0 ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, opacity: 0.92 }}>
-            {diagProbes.map((probe) => (
-              <div key={probe.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                <span style={{ color: probe.ok ? '#86efac' : '#fca5a5', flexShrink: 0 }}>
-                  {probe.ok ? '✓' : '✗'} {probe.label}
-                </span>
-                <span style={{ opacity: 0.8, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {probe.detail}
-                </span>
+        {diagUploadResult ? (
+          <div
+            data-testid="mac-4layer-diag-upload-status"
+            style={{
+              fontSize: 10,
+              color: diagUploadResult.ok ? '#86efac' : '#fca5a5',
+              lineHeight: 1.35,
+            }}
+          >
+            {diagUploadResult.ok
+              ? `已发送至服务器 (${diagUploadResult.id ?? 'ok'})`
+              : `发送失败: ${diagUploadResult.error ?? '未知错误'}`}
+          </div>
+        ) : null}
+        {diagReport ? (
+          <div
+            data-testid="mac-4layer-diag-layers"
+            style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 11, opacity: 0.94 }}
+          >
+            {diagReport.layers.map((layer) => (
+              <div
+                key={layer.layer}
+                style={{
+                  padding: '5px 7px',
+                  borderRadius: 6,
+                  background: 'rgba(15, 23, 42, 0.55)',
+                  border: '1px solid rgba(148, 163, 184, 0.14)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 2,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600 }}>
+                  <span>{layer.title}</span>
+                  <span style={{ color: layer.status === 'pass' ? '#86efac' : layer.status === 'fail' ? '#fca5a5' : '#fbbf24' }}>
+                    {layer.passedCount}/{layer.totalCount}
+                  </span>
+                </div>
+                {layer.checks.map((check) => (
+                  <div key={check.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 10 }}>
+                    <span style={{ color: check.ok ? '#86efac' : check.status === 'fail' ? '#fca5a5' : '#fbbf24', flexShrink: 0 }}>
+                      {check.ok ? '✓' : check.status === 'fail' ? '✗' : '!'} {check.label}
+                    </span>
+                    <span style={{ opacity: 0.8, textAlign: 'right', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {check.detail}
+                    </span>
+                  </div>
+                ))}
               </div>
             ))}
           </div>

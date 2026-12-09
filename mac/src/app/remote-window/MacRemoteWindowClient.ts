@@ -13,7 +13,9 @@ import {
   negotiateRemoteWindowReceiverOffer,
   resolveAutoRouteRecommendation,
   resolveDefaultRemoteWindowTarget,
+  resolveRemoteWindowResolutionDimensions,
   resolveRemoteWindowVideoProfile,
+  type RemoteWindowResolutionMode,
   resolveSlowStartBitrateBps,
   resolveStreamRouteEscalationStep,
   stepRemoteWindowAbr,
@@ -102,6 +104,7 @@ const MAC_RW_VIDEO_PREFS_KEY = 'zterm:mac-rw-video-prefs:v2';
 
 interface PersistedVideoPrefs {
   qualityPreset?: RemoteWindowQualityPreset;
+  resolutionMode?: RemoteWindowResolutionMode;
   maxFrameRateFps?: MacRemoteWindowFpsOption;
   maxBitrateBps?: number | null;
   keyframeIntervalSec?: number | null;
@@ -197,6 +200,7 @@ export interface MacRemoteWindowSessionSnapshot {
   streamId: string | null;
   mediaStream: MediaStream | null;
   qualityPreset: RemoteWindowQualityPreset;
+  resolutionMode: RemoteWindowResolutionMode;
   maxFrameRateFps: MacRemoteWindowFpsOption;
   maxBitrateBps: number | null;
   keyframeIntervalSec: number | null;
@@ -284,6 +288,7 @@ export class MacRemoteWindowClient {
       streamId: null,
       mediaStream: null,
       qualityPreset: saved.qualityPreset ?? 'balanced',
+      resolutionMode: saved.resolutionMode ?? 'native',
       maxFrameRateFps: saved.maxFrameRateFps ?? 30,
       maxBitrateBps: saved.maxBitrateBps ?? null,
       keyframeIntervalSec: saved.keyframeIntervalSec ?? null,
@@ -368,16 +373,25 @@ export class MacRemoteWindowClient {
       ...(this.snapshot.preferredCodec ? { preferredCodec: this.snapshot.preferredCodec } : {}),
       cursorMode: this.snapshot.cursorMode,
     });
+    const lockedSize = resolveRemoteWindowResolutionDimensions(
+      { width: base.maxCaptureWidth, height: base.maxCaptureHeight },
+      this.snapshot.resolutionMode,
+    );
+    const resolvedBase = {
+      ...base,
+      maxCaptureWidth: lockedSize.width,
+      maxCaptureHeight: lockedSize.height,
+    };
     const policy = readMacNetworkPolicy();
     if (policy === 'weak-net-stable') {
       return {
-        ...base,
+        ...resolvedBase,
         preference: 'smooth' as const,
-        maxBitrateBps: Math.min(base.maxBitrateBps, 2_500_000),
-        maxFrameRateFps: Math.min(base.maxFrameRateFps, 15),
+        maxBitrateBps: Math.min(resolvedBase.maxBitrateBps, 2_500_000),
+        maxFrameRateFps: Math.min(resolvedBase.maxFrameRateFps, 15),
       };
     }
-    return base;
+    return resolvedBase;
   }
 
   private ensureTransportRecoveryListener() {
@@ -670,12 +684,12 @@ export class MacRemoteWindowClient {
   }
 
   updateVideoOptions(
-    patch: Partial<Pick<MacRemoteWindowSessionSnapshot, 'qualityPreset' | 'maxFrameRateFps' | 'maxBitrateBps' | 'keyframeIntervalSec' | 'preferredCodec' | 'cursorMode' | 'routePolicy'>>,
+    patch: Partial<Pick<MacRemoteWindowSessionSnapshot, 'qualityPreset' | 'resolutionMode' | 'maxFrameRateFps' | 'maxBitrateBps' | 'keyframeIntervalSec' | 'preferredCodec' | 'cursorMode' | 'routePolicy'>>,
     surfaceSize: { width: number; height: number },
   ) {
     const prevProfile = this.buildProfile(surfaceSize);
     const prevRoutePolicy = this.snapshot.routePolicy;
-    if ('qualityPreset' in patch || 'maxBitrateBps' in patch || 'maxFrameRateFps' in patch || 'keyframeIntervalSec' in patch) {
+    if ('qualityPreset' in patch || 'resolutionMode' in patch || 'maxBitrateBps' in patch || 'maxFrameRateFps' in patch || 'keyframeIntervalSec' in patch) {
       this.abrState = createRemoteWindowAbrState();
     }
     if ('qualityPreset' in patch && this.pc) {
@@ -695,6 +709,7 @@ export class MacRemoteWindowClient {
     writePersistedVideoPrefs({
       ...readPersistedVideoPrefs(),
       qualityPreset: this.snapshot.qualityPreset,
+      resolutionMode: this.snapshot.resolutionMode,
       maxFrameRateFps: this.snapshot.maxFrameRateFps,
       maxBitrateBps: this.snapshot.maxBitrateBps,
       keyframeIntervalSec: this.snapshot.keyframeIntervalSec,

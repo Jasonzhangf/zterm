@@ -10,6 +10,61 @@ export const REMOTE_WINDOW_ABR_FPS_LADDER = [10, 15, 18, 24, 30] as const;
 export const REMOTE_WINDOW_ABR_GOP_LADDER = [4, 6, 8] as const;
 export const REMOTE_WINDOW_SLOW_START_BITRATE_CAP_BPS = 3_000_000;
 
+export type RemoteWindowResolutionMode = 'native' | '2160p' | '1080p' | '720p' | 'half';
+
+export function resolveRemoteWindowResolutionDimensions(
+  source: { width: number; height: number },
+  mode: RemoteWindowResolutionMode,
+): { width: number; height: number } {
+  const nativeW = Math.max(2, Math.floor(source.width));
+  const nativeH = Math.max(2, Math.floor(source.height));
+  const alignEven = (v: number) => Math.max(2, Math.floor(v / 2) * 2);
+
+  if (mode === 'native') {
+    return { width: alignEven(nativeW), height: alignEven(nativeH) };
+  }
+  if (mode === 'half') {
+    return { width: alignEven(Math.round(nativeW / 2)), height: alignEven(Math.round(nativeH / 2)) };
+  }
+  const targetShortEdge = mode === '2160p' ? 2160 : mode === '1080p' ? 1080 : 720;
+  const shortEdge = Math.min(nativeW, nativeH);
+  if (shortEdge <= targetShortEdge) {
+    return { width: alignEven(nativeW), height: alignEven(nativeH) };
+  }
+  const scale = targetShortEdge / shortEdge;
+  return {
+    width: alignEven(Math.floor(nativeW * scale)),
+    height: alignEven(Math.floor(nativeH * scale)),
+  };
+}
+
+/**
+ * Lock WebRTC RTCRtpSender degradationPreference to `maintain-resolution` so
+ * normal bandwidth fluctuations adapt FPS/bitrate instead of silently shrinking
+ * the user's selected capture resolution.
+ */
+export async function applyRemoteWindowSenderDegradationPreference(
+  sender: RTCRtpSender | null | undefined,
+  preference: 'maintain-resolution' | 'maintain-framerate' | 'balanced' = 'maintain-resolution',
+): Promise<boolean> {
+  if (!sender || typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
+    return false;
+  }
+  try {
+    const params = sender.getParameters() as RTCRtpSendParameters & {
+      degradationPreference?: 'maintain-resolution' | 'maintain-framerate' | 'balanced';
+    };
+    if (params.degradationPreference === preference) {
+      return true;
+    }
+    params.degradationPreference = preference;
+    await sender.setParameters(params);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function applyBitrateToResolution(
   baseWidth: number,
   baseHeight: number,

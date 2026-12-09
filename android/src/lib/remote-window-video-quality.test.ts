@@ -713,4 +713,23 @@ describe('remote-window-video-quality', () => {
       expect(decision.state.lastSample).toBeNull();
     }
   });
+
+  it('strictly locks user-selected resolution through levels 1-3 and only steps down at extreme level 4', () => {
+    const target4k = makeTarget(3840, 2160, { windowId: 'win-4k', title: '4K Window' });
+    const l0 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', level: 0 });
+    const l1 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 1 });
+    const l2 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 2 });
+    const l3 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 3 });
+    const l4 = buildRemoteWindowVideoProfile('quality', { target: target4k, resolutionScale: '2160p', cause: 'network', level: 4 });
+
+    expect({ w: l0.maxCaptureWidth, h: l0.maxCaptureHeight }).toEqual({ w: 3840, h: 2160 });
+    expect({ w: l1.maxCaptureWidth, h: l1.maxCaptureHeight }).toEqual({ w: 3840, h: 2160 });
+    expect({ w: l2.maxCaptureWidth, h: l2.maxCaptureHeight }).toEqual({ w: 3840, h: 2160 });
+    expect({ w: l3.maxCaptureWidth, h: l3.maxCaptureHeight }).toEqual({ w: 3840, h: 2160 });
+    expect(l1.maxFrameRateFps).toBeLessThan(l0.maxFrameRateFps);
+    expect(l2.maxFrameRateFps).toBeLessThan(l1.maxFrameRateFps);
+    expect(l3.maxFrameRateFps).toBeLessThan(l2.maxFrameRateFps);
+    expect(l4.maxCaptureWidth).toBeLessThan(3840);
+    expect(l4.maxCaptureHeight).toBeLessThan(2160);
+  });
 });
