@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyNetworkTransportPlaneEvent,
+  createInitialNetworkTransportPlaneMemory,
+  enabledNetworkTransportPlaneOperations,
+} from './network-transport-plane-fsm';
+import {
+  applyVideoRenderPipelineEvent,
+  createInitialVideoRenderPipelineMemory,
+  enabledVideoRenderPipelineOperations,
+} from './video-render-pipeline-fsm';
+import {
+  applyWorkspaceUiShellEvent,
+  createInitialWorkspaceUiShellMemory,
+  enabledWorkspaceUiShellOperations,
+} from './workspace-ui-shell-fsm';
+import {
+  applyViewportZoomPanEvent,
+  createInitialViewportZoomPanMemory,
+  enabledViewportZoomPanOperations,
+} from './viewport-zoom-pan-fsm';
+
+describe('Wave 4 FSM operators (transport, render, UI shell, viewport zoom/pan)', () => {
+  it('network-transport-plane-fsm isolates fast small-packet DC backpressure from control WS', () => {
+    let mem = createInitialNetworkTransportPlaneMemory(100);
+    mem = applyNetworkTransportPlaneEvent(mem, { type: 'CONTROL_WS_OPENED' }, 200).memory;
+    expect(mem.state).toBe('CONTROL_WS_ONLY');
+
+    const fast = applyNetworkTransportPlaneEvent(mem, { type: 'FAST_DC_OPENED' }, 300);
+    expect(fast.memory.state).toBe('FAST_DATACHANNEL_OPEN');
+    expect(fast.activeLane).toBe('fast-dc');
+
+    const bp = applyNetworkTransportPlaneEvent(fast.memory, { type: 'BUFFERED_BYTES_UPDATED', bufferedBytes: 20_000 }, 400);
+    expect(bp.memory.state).toBe('FAST_DATACHANNEL_BACKPRESSURED');
+    expect(enabledNetworkTransportPlaneOperations(bp.memory).find((o) => o.op === 'dropCoalescableMove')?.enabled).toBe(true);
+    expect(bp.activeLane).toBe('control-ws');
+  });
+
+  it('video-render-pipeline-fsm preserves frozen placeholder across reconnect until live frame decodes', () => {
+    let mem = createInitialVideoRenderPipelineMemory(100);
+    mem = applyVideoRenderPipelineEvent(mem, { type: 'ATTACH_STREAM', hasFrozenFrame: false }, 200).memory;
+    expect(mem.state).toBe('AWAITING_FIRST_FRAME');
+
+    mem = applyVideoRenderPipelineEvent(mem, { type: 'LIVE_FRAME_DECODED', width: 1504, height: 1670, presentedFrames: 1 }, 300).memory;
+    expect(mem.state).toBe('RENDERING_LIVE_FOCUS');
+    expect(enabledVideoRenderPipelineOperations(mem).find((o) => o.op === 'paintLiveFocus')?.enabled).toBe(true);
+
+    mem = applyVideoRenderPipelineEvent(mem, { type: 'STREAM_RECONNECTING' }, 400).memory;
+    expect(mem.state).toBe('RENDERING_FROZEN_PLACEHOLDER');
+    expect(enabledVideoRenderPipelineOperations(mem).find((o) => o.op === 'showFrozenPlaceholder')?.enabled).toBe(true);
+  });
+
+  it('workspace-ui-shell-fsm enforces mutually exclusive panels and locks panels in PiP', () => {
+    let mem = createInitialWorkspaceUiShellMemory(100);
+    mem = applyWorkspaceUiShellEvent(mem, { type: 'TOGGLE_PANEL', panel: 'DIAGNOSTICS' }, 200).memory;
+    expect(mem.activePanel).toBe('DIAGNOSTICS');
+
+    mem = applyWorkspaceUiShellEvent(mem, { type: 'OPEN_PANEL', panel: 'CONTROL_CENTER' }, 300).memory;
+    expect(mem.activePanel).toBe('CONTROL_CENTER');
+
+    mem = applyWorkspaceUiShellEvent(mem, { type: 'ENTER_PIP' }, 400).memory;
+    expect(enabledWorkspaceUiShellOperations(mem).find((o) => o.op === 'openPanel')?.enabled).toBe(false);
+    const blocked = applyWorkspaceUiShellEvent(mem, { type: 'OPEN_PANEL', panel: 'NETWORK_HUD' }, 450);
+    expect(blocked.refusedReason).toBeTruthy();
+    expect(blocked.memory).toBe(mem);
+  });
+
+  it('viewport-zoom-pan-fsm defaults to width-fit centered, clamps zoom/pan, and locks in PiP', () => {
+    let mem = createInitialViewportZoomPanMemory(100);
+    expect(mem.state).toBe('FIT_WIDTH_CENTERED');
+    expect(enabledViewportZoomPanOperations(mem).find((o) => o.op === 'pan')?.enabled).toBe(false);
+
+    mem = applyViewportZoomPanEvent(mem, { type: 'ZOOM_TO', scale: 2 }, 200).memory;
+    expect(mem.state).toBe('ZOOMED_INTERACTIVE');
+    expect(enabledViewportZoomPanOperations(mem).find((o) => o.op === 'pan')?.enabled).toBe(true);
+
+    mem = applyViewportZoomPanEvent(mem, { type: 'PAN_BY', deltaX: 500, deltaY: -500, maxPanX: 120, maxPanY: 80 }, 300).memory;
+    expect(mem.panX).toBe(120);
+    expect(mem.panY).toBe(-80);
+
+    mem = applyViewportZoomPanEvent(mem, { type: 'SET_PIP', active: true }, 400).memory;
+    const blocked = applyViewportZoomPanEvent(mem, { type: 'ZOOM_TO', scale: 3 }, 450);
+    expect(blocked.refusedReason).toBeTruthy();
+  });
+});
