@@ -121,11 +121,9 @@ pub(crate) async fn handle_start_v2(
         Vec::new()
     };
 
-    // Cancel any pending delayed stage restore when a new app stream starts
-    // (e.g. phone/Mac switching apps via stop + start-v2).
-    if !effective_stage_targets.is_empty() {
-        state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
-    }
+    // Cancel any pending delayed stage restore when ANY stream starts
+    // (full-desktop or app stream both use the unified 2-row desktop stage).
+    state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
 
     let (enc_pid, enc_wid) = if effective_stage_targets.len() >= 2 {
         let mut h: u32 = 2166136261;
@@ -219,22 +217,53 @@ pub(crate) async fn handle_start_v2(
         StageCornerAnchor::GridOrigin
     };
 
-    // Unified AppStageMode (stateless last-writer-wins): for 1..N app windows on macOS,
-    // compute the host window layout directly on the unified 2-row x N-column 10:16 grid,
-    // settle actual macOS bounds, and sync the resulting (crop_rect, staged_slots) +
-    // SCStream sourceRect across all existing subscribers watching this window without
-    // changing their locked encoder resolution or holding per-client preference state.
+    // Collect all currently active streamed windows so we keep every streamed APP visible
+    // (or all desktop apps visible if any full-desktop stream is active) while minimizing
+    // unrelated desktop apps after layout to eliminate visual noise.
+    let (has_active_desktop_stream, mut keep_visible_windows): (bool, Vec<(i32, u32)>) = {
+        let guard = state.active_streams.lock().await;
+        let mut desktop_active = effective_stage_targets.is_empty();
+        let mut kept: Vec<(i32, u32)> = Vec::new();
+        for s in guard.values() {
+            if s.focused_pid <= 0 || s.focused_window_id == 0 {
+                desktop_active = true;
+            } else if !s.staged_slots.is_empty() {
+                for slot in &s.staged_slots {
+                    kept.push((slot.pid, slot.window_id));
+                }
+            } else {
+                kept.push((s.focused_pid, s.focused_window_id));
+            }
+        }
+        (desktop_active, kept)
+    };
+    for &(pid, wid, _) in &effective_stage_targets {
+        keep_visible_windows.push((pid, wid));
+    }
+    if has_active_desktop_stream {
+        keep_visible_windows.clear();
+    }
+
+    // Unified Desktop Stage:
+    // 1. Relayout ALL visible desktop apps onto the 2-row x N-column 10:16 grid first.
+    // 2. Minimize unrelated apps (never moving them off-screen) when streaming specific APPs;
+    //    keep all apps visible when full-desktop is active.
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
-    let crop_rect: Option<(f64, f64, f64, f64)> = if !effective_stage_targets.is_empty()
-        && DesktopStageManager::is_enabled()
-    {
+    let crop_rect: Option<(f64, f64, f64, f64)> = if DesktopStageManager::is_enabled() {
         let ds = Arc::clone(&state.desktop_stage);
         let targets_for_stage = effective_stage_targets.clone();
         let multi_opt = tokio::task::spawn_blocking(move || {
             let mut guard = ds.lock().ok()?;
             guard.ensure_stage(capture_width, capture_height)?;
-            guard.stage_multiple_windows_with_anchor(&targets_for_stage, stage_anchor)
+            guard.relayout_all_desktop_apps();
+            if targets_for_stage.is_empty() {
+                guard.sync_minimized_noise(&[]);
+                return None;
+            }
+            let staged = guard.stage_multiple_windows_with_anchor(&targets_for_stage, stage_anchor);
+            guard.sync_minimized_noise(&keep_visible_windows);
+            staged
         })
         .await
         .ok()

@@ -54,6 +54,7 @@ pub(super) const K_CG_EVENT_FLAG_MASK_COMMAND: CGEventFlags = 0x0010_0000;
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     pub(super) static kCFBooleanTrue: *const c_void;
+    pub(super) static kCFBooleanFalse: *const c_void;
     pub(super) fn CFRelease(cf: *const c_void);
     pub(super) fn CFStringCreateWithCString(
         alloc: *const c_void,

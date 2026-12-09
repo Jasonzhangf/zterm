@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const TOP_MENU_MARGIN: f64 = 38.0;
 const BOTTOM_MARGIN: f64 = 4.0;
@@ -206,6 +206,7 @@ pub(crate) fn compute_slot_rect(layout: DesktopStageLayout, slot_index: usize) -
 pub(crate) struct DesktopStageManager {
     layout: Option<DesktopStageLayout>,
     staged_windows: HashMap<(i32, u32), StagedWindowEntry>,
+    minimized_windows: HashSet<(i32, u32)>,
     next_slot_index: usize,
 }
 
@@ -214,6 +215,7 @@ impl DesktopStageManager {
         Self {
             layout: None,
             staged_windows: HashMap::new(),
+            minimized_windows: HashSet::new(),
             next_slot_index: 0,
         }
     }
@@ -361,6 +363,87 @@ impl DesktopStageManager {
         Some(slot)
     }
 
+    /// Relayouts ALL visible on-screen normal app windows on the Host desktop into the
+    /// unified 2-row x N-column 10:16 grid (recording each window's original bounds on
+    /// first entry so `release_stage()` restores every window when all streams end).
+    /// Windows already staged at the current grid dimensions keep their assigned slots.
+    pub(crate) fn relayout_all_desktop_apps(&mut self) -> usize {
+        let Some(layout) = self.layout else {
+            return 0;
+        };
+        #[cfg(target_os = "macos")]
+        let windows = zterm_input::list_visible_app_windows();
+        #[cfg(not(target_os = "macos"))]
+        let windows: Vec<(i32, u32)> = Vec::new();
+        let mut laid_out = 0usize;
+        for (pid, window_id) in windows {
+            let key = (pid, window_id);
+            if let Some(existing) = self.staged_windows.get(&key) {
+                let dims_match = (existing.slot.w - layout.slot_w).abs() <= 2.0
+                    && (existing.slot.h - layout.slot_h).abs() <= 2.0;
+                if dims_match {
+                    laid_out += 1;
+                    continue;
+                }
+            }
+            let (orig_x, orig_y, orig_w, orig_h) = zterm_input::get_window_bounds(window_id)
+                .unwrap_or((layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h));
+            let slot = compute_slot_rect(layout, self.next_slot_index);
+            self.next_slot_index += 1;
+            #[cfg(target_os = "macos")]
+            let _ = zterm_input::set_window_bounds_for_window(pid, window_id, slot.x, slot.y, slot.w, slot.h);
+            #[cfg(not(target_os = "macos"))]
+            let _ = zterm_input::set_window_bounds(pid, slot.x, slot.y, slot.w, slot.h);
+            self.staged_windows.entry(key).or_insert(StagedWindowEntry {
+                orig_x,
+                orig_y,
+                orig_w,
+                orig_h,
+                slot,
+            }).slot = slot;
+            laid_out += 1;
+        }
+        tracing::info!(
+            laid_out,
+            total_staged = self.staged_windows.len(),
+            rows = layout.rows,
+            cols_per_row = layout.cols_per_row,
+            "relayouted all visible desktop apps onto unified 2-row 10:16 grid"
+        );
+        laid_out
+    }
+
+    /// Post-layout noise reduction:
+    /// - When `keep_visible` is empty (full-desktop mode), un-minimizes every window
+    ///   that we minimized so the entire 2-row x N-column desktop grid is visible.
+    /// - When `keep_visible` is non-empty (APP streaming), ensures every selected APP
+    ///   is un-minimized and minimizes all other staged desktop windows in-place
+    ///   (never moving windows off-screen).
+    pub(crate) fn sync_minimized_noise(&mut self, keep_visible: &[(i32, u32)]) {
+        if keep_visible.is_empty() {
+            let to_restore: Vec<(i32, u32)> = self.minimized_windows.drain().collect();
+            for (pid, wid) in to_restore {
+                #[cfg(target_os = "macos")]
+                let _ = zterm_input::set_window_minimized(pid, wid, false);
+            }
+            return;
+        }
+        let keep_set: HashSet<(i32, u32)> = keep_visible.iter().copied().collect();
+        for &(pid, wid) in &keep_set {
+            if self.minimized_windows.remove(&(pid, wid)) {
+                #[cfg(target_os = "macos")]
+                let _ = zterm_input::set_window_minimized(pid, wid, false);
+            }
+        }
+        let staged_keys: Vec<(i32, u32)> = self.staged_windows.keys().copied().collect();
+        for (pid, wid) in staged_keys {
+            if !keep_set.contains(&(pid, wid)) && self.minimized_windows.insert((pid, wid)) {
+                #[cfg(target_os = "macos")]
+                let _ = zterm_input::set_window_minimized(pid, wid, true);
+            }
+        }
+    }
+
     /// Tiles 1..=N selected app windows onto the unified 2-row x N-column 10:16 stage.
     /// For single-app streams with `StageCornerAnchor::BottomRight` (second concurrent
     /// distinct APP on the same host), places the window at the bottom-right corner so
@@ -386,6 +469,15 @@ impl DesktopStageManager {
         {
             let rect = compute_corner_anchored_rect(layout, anchor, layout.slot_w, layout.slot_h);
             (1, 1, vec![rect], Vec::new())
+        } else if valid.len() == 1 {
+            // Preserve the window's deterministic 2-row x N-column grid slot assigned by
+            // `relayout_all_desktop_apps()` instead of moving it back to (0, 0).
+            let key = (valid[0].0, valid[0].1);
+            if let Some(existing) = self.staged_windows.get(&key) {
+                (1, 1, vec![existing.slot], Vec::new())
+            } else {
+                compute_multi_grid_plan(layout, 1)
+            }
         } else {
             compute_multi_grid_plan(layout, valid.len())
         };
@@ -548,8 +640,13 @@ impl DesktopStageManager {
         Some(entry.slot)
     }
 
-    /// Restores every tiled window back to its original position & size.
+    /// Restores every tiled window (un-minimizing any we minimized) back to its original position & size.
     pub(crate) fn release_stage(&mut self) {
+        let minimized: Vec<(i32, u32)> = self.minimized_windows.drain().collect();
+        for (pid, wid) in minimized {
+            #[cfg(target_os = "macos")]
+            let _ = zterm_input::set_window_minimized(pid, wid, false);
+        }
         let staged = std::mem::take(&mut self.staged_windows);
         self.layout = None;
         self.next_slot_index = 0;
