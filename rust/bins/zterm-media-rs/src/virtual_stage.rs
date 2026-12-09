@@ -260,6 +260,59 @@ pub(crate) fn compute_slot_rect(
     })
 }
 
+/// Pure zero-overlap row-major packer: given the target stage layout and each staged
+/// window's actual OS-enforced `(w, h)` after resize, packs windows left-to-right,
+/// top-to-bottom with `TILE_GAP` spacing so no two windows ever overlap even when an
+/// app enforces a minimum size larger than `layout.slot_w / slot_h`.
+/// Returns `(placed_rects, overflow_keys)` where any window that cannot fit within
+/// usable display bounds without overlapping or clipping is moved to `overflow_keys`.
+pub(crate) fn pack_non_overlapping_row_major(
+    layout: DesktopStageLayout,
+    windows: &[(i32, u32, f64, f64)],
+) -> (Vec<(i32, u32, StageSlotRect)>, Vec<(i32, u32)>) {
+    let max_x = layout.main_x + layout.main_w;
+    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
+    let mut cursor_x = layout.main_x;
+    let mut cursor_y = layout.main_y + TOP_MENU_MARGIN;
+    let mut row_max_h = layout.slot_h;
+    let mut row = 0usize;
+    let mut col = 0usize;
+    let mut placed = Vec::new();
+    let mut overflow = Vec::new();
+
+    for &(pid, wid, actual_w, actual_h) in windows {
+        let w = actual_w.max(layout.slot_w);
+        let h = actual_h.max(layout.slot_h);
+        if col > 0 && cursor_x + w > max_x + 0.5 {
+            row += 1;
+            col = 0;
+            cursor_x = layout.main_x;
+            cursor_y += row_max_h + TILE_GAP;
+            row_max_h = layout.slot_h;
+        }
+        if cursor_y + h > max_y + 0.5 || cursor_x + w > max_x + 0.5 {
+            overflow.push((pid, wid));
+            continue;
+        }
+        placed.push((
+            pid,
+            wid,
+            StageSlotRect {
+                x: cursor_x,
+                y: cursor_y,
+                w,
+                h,
+                row,
+                col,
+            },
+        ));
+        cursor_x += w + TILE_GAP;
+        row_max_h = row_max_h.max(h);
+        col += 1;
+    }
+    (placed, overflow)
+}
+
 /// Single global daemon-side owner for APP window coordinates, sizes, usage priority,
 /// capacity-bounded row-major placement, LRU eviction, one-click relayout, and
 /// continuous bounds monitoring.
@@ -545,8 +598,18 @@ impl DesktopStageManager {
             (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
         );
         let protected = HashSet::from([(pid, window_id)]);
-        let (_slot_idx, rect, _evicted) =
+        let (_slot_idx, rect, evicted) =
             self.assign_or_evict_slot_in_memory(pid, window_id, &protected)?;
+        if let Some((ev_pid, ev_wid)) = evicted {
+            if self.minimized_windows.insert((ev_pid, ev_wid)) {
+                #[cfg(target_os = "macos")]
+                let _ = zterm_input::set_window_minimized(ev_pid, ev_wid, true);
+            }
+        }
+        if self.minimized_windows.remove(&(pid, window_id)) {
+            #[cfg(target_os = "macos")]
+            let _ = zterm_input::set_window_minimized(pid, window_id, false);
+        }
         Self::apply_bounds_os(pid, window_id, rect);
         let _ = zterm_input::focus_app_window(pid);
         Some(rect)
@@ -581,9 +644,89 @@ impl DesktopStageManager {
         }
 
         let ordered = self.relayout_registry_in_memory();
-        let mut changed = Vec::new();
-        for (pid, wid, rect) in ordered {
+
+        // 1. Minimize overflow (unstaged) windows so they never sit on top of or overlap
+        //    the neatly arranged desktop grid.
+        let overflow_keys: Vec<(i32, u32)> = self
+            .app_registry
+            .iter()
+            .filter_map(|(&k, e)| if e.slot_index.is_none() { Some(k) } else { None })
+            .collect();
+        for (pid, wid) in overflow_keys {
+            if self.minimized_windows.insert((pid, wid)) {
+                #[cfg(target_os = "macos")]
+                let _ = zterm_input::set_window_minimized(pid, wid, true);
+            }
+        }
+
+        // 2. Unminimize + apply uniform slot bounds to all staged windows.
+        for &(pid, wid, rect) in &ordered {
+            if self.minimized_windows.remove(&(pid, wid)) {
+                #[cfg(target_os = "macos")]
+                let _ = zterm_input::set_window_minimized(pid, wid, false);
+            }
             Self::apply_bounds_os(pid, wid, rect);
+        }
+
+        // 3. Readback verification + zero-overlap pass:
+        //    Wait briefly for macOS WindowServer / AX to settle, retry any window whose
+        //    actual size drifted from uniform slot size, then pack using actual OS-enforced
+        //    sizes so even apps with hard minimum widths/heights NEVER overlap neighbors.
+        #[cfg(target_os = "macos")]
+        let verified_sizes: Vec<(i32, u32, f64, f64)> = {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            let mut sizes = Vec::with_capacity(ordered.len());
+            for &(pid, wid, rect) in &ordered {
+                let mut actual = zterm_input::get_window_bounds(wid)
+                    .map(|(_, _, aw, ah)| (aw, ah))
+                    .unwrap_or((rect.w, rect.h));
+                if (actual.0 - rect.w).abs() > 2.0 || (actual.1 - rect.h).abs() > 2.0 {
+                    Self::apply_bounds_os(pid, wid, rect);
+                    if let Some((_, _, aw, ah)) = zterm_input::get_window_bounds(wid) {
+                        actual = (aw, ah);
+                    }
+                }
+                sizes.push((pid, wid, actual.0, actual.1));
+            }
+            sizes
+        };
+        #[cfg(not(target_os = "macos"))]
+        let verified_sizes: Vec<(i32, u32, f64, f64)> = ordered
+            .iter()
+            .map(|&(pid, wid, rect)| (pid, wid, rect.w, rect.h))
+            .collect();
+
+        let (packed, extra_overflow) = pack_non_overlapping_row_major(layout, &verified_sizes);
+        for (pid, wid) in extra_overflow {
+            if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
+                entry.slot_index = None;
+            }
+            if self.minimized_windows.insert((pid, wid)) {
+                #[cfg(target_os = "macos")]
+                let _ = zterm_input::set_window_minimized(pid, wid, true);
+            }
+        }
+
+        let mut changed = Vec::new();
+        for (idx, (pid, wid, rect)) in packed.into_iter().enumerate() {
+            // Only re-apply if the packed non-overlapping coordinates differ from initial slot.
+            let initial_rect = ordered
+                .iter()
+                .find(|&&(opid, owid, _)| opid == pid && owid == wid)
+                .map(|&(_, _, r)| r);
+            let shifted = initial_rect
+                .map(|ir| (ir.x - rect.x).abs() > 1.0 || (ir.y - rect.y).abs() > 1.0)
+                .unwrap_or(true);
+            if shifted {
+                Self::apply_bounds_os(pid, wid, rect);
+            }
+            if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
+                entry.slot_index = Some(idx);
+                entry.current_x = rect.x;
+                entry.current_y = rect.y;
+                entry.current_w = rect.w;
+                entry.current_h = rect.h;
+            }
             changed.push((pid, wid, rect.x, rect.y, rect.w, rect.h));
         }
         tracing::info!(
@@ -1015,5 +1158,24 @@ mod tests {
         assert_eq!((placed[0].0, placed[0].1, placed[0].2.row, placed[0].2.col), (30, 300, 0, 0));
         assert_eq!((placed[1].0, placed[1].1, placed[1].2.row, placed[1].2.col), (10, 100, 0, 1));
         assert_eq!(mgr.app_registry.get(&(20, 200)).unwrap().slot_index, None);
+    }
+
+    #[test]
+    fn packs_non_overlapping_row_major_even_when_app_enforces_larger_min_size() {
+        let layout = compute_stage_layout(0.0, 0.0, 1700.0, 2100.0, 800.0, 960.0);
+        // App 1 enforces 860x980 min size (> 800x960); App 2 is 800x960; App 3 is 800x960
+        let (placed, overflow) = pack_non_overlapping_row_major(
+            layout,
+            &[(1, 101, 860.0, 980.0), (2, 102, 800.0, 960.0), (3, 103, 800.0, 960.0)],
+        );
+        assert!(overflow.is_empty());
+        assert_eq!(placed.len(), 3);
+        // App 2 must start strictly after App 1's actual width + TILE_GAP (860 + 8 = 868), zero overlap!
+        assert_eq!(placed[0].2.x, 0.0);
+        assert_eq!(placed[1].2.x, 868.0);
+        assert!(placed[1].2.x >= placed[0].2.x + placed[0].2.w + TILE_GAP - 0.1);
+        // App 3 wraps to row 1 strictly below row 0's max height (38 + 980 + 8 = 1026), zero overlap!
+        assert_eq!(placed[2].2.row, 1);
+        assert_eq!(placed[2].2.y, TOP_MENU_MARGIN + 980.0 + TILE_GAP);
     }
 }
