@@ -61,6 +61,135 @@ pub fn get_window_bounds(window_id: u32) -> Option<(f64, f64, f64, f64)> {
     }
 }
 
+/// Enumerates all visible, on-screen normal application windows (layer == 0,
+/// size >= 200x160, excluding this daemon process) sorted deterministically by
+/// `(pid, window_id)` so the 2-row x N-column desktop stage lays out ALL desktop
+/// apps consistently for both full-desktop and single-app streams.
+pub fn list_visible_app_windows() -> Vec<(i32, u32)> {
+    const K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY: u32 = 1 << 0;
+    const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS: u32 = 1 << 4;
+    let self_pid = std::process::id() as i32;
+    let mut out: Vec<(i32, u32)> = Vec::new();
+    let mut seen = std::collections::HashSet::<(i32, u32)>::new();
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(
+            K_CG_WINDOW_LIST_OPTION_ON_SCREEN_ONLY | K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS,
+            0,
+        );
+        if list.is_null() {
+            return out;
+        }
+        let count = CFArrayGetCount(list);
+        let key_layer = cf_str(b"kCGWindowLayer\0");
+        let key_pid = cf_str(b"kCGWindowOwnerPID\0");
+        let key_num = cf_str(b"kCGWindowNumber\0");
+        let key_bounds = cf_str(b"kCGWindowBounds\0");
+        for i in 0..count {
+            let dict = CFArrayGetValueAtIndex(list, i);
+            if dict.is_null() {
+                continue;
+            }
+            let read_i64 = |key: *const c_void| -> Option<i64> {
+                let item = CFDictionaryGetValue(dict, key);
+                let mut val = 0i64;
+                (!item.is_null() && CFNumberGetValue(item, 4, (&mut val as *mut i64).cast()))
+                    .then_some(val)
+            };
+            if read_i64(key_layer) != Some(0) {
+                continue;
+            }
+            let pid = match read_i64(key_pid) {
+                Some(p) if p > 0 && (p as i32) != self_pid => p as i32,
+                _ => continue,
+            };
+            let wid = match read_i64(key_num) {
+                Some(w) if w > 0 => w as u32,
+                _ => continue,
+            };
+            let bounds_dict = CFDictionaryGetValue(dict, key_bounds);
+            if bounds_dict.is_null() {
+                continue;
+            }
+            let mut rect = CGRect::default();
+            if !CGRectMakeWithDictionaryRepresentation(bounds_dict, &mut rect)
+                || rect.size.width < 200.0
+                || rect.size.height < 160.0
+            {
+                continue;
+            }
+            if seen.insert((pid, wid)) {
+                out.push((pid, wid));
+            }
+        }
+        CFRelease(key_layer);
+        CFRelease(key_pid);
+        CFRelease(key_num);
+        CFRelease(key_bounds);
+        CFRelease(list);
+    }
+    out.sort_unstable();
+    out
+}
+
+/// Sets `AXMinimized` on the exact window `(pid, window_id)` (or the app's main
+/// window if `window_id` is already minimized and no longer in on-screen CGWindowList)
+/// without moving the window off-screen.
+pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {
+    if pid <= 0 {
+        return false;
+    }
+    let target_bounds = if window_id > 0 {
+        get_window_bounds(window_id)
+    } else {
+        None
+    };
+    unsafe {
+        let app = AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return false;
+        }
+        let attr_windows = cf_str(b"AXWindows\0");
+        let mut windows_ref = std::ptr::null();
+        let rc = AXUIElementCopyAttributeValue(app, attr_windows, &mut windows_ref);
+        CFRelease(attr_windows);
+        if rc != 0 || windows_ref.is_null() {
+            CFRelease(app);
+            return false;
+        }
+        let count = CFArrayGetCount(windows_ref);
+        let mut chosen: *mut c_void = std::ptr::null_mut();
+        if let Some((tx, ty, tw, th)) = target_bounds {
+            let mut best_dist = f64::INFINITY;
+            for i in 0..count {
+                let win = CFArrayGetValueAtIndex(windows_ref, i) as *mut c_void;
+                if let Some((wx, wy, ww, wh)) = ax_element_rect(win) {
+                    let dist = (wx - tx).abs() + (wy - ty).abs() + (ww - tw).abs() + (wh - th).abs();
+                    if dist < best_dist {
+                        best_dist = dist;
+                        chosen = win;
+                    }
+                }
+            }
+            if best_dist > 120.0 {
+                chosen = std::ptr::null_mut();
+            }
+        }
+        if chosen.is_null() && count > 0 {
+            chosen = CFArrayGetValueAtIndex(windows_ref, 0) as *mut c_void;
+        }
+        let mut ok = false;
+        if !chosen.is_null() {
+            let attr_min = cf_str(b"AXMinimized\0");
+            let val = if minimized { kCFBooleanTrue } else { kCFBooleanFalse };
+            ok = AXUIElementSetAttributeValue(chosen, attr_min, val) == 0;
+            CFRelease(attr_min);
+        }
+        CFRelease(windows_ref);
+        CFRelease(app);
+        ok
+    }
+}
+
 fn observe_exact_window(pid: i32, window_id: u32) -> Option<bool> {
     unsafe {
         let list = CGWindowListCopyWindowInfo(K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW, window_id);

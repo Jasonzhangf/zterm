@@ -287,20 +287,12 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
     }
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();
-    }
-    if removed.crop_rect.is_some() {
         schedule_desktop_stage_release_if_unused(state).await;
     }
 }
 
 pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppState>) {
-    let any_staged_remaining = state
-        .active_streams
-        .lock()
-        .await
-        .values()
-        .any(|a| a.crop_rect.is_some());
-    if any_staged_remaining {
+    if !state.active_streams.lock().await.is_empty() {
         return;
     }
     let gen = state.stage_release_gen.fetch_add(1, Ordering::Relaxed) + 1;
@@ -310,12 +302,7 @@ pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppStat
         if state_clone.stage_release_gen.load(Ordering::Relaxed) != gen {
             return;
         }
-        let still_unused = !state_clone
-            .active_streams
-            .lock()
-            .await
-            .values()
-            .any(|a| a.crop_rect.is_some());
+        let still_unused = state_clone.active_streams.lock().await.is_empty();
         if still_unused {
             let ds = Arc::clone(&state_clone.desktop_stage);
             let _ = tokio::task::spawn_blocking(move || {
