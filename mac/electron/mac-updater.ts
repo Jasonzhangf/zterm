@@ -1,4 +1,4 @@
-import { app } from 'electron';
+import { app, BrowserWindow } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { accessSync, constants, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -37,7 +37,7 @@ export interface MacUpdateCheckResult {
 }
 
 export interface MacUpdateProgress {
-  phase: 'downloading' | 'extracting' | 'installing';
+  phase: 'downloading' | 'extracting' | 'installing' | 'restarting';
   receivedBytes?: number;
   totalBytes?: number;
   percent?: number;
@@ -338,19 +338,22 @@ export async function installMacUpdate(
       throw err;
     }
 
-    // Spawn a detached relauncher that waits for the current PID to fully exit
-    // before opening the freshly replaced .app bundle via macOS LaunchServices.
-    // Delay app.exit(0) briefly so /bin/sh finishes exec before process teardown.
+    onProgress?.({ phase: 'restarting' });
+
+    // Spawn a detached relauncher that waits for the current PID to fully exit,
+    // refreshes macOS LaunchServices for the replaced .app bundle, and forces a
+    // brand-new instance via `open -n` (falling back to direct binary exec).
     const currentPid = process.pid;
     const relaunchScript = [
       `PID=${currentPid}`,
       'APP="$1"',
-      'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do',
+      'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do',
       '  if ! kill -0 "$PID" 2>/dev/null; then break; fi',
       '  sleep 0.3',
       'done',
-      'sleep 0.5',
-      '/usr/bin/open -a "$APP" || /usr/bin/open -n "$APP"',
+      'sleep 0.4',
+      '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true',
+      '/usr/bin/open -n "$APP" || "$APP/Contents/MacOS/ZTerm" >/dev/null 2>&1 &',
     ].join('\n');
     const relauncher = spawn('/bin/sh', ['-c', relaunchScript, '_', targetApp], {
       detached: true,
@@ -358,8 +361,15 @@ export async function installMacUpdate(
     });
     relauncher.unref();
     setTimeout(() => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        try {
+          win.destroy();
+        } catch {
+          // ignore window teardown errors
+        }
+      }
       app.exit(0);
-    }, 350);
+    }, 300);
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };

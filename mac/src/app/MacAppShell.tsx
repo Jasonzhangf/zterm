@@ -1136,7 +1136,7 @@ export function MacAppShell(props: MacAppShellProps) {
               const updater = (window.ztermMac as {
                 appUpdate?: {
                   installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
-                  onProgress?: (listener: (p: { phase: 'downloading' | 'extracting' | 'installing'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => () => void;
+                  onProgress?: (listener: (p: { phase: 'downloading' | 'extracting' | 'installing' | 'restarting'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => () => void;
                 };
               } | undefined)?.appUpdate;
               if (!updater) return;
@@ -1150,7 +1150,9 @@ export function MacAppShell(props: MacAppShellProps) {
                       : '下载中…')
                   : p.phase === 'extracting'
                     ? '解压中…'
-                    : '安装重启中…';
+                    : p.phase === 'restarting'
+                      ? '正在自动重启…'
+                      : '安装中…';
                 setMacUpdateState((prev) => (prev.status === 'installing' ? { ...prev, progressLabel: label } : prev));
               });
               void updater.installUpdate(macUpdateState.packageUrl).then((res) => {
