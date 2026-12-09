@@ -705,7 +705,7 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => {
   void localTmuxManager.dispose();
-  if (process.platform !== 'darwin' && !screenshotHelperOnlyMode) {
+  if (!screenshotHelperOnlyMode) {
     app.quit();
   }
 });
