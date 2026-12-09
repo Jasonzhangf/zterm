@@ -1,3 +1,4 @@
+mod encoder_fsm;
 mod encoder_pool;
 mod input_dispatch;
 mod stage_fsm;

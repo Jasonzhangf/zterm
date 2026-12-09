@@ -1,8 +1,39 @@
 import type { CSSProperties } from 'react';
 import {
+  createInitialViewportZoomPanMemory,
+  enabledViewportZoomPanOperations,
   isDesktopDisplayTarget,
   resolveAspectRect,
+  type EnabledViewportZoomPanOp,
 } from '@zterm/shared';
+
+export function getRemoteWindowViewportEnabledOps(options: {
+  displayMode: FullscreenDisplayMode;
+  viewport: FullscreenViewportState;
+  imeLiftPx?: number;
+  pipActive?: boolean;
+}): EnabledViewportZoomPanOp[] {
+  const base = createInitialViewportZoomPanMemory(0, options.displayMode);
+  const imeLift = Math.max(0, Math.round(options.imeLiftPx ?? 0));
+  const state = options.pipActive
+    ? 'PIP_LOCKED'
+    : imeLift > 0
+      ? 'IME_LIFTED'
+      : options.viewport.scale > 1.01
+        ? 'ZOOMED_INTERACTIVE'
+        : options.displayMode === 'fill'
+          ? 'FILL_CONTAINER'
+          : 'FIT_WIDTH_CENTERED';
+  return enabledViewportZoomPanOperations({
+    ...base,
+    state,
+    displayMode: options.displayMode,
+    scale: options.viewport.scale,
+    panX: options.viewport.panX,
+    panY: options.viewport.panY,
+    imeLiftPx: imeLift,
+  });
+}
 import type { RemoteWindowTouchPointerState } from '../../lib/remote-window-touch-action-runtime';
 import type {
   RemoteWindowStreamStartedOfferV2Payload,

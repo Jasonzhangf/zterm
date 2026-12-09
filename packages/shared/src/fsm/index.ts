@@ -14,6 +14,10 @@ export * from './app-update-ota-fsm';
 export * from './file-transfer-fsm';
 export * from './client-transport-mux-fsm';
 export * from './terminal-follow-scroll-fsm';
+export * from './network-transport-plane-fsm';
+export * from './video-render-pipeline-fsm';
+export * from './workspace-ui-shell-fsm';
+export * from './viewport-zoom-pan-fsm';
 
 export interface FsmEnabledOp<TOp extends string = string> {
   op: TOp;
