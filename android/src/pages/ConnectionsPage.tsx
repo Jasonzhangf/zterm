@@ -623,7 +623,7 @@ export function ConnectionsPage({
     setStreamTargetsLoading(false);
     const key = getServerPrefKey(host);
     const label = serverAliases[key] || formatServerDisplayLabel(host.name) || host.name;
-    const connectedSession = orderedActiveSessions.find((session) => (
+    const connectedSession = (onPrepareStreamHost ? streamControlSessions : allStreamLookupSessions).find((session) => (
       session.state === 'connected'
       && (
         (host.daemonHostId && session.daemonHostId === host.daemonHostId)
