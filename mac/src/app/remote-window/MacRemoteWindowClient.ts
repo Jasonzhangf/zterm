@@ -8,25 +8,32 @@ import {
 import {
   applyBitrateToResolution,
   applyNetworkRouteEvent,
+  applyRemoteWindowStreamEvent,
   applyVideoReceiverPlayoutBuffer,
   classifyPathKindFromLabel,
   createInitialNetworkRouteMemory,
+  createInitialRemoteWindowStreamMemory,
   createRemoteWindowAbrState,
   deriveEffectiveRoutePolicy,
   deriveIceTransportPolicy,
   enabledNetworkRouteOperations,
+  enabledRemoteWindowStreamOperations,
   isDesktopDisplayTarget,
+  isFsmOpEnabled,
   negotiateRemoteWindowReceiverOffer,
   normalizeStageFontTierConfig,
   readSelectedStageFontTier,
   readStageFontTierConfig,
   RemoteInputPacketLane,
   type EnabledNetworkRouteOp,
+  type EnabledRemoteWindowStreamOp,
   type NetworkRouteEvent,
   type NetworkRouteMemory,
   type NetworkRouteState,
   type NetworkRouteTransitionPlan,
   type NetworkRouteUserPolicy,
+  type RemoteWindowStreamMemory,
+  type RemoteWindowStreamState,
   type RemoteWindowStageFontTierConfig,
   type RemoteWindowStageFontTierId,
   writeSelectedStageFontTier,
@@ -227,6 +234,8 @@ export interface MacRemoteWindowSessionSnapshot {
   routePolicy: MacRemoteWindowRoutePolicy;
   routeState: NetworkRouteState;
   enabledRouteOps: readonly EnabledNetworkRouteOp[];
+  streamState: RemoteWindowStreamState;
+  enabledStreamOps: readonly EnabledRemoteWindowStreamOp[];
   preferredLocalIp: string | null;
   occupied: boolean;
   error: string;
@@ -308,6 +317,8 @@ export class MacRemoteWindowClient {
   private learnedCeilingBps: number | null = readPersistedVideoPrefs().learnedCeilingBps ?? null;
   /** Single immutable FSM memory owner for all connection/route decisions. */
   private routeMemory: NetworkRouteMemory = createInitialNetworkRouteMemory('auto');
+  /** Single immutable FSM memory owner for remote-window stream session lifecycle. */
+  private streamMemory: RemoteWindowStreamMemory = createInitialRemoteWindowStreamMemory();
   private lastPathLabel: string | null = null;
   private pendingHotSwitch: {
     requestId: string;
@@ -342,6 +353,8 @@ export class MacRemoteWindowClient {
       routePolicy: saved.routePolicy ?? 'auto',
       routeState: 'IDLE',
       enabledRouteOps: enabledNetworkRouteOperations(createInitialNetworkRouteMemory(saved.routePolicy === 'relay-only' ? 'relay-only' : 'auto'), { nowMs: Date.now() }),
+      streamState: 'IDLE',
+      enabledStreamOps: enabledRemoteWindowStreamOperations(createInitialRemoteWindowStreamMemory(), { nowMs: Date.now(), hasTarget: false }),
       preferredLocalIp: null,
       occupied: false,
       error: '',
@@ -427,7 +440,42 @@ export class MacRemoteWindowClient {
   }
 
   private setSnapshot(patch: Partial<MacRemoteWindowSessionSnapshot>) {
-    this.snapshot = { ...this.snapshot, ...patch };
+    const merged = { ...this.snapshot, ...patch };
+    const nowMs = Date.now();
+    const hasTarget = Boolean(merged.activeTarget);
+    if (patch.phase !== undefined) {
+      const targetId = merged.activeTarget?.streamTargetId ?? '';
+      const streamId = merged.streamId ?? '';
+      let nextMem = this.streamMemory;
+      if (patch.phase === 'loading-targets') {
+        nextMem = applyRemoteWindowStreamEvent(nextMem, { type: 'LOAD_TARGETS' }, { nowMs, hasTarget }).memory;
+      } else if (patch.phase === 'connecting' && targetId) {
+        const res = applyRemoteWindowStreamEvent(nextMem, { type: 'START_STREAM', targetId, streamId }, { nowMs, hasTarget: true });
+        nextMem = res.refusedReason
+          ? applyRemoteWindowStreamEvent(nextMem, { type: 'SWITCH_TARGET', targetId, streamId }, { nowMs, hasTarget: true }).memory
+          : res.memory;
+      } else if (patch.phase === 'streaming') {
+        nextMem = applyRemoteWindowStreamEvent(nextMem, { type: 'FIRST_FRAME_RENDERED' }, { nowMs, hasTarget }).memory;
+      } else if (patch.phase === 'stopping' || patch.phase === 'cleanup-pending') {
+        nextMem = applyRemoteWindowStreamEvent(nextMem, { type: 'STOP_REQUESTED', awaitCleanup: true }, { nowMs, hasTarget }).memory;
+      } else if (patch.phase === 'stopped' || patch.phase === 'idle') {
+        const confirmed = applyRemoteWindowStreamEvent(nextMem, { type: 'CLEANUP_CONFIRMED' }, { nowMs, hasTarget });
+        nextMem = confirmed.refusedReason
+          ? createInitialRemoteWindowStreamMemory(nowMs)
+          : confirmed.memory;
+      } else if (patch.phase === 'error') {
+        nextMem = merged.occupied
+          ? applyRemoteWindowStreamEvent(nextMem, { type: 'STREAM_OCCUPIED', message: merged.error }, { nowMs, hasTarget }).memory
+          : applyRemoteWindowStreamEvent(nextMem, { type: 'STREAM_ERROR', message: merged.error || 'stream error' }, { nowMs, hasTarget }).memory;
+      }
+      this.streamMemory = nextMem;
+    }
+    const enabledStreamOps = enabledRemoteWindowStreamOperations(this.streamMemory, { nowMs, hasTarget });
+    this.snapshot = {
+      ...merged,
+      streamState: this.streamMemory.state,
+      enabledStreamOps,
+    };
     for (const listener of this.listeners) {
       listener(this.snapshot);
     }
@@ -577,7 +625,14 @@ export class MacRemoteWindowClient {
       preserveAutoRouteOverride?: boolean;
     },
   ) {
-    if (this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') return;
+    const startOps = enabledRemoteWindowStreamOperations(this.streamMemory, { nowMs: Date.now(), hasTarget: true });
+    if (
+      !isFsmOpEnabled(startOps, 'startStream')
+      && !isFsmOpEnabled(startOps, 'switchTarget')
+      && !(options?.takeover && isFsmOpEnabled(startOps, 'takeover'))
+    ) {
+      return;
+    }
     this.userStopped = false;
     if (!options?.preserveAutoRouteOverride) {
       this.routeMemory = createInitialNetworkRouteMemory(

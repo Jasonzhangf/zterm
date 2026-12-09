@@ -10,6 +10,9 @@
     "sourceMap": true,
     "outDir": "./dist"
   },
-  "include": ["src/terminal/tmux-socket-path.ts"],
+  "include": [
+    "src/terminal/tmux-socket-path.ts",
+    "src/fsm/app-update-ota-fsm.ts"
+  ],
   "exclude": ["src/**/*.test.ts", "dist"]
 }

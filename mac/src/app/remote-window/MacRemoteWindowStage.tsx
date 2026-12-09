@@ -194,6 +194,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     routePolicy: 'auto',
     routeState: 'IDLE',
     enabledRouteOps: [],
+    streamState: 'IDLE',
+    enabledStreamOps: [],
     preferredLocalIp: null,
     occupied: false,
     error: '',
