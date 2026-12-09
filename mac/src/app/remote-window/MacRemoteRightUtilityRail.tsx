@@ -39,6 +39,7 @@ export interface MacRemoteRightUtilityRailProps {
   onRailAnchorRectChange: (rect: MacRailAnchorRect | null) => void;
   onOpenFileTransfer: () => void;
   onToggleAppsMenu?: () => void;
+  onStageRelayout?: () => void;
   onToggleMic: () => void;
   onToggleNetStats: () => void;
   onToggleControlCenter: () => void;
@@ -70,6 +71,7 @@ export function MacRemoteRightUtilityRail({
   onRailAnchorRectChange,
   onOpenFileTransfer,
   onToggleAppsMenu,
+  onStageRelayout,
   onToggleMic,
   onToggleNetStats,
   onToggleControlCenter,
@@ -79,6 +81,7 @@ export function MacRemoteRightUtilityRail({
 }: MacRemoteRightUtilityRailProps) {
   const [routeMenuOpen, setRouteMenuOpen] = useState(false);
   const [qualityMenuOpen, setQualityMenuOpen] = useState(false);
+  const [relayoutFeedback, setRelayoutFeedback] = useState(false);
   const [linkTestOpen, setLinkTestOpen] = useState(false);
   const [linkTestRunning, setLinkTestRunning] = useState(false);
   const [linkTestReport, setLinkTestReport] = useState<FourLayerDiagnosticsReport | null>(
@@ -191,6 +194,35 @@ export function MacRemoteRightUtilityRail({
         >
           <MinimalIcon name="display" size={15} />
           <span>{selectedAppCount >= 2 ? `拼图·${selectedAppCount}` : selectedAppCount === 1 ? '单应用' : '全桌面'}</span>
+        </button>
+      ) : null}
+      {onStageRelayout ? (
+        <button
+          type="button"
+          className="mac-secondary-button"
+          data-testid="mac-rail-stage-relayout"
+          onClick={() => {
+            onStageRelayout();
+            setRelayoutFeedback(true);
+            window.setTimeout(() => setRelayoutFeedback(false), 1500);
+          }}
+          title="一键按优先级与 10:12 比例重排远端桌面所有应用窗口"
+          style={{
+            width: 58,
+            padding: '7px 2px',
+            fontSize: 10,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            gap: 3,
+            borderRadius: 8,
+            background: relayoutFeedback ? 'rgba(34, 197, 94, 0.16)' : undefined,
+            color: relayoutFeedback ? '#86efac' : undefined,
+            borderColor: relayoutFeedback ? 'rgba(34, 197, 94, 0.45)' : undefined,
+          }}
+        >
+          <span style={{ fontSize: 14, lineHeight: 1 }}>⊞</span>
+          <span>{relayoutFeedback ? '已重排' : '一键重排'}</span>
         </button>
       ) : null}
 
