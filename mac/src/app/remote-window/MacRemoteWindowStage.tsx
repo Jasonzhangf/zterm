@@ -1763,6 +1763,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
               });
             }
           }}
+          onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
           onToggleMic={() => void micRef.current?.toggle()}
           onToggleNetStats={() => {
             setControlCenterOpen(false);
