@@ -3,6 +3,13 @@ import type {
   FileDownloadCompletePayload,
   FileDownloadRequestPayload,
 } from '../connection/file-transfer-protocol';
+import {
+  applyFileTransferEvent,
+  createInitialFileTransferMemory,
+  enabledFileTransferOperations,
+  type EnabledFileTransferOp,
+  type FileTransferMemory,
+} from '../fsm/file-transfer-fsm';
 
 const EMPTY_PREFIX_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 export const RESUMABLE_UPLOAD_RAW_CHUNK_BYTES = 16_383;
@@ -77,7 +84,8 @@ export function reassembleDownloadBase64(chunks: ReadonlyMap<number, string>, ex
 
 interface DownloadAttempt {
   item: Pick<ResumableTransferItem, 'id' | 'fileName' | 'remotePath' | 'localDir' | 'totalBytes'>;
-  status: 'receiving' | 'paused' | 'resuming' | 'saving' | 'error';
+  fsm: FileTransferMemory;
+  resumingInFlight: boolean;
   chunks: Map<number, string>;
   completedChunks: number;
   totalChunks?: number;
@@ -110,8 +118,23 @@ function acceptDownloadProof(attempt: DownloadAttempt, proof: string | undefined
 
 function rejectDownload(attempt: DownloadAttempt, error: string) {
   resetDownload(attempt);
-  attempt.status = 'error';
+  attempt.resumingInFlight = false;
+  attempt.fsm = applyFileTransferEvent(attempt.fsm, { type: 'FAIL', message: error }, { nowMs: Date.now() }).memory;
   return { id: attempt.item.id, error };
+}
+
+export function getResumableTransferEnabledOps(
+  item: Pick<ResumableTransferItem, 'id' | 'direction' | 'totalBytes' | 'status'>,
+): EnabledFileTransferOp[] {
+  const base = createInitialFileTransferMemory(item.id, item.direction, 0);
+  const stateMap: Record<ResumableTransferStatus, FileTransferMemory['state']> = {
+    transferring: 'TRANSFERRING',
+    paused: 'PAUSED',
+    saving: 'SAVING',
+    error: 'ERROR',
+    done: 'DONE',
+  };
+  return enabledFileTransferOperations({ ...base, state: stateMap[item.status], totalBytes: item.totalBytes });
 }
 
 export function createFileDownloadRuntime() {
@@ -120,9 +143,13 @@ export function createFileDownloadRuntime() {
 
   return {
     start(item: DownloadAttempt['item']) {
+      const nowMs = Date.now();
+      const initial = createInitialFileTransferMemory(item.id, 'download', nowMs);
+      const started = applyFileTransferEvent(initial, { type: 'START', totalBytes: item.totalBytes }, { nowMs }).memory;
       const attempt: DownloadAttempt = {
         item,
-        status: 'receiving',
+        fsm: started,
+        resumingInFlight: false,
         chunks: new Map(),
         completedChunks: 0,
         receivedBytes: 0,
@@ -134,8 +161,10 @@ export function createFileDownloadRuntime() {
 
     pause(id: string) {
       const attempt = [...requests.values()].find((entry) => entry.item.id === id);
-      if (attempt?.status !== 'receiving') return false;
-      attempt.status = 'paused';
+      if (!attempt || attempt.resumingInFlight) return false;
+      const res = applyFileTransferEvent(attempt.fsm, { type: 'PAUSE' }, { nowMs: Date.now() });
+      if (res.refusedReason) return false;
+      attempt.fsm = res.memory;
       return true;
     },
 
@@ -143,8 +172,14 @@ export function createFileDownloadRuntime() {
       const entry = [...requests].find(([, attempt]) => attempt.item.id === id);
       if (!entry) return null;
       const [oldId, attempt] = entry;
-      if (attempt.status !== 'paused' && attempt.status !== 'error') return null;
-      attempt.status = 'resuming';
+      if (attempt.resumingInFlight) return null;
+      const resumeEvent = attempt.fsm.state === 'PAUSED'
+        ? ({ type: 'RESUME' } as const)
+        : attempt.fsm.state === 'ERROR'
+          ? ({ type: 'RETRY' } as const)
+          : null;
+      if (!resumeEvent) return null;
+      attempt.resumingInFlight = true;
       if (attempt.proofEchoed && attempt.completedChunks > 0) {
         try {
           const prefix = decodeDownloadBytes(attempt.chunks, attempt.completedChunks);
@@ -156,24 +191,35 @@ export function createFileDownloadRuntime() {
           attempt.receivedBytes = prefix.length;
         } catch (error) {
           resetDownload(attempt);
-          attempt.status = 'error';
+          attempt.resumingInFlight = false;
+          attempt.fsm = applyFileTransferEvent(
+            attempt.fsm,
+            { type: 'FAIL', message: error instanceof Error ? error.message : String(error) },
+            { nowMs: Date.now() },
+          ).memory;
           throw error;
         }
       } else {
         resetDownload(attempt);
       }
-      if (requests.get(oldId) !== attempt) return null;
+      if (requests.get(oldId) !== attempt) {
+        attempt.resumingInFlight = false;
+        return null;
+      }
+      const next = applyFileTransferEvent(attempt.fsm, resumeEvent, { nowMs: Date.now() });
+      attempt.resumingInFlight = false;
+      if (next.refusedReason) return null;
       const requestId = `${id}-resume-${++resumeSequence}`;
       requests.delete(oldId);
       requests.set(requestId, attempt);
-      attempt.status = 'receiving';
+      attempt.fsm = next.memory;
       attempt.proofEchoed = undefined;
       return downloadRequest(requestId, attempt);
     },
 
     receive(payload: FileDownloadChunkPayload) {
       const attempt = requests.get(payload.requestId);
-      if (attempt?.status !== 'receiving') return null;
+      if (!attempt || attempt.resumingInFlight || attempt.fsm.state !== 'TRANSFERRING') return null;
       if (!acceptDownloadProof(attempt, payload.prefixSha256)) {
         return rejectDownload(attempt, '下载前缀校验失败，请从头重试。');
       }
@@ -199,12 +245,17 @@ export function createFileDownloadRuntime() {
       attempt.totalChunks = totalChunks;
       attempt.chunks.set(chunkIndex, dataBase64);
       while (attempt.chunks.has(attempt.completedChunks)) attempt.completedChunks += 1;
+      attempt.fsm = applyFileTransferEvent(
+        attempt.fsm,
+        { type: 'CHUNK_PROGRESS', bytesTransferred: attempt.receivedBytes },
+        { nowMs: Date.now() },
+      ).memory;
       return { id: attempt.item.id, totalChunks, completedChunks: attempt.completedChunks };
     },
 
     complete(payload: FileDownloadCompletePayload) {
       const attempt = requests.get(payload.requestId);
-      if (attempt?.status !== 'receiving') return null;
+      if (!attempt || attempt.resumingInFlight || attempt.fsm.state !== 'TRANSFERRING') return null;
       if (!acceptDownloadProof(attempt, payload.prefixSha256)) {
         return rejectDownload(attempt, '下载前缀校验失败，请从头重试。');
       }
@@ -212,7 +263,9 @@ export function createFileDownloadRuntime() {
         || attempt.completedChunks !== (attempt.totalChunks ?? 0)) {
         return rejectDownload(attempt, '下载未收齐或文件长度已变化。');
       }
-      attempt.status = 'saving';
+      const saving = applyFileTransferEvent(attempt.fsm, { type: 'BEGIN_SAVE' }, { nowMs: Date.now() });
+      if (saving.refusedReason) return null;
+      attempt.fsm = saving.memory;
       return {
         id: attempt.item.id,
         fileName: attempt.item.fileName,
@@ -223,11 +276,19 @@ export function createFileDownloadRuntime() {
 
     fail(requestId: string, error: string, activeStatus: 'receiving' | 'saving' = 'receiving') {
       const attempt = requests.get(requestId);
-      return attempt?.status === activeStatus ? rejectDownload(attempt, error) : null;
+      if (!attempt || attempt.resumingInFlight) return null;
+      const expectedFsmState = activeStatus === 'saving' ? 'SAVING' : 'TRANSFERRING';
+      return attempt.fsm.state === expectedFsmState ? rejectDownload(attempt, error) : null;
     },
 
-    isSaving: (requestId: string) => requests.get(requestId)?.status === 'saving',
-    saved: (requestId: string) => requests.delete(requestId),
+    isSaving: (requestId: string) => requests.get(requestId)?.fsm.state === 'SAVING',
+    saved: (requestId: string) => {
+      const attempt = requests.get(requestId);
+      if (attempt) {
+        attempt.fsm = applyFileTransferEvent(attempt.fsm, { type: 'COMPLETE' }, { nowMs: Date.now() }).memory;
+      }
+      return requests.delete(requestId);
+    },
     dispose: () => requests.clear(),
   };
 }

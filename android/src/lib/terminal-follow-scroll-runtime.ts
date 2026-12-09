@@ -1,3 +1,9 @@
+import {
+  enabledTerminalFollowScrollOperations,
+  type EnabledTerminalFollowScrollOp,
+  type TerminalFollowScrollStateName,
+} from '@zterm/shared';
+
 export type TerminalFollowScrollPhase =
   | 'idle-follow'
   | 'pending-follow-sync'
@@ -5,6 +11,25 @@ export type TerminalFollowScrollPhase =
   | 'layout-settling'
   | 'user-scroll-intent'
   | 'reading';
+
+export function getTerminalFollowScrollEnabledOps(
+  state: Pick<TerminalFollowScrollState, 'phase'>,
+): EnabledTerminalFollowScrollOp[] {
+  const mapped: TerminalFollowScrollStateName =
+    state.phase === 'reading' || state.phase === 'user-scroll-intent'
+      ? 'USER_READING'
+      : state.phase === 'programmatic-scroll'
+        ? 'PROGRAMMATIC_SCROLLING'
+        : state.phase === 'layout-settling'
+          ? 'LAYOUT_SETTLING'
+          : 'FOLLOWING_BOTTOM';
+  return enabledTerminalFollowScrollOperations({
+    state: mapped,
+    renderBottomIndex: 0,
+    totalLines: 0,
+    enteredStateAtMs: 0,
+  });
+}
 
 interface TerminalFollowScrollBaseState {
   lastSettledScrollTop: number;
