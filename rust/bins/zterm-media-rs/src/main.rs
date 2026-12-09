@@ -1,5 +1,6 @@
 mod encoder_pool;
 mod input_dispatch;
+mod stage_fsm;
 mod stream_start;
 mod virtual_stage;
 

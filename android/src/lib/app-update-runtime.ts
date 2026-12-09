@@ -1,3 +1,9 @@
+import {
+  createInitialAppUpdateOtaMemory,
+  enabledAppUpdateOtaOperations,
+  type AppUpdateOtaState,
+  type EnabledAppUpdateOtaOp,
+} from '@zterm/shared';
 import type { BrowserStorageLike } from './browser-storage';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import {
@@ -34,6 +40,30 @@ export type AppUpdateStage =
   | 'downloading-and-installing'
   | 'completed'
   | 'failed';
+
+export function getAndroidAppUpdateEnabledOps(
+  snapshot: Pick<AppUpdateRuntimeSnapshot, 'updateStage' | 'availableManifest' | 'checking' | 'installing'>,
+): EnabledAppUpdateOtaOp[] {
+  const mapped: AppUpdateOtaState = snapshot.installing || snapshot.updateStage === 'downloading-and-installing'
+    ? 'DOWNLOADING'
+    : snapshot.checking || snapshot.updateStage === 'checking-manifest' || snapshot.updateStage === 'refreshing-manifest'
+      ? 'CHECKING'
+      : snapshot.updateStage === 'failed'
+        ? 'ERROR'
+        : snapshot.availableManifest
+          ? 'UPDATE_AVAILABLE'
+          : snapshot.updateStage === 'completed'
+            ? 'UP_TO_DATE'
+            : 'IDLE';
+  const base = createInitialAppUpdateOtaMemory('', 0);
+  return enabledAppUpdateOtaOperations({
+    ...base,
+    state: mapped,
+    availableVersion: snapshot.availableManifest?.versionName ?? null,
+    availableVersionCode: snapshot.availableManifest?.versionCode ?? null,
+    packageUrl: snapshot.availableManifest?.apkUrl ?? null,
+  });
+}
 
 export interface AppUpdateRuntimeSnapshot {
   preferences: AppUpdatePreferences;
