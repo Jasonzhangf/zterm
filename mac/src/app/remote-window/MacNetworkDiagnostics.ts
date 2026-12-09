@@ -327,6 +327,8 @@ export async function runMacFourLayerDiagnostics(
   const daemonBaseUrl = daemonCandidates[0]?.url ?? '';
   const stunIceServers = buildIceServersFromBridgeSettings(effectiveSettings, 'webrtc-udp-ipv4');
   const relayIceServers = buildIceServersFromBridgeSettings(effectiveSettings, 'relay-only');
+  const relayAccessToken = effectiveSettings?.traversalRelay?.accessToken || relayAccount?.accessToken || null;
+  const targetDaemonHostId = effectiveSettings?.targetHost || null;
   const report = await runFourLayerNetworkDiagnostics({
     clientPlatform: 'mac',
     targetLabel: current.activeTargetTitle || daemonBaseUrl || relayBaseUrl || 'Mac 客户端',
@@ -334,6 +336,8 @@ export async function runMacFourLayerDiagnostics(
     daemonBaseUrl,
     daemonCandidates,
     authToken: effectiveSettings?.targetAuthToken || relayAccount?.accessToken || null,
+    relayAccessToken,
+    targetDaemonHostId,
     hasRelayAccount: current.relaySummary.hasAccount,
     hasTurnCredentials: current.relaySummary.hasTurnUrl && current.relaySummary.hasTurnUsername && current.relaySummary.hasTurnCredential,
     stunIceServers,

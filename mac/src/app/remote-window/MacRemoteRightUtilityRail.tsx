@@ -561,9 +561,9 @@ export function MacRemoteRightUtilityRail({
           style={{
             position: 'fixed',
             right: Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8),
-            top: Math.max(12, Math.min(railAnchorRect.top - 220, (typeof window !== 'undefined' ? window.innerHeight : 800) - 420)),
-            width: 340,
-            maxHeight: 420,
+            top: Math.max(12, Math.min(railAnchorRect.top - 260, (typeof window !== 'undefined' ? window.innerHeight : 800) - 560)),
+            width: 380,
+            maxHeight: 540,
             overflowY: 'auto',
             background: 'rgba(15, 23, 36, 0.98)',
             border: '1px solid rgba(255,255,255,0.16)',
@@ -619,6 +619,71 @@ export function MacRemoteRightUtilityRail({
           ) : null}
           {linkTestReport ? (
             <div data-testid="mac-rail-link-test-layers" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {linkTestReport.topology ? (
+                <div
+                  data-testid="mac-rail-link-test-topology"
+                  style={{
+                    padding: '8px 9px',
+                    borderRadius: 8,
+                    background: 'rgba(14, 30, 52, 0.85)',
+                    border: '1px solid rgba(56, 189, 248, 0.28)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11, fontWeight: 600, color: '#e2e8f0' }}>
+                    <span>三方拓扑与多路状态</span>
+                    <span style={{ fontSize: 10, color: '#94a3b8' }}>
+                      {linkTestReport.topology.clientNode.publicIpv4 ? `出口 ${linkTestReport.topology.clientNode.publicIpv4}` : ''}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4, fontSize: 10 }}>
+                    <span style={{ padding: '2px 6px', borderRadius: 6, background: 'rgba(56,189,248,0.16)', color: '#bae6fd', fontWeight: 600 }}>
+                      {linkTestReport.topology.clientNode.label}
+                    </span>
+                    <span style={{ color: linkTestReport.topology.relayNode.reachable ? '#86efac' : '#fca5a5' }}>
+                      ─{linkTestReport.topology.relayNode.reachable ? `${linkTestReport.topology.relayNode.rttMs ?? '--'}ms` : '不通'}→
+                    </span>
+                    <span style={{ padding: '2px 6px', borderRadius: 6, background: linkTestReport.topology.relayNode.reachable ? 'rgba(34,197,94,0.16)' : 'rgba(239,68,68,0.16)', color: linkTestReport.topology.relayNode.reachable ? '#bbf7d0' : '#fecaca', fontWeight: 600 }}>
+                      Relay
+                    </span>
+                    <span style={{ color: linkTestReport.topology.daemonNode.relayOnline === true ? '#86efac' : linkTestReport.topology.daemonNode.relayOnline === false ? '#fca5a5' : '#94a3b8' }}>
+                      ─{linkTestReport.topology.daemonNode.relayOnline === true ? '在线' : linkTestReport.topology.daemonNode.relayOnline === false ? '离线' : '未知'}→
+                    </span>
+                    <span style={{ padding: '2px 6px', borderRadius: 6, background: 'rgba(148,163,184,0.18)', color: '#f1f5f9', fontWeight: 600, maxWidth: 100, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {linkTestReport.topology.daemonNode.label}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: 10, color: '#cbd5e1', lineHeight: 1.45 }}>
+                    {linkTestReport.topology.relationshipSummary}
+                  </div>
+                  {([
+                    { seg: 'client-to-daemon', title: '本机 ↔ 目标 Daemon 通道' },
+                    { seg: 'relay-to-daemon', title: 'Relay ↔ 目标 Daemon 状态' },
+                    { seg: 'client-to-relay', title: '本机 ↔ Relay 服务器通道' },
+                  ] as const).map(({ seg, title }) => {
+                    const segLinks = linkTestReport.topology!.links.filter((l) => l.segment === seg);
+                    if (segLinks.length === 0) return null;
+                    return (
+                      <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: 2, borderTop: '1px solid rgba(148,163,184,0.14)', paddingTop: 4 }}>
+                        <div style={{ fontSize: 10, fontWeight: 600, color: '#94a3b8' }}>{title}</div>
+                        {segLinks.map((lnk) => (
+                          <div key={lnk.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: 10 }}>
+                            <span style={{ color: lnk.reachable ? '#86efac' : '#fca5a5', flexShrink: 0 }}>
+                              {lnk.reachable ? '通' : '不通'} · {lnk.label}
+                              {lnk.active ? ' [当前]' : ''}
+                            </span>
+                            <span style={{ color: '#cbd5e1', textAlign: 'right', opacity: 0.9 }}>
+                              {lnk.endpoint}{lnk.rttMs !== null ? ` · ${lnk.rttMs}ms` : ''}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : null}
               {linkTestReport.layers.map((layer) => (
                 <div
                   key={layer.layer}

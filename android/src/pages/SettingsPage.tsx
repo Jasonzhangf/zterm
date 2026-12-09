@@ -269,13 +269,16 @@ export function SettingsPage({
       const relayIceServers: RTCIceServer[] = turnUrl
         ? [{ urls: turnUrl, ...(turnUsername ? { username: turnUsername } : {}), ...(turnCredential ? { credential: turnCredential } : {}) }]
         : [];
+      const defaultServer = getDefaultBridgeServer(draft);
       const report = await runFourLayerNetworkDiagnostics({
         clientPlatform: 'android',
-        targetLabel: diagTargetOverride?.label || getDefaultBridgeServer(draft)?.name || daemonBaseUrl || relayBaseUrl || '手机客户端',
+        targetLabel: diagTargetOverride?.label || defaultServer?.name || daemonBaseUrl || relayBaseUrl || '手机客户端',
         relayBaseUrl,
         daemonBaseUrl,
         daemonCandidates,
-        authToken: getDefaultBridgeServer(draft)?.authToken || draft.targetAuthToken || draft.traversalRelay?.accessToken || null,
+        authToken: defaultServer?.authToken || draft.targetAuthToken || draft.traversalRelay?.accessToken || null,
+        relayAccessToken: draft.traversalRelay?.accessToken || null,
+        targetDaemonHostId: defaultServer?.relayHostId || null,
         hasRelayAccount: Boolean(draft.traversalRelay?.accessToken),
         hasTurnCredentials: Boolean(turnUrl && turnUsername && turnCredential),
         relayIceServers,
@@ -874,6 +877,72 @@ export function SettingsPage({
                 data-testid="android-4layer-diag-layers"
                 style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '12px' }}
               >
+                {diagReport.topology ? (
+                  <div
+                    data-testid="android-4layer-diag-topology"
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '10px',
+                      background: 'rgba(14, 30, 52, 0.72)',
+                      border: '1px solid rgba(56, 189, 248, 0.3)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', fontWeight: 700 }}>
+                      <span>三方拓扑与多路状态</span>
+                      {diagReport.topology.clientNode.publicIpv4 ? (
+                        <span style={{ fontSize: '11px', color: settingsTheme.muted }}>
+                          出口 {diagReport.topology.clientNode.publicIpv4}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px', fontSize: '11px', flexWrap: 'wrap' }}>
+                      <span style={{ padding: '2px 7px', borderRadius: '6px', background: 'rgba(56,189,248,0.18)', color: '#bae6fd', fontWeight: 600 }}>
+                        {diagReport.topology.clientNode.label}
+                      </span>
+                      <span style={{ color: diagReport.topology.relayNode.reachable ? '#86efac' : '#fca5a5' }}>
+                        ─{diagReport.topology.relayNode.reachable ? `${diagReport.topology.relayNode.rttMs ?? '--'}ms` : '不通'}→
+                      </span>
+                      <span style={{ padding: '2px 7px', borderRadius: '6px', background: diagReport.topology.relayNode.reachable ? 'rgba(34,197,94,0.18)' : 'rgba(239,68,68,0.18)', color: diagReport.topology.relayNode.reachable ? '#bbf7d0' : '#fecaca', fontWeight: 600 }}>
+                        Relay
+                      </span>
+                      <span style={{ color: diagReport.topology.daemonNode.relayOnline === true ? '#86efac' : diagReport.topology.daemonNode.relayOnline === false ? '#fca5a5' : '#94a3b8' }}>
+                        ─{diagReport.topology.daemonNode.relayOnline === true ? '在线' : diagReport.topology.daemonNode.relayOnline === false ? '离线' : '未知'}→
+                      </span>
+                      <span style={{ padding: '2px 7px', borderRadius: '6px', background: 'rgba(148,163,184,0.2)', fontWeight: 600 }}>
+                        {diagReport.topology.daemonNode.label}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '12px', lineHeight: 1.5, color: '#e2e8f0' }}>
+                      {diagReport.topology.relationshipSummary}
+                    </div>
+                    {([
+                      { seg: 'client-to-daemon', title: '手机 ↔ 目标 Daemon 通道' },
+                      { seg: 'relay-to-daemon', title: 'Relay ↔ 目标 Daemon 状态' },
+                      { seg: 'client-to-relay', title: '手机 ↔ Relay 服务器通道' },
+                    ] as const).map(({ seg, title }) => {
+                      const segLinks = diagReport.topology!.links.filter((l) => l.segment === seg);
+                      if (segLinks.length === 0) return null;
+                      return (
+                        <div key={seg} style={{ display: 'flex', flexDirection: 'column', gap: '4px', borderTop: '1px solid rgba(148,163,184,0.18)', paddingTop: '6px' }}>
+                          <div style={{ fontSize: '11px', fontWeight: 700, color: settingsTheme.muted }}>{title}</div>
+                          {segLinks.map((lnk) => (
+                            <div key={lnk.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '12px' }}>
+                              <span style={{ color: lnk.reachable ? '#86efac' : '#fca5a5', flexShrink: 0 }}>
+                                {lnk.reachable ? '通' : '不通'} · {lnk.label}{lnk.active ? ' [当前]' : ''}
+                              </span>
+                              <span style={{ color: settingsTheme.muted, textAlign: 'right', wordBreak: 'break-word' }}>
+                                {lnk.endpoint}{lnk.rttMs !== null ? ` · ${lnk.rttMs}ms` : ''}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
                 {diagReport.layers.map((layer) => (
                   <div
                     key={layer.layer}
