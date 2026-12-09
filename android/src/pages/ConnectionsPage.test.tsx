@@ -223,10 +223,32 @@ describe('ConnectionsPage server home', () => {
     };
     const onRequestStreamTargets = vi.fn(async () => ({ requestId: 'req-1', targets: [target] }));
     const onConnectStreamTarget = vi.fn();
+    const macHost = {
+      id: 'host-mac',
+      name: 'Mac Studio',
+      bridgeHost: '192.168.0.10',
+      bridgePort: 8765,
+      daemonHostId: 'daemon-mac',
+      sessionName: 'main',
+      authType: 'password' as const,
+      tags: [],
+      createdAt: 1,
+    };
+    const linuxVpsHost = {
+      id: 'host-vps',
+      name: 'Linux VPS',
+      bridgeHost: '192.168.0.20',
+      bridgePort: 8765,
+      daemonHostId: 'daemon-vps',
+      sessionName: 'main',
+      authType: 'password' as const,
+      tags: [],
+      createdAt: 2,
+    };
 
     render(
       <ConnectionsPage
-        savedConnections={[]}
+        savedConnections={[macHost, linuxVpsHost]}
         activeSessions={[
           {
             id: 'session-mac',
@@ -234,8 +256,25 @@ describe('ConnectionsPage server home', () => {
             connectionName: 'Mac Studio',
             bridgeHost: '192.168.0.10',
             bridgePort: 8765,
+            daemonHostId: 'daemon-mac',
             sessionName: 'main',
             state: 'connected',
+          },
+        ]}
+        relayDevices={[
+          {
+            deviceId: 'dev-mac',
+            deviceName: 'Mac Studio',
+            platform: 'darwin',
+            client: { connected: false, lastSeenAt: '2026-12-09T00:00:00Z' },
+            daemon: { hostId: 'daemon-mac', connected: true, lastSeenAt: '2026-12-09T00:00:00Z', endpoints: [] },
+          },
+          {
+            deviceId: 'dev-vps',
+            deviceName: 'Linux VPS',
+            platform: 'linux',
+            client: { connected: false, lastSeenAt: '2026-12-09T00:00:00Z' },
+            daemon: { hostId: 'daemon-vps', connected: true, lastSeenAt: '2026-12-09T00:00:00Z', endpoints: [] },
           },
         ]}
         activeSessionId="session-mac"
@@ -245,9 +284,13 @@ describe('ConnectionsPage server home', () => {
       />,
     );
 
-    const streamQuickEntry = screen.getByTestId('active-session-stream-entry');
-    expect(streamQuickEntry.textContent).toBe('可串流');
-    fireEvent.click(streamQuickEntry);
+    // TUI active session row must not couple a stream quick-entry button
+    expect(screen.queryByTestId('active-session-stream-entry')).toBeNull();
+    // Only the stream-capable Mac host exposes the stream button (headless Linux VPS is excluded)
+    const streamButtons = screen.getAllByTestId('saved-connection-open-stream');
+    expect(streamButtons).toHaveLength(1);
+    expect(streamButtons[0].getAttribute('aria-label')).toContain('Mac Studio');
+    fireEvent.click(streamButtons[0]);
 
     const targetRow = await screen.findByTestId('stream-entry-target-row');
     expect(targetRow.textContent).toContain('Antigravity');
