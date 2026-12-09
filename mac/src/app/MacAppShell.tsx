@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { macDiagnosticsStore } from './remote-window/MacNetworkDiagnostics';
 import {
+  applyAppUpdateOtaEvent,
   buildBridgeServerPresetIdentityId,
+  createInitialAppUpdateOtaMemory,
+  enabledAppUpdateOtaOperations,
   formatBridgeEndpoint,
   formatBridgeSessionTarget,
+  isFsmOpEnabled,
   setDefaultBridgeServer,
   upsertBridgeServer,
+  type AppUpdateOtaMemory,
   type BridgeSettings,
   type BridgeSettingsWriteResult,
   type EditableHost,
@@ -394,14 +399,8 @@ export function MacAppShell(props: MacAppShellProps) {
   const [selectedServerId, setSelectedServerId] = useState<string | null>(null);
   const [tabBarDragOver, setTabBarDragOver] = useState(false);
   const [layoutSavedToast, setLayoutSavedToast] = useState(false);
-  const [macUpdateState, setMacUpdateState] = useState<{
-    status: 'idle' | 'checking' | 'up-to-date' | 'update-available' | 'installing' | 'error';
-    currentVersionName?: string;
-    versionName?: string;
-    packageUrl?: string;
-    progressLabel?: string;
-    error?: string;
-  }>({ status: 'idle' });
+  const [macOtaMemory, setMacOtaMemory] = useState<AppUpdateOtaMemory>(() => createInitialAppUpdateOtaMemory(''));
+  const [macOtaProgressLabel, setMacOtaProgressLabel] = useState<string>('');
   const [serverLiveSessions, setServerLiveSessions] = useState<Record<string, MacServerDirectoryLiveSessionSnapshot>>({});
   const [serverRefreshStates, setServerRefreshStates] = useState<Record<string, MacServerDirectoryRefreshState>>({});
   const [, setRuntimeEnsureRevision] = useState(0);
@@ -631,36 +630,40 @@ export function MacAppShell(props: MacAppShellProps) {
       };
     } | undefined)?.appUpdate;
     if (!updater) return;
-    if (manual) setMacUpdateState((prev) => ({ ...prev, status: 'checking' }));
+    if (manual) {
+      setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'CHECK_START' }, { nowMs: Date.now() }).memory);
+    }
     try {
       const res = await updater.checkForUpdates();
-      if (res.status === 'update-available' && res.latest) {
-        setMacUpdateState({
-          status: 'update-available',
-          currentVersionName: res.currentVersionName,
-          versionName: res.latest.versionName,
-          packageUrl: res.latest.resolvedPackageUrl,
-        });
-      } else if (manual) {
-        setMacUpdateState({
-          status: res.status === 'error' ? 'error' : 'up-to-date',
-          currentVersionName: res.currentVersionName,
-          versionName: res.currentVersionName,
-          error: res.error,
-        });
-      } else if (res.currentVersionName) {
-        setMacUpdateState((prev) => ({
-          ...prev,
-          currentVersionName: res.currentVersionName,
-        }));
-      }
+      const nowMs = Date.now();
+      setMacOtaMemory((prev) => {
+        const base = res.currentVersionName ? { ...prev, currentVersion: res.currentVersionName } : prev;
+        const checking = base.state === 'CHECKING'
+          ? base
+          : applyAppUpdateOtaEvent(base, { type: 'CHECK_START' }, { nowMs }).memory;
+        if (res.status === 'update-available' && res.latest) {
+          return applyAppUpdateOtaEvent(
+            checking,
+            {
+              type: 'CHECK_AVAILABLE',
+              versionName: res.latest.versionName,
+              versionCode: 0,
+              packageUrl: res.latest.resolvedPackageUrl,
+            },
+            { nowMs },
+          ).memory;
+        }
+        if (manual) {
+          return res.status === 'error'
+            ? applyAppUpdateOtaEvent(checking, { type: 'FAIL', message: res.error || '检查更新失败' }, { nowMs }).memory
+            : applyAppUpdateOtaEvent(checking, { type: 'CHECK_UP_TO_DATE' }, { nowMs }).memory;
+        }
+        return base;
+      });
     } catch (err) {
       if (manual) {
-        setMacUpdateState((prev) => ({
-          ...prev,
-          status: 'error',
-          error: err instanceof Error ? err.message : String(err),
-        }));
+        const msg = err instanceof Error ? err.message : String(err);
+        setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: msg }, { nowMs: Date.now() }).memory);
       }
     }
   }, []);
@@ -1131,8 +1134,8 @@ export function MacAppShell(props: MacAppShellProps) {
           type="button"
           data-testid="mac-check-update-button"
           onClick={() => {
-            if (macUpdateState.status === 'installing') return;
-            if (macUpdateState.status === 'update-available' && macUpdateState.packageUrl) {
+            const ops = enabledAppUpdateOtaOperations(macOtaMemory);
+            if (isFsmOpEnabled(ops, 'downloadAndInstall') && macOtaMemory.packageUrl) {
               const updater = (window.ztermMac as {
                 appUpdate?: {
                   installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
@@ -1140,8 +1143,12 @@ export function MacAppShell(props: MacAppShellProps) {
                 };
               } | undefined)?.appUpdate;
               if (!updater) return;
-              setMacUpdateState((prev) => ({ ...prev, status: 'installing', progressLabel: '连接下载…' }));
+              const startRes = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_START' }, { nowMs: Date.now() });
+              if (startRes.refusedReason) return;
+              setMacOtaMemory(startRes.memory);
+              setMacOtaProgressLabel('连接下载…');
               const offProgress = updater.onProgress?.((p) => {
+                const nowMs = Date.now();
                 const label = p.phase === 'downloading'
                   ? (typeof p.percent === 'number'
                     ? `下载中 ${p.percent}%`
@@ -1153,31 +1160,52 @@ export function MacAppShell(props: MacAppShellProps) {
                     : p.phase === 'restarting'
                       ? '正在自动重启…'
                       : '安装中…';
-                setMacUpdateState((prev) => (prev.status === 'installing' ? { ...prev, progressLabel: label } : prev));
+                setMacOtaProgressLabel(label);
+                setMacOtaMemory((prev) => {
+                  if (p.phase === 'downloading' && typeof p.percent === 'number') {
+                    return applyAppUpdateOtaEvent(prev, { type: 'DOWNLOAD_PROGRESS', percent: p.percent }, { nowMs }).memory;
+                  }
+                  if (p.phase === 'extracting') {
+                    return applyAppUpdateOtaEvent(prev, { type: 'DOWNLOAD_COMPLETE' }, { nowMs }).memory;
+                  }
+                  if (p.phase === 'installing') {
+                    return applyAppUpdateOtaEvent(prev, { type: 'EXTRACT_COMPLETE' }, { nowMs }).memory;
+                  }
+                  if (p.phase === 'restarting') {
+                    return applyAppUpdateOtaEvent(prev, { type: 'INSTALL_COMPLETE' }, { nowMs }).memory;
+                  }
+                  return prev;
+                });
               });
-              void updater.installUpdate(macUpdateState.packageUrl).then((res) => {
+              void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {
                 offProgress?.();
-                if (!res.ok) setMacUpdateState({ status: 'error', error: res.error || '更新失败' });
+                if (!res.ok) {
+                  setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: res.error || '更新失败' }, { nowMs: Date.now() }).memory);
+                }
               }).catch((err: unknown) => {
                 offProgress?.();
-                setMacUpdateState({ status: 'error', error: err instanceof Error ? err.message : String(err) });
+                const msg = err instanceof Error ? err.message : String(err);
+                setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: msg }, { nowMs: Date.now() }).memory);
               });
-            } else {
+            } else if (isFsmOpEnabled(ops, 'check')) {
               void runMacUpdateCheck(true);
             }
           }}
-          title={macUpdateState.error || '检查并安装 Mac 客户端更新'}
-          style={macUpdateState.status === 'update-available' ? { borderColor: 'rgba(56, 189, 248, 0.5)', color: '#7dd3fc' } : undefined}
+          title={macOtaMemory.errorMessage || '检查并安装 Mac 客户端更新'}
+          style={macOtaMemory.state === 'UPDATE_AVAILABLE' ? { borderColor: 'rgba(56, 189, 248, 0.5)', color: '#7dd3fc' } : undefined}
         >
-          {macUpdateState.status === 'installing'
-            ? (macUpdateState.progressLabel || '正在更新…')
-            : macUpdateState.status === 'checking'
+          {macOtaMemory.state === 'DOWNLOADING'
+            || macOtaMemory.state === 'VERIFYING_AND_EXTRACTING'
+            || macOtaMemory.state === 'INSTALLING'
+            || macOtaMemory.state === 'RESTARTING'
+            ? (macOtaProgressLabel || '正在更新…')
+            : macOtaMemory.state === 'CHECKING'
               ? '检查中…'
-              : macUpdateState.status === 'update-available'
-                ? `⬆ 升级 ${macUpdateState.versionName}`
-                : macUpdateState.status === 'up-to-date'
-                  ? (macUpdateState.currentVersionName ? `✓ v${macUpdateState.currentVersionName} 最新` : '✓ 已是最新')
-                  : (macUpdateState.currentVersionName ? `检查更新 v${macUpdateState.currentVersionName}` : '检查更新')}
+              : macOtaMemory.state === 'UPDATE_AVAILABLE'
+                ? `⬆ 升级 ${macOtaMemory.availableVersion}`
+                : macOtaMemory.state === 'UP_TO_DATE'
+                  ? (macOtaMemory.currentVersion ? `✓ v${macOtaMemory.currentVersion} 最新` : '✓ 已是最新')
+                  : (macOtaMemory.currentVersion ? `检查更新 v${macOtaMemory.currentVersion}` : '检查更新')}
         </button>
         <button
           className="mac-secondary-button"
