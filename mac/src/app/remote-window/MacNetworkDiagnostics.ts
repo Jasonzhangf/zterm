@@ -398,9 +398,20 @@ export async function sendMacDiagnosticsToServer(
   const authToken = isRelayTarget
     ? (relayAccount?.accessToken || effectiveSettings?.targetAuthToken || null)
     : (effectiveSettings?.targetAuthToken || null);
+  const wsDevicesUrl = effectiveSettings?.traversalRelay?.wsDevicesUrl || relayAccount?.wsDevicesUrl || '';
+  const relayAccessToken = effectiveSettings?.traversalRelay?.accessToken || relayAccount?.accessToken || '';
+  const relayWs = wsDevicesUrl && relayAccessToken
+    ? {
+        wsDevicesUrl,
+        accessToken: relayAccessToken,
+        deviceId: effectiveSettings?.traversalRelay?.deviceId || 'zterm-mac-diag',
+        deviceName: effectiveSettings?.traversalRelay?.deviceName || 'Mac Client',
+      }
+    : null;
   return uploadFourLayerDiagnosticsReport(report, {
     serverBaseUrl,
     authToken,
+    relayWs,
     sendViaTransport: async (payload) => macDiagnosticsStore.sendReportViaLiveTransport(payload),
   });
 }

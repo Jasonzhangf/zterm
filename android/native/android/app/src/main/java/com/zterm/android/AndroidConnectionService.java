@@ -1368,21 +1368,20 @@ public class AndroidConnectionService extends Service {
                 if (routePolicy.mode == AndroidConnectionServiceRoutePolicy.Mode.AUTO
                     && !relayStartedThisAttempt) {
                     // Parallel fast-ping + Relay negotiation: launch ws-relay immediately
-                    // alongside direct probes instead of blind-waiting 1.2s-4.5s on stale IPs.
-                    // If a direct route commits first, commitCandidate supersedes ws-relay cleanly.
+                    // alongside direct probes instead of blind-waiting on stale LAN/Tailscale IPs.
+                    // Also ALWAYS schedule rtc-relay (TURN) after DIRECT_FIRST_WINDOW_MS even when
+                    // rtc-direct was launched so unreachable Tailscale / symmetric NAT never stalls.
                     RouteCandidate wsRelayCandidate = buildWsRelayCandidate();
                     if (wsRelayCandidate != null) {
                         runCandidate(wsRelayCandidate, candidateTimeouts, candidateSockets, candidateDiagnostics);
                     }
-                    if (!launchedRtcDirect) {
-                        final String expectedGen = generation;
-                        workerHandler.postDelayed(() -> {
-                            if (!stopped && expectedGen != null && expectedGen.equals(generation)
-                                && committedCandidate == null && !relayStartedThisAttempt) {
-                                maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
-                            }
-                        }, DIRECT_FIRST_WINDOW_MS);
-                    }
+                    final String expectedGen = generation;
+                    workerHandler.postDelayed(() -> {
+                        if (!stopped && expectedGen != null && expectedGen.equals(generation)
+                            && committedCandidate == null && !relayStartedThisAttempt) {
+                            maybeStartRelay(candidateTimeouts, candidateSockets, candidateDiagnostics);
+                        }
+                    }, DIRECT_FIRST_WINDOW_MS);
                 }
                 processPendingDirectOpenFailures(candidateTimeouts, candidateSockets, candidateDiagnostics);
                 return;

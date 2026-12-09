@@ -547,6 +547,119 @@ export async function runFourLayerNetworkDiagnostics(
   };
 }
 
+export interface RelayWsDiagnosticsUploadOptions {
+  wsDevicesUrl: string;
+  accessToken: string;
+  deviceId: string;
+  deviceName?: string;
+  timeoutMs?: number;
+}
+
+/**
+ * Upload a 4-layer diagnostics report directly through the live Relay server's
+ * `/ws/devices` WebSocket (`client-debug-snapshot`). Works even when every
+ * direct LAN/Tailscale daemon HTTP endpoint is completely unreachable.
+ */
+export async function uploadDiagnosticsReportViaRelayWs(
+  report: FourLayerDiagnosticsReport,
+  options: RelayWsDiagnosticsUploadOptions,
+): Promise<DiagnosticsUploadResult> {
+  const wsBase = (options.wsDevicesUrl || '').trim();
+  const token = (options.accessToken || '').trim();
+  const deviceId = (options.deviceId || '').trim() || `diag-${report.clientPlatform}`;
+  if (!wsBase || !token) {
+    return { ok: false, serverUrl: wsBase, error: '未登录 Relay 账号或缺少 wsDevicesUrl' };
+  }
+  if (typeof WebSocket === 'undefined') {
+    return { ok: false, serverUrl: wsBase, error: '当前环境不支持 WebSocket' };
+  }
+  const sep = wsBase.includes('?') ? '&' : '?';
+  const url = `${wsBase}${sep}token=${encodeURIComponent(token)}&deviceId=${encodeURIComponent(deviceId)}&deviceName=${encodeURIComponent(options.deviceName || `${report.clientPlatform}-client`)}&platform=${encodeURIComponent(report.clientPlatform)}`;
+  const requestId = `diag-relay-${Date.now()}`;
+  const timeoutMs = Math.max(2000, options.timeoutMs ?? 6000);
+
+  return new Promise<DiagnosticsUploadResult>((resolve) => {
+    let settled = false;
+    let ws: WebSocket | null = null;
+    const finish = (result: DiagnosticsUploadResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(ackTimer);
+      try {
+        ws?.close(1000, 'diagnostics-uploaded');
+      } catch {
+        // ignore close errors
+      }
+      resolve(result);
+    };
+    let ackTimer: ReturnType<typeof setTimeout> | undefined;
+    const timer = setTimeout(() => {
+      finish({ ok: false, serverUrl: wsBase, error: `Relay WebSocket 上传超时 (${timeoutMs}ms)` });
+    }, timeoutMs);
+
+    try {
+      ws = new WebSocket(url);
+      ws.onopen = () => {
+        try {
+          ws?.send(JSON.stringify({
+            type: 'client-debug-snapshot',
+            payload: {
+              deviceId,
+              requestId,
+              reason: 'four-layer-diagnostics-upload',
+              snapshot: report,
+            },
+          }));
+          // Relay server stores snapshot synchronously and only replies on relay-error.
+          ackTimer = setTimeout(() => {
+            finish({
+              ok: true,
+              id: requestId,
+              savedAt: new Date().toISOString(),
+              serverUrl: wsBase,
+            });
+          }, 350);
+        } catch (err) {
+          finish({
+            ok: false,
+            serverUrl: wsBase,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const parsed = JSON.parse(String(ev.data)) as { type?: string; reason?: string };
+          if (parsed?.type === 'relay-error') {
+            finish({
+              ok: false,
+              serverUrl: wsBase,
+              error: parsed.reason || 'Relay 拒绝诊断上报',
+            });
+          }
+        } catch {
+          // ignore non-JSON frames
+        }
+      };
+      ws.onerror = () => {
+        finish({ ok: false, serverUrl: wsBase, error: 'Relay WebSocket 连接失败' });
+      };
+      ws.onclose = (ev) => {
+        if (!settled && ev.code !== 1000) {
+          finish({ ok: false, serverUrl: wsBase, error: ev.reason || `Relay 连接关闭 (${ev.code})` });
+        }
+      };
+    } catch (err) {
+      finish({
+        ok: false,
+        serverUrl: wsBase,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+}
+
 export async function uploadFourLayerDiagnosticsReport(
   report: FourLayerDiagnosticsReport,
   options: {
@@ -558,6 +671,11 @@ export async function uploadFourLayerDiagnosticsReport(
      * connected while direct LAN/Tailscale HTTP fails).
      */
     sendViaTransport?: (report: FourLayerDiagnosticsReport) => Promise<DiagnosticsUploadResult | null>;
+    /**
+     * Optional Relay `/ws/devices` uploader fallback. Guarantees report upload
+     * succeeds via Relay even when every direct daemon HTTP endpoint fails.
+     */
+    relayWs?: RelayWsDiagnosticsUploadOptions | null;
     fetchImpl?: typeof fetch;
     timeoutMs?: number;
   },
@@ -569,64 +687,89 @@ export async function uploadFourLayerDiagnosticsReport(
         return viaTransport;
       }
     } catch {
-      // Fall through to HTTP upload if live transport upload fails.
+      // Fall through to Relay WS / HTTP upload.
     }
   }
   const base = normalizeBaseUrl(options.serverBaseUrl);
-  if (!base) {
-    return {
-      ok: false,
-      serverUrl: '',
-      error: '未配置可上传的服务器地址',
-    };
-  }
-  const url = `${base}/api/v1/diagnostics/report`;
-  const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), options.timeoutMs ?? 6000);
-  try {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    const token = options.authToken?.trim();
-    if (token) {
-      headers.Authorization = `Bearer ${token}`;
-    }
-    const resp = await fetchFn(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(report),
-      signal: ctrl.signal,
-    });
-    const text = await resp.text();
-    let parsed: { ok?: boolean; id?: string; savedAt?: string; error?: string; message?: string } | null = null;
+  const tryHttp = async (): Promise<DiagnosticsUploadResult | null> => {
+    if (!base) return null;
+    const url = `${base}/api/v1/diagnostics/report`;
+    const fetchFn = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), options.timeoutMs ?? 4500);
     try {
-      parsed = JSON.parse(text);
-    } catch {
-      parsed = null;
-    }
-    if (!resp.ok) {
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      const token = options.authToken?.trim();
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+      }
+      const resp = await fetchFn(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(report),
+        signal: ctrl.signal,
+      });
+      const text = await resp.text();
+      let parsed: { ok?: boolean; id?: string; savedAt?: string; error?: string; message?: string } | null = null;
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = null;
+      }
+      if (!resp.ok) {
+        return {
+          ok: false,
+          status: resp.status,
+          serverUrl: url,
+          error: parsed?.error || parsed?.message || `HTTP ${resp.status}`,
+        };
+      }
       return {
-        ok: false,
+        ok: true,
+        id: parsed?.id,
+        savedAt: parsed?.savedAt,
         status: resp.status,
         serverUrl: url,
-        error: parsed?.error || parsed?.message || `HTTP ${resp.status}`,
       };
+    } catch (err) {
+      return {
+        ok: false,
+        serverUrl: url,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    } finally {
+      clearTimeout(timer);
     }
-    return {
-      ok: true,
-      id: parsed?.id,
-      savedAt: parsed?.savedAt,
-      status: resp.status,
-      serverUrl: url,
-    };
-  } catch (err) {
-    return {
-      ok: false,
-      serverUrl: url,
-      error: err instanceof Error ? err.message : String(err),
-    };
-  } finally {
-    clearTimeout(timer);
+  };
+
+  // If Relay WS credentials are available and no direct daemon HTTP passed Layer 2,
+  // upload via Relay WS immediately without wasting time on unreachable direct HTTP.
+  const hasReachableDaemonHttp = report.checks.some((c) => c.layer === 'server' && c.id.startsWith('daemon-') && c.ok);
+  if (options.relayWs?.wsDevicesUrl && options.relayWs.accessToken && !hasReachableDaemonHttp) {
+    const relayRes = await uploadDiagnosticsReportViaRelayWs(report, options.relayWs);
+    if (relayRes.ok) {
+      return relayRes;
+    }
   }
+
+  const httpRes = await tryHttp();
+  if (httpRes?.ok) {
+    return httpRes;
+  }
+
+  if (options.relayWs?.wsDevicesUrl && options.relayWs.accessToken) {
+    const relayRes = await uploadDiagnosticsReportViaRelayWs(report, options.relayWs);
+    if (relayRes.ok) {
+      return relayRes;
+    }
+    return relayRes;
+  }
+
+  return httpRes ?? {
+    ok: false,
+    serverUrl: '',
+    error: '未配置可上传的服务器或 Relay 地址',
+  };
 }

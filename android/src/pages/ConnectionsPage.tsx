@@ -975,16 +975,44 @@ export function ConnectionsPage({
                           ? `连接 ${resolvedStreamMachine.label} 失败或已断开，请重试`
                           : `正在连接 ${resolvedStreamMachine.label}…`}
                     </span>
-                    {resolvedStreamMachine.host && onPrepareStreamHost ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
                       <AmbientButton
                         type="button"
-                        data-testid="stream-entry-retry-connect"
-                        onClick={() => triggerPrepareStreamHost(resolvedStreamMachine)}
+                        data-testid="stream-entry-diagnostics"
+                        onClick={() => {
+                          if (typeof window !== 'undefined') {
+                            try {
+                              window.sessionStorage.setItem('zterm:settings-initial-category', 'system');
+                              window.sessionStorage.setItem('zterm:diag-auto-run', '1');
+                              window.sessionStorage.setItem(
+                                'zterm:diag-target-machine',
+                                JSON.stringify({
+                                  label: resolvedStreamMachine.label,
+                                  host: resolvedStreamMachine.host?.bridgeHost || '',
+                                  port: resolvedStreamMachine.host?.bridgePort || 3333,
+                                }),
+                              );
+                            } catch {
+                              // ignore storage errors
+                            }
+                          }
+                          onOpenSettings();
+                        }}
                         style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800, whiteSpace: 'nowrap' }}
                       >
-                        重试
+                        网络诊断
                       </AmbientButton>
-                    ) : null}
+                      {resolvedStreamMachine.host && onPrepareStreamHost ? (
+                        <AmbientButton
+                          type="button"
+                          data-testid="stream-entry-retry-connect"
+                          onClick={() => triggerPrepareStreamHost(resolvedStreamMachine)}
+                          style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800, whiteSpace: 'nowrap' }}
+                        >
+                          重试
+                        </AmbientButton>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
                 {resolvedStreamMachine ? (
