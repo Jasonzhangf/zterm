@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
+  REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS,
+  REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
+} from '@zterm/shared';
 import { MINIMAL_ICON_SPECS } from '@zterm/shared/ui/minimal-icons';
 import { AmbientButton, AmbientInput } from '../ambient';
 import type { RemoteWindowShortcutAction } from '../../lib/remote-window-shortcut-actions';
@@ -161,25 +166,98 @@ export function RemoteWindowQuickBarBody({
     next.unshift(sidebar);
     return next;
   }, [comboShortcutItems]);
-  const renderShortcutBtn = (action: RemoteWindowShortcutAction) => (
-    <AmbientButton
-      key={action.id}
-      type="button"
-      data-testid={action.builtIn ? undefined : 'remote-window-quickbar-custom-shortcut'}
-      aria-label={action.label === '远端⌘C' ? '远端复制' : action.label === '远端⌘V' ? '远端粘贴' : action.label}
-      onClick={() => {
-        if (action.keyInput) {
-          onSendRemoteKeyboardInput?.(action.keyInput);
-        } else if (action.sequence) {
-          onSendSequence?.(action.sequence);
-        }
-        onShortcutUse?.(action.id);
-      }}
-      style={REMOTE_WINDOW_BUTTON_STYLE}
-    >
-      {action.label}
-    </AmbientButton>
-  );
+  const [repeatingId, setRepeatingId] = useState<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const repeatIntervalRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+
+  const stopRepeating = useCallback(() => {
+    if (repeatIntervalRef.current !== null) {
+      window.clearInterval(repeatIntervalRef.current);
+      repeatIntervalRef.current = null;
+    }
+    setRepeatingId(null);
+  }, []);
+
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => {
+    clearLongPressTimer();
+    if (repeatIntervalRef.current !== null) {
+      window.clearInterval(repeatIntervalRef.current);
+      repeatIntervalRef.current = null;
+    }
+  }, [clearLongPressTimer]);
+
+  const fireShortcutAction = useCallback((action: RemoteWindowShortcutAction) => {
+    if (action.keyInput) {
+      onSendRemoteKeyboardInput?.(action.keyInput);
+    } else if (action.sequence) {
+      onSendSequence?.(action.sequence);
+    }
+    onShortcutUse?.(action.id);
+  }, [onSendRemoteKeyboardInput, onSendSequence, onShortcutUse]);
+
+  const renderShortcutBtn = (action: RemoteWindowShortcutAction) => {
+    const isRepeating = repeatingId === action.id;
+    return (
+      <AmbientButton
+        key={action.id}
+        type="button"
+        data-testid={action.builtIn ? undefined : 'remote-window-quickbar-custom-shortcut'}
+        aria-label={action.label === '远端⌘C' ? '远端复制' : action.label === '远端⌘V' ? '远端粘贴' : action.label}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return;
+          longPressTriggeredRef.current = false;
+          clearLongPressTimer();
+          longPressTimerRef.current = window.setTimeout(() => {
+            longPressTimerRef.current = null;
+            longPressTriggeredRef.current = true;
+            stopRepeating();
+            setRepeatingId(action.id);
+            fireShortcutAction(action);
+            const intervalMs = action.sequence
+              ? REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS
+              : REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS;
+            repeatIntervalRef.current = window.setInterval(() => {
+              fireShortcutAction(action);
+            }, intervalMs);
+          }, REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS);
+        }}
+        onPointerUp={clearLongPressTimer}
+        onPointerCancel={clearLongPressTimer}
+        onPointerLeave={clearLongPressTimer}
+        onClick={() => {
+          if (longPressTriggeredRef.current) {
+            longPressTriggeredRef.current = false;
+            return;
+          }
+          if (repeatingId === action.id) {
+            stopRepeating();
+            return;
+          }
+          fireShortcutAction(action);
+        }}
+        style={{
+          ...REMOTE_WINDOW_BUTTON_STYLE,
+          ...(isRepeating
+            ? {
+              background: 'rgba(245, 158, 11, 0.22)',
+              color: '#fde68a',
+              borderColor: 'rgba(245, 158, 11, 0.72)',
+            }
+            : {}),
+        }}
+      >
+        {isRepeating ? `⟳ ${action.label}` : action.label}
+      </AmbientButton>
+    );
+  };
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const clipboardImageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);

@@ -44,6 +44,7 @@ export interface UseRemoteWindowControlMessagesOptions {
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
   setState: Dispatch<SetStateAction<RemoteWindowOverlayState>>;
   setRemoteTextInputFocusNonce: Dispatch<SetStateAction<number>>;
+  setRemoteTextInputBlurNonce?: Dispatch<SetStateAction<number>>;
 }
 
 /**
@@ -71,6 +72,7 @@ export function useRemoteWindowControlMessages({
   setCanvasLayout,
   setState,
   setRemoteTextInputFocusNonce,
+  setRemoteTextInputBlurNonce,
 }: UseRemoteWindowControlMessagesOptions): void {
   useEffect(() => {
     if (!onRemoteWindowMessage) {
@@ -201,6 +203,8 @@ export function useRemoteWindowControlMessages({
       }
       if (msg.payload.textInputFocused === true) {
         setRemoteTextInputFocusNonce((n) => n + 1);
+      } else if (msg.payload.textInputFocused === false) {
+        setRemoteTextInputBlurNonce?.((n) => n + 1);
       }
       if (msg.payload.capture) {
         setReceiverFrameSize({
@@ -246,6 +250,7 @@ export function useRemoteWindowControlMessages({
     setReceiverMediaStream,
     setReceiverStartupTelemetry,
     setRemoteTextInputFocusNonce,
+    setRemoteTextInputBlurNonce,
     setState,
     setStreamCapability,
   ]);

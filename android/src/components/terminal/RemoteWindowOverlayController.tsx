@@ -269,6 +269,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const [videoCodec, setVideoCodec] = useState<RemoteWindowVideoCodecPreference>(() => readRemoteWindowVideoCodec());
   const [networkHudOpen, setNetworkHudOpen] = useState<boolean>(() => readRemoteWindowNetworkHudOpen());
   const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
+  const [remoteTextInputBlurNonce, setRemoteTextInputBlurNonce] = useState(0);
   const { pipActive, syncPipEligibility } = useRemoteWindowPipSync();
   const { displayOrientation, resizePolicy, setResizePolicy, audioEnabled, setAudioEnabled, qualitySettings, maxBitrateCapBps, setDisplayOrientation, commitQualitySettings } = useRemoteWindowDisplayQualityControls({ target: state.phase === 'targetLocked' ? state.target : null });
   const [virtualMousePos, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
@@ -1008,6 +1009,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setCanvasLayout,
     setState,
     setRemoteTextInputFocusNonce,
+    setRemoteTextInputBlurNonce,
   });
 
   const startSelectedTarget = useRemoteWindowStreamStarter({
@@ -1483,6 +1485,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           suppressQuickBarPillClickRef={suppressQuickBarPillClickRef} quickBarDockRef={quickBarDockRef}
           suppressBackgroundCloseUntilRef={suppressBackgroundCloseUntilRef} onRequestKeyboard={handleRequestKeyboard}
           remoteTextInputFocusNonce={remoteTextInputFocusNonce}
+          remoteTextInputBlurNonce={remoteTextInputBlurNonce}
           onSelectTarget={handleSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }} sendInput={sendInput} onImagePaste={onImagePaste} onFileAttach={onFileAttach}
           renderStreamQuickBar={renderStreamQuickBar}
         />

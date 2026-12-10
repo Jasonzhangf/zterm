@@ -153,18 +153,21 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             key: kVTCompressionPropertyKey_ProfileLevel,
             value: useHevc ? kVTProfileLevel_HEVC_Main_AutoLevel : kVTProfileLevel_H264_High_AutoLevel
         )
-        // Constrained VBR: AverageBitRate tracks adaptive congestion target and DataRateLimits
-        // allows 2.0x 1.0s burst headroom so crisp IDR and fast-scroll Retina frames never smear.
+        // Constrained VBR with tight 250ms VBV smoothing window: AverageBitRate tracks adaptive
+        // congestion target and DataRateLimits caps 250ms burst to 1.25x target bitrate so 4K IDR
+        // keyframes stay evenly smoothed instead of pulsing 600KB+ spikes into UDP/TURN queues.
         // Do NOT set kVTCompressionPropertyKey_Quality alongside AverageBitRate/DataRateLimits on
         // Apple Silicon hardware H.264 — it conflicts with rate control and causes macroblock artifacts.
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bitrateBps))
-        let maxBytesPerSec = NSNumber(value: max(65536, Int64(bitrateBps) / 4))
-        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerSec, NSNumber(value: 1.0)] as CFArray)
+        let maxBytesPerQuarterSec = NSNumber(value: max(32768, Int64(Double(bitrateBps) * 1.25 / 8.0 * 0.25)))
+        VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_DataRateLimits, value: [maxBytesPerQuarterSec, NSNumber(value: 0.25)] as CFArray)
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: fps))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration, value: NSNumber(value: Double(keyframeIntervalSec)))
         VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxKeyFrameInterval, value: NSNumber(value: fps * keyframeIntervalSec))
         if !useHevc {
             VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_H264EntropyMode, value: kVTH264EntropyMode_CABAC)
+            // Split large H.264 frames into smaller 4KB slices for smoother RTP packetization and NACK recovery.
+            VTSessionSetProperty(vt, key: kVTCompressionPropertyKey_MaxH264SliceBytes, value: NSNumber(value: 4096))
         }
     }
 

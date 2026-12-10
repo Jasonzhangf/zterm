@@ -102,9 +102,10 @@ describe('RemoteWindowQuickBar', () => {
     expect(within(row1).getByRole('button', { name: '→' })).toBeTruthy();
     expect(within(row2).getByTestId('remote-window-quickbar-file')).toBeTruthy();
     expect(within(row2).getByRole('button', { name: '边栏⌘B' })).toBeTruthy();
-    expect(within(row2).getByRole('button', { name: '继续' })).toBeTruthy();
+    expect(within(row2).getByRole('button', { name: '继续执行' })).toBeTruthy();
     expect(within(row2).getByRole('button', { name: '同意' })).toBeTruthy();
     expect(within(row2).getByRole('button', { name: '批准' })).toBeTruthy();
+    expect(within(row2).getByRole('button', { name: '用中文解释' })).toBeTruthy();
   });
 
   it('lifts quickbar bottom dynamically when multi-line input dock grows taller', () => {

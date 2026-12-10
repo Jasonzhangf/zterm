@@ -36,6 +36,7 @@ export interface RemoteWindowBottomDocksProps {
   suppressBackgroundCloseUntilRef: RefObject<number>;
   onRequestKeyboard: () => void;
   remoteTextInputFocusNonce?: number;
+  remoteTextInputBlurNonce?: number;
   onSelectTarget: (target: RemoteWindowStreamTargetManifest) => void;
   onBottomOcclusionChange?: (heightPx: number) => void;
   streamDebugInfo?: {
@@ -110,6 +111,7 @@ export function RemoteWindowBottomDocks({
   suppressBackgroundCloseUntilRef,
   onRequestKeyboard,
   remoteTextInputFocusNonce = 0,
+  remoteTextInputBlurNonce = 0,
   onSelectTarget,
   onBottomOcclusionChange,
   streamDebugInfo,
@@ -120,6 +122,7 @@ export function RemoteWindowBottomDocks({
 }: RemoteWindowBottomDocksProps) {
   const [inputDockExpanded, setInputDockExpanded] = useState(false);
   const lastRemoteTextInputFocusNonceRef = useRef(remoteTextInputFocusNonce);
+  const lastRemoteTextInputBlurNonceRef = useRef(remoteTextInputBlurNonce);
   const pendingFocusRafRef = useRef<number | null>(null);
   const pendingFocusTimerRef = useRef<number | null>(null);
   const cancelPendingAutoFocusTimers = () => {
@@ -209,6 +212,22 @@ export function RemoteWindowBottomDocks({
     }, 65);
     return cancelPendingAutoFocusTimers;
   }, [onRequestKeyboard, remoteTextInputFocusNonce]);
+
+  useEffect(() => {
+    if (remoteTextInputBlurNonce <= 0 || remoteTextInputBlurNonce === lastRemoteTextInputBlurNonceRef.current) {
+      return undefined;
+    }
+    lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
+    cancelPendingAutoFocusTimers();
+    setInputDockExpanded(false);
+    const el = inputDockRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-testid="remote-window-standalone-input"]');
+    if (el && document.activeElement === el) {
+      el.blur();
+    }
+    void ImeAnchor?.setEditorActive?.({ active: false })?.catch?.(() => undefined);
+    void Keyboard.hide().catch(() => undefined);
+    return undefined;
+  }, [remoteTextInputBlurNonce]);
   const [pcKeyboardOpen, setPcKeyboardOpen] = useState(false);
   const [pcKeyboardView, setPcKeyboardView] = useState<'shortcuts' | 'main' | 'fn'>('main');
   const [pcComboMode, setPcComboMode] = useState(false);

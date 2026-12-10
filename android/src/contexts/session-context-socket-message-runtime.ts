@@ -129,6 +129,14 @@ export function handleSocketServerMessageRuntime(options: {
     ? options.shouldAcceptSessionLiveBuffer(params.sessionId)
     : options.isSessionTransportActive(params.sessionId);
 
+  if ((msg as { type?: string }).type === 'remote-window-shortcuts-state') {
+    const items = (msg as { payload?: { items?: unknown } }).payload?.items;
+    if (typeof window !== 'undefined' && Array.isArray(items)) {
+      window.dispatchEvent(new CustomEvent('zterm-rw-shortcuts-synced', { detail: items }));
+    }
+    return;
+  }
+
   switch (msg.type) {
     case 'connected':
       if (msg.payload.daemonHostId) {

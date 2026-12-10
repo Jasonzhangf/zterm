@@ -995,6 +995,86 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     }));
                 });
             }
+            "remote-window-shortcuts-get-request" => {
+                let request_id = payload
+                    .get("requestId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let out_clone = out_tx.clone();
+                tokio::spawn(async move {
+                    let stored = tokio::task::spawn_blocking(|| {
+                        let home = std::env::var("HOME").ok()?;
+                        let path = std::path::PathBuf::from(home).join(".zterm").join("remote-window-shortcuts.json");
+                        let raw = std::fs::read_to_string(path).ok()?;
+                        serde_json::from_str::<serde_json::Value>(&raw).ok()
+                    })
+                    .await
+                    .ok()
+                    .flatten();
+                    let items = stored
+                        .as_ref()
+                        .and_then(|v| v.get("items"))
+                        .cloned()
+                        .unwrap_or_else(|| json!([]));
+                    let updated_at = stored
+                        .as_ref()
+                        .and_then(|v| v.get("updatedAt"))
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0);
+                    let _ = out_clone.send(json!({
+                        "type": "remote-window-shortcuts-state",
+                        "payload": {
+                            "requestId": request_id,
+                            "items": items,
+                            "updatedAt": updated_at,
+                        }
+                    }));
+                });
+            }
+            "remote-window-shortcuts-sync-request" => {
+                let request_id = payload
+                    .get("requestId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let items = payload.get("items").cloned().unwrap_or_else(|| json!([]));
+                let updated_at = payload
+                    .get("updatedAt")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or_else(|| {
+                        std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_millis() as u64)
+                            .unwrap_or(0)
+                    });
+                let out_clone = out_tx.clone();
+                tokio::spawn(async move {
+                    let items_for_write = items.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        let Ok(home) = std::env::var("HOME") else { return; };
+                        let dir = std::path::PathBuf::from(home).join(".zterm");
+                        let _ = std::fs::create_dir_all(&dir);
+                        let path = dir.join("remote-window-shortcuts.json");
+                        let doc = json!({
+                            "items": items_for_write,
+                            "updatedAt": updated_at,
+                        });
+                        if let Ok(text) = serde_json::to_string_pretty(&doc) {
+                            let _ = std::fs::write(path, text);
+                        }
+                    })
+                    .await;
+                    let _ = out_clone.send(json!({
+                        "type": "remote-window-shortcuts-state",
+                        "payload": {
+                            "requestId": request_id,
+                            "items": items,
+                            "updatedAt": updated_at,
+                        }
+                    }));
+                });
+            }
             "remote-window-input" => {
                 if let Ok(input_payload) = serde_json::from_value::<RemoteWindowInputEventPayload>(payload) {
                     let seq = envelope
