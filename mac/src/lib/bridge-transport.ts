@@ -3,9 +3,11 @@ import {
   formatBridgeEndpoint,
   getResolvedSessionName,
   openBridgeConnection,
+  rankTraversalCandidates,
   type BridgeServerMessage,
   type BufferSyncRequestPayload,
   type PasteImagePayload,
+  type RankableTraversalCandidate,
   type ScheduleJobDraft,
   type SessionScheduleState,
   type EditableHost,
@@ -21,6 +23,7 @@ import {
   buildMacTraversalSettingsFromRelayAccount,
   readMacRelayAccount,
 } from '../app/server-directory/MacRelayAccount';
+import { macDiagnosticsStore } from '../app/remote-window/MacNetworkDiagnostics';
 
 const CLIENT_PING_INTERVAL_MS = 10000;
 const CLIENT_PONG_TIMEOUT_MS = 25000;
@@ -294,21 +297,109 @@ export function createBridgeTransportController(): BridgeTransportController {
       }
       closeSocket(true);
       const token = connectionToken;
-      const bridgeTarget: BridgeTarget = {
-        bridgeHost: normalizedTarget.bridgeHost,
-        bridgePort: normalizedTarget.bridgePort,
-        authToken: normalizedTarget.authToken,
-      };
       const hostConfig = buildHostConfig(host, viewport.cols, viewport.rows);
       const relayAccount = readMacRelayAccount();
       const traversalSettings = buildMacTraversalSettingsFromRelayAccount(relayAccount);
-      const traversalTarget: TraversalTargetSource = {
-        bridgeHost: normalizedTarget.bridgeHost,
+      const reachability = macDiagnosticsStore.getReachabilityByHost();
+      const topology = macDiagnosticsStore.getLastFourLayerTopology();
+      const diagDaemonHostId = topology?.daemonNode?.relayOnline && topology.daemonNode.hostId
+        ? topology.daemonNode.hostId
+        : undefined;
+      const diagEndpoints = topology?.daemonNode?.advertisedEndpoints ?? [];
+      const parseEndpointAddressHost = (address: string | undefined): string | undefined => {
+        const trimmed = address?.trim();
+        if (!trimmed) return undefined;
+        if (trimmed.startsWith('[')) {
+          const end = trimmed.indexOf(']');
+          return end > 1 ? trimmed.slice(1, end) : undefined;
+        }
+        const colonIdx = trimmed.lastIndexOf(':');
+        if (colonIdx > 0 && trimmed.indexOf(':') === colonIdx) {
+          return trimmed.slice(0, colonIdx);
+        }
+        return trimmed;
+      };
+      const diagTailscaleHost = parseEndpointAddressHost(
+        diagEndpoints.find((ep) => ep.kind === 'tailscale')?.address,
+      );
+
+      // Cold-start hydration from saved servers list: if a legacy preset only has LAN IP (e.g. 192.168.0.3),
+      // enrich it with sibling Tailscale / relayHostId from matching server entries even before diagnostics run.
+      const savedServers = macDiagnosticsStore.getBridgeSettings()?.servers ?? [];
+      const hostNameLower = (host.name ?? '').trim().toLowerCase();
+      const siblingServer = savedServers.find((s) => {
+        if (host.daemonHostId && s.relayHostId === host.daemonHostId) return true;
+        if (host.relayHostId && s.relayHostId === host.relayHostId) return true;
+        if (normalizedTarget.bridgeHost && s.targetHost === normalizedTarget.bridgeHost) return true;
+        if (hostNameLower && s.name.trim().toLowerCase() === hostNameLower) return true;
+        return false;
+      });
+      const siblingTailscaleServer = !host.tailscaleHost && hostNameLower
+        ? savedServers.find((s) =>
+            s.name.trim().toLowerCase() === hostNameLower
+            && /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(s.targetHost?.trim() || ''),
+          )
+        : undefined;
+
+      const effectiveTailscaleHost =
+        host.tailscaleHost
+        || siblingTailscaleServer?.targetHost
+        || diagTailscaleHost;
+      const effectiveRelayHostId =
+        host.relayHostId
+        || host.daemonHostId
+        || siblingServer?.relayHostId
+        || diagDaemonHostId;
+      const effectiveDaemonHostId =
+        host.daemonHostId
+        || host.relayHostId
+        || siblingServer?.relayHostId
+        || diagDaemonHostId;
+
+      // Single-table route ranking: never pick a known-unreachable LAN IP ahead of a known-reachable Tailscale/direct endpoint.
+      const directPool: Array<RankableTraversalCandidate & { host: string }> = [];
+      const pushPool = (rawHost: string | undefined, path: RankableTraversalCandidate['path']) => {
+        const trimmed = rawHost?.trim();
+        if (!trimmed || directPool.some((c) => c.host === trimmed)) return;
+        const obs = reachability.get(trimmed.toLowerCase());
+        directPool.push({
+          id: `${path}:${trimmed}`,
+          path,
+          host: trimmed,
+          reachability: obs ? (obs.ok ? 'reachable' : 'unreachable') : 'unknown',
+          rttMs: obs?.rttMs ?? null,
+        });
+      };
+      if (normalizedTarget.bridgeHost) {
+        const isTs = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(normalizedTarget.bridgeHost);
+        const isLan = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(normalizedTarget.bridgeHost);
+        pushPool(normalizedTarget.bridgeHost, isTs ? 'tailscale' : isLan ? 'lan' : 'ipv4');
+      }
+      if (effectiveTailscaleHost) {
+        pushPool(effectiveTailscaleHost, 'tailscale');
+      }
+      for (const ep of diagEndpoints) {
+        const epHost = parseEndpointAddressHost(ep.address);
+        if (epHost && (ep.kind === 'lan' || ep.kind === 'tailscale' || ep.kind === 'ipv4' || ep.kind === 'ipv6')) {
+          pushPool(epHost, ep.kind);
+        }
+      }
+      const rankedDirect = rankTraversalCandidates(directPool);
+      const bestDirectHost = rankedDirect[0]?.host || normalizedTarget.bridgeHost;
+
+      const bridgeTarget: BridgeTarget = {
+        bridgeHost: bestDirectHost,
         bridgePort: normalizedTarget.bridgePort,
         authToken: normalizedTarget.authToken,
-        relayHostId: host.relayHostId,
-        daemonHostId: host.daemonHostId,
-        tailscaleHost: host.tailscaleHost,
+      };
+
+      const traversalTarget: TraversalTargetSource = {
+        bridgeHost: bestDirectHost,
+        bridgePort: normalizedTarget.bridgePort,
+        authToken: normalizedTarget.authToken,
+        relayHostId: effectiveRelayHostId,
+        daemonHostId: effectiveDaemonHostId,
+        tailscaleHost: effectiveTailscaleHost,
         ipv6Host: host.ipv6Host,
         ipv4Host: host.ipv4Host,
         relayEndpointCandidates: host.relayEndpointCandidates,
@@ -317,8 +408,9 @@ export function createBridgeTransportController(): BridgeTransportController {
       };
       const useTraversal = Boolean(
         hasRelayIdentity
+        || effectiveRelayHostId
         || traversalSettings
-        || host.tailscaleHost
+        || effectiveTailscaleHost
         || host.ipv6Host
         || host.ipv4Host
         || host.signalUrl,

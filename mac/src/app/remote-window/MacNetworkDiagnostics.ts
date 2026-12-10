@@ -328,10 +328,26 @@ export async function runMacFourLayerDiagnostics(
   const stunIceServers = buildIceServersFromBridgeSettings(effectiveSettings, 'webrtc-udp-ipv4');
   const relayIceServers = buildIceServersFromBridgeSettings(effectiveSettings, 'relay-only');
   const relayAccessToken = effectiveSettings?.traversalRelay?.accessToken || relayAccount?.accessToken || null;
-  const targetDaemonHostId = effectiveSettings?.targetHost || null;
+  const rawTargetHost = (effectiveSettings?.targetHost || '').trim();
+  const isRawIpHost = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(rawTargetHost) || rawTargetHost.includes(':');
+  const matchedServer = (effectiveSettings?.servers ?? []).find((s) =>
+    (s.targetHost && rawTargetHost && s.targetHost.trim() === rawTargetHost)
+    || (current.latestStats?.remoteIp && s.targetHost?.trim() === current.latestStats.remoteIp.trim()),
+  );
+  const matchedServerAny = matchedServer as (typeof matchedServer & { daemonHostId?: string; relayHostId?: string }) | undefined;
+  const targetDaemonHostId =
+    matchedServerAny?.daemonHostId?.trim()
+    || matchedServerAny?.relayHostId?.trim()
+    || (!isRawIpHost && rawTargetHost ? rawTargetHost : null);
+  const resolvedTargetLabel =
+    matchedServer?.name?.trim()
+    || (current.activeTargetTitle && current.activeTargetTitle !== '桌面全屏' ? current.activeTargetTitle : null)
+    || daemonBaseUrl
+    || relayBaseUrl
+    || 'Mac 客户端';
   const report = await runFourLayerNetworkDiagnostics({
     clientPlatform: 'mac',
-    targetLabel: current.activeTargetTitle || daemonBaseUrl || relayBaseUrl || 'Mac 客户端',
+    targetLabel: resolvedTargetLabel,
     relayBaseUrl,
     daemonBaseUrl,
     daemonCandidates,
@@ -588,6 +604,31 @@ class MacDiagnosticsStore {
       probes: this.probes,
       history: this.history,
     };
+  }
+
+  getReachabilityByHost(): Map<string, { ok: boolean; rttMs: number | null }> {
+    const map = new Map<string, { ok: boolean; rttMs: number | null }>();
+    const report = this.fourLayerReport;
+    if (!report) return map;
+    const ageMs = Date.now() - Date.parse(report.generatedAt);
+    if (!Number.isFinite(ageMs) || ageMs > 5 * 60 * 1000) {
+      return map;
+    }
+    for (const check of report.checks) {
+      if (!check.id.startsWith('daemon-')) continue;
+      const hostMatch = check.detail.match(/\((?:[^·]*·\s*)?([0-9a-fA-F.:]+)\)/);
+      const host = hostMatch?.[1]?.trim().toLowerCase();
+      if (!host) continue;
+      const prev = map.get(host);
+      if (!prev || (!prev.ok && check.ok)) {
+        map.set(host, { ok: check.ok, rttMs: check.rttMs });
+      }
+    }
+    return map;
+  }
+
+  getLastFourLayerTopology() {
+    return this.fourLayerReport?.topology ?? null;
   }
 
   private scheduleFlush(immediate: boolean) {

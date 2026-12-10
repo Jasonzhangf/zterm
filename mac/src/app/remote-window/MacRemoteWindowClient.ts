@@ -350,9 +350,11 @@ export class MacRemoteWindowClient {
       keyframeIntervalSec: saved.keyframeIntervalSec ?? null,
       preferredCodec: saved.preferredCodec ?? null,
       cursorMode: saved.cursorMode ?? 'local-only',
-      routePolicy: saved.routePolicy ?? 'auto',
+      // Always boot in 'auto' so a temporary manual lock (e.g. direct-only on home LAN)
+      // never traps the Mac client when moving to another network.
+      routePolicy: 'auto',
       routeState: 'IDLE',
-      enabledRouteOps: enabledNetworkRouteOperations(createInitialNetworkRouteMemory(saved.routePolicy === 'relay-only' ? 'relay-only' : 'auto'), { nowMs: Date.now() }),
+      enabledRouteOps: enabledNetworkRouteOperations(createInitialNetworkRouteMemory('auto'), { nowMs: Date.now() }),
       streamState: 'IDLE',
       enabledStreamOps: enabledRemoteWindowStreamOperations(createInitialRemoteWindowStreamMemory(), { nowMs: Date.now(), hasTarget: false }),
       preferredLocalIp: null,
