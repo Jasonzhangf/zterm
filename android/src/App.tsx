@@ -349,6 +349,16 @@ export function AppContent({
   const { quickActions, setQuickActions } = useQuickActionStorage();
   const { shortcutActions, setShortcutActions } = useShortcutActionStorage();
   const { remoteWindowShortcutActions, setRemoteWindowShortcutActions } = useRemoteWindowShortcutStorage();
+  useEffect(() => {
+    const sid = state.activeSessionId;
+    if (!sid) return;
+    const sess = state.sessions.find((s) => s.id === sid);
+    if (sess?.state !== 'connected') return;
+    sendMessageRaw(sid, {
+      type: 'remote-window-shortcuts-get-request',
+      payload: { requestId: `android-shortcuts-get-${Date.now()}` },
+    });
+  }, [sendMessageRaw, state.activeSessionId, state.sessions]);
   const shortcutFrequencyStorage = useShortcutFrequencyStorage();
   const { drafts: sessionDrafts, setDraft: setSessionDraft, clearDraft: clearSessionDraft, pruneDrafts } = useSessionDraftStorage();
   const { sessionGroups, setSessionGroupSelection, markSessionGroupEntered, deleteSessionGroup, pruneSessionGroupSelectionToRemoteTruth } = useSessionHistoryStorage(relayDevices);
@@ -1021,7 +1031,20 @@ export function AppContent({
             onQuickActionInput={handleQuickActionInput}
             onQuickActionsChange={setQuickActions}
             onShortcutActionsChange={setShortcutActions}
-            onRemoteWindowShortcutActionsChange={setRemoteWindowShortcutActions}
+            onRemoteWindowShortcutActionsChange={(nextActions) => {
+              setRemoteWindowShortcutActions(nextActions);
+              if (terminalActiveSession?.id) {
+                const customItems = nextActions.filter((a) => !a.builtIn);
+                sendMessageRaw(terminalActiveSession.id, {
+                  type: 'remote-window-shortcuts-sync-request',
+                  payload: {
+                    requestId: `android-shortcuts-sync-${Date.now()}`,
+                    items: customItems,
+                    updatedAt: Date.now(),
+                  },
+                });
+              }
+            }}
             renderDebugConsole={renderDebugConsole}
             renderSessionDrawer={renderSessionDrawer}
             renderFileBrowser={renderFileBrowser}

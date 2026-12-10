@@ -394,28 +394,26 @@ pub(crate) async fn handle_remote_input_envelope(
                     })
                     .await
                     .unwrap_or(false);
-                    if is_input {
-                        let now_ms = std::time::SystemTime::now()
-                            .duration_since(std::time::UNIX_EPOCH)
-                            .map(|d| d.as_millis() as u64)
-                            .unwrap_or(0);
-                        let _ = out_for_ime.send(json!({
-                            "type": "remote-window-input-ack",
-                            "control": {
-                                "version": 1,
-                                "sequence": format!("ime-focus-{now_ms}"),
-                                "accepted": true,
-                                "retryable": false,
-                                "duplicate": false,
-                                "receivedAtMs": now_ms,
-                            },
-                            "payload": {
-                                "streamId": stream_id_for_ime,
-                                "targetId": target_id_for_ime,
-                                "textInputFocused": true,
-                            },
-                        }));
-                    }
+                    let now_ms = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_millis() as u64)
+                        .unwrap_or(0);
+                    let _ = out_for_ime.send(json!({
+                        "type": "remote-window-input-ack",
+                        "control": {
+                            "version": 1,
+                            "sequence": format!("ime-focus-{now_ms}"),
+                            "accepted": true,
+                            "retryable": false,
+                            "duplicate": false,
+                            "receivedAtMs": now_ms,
+                        },
+                        "payload": {
+                            "streamId": stream_id_for_ime,
+                            "targetId": target_id_for_ime,
+                            "textInputFocused": is_input,
+                        },
+                    }));
                 });
             }
         }

@@ -38,6 +38,22 @@ export function useRemoteWindowShortcutStorage() {
 
   useEffect(() => {
     setRemoteWindowShortcutActionsState(readStoredRemoteWindowShortcutActions());
+    if (typeof window === 'undefined') return undefined;
+    const handleSynced = (event: Event) => {
+      const items = (event as CustomEvent).detail;
+      if (!Array.isArray(items) || items.length === 0) return;
+      setRemoteWindowShortcutActionsState((current) => {
+        const builtIns = current.filter((a) => a.builtIn);
+        const syncedCustom = normalizeRemoteWindowShortcutActions(items).filter((a) => !a.builtIn);
+        const merged = writeStoredRemoteWindowShortcutActions([
+          ...builtIns,
+          ...syncedCustom.map((item, idx) => ({ ...item, order: builtIns.length + idx })),
+        ]);
+        return merged;
+      });
+    };
+    window.addEventListener('zterm-rw-shortcuts-synced', handleSynced);
+    return () => window.removeEventListener('zterm-rw-shortcuts-synced', handleSynced);
   }, []);
 
   const setRemoteWindowShortcutActions = useCallback((nextActions: RemoteWindowShortcutAction[]) => {

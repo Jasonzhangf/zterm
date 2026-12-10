@@ -1,7 +1,7 @@
 pub mod qos_fsm;
 
 use bytes::Bytes;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, Mutex};
@@ -46,6 +46,7 @@ pub struct WebRtcStreamSession {
     capture: Mutex<Option<Arc<CaptureVtSession>>>,
     slot: Arc<LatestFrameSlot>,
     pacer_bps: Arc<AtomicU64>,
+    relay_only: bool,
     pending_candidates: Mutex<Vec<RTCIceCandidateInit>>,
     remote_desc_set: Mutex<bool>,
 }
@@ -87,7 +88,8 @@ impl WebRtcStreamSession {
             .or(owned_capture.as_ref())
             .map(|c| c.max_bitrate_bps())
             .unwrap_or(4_000_000);
-        let pacer_bps = Arc::new(AtomicU64::new(compute_stream_pacer_bps(initial_pacer_bps)));
+        let pacer_bps = Arc::new(AtomicU64::new(compute_stream_pacer_bps(initial_pacer_bps, relay_only)));
+        let is_connected = Arc::new(AtomicBool::new(false));
         let mut m = MediaEngine::default();
         m.register_default_codecs()?;
         let mut registry = Registry::new();
@@ -172,7 +174,7 @@ impl WebRtcStreamSession {
                 let initial_bps = cap_for_rtcp.max_bitrate_bps().max(1_200_000);
                 let initial_fps = cap_for_rtcp.max_fps().clamp(5, 60);
                 let mut qos = VideoQosController::new(initial_bps, initial_fps);
-                pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps()), Ordering::Relaxed);
+                pacer_for_rtcp.store(compute_stream_pacer_bps(qos.current_bitrate_bps(), relay_only), Ordering::Relaxed);
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
                     // 1. Single-owner VideoQoS controller (RustDesk video_qos.rs model):
@@ -205,7 +207,7 @@ impl WebRtcStreamSession {
                             if cap_for_rtcp.subscriber_count() <= 1 {
                                 cap_for_rtcp.apply_congestion_encoding(next_bps, next_fps);
                             }
-                            pacer_for_rtcp.store(compute_stream_pacer_bps(next_bps), Ordering::Relaxed);
+                            pacer_for_rtcp.store(compute_stream_pacer_bps(next_bps, relay_only), Ordering::Relaxed);
                             tracing::info!(
                                 loss_pct = ((frac as f64 / 255.0) * 100.0) as u32,
                                 jitter_ms,
@@ -310,12 +312,15 @@ impl WebRtcStreamSession {
         let state_tx = event_tx.clone();
         let cap_for_state = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::clone);
         let pc_for_state = Arc::downgrade(&pc);
+        let connected_for_state = Arc::clone(&is_connected);
         pc.on_peer_connection_state_change(Box::new(move |s| {
             let tx = state_tx.clone();
             let cap_connected = cap_for_state.clone();
             let pc_weak = pc_for_state.clone();
+            let connected_flag = Arc::clone(&connected_for_state);
             Box::pin(async move {
                 if s == RTCPeerConnectionState::Connected {
+                    connected_flag.store(true, Ordering::Release);
                     if let Some(cap) = cap_connected {
                         cap.force_keyframe();
                         tracing::info!("webrtc connected: forced immediate IDR keyframe");
@@ -342,6 +347,7 @@ impl WebRtcStreamSession {
             capture: Mutex::new(shared_capture.or(owned_capture)),
             slot: Arc::clone(&slot),
             pacer_bps,
+            relay_only,
             pending_candidates: Mutex::new(Vec::new()),
             remote_desc_set: Mutex::new(false),
         });
@@ -351,6 +357,7 @@ impl WebRtcStreamSession {
         let track_clone = Arc::clone(&video_track);
         let slot_clone = Arc::clone(&slot);
         let cap_for_pump = session.capture.lock().await.as_ref().map(Arc::clone);
+        let connected_for_pump = Arc::clone(&is_connected);
         let rt_handle = tokio::runtime::Handle::current();
         std::thread::Builder::new()
             .name("zterm-webrtc-pump".to_string())
@@ -359,6 +366,9 @@ impl WebRtcStreamSession {
                 let mut last_pts_us: Option<i64> = None;
                 let mut sent_frames: u64 = 0;
                 while let Some(frame) = slot_clone.take_blocking() {
+                    if !connected_for_pump.load(Ordering::Acquire) {
+                        continue;
+                    }
                     if slot_clone.take_needs_keyframe() {
                         if let Some(ref cap) = cap_for_pump {
                             cap.force_keyframe();
@@ -444,7 +454,7 @@ impl WebRtcStreamSession {
     }
 
     pub async fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {
-        self.pacer_bps.store(compute_stream_pacer_bps(bitrate_bps), Ordering::Relaxed);
+        self.pacer_bps.store(compute_stream_pacer_bps(bitrate_bps, self.relay_only), Ordering::Relaxed);
         if let Some(cap) = self.capture.lock().await.as_ref() {
             cap.update_encoding(bitrate_bps, fps, keyframe_interval_sec, shows_cursor);
             cap.force_keyframe();
@@ -479,15 +489,22 @@ impl WebRtcStreamSession {
 
 /// Per-stream token-bucket RTP pacer. Each WebRtcStreamSession owns its own
 /// isolated bucket and rate ceiling so concurrent streams never starve each other
-/// and large Retina IDR keyframes drain smoothly without stalling.
-const PACER_MAX_BURST_BYTES: f64 = 24_000.0;
-const DEFAULT_PACER_MAX_MBPS: f64 = 40.0;
-const PACER_MAX_SLEEP_MS: u64 = 12;
+/// and large Retina IDR keyframes drain smoothly without bursting UDP/TURN queues.
+const PACER_MAX_BURST_BYTES: f64 = 8_000.0;
+const DEFAULT_PACER_MAX_MBPS: f64 = 32.0;
+const RELAY_PACER_MAX_BPS: u64 = 6_000_000;
+const PACER_FLOOR_BPS: u64 = 1_500_000;
+const PACER_MAX_SLEEP_MS: u64 = 25;
 
-fn compute_stream_pacer_bps(encoder_bitrate_bps: u32) -> u64 {
-    // Allow 2.0x burst headroom with an 8 Mbps floor so Retina IDR keyframes never
-    // stall in the pacer when a stream starts or switches quality.
-    ((encoder_bitrate_bps as u64) * 2).max(8_000_000)
+fn compute_stream_pacer_bps(encoder_bitrate_bps: u32, relay_only: bool) -> u64 {
+    // Track 1.35x current QoS bitrate (floor 1.5 Mbps) so low-bitrate Relay/5G streams
+    // are never flooded by an 8 Mbps burst floor; cap Relay TURN pacer to 6 Mbps.
+    let paced = (((encoder_bitrate_bps as f64) * 1.35) as u64).max(PACER_FLOOR_BPS);
+    if relay_only {
+        paced.min(RELAY_PACER_MAX_BPS)
+    } else {
+        paced
+    }
 }
 
 /// Single-owner adaptive VBR QoS controller aligned with RustDesk `video_qos.rs`:
@@ -642,7 +659,7 @@ fn pacer_rate_bytes_per_sec(stream_pacer_bps: &AtomicU64) -> f64 {
     let max_bps = max_mbps * 1_000_000.0;
     let dyn_bps = stream_pacer_bps.load(Ordering::Relaxed) as f64;
     let effective_bps = if dyn_bps > 0.0 {
-        dyn_bps.clamp(8_000_000.0, max_bps)
+        dyn_bps.clamp(PACER_FLOOR_BPS as f64, max_bps)
     } else {
         max_bps
     };

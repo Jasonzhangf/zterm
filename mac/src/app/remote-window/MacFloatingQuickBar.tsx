@@ -1,4 +1,11 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  DEFAULT_REMOTE_WINDOW_PHRASE_SHORTCUTS,
+  REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
+  REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS,
+  REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
+  type SyncedRemoteWindowShortcutItem,
+} from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
 
 export interface ClipboardHistoryItem {
@@ -16,6 +23,7 @@ export interface MacQuickBarShortcut {
   label: string;
   key: string;
   code: string;
+  sequence?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
@@ -31,6 +39,9 @@ interface MacFloatingQuickBarProps {
     key: string,
     modifiers?: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; code?: string },
   ) => void;
+  onSendText?: (sequence: string) => void;
+  syncedShortcuts?: SyncedRemoteWindowShortcutItem[];
+  onSyncShortcuts?: (items: SyncedRemoteWindowShortcutItem[]) => void;
   onToggleMic: () => void;
   onCopyToLocal: (item: ClipboardHistoryItem) => void;
   onPasteToRemote: (item: ClipboardHistoryItem) => void;
@@ -65,6 +76,13 @@ const MAC_QUICKBAR_CONFIG = {
     { id: 'cmd-a', label: '⌘A', key: 'a', code: 'KeyA', metaKey: true },
     { id: 'ctrl-cmd-a', label: '⌃⌘A 截屏', key: 'a', code: 'KeyA', ctrlKey: true, metaKey: true },
   ] as MacQuickBarShortcut[],
+  phraseShortcuts: DEFAULT_REMOTE_WINDOW_PHRASE_SHORTCUTS.map((item) => ({
+    id: item.id,
+    label: item.label,
+    key: '',
+    code: '',
+    sequence: item.sequence,
+  })) as MacQuickBarShortcut[],
 };
 
 function isComboShortcut(sc: MacQuickBarShortcut): boolean {
@@ -139,6 +157,9 @@ export function MacFloatingQuickBar({
   micPending,
   clipboardHistory,
   onSendKey,
+  onSendText,
+  syncedShortcuts,
+  onSyncShortcuts,
   onToggleMic,
   onCopyToLocal,
   onPasteToRemote,
@@ -173,14 +194,96 @@ export function MacFloatingQuickBar({
     moved: boolean;
   } | null>(null);
   const suppressClickRef = useRef(false);
+  const [repeatingId, setRepeatingId] = useState<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const repeatIntervalRef = useRef<number | null>(null);
+  const longPressTriggeredRef = useRef(false);
+
+  const stopRepeating = useCallback(() => {
+    if (repeatIntervalRef.current !== null) {
+      window.clearInterval(repeatIntervalRef.current);
+      repeatIntervalRef.current = null;
+    }
+    setRepeatingId(null);
+  }, []);
+
+  const clearLongPressTimer = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => {
+    clearLongPressTimer();
+    if (repeatIntervalRef.current !== null) {
+      window.clearInterval(repeatIntervalRef.current);
+      repeatIntervalRef.current = null;
+    }
+  }, [clearLongPressTimer]);
+
+  // Apply synced custom shortcuts from daemon (shared with Android).
+  useEffect(() => {
+    if (!syncedShortcuts || syncedShortcuts.length === 0) return;
+    const syncedCustom: MacQuickBarShortcut[] = syncedShortcuts
+      .filter((item) => !item.builtIn)
+      .map((item) => ({
+        id: item.id,
+        label: item.label,
+        key: item.keyInput?.key ?? '',
+        code: item.keyInput?.code ?? '',
+        ...(item.sequence ? { sequence: item.sequence } : {}),
+        ...(item.keyInput?.ctrlKey ? { ctrlKey: true } : {}),
+        ...(item.keyInput?.metaKey ? { metaKey: true } : {}),
+        ...(item.keyInput?.altKey ? { altKey: true } : {}),
+        ...(item.keyInput?.shiftKey ? { shiftKey: true } : {}),
+        custom: true,
+      }));
+    setCustomShortcuts(syncedCustom);
+    writeCustomShortcuts(syncedCustom);
+  }, [syncedShortcuts]);
+
+  const toSyncedItems = (items: MacQuickBarShortcut[]): SyncedRemoteWindowShortcutItem[] =>
+    items.map((sc, idx) => ({
+      id: sc.id,
+      label: sc.label,
+      ...(sc.sequence
+        ? { sequence: sc.sequence }
+        : {
+          keyInput: {
+            key: sc.key,
+            code: sc.code,
+            ...(sc.metaKey ? { metaKey: true } : {}),
+            ...(sc.ctrlKey ? { ctrlKey: true } : {}),
+            ...(sc.altKey ? { altKey: true } : {}),
+            ...(sc.shiftKey ? { shiftKey: true } : {}),
+          },
+        }),
+      order: 100 + idx,
+    }));
+
+  const fireShortcut = useCallback((sc: MacQuickBarShortcut) => {
+    if (sc.sequence) {
+      onSendText?.(sc.sequence);
+      return;
+    }
+    onSendKey(sc.key, {
+      code: sc.code,
+      ctrlKey: sc.ctrlKey,
+      metaKey: sc.metaKey,
+      altKey: sc.altKey,
+      shiftKey: sc.shiftKey,
+    });
+  }, [onSendKey, onSendText]);
 
   const singleRowShortcuts = [
     ...MAC_QUICKBAR_CONFIG.singleShortcuts,
-    ...customShortcuts.filter((sc) => !isComboShortcut(sc)),
+    ...customShortcuts.filter((sc) => !isComboShortcut(sc) && !sc.sequence),
   ];
   const comboRowShortcuts = [
+    ...MAC_QUICKBAR_CONFIG.phraseShortcuts,
     ...MAC_QUICKBAR_CONFIG.comboShortcuts,
-    ...customShortcuts.filter((sc) => isComboShortcut(sc)),
+    ...customShortcuts.filter((sc) => isComboShortcut(sc) || Boolean(sc.sequence)),
   ];
 
   const handleDragPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
@@ -253,6 +356,7 @@ export function MacFloatingQuickBar({
     const next = [...customShortcuts, nextItem];
     setCustomShortcuts(next);
     writeCustomShortcuts(next);
+    onSyncShortcuts?.(toSyncedItems(next));
     setDraftLabel('');
     setDraftKey('');
   };
@@ -261,27 +365,64 @@ export function MacFloatingQuickBar({
     const next = customShortcuts.filter((item) => item.id !== id);
     setCustomShortcuts(next);
     writeCustomShortcuts(next);
+    onSyncShortcuts?.(toSyncedItems(next));
   };
 
-  const renderShortcutBtn = (sc: MacQuickBarShortcut) => (
-    <button
-      key={sc.id}
-      type="button"
-      className="mac-secondary-button"
-      style={btnStyle}
-      onClick={() =>
-        onSendKey(sc.key, {
-          code: sc.code,
-          ctrlKey: sc.ctrlKey,
-          metaKey: sc.metaKey,
-          altKey: sc.altKey,
-          shiftKey: sc.shiftKey,
-        })
-      }
-    >
-      {sc.label}
-    </button>
-  );
+  const renderShortcutBtn = (sc: MacQuickBarShortcut) => {
+    const isRepeating = repeatingId === sc.id;
+    return (
+      <button
+        key={sc.id}
+        type="button"
+        className="mac-secondary-button"
+        title={isRepeating ? '持续输出中，短按取消' : '短按发送，长按开启持续输出'}
+        style={{
+          ...btnStyle,
+          ...(isRepeating
+            ? {
+              background: 'rgba(245, 158, 11, 0.22)',
+              color: '#fde68a',
+              borderColor: 'rgba(245, 158, 11, 0.72)',
+            }
+            : {}),
+        }}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          longPressTriggeredRef.current = false;
+          clearLongPressTimer();
+          longPressTimerRef.current = window.setTimeout(() => {
+            longPressTimerRef.current = null;
+            longPressTriggeredRef.current = true;
+            stopRepeating();
+            setRepeatingId(sc.id);
+            fireShortcut(sc);
+            const intervalMs = sc.sequence
+              ? REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS
+              : REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS;
+            repeatIntervalRef.current = window.setInterval(() => {
+              fireShortcut(sc);
+            }, intervalMs);
+          }, REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS);
+        }}
+        onPointerUp={clearLongPressTimer}
+        onPointerCancel={clearLongPressTimer}
+        onPointerLeave={clearLongPressTimer}
+        onClick={() => {
+          if (longPressTriggeredRef.current) {
+            longPressTriggeredRef.current = false;
+            return;
+          }
+          if (repeatingId === sc.id) {
+            stopRepeating();
+            return;
+          }
+          fireShortcut(sc);
+        }}
+      >
+        {isRepeating ? `⟳ ${sc.label}` : sc.label}
+      </button>
+    );
+  };
 
   return (
     <>

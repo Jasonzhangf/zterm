@@ -7,13 +7,14 @@ import {
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
-  readAutoVirtualMicEnabled,
+  normalizeSyncedRemoteWindowShortcuts,
   resolveRemoteTiledViewerCropRect,
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
   type BridgeSettings,
   type RemoteWindowDisplayMode,
   type RemoteWindowStreamTargetManifest,
+  type SyncedRemoteWindowShortcutItem,
   type WorkspaceUiShellMemory,
 } from '@zterm/shared';
 import {
@@ -139,7 +140,30 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   const stageRootRef = useRef<HTMLDivElement | null>(null);
   const imeInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [screenMode, setScreenMode] = useState<'normal' | 'fullscreen' | 'immersive'>('normal');
-  const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
+  // Mac never auto-opens the virtual microphone on startup; user toggles mic manually when needed.
+  const [autoVirtualMic, setAutoVirtualMic] = useState<boolean>(false);
+  const [syncedShortcuts, setSyncedShortcuts] = useState<SyncedRemoteWindowShortcutItem[] | undefined>(undefined);
+  useEffect(() => {
+    const unsubShortcuts = transport?.onServerMessage?.((msg) => {
+      const typed = msg as { type?: string; payload?: { items?: unknown } };
+      if (typed.type === 'remote-window-shortcuts-state') {
+        const normalized = normalizeSyncedRemoteWindowShortcuts(typed.payload?.items);
+        if (normalized.length > 0) {
+          setSyncedShortcuts(normalized);
+        }
+      }
+    });
+    if (open && transport) {
+      transport.sendRawJson({
+        type: 'remote-window-shortcuts-get-request',
+        payload: { requestId: `mac-shortcuts-get-${Date.now()}` },
+      });
+    }
+    return () => {
+      unsubShortcuts?.();
+    };
+  }, [open, transport]);
+
   const [stageFocused, setStageFocused] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
@@ -1698,6 +1722,28 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             }).catch(() => {});
           }}
           onSendKey={(key, mods) => clientRef.current?.sendKeyTap(key, mods)}
+          onSendText={(sequence) => {
+            const hasEnter = sequence.endsWith('\r') || sequence.endsWith('\n');
+            const body = sequence.replace(/[\r\n]+$/, '');
+            if (body) {
+              sendImeText(body);
+            }
+            if (hasEnter) {
+              window.setTimeout(() => clientRef.current?.sendKeyTap('Enter', { code: 'Enter' }), 40);
+            }
+          }}
+          syncedShortcuts={syncedShortcuts}
+          onSyncShortcuts={(items) => {
+            setSyncedShortcuts(items);
+            transport?.sendRawJson({
+              type: 'remote-window-shortcuts-sync-request',
+              payload: {
+                requestId: `mac-shortcuts-sync-${Date.now()}`,
+                items,
+                updatedAt: Date.now(),
+              },
+            });
+          }}
           onToggleMic={() => void micRef.current?.toggle()}
           onSyncNow={() => void syncLocalClipboardOnce(true)}
           onCopyToLocal={(item) => {
