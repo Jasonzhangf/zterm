@@ -7,6 +7,7 @@ import {
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
+  NETWORK_ROUTE_CONSTANTS,
   normalizeSyncedRemoteWindowShortcuts,
   resolveRemoteTiledViewerCropRect,
   writeAutoRemoteAudioEnabled,
@@ -189,6 +190,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   const lastResizedWindowKeyRef = useRef<string>('');
   const lastAutoDesktopUaStreamIdRef = useRef<string>('');
   const autoPickedBrowserRef = useRef<boolean>(false);
+  const hasEverStreamedRef = useRef<boolean>(false);
+  const [recoveryOverlayReady, setRecoveryOverlayReady] = useState<boolean>(false);
   const onActiveTargetChangeRef = useRef(onActiveTargetChange);
   onActiveTargetChangeRef.current = onActiveTargetChange;
   const onStreamSnapshotRef = useRef(onStreamSnapshot);
@@ -257,6 +260,25 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     micSnapshot,
     micRef,
   });
+
+  useEffect(() => {
+    if (snapshot.phase === 'streaming') {
+      hasEverStreamedRef.current = true;
+      setRecoveryOverlayReady(false);
+      return undefined;
+    }
+    if (!hasEverStreamedRef.current) {
+      setRecoveryOverlayReady(true);
+      return undefined;
+    }
+    // Keep-alive UX: once streaming has started, wait 10s of continuous non-streaming
+    // before popping up the recovery overlay so brief blips never block the view.
+    setRecoveryOverlayReady(false);
+    const timer = window.setTimeout(() => {
+      setRecoveryOverlayReady(true);
+    }, NETWORK_ROUTE_CONSTANTS.RECOVERY_OVERLAY_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [snapshot.phase]);
 
   const {
     hostLoad,
@@ -1652,7 +1674,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             ))}
           </div>
         ) : null}
-        {snapshot.phase !== 'streaming' ? (
+        {snapshot.phase !== 'streaming' && recoveryOverlayReady ? (
           <div
             style={{
               position: 'absolute',

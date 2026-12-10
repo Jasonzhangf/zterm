@@ -70,16 +70,47 @@ describe('network-route-fsm operator', () => {
     const opsEarly = enabledNetworkRouteOperations(mem, { nowMs: 20_000 });
     expect(opsEarly.find((o) => o.op === 'autoRecoverToDirect')?.enabled).toBe(false);
 
-    // At 32s (30s elapsed): triggers RECOVERY_PROBING with icePolicy=all
-    const rec = applyNetworkRouteEvent(
+    // At 32s (30s elapsed): keep-alive first — live moving Relay stream (bandwidthBps > 0) stays alive!
+    const keepAlive = applyNetworkRouteEvent(
       mem,
       { type: 'TELEMETRY_SAMPLE', rttMs: 90, lossPct: 2, bandwidthBps: 4_000_000, routeDegraded: false },
       { nowMs: 2_000 + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS },
+    );
+    expect(keepAlive.plan?.nextState).toBe('FALLBACK_RELAY');
+    expect(keepAlive.plan?.restartStream).toBe(false);
+
+    // Only when Relay media stalls (bandwidthBps === 0) after 30s does it probe direct
+    const rec = applyNetworkRouteEvent(
+      keepAlive.memory,
+      { type: 'TELEMETRY_SAMPLE', rttMs: 90, lossPct: 2, bandwidthBps: 0, routeDegraded: true },
+      { nowMs: 2_000 + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS + 1_000 },
     );
     expect(rec.plan?.nextState).toBe('RECOVERY_PROBING');
     expect(rec.plan?.iceTransportPolicy).toBe('all');
     expect(rec.plan?.restartStream).toBe(true);
     expect(rec.memory.postSwitchGuard).not.toBeNull();
+
+    // High RTT on direct while still flowing (290 kbps, 4581ms RTT) stays alive instead of tearing down
+    let directLive = applyNetworkRouteEvent(
+      createInitialNetworkRouteMemory('auto', 1_000),
+      { type: 'USER_START' },
+      { nowMs: 1_000 },
+    ).memory;
+    directLive = applyNetworkRouteEvent(
+      directLive,
+      { type: 'ICE_CONNECTED', path: { kind: 'tailscale', label: 'Tailscale 100.86.84.63', rttMs: 30 } },
+      { nowMs: 2_000 },
+    ).memory;
+    for (let i = 0; i < 10; i += 1) {
+      const tick = applyNetworkRouteEvent(
+        directLive,
+        { type: 'TELEMETRY_SAMPLE', rttMs: 4_581, lossPct: 0, bandwidthBps: 290_000, routeDegraded: true },
+        { nowMs: 3_000 + i * 2_000 },
+      );
+      expect(tick.plan?.nextState).toBe('CONNECTED_DIRECT');
+      expect(tick.plan?.restartStream).toBe(false);
+      directLive = tick.memory;
+    }
 
     // Direct LAN connects -> enters POST_SWITCH_VERIFY
     const conn = applyNetworkRouteEvent(
