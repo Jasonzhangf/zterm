@@ -111,11 +111,14 @@ impl WebRtcStreamSession {
             .into_iter()
             .map(|s| {
                 // webrtc-ice 0.12 only supports UDP relay URLs; strip `?transport=tcp`
-                // so gather_candidates_relay does not warn on unsupported TCP TURN entries.
+                // and blocked `l.google.com` STUN entries so gathering never stalls 5s per dead STUN.
                 let urls: Vec<String> = s
                     .urls
                     .into_iter()
-                    .filter(|u| !u.to_ascii_lowercase().contains("transport=tcp"))
+                    .filter(|u| {
+                        let lower = u.to_ascii_lowercase();
+                        !lower.contains("transport=tcp") && !lower.contains("l.google.com")
+                    })
                     .collect();
                 RTCIceServer {
                     urls,

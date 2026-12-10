@@ -245,67 +245,85 @@ pub(crate) async fn handle_start_v2(
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
     let crop_rect: Option<(f64, f64, f64, f64)> = if DesktopStageManager::is_enabled() {
-        let ds = Arc::clone(&state.desktop_stage);
-        let targets_for_stage = effective_stage_targets.clone();
-        let multi_opt = tokio::task::spawn_blocking(move || {
-            let mut guard = ds.lock().ok()?;
-            guard.ensure_stage()?;
-            guard.discover_and_fill_empty_slots();
-            if targets_for_stage.is_empty() {
-                guard.sync_minimized_noise(&[]);
-                return None;
-            }
-            let staged = guard.stage_selected_windows(&targets_for_stage);
-            guard.sync_minimized_noise(&keep_visible_windows);
-            staged
-        })
-        .await
-        .ok()
-        .flatten();
-        if let Some(multi) = multi_opt {
-            staged_slots = multi
-                .slots
-                .iter()
-                .map(|s| crate::encoder_pool::ActiveStagedSlot {
-                    pid: s.pid,
-                    window_id: s.window_id,
-                    target_id: s.target_id.clone(),
-                    x: s.slot.x,
-                    y: s.slot.y,
-                    w: s.slot.w,
-                    h: s.slot.h,
-                })
-                .collect();
-            tiled_layout = Some(zterm_protocol::RemoteWindowTiledLayout {
-                cols: multi.cols,
-                rows: multi.rows,
-                slots: multi
+        if effective_stage_targets.is_empty() {
+            // Full-desktop stream: never block WebRTC startup on AX window discovery/restore;
+            // run stage initialization and unminimize asynchronously in the background.
+            let ds_bg = Arc::clone(&state.desktop_stage);
+            tokio::task::spawn_blocking(move || {
+                if let Ok(mut guard) = ds_bg.lock() {
+                    if guard.ensure_stage().is_some() {
+                        guard.sync_minimized_noise(&[]);
+                        guard.discover_and_fill_empty_slots();
+                    }
+                }
+            });
+            None
+        } else {
+            // App stream: synchronously stage ONLY the requested target window(s) so WebRTC
+            // starts in <150ms, then defer bulk discovery and unrelated-app minimization to background.
+            let ds = Arc::clone(&state.desktop_stage);
+            let targets_for_stage = effective_stage_targets.clone();
+            let multi_opt = tokio::task::spawn_blocking(move || {
+                let mut guard = ds.lock().ok()?;
+                guard.ensure_stage()?;
+                guard.stage_selected_windows(&targets_for_stage)
+            })
+            .await
+            .ok()
+            .flatten();
+            let ds_bg = Arc::clone(&state.desktop_stage);
+            let keep_bg = keep_visible_windows.clone();
+            tokio::task::spawn_blocking(move || {
+                if let Ok(mut guard) = ds_bg.lock() {
+                    guard.discover_and_fill_empty_slots();
+                    guard.sync_minimized_noise(&keep_bg);
+                }
+            });
+            if let Some(multi) = multi_opt {
+                staged_slots = multi
                     .slots
                     .iter()
-                    .map(|s| zterm_protocol::RemoteWindowTiledSlot {
-                        target_id: s.target_id.clone(),
+                    .map(|s| crate::encoder_pool::ActiveStagedSlot {
                         pid: s.pid,
                         window_id: s.window_id,
-                        nx: s.nx,
-                        ny: s.ny,
-                        nw: s.nw,
-                        nh: s.nh,
+                        target_id: s.target_id.clone(),
+                        x: s.slot.x,
+                        y: s.slot.y,
+                        w: s.slot.w,
+                        h: s.slot.h,
                     })
-                    .collect(),
-                mask_rects: multi
-                    .mask_rects
-                    .iter()
-                    .map(|(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect {
-                        nx: *nx,
-                        ny: *ny,
-                        nw: *nw,
-                        nh: *nh,
-                    })
-                    .collect(),
-            });
-            Some(multi.union_rect)
-        } else {
-            None
+                    .collect();
+                tiled_layout = Some(zterm_protocol::RemoteWindowTiledLayout {
+                    cols: multi.cols,
+                    rows: multi.rows,
+                    slots: multi
+                        .slots
+                        .iter()
+                        .map(|s| zterm_protocol::RemoteWindowTiledSlot {
+                            target_id: s.target_id.clone(),
+                            pid: s.pid,
+                            window_id: s.window_id,
+                            nx: s.nx,
+                            ny: s.ny,
+                            nw: s.nw,
+                            nh: s.nh,
+                        })
+                        .collect(),
+                    mask_rects: multi
+                        .mask_rects
+                        .iter()
+                        .map(|(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect {
+                            nx: *nx,
+                            ny: *ny,
+                            nw: *nw,
+                            nh: *nh,
+                        })
+                        .collect(),
+                });
+                Some(multi.union_rect)
+            } else {
+                None
+            }
         }
     } else {
         None

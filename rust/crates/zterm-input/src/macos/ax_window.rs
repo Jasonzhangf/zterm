@@ -148,6 +148,7 @@ pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {
         if app.is_null() {
             return false;
         }
+        let _ = AXUIElementSetMessagingTimeout(app, 0.25);
         let attr_windows = cf_str(b"AXWindows\0");
         let mut windows_ref = std::ptr::null();
         let rc = AXUIElementCopyAttributeValue(app, attr_windows, &mut windows_ref);
@@ -234,6 +235,7 @@ pub fn close_app_window(pid: i32, window_id: u32) -> Result<Option<bool>, &'stat
         if app.is_null() {
             return Err("The captured app is unavailable");
         }
+        let _ = AXUIElementSetMessagingTimeout(app, 0.25);
         let attr = cf_str(b"AXWindows\0");
         let mut windows = std::ptr::null();
         let result = AXUIElementCopyAttributeValue(app, attr, &mut windows);
@@ -301,6 +303,7 @@ extern "C" {
 extern "C" {
     fn AXUIElementCreateSystemWide() -> *mut c_void;
     fn AXUIElementCreateApplication(pid: i32) -> *mut c_void;
+    fn AXUIElementSetMessagingTimeout(element: *mut c_void, timeout_in_seconds: f32) -> i32;
     fn AXUIElementGetPid(element: *const c_void, pid: *mut i32) -> i32;
     fn AXUIElementCopyAttributeValue(
         element: *mut c_void,
@@ -616,6 +619,7 @@ pub fn remember_clicked_input_box(pid: i32, window_id: u32, screen_x: f64, scree
         if app.is_null() {
             return false;
         }
+        let _ = AXUIElementSetMessagingTimeout(app, 0.25);
         let mut remembered = false;
         let mut hit_el: *mut c_void = std::ptr::null_mut();
         if AXUIElementCopyElementAtPosition(app, screen_x as f32, screen_y as f32, &mut hit_el) == 0
@@ -699,6 +703,7 @@ pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
         if app.is_null() {
             return false;
         }
+        let _ = AXUIElementSetMessagingTimeout(app, 0.25);
         let attr_focused = cf_str(b"AXFocusedUIElement\0");
         let mut focused_el: *const c_void = std::ptr::null();
         let already_in_input = !attr_focused.is_null()
@@ -764,6 +769,7 @@ pub fn focus_app_window(pid: i32) -> bool {
         if app.is_null() {
             return false;
         }
+        let _ = AXUIElementSetMessagingTimeout(app, 0.25);
         let attr_frontmost = CFStringCreateWithCString(
             std::ptr::null(),
             b"AXFrontmost\0".as_ptr() as *const i8,
@@ -813,6 +819,7 @@ pub fn resize_app_window(pid: i32, width: f64, height: f64) -> bool {
         if app.is_null() {
             return false;
         }
+        let _ = AXUIElementSetMessagingTimeout(app, 0.25);
         // Activate target application first so AXFocusedWindow / AXSize operate on the selected app.
         let attr_frontmost = CFStringCreateWithCString(
             std::ptr::null(),
@@ -947,6 +954,7 @@ pub fn set_window_bounds_for_window(
         if app.is_null() {
             return false;
         }
+        let _ = AXUIElementSetMessagingTimeout(app, 0.25);
         let attr_frontmost = cf_str(b"AXFrontmost\0");
         if !attr_frontmost.is_null() {
             let _ = AXUIElementSetAttributeValue(app, attr_frontmost, kCFBooleanTrue);
