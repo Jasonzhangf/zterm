@@ -14,7 +14,8 @@
  * 用 inline `mac-pane-header` + `mac-tab-pill` 而非 shared PaneTabs。
  */
 
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
 import {
@@ -28,6 +29,7 @@ import {
 import type { EditableHost, BridgeSettings } from '@zterm/shared';
 import type { TerminalRuntimeState } from '../lib/terminal-runtime';
 import type { MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
+import * as remoteStage from './remote-window/MacRemoteWindowStage';
 
 function makeBridgeSettings(): BridgeSettings {
   return {
@@ -501,6 +503,68 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
     expect(nextWorkbench.workspace.panes.find((pane) => pane.id === secondPane.id)?.tabs.map((tab) => tab.title)).toContain('b');
   });
 
+  it('does not turn an APP picker miss into a desktop capture', async () => {
+    const bounds = { x: 0, y: 0, width: 400, height: 300 };
+    const desktop = {
+      streamTargetId: 'display:1',
+      videoTarget: { kind: 'app-window', windowId: 'display:1', appBundleId: 'com.zterm.desktop', windowBoundsTopLeftPx: bounds },
+      capture: { displayBoundsTopLeftPx: bounds },
+    };
+    const app = {
+      streamTargetId: 'editor',
+      videoTarget: { kind: 'app-window', windowId: '11', ownerName: 'Editor', windowBoundsTopLeftPx: { x: 40, y: 50, width: 160, height: 90 } },
+      capture: {},
+    };
+    const targets = [desktop, app];
+    const openAppStreamPicker = vi.fn();
+    const stage = vi.spyOn(remoteStage, 'MacRemoteWindowStage').mockImplementation(({ onStreamSnapshot }) => {
+      useEffect(() => {
+        const snapshot = {
+          targets,
+          activeTarget: desktop,
+          isDesktop: false,
+          getVideoElement: () => null,
+          getAppRegions: () => [{ id: 'editor', label: 'Editor', rect: { left: 40, top: 50, width: 160, height: 90 } }],
+          openAppStreamPicker,
+          syncImageToRemoteClipboard: () => false,
+        };
+        openAppStreamPicker.mockImplementation(() => onStreamSnapshot?.(snapshot));
+        onStreamSnapshot?.({ ...snapshot, isDesktop: true, getAppRegions: () => [] });
+      }, []);
+      return null;
+    });
+    try {
+      const workbench = openConnectionInWorkbench(createInitialWorkbenchState(), makeTarget('dev'), { kind: 'remote-stream' });
+      const id = workbench.workspace.panes[0]!.id;
+      const { container } = render(
+        <MacPaneWorkbench workbench={workbench} setWorkbench={vi.fn()} hosts={[]} platform="desktop"
+          runtimeRegistry={makeRuntimeRegistryStub()} bridgeSettings={makeBridgeSettings()} />,
+      );
+      const surface = container.querySelector<HTMLElement>('.mac-terminal-surface')!;
+      surface.getBoundingClientRect = () => ({ left: 0, top: 0, ...bounds } as DOMRect);
+      const shot = (name: string) => container.querySelector<HTMLElement>(`[data-testid="mac-pane-shot-${name}-${id}"]`);
+      fireEvent.click(shot('trigger')!);
+      await act(async () => { fireEvent.click(shot('app')!); });
+      await act(async () => { fireEvent.click(shot('app-overlay')!, { clientX: 380, clientY: 260 }); });
+      expect(shot('confirm')).toBeNull();
+      expect(container.querySelector('[data-testid="mac-pane-shot-app-item-editor"]')).toBeNull();
+      fireEvent.click(shot('open-app-stream')!);
+      expect(openAppStreamPicker).toHaveBeenCalledOnce();
+      fireEvent.click(shot('trigger')!);
+      fireEvent.click(shot('app')!);
+      fireEvent.click(shot('app-overlay')!, { clientX: 380, clientY: 260 });
+      expect(shot('confirm')).toBeNull();
+      expect(shot('app-overlay')?.textContent).toContain('此处没有可截取的 APP 窗口');
+      fireEvent.click(container.querySelector('[data-testid="mac-pane-shot-app-item-editor"]')!);
+      const selection = shot('rect')!;
+      expect(selection.style.left).toBe('40px');
+      expect(selection.style.width).toBe('160px');
+      expect(shot('confirm')).toBeTruthy();
+    } finally {
+      stage.mockRestore();
+    }
+  });
+
   it('supports full-panel and drag-rectangle region screenshot actions with clipboard-first and optional Downloads/ZTerm save', async () => {
     const captureRect = vi.fn().mockResolvedValue({ ok: true, pngBase64: 'ZmFrZQ==', width: 200, height: 120 });
     const saveToDownloads = vi.fn().mockResolvedValue({ ok: true, filePath: '/Users/test/Downloads/ZTerm/zterm-panel-1.png' });
@@ -543,22 +607,34 @@ describe('MacPaneWorkbench pane rendering (red baseline)', () => {
         expect(captureRect).toHaveBeenCalledWith({ x: 10, y: 20, width: 400, height: 300 });
         expect(container.querySelector(`[data-testid="mac-pane-shot-save-prompt-${pane.id}"]`)).toBeTruthy();
       });
+      expect(container.querySelector(`[data-testid="mac-pane-shot-dismiss-${pane.id}"]`)).toBeNull();
       expect(saveToDownloads).not.toHaveBeenCalled();
       fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-save-${pane.id}"]`)!);
       await vi.waitFor(() => {
         expect(saveToDownloads).toHaveBeenCalledWith('ZmFrZQ==');
+        expect(container.querySelector(`[data-testid="mac-pane-shot-save-prompt-${pane.id}"]`)).toBeNull();
       });
 
       fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-trigger-${pane.id}"]`)!);
       fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-region-${pane.id}"]`)!);
       const overlay = container.querySelector(`[data-testid="mac-pane-shot-overlay-${pane.id}"]`)!;
-      fireEvent.mouseDown(overlay, { clientX: 50, clientY: 70 });
-      fireEvent.mouseMove(overlay, { clientX: 250, clientY: 190 });
-      fireEvent.mouseUp(overlay);
+      fireEvent.pointerDown(overlay, { pointerId: 1, clientX: 50, clientY: 70, button: 0 });
+      fireEvent.pointerUp(overlay, { pointerId: 1, clientX: 250, clientY: 190 });
+      const editor = container.querySelector(`[data-testid="mac-pane-shot-confirm-overlay-${pane.id}"]`)!;
+      const selection = container.querySelector(`[data-testid="mac-pane-shot-rect-${pane.id}"]`)!;
+      fireEvent.pointerDown(selection, { pointerId: 1, clientX: 100, clientY: 100, button: 0 });
+      fireEvent.pointerUp(editor, { pointerId: 1, clientX: 120, clientY: 130 });
+      const corner = container.querySelector(`[data-testid="mac-pane-shot-handle-se-${pane.id}"]`)!;
+      fireEvent.pointerDown(corner, { pointerId: 1, clientX: 270, clientY: 220, button: 0 });
+      fireEvent.pointerUp(editor, { pointerId: 1, clientX: 290, clientY: 230 });
+      fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-mark-${pane.id}"]`)!);
+      fireEvent.pointerDown(selection, { pointerId: 1, clientX: 100, clientY: 125, button: 0 });
+      fireEvent.pointerUp(editor, { pointerId: 1, clientX: 150, clientY: 160 });
+      expect(container.querySelector('.mac-shot-mark')).toBeTruthy();
       fireEvent.click(container.querySelector(`[data-testid="mac-pane-shot-confirm-${pane.id}"]`)!);
 
       await vi.waitFor(() => {
-        expect(captureRect).toHaveBeenCalledWith({ x: 50, y: 70, width: 200, height: 120 });
+        expect(captureRect).toHaveBeenCalledWith({ x: 70, y: 100, width: 220, height: 130 });
       });
     } finally {
       (window as unknown as { ztermMac?: unknown }).ztermMac = origZtermMac;

@@ -1364,15 +1364,20 @@ export class MacRemoteWindowClient {
         });
         return;
       }
-      const nextTarget = this.snapshot.activeTarget
-        ? targets.find((t) => t.streamTargetId === this.snapshot.activeTarget?.streamTargetId) ?? resolveDefaultRemoteWindowTarget(targets)
-        : resolveDefaultRemoteWindowTarget(targets);
+      const { activeTarget, streamId } = this.snapshot;
+      const listedTarget = targets.find((target) => target.streamTargetId === activeTarget?.streamTargetId);
+      // A catalog refresh cannot change the source of an existing media stream.
+      if (streamId) {
+        this.setSnapshot({ targets, activeTarget: listedTarget ?? activeTarget });
+        return;
+      }
+      const nextTarget = listedTarget ?? resolveDefaultRemoteWindowTarget(targets);
       this.setSnapshot({
-        phase: this.snapshot.streamId || explicitlyStopped ? this.snapshot.phase : 'idle',
+        phase: explicitlyStopped ? 'stopped' : 'idle',
         targets,
         activeTarget: nextTarget,
       });
-      if (nextTarget && !this.snapshot.streamId && !explicitlyStopped) {
+      if (nextTarget && !explicitlyStopped) {
         this.startStream(nextTarget, this.lastSurfaceSize, { selectedTargets: [], fullscreenApp: false });
       }
       return;

@@ -1,0 +1,119 @@
+.mac-shot-menu,
+.mac-shot-toolbar {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+}
+
+.mac-shot-menu {
+  z-index: 45;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+
+.mac-shot-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 7px;
+  max-width: min(520px, 95%);
+  border: 1px solid rgb(56 189 248 / 45%);
+  border-radius: 8px;
+  background: #0f172a;
+  color: #e0f2fe;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 40%);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mac-shot-card button,
+.mac-shot-menu > button {
+  font-size: 11px;
+  padding: 4px 8px;
+}
+
+.mac-shot-options {
+  display: grid;
+  max-width: none;
+}
+
+.mac-shot-options button {
+  text-align: start;
+}
+
+.mac-shot-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 62;
+  background: rgb(2 6 23 / 20%);
+  outline: none;
+  user-select: none;
+  touch-action: none;
+}
+
+.mac-shot-crosshair {
+  cursor: crosshair;
+}
+
+.mac-shot-outline,
+.mac-shot-marks,
+.mac-shot-mark {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.mac-shot-outline {
+  border: 2px solid #38bdf8;
+}
+
+.mac-shot-selection {
+  pointer-events: auto;
+}
+
+.mac-shot-handle {
+  position: absolute;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #38bdf8;
+  border-radius: 3px;
+  background: #f0f9ff;
+}
+
+.mac-shot-marks {
+  z-index: 61;
+  overflow: hidden;
+}
+
+.mac-shot-mark {
+  border: 3px solid #fb5252;
+}
+
+.mac-terminal-surface:has(> .mac-shot-app-copy)
+  :is(.mac-remote-stage, .mac-remote-stage-body, .mac-remote-stage-surface)
+  > :not(video, :has(video)) {
+  visibility: hidden;
+}
+
+.mac-shot-toolbar {
+  z-index: 1;
+  left: auto;
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  cursor: default;
+}
+
+.mac-shot-toolbar button[aria-pressed='true'] {
+  border-color: #fb5252;
+  color: #ffc2c2;
+}
+
+.mac-shot-apps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}

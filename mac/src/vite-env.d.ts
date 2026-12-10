@@ -1,11 +1,13 @@
 /// <reference types="vite/client" />
 
 import type { DesktopGatewayPreloadApi } from '@zterm/desktop-gateway';
+import type { PanelScreenshotApi } from './app/MacPanelScreenshot';
 
 declare global {
   interface Window {
     ztermMac: {
       platform: 'mac';
+      panelScreenshot?: PanelScreenshotApi;
       windowManager?: {
         createWindow: () => Promise<{ ok: boolean; windowId?: string; error?: string }>;
       };

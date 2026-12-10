@@ -1,0 +1,73 @@
+import {
+  isDesktopDisplayTarget,
+  resolveAspectRect,
+  type RemoteWindowStreamTargetManifest,
+  type RemoteWindowSurfaceRect,
+  type RemoteWindowTiledLayout,
+} from '@zterm/shared';
+
+export type ScreenshotRect = RemoteWindowSurfaceRect;
+
+export interface ScreenshotAppRegion {
+  id: string;
+  label: string;
+  rect: ScreenshotRect;
+}
+
+export function intersectScreenshotRects(a: ScreenshotRect, b: ScreenshotRect): ScreenshotRect | null {
+  const left = Math.max(a.left, b.left);
+  const top = Math.max(a.top, b.top);
+  const width = Math.min(a.left + a.width, b.left + b.width) - left;
+  const height = Math.min(a.top + a.height, b.top + b.height) - top;
+  return width >= 1 && height >= 1 ? { left, top, width, height } : null;
+}
+
+export function resolvePanelScreenshotAppRegions({
+  targets,
+  activeTarget,
+  tiledLayout,
+  videoBox,
+  visibleBox,
+  frameSize,
+  fit,
+}: {
+  targets: readonly RemoteWindowStreamTargetManifest[];
+  activeTarget: RemoteWindowStreamTargetManifest;
+  tiledLayout: RemoteWindowTiledLayout | null;
+  videoBox: ScreenshotRect;
+  visibleBox: ScreenshotRect;
+  frameSize: { width: number; height: number };
+  fit: 'fill' | 'cover' | 'contain';
+}): ScreenshotAppRegion[] {
+  // Desktop pixels cannot identify an APP behind another window or after a move.
+  if (isDesktopDisplayTarget(activeTarget) || videoBox.width < 1 || videoBox.height < 1
+    || frameSize.width < 1 || frameSize.height < 1) return [];
+  const fitted = fit === 'fill' ? null : resolveAspectRect(videoBox, frameSize, fit === 'cover' ? 'fill' : 'fit');
+  const media = fitted ? { ...fitted, left: videoBox.left + fitted.left, top: videoBox.top + fitted.top } : videoBox;
+  const result: ScreenshotAppRegion[] = [];
+  for (const target of targets) {
+    if (target.videoTarget.kind !== 'app-window' || isDesktopDisplayTarget(target)) continue;
+    const slot = tiledLayout?.slots.find((entry) => entry.targetId === target.streamTargetId);
+    let bounds: ScreenshotRect;
+    if (slot) {
+      bounds = {
+        left: media.left + slot.nx * media.width,
+        top: media.top + slot.ny * media.height,
+        width: slot.nw * media.width,
+        height: slot.nh * media.height,
+      };
+    } else if (tiledLayout?.slots.length) {
+      continue;
+    } else if (target.streamTargetId === activeTarget.streamTargetId) {
+      bounds = media;
+    } else {
+      continue;
+    }
+    const rect = intersectScreenshotRects(bounds, visibleBox);
+    if (!rect) continue;
+    const { ownerName, title } = target.videoTarget;
+    const label = [ownerName, title].filter(Boolean).join(' · ') || 'APP 窗口';
+    result.push({ id: target.streamTargetId, label, rect });
+  }
+  return result;
+}

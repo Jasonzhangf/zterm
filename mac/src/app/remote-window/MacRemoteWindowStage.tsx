@@ -56,6 +56,8 @@ import { useMacRemoteWindowInputHandlers } from './useMacRemoteWindowInputHandle
 import { MacRemoteWindowNetStatsCard } from './MacRemoteWindowNetStatsCard';
 import { MacRemoteWindowControlCenter } from './MacRemoteWindowControlCenter';
 import { macDiagnosticsStore } from './MacNetworkDiagnostics';
+import type { PanelScreenshotStream } from '../MacPanelScreenshot';
+import { intersectScreenshotRects, resolvePanelScreenshotAppRegions } from './panel-screenshot-app-regions';
 
 export function resolveViewerCropRect(
   snapshot: Pick<MacRemoteWindowSessionSnapshot, 'tiledLayout' | 'selectedTargets' | 'activeTarget'>,
@@ -100,13 +102,7 @@ interface MacRemoteWindowStageProps {
     appTarget?: { targetId: string; title: string },
   ) => void;
   onAssignPanelAppTarget?: (slot: MacRemoteTiledSlotProp) => void;
-  onStreamSnapshot?: (info: {
-    targets: RemoteWindowStreamTargetManifest[];
-    activeTarget: RemoteWindowStreamTargetManifest | null;
-    getVideoElement: () => HTMLVideoElement | null;
-    refreshTargets: () => Promise<RemoteWindowStreamTargetManifest[]>;
-    syncImageToRemoteClipboard: (pngBase64: string) => boolean;
-  }) => void;
+  onStreamSnapshot?: (info: PanelScreenshotStream) => void;
   onOpenFiles?: () => void;
   onSplitPane?: (direction: 'up' | 'down' | 'left' | 'right') => void;
   onClose: () => void;
@@ -610,6 +606,19 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     }
   };
 
+  const openAppPicker = () => {
+    setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+    clientRef.current?.requestTargets();
+    dispatchSharedAppStreamModeAction(adjustKey, {
+      type: 'OPEN_PICKER',
+      currentMode: isAppMode ? 'AppStreaming' : 'DesktopStreaming',
+      currentSelectedIds: snapshot.selectedTargets.map((target) => target.streamTargetId),
+      currentSlots: enrichedTiledSlots,
+    });
+  };
+  const openAppPickerRef = useRef(openAppPicker);
+  openAppPickerRef.current = openAppPicker;
+
   const {
     imeAnchor,
     sendImeText,
@@ -649,21 +658,40 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
   }, [appsMenuOpen, controlCenterOpen, netStatsOpen]);
 
+  const screenshotRegions = useRef<PanelScreenshotStream['getAppRegions']>(() => []);
+  screenshotRegions.current = (pane) => {
+    const video = videoRef.current;
+    const viewport = video?.parentElement;
+    const surface = surfaceRef.current;
+    const { activeTarget, phase, targets, selectedTargets, tiledLayout, atlasExpanding } = snapshot;
+    if (phase !== 'streaming' || atlasExpanding || !activeTarget || !video || !viewport || !surface || video.readyState < 2) return [];
+    const relative = (box: DOMRect) => ({
+      left: box.left - pane.left, top: box.top - pane.top, width: box.width, height: box.height,
+    });
+    const visibleStage = intersectScreenshotRects(relative(surface.getBoundingClientRect()), {
+      left: 0, top: 0, width: pane.width, height: pane.height,
+    });
+    if (!visibleStage) return [];
+    const visibleBox = intersectScreenshotRects(visibleStage, relative(viewport.getBoundingClientRect()));
+    if (!visibleBox) return [];
+    const knownTargets = new Map([...selectedTargets, activeTarget, ...targets].map((target) => [target.streamTargetId, target]));
+    return resolvePanelScreenshotAppRegions({
+      targets: [...knownTargets.values()],
+      activeTarget,
+      tiledLayout,
+      videoBox: relative(video.getBoundingClientRect()),
+      visibleBox,
+      frameSize: { width: video.videoWidth, height: video.videoHeight },
+      fit: viewerCropRect ? 'fill' : !isActual1to1 && displayMode === 'fill' ? 'cover' : 'contain',
+    });
+  };
+
   useEffect(() => {
     onActiveTargetChangeRef.current?.(snapshot.activeTarget);
     onStreamSnapshotRef.current?.({
-      targets: snapshot.targets,
-      activeTarget: snapshot.activeTarget,
-      getVideoElement: () => videoRef.current,
-      refreshTargets: async () => {
-        const client = clientRef.current;
-        if (!client) return snapshot.targets;
-        try {
-          return await client.refreshTargetsAsync();
-        } catch {
-          return client.getSnapshot().targets;
-        }
-      },
+      isDesktop: isDesktopDisplayTarget(snapshot.activeTarget),
+      getAppRegions: (pane) => screenshotRegions.current(pane),
+      openAppStreamPicker: () => openAppPickerRef.current(),
       syncImageToRemoteClipboard: (pngBase64: string) => {
         if (!transport || !pngBase64) return false;
         const sig = buildClipboardImageSignature(pngBase64);
@@ -782,6 +810,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   return (
     <div
       ref={stageRootRef}
+      className="mac-remote-stage"
       data-testid="mac-remote-window-stage"
       data-screen-mode={screenMode}
       style={embedded && screenMode === 'normal'
@@ -1103,9 +1132,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
         </div>
       ) : null}
 
-      <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div className="mac-remote-stage-body" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
       <div
         ref={surfaceRef}
+        className="mac-remote-stage-surface"
         tabIndex={0}
         data-testid="mac-remote-window-surface"
         style={{
@@ -1811,17 +1841,11 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
           onRailAnchorRectChange={setRailAnchorRect}
           onOpenFileTransfer={() => setFileTransferOpen(true)}
           onToggleAppsMenu={() => {
-            setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
             if (appsMenuOpen) {
+              setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
               cancelAppPicker();
             } else {
-              clientRef.current?.requestTargets();
-              dispatchSharedAppStreamModeAction(adjustKey, {
-                type: 'OPEN_PICKER',
-                currentMode: isAppMode ? 'AppStreaming' : 'DesktopStreaming',
-                currentSelectedIds: snapshot.selectedTargets.map((s) => s.streamTargetId),
-                currentSlots: enrichedTiledSlots,
-              });
+              openAppPicker();
             }
           }}
           onStageRelayout={() => void clientRef.current?.requestStageRelayout()}
