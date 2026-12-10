@@ -1,10 +1,16 @@
 /**
- * Pure zero-IO FSM operator for resumable file upload/download transfers.
+ * Pure zero-IO declarative table-driven FSM operator for resumable file upload/download transfers.
  * Strictly separates active resume (PAUSED -> TRANSFERRING) from error retry
  * (ERROR -> TRANSFERRING) and enforces terminal immutability on DONE / CANCELLED.
  */
 
 import type { FsmEnabledOp } from './index';
+import {
+  evaluateEnabledOpsTable,
+  evaluateFsmTable,
+  type FsmEnabledOpRow,
+  type FsmTransitionRow,
+} from './table-engine';
 
 export type FileTransferState =
   | 'IDLE'
@@ -58,6 +64,152 @@ export type FileTransferTransitionResult =
   | { ok: true; plan: FileTransferTransitionPlan }
   | { ok: false; reason: string };
 
+type FileTransferTableAction = {
+  readonly reason: string;
+  readonly shouldFinalizeHandle: boolean;
+};
+
+export const FILE_TRANSFER_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
+  FileTransferState,
+  FileTransferMemory,
+  FileTransferOp
+>[] = [
+  { op: 'start', allowedStates: ['IDLE'], disabledReason: (m) => `cannot start in ${m.state}` },
+  { op: 'pause', allowedStates: ['TRANSFERRING'], disabledReason: (m) => `pause only allowed while TRANSFERRING (${m.state})` },
+  { op: 'resume', allowedStates: ['PAUSED'], disabledReason: (m) => `resume only allowed while PAUSED (${m.state})` },
+  { op: 'retry', allowedStates: ['ERROR'], disabledReason: (m) => `retry only allowed while ERROR (${m.state})` },
+  { op: 'cancel', allowedStates: ['TRANSFERRING', 'PAUSED', 'ERROR'], disabledReason: (m) => `cannot cancel in ${m.state}` },
+];
+
+export const FILE_TRANSFER_TRANSITION_TABLE: readonly FsmTransitionRow<
+  FileTransferState,
+  FileTransferMemory,
+  FileTransferEvent,
+  FileTransferEvalContext,
+  FileTransferTableAction
+>[] = [
+  {
+    from: 'IDLE',
+    on: 'START',
+    to: 'TRANSFERRING',
+    reduce: (m, e, ctx, to) => ({
+      ...m,
+      state: to,
+      totalBytes: e.type === 'START' ? Math.max(0, Math.round(e.totalBytes)) : m.totalBytes,
+      bytesTransferred: 0,
+      enteredStateAtMs: ctx.nowMs,
+      errorMessage: null,
+      lastTransitionReason: '开始文件传输',
+    }),
+    actions: [{ reason: '开始文件传输', shouldFinalizeHandle: false }],
+  },
+  {
+    from: 'TRANSFERRING',
+    on: 'CHUNK_PROGRESS',
+    to: 'TRANSFERRING',
+    reduce: (m, e) => ({
+      ...m,
+      bytesTransferred: e.type === 'CHUNK_PROGRESS'
+        ? Math.max(m.bytesTransferred, Math.round(e.bytesTransferred))
+        : m.bytesTransferred,
+      lastTransitionReason: '传输进度推进',
+    }),
+    actions: [{ reason: '传输进度推进', shouldFinalizeHandle: false }],
+  },
+  {
+    from: 'TRANSFERRING',
+    on: 'PAUSE',
+    to: 'PAUSED',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      enteredStateAtMs: ctx.nowMs,
+      lastTransitionReason: '已暂停传输',
+    }),
+    actions: [{ reason: '已暂停传输', shouldFinalizeHandle: false }],
+  },
+  {
+    from: 'PAUSED',
+    on: 'RESUME',
+    to: 'TRANSFERRING',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      enteredStateAtMs: ctx.nowMs,
+      errorMessage: null,
+      lastTransitionReason: '从暂停位置续传',
+    }),
+    actions: [{ reason: '从暂停位置续传', shouldFinalizeHandle: false }],
+  },
+  {
+    from: 'ERROR',
+    on: 'RETRY',
+    to: 'TRANSFERRING',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      enteredStateAtMs: ctx.nowMs,
+      errorMessage: null,
+      lastTransitionReason: '从错误态断点重试',
+    }),
+    actions: [{ reason: '从错误态断点重试', shouldFinalizeHandle: false }],
+  },
+  {
+    from: 'TRANSFERRING',
+    on: 'BEGIN_SAVE',
+    to: 'SAVING',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      enteredStateAtMs: ctx.nowMs,
+      lastTransitionReason: '传输完成，落盘校验中',
+    }),
+    actions: [{ reason: '传输完成，落盘校验中', shouldFinalizeHandle: false }],
+  },
+  {
+    from: ['TRANSFERRING', 'SAVING'],
+    on: 'COMPLETE',
+    to: 'DONE',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      bytesTransferred: Math.max(m.bytesTransferred, m.totalBytes),
+      enteredStateAtMs: ctx.nowMs,
+      errorMessage: null,
+      lastTransitionReason: '文件传输完成',
+    }),
+    actions: [{ reason: '文件传输完成', shouldFinalizeHandle: true }],
+  },
+  {
+    from: ['TRANSFERRING', 'PAUSED', 'ERROR'],
+    on: 'CANCEL',
+    to: 'CANCELLED',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      enteredStateAtMs: ctx.nowMs,
+      lastTransitionReason: '用户取消传输',
+    }),
+    actions: [{ reason: '用户取消传输', shouldFinalizeHandle: true }],
+  },
+  {
+    from: ['TRANSFERRING', 'SAVING'],
+    on: 'FAIL',
+    to: 'ERROR',
+    reduce: (m, e, ctx, to) => {
+      const msg = e.type === 'FAIL' ? e.message : 'transfer failed';
+      return {
+        ...m,
+        state: to,
+        enteredStateAtMs: ctx.nowMs,
+        errorMessage: msg,
+        lastTransitionReason: msg,
+      };
+    },
+    actions: (_m, e) => [{ reason: e.type === 'FAIL' ? e.message : 'transfer failed', shouldFinalizeHandle: true }],
+  },
+];
+
 export function createInitialFileTransferMemory(
   transferId: string,
   direction: 'upload' | 'download',
@@ -78,47 +230,7 @@ export function createInitialFileTransferMemory(
 export function enabledFileTransferOperations(
   memory: FileTransferMemory,
 ): EnabledFileTransferOp[] {
-  const s = memory.state;
-  const start = s === 'IDLE';
-  const pause = s === 'TRANSFERRING';
-  const resume = s === 'PAUSED';
-  const retry = s === 'ERROR';
-  const cancel = s === 'TRANSFERRING' || s === 'PAUSED' || s === 'ERROR';
-
-  return [
-    { op: 'start', enabled: start, ...(start ? {} : { reason: `cannot start in ${s}` }) },
-    { op: 'pause', enabled: pause, ...(pause ? {} : { reason: `pause only allowed while TRANSFERRING (${s})` }) },
-    { op: 'resume', enabled: resume, ...(resume ? {} : { reason: `resume only allowed while PAUSED (${s})` }) },
-    { op: 'retry', enabled: retry, ...(retry ? {} : { reason: `retry only allowed while ERROR (${s})` }) },
-    { op: 'cancel', enabled: cancel, ...(cancel ? {} : { reason: `cannot cancel in ${s}` }) },
-  ];
-}
-
-function gateOp(ops: readonly EnabledFileTransferOp[], op: FileTransferOp): EnabledFileTransferOp {
-  return ops.find((e) => e.op === op) ?? { op, enabled: false, reason: `unknown op ${op}` };
-}
-
-function makePlan(
-  memory: FileTransferMemory,
-  nextMemory: FileTransferMemory,
-  eventType: FileTransferEvent['type'],
-  reason: string,
-  shouldFinalizeHandle = false,
-): FileTransferTransitionResult {
-  return {
-    ok: true,
-    plan: {
-      fromState: memory.state,
-      nextState: nextMemory.state,
-      eventType,
-      shouldFinalizeHandle,
-      reason,
-      nextMemory: {
-        ...nextMemory,
-        lastTransitionReason: reason,
-      },
-    },
-  };
+  return evaluateEnabledOpsTable(FILE_TRANSFER_ENABLED_OPS_TABLE, memory, undefined);
 }
 
 export function evaluateFileTransferTransition(
@@ -126,130 +238,28 @@ export function evaluateFileTransferTransition(
   event: FileTransferEvent,
   ctx: FileTransferEvalContext,
 ): FileTransferTransitionResult {
-  const ops = enabledFileTransferOperations(memory);
-  const nowMs = ctx.nowMs;
-
-  switch (event.type) {
-    case 'START': {
-      const gate = gateOp(ops, 'start');
-      if (!gate.enabled) return { ok: false, reason: gate.reason || 'start disabled' };
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'TRANSFERRING',
-          totalBytes: Math.max(0, Math.round(event.totalBytes)),
-          bytesTransferred: 0,
-          enteredStateAtMs: nowMs,
-          errorMessage: null,
-        },
-        'START',
-        '开始文件传输',
-      );
-    }
-
-    case 'CHUNK_PROGRESS': {
-      if (memory.state !== 'TRANSFERRING') {
-        return { ok: false, reason: `CHUNK_PROGRESS invalid in ${memory.state}` };
-      }
-      const nextBytes = Math.max(memory.bytesTransferred, Math.round(event.bytesTransferred));
-      return makePlan(
-        memory,
-        { ...memory, bytesTransferred: nextBytes },
-        'CHUNK_PROGRESS',
-        '传输进度推进',
-      );
-    }
-
-    case 'PAUSE': {
-      const gate = gateOp(ops, 'pause');
-      if (!gate.enabled) return { ok: false, reason: gate.reason || 'pause disabled' };
-      return makePlan(
-        memory,
-        { ...memory, state: 'PAUSED', enteredStateAtMs: nowMs },
-        'PAUSE',
-        '已暂停传输',
-      );
-    }
-
-    case 'RESUME': {
-      const gate = gateOp(ops, 'resume');
-      if (!gate.enabled) return { ok: false, reason: gate.reason || 'resume disabled' };
-      return makePlan(
-        memory,
-        { ...memory, state: 'TRANSFERRING', enteredStateAtMs: nowMs, errorMessage: null },
-        'RESUME',
-        '从暂停位置续传',
-      );
-    }
-
-    case 'RETRY': {
-      const gate = gateOp(ops, 'retry');
-      if (!gate.enabled) return { ok: false, reason: gate.reason || 'retry disabled' };
-      return makePlan(
-        memory,
-        { ...memory, state: 'TRANSFERRING', enteredStateAtMs: nowMs, errorMessage: null },
-        'RETRY',
-        '从错误态断点重试',
-      );
-    }
-
-    case 'BEGIN_SAVE': {
-      if (memory.state !== 'TRANSFERRING') {
-        return { ok: false, reason: `BEGIN_SAVE invalid in ${memory.state}` };
-      }
-      return makePlan(
-        memory,
-        { ...memory, state: 'SAVING', enteredStateAtMs: nowMs },
-        'BEGIN_SAVE',
-        '传输完成，落盘校验中',
-      );
-    }
-
-    case 'COMPLETE': {
-      if (memory.state !== 'TRANSFERRING' && memory.state !== 'SAVING') {
-        return { ok: false, reason: `COMPLETE invalid in ${memory.state}` };
-      }
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'DONE',
-          bytesTransferred: Math.max(memory.bytesTransferred, memory.totalBytes),
-          enteredStateAtMs: nowMs,
-          errorMessage: null,
-        },
-        'COMPLETE',
-        '文件传输完成',
-        true,
-      );
-    }
-
-    case 'CANCEL': {
-      const gate = gateOp(ops, 'cancel');
-      if (!gate.enabled) return { ok: false, reason: gate.reason || 'cancel disabled' };
-      return makePlan(
-        memory,
-        { ...memory, state: 'CANCELLED', enteredStateAtMs: nowMs },
-        'CANCEL',
-        '用户取消传输',
-        true,
-      );
-    }
-
-    case 'FAIL': {
-      if (memory.state !== 'TRANSFERRING' && memory.state !== 'SAVING') {
-        return { ok: false, reason: `FAIL invalid in ${memory.state}` };
-      }
-      return makePlan(
-        memory,
-        { ...memory, state: 'ERROR', enteredStateAtMs: nowMs, errorMessage: event.message },
-        'FAIL',
-        event.message,
-        true,
-      );
-    }
+  const result = evaluateFsmTable(
+    FILE_TRANSFER_TRANSITION_TABLE,
+    memory,
+    event,
+    ctx,
+    (m, e) => `${e.type} invalid in ${m.state}`,
+  );
+  if (!result.matched || result.refusedReason !== undefined) {
+    return { ok: false, reason: result.refusedReason || `${event.type} invalid in ${memory.state}` };
   }
+  const meta = result.actions[0] ?? { reason: '', shouldFinalizeHandle: false };
+  return {
+    ok: true,
+    plan: {
+      fromState: memory.state,
+      nextState: result.memory.state,
+      eventType: event.type,
+      shouldFinalizeHandle: meta.shouldFinalizeHandle,
+      reason: meta.reason,
+      nextMemory: result.memory,
+    },
+  };
 }
 
 export function applyFileTransferEvent(

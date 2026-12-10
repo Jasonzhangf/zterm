@@ -1,8 +1,15 @@
 /**
- * Pure zero-IO FSM operator for zterm Mac & Android OTA update lifecycle.
+ * Pure zero-IO declarative table-driven FSM operator for zterm Mac & Android OTA update lifecycle.
  * Prevents duplicate concurrent downloads, enforces explicit RESTARTING transition,
  * and drives both runtime guards and UI update buttons from one enabledOps table.
  */
+
+import {
+  evaluateEnabledOpsTable,
+  evaluateFsmTable,
+  type FsmEnabledOpRow,
+  type FsmTransitionRow,
+} from './table-engine.js';
 
 export type AppUpdateOtaState =
   | 'IDLE'
@@ -65,6 +72,202 @@ export type AppUpdateOtaTransitionResult =
   | { ok: true; plan: AppUpdateOtaTransitionPlan }
   | { ok: false; reason: string };
 
+type AppUpdateTableAction = {
+  readonly reason: string;
+  readonly shouldForceRelaunch: boolean;
+  readonly shouldReleaseLock: boolean;
+};
+
+export const APP_UPDATE_OTA_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
+  AppUpdateOtaState,
+  AppUpdateOtaMemory,
+  AppUpdateOtaOp
+>[] = [
+  {
+    op: 'check',
+    allowedStates: ['IDLE', 'UP_TO_DATE', 'UPDATE_AVAILABLE', 'ERROR'],
+    disabledReason: (m) => `update busy in ${m.state}`,
+  },
+  {
+    op: 'downloadAndInstall',
+    allowedStates: ['UPDATE_AVAILABLE'],
+    guard: (m) => Boolean(m.packageUrl),
+    disabledReason: (m) => `no installable update in ${m.state}`,
+  },
+  {
+    op: 'cancel',
+    allowedStates: ['CHECKING', 'DOWNLOADING'],
+    disabledReason: (m) => `cannot cancel in ${m.state}`,
+  },
+  {
+    op: 'retry',
+    allowedStates: ['ERROR'],
+    disabledReason: (m) => `not in ERROR (${m.state})`,
+  },
+];
+
+export const APP_UPDATE_OTA_TRANSITION_TABLE: readonly FsmTransitionRow<
+  AppUpdateOtaState,
+  AppUpdateOtaMemory,
+  AppUpdateOtaEvent,
+  AppUpdateOtaEvalContext,
+  AppUpdateTableAction
+>[] = [
+  {
+    from: ['IDLE', 'UP_TO_DATE', 'UPDATE_AVAILABLE', 'ERROR'],
+    on: 'CHECK_START',
+    to: 'CHECKING',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      enteredStateAtMs: ctx.nowMs,
+      errorMessage: null,
+      lastTransitionReason: '检查最新版本中',
+    }),
+    actions: [{ reason: '检查最新版本中', shouldForceRelaunch: false, shouldReleaseLock: false }],
+  },
+  {
+    from: 'CHECKING',
+    on: 'CHECK_UP_TO_DATE',
+    to: 'UP_TO_DATE',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      availableVersion: null,
+      availableVersionCode: null,
+      packageUrl: null,
+      enteredStateAtMs: ctx.nowMs,
+      errorMessage: null,
+      lastTransitionReason: '当前已是最新版本',
+    }),
+    actions: [{ reason: '当前已是最新版本', shouldForceRelaunch: false, shouldReleaseLock: true }],
+  },
+  {
+    from: 'CHECKING',
+    on: 'CHECK_AVAILABLE',
+    to: 'UPDATE_AVAILABLE',
+    reduce: (m, e, ctx, to) => {
+      if (e.type !== 'CHECK_AVAILABLE') return m;
+      const reason = `发现新版本 ${e.versionName}`;
+      return {
+        ...m,
+        state: to,
+        availableVersion: e.versionName,
+        availableVersionCode: e.versionCode,
+        packageUrl: e.packageUrl,
+        downloadPercent: 0,
+        enteredStateAtMs: ctx.nowMs,
+        errorMessage: null,
+        lastTransitionReason: reason,
+      };
+    },
+    actions: (_m, e) => [{
+      reason: e.type === 'CHECK_AVAILABLE' ? `发现新版本 ${e.versionName}` : '发现新版本',
+      shouldForceRelaunch: false,
+      shouldReleaseLock: true,
+    }],
+  },
+  {
+    from: 'UPDATE_AVAILABLE',
+    on: 'DOWNLOAD_START',
+    guard: (m) => Boolean(m.packageUrl),
+    to: 'DOWNLOADING',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      downloadPercent: 0,
+      enteredStateAtMs: ctx.nowMs,
+      errorMessage: null,
+      lastTransitionReason: `开始下载 ${m.availableVersion}`,
+    }),
+    actions: (m) => [{ reason: `开始下载 ${m.availableVersion}`, shouldForceRelaunch: false, shouldReleaseLock: false }],
+  },
+  {
+    from: 'DOWNLOADING',
+    on: 'DOWNLOAD_PROGRESS',
+    to: 'DOWNLOADING',
+    reduce: (m, e) => {
+      const percent = e.type === 'DOWNLOAD_PROGRESS' ? Math.max(0, Math.min(100, Math.round(e.percent))) : m.downloadPercent;
+      return {
+        ...m,
+        downloadPercent: percent,
+        lastTransitionReason: `下载进度 ${percent}%`,
+      };
+    },
+    actions: (m) => [{ reason: `下载进度 ${m.downloadPercent}%`, shouldForceRelaunch: false, shouldReleaseLock: false }],
+  },
+  {
+    from: 'DOWNLOADING',
+    on: 'DOWNLOAD_COMPLETE',
+    to: 'VERIFYING_AND_EXTRACTING',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      downloadPercent: 100,
+      enteredStateAtMs: ctx.nowMs,
+      lastTransitionReason: '校验并解压安装包',
+    }),
+    actions: [{ reason: '校验并解压安装包', shouldForceRelaunch: false, shouldReleaseLock: false }],
+  },
+  {
+    from: 'VERIFYING_AND_EXTRACTING',
+    on: 'EXTRACT_COMPLETE',
+    to: 'INSTALLING',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      enteredStateAtMs: ctx.nowMs,
+      lastTransitionReason: '安装新版本应用中',
+    }),
+    actions: [{ reason: '安装新版本应用中', shouldForceRelaunch: false, shouldReleaseLock: false }],
+  },
+  {
+    from: 'INSTALLING',
+    on: 'INSTALL_COMPLETE',
+    to: 'RESTARTING',
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      enteredStateAtMs: ctx.nowMs,
+      lastTransitionReason: '安装完成，强制重启到新版本',
+    }),
+    actions: [{ reason: '安装完成，强制重启到新版本', shouldForceRelaunch: true, shouldReleaseLock: true }],
+  },
+  {
+    from: ['CHECKING', 'DOWNLOADING'],
+    on: 'CANCEL',
+    to: (m) => (m.availableVersion ? 'UPDATE_AVAILABLE' : 'IDLE'),
+    reduce: (m, _e, ctx, to) => ({
+      ...m,
+      state: to,
+      downloadPercent: 0,
+      enteredStateAtMs: ctx.nowMs,
+      lastTransitionReason: '已取消更新操作',
+    }),
+    actions: [{ reason: '已取消更新操作', shouldForceRelaunch: false, shouldReleaseLock: true }],
+  },
+  {
+    from: ['CHECKING', 'UP_TO_DATE', 'UPDATE_AVAILABLE', 'DOWNLOADING', 'VERIFYING_AND_EXTRACTING', 'INSTALLING', 'ERROR'],
+    on: 'FAIL',
+    to: 'ERROR',
+    reduce: (m, e, ctx, to) => {
+      const msg = e.type === 'FAIL' ? e.message : 'update failed';
+      return {
+        ...m,
+        state: to,
+        enteredStateAtMs: ctx.nowMs,
+        errorMessage: msg,
+        lastTransitionReason: msg,
+      };
+    },
+    actions: (_m, e) => [{
+      reason: e.type === 'FAIL' ? e.message : 'update failed',
+      shouldForceRelaunch: false,
+      shouldReleaseLock: true,
+    }],
+  },
+];
+
 export function createInitialAppUpdateOtaMemory(
   currentVersion: string,
   nowMs = Date.now(),
@@ -85,46 +288,7 @@ export function createInitialAppUpdateOtaMemory(
 export function enabledAppUpdateOtaOperations(
   memory: AppUpdateOtaMemory,
 ): EnabledAppUpdateOtaOp[] {
-  const s = memory.state;
-  const checkEnabled = s === 'IDLE' || s === 'UP_TO_DATE' || s === 'UPDATE_AVAILABLE' || s === 'ERROR';
-  const downloadEnabled = s === 'UPDATE_AVAILABLE' && Boolean(memory.packageUrl);
-  const cancelEnabled = s === 'CHECKING' || s === 'DOWNLOADING';
-  const retryEnabled = s === 'ERROR';
-
-  return [
-    { op: 'check', enabled: checkEnabled, ...(checkEnabled ? {} : { reason: `update busy in ${s}` }) },
-    { op: 'downloadAndInstall', enabled: downloadEnabled, ...(downloadEnabled ? {} : { reason: `no installable update in ${s}` }) },
-    { op: 'cancel', enabled: cancelEnabled, ...(cancelEnabled ? {} : { reason: `cannot cancel in ${s}` }) },
-    { op: 'retry', enabled: retryEnabled, ...(retryEnabled ? {} : { reason: `not in ERROR (${s})` }) },
-  ];
-}
-
-function gateOp(ops: readonly EnabledAppUpdateOtaOp[], op: AppUpdateOtaOp): EnabledAppUpdateOtaOp {
-  return ops.find((e) => e.op === op) ?? { op, enabled: false, reason: `unknown op ${op}` };
-}
-
-function makePlan(
-  memory: AppUpdateOtaMemory,
-  nextMemory: AppUpdateOtaMemory,
-  eventType: AppUpdateOtaEvent['type'],
-  reason: string,
-  opts?: { shouldForceRelaunch?: boolean; shouldReleaseLock?: boolean },
-): AppUpdateOtaTransitionResult {
-  return {
-    ok: true,
-    plan: {
-      fromState: memory.state,
-      nextState: nextMemory.state,
-      eventType,
-      shouldForceRelaunch: Boolean(opts?.shouldForceRelaunch),
-      shouldReleaseLock: Boolean(opts?.shouldReleaseLock),
-      reason,
-      nextMemory: {
-        ...nextMemory,
-        lastTransitionReason: reason,
-      },
-    },
-  };
+  return evaluateEnabledOpsTable(APP_UPDATE_OTA_ENABLED_OPS_TABLE, memory, undefined);
 }
 
 export function evaluateAppUpdateOtaTransition(
@@ -132,174 +296,29 @@ export function evaluateAppUpdateOtaTransition(
   event: AppUpdateOtaEvent,
   ctx: AppUpdateOtaEvalContext,
 ): AppUpdateOtaTransitionResult {
-  const ops = enabledAppUpdateOtaOperations(memory);
-  const nowMs = ctx.nowMs;
-
-  switch (event.type) {
-    case 'CHECK_START': {
-      const gate = gateOp(ops, 'check');
-      if (!gate.enabled) return { ok: false, reason: gate.reason || 'check disabled' };
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'CHECKING',
-          enteredStateAtMs: nowMs,
-          errorMessage: null,
-        },
-        'CHECK_START',
-        '检查最新版本中',
-      );
-    }
-
-    case 'CHECK_UP_TO_DATE': {
-      if (memory.state !== 'CHECKING') return { ok: false, reason: `CHECK_UP_TO_DATE invalid in ${memory.state}` };
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'UP_TO_DATE',
-          availableVersion: null,
-          availableVersionCode: null,
-          packageUrl: null,
-          enteredStateAtMs: nowMs,
-          errorMessage: null,
-        },
-        'CHECK_UP_TO_DATE',
-        '当前已是最新版本',
-        { shouldReleaseLock: true },
-      );
-    }
-
-    case 'CHECK_AVAILABLE': {
-      if (memory.state !== 'CHECKING') return { ok: false, reason: `CHECK_AVAILABLE invalid in ${memory.state}` };
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'UPDATE_AVAILABLE',
-          availableVersion: event.versionName,
-          availableVersionCode: event.versionCode,
-          packageUrl: event.packageUrl,
-          downloadPercent: 0,
-          enteredStateAtMs: nowMs,
-          errorMessage: null,
-        },
-        'CHECK_AVAILABLE',
-        `发现新版本 ${event.versionName}`,
-        { shouldReleaseLock: true },
-      );
-    }
-
-    case 'DOWNLOAD_START': {
-      const gate = gateOp(ops, 'downloadAndInstall');
-      if (!gate.enabled) return { ok: false, reason: gate.reason || 'downloadAndInstall disabled' };
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'DOWNLOADING',
-          downloadPercent: 0,
-          enteredStateAtMs: nowMs,
-          errorMessage: null,
-        },
-        'DOWNLOAD_START',
-        `开始下载 ${memory.availableVersion}`,
-      );
-    }
-
-    case 'DOWNLOAD_PROGRESS': {
-      if (memory.state !== 'DOWNLOADING') return { ok: false, reason: `DOWNLOAD_PROGRESS invalid in ${memory.state}` };
-      const percent = Math.max(0, Math.min(100, Math.round(event.percent)));
-      return makePlan(
-        memory,
-        { ...memory, downloadPercent: percent },
-        'DOWNLOAD_PROGRESS',
-        `下载进度 ${percent}%`,
-      );
-    }
-
-    case 'DOWNLOAD_COMPLETE': {
-      if (memory.state !== 'DOWNLOADING') return { ok: false, reason: `DOWNLOAD_COMPLETE invalid in ${memory.state}` };
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'VERIFYING_AND_EXTRACTING',
-          downloadPercent: 100,
-          enteredStateAtMs: nowMs,
-        },
-        'DOWNLOAD_COMPLETE',
-        '校验并解压安装包',
-      );
-    }
-
-    case 'EXTRACT_COMPLETE': {
-      if (memory.state !== 'VERIFYING_AND_EXTRACTING') {
-        return { ok: false, reason: `EXTRACT_COMPLETE invalid in ${memory.state}` };
-      }
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'INSTALLING',
-          enteredStateAtMs: nowMs,
-        },
-        'EXTRACT_COMPLETE',
-        '安装新版本应用中',
-      );
-    }
-
-    case 'INSTALL_COMPLETE': {
-      if (memory.state !== 'INSTALLING') return { ok: false, reason: `INSTALL_COMPLETE invalid in ${memory.state}` };
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'RESTARTING',
-          enteredStateAtMs: nowMs,
-        },
-        'INSTALL_COMPLETE',
-        '安装完成，强制重启到新版本',
-        { shouldForceRelaunch: true, shouldReleaseLock: true },
-      );
-    }
-
-    case 'CANCEL': {
-      const gate = gateOp(ops, 'cancel');
-      if (!gate.enabled) return { ok: false, reason: gate.reason || 'cancel disabled' };
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: memory.availableVersion ? 'UPDATE_AVAILABLE' : 'IDLE',
-          downloadPercent: 0,
-          enteredStateAtMs: nowMs,
-        },
-        'CANCEL',
-        '已取消更新操作',
-        { shouldReleaseLock: true },
-      );
-    }
-
-    case 'FAIL': {
-      if (memory.state === 'IDLE' || memory.state === 'RESTARTING') {
-        return { ok: false, reason: `FAIL invalid in ${memory.state}` };
-      }
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'ERROR',
-          enteredStateAtMs: nowMs,
-          errorMessage: event.message,
-        },
-        'FAIL',
-        event.message,
-        { shouldReleaseLock: true },
-      );
-    }
+  const result = evaluateFsmTable(
+    APP_UPDATE_OTA_TRANSITION_TABLE,
+    memory,
+    event,
+    ctx,
+    (m, e) => `${e.type} invalid in ${m.state}`,
+  );
+  if (!result.matched || result.refusedReason !== undefined) {
+    return { ok: false, reason: result.refusedReason || `${event.type} invalid in ${memory.state}` };
   }
+  const meta = result.actions[0] ?? { reason: '', shouldForceRelaunch: false, shouldReleaseLock: false };
+  return {
+    ok: true,
+    plan: {
+      fromState: memory.state,
+      nextState: result.memory.state,
+      eventType: event.type,
+      shouldForceRelaunch: meta.shouldForceRelaunch,
+      shouldReleaseLock: meta.shouldReleaseLock,
+      reason: meta.reason,
+      nextMemory: result.memory,
+    },
+  };
 }
 
 export function applyAppUpdateOtaEvent(

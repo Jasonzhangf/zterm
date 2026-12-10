@@ -1,4 +1,10 @@
-import type { RemoteWindowStreamTargetManifest } from '@zterm/shared';
+import {
+  evaluateEnabledOpsTable,
+  evaluateFsmTable,
+  type FsmEnabledOpRow,
+  type FsmTransitionRow,
+  type RemoteWindowStreamTargetManifest,
+} from '@zterm/shared';
 
 export interface MacRemoteTiledSlotSpec {
   targetId: string;
@@ -19,6 +25,17 @@ export type MacAppStreamMode =
   | 'LayoutPreview'
   | 'AppStreaming'
   | 'PanelAdjust';
+
+export type MacAppStreamModeOp =
+  | 'openPicker'
+  | 'toggleDraftApp'
+  | 'cancelPicker'
+  | 'enterLayoutPreview'
+  | 'exitLayoutPreview'
+  | 'commitAppStream'
+  | 'switchToDesktop'
+  | 'enterPanelAdjust'
+  | 'exitPanelAdjust';
 
 export interface MacAppStreamReturnState {
   mode: 'DesktopStreaming' | 'AppStreaming';
@@ -54,6 +71,144 @@ export type MacAppStreamModeAction =
   | { type: 'EXIT_PANEL_ADJUST' }
   | { type: 'SYNC_EXTERNAL_MODE'; isAppMode: boolean };
 
+type MacAppModeTableMemory = MacAppStreamModeState & { state: MacAppStreamMode };
+
+export const MAC_APP_STAGE_MODE_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
+  MacAppStreamMode,
+  MacAppModeTableMemory,
+  MacAppStreamModeOp
+>[] = [
+  { op: 'openPicker', allowedStates: '*', disabledReason: 'picker unavailable' },
+  { op: 'toggleDraftApp', allowedStates: ['AppPickerOpen'], disabledReason: 'picker closed' },
+  { op: 'cancelPicker', allowedStates: ['AppPickerOpen'], disabledReason: 'picker closed' },
+  { op: 'enterLayoutPreview', allowedStates: '*', disabledReason: 'no targets for preview' },
+  { op: 'exitLayoutPreview', allowedStates: ['LayoutPreview'], disabledReason: 'not in layout preview' },
+  { op: 'commitAppStream', allowedStates: '*', disabledReason: 'cannot commit app stream' },
+  { op: 'switchToDesktop', allowedStates: '*', disabledReason: 'cannot switch to desktop' },
+  { op: 'enterPanelAdjust', allowedStates: ['AppStreaming'], disabledReason: 'panel adjust only in AppStreaming' },
+  { op: 'exitPanelAdjust', allowedStates: ['PanelAdjust'], disabledReason: 'not in PanelAdjust' },
+];
+
+export const MAC_APP_STAGE_MODE_TRANSITION_TABLE: readonly FsmTransitionRow<
+  MacAppStreamMode,
+  MacAppModeTableMemory,
+  MacAppStreamModeAction,
+  undefined
+>[] = [
+  {
+    from: '*',
+    on: 'OPEN_PICKER',
+    to: 'AppPickerOpen',
+    reduce: (m, a) => {
+      if (a.type !== 'OPEN_PICKER') return m;
+      const returnState = m.mode === 'LayoutPreview'
+        ? m.returnState
+        : { mode: a.currentMode, slots: a.currentSlots };
+      const draftAppIds = m.mode === 'LayoutPreview' && m.previewTargets.length > 0
+        ? m.previewTargets.map((t) => t.streamTargetId)
+        : a.currentSelectedIds.slice(0, 6);
+      return { ...m, state: 'AppPickerOpen', mode: 'AppPickerOpen', draftAppIds, returnState };
+    },
+  },
+  {
+    from: 'AppPickerOpen',
+    on: 'TOGGLE_DRAFT_APP',
+    to: 'AppPickerOpen',
+    reduce: (m, a) => {
+      if (a.type !== 'TOGGLE_DRAFT_APP') return m;
+      const exists = m.draftAppIds.includes(a.targetId);
+      const nextDraft = exists
+        ? m.draftAppIds.filter((id) => id !== a.targetId)
+        : [...m.draftAppIds, a.targetId].slice(0, 6);
+      return { ...m, draftAppIds: nextDraft };
+    },
+  },
+  {
+    from: ['AppPickerOpen', 'LayoutPreview'],
+    on: ['CANCEL_PICKER', 'EXIT_LAYOUT_PREVIEW'],
+    guard: (m, a) => (
+      (m.mode === 'AppPickerOpen' && a.type === 'CANCEL_PICKER')
+      || (m.mode === 'LayoutPreview' && a.type === 'EXIT_LAYOUT_PREVIEW')
+    ),
+    to: (m) => m.returnState.mode,
+    reduce: (m, _a, _c, to) => ({
+      state: to,
+      mode: to,
+      draftAppIds: [],
+      previewTargets: [],
+      previewSlots: [],
+      returnState: m.returnState,
+    }),
+  },
+  {
+    from: '*',
+    on: 'ENTER_LAYOUT_PREVIEW',
+    guard: (_m, a) => a.type === 'ENTER_LAYOUT_PREVIEW' && a.targets.length > 0,
+    to: 'LayoutPreview',
+    reduce: (m, a) => {
+      if (a.type !== 'ENTER_LAYOUT_PREVIEW') return m;
+      return {
+        ...m,
+        state: 'LayoutPreview',
+        mode: 'LayoutPreview',
+        draftAppIds: a.targets.map((t) => t.streamTargetId),
+        previewTargets: a.targets,
+        previewSlots: a.slots,
+      };
+    },
+  },
+  {
+    from: '*',
+    on: 'COMMIT_APP_STREAM',
+    to: 'AppStreaming',
+    reduce: () => ({
+      state: 'AppStreaming',
+      mode: 'AppStreaming',
+      draftAppIds: [],
+      previewTargets: [],
+      previewSlots: [],
+      returnState: { mode: 'AppStreaming', slots: [] },
+    }),
+  },
+  {
+    from: '*',
+    on: 'SWITCH_TO_DESKTOP',
+    to: 'DesktopStreaming',
+    reduce: () => ({
+      state: 'DesktopStreaming',
+      mode: 'DesktopStreaming',
+      draftAppIds: [],
+      previewTargets: [],
+      previewSlots: [],
+      returnState: { mode: 'DesktopStreaming', slots: [] },
+    }),
+  },
+  {
+    from: 'AppStreaming',
+    on: 'ENTER_PANEL_ADJUST',
+    to: 'PanelAdjust',
+    reduce: (m) => ({ ...m, state: 'PanelAdjust', mode: 'PanelAdjust' }),
+  },
+  {
+    from: 'PanelAdjust',
+    on: 'EXIT_PANEL_ADJUST',
+    to: 'AppStreaming',
+    reduce: (m) => ({ ...m, state: 'AppStreaming', mode: 'AppStreaming' }),
+  },
+  {
+    from: ['DesktopStreaming', 'AppStreaming'],
+    on: 'SYNC_EXTERNAL_MODE',
+    guard: (m, a) => a.type === 'SYNC_EXTERNAL_MODE' && m.mode !== (a.isAppMode ? 'AppStreaming' : 'DesktopStreaming'),
+    to: (_m, a) => (a.type === 'SYNC_EXTERNAL_MODE' && a.isAppMode ? 'AppStreaming' : 'DesktopStreaming'),
+    reduce: (m, _a, _c, to) => ({
+      ...m,
+      state: to,
+      mode: to,
+      returnState: { mode: to as 'DesktopStreaming' | 'AppStreaming', slots: [] },
+    }),
+  },
+];
+
 export function createInitialMacAppStreamModeState(
   initialMode: 'DesktopStreaming' | 'AppStreaming' = 'DesktopStreaming',
 ): MacAppStreamModeState {
@@ -66,121 +221,29 @@ export function createInitialMacAppStreamModeState(
   };
 }
 
+export function enabledMacAppStreamModeOperations(state: MacAppStreamModeState) {
+  return evaluateEnabledOpsTable(
+    MAC_APP_STAGE_MODE_ENABLED_OPS_TABLE,
+    { ...state, state: state.mode },
+    undefined,
+  );
+}
+
 export function reduceMacAppStreamModeState(
   state: MacAppStreamModeState,
   action: MacAppStreamModeAction,
 ): MacAppStreamModeState {
-  switch (action.type) {
-    case 'OPEN_PICKER': {
-      // If re-entering picker from LayoutPreview, preserve the original pre-preview returnState
-      const returnState = state.mode === 'LayoutPreview'
-        ? state.returnState
-        : { mode: action.currentMode, slots: action.currentSlots };
-      const draftAppIds = state.mode === 'LayoutPreview' && state.previewTargets.length > 0
-        ? state.previewTargets.map((t) => t.streamTargetId)
-        : action.currentSelectedIds.slice(0, 6);
-      return {
-        ...state,
-        mode: 'AppPickerOpen',
-        draftAppIds,
-        returnState,
-      };
-    }
-
-    case 'TOGGLE_DRAFT_APP': {
-      if (state.mode !== 'AppPickerOpen') return state;
-      const exists = state.draftAppIds.includes(action.targetId);
-      const nextDraft = exists
-        ? state.draftAppIds.filter((id) => id !== action.targetId)
-        : [...state.draftAppIds, action.targetId].slice(0, 6);
-      return {
-        ...state,
-        draftAppIds: nextDraft,
-      };
-    }
-
-    case 'CANCEL_PICKER': {
-      if (state.mode !== 'AppPickerOpen') return state;
-      return {
-        mode: state.returnState.mode,
-        draftAppIds: [],
-        previewTargets: [],
-        previewSlots: [],
-        returnState: state.returnState,
-      };
-    }
-
-    case 'ENTER_LAYOUT_PREVIEW': {
-      if (action.targets.length === 0) return state;
-      return {
-        ...state,
-        mode: 'LayoutPreview',
-        draftAppIds: action.targets.map((t) => t.streamTargetId),
-        previewTargets: action.targets,
-        previewSlots: action.slots,
-      };
-    }
-
-    case 'EXIT_LAYOUT_PREVIEW': {
-      if (state.mode !== 'LayoutPreview') return state;
-      return {
-        mode: state.returnState.mode,
-        draftAppIds: [],
-        previewTargets: [],
-        previewSlots: [],
-        returnState: state.returnState,
-      };
-    }
-
-    case 'COMMIT_APP_STREAM': {
-      return {
-        mode: 'AppStreaming',
-        draftAppIds: [],
-        previewTargets: [],
-        previewSlots: [],
-        returnState: { mode: 'AppStreaming', slots: [] },
-      };
-    }
-
-    case 'SWITCH_TO_DESKTOP': {
-      return {
-        mode: 'DesktopStreaming',
-        draftAppIds: [],
-        previewTargets: [],
-        previewSlots: [],
-        returnState: { mode: 'DesktopStreaming', slots: [] },
-      };
-    }
-
-    case 'ENTER_PANEL_ADJUST': {
-      if (state.mode !== 'AppStreaming') return state;
-      return {
-        ...state,
-        mode: 'PanelAdjust',
-      };
-    }
-
-    case 'EXIT_PANEL_ADJUST': {
-      if (state.mode !== 'PanelAdjust') return state;
-      return {
-        ...state,
-        mode: 'AppStreaming',
-      };
-    }
-
-    case 'SYNC_EXTERNAL_MODE': {
-      if (state.mode === 'AppPickerOpen' || state.mode === 'LayoutPreview' || state.mode === 'PanelAdjust') {
-        return state;
-      }
-      const nextMode = action.isAppMode ? 'AppStreaming' : 'DesktopStreaming';
-      if (state.mode === nextMode) return state;
-      return {
-        ...state,
-        mode: nextMode,
-        returnState: { mode: nextMode, slots: [] },
-      };
-    }
+  const result = evaluateFsmTable(
+    MAC_APP_STAGE_MODE_TRANSITION_TABLE,
+    { ...state, state: state.mode },
+    action,
+    undefined,
+  );
+  if (!result.matched || result.refusedReason !== undefined) {
+    return state;
   }
+  const { state: _drop, ...nextState } = result.memory;
+  return nextState;
 }
 
 export function isRemoteInputLockedForMode(mode: MacAppStreamMode): boolean {

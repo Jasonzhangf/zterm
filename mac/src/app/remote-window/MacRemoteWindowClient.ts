@@ -1373,8 +1373,20 @@ export class MacRemoteWindowClient {
         pc.ondatachannel = (ev) => {
           if (ev.channel.label === 'zterm-input') {
             this.inputChannel = ev.channel;
+            if (ev.channel.readyState === 'open') {
+              this.inputPacketLane.notifyTransportEvent({ type: 'RELIABLE_DC_OPENED' });
+            } else {
+              ev.channel.onopen = () => this.inputPacketLane.notifyTransportEvent({ type: 'RELIABLE_DC_OPENED' });
+            }
+            ev.channel.onclose = () => this.inputPacketLane.notifyTransportEvent({ type: 'DC_CLOSED' });
           } else if (ev.channel.label === 'zterm-input-fast') {
             this.fastInputChannel = ev.channel;
+            if (ev.channel.readyState === 'open') {
+              this.inputPacketLane.notifyTransportEvent({ type: 'FAST_DC_OPENED' });
+            } else {
+              ev.channel.onopen = () => this.inputPacketLane.notifyTransportEvent({ type: 'FAST_DC_OPENED' });
+            }
+            ev.channel.onclose = () => this.inputPacketLane.notifyTransportEvent({ type: 'DC_CLOSED' });
           }
         };
         pc.onicecandidate = (ev) => {
