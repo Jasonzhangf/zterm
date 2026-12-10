@@ -1,5 +1,13 @@
 # MEMORY — Long-Term Memory
 
+## 2026-12-10 Push Encoder Sharing, VBV/Buffer Smoothing, Single-Table Route & Mac OTA
+
+- Push 编码器纯资源共享（禁止按客户端属性分裂编码器）：`EncoderKey` 仅包含硬件编码资源 `{ target_pid, target_window_id, codec_id }`，严禁混入客户端 `tier` 或 `relay_only`。同一 App/桌面在主机上只起 1 路 Push 硬件编码器，由各客户端独立的 `LatestFrameSlot` + `RtpPacerInterceptor` 扇出；准入前先清理 0 订阅残留编码并排除当前 `slot_key` 正在替换的独占旧编码，默认硬件编码上限为 4 路（PR #457，`rust/bins/zterm-media-rs/src/encoder_pool.rs`、`stream_start.rs`）。
+- 编码 VBV 平滑 + 小切片 + 帧缓冲解耦（根治大关键帧队列溢出卡顿环）：VideoToolbox `DataRateLimits` 收紧为 `0.15s` 窗口且单窗口上限封顶 `240 KB`，H.264 开启 `MaxH264SliceBytes = 4096` 切片；`LatestFrameSlot::MAX_QUEUED_FRAMES = 18`（约 600ms 缓冲，避免 6 帧队列在排空 4K IDR 时触发 `encoded queue overflow -> forced IDR` 死循环）；`RtpPacerInterceptor` 取消 8 Mbps 硬下限，直连按 `1.8×`（下限 2.5 Mbps / 16 KB 突发）、Relay 按 `1.35×`（下限 1.5 Mbps / 上限 6 Mbps / 8 KB 突发）平滑发送，且 `RTCPeerConnectionState::Connected` 前不空发帧（PR #455 / #457，`rust/crates/zterm-capture-vt/native/capture_vt.swift`、`rust/crates/zterm-capture-vt/src/lib.rs`、`rust/crates/zterm-webrtc/src/lib.rs`）。
+- 单表选路、Relay 嵌套 Schema 与断流状态守恒：选路统一消费 `packages/shared/src/remote-window/network-route-fsm.ts` 的唯一声明式表 `ROUTE_REACHABILITY_PRIORITY_TABLE` + `TRAVERSAL_ROUTE_PRIORITY_TABLE` + `rankTraversalCandidates()`；`network-diagnostics.ts` 兼容 Relay `/api/devices` 真实嵌套 `device.daemon.{hostId,endpoints,presence}`；`MacRemoteWindowClient` 在 `scheduleSilentRecovery()` 中必须立即关闭并置空失效 `this.pc`，控制面重连时保留进行中的 `routeMemory`（不重置 `attemptInPhase`/`FALLBACK_RELAY`），活跃 Tailscale 遇 `ICE_FAILED` 在 250ms 内直切 `FALLBACK_RELAY`，启动时始终回到 `auto`（PR #452 / #454）。
+- Mac OTA 优先公网 Relay 与退出后清理备份：`mac/electron/mac-updater.ts` 下载优先级固定为 `本机回环 (1) > 公网 Relay HTTPS (2) > Tailscale (3)`；严禁在当前 Electron 进程内同步 `rmSync(backupApp)`（进程仍占用备份包内 `app.asar` 与 `zterm-hotkey-tap` 会抛错跳过重启），必须由独立重启脚本等旧 PID 退出后再删备份、刷新 LaunchServices 并 `open -n` 拉起新包（PR #453 / #456）。
+- 跨端快捷按钮同步、长按连发与 IME/麦克风规范：默认短语快捷键（「继续执行」「同意」「批准」「用中文解释」）收口在 `packages/shared/src/remote-window/remote-window-shortcuts.ts`，经 daemon `~/.zterm/remote-window-shortcuts.json` 跨 Mac/Android 同步；长按 450ms 开启持续循环输出、再短按取消；Daemon 点击回传 `textInputFocused: true | false`，Android 收到 `false` 自动收起输入法；Mac 默认不自动开启虚拟麦克风（PR #455）。
+
 ## 2026-12-09 Remote-Window Streaming, Capability Gating, QoS/ROI, Stage & Sync Ontology
 
 - 串流与 TUI 会话彻底解耦：串流走独立 control-only 传输平面（Mac `connectionPlane='control-only'`、Android `__zterm_stream_control__`），`mux-ready` 后直接就绪用于 `mux-target-message`，严禁发送 `mux-channel-open` 创建或 attach 远端 tmux 会话；UI 独立展示「活跃串流」与「历史串流」，不绑入 TUI 活跃会话列表。
