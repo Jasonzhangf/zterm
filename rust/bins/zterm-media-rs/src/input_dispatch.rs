@@ -230,13 +230,13 @@ pub(crate) async fn handle_remote_input_envelope(
         // For app-window streams, resolve live host window bounds from normalized
         // coordinates so clicks/scrolls stay 1:1 accurate even after auto-resize
         // or moving the window on the host without waiting for catalog refresh.
-        let (crop_rect, mut target_pid, mut target_window_id, canvas_w, canvas_h, staged_slots) = {
+        let (source_bounds, mut target_pid, mut target_window_id, canvas_w, canvas_h, staged_slots) = {
             let guard = state.active_streams.lock().await;
             guard
                 .get(&input_payload.stream_id)
                 .map(|s| {
                     (
-                        s.crop_rect,
+                        s.crop_rect.or(s.display_bounds),
                         s.focused_pid,
                         s.focused_window_id,
                         s.canvas_width,
@@ -279,8 +279,7 @@ pub(crate) async fn handle_remote_input_envelope(
             }
         }
         let mut clicked_screen_pt: Option<(f64, f64)> = None;
-        if crop_rect.is_some() || target_window_id > 0 {
-            let stage_bounds = crop_rect;
+        if source_bounds.is_some() || target_window_id > 0 {
             match &mut event {
                 zterm_protocol::RemoteWindowInputEvent::Click {
                     x,
@@ -309,7 +308,7 @@ pub(crate) async fn handle_remote_input_envelope(
                     && *normalized_y >= 0.0
                     && *normalized_y <= 1.0 =>
                 {
-                    if let Some((sx, sy, sw, sh)) = stage_bounds {
+                    if let Some((sx, sy, sw, sh)) = source_bounds {
                         let (eff_nx, eff_ny) = unletterbox_normalized(
                             *normalized_x,
                             *normalized_y,

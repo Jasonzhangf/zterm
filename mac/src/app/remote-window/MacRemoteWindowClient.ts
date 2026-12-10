@@ -274,6 +274,7 @@ export class MacRemoteWindowClient {
   private unsubscribeTransport: (() => void) | null = null;
   private unsubscribeConnection: (() => void) | null = null;
   private stopRequest: { requestId: string; timer: ReturnType<typeof setTimeout> } | null = null;
+  private startRequestId: string | null = null;
   private pc: RTCPeerConnection | null = null;
   private inputChannel: RTCDataChannel | null = null;
   private fastInputChannel: RTCDataChannel | null = null;
@@ -367,7 +368,10 @@ export class MacRemoteWindowClient {
     };
   })();
 
-  constructor(transport: MacRemoteWindowTransportPort) {
+  constructor(
+    transport: MacRemoteWindowTransportPort,
+    private readonly autoStartDefaultTarget = true,
+  ) {
     this.transport = transport;
     macDiagnosticsStore.setLiveTransportSender((message) => this.transport.sendRawJson(message));
     this.unsubscribeTransport = transport.onServerMessage?.((msg) => {
@@ -487,12 +491,15 @@ export class MacRemoteWindowClient {
     }
   }
 
-  private buildProfile(surfaceSize: { width: number; height: number }) {
+  private buildProfile(
+    surfaceSize: { width: number; height: number },
+    target = this.snapshot.activeTarget,
+  ) {
     const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio)
       ? window.devicePixelRatio
       : 2;
-    const activeRect = this.snapshot.activeTarget?.videoTarget?.windowBoundsTopLeftPx
-      ?? this.snapshot.activeTarget?.capture?.displayBoundsTopLeftPx
+    const activeRect = target?.videoTarget.windowBoundsTopLeftPx
+      ?? target?.capture?.displayBoundsTopLeftPx
       ?? null;
     const captureResolution = activeRect && activeRect.width > 0 && activeRect.height > 0
       ? {
@@ -594,7 +601,8 @@ export class MacRemoteWindowClient {
   }
 
   requestTargets() {
-    if (this.snapshot.phase !== 'streaming') {
+    const loadingCatalog = !this.snapshot.streamId && this.snapshot.phase !== 'streaming';
+    if (loadingCatalog) {
       this.setSnapshot({ phase: 'loading-targets', error: '' });
     }
     const requestId = `mac-rw-targets-${Date.now()}`;
@@ -602,7 +610,7 @@ export class MacRemoteWindowClient {
       type: 'remote-window-targets-request',
       payload: { requestId },
     });
-    if (!ok && this.snapshot.phase !== 'streaming') {
+    if (!ok && loadingCatalog) {
       this.setSnapshot({ phase: 'error', error: '终端连接未就绪，请先连接主机' });
     }
   }
@@ -714,7 +722,9 @@ export class MacRemoteWindowClient {
       && Boolean(this.pc)
       && Boolean(prevTarget)
       && prevTarget!.streamTargetId !== target.streamTargetId
-      && isDesktopDisplayTarget(target);
+      && isDesktopDisplayTarget(target)
+      && !target.videoTarget.windowId?.startsWith('display:')
+      && !prevTarget?.videoTarget.windowId?.startsWith('display:');
     if (canHotSwitch) {
       const switchReqId = `mac-rw-switch-${Date.now()}`;
       const isAppTarget = target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0;
@@ -749,7 +759,8 @@ export class MacRemoteWindowClient {
     this.stopStream(false);
     const streamId = `mac-rw-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const requestId = `mac-rw-start-${Date.now()}`;
-    const baseProfile = this.buildProfile(surfaceSize);
+    this.startRequestId = requestId;
+    const baseProfile = this.buildProfile(surfaceSize, target);
     const effectiveRoutePolicy = this.effectiveRoutePolicy();
     // Single-owner bitrate control: pass the full target maxBitrateBps to the host
     // so server-side VideoQoS owns VBR ramp/congestion without client-side 3Mbps
@@ -793,6 +804,7 @@ export class MacRemoteWindowClient {
       payload,
     });
     if (!ok) {
+      this.startRequestId = null;
       this.setSnapshot({ phase: 'error', error: '无法发送串流请求：连接已断开' });
       return;
     }
@@ -1232,6 +1244,7 @@ export class MacRemoteWindowClient {
   }
 
   stopStream(confirmCleanup = true) {
+    this.startRequestId = null;
     this.inputPacketLane.clear();
     if (confirmCleanup) {
       this.userStopped = true;
@@ -1371,7 +1384,7 @@ export class MacRemoteWindowClient {
         this.setSnapshot({ targets, activeTarget: listedTarget ?? activeTarget });
         return;
       }
-      const nextTarget = listedTarget ?? resolveDefaultRemoteWindowTarget(targets);
+      const nextTarget = listedTarget ?? (this.autoStartDefaultTarget ? resolveDefaultRemoteWindowTarget(targets) : null);
       this.setSnapshot({
         phase: explicitlyStopped ? 'stopped' : 'idle',
         targets,
@@ -1392,6 +1405,7 @@ export class MacRemoteWindowClient {
         || this.snapshot.phase === 'stopping' || this.snapshot.phase === 'cleanup-pending') {
         return;
       }
+      this.startRequestId = null;
       if (this.offerWatchdogTimer !== null) {
         clearTimeout(this.offerWatchdogTimer);
         this.offerWatchdogTimer = null;
@@ -1621,6 +1635,16 @@ export class MacRemoteWindowClient {
 
     if (typed.type === 'remote-window-error') {
       const message = String(typed.payload?.message || 'Remote window stream error');
+      if (typed.payload?.code === 'remote_window_source_unavailable') {
+        if (!this.startRequestId || typed.payload.requestId !== this.startRequestId
+          || typed.payload.streamId !== this.snapshot.streamId) {
+          return;
+        }
+        this.stopStream(false);
+        this.setSnapshot({ phase: 'error', activeTarget: null, selectedTargets: [], error: message });
+        this.recordHistory('error', message);
+        return;
+      }
       this.recordHistory('error', message);
       this.scheduleSilentRecovery(message);
     }
@@ -1693,6 +1717,7 @@ export class MacRemoteWindowClient {
     options?: { cause?: 'control-drop' | 'offer-timeout' | 'ice-failed'; forceTransportReconnect?: boolean },
   ) {
     if (this.userStopped) return;
+    this.startRequestId = null;
     this.ensureTransportRecoveryListener();
     if (this.offerWatchdogTimer !== null) {
       clearTimeout(this.offerWatchdogTimer);

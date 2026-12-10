@@ -1,7 +1,7 @@
 use crate::virtual_stage::DesktopStageManager;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
 use zterm_capture_vt::CaptureVtSession;
 use zterm_input::InputExecutor;
@@ -78,7 +78,36 @@ pub(crate) fn host_max_uplink_bps() -> u32 {
 pub(crate) struct EncoderKey {
     pub target_pid: i32,
     pub target_window_id: u32,
+    pub target_display_id: u32,
     pub codec_id: u8,
+}
+
+#[derive(Default)]
+pub(crate) struct EncoderStarts(HashMap<EncoderKey, Weak<Mutex<()>>>);
+
+impl EncoderStarts {
+    pub(crate) fn reserve(
+        &mut self,
+        mut published_keys: Vec<EncoderKey>,
+        requested: EncoderKey,
+        max_encoders: usize,
+    ) -> Result<Arc<Mutex<()>>, usize> {
+        self.0.retain(|_, opening| opening.strong_count() != 0);
+        for key in self.0.keys() {
+            if !published_keys.contains(key) {
+                published_keys.push(*key);
+            }
+        }
+        if !can_admit_encoder(&published_keys, requested, max_encoders) {
+            return Err(published_keys.len());
+        }
+        if let Some(opening) = self.0.get(&requested).and_then(Weak::upgrade) {
+            return Ok(opening);
+        }
+        let opening = Arc::new(Mutex::new(()));
+        self.0.insert(requested, Arc::downgrade(&opening));
+        Ok(opening)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +135,7 @@ pub(crate) struct ActiveStreamOwner {
     pub epoch: u64,
     pub encoder_key: EncoderKey,
     pub crop_rect: Option<(f64, f64, f64, f64)>,
+    pub display_bounds: Option<(f64, f64, f64, f64)>,
     pub staged_slots: Vec<ActiveStagedSlot>,
     pub focused_pid: i32,
     pub focused_window_id: u32,
@@ -128,6 +158,7 @@ pub(crate) struct AppState {
     pub ipc_token: Option<String>,
     pub active_streams: Mutex<HashMap<String, ActiveStreamOwner>>,
     pub shared_encoders: Mutex<HashMap<EncoderKey, Arc<CaptureVtSession>>>,
+    pub encoder_starts: std::sync::Mutex<EncoderStarts>,
     pub shared_encoder_applied: Mutex<HashMap<EncoderKey, EncodingDemand>>,
     /// Original (width, height) of an app window before remote auto-resize,
     /// keyed by (pid, window_id). Restored when the last subscriber leaves.
@@ -341,12 +372,12 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
     }
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();
-        schedule_desktop_stage_release_if_unused(state).await;
     }
+    schedule_desktop_stage_release_if_unused(state).await;
 }
 
 pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppState>) {
-    if !state.active_streams.lock().await.is_empty() {
+    if state.active_streams.lock().await.values().any(|stream| stream.encoder_key.target_display_id == 0) {
         return;
     }
     let gen = state.stage_release_gen.fetch_add(1, Ordering::Relaxed) + 1;
@@ -356,7 +387,8 @@ pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppStat
         if state_clone.stage_release_gen.load(Ordering::Relaxed) != gen {
             return;
         }
-        let still_unused = state_clone.active_streams.lock().await.is_empty();
+        let still_unused = !state_clone.active_streams.lock().await.values()
+            .any(|stream| stream.encoder_key.target_display_id == 0);
         if still_unused {
             let ds = Arc::clone(&state_clone.desktop_stage);
             let _ = tokio::task::spawn_blocking(move || {
@@ -391,6 +423,27 @@ pub(crate) async fn release_desktop_stage_immediately_if_unused(state: &Arc<AppS
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_pending_displays_and_coalesces_simultaneous_opens_of_one_display() {
+        let display = |id| EncoderKey {
+            target_pid: 0,
+            target_window_id: 0,
+            target_display_id: id,
+            codec_id: 0,
+        };
+        let mut starts = EncoderStarts::default();
+        let external = starts.reserve(vec![display(1)], display(3), 2).unwrap();
+        assert_eq!(
+            starts.reserve(vec![display(1)], display(4), 2).unwrap_err(),
+            2
+        );
+        let same_external = starts.reserve(vec![display(1)], display(3), 2).unwrap();
+        assert!(Arc::ptr_eq(&external, &same_external));
+        drop(external);
+        drop(same_external);
+        assert!(starts.reserve(vec![display(1)], display(4), 2).is_ok());
+    }
 
     #[test]
     fn aggregates_concurrent_desktop_and_phone_demands_without_downgrading_peer() {
@@ -431,11 +484,13 @@ mod tests {
         let desktop_key = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
+            target_display_id: 0,
             codec_id: 1,
         };
         let phone_key = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
+            target_display_id: 0,
             codec_id: 0,
         };
         let mut demands = HashMap::new();
@@ -471,22 +526,27 @@ mod tests {
         let desktop_key = EncoderKey {
             target_pid: 0,
             target_window_id: 0,
+            target_display_id: 0,
             codec_id: 0,
         };
         let app_a = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
+            target_display_id: 0,
             codec_id: 0,
         };
         let app_b = EncoderKey {
             target_pid: 200,
             target_window_id: 2,
+            target_display_id: 0,
             codec_id: 0,
         };
         // 1x 4K desktop + 1x APP A active (2/2 budget used):
         let active = vec![desktop_key, app_a];
         // Another phone joining APP A shares the same encoder -> allowed!
         assert!(can_admit_encoder(&active, app_a, 2));
+        let secondary_display = EncoderKey { target_display_id: 2, ..desktop_key };
+        assert!(!can_admit_encoder(&active, secondary_display, 2));
         // A new distinct APP B exceeds 2/2 budget -> blocked for user eviction choice!
         assert!(!can_admit_encoder(&active, app_b, 2));
         // Once APP A or desktop is evicted -> admitted!

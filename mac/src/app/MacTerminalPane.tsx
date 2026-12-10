@@ -4,6 +4,7 @@ import {
   DEFAULT_BRIDGE_PORT,
   MacTerminalView,
   PaneTabs,
+  isDesktopDisplayTarget,
   supportsRemoteWindowHost,
   type BridgeSettings,
   type Host,
@@ -15,6 +16,7 @@ import {
 import {
   resolveLocalTmuxSessionName,
   resolveTabRuntimeKey,
+  buildMacRemoteStreamScope,
   resolveTabTarget,
   type MacPaneSplitDirection,
   type MacWorkbenchTab,
@@ -602,14 +604,19 @@ export function MacTerminalPane({
           </div>
         ) : activeTab?.kind === 'remote-stream' ? (
           <MacRemoteWindowStage
+            key={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : activeTab.id}
             open
             embedded
-            persistKey={activeTab.id}
-            sourcePersistKey={activeTab.remoteStreamSourceKey}
+            active={isActivePane}
+            persistKey={runtimeKey ? buildMacRemoteStreamScope(runtimeKey, activeTab.id) : undefined}
+            sourcePersistKey={runtimeKey && activeTab.remoteStreamSourceKey
+              ? buildMacRemoteStreamScope(runtimeKey, activeTab.remoteStreamSourceKey)
+              : undefined}
             slotCrop={activeTab.remoteStreamSlot}
             dedicatedStreamMode={activeTab.remoteStreamMode}
             dedicatedTargetId={activeTab.remoteStreamTargetId}
             thumbHostKey={activeTab.persistedHostId || resolveTabTarget(activeTab, hosts)?.bridgeHost}
+            hostEndpoint={activeTarget}
             preferBrowserTarget={activeTab.preferredTargetKind === 'browser'}
             transport={runtimeKey ? runtimeRegistry.getRuntime(runtimeKey) : null}
             onReconnectTransport={runtimeKey ? () => { runtimeRegistry.reconnectRuntime(runtimeKey); } : undefined}
@@ -622,7 +629,9 @@ export function MacTerminalPane({
             onActiveTargetChange={(target) => {
               if (!target || !onAutoTitleTab) return;
               const hostLabel = activeTab.draftTarget?.name?.trim() || activeTab.draftTarget?.bridgeHost?.trim() || 'Remote';
-              const targetLabel = target.videoTarget.kind === 'iterm2-pane'
+              const targetLabel = isDesktopDisplayTarget(target)
+                ? (target.videoTarget.title?.trim() || '显示器')
+                : target.videoTarget.kind === 'iterm2-pane'
                 ? (target.videoTarget.title?.trim() || 'Pane')
                 : target.videoTarget.kind === 'app-window'
                   ? (target.videoTarget.ownerName?.trim() || target.videoTarget.title?.trim() || 'Window')

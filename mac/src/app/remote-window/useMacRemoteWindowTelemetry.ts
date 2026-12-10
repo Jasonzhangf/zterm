@@ -1,5 +1,5 @@
 import { useEffect, useState, type MutableRefObject } from 'react';
-import { DEFAULT_BRIDGE_PORT, type BridgeSettings } from '@zterm/shared';
+import type { EditableHost } from '@zterm/shared';
 import type { MacRemoteWindowClient, MacRemoteWindowNetStats } from './MacRemoteWindowClient';
 import {
   fetchMacHostHealthMediaLoad,
@@ -16,7 +16,7 @@ export interface LocalNetworkInterface {
 export interface UseMacRemoteWindowTelemetryOptions {
   streaming: boolean;
   netStatsOpen: boolean;
-  bridgeSettings?: BridgeSettings | null;
+  hostEndpoint?: Pick<EditableHost, 'bridgeHost' | 'bridgePort'> | null;
   thumbHostKey?: string;
   persistKey?: string;
   activeTargetId?: string;
@@ -27,7 +27,7 @@ export interface UseMacRemoteWindowTelemetryOptions {
 export function useMacRemoteWindowTelemetry({
   streaming,
   netStatsOpen,
-  bridgeSettings,
+  hostEndpoint,
   thumbHostKey,
   persistKey,
   activeTargetId,
@@ -52,9 +52,10 @@ export function useMacRemoteWindowTelemetry({
     if (!netStatsOpen) {
       return undefined;
     }
-    const host = bridgeSettings?.targetHost?.trim() || netStats?.remoteIp?.trim() || '';
-    const port = bridgeSettings?.targetPort || DEFAULT_BRIDGE_PORT;
-    if (!host) {
+    const host = hostEndpoint?.bridgeHost.trim();
+    const port = hostEndpoint?.bridgePort;
+    if (!host || !port) {
+      setHostLoad(null);
       return undefined;
     }
     let cancelled = false;
@@ -69,7 +70,7 @@ export function useMacRemoteWindowTelemetry({
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [netStatsOpen, bridgeSettings?.targetHost, bridgeSettings?.targetPort, netStats?.remoteIp]);
+  }, [netStatsOpen, hostEndpoint?.bridgeHost, hostEndpoint?.bridgePort]);
 
   useEffect(() => {
     if (!streaming) {

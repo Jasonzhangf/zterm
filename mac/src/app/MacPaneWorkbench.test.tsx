@@ -20,13 +20,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
 import {
   closeTab,
+  closeAppTab,
   createInitialWorkbenchState,
   openConnectionInWorkbench,
   openLocalTmuxInWorkbench,
   splitActivePaneRight,
   type MacWorkbenchState,
 } from './workbench';
-import type { EditableHost, BridgeSettings } from '@zterm/shared';
+import { openRemoteStreamAsAppTab } from './workspace/pane-dock-operator';
+import type { EditableHost, BridgeSettings, BridgeServerMessage } from '@zterm/shared';
 import type { TerminalRuntimeState } from '../lib/terminal-runtime';
 import type { MacRuntimeRegistry } from './runtime/MacRuntimeRegistry';
 import * as remoteStage from './remote-window/MacRemoteWindowStage';
@@ -96,6 +98,117 @@ afterEach(() => {
 });
 
 describe('MacPaneWorkbench pane rendering (red baseline)', () => {
+  it('keeps Studio’s live source and pointer coordinates when Air opens and closes', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      pointerId: number;
+      constructor(type: string, init: PointerEventInit) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 1;
+      }
+    });
+    vi.stubGlobal('RTCPeerConnection', class {
+      ontrack?: (event: unknown) => void;
+      setRemoteDescription() {
+        this.ontrack?.({ track: { kind: 'video' }, receiver: {}, streams: [{ getTracks: () => [] }] });
+        return Promise.resolve();
+      }
+      createAnswer() { return Promise.resolve({ type: 'answer', sdp: 'fixture' }); }
+      setLocalDescription() { return Promise.resolve(); }
+      close() {}
+    });
+    const fixture = (name: string, x: number) => {
+      const listeners = new Set<(message: BridgeServerMessage) => void>();
+      const sent: { type: string; payload: Record<string, unknown> }[] = [];
+      return {
+        transport: {
+          sendRawJson: (message: typeof sent[number]) => { sent.push(message); return true; },
+          getState: () => ({ connection: { status: 'connected' } }),
+          onServerMessage: (listener: (message: BridgeServerMessage) => void) => {
+            listeners.add(listener);
+            return () => { listeners.delete(listener); };
+          },
+        },
+        emit: (message: unknown) => act(() => listeners.forEach(listener => listener(message as BridgeServerMessage))),
+        messages: (type: string) => sent.filter(message => message.type === type),
+        source: {
+          streamTargetId: 'app-window:0:display:1',
+          videoTarget: {
+            kind: 'app-window', pid: 0, title: name, windowId: 'display:1',
+            windowBoundsTopLeftPx: { x, y: 0, width: 400, height: 200 },
+          },
+          inputTarget: { kind: 'desktop-display' },
+          inputRoute: 'os-event',
+          capture: {},
+        },
+      };
+    };
+    const studio = fixture('Studio screen', -400);
+    const air = fixture('Air screen', 600);
+    const studioHost = { ...makeTarget('main'), name: 'Studio', bridgeHost: '192.0.2.1' };
+    const airHost = { ...makeTarget('main'), name: 'Air', bridgeHost: '192.0.2.2' };
+    let state = openRemoteStreamAsAppTab(createInitialWorkbenchState(), studioHost, []);
+    const studioKey = state.workspace.panes[0]!.tabs[0]!.runtimeKey;
+    const registry = makeRuntimeRegistryStub();
+    vi.mocked(registry.getRuntime).mockImplementation((key) => (
+      (key === studioKey ? studio.transport : air.transport) as ReturnType<typeof registry.getRuntime>
+    ));
+    const app = () => (
+      <MacPaneWorkbench
+        workbench={state} setWorkbench={vi.fn()} hosts={[]} platform="desktop"
+        splitVisible={false} runtimeRegistry={registry} bridgeSettings={makeBridgeSettings()}
+      />
+    );
+    const { container, getByRole, getByTestId, rerender, unmount } = render(app());
+    const beginStream = async (host: typeof studio) => {
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      host.emit({ type: 'remote-window-targets-response', payload: { targets: [host.source] } });
+      fireEvent.click(getByTestId('mac-stream-source-picker'));
+      fireEvent.click(getByRole('button', { name: host.source.videoTarget.title }));
+      const { payload } = host.messages('remote-window-stream-start-v2-request').at(-1)!;
+      await act(async () => host.emit({
+        type: 'remote-window-stream-offer-v2',
+        payload: { ...payload, offer: { type: 'offer', sdp: 'fixture' } },
+      }));
+      return payload.streamId;
+    };
+    try {
+      const studioStream = await beginStream(studio);
+      state = openRemoteStreamAsAppTab(state, airHost, []);
+      rerender(app());
+      const airStream = await beginStream(air);
+      await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+      expect(studio.messages('remote-window-stream-stop-request')).toEqual([]);
+
+      state = closeAppTab(state, state.activeAppTabId!);
+      rerender(app());
+      expect(air.messages('remote-window-stream-stop-request')).toHaveLength(1);
+      expect(air.messages('remote-window-stream-stop-request')[0]?.payload.streamId).toBe(airStream);
+      expect(studio.messages('remote-window-stream-start-v2-request')).toHaveLength(1);
+      expect(studio.messages('remote-window-stream-stop-request')).toEqual([]);
+      const video = container.querySelector('video')!;
+      const surface = getByTestId('mac-remote-window-surface');
+      const rect = () => ({ left: 0, top: 0, width: 400, height: 200 }) as DOMRect;
+      Object.defineProperties(video, { videoWidth: { value: 400 }, videoHeight: { value: 200 } });
+      video.getBoundingClientRect = rect;
+      surface.getBoundingClientRect = rect;
+      fireEvent.pointerDown(surface, { pointerId: 8, clientX: 100, clientY: 50, buttons: 1 });
+      expect(studio.messages('remote-window-input')).toContainEqual(expect.objectContaining({
+        payload: expect.objectContaining({
+          streamId: studioStream,
+          event: expect.objectContaining({ kind: 'pointer', phase: 'down', x: -300, y: 50 }),
+        }),
+      }));
+      expect(air.messages('remote-window-input')).toEqual([]);
+    } finally {
+      unmount();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it('renders single-pane via shared PaneStage when splitVisible=false', () => {
     const workbench = createInitialWorkbenchState();
     const { container } = render(

@@ -30,6 +30,113 @@ function harness() {
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+function stubMacStreamPlayback() {
+  vi.useFakeTimers();
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  vi.stubGlobal('PointerEvent', class extends MouseEvent {
+    pointerId: number;
+    constructor(type: string, init: PointerEventInit) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 1;
+    }
+  });
+  vi.stubGlobal('RTCPeerConnection', class {
+    ontrack?: (event: unknown) => void;
+    remoteDescription = null;
+    setRemoteDescription() {
+      this.ontrack?.({ track: { kind: 'video' }, receiver: {}, streams: [{ getTracks: () => [] }] });
+      return Promise.resolve();
+    }
+    createAnswer() { return Promise.resolve({ type: 'answer', sdp: 'fixture' }); }
+    setLocalDescription() { return Promise.resolve(); }
+    close() {}
+  });
+}
+
+it('starts the exact display or window chosen in the stream view menu', async () => {
+  stubMacStreamPlayback();
+  const h = harness();
+  const primary = {
+    ...target,
+    streamTargetId: 'app-window:0:display:1',
+    videoTarget: { ...target.videoTarget, pid: 0, windowId: 'display:1', title: '显示器 1' },
+  } as RemoteWindowStreamTargetManifest;
+  const secondary = {
+    ...primary,
+    streamTargetId: 'app-window:0:display:2',
+    videoTarget: { ...primary.videoTarget, windowId: 'display:2', title: '显示器 2', windowBoundsTopLeftPx: { x: -1280, y: 0, width: 1280, height: 800 } },
+  } as RemoteWindowStreamTargetManifest;
+  const otherWindow = {
+    ...target,
+    streamTargetId: 'app-window:42:8',
+    videoTarget: { ...target.videoTarget, windowId: '8', title: '另一个窗口' },
+  } as RemoteWindowStreamTargetManifest;
+  const { getByRole, getByTestId } = render(<MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />);
+  const acceptOffer = async () => {
+    const { payload } = h.frames('remote-window-stream-start-v2-request').at(-1)!;
+    await act(async () => h.emit({ type: 'remote-window-stream-offer-v2', payload: { ...payload, offer: { type: 'offer', sdp: 'fixture' } } }));
+  };
+  await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+  h.emit({ type: 'remote-window-targets-response', payload: { targets: [primary, secondary, target, otherWindow] } });
+  expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(0);
+  fireEvent.click(getByTestId('mac-stream-source-picker'));
+  fireEvent.click(getByRole('button', { name: /显示器 2/ }));
+  expect(h.frames('remote-window-stream-start-v2-request').at(-1)?.payload.target).toEqual(secondary);
+  expect(h.frames('remote-window-stream-switch-target')).toHaveLength(0);
+  await acceptOffer();
+  fireEvent.click(getByTestId('mac-rail-apps-mode'));
+  fireEvent.click(getByRole('button', { name: '另一个窗口' }));
+  expect(h.frames('remote-window-stream-start-v2-request').at(-1)?.payload.target).toEqual(otherWindow);
+});
+
+it('settles pointer and wheel input on its originating host when switching A to B and back', async () => {
+  stubMacStreamPlayback();
+  const a = harness();
+  const b = harness();
+  const targetB = {
+    ...target,
+    videoTarget: { ...target.videoTarget, windowBoundsTopLeftPx: { x: 420, y: -120, width: 200, height: 100 } },
+  } as RemoteWindowStreamTargetManifest;
+  const stage = (h: typeof a, id: string) => (
+    <MacRemoteWindowStage open transport={h.transport} persistKey={id} onClose={() => {}} />
+  );
+  const { container, rerender } = render(stage(a, 'host-a-input-test'));
+  const connect = async (h: typeof a, selected: RemoteWindowStreamTargetManifest) => {
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    h.emit({ type: 'remote-window-targets-response', payload: { targets: [selected] } });
+    const start = h.frames('remote-window-stream-start-v2-request').at(-1)!;
+    await act(async () => h.emit({
+      type: 'remote-window-stream-offer-v2',
+      payload: { ...start.payload, offer: { type: 'offer', sdp: 'fixture' } },
+    }));
+    const video = container.querySelector('video')!;
+    const surface = container.querySelector('[data-testid="mac-remote-window-surface"]') as HTMLDivElement;
+    const rect = () => ({ left: 0, top: 0, width: 200, height: 100 }) as DOMRect;
+    Object.defineProperties(video, { videoWidth: { value: 200, configurable: true }, videoHeight: { value: 100, configurable: true } });
+    video.getBoundingClientRect = rect;
+    surface.getBoundingClientRect = rect;
+    surface.setPointerCapture = vi.fn();
+    return surface;
+  };
+  const events = (h: typeof a) => h.frames('remote-window-input').map(frame => frame.payload.event);
+
+  const surfaceA = await connect(a, target);
+  fireEvent.pointerDown(surfaceA, { pointerId: 7, clientX: 100, clientY: 50, buttons: 1 });
+  fireEvent.wheel(surfaceA, { clientX: 100, clientY: 50, deltaY: 10 });
+  rerender(stage(b, 'host-b-input-test'));
+  expect(events(a)).toContainEqual(expect.objectContaining({ kind: 'pointer', phase: 'up', pointerId: 7, x: 100, y: 50 }));
+  const surfaceB = await connect(b, targetB);
+  fireEvent.pointerUp(surfaceB, { pointerId: 7, clientX: 100, clientY: 50 });
+  expect(events(b)).not.toContainEqual(expect.objectContaining({ kind: 'pointer', phase: 'up' }));
+  expect(events(b)).not.toContainEqual(expect.objectContaining({ kind: 'scroll', phase: 'end' }));
+  fireEvent.pointerDown(surfaceB, { pointerId: 8, clientX: 100, clientY: 50, buttons: 1 });
+  expect(events(b)).toContainEqual(expect.objectContaining({ kind: 'pointer', phase: 'down', x: 520, y: -70 }));
+  rerender(stage(a, 'host-a-input-test'));
+  const returned = await connect(a, target);
+  fireEvent.pointerDown(returned, { pointerId: 9, clientX: 100, clientY: 50, buttons: 1 });
+  expect(events(a)).toContainEqual(expect.objectContaining({ kind: 'pointer', phase: 'down', pointerId: 9, x: 100, y: 50 }));
+});
+
 it('keeps the same stream available for retry until the matching stop reply confirms release', () => {
   vi.useFakeTimers();
   const h = harness();
@@ -53,6 +160,54 @@ it('keeps the same stream available for retry until the matching stop reply conf
   h.emit({ type: 'remote-window-stream-status', payload: { ...retry.payload, phase: 'stopped', cleanup: { status: 'absent' } } });
   expect(client.getSnapshot()).toMatchObject({ phase: 'stopped', streamId: null });
   client.dispose();
+});
+
+it('prompts for another source after a matching rejection and ignores late rejections', async () => {
+  stubMacStreamPlayback();
+  const h = harness();
+  const client = new MacRemoteWindowClient(h.transport, false);
+  const size = { width: 200, height: 100 };
+  const missingDisplay = {
+    ...target,
+    streamTargetId: 'app-window:0:display:3',
+    videoTarget: { ...target.videoTarget, windowId: 'display:3', pid: 0 },
+  } as RemoteWindowStreamTargetManifest;
+  try {
+    client.startStream(missingDisplay, size);
+    const rejected = h.frames('remote-window-stream-start-v2-request').at(-1)!.payload;
+    const sourceError = {
+      type: 'remote-window-error',
+      payload: {
+        streamId: rejected.streamId,
+        requestId: rejected.requestId,
+        code: 'remote_window_source_unavailable',
+        message: '所选显示器已断开。请刷新来源列表。',
+      },
+    };
+    client.requestTargets();
+    h.emit({ type: 'remote-window-targets-response', payload: { targets: [target] } });
+    expect(client.getSnapshot().phase).toBe('connecting');
+    h.emit(sourceError);
+    expect(client.getSnapshot()).toMatchObject({
+      phase: 'error', activeTarget: null, error: sourceError.payload.message,
+    });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(1);
+    client.requestTargets();
+    h.emit({ type: 'remote-window-targets-response', payload: { targets: [target] } });
+    client.startStream(target, size);
+    const replacement = h.frames('remote-window-stream-start-v2-request').at(-1)!.payload;
+    await act(async () => h.emit({
+      type: 'remote-window-stream-offer-v2',
+      payload: { ...replacement, offer: { type: 'offer', sdp: 'fixture' } },
+    }));
+    h.emit(sourceError);
+    expect(client.getSnapshot()).toMatchObject({
+      phase: 'streaming', streamId: replacement.streamId, activeTarget: target,
+    });
+  } finally {
+    client.dispose();
+  }
 });
 
 it.each(['pointerup', 'pointercancel', 'lostpointercapture'])('releases a captured remote button once after %s outside the video', async (ending) => {

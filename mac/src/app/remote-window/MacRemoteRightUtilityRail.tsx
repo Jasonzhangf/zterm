@@ -182,7 +182,7 @@ export function MacRemoteRightUtilityRail({
             closeRailPanel();
             onToggleAppsMenu();
           }}
-          title="切换全屏桌面 / 单应用 / 多应用并列拼图模式"
+          title="选择显示器或窗口"
           style={{
             width: 58,
             padding: '7px 2px',
@@ -198,7 +198,7 @@ export function MacRemoteRightUtilityRail({
           }}
         >
           <MinimalIcon name="display" size={15} />
-          <span>{selectedAppCount >= 2 ? `拼图·${selectedAppCount}` : selectedAppCount === 1 ? '单应用' : '全桌面'}</span>
+          <span>{selectedAppCount >= 2 ? `拼图·${selectedAppCount}` : selectedAppCount === 1 ? '单应用' : '选择来源'}</span>
         </button>
       ) : null}
       {onStageRelayout ? (

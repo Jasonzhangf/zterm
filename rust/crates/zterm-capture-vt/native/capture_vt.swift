@@ -36,7 +36,10 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     let onError: ZtermVtErrorCallback?
     var onAudio: ZtermVtAudioCallback?
     let sampleQueue = DispatchQueue(label: "com.zterm.capture-vt.samples", qos: .userInteractive)
+    let startup = DispatchGroup()
     let lock = NSLock()
+    private let errorCallbackLock = NSLock()
+    private var errorCallbacksEnabled = true
 
     var useHevc: Bool
     var width: UInt32
@@ -91,7 +94,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
 
     func reportError(_ message: String) {
         fputs("[zterm-capture-vt] ERROR: \(message)\n", stderr)
-        guard let cb = onError else { return }
+        errorCallbackLock.lock()
+        defer { errorCallbackLock.unlock() }
+        guard errorCallbacksEnabled, let cb = onError else { return }
         message.withCString { cstr in
             cb(ctx, cstr)
         }
@@ -190,16 +195,24 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
                     outW = UInt32(max(320, (cropW * scale).rounded()))
                     outH = UInt32(max(240, (cropH * scale).rounded()))
                 }
-            } else if targetDisplayId > 0,
-               let display = content.displays.first(where: { $0.displayID == targetDisplayId }) {
+            } else if targetDisplayId > 0 {
+                guard let display = content.displays.first(where: { $0.displayID == targetDisplayId }) else {
+                    reportError("Display \(targetDisplayId) is no longer available")
+                    return
+                }
                 filter = SCContentFilter(display: display, excludingWindows: [])
                 let scale = displayScaleFactor(displayId: display.displayID)
                 if outW == 0 || outH == 0 {
                     outW = UInt32(max(320, (Double(display.width) * scale).rounded()))
                     outH = UInt32(max(240, (Double(display.height) * scale).rounded()))
                 }
-            } else if targetPid > 0, targetWindowId > 0,
-               let win = content.windows.first(where: { $0.windowID == targetWindowId }) {
+            } else if targetPid > 0, targetWindowId > 0 {
+                guard let win = content.windows.first(where: {
+                    $0.windowID == targetWindowId && $0.owningApplication?.processID == targetPid
+                }) else {
+                    reportError("Window \(targetWindowId) is no longer available for process \(targetPid)")
+                    return
+                }
                 filter = SCContentFilter(desktopIndependentWindow: win)
                 let scale = displayScaleFactor(displayId: CGMainDisplayID())
                 let nativeW = max(320.0, Double(win.frame.width) * scale)
@@ -428,6 +441,9 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     }
 
     func stop() {
+        errorCallbackLock.lock()
+        errorCallbacksEnabled = false
+        errorCallbackLock.unlock()
         lock.lock()
         stopped = true
         let scStream = stream
@@ -667,10 +683,18 @@ public func zterm_vt_start(
     context.showsCursor = showsCursor
     context.onAudio = onAudio
     let ptr = Unmanaged.passRetained(context).toOpaque()
+    context.startup.enter()
     Task {
+        defer { context.startup.leave() }
         await context.start()
     }
     return ptr
+}
+
+@_cdecl("zterm_vt_wait_for_startup")
+public func zterm_vt_wait_for_startup(_ handle: UnsafeMutableRawPointer, _ timeoutMilliseconds: UInt32) -> Bool {
+    let context = Unmanaged<CaptureVtContext>.fromOpaque(handle).takeUnretainedValue()
+    return context.startup.wait(timeout: .now() + .milliseconds(Int(timeoutMilliseconds))) == .success
 }
 
 @_cdecl("zterm_vt_update")
@@ -740,13 +764,28 @@ private func ztermCatalogRectDict(_ rect: CGRect) -> [String: Any] {
     ]
 }
 
-private func ztermCatalogActiveDisplays() -> [CGDirectDisplayID] {
+private func ztermCatalogOnlineDisplays() -> [CGDirectDisplayID] {
     var count: UInt32 = 0
-    CGGetActiveDisplayList(0, nil, &count)
-    guard count > 0 else { return [] }
+    // A sleeping display is still a selectable source. ScreenCaptureKit owns
+    // whether the exact device can be opened at start time.
+    guard CGGetOnlineDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
     var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
-    CGGetActiveDisplayList(count, &displays, &count)
-    return Array(displays.prefix(Int(count)))
+    guard CGGetOnlineDisplayList(count, &displays, &count) == .success else { return [] }
+    let main = CGMainDisplayID()
+    return displays.prefix(Int(count)).filter { CGDisplayMirrorsDisplay($0) == kCGNullDirectDisplay }
+        .sorted { ($0 == main ? 0 : 1, $0) < ($1 == main ? 0 : 1, $1) }
+}
+
+@_cdecl("zterm_capture_display_bounds")
+public func zterm_capture_display_bounds(_ displayId: UInt32, _ bounds: UnsafeMutablePointer<Double>) -> Bool {
+    guard ztermCatalogOnlineDisplays().contains(displayId) else { return false }
+    let rect = CGDisplayBounds(displayId)
+    guard !rect.isEmpty, !rect.isNull else { return false }
+    bounds[0] = rect.minX
+    bounds[1] = rect.minY
+    bounds[2] = rect.width
+    bounds[3] = rect.height
+    return true
 }
 
 private func ztermCatalogBestDisplay(for frame: CGRect, displays: [CGDirectDisplayID]) -> (id: CGDirectDisplayID, bounds: CGRect)? {
@@ -766,7 +805,7 @@ private func ztermCatalogBestDisplay(for frame: CGRect, displays: [CGDirectDispl
 
 @_cdecl("zterm_list_window_targets_json")
 public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
-    let displays = ztermCatalogActiveDisplays()
+    let displays = ztermCatalogOnlineDisplays()
     // Use `.optionAll` instead of `.optionOnScreenOnly` so minimized apps (including
     // unrelated apps minimized by desktop stage noise reduction) remain enumerable
     // on phones and can be selected and un-minimized on demand.
@@ -774,17 +813,18 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
     var windows: [[String: Any]] = []
     var seenWindowIds = Set<String>()
 
-    if let mainDisplayId = displays.first {
-        let mainBounds = CGDisplayBounds(mainDisplayId)
+    for (index, displayId) in displays.enumerated() {
+        let bounds = CGDisplayBounds(displayId)
+        let label = displayId == CGMainDisplayID() ? "主显示器" : "显示器 \(index + 1)"
         windows.append([
-            "windowId": "display:\(mainDisplayId)",
+            "windowId": "display:\(displayId)",
             "ownerName": "桌面全屏",
             "appBundleId": "com.zterm.desktop",
             "pid": 0,
-            "title": "全屏桌面 (\(Int(mainBounds.width.rounded()))×\(Int(mainBounds.height.rounded())))",
-            "frame": ztermCatalogRectDict(mainBounds),
-            "displayId": String(mainDisplayId),
-            "displayBoundsTopLeftPx": ztermCatalogRectDict(mainBounds),
+            "title": "\(label) (\(Int(bounds.width.rounded()))×\(Int(bounds.height.rounded())))",
+            "frame": ztermCatalogRectDict(bounds),
+            "displayId": String(displayId),
+            "displayBoundsTopLeftPx": ztermCatalogRectDict(bounds),
         ])
     }
 
