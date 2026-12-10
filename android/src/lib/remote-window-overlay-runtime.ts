@@ -13,10 +13,12 @@ import type {
 } from './types';
 
 export const OVERLAY_STREAM_STATUS_TO_FSM_STATE: Readonly<
-  Record<'idle' | 'starting' | 'streaming' | 'error', RemoteWindowStreamState>
+  Record<'idle' | 'starting' | 'awaiting-first-data' | 'awaiting-first-frame' | 'streaming' | 'error', RemoteWindowStreamState>
 > = {
   idle: 'IDLE',
   starting: 'CONNECTING',
+  'awaiting-first-data': 'AWAITING_FIRST_FRAME',
+  'awaiting-first-frame': 'AWAITING_FIRST_FRAME',
   streaming: 'STREAMING',
   error: 'ERROR',
 };
@@ -27,10 +29,10 @@ export function projectRemoteWindowOverlayStreamView(
   const base = createInitialRemoteWindowStreamMemory(0);
   if (state.phase === 'targetEnumerating') {
     const mem = { ...base, state: 'LOADING_TARGETS' as const };
-    return projectStreamLifecycleView(mem, enabledRemoteWindowStreamOperations(mem, { hasTarget: false }));
+    return projectStreamLifecycleView(mem, enabledRemoteWindowStreamOperations(mem, { nowMs: 0, hasTarget: false }));
   }
   if (state.phase !== 'targetLocked') {
-    return projectStreamLifecycleView(base, enabledRemoteWindowStreamOperations(base, { hasTarget: false }));
+    return projectStreamLifecycleView(base, enabledRemoteWindowStreamOperations(base, { nowMs: 0, hasTarget: false }));
   }
   const fsmState: RemoteWindowStreamState = state.streamHandoff
     ? 'SWITCHING_TARGET'
@@ -42,7 +44,7 @@ export function projectRemoteWindowOverlayStreamView(
     activeTargetId: state.target.streamTargetId,
     errorMessage: state.streamErrorMessage ?? null,
   };
-  return projectStreamLifecycleView(mem, enabledRemoteWindowStreamOperations(mem, { hasTarget: true }));
+  return projectStreamLifecycleView(mem, enabledRemoteWindowStreamOperations(mem, { nowMs: 0, hasTarget: true }));
 }
 
 export type RemoteWindowOverlayMode = 'floating' | 'fullscreen';

@@ -2711,6 +2711,7 @@ dependencies = [
  "zterm-clipboard",
  "zterm-input",
  "zterm-protocol",
+ "zterm-table-engine",
  "zterm-virtual-mic",
  "zterm-webrtc",
 ]
@@ -2722,6 +2723,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "zterm-table-engine"
+version = "0.1.0"
 
 [[package]]
 name = "zterm-virtual-mic"
@@ -2747,4 +2752,5 @@ dependencies = [
  "webrtc",
  "zterm-capture-vt",
  "zterm-protocol",
+ "zterm-table-engine",
 ]

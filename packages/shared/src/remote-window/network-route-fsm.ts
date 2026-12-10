@@ -823,7 +823,7 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
         relayRecoveryCooldownUntilMs: ctx.nowMs + NETWORK_ROUTE_CONSTANTS.POST_SWITCH_ROLLBACK_COOLDOWN_MS,
       };
     },
-    actions: (_next, e, ctx) => {
+    actions: (_next, e, _ctx) => {
       const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
       return [{
         restartStream: true,
