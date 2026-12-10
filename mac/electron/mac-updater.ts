@@ -396,10 +396,13 @@ export async function installMacUpdate(
       } catch {
         // ignore xattr failures
       }
-      rmSync(backupApp, { recursive: true, force: true });
     } catch (err) {
       if (existsSync(backupApp) && !existsSync(targetApp)) {
-        renameSync(backupApp, targetApp);
+        try {
+          renameSync(backupApp, targetApp);
+        } catch {
+          // ignore rollback errors
+        }
       }
       throw err;
     }
@@ -409,21 +412,26 @@ export async function installMacUpdate(
     onProgress?.({ phase: 'restarting' });
 
     // Spawn a detached relauncher that waits for the current PID to fully exit,
-    // refreshes macOS LaunchServices for the replaced .app bundle, and forces a
-    // brand-new instance via `open -n` (falling back to direct binary exec).
+    // removes the old backup bundle (which cannot be deleted while this process holds
+    // open file handles inside it), refreshes macOS LaunchServices for the replaced
+    // .app bundle, and launches a brand-new instance via `open -n`.
     const currentPid = process.pid;
     const relaunchScript = [
       `PID=${currentPid}`,
       'APP="$1"',
+      'BACKUP="$2"',
       'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do',
       '  if ! kill -0 "$PID" 2>/dev/null; then break; fi',
       '  sleep 0.3',
       'done',
       'sleep 0.4',
+      'if [ -n "$BACKUP" ] && [ -e "$BACKUP" ]; then rm -rf "$BACKUP" >/dev/null 2>&1 || true; fi',
+      'PARENT="$(dirname "$APP")"',
+      'rm -rf "$PARENT"/.ZTerm.app.bak-* >/dev/null 2>&1 || true',
       '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true',
       '/usr/bin/open -n "$APP" || "$APP/Contents/MacOS/ZTerm" >/dev/null 2>&1 &',
     ].join('\n');
-    const relauncher = spawn('/bin/sh', ['-c', relaunchScript, '_', targetApp], {
+    const relauncher = spawn('/bin/sh', ['-c', relaunchScript, '_', targetApp, backupApp], {
       detached: true,
       stdio: 'ignore',
     });
@@ -446,6 +454,10 @@ export async function installMacUpdate(
     }
     return { ok: false, error: message };
   } finally {
-    rmSync(tempRoot, { recursive: true, force: true });
+    try {
+      rmSync(tempRoot, { recursive: true, force: true });
+    } catch {
+      // ignore temp cleanup errors
+    }
   }
 }
