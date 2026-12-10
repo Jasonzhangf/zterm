@@ -43,6 +43,31 @@ function RemoteWindowPickerErrors({ errors }: { errors: RemoteWindowStreamErrorP
   );
 }
 
+const REMOTE_WINDOW_PICKER_PHASE_UI_TABLE: Readonly<
+  Record<
+    RemoteWindowTargetPickerProps['phase'],
+    {
+      showTargets: boolean;
+      showLoading: boolean;
+      showErrors: boolean;
+      formatSubtitle: (count: number, refreshing: boolean) => string;
+    }
+  >
+> = {
+  targetEnumerating: {
+    showTargets: false,
+    showLoading: true,
+    showErrors: false,
+    formatSubtitle: () => '读取中...',
+  },
+  pickerOpen: {
+    showTargets: true,
+    showLoading: false,
+    showErrors: true,
+    formatSubtitle: (count, refreshing) => `${count} 个目标${refreshing ? ' · 更新中' : ''}`,
+  },
+};
+
 export function RemoteWindowTargetPicker({
   phase,
   targets,
@@ -57,11 +82,13 @@ export function RemoteWindowTargetPicker({
   browserOnly = false,
   embedded = false,
 }: RemoteWindowTargetPickerProps) {
+  const phaseView = REMOTE_WINDOW_PICKER_PHASE_UI_TABLE[phase];
   const visibleTargets = browserOnly ? targets.filter(isRemoteWindowChromeTarget) : targets;
-  const appGroups = phase === 'pickerOpen' ? buildRemoteWindowAppTargetGroups(visibleTargets) : [];
-  const itermPaneTargets = phase === 'pickerOpen'
+  const appGroups = phaseView.showTargets ? buildRemoteWindowAppTargetGroups(visibleTargets) : [];
+  const itermPaneTargets = phaseView.showTargets
     ? visibleTargets.filter((target) => target.videoTarget.kind === 'iterm2-pane')
     : [];
+  const subtitle = phaseView.formatSubtitle(visibleTargets.length, catalogRefreshing);
   return (
     <div data-testid="remote-window-picker" style={{
       ...styles.pickerPanel,
@@ -74,21 +101,13 @@ export function RemoteWindowTargetPicker({
       {embedded ? <div data-testid="remote-window-embedded-picker-header" style={{ ...styles.panelHeader, padding: '8px 12px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
           <div style={styles.panelTitle}>{browserOnly ? '浏览器窗口' : '远程窗口'}</div>
-          <div style={styles.panelSubtitle}>
-            {phase === 'targetEnumerating'
-              ? '读取中...'
-              : `${visibleTargets.length} 个目标${catalogRefreshing ? ' · 更新中' : ''}`}
-          </div>
+          <div style={styles.panelSubtitle}>{subtitle}</div>
         </div>
         <AmbientButton type="button" aria-label="关闭远程窗口选择" onClick={onClose} style={styles.headerIconButton}>×</AmbientButton>
       </div> : <div style={{ ...styles.panelHeader, padding: '8px 12px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
           <div style={styles.panelTitle}>{browserOnly ? '浏览器窗口' : '远程窗口'}</div>
-          <div style={styles.panelSubtitle}>
-            {phase === 'targetEnumerating'
-              ? '读取中...'
-              : `${visibleTargets.length} 个目标${catalogRefreshing ? ' · 更新中' : ''}`}
-          </div>
+          <div style={styles.panelSubtitle}>{subtitle}</div>
         </div>
         <div style={styles.panelActions}>
           <AmbientButton
@@ -104,12 +123,12 @@ export function RemoteWindowTargetPicker({
           </AmbientButton>
         </div>
       </div>}
-      {phase === 'pickerOpen' && errorMessage ? (
+      {phaseView.showErrors && errorMessage ? (
         <div data-testid="remote-window-picker-error" style={styles.errorBox}>{errorMessage}</div>
       ) : null}
-      {phase === 'pickerOpen' && visibleTargets.length === 0 ? <RemoteWindowPickerErrors errors={errors} /> : null}
+      {phaseView.showErrors && visibleTargets.length === 0 ? <RemoteWindowPickerErrors errors={errors} /> : null}
       <div style={{ ...styles.targetList, padding: 8, gap: 6, ...(embedded ? { flex: 1, maxHeight: 'none' } : {}) }}>
-        {phase === 'targetEnumerating' ? (
+        {phaseView.showLoading ? (
           <div data-testid="remote-window-picker-loading" style={styles.emptyState}>读取中</div>
         ) : visibleTargets.length === 0 ? (
           <div data-testid="remote-window-picker-empty" style={styles.emptyState}>{browserOnly ? '没有可用的 Chrome 窗口' : '没有可选窗口'}</div>
