@@ -361,11 +361,18 @@ export function useRemoteWindowStreamStarter({
       selectEffectiveTarget(current),
       focusStreamId,
     );
-    const stopStaleStream = (streamIdToStop: string, replacementStreamId: string) => {
-      if (!stopStream || streamIdToStop === replacementStreamId) {
+    const stopStaleStream = (
+      streamIdToStop: string,
+      replacementStreamId: string,
+      options?: { silent?: boolean },
+    ) => {
+      if (!stopStream || !streamIdToStop || streamIdToStop === replacementStreamId) {
         return;
       }
       void Promise.resolve(stopStream(targetSessionId, streamIdToStop)).catch((error) => {
+        if (options?.silent) {
+          return;
+        }
         setState((current) => failRemoteWindowStreamCleanup(
           current,
           streamIdToStop,
@@ -512,12 +519,12 @@ export function useRemoteWindowStreamStarter({
           setPlayoutPresetRef.current = typeof committedResult.setPlayoutPreset === 'function' ? committedResult.setPlayoutPreset : null;
         }
         if (handoff) {
-          stopStaleStream(handoff.previousStreamId, committedStreamId);
-          if (previousCanvasStreamId) {
-            stopStaleStream(previousCanvasStreamId, committedStreamId);
-          }
-          if (previousFocusStreamId) {
-            stopStaleStream(previousFocusStreamId, committedStreamId);
+          const staleIds = new Set<string>();
+          if (handoff.previousStreamId) staleIds.add(handoff.previousStreamId);
+          if (previousCanvasStreamId) staleIds.add(previousCanvasStreamId);
+          if (previousFocusStreamId) staleIds.add(previousFocusStreamId);
+          for (const staleId of staleIds) {
+            stopStaleStream(staleId, committedStreamId, { silent: sameTargetRetry });
           }
         }
       })
