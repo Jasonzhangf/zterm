@@ -65,6 +65,7 @@ async fn main() -> anyhow::Result<()> {
         ipc_token,
         active_streams: Mutex::new(HashMap::new()),
         shared_encoders: Mutex::new(HashMap::new()),
+        encoder_starts: Default::default(),
         shared_encoder_applied: Mutex::new(HashMap::new()),
         original_window_bounds: Mutex::new(HashMap::new()),
         desktop_stage: Arc::new(std::sync::Mutex::new(DesktopStageManager::new())),

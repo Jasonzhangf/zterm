@@ -1,5 +1,5 @@
 use crate::encoder_pool::{
-    can_admit_encoder, classify_encoding_tier, host_max_encoders, reconcile_shared_encoder,
+    classify_encoding_tier, host_max_encoders, reconcile_shared_encoder,
     release_stream_owner, schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState,
     EncoderKey, EncodingDemand, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS, STAGE_ATLAS_PID,
 };
@@ -245,7 +245,7 @@ pub(crate) async fn handle_start_v2(
     // Also prune any 0-subscriber stale encoders and exclude an encoder exclusively owned by the
     // slot_key being replaced right now so target switching never hits false budget exhaustion.
     let max_encoders = host_max_encoders();
-    let existing_encoder_keys: Vec<EncoderKey> = {
+    let reservation = {
         let mut encoders = state.shared_encoders.lock().await;
         let stale_keys: Vec<EncoderKey> = encoders
             .iter()
@@ -269,55 +269,65 @@ pub(crate) async fn handle_start_v2(
                 .map(|s| s.encoder_key)
                 .filter(|k| encoders.get(k).is_some_and(|c| c.subscriber_count() <= 1))
         };
-        encoders
+        let existing_encoder_keys = encoders
             .keys()
             .copied()
             .filter(|k| replacing_exclusive_key != Some(*k))
-            .collect()
-    };
-    if !can_admit_encoder(&existing_encoder_keys, encoder_key, max_encoders) {
-        let active_streams_summary: Vec<Value> = {
-            let guard = state.active_streams.lock().await;
-            let mut sub_counts: std::collections::HashMap<EncoderKey, usize> =
-                std::collections::HashMap::new();
-            for s in guard.values() {
-                *sub_counts.entry(s.encoder_key).or_insert(0) += 1;
-            }
-            guard
-                .iter()
-                .map(|(sid, s)| {
-                    json!({
-                        "streamId": sid,
-                        "targetId": s.target_id,
-                        "targetTitle": s.target_title,
-                        "width": s.canvas_width,
-                        "height": s.canvas_height,
-                        "subscriberCount": sub_counts.get(&s.encoder_key).copied().unwrap_or(1),
-                        "isDesktop": s.focused_pid <= 0 || s.focused_window_id == 0,
-                    })
-                })
-                .collect()
-        };
-        tracing::warn!(
+            .collect();
+        state.encoder_starts.lock().unwrap().reserve(
+            existing_encoder_keys,
+            encoder_key,
             max_encoders,
-            active_encoders = existing_encoder_keys.len(),
-            requested_pid = enc_pid,
-            requested_wid = enc_wid,
-            "rejecting stream start: host encoder budget exceeded"
-        );
-        let _ = out_tx.send(json!({
-            "type": "remote-window-error",
-            "payload": {
-                "requestId": req.request_id,
-                "streamId": req.stream_id,
-                "code": "remote_window_encoder_budget_exceeded",
-                "message": format!("主机编码资源已满（上限 {max_encoders} 路独立编码），请选择要下线的串流"),
-                "maxEncoders": max_encoders,
-                "activeStreams": active_streams_summary,
-            }
-        }));
-        return;
-    }
+        )
+    };
+    let opening = match reservation {
+        Ok(opening) => opening,
+        Err(active_encoders) => {
+            let active_streams_summary: Vec<Value> = {
+                let guard = state.active_streams.lock().await;
+                let mut sub_counts: std::collections::HashMap<EncoderKey, usize> =
+                    std::collections::HashMap::new();
+                for s in guard.values() {
+                    *sub_counts.entry(s.encoder_key).or_insert(0) += 1;
+                }
+                guard
+                    .iter()
+                    .map(|(sid, s)| {
+                        json!({
+                            "streamId": sid,
+                            "targetId": s.target_id,
+                            "targetTitle": s.target_title,
+                            "width": s.canvas_width,
+                            "height": s.canvas_height,
+                            "subscriberCount": sub_counts.get(&s.encoder_key).copied().unwrap_or(1),
+                            "isDesktop": s.focused_pid <= 0 || s.focused_window_id == 0,
+                        })
+                    })
+                    .collect()
+            };
+            tracing::warn!(
+                max_encoders,
+                active_encoders,
+                requested_pid = enc_pid,
+                requested_wid = enc_wid,
+                "rejecting stream start: host encoder budget exceeded"
+            );
+            let _ = out_tx.send(json!({
+                "type": "remote-window-error",
+                "payload": {
+                    "requestId": req.request_id,
+                    "streamId": req.stream_id,
+                    "code": "remote_window_encoder_budget_exceeded",
+                    "message": format!("主机编码资源已满（上限 {max_encoders} 路独立编码），请选择要下线的串流"),
+                    "maxEncoders": max_encoders,
+                    "activeStreams": active_streams_summary,
+                }
+            }));
+            return;
+        }
+    };
+    // Only same-key requests wait here. Other streams can open, update or close.
+    let _opening = opening.lock().await;
 
     // Collect all currently active streamed windows so we keep every streamed APP visible
     // (or all desktop apps visible if any full-desktop stream is active) while minimizing

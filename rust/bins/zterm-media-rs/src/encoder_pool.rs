@@ -1,7 +1,7 @@
 use crate::virtual_stage::DesktopStageManager;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
 use zterm_capture_vt::CaptureVtSession;
 use zterm_input::InputExecutor;
@@ -82,6 +82,34 @@ pub(crate) struct EncoderKey {
     pub codec_id: u8,
 }
 
+#[derive(Default)]
+pub(crate) struct EncoderStarts(HashMap<EncoderKey, Weak<Mutex<()>>>);
+
+impl EncoderStarts {
+    pub(crate) fn reserve(
+        &mut self,
+        mut published_keys: Vec<EncoderKey>,
+        requested: EncoderKey,
+        max_encoders: usize,
+    ) -> Result<Arc<Mutex<()>>, usize> {
+        self.0.retain(|_, opening| opening.strong_count() != 0);
+        for key in self.0.keys() {
+            if !published_keys.contains(key) {
+                published_keys.push(*key);
+            }
+        }
+        if !can_admit_encoder(&published_keys, requested, max_encoders) {
+            return Err(published_keys.len());
+        }
+        if let Some(opening) = self.0.get(&requested).and_then(Weak::upgrade) {
+            return Ok(opening);
+        }
+        let opening = Arc::new(Mutex::new(()));
+        self.0.insert(requested, Arc::downgrade(&opening));
+        Ok(opening)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct EncodingDemand {
     pub bitrate_bps: u32,
@@ -130,6 +158,7 @@ pub(crate) struct AppState {
     pub ipc_token: Option<String>,
     pub active_streams: Mutex<HashMap<String, ActiveStreamOwner>>,
     pub shared_encoders: Mutex<HashMap<EncoderKey, Arc<CaptureVtSession>>>,
+    pub encoder_starts: std::sync::Mutex<EncoderStarts>,
     pub shared_encoder_applied: Mutex<HashMap<EncoderKey, EncodingDemand>>,
     /// Original (width, height) of an app window before remote auto-resize,
     /// keyed by (pid, window_id). Restored when the last subscriber leaves.
@@ -394,6 +423,27 @@ pub(crate) async fn release_desktop_stage_immediately_if_unused(state: &Arc<AppS
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn counts_pending_displays_and_coalesces_simultaneous_opens_of_one_display() {
+        let display = |id| EncoderKey {
+            target_pid: 0,
+            target_window_id: 0,
+            target_display_id: id,
+            codec_id: 0,
+        };
+        let mut starts = EncoderStarts::default();
+        let external = starts.reserve(vec![display(1)], display(3), 2).unwrap();
+        assert_eq!(
+            starts.reserve(vec![display(1)], display(4), 2).unwrap_err(),
+            2
+        );
+        let same_external = starts.reserve(vec![display(1)], display(3), 2).unwrap();
+        assert!(Arc::ptr_eq(&external, &same_external));
+        drop(external);
+        drop(same_external);
+        assert!(starts.reserve(vec![display(1)], display(4), 2).is_ok());
+    }
 
     #[test]
     fn aggregates_concurrent_desktop_and_phone_demands_without_downgrading_peer() {
