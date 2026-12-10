@@ -780,9 +780,9 @@ public final class AndroidConnectionServiceTransportTest {
                 field(runtime, "candidateSockets"), field(runtime, "candidateDiagnostics"));
             assertEquals("maybeStartRelay must enter relay once after direct candidates fail",
                 Boolean.TRUE, field(runtime, "relayStartedThisAttempt"));
-            ((java.util.Map<?, ?>) field(runtime, "candidateDiagnostics")).clear();
-            ((java.util.Map<?, ?>) field(runtime, "candidateSockets")).clear();
-            setField(runtime, "rtcBackend", null);
+            Method closeCurrent = runtime.getClass().getDeclaredMethod("closeCurrent", String.class);
+            closeCurrent.setAccessible(true);
+            closeCurrent.invoke(runtime, "all relay candidates exhausted in test");
             maybeStartRelay.invoke(runtime, field(runtime, "candidateTimeouts"),
                 field(runtime, "candidateSockets"), field(runtime, "candidateDiagnostics"));
 
