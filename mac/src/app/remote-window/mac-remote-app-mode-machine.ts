@@ -253,6 +253,10 @@ export function isRemoteInputLockedForMode(mode: MacAppStreamMode): boolean {
 const sharedModeState = new Map<string, MacAppStreamModeState>();
 const sharedModeListeners = new Map<string, Set<(s: MacAppStreamModeState) => void>>();
 
+export function releaseSharedAppStreamModeState(key: string): void {
+  sharedModeState.delete(key);
+}
+
 export function getSharedAppStreamModeState(key: string): MacAppStreamModeState {
   let current = sharedModeState.get(key);
   if (!current) {
@@ -288,5 +292,6 @@ export function subscribeSharedAppStreamModeState(
   listener(getSharedAppStreamModeState(key));
   return () => {
     set?.delete(listener);
+    if (set?.size === 0) sharedModeListeners.delete(key);
   };
 }

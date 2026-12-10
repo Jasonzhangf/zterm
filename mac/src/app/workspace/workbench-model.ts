@@ -856,7 +856,7 @@ export function syncRemoteTiledPanels(
   const nextTree = replacePaneLeafInSplitTree(paneTreeRoot, sourcePaneId, gridSubtree);
   return withWorkspaceProjection(
     { ...next, paneTreeRoot: nextTree },
-    setActivePane(workspace, sourcePaneId),
+    setActivePane(workspace, next.workspace.activePaneId),
   );
 }
 
@@ -1186,6 +1186,28 @@ export function listWorkbenchRuntimeKeys(state: MacWorkbenchState, hosts: Host[]
     collectPanes(appTab.workspace.panes);
   });
   return Array.from(runtimeKeys);
+}
+
+export function buildMacRemoteStreamScope(runtimeKey: MacRuntimeKey, sourceTabId: string): string {
+  return JSON.stringify([runtimeKey, sourceTabId]);
+}
+
+export function listWorkbenchRemoteStreamScopes(state: MacWorkbenchState, hosts: Host[]): Set<string> {
+  const scopes = new Set<string>();
+  const workspaces = [
+    state.workspace,
+    ...(state.appTabs ?? []).filter((tab) => tab.id !== state.activeAppTabId).map((tab) => tab.workspace),
+  ];
+  for (const workspace of workspaces) {
+    for (const pane of workspace.panes) {
+      for (const tab of pane.tabs) {
+        if (tab.kind !== 'remote-stream' || tab.remoteStreamSourceKey) continue;
+        const runtimeKey = resolveTabRuntimeKey(tab, hosts);
+        if (runtimeKey) scopes.add(buildMacRemoteStreamScope(runtimeKey, tab.id));
+      }
+    }
+  }
+  return scopes;
 }
 
 export function cloneWorkbenchState(state: MacWorkbenchState): MacWorkbenchState {

@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ClipboardEvent as ReactClipboardEvent,
@@ -23,10 +24,20 @@ import {
   type RemoteWindowDisplayMode,
   type RemoteWindowStreamTargetManifest,
 } from '@zterm/shared';
-import type { MacRemoteWindowClient } from './MacRemoteWindowClient';
+import type { MacRemoteWindowClient, MacRemoteWindowTransportPort } from './MacRemoteWindowClient';
+
+type InputPoint = NonNullable<ReturnType<typeof resolveRemoteWindowNormalizedPoint>>;
+type InputOwner = { client: MacRemoteWindowClient; streamId: string; targetId: string };
+
+function isCurrentInputOwner(owner: InputOwner): boolean {
+  const { streamId, activeTarget } = owner.client.getSnapshot();
+  return owner.streamId === streamId && owner.targetId === activeTarget?.streamTargetId;
+}
 
 export interface UseMacRemoteWindowInputHandlersOptions {
   phase: string;
+  streamId: string | null;
+  transport: MacRemoteWindowTransportPort | null;
   activeTarget: RemoteWindowStreamTargetManifest | null;
   displayMode: RemoteWindowDisplayMode;
   centeredVideo?: boolean;
@@ -44,6 +55,8 @@ export interface UseMacRemoteWindowInputHandlersOptions {
  */
 export function useMacRemoteWindowInputHandlers({
   phase,
+  streamId,
+  transport,
   activeTarget,
   displayMode,
   centeredVideo = false,
@@ -62,15 +75,25 @@ export function useMacRemoteWindowInputHandlers({
   const activeRemotePointerRef = useRef<{
     pointerId: number;
     button: 'left' | 'middle' | 'right';
-    point: NonNullable<ReturnType<typeof resolveRemoteWindowNormalizedPoint>>;
+    point: InputPoint;
+    owner: InputOwner;
   } | null>(null);
-  const wheelGestureRef = useRef<{ id: string; timer: number | null }>({ id: '', timer: null });
+  const wheelGestureRef = useRef<{ id: string; timer: number; point: InputPoint; owner: InputOwner } | null>(null);
+  const targetId = activeTarget?.streamTargetId;
+
+  const getInputOwner = useCallback((): InputOwner | null => {
+    const client = clientRef.current;
+    if (!client || !streamId || !targetId || disabled || phase !== 'streaming') return null;
+    const owner = { client, streamId, targetId };
+    return isCurrentInputOwner(owner) ? owner : null;
+  }, [clientRef, disabled, phase, streamId, targetId]);
 
   const forceReleaseStalePointer = useCallback(() => {
     const stale = activeRemotePointerRef.current;
     if (!stale) return;
     activeRemotePointerRef.current = null;
-    clientRef.current?.sendInput({
+    if (!isCurrentInputOwner(stale.owner)) return;
+    stale.owner.client.sendInput({
       kind: 'pointer',
       phase: 'up',
       pointerId: stale.pointerId,
@@ -82,17 +105,41 @@ export function useMacRemoteWindowInputHandlers({
       metaKey: false,
       ...stale.point,
     }, 'reliable');
-  }, [clientRef]);
+  }, []);
 
-  useEffect(() => {
-    if (phase !== 'streaming' || disabled) {
+  const finishWheelGesture = useCallback(() => {
+    const wheel = wheelGestureRef.current;
+    if (!wheel) return;
+    wheelGestureRef.current = null;
+    window.clearTimeout(wheel.timer);
+    if (!isCurrentInputOwner(wheel.owner)) return;
+    wheel.owner.client.sendInput({
+      kind: 'scroll',
+      phase: 'end',
+      gestureId: wheel.id,
+      unit: 'pixel',
+      deltaX: 0,
+      deltaY: 0,
+      moveCursor: false,
+      ...wheel.point,
+    }, 'continuous');
+  }, []);
+
+  // Settle the old binding before the stage's passive transport cleanup swaps clients.
+  useLayoutEffect(() => {
+    return () => {
       forceReleaseStalePointer();
+      finishWheelGesture();
       isComposingRef.current = false;
-    }
-  }, [disabled, forceReleaseStalePointer, phase]);
+      lastCompositionCommitRef.current = { text: '', at: 0 };
+      sentKeyDownCodesRef.current.clear();
+      lastPointerMoveSentRef.current = -Infinity;
+    };
+  }, [disabled, finishWheelGesture, forceReleaseStalePointer, phase, streamId, targetId, transport]);
 
   const releaseAllRemoteModifiers = useCallback(() => {
     forceReleaseStalePointer();
+    finishWheelGesture();
     isComposingRef.current = false;
     sentKeyDownCodesRef.current.clear();
     clientRef.current?.sendInput({
@@ -105,7 +152,7 @@ export function useMacRemoteWindowInputHandlers({
       altKey: false,
       shiftKey: false,
     }, 'reliable');
-  }, [clientRef, forceReleaseStalePointer]);
+  }, [clientRef, finishWheelGesture, forceReleaseStalePointer]);
 
   useEffect(() => {
     const onWinBlur = () => releaseAllRemoteModifiers();
@@ -201,22 +248,24 @@ export function useMacRemoteWindowInputHandlers({
     const pointer = activeRemotePointerRef.current;
     if (!pointer || pointer.pointerId !== event.pointerId) return;
     activeRemotePointerRef.current = null;
-    clientRef.current?.sendInput({
-      kind: 'pointer',
-      phase: 'up',
-      pointerId: pointer.pointerId,
-      button: pointer.button,
-      buttons: 0,
-      shiftKey: event.shiftKey,
-      altKey: event.altKey,
-      ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey,
-      ...(event.type === 'pointerup' ? mapPointerPoint(event.clientX, event.clientY) ?? pointer.point : pointer.point),
-    }, 'reliable');
+    if (isCurrentInputOwner(pointer.owner)) {
+      pointer.owner.client.sendInput({
+        kind: 'pointer',
+        phase: 'up',
+        pointerId: pointer.pointerId,
+        button: pointer.button,
+        buttons: 0,
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        ...(event.type === 'pointerup' ? mapPointerPoint(event.clientX, event.clientY) ?? pointer.point : pointer.point),
+      }, 'reliable');
+    }
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-  }, [clientRef, mapPointerPoint]);
+  }, [mapPointerPoint]);
 
   const handleSurfaceFocus = useCallback((e: ReactFocusEvent<HTMLDivElement>) => {
     onStageFocusedChange(true);
@@ -233,7 +282,8 @@ export function useMacRemoteWindowInputHandlers({
   }, [onStageFocusedChange, releaseAllRemoteModifiers]);
 
   const handlePointerDown = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    if (phase !== 'streaming' || disabled) return;
+    const owner = getInputOwner();
+    if (!owner) return;
     if (activeRemotePointerRef.current) {
       // Never lock out future clicks if a prior pointerup was missed (e.g. off-window drag or blur).
       forceReleaseStalePointer();
@@ -253,14 +303,14 @@ export function useMacRemoteWindowInputHandlers({
     const pt = mapPointerPoint(e.clientX, e.clientY);
     if (!pt) return;
     const button = e.button === 2 ? 'right' : e.button === 1 ? 'middle' : 'left';
-    activeRemotePointerRef.current = { pointerId: e.pointerId, button, point: pt };
+    activeRemotePointerRef.current = { pointerId: e.pointerId, button, point: pt, owner };
     try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
       for (const modCode of ['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight']) {
         sentKeyDownCodesRef.current.delete(modCode);
       }
     }
-    clientRef.current?.sendInput({
+    owner.client.sendInput({
       kind: 'pointer',
       phase: 'down',
       pointerId: e.pointerId || 1,
@@ -272,19 +322,21 @@ export function useMacRemoteWindowInputHandlers({
       metaKey: e.metaKey,
       ...pt,
     }, 'reliable');
-  }, [clientRef, disabled, forceReleaseStalePointer, imeInputRef, mapPointerPoint, phase]);
+  }, [forceReleaseStalePointer, getInputOwner, imeInputRef, mapPointerPoint]);
 
   const handlePointerMove = useCallback((e: ReactPointerEvent<HTMLDivElement>) => {
-    if (phase !== 'streaming') return;
+    const owner = getInputOwner();
+    if (!owner) return;
+    const active = activeRemotePointerRef.current;
+    if (e.buttons && (active?.pointerId !== e.pointerId || !isCurrentInputOwner(active.owner))) return;
     const now = performance.now();
     if (now - lastPointerMoveSentRef.current < 16) return;
     const pt = mapPointerPoint(e.clientX, e.clientY);
     if (!pt) return;
-    const active = activeRemotePointerRef.current;
     if (active?.pointerId === e.pointerId) active.point = pt;
     lastPointerMoveSentRef.current = now;
     const button = (e.buttons & 2) ? 'right' : (e.buttons & 4) ? 'middle' : 'left';
-    clientRef.current?.sendInput({
+    owner.client.sendInput({
       kind: 'pointer',
       phase: 'move',
       pointerId: e.pointerId || 1,
@@ -296,7 +348,7 @@ export function useMacRemoteWindowInputHandlers({
       metaKey: e.metaKey,
       ...pt,
     }, 'continuous');
-  }, [clientRef, mapPointerPoint, phase]);
+  }, [getInputOwner, mapPointerPoint]);
 
   const handleContextMenu = useCallback((e: ReactMouseEvent<HTMLDivElement>) => {
     if (e.shiftKey) {
@@ -327,39 +379,17 @@ export function useMacRemoteWindowInputHandlers({
   }, [surfaceRef, videoRef]);
 
   const handleWheel = useCallback((e: ReactWheelEvent<HTMLDivElement>) => {
-    if (phase !== 'streaming') return;
+    const owner = getInputOwner();
+    if (!owner) return;
     const pt = mapPointerPoint(e.clientX, e.clientY);
     if (!pt) return;
-    let gestureId = wheelGestureRef.current.id;
-    let wheelPhase: 'start' | 'update' = 'update';
-    if (!gestureId) {
-      gestureId = `mac-wheel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      wheelGestureRef.current.id = gestureId;
-      wheelPhase = 'start';
-    }
-    if (wheelGestureRef.current.timer !== null) {
-      window.clearTimeout(wheelGestureRef.current.timer);
-    }
-    wheelGestureRef.current.timer = window.setTimeout(() => {
-      const activeId = wheelGestureRef.current.id;
-      wheelGestureRef.current.id = '';
-      wheelGestureRef.current.timer = null;
-      if (activeId) {
-        clientRef.current?.sendInput({
-          kind: 'scroll',
-          phase: 'end',
-          gestureId: activeId,
-          unit: 'pixel',
-          deltaX: 0,
-          deltaY: 0,
-          moveCursor: false,
-          ...pt,
-        }, 'continuous');
-      }
-    }, 180);
-    clientRef.current?.sendInput({
+    const previous = wheelGestureRef.current;
+    const gestureId = previous?.id ?? `mac-wheel-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    if (previous) window.clearTimeout(previous.timer);
+    wheelGestureRef.current = { id: gestureId, timer: window.setTimeout(finishWheelGesture, 180), point: pt, owner };
+    owner.client.sendInput({
       kind: 'scroll',
-      phase: wheelPhase,
+      phase: previous ? 'update' : 'start',
       gestureId,
       unit: 'pixel',
       deltaX: e.deltaX,
@@ -367,7 +397,7 @@ export function useMacRemoteWindowInputHandlers({
       moveCursor: true,
       ...pt,
     }, 'continuous');
-  }, [clientRef, mapPointerPoint, phase]);
+  }, [finishWheelGesture, getInputOwner, mapPointerPoint]);
 
   const handleKeyDown = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
     if (disabled) return;

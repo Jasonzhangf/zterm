@@ -78,6 +78,7 @@ pub(crate) fn host_max_uplink_bps() -> u32 {
 pub(crate) struct EncoderKey {
     pub target_pid: i32,
     pub target_window_id: u32,
+    pub target_display_id: u32,
     pub codec_id: u8,
 }
 
@@ -106,6 +107,7 @@ pub(crate) struct ActiveStreamOwner {
     pub epoch: u64,
     pub encoder_key: EncoderKey,
     pub crop_rect: Option<(f64, f64, f64, f64)>,
+    pub display_bounds: Option<(f64, f64, f64, f64)>,
     pub staged_slots: Vec<ActiveStagedSlot>,
     pub focused_pid: i32,
     pub focused_window_id: u32,
@@ -341,12 +343,12 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
     }
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();
-        schedule_desktop_stage_release_if_unused(state).await;
     }
+    schedule_desktop_stage_release_if_unused(state).await;
 }
 
 pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppState>) {
-    if !state.active_streams.lock().await.is_empty() {
+    if state.active_streams.lock().await.values().any(|stream| stream.encoder_key.target_display_id == 0) {
         return;
     }
     let gen = state.stage_release_gen.fetch_add(1, Ordering::Relaxed) + 1;
@@ -356,7 +358,8 @@ pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppStat
         if state_clone.stage_release_gen.load(Ordering::Relaxed) != gen {
             return;
         }
-        let still_unused = state_clone.active_streams.lock().await.is_empty();
+        let still_unused = !state_clone.active_streams.lock().await.values()
+            .any(|stream| stream.encoder_key.target_display_id == 0);
         if still_unused {
             let ds = Arc::clone(&state_clone.desktop_stage);
             let _ = tokio::task::spawn_blocking(move || {
@@ -431,11 +434,13 @@ mod tests {
         let desktop_key = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
+            target_display_id: 0,
             codec_id: 1,
         };
         let phone_key = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
+            target_display_id: 0,
             codec_id: 0,
         };
         let mut demands = HashMap::new();
@@ -471,22 +476,27 @@ mod tests {
         let desktop_key = EncoderKey {
             target_pid: 0,
             target_window_id: 0,
+            target_display_id: 0,
             codec_id: 0,
         };
         let app_a = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
+            target_display_id: 0,
             codec_id: 0,
         };
         let app_b = EncoderKey {
             target_pid: 200,
             target_window_id: 2,
+            target_display_id: 0,
             codec_id: 0,
         };
         // 1x 4K desktop + 1x APP A active (2/2 budget used):
         let active = vec![desktop_key, app_a];
         // Another phone joining APP A shares the same encoder -> allowed!
         assert!(can_admit_encoder(&active, app_a, 2));
+        let secondary_display = EncoderKey { target_display_id: 2, ..desktop_key };
+        assert!(!can_admit_encoder(&active, secondary_display, 2));
         // A new distinct APP B exceeds 2/2 budget -> blocked for user eviction choice!
         assert!(!can_admit_encoder(&active, app_b, 2));
         // Once APP A or desktop is evicted -> admitted!

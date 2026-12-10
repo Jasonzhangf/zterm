@@ -10,14 +10,81 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
-use zterm_capture_vt::{CaptureConfig, CaptureVtSession, VideoCodec};
+use zterm_capture_vt::{capture_display_bounds, CaptureConfig, CaptureVtSession, VideoCodec};
 use zterm_protocol::{
     RemoteWindowInputEventPayload, RemoteWindowStreamCaptureInfo,
     RemoteWindowStreamIceCandidatePayload, RemoteWindowStreamMediaBinding,
     RemoteWindowStreamOfferPayload, RemoteWindowStreamRtcDescription,
-    RemoteWindowStreamStartRequestV2Payload, RemoteWindowStreamTransportInfo,
+    RemoteWindowStreamStartRequestV2Payload, RemoteWindowStreamTransportInfo, RemoteWindowVideoTarget,
 };
 use zterm_webrtc::{RTCPeerConnectionState, WebRtcEvent, WebRtcStreamSession};
+
+#[derive(Debug, PartialEq, Eq)]
+enum CaptureSource {
+    Desktop,
+    Display(u32),
+    Window { pid: i32, id: u32 },
+}
+
+// The catalog publishes display:<id> or an app's numeric window ID.
+fn capture_source(target: &RemoteWindowVideoTarget) -> Option<CaptureSource> {
+    if let Some(id) = target.window_id.strip_prefix("display:") {
+        return match (target.pid, id.parse::<u32>()) {
+            (0, Ok(id)) if id != 0 => Some(CaptureSource::Display(id)),
+            _ => None,
+        };
+    }
+    match (target.pid, target.window_id.parse::<u32>()) {
+        (0, Ok(_)) => Some(CaptureSource::Desktop),
+        (0, _) if target.window_id.is_empty() => Some(CaptureSource::Desktop),
+        (pid, Ok(id)) if pid > 0 && id != 0 => Some(CaptureSource::Window { pid, id }),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod source_tests {
+    use super::*;
+
+    #[test]
+    fn resolves_catalog_sources_without_aliasing_displays_and_windows() {
+        let cases = [
+            (0, "", Some(CaptureSource::Desktop)),
+            (0, "1", Some(CaptureSource::Desktop)),
+            (0, "display:2", Some(CaptureSource::Display(2))),
+            (0, "display:3", Some(CaptureSource::Display(3))),
+            (81, "2", Some(CaptureSource::Window { pid: 81, id: 2 })),
+            (0, "display:0", None),
+            (0, "display:expired", None),
+            (81, "display:2", None),
+            (81, "", None),
+        ];
+        for (pid, id, expected) in cases {
+            let target = RemoteWindowVideoTarget {
+                pid,
+                window_id: id.to_string(),
+                ..Default::default()
+            };
+            assert_eq!(capture_source(&target), expected, "pid={pid}, id={id}");
+        }
+    }
+}
+
+fn reject_unavailable_source(
+    request: &RemoteWindowStreamStartRequestV2Payload,
+    outbox: &mpsc::UnboundedSender<Value>,
+    message: &str,
+) {
+    let _ = outbox.send(json!({
+        "type": "remote-window-error",
+        "payload": {
+            "requestId": request.request_id,
+            "streamId": request.stream_id,
+            "code": "remote_window_source_unavailable",
+            "message": message,
+        }
+    }));
+}
 
 pub(crate) async fn handle_start_v2(
     conn_id: u64,
@@ -25,6 +92,22 @@ pub(crate) async fn handle_start_v2(
     state: &Arc<AppState>,
     out_tx: &mpsc::UnboundedSender<Value>,
 ) {
+    let source = capture_source(&req.target.video_target);
+    let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
+        Some(CaptureSource::Display(id)) => match capture_display_bounds(id) {
+            Some(bounds) => (0, 0, id, Some(bounds)),
+            None => {
+                reject_unavailable_source(&req, out_tx, "所选显示器已断开。请刷新来源列表。");
+                return;
+            }
+        },
+        Some(CaptureSource::Window { pid, id }) => (pid, id, 0, None),
+        Some(CaptureSource::Desktop) => (0, 0, 0, None),
+        None => {
+            reject_unavailable_source(&req, out_tx, "来源 ID 无效。请刷新来源列表。");
+            return;
+        }
+    };
     // Isolate per client instance / panel slot so multiple panels on the same
     // transport can stream concurrently without kicking each other out.
     let slot_suffix = req
@@ -110,20 +193,14 @@ pub(crate) async fn handle_start_v2(
         .max(pixel_bitrate_floor.min(max_allowed_bps))
         .clamp(MIN_ENCODER_BITRATE_BPS, max_allowed_bps);
     let tier = classify_encoding_tier(effective_bitrate_bps, relay_only);
-    let target_pid = req.target.video_target.pid;
-    let target_window_id: u32 = req.target.video_target.window_id.parse().unwrap_or(0);
-
     let effective_multi_targets: Vec<(i32, u32, String)> = req
         .selected_targets
         .iter()
-        .filter_map(|t| {
-            let pid = t.video_target.pid;
-            let wid = t.video_target.window_id.parse::<u32>().unwrap_or(0);
-            if pid > 0 && wid > 0 {
-                Some((pid, wid, t.stream_target_id.clone()))
-            } else {
-                None
+        .filter_map(|target| match capture_source(&target.video_target) {
+            Some(CaptureSource::Window { pid, id }) if target_display_id == 0 => {
+                Some((pid, id, target.stream_target_id.clone()))
             }
+            _ => None,
         })
         .take(10)
         .collect();
@@ -136,9 +213,10 @@ pub(crate) async fn handle_start_v2(
         Vec::new()
     };
 
-    // Cancel any pending delayed stage restore when ANY stream starts
-    // (full-desktop or app stream both use the unified 2-row desktop stage).
-    state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
+    // Explicit display capture does not own the stage or cancel its restoration.
+    if target_display_id == 0 {
+        state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
+    }
 
     // Unified Stage Atlas: all APP streams on the desktop stage share 1 single Push encoder
     // (`EncoderKey { target_pid: STAGE_ATLAS_PID, target_window_id: 0, codec_id }`) while
@@ -158,6 +236,7 @@ pub(crate) async fn handle_start_v2(
     let encoder_key = EncoderKey {
         target_pid: enc_pid,
         target_window_id: enc_wid,
+        target_display_id,
         codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
     };
 
@@ -170,7 +249,7 @@ pub(crate) async fn handle_start_v2(
         let mut encoders = state.shared_encoders.lock().await;
         let stale_keys: Vec<EncoderKey> = encoders
             .iter()
-            .filter(|(_, cap)| cap.subscriber_count() == 0)
+            .filter(|(_, cap)| cap.subscriber_count() == 0 && Arc::strong_count(cap) == 1)
             .map(|(k, _)| *k)
             .collect();
         for k in &stale_keys {
@@ -273,7 +352,7 @@ pub(crate) async fn handle_start_v2(
     // 3. Minimize unrelated apps when streaming specific APPs; keep all visible for full-desktop.
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
-    let crop_rect: Option<(f64, f64, f64, f64)> = if DesktopStageManager::is_enabled() {
+    let crop_rect: Option<(f64, f64, f64, f64)> = if target_display_id == 0 && DesktopStageManager::is_enabled() {
         if effective_stage_targets.is_empty() {
             // Full-desktop stream: never block WebRTC startup or hold `desktop_stage` lock
             // across AX window discovery/restore; enumerate windows outside the lock, plan
@@ -415,6 +494,7 @@ pub(crate) async fn handle_start_v2(
             for active in guard.values_mut() {
                 if active.encoder_key.target_pid == enc_pid
                     && active.encoder_key.target_window_id == enc_wid
+                    && active.encoder_key.target_display_id == target_display_id
                 {
                     if let Some((px, py, pw, ph)) = active.crop_rect {
                         if (px - rx).abs() > 1.0
@@ -450,7 +530,11 @@ pub(crate) async fn handle_start_v2(
             let encoders = state.shared_encoders.lock().await;
             encoders
                 .iter()
-                .filter(|(k, _)| k.target_pid == enc_pid && k.target_window_id == enc_wid)
+                .filter(|(k, _)| {
+                    k.target_pid == enc_pid
+                        && k.target_window_id == enc_wid
+                        && k.target_display_id == target_display_id
+                })
                 .map(|(_, c)| Arc::clone(c))
                 .collect()
         };
@@ -479,8 +563,8 @@ pub(crate) async fn handle_start_v2(
 
     // Match capture canvas aspect ratio to the uniform tiled slot (or multi-app union rect)
     // so SCStream renders 1:1 pixels with zero letterboxing or cropping.
-    let (final_width, final_height) = if let Some((_cx, _cy, cw, ch)) = crop_rect {
-        let ratio = (cw / ch.max(1.0)).clamp(0.25, 4.0);
+    let (final_width, final_height) = if let Some((_cx, _cy, cw, ch)) = crop_rect.or(display_bounds) {
+        let ratio = cw / ch;
         let mut w = ((capture_height as f64) * ratio).round();
         let mut h = capture_height as f64;
         if w > capture_width as f64 {
@@ -508,7 +592,7 @@ pub(crate) async fn handle_start_v2(
         keyframe_interval_sec: req.video_profile.keyframe_interval_sec.unwrap_or(6).clamp(1, 30),
         target_pid,
         target_window_id,
-        target_display_id: 0,
+        target_display_id,
         crop_x: crop_rect.map(|r| r.0).unwrap_or(0.0),
         crop_y: crop_rect.map(|r| r.1).unwrap_or(0.0),
         crop_w: crop_rect.map(|r| r.2).unwrap_or(0.0),
@@ -525,42 +609,61 @@ pub(crate) async fn handle_start_v2(
         gop: capture_cfg.keyframe_interval_sec,
         shows_cursor: capture_cfg.shows_cursor,
     };
-    let shared_capture = {
-        let mut encoders = state.shared_encoders.lock().await;
-        if let Some(existing) = encoders.get(&encoder_key) {
-            tracing::info!(
-                ?encoder_key,
-                subs = existing.subscriber_count(),
-                "reusing shared hardware encoder for multi-client fan-out"
-            );
-            Arc::clone(existing)
-        } else {
-            let (cap, _default_slot) = match CaptureVtSession::start(capture_cfg.clone()) {
-                Ok(res) => res,
-                Err(err) => {
-                    drop(encoders);
-                    if crop_rect.is_some() {
-                        schedule_desktop_stage_release_if_unused(state).await;
-                    }
-                    let _ = out_tx.send(json!({
-                        "type": "remote-window-error",
-                        "payload": {
-                            "code": "remote_window_start_failed",
-                            "message": err.to_string(),
-                        }
-                    }));
-                    return;
+    let existing_capture = state.shared_encoders.lock().await.get(&encoder_key).cloned();
+    let shared_capture = if let Some(existing) = existing_capture {
+        tracing::info!(
+            ?encoder_key,
+            subs = existing.subscriber_count(),
+            "reusing shared hardware encoder for multi-client fan-out"
+        );
+        existing
+    } else {
+        let (cap, _default_slot) = match CaptureVtSession::start(capture_cfg.clone()) {
+            Ok(res) => res,
+            Err(err) => {
+                if crop_rect.is_some() {
+                    schedule_desktop_stage_release_if_unused(state).await;
                 }
-            };
-            let arc_cap = Arc::new(cap);
-            encoders.insert(encoder_key, Arc::clone(&arc_cap));
-            state
-                .shared_encoder_applied
-                .lock()
+                let _ = out_tx.send(json!({
+                    "type": "remote-window-error",
+                    "payload": {
+                        "code": "remote_window_start_failed",
+                        "message": err.to_string(),
+                    }
+                }));
+                return;
+            }
+        };
+        let arc_cap = Arc::new(cap);
+        #[cfg(target_os = "macos")]
+        if target_display_id != 0 || (target_window_id != 0 && crop_rect.is_none()) {
+            let opening_capture = Arc::clone(&arc_cap);
+            let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(2500))
                 .await
-                .insert(encoder_key, initial_demand);
-            arc_cap
+                .map_err(anyhow::Error::from)
+                .and_then(|result| result);
+            if let Err(error) = startup {
+                tracing::warn!(%error, "could not open selected capture source");
+                reject_unavailable_source(&req, out_tx, "无法打开所选来源。请刷新来源列表。");
+                return;
+            }
         }
+        // A concurrent open of this key may have completed in the meantime.
+        let published_capture = {
+            let mut encoders = state.shared_encoders.lock().await;
+            if let Some(existing) = encoders.get(&encoder_key) {
+                Arc::clone(existing)
+            } else {
+                encoders.insert(encoder_key, Arc::clone(&arc_cap));
+                state
+                    .shared_encoder_applied
+                    .lock()
+                    .await
+                    .insert(encoder_key, initial_demand);
+                Arc::clone(&arc_cap)
+            }
+        };
+        published_capture
     };
 
     let (ev_tx, mut ev_rx) = mpsc::unbounded_channel::<WebRtcEvent>();
@@ -614,7 +717,7 @@ pub(crate) async fn handle_start_v2(
         .owner_name
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| target_display_id == 0 && !s.is_empty())
         .or_else(|| {
             let t = req.target.video_target.title.trim();
             if t.is_empty() { None } else { Some(t) }
@@ -641,6 +744,7 @@ pub(crate) async fn handle_start_v2(
                 epoch,
                 encoder_key,
                 crop_rect,
+                display_bounds,
                 staged_slots,
                 focused_pid: target_pid,
                 focused_window_id: target_window_id,
@@ -684,7 +788,7 @@ pub(crate) async fn handle_start_v2(
             frame_width: canvas_w,
             frame_height: canvas_h,
             frame_rate: capture_cfg.fps,
-            target_kind: "app-window".to_string(),
+            target_kind: if target_window_id == 0 { "desktop" } else { "app-window" }.to_string(),
         },
         tiled_layout,
         transport: RemoteWindowStreamTransportInfo {

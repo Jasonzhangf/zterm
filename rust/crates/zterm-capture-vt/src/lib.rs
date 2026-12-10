@@ -73,6 +73,19 @@ impl Default for CaptureConfig {
 extern "C" {
     fn zterm_list_window_targets_json() -> *mut c_char;
     fn zterm_free_cstring(ptr: *mut c_char);
+    fn zterm_capture_display_bounds(display_id: u32, bounds: *mut f64) -> bool;
+}
+
+#[cfg(target_os = "macos")]
+pub fn capture_display_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    let mut bounds = [0.0; 4];
+    unsafe { zterm_capture_display_bounds(display_id, bounds.as_mut_ptr()) }
+        .then_some((bounds[0], bounds[1], bounds[2], bounds[3]))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn capture_display_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    None
 }
 
 #[cfg(target_os = "macos")]
@@ -315,6 +328,7 @@ extern "C" {
     fn zterm_vt_set_source_rect(handle: *mut c_void, x: f64, y: f64, w: f64, h: f64);
     fn zterm_vt_refresh_capture(handle: *mut c_void);
     fn zterm_vt_switch_target(handle: *mut c_void, target_pid: i32, target_window_id: u32);
+    fn zterm_vt_wait_for_startup(handle: *mut c_void, timeout_milliseconds: u32) -> bool;
     fn zterm_vt_stop(handle: *mut c_void);
 }
 
@@ -449,6 +463,16 @@ impl CaptureVtSession {
 
     pub fn dimensions(&self) -> (u32, u32) {
         (self.canvas_width, self.canvas_height)
+    }
+
+    pub fn wait_for_startup(&self, timeout_milliseconds: u32) -> anyhow::Result<()> {
+        if !unsafe { zterm_vt_wait_for_startup(self.handle, timeout_milliseconds) } {
+            anyhow::bail!("ScreenCaptureKit did not open the source before the startup deadline");
+        }
+        if let Some(message) = self.last_error() {
+            anyhow::bail!(message);
+        }
+        Ok(())
     }
 
     pub fn update_encoding(&self, bitrate_bps: u32, fps: u32, keyframe_interval_sec: u32, shows_cursor: bool) {

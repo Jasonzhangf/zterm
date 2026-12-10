@@ -8,7 +8,7 @@
  * - desktop profile 从 shared pane-profile 读取
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep, stepWorkspaceNewTab } from '@zterm/shared/workspace/terminal-tab-wizard';
 import { DEFAULT_BRIDGE_PORT, PaneStage, resolveLayoutProfile, resolvePaneProfile, resizePaneRatio } from '@zterm/shared';
 import type {
@@ -26,6 +26,7 @@ import {
   activateTab,
   resolveLocalTmuxSessionName,
   resolveTabTarget,
+  listWorkbenchRemoteStreamScopes,
   closeTab,
   closeWorkspacePane,
   createConnectionTab,
@@ -53,6 +54,7 @@ import {
 } from './workspace/pane-dock-operator';
 import { MacTerminalPane } from './MacTerminalPane';
 import { MacPaneTreeNode } from './MacPaneTreeNode';
+import { releaseMacRemoteStreamScope } from './remote-window/MacRemoteWindowStage';
 
 interface MacPaneWorkbenchProps {
   workbench: MacWorkbenchState;
@@ -92,6 +94,18 @@ export function MacPaneWorkbench({
   onBindPaneHost,
   onOpenFiles,
 }: MacPaneWorkbenchProps) {
+  const retainedStreamScopes = useRef(new Set<string>());
+  useLayoutEffect(() => {
+    const nextScopes = listWorkbenchRemoteStreamScopes(workbench, hosts);
+    for (const scope of retainedStreamScopes.current) {
+      if (!nextScopes.has(scope)) releaseMacRemoteStreamScope(scope);
+    }
+    retainedStreamScopes.current = nextScopes;
+  }, [hosts, workbench]);
+  useLayoutEffect(() => () => {
+    for (const scope of retainedStreamScopes.current) releaseMacRemoteStreamScope(scope);
+    retainedStreamScopes.current.clear();
+  }, []);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const compact = splitVisible && resolveLayoutProfile({ width: windowWidth }).columns === 1;
   const profile = resolvePaneProfile({ platform, splitVisible: splitVisible && !compact });

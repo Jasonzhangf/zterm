@@ -438,6 +438,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     })
                     .unwrap_or(0) as u32;
                 let roi_priority = payload.get("roiPriority").and_then(|v| v.as_bool()).unwrap_or(false);
+                let is_display_target = payload
+                    .pointer("/target/videoTarget/windowId")
+                    .and_then(Value::as_str)
+                    .is_some_and(|id| id.starts_with("display:"));
                 let logical_w = payload.get("logicalWidth").and_then(|v| v.as_f64());
                 let logical_h = payload.get("logicalHeight").and_then(|v| v.as_f64());
 
@@ -452,7 +456,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 };
 
                 if let Some((old_key, canvas_w, canvas_h, is_multi_tiled)) = stream_snapshot {
-                    if (roi_priority || is_multi_tiled) && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
+                    if old_key.target_display_id != 0 || is_display_target {
+                        reason = "display_switch_requires_start_v2";
+                    } else if (roi_priority || is_multi_tiled) && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
                         // Keep multi-app union sourceRect & staged_slots intact; focus the target ROI window
                         // and force a keyframe so encoder prioritizes the active panel.
                         let _ = tokio::task::spawn_blocking(move || zterm_input::focus_app_window(target_pid)).await;
@@ -497,6 +503,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             let new_key = encoder_pool::EncoderKey {
                                 target_pid,
                                 target_window_id,
+                                target_display_id: 0,
                                 codec_id: old_key.codec_id,
                             };
                             let cap_opt = {
@@ -568,6 +575,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         let new_key = encoder_pool::EncoderKey {
                             target_pid: 0,
                             target_window_id: 0,
+                            target_display_id: 0,
                             codec_id: old_key.codec_id,
                         };
                         let cap_opt = {
@@ -614,6 +622,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     let new_key = encoder_pool::EncoderKey {
                         target_pid,
                         target_window_id,
+                        target_display_id: 0,
                         codec_id: old_key.codec_id,
                     };
                     let cap_opt = {

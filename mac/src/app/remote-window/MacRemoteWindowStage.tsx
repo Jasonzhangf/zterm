@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   applyWorkspaceUiShellEvent,
   buildRemoteWindowPreviewSlots,
@@ -13,6 +13,7 @@ import {
   writeAutoRemoteAudioEnabled,
   writeAutoVirtualMicEnabled,
   type BridgeSettings,
+  type EditableHost,
   type RemoteWindowDisplayMode,
   type RemoteWindowStreamTargetManifest,
   type SyncedRemoteWindowShortcutItem,
@@ -41,6 +42,7 @@ import {
   dispatchSharedAppStreamModeAction,
   getSharedAppStreamModeState,
   isRemoteInputLockedForMode,
+  releaseSharedAppStreamModeState,
   subscribeSharedAppStreamModeState,
   type MacAppStreamModeState,
   type MacRemoteTiledSlotSpec,
@@ -84,6 +86,7 @@ export type MacRemoteTiledSlotProp = MacRemoteTiledSlotSpec;
 
 interface MacRemoteWindowStageProps {
   open: boolean;
+  active?: boolean;
   embedded?: boolean;
   persistKey?: string;
   sourcePersistKey?: string;
@@ -91,6 +94,7 @@ interface MacRemoteWindowStageProps {
   dedicatedStreamMode?: 'desktop' | 'multi-app' | 'fullscreen-app';
   dedicatedTargetId?: string;
   thumbHostKey?: string;
+  hostEndpoint?: Pick<EditableHost, 'bridgeHost' | 'bridgePort'> | null;
   preferBrowserTarget?: boolean;
   transport: MacRemoteWindowTransportPort | null;
   onReconnectTransport?: () => void;
@@ -109,18 +113,21 @@ interface MacRemoteWindowStageProps {
   onClose: () => void;
 }
 
-const BACKGROUND_TAB_KEEPALIVE_MS = 5 * 60 * 1000;
-const REPARENT_STOP_GRACE_MS = 300;
-
 const embeddedStreamCache = new Map<string, {
   client: MacRemoteWindowClient;
   mic: MacVirtualMicController;
   transport: MacRemoteWindowTransportPort;
-  stopTimer: number | null;
-  disposeTimer: number | null;
 }>();
 
-export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, thumbHostKey, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onAssignPanelAppTarget, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
+export function releaseMacRemoteStreamScope(scope: string): void {
+  const stream = embeddedStreamCache.get(scope);
+  embeddedStreamCache.delete(scope);
+  stream?.client.dispose();
+  stream?.mic.dispose();
+  releaseSharedAppStreamModeState(scope);
+}
+
+export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onAssignPanelAppTarget, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const bridgeSettingsRef = useRef(bridgeSettings);
   bridgeSettingsRef.current = bridgeSettings;
   const onReconnectTransportRef = useRef(onReconnectTransport);
@@ -172,9 +179,16 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
       return 'fit';
     }
   });
-  const adjustKey = sourcePersistKey || persistKey || 'default';
+  const localViewScope = useId();
+  const adjustKey = sourcePersistKey || persistKey || localViewScope;
   const [appModeState, setAppModeState] = useState<MacAppStreamModeState>(() => getSharedAppStreamModeState(adjustKey));
-  useEffect(() => subscribeSharedAppStreamModeState(adjustKey, setAppModeState), [adjustKey]);
+  useEffect(() => {
+    const unsubscribe = subscribeSharedAppStreamModeState(adjustKey, setAppModeState);
+    return () => {
+      unsubscribe();
+      if (adjustKey === localViewScope) releaseSharedAppStreamModeState(adjustKey);
+    };
+  }, [adjustKey, localViewScope]);
   const appsMenuOpen = appModeState.mode === 'AppPickerOpen';
   const isLayoutPreview = appModeState.mode === 'LayoutPreview';
   const isPanelAdjust = appModeState.mode === 'PanelAdjust';
@@ -287,7 +301,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   } = useMacRemoteWindowTelemetry({
     streaming: snapshot.phase === 'streaming',
     netStatsOpen,
-    bridgeSettings,
+    hostEndpoint,
     thumbHostKey,
     persistKey,
     activeTargetId: snapshot.activeTarget?.streamTargetId,
@@ -300,11 +314,9 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
       setShortcutCapture?: (active: boolean) => void;
       onInterceptedKey?: (cb: (p: { phase: 'down' | 'up'; key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; clipboardText?: string }) => void) => () => void;
     } } }).ztermMac?.remoteWindow;
-    const active = stageFocused && snapshot.phase === 'streaming' && !inputLockedByMode;
-    rw?.setShortcutCapture?.(active);
-    if (!active || !rw?.onInterceptedKey) {
-      return () => { rw?.setShortcutCapture?.(false); };
-    }
+    if (!active || !stageFocused || snapshot.phase !== 'streaming'
+      || inputLockedByMode || !rw?.onInterceptedKey) return undefined;
+    rw.setShortcutCapture?.(true);
     let suppressedCmdVUp = false;
     const off = rw.onInterceptedKey((p) => {
       const isCmdV = p.metaKey && !p.ctrlKey && !p.altKey && !p.shiftKey && (p.code === 'KeyV' || p.key.toLowerCase() === 'v');
@@ -352,7 +364,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
       off();
       rw.setShortcutCapture?.(false);
     };
-  }, [autoSyncClipboard, stageFocused, snapshot.phase, transport]);
+  }, [active, autoSyncClipboard, inputLockedByMode, stageFocused, snapshot.phase, transport]);
 
   useEffect(() => {
     if (!open || !transport) {
@@ -367,7 +379,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
 
     if (sourcePersistKey) {
       const sourceEntry = embeddedStreamCache.get(sourcePersistKey);
-      if (!sourceEntry) return undefined;
+      if (!sourceEntry || sourceEntry.transport !== transport) return undefined;
       clientRef.current = sourceEntry.client;
       micRef.current = sourceEntry.mic;
       const unsub = sourceEntry.client.subscribe(setSnapshot);
@@ -382,25 +394,13 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
 
     let cached = persistKey ? embeddedStreamCache.get(persistKey) : undefined;
     if (cached && cached.transport !== transport) {
-      if (cached.stopTimer !== null) window.clearTimeout(cached.stopTimer);
-      if (cached.disposeTimer !== null) window.clearTimeout(cached.disposeTimer);
-      cached.client.dispose();
-      cached.mic.dispose();
-      embeddedStreamCache.delete(persistKey!);
+      releaseMacRemoteStreamScope(persistKey!);
       cached = undefined;
     }
 
     let client: MacRemoteWindowClient;
     let mic: MacVirtualMicController;
     if (cached) {
-      if (cached.stopTimer !== null) {
-        window.clearTimeout(cached.stopTimer);
-        cached.stopTimer = null;
-      }
-      if (cached.disposeTimer !== null) {
-        window.clearTimeout(cached.disposeTimer);
-        cached.disposeTimer = null;
-      }
       client = cached.client;
       mic = cached.mic;
     } else {
@@ -417,10 +417,10 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
           onReconnectTransportRef.current?.();
         },
       };
-      client = new MacRemoteWindowClient(transportWithIce);
+      client = new MacRemoteWindowClient(transportWithIce, !embedded);
       mic = new MacVirtualMicController(transport);
       if (persistKey) {
-        embeddedStreamCache.set(persistKey, { client, mic, transport, stopTimer: null, disposeTimer: null });
+        embeddedStreamCache.set(persistKey, { client, mic, transport });
       }
     }
 
@@ -442,42 +442,20 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
       if (micRef.current === mic) {
         micRef.current = null;
       }
-      if (persistKey) {
-        // Defer stopStream briefly so reparenting/moving a panel across the split tree
-        // reclaims the live WebRTC stream seamlessly without touching encode/decode.
-        const entry = embeddedStreamCache.get(persistKey);
-        if (entry && entry.client === client) {
-          if (entry.stopTimer !== null) {
-            window.clearTimeout(entry.stopTimer);
-          }
-          entry.stopTimer = window.setTimeout(() => {
-            const latest = embeddedStreamCache.get(persistKey);
-            if (latest && latest.client === client) {
-              latest.stopTimer = null;
-              client.stopStream(false);
-            }
-          }, REPARENT_STOP_GRACE_MS);
-          entry.disposeTimer = window.setTimeout(() => {
-            const latest = embeddedStreamCache.get(persistKey);
-            if (latest && latest.client === client) {
-              embeddedStreamCache.delete(persistKey);
-              client.dispose();
-              mic.dispose();
-            }
-          }, BACKGROUND_TAB_KEEPALIVE_MS);
-        }
-      } else {
+      // Hiding or moving an open tab detaches its view. Closing the owning tab
+      // releases its stream through the workbench.
+      if (!persistKey) {
         client.dispose();
         mic.dispose();
       }
     };
-  }, [open, persistKey, sourcePersistKey, transport]);
+  }, [embedded, open, persistKey, sourcePersistKey, transport]);
 
   useEffect(() => {
-    if (open && snapshot.phase === 'streaming') {
+    if (active && open && snapshot.phase === 'streaming') {
       imeInputRef.current?.focus({ preventScroll: true });
     }
-  }, [open, snapshot.phase]);
+  }, [active, open, snapshot.phase]);
 
   const autoStartAttemptedKeyRef = useRef<string | null>(null);
 
@@ -494,6 +472,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
       });
       return;
     }
+    if (snapshot.targets.length > 0) return;
     const autoKey = `${persistKey ?? 'modal'}:${open}`;
     if (autoStartAttemptedKeyRef.current === autoKey) {
       return;
@@ -503,7 +482,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
       clientRef.current?.startOrWaitForConnection();
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [open, persistKey, transport, snapshot.phase, snapshot.activeTarget]);
+  }, [open, persistKey, transport, snapshot.phase, snapshot.activeTarget, snapshot.targets.length]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -518,9 +497,11 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
   const onTiledSlotsChangeRef = useRef(onTiledSlotsChange);
   onTiledSlotsChangeRef.current = onTiledSlotsChange;
 
+  const awaitingSourceSelection = embedded && !sourcePersistKey
+    && snapshot.phase === 'idle' && snapshot.targets.length > 0 && !snapshot.activeTarget;
   const hasLiveTiledLayout = Boolean(snapshot.tiledLayout && snapshot.tiledLayout.slots.length > 0);
   const isAppMode = (hasLiveTiledLayout && Boolean(slotCrop))
-    || snapshot.activeTarget?.videoTarget.kind === 'app-window'
+    || (snapshot.activeTarget?.videoTarget.kind === 'app-window' && !isDesktopDisplayTarget(snapshot.activeTarget))
     || snapshot.selectedTargets.length > 0;
   useEffect(() => {
     if (sourcePersistKey) return;
@@ -586,10 +567,13 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     const key = `${dedicatedStreamMode}:${dedicatedTargetId ?? ''}`;
     if (dedicatedAutoAppliedRef.current === key) return;
     if (dedicatedStreamMode === 'desktop') {
-      const desktopTarget = snapshot.targets.find((t) => t.videoTarget.pid === 0 || t.videoTarget.windowId === '0');
-      if (desktopTarget && snapshot.activeTarget?.streamTargetId !== desktopTarget.streamTargetId) {
+      const desktopTarget = snapshot.targets.find((t) => isDesktopDisplayTarget(t)
+        && (!dedicatedTargetId || t.streamTargetId === dedicatedTargetId));
+      if (desktopTarget) {
         dedicatedAutoAppliedRef.current = key;
-        clientRef.current?.startStream(desktopTarget, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
+        if (snapshot.activeTarget?.streamTargetId !== desktopTarget.streamTargetId) {
+          clientRef.current?.startStream(desktopTarget, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
+        }
       }
     } else if (dedicatedStreamMode === 'fullscreen-app' && dedicatedTargetId) {
       const appTarget = snapshot.targets.find((t) => t.streamTargetId === dedicatedTargetId);
@@ -630,7 +614,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
 
   const openAppPicker = () => {
     setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
-    clientRef.current?.requestTargets();
+    if (snapshot.targets.length === 0) clientRef.current?.requestTargets();
     dispatchSharedAppStreamModeAction(adjustKey, {
       type: 'OPEN_PICKER',
       currentMode: isAppMode ? 'AppStreaming' : 'DesktopStreaming',
@@ -648,6 +632,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     imeHandlers,
   } = useMacRemoteWindowInputHandlers({
     phase: snapshot.phase,
+    streamId: snapshot.streamId,
+    transport,
     activeTarget: snapshot.activeTarget,
     displayMode,
     centeredVideo: isActual1to1,
@@ -970,7 +956,7 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#f8fafc' }}>
-              视图模式 · 桌面 / 单应用 / 多应用
+              选择显示器或窗口
             </div>
             <button
               type="button"
@@ -981,45 +967,44 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
               刷新
             </button>
           </div>
-          <button
-            type="button"
-            className="mac-secondary-button"
-            data-testid="mac-apps-mode-desktop"
-            onClick={() => {
-              if (onOpenDedicatedStreamTab && dedicatedStreamMode !== 'desktop') {
-                cancelAppPicker();
-                onOpenDedicatedStreamTab('desktop');
-                return;
-              }
-              dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
-              lastTiledSigRef.current = '';
-              onTiledSlotsChangeRef.current?.([]);
-              clientRef.current?.selectStreamTargets([], getSurfaceSize());
-            }}
-            style={{
-              width: '100%',
-              textAlign: 'left',
-              padding: '7px 10px',
-              fontSize: 12,
-              borderRadius: 8,
-              background: snapshot.selectedTargets.length === 0 ? 'rgba(56, 189, 248, 0.16)' : undefined,
-              borderColor: snapshot.selectedTargets.length === 0 ? 'rgba(56, 189, 248, 0.45)' : undefined,
-              color: snapshot.selectedTargets.length === 0 ? '#7dd3fc' : undefined,
-            }}
-          >
-            {onOpenDedicatedStreamTab && dedicatedStreamMode !== 'desktop'
-              ? '全屏桌面（新开独立 Tab，独立编码器）'
-              : '全屏桌面（完整显示主屏）'}
-          </button>
-          <div style={{ fontSize: 11, color: '#94a3b8' }}>
-            点击应用名只传该应用；勾选多个应用按第一排优先并列拼图传输，未选区纯黑：
-          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5, overflowY: 'auto', maxHeight: '44vh', paddingRight: 2 }}>
+            {snapshot.targets.filter(isDesktopDisplayTarget).map((display) => {
+              const selected = snapshot.activeTarget?.streamTargetId === display.streamTargetId;
+              return (
+                <button
+                  key={display.streamTargetId}
+                  type="button"
+                  className="mac-secondary-button"
+                  data-testid={`mac-stream-display-${display.streamTargetId}`}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    dispatchSharedAppStreamModeAction(adjustKey, { type: 'SWITCH_TO_DESKTOP' });
+                    lastTiledSigRef.current = '';
+                    onTiledSlotsChangeRef.current?.([]);
+                    clientRef.current?.startStream(display, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
+                  }}
+                  style={{
+                    width: '100%',
+                    textAlign: 'left',
+                    padding: '7px 10px',
+                    fontSize: 12,
+                    borderRadius: 8,
+                    background: selected ? 'rgba(56, 189, 248, 0.16)' : undefined,
+                    borderColor: selected ? 'rgba(56, 189, 248, 0.45)' : undefined,
+                    color: selected ? '#7dd3fc' : undefined,
+                  }}
+                >
+                  {display.videoTarget.title}
+                </button>
+              );
+            })}
+            {snapshot.targets.length === 0 && (
+              <div role="status" style={{ fontSize: 12, color: '#94a3b8' }}>暂无可用目标。连接主机后刷新。</div>
+            )}
             {snapshot.targets
               .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
               .map((t) => {
-            const selectedIds = new Set(appModeState.draftAppIds);
-            const isSelected = selectedIds.has(t.streamTargetId);
+                const isSelected = appModeState.draftAppIds.includes(t.streamTargetId);
                 const appKey = resolveAppFullscreenKey(t);
                 const isFullscreenPreferred = Boolean(appKey) && snapshot.fullscreenAppNames.includes(appKey);
                 const label = t.videoTarget.ownerName || t.videoTarget.title || 'App';
@@ -1674,7 +1659,18 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
             ))}
           </div>
         ) : null}
-        {snapshot.phase !== 'streaming' && recoveryOverlayReady ? (
+        {awaitingSourceSelection && !appsMenuOpen ? (
+          <button
+            type="button"
+            className="mac-primary-button"
+            data-testid="mac-stream-source-picker"
+            style={{ position: 'absolute', zIndex: 7, top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
+            onClick={openAppPicker}
+          >
+            选择显示器或窗口
+          </button>
+        ) : null}
+        {snapshot.phase !== 'streaming' && !awaitingSourceSelection && recoveryOverlayReady ? (
           <div
             style={{
               position: 'absolute',
