@@ -16,6 +16,12 @@ import {
   recordActivePathTelemetry,
   type PostSwitchGuardState,
 } from '../connection/traversal/multi-path-prober';
+import {
+  evaluateEnabledOpsTable,
+  evaluateFsmTable,
+  type FsmEnabledOpRow,
+  type FsmTransitionRow,
+} from '../fsm/table-engine';
 
 export type NetworkRouteState =
   | 'IDLE'
@@ -205,6 +211,81 @@ export function classifyPathKindFromLabel(label: string | null | undefined): Net
   return 'p2p';
 }
 
+export const NETWORK_ROUTE_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
+  NetworkRouteState,
+  NetworkRouteMemory,
+  NetworkRouteOp,
+  NetworkRouteEvalContext
+>[] = [
+  {
+    op: 'start',
+    allowedStates: ['IDLE', 'FAILED_EXHAUSTED', 'MANUAL_LOCKED'],
+    guard: (m) => m.state !== 'MANUAL_LOCKED' || m.activePath === null,
+    disabledReason: (m) => `cannot start in state ${m.state}`,
+  },
+  {
+    op: 'manualSwitchPolicy',
+    allowedStates: '*',
+    disabledReason: 'manual policy switch disabled',
+  },
+  {
+    op: 'autoFallbackToRelay',
+    allowedStates: ['PROBING_DIRECT_FIRST', 'DEGRADED_OBSERVING'],
+    guard: (m, ctx) =>
+      m.userPolicy === 'auto'
+      && ctx.relayAvailable !== false
+      && (
+        (m.state === 'PROBING_DIRECT_FIRST' && m.attemptInPhase >= NETWORK_ROUTE_CONSTANTS.DIRECT_MAX_ATTEMPTS_BEFORE_RELAY)
+        || (m.state === 'DEGRADED_OBSERVING' && m.degradedStreak >= NETWORK_ROUTE_CONSTANTS.DEGRADED_STREAK_CONFIRM_THRESHOLD)
+      ),
+    disabledReason: (m, ctx) => (
+      m.userPolicy !== 'auto'
+        ? 'manual policy locked'
+        : ctx.relayAvailable === false
+          ? 'relay unavailable'
+          : `fallback threshold not met in ${m.state}`
+    ),
+  },
+  {
+    op: 'autoRecoverToDirect',
+    allowedStates: ['FALLBACK_RELAY'],
+    guard: (m, ctx) =>
+      m.userPolicy === 'auto'
+      && ctx.nowMs - m.enteredStateAtMs >= NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS
+      && ctx.nowMs >= m.relayRecoveryCooldownUntilMs
+      && !ctx.diagnosticsProvedDirectDead,
+    disabledReason: (m, ctx) => (
+      m.userPolicy !== 'auto'
+        ? 'manual policy locked'
+        : m.state !== 'FALLBACK_RELAY'
+          ? `not in FALLBACK_RELAY (${m.state})`
+          : ctx.diagnosticsProvedDirectDead
+            ? 'diagnostics proved direct path dead'
+            : 'recovery interval or cooldown active'
+    ),
+  },
+  {
+    op: 'rollbackSwitch',
+    allowedStates: ['POST_SWITCH_VERIFY'],
+    guard: (m) => m.userPolicy === 'auto' && m.postSwitchGuard !== null,
+    disabledReason: (m) => `rollback only allowed in POST_SWITCH_VERIFY (${m.state})`,
+  },
+  {
+    op: 'stop',
+    allowedStates: [
+      'PROBING_DIRECT_FIRST',
+      'CONNECTED_DIRECT',
+      'DEGRADED_OBSERVING',
+      'FALLBACK_RELAY',
+      'RECOVERY_PROBING',
+      'POST_SWITCH_VERIFY',
+      'MANUAL_LOCKED',
+      'FAILED_EXHAUSTED',
+    ],
+    disabledReason: 'already IDLE',
+  },
+];
+
 /**
  * Single truth source for allowed operations in the current FSM state.
  * Consumed by both evaluateNetworkRouteTransition() and UI controls.
@@ -213,82 +294,7 @@ export function enabledNetworkRouteOperations(
   memory: NetworkRouteMemory,
   ctx: NetworkRouteEvalContext,
 ): EnabledNetworkRouteOp[] {
-  const { state, userPolicy, attemptInPhase, degradedStreak, enteredStateAtMs, relayRecoveryCooldownUntilMs } = memory;
-  const relayAvailable = ctx.relayAvailable !== false;
-  const isAuto = userPolicy === 'auto';
-
-  const startEnabled =
-    state === 'IDLE'
-    || state === 'FAILED_EXHAUSTED'
-    || (state === 'MANUAL_LOCKED' && memory.activePath === null);
-
-  const autoFallbackEnabled =
-    isAuto
-    && relayAvailable
-    && (
-      (state === 'PROBING_DIRECT_FIRST' && attemptInPhase >= NETWORK_ROUTE_CONSTANTS.DIRECT_MAX_ATTEMPTS_BEFORE_RELAY)
-      || (state === 'DEGRADED_OBSERVING' && degradedStreak >= NETWORK_ROUTE_CONSTANTS.DEGRADED_STREAK_CONFIRM_THRESHOLD)
-    );
-
-  const autoRecoverEnabled =
-    isAuto
-    && state === 'FALLBACK_RELAY'
-    && ctx.nowMs - enteredStateAtMs >= NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_INTERVAL_MS
-    && ctx.nowMs >= relayRecoveryCooldownUntilMs
-    && !ctx.diagnosticsProvedDirectDead;
-
-  const rollbackEnabled = isAuto && state === 'POST_SWITCH_VERIFY' && memory.postSwitchGuard !== null;
-  const stopEnabled = state !== 'IDLE';
-
-  return [
-    {
-      op: 'start',
-      enabled: startEnabled,
-      ...(startEnabled ? {} : { reason: `cannot start in state ${state}` }),
-    },
-    {
-      op: 'manualSwitchPolicy',
-      enabled: true,
-    },
-    {
-      op: 'autoFallbackToRelay',
-      enabled: autoFallbackEnabled,
-      ...(autoFallbackEnabled
-        ? {}
-        : {
-            reason: !isAuto
-              ? 'manual policy locked'
-              : !relayAvailable
-                ? 'relay unavailable'
-                : `fallback threshold not met in ${state}`,
-          }),
-    },
-    {
-      op: 'autoRecoverToDirect',
-      enabled: autoRecoverEnabled,
-      ...(autoRecoverEnabled
-        ? {}
-        : {
-            reason: !isAuto
-              ? 'manual policy locked'
-              : state !== 'FALLBACK_RELAY'
-                ? `not in FALLBACK_RELAY (${state})`
-                : ctx.diagnosticsProvedDirectDead
-                  ? 'diagnostics proved direct path dead'
-                  : 'recovery interval or cooldown active',
-          }),
-    },
-    {
-      op: 'rollbackSwitch',
-      enabled: rollbackEnabled,
-      ...(rollbackEnabled ? {} : { reason: `rollback only allowed in POST_SWITCH_VERIFY (${state})` }),
-    },
-    {
-      op: 'stop',
-      enabled: stopEnabled,
-      ...(stopEnabled ? {} : { reason: 'already IDLE' }),
-    },
-  ];
+  return evaluateEnabledOpsTable(NETWORK_ROUTE_ENABLED_OPS_TABLE, memory, ctx);
 }
 
 function isOpEnabled(ops: readonly EnabledNetworkRouteOp[], op: NetworkRouteOp): EnabledNetworkRouteOp {
@@ -320,598 +326,684 @@ function updatePathScore(
   return { ...scores, [kind]: next };
 }
 
-function makePlan(
-  memory: NetworkRouteMemory,
-  nextMemory: NetworkRouteMemory,
-  eventType: NetworkRouteEvent['type'],
-  options: {
-    reconnectControlTransport?: boolean;
-    restartStream?: boolean;
-    retryDelayMs?: number;
-    offerTimeoutMs?: number;
-    watchdogTimeoutMs?: number;
-    reason: string;
-  },
-): NetworkRouteTransitionResult {
-  const iceTransportPolicy = deriveIceTransportPolicy(nextMemory);
-  return {
-    ok: true,
-    plan: {
-      fromState: memory.state,
-      nextState: nextMemory.state,
-      eventType,
-      iceTransportPolicy,
-      reconnectControlTransport: Boolean(options.reconnectControlTransport),
-      restartStream: Boolean(options.restartStream),
-      retryDelayMs: options.retryDelayMs ?? 0,
-      offerTimeoutMs: options.offerTimeoutMs ?? (iceTransportPolicy === 'relay' ? 5_000 : 4_000),
-      watchdogTimeoutMs: options.watchdogTimeoutMs ?? (iceTransportPolicy === 'relay' ? 8_000 : 6_000),
-      reason: options.reason,
-      nextMemory: {
-        ...nextMemory,
-        lastTransitionReason: options.reason,
-      },
-    },
-  };
+interface NetworkRoutePlanAction {
+  reconnectControlTransport?: boolean;
+  restartStream?: boolean;
+  retryDelayMs?: number;
+  offerTimeoutMs?: number;
+  watchdogTimeoutMs?: number;
+  reason: string;
 }
 
+function buildTelemetryLiveHealth(
+  memory: NetworkRouteMemory,
+  event: Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>,
+  nowMs: number,
+) {
+  const activeKind: NetworkRoutePathKind = memory.activePath?.kind
+    ?? (memory.state === 'FALLBACK_RELAY' ? 'relay' : 'p2p');
+  const nextScores = updatePathScore(memory.pathScores, activeKind, {
+    rttMs: event.rttMs,
+    lossPct: event.lossPct,
+    bandwidthBps: event.bandwidthBps,
+    ok: !event.routeDegraded,
+    nowMs,
+  });
+  const liveHealth = recordActivePathTelemetry(
+    createInitialPathHealth({
+      id: activeKind === 'relay' ? 'relay-only' : 'direct',
+      kind: activeKind === 'relay' ? 'relay' : 'webrtc-p2p',
+      label: memory.activePath?.label || activeKind,
+      url: activeKind,
+    }),
+    {
+      rttMs: event.rttMs,
+      bandwidthBps: event.bandwidthBps,
+      lossPct: event.lossPct,
+    },
+    nowMs,
+  );
+  const liveScore = computePathQualityScore(liveHealth, 'direct-preferred');
+  return { nextScores, liveHealth, liveScore };
+}
+
+export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
+  NetworkRouteState,
+  NetworkRouteMemory,
+  NetworkRouteEvent,
+  NetworkRouteEvalContext,
+  NetworkRoutePlanAction
+>[] = [
+  // USER_START / USER_RETRY: fail-closed when start op disabled
+  {
+    from: '*',
+    on: ['USER_START', 'USER_RETRY'],
+    guard: (m, _e, ctx) => !isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'start').enabled,
+    refuse: (m, _e, ctx) => isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'start').reason || 'start disabled',
+  },
+  {
+    from: '*',
+    on: ['USER_START', 'USER_RETRY'],
+    to: (m, e) => {
+      const policy = e.type === 'USER_START' && e.policy ? e.policy : m.userPolicy;
+      return policy === 'auto' ? 'PROBING_DIRECT_FIRST' : 'MANUAL_LOCKED';
+    },
+    reduce: (m, e, ctx, nextState) => {
+      const policy = e.type === 'USER_START' && e.policy ? e.policy : m.userPolicy;
+      return {
+        ...m,
+        state: nextState,
+        userPolicy: policy,
+        activePath: null,
+        enteredStateAtMs: ctx.nowMs,
+        attemptInPhase: 0,
+        degradedStreak: 0,
+        lastFailureCause: null,
+        postSwitchGuard: null,
+      };
+    },
+    actions: (next) => [{
+      restartStream: true,
+      reason: next.state === 'MANUAL_LOCKED'
+        ? `手动锁定通道 ${next.userPolicy} 启动建链`
+        : '自动模式优先局域网/直连建链（icePolicy=all）',
+    }],
+  },
+
+  // USER_STOP: fail-closed in IDLE
+  {
+    from: 'IDLE',
+    on: 'USER_STOP',
+    refuse: 'already IDLE',
+  },
+  {
+    from: '*',
+    on: 'USER_STOP',
+    to: 'IDLE',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'IDLE',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: 0,
+      degradedStreak: 0,
+      postSwitchGuard: null,
+    }),
+    actions: [{ reason: '用户主动停止串流' }],
+  },
+
+  // USER_SET_POLICY
+  {
+    from: '*',
+    on: 'USER_SET_POLICY',
+    to: (m, e) => {
+      const nextPolicy = (e as Extract<NetworkRouteEvent, { type: 'USER_SET_POLICY' }>).policy;
+      return m.state === 'IDLE'
+        ? 'IDLE'
+        : nextPolicy === 'auto'
+          ? 'PROBING_DIRECT_FIRST'
+          : 'MANUAL_LOCKED';
+    },
+    reduce: (m, e, ctx, nextState) => {
+      const nextPolicy = (e as Extract<NetworkRouteEvent, { type: 'USER_SET_POLICY' }>).policy;
+      return {
+        ...m,
+        state: nextState,
+        userPolicy: nextPolicy,
+        activePath: nextState === 'IDLE' ? null : m.activePath,
+        enteredStateAtMs: ctx.nowMs,
+        attemptInPhase: 0,
+        degradedStreak: 0,
+        postSwitchGuard: null,
+        relayRecoveryCooldownUntilMs: 0,
+      };
+    },
+    actions: (next) => [{
+      restartStream: next.state !== 'IDLE',
+      reason: next.userPolicy === 'auto'
+        ? '切换为自动选路（优先局域网/直连）'
+        : `手动切换为 ${next.userPolicy}`,
+    }],
+  },
+
+  // ICE_CONNECTED: manual policy
+  {
+    from: '*',
+    on: 'ICE_CONNECTED',
+    guard: (m) => m.userPolicy !== 'auto',
+    to: 'MANUAL_LOCKED',
+    reduce: (m, e, ctx) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'ICE_CONNECTED' }>;
+      return {
+        ...m,
+        state: 'MANUAL_LOCKED',
+        activePath: ev.path,
+        enteredStateAtMs: ctx.nowMs,
+        attemptInPhase: 0,
+        degradedStreak: 0,
+        pathScores: updatePathScore(m.pathScores, ev.path.kind, { rttMs: ev.path.rttMs, ok: true, nowMs: ctx.nowMs }),
+      };
+    },
+    actions: (_next, e) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'ICE_CONNECTED' }>;
+      return [{ reason: `手动模式已连通：${ev.path.label}` }];
+    },
+  },
+  // ICE_CONNECTED: RECOVERY_PROBING fell back to relay
+  {
+    from: 'RECOVERY_PROBING',
+    on: 'ICE_CONNECTED',
+    guard: (_m, e) => (e as Extract<NetworkRouteEvent, { type: 'ICE_CONNECTED' }>).path.kind === 'relay',
+    to: 'FALLBACK_RELAY',
+    reduce: (m, e, ctx) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'ICE_CONNECTED' }>;
+      return {
+        ...m,
+        state: 'FALLBACK_RELAY',
+        activePath: ev.path,
+        enteredStateAtMs: ctx.nowMs,
+        attemptInPhase: 0,
+        degradedStreak: 0,
+        pathScores: updatePathScore(m.pathScores, ev.path.kind, { rttMs: ev.path.rttMs, ok: true, nowMs: ctx.nowMs }),
+        postSwitchGuard: null,
+        relayRecoveryCooldownUntilMs: ctx.nowMs + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_FAIL_COOLDOWN_MS,
+      };
+    },
+    actions: [{ reason: '回切试探仍落回 Relay，60s 后再试探直连' }],
+  },
+  // ICE_CONNECTED: RECOVERY_PROBING succeeded on direct -> POST_SWITCH_VERIFY
+  {
+    from: 'RECOVERY_PROBING',
+    on: 'ICE_CONNECTED',
+    to: 'POST_SWITCH_VERIFY',
+    reduce: (m, e, ctx) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'ICE_CONNECTED' }>;
+      return {
+        ...m,
+        state: 'POST_SWITCH_VERIFY',
+        activePath: ev.path,
+        enteredStateAtMs: ctx.nowMs,
+        attemptInPhase: 0,
+        degradedStreak: 0,
+        pathScores: updatePathScore(m.pathScores, ev.path.kind, { rttMs: ev.path.rttMs, ok: true, nowMs: ctx.nowMs }),
+      };
+    },
+    actions: (_next, e) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'ICE_CONNECTED' }>;
+      return [{ reason: `已回切至 ${ev.path.label}，进入切后质量验证` }];
+    },
+  },
+  // ICE_CONNECTED: auto mode normal connect (direct or relay)
+  {
+    from: '*',
+    on: 'ICE_CONNECTED',
+    to: (_m, e) => ((e as Extract<NetworkRouteEvent, { type: 'ICE_CONNECTED' }>).path.kind === 'relay'
+      ? 'FALLBACK_RELAY'
+      : 'CONNECTED_DIRECT'),
+    reduce: (m, e, ctx, nextState) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'ICE_CONNECTED' }>;
+      return {
+        ...m,
+        state: nextState,
+        activePath: ev.path,
+        enteredStateAtMs: ctx.nowMs,
+        attemptInPhase: 0,
+        degradedStreak: 0,
+        lastFailureCause: null,
+        pathScores: updatePathScore(m.pathScores, ev.path.kind, { rttMs: ev.path.rttMs, ok: true, nowMs: ctx.nowMs }),
+      };
+    },
+    actions: (next, e) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'ICE_CONNECTED' }>;
+      return [{
+        reason: next.state === 'FALLBACK_RELAY'
+          ? `已通过 Relay 连通（30s 后将自动试探直连回切）：${ev.path.label}`
+          : `已建立直连通道：${ev.path.label}`,
+      }];
+    },
+  },
+
+  // CONTROL_DROP / OFFER_TIMEOUT: refused in IDLE
+  {
+    from: 'IDLE',
+    on: ['CONTROL_DROP', 'OFFER_TIMEOUT'],
+    refuse: 'ignore control drop in IDLE',
+  },
+  // CONTROL_DROP / OFFER_TIMEOUT: exhausted
+  {
+    from: '*',
+    on: ['CONTROL_DROP', 'OFFER_TIMEOUT'],
+    guard: (m) => m.attemptInPhase + 1 > NETWORK_ROUTE_CONSTANTS.DIRECT_MAX_ATTEMPTS_BEFORE_RELAY + 2,
+    to: 'FAILED_EXHAUSTED',
+    reduce: (m, e, ctx) => ({
+      ...m,
+      state: 'FAILED_EXHAUSTED',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: 0,
+      lastFailureCause: e.type === 'CONTROL_DROP' ? 'control-drop' : 'offer-timeout',
+      postSwitchGuard: null,
+    }),
+    actions: (_next, e) => [{
+      reason: (e as Extract<NetworkRouteEvent, { type: 'CONTROL_DROP' | 'OFFER_TIMEOUT' }>).reason || '控制面重连多次无响应',
+    }],
+  },
+  // CONTROL_DROP / OFFER_TIMEOUT: keep direct-first (never force relay-only)
+  {
+    from: '*',
+    on: ['CONTROL_DROP', 'OFFER_TIMEOUT'],
+    to: (m) => (m.userPolicy === 'auto' ? 'PROBING_DIRECT_FIRST' : 'MANUAL_LOCKED'),
+    reduce: (m, e, ctx, nextState) => ({
+      ...m,
+      state: nextState,
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: m.attemptInPhase + 1,
+      degradedStreak: 0,
+      lastFailureCause: e.type === 'CONTROL_DROP' ? 'control-drop' : 'offer-timeout',
+      postSwitchGuard: null,
+    }),
+    actions: (next) => [{
+      reconnectControlTransport: true,
+      restartStream: true,
+      retryDelayMs: 300,
+      reason: `控制面中断/daemon 重启（第 ${next.attemptInPhase} 次），重建传输并保持局域网/直连优先`,
+    }],
+  },
+
+  // ICE_FAILED: refused in IDLE
+  {
+    from: 'IDLE',
+    on: 'ICE_FAILED',
+    refuse: 'ignore ICE_FAILED in IDLE',
+  },
+  // ICE_FAILED: RECOVERY_PROBING -> FALLBACK_RELAY with 60s cooldown
+  {
+    from: 'RECOVERY_PROBING',
+    on: 'ICE_FAILED',
+    to: 'FALLBACK_RELAY',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'FALLBACK_RELAY',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: 0,
+      lastFailureCause: 'ice-direct-failed',
+      postSwitchGuard: null,
+      relayRecoveryCooldownUntilMs: ctx.nowMs + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_FAIL_COOLDOWN_MS,
+    }),
+    actions: [{
+      restartStream: true,
+      retryDelayMs: 250,
+      reason: '直连回切试探失败，退回 Relay 并冷却 60s',
+    }],
+  },
+  // ICE_FAILED: manual policy exhausted (>= 3)
+  {
+    from: '*',
+    on: 'ICE_FAILED',
+    guard: (m) => m.userPolicy !== 'auto' && m.attemptInPhase + 1 >= 3,
+    to: 'FAILED_EXHAUSTED',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'FAILED_EXHAUSTED',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: 0,
+      lastFailureCause: m.userPolicy === 'relay-only' ? 'relay-failed' : 'ice-direct-failed',
+    }),
+    actions: (next, e) => [{
+      reason: (e as Extract<NetworkRouteEvent, { type: 'ICE_FAILED' }>).reason || `手动锁定模式 ${next.userPolicy} 建链失败`,
+    }],
+  },
+  // ICE_FAILED: manual policy retry
+  {
+    from: '*',
+    on: 'ICE_FAILED',
+    guard: (m) => m.userPolicy !== 'auto',
+    to: 'MANUAL_LOCKED',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'MANUAL_LOCKED',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: m.attemptInPhase + 1,
+      lastFailureCause: m.userPolicy === 'relay-only' ? 'relay-failed' : 'ice-direct-failed',
+    }),
+    actions: (next) => [{
+      reconnectControlTransport: next.attemptInPhase >= 1,
+      restartStream: true,
+      retryDelayMs: 250,
+      reason: `手动模式 ${next.userPolicy} 重试 #${next.attemptInPhase}`,
+    }],
+  },
+  // ICE_FAILED: FALLBACK_RELAY exhausted
+  {
+    from: 'FALLBACK_RELAY',
+    on: 'ICE_FAILED',
+    guard: (m) => m.attemptInPhase + 1 >= NETWORK_ROUTE_CONSTANTS.RELAY_MAX_ATTEMPTS_BEFORE_EXHAUSTED,
+    to: 'FAILED_EXHAUSTED',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'FAILED_EXHAUSTED',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: 0,
+      lastFailureCause: 'relay-failed',
+      postSwitchGuard: null,
+    }),
+    actions: (_next, e) => [{
+      reason: (e as Extract<NetworkRouteEvent, { type: 'ICE_FAILED' }>).reason || '已穷尽直连与 Relay 中继路径',
+    }],
+  },
+  // ICE_FAILED: FALLBACK_RELAY retry
+  {
+    from: 'FALLBACK_RELAY',
+    on: 'ICE_FAILED',
+    to: 'FALLBACK_RELAY',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'FALLBACK_RELAY',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: m.attemptInPhase + 1,
+      lastFailureCause: 'relay-failed',
+    }),
+    actions: (next) => [{
+      reconnectControlTransport: true,
+      restartStream: true,
+      retryDelayMs: 400,
+      reason: `Relay 中继重连 #${next.attemptInPhase}`,
+    }],
+  },
+  // ICE_FAILED: auto direct reached fallback threshold -> FALLBACK_RELAY
+  {
+    from: '*',
+    on: 'ICE_FAILED',
+    guard: (m, _e, ctx) => isOpEnabled(
+      enabledNetworkRouteOperations({ ...m, state: 'PROBING_DIRECT_FIRST', attemptInPhase: m.attemptInPhase + 1 }, ctx),
+      'autoFallbackToRelay',
+    ).enabled,
+    to: 'FALLBACK_RELAY',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'FALLBACK_RELAY',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: 0,
+      degradedStreak: 0,
+      lastFailureCause: 'ice-direct-failed',
+      postSwitchGuard: null,
+    }),
+    actions: (_next, _e, _ctx) => [{
+      restartStream: true,
+      retryDelayMs: 250,
+      reason: `直连路径连续 ${NETWORK_ROUTE_CONSTANTS.DIRECT_MAX_ATTEMPTS_BEFORE_RELAY} 次失败，降级为兜底 Relay（30s 后自动试探回切）`,
+    }],
+  },
+  // ICE_FAILED: auto direct retry (keep direct-first)
+  {
+    from: '*',
+    on: 'ICE_FAILED',
+    to: 'PROBING_DIRECT_FIRST',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'PROBING_DIRECT_FIRST',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: m.attemptInPhase + 1,
+      degradedStreak: 0,
+      lastFailureCause: 'ice-direct-failed',
+      postSwitchGuard: null,
+    }),
+    actions: (next) => [{
+      reconnectControlTransport: next.attemptInPhase === 1,
+      restartStream: true,
+      retryDelayMs: 250,
+      watchdogTimeoutMs: next.attemptInPhase >= 2 ? 8_000 : 6_000,
+      reason: `直连/自动路径第 ${next.attemptInPhase} 次重试（继续保留局域网与直连候选）`,
+    }],
+  },
+
+  // TELEMETRY_SAMPLE: POST_SWITCH_VERIFY confirmed -> CONNECTED_DIRECT
+  {
+    from: 'POST_SWITCH_VERIFY',
+    on: 'TELEMETRY_SAMPLE',
+    guard: (m, e, ctx) => {
+      if (!m.postSwitchGuard) return false;
+      const { liveHealth } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return evaluatePostSwitchHealth(m.postSwitchGuard, liveHealth, 'direct-preferred').verdict === 'confirmed';
+    },
+    to: 'CONNECTED_DIRECT',
+    reduce: (m, e, ctx) => {
+      const { nextScores } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return {
+        ...m,
+        state: 'CONNECTED_DIRECT',
+        enteredStateAtMs: ctx.nowMs,
+        postSwitchGuard: null,
+        degradedStreak: 0,
+        pathScores: nextScores,
+      };
+    },
+    actions: [{ reason: '切后质量验证通过，稳定运行在直连通道' }],
+  },
+  // TELEMETRY_SAMPLE: POST_SWITCH_VERIFY rollback -> FALLBACK_RELAY (with rollback gate check)
+  {
+    from: 'POST_SWITCH_VERIFY',
+    on: 'TELEMETRY_SAMPLE',
+    guard: (m, e, ctx) => {
+      if (!m.postSwitchGuard) return false;
+      const { liveHealth } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return evaluatePostSwitchHealth(m.postSwitchGuard, liveHealth, 'direct-preferred').verdict === 'rollback'
+        && !isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'rollbackSwitch').enabled;
+    },
+    refuse: (m, _e, ctx) => isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'rollbackSwitch').reason || 'rollback disabled',
+  },
+  {
+    from: 'POST_SWITCH_VERIFY',
+    on: 'TELEMETRY_SAMPLE',
+    guard: (m, e, ctx) => {
+      if (!m.postSwitchGuard) return false;
+      const { liveHealth } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return evaluatePostSwitchHealth(m.postSwitchGuard, liveHealth, 'direct-preferred').verdict === 'rollback';
+    },
+    to: 'FALLBACK_RELAY',
+    reduce: (m, e, ctx) => {
+      const { nextScores } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return {
+        ...m,
+        state: 'FALLBACK_RELAY',
+        activePath: null,
+        enteredStateAtMs: ctx.nowMs,
+        attemptInPhase: 0,
+        degradedStreak: 0,
+        postSwitchGuard: null,
+        pathScores: nextScores,
+        relayRecoveryCooldownUntilMs: ctx.nowMs + NETWORK_ROUTE_CONSTANTS.POST_SWITCH_ROLLBACK_COOLDOWN_MS,
+      };
+    },
+    actions: (_next, e, ctx) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
+      return [{
+        restartStream: true,
+        reason: ev.lossPct > 0
+          ? '回切直连后质量更差，自动回滚至 Relay 并冷却 180s'
+          : '回切直连后质量更差，自动回滚至 Relay 并冷却 180s',
+      }];
+    },
+  },
+  // TELEMETRY_SAMPLE: POST_SWITCH_VERIFY still observing
+  {
+    from: 'POST_SWITCH_VERIFY',
+    on: 'TELEMETRY_SAMPLE',
+    guard: (m) => m.postSwitchGuard !== null,
+    to: 'POST_SWITCH_VERIFY',
+    reduce: (m, e, ctx) => {
+      const { nextScores, liveHealth } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      const verdict = evaluatePostSwitchHealth(m.postSwitchGuard!, liveHealth, 'direct-preferred');
+      return {
+        ...m,
+        postSwitchGuard: verdict.guard,
+        pathScores: nextScores,
+      };
+    },
+    actions: [{ reason: '切后质量观察中' }],
+  },
+  // TELEMETRY_SAMPLE: FALLBACK_RELAY automatic 30s recovery probe back to direct/LAN
+  {
+    from: 'FALLBACK_RELAY',
+    on: 'TELEMETRY_SAMPLE',
+    guard: (m, _e, ctx) => isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'autoRecoverToDirect').enabled,
+    to: 'RECOVERY_PROBING',
+    reduce: (m, e, ctx) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
+      const { nextScores, liveScore } = buildTelemetryLiveHealth(m, ev, ctx.nowMs);
+      return {
+        ...m,
+        state: 'RECOVERY_PROBING',
+        enteredStateAtMs: ctx.nowMs,
+        attemptInPhase: 0,
+        degradedStreak: 0,
+        pathScores: nextScores,
+        postSwitchGuard: createPostSwitchGuard({
+          previousPathId: 'relay-only',
+          previousScore: liveScore,
+          previousLossPct: ev.lossPct,
+          newPathId: 'direct',
+          nowMs: ctx.nowMs,
+        }),
+      };
+    },
+    actions: [{
+      restartStream: true,
+      reason: 'Relay 已运行满 30s，自动试探回切局域网/直连路径',
+    }],
+  },
+  // TELEMETRY_SAMPLE: CONNECTED_DIRECT / DEGRADED_OBSERVING healthy tick -> CONNECTED_DIRECT
+  {
+    from: ['CONNECTED_DIRECT', 'DEGRADED_OBSERVING'],
+    on: 'TELEMETRY_SAMPLE',
+    guard: (m, e) => {
+      if (m.userPolicy !== 'auto') return false;
+      const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
+      const highRtt = typeof ev.rttMs === 'number' && ev.rttMs >= NETWORK_ROUTE_CONSTANTS.DEGRADED_RTT_FLOOR_MS;
+      return !(ev.routeDegraded && highRtt);
+    },
+    to: 'CONNECTED_DIRECT',
+    reduce: (m, e, ctx) => {
+      const { nextScores } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return {
+        ...m,
+        state: 'CONNECTED_DIRECT',
+        degradedStreak: 0,
+        pathScores: nextScores,
+      };
+    },
+    actions: [{ reason: '直连链路健康' }],
+  },
+  // TELEMETRY_SAMPLE: CONNECTED_DIRECT / DEGRADED_OBSERVING confirmed degraded -> FALLBACK_RELAY
+  {
+    from: ['CONNECTED_DIRECT', 'DEGRADED_OBSERVING'],
+    on: 'TELEMETRY_SAMPLE',
+    guard: (m, _e, ctx) => m.userPolicy === 'auto' && isOpEnabled(
+      enabledNetworkRouteOperations({ ...m, state: 'DEGRADED_OBSERVING', degradedStreak: m.degradedStreak + 1 }, ctx),
+      'autoFallbackToRelay',
+    ).enabled,
+    to: 'FALLBACK_RELAY',
+    reduce: (m, e, ctx) => {
+      const { nextScores } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return {
+        ...m,
+        state: 'FALLBACK_RELAY',
+        activePath: null,
+        enteredStateAtMs: ctx.nowMs,
+        attemptInPhase: 0,
+        degradedStreak: 0,
+        lastFailureCause: 'link-degraded',
+        postSwitchGuard: null,
+        pathScores: nextScores,
+      };
+    },
+    actions: (_next, e) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
+      return [{
+        restartStream: true,
+        reason: `直连持续劣化（${NETWORK_ROUTE_CONSTANTS.DEGRADED_STREAK_CONFIRM_THRESHOLD} 个样本，RTT ${Math.round(ev.rttMs ?? 0)}ms），降级至 Relay`,
+      }];
+    },
+  },
+  // TELEMETRY_SAMPLE: CONNECTED_DIRECT / DEGRADED_OBSERVING observing degradation
+  {
+    from: ['CONNECTED_DIRECT', 'DEGRADED_OBSERVING'],
+    on: 'TELEMETRY_SAMPLE',
+    guard: (m) => m.userPolicy === 'auto',
+    to: 'DEGRADED_OBSERVING',
+    reduce: (m, e, ctx) => {
+      const { nextScores } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return {
+        ...m,
+        state: 'DEGRADED_OBSERVING',
+        degradedStreak: m.degradedStreak + 1,
+        pathScores: nextScores,
+      };
+    },
+    actions: (next) => [{
+      reason: `直连劣化观察中（${next.degradedStreak}/${NETWORK_ROUTE_CONSTANTS.DEGRADED_STREAK_CONFIRM_THRESHOLD}）`,
+    }],
+  },
+  // TELEMETRY_SAMPLE: default memory score update in any other state
+  {
+    from: '*',
+    on: 'TELEMETRY_SAMPLE',
+    reduce: (m, e, ctx) => {
+      const { nextScores } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return {
+        ...m,
+        pathScores: nextScores,
+      };
+    },
+    actions: [{ reason: '更新链路遥测记忆' }],
+  },
+];
+
 /**
- * Pure transition evaluator. Checks enabledNetworkRouteOperations() before any
- * state change and returns an explicit Refusal on illegal transitions.
+ * Pure table-driven transition evaluator. Delegates to evaluateFsmTable() and
+ * returns an explicit Fail-Closed Refusal on illegal transitions.
  */
 export function evaluateNetworkRouteTransition(
   memory: NetworkRouteMemory,
   event: NetworkRouteEvent,
   ctx: NetworkRouteEvalContext,
 ): NetworkRouteTransitionResult {
-  const ops = enabledNetworkRouteOperations(memory, ctx);
-  const nowMs = ctx.nowMs;
-
-  switch (event.type) {
-    case 'USER_START':
-    case 'USER_RETRY': {
-      const gate = isOpEnabled(ops, 'start');
-      if (!gate.enabled) {
-        return { ok: false, reason: gate.reason || 'start disabled' };
-      }
-      const policy = event.type === 'USER_START' && event.policy ? event.policy : memory.userPolicy;
-      const nextState: NetworkRouteState = policy === 'auto' ? 'PROBING_DIRECT_FIRST' : 'MANUAL_LOCKED';
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: nextState,
-          userPolicy: policy,
-          activePath: null,
-          enteredStateAtMs: nowMs,
-          attemptInPhase: 0,
-          degradedStreak: 0,
-          lastFailureCause: null,
-          postSwitchGuard: null,
-        },
-        event.type,
-        {
-          restartStream: true,
-          reason: nextState === 'MANUAL_LOCKED'
-            ? `手动锁定通道 ${policy} 启动建链`
-            : '自动模式优先局域网/直连建链（icePolicy=all）',
-        },
-      );
-    }
-
-    case 'USER_STOP': {
-      const gate = isOpEnabled(ops, 'stop');
-      if (!gate.enabled) {
-        return { ok: false, reason: gate.reason || 'stop disabled' };
-      }
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'IDLE',
-          activePath: null,
-          enteredStateAtMs: nowMs,
-          attemptInPhase: 0,
-          degradedStreak: 0,
-          postSwitchGuard: null,
-        },
-        'USER_STOP',
-        { reason: '用户主动停止串流' },
-      );
-    }
-
-    case 'USER_SET_POLICY': {
-      const nextPolicy = event.policy;
-      const nextState: NetworkRouteState =
-        memory.state === 'IDLE'
-          ? 'IDLE'
-          : nextPolicy === 'auto'
-            ? 'PROBING_DIRECT_FIRST'
-            : 'MANUAL_LOCKED';
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: nextState,
-          userPolicy: nextPolicy,
-          activePath: nextState === 'IDLE' ? null : memory.activePath,
-          enteredStateAtMs: nowMs,
-          attemptInPhase: 0,
-          degradedStreak: 0,
-          postSwitchGuard: null,
-          relayRecoveryCooldownUntilMs: 0,
-        },
-        'USER_SET_POLICY',
-        {
-          restartStream: memory.state !== 'IDLE',
-          reason: nextPolicy === 'auto'
-            ? '切换为自动选路（优先局域网/直连）'
-            : `手动切换为 ${nextPolicy}`,
-        },
-      );
-    }
-
-    case 'ICE_CONNECTED': {
-      const kind = event.path.kind;
-      const nextScores = updatePathScore(memory.pathScores, kind, {
-        rttMs: event.path.rttMs,
-        ok: true,
-        nowMs,
-      });
-      if (memory.userPolicy !== 'auto') {
-        return makePlan(
-          memory,
-          {
-            ...memory,
-            state: 'MANUAL_LOCKED',
-            activePath: event.path,
-            enteredStateAtMs: nowMs,
-            attemptInPhase: 0,
-            degradedStreak: 0,
-            pathScores: nextScores,
-          },
-          'ICE_CONNECTED',
-          { reason: `手动模式已连通：${event.path.label}` },
-        );
-      }
-      if (memory.state === 'RECOVERY_PROBING') {
-        if (kind === 'relay') {
-          return makePlan(
-            memory,
-            {
-              ...memory,
-              state: 'FALLBACK_RELAY',
-              activePath: event.path,
-              enteredStateAtMs: nowMs,
-              attemptInPhase: 0,
-              degradedStreak: 0,
-              pathScores: nextScores,
-              postSwitchGuard: null,
-              relayRecoveryCooldownUntilMs: nowMs + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_FAIL_COOLDOWN_MS,
-            },
-            'ICE_CONNECTED',
-            { reason: '回切试探仍落回 Relay，60s 后再试探直连' },
-          );
-        }
-        return makePlan(
-          memory,
-          {
-            ...memory,
-            state: 'POST_SWITCH_VERIFY',
-            activePath: event.path,
-            enteredStateAtMs: nowMs,
-            attemptInPhase: 0,
-            degradedStreak: 0,
-            pathScores: nextScores,
-          },
-          'ICE_CONNECTED',
-          { reason: `已回切至 ${event.path.label}，进入切后质量验证` },
-        );
-      }
-      const nextState: NetworkRouteState = kind === 'relay' ? 'FALLBACK_RELAY' : 'CONNECTED_DIRECT';
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: nextState,
-          activePath: event.path,
-          enteredStateAtMs: nowMs,
-          attemptInPhase: 0,
-          degradedStreak: 0,
-          lastFailureCause: null,
-          pathScores: nextScores,
-        },
-        'ICE_CONNECTED',
-        {
-          reason: nextState === 'FALLBACK_RELAY'
-            ? `已通过 Relay 连通（30s 后将自动试探直连回切）：${event.path.label}`
-            : `已建立直连通道：${event.path.label}`,
-        },
-      );
-    }
-
-    case 'CONTROL_DROP':
-    case 'OFFER_TIMEOUT': {
-      // Control-plane drop / daemon restart MUST NEVER force relay-only!
-      // Always reset back to PROBING_DIRECT_FIRST (icePolicy=all) in auto mode.
-      if (memory.state === 'IDLE') {
-        return { ok: false, reason: 'ignore control drop in IDLE' };
-      }
-      const cause: NetworkRouteFailureCause = event.type === 'CONTROL_DROP' ? 'control-drop' : 'offer-timeout';
-      const nextState: NetworkRouteState =
-        memory.userPolicy === 'auto' ? 'PROBING_DIRECT_FIRST' : 'MANUAL_LOCKED';
-      const nextAttempt = memory.attemptInPhase + 1;
-      if (nextAttempt > NETWORK_ROUTE_CONSTANTS.DIRECT_MAX_ATTEMPTS_BEFORE_RELAY + 2) {
-        return makePlan(
-          memory,
-          {
-            ...memory,
-            state: 'FAILED_EXHAUSTED',
-            activePath: null,
-            enteredStateAtMs: nowMs,
-            attemptInPhase: 0,
-            lastFailureCause: cause,
-            postSwitchGuard: null,
-          },
-          event.type,
-          { reason: event.reason || '控制面重连多次无响应' },
-        );
-      }
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: nextState,
-          activePath: null,
-          enteredStateAtMs: nowMs,
-          attemptInPhase: nextAttempt,
-          degradedStreak: 0,
-          lastFailureCause: cause,
-          postSwitchGuard: null,
-        },
-        event.type,
-        {
-          reconnectControlTransport: true,
-          restartStream: true,
-          retryDelayMs: 300,
-          reason: `控制面中断/daemon 重启（第 ${nextAttempt} 次），重建传输并保持局域网/直连优先`,
-        },
-      );
-    }
-
-    case 'ICE_FAILED': {
-      if (memory.state === 'IDLE') {
-        return { ok: false, reason: 'ignore ICE_FAILED in IDLE' };
-      }
-      if (memory.state === 'RECOVERY_PROBING') {
-        return makePlan(
-          memory,
-          {
-            ...memory,
-            state: 'FALLBACK_RELAY',
-            activePath: null,
-            enteredStateAtMs: nowMs,
-            attemptInPhase: 0,
-            lastFailureCause: 'ice-direct-failed',
-            postSwitchGuard: null,
-            relayRecoveryCooldownUntilMs: nowMs + NETWORK_ROUTE_CONSTANTS.RELAY_RECOVERY_FAIL_COOLDOWN_MS,
-          },
-          'ICE_FAILED',
-          {
-            restartStream: true,
-            retryDelayMs: 250,
-            reason: '直连回切试探失败，退回 Relay 并冷却 60s',
-          },
-        );
-      }
-      if (memory.userPolicy !== 'auto') {
-        const nextAttempt = memory.attemptInPhase + 1;
-        if (nextAttempt >= 3) {
-          return makePlan(
-            memory,
-            {
-              ...memory,
-              state: 'FAILED_EXHAUSTED',
-              activePath: null,
-              enteredStateAtMs: nowMs,
-              attemptInPhase: 0,
-              lastFailureCause: memory.userPolicy === 'relay-only' ? 'relay-failed' : 'ice-direct-failed',
-            },
-            'ICE_FAILED',
-            { reason: event.reason || `手动锁定模式 ${memory.userPolicy} 建链失败` },
-          );
-        }
-        return makePlan(
-          memory,
-          {
-            ...memory,
-            state: 'MANUAL_LOCKED',
-            activePath: null,
-            enteredStateAtMs: nowMs,
-            attemptInPhase: nextAttempt,
-            lastFailureCause: memory.userPolicy === 'relay-only' ? 'relay-failed' : 'ice-direct-failed',
-          },
-          'ICE_FAILED',
-          {
-            reconnectControlTransport: nextAttempt >= 1,
-            restartStream: true,
-            retryDelayMs: 250,
-            reason: `手动模式 ${memory.userPolicy} 重试 #${nextAttempt}`,
-          },
-        );
-      }
-
-      if (memory.state === 'FALLBACK_RELAY') {
-        const nextAttempt = memory.attemptInPhase + 1;
-        if (nextAttempt >= NETWORK_ROUTE_CONSTANTS.RELAY_MAX_ATTEMPTS_BEFORE_EXHAUSTED) {
-          return makePlan(
-            memory,
-            {
-              ...memory,
-              state: 'FAILED_EXHAUSTED',
-              activePath: null,
-              enteredStateAtMs: nowMs,
-              attemptInPhase: 0,
-              lastFailureCause: 'relay-failed',
-              postSwitchGuard: null,
-            },
-            'ICE_FAILED',
-            { reason: event.reason || '已穷尽直连与 Relay 中继路径' },
-          );
-        }
-        return makePlan(
-          memory,
-          {
-            ...memory,
-            state: 'FALLBACK_RELAY',
-            activePath: null,
-            enteredStateAtMs: nowMs,
-            attemptInPhase: nextAttempt,
-            lastFailureCause: 'relay-failed',
-          },
-          'ICE_FAILED',
-          {
-            reconnectControlTransport: true,
-            restartStream: true,
-            retryDelayMs: 400,
-            reason: `Relay 中继重连 #${nextAttempt}`,
-          },
-        );
-      }
-
-      // Auto mode in PROBING_DIRECT_FIRST / CONNECTED_DIRECT / DEGRADED_OBSERVING / POST_SWITCH_VERIFY:
-      const nextAttempt = memory.attemptInPhase + 1;
-      const candidateForGate: NetworkRouteMemory = {
-        ...memory,
-        state: 'PROBING_DIRECT_FIRST',
-        attemptInPhase: nextAttempt,
-      };
-      const fallbackGate = isOpEnabled(
-        enabledNetworkRouteOperations(candidateForGate, ctx),
-        'autoFallbackToRelay',
-      );
-      if (fallbackGate.enabled) {
-        return makePlan(
-          memory,
-          {
-            ...memory,
-            state: 'FALLBACK_RELAY',
-            activePath: null,
-            enteredStateAtMs: nowMs,
-            attemptInPhase: 0,
-            degradedStreak: 0,
-            lastFailureCause: 'ice-direct-failed',
-            postSwitchGuard: null,
-          },
-          'ICE_FAILED',
-          {
-            restartStream: true,
-            retryDelayMs: 250,
-            reason: `直连路径连续 ${nextAttempt} 次失败，降级为兜底 Relay（30s 后自动试探回切）`,
-          },
-        );
-      }
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          state: 'PROBING_DIRECT_FIRST',
-          activePath: null,
-          enteredStateAtMs: nowMs,
-          attemptInPhase: nextAttempt,
-          degradedStreak: 0,
-          lastFailureCause: 'ice-direct-failed',
-          postSwitchGuard: null,
-        },
-        'ICE_FAILED',
-        {
-          reconnectControlTransport: nextAttempt === 1,
-          restartStream: true,
-          retryDelayMs: 250,
-          watchdogTimeoutMs: nextAttempt >= 2 ? 8_000 : 6_000,
-          reason: `直连/自动路径第 ${nextAttempt} 次重试（继续保留局域网与直连候选）`,
-        },
-      );
-    }
-
-    case 'TELEMETRY_SAMPLE': {
-      const activeKind: NetworkRoutePathKind = memory.activePath?.kind
-        ?? (memory.state === 'FALLBACK_RELAY' ? 'relay' : 'p2p');
-      const nextScores = updatePathScore(memory.pathScores, activeKind, {
-        rttMs: event.rttMs,
-        lossPct: event.lossPct,
-        bandwidthBps: event.bandwidthBps,
-        ok: !event.routeDegraded,
-        nowMs,
-      });
-
-      const liveHealth = recordActivePathTelemetry(
-        createInitialPathHealth({
-          id: activeKind === 'relay' ? 'relay-only' : 'direct',
-          kind: activeKind === 'relay' ? 'relay' : 'webrtc-p2p',
-          label: memory.activePath?.label || activeKind,
-          url: activeKind,
-        }),
-        {
-          rttMs: event.rttMs,
-          bandwidthBps: event.bandwidthBps,
-          lossPct: event.lossPct,
-        },
-        nowMs,
-      );
-      const liveScore = computePathQualityScore(liveHealth, 'direct-preferred');
-
-      // 1. POST_SWITCH_VERIFY: confirm upgrade or roll back to FALLBACK_RELAY
-      if (memory.state === 'POST_SWITCH_VERIFY' && memory.postSwitchGuard) {
-        const verdict = evaluatePostSwitchHealth(memory.postSwitchGuard, liveHealth, 'direct-preferred');
-        if (verdict.verdict === 'confirmed') {
-          return makePlan(
-            memory,
-            {
-              ...memory,
-              state: 'CONNECTED_DIRECT',
-              enteredStateAtMs: nowMs,
-              postSwitchGuard: null,
-              degradedStreak: 0,
-              pathScores: nextScores,
-            },
-            'TELEMETRY_SAMPLE',
-            { reason: '切后质量验证通过，稳定运行在直连通道' },
-          );
-        }
-        if (verdict.verdict === 'rollback') {
-          const rollbackGate = isOpEnabled(ops, 'rollbackSwitch');
-          if (!rollbackGate.enabled) {
-            return { ok: false, reason: rollbackGate.reason || 'rollback disabled' };
-          }
-          return makePlan(
-            memory,
-            {
-              ...memory,
-              state: 'FALLBACK_RELAY',
-              activePath: null,
-              enteredStateAtMs: nowMs,
-              attemptInPhase: 0,
-              degradedStreak: 0,
-              postSwitchGuard: null,
-              pathScores: nextScores,
-              relayRecoveryCooldownUntilMs: nowMs + NETWORK_ROUTE_CONSTANTS.POST_SWITCH_ROLLBACK_COOLDOWN_MS,
-            },
-            'TELEMETRY_SAMPLE',
-            {
-              restartStream: true,
-              reason: verdict.reason || '回切直连后质量更差，自动回滚至 Relay 并冷却 180s',
-            },
-          );
-        }
-        return makePlan(
-          memory,
-          {
-            ...memory,
-            postSwitchGuard: verdict.guard,
-            pathScores: nextScores,
-          },
-          'TELEMETRY_SAMPLE',
-          { reason: '切后质量观察中' },
-        );
-      }
-
-      // 2. FALLBACK_RELAY: automatic 30s recovery probe back to direct/LAN
-      const recoverGate = isOpEnabled(ops, 'autoRecoverToDirect');
-      if (recoverGate.enabled) {
-        return makePlan(
-          memory,
-          {
-            ...memory,
-            state: 'RECOVERY_PROBING',
-            enteredStateAtMs: nowMs,
-            attemptInPhase: 0,
-            degradedStreak: 0,
-            pathScores: nextScores,
-            postSwitchGuard: createPostSwitchGuard({
-              previousPathId: 'relay-only',
-              previousScore: liveScore,
-              previousLossPct: event.lossPct,
-              newPathId: 'direct',
-              nowMs,
-            }),
-          },
-          'TELEMETRY_SAMPLE',
-          {
-            restartStream: true,
-            reason: 'Relay 已运行满 30s，自动试探回切局域网/直连路径',
-          },
-        );
-      }
-
-      // 3. CONNECTED_DIRECT / DEGRADED_OBSERVING: sustained degradation check
-      if (
-        memory.userPolicy === 'auto'
-        && (memory.state === 'CONNECTED_DIRECT' || memory.state === 'DEGRADED_OBSERVING')
-      ) {
-        const highRtt = typeof event.rttMs === 'number'
-          && event.rttMs >= NETWORK_ROUTE_CONSTANTS.DEGRADED_RTT_FLOOR_MS;
-        const isDegradedTick = event.routeDegraded && highRtt;
-        const nextStreak = isDegradedTick ? memory.degradedStreak + 1 : 0;
-        if (nextStreak === 0) {
-          return makePlan(
-            memory,
-            {
-              ...memory,
-              state: 'CONNECTED_DIRECT',
-              degradedStreak: 0,
-              pathScores: nextScores,
-            },
-            'TELEMETRY_SAMPLE',
-            { reason: '直连链路健康' },
-          );
-        }
-        const observingMem: NetworkRouteMemory = {
-          ...memory,
-          state: 'DEGRADED_OBSERVING',
-          degradedStreak: nextStreak,
-          pathScores: nextScores,
-        };
-        const fallbackGate = isOpEnabled(
-          enabledNetworkRouteOperations(observingMem, ctx),
-          'autoFallbackToRelay',
-        );
-        if (fallbackGate.enabled) {
-          return makePlan(
-            memory,
-            {
-              ...observingMem,
-              state: 'FALLBACK_RELAY',
-              activePath: null,
-              enteredStateAtMs: nowMs,
-              attemptInPhase: 0,
-              degradedStreak: 0,
-              lastFailureCause: 'link-degraded',
-              postSwitchGuard: null,
-            },
-            'TELEMETRY_SAMPLE',
-            {
-              restartStream: true,
-              reason: `直连持续劣化（${nextStreak} 个样本，RTT ${Math.round(event.rttMs ?? 0)}ms），降级至 Relay`,
-            },
-          );
-        }
-        return makePlan(memory, observingMem, 'TELEMETRY_SAMPLE', {
-          reason: `直连劣化观察中（${nextStreak}/${NETWORK_ROUTE_CONSTANTS.DEGRADED_STREAK_CONFIRM_THRESHOLD}）`,
-        });
-      }
-
-      return makePlan(
-        memory,
-        {
-          ...memory,
-          pathScores: nextScores,
-        },
-        'TELEMETRY_SAMPLE',
-        { reason: '更新链路遥测记忆' },
-      );
-    }
+  const result = evaluateFsmTable(NETWORK_ROUTE_TRANSITION_TABLE, memory, event, ctx);
+  if (!result.matched || result.refusedReason !== undefined) {
+    return {
+      ok: false,
+      reason: result.refusedReason || `event ${event.type} refused in state ${memory.state}`,
+    };
   }
+  const action = result.actions[0] ?? { reason: `${memory.state} -> ${result.memory.state}` };
+  const iceTransportPolicy = deriveIceTransportPolicy(result.memory);
+  return {
+    ok: true,
+    plan: {
+      fromState: memory.state,
+      nextState: result.memory.state,
+      eventType: event.type,
+      iceTransportPolicy,
+      reconnectControlTransport: Boolean(action.reconnectControlTransport),
+      restartStream: Boolean(action.restartStream),
+      retryDelayMs: action.retryDelayMs ?? 0,
+      offerTimeoutMs: action.offerTimeoutMs ?? (iceTransportPolicy === 'relay' ? 5_000 : 4_000),
+      watchdogTimeoutMs: action.watchdogTimeoutMs ?? (iceTransportPolicy === 'relay' ? 8_000 : 6_000),
+      reason: action.reason,
+      nextMemory: {
+        ...result.memory,
+        lastTransitionReason: action.reason,
+      },
+    },
+  };
 }
 
 /**

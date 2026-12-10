@@ -17,5 +17,6 @@ zterm-capture-vt = { path = "../../crates/zterm-capture-vt" }
 zterm-clipboard = { path = "../../crates/zterm-clipboard" }
 zterm-input = { path = "../../crates/zterm-input" }
 zterm-protocol = { path = "../../crates/zterm-protocol" }
+zterm-table-engine = { path = "../../crates/zterm-table-engine" }
 zterm-virtual-mic = { path = "../../crates/zterm-virtual-mic" }
 zterm-webrtc = { path = "../../crates/zterm-webrtc" }

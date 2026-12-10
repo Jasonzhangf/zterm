@@ -1,6 +1,11 @@
-//! Pure zero-IO FSM operator for Rust server-side VideoQoS congestion & recovery control.
+//! Pure zero-IO table-driven FSM operator for Rust server-side VideoQoS congestion & recovery.
 //! Enforces sustained-window degradation (3 moderate samples before trim, 3s cooldown)
 //! and never downscales resolution on transient loss.
+
+use zterm_table_engine::{
+    always_true, table_enabled_operations, table_evaluate_transition, EnabledOpRule, StateMatch,
+    TransitionRule,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VideoQosState {
@@ -49,6 +54,130 @@ pub struct VideoQosPlan {
 pub const QOS_COOLDOWN_MS: u64 = 3_000;
 pub const MODERATE_STREAK_THRESHOLD: u8 = 3;
 
+const NON_CLEAN_STATES: &[VideoQosState] = &[
+    VideoQosState::ModerateObserving,
+    VideoQosState::ModerateTrimmed,
+    VideoQosState::SevereCut,
+];
+
+const VIDEO_QOS_ENABLED_OPS: &[EnabledOpRule<VideoQosState, VideoQosMemory, VideoQosOp, u64>] = &[
+    EnabledOpRule {
+        op: VideoQosOp::RampUp,
+        allowed: StateMatch::OneOf(NON_CLEAN_STATES),
+        guard: |m, now_ms| now_ms.saturating_sub(m.last_change_ms) >= QOS_COOLDOWN_MS,
+        disabled_reason: "cooldown active or already Clean",
+    },
+    EnabledOpRule {
+        op: VideoQosOp::TrimModerate,
+        allowed: StateMatch::Any,
+        guard: |m, now_ms| {
+            now_ms.saturating_sub(m.last_change_ms) >= QOS_COOLDOWN_MS
+                && m.moderate_streak >= MODERATE_STREAK_THRESHOLD
+        },
+        disabled_reason: "sustained moderate streak < 3 or cooldown active",
+    },
+    EnabledOpRule {
+        op: VideoQosOp::CutSevere,
+        allowed: StateMatch::Any,
+        guard: always_true,
+        disabled_reason: "severe cut disabled",
+    },
+];
+
+const VIDEO_QOS_TRANSITIONS: &[TransitionRule<
+    VideoQosState,
+    VideoQosMemory,
+    VideoQosSample,
+    (),
+    (Option<VideoQosOp>, &'static str),
+>] = &[
+    // Severe loss (>= 8%) cuts immediately from any state
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |_, s, _| s.loss_pct >= 8,
+        apply: |_, s, _| {
+            Ok((
+                VideoQosMemory {
+                    state: VideoQosState::SevereCut,
+                    moderate_streak: 0,
+                    clean_streak: 0,
+                    last_change_ms: s.now_ms,
+                },
+                (Some(VideoQosOp::CutSevere), "severe-loss-cut"),
+            ))
+        },
+    },
+    // Confirmed moderate loss (3..8% with sustained streak >= 3 and cooldown elapsed)
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |m, s, _| {
+            s.loss_pct >= 3
+                && m.moderate_streak.saturating_add(1) >= MODERATE_STREAK_THRESHOLD
+                && s.now_ms.saturating_sub(m.last_change_ms) >= QOS_COOLDOWN_MS
+        },
+        apply: |_, s, _| {
+            Ok((
+                VideoQosMemory {
+                    state: VideoQosState::ModerateTrimmed,
+                    moderate_streak: 0,
+                    clean_streak: 0,
+                    last_change_ms: s.now_ms,
+                },
+                (Some(VideoQosOp::TrimModerate), "confirmed-moderate-loss"),
+            ))
+        },
+    },
+    // Observing moderate loss (3..8% before threshold or during cooldown)
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |_, s, _| s.loss_pct >= 3,
+        apply: |m, _, _| {
+            Ok((
+                VideoQosMemory {
+                    state: VideoQosState::ModerateObserving,
+                    moderate_streak: m.moderate_streak.saturating_add(1),
+                    clean_streak: 0,
+                    last_change_ms: m.last_change_ms,
+                },
+                (None, "observing-moderate-loss"),
+            ))
+        },
+    },
+    // Clean sample (< 3%) from non-Clean state after cooldown -> RampUp to Clean
+    TransitionRule {
+        from: StateMatch::OneOf(NON_CLEAN_STATES),
+        guard: |m, s, _| {
+            s.loss_pct < 3 && s.now_ms.saturating_sub(m.last_change_ms) >= QOS_COOLDOWN_MS
+        },
+        apply: |m, s, _| {
+            Ok((
+                VideoQosMemory {
+                    state: VideoQosState::Clean,
+                    moderate_streak: 0,
+                    clean_streak: m.clean_streak.saturating_add(1),
+                    last_change_ms: s.now_ms,
+                },
+                (Some(VideoQosOp::RampUp), "clean-link-ramp"),
+            ))
+        },
+    },
+    // Steady clean or waiting out cooldown
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |_, s, _| s.loss_pct < 3,
+        apply: |m, _, _| {
+            Ok((
+                VideoQosMemory {
+                    moderate_streak: 0,
+                    clean_streak: m.clean_streak.saturating_add(1),
+                    ..*m
+                },
+                (None, "steady-clean"),
+            ))
+        },
+    },
+];
+
 impl VideoQosMemory {
     pub fn initial(now_ms: u64) -> Self {
         Self {
@@ -61,94 +190,45 @@ impl VideoQosMemory {
 }
 
 pub fn enabled_qos_operations(memory: VideoQosMemory, now_ms: u64) -> [EnabledVideoQosOp; 3] {
-    let cooldown_ok = now_ms.saturating_sub(memory.last_change_ms) >= QOS_COOLDOWN_MS;
-    let ramp_ok = cooldown_ok && memory.state != VideoQosState::Clean;
-    let moderate_ok = cooldown_ok && memory.moderate_streak >= MODERATE_STREAK_THRESHOLD;
-    let severe_ok = true;
-
+    let ops = table_enabled_operations(VIDEO_QOS_ENABLED_OPS, memory.state, &memory, &now_ms);
     [
         EnabledVideoQosOp {
-            op: VideoQosOp::RampUp,
-            enabled: ramp_ok,
-            reason: if ramp_ok { None } else { Some("cooldown active or already Clean") },
+            op: ops[0].op,
+            enabled: ops[0].enabled,
+            reason: ops[0].reason,
         },
         EnabledVideoQosOp {
-            op: VideoQosOp::TrimModerate,
-            enabled: moderate_ok,
-            reason: if moderate_ok { None } else { Some("sustained moderate streak < 3 or cooldown active") },
+            op: ops[1].op,
+            enabled: ops[1].enabled,
+            reason: ops[1].reason,
         },
         EnabledVideoQosOp {
-            op: VideoQosOp::CutSevere,
-            enabled: severe_ok,
-            reason: None,
+            op: ops[2].op,
+            enabled: ops[2].enabled,
+            reason: ops[2].reason,
         },
     ]
 }
 
 pub fn apply_qos_sample(memory: VideoQosMemory, sample: VideoQosSample) -> VideoQosPlan {
-    if sample.loss_pct >= 8 {
-        return VideoQosPlan {
-            next_memory: VideoQosMemory {
-                state: VideoQosState::SevereCut,
-                moderate_streak: 0,
-                clean_streak: 0,
-                last_change_ms: sample.now_ms,
-            },
-            action: Some(VideoQosOp::CutSevere),
-            reason: "severe-loss-cut",
-        };
-    }
-
-    if sample.loss_pct >= 3 {
-        let next_streak = memory.moderate_streak.saturating_add(1);
-        let probe_mem = VideoQosMemory {
-            state: VideoQosState::ModerateObserving,
-            moderate_streak: next_streak,
-            clean_streak: 0,
-            last_change_ms: memory.last_change_ms,
-        };
-        let ops = enabled_qos_operations(probe_mem, sample.now_ms);
-        if ops[1].enabled {
-            return VideoQosPlan {
-                next_memory: VideoQosMemory {
-                    state: VideoQosState::ModerateTrimmed,
-                    moderate_streak: 0,
-                    clean_streak: 0,
-                    last_change_ms: sample.now_ms,
-                },
-                action: Some(VideoQosOp::TrimModerate),
-                reason: "confirmed-moderate-loss",
-            };
-        }
-        return VideoQosPlan {
-            next_memory: probe_mem,
-            action: None,
-            reason: "observing-moderate-loss",
-        };
-    }
-
-    let ops = enabled_qos_operations(memory, sample.now_ms);
-    if ops[0].enabled {
-        return VideoQosPlan {
-            next_memory: VideoQosMemory {
-                state: VideoQosState::Clean,
-                moderate_streak: 0,
-                clean_streak: memory.clean_streak.saturating_add(1),
-                last_change_ms: sample.now_ms,
-            },
-            action: Some(VideoQosOp::RampUp),
-            reason: "clean-link-ramp",
-        };
-    }
-
-    VideoQosPlan {
-        next_memory: VideoQosMemory {
-            moderate_streak: 0,
-            clean_streak: memory.clean_streak.saturating_add(1),
-            ..memory
+    match table_evaluate_transition(
+        VIDEO_QOS_TRANSITIONS,
+        memory.state,
+        &memory,
+        &sample,
+        &(),
+        "unhandled-qos-sample",
+    ) {
+        Ok((next_memory, (action, reason))) => VideoQosPlan {
+            next_memory,
+            action,
+            reason,
         },
-        action: None,
-        reason: "steady-clean",
+        Err(reason) => VideoQosPlan {
+            next_memory: memory,
+            action: None,
+            reason,
+        },
     }
 }
 

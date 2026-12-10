@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+  "crates/zterm-table-engine",
   "crates/zterm-protocol",
   "crates/zterm-capture-vt",
   "crates/zterm-input",

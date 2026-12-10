@@ -1,5 +1,10 @@
-//! Pure zero-IO FSM operator for hardware VideoToolbox encoder lifecycle,
+//! Pure zero-IO table-driven FSM operator for hardware VideoToolbox encoder lifecycle,
 //! budget admission, ROI focus priority, and zero-subscriber teardown.
+
+use zterm_table_engine::{
+    always_true, table_enabled_operations, table_evaluate_transition, EnabledOpRule, StateMatch,
+    TransitionRule,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EncoderLifecycleState {
@@ -53,6 +58,176 @@ pub struct EncoderTransitionPlan {
     pub effective_gop_sec: u32,
 }
 
+const ACTIVE_STATES: &[EncoderLifecycleState] = &[
+    EncoderLifecycleState::ActiveFocused,
+    EncoderLifecycleState::ActiveBackgroundRoi,
+];
+
+const ATTACHABLE_STATES: &[EncoderLifecycleState] = &[
+    EncoderLifecycleState::Idle,
+    EncoderLifecycleState::ActiveFocused,
+    EncoderLifecycleState::ActiveBackgroundRoi,
+];
+
+const NON_IDLE_STATES: &[EncoderLifecycleState] = &[
+    EncoderLifecycleState::ActiveFocused,
+    EncoderLifecycleState::ActiveBackgroundRoi,
+    EncoderLifecycleState::Releasing,
+];
+
+const ENCODER_ENABLED_OPS: &[EnabledOpRule<EncoderLifecycleState, EncoderMemory, EncoderOp, ()>] = &[
+    EnabledOpRule {
+        op: EncoderOp::AttachSubscriber,
+        allowed: StateMatch::OneOf(ATTACHABLE_STATES),
+        guard: always_true,
+        disabled_reason: "encoder releasing",
+    },
+    EnabledOpRule {
+        op: EncoderOp::DetachSubscriber,
+        allowed: StateMatch::Any,
+        guard: |m, _| m.subscriber_count > 0,
+        disabled_reason: "no active subscribers",
+    },
+    EnabledOpRule {
+        op: EncoderOp::SetFocusPriority,
+        allowed: StateMatch::OneOf(ACTIVE_STATES),
+        guard: always_true,
+        disabled_reason: "encoder not active",
+    },
+    EnabledOpRule {
+        op: EncoderOp::ReconfigureInPlace,
+        allowed: StateMatch::OneOf(ACTIVE_STATES),
+        guard: always_true,
+        disabled_reason: "encoder not active",
+    },
+    EnabledOpRule {
+        op: EncoderOp::ForceRelease,
+        allowed: StateMatch::OneOf(NON_IDLE_STATES),
+        guard: always_true,
+        disabled_reason: "already Idle",
+    },
+];
+
+const ENCODER_TRANSITIONS: &[TransitionRule<
+    EncoderLifecycleState,
+    EncoderMemory,
+    EncoderEvent,
+    (),
+    bool,
+>] = &[
+    // Refuse attaching while Releasing (Fail-Closed)
+    TransitionRule {
+        from: StateMatch::Exact(EncoderLifecycleState::Releasing),
+        guard: |_, ev, _| matches!(ev, EncoderEvent::SubscriberAttached { .. }),
+        apply: |_, _, _| Err("cannot attach while encoder is releasing"),
+    },
+    // Attach subscriber from Idle or Active*
+    TransitionRule {
+        from: StateMatch::OneOf(ATTACHABLE_STATES),
+        guard: |_, ev, _| matches!(ev, EncoderEvent::SubscriberAttached { .. }),
+        apply: |m, ev, _| {
+            let EncoderEvent::SubscriberAttached { is_focused } = *ev else {
+                unreachable!()
+            };
+            let mut next = *m;
+            next.subscriber_count = m.subscriber_count.saturating_add(1);
+            next.is_focused = if m.subscriber_count == 0 {
+                is_focused
+            } else {
+                m.is_focused || is_focused
+            };
+            next.state = if next.is_focused {
+                EncoderLifecycleState::ActiveFocused
+            } else {
+                EncoderLifecycleState::ActiveBackgroundRoi
+            };
+            Ok((next, false))
+        },
+    },
+    // Refuse detaching when subscriber_count == 0
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |m, ev, _| matches!(ev, EncoderEvent::SubscriberDetached) && m.subscriber_count == 0,
+        apply: |_, _, _| Err("cannot detach with zero subscribers"),
+    },
+    // Last subscriber detached -> Releasing + should_stop_capture = true
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |m, ev, _| matches!(ev, EncoderEvent::SubscriberDetached) && m.subscriber_count == 1,
+        apply: |m, _, _| {
+            let mut next = *m;
+            next.subscriber_count = 0;
+            next.state = EncoderLifecycleState::Releasing;
+            Ok((next, true))
+        },
+    },
+    // Non-last subscriber detached -> remain active
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |m, ev, _| matches!(ev, EncoderEvent::SubscriberDetached) && m.subscriber_count > 1,
+        apply: |m, _, _| {
+            let mut next = *m;
+            next.subscriber_count -= 1;
+            Ok((next, false))
+        },
+    },
+    // FocusChanged while active
+    TransitionRule {
+        from: StateMatch::OneOf(ACTIVE_STATES),
+        guard: |_, ev, _| matches!(ev, EncoderEvent::FocusChanged { .. }),
+        apply: |m, ev, _| {
+            let EncoderEvent::FocusChanged { is_focused } = *ev else {
+                unreachable!()
+            };
+            let mut next = *m;
+            next.is_focused = is_focused;
+            next.state = if is_focused {
+                EncoderLifecycleState::ActiveFocused
+            } else {
+                EncoderLifecycleState::ActiveBackgroundRoi
+            };
+            Ok((next, false))
+        },
+    },
+    // Refuse FocusChanged when inactive
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |_, ev, _| matches!(ev, EncoderEvent::FocusChanged { .. }),
+        apply: |_, _, _| Err("cannot change ROI focus when encoder is inactive"),
+    },
+    // DemandUpdated in any state
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |_, ev, _| matches!(ev, EncoderEvent::DemandUpdated { .. }),
+        apply: |m, ev, _| {
+            let EncoderEvent::DemandUpdated {
+                bitrate_bps,
+                fps,
+                gop_sec,
+            } = *ev
+            else {
+                unreachable!()
+            };
+            let mut next = *m;
+            next.target_bitrate_bps = bitrate_bps;
+            next.target_fps = fps;
+            next.target_gop_sec = gop_sec;
+            Ok((next, false))
+        },
+    },
+    // ReleaseConfirmed -> Idle
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |_, ev, _| matches!(ev, EncoderEvent::ReleaseConfirmed),
+        apply: |m, _, _| {
+            let mut next = *m;
+            next.state = EncoderLifecycleState::Idle;
+            next.subscriber_count = 0;
+            Ok((next, false))
+        },
+    },
+];
+
 impl EncoderMemory {
     pub fn initial(bitrate_bps: u32, fps: u32, gop_sec: u32) -> Self {
         Self {
@@ -66,48 +241,13 @@ impl EncoderMemory {
     }
 
     pub fn enabled_operations(&self) -> [EnabledEncoderOp; 5] {
-        let active = matches!(
-            self.state,
-            EncoderLifecycleState::ActiveFocused | EncoderLifecycleState::ActiveBackgroundRoi
-        );
+        let ops = table_enabled_operations(ENCODER_ENABLED_OPS, self.state, self, &());
         [
-            EnabledEncoderOp {
-                op: EncoderOp::AttachSubscriber,
-                enabled: self.state != EncoderLifecycleState::Releasing,
-                reason: if self.state == EncoderLifecycleState::Releasing {
-                    Some("encoder releasing")
-                } else {
-                    None
-                },
-            },
-            EnabledEncoderOp {
-                op: EncoderOp::DetachSubscriber,
-                enabled: self.subscriber_count > 0,
-                reason: if self.subscriber_count == 0 {
-                    Some("no active subscribers")
-                } else {
-                    None
-                },
-            },
-            EnabledEncoderOp {
-                op: EncoderOp::SetFocusPriority,
-                enabled: active,
-                reason: if active { None } else { Some("encoder not active") },
-            },
-            EnabledEncoderOp {
-                op: EncoderOp::ReconfigureInPlace,
-                enabled: active,
-                reason: if active { None } else { Some("encoder not active") },
-            },
-            EnabledEncoderOp {
-                op: EncoderOp::ForceRelease,
-                enabled: self.state != EncoderLifecycleState::Idle,
-                reason: if self.state == EncoderLifecycleState::Idle {
-                    Some("already Idle")
-                } else {
-                    None
-                },
-            },
+            EnabledEncoderOp { op: ops[0].op, enabled: ops[0].enabled, reason: ops[0].reason },
+            EnabledEncoderOp { op: ops[1].op, enabled: ops[1].enabled, reason: ops[1].reason },
+            EnabledEncoderOp { op: ops[2].op, enabled: ops[2].enabled, reason: ops[2].reason },
+            EnabledEncoderOp { op: ops[3].op, enabled: ops[3].enabled, reason: ops[3].reason },
+            EnabledEncoderOp { op: ops[4].op, enabled: ops[4].enabled, reason: ops[4].reason },
         ]
     }
 }
@@ -127,61 +267,14 @@ pub fn apply_encoder_event(
     memory: EncoderMemory,
     event: EncoderEvent,
 ) -> Result<EncoderTransitionPlan, &'static str> {
-    let mut next = memory;
-    let mut should_stop_capture = false;
-
-    match event {
-        EncoderEvent::SubscriberAttached { is_focused } => {
-            if memory.state == EncoderLifecycleState::Releasing {
-                return Err("cannot attach while encoder is releasing");
-            }
-            next.subscriber_count = memory.subscriber_count.saturating_add(1);
-            next.is_focused = if memory.subscriber_count == 0 {
-                is_focused
-            } else {
-                memory.is_focused || is_focused
-            };
-            next.state = if next.is_focused {
-                EncoderLifecycleState::ActiveFocused
-            } else {
-                EncoderLifecycleState::ActiveBackgroundRoi
-            };
-        }
-        EncoderEvent::SubscriberDetached => {
-            if memory.subscriber_count == 0 {
-                return Err("cannot detach with zero subscribers");
-            }
-            next.subscriber_count -= 1;
-            if next.subscriber_count == 0 {
-                next.state = EncoderLifecycleState::Releasing;
-                should_stop_capture = true;
-            }
-        }
-        EncoderEvent::FocusChanged { is_focused } => {
-            if !matches!(
-                memory.state,
-                EncoderLifecycleState::ActiveFocused | EncoderLifecycleState::ActiveBackgroundRoi
-            ) {
-                return Err("cannot change ROI focus when encoder is inactive");
-            }
-            next.is_focused = is_focused;
-            next.state = if is_focused {
-                EncoderLifecycleState::ActiveFocused
-            } else {
-                EncoderLifecycleState::ActiveBackgroundRoi
-            };
-        }
-        EncoderEvent::DemandUpdated { bitrate_bps, fps, gop_sec } => {
-            next.target_bitrate_bps = bitrate_bps;
-            next.target_fps = fps;
-            next.target_gop_sec = gop_sec;
-        }
-        EncoderEvent::ReleaseConfirmed => {
-            next.state = EncoderLifecycleState::Idle;
-            next.subscriber_count = 0;
-        }
-    }
-
+    let (next, should_stop_capture) = table_evaluate_transition(
+        ENCODER_TRANSITIONS,
+        memory.state,
+        &memory,
+        &event,
+        &(),
+        "unhandled encoder transition",
+    )?;
     let (effective_bitrate_bps, effective_fps, effective_gop_sec) = compute_roi_targets(next);
     Ok(EncoderTransitionPlan {
         next_memory: next,
@@ -213,7 +306,11 @@ mod tests {
         assert_eq!(p3.next_memory.state, EncoderLifecycleState::Releasing);
         assert!(p3.should_stop_capture);
 
-        // Attaching while Releasing must be explicitly refused
+        // Attaching while Releasing must be explicitly refused with zero side effects
         assert!(apply_encoder_event(p3.next_memory, EncoderEvent::SubscriberAttached { is_focused: true }).is_err());
+
+        // ReleaseConfirmed returns to Idle
+        let p4 = apply_encoder_event(p3.next_memory, EncoderEvent::ReleaseConfirmed).unwrap();
+        assert_eq!(p4.next_memory.state, EncoderLifecycleState::Idle);
     }
 }
