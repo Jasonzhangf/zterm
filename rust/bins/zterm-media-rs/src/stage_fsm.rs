@@ -1,13 +1,23 @@
-//! Pure zero-IO FSM operator for daemon-owned desktop window stage slot lifecycle.
+//! Pure zero-IO table-driven FSM operator for daemon-owned desktop window stage slot lifecycle.
 //! Governs slot assignment, LRU eviction, overflow minimization, and priority relayout
 //! without touching macOS Accessibility APIs.
 
 use std::collections::{HashMap, HashSet};
+use zterm_table_engine::{
+    table_enabled_operations, table_evaluate_transition, EnabledOpRule, StateMatch, TransitionRule,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StageWindowState {
     Staged(usize),
     OverflowMinimized,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StageCapacityState {
+    Empty,
+    HasFreeSlot,
+    Full,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +48,124 @@ pub struct StageAssignmentPlan {
     pub evicted_to_minimize: Option<(i32, u32)>,
 }
 
+const STAGE_ENABLED_OPS: &[EnabledOpRule<StageCapacityState, StageMemory, StageOp, usize>] = &[
+    EnabledOpRule {
+        op: StageOp::AssignOrFocus,
+        allowed: StateMatch::Any,
+        guard: |m, _| m.max_capacity >= 1,
+        disabled_reason: "stage capacity is zero",
+    },
+    EnabledOpRule {
+        op: StageOp::EvictLru,
+        allowed: StateMatch::Exact(StageCapacityState::Full),
+        guard: |m, _| m.staged_count() >= m.max_capacity,
+        disabled_reason: "free slot available; eviction not required",
+    },
+    EnabledOpRule {
+        op: StageOp::RelayoutByPriority,
+        allowed: StateMatch::Any,
+        guard: |_, active_window_count| *active_window_count > 0,
+        disabled_reason: "no open windows to relayout",
+    },
+];
+
+fn find_free_slot(mem: &StageMemory) -> Option<usize> {
+    let used_slots: HashSet<usize> = mem
+        .slots
+        .values()
+        .filter_map(|s| match s {
+            StageWindowState::Staged(idx) => Some(*idx),
+            StageWindowState::OverflowMinimized => None,
+        })
+        .collect();
+    (0..mem.max_capacity).find(|idx| !used_slots.contains(idx))
+}
+
+const STAGE_ASSIGN_TRANSITIONS: &[TransitionRule<
+    StageCapacityState,
+    StageMemory,
+    (i32, u32),
+    HashSet<(i32, u32)>,
+    StageAssignmentPlan,
+>] = &[
+    // Already staged -> keep fixed slot and bump LRU sequence
+    TransitionRule {
+        from: StateMatch::Any,
+        guard: |m, key, _| matches!(m.slots.get(key), Some(StageWindowState::Staged(_))),
+        apply: |m, key, _| {
+            let mut next = m.clone();
+            next.seq_counter += 1;
+            let seq = next.seq_counter;
+            next.last_used_seq.insert(*key, seq);
+            let Some(StageWindowState::Staged(slot)) = next.slots.get(key).copied() else {
+                return Err("window slot disappeared");
+            };
+            Ok((
+                next,
+                StageAssignmentPlan {
+                    assigned_slot: slot,
+                    evicted_to_minimize: None,
+                },
+            ))
+        },
+    },
+    // Free slot available -> assign first free slot
+    TransitionRule {
+        from: StateMatch::OneOf(&[StageCapacityState::Empty, StageCapacityState::HasFreeSlot]),
+        guard: |m, _, _| find_free_slot(m).is_some(),
+        apply: |m, key, _| {
+            let mut next = m.clone();
+            next.seq_counter += 1;
+            let seq = next.seq_counter;
+            next.last_used_seq.insert(*key, seq);
+            let Some(free_slot) = find_free_slot(&next) else {
+                return Err("no free slot available");
+            };
+            next.slots.insert(*key, StageWindowState::Staged(free_slot));
+            Ok((
+                next,
+                StageAssignmentPlan {
+                    assigned_slot: free_slot,
+                    evicted_to_minimize: None,
+                },
+            ))
+        },
+    },
+    // Full stage -> evict LRU non-protected staged window into OverflowMinimized
+    TransitionRule {
+        from: StateMatch::Exact(StageCapacityState::Full),
+        guard: |_, _, _| true,
+        apply: |m, key, protected| {
+            let mut next = m.clone();
+            next.seq_counter += 1;
+            let seq = next.seq_counter;
+            next.last_used_seq.insert(*key, seq);
+            let victim = next
+                .slots
+                .iter()
+                .filter_map(|(k, st)| match st {
+                    StageWindowState::Staged(idx) if k != key && !protected.contains(k) => {
+                        Some((*k, *idx, next.last_used_seq.get(k).copied().unwrap_or(0)))
+                    }
+                    _ => None,
+                })
+                .min_by_key(|(_, _, last_seq)| *last_seq);
+            let Some((victim_key, freed_slot, _)) = victim else {
+                return Err("all staged slots are protected; cannot evict");
+            };
+            next.slots.insert(victim_key, StageWindowState::OverflowMinimized);
+            next.slots.insert(*key, StageWindowState::Staged(freed_slot));
+            Ok((
+                next,
+                StageAssignmentPlan {
+                    assigned_slot: freed_slot,
+                    evicted_to_minimize: Some(victim_key),
+                },
+            ))
+        },
+    },
+];
+
 impl StageMemory {
     pub fn new(max_capacity: usize) -> Self {
         Self {
@@ -48,26 +176,28 @@ impl StageMemory {
         }
     }
 
+    fn capacity_state(&self) -> StageCapacityState {
+        let count = self.staged_count();
+        if count == 0 {
+            StageCapacityState::Empty
+        } else if count >= self.max_capacity {
+            StageCapacityState::Full
+        } else {
+            StageCapacityState::HasFreeSlot
+        }
+    }
+
     pub fn enabled_operations(&self, active_window_count: usize) -> [EnabledStageOp; 3] {
-        let can_assign = self.max_capacity >= 1;
-        let can_evict = self.staged_count() >= self.max_capacity;
-        let can_relayout = active_window_count > 0;
+        let ops = table_enabled_operations(
+            STAGE_ENABLED_OPS,
+            self.capacity_state(),
+            self,
+            &active_window_count,
+        );
         [
-            EnabledStageOp {
-                op: StageOp::AssignOrFocus,
-                enabled: can_assign,
-                reason: if can_assign { None } else { Some("stage capacity is zero") },
-            },
-            EnabledStageOp {
-                op: StageOp::EvictLru,
-                enabled: can_evict,
-                reason: if can_evict { None } else { Some("free slot available; eviction not required") },
-            },
-            EnabledStageOp {
-                op: StageOp::RelayoutByPriority,
-                enabled: can_relayout,
-                reason: if can_relayout { None } else { Some("no open windows to relayout") },
-            },
+            EnabledStageOp { op: ops[0].op, enabled: ops[0].enabled, reason: ops[0].reason },
+            EnabledStageOp { op: ops[1].op, enabled: ops[1].enabled, reason: ops[1].reason },
+            EnabledStageOp { op: ops[2].op, enabled: ops[2].enabled, reason: ops[2].reason },
         ]
     }
 
@@ -78,61 +208,22 @@ impl StageMemory {
             .count()
     }
 
-    /// Pure deterministic slot assignment or LRU eviction for a window key `(pid, window_id)`.
+    /// Pure deterministic table-driven slot assignment or LRU eviction for `(pid, window_id)`.
     pub fn assign_or_evict(
         &mut self,
         key: (i32, u32),
         protected: &HashSet<(i32, u32)>,
     ) -> Result<StageAssignmentPlan, &'static str> {
-        self.seq_counter += 1;
-        let seq = self.seq_counter;
-        self.last_used_seq.insert(key, seq);
-
-        if let Some(StageWindowState::Staged(slot)) = self.slots.get(&key).copied() {
-            return Ok(StageAssignmentPlan {
-                assigned_slot: slot,
-                evicted_to_minimize: None,
-            });
-        }
-
-        let used_slots: HashSet<usize> = self
-            .slots
-            .values()
-            .filter_map(|s| match s {
-                StageWindowState::Staged(idx) => Some(*idx),
-                StageWindowState::OverflowMinimized => None,
-            })
-            .collect();
-
-        if let Some(free_slot) = (0..self.max_capacity).find(|idx| !used_slots.contains(idx)) {
-            self.slots.insert(key, StageWindowState::Staged(free_slot));
-            return Ok(StageAssignmentPlan {
-                assigned_slot: free_slot,
-                evicted_to_minimize: None,
-            });
-        }
-
-        let victim = self
-            .slots
-            .iter()
-            .filter_map(|(k, st)| match st {
-                StageWindowState::Staged(idx) if *k != key && !protected.contains(k) => {
-                    Some((*k, *idx, self.last_used_seq.get(k).copied().unwrap_or(0)))
-                }
-                _ => None,
-            })
-            .min_by_key(|(_, _, last_seq)| *last_seq);
-
-        let Some((victim_key, freed_slot, _)) = victim else {
-            return Err("all staged slots are protected; cannot evict");
-        };
-
-        self.slots.insert(victim_key, StageWindowState::OverflowMinimized);
-        self.slots.insert(key, StageWindowState::Staged(freed_slot));
-        Ok(StageAssignmentPlan {
-            assigned_slot: freed_slot,
-            evicted_to_minimize: Some(victim_key),
-        })
+        let (next, plan) = table_evaluate_transition(
+            STAGE_ASSIGN_TRANSITIONS,
+            self.capacity_state(),
+            self,
+            &key,
+            protected,
+            "stage assignment refused",
+        )?;
+        *self = next;
+        Ok(plan)
     }
 }
 
