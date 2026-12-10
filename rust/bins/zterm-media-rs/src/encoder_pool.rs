@@ -10,6 +10,8 @@ use zterm_webrtc::WebRtcStreamSession;
 
 pub(crate) const RELAY_MAX_BITRATE_BPS: u32 = 8_000_000;
 pub(crate) const MIN_ENCODER_BITRATE_BPS: u32 = 500_000;
+/// Sentinel `target_pid` for the unified rectangular multi-APP / multi-window Stage Atlas encoder.
+pub(crate) const STAGE_ATLAS_PID: i32 = -1;
 const DEFAULT_HOST_MAX_UPLINK_MBPS: u32 = 100;
 /// Default concurrent distinct hardware encoders per Host (e.g. 1x 4K desktop + 3x distinct APPs).
 /// Clients watching the SAME target/APP ALWAYS share 1 push encoder (unlimited subscribers).
@@ -115,12 +117,14 @@ pub(crate) struct ActiveStreamOwner {
     pub is_focused: bool,
     pub demand: EncodingDemand,
     pub webrtc: Arc<WebRtcStreamSession>,
+    pub out_tx: tokio::sync::mpsc::UnboundedSender<serde_json::Value>,
     pub remote_audio_enabled: Arc<AtomicBool>,
 }
 
 pub(crate) struct AppState {
     pub next_conn_id: AtomicU64,
     pub next_epoch: AtomicU64,
+    pub atlas_layout_rev: AtomicU64,
     pub ipc_token: Option<String>,
     pub active_streams: Mutex<HashMap<String, ActiveStreamOwner>>,
     pub shared_encoders: Mutex<HashMap<EncoderKey, Arc<CaptureVtSession>>>,

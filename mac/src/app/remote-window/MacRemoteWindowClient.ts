@@ -221,6 +221,8 @@ export interface MacRemoteWindowSessionSnapshot {
   activeTarget: RemoteWindowStreamTargetManifest | null;
   selectedTargets: RemoteWindowStreamTargetManifest[];
   tiledLayout: RemoteWindowTiledLayout | null;
+  atlasLayoutRev: number;
+  atlasExpanding: boolean;
   fullscreenAppNames: string[];
   streamId: string | null;
   mediaStream: MediaStream | null;
@@ -340,6 +342,8 @@ export class MacRemoteWindowClient {
       activeTarget: null,
       selectedTargets: [],
       tiledLayout: null,
+      atlasLayoutRev: 0,
+      atlasExpanding: false,
       fullscreenAppNames: readFullscreenAppNames(),
       streamId: null,
       mediaStream: null,
@@ -671,6 +675,33 @@ export class MacRemoteWindowClient {
       || (target.videoTarget.kind === 'app-window' && target.videoTarget.pid > 0);
     // Single-app streaming always runs in pane mode (never fullscreen).
     const wantFullscreenApp = false;
+    // Unified Stage Atlas: 0ms local crop switch when the target APP is already packed
+    // inside the live Stage Atlas tiledLayout (no WebRTC renegotiation, no encoder restart).
+    const canLocalAtlasCropSwitch =
+      !options?.takeover
+      && this.snapshot.phase === 'streaming'
+      && Boolean(this.snapshot.streamId)
+      && Boolean(this.pc)
+      && !isDesktopDisplayTarget(target)
+      && effectiveSelected.length <= 1
+      && Boolean(this.snapshot.tiledLayout?.slots.some((s) => s.targetId === target.streamTargetId));
+    if (canLocalAtlasCropSwitch) {
+      this.setSnapshot({
+        activeTarget: target,
+        selectedTargets: [target],
+        error: '',
+      });
+      this.focusStreamTarget(
+        target.streamTargetId,
+        target.videoTarget.pid,
+        Number(target.videoTarget.windowId) || 0,
+      );
+      this.recordHistory(
+        'mode',
+        `Atlas 本地零延迟切换至 ${target.videoTarget.ownerName || target.videoTarget.title}`,
+      );
+      return;
+    }
     // Only hot-switch when transitioning to Fullscreen Desktop; all AppStageMode transitions
     // go through start-v2 so HostStage arranges windows and emits authoritative tiledLayout.
     const canHotSwitch =
@@ -704,6 +735,8 @@ export class MacRemoteWindowClient {
           activeTarget: target,
           selectedTargets: isAppTarget ? [target] : [],
           tiledLayout: null,
+      atlasLayoutRev: 0,
+      atlasExpanding: false,
           error: '',
         });
         this.recordHistory(
@@ -731,6 +764,8 @@ export class MacRemoteWindowClient {
       activeTarget: target,
       selectedTargets: nextSelectedTargets,
       tiledLayout: null,
+      atlasLayoutRev: 0,
+      atlasExpanding: false,
       streamId,
       mediaStream: null,
       occupied: false,
@@ -1160,8 +1195,8 @@ export class MacRemoteWindowClient {
     event: RemoteWindowInputEventPayload['event'],
     lane: 'reliable' | 'continuous' = 'reliable',
   ) {
-    const { streamId, activeTarget } = this.snapshot;
-    if (!streamId || !activeTarget) {
+    const { streamId, activeTarget, atlasExpanding } = this.snapshot;
+    if (!streamId || !activeTarget || atlasExpanding) {
       return;
     }
     // Dedicated low-latency input packetizer/coalescer decoupled from video RTP/DataChannels:
@@ -1517,6 +1552,34 @@ export class MacRemoteWindowClient {
         } else {
           this.pendingRemoteIceCandidates.push(candidate);
         }
+      }
+      return;
+    }
+
+    if (typed.type === 'remote-window-atlas-expanding') {
+      const streamId = String(typed.payload?.streamId || '');
+      if (!streamId || streamId !== this.snapshot.streamId) {
+        return;
+      }
+      // Phase 1 of smooth Atlas expansion: hold full primary frame & pause stale crop input.
+      this.setSnapshot({ atlasExpanding: true });
+      return;
+    }
+
+    if (typed.type === 'remote-window-atlas-layout') {
+      const streamId = String(typed.payload?.streamId || '');
+      if (!streamId || streamId !== this.snapshot.streamId) {
+        return;
+      }
+      // Phase 3 of smooth Atlas expansion: atomically apply new tiledLayout & resume crop.
+      const nextRev = Number(typed.payload?.layoutRev ?? this.snapshot.atlasLayoutRev);
+      if (nextRev >= this.snapshot.atlasLayoutRev) {
+        const nextTiledLayout = (typed.payload as { tiledLayout?: RemoteWindowTiledLayout | null } | undefined)?.tiledLayout ?? this.snapshot.tiledLayout;
+        this.setSnapshot({
+          tiledLayout: nextTiledLayout,
+          atlasLayoutRev: nextRev,
+          atlasExpanding: false,
+        });
       }
       return;
     }

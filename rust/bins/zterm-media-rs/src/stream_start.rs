@@ -1,7 +1,7 @@
 use crate::encoder_pool::{
     can_admit_encoder, classify_encoding_tier, host_max_encoders, reconcile_shared_encoder,
     release_stream_owner, schedule_desktop_stage_release_if_unused, ActiveStreamOwner, AppState,
-    EncoderKey, EncodingDemand, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS,
+    EncoderKey, EncodingDemand, MIN_ENCODER_BITRATE_BPS, RELAY_MAX_BITRATE_BPS, STAGE_ATLAS_PID,
 };
 use crate::input_dispatch::handle_remote_input_envelope;
 use crate::virtual_stage::DesktopStageManager;
@@ -140,7 +140,12 @@ pub(crate) async fn handle_start_v2(
     // (full-desktop or app stream both use the unified 2-row desktop stage).
     state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
 
-    let (enc_pid, enc_wid) = if effective_stage_targets.len() >= 2 {
+    // Unified Stage Atlas: all APP streams on the desktop stage share 1 single Push encoder
+    // (`EncoderKey { target_pid: STAGE_ATLAS_PID, target_window_id: 0, codec_id }`) while
+    // FullDesktop uses `(0, 0, codec_id)`. Clients slice their own target from `tiledLayout`.
+    let (enc_pid, enc_wid) = if !effective_stage_targets.is_empty() && DesktopStageManager::is_enabled() {
+        (STAGE_ATLAS_PID, 0)
+    } else if effective_stage_targets.len() >= 2 {
         let mut h: u32 = 2166136261;
         for (p, w, _) in &effective_stage_targets {
             h = (h ^ (*p as u32)).wrapping_mul(16777619);
@@ -295,11 +300,31 @@ pub(crate) async fn handle_start_v2(
             });
             None
         } else {
-            // App stream: synchronously stage ONLY the requested target window(s) so WebRTC
-            // starts in <150ms, then defer bulk discovery and unrelated-app minimization to
-            // background with OS AX IPC running outside the `desktop_stage` lock.
+            // Unified Stage Atlas target merge: collect active APP targets across ALL other
+            // subscribers currently sharing StageAtlas + the newly requested target(s), so
+            // Mac & Phone watching different APPs (or multi-window same APP) pack together into
+            // 1 near-square rectangle encoded by 1 shared Push hardware encoder.
+            let mut atlas_targets: Vec<(i32, u32, String)> = effective_stage_targets.clone();
+            {
+                let guard = state.active_streams.lock().await;
+                for active in guard.values() {
+                    if active.slot_key == slot_key {
+                        continue;
+                    }
+                    if active.encoder_key.target_pid == STAGE_ATLAS_PID {
+                        for slot in &active.staged_slots {
+                            if slot.pid > 0
+                                && slot.window_id > 0
+                                && !atlas_targets.iter().any(|(p, w, _)| *p == slot.pid && *w == slot.window_id)
+                            {
+                                atlas_targets.push((slot.pid, slot.window_id, slot.target_id.clone()));
+                            }
+                        }
+                    }
+                }
+            }
             let ds = Arc::clone(&state.desktop_stage);
-            let targets_for_stage = effective_stage_targets.clone();
+            let targets_for_stage = atlas_targets;
             let multi_opt = tokio::task::spawn_blocking(move || {
                 let mut guard = ds.lock().ok()?;
                 guard.ensure_stage()?;
@@ -376,19 +401,49 @@ pub(crate) async fn handle_start_v2(
         None
     };
 
-    // Sync the newly settled sourceRect across any existing subscribers/encoders watching
-    // the same target so earlier devices re-render cleanly via scalesToFit without
-    // renegotiation or coordinate drift.
+    // 3-Phase Smooth Atlas Expansion Handoff (Table 2B):
+    // When a newly added APP/window expands the shared StageAtlas bounding rectangle:
+    //   Phase 1: Broadcast `remote-window-atlas-expanding` so clients enter ReauthorizingPrimary
+    //   Phase 2: Update `sourceRect` + force immediate IDR on the shared encoder (zero reconnect)
+    //   Phase 3: Broadcast authoritative `remote-window-atlas-layout` with monotonic `layoutRev`
     if let Some((rx, ry, rw, rh)) = crop_rect {
-        {
+        let next_layout_rev = state.atlas_layout_rev.fetch_add(1, Ordering::Relaxed) + 1;
+        let (existing_subscribers, bbox_changed): (Vec<tokio::sync::mpsc::UnboundedSender<Value>>, bool) = {
             let mut guard = state.active_streams.lock().await;
+            let mut subs = Vec::new();
+            let mut changed = false;
             for active in guard.values_mut() {
                 if active.encoder_key.target_pid == enc_pid
                     && active.encoder_key.target_window_id == enc_wid
                 {
+                    if let Some((px, py, pw, ph)) = active.crop_rect {
+                        if (px - rx).abs() > 1.0
+                            || (py - ry).abs() > 1.0
+                            || (pw - rw).abs() > 1.0
+                            || (ph - rh).abs() > 1.0
+                        {
+                            changed = true;
+                        }
+                    } else {
+                        changed = true;
+                    }
                     active.crop_rect = Some((rx, ry, rw, rh));
                     active.staged_slots = staged_slots.clone();
+                    subs.push(active.out_tx.clone());
                 }
+            }
+            (subs, changed)
+        };
+        if bbox_changed && !existing_subscribers.is_empty() {
+            let expanding_msg = json!({
+                "type": "remote-window-atlas-expanding",
+                "payload": {
+                    "nextLayoutRev": next_layout_rev,
+                    "nextAtlasBounds": { "x": rx, "y": ry, "w": rw, "h": rh },
+                }
+            });
+            for tx in &existing_subscribers {
+                let _ = tx.send(expanding_msg.clone());
             }
         }
         let matching_caps: Vec<_> = {
@@ -401,6 +456,24 @@ pub(crate) async fn handle_start_v2(
         };
         for cap in matching_caps {
             cap.set_source_rect(rx, ry, rw, rh);
+            if bbox_changed {
+                cap.force_keyframe();
+            }
+        }
+        if !existing_subscribers.is_empty() {
+            if let Some(ref tl) = tiled_layout {
+                let layout_msg = json!({
+                    "type": "remote-window-atlas-layout",
+                    "payload": {
+                        "layoutRev": next_layout_rev,
+                        "atlasBounds": { "x": rx, "y": ry, "w": rw, "h": rh },
+                        "tiledLayout": tl,
+                    }
+                });
+                for tx in &existing_subscribers {
+                    let _ = tx.send(layout_msg.clone());
+                }
+            }
         }
     }
 
@@ -579,6 +652,7 @@ pub(crate) async fn handle_start_v2(
                 is_focused: true,
                 demand: initial_demand,
                 webrtc: Arc::clone(&webrtc),
+                out_tx: out_tx.clone(),
                 remote_audio_enabled: Arc::clone(&remote_audio_enabled),
             },
         );

@@ -473,6 +473,29 @@ export interface RemoteWindowStreamAnswerV2Payload {
   answer: RemoteWindowStreamRtcDescription;
 }
 
+export interface RemoteWindowAtlasExpandingPayload {
+  streamId: string;
+  nextLayoutRev: number;
+  nextAtlasBounds: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  };
+}
+
+export interface RemoteWindowAtlasLayoutPayload {
+  streamId: string;
+  layoutRev: number;
+  atlasBounds: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  };
+  tiledLayout?: RemoteWindowTiledLayout | null;
+}
+
 export interface RemoteWindowStreamIceCandidatePayload {
   requestId?: string;
   streamId: string;

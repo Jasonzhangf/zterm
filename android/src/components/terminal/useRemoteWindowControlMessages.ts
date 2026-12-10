@@ -1,3 +1,4 @@
+import { projectTiledLayoutToCanvasLayout } from '@zterm/shared';
 import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type {
   RemoteWindowCanvasLayoutV1,
@@ -124,6 +125,25 @@ export function useRemoteWindowControlMessages({
           }
           return current;
         });
+        return;
+      }
+      if (msg.type === 'remote-window-atlas-expanding') {
+        if (msg.payload.streamId !== activeStreamIdRef.current) {
+          return;
+        }
+        // Phase 1 of smooth Atlas expansion: temporarily hold full primary frame.
+        setCanvasLayout(null);
+        return;
+      }
+      if (msg.type === 'remote-window-atlas-layout') {
+        if (msg.payload.streamId !== activeStreamIdRef.current) {
+          return;
+        }
+        const projected = projectTiledLayoutToCanvasLayout(msg.payload.tiledLayout, {
+          layoutGeneration: msg.payload.layoutRev,
+          atlasBounds: msg.payload.atlasBounds,
+        });
+        setCanvasLayout(projected);
         return;
       }
       if (msg.type === 'remote-window-stream-status') {

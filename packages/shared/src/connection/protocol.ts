@@ -48,6 +48,8 @@ import type {
   RemoteWindowStreamAnswerV2Payload,
   RemoteWindowStreamIceCandidatePayload,
   RemoteWindowStreamStatusPayload,
+  RemoteWindowAtlasExpandingPayload,
+  RemoteWindowAtlasLayoutPayload,
   RemoteWindowStreamStopRequestPayload,
   RemoteWindowCloseRequestPayload,
   RemoteWindowCloseResultPayload,
@@ -214,6 +216,8 @@ export type BridgeServerControlMessage =
   | { type: 'remote-window-stream-offer-v2'; payload: RemoteWindowStreamStartedOfferV2Payload }
   | { type: 'remote-window-stream-ice-candidate'; payload: RemoteWindowStreamIceCandidatePayload }
   | { type: 'remote-window-stream-status'; payload: RemoteWindowStreamStatusPayload }
+  | { type: 'remote-window-atlas-expanding'; payload: RemoteWindowAtlasExpandingPayload }
+  | { type: 'remote-window-atlas-layout'; payload: RemoteWindowAtlasLayoutPayload }
   | { type: 'remote-window-close-result'; payload: RemoteWindowCloseResultPayload }
   | { type: 'remote-window-stream-focus-result'; payload: RemoteWindowStreamFocusResultPayload }
   | { type: 'remote-window-stream-quality-result'; payload: RemoteWindowStreamQualityResultPayload }

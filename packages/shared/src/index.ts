@@ -72,3 +72,4 @@ export * from './connection/traversal/multi-path-prober';
 export * from './remote-window/input-packet-lane';
 export * from './remote-window/stage-layout-config';
 export * from './remote-window/remote-window-shortcuts';
+export * from './remote-window/atlas-view-switch-fsm';

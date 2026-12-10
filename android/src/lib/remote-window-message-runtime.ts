@@ -33,6 +33,8 @@ export type RemoteWindowControlMessage = Extract<
   | { type: 'remote-window-stream-offer-v2' }
   | { type: 'remote-window-stream-ice-candidate' }
   | { type: 'remote-window-stream-status' }
+  | { type: 'remote-window-atlas-expanding' }
+  | { type: 'remote-window-atlas-layout' }
   | { type: 'remote-window-stream-focus-result' }
   | { type: 'remote-window-stream-quality-result' }
   | { type: 'remote-window-input-ack' }
@@ -200,6 +202,8 @@ export function isRemoteWindowControlMessage(msg: ServerMessage): msg is RemoteW
     || msg.type === 'remote-window-stream-offer-v2'
     || msg.type === 'remote-window-stream-ice-candidate'
     || msg.type === 'remote-window-stream-status'
+    || msg.type === 'remote-window-atlas-expanding'
+    || msg.type === 'remote-window-atlas-layout'
     || msg.type === 'remote-window-stream-focus-result'
     || msg.type === 'remote-window-stream-quality-result'
   || msg.type === 'remote-window-input-ack'
@@ -1202,6 +1206,9 @@ export function createRemoteWindowMessageRuntime(input?: {
       }
       if (msg.type === 'remote-window-stream-ice-candidate') {
         return dispatchListener('ice-candidate', input?.onStreamIceCandidate, msg.payload);
+      }
+      if (msg.type === 'remote-window-atlas-expanding' || msg.type === 'remote-window-atlas-layout') {
+        return notifySubscribers(msg);
       }
       if (msg.type === 'remote-window-stream-status') {
         if (msg.payload.requestId) {

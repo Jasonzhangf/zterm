@@ -61,6 +61,7 @@ async fn main() -> anyhow::Result<()> {
     let state = Arc::new(AppState {
         next_conn_id: AtomicU64::new(1),
         next_epoch: AtomicU64::new(1),
+        atlas_layout_rev: AtomicU64::new(1),
         ipc_token,
         active_streams: Mutex::new(HashMap::new()),
         shared_encoders: Mutex::new(HashMap::new()),
