@@ -181,16 +181,16 @@ export async function checkForMacUpdates(options: {
 } = {}): Promise<MacUpdateCheckResult> {
   const info = getMacAppVersionInfo();
   const baseTimeout = options.timeoutMs ?? 6000;
-  // Probe local / LAN studio / Relay in parallel; prefer higher versionCode,
-  // and on equal versionCode prefer faster local/LAN channel over public Relay.
+  // Probe local loopback / public Relay / Tailscale studio in parallel; prefer higher versionCode,
+  // and on equal versionCode prefer loopback (on host itself) > public Relay HTTPS > Tailscale fallback.
   const entries: Array<{ url: string; timeoutMs: number; priority: number }> = [];
   if (options.manifestUrl?.trim()) {
     entries.push({ url: options.manifestUrl.trim(), timeoutMs: baseTimeout, priority: 0 });
   }
   entries.push(
     { url: MAC_DEFAULT_LOCAL_MANIFEST_URL, timeoutMs: Math.min(baseTimeout, 1000), priority: 1 },
-    { url: MAC_DEFAULT_STUDIO_MANIFEST_URL, timeoutMs: Math.min(baseTimeout, 2000), priority: 2 },
-    { url: MAC_DEFAULT_RELAY_MANIFEST_URL, timeoutMs: baseTimeout, priority: 3 },
+    { url: MAC_DEFAULT_RELAY_MANIFEST_URL, timeoutMs: baseTimeout, priority: 2 },
+    { url: MAC_DEFAULT_STUDIO_MANIFEST_URL, timeoutMs: Math.min(baseTimeout, 2000), priority: 3 },
   );
 
   const results = await Promise.all(
