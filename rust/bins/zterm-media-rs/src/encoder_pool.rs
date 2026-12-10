@@ -267,7 +267,29 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
         let mut encoders = state.shared_encoders.lock().await;
         if let Some(cap) = encoders.get(&removed.encoder_key) {
             let count = cap.subscriber_count();
-            if count == 0 {
+            let mut detach_mem = crate::encoder_fsm::EncoderMemory::initial(
+                removed.demand.bitrate_bps,
+                removed.demand.fps,
+                removed.demand.gop,
+            );
+            detach_mem.state = crate::encoder_fsm::EncoderLifecycleState::ActiveFocused;
+            detach_mem.subscriber_count = count.saturating_add(1);
+            let should_release = crate::encoder_fsm::apply_encoder_event(
+                detach_mem,
+                crate::encoder_fsm::EncoderEvent::SubscriberDetached,
+            )
+            .map(|plan| {
+                let release = plan.should_stop_capture;
+                if release {
+                    let _ = crate::encoder_fsm::apply_encoder_event(
+                        plan.next_memory,
+                        crate::encoder_fsm::EncoderEvent::ReleaseConfirmed,
+                    );
+                }
+                release
+            })
+            .unwrap_or(count == 0);
+            if should_release {
                 encoders.remove(&removed.encoder_key);
                 state
                     .shared_encoder_applied

@@ -1,4 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  createInitialFileTransferMemory,
+  enabledFileTransferOperations,
+  projectFileTransferView,
+  type FileTransferState,
+} from "@zterm/shared";
 import { MINIMAL_ICON_SPECS } from "@zterm/shared/ui/minimal-icons";
 import type { FileTransferSessionRuntime } from "../../lib/file-transfer-session-runtime";
 
@@ -1215,7 +1221,23 @@ export function FileTransferSheet({
             >
               传输进度
             </div>
-            {transfers.map((t) => (
+            {transfers.map((t) => {
+              const fsmState: FileTransferState = t.status === "done"
+                ? "DONE"
+                : t.status === "error"
+                  ? "ERROR"
+                  : "TRANSFERRING";
+              const fsmMem = {
+                ...createInitialFileTransferMemory(t.id, t.direction, 0),
+                state: fsmState,
+              };
+              const view = projectFileTransferView(fsmMem, enabledFileTransferOperations(fsmMem));
+              const statusColor = view.tone === "success"
+                ? SHEET_ACCENT
+                : view.tone === "danger"
+                  ? SHEET_DANGER
+                  : SHEET_MUTED;
+              return (
               <div key={t.id} style={progressRowStyle}>
                 <span style={{ fontSize: "14px", flexShrink: 0 }}>
                   {t.direction === "download" ? "⬇" : "⬆"}
@@ -1233,22 +1255,18 @@ export function FileTransferSheet({
                 <span
                   style={{
                     flexShrink: 0,
-                    color:
-                      t.status === "done"
-                        ? SHEET_ACCENT
-                        : t.status === "error"
-                          ? SHEET_DANGER
-                          : SHEET_MUTED,
+                    color: statusColor,
                   }}
                 >
-                  {t.status === "done"
-                    ? "✓ 完成"
-                    : t.status === "error"
-                      ? `✗ ${t.error || "错误"}`
+                  {fsmState === "DONE"
+                    ? `✓ ${view.statusLabel}`
+                    : fsmState === "ERROR"
+                      ? `✗ ${t.error || view.statusLabel}`
                       : `${formatBytes(t.transferredBytes * FILE_CHUNK_SIZE)} / ${formatBytes(t.totalBytes)}`}
                 </span>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>
