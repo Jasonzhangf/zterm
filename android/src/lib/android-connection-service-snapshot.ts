@@ -1,3 +1,7 @@
+import {
+  evaluateFsmTable,
+  type FsmTransitionRow,
+} from '@zterm/shared';
 import type {
   AndroidConnectionServiceRoutePolicy,
   AndroidConnectionServiceTarget,
@@ -119,267 +123,454 @@ function readonlySnapshot(snapshot: AndroidConnectionServiceSnapshot): AndroidCo
   };
 }
 
-function rejectGeneration(
-  currentGeneration: string | null,
-  event: Extract<AndroidConnectionServiceEvent, { generation: string }>,
-) {
-  return currentGeneration !== event.generation;
+interface ConnectionServiceMachineMemory {
+  state: AndroidConnectionServiceState;
+  snapshot: AndroidConnectionServiceSnapshot;
+  retiredGenerations: Set<string>;
+  consecutiveHeartbeatMisses: number;
 }
 
-export function createAndroidConnectionServiceStateMachine(options: AndroidConnectionServiceStateMachineOptions = {}) {
-  const now = options.now ?? Date.now;
-  const heartbeatMissesBeforeReconnect = options.heartbeatMissesBeforeReconnect ?? 3;
-  let snapshot: AndroidConnectionServiceSnapshot = { ...EMPTY_SNAPSHOT };
-  let retiredGenerations = new Set<string>();
-  let projectionAttached = true;
-  let consecutiveHeartbeatMisses = 0;
+interface ConnectionServiceEvalCtx {
+  now: () => number;
+  heartbeatMissesBeforeReconnect: number;
+}
 
-  const dispatch = (event: AndroidConnectionServiceEvent): boolean => {
-    if (event.type === 'bind-target') {
-      const identicalTarget = snapshot.target?.targetKey === event.target.targetKey;
-      if (identicalTarget && snapshot.target && snapshot.state !== 'idle') {
-        return true;
-      }
-      snapshot = {
-        ...snapshot,
+const CONNECTED_SERVICE_STATES: readonly AndroidConnectionServiceState[] = [
+  'mux-ready',
+  'channels-ready',
+  'healthy',
+];
+
+function isActiveGeneration(
+  m: ConnectionServiceMachineMemory,
+  event: AndroidConnectionServiceEvent,
+): boolean {
+  if (!('generation' in event)) return false;
+  return m.snapshot.generation === event.generation && !m.retiredGenerations.has(event.generation);
+}
+
+export const ANDROID_CONNECTION_SERVICE_TRANSITION_TABLE: readonly FsmTransitionRow<
+  AndroidConnectionServiceState,
+  ConnectionServiceMachineMemory,
+  AndroidConnectionServiceEvent,
+  ConnectionServiceEvalCtx
+>[] = [
+  // bind-target (identical target already active -> no-op accepted)
+  {
+    from: '*',
+    on: 'bind-target',
+    guard: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'bind-target' }>;
+      return m.snapshot.target?.targetKey === ev.target.targetKey && Boolean(m.snapshot.target) && m.state !== 'idle';
+    },
+    reduce: (m) => m,
+  },
+  // bind-target (new target -> resolving-target)
+  {
+    from: '*',
+    on: 'bind-target',
+    to: 'resolving-target',
+    reduce: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'bind-target' }>;
+      const nextSnap: AndroidConnectionServiceSnapshot = {
+        ...m.snapshot,
         state: 'resolving-target',
         generation: null,
-        target: { ...event.target },
+        target: { ...ev.target },
         channels: [],
         lastHeartbeatAt: null,
         lastActivityAt: null,
-  nextRetryAt: null,
-  error: null,
-  muxReadyPayload: null,
-  resolvedPath: null,
-  resolvedRelayTransport: null,
-  resolvedEndpoint: null,
-  selectedIcePair: null,
-  transportFlow: null,
-};
-      retiredGenerations = new Set();
-      consecutiveHeartbeatMisses = 0;
-      return true;
-    }
-    if (event.type === 'set-route-policy') {
-      const identicalPolicy = JSON.stringify(snapshot.route) === JSON.stringify(event.policy);
-      if (identicalPolicy) {
-        return true;
-      }
-      snapshot = {
-        ...snapshot,
-        route: { ...event.policy },
+        nextRetryAt: null,
+        error: null,
+        muxReadyPayload: null,
+        resolvedPath: null,
+        resolvedRelayTransport: null,
+        resolvedEndpoint: null,
+        selectedIcePair: null,
+        transportFlow: null,
       };
-      if (snapshot.generation && snapshot.state !== 'idle') {
-        retiredGenerations.add(snapshot.generation);
-        snapshot = {
-          ...snapshot,
-          state: 'resolving-target',
-          generation: null,
-          channels: [],
-          lastHeartbeatAt: null,
-          lastActivityAt: null,
-          nextRetryAt: null,
-          error: null,
-          transportFlow: null,
-        };
-        consecutiveHeartbeatMisses = 0;
-      }
-      if (snapshot.state !== 'idle') {
-        snapshot = { ...snapshot };
-      }
-      // Route policy is a control fact. The native owner will perform the
-      // physical replacement; this projection only exposes the new desired
-      // policy and its resulting resolving state.
-      return true;
-    }
-    if (event.type === 'release-target') {
-      snapshot = {
+      return {
+        state: 'resolving-target',
+        snapshot: nextSnap,
+        retiredGenerations: new Set(),
+        consecutiveHeartbeatMisses: 0,
+      };
+    },
+  },
+  // set-route-policy (identical -> no-op)
+  {
+    from: '*',
+    on: 'set-route-policy',
+    guard: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'set-route-policy' }>;
+      return JSON.stringify(m.snapshot.route) === JSON.stringify(ev.policy);
+    },
+    reduce: (m) => m,
+  },
+  // set-route-policy (active generation -> retire & re-resolve)
+  {
+    from: '*',
+    on: 'set-route-policy',
+    guard: (m) => Boolean(m.snapshot.generation) && m.state !== 'idle',
+    to: 'resolving-target',
+    reduce: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'set-route-policy' }>;
+      const nextRetired = new Set(m.retiredGenerations);
+      if (m.snapshot.generation) nextRetired.add(m.snapshot.generation);
+      const nextSnap: AndroidConnectionServiceSnapshot = {
+        ...m.snapshot,
+        route: { ...ev.policy },
+        state: 'resolving-target',
+        generation: null,
+        channels: [],
+        lastHeartbeatAt: null,
+        lastActivityAt: null,
+        nextRetryAt: null,
+        error: null,
+        transportFlow: null,
+      };
+      return {
+        state: 'resolving-target',
+        snapshot: nextSnap,
+        retiredGenerations: nextRetired,
+        consecutiveHeartbeatMisses: 0,
+      };
+    },
+  },
+  // set-route-policy (idle or no generation yet)
+  {
+    from: '*',
+    on: 'set-route-policy',
+    reduce: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'set-route-policy' }>;
+      return {
+        ...m,
+        snapshot: { ...m.snapshot, route: { ...ev.policy } },
+      };
+    },
+  },
+  // release-target -> idle
+  {
+    from: '*',
+    on: 'release-target',
+    to: 'idle',
+    reduce: (m) => ({
+      state: 'idle',
+      snapshot: {
         ...EMPTY_SNAPSHOT,
         target: null,
         generation: null,
-        route: snapshot.route ? { ...snapshot.route } : null,
-      };
-      retiredGenerations = new Set();
-      consecutiveHeartbeatMisses = 0;
-      return true;
-    }
-    if (event.type === 'transport-opening') {
-      if (retiredGenerations.has(event.generation)) {
-        return false;
-      }
-    } else if ('generation' in event) {
-      if (rejectGeneration(snapshot.generation, event) || retiredGenerations.has(event.generation)) {
-        return false;
-      }
-    }
-
-    switch (event.type) {
-      case 'transport-opening':
-        if (snapshot.state !== 'resolving-target' && snapshot.state !== 'backoff-reconnect') {
-          return false;
-        }
-        snapshot = {
-          ...snapshot,
+        route: m.snapshot.route ? { ...m.snapshot.route } : null,
+      },
+      retiredGenerations: new Set(),
+      consecutiveHeartbeatMisses: 0,
+    }),
+  },
+  // transport-opening
+  {
+    from: ['resolving-target', 'backoff-reconnect'],
+    on: 'transport-opening',
+    guard: (m, e) => !m.retiredGenerations.has((e as Extract<AndroidConnectionServiceEvent, { type: 'transport-opening' }>).generation),
+    to: 'connecting',
+    reduce: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'transport-opening' }>;
+      return {
+        ...m,
+        state: 'connecting',
+        consecutiveHeartbeatMisses: 0,
+        snapshot: {
+          ...m.snapshot,
           state: 'connecting',
-          generation: event.generation,
+          generation: ev.generation,
           error: null,
           nextRetryAt: null,
           transportFlow: null,
-        };
-        consecutiveHeartbeatMisses = 0;
-        return true;
-      case 'mux-ready':
-        if (snapshot.state !== 'connecting' && snapshot.state !== 'mux-ready') {
-          return false;
-        }
-        snapshot = {
-          ...snapshot,
+        },
+      };
+    },
+  },
+  // mux-ready
+  {
+    from: ['connecting', 'mux-ready'],
+    on: 'mux-ready',
+    guard: (m, e) => isActiveGeneration(m, e),
+    to: 'mux-ready',
+    reduce: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'mux-ready' }>;
+      return {
+        ...m,
+        state: 'mux-ready',
+        consecutiveHeartbeatMisses: 0,
+        snapshot: {
+          ...m.snapshot,
           state: 'mux-ready',
           error: null,
-          muxReadyPayload: { ...event.muxReadyPayload },
-        };
-        consecutiveHeartbeatMisses = 0;
-        return true;
-      case 'channel-opened':
-        if (snapshot.state !== 'mux-ready'
-          && snapshot.state !== 'channels-ready'
-          && snapshot.state !== 'healthy') {
-          return false;
-        }
-        const hasChannel = snapshot.channels.some((channel) => channel.channelId === event.channelId);
-        const nextChannels = hasChannel ? snapshot.channels.map((channel) => (
-          channel.channelId === event.channelId
-            ? {
-              ...channel,
-              ...(event.sessionName ? { sessionName: event.sessionName } : {}),
-              ...(event.stableId ? { stableId: event.stableId } : {}),
-            }
-            : channel
-        )) : [...snapshot.channels, {
-          channelId: event.channelId,
-          state: 'open' as const,
-          ...(event.sessionName ? { sessionName: event.sessionName } : {}),
-          ...(event.stableId ? { stableId: event.stableId } : {}),
-        }];
-        snapshot = {
-          ...snapshot,
+          muxReadyPayload: { ...ev.muxReadyPayload },
+        },
+      };
+    },
+  },
+  // channel-opened
+  {
+    from: CONNECTED_SERVICE_STATES,
+    on: 'channel-opened',
+    guard: (m, e) => isActiveGeneration(m, e),
+    to: 'channels-ready',
+    reduce: (m, e, ctx) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'channel-opened' }>;
+      const hasChannel = m.snapshot.channels.some((channel) => channel.channelId === ev.channelId);
+      const nextChannels = hasChannel
+        ? m.snapshot.channels.map((channel) => (
+            channel.channelId === ev.channelId
+              ? {
+                  ...channel,
+                  ...(ev.sessionName ? { sessionName: ev.sessionName } : {}),
+                  ...(ev.stableId ? { stableId: ev.stableId } : {}),
+                }
+              : channel
+          ))
+        : [...m.snapshot.channels, {
+            channelId: ev.channelId,
+            state: 'open' as const,
+            ...(ev.sessionName ? { sessionName: ev.sessionName } : {}),
+            ...(ev.stableId ? { stableId: ev.stableId } : {}),
+          }];
+      return {
+        ...m,
+        state: 'channels-ready',
+        snapshot: {
+          ...m.snapshot,
           state: 'channels-ready',
           channels: nextChannels,
-          lastActivityAt: now(),
+          lastActivityAt: ctx.now(),
           error: null,
-        };
-        return true;
-      case 'channel-closed':
-        snapshot = {
-          ...snapshot,
-          channels: snapshot.channels.map((channel) => (
-            channel.channelId === event.channelId ? { ...channel, state: 'closed' } : channel
+        },
+      };
+    },
+  },
+  // channel-closed
+  {
+    from: '*',
+    on: 'channel-closed',
+    guard: (m, e) => isActiveGeneration(m, e),
+    reduce: (m, e, ctx) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'channel-closed' }>;
+      return {
+        ...m,
+        snapshot: {
+          ...m.snapshot,
+          channels: m.snapshot.channels.map((channel) => (
+            channel.channelId === ev.channelId ? { ...channel, state: 'closed' as const } : channel
           )),
-          lastActivityAt: now(),
-        };
-        return true;
-      case 'heartbeat-pong':
-        if (snapshot.state !== 'channels-ready' && snapshot.state !== 'mux-ready' && snapshot.state !== 'healthy') {
-          return false;
-        }
-        snapshot = {
-          ...snapshot,
+          lastActivityAt: ctx.now(),
+        },
+      };
+    },
+  },
+  // heartbeat-pong
+  {
+    from: CONNECTED_SERVICE_STATES,
+    on: 'heartbeat-pong',
+    guard: (m, e) => isActiveGeneration(m, e),
+    to: 'healthy',
+    reduce: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'heartbeat-pong' }>;
+      return {
+        ...m,
+        state: 'healthy',
+        consecutiveHeartbeatMisses: 0,
+        snapshot: {
+          ...m.snapshot,
           state: 'healthy',
-          lastHeartbeatAt: event.at,
-          lastActivityAt: event.at,
+          lastHeartbeatAt: ev.at,
+          lastActivityAt: ev.at,
           error: null,
-        };
-        consecutiveHeartbeatMisses = 0;
-        return true;
-      case 'server-activity':
-        snapshot = {
-          ...snapshot,
-          lastActivityAt: event.at,
+        },
+      };
+    },
+  },
+  // server-activity
+  {
+    from: '*',
+    on: 'server-activity',
+    guard: (m, e) => isActiveGeneration(m, e),
+    reduce: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'server-activity' }>;
+      return {
+        ...m,
+        consecutiveHeartbeatMisses: 0,
+        snapshot: {
+          ...m.snapshot,
+          lastActivityAt: ev.at,
           error: null,
-        };
-        consecutiveHeartbeatMisses = 0;
-        return true;
-      case 'heartbeat-missed':
-        if (snapshot.state !== 'channels-ready' && snapshot.state !== 'mux-ready' && snapshot.state !== 'healthy') {
-          return false;
-        }
-        consecutiveHeartbeatMisses += 1;
-        if (consecutiveHeartbeatMisses < heartbeatMissesBeforeReconnect) {
-          return true;
-        }
-        consecutiveHeartbeatMisses = 0;
-        retiredGenerations.add(event.generation);
-        snapshot = {
+        },
+      };
+    },
+  },
+  // heartbeat-missed (below threshold)
+  {
+    from: CONNECTED_SERVICE_STATES,
+    on: 'heartbeat-missed',
+    guard: (m, e, ctx) => isActiveGeneration(m, e) && (m.consecutiveHeartbeatMisses + 1) < ctx.heartbeatMissesBeforeReconnect,
+    reduce: (m) => ({
+      ...m,
+      consecutiveHeartbeatMisses: m.consecutiveHeartbeatMisses + 1,
+    }),
+  },
+  // heartbeat-missed (budget exhausted -> backoff-reconnect)
+  {
+    from: CONNECTED_SERVICE_STATES,
+    on: 'heartbeat-missed',
+    guard: (m, e) => isActiveGeneration(m, e),
+    to: 'backoff-reconnect',
+    reduce: (m, e, ctx) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'heartbeat-missed' }>;
+      const nextRetired = new Set(m.retiredGenerations);
+      nextRetired.add(ev.generation);
+      const t = ctx.now();
+      return {
+        state: 'backoff-reconnect',
+        retiredGenerations: nextRetired,
+        consecutiveHeartbeatMisses: 0,
+        snapshot: {
           ...EMPTY_SNAPSHOT,
-          target: snapshot.target ? { ...snapshot.target } : null,
-          route: snapshot.route ? { ...snapshot.route } : null,
+          target: m.snapshot.target ? { ...m.snapshot.target } : null,
+          route: m.snapshot.route ? { ...m.snapshot.route } : null,
           state: 'backoff-reconnect',
           generation: null,
-          nextRetryAt: now() + 1000,
-          lastActivityAt: now(),
+          nextRetryAt: t + 1000,
+          lastActivityAt: t,
           error: { code: 'heartbeat-timeout', message: 'mux heartbeat budget exhausted' },
-        };
-        return true;
-      case 'transport-failure':
-        retiredGenerations.add(event.generation);
-        consecutiveHeartbeatMisses = 0;
-        snapshot = {
+        },
+      };
+    },
+  },
+  // transport-failure -> backoff-reconnect
+  {
+    from: '*',
+    on: 'transport-failure',
+    guard: (m, e) => isActiveGeneration(m, e),
+    to: 'backoff-reconnect',
+    reduce: (m, e, ctx) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'transport-failure' }>;
+      const nextRetired = new Set(m.retiredGenerations);
+      nextRetired.add(ev.generation);
+      const t = ctx.now();
+      return {
+        state: 'backoff-reconnect',
+        retiredGenerations: nextRetired,
+        consecutiveHeartbeatMisses: 0,
+        snapshot: {
           ...EMPTY_SNAPSHOT,
-          target: snapshot.target ? { ...snapshot.target } : null,
-          route: snapshot.route ? { ...snapshot.route } : null,
+          target: m.snapshot.target ? { ...m.snapshot.target } : null,
+          route: m.snapshot.route ? { ...m.snapshot.route } : null,
           state: 'backoff-reconnect',
           generation: null,
-          nextRetryAt: now() + 1000,
-          lastActivityAt: now(),
-          error: { code: 'transport', message: event.message },
-        };
-        return true;
-      case 'authentication-failure':
-        retiredGenerations.add(event.generation);
-        snapshot = {
-          ...snapshot,
+          nextRetryAt: t + 1000,
+          lastActivityAt: t,
+          error: { code: 'transport', message: ev.message },
+        },
+      };
+    },
+  },
+  // authentication-failure -> authentication-error
+  {
+    from: '*',
+    on: 'authentication-failure',
+    guard: (m, e) => isActiveGeneration(m, e),
+    to: 'authentication-error',
+    reduce: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'authentication-failure' }>;
+      const nextRetired = new Set(m.retiredGenerations);
+      nextRetired.add(ev.generation);
+      return {
+        ...m,
+        state: 'authentication-error',
+        retiredGenerations: nextRetired,
+        snapshot: {
+          ...m.snapshot,
           state: 'authentication-error',
           generation: null,
           nextRetryAt: null,
-          error: { code: 'authentication', message: event.message },
-        };
-        return true;
-      case 'terminal-failure':
-        retiredGenerations.add(event.generation);
-        snapshot = {
-          ...snapshot,
+          error: { code: 'authentication', message: ev.message },
+        },
+      };
+    },
+  },
+  // terminal-failure -> terminal-error
+  {
+    from: '*',
+    on: 'terminal-failure',
+    guard: (m, e) => isActiveGeneration(m, e),
+    to: 'terminal-error',
+    reduce: (m, e) => {
+      const ev = e as Extract<AndroidConnectionServiceEvent, { type: 'terminal-failure' }>;
+      const nextRetired = new Set(m.retiredGenerations);
+      nextRetired.add(ev.generation);
+      return {
+        ...m,
+        state: 'terminal-error',
+        retiredGenerations: nextRetired,
+        snapshot: {
+          ...m.snapshot,
           state: 'terminal-error',
           generation: null,
           nextRetryAt: null,
-          error: { code: 'terminal', message: event.message },
-        };
-        return true;
-      case 'reconnect-attempt':
-        if (snapshot.state !== 'backoff-reconnect') {
-          return false;
-        }
-        snapshot = {
-          ...snapshot,
-          state: 'resolving-target',
-          nextRetryAt: null,
-          error: null,
-        };
-        return true;
-      default:
-        return false;
+          error: { code: 'terminal', message: ev.message },
+        },
+      };
+    },
+  },
+  // reconnect-attempt -> resolving-target
+  {
+    from: 'backoff-reconnect',
+    on: 'reconnect-attempt',
+    guard: (m, e) => isActiveGeneration(m, e),
+    to: 'resolving-target',
+    reduce: (m) => ({
+      ...m,
+      state: 'resolving-target',
+      snapshot: {
+        ...m.snapshot,
+        state: 'resolving-target',
+        nextRetryAt: null,
+        error: null,
+      },
+    }),
+  },
+];
+
+export function createAndroidConnectionServiceStateMachine(options: AndroidConnectionServiceStateMachineOptions = {}) {
+  const ctx: ConnectionServiceEvalCtx = {
+    now: options.now ?? Date.now,
+    heartbeatMissesBeforeReconnect: options.heartbeatMissesBeforeReconnect ?? 3,
+  };
+  let memory: ConnectionServiceMachineMemory = {
+    state: 'idle',
+    snapshot: { ...EMPTY_SNAPSHOT },
+    retiredGenerations: new Set(),
+    consecutiveHeartbeatMisses: 0,
+  };
+  let projectionAttached = true;
+
+  const dispatch = (event: AndroidConnectionServiceEvent): boolean => {
+    const result = evaluateFsmTable(ANDROID_CONNECTION_SERVICE_TRANSITION_TABLE, memory, event, ctx);
+    if (!result.matched || result.refusedReason !== undefined) {
+      return false;
     }
+    memory = result.memory;
+    return true;
   };
 
   return {
     dispatch,
-    readSnapshot: () => readonlySnapshot(snapshot),
+    readSnapshot: () => readonlySnapshot(memory.snapshot),
     detachProjection: () => {
       projectionAttached = false;
     },
     attachProjection: () => {
       projectionAttached = true;
-      return readonlySnapshot(snapshot);
+      return readonlySnapshot(memory.snapshot);
     },
     isProjectionAttached: () => projectionAttached,
   };

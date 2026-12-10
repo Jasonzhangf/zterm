@@ -41,24 +41,38 @@ export type AppUpdateStage =
   | 'completed'
   | 'failed';
 
+export const APP_UPDATE_STAGE_TO_OTA_STATE: Readonly<Record<AppUpdateStage, AppUpdateOtaState>> = {
+  idle: 'IDLE',
+  'checking-manifest': 'CHECKING',
+  'refreshing-manifest': 'CHECKING',
+  'awaiting-install-target': 'UPDATE_AVAILABLE',
+  'validating-native-support': 'DOWNLOADING',
+  'checking-install-permission': 'DOWNLOADING',
+  'awaiting-install-permission': 'UPDATE_AVAILABLE',
+  'downloading-and-installing': 'DOWNLOADING',
+  completed: 'UP_TO_DATE',
+  failed: 'ERROR',
+};
+
+export function resolveAndroidAppUpdateOtaState(
+  snapshot: Pick<AppUpdateRuntimeSnapshot, 'updateStage' | 'availableManifest' | 'checking' | 'installing'>,
+): AppUpdateOtaState {
+  if (snapshot.installing) return 'DOWNLOADING';
+  if (snapshot.checking) return 'CHECKING';
+  const stageState = APP_UPDATE_STAGE_TO_OTA_STATE[snapshot.updateStage];
+  if (stageState === 'IDLE' && snapshot.availableManifest) {
+    return 'UPDATE_AVAILABLE';
+  }
+  return stageState;
+}
+
 export function getAndroidAppUpdateEnabledOps(
   snapshot: Pick<AppUpdateRuntimeSnapshot, 'updateStage' | 'availableManifest' | 'checking' | 'installing'>,
 ): EnabledAppUpdateOtaOp[] {
-  const mapped: AppUpdateOtaState = snapshot.installing || snapshot.updateStage === 'downloading-and-installing'
-    ? 'DOWNLOADING'
-    : snapshot.checking || snapshot.updateStage === 'checking-manifest' || snapshot.updateStage === 'refreshing-manifest'
-      ? 'CHECKING'
-      : snapshot.updateStage === 'failed'
-        ? 'ERROR'
-        : snapshot.availableManifest
-          ? 'UPDATE_AVAILABLE'
-          : snapshot.updateStage === 'completed'
-            ? 'UP_TO_DATE'
-            : 'IDLE';
   const base = createInitialAppUpdateOtaMemory('', 0);
   return enabledAppUpdateOtaOperations({
     ...base,
-    state: mapped,
+    state: resolveAndroidAppUpdateOtaState(snapshot),
     availableVersion: snapshot.availableManifest?.versionName ?? null,
     availableVersionCode: snapshot.availableManifest?.versionCode ?? null,
     packageUrl: snapshot.availableManifest?.apkUrl ?? null,
