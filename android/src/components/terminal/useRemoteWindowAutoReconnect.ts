@@ -3,6 +3,7 @@ import {
   applyNetworkRouteEvent,
   createInitialNetworkRouteMemory,
   deriveIceTransportPolicy,
+  NETWORK_ROUTE_CONSTANTS,
   type NetworkRouteMemory,
 } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
@@ -37,6 +38,7 @@ export function useRemoteWindowAutoReconnect({
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
   const [waitingForNetworkOnline, setWaitingForNetworkOnline] = useState(false);
   const [recoveringForeground, setRecoveringForeground] = useState(false);
+  const [recoveryOverlayVisible, setRecoveryOverlayVisible] = useState(false);
   const reconnectTimerRef = useRef<number | null>(null);
   const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
@@ -225,10 +227,10 @@ export function useRemoteWindowAutoReconnect({
       state.phase === 'targetLocked'
       && appForegroundActive !== false
       && activeSessionId?.trim()
-      && (pendingForegroundRestartRef.current || state.streamStatus === 'streaming')
+      && pendingForegroundRestartRef.current
     ) {
-      // Transport just recovered from offline/background: recreate WebRTC peer immediately
-      // instead of waiting for stale ICE sockets to time out.
+      // Only tear down and recreate WebRTC when returning from a real background pause;
+      // keep-alive first: a brief control WebSocket blip must NOT kill a live moving stream.
       pendingForegroundRestartRef.current = false;
       setRecoveringForeground(true);
       setWaitingForNetworkOnline(false);
@@ -257,18 +259,8 @@ export function useRemoteWindowAutoReconnect({
       if (autoReconnectSuppressed) {
         return;
       }
-      if (
-        state.phase === 'targetLocked'
-        && appForegroundActive !== false
-        && activeSessionId?.trim()
-        && sessionTransportReady
-        && state.streamStatus === 'streaming'
-      ) {
-        setWaitingForNetworkOnline(false);
-        setReconnectAttempt(0);
-        handleRetryFailedStream(false);
-        return;
-      }
+      // Keep-alive first: if the WebRTC stream is already 'streaming', do not tear it down
+      // on transient browser `online` events (e.g. Wi-Fi/5G/VPN handoff).
       const decision = reduceRemoteWindowRecoveryDecision({
         type: 'online',
         locked: state.phase === 'targetLocked',
@@ -300,13 +292,24 @@ export function useRemoteWindowAutoReconnect({
       : `正在自动重连 (${reconnectAttempt + 1})...`
     : null;
 
-  const activeRecoveringForeground = state.phase === 'targetLocked'
+  const rawRecoveringForeground = state.phase === 'targetLocked'
     && (recoveringForeground || !sessionTransportReady);
+
+  useEffect(() => {
+    if (!rawRecoveringForeground) {
+      setRecoveryOverlayVisible(false);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setRecoveryOverlayVisible(true);
+    }, NETWORK_ROUTE_CONSTANTS.RECOVERY_OVERLAY_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [rawRecoveringForeground]);
 
   return {
     handleRetryFailedStream,
     reconnectStatusText,
     silentRetryActive,
-    recoveringForeground: activeRecoveringForeground,
+    recoveringForeground: recoveryOverlayVisible,
   };
 }

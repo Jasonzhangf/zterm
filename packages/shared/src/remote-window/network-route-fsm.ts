@@ -153,6 +153,8 @@ export const NETWORK_ROUTE_CONSTANTS = {
   RELAY_RECOVERY_INTERVAL_MS: 30_000,
   RELAY_RECOVERY_FAIL_COOLDOWN_MS: 60_000,
   POST_SWITCH_ROLLBACK_COOLDOWN_MS: 180_000,
+  /** Continuous stall/disconnect duration before showing recovery popup UI (10s). */
+  RECOVERY_OVERLAY_DELAY_MS: 10_000,
 } as const;
 
 const PATH_PRIORITY: Record<NetworkRoutePathKind, number> = {
@@ -872,11 +874,16 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     },
     actions: [{ reason: '切后质量观察中' }],
   },
-  // TELEMETRY_SAMPLE: FALLBACK_RELAY automatic 30s recovery probe back to direct/LAN
+  // TELEMETRY_SAMPLE: FALLBACK_RELAY keep-alive first — never tear down a live moving Relay stream
+  // just to probe direct. Only probe direct when Relay media itself stalls (bandwidthBps <= 0).
   {
     from: 'FALLBACK_RELAY',
     on: 'TELEMETRY_SAMPLE',
-    guard: (m, _e, ctx) => isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'autoRecoverToDirect').enabled,
+    guard: (m, e, ctx) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
+      return ev.bandwidthBps <= 0
+        && isOpEnabled(enabledNetworkRouteOperations(m, ctx), 'autoRecoverToDirect').enabled;
+    },
     to: 'RECOVERY_PROBING',
     reduce: (m, e, ctx) => {
       const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
@@ -899,16 +906,34 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
     },
     actions: [{
       restartStream: true,
-      reason: 'Relay 已运行满 30s，自动试探回切局域网/直连路径',
+      reason: 'Relay 媒体停流且已满 30s，尝试回切局域网/直连保活',
     }],
   },
-  // TELEMETRY_SAMPLE: CONNECTED_DIRECT / DEGRADED_OBSERVING healthy tick -> CONNECTED_DIRECT
+  // TELEMETRY_SAMPLE: FALLBACK_RELAY alive -> keep alive without disconnecting
+  {
+    from: 'FALLBACK_RELAY',
+    on: 'TELEMETRY_SAMPLE',
+    guard: () => true,
+    to: 'FALLBACK_RELAY',
+    reduce: (m, e, ctx) => {
+      const { nextScores } = buildTelemetryLiveHealth(m, e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>, ctx.nowMs);
+      return {
+        ...m,
+        pathScores: nextScores,
+      };
+    },
+    actions: [{ reason: 'Relay 保活出流中，保持当前链路不主动断流' }],
+  },
+  // TELEMETRY_SAMPLE: CONNECTED_DIRECT / DEGRADED_OBSERVING keep-alive tick -> CONNECTED_DIRECT
+  // Keep-alive first: if frames/bytes are still flowing (bandwidthBps > 0), NEVER tear down
+  // the live stream for high RTT; let QoS/ABR lower quality to keep motion continuous.
   {
     from: ['CONNECTED_DIRECT', 'DEGRADED_OBSERVING'],
     on: 'TELEMETRY_SAMPLE',
     guard: (m, e) => {
       if (m.userPolicy !== 'auto') return false;
       const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
+      if (ev.bandwidthBps > 0) return true;
       const highRtt = typeof ev.rttMs === 'number' && ev.rttMs >= NETWORK_ROUTE_CONSTANTS.DEGRADED_RTT_FLOOR_MS;
       return !(ev.routeDegraded && highRtt);
     },
@@ -922,7 +947,14 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
         pathScores: nextScores,
       };
     },
-    actions: [{ reason: '直连链路健康' }],
+    actions: (_next, e) => {
+      const ev = e as Extract<NetworkRouteEvent, { type: 'TELEMETRY_SAMPLE' }>;
+      return [{
+        reason: ev.routeDegraded && ev.bandwidthBps > 0
+          ? '直连高延迟但仍在出流，保活优先不断流（交由 QoS 降码率保流畅）'
+          : '直连链路健康',
+      }];
+    },
   },
   // TELEMETRY_SAMPLE: CONNECTED_DIRECT / DEGRADED_OBSERVING confirmed degraded -> FALLBACK_RELAY
   {
