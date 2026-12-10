@@ -39,7 +39,25 @@ describe('APP screenshot projection', () => {
   it('offers only the streamed APP on a dedicated APP view', () => {
     expect(resolvePanelScreenshotAppRegions({
       ...video, activeTarget: second, tiledLayout: null, targets: [desktop, first, second],
-    })).toEqual([{ id: 'second', label: 'second', rect: { left: 0, top: 125, width: 500, height: 250 } }]);
+      frameSize: { width: 500, height: 300 },
+    })).toEqual([{ id: 'second', label: 'second', rect: { left: 0, top: 100, width: 500, height: 300 } }]);
+  });
+
+  it('removes the right-side encoder padding from a narrow macOS APP frame', () => {
+    const bounds = { x: 12, y: 700, width: 420, height: 332 };
+    const app = makeTarget('narrow', bounds);
+    const [region] = resolvePanelScreenshotAppRegions({
+      ...video,
+      activeTarget: app,
+      targets: [app],
+      tiledLayout: null,
+      videoBox: { left: 0, top: 0, width: 1920, height: 1080 },
+      visibleBox: { left: 0, top: 0, width: 1920, height: 1080 },
+      frameSize: { width: 3840, height: 2160 },
+      fit: 'contain',
+    });
+    expect(region?.rect).toMatchObject({ left: 0, top: 0, height: 1080 });
+    expect(region?.rect.width).toBeCloseTo(420 * (1080 / 332));
   });
 
   it('uses the visible slot identity when the pane displays a crop of the atlas', () => {

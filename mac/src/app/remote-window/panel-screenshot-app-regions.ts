@@ -1,6 +1,7 @@
 import {
   isDesktopDisplayTarget,
   resolveAspectRect,
+  resolveRemoteWindowSourceRect,
   type RemoteWindowStreamTargetManifest,
   type RemoteWindowSurfaceRect,
   type RemoteWindowTiledLayout,
@@ -59,7 +60,20 @@ export function resolvePanelScreenshotAppRegions({
     } else if (tiledLayout?.slots.length) {
       continue;
     } else if (target.streamTargetId === activeTarget.streamTargetId) {
-      bounds = media;
+      if (activeTarget.capture.source === 'ScreenCaptureKit') {
+        // A dedicated ScreenCaptureKit window is fitted from the frame origin.
+        // The rest of the encoded frame can be padding on the right or bottom.
+        const window = resolveRemoteWindowSourceRect(activeTarget);
+        if (window.width <= 0 || window.height <= 0) continue;
+        const scale = Math.min(frameSize.width / window.width, frameSize.height / window.height);
+        bounds = {
+          ...media,
+          width: media.width * (window.width * scale / frameSize.width),
+          height: media.height * (window.height * scale / frameSize.height),
+        };
+      } else {
+        bounds = media;
+      }
     } else {
       continue;
     }
