@@ -617,6 +617,7 @@ function TerminalPageComponent({
     portraitSessionDrawerEnabled,
     sessionDrawerOpen,
     setSessionDrawerOpen,
+    suppressAutoOpen: Boolean(streamSession || pendingStreamLaunchIntent),
   });
   const activeDraft = terminalActionSessionId
     ? (sessionDrafts?.[terminalActionSessionId]
