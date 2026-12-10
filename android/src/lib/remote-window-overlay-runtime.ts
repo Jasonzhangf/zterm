@@ -1,9 +1,49 @@
+import {
+  createInitialRemoteWindowStreamMemory,
+  enabledRemoteWindowStreamOperations,
+  projectStreamLifecycleView,
+  type RemoteWindowStreamState,
+  type StreamLifecycleView,
+} from '@zterm/shared';
 import type {
   RemoteWindowStreamErrorPayload,
   RemoteWindowStreamFailureStage,
   RemoteWindowStreamTargetManifest,
   RemoteWindowStreamTargetsResponsePayload,
 } from './types';
+
+export const OVERLAY_STREAM_STATUS_TO_FSM_STATE: Readonly<
+  Record<'idle' | 'starting' | 'streaming' | 'error', RemoteWindowStreamState>
+> = {
+  idle: 'IDLE',
+  starting: 'CONNECTING',
+  streaming: 'STREAMING',
+  error: 'ERROR',
+};
+
+export function projectRemoteWindowOverlayStreamView(
+  state: RemoteWindowOverlayState,
+): StreamLifecycleView {
+  const base = createInitialRemoteWindowStreamMemory(0);
+  if (state.phase === 'targetEnumerating') {
+    const mem = { ...base, state: 'LOADING_TARGETS' as const };
+    return projectStreamLifecycleView(mem, enabledRemoteWindowStreamOperations(mem, { hasTarget: false }));
+  }
+  if (state.phase !== 'targetLocked') {
+    return projectStreamLifecycleView(base, enabledRemoteWindowStreamOperations(base, { hasTarget: false }));
+  }
+  const fsmState: RemoteWindowStreamState = state.streamHandoff
+    ? 'SWITCHING_TARGET'
+    : OVERLAY_STREAM_STATUS_TO_FSM_STATE[state.streamStatus];
+  const mem = {
+    ...base,
+    state: fsmState,
+    activeStreamId: state.streamId,
+    activeTargetId: state.target.streamTargetId,
+    errorMessage: state.streamErrorMessage ?? null,
+  };
+  return projectStreamLifecycleView(mem, enabledRemoteWindowStreamOperations(mem, { hasTarget: true }));
+}
 
 export type RemoteWindowOverlayMode = 'floating' | 'fullscreen';
 

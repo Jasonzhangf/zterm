@@ -230,3 +230,27 @@ export function projectFileTransferView(
     canCancel: isFsmOpEnabled(ops, 'cancel'),
   };
 }
+
+// ─── 6. Transport Session Status Projection Table (Windows / Mac / Android) ──
+
+export type TransportSessionUiStatus = 'idle' | 'connecting' | 'connected' | 'error';
+
+export interface TransportSessionStatusView {
+  label: string;
+  tone: UiTone;
+}
+
+export const TRANSPORT_SESSION_STATUS_UI_TABLE: Readonly<
+  Record<TransportSessionUiStatus, TransportSessionStatusView>
+> = {
+  idle: { label: 'idle', tone: 'neutral' },
+  connecting: { label: 'connecting', tone: 'info' },
+  connected: { label: 'connected', tone: 'success' },
+  error: { label: 'error', tone: 'danger' },
+};
+
+export function projectTransportSessionStatusView(
+  status: TransportSessionUiStatus,
+): TransportSessionStatusView {
+  return TRANSPORT_SESSION_STATUS_UI_TABLE[status];
+}

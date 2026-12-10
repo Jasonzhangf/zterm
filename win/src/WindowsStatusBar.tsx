@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { resolveActiveTab } from '@zterm/shared';
+import { projectTransportSessionStatusView, resolveActiveTab } from '@zterm/shared';
 import type { WindowsConnectionProfile } from './windows-profile-store';
 import type { WindowsWorkspaceState } from './windows-workspace';
 import type { WindowsTerminalRegistry } from './windows-terminal-registry';
@@ -48,13 +48,14 @@ export function WindowsSessionStatus({
     session?.getSnapshot ?? (() => null),
   );
   const status = statusFor(registry, workspace);
+  const statusView = projectTransportSessionStatusView(status.state);
 
   return (
-    <footer className="windows-statusbar" data-status={status.state} data-testid="windows-statusbar">
+    <footer className="windows-statusbar" data-status={status.state} data-tone={statusView.tone} data-testid="windows-statusbar">
       <span className="statusbar-segment">{profile?.name ?? 'No profile'}</span>
       <span className="statusbar-segment">{profile ? `${profile.bridgeHost}:${profile.bridgePort}` : 'No target'}</span>
       <span className="statusbar-segment">{status.sessionName}</span>
-      <span className="statusbar-segment">{status.state}</span>
+      <span className="statusbar-segment">{statusView.label}</span>
       <span className="statusbar-segment">{status.revision}</span>
       {status.geometry ? <span className="statusbar-segment">{status.geometry}</span> : null}
       {status.error ? (
