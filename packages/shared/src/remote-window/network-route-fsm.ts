@@ -716,6 +716,28 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
       reason: `Relay 中继重连 #${next.attemptInPhase}`,
     }],
   },
+  // ICE_FAILED: mid-stream Tailscale drop -> immediate FALLBACK_RELAY (avoid burning 3 retries on dead DERP)
+  {
+    from: 'CONNECTED_DIRECT',
+    on: 'ICE_FAILED',
+    guard: (m) => m.userPolicy === 'auto' && m.activePath?.kind === 'tailscale',
+    to: 'FALLBACK_RELAY',
+    reduce: (m, _e, ctx) => ({
+      ...m,
+      state: 'FALLBACK_RELAY',
+      activePath: null,
+      enteredStateAtMs: ctx.nowMs,
+      attemptInPhase: 0,
+      degradedStreak: 0,
+      lastFailureCause: 'ice-direct-failed',
+      postSwitchGuard: null,
+    }),
+    actions: [{
+      restartStream: true,
+      retryDelayMs: 250,
+      reason: 'Tailscale 媒体链路中断，立即切换 Relay 中继（30s 后自动试探回切）',
+    }],
+  },
   // ICE_FAILED: auto direct reached fallback threshold -> FALLBACK_RELAY
   {
     from: '*',

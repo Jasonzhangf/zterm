@@ -539,15 +539,22 @@ export class MacRemoteWindowClient {
       prevStatus = nextStatus;
       if (nextStatus === 'connected') {
         if (this.userStopped) return;
-        this.routeMemory = createInitialNetworkRouteMemory(
-          this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
-          Date.now(),
-        );
+        // Preserve in-flight routeMemory (e.g. attemptInPhase / FALLBACK_RELAY) across control reconnects
+        // so direct ICE failures can actually escalate to FALLBACK_RELAY instead of looping at attempt 1.
+        if (this.routeMemory.state === 'IDLE' || this.routeMemory.state === 'FAILED_EXHAUSTED') {
+          this.routeMemory = createInitialNetworkRouteMemory(
+            this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
+            Date.now(),
+          );
+        }
         const { phase, activeTarget } = this.snapshot;
         if (phase === 'loading-targets' || (phase === 'error' && !activeTarget)) {
           this.requestTargets();
         } else if ((phase === 'error' || (phase === 'connecting' && !this.pc)) && activeTarget) {
-          this.startStream(activeTarget, this.lastSurfaceSize, { takeover: true });
+          this.startStream(activeTarget, this.lastSurfaceSize, {
+            takeover: true,
+            preserveAutoRouteOverride: true,
+          });
         }
       } else if (nextStatus === 'error') {
         const err = this.transport.getState?.().connection?.error || '主机连接失败';
@@ -1626,6 +1633,21 @@ export class MacRemoteWindowClient {
     if (this.connectingWatchdogTimer !== null) {
       clearTimeout(this.connectingWatchdogTimer);
       this.connectingWatchdogTimer = null;
+    }
+    // Always tear down the dead PeerConnection immediately so transport recovery
+    // (phase === 'connecting' && !this.pc) is never blocked by a stale RTCPeerConnection.
+    this.pendingRemoteIceCandidates = [];
+    if (this.inputChannel) {
+      try { this.inputChannel.close(); } catch { /* ignore */ }
+      this.inputChannel = null;
+    }
+    if (this.fastInputChannel) {
+      try { this.fastInputChannel.close(); } catch { /* ignore */ }
+      this.fastInputChannel = null;
+    }
+    if (this.pc) {
+      try { this.pc.close(); } catch { /* ignore */ }
+      this.pc = null;
     }
     const target = this.snapshot.activeTarget;
     const connStatus = this.transport.getState?.().connection.status;
