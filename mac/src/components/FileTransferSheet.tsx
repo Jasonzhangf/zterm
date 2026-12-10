@@ -1,15 +1,36 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MinimalIcon } from './MinimalIcon';
-import type {
-  FileEntry,
-  FileListRequestPayload,
-  FileListResponsePayload,
-  FileDownloadChunkPayload,
-  FileDownloadCompletePayload,
-  FileUploadStartPayload,
-  FileUploadChunkPayload,
-  FileUploadEndPayload,
+import {
+  enabledFileTransferOperations,
+  projectFileTransferView,
+  type FileEntry,
+  type FileListRequestPayload,
+  type FileListResponsePayload,
+  type FileDownloadChunkPayload,
+  type FileDownloadCompletePayload,
+  type FileUploadStartPayload,
+  type FileUploadChunkPayload,
+  type FileUploadEndPayload,
+  type FileTransferMemory,
+  type FileTransferState,
+  type UiTone,
 } from '@zterm/shared';
+
+const MAC_TRANSFER_STATUS_TO_FSM: Readonly<Record<ResumableTransferItem['status'], FileTransferState>> = {
+  transferring: 'TRANSFERRING',
+  paused: 'PAUSED',
+  saving: 'SAVING',
+  done: 'DONE',
+  error: 'ERROR',
+};
+
+const MAC_TRANSFER_TONE_COLOR: Readonly<Record<UiTone, string>> = {
+  neutral: '#94a3b8',
+  info: '#93c5fd',
+  success: '#86efac',
+  warning: '#fcd34d',
+  danger: '#fca5a5',
+};
 import {
   computeTransferPercent,
   createFileDownloadRuntime,
@@ -559,6 +580,24 @@ export function FileTransferSheet({
             <div style={{ maxHeight: 110, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
               {transfers.map((t) => {
                 const pct = computeTransferPercent(t);
+                const fsmMem: FileTransferMemory = {
+                  state: MAC_TRANSFER_STATUS_TO_FSM[t.status],
+                  transferId: t.id,
+                  direction: t.direction,
+                  bytesTransferred: Math.round((pct / 100) * t.totalBytes),
+                  totalBytes: t.totalBytes,
+                  errorMessage: t.error ?? null,
+                  enteredStateAtMs: 0,
+                  lastTransitionReason: null,
+                };
+                const view = projectFileTransferView(fsmMem, enabledFileTransferOperations(fsmMem));
+                const statusText = t.status === 'done'
+                  ? '完成'
+                  : t.status === 'paused'
+                    ? `${view.statusLabel} ${pct}%`
+                    : t.status === 'error'
+                      ? `中断: ${t.error || '错误'}`
+                      : `${pct}%`;
                 return (
                   <div
                     key={t.id}
@@ -575,15 +614,15 @@ export function FileTransferSheet({
                   >
                     <span>{t.direction === 'upload' ? '↑' : '↓'}</span>
                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.fileName}</span>
-                    <span style={{ color: t.status === 'error' ? '#fca5a5' : t.status === 'done' ? '#86efac' : '#93c5fd' }}>
-                      {t.status === 'done' ? '完成' : t.status === 'paused' ? `已暂停 ${pct}%` : t.status === 'error' ? `中断: ${t.error || '错误'}` : `${pct}%`}
+                    <span style={{ color: MAC_TRANSFER_TONE_COLOR[view.tone] }}>
+                      {statusText}
                     </span>
-                    {t.status === 'transferring' ? (
+                    {view.canPause ? (
                       <button type="button" className="mac-secondary-button" style={{ minHeight: 22, padding: '0 6px', fontSize: 11 }} onClick={() => handlePauseTransfer(t)}>
                         ⏸ 暂停
                       </button>
                     ) : null}
-                    {(t.status === 'paused' || t.status === 'error') ? (
+                    {(view.canResume || view.canRetry) ? (
                       <button type="button" className="mac-primary-button" style={{ minHeight: 22, padding: '0 8px', fontSize: 11 }} onClick={() => handleResumeTransfer(t)}>
                         ▶ 断点续传
                       </button>

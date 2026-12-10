@@ -1,98 +1,15 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { mobileTheme } from '../../lib/mobile-ui';
-import type { RemoteScreenshotPreviewState } from '../../lib/remote-screenshot-preview-runtime';
+import {
+  projectRemoteScreenshotSheetView,
+  type RemoteScreenshotPreviewState,
+} from '../../lib/remote-screenshot-preview-runtime';
 import { AmbientButton } from '../ambient';
 
 interface RemoteScreenshotSheetProps {
   state: RemoteScreenshotPreviewState | null;
   onSave: () => void;
   onDiscard: () => void;
-}
-
-function formatBytes(bytes?: number) {
-  const safe = Math.max(0, Math.floor(bytes || 0));
-  if (safe >= 1024 * 1024) {
-    return `${(safe / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  if (safe >= 1024) {
-    return `${(safe / 1024).toFixed(1)} KB`;
-  }
-  return `${safe} B`;
-}
-
-function resolveStatusCopy(state: RemoteScreenshotPreviewState) {
-  switch (state.phase) {
-    case 'request-sent':
-      return {
-        title: '截图请求已发送',
-        detail: '等待远端开始处理截图请求…',
-      };
-    case 'capturing':
-      return {
-        title: '远端正在截图',
-        detail: '等待远端截屏完成…',
-      };
-    case 'transferring':
-      return {
-        title: '远端正在传图',
-        detail: state.totalChunks
-          ? `已接收 ${Math.max(0, state.receivedChunks || 0)}/${state.totalChunks} 块 · ${formatBytes(state.totalBytes)}`
-          : '截图已完成，正在传输…',
-      };
-    case 'transfer-complete':
-      return {
-        title: '传图完成',
-        detail: '截图数据已接收，正在准备预览…',
-      };
-    case 'saving':
-      return {
-        title: '正在保存截图',
-        detail: `写入 Download/zterm/${state.fileName}`,
-      };
-    case 'failed':
-      return {
-        title: '截图失败',
-        detail: state.errorMessage || '远端截图失败',
-      };
-    case 'preview-ready':
-    default:
-      return {
-        title: '截图预览',
-        detail: `请确认是否保存：${state.fileName}`,
-      };
-  }
-}
-
-function resolveStepStates(phase: RemoteScreenshotPreviewState['phase']) {
-  const currentRank = (() => {
-    switch (phase) {
-      case 'request-sent': return 1;
-      case 'capturing': return 2;
-      case 'transferring': return 3;
-      case 'transfer-complete': return 3.5;
-      case 'failed': return -1;
-      case 'preview-ready':
-      case 'saving':
-      default:
-        return 4;
-    }
-  })();
-
-  if (phase === 'failed') {
-    return [
-      { key: 'sent', label: '发送成功', status: 'done' },
-      { key: 'captured', label: '截图成功', status: 'error' },
-      { key: 'transferred', label: '传送成功', status: 'pending' },
-      { key: 'displayed', label: '显示', status: 'pending' },
-    ] as const;
-  }
-
-  return [
-    { key: 'sent', label: '发送成功', status: currentRank > 1 ? 'done' : currentRank === 1 ? 'active' : 'pending' },
-    { key: 'captured', label: '截图成功', status: currentRank > 2 ? 'done' : currentRank === 2 ? 'active' : 'pending' },
-    { key: 'transferred', label: '传送成功', status: currentRank > 3 ? 'done' : currentRank === 3 || currentRank === 3.5 ? 'active' : 'pending' },
-    { key: 'displayed', label: '显示', status: currentRank >= 4 ? 'done' : currentRank === 3.5 ? 'active' : 'pending' },
-  ] as const;
 }
 
 export function RemoteScreenshotSheet({
@@ -173,9 +90,10 @@ export function RemoteScreenshotSheet({
     return null;
   }
 
-  const copy = resolveStatusCopy(state);
-  const busy = state.phase !== 'preview-ready' && state.phase !== 'failed';
-  const steps = resolveStepStates(state.phase);
+  const view = projectRemoteScreenshotSheetView(state);
+  const copy = { title: view.title, detail: view.detail };
+  const busy = view.busy;
+  const steps = view.steps;
   const hasPreview = Boolean(state.previewDataUrl);
 
   if (zoomed && hasPreview) {
