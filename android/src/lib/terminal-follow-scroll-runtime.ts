@@ -1,4 +1,5 @@
 import {
+  applyTerminalFollowScrollEvent,
   enabledTerminalFollowScrollOperations,
   type EnabledTerminalFollowScrollOp,
   type TerminalFollowScrollStateName,
@@ -12,19 +13,20 @@ export type TerminalFollowScrollPhase =
   | 'user-scroll-intent'
   | 'reading';
 
+const FOLLOW_SCROLL_PHASE_TO_FSM_STATE: Readonly<Record<TerminalFollowScrollPhase, TerminalFollowScrollStateName>> = {
+  'idle-follow': 'FOLLOWING_BOTTOM',
+  'pending-follow-sync': 'FOLLOWING_BOTTOM',
+  'programmatic-scroll': 'PROGRAMMATIC_SCROLLING',
+  'layout-settling': 'LAYOUT_SETTLING',
+  'user-scroll-intent': 'USER_READING',
+  reading: 'USER_READING',
+};
+
 export function getTerminalFollowScrollEnabledOps(
   state: Pick<TerminalFollowScrollState, 'phase'>,
 ): EnabledTerminalFollowScrollOp[] {
-  const mapped: TerminalFollowScrollStateName =
-    state.phase === 'reading' || state.phase === 'user-scroll-intent'
-      ? 'USER_READING'
-      : state.phase === 'programmatic-scroll'
-        ? 'PROGRAMMATIC_SCROLLING'
-        : state.phase === 'layout-settling'
-          ? 'LAYOUT_SETTLING'
-          : 'FOLLOWING_BOTTOM';
   return enabledTerminalFollowScrollOperations({
-    state: mapped,
+    state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],
     renderBottomIndex: 0,
     totalLines: 0,
     enteredStateAtMs: 0,
@@ -488,6 +490,17 @@ export function resolveTerminalScrollObservationRuntime(
         effects: [{ type: 'schedule-follow-flush' }],
       };
     }
+    const folded = applyTerminalFollowScrollEvent(
+      {
+        state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],
+        renderBottomIndex: input.nextRenderBottomIndex,
+        totalLines: input.nextRenderBottomIndex,
+        enteredStateAtMs: input.now,
+      },
+      { type: 'USER_SCROLL_UP', renderBottomIndex: input.nextRenderBottomIndex, totalLines: input.nextRenderBottomIndex },
+      input.now,
+    );
+    const nextMode: 'follow' | 'reading' = folded.memory.state === 'USER_READING' ? 'reading' : 'follow';
     return {
       state: {
         ...readBaseState({
@@ -495,17 +508,28 @@ export function resolveTerminalScrollObservationRuntime(
           lastSettledScrollTop: input.observedScrollTop,
           ignoredProgrammaticScrollTop: null,
         }),
-        phase: 'reading',
+        phase: nextMode === 'reading' ? 'reading' : 'idle-follow',
         ignoredProgrammaticScrollTop: null,
       },
       effects: [
-        { type: 'set-mode', mode: 'reading' },
+        { type: 'set-mode', mode: nextMode },
         { type: 'set-render-bottom-index', renderBottomIndex: input.nextRenderBottomIndex },
-        { type: 'emit-viewport-demand', mode: 'reading', renderBottomIndex: input.nextRenderBottomIndex },
+        { type: 'emit-viewport-demand', mode: nextMode, renderBottomIndex: input.nextRenderBottomIndex },
       ],
     };
   }
 
+  const foldedFollow = applyTerminalFollowScrollEvent(
+    {
+      state: FOLLOW_SCROLL_PHASE_TO_FSM_STATE[state.phase],
+      renderBottomIndex: input.nextRenderBottomIndex,
+      totalLines: input.nextRenderBottomIndex,
+      enteredStateAtMs: input.now,
+    },
+    { type: 'USER_SCROLL_TO_BOTTOM', totalLines: input.nextRenderBottomIndex },
+    input.now,
+  );
+  const resolvedMode: 'follow' | 'reading' = foldedFollow.memory.state === 'FOLLOWING_BOTTOM' ? 'follow' : 'reading';
   return {
     state: toIdleFollowState({
       ...state,
@@ -513,9 +537,9 @@ export function resolveTerminalScrollObservationRuntime(
       ignoredProgrammaticScrollTop: null,
     }),
     effects: [
-      { type: 'set-mode', mode: 'follow' },
+      { type: 'set-mode', mode: resolvedMode },
       { type: 'set-render-bottom-index', renderBottomIndex: input.nextRenderBottomIndex },
-      { type: 'emit-viewport-demand', mode: 'follow', renderBottomIndex: input.nextRenderBottomIndex },
+      { type: 'emit-viewport-demand', mode: resolvedMode, renderBottomIndex: input.nextRenderBottomIndex },
     ],
   };
 }
