@@ -58,6 +58,13 @@ describe('MacRemoteWindowClient', () => {
     expect(startReq?.payload?.mediaPlanVersion).toBe(2);
     expect(startReq?.payload?.target?.streamTargetId).toBe('desktop-1');
 
+    listener?.({
+      type: 'remote-window-targets-response',
+      payload: { requestId: 'refresh-without-current-source', targets: [app] },
+    } as unknown as BridgeServerMessage);
+    expect(client.getSnapshot().activeTarget?.streamTargetId).toBe('desktop-1');
+    expect(client.getSnapshot().targets).toEqual([app]);
+
     client.startStream(app, { width: 1280, height: 800 });
     expect(client.getSnapshot().activeTarget?.streamTargetId).toBe('app-1');
     expect(sent.some((m) => m.type === 'remote-window-stream-stop-request')).toBe(true);
