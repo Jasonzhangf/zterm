@@ -134,6 +134,7 @@ pub(crate) struct AppState {
     pub stage_release_gen: AtomicU64,
     pub last_written_clipboard_sig: std::sync::Mutex<Option<String>>,
     pub last_written_clipboard_change_count: std::sync::Mutex<Option<i64>>,
+    pub targets_cache: std::sync::Mutex<Option<(std::time::Instant, serde_json::Value)>>,
     pub input: InputExecutor,
     pub vmic: VirtualMicManager,
 }

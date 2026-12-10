@@ -516,7 +516,7 @@ describe('buildTraversalPlan', () => {
       iceTransportPolicy: 'all',
       iceServers: expect.arrayContaining([
         { urls: 'stun:claw.codewhisper.cc:3479' },
-        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
       ]),
     }));
     expect(plan.candidates.map((candidate) => candidate.path)).toEqual(['rtc-direct', 'rtc-relay']);

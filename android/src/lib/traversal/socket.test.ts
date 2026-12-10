@@ -696,7 +696,7 @@ describe('TraversalSocket reconnect', () => {
       iceTransportPolicy: 'all',
       iceServers: expect.arrayContaining([
         { urls: 'stun:relay.example.test:3478' },
-        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun.cloudflare.com:3478' },
       ]),
     });
     expect(JSON.stringify(MockRTCPeerConnection.instances[0].config)).not.toContain('turn-secret');
