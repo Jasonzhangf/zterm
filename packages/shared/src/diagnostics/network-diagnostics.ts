@@ -291,6 +291,36 @@ interface RelayDeviceRaw {
   daemonLastSeenAt?: string;
   lastSeenAt?: string;
   daemonEndpoints?: RelayDeviceEndpointRaw[];
+  daemon?: {
+    hostId?: string;
+    endpoints?: RelayDeviceEndpointRaw[];
+    presence?: {
+      connected?: boolean;
+      lastSeenAt?: string;
+    };
+  };
+}
+
+function normalizeRelayDevice(raw: RelayDeviceRaw) {
+  const daemonHostId = raw.daemon?.hostId ?? raw.daemonHostId ?? undefined;
+  const daemonEndpoints = Array.isArray(raw.daemon?.endpoints)
+    ? raw.daemon!.endpoints!
+    : Array.isArray(raw.daemonEndpoints)
+      ? raw.daemonEndpoints
+      : [];
+  const daemonConnected = raw.daemon?.presence?.connected !== undefined
+    ? Boolean(raw.daemon.presence.connected)
+    : Boolean(raw.daemonConnected);
+  const daemonLastSeenAt = raw.daemon?.presence?.lastSeenAt ?? raw.daemonLastSeenAt ?? raw.lastSeenAt ?? '';
+  return {
+    deviceId: raw.deviceId,
+    deviceName: raw.deviceName,
+    daemonHostId,
+    daemonEndpoints,
+    daemonConnected,
+    daemonLastSeenAt,
+    lastSeenAt: raw.lastSeenAt,
+  };
 }
 
 interface RelayDaemonObservation {
@@ -346,9 +376,9 @@ async function queryRelayDaemonObservation(options: {
       };
     }
     const json = (await resp.json()) as { devices?: RelayDeviceRaw[] };
-    const devices = Array.isArray(json?.devices) ? json.devices : [];
+    const devices = (Array.isArray(json?.devices) ? json.devices : []).map(normalizeRelayDevice);
     const daemonDevices = devices.filter((d) =>
-      Boolean(d.daemonHostId || (Array.isArray(d.daemonEndpoints) && d.daemonEndpoints.length > 0)),
+      Boolean(d.daemonHostId || d.daemonEndpoints.length > 0),
     );
     const wantedHostId = (options.targetDaemonHostId ?? '').trim().toLowerCase();
     const wantedLabel = (options.targetLabel ?? '').trim().toLowerCase();

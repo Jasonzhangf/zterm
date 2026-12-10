@@ -238,4 +238,65 @@ describe('4-layer network diagnostics', () => {
       (globalThis as unknown as { WebSocket: typeof WebSocket }).WebSocket = origWebSocket;
     }
   });
+
+  it('matches nested Relay /api/devices daemon schema (device.daemon.hostId + endpoints + presence)', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/api/devices')) {
+        return new Response(
+          JSON.stringify({
+            devices: [
+              {
+                deviceId: 'dev-mac-studio',
+                deviceName: 'Mac Studio',
+                daemon: {
+                  hostId: 'mac-studio',
+                  presence: { connected: true, lastSeenAt: new Date().toISOString() },
+                  endpoints: [
+                    { kind: 'tailscale', host: '100.66.1.82', port: 3333 },
+                    { kind: 'rtc-direct', relayHostId: 'mac-studio' },
+                    { kind: 'relay-rtc', relayHostId: 'mac-studio' },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    const report = await runFourLayerNetworkDiagnostics({
+      clientPlatform: 'mac',
+      targetLabel: 'Mac Studio',
+      relayBaseUrl: 'https://relay.codewhisper.cc:18443/relay',
+      daemonBaseUrl: 'http://192.168.0.3:3333',
+      daemonCandidates: [
+        { id: 'configured', label: 'Daemon (配置直连)', url: 'http://192.168.0.3:3333' },
+        { id: 'preset-ts', label: 'Daemon (Mac Studio)', url: 'http://100.66.1.82:3333' },
+      ],
+      relayAccessToken: 'tok-1',
+      targetDaemonHostId: null,
+      fetchImpl: fetchMock as unknown as typeof fetch,
+      gatherIceCandidates: async (_servers, policy) => {
+        if (policy === 'relay') {
+          return {
+            candidates: ['candidate:1 1 udp 16777215 159.75.134.56 50000 typ relay raddr 0.0.0.0 rport 0'],
+            firstCandidateMs: 80,
+            error: null,
+          };
+        }
+        return {
+          candidates: ['candidate:2 1 udp 1686052607 113.80.82.147 51001 typ srflx raddr 192.168.0.5 rport 51000'],
+          firstCandidateMs: 2,
+          error: null,
+        };
+      },
+    });
+
+    const relayToDaemon = report.checks.find((c) => c.id === 'relay-to-daemon');
+    expect(relayToDaemon?.ok).toBe(true);
+    expect(report.topology?.daemonNode.hostId).toBe('mac-studio');
+    expect(report.topology?.daemonNode.relayOnline).toBe(true);
+  });
 });

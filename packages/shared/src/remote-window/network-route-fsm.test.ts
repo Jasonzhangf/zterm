@@ -7,6 +7,7 @@ import {
   enabledNetworkRouteOperations,
   evaluateNetworkRouteTransition,
   NETWORK_ROUTE_CONSTANTS,
+  rankTraversalCandidates,
   selectBestRouteCandidate,
 } from './network-route-fsm';
 
@@ -129,5 +130,23 @@ describe('network-route-fsm operator', () => {
     expect(classifyPathKindFromLabel('Tailscale · 100.86.84.63 -> 100.66.1.82')).toBe('tailscale');
     expect(classifyPathKindFromLabel('LAN 192.168.0.3 <-> 192.168.0.27')).toBe('lan');
     expect(classifyPathKindFromLabel('Relay (TURN) 159.75.134.56')).toBe('relay');
+  });
+
+  it('rankTraversalCandidates puts reachable Tailscale ahead of unreachable LAN and respects static priority table', () => {
+    const offLan = rankTraversalCandidates([
+      { id: 'lan', path: 'lan', host: '192.168.0.3', reachability: 'unreachable', rttMs: 3509 },
+      { id: 'relay', path: 'rtc-relay', host: 'relay', reachability: 'reachable', rttMs: 83 },
+      { id: 'ts', path: 'tailscale', host: '100.66.1.82', reachability: 'reachable', rttMs: 190 },
+      { id: 'p2p', path: 'rtc-direct', host: 'p2p', reachability: 'unknown', rttMs: null },
+    ]);
+    expect(offLan.map((c) => c.path)).toEqual(['tailscale', 'rtc-relay', 'rtc-direct', 'lan']);
+
+    const sameReachability = rankTraversalCandidates([
+      { id: 'relay', path: 'rtc-relay', host: 'relay', reachability: 'unknown', rttMs: null },
+      { id: 'ts', path: 'tailscale', host: '100.66.1.82', reachability: 'unknown', rttMs: null },
+      { id: 'p2p', path: 'rtc-direct', host: 'p2p', reachability: 'unknown', rttMs: null },
+      { id: 'lan', path: 'lan', host: '192.168.0.3', reachability: 'unknown', rttMs: null },
+    ]);
+    expect(sameReachability.map((c) => c.path)).toEqual(['lan', 'rtc-direct', 'tailscale', 'rtc-relay']);
   });
 });

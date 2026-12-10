@@ -1025,6 +1025,69 @@ export function applyNetworkRouteEvent(
  * Ranks available candidates by static priority (LAN > P2P > Tailscale > Relay)
  * adjusted by historical EWMA quality scores from NetworkRouteMemory.
  */
+export type TraversalCandidatePathKey =
+  | 'lan'
+  | 'rtc-direct'
+  | 'tailscale'
+  | 'ipv6'
+  | 'ipv4'
+  | 'rtc-relay';
+
+export type RouteProbeReachability = 'reachable' | 'unknown' | 'unreachable';
+
+/**
+ * Single declarative route priority table shared by Mac, Android, and traversal planners.
+ * Lower rank wins within the same reachability bucket:
+ *   reachable (0) < unknown (1) < unreachable (2)
+ *   lan (1) < rtc-direct/P2P (2) < tailscale (3) < ipv6 (4) < ipv4 (5) < rtc-relay (6)
+ */
+export const ROUTE_REACHABILITY_PRIORITY_TABLE: Readonly<Record<RouteProbeReachability, number>> = {
+  reachable: 0,
+  unknown: 1,
+  unreachable: 2,
+};
+
+export const TRAVERSAL_ROUTE_PRIORITY_TABLE: Readonly<Record<TraversalCandidatePathKey, number>> = {
+  lan: 1,
+  'rtc-direct': 2,
+  tailscale: 3,
+  ipv6: 4,
+  ipv4: 5,
+  'rtc-relay': 6,
+};
+
+export interface RankableTraversalCandidate {
+  id: string;
+  path: TraversalCandidatePathKey;
+  host?: string;
+  reachability?: RouteProbeReachability;
+  rttMs?: number | null;
+}
+
+/**
+ * Single-table deterministic route selector:
+ * Always prefers known-reachable paths over untested paths, and NEVER picks a
+ * known-unreachable path ahead of a reachable or untested path.
+ */
+export function rankTraversalCandidates<T extends RankableTraversalCandidate>(
+  candidates: readonly T[],
+): T[] {
+  return [...candidates].sort((a, b) => {
+    const reachA = ROUTE_REACHABILITY_PRIORITY_TABLE[a.reachability ?? 'unknown'];
+    const reachB = ROUTE_REACHABILITY_PRIORITY_TABLE[b.reachability ?? 'unknown'];
+    if (reachA !== reachB) return reachA - reachB;
+
+    const prioA = TRAVERSAL_ROUTE_PRIORITY_TABLE[a.path] ?? 99;
+    const prioB = TRAVERSAL_ROUTE_PRIORITY_TABLE[b.path] ?? 99;
+    if (prioA !== prioB) return prioA - prioB;
+
+    const rttA = typeof a.rttMs === 'number' && Number.isFinite(a.rttMs) ? a.rttMs : Number.POSITIVE_INFINITY;
+    const rttB = typeof b.rttMs === 'number' && Number.isFinite(b.rttMs) ? b.rttMs : Number.POSITIVE_INFINITY;
+    if (rttA !== rttB) return rttA - rttB;
+    return 0;
+  });
+}
+
 export function selectBestRouteCandidate(
   memory: NetworkRouteMemory,
   candidates: readonly RouteCandidateInput[],
