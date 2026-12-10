@@ -70,9 +70,25 @@ async fn main() -> anyhow::Result<()> {
         stage_release_gen: AtomicU64::new(0),
         last_written_clipboard_sig: std::sync::Mutex::new(None),
         last_written_clipboard_change_count: std::sync::Mutex::new(None),
+        targets_cache: std::sync::Mutex::new(None),
         input: InputExecutor::spawn(),
         vmic: VirtualMicManager::new(),
     });
+
+    // Pre-warm window target catalog in the background on startup so the first
+    // `/api/targets` request returns immediately without blocking on enumeration.
+    {
+        let warm_state = Arc::clone(&state);
+        tokio::spawn(async move {
+            let raw = tokio::task::spawn_blocking(zterm_capture_vt::list_window_targets_json)
+                .await
+                .unwrap_or_else(|_| r#"{"windows":[]}"#.to_string());
+            let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({ "windows": [] }));
+            if let Ok(mut guard) = warm_state.targets_cache.lock() {
+                *guard = Some((std::time::Instant::now(), parsed));
+            }
+        });
+    }
 
     let has_auth = state.ipc_token.is_some();
     let shutdown_state = Arc::clone(&state);
@@ -161,11 +177,22 @@ async fn health() -> impl IntoResponse {
     }))
 }
 
-async fn targets() -> impl IntoResponse {
+async fn targets(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    const TARGETS_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(2);
+    if let Ok(guard) = state.targets_cache.lock() {
+        if let Some((captured_at, ref cached)) = *guard {
+            if captured_at.elapsed() < TARGETS_CACHE_TTL {
+                return Json(cached.clone());
+            }
+        }
+    }
     let raw = tokio::task::spawn_blocking(zterm_capture_vt::list_window_targets_json)
         .await
         .unwrap_or_else(|_| r#"{"windows":[]}"#.to_string());
     let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({ "windows": [] }));
+    if let Ok(mut guard) = state.targets_cache.lock() {
+        *guard = Some((std::time::Instant::now(), parsed.clone()));
+    }
     Json(parsed)
 }
 

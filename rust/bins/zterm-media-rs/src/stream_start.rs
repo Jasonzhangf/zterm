@@ -246,21 +246,34 @@ pub(crate) async fn handle_start_v2(
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
     let crop_rect: Option<(f64, f64, f64, f64)> = if DesktopStageManager::is_enabled() {
         if effective_stage_targets.is_empty() {
-            // Full-desktop stream: never block WebRTC startup on AX window discovery/restore;
-            // run stage initialization and unminimize asynchronously in the background.
+            // Full-desktop stream: never block WebRTC startup or hold `desktop_stage` lock
+            // across AX window discovery/restore; enumerate windows outside the lock, plan
+            // in-memory under the lock in microseconds, and execute OS AX IPC after unlocking.
             let ds_bg = Arc::clone(&state.desktop_stage);
             tokio::task::spawn_blocking(move || {
-                if let Ok(mut guard) = ds_bg.lock() {
-                    if guard.ensure_stage().is_some() {
-                        guard.sync_minimized_noise(&[]);
-                        guard.discover_and_fill_empty_slots();
+                #[cfg(target_os = "macos")]
+                let visible = zterm_input::list_visible_app_windows();
+                #[cfg(not(target_os = "macos"))]
+                let visible: Vec<(i32, u32)> = Vec::new();
+                let (min_ops, bound_ops) = {
+                    let Ok(mut guard) = ds_bg.lock() else {
+                        return;
+                    };
+                    if guard.ensure_stage().is_none() {
+                        return;
                     }
-                }
+                    let min_ops = guard.plan_sync_minimized_noise(&[]);
+                    let bound_ops = guard.plan_discover_and_fill_empty_slots(&visible);
+                    (min_ops, bound_ops)
+                };
+                DesktopStageManager::apply_minimized_ops(&min_ops);
+                DesktopStageManager::apply_bounds_os_batch(&bound_ops);
             });
             None
         } else {
             // App stream: synchronously stage ONLY the requested target window(s) so WebRTC
-            // starts in <150ms, then defer bulk discovery and unrelated-app minimization to background.
+            // starts in <150ms, then defer bulk discovery and unrelated-app minimization to
+            // background with OS AX IPC running outside the `desktop_stage` lock.
             let ds = Arc::clone(&state.desktop_stage);
             let targets_for_stage = effective_stage_targets.clone();
             let multi_opt = tokio::task::spawn_blocking(move || {
@@ -274,10 +287,20 @@ pub(crate) async fn handle_start_v2(
             let ds_bg = Arc::clone(&state.desktop_stage);
             let keep_bg = keep_visible_windows.clone();
             tokio::task::spawn_blocking(move || {
-                if let Ok(mut guard) = ds_bg.lock() {
-                    guard.discover_and_fill_empty_slots();
-                    guard.sync_minimized_noise(&keep_bg);
-                }
+                #[cfg(target_os = "macos")]
+                let visible = zterm_input::list_visible_app_windows();
+                #[cfg(not(target_os = "macos"))]
+                let visible: Vec<(i32, u32)> = Vec::new();
+                let (bound_ops, min_ops) = {
+                    let Ok(mut guard) = ds_bg.lock() else {
+                        return;
+                    };
+                    let bound_ops = guard.plan_discover_and_fill_empty_slots(&visible);
+                    let min_ops = guard.plan_sync_minimized_noise(&keep_bg);
+                    (bound_ops, min_ops)
+                };
+                DesktopStageManager::apply_bounds_os_batch(&bound_ops);
+                DesktopStageManager::apply_minimized_ops(&min_ops);
             });
             if let Some(multi) = multi_opt {
                 staged_slots = multi

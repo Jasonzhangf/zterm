@@ -777,19 +777,19 @@ impl DesktopStageManager {
 
     /// Initial non-destructive discovery pass: registers open visible apps and fills
     /// only currently empty slots up to `max_capacity` (never moving already-staged
-    /// apps and never laying out overflow apps).
-    pub(crate) fn discover_and_fill_empty_slots(&mut self) -> usize {
+    /// Pure in-memory planner: registers newly discovered visible windows and assigns
+    /// them to free slots up to `max_capacity`, returning OS move/resize operations
+    /// to execute AFTER releasing the `DesktopStageManager` lock.
+    pub(crate) fn plan_discover_and_fill_empty_slots(
+        &mut self,
+        windows: &[(i32, u32)],
+    ) -> Vec<(i32, u32, StageSlotRect)> {
         let Some(layout) = self.layout else {
-            return 0;
+            return Vec::new();
         };
         let max_cap = layout.max_capacity();
-        #[cfg(target_os = "macos")]
-        let windows = zterm_input::list_visible_app_windows();
-        #[cfg(not(target_os = "macos"))]
-        let windows: Vec<(i32, u32)> = Vec::new();
-
-        let mut newly_placed = 0usize;
-        for (pid, window_id) in windows {
+        let mut ops = Vec::new();
+        for &(pid, window_id) in windows {
             self.register_window_if_missing(
                 pid,
                 window_id,
@@ -817,10 +817,15 @@ impl DesktopStageManager {
                 entry.current_w = rect.w;
                 entry.current_h = rect.h;
             }
-            Self::apply_bounds_os(pid, window_id, rect);
-            newly_placed += 1;
+            ops.push((pid, window_id, rect));
         }
-        newly_placed
+        ops
+    }
+
+    pub(crate) fn apply_bounds_os_batch(ops: &[(i32, u32, StageSlotRect)]) {
+        for &(pid, window_id, rect) in ops {
+            Self::apply_bounds_os(pid, window_id, rect);
+        }
     }
 
     /// Continuous monitor operator: polls real OS bounds for every staged window and
@@ -856,20 +861,23 @@ impl DesktopStageManager {
         updates
     }
 
-    pub(crate) fn sync_minimized_noise(&mut self, keep_visible: &[(i32, u32)]) {
+    /// Pure in-memory planner for minimizing/unminimizing unrelated windows so OS AX
+    /// calls run AFTER releasing the `DesktopStageManager` lock.
+    pub(crate) fn plan_sync_minimized_noise(
+        &mut self,
+        keep_visible: &[(i32, u32)],
+    ) -> Vec<(i32, u32, bool)> {
+        let mut ops = Vec::new();
         if keep_visible.is_empty() {
-            let to_restore: Vec<(i32, u32)> = self.minimized_windows.drain().collect();
-            for (pid, wid) in to_restore {
-                #[cfg(target_os = "macos")]
-                let _ = zterm_input::set_window_minimized(pid, wid, false);
+            for (pid, wid) in self.minimized_windows.drain() {
+                ops.push((pid, wid, false));
             }
-            return;
+            return ops;
         }
         let keep_set: HashSet<(i32, u32)> = keep_visible.iter().copied().collect();
         for &(pid, wid) in &keep_set {
             if self.minimized_windows.remove(&(pid, wid)) {
-                #[cfg(target_os = "macos")]
-                let _ = zterm_input::set_window_minimized(pid, wid, false);
+                ops.push((pid, wid, false));
             }
         }
         let staged_keys: Vec<(i32, u32)> = self
@@ -879,10 +887,19 @@ impl DesktopStageManager {
             .collect();
         for (pid, wid) in staged_keys {
             if !keep_set.contains(&(pid, wid)) && self.minimized_windows.insert((pid, wid)) {
-                #[cfg(target_os = "macos")]
-                let _ = zterm_input::set_window_minimized(pid, wid, true);
+                ops.push((pid, wid, true));
             }
         }
+        ops
+    }
+
+    pub(crate) fn apply_minimized_ops(ops: &[(i32, u32, bool)]) {
+        #[cfg(target_os = "macos")]
+        for &(pid, wid, minimize) in ops {
+            let _ = zterm_input::set_window_minimized(pid, wid, minimize);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = ops;
     }
 
     /// Stages 1..=N selected APP windows on the daemon's unified 10:12 grid using

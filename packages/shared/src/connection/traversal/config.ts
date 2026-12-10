@@ -118,9 +118,6 @@ export function buildTurnIceServers(settings: TraversalSettingsSource): Traversa
 }
 
 const PUBLIC_UDP_HOLE_PUNCH_STUN_HOSTS: readonly string[] = [
-  'stun:stun.l.google.com:19302',
-  'stun:stun1.l.google.com:19302',
-  'stun:stun2.l.google.com:19302',
   'stun:stun.cloudflare.com:3478',
 ];
 
