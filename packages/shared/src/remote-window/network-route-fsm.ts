@@ -844,7 +844,7 @@ export const NETWORK_ROUTE_TRANSITION_TABLE: readonly FsmTransitionRow<
       const verdict = evaluatePostSwitchHealth(m.postSwitchGuard!, liveHealth, 'direct-preferred');
       return {
         ...m,
-        postSwitchGuard: verdict.guard,
+        postSwitchGuard: verdict.verdict === 'observing' ? verdict.guard : m.postSwitchGuard,
         pathScores: nextScores,
       };
     },
