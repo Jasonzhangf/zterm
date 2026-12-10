@@ -240,7 +240,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
                     "targetTitle": active.target_title,
                     "targetPid": active.encoder_key.target_pid,
                     "targetWindowId": active.encoder_key.target_window_id,
-                    "tier": active.encoder_key.tier.as_str(),
+                    "tier": encoder_pool::classify_encoding_tier(active.demand.bitrate_bps, active.relay_only).as_str(),
                     "relayOnly": active.relay_only,
                     "bitrateBps": effective_bps,
                     "fps": active.demand.fps,
@@ -497,8 +497,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 target_pid,
                                 target_window_id,
                                 codec_id: old_key.codec_id,
-                                tier: old_key.tier,
-                                relay_only: old_key.relay_only,
                             };
                             let cap_opt = {
                                 let mut encoders = state.shared_encoders.lock().await;
@@ -570,8 +568,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             target_pid: 0,
                             target_window_id: 0,
                             codec_id: old_key.codec_id,
-                            tier: old_key.tier,
-                            relay_only: old_key.relay_only,
                         };
                         let cap_opt = {
                             let mut encoders = state.shared_encoders.lock().await;
@@ -618,8 +614,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         target_pid,
                         target_window_id,
                         codec_id: old_key.codec_id,
-                        tier: old_key.tier,
-                        relay_only: old_key.relay_only,
                     };
                     let cap_opt = {
                         let mut encoders = state.shared_encoders.lock().await;
