@@ -1,3 +1,4 @@
+import { projectTiledLayoutToCanvasLayout } from '@zterm/shared';
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowQualityPreset } from '@zterm/shared';
 import type {
@@ -514,7 +515,12 @@ export function useRemoteWindowStreamStarter({
           ));
           setReceiverFrameSize(resolveStartedCaptureFrameSize(committedResult.started));
           setReceiverStartupTelemetry(committedResult.startupTelemetry ?? null);
-          setCanvasLayout(committedResult.started?.canvasLayout ?? null);
+          const initialCanvasLayout = committedResult.started?.canvasLayout
+            ?? projectTiledLayoutToCanvasLayout(
+              (committedResult.started as { tiledLayout?: import('@zterm/shared').RemoteWindowTiledLayout } | undefined)?.tiledLayout,
+              { focusTargetId: target.streamTargetId },
+            );
+          setCanvasLayout(initialCanvasLayout);
           collectStreamStatsRef.current = typeof committedResult.collectStats === 'function' ? committedResult.collectStats : null;
           setPlayoutPresetRef.current = typeof committedResult.setPlayoutPreset === 'function' ? committedResult.setPlayoutPreset : null;
         }

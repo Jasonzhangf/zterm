@@ -209,6 +209,8 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     activeTarget: null,
     selectedTargets: [],
     tiledLayout: null,
+    atlasLayoutRev: 0,
+    atlasExpanding: false,
     fullscreenAppNames: [],
     streamId: null,
     mediaStream: null,
@@ -554,7 +556,9 @@ export function MacRemoteWindowStage({ open, embedded = false, persistKey, sourc
     : null;
   const activeSlotCrop: MacRemoteTiledSlotProp | null = matchedLiveSlotCrop
     ?? (enrichedTiledSlots.length >= 2 ? enrichedTiledSlots[0]! : null);
-  const viewerCropRect = isLayoutPreview ? null : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
+  const viewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
+    ? null
+    : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
   const isFullscreenAppTab = false;
   const isActual1to1 = isAppMode && appScaleMode === 'actual';
 

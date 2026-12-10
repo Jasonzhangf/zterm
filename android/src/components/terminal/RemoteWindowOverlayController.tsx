@@ -326,8 +326,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
         canvasHeight: canvasLayout.canvasSize.height,
       }
     : null;
+  const effectiveFocusedId = focusedWindowId ?? (state.phase === 'targetLocked' ? state.target.streamTargetId : null);
   const focusedWindowSlot = compositeLayout
-    ? (compositeLayout.windows.find((w) => w.windowId === focusedWindowId) ?? compositeLayout.windows[0] ?? null)
+    ? (compositeLayout.windows.find((w) => w.windowId === effectiveFocusedId) ?? compositeLayout.windows[0] ?? null)
     : null;
   const focusedWindowSlotRef = useRef(focusedWindowSlot);
   focusedWindowSlotRef.current = focusedWindowSlot;

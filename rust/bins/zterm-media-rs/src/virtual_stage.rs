@@ -260,6 +260,43 @@ pub(crate) fn compute_slot_rect(
     })
 }
 
+/// Declarative near-square grid packing selector (Table 2: `MULTI_WINDOW_SQUARE_PACK_TABLE`):
+/// Minimizes total bounding-box area and deviation from a 1:1 square so both
+/// same-APP multi-window and multi-APP unified atlas rectangles stay as compact as possible.
+pub(crate) fn resolve_near_square_grid(window_count: usize, cell_w: f64, cell_h: f64) -> (usize, usize) {
+    let n = window_count.max(1);
+    let safe_w = cell_w.max(1.0);
+    let safe_h = cell_h.max(1.0);
+    if (safe_w / safe_h - UNIFIED_CELL_ASPECT).abs() < 0.05 {
+        match n {
+            1 => return (1, 1),
+            2 => return (2, 1),
+            3 => return (2, 2),
+            4 => return (2, 2),
+            5 => return (3, 2),
+            6 => return (3, 2),
+            _ => {}
+        }
+    }
+    let mut best_cols = 1usize;
+    let mut best_rows = n;
+    let mut best_score = f64::INFINITY;
+    for cols in 1..=n {
+        let rows = (n + cols - 1) / cols;
+        let total_w = (cols as f64) * safe_w;
+        let total_h = (rows as f64) * safe_h;
+        let area = total_w * total_h;
+        let aspect_penalty = 1.0 + 0.35 * (total_w / total_h).ln().abs();
+        let score = area * aspect_penalty;
+        if score < best_score {
+            best_score = score;
+            best_cols = cols;
+            best_rows = rows;
+        }
+    }
+    (best_cols, best_rows)
+}
+
 /// Pure zero-overlap row-major packer: given the target stage layout and each staged
 /// window's actual OS-enforced `(w, h)` after resize, packs windows left-to-right,
 /// top-to-bottom with `TILE_GAP` spacing so no two windows ever overlap even when an
@@ -1035,25 +1072,51 @@ impl DesktopStageManager {
 
         let protected: HashSet<(i32, u32)> = valid.iter().map(|(p, w, _)| (*p, *w)).collect();
         let mut assigned: Vec<((i32, u32, String), StageSlotRect)> = Vec::with_capacity(valid.len());
-        for (pid, wid, target_id) in &valid {
-            self.register_window_if_missing(
-                *pid,
-                *wid,
-                (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
-            );
-            let (_slot_idx, rect, evicted) =
-                self.assign_or_evict_slot_in_memory(*pid, *wid, &protected)?;
-            if let Some((ev_pid, ev_wid)) = evicted {
-                tracing::info!(
-                    evicted_pid = ev_pid,
-                    evicted_wid = ev_wid,
-                    new_pid = *pid,
-                    new_wid = *wid,
-                    "LRU evicted least-recently-used app from desktop stage"
-                );
+        if valid.len() >= 2 {
+            // Near-square compact packing for multi-window (same APP) & multi-APP unified atlas:
+            // pack directly into the smallest near-square grid (e.g. 2x2 for 3-4, 3x2 for 5-6)
+            // anchored at top-left of the stage so the encoded union_rect has minimal area.
+            let (grid_cols, grid_rows) = resolve_near_square_grid(valid.len(), layout.slot_w, layout.slot_h);
+            let max_w = ((layout.main_w - ((grid_cols.saturating_sub(1)) as f64) * TILE_GAP) / (grid_cols as f64)).max(240.0);
+            let max_h = (((layout.main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN) - ((grid_rows.saturating_sub(1)) as f64) * TILE_GAP) / (grid_rows as f64)).max(240.0);
+            let cell_w = layout.slot_w.min(max_w);
+            let cell_h = layout.slot_h.min(max_h);
+            for (idx, (pid, wid, target_id)) in valid.iter().enumerate() {
+                let row = idx / grid_cols;
+                let col = idx % grid_cols;
+                let rect = StageSlotRect {
+                    x: layout.main_x + (col as f64) * (cell_w + TILE_GAP),
+                    y: layout.main_y + TOP_MENU_MARGIN + (row as f64) * (cell_h + TILE_GAP),
+                    w: cell_w,
+                    h: cell_h,
+                    row,
+                    col,
+                };
+                self.register_window_if_missing(*pid, *wid, (rect.x, rect.y, rect.w, rect.h));
+                Self::apply_bounds_os(*pid, *wid, rect);
+                assigned.push(((*pid, *wid, target_id.clone()), rect));
             }
-            Self::apply_bounds_os(*pid, *wid, rect);
-            assigned.push(((*pid, *wid, target_id.clone()), rect));
+        } else {
+            for (pid, wid, target_id) in &valid {
+                self.register_window_if_missing(
+                    *pid,
+                    *wid,
+                    (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
+                );
+                let (_slot_idx, rect, evicted) =
+                    self.assign_or_evict_slot_in_memory(*pid, *wid, &protected)?;
+                if let Some((ev_pid, ev_wid)) = evicted {
+                    tracing::info!(
+                        evicted_pid = ev_pid,
+                        evicted_wid = ev_wid,
+                        new_pid = *pid,
+                        new_wid = *wid,
+                        "LRU evicted least-recently-used app from desktop stage"
+                    );
+                }
+                Self::apply_bounds_os(*pid, *wid, rect);
+                assigned.push(((*pid, *wid, target_id.clone()), rect));
+            }
         }
 
         // Raise selected windows (focusing the first one last so it owns keyboard focus)
@@ -1314,5 +1377,15 @@ mod tests {
         // App 3 wraps to row 1 strictly below row 0's max height (38 + 980 + 8 = 1026), zero overlap!
         assert_eq!(placed[2].2.row, 1);
         assert_eq!(placed[2].2.y, TOP_MENU_MARGIN + 980.0 + TILE_GAP);
+    }
+
+    #[test]
+    fn near_square_grid_table_packs_multi_window_compactly() {
+        assert_eq!(resolve_near_square_grid(1, 900.0, 1080.0), (1, 1));
+        assert_eq!(resolve_near_square_grid(2, 900.0, 1080.0), (2, 1));
+        assert_eq!(resolve_near_square_grid(3, 900.0, 1080.0), (2, 2));
+        assert_eq!(resolve_near_square_grid(4, 900.0, 1080.0), (2, 2));
+        assert_eq!(resolve_near_square_grid(5, 900.0, 1080.0), (3, 2));
+        assert_eq!(resolve_near_square_grid(6, 900.0, 1080.0), (3, 2));
     }
 }
