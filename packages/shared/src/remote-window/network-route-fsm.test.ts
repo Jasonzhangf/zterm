@@ -149,4 +149,21 @@ describe('network-route-fsm operator', () => {
     ]);
     expect(sameReachability.map((c) => c.path)).toEqual(['lan', 'rtc-direct', 'tailscale', 'rtc-relay']);
   });
+
+  it('immediately falls back to FALLBACK_RELAY when an active Tailscale stream drops with ICE_FAILED', () => {
+    let mem = createInitialNetworkRouteMemory('auto', 1_000);
+    mem = applyNetworkRouteEvent(mem, { type: 'USER_START' }, { nowMs: 1_000 }).memory;
+    mem = applyNetworkRouteEvent(
+      mem,
+      { type: 'ICE_CONNECTED', path: { kind: 'tailscale', label: 'Tailscale 100.66.1.82 <-> 100.86.84.63', rttMs: 60 } },
+      { nowMs: 2_000 },
+    ).memory;
+    expect(mem.state).toBe('CONNECTED_DIRECT');
+
+    const res = applyNetworkRouteEvent(mem, { type: 'ICE_FAILED', reason: 'DERP dropped' }, { nowMs: 10_000 });
+    expect(res.plan?.nextState).toBe('FALLBACK_RELAY');
+    expect(res.plan?.iceTransportPolicy).toBe('relay');
+    expect(res.plan?.restartStream).toBe(true);
+    expect(res.plan?.reconnectControlTransport).toBe(false);
+  });
 });
