@@ -490,20 +490,23 @@ impl WebRtcStreamSession {
 /// Per-stream token-bucket RTP pacer. Each WebRtcStreamSession owns its own
 /// isolated bucket and rate ceiling so concurrent streams never starve each other
 /// and large Retina IDR keyframes drain smoothly without bursting UDP/TURN queues.
-const PACER_MAX_BURST_BYTES: f64 = 8_000.0;
-const DEFAULT_PACER_MAX_MBPS: f64 = 32.0;
+const PACER_MAX_BURST_BYTES: f64 = 16_000.0;
+const DEFAULT_PACER_MAX_MBPS: f64 = 40.0;
 const RELAY_PACER_MAX_BPS: u64 = 6_000_000;
 const PACER_FLOOR_BPS: u64 = 1_500_000;
-const PACER_MAX_SLEEP_MS: u64 = 25;
+const DIRECT_PACER_FLOOR_BPS: u64 = 2_500_000;
+const PACER_MAX_SLEEP_MS: u64 = 15;
 
 fn compute_stream_pacer_bps(encoder_bitrate_bps: u32, relay_only: bool) -> u64 {
-    // Track 1.35x current QoS bitrate (floor 1.5 Mbps) so low-bitrate Relay/5G streams
-    // are never flooded by an 8 Mbps burst floor; cap Relay TURN pacer to 6 Mbps.
-    let paced = (((encoder_bitrate_bps as f64) * 1.35) as u64).max(PACER_FLOOR_BPS);
     if relay_only {
-        paced.min(RELAY_PACER_MAX_BPS)
+        // Conservative Relay TURN pacing (1.35x, floor 1.5 Mbps, cap 6 Mbps) to avoid TURN burst drops.
+        (((encoder_bitrate_bps as f64) * 1.35) as u64)
+            .max(PACER_FLOOR_BPS)
+            .min(RELAY_PACER_MAX_BPS)
     } else {
-        paced
+        // Direct LAN/Tailscale/P2P pacing (1.8x, floor 2.5 Mbps) so 200KB 4K IDRs drain in <50ms
+        // without backing up the capture queue.
+        (((encoder_bitrate_bps as f64) * 1.8) as u64).max(DIRECT_PACER_FLOOR_BPS)
     }
 }
 

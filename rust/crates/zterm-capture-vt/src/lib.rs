@@ -124,7 +124,9 @@ pub struct LatestFrameSlot {
 }
 
 impl LatestFrameSlot {
-    const MAX_QUEUED_FRAMES: usize = 6;
+    // 18-frame (~600ms at 30fps) smoothing buffer so pacing a 4K IDR keyframe
+    // never triggers false queue-overflow -> forced-IDR stutter spirals.
+    const MAX_QUEUED_FRAMES: usize = 18;
 
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
@@ -233,7 +235,7 @@ mod slot_tests {
     fn p_frames_never_overwrite_queued_idr_keyframe() {
         let slot = LatestFrameSlot::new();
         slot.push(mk_frame(1, true));
-        for i in 2..=10 {
+        for i in 2..=(LatestFrameSlot::MAX_QUEUED_FRAMES as i64 + 4) {
             slot.push(mk_frame(i, false));
         }
         // First frame out MUST still be the IDR keyframe, never overwritten by P-frames!
@@ -246,17 +248,18 @@ mod slot_tests {
     #[test]
     fn overflow_gates_orphaned_p_frames_until_fresh_idr_arrives() {
         let slot = LatestFrameSlot::new();
-        for i in 1..=7 {
+        let overflow_count = LatestFrameSlot::MAX_QUEUED_FRAMES as i64 + 1;
+        for i in 1..=overflow_count {
             slot.push(mk_frame(i, false));
         }
         assert!(slot.take_needs_keyframe());
         // Subsequent orphaned P-frame must be rejected.
-        slot.push(mk_frame(8, false));
+        slot.push(mk_frame(overflow_count + 1, false));
         // Fresh IDR clears gate and is delivered immediately.
-        slot.push(mk_frame(9, true));
+        slot.push(mk_frame(overflow_count + 2, true));
         let frame = slot.take_blocking().unwrap();
         assert!(frame.is_keyframe);
-        assert_eq!(frame.pts_us, 9);
+        assert_eq!(frame.pts_us, overflow_count + 2);
     }
 }
 

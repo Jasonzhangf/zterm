@@ -154,18 +154,42 @@ pub(crate) async fn handle_start_v2(
         target_pid: enc_pid,
         target_window_id: enc_wid,
         codec_id: if codec == VideoCodec::Hevc { 1 } else { 0 },
-        tier,
-        relay_only,
     };
 
-    // Host encoder budget gate: sharing an existing encoder (same APP/desktop + tier)
-    // is unlimited. When a new distinct encoder would exceed the Host hardware budget,
-    // return a typed conflict payload with the active streams so the user can choose
-    // which stream to evict.
+    // Host encoder budget gate: counts ONLY distinct hardware encoders (target_pid + window_id + codec).
+    // Sharing an existing encoder across unlimited clients (Mac/Phone/Relay/Direct) is ALWAYS free.
+    // Also prune any 0-subscriber stale encoders and exclude an encoder exclusively owned by the
+    // slot_key being replaced right now so target switching never hits false budget exhaustion.
     let max_encoders = host_max_encoders();
     let existing_encoder_keys: Vec<EncoderKey> = {
-        let encoders = state.shared_encoders.lock().await;
-        encoders.keys().copied().collect()
+        let mut encoders = state.shared_encoders.lock().await;
+        let stale_keys: Vec<EncoderKey> = encoders
+            .iter()
+            .filter(|(_, cap)| cap.subscriber_count() == 0)
+            .map(|(k, _)| *k)
+            .collect();
+        for k in &stale_keys {
+            encoders.remove(k);
+        }
+        if !stale_keys.is_empty() {
+            let mut applied = state.shared_encoder_applied.lock().await;
+            for k in &stale_keys {
+                applied.remove(k);
+            }
+        }
+        let replacing_exclusive_key: Option<EncoderKey> = {
+            let guard = state.active_streams.lock().await;
+            guard
+                .values()
+                .find(|s| s.slot_key == slot_key)
+                .map(|s| s.encoder_key)
+                .filter(|k| encoders.get(k).is_some_and(|c| c.subscriber_count() <= 1))
+        };
+        encoders
+            .keys()
+            .copied()
+            .filter(|k| replacing_exclusive_key != Some(*k))
+            .collect()
     };
     if !can_admit_encoder(&existing_encoder_keys, encoder_key, max_encoders) {
         let active_streams_summary: Vec<Value> = {

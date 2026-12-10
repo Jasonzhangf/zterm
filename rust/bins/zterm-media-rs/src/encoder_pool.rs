@@ -11,9 +11,9 @@ use zterm_webrtc::WebRtcStreamSession;
 pub(crate) const RELAY_MAX_BITRATE_BPS: u32 = 8_000_000;
 pub(crate) const MIN_ENCODER_BITRATE_BPS: u32 = 500_000;
 const DEFAULT_HOST_MAX_UPLINK_MBPS: u32 = 100;
-/// Default concurrent distinct hardware encoders per Host (e.g. 1x 4K desktop + 1x APP,
-/// or 2x distinct APPs). Clients watching the SAME target/tier share 1 encoder (unlimited).
-const DEFAULT_HOST_MAX_ENCODERS: usize = 2;
+/// Default concurrent distinct hardware encoders per Host (e.g. 1x 4K desktop + 3x distinct APPs).
+/// Clients watching the SAME target/APP ALWAYS share 1 push encoder (unlimited subscribers).
+const DEFAULT_HOST_MAX_ENCODERS: usize = 4;
 
 pub(crate) fn host_max_encoders() -> usize {
     std::env::var("ZTERM_MAX_ENCODERS")
@@ -77,8 +77,6 @@ pub(crate) struct EncoderKey {
     pub target_pid: i32,
     pub target_window_id: u32,
     pub codec_id: u8,
-    pub tier: EncodingTier,
-    pub relay_only: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -430,15 +428,11 @@ mod tests {
             target_pid: 100,
             target_window_id: 1,
             codec_id: 1,
-            tier: EncodingTier::High,
-            relay_only: false,
         };
         let phone_key = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
             codec_id: 0,
-            tier: EncodingTier::Low,
-            relay_only: true,
         };
         let mut demands = HashMap::new();
         demands.insert(
@@ -474,22 +468,16 @@ mod tests {
             target_pid: 0,
             target_window_id: 0,
             codec_id: 0,
-            tier: EncodingTier::High,
-            relay_only: false,
         };
         let app_a = EncoderKey {
             target_pid: 100,
             target_window_id: 1,
             codec_id: 0,
-            tier: EncodingTier::High,
-            relay_only: false,
         };
         let app_b = EncoderKey {
             target_pid: 200,
             target_window_id: 2,
             codec_id: 0,
-            tier: EncodingTier::High,
-            relay_only: false,
         };
         // 1x 4K desktop + 1x APP A active (2/2 budget used):
         let active = vec![desktop_key, app_a];
