@@ -5,13 +5,18 @@
  * metadata. The UI may change connection behavior only through these commands.
  */
 
-export type AndroidConnectionServiceRoutePath =
-  | 'lan'
-  | 'tailscale'
-  | 'ipv4'
-  | 'ipv6'
-  | 'rtc-direct'
-  | 'rtc-relay';
+export const ANDROID_CONNECTION_ROUTE_PATHS = [
+  'lan',
+  'tailscale',
+  'ipv4',
+  'ipv6',
+  'rtc-direct',
+  'rtc-relay',
+] as const;
+
+export type AndroidConnectionServiceRoutePath = (typeof ANDROID_CONNECTION_ROUTE_PATHS)[number];
+
+const ANDROID_CONNECTION_ROUTE_PATH_SET: ReadonlySet<string> = new Set(ANDROID_CONNECTION_ROUTE_PATHS);
 
 export interface AndroidConnectionServiceManualRoutePolicy {
   mode: 'manual';
@@ -46,6 +51,22 @@ export interface AndroidConnectionServiceTarget {
   turnUsername?: string;
   turnCredential?: string;
 }
+
+const TARGET_OPTIONAL_STRING_KEYS = [
+  'lanHost',
+  'authToken',
+  'daemonHostId',
+  'relayHostId',
+  'tailscaleHost',
+  'ipv6Host',
+  'ipv4Host',
+  'signalUrl',
+  'signalToken',
+  'relayDeviceId',
+  'turnUrl',
+  'turnUsername',
+  'turnCredential',
+] as const;
 
 export function matchesAndroidConnectionServiceTargetRoute(
   bound: AndroidConnectionServiceTarget | null,
@@ -139,18 +160,8 @@ function parseRoutePolicy(value: unknown): AndroidConnectionServiceRoutePolicy {
   if (value.mode === 'auto') {
     return { mode: 'auto' };
   }
-  if (value.mode === 'manual') {
-    const path = value.path;
-    if (
-      path === 'lan'
-      || path === 'tailscale'
-      || path === 'ipv4'
-      || path === 'ipv6'
-      || path === 'rtc-direct'
-      || path === 'rtc-relay'
-    ) {
-      return { mode: 'manual', path };
-    }
+  if (value.mode === 'manual' && typeof value.path === 'string' && ANDROID_CONNECTION_ROUTE_PATH_SET.has(value.path)) {
+    return { mode: 'manual', path: value.path as AndroidConnectionServiceRoutePath };
   }
   throw new Error('invalid Android connection service route policy');
 }
@@ -163,9 +174,6 @@ function parseTarget(value: unknown): AndroidConnectionServiceTarget {
   if (!isFiniteNumber(bridgePort) || bridgePort <= 0 || bridgePort > 65535 || !Number.isInteger(bridgePort)) {
     throw new Error('invalid Android connection service target port');
   }
-  const optionalString = (candidate: unknown) => (
-    typeof candidate === 'string' && candidate.trim() ? candidate.trim() : undefined
-  );
   const lanHosts = Array.isArray(value.lanHosts)
     ? [...new Set(
         value.lanHosts
@@ -173,113 +181,122 @@ function parseTarget(value: unknown): AndroidConnectionServiceTarget {
           .map((item) => item.trim()),
       )]
     : [];
-  return {
+  const target: AndroidConnectionServiceTarget = {
     targetKey: value.targetKey.trim(),
     bridgeHost: value.bridgeHost.trim(),
     bridgePort,
-    ...(optionalString(value.lanHost) ? { lanHost: optionalString(value.lanHost) } : {}),
     ...(lanHosts.length > 0 ? { lanHosts } : {}),
-    ...(optionalString(value.authToken) ? { authToken: optionalString(value.authToken) } : {}),
-    ...(optionalString(value.daemonHostId) ? { daemonHostId: optionalString(value.daemonHostId) } : {}),
-    ...(optionalString(value.relayHostId) ? { relayHostId: optionalString(value.relayHostId) } : {}),
-    ...(optionalString(value.tailscaleHost) ? { tailscaleHost: optionalString(value.tailscaleHost) } : {}),
-    ...(optionalString(value.ipv6Host) ? { ipv6Host: optionalString(value.ipv6Host) } : {}),
-    ...(optionalString(value.ipv4Host) ? { ipv4Host: optionalString(value.ipv4Host) } : {}),
-    ...(optionalString(value.signalUrl) ? { signalUrl: optionalString(value.signalUrl) } : {}),
-    ...(optionalString(value.signalToken) ? { signalToken: optionalString(value.signalToken) } : {}),
     ...(value.signalUrlFromRelay === true ? { signalUrlFromRelay: true } : {}),
-    ...(optionalString(value.relayDeviceId) ? { relayDeviceId: optionalString(value.relayDeviceId) } : {}),
-    ...(optionalString(value.turnUrl) ? { turnUrl: optionalString(value.turnUrl) } : {}),
-    ...(optionalString(value.turnUsername) ? { turnUsername: optionalString(value.turnUsername) } : {}),
-    ...(optionalString(value.turnCredential) ? { turnCredential: optionalString(value.turnCredential) } : {}),
   };
+  for (const key of TARGET_OPTIONAL_STRING_KEYS) {
+    const raw = value[key];
+    if (typeof raw === 'string' && raw.trim().length > 0) {
+      target[key] = raw.trim();
+    }
+  }
+  return target;
 }
+
+type AndroidConnectionCommandParserTable = {
+  readonly [K in AndroidConnectionCommand['type']]: (
+    value: Record<string, unknown>,
+  ) => Extract<AndroidConnectionCommand, { type: K }>;
+};
+
+const ANDROID_CONNECTION_COMMAND_PARSER_TABLE: AndroidConnectionCommandParserTable = {
+  'set-manual-route-policy': (value) => ({
+    type: 'set-manual-route-policy',
+    policy: parseRoutePolicy(value.policy),
+  }),
+  'bind-target': (value) => ({
+    type: 'bind-target',
+    target: parseTarget(value.target),
+  }),
+  'release-target': (value) => {
+    if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.reason)) {
+      throw new Error('invalid Android connection service release target');
+    }
+    return {
+      type: 'release-target',
+      targetKey: value.targetKey.trim(),
+      reason: value.reason.trim(),
+    };
+  },
+  'open-channel': (value) => {
+    if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId) || !isNonEmptyString(value.sessionName)) {
+      throw new Error('invalid Android connection service channel open command');
+    }
+    return {
+      type: 'open-channel',
+      targetKey: value.targetKey.trim(),
+      channelId: value.channelId.trim(),
+      sessionName: value.sessionName.trim(),
+      ...(isRecord(value.options) ? { options: value.options } : {}),
+    };
+  },
+  'channel-message': (value) => {
+    if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId) || !isRecord(value.message)) {
+      throw new Error('invalid Android connection service channel message command');
+    }
+    return {
+      type: 'channel-message',
+      targetKey: value.targetKey.trim(),
+      channelId: value.channelId.trim(),
+      message: value.message,
+    };
+  },
+  'channel-binary': (value) => {
+    if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId) || !isNonEmptyString(value.dataBase64)) {
+      throw new Error('invalid Android connection service channel binary command');
+    }
+    return {
+      type: 'channel-binary',
+      targetKey: value.targetKey.trim(),
+      channelId: value.channelId.trim(),
+      dataBase64: value.dataBase64,
+    };
+  },
+  'close-channel': (value) => {
+    if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId) || !isNonEmptyString(value.reason)) {
+      throw new Error('invalid Android connection service channel close command');
+    }
+    return {
+      type: 'close-channel',
+      targetKey: value.targetKey.trim(),
+      channelId: value.channelId.trim(),
+      reason: value.reason.trim(),
+    };
+  },
+  'pulse-session-notification': (value) => {
+    if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId)) {
+      throw new Error('invalid Android connection service notification pulse command');
+    }
+    return {
+      type: 'pulse-session-notification',
+      targetKey: value.targetKey.trim(),
+      channelId: value.channelId.trim(),
+    };
+  },
+  'target-message': (value) => {
+    if (!isNonEmptyString(value.targetKey) || !isRecord(value.message)) {
+      throw new Error('invalid Android connection service target message command');
+    }
+    return {
+      type: 'target-message',
+      targetKey: value.targetKey.trim(),
+      ...(isNonEmptyString(value.requestId) ? { requestId: value.requestId.trim() } : {}),
+      message: value.message,
+    };
+  },
+};
 
 export function parseAndroidConnectionCommand(value: unknown): AndroidConnectionCommand {
   if (!isRecord(value)) {
     throw new Error('invalid Android connection service command');
   }
-  switch (value.type) {
-    case 'set-manual-route-policy':
-      return {
-        type: 'set-manual-route-policy',
-        policy: parseRoutePolicy(value.policy),
-      };
-    case 'bind-target':
-      return {
-        type: 'bind-target',
-        target: parseTarget(value.target),
-      };
-    case 'release-target':
-      if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.reason)) {
-        throw new Error('invalid Android connection service release target');
-      }
-      return {
-        type: 'release-target',
-        targetKey: value.targetKey.trim(),
-        reason: value.reason.trim(),
-      };
-    case 'open-channel':
-      if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId) || !isNonEmptyString(value.sessionName)) {
-        throw new Error('invalid Android connection service channel open command');
-      }
-      return {
-        type: 'open-channel',
-        targetKey: value.targetKey.trim(),
-        channelId: value.channelId.trim(),
-        sessionName: value.sessionName.trim(),
-        ...(isRecord(value.options) ? { options: value.options } : {}),
-      };
-    case 'channel-message':
-      if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId) || !isRecord(value.message)) {
-        throw new Error('invalid Android connection service channel message command');
-      }
-      return {
-        type: 'channel-message',
-        targetKey: value.targetKey.trim(),
-        channelId: value.channelId.trim(),
-        message: value.message,
-      };
-    case 'channel-binary':
-      if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId) || !isNonEmptyString(value.dataBase64)) {
-        throw new Error('invalid Android connection service channel binary command');
-      }
-      return {
-        type: 'channel-binary',
-        targetKey: value.targetKey.trim(),
-        channelId: value.channelId.trim(),
-        dataBase64: value.dataBase64,
-      };
-    case 'close-channel':
-      if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId) || !isNonEmptyString(value.reason)) {
-        throw new Error('invalid Android connection service channel close command');
-      }
-      return {
-        type: 'close-channel',
-        targetKey: value.targetKey.trim(),
-        channelId: value.channelId.trim(),
-        reason: value.reason.trim(),
-      };
-    case 'target-message':
-      if (!isNonEmptyString(value.targetKey) || !isRecord(value.message)) {
-        throw new Error('invalid Android connection service target message command');
-      }
-      return {
-        type: 'target-message',
-        targetKey: value.targetKey.trim(),
-        ...(isNonEmptyString(value.requestId) ? { requestId: value.requestId.trim() } : {}),
-        message: value.message,
-      };
-    case 'pulse-session-notification':
-      if (!isNonEmptyString(value.targetKey) || !isNonEmptyString(value.channelId)) {
-        throw new Error('invalid Android connection service notification pulse command');
-      }
-      return {
-        type: 'pulse-session-notification',
-        targetKey: value.targetKey.trim(),
-        channelId: value.channelId.trim(),
-      };
-    default:
-      throw new Error(`unsupported Android connection service command: ${String(value.type)}`);
+  const commandType = value.type;
+  if (typeof commandType !== 'string' || !Object.hasOwn(ANDROID_CONNECTION_COMMAND_PARSER_TABLE, commandType)) {
+    throw new Error(`unsupported Android connection service command: ${String(commandType)}`);
   }
+  return ANDROID_CONNECTION_COMMAND_PARSER_TABLE[commandType as AndroidConnectionCommand['type']](value);
 }

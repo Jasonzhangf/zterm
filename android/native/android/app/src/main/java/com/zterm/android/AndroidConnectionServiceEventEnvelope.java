@@ -3,6 +3,10 @@ package com.zterm.android;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
+
 public final class AndroidConnectionServiceEventEnvelope {
     public enum Kind {
         STATE_CHANGED("state-changed"),
@@ -16,6 +20,112 @@ public final class AndroidConnectionServiceEventEnvelope {
         private final String wireName;
         Kind(String wireName) { this.wireName = wireName; }
         public String wireName() { return wireName; }
+    }
+
+    @FunctionalInterface
+    private interface BuilderValidator {
+        void validate(Builder b);
+    }
+
+    @FunctionalInterface
+    private interface EnvelopeJsonEncoder {
+        void encode(AndroidConnectionServiceEventEnvelope e, JSONObject json) throws JSONException;
+    }
+
+    private static final class EventSchemaRow {
+        final BuilderValidator validator;
+        final EnvelopeJsonEncoder encoder;
+
+        EventSchemaRow(BuilderValidator validator, EnvelopeJsonEncoder encoder) {
+            this.validator = validator;
+            this.encoder = encoder;
+        }
+    }
+
+    private static void requireChannelIdentity(Builder b) {
+        if (b.targetKey == null || b.targetKey.trim().isEmpty()) {
+            throw new IllegalArgumentException(b.kind.wireName() + " targetKey required");
+        }
+        if (b.channelId == null || b.channelId.trim().isEmpty()) {
+            throw new IllegalArgumentException(b.kind.wireName() + " channelId required");
+        }
+        if (b.generation == null || b.generation.trim().isEmpty()) {
+            throw new IllegalArgumentException(b.kind.wireName() + " generation required");
+        }
+    }
+
+    private static final Map<Kind, EventSchemaRow> EVENT_ENVELOPE_SCHEMA_TABLE;
+
+    static {
+        EnumMap<Kind, EventSchemaRow> table = new EnumMap<>(Kind.class);
+        table.put(Kind.STATE_CHANGED, new EventSchemaRow(
+            b -> {
+                if (b.snapshot == null) throw new IllegalArgumentException("state-changed snapshot required");
+            },
+            (e, json) -> json.put("snapshot", e.snapshot == null ? JSONObject.NULL : e.snapshot.toJson())
+        ));
+        table.put(Kind.COMMAND_REJECTED, new EventSchemaRow(
+            b -> {
+                if (b.rejectedCommand == null) throw new IllegalArgumentException("command-rejected command required");
+            },
+            (e, json) -> {
+                json.put("command", e.rejectedCommand == null ? JSONObject.NULL : e.rejectedCommand.toJson());
+                json.put("errorCode", e.errorCode == null ? "" : e.errorCode);
+                json.put("errorMessage", e.errorMessage == null ? "" : e.errorMessage);
+            }
+        ));
+        table.put(Kind.PHYSICAL_ERROR, new EventSchemaRow(
+            b -> {},
+            (e, json) -> {
+                json.put("errorCode", e.errorCode == null ? "" : e.errorCode);
+                json.put("errorMessage", e.errorMessage == null ? "" : e.errorMessage);
+            }
+        ));
+        table.put(Kind.CHANNEL_OPENED, new EventSchemaRow(
+            b -> {
+                requireChannelIdentity(b);
+                if (b.sessionName == null || b.sessionName.trim().isEmpty()) {
+                    throw new IllegalArgumentException(b.kind.wireName() + " sessionName required");
+                }
+            },
+            (e, json) -> {
+                json.put("generation", e.generation == null ? "" : e.generation);
+                json.put("channelId", e.channelId == null ? "" : e.channelId);
+                json.put("sessionName", e.sessionName == null ? "" : sessionNameOrEmpty(e.sessionName));
+                json.put("snapshot", e.snapshot == null ? JSONObject.NULL : e.snapshot.toJson());
+            }
+        ));
+        table.put(Kind.CHANNEL_CLOSED, new EventSchemaRow(
+            AndroidConnectionServiceEventEnvelope::requireChannelIdentity,
+            (e, json) -> {
+                json.put("generation", e.generation == null ? "" : e.generation);
+                json.put("channelId", e.channelId == null ? "" : e.channelId);
+                json.put("reason", e.reason == null ? "" : e.reason);
+                if (e.code != null && !e.code.trim().isEmpty()) {
+                    json.put("code", e.code);
+                }
+            }
+        ));
+        table.put(Kind.SERVER_FRAME, new EventSchemaRow(
+            b -> {
+                if (b.serverFrame == null) throw new IllegalArgumentException("server-frame payload required");
+            },
+            (e, json) -> json.put("frame", e.serverFrame == null ? JSONObject.NULL : e.serverFrame.toJson())
+        ));
+        table.put(Kind.CHANNEL_MESSAGE, new EventSchemaRow(
+            b -> {
+                if (b.channelMessage == null) throw new IllegalArgumentException("channel-message payload required");
+            },
+            (e, json) -> json.put("message", e.channelMessage == null ? JSONObject.NULL : e.channelMessage.toJson())
+        ));
+        if (table.size() != Kind.values().length) {
+            throw new IllegalStateException("EVENT_ENVELOPE_SCHEMA_TABLE missing event Kind rows");
+        }
+        EVENT_ENVELOPE_SCHEMA_TABLE = Collections.unmodifiableMap(table);
+    }
+
+    private static String sessionNameOrEmpty(String sessionName) {
+        return sessionName == null ? "" : sessionName;
     }
 
     public final Kind kind;
@@ -54,39 +164,9 @@ public final class AndroidConnectionServiceEventEnvelope {
         if (targetKey != null && !targetKey.trim().isEmpty()) {
             json.put("targetKey", targetKey);
         }
-        switch (kind) {
-            case STATE_CHANGED:
-                json.put("snapshot", snapshot == null ? JSONObject.NULL : snapshot.toJson());
-                break;
-            case COMMAND_REJECTED:
-                json.put("command", rejectedCommand == null ? JSONObject.NULL : rejectedCommand.toJson());
-                json.put("errorCode", errorCode == null ? "" : errorCode);
-                json.put("errorMessage", errorMessage == null ? "" : errorMessage);
-                break;
-            case PHYSICAL_ERROR:
-                json.put("errorCode", errorCode == null ? "" : errorCode);
-                json.put("errorMessage", errorMessage == null ? "" : errorMessage);
-                break;
-            case CHANNEL_OPENED:
-                json.put("generation", generation == null ? "" : generation);
-                json.put("channelId", channelId == null ? "" : channelId);
-                json.put("sessionName", sessionName == null ? "" : sessionName);
-                json.put("snapshot", snapshot == null ? JSONObject.NULL : snapshot.toJson());
-                break;
-            case CHANNEL_CLOSED:
-                json.put("generation", generation == null ? "" : generation);
-                json.put("channelId", channelId == null ? "" : channelId);
-                json.put("reason", reason == null ? "" : reason);
-                if (code != null && !code.trim().isEmpty()) {
-                    json.put("code", code);
-                }
-                break;
-            case SERVER_FRAME:
-                json.put("frame", serverFrame == null ? JSONObject.NULL : serverFrame.toJson());
-                break;
-            case CHANNEL_MESSAGE:
-                json.put("message", channelMessage == null ? JSONObject.NULL : channelMessage.toJson());
-                break;
+        EventSchemaRow row = EVENT_ENVELOPE_SCHEMA_TABLE.get(kind);
+        if (row != null) {
+            row.encoder.encode(this, json);
         }
         return json;
     }
@@ -156,39 +236,11 @@ public final class AndroidConnectionServiceEventEnvelope {
         public Builder serverFrame(AndroidConnectionServiceServerFrameEvent v) { this.serverFrame = v; return this; }
         public Builder channelMessage(AndroidConnectionServiceChannelMessageEvent v) { this.channelMessage = v; return this; }
         public AndroidConnectionServiceEventEnvelope build() {
-            switch (kind) {
-                case STATE_CHANGED:
-                    if (snapshot == null) throw new IllegalArgumentException("state-changed snapshot required");
-                    break;
-                case COMMAND_REJECTED:
-                    if (rejectedCommand == null) throw new IllegalArgumentException("command-rejected command required");
-                    break;
-                case CHANNEL_OPENED:
-                case CHANNEL_CLOSED:
-                    if (targetKey == null || targetKey.trim().isEmpty()) {
-                        throw new IllegalArgumentException(kind.wireName() + " targetKey required");
-                    }
-                    if (channelId == null || channelId.trim().isEmpty()) {
-                        throw new IllegalArgumentException(kind.wireName() + " channelId required");
-                    }
-                    if (generation == null || generation.trim().isEmpty()) {
-                        throw new IllegalArgumentException(kind.wireName() + " generation required");
-                    }
-                    if (kind == Kind.CHANNEL_OPENED
-                        && (sessionName == null || sessionName.trim().isEmpty())) {
-                        throw new IllegalArgumentException(kind.wireName() + " sessionName required");
-                    }
-                    break;
-                case SERVER_FRAME:
-                    if (serverFrame == null) throw new IllegalArgumentException("server-frame payload required");
-                    break;
-                case CHANNEL_MESSAGE:
-                    if (channelMessage == null) throw new IllegalArgumentException("channel-message payload required");
-                    break;
-                case PHYSICAL_ERROR:
-                default:
-                    break;
+            EventSchemaRow row = kind == null ? null : EVENT_ENVELOPE_SCHEMA_TABLE.get(kind);
+            if (row == null) {
+                throw new IllegalArgumentException("unknown event envelope kind: " + kind);
             }
+            row.validator.validate(this);
             return new AndroidConnectionServiceEventEnvelope(this);
         }
     }

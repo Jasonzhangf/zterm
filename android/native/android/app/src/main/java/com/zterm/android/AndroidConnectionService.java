@@ -30,6 +30,8 @@ import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -261,6 +263,64 @@ public class AndroidConnectionService extends Service {
         publishServiceIdle();
     }
 
+    @FunctionalInterface
+    private interface ServiceIntentHandler {
+        void handle(AndroidConnectionService service, Intent intent) throws JSONException;
+    }
+
+    private static final Map<String, ServiceIntentHandler> SERVICE_INTENT_ACTION_TABLE = Map.of(
+        ACTION_BIND, (svc, intent) -> {
+            String targetJson = intent.getStringExtra(EXTRA_TARGET);
+            if (targetJson == null) {
+                svc.publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
+                    "invalid-command", "bind with no target extra"));
+                return;
+            }
+            AndroidConnectionServiceTarget target =
+                AndroidConnectionServiceTarget.fromJson(new JSONObject(targetJson));
+            svc.postToWorker(() -> svc.dispatch(AndroidConnectionCommand.bindTarget(target)));
+        },
+        ACTION_ROUTE_POLICY, (svc, intent) -> {
+            String policyJson = intent.getStringExtra(EXTRA_ROUTE_POLICY);
+            if (policyJson == null) {
+                svc.publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
+                    "invalid-command", "route policy with no extra"));
+                return;
+            }
+            AndroidConnectionServiceRoutePolicy policy =
+                AndroidConnectionServiceRoutePolicy.fromJson(new JSONObject(policyJson));
+            svc.postToWorker(() -> svc.dispatch(AndroidConnectionCommand.setRoutePolicy(policy)));
+        },
+        ACTION_RELEASE, (svc, intent) -> {
+            String targetKey = intent.getStringExtra("targetKey");
+            String reason = intent.getStringExtra(EXTRA_REASON);
+            if (targetKey == null || targetKey.trim().isEmpty()) {
+                svc.publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
+                    "invalid-command", "release with no target key"));
+                return;
+            }
+            String releaseTargetKey = targetKey.trim();
+            String releaseReason = (reason == null || reason.trim().isEmpty()) ? "unspecified" : reason;
+            svc.postToWorker(() -> svc.dispatch(
+                AndroidConnectionCommand.releaseTarget(releaseTargetKey, releaseReason)));
+        },
+        ACTION_COMMAND, (svc, intent) -> {
+            String body = intent.getStringExtra("command");
+            if (body == null) {
+                svc.publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
+                    "invalid-command", "command intent missing body"));
+                return;
+            }
+            AndroidConnectionCommand command = AndroidConnectionCommand.fromJson(new JSONObject(body));
+            svc.postToWorker(() -> svc.dispatch(command));
+        },
+        ACTION_STOP, (svc, intent) -> {
+            svc.stopForeground(true);
+            svc.releaseWakeLock();
+            svc.stopSelf();
+        }
+    );
+
     @Override
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         startForeground(NOTIFICATION_ID, createNotification());
@@ -270,20 +330,16 @@ public class AndroidConnectionService extends Service {
             }
             return START_REDELIVER_INTENT;
         }
-        switch (intent.getAction()) {
-            case ACTION_COMMAND:
-            case ACTION_BIND:
-            case ACTION_ROUTE_POLICY:
-            case ACTION_RELEASE:
-                handleCommandIntent(intent);
-                break;
-            case ACTION_STOP:
-                stopForeground(true);
-                releaseWakeLock();
-                stopSelf();
-                break;
-            default:
-                Log.w(TAG, "ignored unknown action=" + intent.getAction());
+        ServiceIntentHandler handler = SERVICE_INTENT_ACTION_TABLE.get(intent.getAction());
+        if (handler == null) {
+            Log.w(TAG, "ignored unknown action=" + intent.getAction());
+            return START_REDELIVER_INTENT;
+        }
+        try {
+            handler.handle(this, intent);
+        } catch (JSONException | IllegalArgumentException error) {
+            publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
+                "invalid-command", String.valueOf(error.getMessage())));
         }
         return START_REDELIVER_INTENT;
     }
@@ -404,68 +460,7 @@ public class AndroidConnectionService extends Service {
         return true;
     }
 
-    private void handleCommandIntent(Intent intent) {
-        String action = intent.getAction();
-        try {
-            switch (action == null ? "" : action) {
-                case ACTION_BIND: {
-                    String targetJson = intent.getStringExtra(EXTRA_TARGET);
-                    if (targetJson == null) {
-                        publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
-                            "invalid-command", "bind with no target extra"));
-                        return;
-                    }
-                    AndroidConnectionServiceTarget target =
-                        AndroidConnectionServiceTarget.fromJson(new JSONObject(targetJson));
-                    postToWorker(() -> dispatch(AndroidConnectionCommand.bindTarget(target)));
-                    break;
-                }
-                case ACTION_ROUTE_POLICY: {
-                    String policyJson = intent.getStringExtra(EXTRA_ROUTE_POLICY);
-                    if (policyJson == null) {
-                        publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
-                            "invalid-command", "route policy with no extra"));
-                        return;
-                    }
-                    AndroidConnectionServiceRoutePolicy policy =
-                        AndroidConnectionServiceRoutePolicy.fromJson(new JSONObject(policyJson));
-                    postToWorker(() -> dispatch(AndroidConnectionCommand.setRoutePolicy(policy)));
-                    break;
-                }
-                case ACTION_RELEASE: {
-                    String targetKey = intent.getStringExtra("targetKey");
-                    String reason = intent.getStringExtra(EXTRA_REASON);
-                    if (targetKey == null || targetKey.trim().isEmpty()) {
-                        publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
-                            "invalid-command", "release with no target key"));
-                        return;
-                    }
-                    if (reason == null || reason.trim().isEmpty()) reason = "unspecified";
-                    String releaseTargetKey = targetKey.trim();
-                    String releaseReason = reason;
-                    postToWorker(() -> dispatch(
-                        AndroidConnectionCommand.releaseTarget(releaseTargetKey, releaseReason)));
-                    break;
-                }
-                case ACTION_COMMAND: {
-                    String body = intent.getStringExtra("command");
-                    if (body == null) {
-                        publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
-                            "invalid-command", "command intent missing body"));
-                        return;
-                    }
-                    AndroidConnectionCommand command = AndroidConnectionCommand.fromJson(new JSONObject(body));
-                    postToWorker(() -> dispatch(command));
-                    break;
-                }
-                default:
-                    Log.w(TAG, "handleCommandIntent unknown action=" + action);
-            }
-        } catch (JSONException | IllegalArgumentException error) {
-            publishEvent(AndroidConnectionServiceEventEnvelope.physicalError(
-                "invalid-command", String.valueOf(error.getMessage())));
-        }
-    }
+
 
     private void postToWorker(Runnable runnable) {
         if (workerHandler == null) {
@@ -597,43 +592,76 @@ public class AndroidConnectionService extends Service {
         });
     }
 
+    @FunctionalInterface
+    private interface CommandDispatchHandler {
+        void handle(AndroidConnectionService service, AndroidConnectionCommand command);
+    }
+
+    private static final Map<AndroidConnectionCommand.Type, CommandDispatchHandler> COMMAND_DISPATCH_TABLE;
+    static {
+        EnumMap<AndroidConnectionCommand.Type, CommandDispatchHandler> table =
+            new EnumMap<>(AndroidConnectionCommand.Type.class);
+        table.put(AndroidConnectionCommand.Type.SET_ROUTE_POLICY,
+            (svc, cmd) -> svc.applyRoutePolicy(cmd.policy, cmd.targetKey));
+        table.put(AndroidConnectionCommand.Type.BIND_TARGET,
+            (svc, cmd) -> svc.bindTarget(cmd.target));
+        table.put(AndroidConnectionCommand.Type.RELEASE_TARGET,
+            (svc, cmd) -> svc.releaseTarget(cmd.targetKey, cmd.reason));
+        table.put(AndroidConnectionCommand.Type.OPEN_CHANNEL,
+            AndroidConnectionService::handleOpenChannel);
+        table.put(AndroidConnectionCommand.Type.CHANNEL_MESSAGE,
+            AndroidConnectionService::handleChannelMessageCommand);
+        table.put(AndroidConnectionCommand.Type.CHANNEL_BINARY,
+            AndroidConnectionService::handleChannelBinaryCommand);
+        table.put(AndroidConnectionCommand.Type.CLOSE_CHANNEL,
+            AndroidConnectionService::handleCloseChannel);
+        table.put(AndroidConnectionCommand.Type.PULSE_SESSION_NOTIFICATION,
+            AndroidConnectionService::handlePulseSessionNotification);
+        table.put(AndroidConnectionCommand.Type.TARGET_MESSAGE,
+            AndroidConnectionService::handleTargetMessageCommand);
+        COMMAND_DISPATCH_TABLE = Collections.unmodifiableMap(table);
+    }
+
+    private static final Map<String, Long> WS_CANDIDATE_TIMEOUT_TABLE = Map.of(
+        "lan", WEBSOCKET_CANDIDATE_TIMEOUT_MS,
+        "tailscale", TAILSCALE_CANDIDATE_TIMEOUT_MS,
+        "ws-relay", WS_RELAY_CANDIDATE_TIMEOUT_MS
+    );
+
+    private static final Map<String, String> RTC_RELAY_TRANSPORT_TABLE = Map.of(
+        "rtc-relay", "turn",
+        "rtc-direct", "direct"
+    );
+
+    @FunctionalInterface
+    private interface MuxServerFrameHandler {
+        void handle(TargetRuntime runtime, JSONObject payload, @Nullable WebSocket webSocket)
+            throws JSONException;
+    }
+
+    private static final Map<String, MuxServerFrameHandler> MUX_SERVER_FRAME_DISPATCH_TABLE = Map.of(
+        "mux-ready", TargetRuntime::handleMuxReady,
+        "mux-pong", (rt, payload, ws) -> rt.handleMuxPong(payload),
+        "mux-channel-opened", (rt, payload, ws) -> rt.handleChannelOpened(payload),
+        "mux-channel-message", (rt, payload, ws) -> rt.handleChannelMessage(payload),
+        "mux-channel-closed", (rt, payload, ws) -> rt.handleChannelClosed(payload),
+        "mux-target-message", (rt, payload, ws) -> rt.publishServerFrame(
+            AndroidConnectionServiceServerFrameEvent.Kind.MUX_TARGET_MESSAGE, payload),
+        "mux-error", (rt, payload, ws) -> rt.handleMuxError(payload)
+    );
+
     private void dispatch(AndroidConnectionCommand command) {
         try {
-            switch (command.type) {
-                case SET_ROUTE_POLICY:
-                    applyRoutePolicy(command.policy, command.targetKey);
-                    break;
-                case BIND_TARGET:
-                    bindTarget(command.target);
-                    break;
-                case RELEASE_TARGET:
-                    releaseTarget(command.targetKey, command.reason);
-                    break;
-                case OPEN_CHANNEL:
-                    handleOpenChannel(command);
-                    break;
-                case CHANNEL_MESSAGE:
-                    handleChannelMessageCommand(command);
-                    break;
-                case CHANNEL_BINARY:
-                    handleChannelBinaryCommand(command);
-                    break;
-                case CLOSE_CHANNEL:
-                    handleCloseChannel(command);
-                    break;
-                case TARGET_MESSAGE:
-                    handleTargetMessageCommand(command);
-                    break;
-                default:
-                    rejectCommand(command, "invalid-command", "unsupported command type");
+            CommandDispatchHandler handler = command == null || command.type == null
+                ? null : COMMAND_DISPATCH_TABLE.get(command.type);
+            if (handler == null) {
+                rejectCommand(command, "invalid-command", "unsupported command type");
+                return;
             }
+            handler.handle(this, command);
         } catch (RuntimeException error) {
             rejectCommand(command, "invalid-command", String.valueOf(error.getMessage()));
         }
-    }
-
-    private void applyRoutePolicy(AndroidConnectionServiceRoutePolicy policy) {
-        applyRoutePolicy(policy, null);
     }
 
     private void applyRoutePolicy(AndroidConnectionServiceRoutePolicy policy, String targetKey) {
@@ -1721,16 +1749,7 @@ public class AndroidConnectionService extends Service {
 
         private long candidateTimeoutMs(RouteCandidate candidate) {
             if (!candidate.rtc) {
-                if ("lan".equals(candidate.path)) {
-                    return WEBSOCKET_CANDIDATE_TIMEOUT_MS;
-                }
-                if ("tailscale".equals(candidate.path)) {
-                    return TAILSCALE_CANDIDATE_TIMEOUT_MS;
-                }
-                if ("ws-relay".equals(candidate.path)) {
-                    return WS_RELAY_CANDIDATE_TIMEOUT_MS;
-                }
-                return 1_200L;
+                return WS_CANDIDATE_TIMEOUT_TABLE.getOrDefault(candidate.path, 1_200L);
             }
             return "rtc-relay".equals(candidate.path)
                 ? RTC_RELAY_CANDIDATE_TIMEOUT_MS
@@ -2438,42 +2457,26 @@ public class AndroidConnectionService extends Service {
                 throw new IllegalArgumentException("mux frame payload missing");
             }
             recordServerActivity();
-            switch (type) {
-                case "mux-ready":
-                    handleMuxReady(payload, webSocket);
-                    break;
-                case "mux-pong":
-                    heartbeatMisses = 0;
-                    long pongNow = System.currentTimeMillis();
-                    long pongSentAt = payload.optLong("sentAt", 0L);
-                    if (pongSentAt > 0L) {
-                        lastMuxRttMs = Math.max(0L, pongNow - pongSentAt);
-                    }
-                    lastPingAt = 0L;
-                    if (!hasReconnectingTarget()) {
-                        releaseWakeLock();
-                    }
-                    stateMachine.dispatch(AndroidConnectionServiceEvent.heartbeatPong(
-                        generation, pongNow), pongNow);
-                    break;
-                case "mux-channel-opened":
-                    handleChannelOpened(payload);
-                    break;
-                case "mux-channel-message":
-                    handleChannelMessage(payload);
-                    break;
-                case "mux-channel-closed":
-                    handleChannelClosed(payload);
-                    break;
-                case "mux-target-message":
-                    publishServerFrame(AndroidConnectionServiceServerFrameEvent.Kind.MUX_TARGET_MESSAGE, payload);
-                    break;
-                case "mux-error":
-                    handleMuxError(payload);
-                    break;
-                default:
-                    throw new IllegalArgumentException("unsupported mux server frame: " + type);
+            MuxServerFrameHandler handler = MUX_SERVER_FRAME_DISPATCH_TABLE.get(type);
+            if (handler == null) {
+                throw new IllegalArgumentException("unsupported mux server frame: " + type);
             }
+            handler.handle(this, payload, webSocket);
+        }
+
+        private void handleMuxPong(JSONObject payload) {
+            heartbeatMisses = 0;
+            long pongNow = System.currentTimeMillis();
+            long pongSentAt = payload.optLong("sentAt", 0L);
+            if (pongSentAt > 0L) {
+                lastMuxRttMs = Math.max(0L, pongNow - pongSentAt);
+            }
+            lastPingAt = 0L;
+            if (!hasReconnectingTarget()) {
+                releaseWakeLock();
+            }
+            stateMachine.dispatch(AndroidConnectionServiceEvent.heartbeatPong(
+                generation, pongNow), pongNow);
         }
 
         private void handleMuxReady(JSONObject payload, WebSocket webSocket) throws JSONException {
@@ -3462,18 +3465,7 @@ public class AndroidConnectionService extends Service {
             sendChannelOpenFrame(command.channelId, command.sessionName, command.channelOptions, command);
         }
 
-        private ChannelIntent findOpenedChannelForIdentity(String sessionName, JSONObject options) {
-            synchronized (desiredChannels) {
-                for (ChannelIntent channel : desiredChannels.values()) {
-                    if (!channel.opened || !sameChannelIdentity(
-                        channel.sessionName, channel.options, sessionName, options)) {
-                        continue;
-                    }
-                    return channel;
-                }
-            }
-            return null;
-        }
+
 
         private static String optionBackend(JSONObject options) {
             if (options == null) return "";
@@ -4207,16 +4199,7 @@ public class AndroidConnectionService extends Service {
             if ("ws-relay".equals(candidate.path)) {
                 return "ws-relay";
             }
-            if (!candidate.rtc) {
-                return null;
-            }
-            if ("rtc-relay".equals(candidate.path)) {
-                return "turn";
-            }
-            if ("rtc-direct".equals(candidate.path)) {
-                return "direct";
-            }
-            return null;
+            return candidate.rtc ? RTC_RELAY_TRANSPORT_TABLE.get(candidate.path) : null;
         }
 
         private static String endpointFor(RouteCandidate candidate) {
@@ -4319,17 +4302,7 @@ public class AndroidConnectionService extends Service {
             ".*(unauthorized|forbidden|token.*invalid|auth.*fail).*");
     }
 
-    private static boolean isLikelyTailscale(String host) {
-        if (host == null) return false;
-        String value = host.trim();
-        if (value.isEmpty()) return false;
-        if (value.startsWith("http://") || value.startsWith("https://")
-            || value.startsWith("ws://") || value.startsWith("wss://")) {
-            String hostOnly = value.replaceFirst("^[a-z]+://", "").split("/", 2)[0];
-            return hostOnly.startsWith("100.") || hostOnly.startsWith("fd7a:115c:a1e0:");
-        }
-        return value.startsWith("100.") || value.startsWith("fd7a:115c:a1e0:");
-    }
+
 
     private static boolean isLikelyIpv6(String host) {
         if (host == null) return false;

@@ -37,7 +37,7 @@ const ALL_PROD_CORPUS = ALL_PROD_FILES.map((file) => ({
   content: readFileSync(file, 'utf8'),
 }));
 
-describe('tabular architecture truth gate (Wave 7 + Wave 8 full ablation)', () => {
+describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 full ablation)', () => {
   it('ensures every shared FSM apply*Event transition operator has real production runtime callers', () => {
     const requiredApplyOperators = [
       { fn: 'applyAppPageNavEvent', defSuffix: 'app-page-navigation-fsm.ts' },
@@ -147,9 +147,17 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 full ablation)', () =
     expect(relayServerSrc).not.toContain("if (request.method === 'POST' && pathname ===");
   });
 
-  it('keeps historical snapshot & evidence archive bloat physically deleted', () => {
+  it('keeps historical snapshot, evidence archive, dead packages, and superseded pre-FSM prototypes physically deleted', () => {
     expect(existsSync(join(REPO_ROOT, 'android/protected'))).toBe(false);
     expect(existsSync(join(REPO_ROOT, 'v2/evidence'))).toBe(false);
+    expect(existsSync(join(REPO_ROOT, 'packages/kernel'))).toBe(false);
+    expect(existsSync(join(REPO_ROOT, 'packages/ui-contract'))).toBe(false);
+    expect(existsSync(join(REPO_ROOT, 'packages/ui-react'))).toBe(false);
+    expect(existsSync(join(REPO_ROOT, 'mac/src/components/file-transfer-resume.ts'))).toBe(false);
+    expect(existsSync(join(REPO_ROOT, 'packages/shared/src/harness'))).toBe(false);
+    expect(existsSync(join(REPO_ROOT, 'packages/shared/src/interaction/event.ts'))).toBe(false);
+    expect(existsSync(join(REPO_ROOT, 'packages/shared/src/interaction/operation.ts'))).toBe(false);
+    expect(existsSync(join(REPO_ROOT, 'mac/src/pages/TerminalSlot.tsx'))).toBe(false);
   });
 
   it('ensures every shared FSM enabled*Operations gate has real production callers (Wave 9)', () => {
@@ -207,5 +215,80 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 full ablation)', () =
     const cliMainSrc = readFileSync(join(REPO_ROOT, 'packages/cli/src/main.ts'), 'utf8');
     expect(cliMainSrc).toContain('CLI_COMMAND_SPEC_TABLE');
     expect(cliMainSrc).not.toContain('switch (command)');
+  });
+
+  it('enforces Wave 10 cross-platform file-transfer, workbench tab codec, storage, and four-layer diagnostics tables', () => {
+    const sharedResumeSrc = readFileSync(join(REPO_ROOT, 'packages/shared/src/files/file-transfer-resume.ts'), 'utf8');
+    expect(sharedResumeSrc).toContain('TRANSFER_ROW_STATUS_FOLD_TABLE');
+    expect(sharedResumeSrc).toContain('formatTransferBytes');
+
+    const macFtSrc = readFileSync(join(REPO_ROOT, 'mac/src/components/FileTransferSheet.tsx'), 'utf8');
+    expect(macFtSrc).toContain('MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE');
+    expect(macFtSrc).toContain('evaluateFrameDispatchTable');
+    expect(macFtSrc).not.toContain("if (m.type === 'file-list-result')");
+
+    const workbenchSrc = readFileSync(join(REPO_ROOT, 'mac/src/app/workspace/workbench-model.ts'), 'utf8');
+    expect(workbenchSrc).toContain('WORKBENCH_TAB_KIND_CODEC_TABLE');
+
+    const videoQualitySrc = readFileSync(join(REPO_ROOT, 'android/src/lib/remote-window-video-quality.ts'), 'utf8');
+    expect(videoQualitySrc).toContain('createStorageSchemaTable');
+    expect(videoQualitySrc).not.toContain('createEnumStorageCell');
+
+    const runtimeDebugSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/runtime-debug.ts'), 'utf8');
+    expect(runtimeDebugSrc).toContain('RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE');
+    expect(runtimeDebugSrc).toContain('createStorageSchemaTable');
+
+    const settingsSrc = readFileSync(join(REPO_ROOT, 'android/src/pages/SettingsPage.tsx'), 'utf8');
+    expect(settingsSrc).not.toContain('zterm:remote-window:touch-scroll');
+
+    const diagSrc = readFileSync(join(REPO_ROOT, 'packages/shared/src/diagnostics/network-diagnostics.ts'), 'utf8');
+    expect(diagSrc).toContain('DIAGNOSTIC_ENDPOINT_KIND_TABLE');
+    expect(diagSrc).toContain('TOPOLOGY_RELATIONSHIP_RULE_TABLE');
+  });
+
+  it('enforces Wave 10 declarative CLI subcommand tables across all 6 command trees', () => {
+    const cliExpectations: Array<[string, string]> = [
+      ['packages/cli/src/commands/cli-context.ts', 'evaluateCliSubcommandTable'],
+      ['packages/cli/src/commands/system.ts', 'DAEMON_SUBCOMMAND_TABLE'],
+      ['packages/cli/src/commands/system.ts', 'SKILL_SUBCOMMAND_TABLE'],
+      ['packages/cli/src/commands/remote-ops.ts', 'SESSION_SUBCOMMAND_SPEC_TABLE'],
+      ['packages/cli/src/commands/slot-cli.ts', 'SLOT_SUBCOMMAND_TABLE'],
+      ['packages/cli/src/commands/app-messaging.ts', 'APP_SUBCOMMAND_TABLE'],
+      ['packages/cli/src/commands/sync.ts', 'SYNC_SUBCOMMAND_TABLE'],
+      ['packages/cli/src/commands/deliver.ts', 'DELIVER_SUBCOMMAND_TABLE'],
+    ];
+    for (const [relPath, expectedSymbol] of cliExpectations) {
+      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(src, `${relPath} must define/use ${expectedSymbol}`).toContain(expectedSymbol);
+    }
+  });
+
+  it('enforces Wave 10 Android TS <-> Capacitor <-> Native Java control-plane command & event tables', () => {
+    const tsCmdSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/android-connection-service-commands.ts'), 'utf8');
+    expect(tsCmdSrc).toContain('ANDROID_CONNECTION_COMMAND_PARSER_TABLE');
+    expect(tsCmdSrc).not.toContain('switch (value.type)');
+
+    const tsPluginSrc = readFileSync(join(REPO_ROOT, 'android/src/plugins/AndroidConnectionServicePlugin.ts'), 'utf8');
+    expect(tsPluginSrc).toContain('ANDROID_CONNECTION_PLUGIN_DISPATCH_TABLE');
+    expect(tsPluginSrc).not.toContain('switch (parsed.type)');
+
+    const javaDir = join(REPO_ROOT, 'android/native/android/app/src/main/java/com/zterm/android');
+    const javaCmdSrc = readFileSync(join(javaDir, 'AndroidConnectionCommand.java'), 'utf8');
+    expect(javaCmdSrc).toContain('COMMAND_CODEC_TABLE');
+    expect(javaCmdSrc).toContain('PULSE_SESSION_NOTIFICATION');
+
+    const javaEnvSrc = readFileSync(join(javaDir, 'AndroidConnectionServiceEventEnvelope.java'), 'utf8');
+    expect(javaEnvSrc).toContain('EVENT_ENVELOPE_SCHEMA_TABLE');
+
+    const javaPluginSrc = readFileSync(join(javaDir, 'AndroidConnectionServicePlugin.java'), 'utf8');
+    expect(javaPluginSrc).toContain('SERVICE_EVENT_PROJECTION_TABLE');
+    expect(javaPluginSrc).toContain('pulseSessionNotification(PluginCall call)');
+
+    const javaSvcSrc = readFileSync(join(javaDir, 'AndroidConnectionService.java'), 'utf8');
+    expect(javaSvcSrc).toContain('SERVICE_INTENT_ACTION_TABLE');
+    expect(javaSvcSrc).toContain('COMMAND_DISPATCH_TABLE');
+    expect(javaSvcSrc).toContain('MUX_SERVER_FRAME_DISPATCH_TABLE');
+    expect(javaSvcSrc).toContain('handlePulseSessionNotification');
+    expect(javaSvcSrc).not.toContain('handleCommandIntent');
   });
 });
