@@ -41,13 +41,30 @@ export function useMacRemoteClipboardSync({
   const lastSyncedClipboardSigRef = useRef<string>('');
   const suppressRemotePullUntilRef = useRef<number>(0);
   const syncInFlightRef = useRef<boolean>(false);
+  const lastSyncAttemptAtRef = useRef<number>(0);
+  const feedbackTimerRef = useRef<number | null>(null);
+  const hasClientRef = useRef(hasClient);
+  hasClientRef.current = hasClient;
   const [autoSyncClipboard, setAutoSyncClipboard] = useState<boolean>(() => readClipboardSyncEnabled());
   const [clipboardFeedback, setClipboardFeedback] = useState('');
   const [clipboardHistory, setClipboardHistory] = useState<ClipboardHistoryItem[]>([]);
 
   const showFeedback = useCallback((message: string) => {
     setClipboardFeedback(message);
-    window.setTimeout(() => setClipboardFeedback(''), 2000);
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = window.setTimeout(() => {
+      feedbackTimerRef.current = null;
+      setClipboardFeedback('');
+    }, 2000);
+  }, []);
+
+  useEffect(() => () => {
+    if (feedbackTimerRef.current !== null) {
+      window.clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
   }, []);
 
   const recordClipboardHistory = useCallback((item: Omit<ClipboardHistoryItem, 'id' | 'createdAt'>) => {
@@ -64,9 +81,14 @@ export function useMacRemoteClipboardSync({
   }, []);
 
   const syncLocalClipboardOnce = useCallback(async (force = false) => {
-    if (!hasClient() || !transport || !streaming || syncInFlightRef.current) {
+    if (!hasClientRef.current() || !transport || !streaming || syncInFlightRef.current) {
       return;
     }
+    const now = Date.now();
+    if (!force && now - lastSyncAttemptAtRef.current < 1200) {
+      return;
+    }
+    lastSyncAttemptAtRef.current = now;
     syncInFlightRef.current = true;
     try {
       const macClip = getMacNativeClipboard();
@@ -106,7 +128,7 @@ export function useMacRemoteClipboardSync({
     } finally {
       syncInFlightRef.current = false;
     }
-  }, [hasClient, recordClipboardHistory, showFeedback, streaming, transport]);
+  }, [recordClipboardHistory, showFeedback, streaming, transport]);
 
   const pullRemoteClipboardOnce = useCallback(() => {
     if (!transport || !streaming) return;
