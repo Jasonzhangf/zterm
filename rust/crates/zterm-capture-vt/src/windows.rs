@@ -21,6 +21,104 @@ extern "system" {
     fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
     fn IsWindow(hwnd: isize) -> i32;
+    fn IsWindowVisible(hwnd: isize) -> i32;
+    fn GetWindowTextLengthW(hwnd: isize) -> i32;
+    fn GetWindowTextW(hwnd: isize, lp_string: *mut u16, n_max_count: i32) -> i32;
+    fn GetWindowThreadProcessId(hwnd: isize, lpdw_process_id: *mut u32) -> u32;
+    fn EnumWindows(lp_enum_func: extern "system" fn(isize, isize) -> i32, lparam: isize) -> i32;
+}
+
+pub fn capture_display_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    let w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
+    let h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
+    (w >= 320 && h >= 240).then_some((0.0, 0.0, f64::from(w), f64::from(h)))
+}
+
+struct EnumWindowsTargetsCtx {
+    self_pid: u32,
+    display_bounds: serde_json::Value,
+    windows: Vec<serde_json::Value>,
+}
+
+extern "system" fn enum_window_target_cb(hwnd: isize, lparam: isize) -> i32 {
+    unsafe {
+        if IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let title_len = GetWindowTextLengthW(hwnd);
+        if title_len <= 0 {
+            return 1;
+        }
+        let mut pid: u32 = 0;
+        GetWindowThreadProcessId(hwnd, &mut pid);
+        let ctx = &mut *(lparam as *mut EnumWindowsTargetsCtx);
+        if pid == 0 || pid == ctx.self_pid {
+            return 1;
+        }
+        let mut rect = Rect::default();
+        if GetWindowRect(hwnd, &mut rect) == 0 {
+            return 1;
+        }
+        let w = rect.right - rect.left;
+        let h = rect.bottom - rect.top;
+        if w < 200 || h < 160 {
+            return 1;
+        }
+        let mut buf = vec![0u16; (title_len as usize).min(512) + 1];
+        let copied = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+        if copied <= 0 {
+            return 1;
+        }
+        let title = String::from_utf16_lossy(&buf[..copied as usize]).trim().to_string();
+        if title.is_empty() {
+            return 1;
+        }
+        ctx.windows.push(serde_json::json!({
+            "windowId": hwnd.to_string(),
+            "ownerName": title,
+            "appBundleId": "",
+            "pid": pid as i32,
+            "title": title,
+            "frame": {
+                "x": rect.left,
+                "y": rect.top,
+                "width": w,
+                "height": h,
+            },
+            "displayId": "1",
+            "displayBoundsTopLeftPx": ctx.display_bounds,
+        }));
+        1
+    }
+}
+
+pub fn list_window_targets_json() -> String {
+    let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(640);
+    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(480);
+    let display_bounds = serde_json::json!({
+        "x": 0,
+        "y": 0,
+        "width": screen_w,
+        "height": screen_h,
+    });
+    let mut ctx = EnumWindowsTargetsCtx {
+        self_pid: std::process::id(),
+        display_bounds: display_bounds.clone(),
+        windows: vec![serde_json::json!({
+            "windowId": "display:1",
+            "ownerName": "桌面全屏",
+            "appBundleId": "com.zterm.desktop",
+            "pid": 0,
+            "title": format!("主显示器 ({screen_w}×{screen_h})"),
+            "frame": display_bounds,
+            "displayId": "1",
+            "displayBoundsTopLeftPx": display_bounds,
+        })],
+    };
+    unsafe {
+        EnumWindows(enum_window_target_cb, &mut ctx as *mut EnumWindowsTargetsCtx as isize);
+    }
+    serde_json::json!({ "windows": ctx.windows }).to_string()
 }
 
 const SM_XVIRTUALSCREEN: i32 = 76;
