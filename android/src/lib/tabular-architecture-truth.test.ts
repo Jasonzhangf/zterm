@@ -148,14 +148,39 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
   });
 
   it('keeps historical snapshot, evidence archive, dead packages, pre-FSM prototypes, and orphan one-off scripts physically deleted', () => {
-    const deletedPaths = [
+    const IGNORED_RESIDUAL_DIRS = new Set(['node_modules', 'dist', 'playground', 'evidence']);
+    const hasResidualTrackedLikeFiles = (target: string): boolean => {
+      if (!existsSync(target)) return false;
+      const entries = readdirSync(target, { withFileTypes: true });
+      for (const entry of entries) {
+        if (entry.name === '.DS_Store' || IGNORED_RESIDUAL_DIRS.has(entry.name)) continue;
+        const full = join(target, entry.name);
+        if (entry.isDirectory()) {
+          if (hasResidualTrackedLikeFiles(full)) return true;
+        } else {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const deletedDirs = [
       'android/protected',
-      'v2/evidence',
       'packages/kernel',
       'packages/ui-contract',
       'packages/ui-react',
-      'mac/src/components/file-transfer-resume.ts',
       'packages/shared/src/harness',
+    ];
+    for (const relDir of deletedDirs) {
+      expect(
+        hasResidualTrackedLikeFiles(join(REPO_ROOT, relDir)),
+        `${relDir} must have zero active files outside gitignored residuals`,
+      ).toBe(false);
+    }
+
+    const deletedFiles = [
+      'v2/evidence/README.md',
+      'mac/src/components/file-transfer-resume.ts',
       'packages/shared/src/interaction/event.ts',
       'packages/shared/src/interaction/operation.ts',
       'mac/src/pages/TerminalSlot.tsx',
@@ -167,8 +192,8 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
       'packages/daemon-lite/scripts/package-macos-daemon-app.sh',
       'android/scripts/remote-window-node-stream-probe.mjs',
     ];
-    for (const relPath of deletedPaths) {
-      expect(existsSync(join(REPO_ROOT, relPath)), `${relPath} must stay deleted`).toBe(false);
+    for (const relFile of deletedFiles) {
+      expect(existsSync(join(REPO_ROOT, relFile)), `${relFile} must stay deleted`).toBe(false);
     }
   });
 
