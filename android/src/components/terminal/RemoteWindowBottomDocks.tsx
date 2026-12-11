@@ -817,7 +817,58 @@ export function RemoteWindowBottomDocks({
             zIndex: 110,
           }}
         >
-          <div style={{ pointerEvents: 'auto' }}>
+          <div style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {quickSlots.length >= 2 ? (
+              <div
+                data-testid="remote-window-quickbar-window-strip"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  overflowX: 'auto',
+                  scrollbarWidth: 'none',
+                  padding: '4px 8px',
+                  borderRadius: 12,
+                  background: 'color-mix(in srgb, var(--zterm-panel-bg) 90%, transparent)',
+                  border: '1px solid var(--zterm-panel-border)',
+                  backdropFilter: 'blur(16px)',
+                }}
+              >
+                <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
+                {quickSlots.map((slot) => {
+                  const slotTarget = slot.targets[0];
+                  if (!slotTarget) return null;
+                  const isActive = slot.targets.some((t) => t.streamTargetId === activeTarget.streamTargetId);
+                  return (
+                    <button
+                      key={`qb-slot-${slot.groupId}`}
+                      type="button"
+                      data-testid={`remote-window-quickbar-slot-${slotTarget.streamTargetId}`}
+                      onClick={() => {
+                        if (!isActive) onSelectTarget(slotTarget);
+                      }}
+                      style={{
+                        flex: '0 0 auto',
+                        minHeight: 28,
+                        padding: '3px 10px',
+                        borderRadius: 8,
+                        border: isActive ? '1px solid var(--zterm-settings-accent-border)' : '1px solid var(--zterm-settings-border)',
+                        background: isActive ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
+                        color: isActive ? 'var(--zterm-settings-accent)' : 'var(--zterm-panel-text)',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        maxWidth: 136,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {slot.favorite ? `★ ${slot.displayTitle}` : slot.displayTitle}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
             {renderStreamQuickBar({
               activeSessionId,
               keyboardVisible: imeOpen,

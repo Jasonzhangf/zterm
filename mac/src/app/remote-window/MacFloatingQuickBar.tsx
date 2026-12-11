@@ -47,6 +47,7 @@ interface MacFloatingQuickBarProps {
   onPasteToRemote: (item: ClipboardHistoryItem) => void;
   onSyncNow: () => void;
   fileTransferOpen?: boolean;
+  onOpenWindowPicker?: () => void;
   onToggleFileTransfer?: () => void;
   onPasteLocalClipboard?: () => void;
   onUploadImage?: (file: File) => void;
@@ -165,6 +166,7 @@ export function MacFloatingQuickBar({
   onPasteToRemote,
   onSyncNow,
   fileTransferOpen = false,
+  onOpenWindowPicker,
   onToggleFileTransfer,
   onPasteLocalClipboard,
   onUploadImage,
@@ -765,6 +767,18 @@ export function MacFloatingQuickBar({
                   borderRight: '1px solid rgba(255,255,255,0.14)',
                 }}
               >
+                {onOpenWindowPicker ? (
+                  <button
+                    type="button"
+                    className="mac-secondary-button"
+                    data-testid="mac-quickbar-window-picker"
+                    style={{ ...btnStyle, display: 'inline-flex', alignItems: 'center', gap: 4, color: '#7dd3fc', borderColor: 'rgba(125, 211, 252, 0.36)' }}
+                    title="快速选择或打开新的串流窗口"
+                    onClick={onOpenWindowPicker}
+                  >
+                    + 选窗口
+                  </button>
+                ) : null}
                 {onUploadImage ? (
                   <button
                     type="button"

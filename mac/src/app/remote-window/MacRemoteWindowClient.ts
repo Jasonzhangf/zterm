@@ -20,8 +20,10 @@ import {
   enabledRemoteWindowStreamOperations,
   isDesktopDisplayTarget,
   isFsmOpEnabled,
+  matchRememberedStreamTarget,
   negotiateRemoteWindowReceiverOffer,
   normalizeStageFontTierConfig,
+  readRememberedStreamTarget,
   readSelectedStageFontTier,
   readStageFontTierConfig,
   RemoteInputPacketLane,
@@ -36,6 +38,7 @@ import {
   type RemoteWindowStreamState,
   type RemoteWindowStageFontTierConfig,
   type RemoteWindowStageFontTierId,
+  writeRememberedStreamTarget,
   writeSelectedStageFontTier,
   writeStageFontTierConfig,
   resolveDefaultRemoteWindowTarget,
@@ -371,6 +374,7 @@ export class MacRemoteWindowClient {
   constructor(
     transport: MacRemoteWindowTransportPort,
     private readonly autoStartDefaultTarget = true,
+    private readonly hostStorageKey = 'default',
   ) {
     this.transport = transport;
     macDiagnosticsStore.setLiveTransportSender((message) => this.transport.sendRawJson(message));
@@ -655,6 +659,7 @@ export class MacRemoteWindowClient {
       return;
     }
     this.userStopped = false;
+    writeRememberedStreamTarget(this.hostStorageKey, target);
     if (!options?.preserveAutoRouteOverride) {
       this.routeMemory = createInitialNetworkRouteMemory(
         this.mapRoutePolicyToFsm(this.snapshot.routePolicy),
@@ -1384,7 +1389,13 @@ export class MacRemoteWindowClient {
         this.setSnapshot({ targets, activeTarget: listedTarget ?? activeTarget });
         return;
       }
-      const nextTarget = listedTarget ?? (this.autoStartDefaultTarget ? resolveDefaultRemoteWindowTarget(targets) : null);
+      const rememberedTarget = matchRememberedStreamTarget(
+        targets,
+        readRememberedStreamTarget(this.hostStorageKey),
+      );
+      const nextTarget = listedTarget
+        ?? rememberedTarget
+        ?? (this.autoStartDefaultTarget ? resolveDefaultRemoteWindowTarget(targets) : null);
       this.setSnapshot({
         phase: explicitlyStopped ? 'stopped' : 'idle',
         targets,
