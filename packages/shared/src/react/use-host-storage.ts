@@ -5,47 +5,30 @@ import {
   normalizeHost,
 } from '../connection/connection-target';
 import { STORAGE_KEYS, type EditableHost, type Host } from '../connection/types';
+import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 
 const DEFAULT_HOSTS: Host[] = [];
 
-function loadHosts() {
-  if (typeof window === 'undefined') {
-    return DEFAULT_HOSTS;
-  }
-
-  try {
-    const stored = localStorage.getItem(STORAGE_KEYS.HOSTS);
-    if (!stored) {
-      return DEFAULT_HOSTS;
-    }
-
-    const parsed = JSON.parse(stored);
-    if (!Array.isArray(parsed)) {
-      return DEFAULT_HOSTS;
-    }
-
-    return parsed
-      .map((item) => normalizeHost(item))
-      .filter((item): item is Host => item !== null);
-  } catch (error) {
-    console.error('[useHostStorage] Failed to load hosts:', error);
-    return DEFAULT_HOSTS;
-  }
-}
+export const HOST_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
+  hosts: {
+    kind: 'custom',
+    key: STORAGE_KEYS.HOSTS,
+    fallback: DEFAULT_HOSTS,
+    parse: (raw): Host[] => {
+      if (!raw) return DEFAULT_HOSTS;
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return DEFAULT_HOSTS;
+      return parsed
+        .map((item) => normalizeHost(item))
+        .filter((item): item is Host => item !== null);
+    },
+    serialize: (hosts: Host[]) => JSON.stringify(hosts),
+  },
+});
 
 function normalizeEditableUpdates(current: Host, updates: Partial<EditableHost>) {
-  const normalized = normalizeHost({
-    ...current,
-    ...updates,
-  });
-
-  return normalized
-    ? {
-        ...normalized,
-        id: current.id,
-        createdAt: current.createdAt,
-      }
-    : current;
+  const normalized = normalizeHost({ ...current, ...updates });
+  return normalized ? { ...normalized, id: current.id, createdAt: current.createdAt } : current;
 }
 
 export function useHostStorage() {
@@ -55,14 +38,10 @@ export function useHostStorage() {
 
   useEffect(() => {
     try {
-      const normalized = loadHosts();
+      const normalized = HOST_STORAGE_SCHEMA_TABLE.hosts.read();
       hostsRef.current = normalized;
       setHosts(normalized);
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify(normalized));
-      }
-    } catch (error) {
-      console.error('[useHostStorage] Failed to initialize hosts:', error);
+      HOST_STORAGE_SCHEMA_TABLE.hosts.write(normalized);
     } finally {
       setIsLoaded(true);
     }
@@ -73,9 +52,7 @@ export function useHostStorage() {
     const nextHosts = typeof updater === 'function' ? updater(currentHosts) : updater;
     hostsRef.current = nextHosts;
     setHosts(nextHosts);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.HOSTS, JSON.stringify(nextHosts));
-    }
+    HOST_STORAGE_SCHEMA_TABLE.hosts.write(nextHosts);
     return nextHosts;
   }, []);
 
@@ -94,11 +71,7 @@ export function useHostStorage() {
   const updateHost = useCallback(
     (id: string, updates: Partial<EditableHost>) => {
       saveHosts((current) =>
-        current.map((item) =>
-          item.id === id
-            ? normalizeEditableUpdates(item, updates)
-            : item,
-        ),
+        current.map((item) => (item.id === id ? normalizeEditableUpdates(item, updates) : item)),
       );
     },
     [saveHosts],
@@ -111,12 +84,10 @@ export function useHostStorage() {
         const existing = current.find(
           (item) => buildHostSemanticReuseKey(item) === buildHostSemanticReuseKey(host),
         );
-
         if (existing) {
           nextHost = normalizeEditableUpdates(existing, host);
           return current.map((item) => (item.id === existing.id ? (nextHost as Host) : item));
         }
-
         nextHost = buildStoredHost(host);
         return [...current, nextHost];
       });
@@ -133,7 +104,6 @@ export function useHostStorage() {
   );
 
   const getHost = useCallback((id: string) => hosts.find((item) => item.id === id), [hosts]);
-
   const pinnedHosts = useMemo(() => hosts.filter((host) => host.pinned), [hosts]);
   const recentHosts = useMemo(
     () =>

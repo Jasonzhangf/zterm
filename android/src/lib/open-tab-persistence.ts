@@ -7,7 +7,8 @@ import {
   normalizeSessionTerminalBackend,
   sessionSemanticReuseMatch,
 } from './session-semantic-identity';
-import { STORAGE_KEYS, type Host, type PersistedOpenTab, type Session } from './types';
+import { STORAGE_KEYS } from '@zterm/shared/types';
+import type { Host, PersistedOpenTab, Session } from './types';
 
 export type PersistedActiveSessionIdState =
   | { status: 'unavailable' | 'empty' | 'available'; activeSessionId: string | null }
@@ -22,6 +23,16 @@ export type PersistOpenTabsStateResult =
   | { ok: true }
   | { ok: false; error: unknown };
 
+const VALID_TERMINAL_BACKENDS: ReadonlySet<string> = new Set(['tmux', 'herdr', 'rex']);
+const CLOSED_TAB_REUSE_KEYS_STORAGE_KEY = 'zterm:closed-tab-reuse-keys';
+
+export const LEGACY_TAB_STORAGE_KEYS_TO_CLEAR = Object.freeze([
+  STORAGE_KEYS.OPEN_TABS,
+  STORAGE_KEYS.ACTIVE_SESSION,
+  STORAGE_KEYS.SAVED_TAB_LISTS,
+  CLOSED_TAB_REUSE_KEYS_STORAGE_KEY,
+] as const);
+
 export function readPersistedActiveSessionId() {
   return readPersistedActiveSessionIdState().activeSessionId;
 }
@@ -30,7 +41,6 @@ export function readPersistedActiveSessionIdState(): PersistedActiveSessionIdSta
   if (typeof window === 'undefined') {
     return { status: 'unavailable', activeSessionId: null };
   }
-
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION);
     const activeSessionId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
@@ -44,18 +54,16 @@ export function readPersistedActiveSessionIdState(): PersistedActiveSessionIdSta
 }
 
 export function persistActiveSessionId(activeSessionId: string | null): PersistOpenTabsStateResult {
-  void activeSessionId;
   if (typeof window === 'undefined') {
     return { ok: true };
   }
-
   try {
     const normalized = typeof activeSessionId === 'string' ? activeSessionId.trim() : '';
     if (normalized) {
       localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, normalized);
-      return { ok: true };
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
     }
-    localStorage.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
     return { ok: true };
   } catch (error) {
     console.error('[open-tab-persistence] Failed to persist active session:', error);
@@ -67,10 +75,10 @@ export function normalizePersistedOpenTab(input: unknown): PersistedOpenTab | nu
   if (!input || typeof input !== 'object') {
     return null;
   }
-
   const candidate = input as Partial<PersistedOpenTab>;
-  if (candidate.terminalBackend !== undefined && candidate.terminalBackend !== 'tmux'
-    && candidate.terminalBackend !== 'herdr' && candidate.terminalBackend !== 'rex') return null;
+  if (candidate.terminalBackend !== undefined && !VALID_TERMINAL_BACKENDS.has(candidate.terminalBackend)) {
+    return null;
+  }
   const sessionId = typeof candidate.sessionId === 'string' ? candidate.sessionId.trim() : '';
   const hostId = typeof candidate.hostId === 'string' ? candidate.hostId.trim() : '';
   const bridgeHost = typeof candidate.bridgeHost === 'string' ? candidate.bridgeHost.trim() : '';
@@ -93,19 +101,22 @@ export function normalizePersistedOpenTab(input: unknown): PersistedOpenTab | nu
         : DEFAULT_BRIDGE_PORT,
     daemonHostId: daemonHostId || undefined,
     sessionName,
-    terminalBackend: candidate.terminalBackend === 'herdr' || candidate.terminalBackend === 'rex'
-      ? candidate.terminalBackend
-      : 'tmux',
-    expectedSessionIdentity: candidate.terminalBackend === 'rex'
+    terminalBackend:
+      candidate.terminalBackend === 'herdr' || candidate.terminalBackend === 'rex'
+        ? candidate.terminalBackend
+        : 'tmux',
+    expectedSessionIdentity:
+      candidate.terminalBackend === 'rex'
       && typeof candidate.expectedSessionIdentity === 'string'
       && candidate.expectedSessionIdentity.trim()
         ? candidate.expectedSessionIdentity
         : undefined,
     authToken: typeof candidate.authToken === 'string' ? candidate.authToken : undefined,
     autoCommand: typeof candidate.autoCommand === 'string' ? candidate.autoCommand : undefined,
-    customName: typeof candidate.customName === 'string' && candidate.customName.trim()
-      ? candidate.customName.trim()
-      : undefined,
+    customName:
+      typeof candidate.customName === 'string' && candidate.customName.trim()
+        ? candidate.customName.trim()
+        : undefined,
     createdAt:
       typeof candidate.createdAt === 'number' && Number.isFinite(candidate.createdAt)
         ? candidate.createdAt
@@ -113,66 +124,37 @@ export function normalizePersistedOpenTab(input: unknown): PersistedOpenTab | nu
   };
 }
 
-export function buildPersistedOpenTabReuseKey(tab: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>) {
-  return buildSessionSemanticReuseKey({
-    daemonHostId: tab.daemonHostId,
-    bridgeHost: tab.bridgeHost,
-    bridgePort: tab.bridgePort,
-    sessionName: tab.sessionName,
-    terminalBackend: tab.terminalBackend,
-    expectedSessionIdentity: tab.expectedSessionIdentity,
-  });
-}
-
-export function buildPersistedOpenTabReuseKeyVariants(tab: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>) {
-  return buildSessionSemanticReuseKeyVariants({
-    daemonHostId: tab.daemonHostId,
-    bridgeHost: tab.bridgeHost,
-    bridgePort: tab.bridgePort,
-    sessionName: tab.sessionName,
-    terminalBackend: tab.terminalBackend,
-    expectedSessionIdentity: tab.expectedSessionIdentity,
-  });
-}
-
-export function buildPersistedOpenTabReuseKeyFromSession(session: Pick<
-  Session,
+type PersistedTabSemanticKeySource = Pick<
+  PersistedOpenTab,
   'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'
->) {
-  return buildPersistedOpenTabReuseKey({
-    daemonHostId: session.daemonHostId,
-    bridgeHost: session.bridgeHost,
-    bridgePort: session.bridgePort,
-    sessionName: session.sessionName,
-    terminalBackend: session.terminalBackend,
-    expectedSessionIdentity: session.expectedSessionIdentity,
-  });
+>;
+
+export function buildPersistedOpenTabReuseKey(tab: PersistedTabSemanticKeySource) {
+  return buildSessionSemanticReuseKey(tab);
 }
 
-export function buildPersistedOpenTabReuseKeyVariantsFromSession(session: Pick<
-  Session,
-  'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'
->) {
-  return buildPersistedOpenTabReuseKeyVariants({
-    daemonHostId: session.daemonHostId,
-    bridgeHost: session.bridgeHost,
-    bridgePort: session.bridgePort,
-    sessionName: session.sessionName,
-    terminalBackend: session.terminalBackend,
-    expectedSessionIdentity: session.expectedSessionIdentity,
-  });
+export function buildPersistedOpenTabReuseKeyVariants(tab: PersistedTabSemanticKeySource) {
+  return buildSessionSemanticReuseKeyVariants(tab);
+}
+
+export function buildPersistedOpenTabReuseKeyFromSession(session: PersistedTabSemanticKeySource) {
+  return buildSessionSemanticReuseKey(session);
+}
+
+export function buildPersistedOpenTabReuseKeyVariantsFromSession(session: PersistedTabSemanticKeySource) {
+  return buildSessionSemanticReuseKeyVariants(session);
 }
 
 export function persistedOpenTabsSemanticallyMatch(
-  left: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
-  right: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
+  left: PersistedTabSemanticKeySource,
+  right: PersistedTabSemanticKeySource,
 ) {
   return sessionSemanticReuseMatch(left, right);
 }
 
 export function persistedOpenTabMatchesSession(
-  tab: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
-  session: Pick<Session, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
+  tab: PersistedTabSemanticKeySource,
+  session: PersistedTabSemanticKeySource,
 ) {
   return sessionSemanticReuseMatch(tab, session);
 }
@@ -183,53 +165,51 @@ export function readPersistedOpenTabs() {
 
 export function readPersistedOpenTabsState(): PersistedOpenTabsState {
   if (typeof window === 'undefined') {
-    return {
-      status: 'unavailable',
-      tabs: [] as PersistedOpenTab[],
-      hasStoredValue: false,
-    };
+    return { status: 'unavailable', tabs: [], hasStoredValue: false };
   }
-
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.OPEN_TABS);
     if (!raw) {
-      return {
-        status: 'empty',
-        tabs: [] as PersistedOpenTab[],
-        hasStoredValue: false,
-      };
+      return { status: 'empty', tabs: [], hasStoredValue: false };
     }
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) {
       return {
         status: 'invalid',
-        tabs: [] as PersistedOpenTab[],
+        tabs: [],
         hasStoredValue: true,
         error: new Error('Persisted OPEN_TABS value is not an array'),
       };
     }
     return {
       status: 'available',
-      tabs: parsed
-        .map(normalizePersistedOpenTab)
-        .filter((item): item is PersistedOpenTab => item !== null),
+      tabs: parsed.map(normalizePersistedOpenTab).filter((item): item is PersistedOpenTab => item !== null),
       hasStoredValue: true,
     };
   } catch (error) {
     console.error('[open-tab-persistence] Failed to restore open tabs:', error);
-    return {
-      status: 'failed',
-      tabs: [] as PersistedOpenTab[],
-      hasStoredValue: false,
-      error,
-    };
+    return { status: 'failed', tabs: [], hasStoredValue: false, error };
   }
 }
 
-export function buildPersistedOpenTabFromSession(session: Pick<
-  Session,
-  'id' | 'hostId' | 'connectionName' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity' | 'authToken' | 'autoCommand' | 'customName' | 'createdAt'
->): PersistedOpenTab {
+export function buildPersistedOpenTabFromSession(
+  session: Pick<
+    Session,
+    | 'id'
+    | 'hostId'
+    | 'connectionName'
+    | 'bridgeHost'
+    | 'bridgePort'
+    | 'daemonHostId'
+    | 'sessionName'
+    | 'terminalBackend'
+    | 'expectedSessionIdentity'
+    | 'authToken'
+    | 'autoCommand'
+    | 'customName'
+    | 'createdAt'
+  >,
+): PersistedOpenTab {
   return {
     sessionId: session.id,
     hostId: session.hostId,
@@ -249,32 +229,48 @@ export function buildPersistedOpenTabFromSession(session: Pick<
 
 export function buildPersistedOpenTabFromHostSession(options: {
   sessionId: string;
-  host: Pick<Host, 'id' | 'name' | 'bridgeHost' | 'bridgePort' | 'daemonHostId' | 'relayHostId' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity' | 'authToken' | 'autoCommand'>;
+  host: Pick<
+    Host,
+    | 'id'
+    | 'name'
+    | 'bridgeHost'
+    | 'bridgePort'
+    | 'daemonHostId'
+    | 'relayHostId'
+    | 'sessionName'
+    | 'terminalBackend'
+    | 'expectedSessionIdentity'
+    | 'authToken'
+    | 'autoCommand'
+  >;
   customName?: string;
   createdAt: number;
-}) {
+}): PersistedOpenTab {
+  const { host } = options;
   return {
     sessionId: options.sessionId,
-    hostId: options.host.id,
-    connectionName: options.host.name,
-    bridgeHost: options.host.bridgeHost,
-    bridgePort: options.host.bridgePort,
-    daemonHostId: options.host.daemonHostId || options.host.relayHostId,
-    sessionName: options.host.sessionName,
-    terminalBackend: options.host.terminalBackend || 'tmux',
-    expectedSessionIdentity: options.host.expectedSessionIdentity,
-    authToken: options.host.authToken,
-    autoCommand: options.host.autoCommand,
+    hostId: host.id,
+    connectionName: host.name,
+    bridgeHost: host.bridgeHost,
+    bridgePort: host.bridgePort,
+    daemonHostId: host.daemonHostId || host.relayHostId,
+    sessionName: host.sessionName,
+    terminalBackend: host.terminalBackend || 'tmux',
+    expectedSessionIdentity: host.expectedSessionIdentity,
+    authToken: host.authToken,
+    autoCommand: host.autoCommand,
     customName: options.customName?.trim() || undefined,
     createdAt: options.createdAt,
   };
 }
 
-export function persistOpenTabsState(tabs: PersistedOpenTab[], activeSessionId: string | null): PersistOpenTabsStateResult {
+export function persistOpenTabsState(
+  tabs: PersistedOpenTab[],
+  activeSessionId: string | null,
+): PersistOpenTabsStateResult {
   if (typeof window === 'undefined') {
     return { ok: true };
   }
-
   try {
     const previousTabs = localStorage.getItem(STORAGE_KEYS.OPEN_TABS);
     if (tabs.length === 0) {
@@ -293,7 +289,10 @@ export function persistOpenTabsState(tabs: PersistedOpenTab[], activeSessionId: 
       } catch (rollbackError) {
         return {
           ok: false,
-          error: new AggregateError([activeSessionResult.error, rollbackError], '无法写入当前工作台，也无法还原此前的 Tab 记录。'),
+          error: new AggregateError(
+            [activeSessionResult.error, rollbackError],
+            '无法写入当前工作台，也无法还原此前的 Tab 记录。',
+          ),
         };
       }
       return activeSessionResult;
@@ -305,18 +304,14 @@ export function persistOpenTabsState(tabs: PersistedOpenTab[], activeSessionId: 
   }
 }
 
-const CLOSED_TAB_REUSE_KEYS_STORAGE_KEY = 'zterm:closed-tab-reuse-keys';
-
 export function clearLegacyTabListAndTombstoneStorage(): PersistOpenTabsStateResult {
   if (typeof window === 'undefined') {
     return { ok: true };
   }
-
   try {
-    localStorage.removeItem(STORAGE_KEYS.OPEN_TABS);
-    localStorage.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
-    localStorage.removeItem(STORAGE_KEYS.SAVED_TAB_LISTS);
-    localStorage.removeItem(CLOSED_TAB_REUSE_KEYS_STORAGE_KEY);
+    for (const key of LEGACY_TAB_STORAGE_KEYS_TO_CLEAR) {
+      localStorage.removeItem(key);
+    }
     return { ok: true };
   } catch (error) {
     console.error('[open-tab-persistence] Failed to migrate legacy tab-list storage:', error);
@@ -334,49 +329,31 @@ function pickPreferredPersistedHost(left: Host, right: Host) {
 }
 
 function resolveUniqueEndpointSessionHost(hosts: Host[]) {
-  if (hosts.length === 0) {
-    return null;
-  }
+  if (hosts.length === 0) return null;
   const ownerKeys = new Set(hosts.map((host) => buildSessionSemanticOwnerKey(host)));
-  if (ownerKeys.size !== 1) {
-    return null;
-  }
-  return hosts.reduce((current, candidate) => (
-    current ? pickPreferredPersistedHost(current, candidate) : candidate
-  ), null as Host | null);
+  if (ownerKeys.size !== 1) return null;
+  return hosts.reduce(
+    (current, candidate) => (current ? pickPreferredPersistedHost(current, candidate) : candidate),
+    null as Host | null,
+  );
 }
 
-export function clearClosedTabReuseKeysForOwner(
-  keys: Set<string>,
-  target: Pick<PersistedOpenTab, 'daemonHostId' | 'bridgeHost' | 'bridgePort' | 'sessionName' | 'terminalBackend' | 'expectedSessionIdentity'>,
-) {
-  const variants = buildPersistedOpenTabReuseKeyVariants(target);
+export function clearClosedTabReuseKeysForOwner(keys: Set<string>, target: PersistedTabSemanticKeySource) {
   let deletedAny = false;
-  variants.forEach((key) => {
+  for (const key of buildPersistedOpenTabReuseKeyVariants(target)) {
     if (keys.delete(key)) {
       deletedAny = true;
     }
-  });
+  }
   return deletedAny;
 }
 
 export interface FindReusableOpenTabSessionOptions {
-  /**
-   * client-owned sessionId from the persisted open tab. Required. Two persisted
-   * tabs that share host + sessionName (because the underlying tmux session got
-   * renamed) must not collapse; each sessionId is its own authority.
-   */
   sessionId: string;
   sessions: Session[];
   activeSessionId: string | null;
 }
 
-/**
- * Look up a persisted open tab by exact client-owned sessionId. Callers must
- * read `sessionId` from the persisted tab record (not derive it from host or
- * sessionName) and pass it here. Returning null forces the caller to mint a new
- * sessionId via SessionContext.createSession rather than reusing a stale one.
- */
 export function findReusableOpenTabSession(options: FindReusableOpenTabSessionOptions) {
   return findReusableManagedSession({
     sessionId: options.sessionId,
@@ -393,30 +370,23 @@ export function resolveHostForPersistedOpenTab(options: {
   fallbackIdPrefix?: string;
 }) {
   const { tab, hosts } = options;
-  const exactPersistedHost = tab.hostId
-    ? hosts.find((host) => host.id === tab.hostId) || null
-    : null;
+  const exactPersistedHost = tab.hostId ? hosts.find((host) => host.id === tab.hostId) || null : null;
   const semanticHost = hosts
     .filter((host) => persistedOpenTabsSemanticallyMatch(host, tab))
-    .reduce((current, candidate) => (
-      current ? pickPreferredPersistedHost(current, candidate) : candidate
-    ), null as Host | null);
-  const endpointSessionMatches = hosts.filter((host) => (
-    host.bridgeHost.trim() === tab.bridgeHost.trim()
-    && host.bridgePort === tab.bridgePort
-    && normalizeSessionTerminalBackend(host.terminalBackend) === normalizeSessionTerminalBackend(tab.terminalBackend)
-    && (normalizeSessionTerminalBackend(tab.terminalBackend) !== 'rex'
-      || host.expectedSessionIdentity === tab.expectedSessionIdentity)
-    && (
-      host.sessionName.trim() === tab.sessionName.trim()
-      || host.sessionName.trim() === ''
-    )
-  ));
-  const existingHost = (
-    exactPersistedHost
-    || semanticHost
-    || resolveUniqueEndpointSessionHost(endpointSessionMatches)
+    .reduce(
+      (current, candidate) => (current ? pickPreferredPersistedHost(current, candidate) : candidate),
+      null as Host | null,
+    );
+  const normalizedTabBackend = normalizeSessionTerminalBackend(tab.terminalBackend);
+  const endpointSessionMatches = hosts.filter(
+    (host) =>
+      host.bridgeHost.trim() === tab.bridgeHost.trim()
+      && host.bridgePort === tab.bridgePort
+      && normalizeSessionTerminalBackend(host.terminalBackend) === normalizedTabBackend
+      && (normalizedTabBackend !== 'rex' || host.expectedSessionIdentity === tab.expectedSessionIdentity)
+      && (host.sessionName.trim() === tab.sessionName.trim() || host.sessionName.trim() === ''),
   );
+  const existingHost = exactPersistedHost || semanticHost || resolveUniqueEndpointSessionHost(endpointSessionMatches);
   if (existingHost) {
     return {
       ...existingHost,

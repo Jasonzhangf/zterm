@@ -1,4 +1,5 @@
 import type { RemoteWindowStreamTargetManifest } from '../connection/remote-window-protocol';
+import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 import { isDesktopDisplayTarget } from './remote-window-semantics';
 
 export const LAST_STREAM_TARGET_STORAGE_KEY = 'zterm:last-stream-target-by-host:v1';
@@ -15,26 +16,27 @@ function normalizeKey(raw: string | null | undefined): string {
   return (raw || '').trim().toLowerCase();
 }
 
-function readStore(): Record<string, RememberedStreamTarget> {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return {};
-    const raw = window.localStorage.getItem(LAST_STREAM_TARGET_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? (parsed as Record<string, RememberedStreamTarget>) : {};
-  } catch {
-    return {};
-  }
-}
+export const LAST_STREAM_TARGET_STORAGE_TABLE = createStorageSchemaTable({
+  byHost: {
+    kind: 'custom',
+    key: LAST_STREAM_TARGET_STORAGE_KEY,
+    fallback: {} as Record<string, RememberedStreamTarget>,
+    parse: (raw): Record<string, RememberedStreamTarget> => {
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, RememberedStreamTarget>)
+        : {};
+    },
+    serialize: (store: Record<string, RememberedStreamTarget>) => JSON.stringify(store),
+  },
+});
 
 export function readRememberedStreamTarget(hostKey: string | null | undefined): RememberedStreamTarget | null {
   const key = normalizeKey(hostKey);
   if (!key) return null;
-  const entry = readStore()[key];
-  if (!entry || typeof entry.streamTargetId !== 'string' || !entry.streamTargetId) {
-    return null;
-  }
-  return entry;
+  const entry = LAST_STREAM_TARGET_STORAGE_TABLE.byHost.read()[key];
+  return entry && typeof entry.streamTargetId === 'string' && entry.streamTargetId ? entry : null;
 }
 
 export function writeRememberedStreamTarget(
@@ -43,20 +45,17 @@ export function writeRememberedStreamTarget(
 ): void {
   const key = normalizeKey(hostKey);
   if (!key || !target?.streamTargetId) return;
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    const store = readStore();
-    store[key] = {
+  const current = LAST_STREAM_TARGET_STORAGE_TABLE.byHost.read();
+  LAST_STREAM_TARGET_STORAGE_TABLE.byHost.write({
+    ...current,
+    [key]: {
       streamTargetId: target.streamTargetId,
       ownerName: target.videoTarget?.ownerName?.trim() || undefined,
       title: target.videoTarget?.title?.trim() || undefined,
       isDesktop: isDesktopDisplayTarget(target),
       updatedAtMs: Date.now(),
-    };
-    window.localStorage.setItem(LAST_STREAM_TARGET_STORAGE_KEY, JSON.stringify(store));
-  } catch {
-    // ignore storage quota errors
-  }
+    },
+  });
 }
 
 type MatchRule = {

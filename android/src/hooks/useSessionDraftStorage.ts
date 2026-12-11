@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { createStorageSchemaTable } from '@zterm/shared';
 import { STORAGE_KEYS, type SessionDraftMap } from '../lib/types';
 
 function normalizeDraftMap(input: unknown): SessionDraftMap {
@@ -11,12 +12,20 @@ function normalizeDraftMap(input: unknown): SessionDraftMap {
   ) as SessionDraftMap;
 }
 
+export const SESSION_DRAFT_STORAGE_TABLE = createStorageSchemaTable({
+  drafts: {
+    kind: 'custom',
+    key: STORAGE_KEYS.SESSION_DRAFTS,
+    fallback: {} as SessionDraftMap,
+    parse: (raw): SessionDraftMap => (raw ? normalizeDraftMap(JSON.parse(raw)) : {}),
+    serialize: (next: SessionDraftMap) => JSON.stringify(next),
+  },
+});
+
 export function useSessionDraftStorage() {
   const draftsRef = useRef<SessionDraftMap>({});
   const persist = useCallback((next: SessionDraftMap) => {
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(STORAGE_KEYS.SESSION_DRAFTS, JSON.stringify(next));
-    }
+    SESSION_DRAFT_STORAGE_TABLE.drafts.write(next);
   }, []);
 
   // Stable callbacks — mutations write to ref, never trigger re-render.
@@ -48,17 +57,7 @@ export function useSessionDraftStorage() {
   }, [persist]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    try {
-      const stored = localStorage.getItem(STORAGE_KEYS.SESSION_DRAFTS);
-      if (stored) {
-        draftsRef.current = normalizeDraftMap(JSON.parse(stored));
-      }
-    } catch (error) {
-      console.error('[useSessionDraftStorage] Failed to load drafts:', error);
-    }
+    draftsRef.current = { ...SESSION_DRAFT_STORAGE_TABLE.drafts.read() };
   }, []);
 
   return {

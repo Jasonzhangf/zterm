@@ -55,29 +55,27 @@ export interface TerminalHeaderProps {
   onAttachmentBadgeClick?: () => void;
 }
 
+export const TERMINAL_HEADER_RESOLVED_PATH_LABEL_TABLE: Readonly<
+  Record<
+    NonNullable<TerminalHeaderSessionItem['resolvedPath']>,
+    (relayTransport?: TerminalHeaderSessionItem['resolvedRelayTransport']) => string
+  >
+> = Object.freeze({
+  lan: () => '局域网',
+  'rtc-direct': () => 'RTC',
+  tailscale: () => 'TS',
+  ipv6: () => 'IPv6',
+  ipv4: () => 'IPv4',
+  'rtc-relay': (relayTransport) => (relayTransport === 'turn' ? 'TURN' : 'Relay'),
+});
+
 function formatResolvedPath(
   path?: TerminalHeaderSessionItem['resolvedPath'],
   relayTransport?: TerminalHeaderSessionItem['resolvedRelayTransport'],
 ) {
-  switch (path) {
-    case 'lan':
-      return '局域网';
-    case 'rtc-direct':
-      return 'RTC';
-    case 'tailscale':
-      return 'TS';
-    case 'ipv6':
-      return 'IPv6';
-    case 'ipv4':
-      return 'IPv4';
-    case 'rtc-relay':
-      if (relayTransport === 'turn') {
-        return 'TURN';
-      }
-      return 'Relay';
-    default:
-      return null;
-  }
+  return path && Object.prototype.hasOwnProperty.call(TERMINAL_HEADER_RESOLVED_PATH_LABEL_TABLE, path)
+    ? TERMINAL_HEADER_RESOLVED_PATH_LABEL_TABLE[path](relayTransport)
+    : null;
 }
 
 function TerminalHeaderComponent({
@@ -111,15 +109,18 @@ function TerminalHeaderComponent({
   const paneProfile = resolvePaneProfile({ platform: 'phone', splitVisible, topInsetPx, landscape });
 
   const closePaneMenu = () => setPaneMenuState(null);
-  const resolvedPaneGroups: TerminalHeaderPaneGroup[] = splitVisible && paneGroups?.length
-    ? paneGroups
-    : [{
-        paneId: 'pane-main',
-        size: 1,
-        sessions,
-        activeSessionId: activeSession?.id || null,
-        isActivePane: true,
-      }];
+  const resolvedPaneGroups: TerminalHeaderPaneGroup[] =
+    splitVisible && paneGroups?.length
+      ? paneGroups
+      : [
+          {
+            paneId: 'pane-main',
+            size: 1,
+            sessions,
+            activeSessionId: activeSession?.id || null,
+            isActivePane: true,
+          },
+        ];
   const renderedPaneIdSet = renderPaneIds?.length ? new Set(renderPaneIds) : null;
   const visiblePaneGroups = renderedPaneIdSet
     ? resolvedPaneGroups.filter((group) => renderedPaneIdSet.has(group.paneId))
@@ -135,7 +136,7 @@ function TerminalHeaderComponent({
   const openPaneMenu = (sessionId: string, anchor?: { left: number; top: number }) => {
     setPaneMenuState({
       sessionId,
-      anchorLeft: Math.max(8, Math.round(anchor?.left ?? (window.innerWidth * 0.5) - 82)),
+      anchorLeft: Math.max(8, Math.round(anchor?.left ?? window.innerWidth * 0.5 - 82)),
       anchorTop: Math.max(8, Math.round(anchor?.top ?? 8)),
     });
   };
@@ -146,10 +147,9 @@ function TerminalHeaderComponent({
   };
 
   const renameSession = (session: TerminalHeaderSessionItem) => {
-    if (!onRenameSession) {
-      return;
+    if (onRenameSession) {
+      setRenameTarget(session);
     }
-    setRenameTarget(session);
   };
 
   const handleTabTap = (session: TerminalHeaderSessionItem, paneId: string) => {
@@ -164,26 +164,22 @@ function TerminalHeaderComponent({
       tabTapRef.current = null;
       if (splitVisible) {
         openPaneMenu(session.id);
-        return;
+      } else {
+        renameSession(session);
       }
-      renameSession(session);
       return;
     }
     tabTapRef.current = { sessionId: session.id, timestamp: now };
   };
 
   useEffect(() => {
-    if (!activeSession?.id) {
-      return;
-    }
+    if (!activeSession?.id) return;
     const activeTab = headerRootRef.current?.querySelector<HTMLElement>(`[data-tab-id="${activeSession.id}"]`);
     activeTab?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'auto' });
   }, [activeSession?.id]);
 
   useEffect(() => {
-    if (!paneMenuState) {
-      return;
-    }
+    if (!paneMenuState) return;
     const closeIfOutside = (event: Event) => {
       const target = event.target;
       if (target instanceof Node && paneMenuRef.current?.contains(target)) {
@@ -205,31 +201,29 @@ function TerminalHeaderComponent({
     <div
       ref={headerRootRef}
       className="zterm-neo-header"
-        style={{
-          padding: paneProfile.header.outerPadding,
-          display: splitVisible ? 'flex' : undefined,
-          alignItems: splitVisible ? 'stretch' : undefined,
-          gap: splitVisible ? paneProfile.stage.paneGap : undefined,
-          width: splitVisible ? '100%' : undefined,
-          boxSizing: splitVisible ? 'border-box' : undefined,
-          backgroundColor: splitVisible ? 'var(--zterm-neo-header-bg)' : undefined,
-          borderBottom: splitVisible ? '1px solid var(--zterm-neo-border)' : undefined,
-        }}
+      style={{
+        padding: paneProfile.header.outerPadding,
+        display: splitVisible ? 'flex' : undefined,
+        alignItems: splitVisible ? 'stretch' : undefined,
+        gap: splitVisible ? paneProfile.stage.paneGap : undefined,
+        width: splitVisible ? '100%' : undefined,
+        boxSizing: splitVisible ? 'border-box' : undefined,
+        backgroundColor: splitVisible ? 'var(--zterm-neo-header-bg)' : undefined,
+        borderBottom: splitVisible ? '1px solid var(--zterm-neo-border)' : undefined,
+      }}
     >
       {renderedPaneGroups.map((group, groupIndex) => {
         const resolvedGroupIndex = resolvedPaneGroups.findIndex((candidate) => candidate.paneId === group.paneId);
         const paneIndex = resolvedGroupIndex >= 0 ? resolvedGroupIndex : groupIndex;
-        const tabs: PaneTabDescriptor[] = group.sessions.map((session) => {
-          const active = splitVisible ? session.id === group.activeSessionId : session.id === activeSession?.id;
-          return {
-            id: session.id,
-            title: session.sessionName,
-            customName: session.customName,
-            badge: `P${paneIndex + 1}`,
-            isActive: active,
-            isResolvedRelay: session.resolvedPath === 'rtc-relay',
-          };
-        });
+        const isNotLastPane = splitVisible && groupIndex < renderedPaneGroups.length - 1;
+        const tabs: PaneTabDescriptor[] = group.sessions.map((session) => ({
+          id: session.id,
+          title: session.sessionName,
+          customName: session.customName,
+          badge: `P${paneIndex + 1}`,
+          isActive: splitVisible ? session.id === group.activeSessionId : session.id === activeSession?.id,
+          isResolvedRelay: session.resolvedPath === 'rtc-relay',
+        }));
         return (
           <div
             key={group.paneId}
@@ -237,14 +231,8 @@ function TerminalHeaderComponent({
             style={{
               flex: `${Math.max(0.01, group.size ?? 1)} 1 0%`,
               minWidth: 0,
-              borderRight:
-                splitVisible && groupIndex < renderedPaneGroups.length - 1
-                  ? '1px solid var(--zterm-settings-border)'
-                  : undefined,
-              paddingRight:
-                splitVisible && groupIndex < renderedPaneGroups.length - 1
-                  ? '3px'
-                  : undefined,
+              borderRight: isNotLastPane ? '1px solid var(--zterm-settings-border)' : undefined,
+              paddingRight: isNotLastPane ? '3px' : undefined,
               boxSizing: 'border-box',
             }}
           >
@@ -258,42 +246,33 @@ function TerminalHeaderComponent({
               paneIndex={paneIndex}
               isActivePane={group.isActivePane}
               tabs={tabs}
-              backButton={showBackButton && groupIndex === 0 ? {
-                onBack,
-                badge: attachmentBadge,
-                onBadgeClick: onAttachmentBadgeClick,
-              } : undefined}
+              backButton={
+                showBackButton && groupIndex === 0
+                  ? { onBack, badge: attachmentBadge, onBadgeClick: onAttachmentBadgeClick }
+                  : undefined
+              }
               plusButton={{
                 onQuickNew: () => onOpenQuickTabPicker(splitVisible ? group.paneId : undefined),
                 onOpenTabManager: () => onOpenTabManager(splitVisible ? group.paneId : undefined),
               }}
               onSelectTab={(sessionId) => {
                 const session = sessionById.get(sessionId);
-                if (session) {
-                  handleTabTap(session, group.paneId);
-                }
+                if (session) handleTabTap(session, group.paneId);
               }}
               onCloseTab={handleCloseTabIntent}
               onActivatePane={(paneId) => onActivatePane?.(paneId)}
               onLongPressTab={(sessionId, anchor) => {
-                if (splitVisible) {
-                  openPaneMenu(sessionId, anchor);
-                }
+                if (splitVisible) openPaneMenu(sessionId, anchor);
               }}
               onRenameTab={(sessionId) => {
                 const session = sessionById.get(sessionId);
-                if (session) {
-                  renameSession(session);
-                }
+                if (session) renameSession(session);
               }}
               onForceRelay={(sessionId) => onForceRelaySession?.(sessionId)}
               onUseAuto={(sessionId) => onUseAutoSession?.(sessionId)}
-              renderTabExtras={(tab) => renderTabExtras(
-                sessionById.get(tab.id),
-                tab.isActive,
-                onForceRelaySession,
-                onUseAutoSession,
-              )}
+              renderTabExtras={(tab) =>
+                renderTabExtras(sessionById.get(tab.id), tab.isActive, onForceRelaySession, onUseAutoSession)
+              }
             />
           </div>
         );
@@ -305,11 +284,10 @@ function TerminalHeaderComponent({
         }
         return group.sessions.map((session) => {
           const active = splitVisible ? session.id === group.activeSessionId : session.id === activeSession?.id;
-          const menuOpen = paneMenuState?.sessionId === session.id;
-          const currentPaneId = group.paneId;
-          if (!menuOpen) {
+          if (paneMenuState?.sessionId !== session.id) {
             return null;
           }
+          const currentPaneId = group.paneId;
           return (
             <div
               key={`${group.paneId}:${session.id}:menu`}
@@ -349,11 +327,9 @@ function TerminalHeaderComponent({
                         variant="terminal-pane-menu"
                         selected={targetActive}
                         onClick={() => {
-                          if (targetActive) {
-                            closePaneMenu();
-                            return;
+                          if (!targetActive) {
+                            onAssignSessionToPane?.(session.id, targetGroup.paneId);
                           }
-                          onAssignSessionToPane?.(session.id, targetGroup.paneId);
                           closePaneMenu();
                         }}
                       >
@@ -402,13 +378,9 @@ function renderTabExtras(
   onForceRelaySession: TerminalHeaderProps['onForceRelaySession'],
   onUseAutoSession: TerminalHeaderProps['onUseAutoSession'],
 ): ReactNode {
-  if (!session || !active) {
-    return null;
-  }
+  if (!session || !active) return null;
   const resolvedPathLabel = formatResolvedPath(session.resolvedPath, session.resolvedRelayTransport);
-  if (!resolvedPathLabel) {
-    return null;
-  }
+  if (!resolvedPathLabel) return null;
   const tone = getServerColorTone(session);
   return (
     <AmbientButton
@@ -421,9 +393,9 @@ function renderTabExtras(
         event.stopPropagation();
         if (session.resolvedPath === 'rtc-relay') {
           onUseAutoSession?.(session.id);
-          return;
+        } else {
+          onForceRelaySession?.(session.id);
         }
-        onForceRelaySession?.(session.id);
       }}
       style={{
         border: `1px solid ${tone.accentMuted}`,

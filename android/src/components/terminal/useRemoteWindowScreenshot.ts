@@ -39,13 +39,37 @@ export interface UseRemoteWindowScreenshotResult {
   reset: () => void;
 }
 
-const SCREENSHOT_TITLE_BY_PHASE: Record<RemoteWindowScreenshotFeedback['phase'], string> = {
-  capturing: '远程原始截屏中',
-  saved: '原始截图已保存',
-  failed: '截屏失败',
+type ScreenshotFeedbackTable = {
+  readonly [K in RemoteWindowScreenshotStatus['phase']]: (
+    status: Extract<RemoteWindowScreenshotStatus, { phase: K }>,
+  ) => RemoteWindowScreenshotFeedback | null;
 };
 
-const SCREENSHOT_DETAIL_PROGRESS = '正在从目标窗口获取 PNG';
+const RAW_REMOTE_WINDOW_SCREENSHOT_FEEDBACK_TABLE: ScreenshotFeedbackTable = {
+  idle: () => null,
+  capturing: () => ({
+    phase: 'capturing',
+    title: '远程原始截屏中',
+    detail: '正在从目标窗口获取 PNG',
+    tone: 'progress',
+  }),
+  saved: (status) => ({
+    phase: 'saved',
+    title: '原始截图已保存',
+    detail: status.fileName,
+    tone: 'success',
+  }),
+  failed: (status) => ({
+    phase: 'failed',
+    title: '截屏失败',
+    detail: status.message,
+    tone: 'error',
+  }),
+};
+
+export const REMOTE_WINDOW_SCREENSHOT_FEEDBACK_TABLE: ScreenshotFeedbackTable = Object.freeze(
+  RAW_REMOTE_WINDOW_SCREENSHOT_FEEDBACK_TABLE,
+);
 
 export function useRemoteWindowScreenshot({
   activeSessionId,
@@ -66,46 +90,17 @@ export function useRemoteWindowScreenshot({
     setStatus({ phase: 'capturing' });
     try {
       const result = await requestScreenshot(sessionId, target, { persist: true });
-      setStatus({
-        phase: 'saved',
-        fileName: result.fileName,
-        savedPath: result.savedPath,
-      });
+      setStatus({ phase: 'saved', fileName: result.fileName, savedPath: result.savedPath });
     } catch (error) {
-      setStatus({
-        phase: 'failed',
-        message: error instanceof Error ? error.message : String(error),
-      });
+      setStatus({ phase: 'failed', message: error instanceof Error ? error.message : String(error) });
     }
   }, [activeSessionId, requestScreenshot]);
 
   const feedback = useMemo<RemoteWindowScreenshotFeedback | null>(() => {
-    switch (status.phase) {
-      case 'capturing':
-        return {
-          phase: 'capturing',
-          title: SCREENSHOT_TITLE_BY_PHASE.capturing,
-          detail: SCREENSHOT_DETAIL_PROGRESS,
-          tone: 'progress',
-        };
-      case 'saved':
-        return {
-          phase: 'saved',
-          title: SCREENSHOT_TITLE_BY_PHASE.saved,
-          detail: status.fileName,
-          tone: 'success',
-        };
-      case 'failed':
-        return {
-          phase: 'failed',
-          title: SCREENSHOT_TITLE_BY_PHASE.failed,
-          detail: status.message,
-          tone: 'error',
-        };
-      case 'idle':
-      default:
-        return null;
-    }
+    const project = REMOTE_WINDOW_SCREENSHOT_FEEDBACK_TABLE[status.phase] as (
+      candidate: RemoteWindowScreenshotStatus,
+    ) => RemoteWindowScreenshotFeedback | null;
+    return project(status);
   }, [status]);
 
   return {

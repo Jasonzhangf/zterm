@@ -1,6 +1,5 @@
 import type { BridgeSettings } from './bridge-settings';
-import type { ClientMessage } from './types';
-import type { Host } from './types';
+import type { ClientMessage, Host } from './types';
 import type { TerminalMuxTargetClientMessage, TerminalSessionCatalog } from '@zterm/shared/protocol';
 import type { SessionTransportResource } from './session-transport-runtime';
 import { TraversalSocket } from './traversal/socket';
@@ -67,22 +66,22 @@ export interface ClientDaemonConnectionOpenTargetTransportOptions {
   finalizeFailure: (message: string, retryable: boolean) => void;
 }
 
+export const SOCKET_READY_STATE_LABEL_TABLE: Readonly<Record<number, string>> = Object.freeze({
+  0: 'connecting',
+  1: 'open',
+  2: 'closing',
+  3: 'closed',
+});
+
 function formatSocketReadyState(ws: BridgeTransportSocket | null) {
-  if (!ws) {
-    return 'missing';
-  }
-  switch (ws.readyState) {
-    case 0:
-      return 'connecting';
-    case 1:
-      return 'open';
-    case 2:
-      return 'closing';
-    case 3:
-      return 'closed';
-    default:
-      return `unknown:${ws.readyState}`;
-  }
+  if (!ws) return 'missing';
+  return Object.prototype.hasOwnProperty.call(SOCKET_READY_STATE_LABEL_TABLE, ws.readyState)
+    ? SOCKET_READY_STATE_LABEL_TABLE[ws.readyState]!
+    : `unknown:${ws.readyState}`;
+}
+
+function isConnectingOrOpenSocket(ws: BridgeTransportSocket | null | undefined): ws is BridgeTransportSocket {
+  return Boolean(ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING));
 }
 
 export function createClientDaemonConnection(options: {
@@ -109,24 +108,17 @@ export function createClientDaemonConnection(options: {
 
   const readOpenSessionSocket = (sessionId: string, purpose: string) => {
     const resource = readSessionResource(sessionId);
-    // Session-bound feature messages are wrapped into the mux channel. A
-    // physical socket is only sufficient before a channel is bound or while
-    // that channel is still opening; once it is closed, report the exact
-    // readiness failure instead of letting the wrapper throw later.
     const channelState = resource.channel?.state;
     const ws = channelState
-      ? (channelState === 'open'
-          ? resource.socket
-          : channelState === 'opening'
-            ? resource.terminalSocket
-            : null)
+      ? channelState === 'open'
+        ? resource.socket
+        : channelState === 'opening'
+          ? resource.terminalSocket
+          : null
       : resource.socket;
     if (ws && ws.readyState === WebSocket.OPEN) {
-      if (resource.terminalSocket && resource.terminalSocket === ws) {
-        const channelReady = channelState === 'open' || channelState === 'opening';
-        if (!channelReady) {
-          throw new Error(`${purpose} requires an open terminal mux channel (socket=${formatSocketReadyState(ws)}, target=${resource.targetKey || 'missing'}, channel=${channelState || 'missing'})`);
-        }
+      if (resource.terminalSocket && resource.terminalSocket === ws && channelState !== 'open' && channelState !== 'opening') {
+        throw new Error(`${purpose} requires an open terminal mux channel (socket=${formatSocketReadyState(ws)}, target=${resource.targetKey || 'missing'}, channel=${channelState || 'missing'})`);
       }
       return ws;
     }
@@ -153,22 +145,13 @@ export function createClientDaemonConnection(options: {
         throw new Error('client.daemon_connection target transport opener is unavailable');
       }
       const currentTargetSocket = readSessionTargetSocket(openOptions.sessionId);
-      if (
-        currentTargetSocket
-        && (currentTargetSocket.readyState === WebSocket.OPEN || currentTargetSocket.readyState === WebSocket.CONNECTING)
-      ) {
+      if (isConnectingOrOpenSocket(currentTargetSocket)) {
         return currentTargetSocket;
       }
-      const resource = readSessionResource(openOptions.sessionId);
-      const targetKey = resource.targetKey;
-      if (targetKey) {
-        const targetSocket = options.readTargetTerminalSocket?.(targetKey) || null;
-        if (
-          targetSocket
-          && (targetSocket.readyState === WebSocket.OPEN || targetSocket.readyState === WebSocket.CONNECTING)
-        ) {
-          return targetSocket;
-        }
+      const targetKey = readSessionResource(openOptions.sessionId).targetKey;
+      const targetSocket = targetKey ? options.readTargetTerminalSocket?.(targetKey) || null : null;
+      if (isConnectingOrOpenSocket(targetSocket)) {
+        return targetSocket;
       }
       return options.openSessionTargetTransport(openOptions);
     },

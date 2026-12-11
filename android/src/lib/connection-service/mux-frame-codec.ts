@@ -33,75 +33,63 @@ export function collectMuxChannelOpenOptions(payload: Record<string, unknown>) {
   return Object.keys(options).length > 0 ? options : null;
 }
 
-export function mapFrameToCommand(frame: Record<string, unknown>) {
-  switch (frame.type) {
-    case 'mux-channel-open': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
-      const sessionName = typeof payload.sessionName === 'string' ? payload.sessionName : '';
-      if (!channelId || !sessionName) {
-        return null;
-      }
-      const options = collectMuxChannelOpenOptions(payload);
-      return {
-        type: 'open-channel' as const,
-        channelId,
-        sessionName,
-        ...(options ? { options } : {}),
-      };
-    }
-    case 'mux-channel-message': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
-      if (!channelId || !isRecord(payload.message)) {
-        return null;
-      }
-      return {
-        type: 'channel-message' as const,
-        channelId,
-        message: payload.message,
-      };
-    }
-    case 'mux-channel-binary': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
-      const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
-      if (!channelId || !dataBase64) {
-        return null;
-      }
-      return {
-        type: 'channel-binary' as const,
-        channelId,
-        dataBase64,
-      };
-    }
-    case 'mux-channel-close': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
-      if (!channelId) {
-        return null;
-      }
-      return {
-        type: 'close-channel' as const,
-        channelId,
-        reason: typeof payload.reason === 'string' && payload.reason ? payload.reason : 'user-close',
-      };
-    }
-    case 'mux-target-message': {
-      const payload = isRecord(frame.payload) ? frame.payload : {};
-      if (!isRecord(payload.message)) return null;
-      return {
-        type: 'target-message' as const,
-        ...(typeof payload.requestId === 'string' && payload.requestId ? { requestId: payload.requestId } : {}),
-        message: payload.message,
-      };
-    }
-    default:
-      return null;
+export type MappedServiceMuxCommand =
+  | { type: 'open-channel'; channelId: string; sessionName: string; options?: Record<string, unknown> }
+  | { type: 'channel-message'; channelId: string; message: Record<string, unknown> }
+  | { type: 'channel-binary'; channelId: string; dataBase64: string }
+  | { type: 'close-channel'; channelId: string; reason: string }
+  | { type: 'target-message'; requestId?: string; message: Record<string, unknown> };
+
+export const MUX_FRAME_TO_SERVICE_COMMAND_TABLE: Readonly<
+  Record<string, (payload: Record<string, unknown>, channelId: string) => MappedServiceMuxCommand | null>
+> = Object.freeze({
+  'mux-channel-open': (payload, channelId) => {
+    const sessionName = typeof payload.sessionName === 'string' ? payload.sessionName : '';
+    if (!channelId || !sessionName) return null;
+    const options = collectMuxChannelOpenOptions(payload);
+    return {
+      type: 'open-channel',
+      channelId,
+      sessionName,
+      ...(options ? { options } : {}),
+    };
+  },
+  'mux-channel-message': (payload, channelId) =>
+    channelId && isRecord(payload.message)
+      ? { type: 'channel-message', channelId, message: payload.message }
+      : null,
+  'mux-channel-binary': (payload, channelId) => {
+    const dataBase64 = typeof payload.dataBase64 === 'string' ? payload.dataBase64 : '';
+    return channelId && dataBase64 ? { type: 'channel-binary', channelId, dataBase64 } : null;
+  },
+  'mux-channel-close': (payload, channelId) =>
+    channelId
+      ? {
+          type: 'close-channel',
+          channelId,
+          reason: typeof payload.reason === 'string' && payload.reason ? payload.reason : 'user-close',
+        }
+      : null,
+  'mux-target-message': (payload) =>
+    isRecord(payload.message)
+      ? {
+          type: 'target-message',
+          ...(typeof payload.requestId === 'string' && payload.requestId ? { requestId: payload.requestId } : {}),
+          message: payload.message,
+        }
+      : null,
+});
+
+export function mapFrameToCommand(frame: Record<string, unknown>): MappedServiceMuxCommand | null {
+  if (typeof frame.type !== 'string' || !Object.prototype.hasOwnProperty.call(MUX_FRAME_TO_SERVICE_COMMAND_TABLE, frame.type)) {
+    return null;
   }
+  const payload = isRecord(frame.payload) ? frame.payload : {};
+  const channelId = typeof payload.channelId === 'string' ? payload.channelId : '';
+  return MUX_FRAME_TO_SERVICE_COMMAND_TABLE[frame.type]!(payload, channelId);
 }
 
-export function readCommandChannelId(command: NonNullable<ReturnType<typeof mapFrameToCommand>>) {
+export function readCommandChannelId(command: MappedServiceMuxCommand) {
   return 'channelId' in command && typeof command.channelId === 'string' && command.channelId
     ? command.channelId
     : null;

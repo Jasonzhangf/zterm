@@ -9,25 +9,20 @@ import {
   type PermissionChecklistSummary,
   type PermissionItemState,
 } from '../domain/permission-checklist';
+import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 
 const DISMISSED_STORAGE_PREFIX = 'zterm:permission-checklist-dismissed:v1:';
 
-function readDismissedVersion(storageKey: string): string | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem(storageKey) : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeDismissedVersion(storageKey: string, version: string): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(storageKey, version);
-    }
-  } catch {
-    // ignore storage errors
-  }
+export function createPermissionChecklistStorageCell(platform: string) {
+  return createStorageSchemaTable({
+    dismissedVersion: {
+      kind: 'custom',
+      key: `${DISMISSED_STORAGE_PREFIX}${platform}`,
+      fallback: null as string | null,
+      parse: (raw) => raw,
+      serialize: (version: string | null) => version,
+    },
+  }).dismissedVersion;
 }
 
 export interface UsePermissionChecklistResult {
@@ -49,7 +44,10 @@ export interface UsePermissionChecklistResult {
 export function usePermissionChecklist(
   adapter: PermissionChecklistAdapter,
 ): UsePermissionChecklistResult {
-  const storageKey = `${DISMISSED_STORAGE_PREFIX}${adapter.platform}`;
+  const dismissedCell = useMemo(
+    () => createPermissionChecklistStorageCell(adapter.platform),
+    [adapter.platform],
+  );
   const currentVersion = adapter.storageVersionKey ?? 'default';
 
   const [items, setItems] = useState<PermissionItemState[]>(() =>
@@ -67,6 +65,14 @@ export function usePermissionChecklist(
 
   const summary = useMemo(() => summarizePermissionChecklist(items), [items]);
 
+  const updateItemById = useCallback((id: string, patch: Partial<PermissionItemState>) => {
+    setItems((prev) => {
+      const next = prev.map((item) => (item.id === id ? { ...item, ...patch } : item));
+      itemsRef.current = next;
+      return next;
+    });
+  }, []);
+
   const refresh = useCallback(async (): Promise<PermissionItemState[]> => {
     if (!adapter.enabled) {
       return itemsRef.current;
@@ -79,7 +85,7 @@ export function usePermissionChecklist(
       setItems(nextItems);
       setHasChecked(true);
       const nextSummary = summarizePermissionChecklist(nextItems);
-      const dismissedForCurrentInstall = readDismissedVersion(storageKey) === currentVersion;
+      const dismissedForCurrentInstall = dismissedCell.read() === currentVersion;
       if (
         !autoOpenedOnceRef.current
         && shouldAutoOpenPermissionChecklist({
@@ -96,52 +102,27 @@ export function usePermissionChecklist(
     } finally {
       setIsChecking(false);
     }
-  }, [adapter, currentVersion, storageKey]);
+  }, [adapter, currentVersion, dismissedCell]);
 
   const requestPermission = useCallback(
     async (id: string): Promise<void> => {
       if (!adapter.enabled) return;
       setActiveRequestId(id);
-      setItems((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, requesting: true } : item)),
-      );
+      updateItemById(id, { requesting: true });
       try {
         const result = await adapter.requestOne(id);
-        setItems((prev) => {
-          const next = prev.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  status: result.status,
-                  detail: result.detail,
-                  requesting: false,
-                }
-              : item,
-          );
-          itemsRef.current = next;
-          return next;
-        });
+        updateItemById(id, { status: result.status, detail: result.detail, requesting: false });
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        setItems((prev) => {
-          const next = prev.map((item) =>
-            item.id === id
-              ? {
-                  ...item,
-                  status: 'denied' as const,
-                  detail: message,
-                  requesting: false,
-                }
-              : item,
-          );
-          itemsRef.current = next;
-          return next;
+        updateItemById(id, {
+          status: 'denied',
+          detail: error instanceof Error ? error.message : String(error),
+          requesting: false,
         });
       } finally {
         setActiveRequestId((curr) => (curr === id ? null : curr));
       }
     },
-    [adapter],
+    [adapter, updateItemById],
   );
 
   const activateAllPending = useCallback(async (): Promise<void> => {
@@ -152,8 +133,6 @@ export function usePermissionChecklist(
       const pending = currentItems.filter((item) => !isPermissionSatisfied(item.status));
       for (const item of pending) {
         await requestPermission(item.id);
-        // If an item opens an external system settings screen, pause sequential loop
-        // so the user can toggle the switch and return; app resume will refresh statuses.
         if (item.opensSystemSettings) {
           break;
         }
@@ -174,17 +153,15 @@ export function usePermissionChecklist(
   }, []);
 
   const dismiss = useCallback(() => {
-    writeDismissedVersion(storageKey, currentVersion);
+    dismissedCell.write(currentVersion);
     setIsOpen(false);
-  }, [currentVersion, storageKey]);
+  }, [currentVersion, dismissedCell]);
 
-  // Initial check right after startup
   useEffect(() => {
     if (!adapter.enabled) return;
     void refresh();
   }, [adapter.enabled, refresh]);
 
-  // Auto-refresh when returning from OS permission dialog or system settings
   useEffect(() => {
     if (!adapter.enabled || !isOpen) return;
     const handleResume = () => {
@@ -195,20 +172,12 @@ export function usePermissionChecklist(
         void refresh();
       }
     };
-    if (typeof window !== 'undefined') {
-      window.addEventListener('focus', handleResume);
-    }
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', handleVisibility);
-    }
+    if (typeof window !== 'undefined') window.addEventListener('focus', handleResume);
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', handleVisibility);
     const unsubscribeAdapter = adapter.subscribeAppResume?.(handleResume);
     return () => {
-      if (typeof window !== 'undefined') {
-        window.removeEventListener('focus', handleResume);
-      }
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', handleVisibility);
-      }
+      if (typeof window !== 'undefined') window.removeEventListener('focus', handleResume);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', handleVisibility);
       unsubscribeAdapter?.();
     };
   }, [adapter, isOpen, refresh]);

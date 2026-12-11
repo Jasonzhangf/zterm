@@ -37,7 +37,7 @@ const ALL_PROD_CORPUS = ALL_PROD_FILES.map((file) => ({
   content: readFileSync(file, 'utf8'),
 }));
 
-describe('tabular architecture truth gate (Wave 7–12 full-stack tabularization & ablation)', () => {
+describe('tabular architecture truth gate (Wave 7–13 full-stack tabularization & ablation)', () => {
   it('ensures every shared FSM apply*Event transition operator has real production runtime callers', () => {
     const requiredApplyOperators = [
       { fn: 'applyAppPageNavEvent', defSuffix: 'app-page-navigation-fsm.ts' },
@@ -170,6 +170,8 @@ describe('tabular architecture truth gate (Wave 7–12 full-stack tabularization
       'packages/ui-contract',
       'packages/ui-react',
       'packages/shared/src/harness',
+      'android/native/android/app/src/test/java/com/getcapacitor',
+      'android/native/android/app/src/androidTest/java/com/getcapacitor',
     ];
     for (const relDir of deletedDirs) {
       expect(
@@ -192,6 +194,8 @@ describe('tabular architecture truth gate (Wave 7–12 full-stack tabularization
       'packages/daemon-lite/scripts/package-macos-daemon-app.sh',
       'android/scripts/remote-window-node-stream-probe.mjs',
       'android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionCommandReceiver.java',
+      'android/native/android/app/src/test/java/com/getcapacitor/myapp/ExampleUnitTest.java',
+      'android/native/android/app/src/androidTest/java/com/getcapacitor/myapp/ExampleInstrumentedTest.java',
     ];
     for (const relFile of deletedFiles) {
       expect(existsSync(join(REPO_ROOT, relFile)), `${relFile} must stay deleted`).toBe(false);
@@ -388,6 +392,49 @@ describe('tabular architecture truth gate (Wave 7–12 full-stack tabularization
     ];
 
     for (const [relPath, expectedTable, forbiddenToken] of wave12Expectations) {
+      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(src, `${relPath} must define ${expectedTable}`).toContain(expectedTable);
+      if (forbiddenToken) {
+        expect(src, `${relPath} must eliminate ${forbiddenToken}`).not.toContain(forbiddenToken);
+      }
+    }
+  });
+
+  it('enforces Wave 13 ABR codec/congestion, ambient field variants, mux codec, route diagnostics, and React storage schema tables', () => {
+    const wave13Expectations: Array<[string, string, string?]> = [
+      ['packages/shared/src/remote-window/remote-window-abr.ts', 'PREFERRED_VIDEO_CODEC_ORDER_TABLE', 'switch ('],
+      ['packages/shared/src/remote-window/remote-window-abr.ts', 'ABR_PREFERENCE_CONGESTION_SPEC_TABLE'],
+      ['packages/shared/src/connection/traversal/route-diagnostics.ts', 'ENDPOINT_CANDIDATE_PROJECTION_TABLE', 'switch ('],
+      ['packages/shared/src/remote-window/last-stream-target.ts', 'LAST_STREAM_TARGET_STORAGE_TABLE', 'localStorage.'],
+      ['packages/shared/src/react/use-host-storage.ts', 'HOST_STORAGE_SCHEMA_TABLE', 'localStorage.'],
+      ['packages/shared/src/react/use-bridge-settings-storage.ts', 'BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE', 'localStorage.'],
+      ['packages/shared/src/react/use-permission-checklist.ts', 'createPermissionChecklistStorageCell', 'localStorage.'],
+      ['packages/cli/src/app-target-resolution.ts', 'DIRECT_APP_ENDPOINT_PRIORITY_TABLE', 'switch ('],
+      ['android/src/pages/connections-page-helpers.tsx', 'CONNECTIONS_PAGE_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/pages/connections-page-helpers.tsx', 'CONNECTIONS_SESSION_STATE_META_TABLE'],
+      ['android/src/lib/connection-service/mux-frame-codec.ts', 'MUX_FRAME_TO_SERVICE_COMMAND_TABLE', 'switch ('],
+      ['android/src/lib/client-daemon-connection.ts', 'SOCKET_READY_STATE_LABEL_TABLE', 'switch ('],
+      ['android/src/lib/mobile-ui.ts', 'MOBILE_UI_STORAGE_SCHEMA_TABLE', 'localStorage.'],
+      ['android/src/lib/junction-preview-lattice.ts', 'JUNCTION_PREVIEW_FOCUS_DELTA_TABLE', 'switch ('],
+      ['android/src/lib/file-transfer-local-edit-copy-storage.ts', 'createLocalEditCopyStorageCell', 'localStorage.'],
+      ['android/src/lib/open-tab-persistence.ts', 'LEGACY_TAB_STORAGE_KEYS_TO_CLEAR'],
+      ['android/src/hooks/useAppPageState.ts', 'APP_PAGE_STATE_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/hooks/useQuickActionStorage.ts', 'QUICK_ACTION_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/hooks/useShortcutActionStorage.ts', 'SHORTCUT_ACTION_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/hooks/useRemoteWindowShortcutStorage.ts', 'REMOTE_WINDOW_SHORTCUT_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/hooks/useSessionDraftStorage.ts', 'SESSION_DRAFT_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/hooks/useShortcutFrequencyStorage.ts', 'SHORTCUT_FREQUENCY_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/components/terminal/useRemoteWindowScreenshot.ts', 'REMOTE_WINDOW_SCREENSHOT_FEEDBACK_TABLE', 'switch ('],
+      ['android/src/components/terminal/TabManagerSheet.tsx', 'TAB_MANAGER_RESOLVED_PATH_LABEL_TABLE', 'switch ('],
+      ['android/src/components/terminal/TerminalHeader.tsx', 'TERMINAL_HEADER_RESOLVED_PATH_LABEL_TABLE', 'switch ('],
+      ['android/src/components/ambient/ambient-field-style.ts', 'AMBIENT_FIELD_MATERIAL_STYLE_KEYS'],
+      ['android/src/components/ambient/AmbientTextarea.tsx', 'AMBIENT_TEXTAREA_VARIANT_STYLE_TABLE', 'switch ('],
+      ['android/src/components/ambient/AmbientInput.tsx', 'AMBIENT_INPUT_VARIANT_STYLE_TABLE', 'switch ('],
+      ['android/src/components/ambient/AmbientSelect.tsx', 'AMBIENT_SELECT_VARIANT_STYLE_TABLE', 'switch ('],
+      ['mac/src/lib/local-tmux-transport.ts', 'LOCAL_TMUX_SERVER_MESSAGE_REDUCER_TABLE', 'switch ('],
+    ];
+
+    for (const [relPath, expectedTable, forbiddenToken] of wave13Expectations) {
       const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
       expect(src, `${relPath} must define ${expectedTable}`).toContain(expectedTable);
       if (forbiddenToken) {

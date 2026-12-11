@@ -1,3 +1,5 @@
+import { createStorageSchemaTable } from '@zterm/shared';
+
 export const mobileTheme = {
   colors: {
     shell: 'var(--zterm-settings-background, #f0f2f4)',
@@ -49,23 +51,21 @@ export interface SettingsTheme {
   isDark: boolean;
 }
 
-export function resolveSettingsTheme(shellSkin: string | undefined): SettingsTheme {
-  if (shellSkin === 'black' || shellSkin === 'blue') {
-    return {
-      background: '#16191f',
-      surface: '#20252d',
-      field: '#1b1f26',
-      text: '#f2f5fa',
-      muted: '#a7afbc',
-      border: 'rgba(255,255,255,0.12)',
-      accent: '#f2f5fa',
-      accentText: '#111315',
-      danger: '#ff7a86',
-      shadow: '0 14px 30px rgba(0,0,0,0.46)',
-      isDark: true,
-    };
-  }
-  return {
+export const SETTINGS_THEME_PRESET_TABLE: Readonly<Record<'dark' | 'light', SettingsTheme>> = Object.freeze({
+  dark: {
+    background: '#16191f',
+    surface: '#20252d',
+    field: '#1b1f26',
+    text: '#f2f5fa',
+    muted: '#a7afbc',
+    border: 'rgba(255,255,255,0.12)',
+    accent: '#f2f5fa',
+    accentText: '#111315',
+    danger: '#ff7a86',
+    shadow: '0 14px 30px rgba(0,0,0,0.46)',
+    isDark: true,
+  },
+  light: {
     background: '#f0f2f4',
     surface: '#ffffff',
     field: '#eef0f2',
@@ -77,25 +77,36 @@ export function resolveSettingsTheme(shellSkin: string | undefined): SettingsThe
     danger: '#b4233a',
     shadow: '0 12px 30px rgba(17,19,21,0.10)',
     isDark: false,
-  };
+  },
+});
+
+const DARK_SHELL_SKIN_SET: ReadonlySet<string> = new Set(['black', 'blue']);
+
+export function resolveSettingsTheme(shellSkin: string | undefined): SettingsTheme {
+  return shellSkin && DARK_SHELL_SKIN_SET.has(shellSkin)
+    ? SETTINGS_THEME_PRESET_TABLE.dark
+    : SETTINGS_THEME_PRESET_TABLE.light;
 }
 
 export const REMOTE_WINDOW_NETWORK_POLICY_STORAGE_KEY =
   'zterm:remote-window:network-policy-v1';
 export type RemoteWindowNetworkPolicy = 'auto' | 'weak-net-stable' | 'high-quality';
 
+export const MOBILE_UI_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
+  networkPolicy: {
+    kind: 'enum',
+    key: REMOTE_WINDOW_NETWORK_POLICY_STORAGE_KEY,
+    fallback: 'auto' as RemoteWindowNetworkPolicy,
+    allowed: ['auto', 'weak-net-stable', 'high-quality'] as const,
+  },
+});
+
 export function readStoredNetworkPolicy(): RemoteWindowNetworkPolicy {
-  if (typeof window === 'undefined') return 'auto';
-  const stored = window.localStorage.getItem(REMOTE_WINDOW_NETWORK_POLICY_STORAGE_KEY);
-  if (stored === 'weak-net-stable' || stored === 'high-quality' || stored === 'auto') {
-    return stored;
-  }
-  return 'auto';
+  return MOBILE_UI_STORAGE_SCHEMA_TABLE.networkPolicy.read();
 }
 
 export function writeStoredNetworkPolicy(policy: RemoteWindowNetworkPolicy) {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(REMOTE_WINDOW_NETWORK_POLICY_STORAGE_KEY, policy);
+  MOBILE_UI_STORAGE_SCHEMA_TABLE.networkPolicy.write(policy);
 }
 
 export function applyNetworkPolicyToVideoProfile<T extends { maxBitrateBps: number; maxFrameRateFps: number; preference?: string }>(

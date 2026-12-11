@@ -2,6 +2,7 @@
  * FileTransferSheet 本地编辑副本状态持久化 owner（client.file_browser）。
  * 组件禁止直写 localStorage；本模块统一读写 per-kind/per-source 编辑副本同步状态。
  */
+import { createStorageSchemaTable } from '@zterm/shared';
 
 export const LOCAL_EDIT_COPY_STATE_PREFIX = 'zterm:file-browser-edit-copy:v1';
 
@@ -40,36 +41,39 @@ export function buildLocalEditCopyStateKey(
   return `${LOCAL_EDIT_COPY_STATE_PREFIX}:${kind}:${buildBoundedLocalCopyIdentity(sourceIdentity)}`;
 }
 
+export function createLocalEditCopyStorageCell(
+  kind: LocalEditCopyKind,
+  sourceIdentity: string,
+) {
+  return createStorageSchemaTable({
+    copyState: {
+      kind: 'custom',
+      key: buildLocalEditCopyStateKey(kind, sourceIdentity),
+      fallback: null as LocalEditCopyState | null,
+      parse: (raw): LocalEditCopyState | null => {
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as Partial<LocalEditCopyState>;
+        return (parsed.state === 'unsynced' || parsed.state === 'synced')
+          && parsed.sourceIdentity === sourceIdentity
+          && typeof parsed.path === 'string'
+          && typeof parsed.fileName === 'string'
+          && typeof parsed.size === 'number'
+          && typeof parsed.modified === 'number'
+          ? (parsed as LocalEditCopyState)
+          : null;
+      },
+      serialize: (state: LocalEditCopyState | null) => (state ? JSON.stringify(state) : null),
+    },
+  }).copyState;
+}
+
 export function readLocalEditCopyState(
   kind: LocalEditCopyKind,
   sourceIdentity: string,
   targetPath: string,
 ): LocalEditCopyState | null {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-  try {
-    const raw = window.localStorage.getItem(
-      buildLocalEditCopyStateKey(kind, sourceIdentity),
-    );
-    if (!raw) {
-      return null;
-    }
-    const parsed = JSON.parse(raw) as Partial<LocalEditCopyState>;
-    if (
-      (parsed.state === 'unsynced' || parsed.state === 'synced') &&
-      parsed.sourceIdentity === sourceIdentity &&
-      parsed.path === targetPath &&
-      typeof parsed.fileName === 'string' &&
-      typeof parsed.size === 'number' &&
-      typeof parsed.modified === 'number'
-    ) {
-      return parsed as LocalEditCopyState;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  const state = createLocalEditCopyStorageCell(kind, sourceIdentity).read();
+  return state && state.path === targetPath ? state : null;
 }
 
 export function writeLocalEditCopyState(
@@ -77,11 +81,5 @@ export function writeLocalEditCopyState(
   sourceIdentity: string,
   state: Omit<LocalEditCopyState, 'sourceIdentity'>,
 ) {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  window.localStorage.setItem(
-    buildLocalEditCopyStateKey(kind, sourceIdentity),
-    JSON.stringify({ ...state, sourceIdentity }),
-  );
+  createLocalEditCopyStorageCell(kind, sourceIdentity).write({ ...state, sourceIdentity });
 }
