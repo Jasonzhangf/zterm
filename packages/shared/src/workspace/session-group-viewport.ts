@@ -14,45 +14,33 @@ export interface SessionGroupBoundaryProjection<T> {
   };
 }
 
+const SESSION_GROUP_BOUNDARY_PROJECTION_TABLE: {
+  readonly [K in SessionGroupBoundarySlotName]: <T>(
+    current: SessionGroupBoundarySlots<T>,
+  ) => SessionGroupBoundaryProjection<T>;
+} = {
+  before: (current) => ({
+    slots: { before: null, center: current.before, after: current.center },
+    visible: { before: false, after: true },
+  }),
+  after: (current) => ({
+    slots: { before: current.center, center: current.after, after: null },
+    visible: { before: true, after: false },
+  }),
+  center: (current) => ({
+    slots: current,
+    visible: { before: current.before !== null, after: current.after !== null },
+  }),
+};
+
 export function resolveSessionGroupBoundaryProjection<T>(
   current: SessionGroupBoundarySlots<T>,
   focusSlot: SessionGroupBoundarySlotName,
 ): SessionGroupBoundaryProjection<T> {
-  switch (focusSlot) {
-    case 'before':
-      return {
-        slots: {
-          before: null,
-          center: current.before,
-          after: current.center,
-        },
-        visible: {
-          before: false,
-          after: true,
-        },
-      };
-    case 'after':
-      return {
-        slots: {
-          before: current.center,
-          center: current.after,
-          after: null,
-        },
-        visible: {
-          before: true,
-          after: false,
-        },
-      };
-    case 'center':
-    default:
-      return {
-        slots: current,
-        visible: {
-          before: current.before !== null,
-          after: current.after !== null,
-        },
-      };
-  }
+  const projector = Object.prototype.hasOwnProperty.call(SESSION_GROUP_BOUNDARY_PROJECTION_TABLE, focusSlot)
+    ? SESSION_GROUP_BOUNDARY_PROJECTION_TABLE[focusSlot]
+    : SESSION_GROUP_BOUNDARY_PROJECTION_TABLE.center;
+  return projector(current);
 }
 
 export type TerminalSessionGroupSlotName = 'top' | 'center' | 'bottom';
@@ -71,41 +59,31 @@ export interface TerminalSessionGroupViewportProjection<T> {
   };
 }
 
-function toBoundarySlotName(slot: TerminalSessionGroupSlotName): SessionGroupBoundarySlotName {
-  switch (slot) {
-    case 'top':
-      return 'before';
-    case 'bottom':
-      return 'after';
-    case 'center':
-    default:
-      return 'center';
-  }
-}
-
-function fromBoundarySlots<T>(slots: SessionGroupBoundarySlots<T>): TerminalSessionGroupSlotIds<T> {
-  return {
-    top: slots.before,
-    center: slots.center,
-    bottom: slots.after,
-  };
-}
+const TERMINAL_SLOT_TO_BOUNDARY_SLOT_TABLE: Readonly<
+  Record<TerminalSessionGroupSlotName, SessionGroupBoundarySlotName>
+> = {
+  top: 'before',
+  center: 'center',
+  bottom: 'after',
+};
 
 export function resolveTerminalSessionGroupViewportProjection<T>(
   current: TerminalSessionGroupSlotIds<T>,
   focusSlot: TerminalSessionGroupSlotName,
 ): TerminalSessionGroupViewportProjection<T> {
+  const boundarySlot = Object.prototype.hasOwnProperty.call(TERMINAL_SLOT_TO_BOUNDARY_SLOT_TABLE, focusSlot)
+    ? TERMINAL_SLOT_TO_BOUNDARY_SLOT_TABLE[focusSlot]
+    : 'center';
   const projection = resolveSessionGroupBoundaryProjection(
-    {
-      before: current.top,
-      center: current.center,
-      after: current.bottom,
-    },
-    toBoundarySlotName(focusSlot),
+    { before: current.top, center: current.center, after: current.bottom },
+    boundarySlot,
   );
-
   return {
-    slots: fromBoundarySlots(projection.slots),
+    slots: {
+      top: projection.slots.before,
+      center: projection.slots.center,
+      bottom: projection.slots.after,
+    },
     visible: {
       top: projection.visible.before,
       bottom: projection.visible.after,

@@ -1,5 +1,5 @@
 /**
- * TerminalSessionDrawer 常量/色调 helper 子模块（client.session_drawer_preview）。
+ * TerminalSessionDrawer 常量/色调表单化子模块（client.session_drawer_preview）。
  */
 import type { TerminalSessionGroupSlotName } from '../../lib/session-group-viewport';
 import type { TerminalSessionGroupLayoutAxis } from '../../lib/terminal-layout-profile';
@@ -27,22 +27,20 @@ export interface DrawerRoleDescription {
   tone: DrawerSemanticTone;
 }
 
-/**
- * Human-readable role label for the Collab projection. Only `ceo` and
- * `master` rank as masters. A session without a projection stays explicit as
- * "未识别" so it is never silently dropped or mislabelled.
- */
+export const COLLAB_ROLE_DESCRIPTION_TABLE: Readonly<Record<string, DrawerRoleDescription>> = Object.freeze({
+  ceo: { label: 'CEO', tone: 'accent' },
+  master: { label: 'Master', tone: 'success' },
+  worker: { label: 'Worker', tone: 'warning' },
+});
+
+const UNCLASSIFIED_ROLE_DESCRIPTION: DrawerRoleDescription = {
+  label: '未识别',
+  tone: 'unclassified',
+};
+
 export function describeCollabRole(role: string | null | undefined): DrawerRoleDescription {
-  switch (role) {
-    case 'ceo':
-      return { label: 'CEO', tone: 'accent' };
-    case 'master':
-      return { label: 'Master', tone: 'success' };
-    case 'worker':
-      return { label: 'Worker', tone: 'warning' };
-    default:
-      return { label: '未识别', tone: 'unclassified' };
-  }
+  const entry = role ? COLLAB_ROLE_DESCRIPTION_TABLE[role] : undefined;
+  return entry ? { ...entry } : { ...UNCLASSIFIED_ROLE_DESCRIPTION };
 }
 
 export interface DrawerAgentStateDescription {
@@ -50,72 +48,70 @@ export interface DrawerAgentStateDescription {
   tone: DrawerSemanticTone;
 }
 
-const AGENT_STATE_LABELS: Record<string, string> = {
-  idle: '空闲',
-  working: '工作中',
-  busy: '忙碌',
-  running: '运行中',
-  waiting: '等待',
-  blocked: '受阻',
-  offline: '离线',
-  disconnected: '离线',
-  error: '异常',
-};
+export const AGENT_STATE_DESCRIPTOR_TABLE: Readonly<Record<string, DrawerAgentStateDescription>> = Object.freeze({
+  idle: { label: '空闲', tone: 'neutral' },
+  working: { label: '工作中', tone: 'accent' },
+  busy: { label: '忙碌', tone: 'accent' },
+  running: { label: '运行中', tone: 'accent' },
+  waiting: { label: '等待', tone: 'warning' },
+  blocked: { label: '受阻', tone: 'warning' },
+  offline: { label: '离线', tone: 'danger' },
+  disconnected: { label: '离线', tone: 'danger' },
+  error: { label: '异常', tone: 'danger' },
+});
 
-/**
- * Agent state is rendered as a status dot plus its own text. Unknown states
- * keep the raw daemon string instead of collapsing to a bare symbol.
- */
 export function describeAgentState(agentState: string | null | undefined): DrawerAgentStateDescription | null {
   const raw = typeof agentState === 'string' ? agentState.trim() : '';
   if (!raw) {
     return null;
   }
   const key = raw.toLowerCase().replace(/[\s-]+/g, '_');
-  const label = AGENT_STATE_LABELS[key] ?? raw;
-  if (key === 'error' || key === 'offline' || key === 'disconnected') {
-    return { label, tone: 'danger' };
-  }
-  if (key === 'waiting' || key === 'blocked') {
-    return { label, tone: 'warning' };
-  }
-  if (key === 'working' || key === 'busy' || key === 'running') {
-    return { label, tone: 'accent' };
-  }
-  return { label, tone: 'neutral' };
+  const entry = AGENT_STATE_DESCRIPTOR_TABLE[key];
+  return entry ? { ...entry } : { label: raw, tone: 'neutral' };
 }
+
+interface SessionGroupSlotStyleSpec {
+  readonly resolveLabel: (axis: TerminalSessionGroupLayoutAxis) => string;
+  readonly color: string;
+  readonly background: string;
+  readonly border: string;
+}
+
+export const SESSION_GROUP_SLOT_TONE_TABLE: Readonly<Record<TerminalSessionGroupSlotName, SessionGroupSlotStyleSpec>> = Object.freeze({
+  top: {
+    resolveLabel: (axis) => (axis === 'horizontal' ? '左侧' : '上方'),
+    color: 'var(--zterm-settings-accent)',
+    background: 'var(--zterm-skeu-material-active)',
+    border: 'var(--zterm-settings-accent-border)',
+  },
+  center: {
+    resolveLabel: () => '中间',
+    color: 'var(--zterm-settings-accent)',
+    background: 'var(--zterm-skeu-material-active)',
+    border: 'var(--zterm-settings-accent-border)',
+  },
+  bottom: {
+    resolveLabel: (axis) => (axis === 'horizontal' ? '右侧' : '下方'),
+    color: 'var(--zterm-settings-text)',
+    background: 'var(--zterm-settings-field)',
+    border: 'var(--zterm-settings-border)',
+  },
+});
 
 export function resolveSessionGroupSlotTone(
   slot: TerminalSessionGroupSlotName | null | undefined,
   axis: TerminalSessionGroupLayoutAxis = 'vertical',
 ) {
-  const beforeLabel = axis === 'horizontal' ? '左侧' : '上方';
-  const afterLabel = axis === 'horizontal' ? '右侧' : '下方';
-  switch (slot) {
-    case 'top':
-      return {
-        label: beforeLabel,
-        color: 'var(--zterm-settings-accent)',
-        background: 'var(--zterm-skeu-material-active)',
-        border: 'var(--zterm-settings-accent-border)',
-      };
-    case 'center':
-      return {
-        label: '中间',
-        color: 'var(--zterm-settings-accent)',
-        background: 'var(--zterm-skeu-material-active)',
-        border: 'var(--zterm-settings-accent-border)',
-      };
-    case 'bottom':
-      return {
-        label: afterLabel,
-        color: 'var(--zterm-settings-text)',
-        background: 'var(--zterm-settings-field)',
-        border: 'var(--zterm-settings-border)',
-      };
-    default:
-      return null;
+  const spec = slot ? SESSION_GROUP_SLOT_TONE_TABLE[slot] : undefined;
+  if (!spec) {
+    return null;
   }
+  return {
+    label: spec.resolveLabel(axis),
+    color: spec.color,
+    background: spec.background,
+    border: spec.border,
+  };
 }
 
 export function shortenFolderLabel(cwd: string): string {
@@ -125,8 +121,5 @@ export function shortenFolderLabel(cwd: string): string {
   }
   const normalized = trimmed.replace(/\/+$/, '');
   const lastSegment = normalized.split('/').filter(Boolean).pop();
-  if (!lastSegment) {
-    return normalized || '未知目录';
-  }
-  return lastSegment;
+  return lastSegment || normalized || '未知目录';
 }

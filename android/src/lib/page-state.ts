@@ -27,14 +27,8 @@ export const openConnectionPropertiesPage = (options?: { hostId?: string; draft?
   draft: options?.draft,
 });
 
-export const openSettingsPage = (): AppPageState => ({
-  kind: 'settings',
-});
-
-export const openTerminalPage = (): AppPageState => ({
-  kind: 'terminal',
-});
-
+export const openSettingsPage = (): AppPageState => ({ kind: 'settings' });
+export const openTerminalPage = (): AppPageState => ({ kind: 'terminal' });
 export const openStreamPage = (streamSessionId?: string): AppPageState => ({
   kind: 'stream',
   ...(streamSessionId ? { streamSessionId } : {}),
@@ -52,6 +46,47 @@ export function toAppPageNavState(pageState: AppPageState): AppPageNavState {
   return PAGE_KIND_TO_FSM_STATE[pageState.kind];
 }
 
+interface PageNavDeriveContext {
+  readonly base: AppPageNavMemory;
+  readonly seed: AppPageNavMemory;
+  readonly activeTuiSessionId: string | null;
+  readonly nowMs: number;
+}
+
+const PAGE_KIND_TO_NAV_MEMORY_TABLE: {
+  readonly [K in AppPageState['kind']]: (
+    pageState: Extract<AppPageState, { kind: K }>,
+    ctx: PageNavDeriveContext,
+  ) => AppPageNavMemory;
+} = {
+  connections: (_pageState, { seed, nowMs }) => (
+    seed.state === 'CONNECTIONS'
+      ? seed
+      : applyAppPageNavEvent(seed, { type: 'BACK_TO_HOME' }, nowMs).memory
+  ),
+  terminal: (_pageState, { base, seed, activeTuiSessionId, nowMs }) => (
+    seed.state === 'TERMINAL'
+      ? seed
+      : applyAppPageNavEvent(base, { type: 'OPEN_TUI_SESSION', sessionId: activeTuiSessionId || 'tui-shell' }, nowMs).memory
+  ),
+  stream: (pageState, { seed, nowMs }) => (
+    applyAppPageNavEvent(
+      seed,
+      { type: 'OPEN_STREAM', streamSessionId: pageState.streamSessionId || 'stream-shell' },
+      nowMs,
+    ).memory
+  ),
+  settings: (_pageState, { seed, nowMs }) => (
+    applyAppPageNavEvent(seed, { type: 'OPEN_SETTINGS' }, nowMs).memory
+  ),
+  'connection-properties': (pageState, { seed, nowMs }) => {
+    const home = seed.state === 'CONNECTIONS'
+      ? seed
+      : applyAppPageNavEvent(seed, { type: 'BACK_TO_HOME' }, nowMs).memory;
+    return applyAppPageNavEvent(home, { type: 'OPEN_HOST_PROPS', hostId: pageState.hostId ?? null }, nowMs).memory;
+  },
+};
+
 export function deriveAppPageNavMemory(
   pageState: AppPageState,
   activeTuiSessionId: string | null = null,
@@ -61,31 +96,25 @@ export function deriveAppPageNavMemory(
   const seed = activeTuiSessionId
     ? applyAppPageNavEvent(base, { type: 'OPEN_TUI_SESSION', sessionId: activeTuiSessionId }, nowMs).memory
     : base;
-  switch (pageState.kind) {
-    case 'connections':
-      return seed.state === 'CONNECTIONS'
-        ? seed
-        : applyAppPageNavEvent(seed, { type: 'BACK_TO_HOME' }, nowMs).memory;
-    case 'terminal':
-      return seed.state === 'TERMINAL'
-        ? seed
-        : applyAppPageNavEvent(base, { type: 'OPEN_TUI_SESSION', sessionId: activeTuiSessionId || 'tui-shell' }, nowMs).memory;
-    case 'stream':
-      return applyAppPageNavEvent(
-        seed,
-        { type: 'OPEN_STREAM', streamSessionId: pageState.streamSessionId || 'stream-shell' },
-        nowMs,
-      ).memory;
-    case 'settings':
-      return applyAppPageNavEvent(seed, { type: 'OPEN_SETTINGS' }, nowMs).memory;
-    case 'connection-properties': {
-      const home = seed.state === 'CONNECTIONS'
-        ? seed
-        : applyAppPageNavEvent(seed, { type: 'BACK_TO_HOME' }, nowMs).memory;
-      return applyAppPageNavEvent(home, { type: 'OPEN_HOST_PROPS', hostId: pageState.hostId ?? null }, nowMs).memory;
-    }
-  }
+  const projector = PAGE_KIND_TO_NAV_MEMORY_TABLE[pageState.kind] as (
+    ps: AppPageState,
+    ctx: PageNavDeriveContext,
+  ) => AppPageNavMemory;
+  return projector(pageState, { base, seed, activeTuiSessionId, nowMs });
 }
+
+const FSM_STATE_TO_PAGE_STATE_TABLE: Readonly<
+  Record<AppPageNavState, (memory: AppPageNavMemory, draft?: HostDraft) => AppPageState>
+> = {
+  CONNECTIONS: () => openConnectionsPage(),
+  TERMINAL: () => openTerminalPage(),
+  STREAM: (memory) => openStreamPage(memory.activeStreamSessionId ?? undefined),
+  SETTINGS: () => openSettingsPage(),
+  CONNECTION_PROPERTIES: (memory, draft) => openConnectionPropertiesPage({
+    hostId: memory.editingHostId ?? undefined,
+    draft,
+  }),
+};
 
 export function transitionAppPageState(
   currentPageState: AppPageState,
@@ -100,37 +129,17 @@ export function transitionAppPageState(
   if (refusedReason) {
     return { pageState: currentPageState, memory, refusedReason };
   }
-  switch (memory.state) {
-    case 'CONNECTIONS':
-      return { pageState: openConnectionsPage(), memory };
-    case 'TERMINAL':
-      return { pageState: openTerminalPage(), memory };
-    case 'STREAM':
-      return { pageState: openStreamPage(memory.activeStreamSessionId ?? undefined), memory };
-    case 'SETTINGS':
-      return { pageState: openSettingsPage(), memory };
-    case 'CONNECTION_PROPERTIES':
-      return {
-        pageState: openConnectionPropertiesPage({
-          hostId: memory.editingHostId ?? undefined,
-          draft: options?.draft,
-        }),
-        memory,
-      };
-  }
+  return {
+    pageState: FSM_STATE_TO_PAGE_STATE_TABLE[memory.state](memory, options?.draft),
+    memory,
+  };
 }
 
 export function isAppPageNavOpEnabled(pageState: AppPageState, op: AppPageNavOp): boolean {
-  const memory = deriveAppPageNavMemory(pageState);
-  return isFsmOpEnabled(enabledAppPageNavOperations(memory), op);
+  return isFsmOpEnabled(enabledAppPageNavOperations(deriveAppPageNavMemory(pageState)), op);
 }
 
 export const resolvePersistedPageStateTruth = (pageState: AppPageState): AppPageState => {
-  if (pageState.kind === 'stream') {
-    return openConnectionsPage();
-  }
-  if (pageState.kind !== 'terminal') {
-    return pageState;
-  }
-  return openTerminalPage();
+  if (pageState.kind === 'stream') return openConnectionsPage();
+  return pageState.kind === 'terminal' ? openTerminalPage() : pageState;
 };

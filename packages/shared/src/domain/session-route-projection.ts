@@ -16,11 +16,6 @@ import {
   type SessionTargetIdentity,
 } from './session-domain';
 
-/**
- * Framework-neutral bridge between domain session state and connection
- * target types. This module must not import runtime transport or platform
- * bridge code.
- */
 export type ConnectionState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'connecting'; readonly sessionId: SessionId; readonly route: RouteCandidate }
@@ -52,6 +47,25 @@ const ROUTE_KIND_SET: ReadonlySet<RouteCandidateKind> = new Set<RouteCandidateKi
   'rtc-direct',
   'rtc-relay',
 ]);
+
+const RELAY_ENDPOINT_TO_ROUTE_KIND_TABLE: Readonly<Record<RelayEndpointCandidate['kind'], RouteCandidateKind>> = {
+  'relay-rtc': 'rtc-relay',
+  'rtc-direct': 'rtc-direct',
+  tailscale: 'tailscale',
+  lan: 'direct',
+  ipv4: 'direct',
+  ipv6: 'direct',
+};
+
+const HOST_OPTIONAL_ROUTE_FIELD_TABLE: ReadonlyArray<{
+  readonly field: 'tailscaleHost' | 'ipv4Host' | 'ipv6Host';
+  readonly kind: RouteCandidateKind;
+  readonly priority: number;
+}> = [
+  { field: 'tailscaleHost', kind: 'tailscale', priority: 0 },
+  { field: 'ipv4Host', kind: 'direct', priority: 1 },
+  { field: 'ipv6Host', kind: 'direct', priority: 2 },
+];
 
 function requireNonEmptyString(value: unknown, code: string, message: string): string {
   if (typeof value !== 'string' || !value.trim()) {
@@ -128,45 +142,25 @@ function directCandidateFromHost(host: Host, priority: number): RouteCandidate {
 }
 
 function relayKindToRouteKind(kind: RelayEndpointCandidate['kind']): RouteCandidateKind {
-  switch (kind) {
-    case 'relay-rtc':
-      return 'rtc-relay';
-    case 'rtc-direct':
-      return 'rtc-direct';
-    case 'tailscale':
-      return 'tailscale';
-    case 'lan':
-    case 'ipv4':
-    case 'ipv6':
-      return 'direct';
+  if (!Object.prototype.hasOwnProperty.call(RELAY_ENDPOINT_TO_ROUTE_KIND_TABLE, kind)) {
+    throw new DomainContractError('route_kind_invalid', 'relay endpoint kind must be known');
   }
-  throw new DomainContractError('route_kind_invalid', 'relay endpoint kind must be known');
+  return RELAY_ENDPOINT_TO_ROUTE_KIND_TABLE[kind];
 }
 
 export function buildRoutePlanFromHost(host: Host): RoutePlan {
   const target = normalizeHostTarget(host);
   const candidates: RouteCandidate[] = [];
 
-  if (host.tailscaleHost?.trim()) {
-    candidates.push(routeCandidateFromEndpoint({
-      kind: 'tailscale',
-      endpoint: `${host.tailscaleHost.trim()}:${host.bridgePort}`,
-      priority: 0,
-    }));
-  }
-  if (host.ipv4Host?.trim()) {
-    candidates.push(routeCandidateFromEndpoint({
-      kind: 'direct',
-      endpoint: `${host.ipv4Host.trim()}:${host.bridgePort}`,
-      priority: 1,
-    }));
-  }
-  if (host.ipv6Host?.trim()) {
-    candidates.push(routeCandidateFromEndpoint({
-      kind: 'direct',
-      endpoint: `${host.ipv6Host.trim()}:${host.bridgePort}`,
-      priority: 2,
-    }));
+  for (const spec of HOST_OPTIONAL_ROUTE_FIELD_TABLE) {
+    const rawHost = host[spec.field]?.trim();
+    if (rawHost) {
+      candidates.push(routeCandidateFromEndpoint({
+        kind: spec.kind,
+        endpoint: `${rawHost}:${host.bridgePort}`,
+        priority: spec.priority,
+      }));
+    }
   }
   candidates.push(directCandidateFromHost(host, candidates.length));
 
@@ -225,6 +219,50 @@ export function toBridgeTarget(plan: RoutePlan): BridgeTarget {
   };
 }
 
+function requireSelectedRoute(route: RouteCandidate | null, message: string): RouteCandidate {
+  if (!route) {
+    throw new DomainContractError('route_not_selected', message);
+  }
+  return route;
+}
+
+export const SESSION_CONNECTION_STATE_PROJECTION_TABLE: {
+  readonly [K in SessionDomainState['status']]: (
+    state: SessionDomainState,
+    route: RouteCandidate | null,
+  ) => ConnectionState;
+} = {
+  idle: () => ({ kind: 'idle' }),
+  connecting: (state, route) => ({
+    kind: 'connecting',
+    sessionId: state.sessionId,
+    route: requireSelectedRoute(route, 'active session requires a selected route'),
+  }),
+  connected: (state, route) => ({
+    kind: 'connected',
+    sessionId: state.sessionId,
+    route: requireSelectedRoute(route, 'active session requires a selected route'),
+  }),
+  disconnected: (state, route) => ({
+    kind: 'disconnected',
+    sessionId: state.sessionId,
+    route: requireSelectedRoute(route, 'active session requires a selected route'),
+  }),
+  reconnecting: (state, route) => ({
+    kind: 'reconnecting',
+    sessionId: state.sessionId,
+    route: requireSelectedRoute(route, 'active session requires a selected route'),
+    attempt: state.reconnectAttempt,
+  }),
+  error: (state, route) => ({
+    kind: 'error',
+    sessionId: state.sessionId,
+    route,
+    message: state.lastError ?? '',
+  }),
+  closed: (state) => ({ kind: 'closed', sessionId: state.sessionId }),
+};
+
 export function projectSessionConnection(
   state: SessionDomainState,
   plan: RoutePlan,
@@ -243,94 +281,57 @@ export function projectSessionConnection(
     throw new DomainContractError('route_not_in_plan', 'selected route must belong to the route plan');
   }
 
-  let connectionState: ConnectionState;
-  switch (state.status) {
-    case 'idle':
-      connectionState = { kind: 'idle' };
-      break;
-    case 'connecting':
-    case 'connected':
-    case 'disconnected': {
-      if (!route) {
-        throw new DomainContractError('route_not_selected', 'active session requires a selected route');
-      }
-      connectionState = { kind: state.status, sessionId: state.sessionId, route };
-      break;
-    }
-    case 'reconnecting': {
-      if (!route) {
-        throw new DomainContractError('route_not_selected', 'active session requires a selected route');
-      }
-      connectionState = {
-        kind: state.status,
-        sessionId: state.sessionId,
-        route,
-        attempt: state.reconnectAttempt,
-      };
-      break;
-    }
-    case 'error':
-      connectionState = {
-        kind: 'error',
-        sessionId: state.sessionId,
-        route,
-        message: state.lastError ?? '',
-      };
-      break;
-    case 'closed':
-      connectionState = { kind: 'closed', sessionId: state.sessionId };
-      break;
-  }
-
   return {
     sessionId: state.sessionId,
     target: state.target,
-    state: connectionState,
+    state: SESSION_CONNECTION_STATE_PROJECTION_TABLE[state.status](state, route),
     route: plan,
   };
 }
+
+export const SESSION_ACTION_EVENT_PROJECTION_TABLE: {
+  readonly [K in SessionAction['type']]: (next: SessionDomainState) => SessionConnectionEvent;
+} = {
+  'select-route': (next) => ({
+    type: 'route-selected',
+    sessionId: next.sessionId,
+    route: requireSelectedRoute(next.selectedRoute ?? null, 'route selection did not produce a route'),
+  }),
+  'request-connect': (next) => ({
+    type: 'connect-requested',
+    sessionId: next.sessionId,
+    route: requireSelectedRoute(next.selectedRoute ?? null, 'connect requires an explicitly selected route'),
+  }),
+  'confirm-connected': (next) => ({
+    type: 'connected',
+    sessionId: next.sessionId,
+    route: requireSelectedRoute(next.selectedRoute ?? null, 'connected requires a selected route'),
+  }),
+  'report-disconnected': (next) => ({
+    type: 'disconnected',
+    sessionId: next.sessionId,
+    route: requireSelectedRoute(next.selectedRoute ?? null, 'disconnected requires a selected route'),
+  }),
+  'request-reconnect': (next) => ({
+    type: 'reconnect-requested',
+    sessionId: next.sessionId,
+    attempt: next.reconnectAttempt,
+    route: requireSelectedRoute(next.selectedRoute ?? null, 'reconnect requires a selected route'),
+  }),
+  'report-error': (next) => ({
+    type: 'error',
+    sessionId: next.sessionId,
+    route: next.selectedRoute,
+    message: next.lastError ?? '',
+  }),
+  close: (next) => ({ type: 'closed', sessionId: next.sessionId }),
+};
 
 export function projectSessionEvent(
   action: SessionAction,
   next: SessionDomainState,
 ): SessionConnectionEvent {
-  const sessionId = next.sessionId;
-  switch (action.type) {
-    case 'select-route':
-      if (!next.selectedRoute) {
-        throw new DomainContractError('route_not_selected', 'route selection did not produce a route');
-      }
-      return { type: 'route-selected', sessionId, route: next.selectedRoute };
-    case 'request-connect':
-      if (!next.selectedRoute) {
-        throw new DomainContractError('route_not_selected', 'connect requires an explicitly selected route');
-      }
-      return { type: 'connect-requested', sessionId, route: next.selectedRoute };
-    case 'confirm-connected':
-      if (!next.selectedRoute) {
-        throw new DomainContractError('route_not_selected', 'connected requires a selected route');
-      }
-      return { type: 'connected', sessionId, route: next.selectedRoute };
-    case 'report-disconnected':
-      if (!next.selectedRoute) {
-        throw new DomainContractError('route_not_selected', 'disconnected requires a selected route');
-      }
-      return { type: 'disconnected', sessionId, route: next.selectedRoute };
-    case 'request-reconnect':
-      if (!next.selectedRoute) {
-        throw new DomainContractError('route_not_selected', 'reconnect requires a selected route');
-      }
-      return {
-        type: 'reconnect-requested',
-        sessionId,
-        attempt: next.reconnectAttempt,
-        route: next.selectedRoute,
-      };
-    case 'report-error':
-      return { type: 'error', sessionId, route: next.selectedRoute, message: next.lastError ?? '' };
-    case 'close':
-      return { type: 'closed', sessionId };
-  }
+  return SESSION_ACTION_EVENT_PROJECTION_TABLE[action.type](next);
 }
 
 export function replaySessionConnection(

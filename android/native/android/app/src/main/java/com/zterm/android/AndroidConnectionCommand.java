@@ -125,6 +125,22 @@ public final class AndroidConnectionCommand {
             REJECT_CHANNEL_EVENT
         ),
         new CommandCodecRow(
+            Type.PULSE_SESSION_NOTIFICATION,
+            "pulse-session-notification",
+            (c, j) -> {
+                j.put("targetKey", c.targetKey);
+                j.put("channelId", c.channelId);
+            },
+            j -> {
+                String channelId = j.optString("channelId", "").trim();
+                if (channelId.isEmpty()) {
+                    throw new IllegalArgumentException("pulse-session-notification channelId missing");
+                }
+                return pulseSessionNotification(requireTargetKey(j), channelId);
+            },
+            REJECT_CHANNEL_EVENT
+        ),
+        new CommandCodecRow(
             Type.TARGET_MESSAGE,
             "target-message",
             (c, j) -> {
@@ -150,6 +166,9 @@ public final class AndroidConnectionCommand {
         for (CommandCodecRow row : COMMAND_CODEC_TABLE) {
             byType.put(row.type, row);
             byWire.put(row.wireType, row);
+        }
+        if (byType.size() != Type.values().length) {
+            throw new IllegalStateException("COMMAND_CODEC_TABLE missing command Type rows");
         }
         CODEC_BY_TYPE = Collections.unmodifiableMap(byType);
         CODEC_BY_WIRE_TYPE = Collections.unmodifiableMap(byWire);

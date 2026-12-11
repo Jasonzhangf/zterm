@@ -107,34 +107,36 @@ const AndroidConnectionService = registerPlugin<AndroidConnectionServiceNativePl
   },
 );
 
+type AndroidConnectionPluginDispatchTable = {
+  readonly [K in AndroidConnectionCommand['type']]: (
+    cmd: Extract<AndroidConnectionCommand, { type: K }>,
+  ) => Promise<{ ok: boolean }>;
+};
+
+const ANDROID_CONNECTION_PLUGIN_DISPATCH_TABLE: AndroidConnectionPluginDispatchTable = {
+  'set-manual-route-policy': (cmd) => AndroidConnectionService.setManualRoutePolicy({ policy: cmd.policy }),
+  'bind-target': (cmd) => AndroidConnectionService.bindTarget({ target: cmd.target }),
+  'release-target': (cmd) => AndroidConnectionService.releaseTarget({
+    targetKey: cmd.targetKey,
+    reason: cmd.reason,
+  }),
+  'open-channel': (cmd) => AndroidConnectionService.openChannel(cmd),
+  'channel-message': (cmd) => AndroidConnectionService.sendChannelMessage(cmd),
+  'channel-binary': (cmd) => AndroidConnectionService.sendChannelBinary(cmd),
+  'close-channel': (cmd) => AndroidConnectionService.closeChannel(cmd),
+  'pulse-session-notification': (cmd) => AndroidConnectionService.pulseSessionNotification(cmd),
+  'target-message': (cmd) => AndroidConnectionService.sendTargetMessage(cmd),
+};
+
 export function sendAndroidConnectionCommand(command: AndroidConnectionCommand): Promise<{ ok: boolean }> {
   const parsed = parseAndroidConnectionCommand(command);
   if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
     return Promise.resolve({ ok: false });
   }
-  switch (parsed.type) {
-    case 'set-manual-route-policy':
-      return AndroidConnectionService.setManualRoutePolicy({ policy: parsed.policy });
-    case 'bind-target':
-      return AndroidConnectionService.bindTarget({ target: parsed.target });
-    case 'release-target':
-      return AndroidConnectionService.releaseTarget({
-        targetKey: parsed.targetKey,
-        reason: parsed.reason,
-      });
-    case 'open-channel':
-      return AndroidConnectionService.openChannel(parsed);
-    case 'channel-message':
-      return AndroidConnectionService.sendChannelMessage(parsed);
-    case 'channel-binary':
-      return AndroidConnectionService.sendChannelBinary(parsed);
-    case 'close-channel':
-      return AndroidConnectionService.closeChannel(parsed);
-    case 'target-message':
-      return AndroidConnectionService.sendTargetMessage(parsed);
-    case 'pulse-session-notification':
-      return AndroidConnectionService.pulseSessionNotification(parsed);
-  }
+  const handler = ANDROID_CONNECTION_PLUGIN_DISPATCH_TABLE[parsed.type] as (
+    cmd: AndroidConnectionCommand,
+  ) => Promise<{ ok: boolean }>;
+  return handler(parsed);
 }
 
 export const AndroidConnectionServicePlugin = AndroidConnectionService;

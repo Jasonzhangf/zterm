@@ -15,6 +15,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.Map;
+
 /**
  * Capacitor projection bridge for AndroidConnectionService.
  *
@@ -26,6 +30,47 @@ import org.json.JSONObject;
  */
 @CapacitorPlugin(name = "AndroidConnectionService")
 public final class AndroidConnectionServicePlugin extends Plugin {
+    @FunctionalInterface
+    private interface EventJsonProjector {
+        JSONObject toJson(AndroidConnectionServiceEventEnvelope event) throws JSONException;
+    }
+
+    private static final class ServiceEventProjectionRow {
+        final String eventName;
+        final EventJsonProjector projector;
+
+        ServiceEventProjectionRow(String eventName, EventJsonProjector projector) {
+            this.eventName = eventName;
+            this.projector = projector;
+        }
+    }
+
+    private static final Map<AndroidConnectionServiceEventEnvelope.Kind, ServiceEventProjectionRow>
+        SERVICE_EVENT_PROJECTION_TABLE;
+
+    static {
+        EnumMap<AndroidConnectionServiceEventEnvelope.Kind, ServiceEventProjectionRow> table =
+            new EnumMap<>(AndroidConnectionServiceEventEnvelope.Kind.class);
+        table.put(AndroidConnectionServiceEventEnvelope.Kind.STATE_CHANGED,
+            new ServiceEventProjectionRow("androidConnectionSnapshot", e -> e.snapshot.toJson()));
+        table.put(AndroidConnectionServiceEventEnvelope.Kind.SERVER_FRAME,
+            new ServiceEventProjectionRow("androidConnectionServerFrame", e -> e.serverFrame.toJson()));
+        table.put(AndroidConnectionServiceEventEnvelope.Kind.CHANNEL_MESSAGE,
+            new ServiceEventProjectionRow("androidConnectionChannelMessage", e -> e.channelMessage.toJson()));
+        table.put(AndroidConnectionServiceEventEnvelope.Kind.CHANNEL_OPENED,
+            new ServiceEventProjectionRow("androidConnectionChannelOpened", AndroidConnectionServiceEventEnvelope::toJson));
+        table.put(AndroidConnectionServiceEventEnvelope.Kind.CHANNEL_CLOSED,
+            new ServiceEventProjectionRow("androidConnectionChannelClosed", AndroidConnectionServiceEventEnvelope::toJson));
+        table.put(AndroidConnectionServiceEventEnvelope.Kind.COMMAND_REJECTED,
+            new ServiceEventProjectionRow("androidConnectionError", AndroidConnectionServiceEventEnvelope::toJson));
+        table.put(AndroidConnectionServiceEventEnvelope.Kind.PHYSICAL_ERROR,
+            new ServiceEventProjectionRow("androidConnectionError", AndroidConnectionServiceEventEnvelope::toJson));
+        if (table.size() != AndroidConnectionServiceEventEnvelope.Kind.values().length) {
+            throw new IllegalStateException("SERVICE_EVENT_PROJECTION_TABLE missing event Kind rows");
+        }
+        SERVICE_EVENT_PROJECTION_TABLE = Collections.unmodifiableMap(table);
+    }
+
     private boolean serviceBound;
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
@@ -41,36 +86,15 @@ public final class AndroidConnectionServicePlugin extends Plugin {
     private final AndroidConnectionServiceListener serviceListener = new AndroidConnectionServiceListener() {
         @Override
         public void onEvent(AndroidConnectionServiceEventEnvelope event) {
+            if (event == null || event.kind == null) {
+                return;
+            }
+            ServiceEventProjectionRow row = SERVICE_EVENT_PROJECTION_TABLE.get(event.kind);
+            if (row == null) {
+                return;
+            }
             try {
-                switch (event.kind) {
-                    case STATE_CHANGED:
-                        notifyListeners("androidConnectionSnapshot",
-                            JSObject.fromJSONObject(event.snapshot.toJson()), true);
-                        break;
-                    case SERVER_FRAME:
-                        notifyListeners("androidConnectionServerFrame",
-                            JSObject.fromJSONObject(event.serverFrame.toJson()), true);
-                        break;
-                    case CHANNEL_MESSAGE:
-                        notifyListeners("androidConnectionChannelMessage",
-                            JSObject.fromJSONObject(event.channelMessage.toJson()), true);
-                        break;
-                    case CHANNEL_OPENED:
-                        notifyListeners("androidConnectionChannelOpened",
-                            JSObject.fromJSONObject(event.toJson()), true);
-                        break;
-                    case CHANNEL_CLOSED:
-                        notifyListeners("androidConnectionChannelClosed",
-                            JSObject.fromJSONObject(event.toJson()), true);
-                        break;
-                    case COMMAND_REJECTED:
-                    case PHYSICAL_ERROR:
-                        notifyListeners("androidConnectionError",
-                            JSObject.fromJSONObject(event.toJson()), true);
-                        break;
-                    default:
-                        break;
-                }
+                notifyListeners(row.eventName, JSObject.fromJSONObject(row.projector.toJson(event)), true);
             } catch (JSONException error) {
                 JSObject body = new JSObject();
                 body.put("code", "snapshot-serialization");
@@ -221,6 +245,20 @@ public final class AndroidConnectionServicePlugin extends Plugin {
         }
         sendCommand(AndroidConnectionCommand.closeChannel(
             targetKey.trim(), channelId.trim(), call.getString("reason", "user-close")));
+        call.resolve(ok());
+    }
+
+    @PluginMethod
+    public void pulseSessionNotification(PluginCall call) {
+        String targetKey = call.getString("targetKey");
+        String channelId = call.getString("channelId");
+        if (targetKey == null || targetKey.trim().isEmpty()
+            || channelId == null || channelId.trim().isEmpty()) {
+            call.reject("targetKey and channelId are required");
+            return;
+        }
+        sendCommand(AndroidConnectionCommand.pulseSessionNotification(
+            targetKey.trim(), channelId.trim()));
         call.resolve(ok());
     }
 

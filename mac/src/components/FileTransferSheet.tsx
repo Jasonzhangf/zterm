@@ -48,10 +48,19 @@ interface MacFileTransferDispatchContext {
   readonly requestRemoteList: (path: string, showHidden: boolean) => void;
 }
 
-const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<Record<string, unknown>, MacFileTransferDispatchContext>[] = [
+interface MacFileTransferWireFrame {
+  readonly type: string;
+  readonly payload: Record<string, unknown>;
+}
+
+const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
+  MacFileTransferWireFrame,
+  MacFileTransferDispatchContext,
+  void
+>[] = [
   {
-    type: 'file-list-response',
-    handle: (raw, ctx) => {
+    on: 'file-list-response',
+    handle: ({ payload: raw }, ctx) => {
       const p = raw as unknown as FileListResponsePayload;
       if (ctx.activeListRequestRef.current && ctx.activeListRequestRef.current !== p.requestId) return;
       ctx.activeListRequestRef.current = null;
@@ -63,8 +72,8 @@ const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<Record<s
     },
   },
   {
-    type: 'file-list-error',
-    handle: (raw, ctx) => {
+    on: 'file-list-error',
+    handle: ({ payload: raw }, ctx) => {
       const p = raw as { requestId?: string; error?: string };
       ctx.activeListRequestRef.current = null;
       ctx.setRemoteError(p.error || '读取远端目录失败');
@@ -72,8 +81,8 @@ const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<Record<s
     },
   },
   {
-    type: 'file-download-chunk',
-    handle: (raw, ctx) => {
+    on: 'file-download-chunk',
+    handle: ({ payload: raw }, ctx) => {
       const result = ctx.download.receive(raw as unknown as FileDownloadChunkPayload);
       if (!result) return;
       if ('error' in result) { ctx.showDownloadError(result); return; }
@@ -83,20 +92,20 @@ const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<Record<s
     },
   },
   {
-    type: 'file-download-complete',
-    handle: (raw, ctx) => { void ctx.finishDownload(raw as unknown as FileDownloadCompletePayload); },
+    on: 'file-download-complete',
+    handle: ({ payload: raw }, ctx) => { void ctx.finishDownload(raw as unknown as FileDownloadCompletePayload); },
   },
   {
-    type: 'file-download-error',
-    handle: (raw, ctx) => {
+    on: 'file-download-error',
+    handle: ({ payload: raw }, ctx) => {
       const p = raw as { requestId: string; error: string };
       const error = ctx.download.fail(p.requestId, p.error);
       if (error) ctx.showDownloadError(error);
     },
   },
   {
-    type: 'file-upload-progress',
-    handle: (raw, ctx) => {
+    on: 'file-upload-progress',
+    handle: ({ payload: raw }, ctx) => {
       const p = raw as { requestId: string; chunkIndex: number; totalChunks?: number };
       ctx.setTransfers((prev) => prev.map((t) =>
         t.id === p.requestId
@@ -106,8 +115,8 @@ const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<Record<s
     },
   },
   {
-    type: 'file-upload-complete',
-    handle: (raw, ctx) => {
+    on: 'file-upload-complete',
+    handle: ({ payload: raw }, ctx) => {
       const p = raw as { requestId: string };
       ctx.uploadChunksByIdRef.current.delete(p.requestId);
       ctx.setTransfers((prev) => prev.map((t) =>
@@ -117,8 +126,8 @@ const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<Record<s
     },
   },
   {
-    type: 'file-upload-error',
-    handle: (raw, ctx) => {
+    on: 'file-upload-error',
+    handle: ({ payload: raw }, ctx) => {
       const p = raw as { requestId: string; error: string };
       ctx.setTransfers((prev) => prev.map((t) =>
         t.id === p.requestId ? { ...t, status: 'error', error: p.error } : t,
@@ -314,7 +323,11 @@ export function FileTransferSheet({
     return onFileTransferMessage((msg: unknown) => {
       const m = msg as { type?: string; payload?: Record<string, unknown> };
       if (!m?.type || !m.payload) return;
-      evaluateFrameDispatchTable(MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE, m.type, m.payload, dispatchCtx);
+      evaluateFrameDispatchTable(
+        MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE,
+        { type: m.type, payload: m.payload },
+        dispatchCtx,
+      );
     });
   }, [open, onFileTransferMessage, download, finishDownload, remotePath, showHiddenRemote, requestRemoteList, showDownloadError]);
 

@@ -75,6 +75,122 @@ const DEFAULT_STREAM_TARGETS: readonly StreamMockTargetDescriptor[] = Object.fre
   Object.freeze({ targetWindowId: 'win-browser', title: 'Chrome — Preview', resolution: '1440×900' }),
 ]);
 
+const STREAM_STATUS_TONE_TABLE: Readonly<Record<StreamWindowState['streamStatus'], 'ok' | 'warn' | 'neutral'>> = Object.freeze({
+  streaming: 'ok',
+  reconnecting: 'warn',
+  negotiating: 'neutral',
+  idle: 'neutral',
+});
+
+interface StreamIntentDispatchContext {
+  readonly windowId: string;
+  readonly current: StreamWindowState;
+  readonly liveReady: boolean;
+  readonly runtimePort: StreamRuntimePort | null;
+  readonly updateWindow: (updater: (prev: StreamWindowState) => StreamWindowState) => void;
+  readonly runOperation: (operation: () => Promise<void>) => Promise<void>;
+}
+
+type StreamIntentHandlerTable = {
+  readonly [K in StreamModuleIntent['type']]: (
+    ctx: StreamIntentDispatchContext,
+    intent: Extract<StreamModuleIntent, { type: K }>,
+  ) => void | Promise<void>;
+};
+
+export const STREAM_INTENT_HANDLER_TABLE: StreamIntentHandlerTable = Object.freeze({
+  'refresh-targets': ({ runtimePort }) => {
+    if (runtimePort) {
+      void runtimePort.refreshTargets();
+    }
+  },
+  'attach-target': ({ windowId, current, liveReady, runtimePort, updateWindow, runOperation }, intent) => {
+    if (liveReady && runtimePort) {
+      if (current.operationBusy) return;
+      return runOperation(() =>
+        runtimePort.startWindowStream(windowId, intent.targetWindowId, current.qualityPreset),
+      );
+    }
+    updateWindow((prev) => ({
+      ...prev,
+      targetWindowId: intent.targetWindowId,
+      targetTitle: intent.targetTitle,
+      streamStatus: liveReady ? 'negotiating' : 'streaming',
+      fps: prev.qualityPreset === 'quality' ? 45 : 60,
+      lastInputSummary: `attached ${intent.targetTitle}`,
+    }));
+  },
+  'detach-target': ({ windowId, current, liveReady, runtimePort, updateWindow, runOperation }) => {
+    if (liveReady && runtimePort) {
+      if (current.operationBusy) return;
+      return runOperation(() => runtimePort.stopWindowStream(windowId));
+    }
+    updateWindow((prev) => ({
+      ...prev,
+      targetWindowId: null,
+      targetTitle: null,
+      streamStatus: 'idle',
+      fps: 0,
+      lastInputSummary: 'detached',
+    }));
+  },
+  'set-quality': ({ windowId, current, liveReady, runtimePort, updateWindow, runOperation }, intent) => {
+    if (liveReady && runtimePort && current.targetWindowId) {
+      if (current.operationBusy) return;
+      return runOperation(() => runtimePort.setStreamQuality(windowId, intent.preset));
+    }
+    updateWindow((prev) => ({
+      ...prev,
+      qualityPreset: intent.preset,
+      fps: prev.streamStatus === 'streaming' ? (intent.preset === 'quality' ? 45 : 60) : 0,
+      lastInputSummary: `quality -> ${intent.preset}`,
+    }));
+  },
+  'set-touch-mode': ({ updateWindow }, intent) => {
+    updateWindow((prev) => ({
+      ...prev,
+      touchMode: intent.mode,
+      lastInputSummary: `touch -> ${intent.mode}`,
+    }));
+  },
+  'set-remote-keyboard': ({ updateWindow }, intent) => {
+    updateWindow((prev) => ({
+      ...prev,
+      remoteKeyboardActive: intent.active,
+    }));
+  },
+  'set-zoom-scale': ({ updateWindow }, intent) => {
+    updateWindow((prev) => ({
+      ...prev,
+      zoomScale: intent.scale,
+      touchMode: intent.scale > 1 ? 'local-pan-zoom' : 'direct-1x',
+    }));
+  },
+  'simulate-touch': ({ windowId, liveReady, runtimePort, updateWindow }, intent) => {
+    if (liveReady && runtimePort) {
+      runtimePort.sendTouchEvent(windowId, {
+        kind: 'tap',
+        normalizedX: Math.max(0, Math.min(1, intent.xPct / 100)),
+        normalizedY: Math.max(0, Math.min(1, intent.yPct / 100)),
+      });
+    }
+    updateWindow((prev) => ({
+      ...prev,
+      lastInputSummary: `touch (${intent.xPct}%, ${intent.yPct}%) [${prev.touchMode}]`,
+    }));
+  },
+  'send-remote-text': ({ windowId, liveReady, runtimePort, updateWindow }, intent) => {
+    if (liveReady && runtimePort) {
+      runtimePort.sendKeyInput(windowId, intent.text);
+    }
+    updateWindow((prev) => ({
+      ...prev,
+      remoteKeyboardActive: true,
+      lastInputSummary: `keystroke "${intent.text}"`,
+    }));
+  },
+});
+
 export class StreamContractOperator extends BaseModuleOperator<
   StreamWindowState,
   StreamModuleIntent,
@@ -156,14 +272,10 @@ export class StreamContractOperator extends BaseModuleOperator<
   }
 
   protected onDispose(): void {
-    if (this.unsubscribePort) {
-      this.unsubscribePort();
-      this.unsubscribePort = null;
-    }
-    if (this.unsubscribeLayout) {
-      this.unsubscribeLayout();
-      this.unsubscribeLayout = null;
-    }
+    this.unsubscribePort?.();
+    this.unsubscribePort = null;
+    this.unsubscribeLayout?.();
+    this.unsubscribeLayout = null;
   }
 
   private syncFromRuntimePort(): void {
@@ -205,104 +317,21 @@ export class StreamContractOperator extends BaseModuleOperator<
   }
 
   protected onIntent(windowId: string, intent: StreamModuleIntent): void | Promise<void> {
-    const current = this.getState(windowId);
-    const liveReady = Boolean(this.runtimePort && this.runtimePort.getSnapshot().connectionReady);
-
-    switch (intent.type) {
-      case 'refresh-targets':
-        if (this.runtimePort) {
-          void this.runtimePort.refreshTargets();
-        }
-        break;
-      case 'attach-target':
-        if (liveReady && this.runtimePort) {
-          if (current.operationBusy) return;
-          const runtime = this.runtimePort;
-          return this.runStreamOperation(windowId, () => (
-            runtime.startWindowStream(windowId, intent.targetWindowId, current.qualityPreset)
-          ));
-        }
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          targetWindowId: intent.targetWindowId,
-          targetTitle: intent.targetTitle,
-          streamStatus: liveReady ? 'negotiating' : 'streaming',
-          fps: prev.qualityPreset === 'quality' ? 45 : 60,
-          lastInputSummary: `attached ${intent.targetTitle}`,
-        }));
-        break;
-      case 'detach-target':
-        if (liveReady && this.runtimePort) {
-          if (current.operationBusy) return;
-          const runtime = this.runtimePort;
-          return this.runStreamOperation(windowId, () => runtime.stopWindowStream(windowId));
-        }
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          targetWindowId: null,
-          targetTitle: null,
-          streamStatus: 'idle',
-          fps: 0,
-          lastInputSummary: 'detached',
-        }));
-        break;
-      case 'set-quality':
-        if (liveReady && this.runtimePort && current.targetWindowId) {
-          if (current.operationBusy) return;
-          const runtime = this.runtimePort;
-          return this.runStreamOperation(windowId, () => runtime.setStreamQuality(windowId, intent.preset));
-        }
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          qualityPreset: intent.preset,
-          fps: prev.streamStatus === 'streaming' ? (intent.preset === 'quality' ? 45 : 60) : 0,
-          lastInputSummary: `quality -> ${intent.preset}`,
-        }));
-        break;
-      case 'set-touch-mode':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          touchMode: intent.mode,
-          lastInputSummary: `touch -> ${intent.mode}`,
-        }));
-        break;
-      case 'set-remote-keyboard':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          remoteKeyboardActive: intent.active,
-        }));
-        break;
-      case 'set-zoom-scale':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          zoomScale: intent.scale,
-          touchMode: intent.scale > 1 ? 'local-pan-zoom' : 'direct-1x',
-        }));
-        break;
-      case 'simulate-touch':
-        if (liveReady && this.runtimePort) {
-          this.runtimePort.sendTouchEvent(windowId, {
-            kind: 'tap',
-            normalizedX: Math.max(0, Math.min(1, intent.xPct / 100)),
-            normalizedY: Math.max(0, Math.min(1, intent.yPct / 100)),
-          });
-        }
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          lastInputSummary: `touch (${intent.xPct}%, ${intent.yPct}%) [${prev.touchMode}]`,
-        }));
-        break;
-      case 'send-remote-text':
-        if (liveReady && this.runtimePort) {
-          this.runtimePort.sendKeyInput(windowId, intent.text);
-        }
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          remoteKeyboardActive: true,
-          lastInputSummary: `keystroke "${intent.text}"`,
-        }));
-        break;
-    }
+    const handler = STREAM_INTENT_HANDLER_TABLE[intent.type] as (
+      ctx: StreamIntentDispatchContext,
+      payload: StreamModuleIntent,
+    ) => void | Promise<void>;
+    return handler(
+      {
+        windowId,
+        current: this.getState(windowId),
+        liveReady: Boolean(this.runtimePort && this.runtimePort.getSnapshot().connectionReady),
+        runtimePort: this.runtimePort,
+        updateWindow: (updater) => this.updateWindowState(windowId, updater),
+        runOperation: (operation) => this.runStreamOperation(windowId, operation),
+      },
+      intent,
+    );
   }
 }
 
@@ -327,12 +356,7 @@ export function createStreamShellModuleConfig(
         projectTrigger: (projection) => ({
           label: '串流',
           icon: 'monitor-play',
-          statusTone:
-            projection.streamStatus === 'streaming'
-              ? 'ok'
-              : projection.streamStatus === 'reconnecting'
-                ? 'warn'
-                : 'neutral',
+          statusTone: STREAM_STATUS_TONE_TABLE[projection.streamStatus],
           visible: true,
         }),
       },
