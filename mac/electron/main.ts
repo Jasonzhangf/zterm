@@ -5,6 +5,7 @@ import { homedir, networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { LocalTmuxManager } from './local-tmux.js';
+import { invalidateIpcRateCache, registerRateGuardedIpc } from './ipc-rate-guard.js';
 import {
   checkForMacUpdates,
   getMacAppVersionInfo,
@@ -520,9 +521,12 @@ app.whenReady().then(async () => {
     return { dataBase64: result.dataBase64, size: result.size };
   });
   ipcMain.handle(DESKTOP_GATEWAY_COMMAND_CHANNEL, (_event, wire) => desktopCommandHandler.execute(wire));
-  ipcMain.handle('zterm:clipboard:read-text', () => clipboard.readText());
+  registerRateGuardedIpc(ipcMain, 'zterm:clipboard:read-text', () => clipboard.readText());
   ipcMain.handle('zterm:clipboard:write-text', (_event, text: string) => {
-    if (typeof text === 'string') clipboard.writeText(text);
+    if (typeof text === 'string') {
+      clipboard.writeText(text);
+      invalidateIpcRateCache(['zterm:clipboard:read-text', 'zterm:clipboard:read-image-png']);
+    }
   });
   let cachedClipboardImage: { fingerprint: string; base64: string } | null = null;
   const computeFastBufFingerprint = (buf: Buffer): string => {
@@ -534,7 +538,7 @@ app.whenReady().then(async () => {
     const tail = buf.subarray(Math.max(0, len - 64), len).toString('hex');
     return `${len}:${head}:${mid}:${tail}`;
   };
-  ipcMain.handle('zterm:clipboard:read-image-png', () => {
+  registerRateGuardedIpc(ipcMain, 'zterm:clipboard:read-image-png', () => {
     const formats = clipboard.availableFormats();
     if (!formats.some((f) => f.startsWith('image/'))) {
       cachedClipboardImage = null;
@@ -576,7 +580,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('zterm:clipboard:write-image-png', (_event, base64: string) => {
     if (typeof base64 === 'string' && base64.length > 0) {
       const img = nativeImage.createFromBuffer(Buffer.from(base64, 'base64'));
-      if (!img.isEmpty()) clipboard.writeImage(img);
+      if (!img.isEmpty()) {
+        clipboard.writeImage(img);
+        invalidateIpcRateCache(['zterm:clipboard:read-text', 'zterm:clipboard:read-image-png']);
+      }
     }
   });
   ipcMain.handle('zterm:media:ask-microphone', async () => {
@@ -585,12 +592,12 @@ app.whenReady().then(async () => {
     }
     return true;
   });
-  ipcMain.handle('zterm:permissions:check-all', () => checkAllMacPermissions());
+  registerRateGuardedIpc(ipcMain, 'zterm:permissions:check-all', () => checkAllMacPermissions());
   ipcMain.handle('zterm:permissions:request', (_event, payload: { id: MacPermissionId }) =>
     requestMacPermission(payload.id),
   );
   ipcMain.handle('zterm:app-update:get-info', () => getMacAppVersionInfo());
-  ipcMain.handle('zterm:app-update:check', (_event, payload?: { manifestUrl?: string }) =>
+  registerRateGuardedIpc(ipcMain, 'zterm:app-update:check', (_event, payload?: { manifestUrl?: string }) =>
     checkForMacUpdates(payload),
   );
   ipcMain.handle('zterm:app-update:install', (event, payload: { packageUrl: string }) =>
@@ -620,6 +627,7 @@ app.whenReady().then(async () => {
       return { ok: false, error: 'Captured image is empty' };
     }
     clipboard.writeImage(image);
+    invalidateIpcRateCache(['zterm:clipboard:read-text', 'zterm:clipboard:read-image-png']);
     const size = image.getSize();
     return {
       ok: true,
@@ -642,7 +650,7 @@ app.whenReady().then(async () => {
     writeFileSync(filePath, Buffer.from(raw, 'base64'));
     return { ok: true, filePath };
   });
-  ipcMain.handle('zterm:diagnostics:write-report', async (_event, payload: unknown) => {
+  registerRateGuardedIpc(ipcMain, 'zterm:diagnostics:write-report', async (_event, payload: unknown) => {
     try {
       const ztermDir = path.join(homedir(), '.zterm');
       mkdirSync(ztermDir, { recursive: true });
@@ -659,7 +667,7 @@ app.whenReady().then(async () => {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
   });
-  ipcMain.handle('zterm:network:list-interfaces', () => {
+  registerRateGuardedIpc(ipcMain, 'zterm:network:list-interfaces', () => {
     const ifaces = networkInterfaces();
     const result: Array<{ name: string; address: string; kind: 'wifi' | 'ethernet' | 'tailscale' | 'other' }> = [];
     for (const [name, entries] of Object.entries(ifaces)) {

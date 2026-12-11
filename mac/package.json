@@ -1,7 +1,7 @@
 {
   "name": "@zterm/mac",
   "version": "0.1.0",
-  "ztermBuildNumber": 69,
+  "ztermBuildNumber": 70,
   "private": true,
   "type": "module",
   "main": "dist-electron/electron/main.js",

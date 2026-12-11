@@ -74,7 +74,7 @@ export function useMacRemoteWindowTelemetry({
 
   useEffect(() => {
     if (!streaming) {
-      setNetStats(null);
+      setNetStats((prev) => (prev === null ? prev : null));
       return;
     }
     let cancelled = false;
@@ -93,15 +93,16 @@ export function useMacRemoteWindowTelemetry({
 
   useEffect(() => {
     if (!streaming) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = 240;
+    canvas.height = 135;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
     const captureThumb = () => {
       const video = videoRef.current;
       if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) return;
       try {
-        const canvas = document.createElement('canvas');
-        canvas.width = 240;
-        canvas.height = 135;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
         const key = thumbHostKey || persistKey || activeTargetId || 'default';
