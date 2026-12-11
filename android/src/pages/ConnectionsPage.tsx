@@ -4,6 +4,8 @@ import {
   readRemoteStreamHistory,
   recordRemoteStreamHistory,
   resolveHostStreamCapability,
+  resolveSessionSemanticDaemonId,
+  sessionSemanticOwnersMatch,
   type RemoteStreamHistoryEntry,
 } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
@@ -12,7 +14,6 @@ import { AmbientInput } from '../components/ambient';
 import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
 import { useFrozenEntryOrder } from '../lib/frozen-list-order';
 import { formatServerDisplayLabel } from '../lib/server-identity';
-import { resolveSessionSemanticDaemonId, sessionSemanticOwnersMatch } from '../lib/session-semantic-identity';
 import {
   mobileTheme,
   readStoredNetworkPolicy,

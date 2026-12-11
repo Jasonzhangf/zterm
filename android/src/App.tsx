@@ -348,7 +348,12 @@ export function AppContent({
   }
   const { quickActions, setQuickActions } = useQuickActionStorage();
   const { shortcutActions, setShortcutActions } = useShortcutActionStorage();
-  const { remoteWindowShortcutActions, setRemoteWindowShortcutActions } = useRemoteWindowShortcutStorage();
+  const subscribeRemoteWindowShortcuts = useCallback<Parameters<typeof useRemoteWindowShortcutStorage>[0]>((handler) => (
+    onRemoteWindowMessage((message) => {
+      if (message.type === 'remote-window-shortcuts-state') handler(message.payload.items);
+    })
+  ), [onRemoteWindowMessage]);
+  const { remoteWindowShortcutActions, setRemoteWindowShortcutActions } = useRemoteWindowShortcutStorage(subscribeRemoteWindowShortcuts);
   useEffect(() => {
     const sid = state.activeSessionId;
     if (!sid) return;

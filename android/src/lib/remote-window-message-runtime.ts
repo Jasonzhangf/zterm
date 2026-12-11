@@ -29,6 +29,7 @@ import type { BridgeTransportSocket } from './traversal/types';
 export type RemoteWindowControlMessage = Extract<
   ServerMessage,
   | { type: 'remote-window-targets-response' }
+  | { type: 'remote-window-shortcuts-state' }
   | { type: 'remote-window-stream-started' }
   | { type: 'remote-window-stream-offer-v2' }
   | { type: 'remote-window-stream-ice-candidate' }
@@ -199,6 +200,7 @@ export const REMOTE_WINDOW_INPUT_SMOOTH_FLUSH_INTERVAL_MS = Math.ceil(1_000 / 45
 
 export function isRemoteWindowControlMessage(msg: ServerMessage): msg is RemoteWindowControlMessage {
   return msg.type === 'remote-window-targets-response'
+    || msg.type === 'remote-window-shortcuts-state'
     || msg.type === 'remote-window-stream-started'
     || msg.type === 'remote-window-stream-offer-v2'
     || msg.type === 'remote-window-stream-ice-candidate'
@@ -1199,6 +1201,9 @@ export function createRemoteWindowMessageRuntime(input?: {
     dispatch(msg: RemoteWindowControlMessage, ws?: BridgeTransportSocket) {
       if (msg.type === 'remote-window-targets-response') {
         return runtime.handleTargetsResponse(msg.payload, ws);
+      }
+      if (msg.type === 'remote-window-shortcuts-state') {
+        return notifySubscribers(msg);
       }
       if (msg.type === 'remote-window-stream-started') {
         return runtime.handleStreamStarted(msg.payload);

@@ -75,6 +75,19 @@ function makeTarget(id = 'pane-1'): RemoteWindowStreamTargetManifest {
 }
 
 describe('remote window message runtime', () => {
+  it('publishes the host shortcut reply through the typed stream subscription', () => {
+    const runtime = createRemoteWindowMessageRuntime();
+    const onMessage = vi.fn();
+    const stop = runtime.subscribe(onMessage);
+    const message: RemoteWindowControlMessage = {
+      type: 'remote-window-shortcuts-state',
+      payload: { requestId: 'shortcuts-1', items: [], updatedAt: 20 },
+    };
+    expect(runtime.dispatch(message)).toBe(true);
+    expect(onMessage).toHaveBeenCalledWith(message);
+    stop();
+  });
+
   it('sends a catalog request and resolves the matching response', async () => {
     const sendSocketPayload = vi.fn();
     const runtime = createRemoteWindowMessageRuntime({
