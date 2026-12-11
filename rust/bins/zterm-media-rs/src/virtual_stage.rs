@@ -350,6 +350,68 @@ pub(crate) fn pack_non_overlapping_row_major(
     (placed, overflow)
 }
 
+/// Zero-overlap placement that strictly preserves each window's fixed historical
+/// `slot_index` (row, col): anchors every window at `compute_slot_rect(layout, slot_idx)`
+/// and only nudges a right/below neighbor when an app's OS-enforced minimum size
+/// exceeds `layout.slot_w / slot_h`. Empty earlier slots NEVER pull later slots backward.
+pub(crate) fn pack_fixed_slots_non_overlapping(
+    layout: DesktopStageLayout,
+    windows: &[(i32, u32, usize, f64, f64)],
+) -> (Vec<(i32, u32, usize, StageSlotRect)>, Vec<(i32, u32)>) {
+    let max_x = layout.main_x + layout.main_w;
+    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
+    let mut sorted: Vec<(i32, u32, usize, f64, f64)> = windows.to_vec();
+    sorted.sort_by_key(|&(_, _, slot_idx, _, _)| slot_idx);
+
+    let mut row_right_edge: HashMap<usize, f64> = HashMap::new();
+    let mut row_bottom_edge: HashMap<usize, f64> = HashMap::new();
+    let mut placed = Vec::new();
+    let mut overflow = Vec::new();
+
+    for (pid, wid, slot_idx, actual_w, actual_h) in sorted {
+        let Some(base) = compute_slot_rect(layout, slot_idx) else {
+            overflow.push((pid, wid));
+            continue;
+        };
+        let w = actual_w.max(layout.slot_w);
+        let h = actual_h.max(layout.slot_h);
+        let prev_row_bottom = if base.row > 0 {
+            row_bottom_edge
+                .get(&(base.row - 1))
+                .map(|b| b + TILE_GAP)
+                .unwrap_or(base.y)
+        } else {
+            base.y
+        };
+        let y = base.y.max(prev_row_bottom);
+        let x = row_right_edge
+            .get(&base.row)
+            .map(|r| base.x.max(r + TILE_GAP))
+            .unwrap_or(base.x);
+        if x + w > max_x + 0.5 || y + h > max_y + 0.5 {
+            overflow.push((pid, wid));
+            continue;
+        }
+        row_right_edge.insert(base.row, x + w);
+        let cur_bottom = row_bottom_edge.get(&base.row).copied().unwrap_or(0.0);
+        row_bottom_edge.insert(base.row, cur_bottom.max(y + h));
+        placed.push((
+            pid,
+            wid,
+            slot_idx,
+            StageSlotRect {
+                x,
+                y,
+                w,
+                h,
+                row: base.row,
+                col: base.col,
+            },
+        ));
+    }
+    (placed, overflow)
+}
+
 /// Single global daemon-side owner for APP window coordinates, sizes, usage priority,
 /// capacity-bounded row-major placement, LRU eviction, one-click relayout, and
 /// continuous bounds monitoring.
@@ -360,9 +422,10 @@ pub(crate) struct DesktopStageManager {
     config: StageFontTierConfig,
     layout: Option<DesktopStageLayout>,
     app_registry: HashMap<(i32, u32), GlobalAppWindowEntry>,
-    /// Historical slot memory: remembers each window's last assigned grid slot so
-    /// one-click relayout and returning windows stay in their familiar home position.
+    /// Historical position table (exact window instance `(pid, wid) -> fixed slot`).
     slot_history: HashMap<(i32, u32), usize>,
+    /// Historical position table (stable target/app identity -> fixed slot across restarts).
+    app_slot_history: HashMap<String, usize>,
     persist_history: bool,
     minimized_windows: HashSet<(i32, u32)>,
     usage_clock: u64,
@@ -374,25 +437,30 @@ impl DesktopStageManager {
         Some(std::path::PathBuf::from(home).join(".zterm").join("stage-slot-history.json"))
     }
 
-    fn load_slot_history() -> HashMap<(i32, u32), usize> {
+    fn load_slot_history() -> (HashMap<(i32, u32), usize>, HashMap<String, usize>) {
         let Some(path) = Self::slot_history_path() else {
-            return HashMap::new();
+            return (HashMap::new(), HashMap::new());
         };
         let Ok(raw) = std::fs::read_to_string(path) else {
-            return HashMap::new();
+            return (HashMap::new(), HashMap::new());
         };
         let Ok(map) = serde_json::from_str::<HashMap<String, usize>>(&raw) else {
-            return HashMap::new();
+            return (HashMap::new(), HashMap::new());
         };
-        let mut out = HashMap::new();
+        let mut win_out = HashMap::new();
+        let mut app_out = HashMap::new();
         for (k, slot) in map {
-            if let Some((pid_s, wid_s)) = k.split_once(':') {
+            if let Some(app_key) = k.strip_prefix("app:") {
+                if !app_key.is_empty() {
+                    app_out.insert(app_key.to_string(), slot);
+                }
+            } else if let Some((pid_s, wid_s)) = k.split_once(':') {
                 if let (Ok(pid), Ok(wid)) = (pid_s.parse::<i32>(), wid_s.parse::<u32>()) {
-                    out.insert((pid, wid), slot);
+                    win_out.insert((pid, wid), slot);
                 }
             }
         }
-        out
+        (win_out, app_out)
     }
 
     fn save_slot_history(&self) {
@@ -405,28 +473,50 @@ impl DesktopStageManager {
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let map: HashMap<String, usize> = self
+        let mut map: HashMap<String, usize> = self
             .slot_history
             .iter()
             .map(|(&(pid, wid), &slot)| (format!("{pid}:{wid}"), slot))
             .collect();
+        for (app_key, &slot) in &self.app_slot_history {
+            map.insert(format!("app:{app_key}"), slot);
+        }
         if let Ok(json) = serde_json::to_string_pretty(&map) {
             let _ = std::fs::write(path, json);
         }
     }
 
+    fn lookup_historical_slot(&self, pid: i32, wid: u32, target_id: Option<&str>) -> Option<usize> {
+        self.slot_history
+            .get(&(pid, wid))
+            .copied()
+            .or_else(|| target_id.and_then(|id| self.app_slot_history.get(id).copied()))
+    }
+
     fn remember_slot(&mut self, key: (i32, u32), slot: usize) {
-        if self.slot_history.insert(key, slot) != Some(slot) {
+        self.remember_slot_with_target(key, None, slot);
+    }
+
+    fn remember_slot_with_target(&mut self, key: (i32, u32), target_id: Option<&str>, slot: usize) {
+        let mut changed = self.slot_history.insert(key, slot) != Some(slot);
+        if let Some(id) = target_id {
+            if !id.is_empty() && self.app_slot_history.insert(id.to_string(), slot) != Some(slot) {
+                changed = true;
+            }
+        }
+        if changed {
             self.save_slot_history();
         }
     }
 
     pub(crate) fn new() -> Self {
+        let (slot_history, app_slot_history) = Self::load_slot_history();
         Self {
             config: StageFontTierConfig::load_persisted(),
             layout: None,
             app_registry: HashMap::new(),
-            slot_history: Self::load_slot_history(),
+            slot_history,
+            app_slot_history,
             persist_history: true,
             minimized_windows: HashSet::new(),
             usage_clock: 0,
@@ -440,6 +530,7 @@ impl DesktopStageManager {
             layout: Some(layout),
             app_registry: HashMap::new(),
             slot_history: HashMap::new(),
+            app_slot_history: HashMap::new(),
             persist_history: false,
             minimized_windows: HashSet::new(),
             usage_clock: 0,
@@ -640,6 +731,23 @@ impl DesktopStageManager {
             }
         }
 
+        // Historical position table first: if this window has a remembered fixed slot
+        // that is still within capacity and currently free, restore it to its exact home slot
+        // instead of pulling it into slot 0.
+        if let Some(hist_slot) = self.slot_history.get(&key).copied() {
+            if hist_slot < max_cap && !self.occupied_slot_set().contains(&hist_slot) {
+                let rect = compute_slot_rect(layout, hist_slot)?;
+                if let Some(entry) = self.app_registry.get_mut(&key) {
+                    entry.slot_index = Some(hist_slot);
+                    entry.current_x = rect.x;
+                    entry.current_y = rect.y;
+                    entry.current_w = rect.w;
+                    entry.current_h = rect.h;
+                }
+                return Some((hist_slot, rect, None));
+            }
+        }
+
         // Delegate pure slot assignment & LRU eviction to crate::stage_fsm::StageMemory.
         let mut fsm = crate::stage_fsm::StageMemory::new(max_cap);
         fsm.seq_counter = self.usage_clock;
@@ -791,7 +899,18 @@ impl DesktopStageManager {
             .map(|&(pid, wid, rect)| (pid, wid, rect.w, rect.h))
             .collect();
 
-        let (packed, extra_overflow) = pack_non_overlapping_row_major(layout, &verified_sizes);
+        let verified_with_slots: Vec<(i32, u32, usize, f64, f64)> = verified_sizes
+            .into_iter()
+            .filter_map(|(pid, wid, aw, ah)| {
+                let slot_idx = self
+                    .app_registry
+                    .get(&(pid, wid))
+                    .and_then(|e| e.slot_index)?;
+                Some((pid, wid, slot_idx, aw, ah))
+            })
+            .collect();
+
+        let (packed, extra_overflow) = pack_fixed_slots_non_overlapping(layout, &verified_with_slots);
         for (pid, wid) in extra_overflow {
             if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
                 entry.slot_index = None;
@@ -803,7 +922,7 @@ impl DesktopStageManager {
         }
 
         let mut changed = Vec::new();
-        for (idx, (pid, wid, rect)) in packed.into_iter().enumerate() {
+        for (pid, wid, slot_idx, rect) in packed {
             // Only re-apply if the packed non-overlapping coordinates differ from initial slot.
             let initial_rect = ordered
                 .iter()
@@ -816,12 +935,13 @@ impl DesktopStageManager {
                 Self::apply_bounds_os(pid, wid, rect);
             }
             if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
-                entry.slot_index = Some(idx);
+                entry.slot_index = Some(slot_idx);
                 entry.current_x = rect.x;
                 entry.current_y = rect.y;
                 entry.current_w = rect.w;
                 entry.current_h = rect.h;
             }
+            self.remember_slot((pid, wid), slot_idx);
             changed.push((pid, wid, rect.x, rect.y, rect.w, rect.h));
         }
         tracing::info!(
@@ -953,7 +1073,14 @@ impl DesktopStageManager {
             if already_staged {
                 continue;
             }
-            let Some(free_slot) = self.find_first_free_slot(max_cap) else {
+            let occupied = self.occupied_slot_set();
+            let chosen_slot = self
+                .slot_history
+                .get(&(pid, window_id))
+                .copied()
+                .filter(|&s| s < max_cap && !occupied.contains(&s))
+                .or_else(|| self.find_first_free_slot(max_cap));
+            let Some(free_slot) = chosen_slot else {
                 // Desktop full: leave overflow app unstaged (no layout)
                 continue;
             };
@@ -967,6 +1094,7 @@ impl DesktopStageManager {
                 entry.current_w = rect.w;
                 entry.current_h = rect.h;
             }
+            self.remember_slot((pid, window_id), free_slot);
             ops.push((pid, window_id, rect));
         }
         ops
@@ -1073,17 +1201,53 @@ impl DesktopStageManager {
         let protected: HashSet<(i32, u32)> = valid.iter().map(|(p, w, _)| (*p, *w)).collect();
         let mut assigned: Vec<((i32, u32, String), StageSlotRect)> = Vec::with_capacity(valid.len());
         if valid.len() >= 2 {
-            // Near-square compact packing for multi-window (same APP) & multi-APP unified atlas:
-            // pack directly into the smallest near-square grid (e.g. 2x2 for 3-4, 3x2 for 5-6)
-            // anchored at top-left of the stage so the encoded union_rect has minimal area.
+            // Near-square compact packing with Historical Position Table:
+            // preserve each window's remembered fixed slot order (never shuffle by caller order).
             let (grid_cols, grid_rows) = resolve_near_square_grid(valid.len(), layout.slot_w, layout.slot_h);
+            let grid_cap = (grid_cols * grid_rows).max(valid.len());
             let max_w = ((layout.main_w - ((grid_cols.saturating_sub(1)) as f64) * TILE_GAP) / (grid_cols as f64)).max(240.0);
             let max_h = (((layout.main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN) - ((grid_rows.saturating_sub(1)) as f64) * TILE_GAP) / (grid_rows as f64)).max(240.0);
             let cell_w = layout.slot_w.min(max_w);
             let cell_h = layout.slot_h.min(max_h);
-            for (idx, (pid, wid, target_id)) in valid.iter().enumerate() {
-                let row = idx / grid_cols;
-                let col = idx % grid_cols;
+
+            // Pass 1: restore remembered historical slots (or current slot_index) in stable slot order.
+            let mut claimed: HashSet<usize> = HashSet::new();
+            let mut placed_slots: Vec<((i32, u32, String), usize)> = Vec::with_capacity(valid.len());
+            let mut unplaced: Vec<(i32, u32, String)> = Vec::new();
+            let mut with_pref: Vec<((i32, u32, String), Option<usize>)> = valid
+                .iter()
+                .map(|(pid, wid, tid)| {
+                    let pref = self
+                        .app_registry
+                        .get(&(*pid, *wid))
+                        .and_then(|e| e.slot_index)
+                        .or_else(|| self.lookup_historical_slot(*pid, *wid, Some(tid.as_str())));
+                    ((*pid, *wid, tid.clone()), pref)
+                })
+                .collect();
+            // Sort windows that have historical slots ascending by their remembered slot so
+            // relative left-to-right / top-to-bottom order stays rock-steady even when grid_cap shrinks.
+            with_pref.sort_by_key(|&(_, pref)| pref.unwrap_or(usize::MAX));
+            for (item, pref) in with_pref {
+                if let Some(slot) = pref.filter(|&s| s < grid_cap && !claimed.contains(&s)) {
+                    claimed.insert(slot);
+                    placed_slots.push((item, slot));
+                } else {
+                    unplaced.push(item);
+                }
+            }
+            // Pass 2: assign remaining (new or out-of-range) windows to first free cell.
+            for item in unplaced {
+                if let Some(free_slot) = (0..grid_cap).find(|s| !claimed.contains(s)) {
+                    claimed.insert(free_slot);
+                    placed_slots.push((item, free_slot));
+                }
+            }
+            placed_slots.sort_by_key(|&(_, slot)| slot);
+
+            for ((pid, wid, target_id), slot) in placed_slots {
+                let row = slot / grid_cols;
+                let col = slot % grid_cols;
                 let rect = StageSlotRect {
                     x: layout.main_x + (col as f64) * (cell_w + TILE_GAP),
                     y: layout.main_y + TOP_MENU_MARGIN + (row as f64) * (cell_h + TILE_GAP),
@@ -1092,9 +1256,17 @@ impl DesktopStageManager {
                     row,
                     col,
                 };
-                self.register_window_if_missing(*pid, *wid, (rect.x, rect.y, rect.w, rect.h));
-                Self::apply_bounds_os(*pid, *wid, rect);
-                assigned.push(((*pid, *wid, target_id.clone()), rect));
+                self.register_window_if_missing(pid, wid, (rect.x, rect.y, rect.w, rect.h));
+                if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
+                    entry.slot_index = Some(slot);
+                    entry.current_x = rect.x;
+                    entry.current_y = rect.y;
+                    entry.current_w = rect.w;
+                    entry.current_h = rect.h;
+                }
+                self.remember_slot_with_target((pid, wid), Some(target_id.as_str()), slot);
+                Self::apply_bounds_os(pid, wid, rect);
+                assigned.push(((pid, wid, target_id), rect));
             }
         } else {
             for (pid, wid, target_id) in &valid {
@@ -1387,5 +1559,40 @@ mod tests {
         assert_eq!(resolve_near_square_grid(4, 900.0, 1080.0), (2, 2));
         assert_eq!(resolve_near_square_grid(5, 900.0, 1080.0), (3, 2));
         assert_eq!(resolve_near_square_grid(6, 900.0, 1080.0), (3, 2));
+    }
+
+    #[test]
+    fn historical_position_table_keeps_fixed_slots_without_shuffling() {
+        let layout = compute_stage_layout(0.0, 0.0, 3840.0, 2160.0, 900.0, 1000.0);
+        let mut mgr = DesktopStageManager::with_test_layout(layout, StageFontTierConfig::default());
+        let none = HashSet::new();
+
+        // Assign App A -> slot 0, App B -> slot 1, App C -> slot 2
+        let (sa, _, _) = mgr.assign_or_evict_slot_in_memory(10, 100, &none).unwrap();
+        let (sb, _, _) = mgr.assign_or_evict_slot_in_memory(20, 200, &none).unwrap();
+        let (sc, _, _) = mgr.assign_or_evict_slot_in_memory(30, 300, &none).unwrap();
+        assert_eq!((sa, sb, sc), (0, 1, 2));
+
+        // Close App A (slot 0 becomes empty). Fixed-slot packing must keep B in slot 1 and C in slot 2!
+        mgr.app_registry.remove(&(10, 100));
+        let placed = mgr.relayout_registry_in_memory();
+        assert_eq!(placed.len(), 2);
+        assert_eq!((placed[0].0, placed[0].1, placed[0].2.col), (20, 200, 1));
+        assert_eq!((placed[1].0, placed[1].1, placed[1].2.col), (30, 300, 2));
+
+        let (fixed_packed, overflow) = pack_fixed_slots_non_overlapping(
+            layout,
+            &[(20, 200, 1, 900.0, 1000.0), (30, 300, 2, 900.0, 1000.0)],
+        );
+        assert!(overflow.is_empty());
+        assert_eq!(fixed_packed[0].2, 1);
+        assert_eq!(fixed_packed[0].3.col, 1);
+        assert_eq!(fixed_packed[1].2, 2);
+        assert_eq!(fixed_packed[1].3.col, 2);
+
+        // When App B leaves and returns while slot 0 is still empty, it returns to its historical slot 1!
+        mgr.app_registry.remove(&(20, 200));
+        let (sb_return, _, _) = mgr.assign_or_evict_slot_in_memory(20, 200, &none).unwrap();
+        assert_eq!(sb_return, 1);
     }
 }
