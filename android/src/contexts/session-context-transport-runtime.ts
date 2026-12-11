@@ -308,7 +308,7 @@ export function handleTargetMuxServerFrameRuntime(options: {
     expectedSessionIdentity: string;
     replySessionIdentity?: string;
   }) => void;
-  handleTargetMuxMessage?: (payload: { requestId?: string; message: TerminalMuxTargetServerMessage }) => boolean;
+  handleTargetMuxMessage?: (payload: { requestId?: string; message: TerminalMuxTargetServerMessage }, ws: BridgeTransportSocket) => boolean;
   recordSessionRx?: (sessionId: string, data: string | ArrayBuffer) => void;
   rawFrameData?: string;
   runtimeDebug: RuntimeDebugFn;
@@ -510,7 +510,7 @@ export function handleTargetMuxServerFrameRuntime(options: {
       return;
     }
     case 'mux-target-message':
-      if (options.handleTargetMuxMessage?.(options.frame.payload)) {
+      if (options.handleTargetMuxMessage?.(options.frame.payload, options.ws)) {
         return;
       }
       options.runtimeDebug('session.mux.target-frame', {

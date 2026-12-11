@@ -19,7 +19,7 @@ use zterm_protocol::{
     RemoteWindowStreamOfferPayload, RemoteWindowStreamRtcDescription,
     RemoteWindowStreamStartRequestV2Payload, RemoteWindowStreamTransportInfo, RemoteWindowVideoTarget,
 };
-use zterm_webrtc::{RTCPeerConnectionState, WebRtcEvent, WebRtcStreamSession};
+use zterm_webrtc::{has_udp_media_turn, RTCPeerConnectionState, WebRtcEvent, WebRtcStreamSession};
 
 #[derive(Debug, PartialEq, Eq)]
 enum CaptureSource {
@@ -119,6 +119,19 @@ pub(crate) async fn handle_start_v2(
             return;
         }
     };
+    let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
+    if relay_only && !has_udp_media_turn(&req.ice_servers) {
+        let _ = out_tx.send(json!({
+            "type": "remote-window-error",
+            "payload": {
+                "requestId": req.request_id,
+                "streamId": req.stream_id,
+                "code": "remote_window_turn_unavailable",
+                "message": "仅中继串流需要可用的 TURN/UDP 服务器。",
+            }
+        }));
+        return;
+    }
     // Isolate per client instance / panel slot so multiple panels on the same
     // transport can stream concurrently without kicking each other out.
     let slot_suffix = req
@@ -167,7 +180,6 @@ pub(crate) async fn handle_start_v2(
         Some("hevc") | Some("h265") => VideoCodec::Hevc,
         _ => VideoCodec::H264,
     };
-    let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
     let max_allowed_bps = if relay_only {
         RELAY_MAX_BITRATE_BPS
     } else {

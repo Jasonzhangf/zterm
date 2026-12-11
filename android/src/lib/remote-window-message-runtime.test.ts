@@ -83,8 +83,9 @@ describe('remote window message runtime', () => {
       clearTimeoutFn: vi.fn() as any,
     });
 
+    const ws = makeSocket();
     const request = runtime.requestTargets('session-1', {
-      ws: makeSocket(),
+      ws,
       sendSocketPayload,
     });
     const sent = JSON.parse(sendSocketPayload.mock.calls[0][2] as string);
@@ -97,7 +98,7 @@ describe('remote window message runtime', () => {
       },
     });
 
-    runtime.handleTargetsResponse({
+    const response = {
       requestId: sent.payload.requestId,
       targets: [],
       errors: [{
@@ -105,7 +106,9 @@ describe('remote window message runtime', () => {
         code: 'iterm2_api_unavailable',
         message: 'iTerm2 API unavailable',
       }],
-    });
+    };
+    expect(runtime.handleTargetsResponse(response, makeSocket())).toBe(false);
+    expect(runtime.handleTargetsResponse(response, ws)).toBe(true);
 
     await expect(request).resolves.toMatchObject({
       requestId: sent.payload.requestId,

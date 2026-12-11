@@ -298,7 +298,7 @@ describe('session context remote window runtime', () => {
       catalogOpenPollIntervalMs: 50,
     })).resolves.toMatchObject({ requestId: 'rw-wait-success' });
 
-    expect(readAttempts).toBe(1);
+    expect(readAttempts).toBe(2);
     expect(sleep).not.toHaveBeenCalled();
     expect(requestTargets).toHaveBeenCalledTimes(1);
     expect(requestTargets).toHaveBeenCalledWith('session-1', {
@@ -337,7 +337,7 @@ describe('session context remote window runtime', () => {
       catalogOpenPollIntervalMs: 50,
     })).resolves.toMatchObject({ requestId: 'rw-delayed-socket' });
 
-    expect(reads).toBe(3);
+    expect(reads).toBe(4);
     expect(sleep).toHaveBeenCalled();
     expect(requestTargets).toHaveBeenCalledWith('session-1', expect.objectContaining({ ws: targetSocket }));
   });
@@ -803,6 +803,7 @@ describe('session context remote window runtime', () => {
     expect(resolveRemoteWindowStreamIceServers({
       session: { ...session, daemonHostId: undefined, resolvedPath: 'lan' },
       bridgeSettings,
+      iceTransportPolicy: 'all',
     })).toContainEqual({
       urls: 'turn:relay.codewhisper.cc:3479?transport=udp',
       username: 'turn-user',

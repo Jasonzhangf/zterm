@@ -62,6 +62,7 @@ interface PendingRemoteWindowContinuousInput extends PendingRemoteWindowReliable
 interface PendingRemoteWindowTargetsRequest {
   kind: 'targets';
   sessionId: string;
+  ws: BridgeTransportSocket;
   streamId?: undefined;
   timeoutId: number | null;
   resolve: (payload: RemoteWindowStreamTargetsResponsePayload) => void;
@@ -742,6 +743,7 @@ export function createRemoteWindowMessageRuntime(input?: {
         const pending: PendingRemoteWindowTargetsRequest = {
           kind: 'targets',
           sessionId: targetSessionId,
+          ws: options.ws,
           timeoutId: null,
           resolve,
           reject,
@@ -1103,9 +1105,9 @@ export function createRemoteWindowMessageRuntime(input?: {
       });
     },
 
-    handleTargetsResponse(payload: RemoteWindowStreamTargetsResponsePayload) {
+    handleTargetsResponse(payload: RemoteWindowStreamTargetsResponsePayload, ws: BridgeTransportSocket | undefined) {
       const pending = pendingRequests.get(payload.requestId);
-      if (!pending) {
+      if (!pending || pending.ws !== ws) {
         return false;
       }
       pendingRequests.delete(payload.requestId);
@@ -1194,9 +1196,9 @@ export function createRemoteWindowMessageRuntime(input?: {
       return false;
     },
 
-    dispatch(msg: RemoteWindowControlMessage) {
+    dispatch(msg: RemoteWindowControlMessage, ws?: BridgeTransportSocket) {
       if (msg.type === 'remote-window-targets-response') {
-        return runtime.handleTargetsResponse(msg.payload);
+        return runtime.handleTargetsResponse(msg.payload, ws);
       }
       if (msg.type === 'remote-window-stream-started') {
         return runtime.handleStreamStarted(msg.payload);

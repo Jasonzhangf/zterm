@@ -310,8 +310,10 @@ function normalizeRemoteWindowIceServers(
 }
 
 const MEDIA_ICE_SOURCES = {
-  all: [buildDirectIceServers, buildTurnIceServers],
-  relay: [buildTurnIceServers],
+  host: { policy: 'all', sources: [] },
+  direct: { policy: 'all', sources: [buildDirectIceServers] },
+  all: { policy: 'all', sources: [buildDirectIceServers, buildTurnIceServers] },
+  relay: { policy: 'relay', sources: [buildTurnIceServers] },
 } as const;
 
 type RemoteWindowMediaIceOptions = {
@@ -321,7 +323,7 @@ type RemoteWindowMediaIceOptions = {
   iceTransportPolicy?: RTCIceTransportPolicy;
 };
 
-function resolveRemoteWindowMediaIcePolicy(options: RemoteWindowMediaIceOptions): RTCIceTransportPolicy {
+function resolveRemoteWindowMediaIceRoute(options: RemoteWindowMediaIceOptions) {
   const resolvedPath = (() => {
     try {
       return options.ws?.getDiagnostics?.().resolvedPath || options.session.resolvedPath;
@@ -329,18 +331,23 @@ function resolveRemoteWindowMediaIcePolicy(options: RemoteWindowMediaIceOptions)
       return options.session.resolvedPath;
     }
   })();
-  return options.iceTransportPolicy ?? (resolvedPath === 'rtc-relay' ? 'relay' : 'all');
+  if (options.iceTransportPolicy === 'relay') return MEDIA_ICE_SOURCES.relay;
+  if (resolvedPath === 'rtc-direct') return MEDIA_ICE_SOURCES.direct;
+  if (options.iceTransportPolicy === 'all') return MEDIA_ICE_SOURCES.all;
+  return resolvedPath === 'rtc-relay' ? MEDIA_ICE_SOURCES.relay : MEDIA_ICE_SOURCES.host;
 }
 
 export function resolveRemoteWindowStreamIceServers(options: RemoteWindowMediaIceOptions): RTCIceServer[] | undefined {
-  if (!options.bridgeSettings) {
-    return undefined;
-  }
-  const settings = options.bridgeSettings;
-  const policy = resolveRemoteWindowMediaIcePolicy(options);
-  // Media signaling already has an open daemon socket. Its ICE setup does not
-  // need another signaling route, account token, or daemon identity.
-  return normalizeRemoteWindowIceServers(MEDIA_ICE_SOURCES[policy].flatMap((source) => source(settings)));
+  return buildMediaIceServers(resolveRemoteWindowMediaIceRoute(options), options.bridgeSettings);
+}
+
+function buildMediaIceServers(
+  route: (typeof MEDIA_ICE_SOURCES)[keyof typeof MEDIA_ICE_SOURCES],
+  settings?: BridgeSettings | null,
+) {
+  return settings
+    ? normalizeRemoteWindowIceServers(route.sources.flatMap((source) => source(settings)))
+    : undefined;
 }
 
 export function resolveRemoteWindowCatalogTransport(options: {
@@ -398,10 +405,14 @@ export async function requestRemoteWindowTargetsRuntime(options: {
   // The client reads that snapshot on every open; it keeps no projection cache
   // and never drives a trusted enumeration.
   const sendTargetPayload = wrapRemoteWindowTargetPayload(options.sendSocketPayload);
-  return options.remoteWindowMessageRuntime.requestTargets(targetSessionId, {
+  const response = await options.remoteWindowMessageRuntime.requestTargets(targetSessionId, {
     ws,
     sendSocketPayload: sendTargetPayload,
   });
+  if (options.daemonConnection.readOpenTargetSocket(targetSessionId, 'Remote window catalog') !== ws) {
+    throw new Error('Remote window catalog transport changed while reading targets');
+  }
+  return response;
 }
 
 export async function requestRemoteWindowStreamStartRuntime(options: {
@@ -442,16 +453,12 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
     sleep: options.sleep,
   });
   const session = options.sessions.find((item) => item.id === targetSessionId)!;
-  const iceTransportPolicy = resolveRemoteWindowMediaIcePolicy({
+  const mediaIceRoute = resolveRemoteWindowMediaIceRoute({
     session, ws, iceTransportPolicy: options.iceTransportPolicy,
   });
+  const { policy: iceTransportPolicy } = mediaIceRoute;
   const iceServers = options.iceServers
-    ?? resolveRemoteWindowStreamIceServers({
-      session,
-      ws,
-      bridgeSettings: options.bridgeSettings,
-      iceTransportPolicy,
-    });
+    ?? buildMediaIceServers(mediaIceRoute, options.bridgeSettings);
   if (iceTransportPolicy === 'relay' && !iceServers?.some((server) => (
     [server.urls].flat().some((url) => /^turns?:/i.test(url.trim()))
   ))) {

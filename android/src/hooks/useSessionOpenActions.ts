@@ -41,7 +41,7 @@ import {
   resolveReusableOpenSessionForTarget,
   resolveSessionGroupForTarget,
 } from '../lib/session-open-helpers';
-import { buildSessionSemanticOwnerKey, sessionSemanticReuseMatch } from '../lib/session-semantic-identity';
+import { buildSessionSemanticOwnerKey, sessionSemanticOwnersMatch, sessionSemanticReuseMatch } from '../lib/session-semantic-identity';
 import { listOnlineTraversalRelayDaemonDevices } from '../lib/traversal-relay-devices';
 import { useSessionTransportSwitchActions } from './useSessionTransportSwitchActions';
 import type {
@@ -1178,10 +1178,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
 
   const handlePrepareStreamHost = useCallback((host: Host) => {
     const existing = sessionsRef.current.find((session) => (
-      (
-        (host.daemonHostId && session.daemonHostId === host.daemonHostId)
-        || (host.bridgeHost && session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort)
-      )
+      sessionSemanticOwnersMatch(host, session)
       && session.sessionName === '__zterm_stream_control__'
     ));
     if (existing) {

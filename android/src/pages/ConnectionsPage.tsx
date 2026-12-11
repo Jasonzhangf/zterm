@@ -12,6 +12,7 @@ import { AmbientInput } from '../components/ambient';
 import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
 import { useFrozenEntryOrder } from '../lib/frozen-list-order';
 import { formatServerDisplayLabel } from '../lib/server-identity';
+import { resolveSessionSemanticDaemonId, sessionSemanticOwnersMatch } from '../lib/session-semantic-identity';
 import {
   mobileTheme,
   readStoredNetworkPolicy,
@@ -200,10 +201,7 @@ export function ConnectionsPage({
     const byKey = new Map<string, { key: string; label: string; sessionId: string | null; host: Host | null }>();
     for (const session of allStreamLookupSessions) {
       if (session.state !== 'connected') continue;
-      const matchedHost = savedConnections.find((h) => (
-        (session.daemonHostId && h.daemonHostId === session.daemonHostId)
-        || (h.bridgeHost && h.bridgeHost === session.bridgeHost && h.bridgePort === session.bridgePort)
-      )) || null;
+      const matchedHost = savedConnections.find((host) => sessionSemanticOwnersMatch(host, session)) || null;
       if (!resolveHostCanStream(matchedHost)) continue;
       const key = (session.daemonHostId || session.connectionName || `${session.bridgeHost}:${session.bridgePort}` || session.id).trim();
       if (!byKey.has(key)) {
@@ -222,10 +220,8 @@ export function ConnectionsPage({
     for (const device of relayDevices) {
       if (!device.daemon?.connected) continue;
       const matchedHost = savedConnections.find((h) => (
-        h.daemonHostId === device.daemon.hostId
-        || h.relayHostId === device.daemon.hostId
-        || formatServerDisplayLabel(h.name) === device.deviceName
-        || h.name === device.deviceName
+        resolveSessionSemanticDaemonId(h) === device.daemon.hostId
+        || (!resolveSessionSemanticDaemonId(h) && h.relayDeviceId === device.deviceId)
       )) || null;
       if (!resolveHostCanStream(matchedHost, device)) continue;
       const key = (device.daemon.hostId || device.deviceId || device.deviceName).trim();
@@ -246,13 +242,10 @@ export function ConnectionsPage({
     }
     const connectedSessions = allStreamLookupSessions.filter((session) => session.state === 'connected');
     const { host, sessionId, key } = selectedStreamTarget;
-    const daemonId = host?.daemonHostId || host?.relayHostId || (!host ? key : '');
-    const connectedSession = sessionId
-      ? connectedSessions.find((session) => session.id === sessionId)
-      : daemonId
-        ? connectedSessions.find((session) => session.daemonHostId === daemonId)
-        : connectedSessions.find((session) => host?.bridgeHost
-          && session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort);
+    const connectedSession = connectedSessions.find((session) => (
+      (!sessionId || session.id === sessionId)
+      && (host ? sessionSemanticOwnersMatch(host, session) : session.daemonHostId === key)
+    ));
     return {
       ...selectedStreamTarget,
       sessionId: connectedSession?.id ?? null,
@@ -288,9 +281,10 @@ export function ConnectionsPage({
   const resolvedStreamPendingSession = useMemo(() => {
     if (!resolvedStreamMachine) return null;
     return allStreamLookupSessions.find((session) => (
-      session.id === selectedStreamTarget?.sessionId
-      || (resolvedStreamMachine.host?.daemonHostId && session.daemonHostId === resolvedStreamMachine.host.daemonHostId)
-      || (resolvedStreamMachine.host?.bridgeHost && session.bridgeHost === resolvedStreamMachine.host.bridgeHost && session.bridgePort === resolvedStreamMachine.host.bridgePort)
+      (!selectedStreamTarget?.sessionId || session.id === selectedStreamTarget.sessionId)
+      && (resolvedStreamMachine.host
+        ? sessionSemanticOwnersMatch(resolvedStreamMachine.host, session)
+        : session.daemonHostId === resolvedStreamMachine.key)
     )) || null;
   }, [allStreamLookupSessions, resolvedStreamMachine, selectedStreamTarget]);
 
@@ -358,7 +352,7 @@ export function ConnectionsPage({
     if (typeof window === 'undefined' || typeof fetch !== 'function') return undefined;
     if (savedConnections.length === 0) return undefined;
     let cancelled = false;
-    const probeSingleCandidate = async (candidateHost: string, port: number): Promise<(HostHealthMediaLoad & { mediaAvailable?: boolean }) | null> => {
+    const probeSingleCandidate = async (candidateHost: string, port: number, expectedDaemonId: string): Promise<(HostHealthMediaLoad & { mediaAvailable?: boolean }) | null> => {
       const startedAt = Date.now();
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 1500);
@@ -368,9 +362,11 @@ export function ConnectionsPage({
         });
         if (!res.ok) return null;
         const data = (await res.json()) as {
+          daemonHostId?: string;
           mediaAvailable?: boolean;
           mediaLoad?: Partial<HostHealthMediaLoad>;
         };
+        if (expectedDaemonId && data?.daemonHostId && data.daemonHostId !== expectedDaemonId) return null;
         const ml = data?.mediaLoad;
         if (!ml && typeof data?.mediaAvailable !== 'boolean') return null;
         return {
@@ -408,7 +404,7 @@ export function ConnectionsPage({
           const candidates = Array.from(candidateSet);
           if (candidates.length === 0) return;
           const results = await Promise.all(
-            candidates.map((cand) => probeSingleCandidate(cand, bridgePort)),
+            candidates.map((cand) => probeSingleCandidate(cand, bridgePort, resolveSessionSemanticDaemonId(host))),
           );
           const reachable = results.filter((r): r is HostHealthMediaLoad => r !== null);
           if (reachable.length === 0) return;
@@ -642,6 +638,7 @@ export function ConnectionsPage({
   };
 
   const handleSelectStreamServer = (host: Host) => {
+    setEntryMode('stream');
     recordServerUsage(host);
     streamLoadGenRef.current += 1;
     pendingResumeRecordRef.current = null;
@@ -651,11 +648,8 @@ export function ConnectionsPage({
     setStreamTargetsLoading(false);
     const key = getServerPrefKey(host);
     const label = serverAliases[key] || formatServerDisplayLabel(host.name) || host.name;
-    const daemonId = host.daemonHostId || host.relayHostId;
     const connectedSession = (onPrepareStreamHost ? streamControlSessions : allStreamLookupSessions).find((session) => (
-      session.state === 'connected' && (daemonId
-        ? session.daemonHostId === daemonId
-        : host.bridgeHost && session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort)
+      session.state === 'connected' && sessionSemanticOwnersMatch(host, session)
     ));
     if (connectedSession) {
       setSelectedStreamTarget({ key, label, host, sessionId: connectedSession.id });
@@ -1175,7 +1169,6 @@ export function ConnectionsPage({
                         type="button"
                         data-testid="active-stream-row"
                         onClick={() => {
-                          setEntryMode('stream');
                           handleSelectStreamServer(host);
                         }}
                         style={{
@@ -1228,7 +1221,6 @@ export function ConnectionsPage({
                           data-testid="history-stream-chip"
                           onClick={() => {
                             if (matchedMachine?.host) {
-                              setEntryMode('stream');
                               handleSelectStreamServer(matchedMachine.host);
                             }
                           }}
@@ -1507,7 +1499,6 @@ export function ConnectionsPage({
                           data-testid="saved-connection-open-stream"
                           aria-label={`串流 ${displayName}`}
                           onClick={() => {
-                            setEntryMode('stream');
                             handleSelectStreamServer(host);
                           }}
                           style={{

@@ -323,6 +323,42 @@ describe('ConnectionsPage server home', () => {
     expect(onConnectStreamTarget).not.toHaveBeenCalled();
   });
 
+  it('opens the online stream shortcut without accepting a different daemon at the same address', async () => {
+    const host = makeSavedHost();
+    const expected = makeActiveSession();
+    const other = makeActiveSession({ id: 'other-session', daemonHostId: 'other-daemon' });
+    const requestCatalog = vi.fn(async () => ({ requestId: 'empty-catalog', targets: [] }));
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        daemonHostId: host.daemonHostId,
+        mediaAvailable: true,
+        mediaLoad: { activeStreams: [{ streamId: 'live', targetTitle: 'Editor', bitrateBps: 1_000_000 }] },
+      }),
+    })));
+    const renderPage = (sessions: ConnectionsHomeActiveSession[]) => (
+      <ConnectionsPage
+        savedConnections={[host]}
+        streamControlSessions={sessions}
+        onPrepareStreamHost={() => other.id}
+        onRequestStreamTargets={requestCatalog}
+        onOpenSettings={vi.fn()}
+      />
+    );
+    try {
+      const { rerender } = render(renderPage([other]));
+      fireEvent.click(await screen.findByRole('button', { name: 'Editor · 1.0M' }));
+      expect(requestCatalog).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: '收起' }));
+      rerender(renderPage([other, expected]));
+      fireEvent.click(screen.getByRole('button', { name: 'Editor · 1.0M' }));
+      await screen.findByText(/暂无可用串流目标/);
+      expect(requestCatalog.mock.calls).toEqual([[expected.id]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('resumes only the recorded daemon when another online host has the same name', async () => {
     const savedHosts = [
       makeSavedHost({ id: 'other-host', name: 'Shared label', daemonHostId: 'other-daemon', bridgeHost: '192.0.2.11' }),

@@ -737,7 +737,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
   readRequestedTerminalGeometry: (sessionId: string) => { cols?: number | null; rows?: number | null; widthMode?: TerminalWidthMode } | null;
   writeSessionRequestedTerminalGeometry: (sessionId: string, geometry: { cols?: number | null; rows?: number | null; widthMode?: TerminalWidthMode } | null) => unknown;
   onMuxReadyCapabilities?: (capabilities: TerminalMuxCapabilities) => void;
-  handleTargetMuxMessage?: (payload: { requestId?: string; message: TerminalMuxTargetServerMessage }) => boolean;
+  handleTargetMuxMessage?: (payload: { requestId?: string; message: TerminalMuxTargetServerMessage }, ws: BridgeTransportSocket) => boolean;
 }) {
   const cleanupControlSocket = (sessionId: string, shouldClose = false) => {
     cleanupControlSocketOrchestrationRuntime({
