@@ -169,13 +169,15 @@ async function startSignalingProbe() {
     throw new Error('signaling fixture did not expose a TCP address');
   }
   const sockets = new Set<FixtureSocket>();
+  let connectionCount = 0;
   server.on('connection', (socket) => {
+    connectionCount += 1;
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
   });
   return {
     url: `ws://127.0.0.1:${address.port}`,
-    connectionCount: () => sockets.size,
+    connectionCount: () => connectionCount,
     close: async () => {
       for (const socket of sockets) socket.terminate();
       await new Promise<void>((resolve) => server.close(() => resolve()));
