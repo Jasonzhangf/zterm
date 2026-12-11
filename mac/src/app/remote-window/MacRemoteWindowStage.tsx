@@ -555,6 +555,56 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     : null;
   const activeSlotCrop: MacRemoteTiledSlotProp | null = matchedLiveSlotCrop
     ?? (enrichedTiledSlots.length >= 2 ? enrichedTiledSlots[0]! : null);
+  const activeSameAppPid = snapshot.activeTarget?.videoTarget?.pid ?? 0;
+  const sameAppTiledSlots = activeSameAppPid > 0
+    ? enrichedTiledSlots.filter((s) => s.pid === activeSameAppPid)
+    : [];
+  const [sameAppThumbs, setSameAppThumbs] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (snapshot.phase !== 'streaming' || sameAppTiledSlots.length < 2) {
+      setSameAppThumbs({});
+      return undefined;
+    }
+    const captureThumbs = () => {
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+        return;
+      }
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 80;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      const next: Record<string, string> = {};
+      for (const s of sameAppTiledSlots) {
+        try {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(
+            video,
+            Math.max(0, Math.round(s.nx * vw)),
+            Math.max(0, Math.round(s.ny * vh)),
+            Math.max(1, Math.round(s.nw * vw)),
+            Math.max(1, Math.round(s.nh * vh)),
+            0,
+            0,
+            canvas.width,
+            canvas.height,
+          );
+          next[s.targetId] = canvas.toDataURL('image/jpeg', 0.72);
+        } catch {
+          // ignore transient frame capture error
+        }
+      }
+      if (Object.keys(next).length > 0) {
+        setSameAppThumbs(next);
+      }
+    };
+    captureThumbs();
+    const timer = window.setInterval(captureThumbs, 1200);
+    return () => window.clearInterval(timer);
+  }, [snapshot.phase, sameAppTiledSlots]);
   const viewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
     ? null
     : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
@@ -1657,6 +1707,94 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                 }}
               />
             ))}
+          </div>
+        ) : null}
+        {snapshot.phase === 'streaming' && sameAppTiledSlots.length >= 2 ? (
+          <div
+            data-testid="mac-same-app-window-thumbs"
+            style={{
+              position: 'absolute',
+              top: 10,
+              left: '50%',
+              transform: 'translateX(-50%)',
+              zIndex: 6,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+              padding: '6px 8px',
+              borderRadius: 10,
+              background: 'rgba(11, 15, 23, 0.82)',
+              border: '1px solid rgba(148, 163, 184, 0.28)',
+              backdropFilter: 'blur(8px)',
+              pointerEvents: 'auto',
+            }}
+          >
+            {sameAppTiledSlots.map((slot, idx) => {
+              const isSelected = slot.targetId === snapshot.activeTarget?.streamTargetId;
+              const thumbUrl = sameAppThumbs[slot.targetId];
+              return (
+                <button
+                  key={slot.targetId}
+                  type="button"
+                  data-testid={`mac-same-app-thumb-${idx}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const matched = snapshot.targets.find((t) => t.streamTargetId === slot.targetId)
+                      ?? (snapshot.activeTarget ? {
+                        ...snapshot.activeTarget,
+                        streamTargetId: slot.targetId,
+                        videoTarget: {
+                          ...snapshot.activeTarget.videoTarget,
+                          pid: slot.pid,
+                          windowId: String(slot.windowId),
+                          title: slot.title || `窗口 ${idx + 1}`,
+                        },
+                      } : null);
+                    if (matched) {
+                      clientRef.current?.startStream(matched, getSurfaceSize());
+                    }
+                  }}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 3,
+                    padding: 3,
+                    borderRadius: 7,
+                    border: isSelected ? '2px solid #38bdf8' : '1px solid rgba(148, 163, 184, 0.3)',
+                    background: isSelected ? 'rgba(56, 189, 248, 0.16)' : 'rgba(15, 23, 42, 0.72)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  {thumbUrl ? (
+                    <img
+                      src={thumbUrl}
+                      alt={slot.title || `窗口 ${idx + 1}`}
+                      style={{ width: 96, height: 60, objectFit: 'cover', borderRadius: 4, display: 'block' }}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        width: 96,
+                        height: 60,
+                        borderRadius: 4,
+                        background: 'rgba(30, 41, 59, 0.9)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 11,
+                        color: '#94a3b8',
+                      }}
+                    >
+                      窗口 {idx + 1}
+                    </div>
+                  )}
+                  <span style={{ fontSize: 10, color: isSelected ? '#e0f2fe' : '#cbd5e1', maxWidth: 96, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {slot.title || `窗口 ${idx + 1}`}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         ) : null}
         {awaitingSourceSelection && !appsMenuOpen ? (

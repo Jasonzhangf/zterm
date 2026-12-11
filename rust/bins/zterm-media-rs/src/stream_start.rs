@@ -389,11 +389,34 @@ pub(crate) async fn handle_start_v2(
             });
             None
         } else {
-            // Unified Stage Atlas target merge: collect active APP targets across ALL other
-            // subscribers currently sharing StageAtlas + the newly requested target(s), so
-            // Mac & Phone watching different APPs (or multi-window same APP) pack together into
-            // 1 near-square rectangle encoded by 1 shared Push hardware encoder.
-            let mut atlas_targets: Vec<(i32, u32, String)> = effective_stage_targets.clone();
+            // Unified Stage Atlas target merge:
+            // 1) Include open sibling windows of the SAME application (same `pid`, up to 4 per app)
+            //    contiguously right next to the primary window so same-app multi-window streams
+            //    together in 1 Atlas and exposes per-window thumbnails for 0ms click switching.
+            // 2) Merge active APP targets across other StageAtlas subscribers into 1 shared encoder.
+            let mut atlas_targets: Vec<(i32, u32, String)> = Vec::new();
+            #[cfg(target_os = "macos")]
+            let visible_siblings: Vec<(i32, u32)> = tokio::task::spawn_blocking(zterm_input::list_visible_app_windows)
+                .await
+                .unwrap_or_default();
+            #[cfg(not(target_os = "macos"))]
+            let visible_siblings: Vec<(i32, u32)> = Vec::new();
+            for &(pid, wid, ref tid) in &effective_stage_targets {
+                if !atlas_targets.iter().any(|(p, w, _)| *p == pid && *w == wid) {
+                    atlas_targets.push((pid, wid, tid.clone()));
+                }
+                let mut same_app_count = atlas_targets.iter().filter(|(p, _, _)| *p == pid).count();
+                for &(sp, sw) in &visible_siblings {
+                    if sp == pid
+                        && sw > 0
+                        && same_app_count < 4
+                        && !atlas_targets.iter().any(|(p, w, _)| *p == sp && *w == sw)
+                    {
+                        atlas_targets.push((sp, sw, format!("app-window:{sp}:{sw}")));
+                        same_app_count += 1;
+                    }
+                }
+            }
             {
                 let guard = state.active_streams.lock().await;
                 for active in guard.values() {

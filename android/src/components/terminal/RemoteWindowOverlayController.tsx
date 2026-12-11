@@ -1235,6 +1235,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       streamStarted={state.streamStarted} streamStatus={state.streamStatus} streamErrorMessage={state.streamErrorMessage}
       reconnectStatusText={reconnectStatusText} frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive} recoveringForeground={recoveringForeground}
       onRetryStream={() => handleRetryFailedStream(true)}
+      atlasCompositeLayout={compositeLayout} atlasTargets={state.targets} atlasActiveWindowId={focusedWindowSlot?.windowId ?? effectiveFocusedId} onSelectAtlasWindow={setFocusedWindowId}
       target={state.target}
       receiverAttached={Boolean(receiverMediaStream)}
       audioEnabled={audioEnabled}

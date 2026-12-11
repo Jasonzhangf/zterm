@@ -102,15 +102,18 @@ async fn main() -> anyhow::Result<()> {
         .route("/", get(ws_handler))
         .with_state(state);
 
-    // Spawn daemon-side continuous bounds monitor (500ms) so any window move/resize
-    // on the host desktop updates the global stage registry and active encoder sourceRects.
+    // Spawn daemon-side continuous bounds monitor (500ms) + new-window streaming-safe relayout (2s)
+    // so any window move/resize updates encoder sourceRects, and newly opened windows relayout
+    // non-streaming windows contiguously while keeping currently streaming windows pinned in place.
     {
         let monitor_state = Arc::clone(&shutdown_state);
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            let mut tick_count: u64 = 0;
             loop {
                 tick.tick().await;
+                tick_count = tick_count.wrapping_add(1);
                 let ds = Arc::clone(&monitor_state.desktop_stage);
                 let changed = tokio::task::spawn_blocking(move || {
                     let Ok(mut guard) = ds.lock() else {
@@ -125,6 +128,33 @@ async fn main() -> anyhow::Result<()> {
                 .unwrap_or_default();
                 if !changed.is_empty() {
                     sync_stage_bounds_to_active_streams(&monitor_state, &changed).await;
+                }
+                // Every 2s: check for newly opened windows and relayout ONLY non-streaming windows
+                // while pinning all currently streaming windows at their exact fixed positions.
+                if tick_count % 4 == 0 {
+                    let pinned_streaming: std::collections::HashSet<(i32, u32)> = {
+                        let guard = monitor_state.active_streams.lock().await;
+                        guard
+                            .values()
+                            .flat_map(|s| s.staged_slots.iter().map(|slot| (slot.pid, slot.window_id)))
+                            .filter(|&(p, w)| p > 0 && w > 0)
+                            .collect()
+                    };
+                    let ds_new = Arc::clone(&monitor_state.desktop_stage);
+                    let _ = tokio::task::spawn_blocking(move || {
+                        #[cfg(target_os = "macos")]
+                        let visible = zterm_input::list_visible_app_windows();
+                        #[cfg(not(target_os = "macos"))]
+                        let visible: Vec<(i32, u32)> = Vec::new();
+                        let Ok(mut guard) = ds_new.lock() else {
+                            return;
+                        };
+                        if guard.staged_window_count() == 0 {
+                            return;
+                        }
+                        let _ = guard.relayout_non_streaming_on_new_window(&visible, &pinned_streaming);
+                    })
+                    .await;
                 }
             }
         });
@@ -931,13 +961,21 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
+                    let pinned_streaming: std::collections::HashSet<(i32, u32)> = {
+                        let guard = state_clone.active_streams.lock().await;
+                        guard
+                            .values()
+                            .flat_map(|s| s.staged_slots.iter().map(|slot| (slot.pid, slot.window_id)))
+                            .filter(|&(p, w)| p > 0 && w > 0)
+                            .collect()
+                    };
                     let ds = Arc::clone(&state_clone.desktop_stage);
                     let (changed, snap) = tokio::task::spawn_blocking(move || {
                         let Ok(mut guard) = ds.lock() else {
                             return (Vec::new(), json!(null));
                         };
                         let _ = guard.ensure_stage();
-                        let changed = guard.relayout_by_priority();
+                        let changed = guard.relayout_by_priority_with_pinned(&pinned_streaming);
                         let snap = guard.snapshot_json();
                         (changed, snap)
                     })

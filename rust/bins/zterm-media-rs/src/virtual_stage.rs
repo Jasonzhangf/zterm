@@ -819,11 +819,52 @@ impl DesktopStageManager {
     }
 
     /// One-click Relayout (`relayout_by_priority`):
-    /// Discovers open visible desktop apps, ranks them by `last_used_seq` descending
-    /// (highest priority first), lays out only the top `max_capacity` apps strictly
-    /// row-major (fill row 0 left-to-right, then row 1), and leaves overflow apps
-    /// unstaged (`slot_index = None`, untouched).
+    /// Delegates to `relayout_by_priority_with_pinned` with no pinned windows.
     pub(crate) fn relayout_by_priority(&mut self) -> Vec<(i32, u32, f64, f64, f64, f64)> {
+        self.relayout_by_priority_with_pinned(&HashSet::new())
+    }
+
+    /// Detects newly opened visible windows and triggers a live-streaming-safe relayout:
+    /// - Currently streaming windows (`pinned_streaming`) NEVER change position or get minimized.
+    /// - Only non-streaming windows are relaid out, keeping same-application windows contiguous.
+    pub(crate) fn relayout_non_streaming_on_new_window(
+        &mut self,
+        visible: &[(i32, u32)],
+        pinned_streaming: &HashSet<(i32, u32)>,
+    ) -> Vec<(i32, u32, f64, f64, f64, f64)> {
+        let Some(layout) = self.layout else {
+            return Vec::new();
+        };
+        let has_new = visible
+            .iter()
+            .any(|&(pid, wid)| pid > 0 && wid > 0 && !self.app_registry.contains_key(&(pid, wid)));
+        if !has_new {
+            return Vec::new();
+        }
+        for &(pid, wid) in visible {
+            if pid > 0 && wid > 0 {
+                self.register_window_if_missing(
+                    pid,
+                    wid,
+                    (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
+                );
+            }
+        }
+        tracing::info!(
+            visible_count = visible.len(),
+            pinned_streaming_count = pinned_streaming.len(),
+            "new window detected; triggering streaming-safe relayout for non-streaming windows"
+        );
+        self.relayout_by_priority_with_pinned(pinned_streaming)
+    }
+
+    /// Priority relayout with streaming-window pinning & same-application contiguous grouping:
+    /// - Any window in `pinned_streaming` stays locked at its current fixed slot (untouched).
+    /// - Non-streaming windows preserve historical slots and group same-PID windows contiguously.
+    pub(crate) fn relayout_by_priority_with_pinned(
+        &mut self,
+        pinned_streaming: &HashSet<(i32, u32)>,
+    ) -> Vec<(i32, u32, f64, f64, f64, f64)> {
         let Some(layout) = self.layout else {
             return Vec::new();
         };
@@ -834,9 +875,12 @@ impl DesktopStageManager {
 
         let visible_set: HashSet<(i32, u32)> = visible.iter().copied().collect();
         if !visible.is_empty() {
-            // Prune closed windows from registry while keeping any minimized staged windows
-            self.app_registry
-                .retain(|k, _| visible_set.contains(k) || self.minimized_windows.contains(k));
+            // Prune closed windows from registry while keeping any minimized or streaming windows
+            self.app_registry.retain(|k, _| {
+                visible_set.contains(k)
+                    || self.minimized_windows.contains(k)
+                    || pinned_streaming.contains(k)
+            });
             for &(pid, wid) in &visible {
                 self.register_window_if_missing(
                     pid,
@@ -846,14 +890,19 @@ impl DesktopStageManager {
             }
         }
 
-        let ordered = self.relayout_registry_in_memory();
+        let ordered = self.relayout_registry_in_memory_with_pinned(pinned_streaming);
 
-        // 1. Minimize overflow (unstaged) windows so they never sit on top of or overlap
-        //    the neatly arranged desktop grid.
+        // 1. Minimize overflow (unstaged) non-streaming windows so they never overlap the grid.
         let overflow_keys: Vec<(i32, u32)> = self
             .app_registry
             .iter()
-            .filter_map(|(&k, e)| if e.slot_index.is_none() { Some(k) } else { None })
+            .filter_map(|(&k, e)| {
+                if e.slot_index.is_none() && !pinned_streaming.contains(&k) {
+                    Some(k)
+                } else {
+                    None
+                }
+            })
             .collect();
         for (pid, wid) in overflow_keys {
             if self.minimized_windows.insert((pid, wid)) {
@@ -862,8 +911,11 @@ impl DesktopStageManager {
             }
         }
 
-        // 2. Unminimize + apply uniform slot bounds to all staged windows.
+        // 2. Unminimize + apply uniform slot bounds ONLY to non-streaming staged windows.
         for &(pid, wid, rect) in &ordered {
+            if pinned_streaming.contains(&(pid, wid)) {
+                continue;
+            }
             if self.minimized_windows.remove(&(pid, wid)) {
                 #[cfg(target_os = "macos")]
                 let _ = zterm_input::set_window_minimized(pid, wid, false);
@@ -923,6 +975,9 @@ impl DesktopStageManager {
 
         let mut changed = Vec::new();
         for (pid, wid, slot_idx, rect) in packed {
+            if pinned_streaming.contains(&(pid, wid)) {
+                continue;
+            }
             // Only re-apply if the packed non-overlapping coordinates differ from initial slot.
             let initial_rect = ordered
                 .iter()
@@ -965,21 +1020,38 @@ impl DesktopStageManager {
     /// 3. Pass 2: Assigns remaining windows (new or conflicting) to free slots row-major.
     /// 4. Returns placed windows ordered by slot index ascending.
     pub(crate) fn relayout_registry_in_memory(&mut self) -> Vec<(i32, u32, StageSlotRect)> {
+        self.relayout_registry_in_memory_with_pinned(&HashSet::new())
+    }
+
+    /// Pure in-memory priority relayout with:
+    /// 0. Pass 0: Pinned streaming windows keep their exact current slot (never moved!).
+    /// 1. Pass 1: Non-streaming windows group by `pid` (same application placed contiguously)
+    ///    while preserving each window's remembered historical slot whenever free.
+    /// 2. Pass 2: Remaining windows fill first free slot row-major.
+    pub(crate) fn relayout_registry_in_memory_with_pinned(
+        &mut self,
+        pinned_streaming: &HashSet<(i32, u32)>,
+    ) -> Vec<(i32, u32, StageSlotRect)> {
         let Some(layout) = self.layout else {
             return Vec::new();
         };
         let max_cap = layout.max_capacity();
-        let mut keys: Vec<(i32, u32, u64)> = self
+        let mut keys: Vec<(i32, u32, u64, bool)> = self
             .app_registry
             .iter()
-            .map(|(&k, e)| (k.0, k.1, e.last_used_seq))
+            .map(|(&k, e)| (k.0, k.1, e.last_used_seq, pinned_streaming.contains(&k)))
             .collect();
-        // Higher last_used_seq = higher priority; tie-break deterministically by (pid, window_id)
-        keys.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)).then_with(|| a.1.cmp(&b.1)));
+        // Pinned streaming windows always stay selected first; then higher last_used_seq.
+        keys.sort_by(|a, b| {
+            b.3.cmp(&a.3)
+                .then_with(|| b.2.cmp(&a.2))
+                .then_with(|| a.0.cmp(&b.0))
+                .then_with(|| a.1.cmp(&b.1))
+        });
 
         let mut selected: Vec<(i32, u32)> = Vec::new();
-        for (rank, (pid, wid, _)) in keys.into_iter().enumerate() {
-            if rank < max_cap {
+        for (rank, (pid, wid, _, is_pinned)) in keys.into_iter().enumerate() {
+            if is_pinned || rank < max_cap {
                 selected.push((pid, wid));
             } else if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
                 // Overflow: unstaged, but preserve `slot_history` so it returns home later if free
@@ -989,20 +1061,141 @@ impl DesktopStageManager {
 
         let mut occupied_slots: HashSet<usize> = HashSet::new();
         let mut assigned_by_key: HashMap<(i32, u32), usize> = HashMap::new();
-        let mut unplaced: Vec<(i32, u32)> = Vec::new();
 
-        // Pass 1: restore current or remembered historical home slot (highest priority first)
+        // Pass 0: Lock all currently streaming windows at their exact fixed slot.
         for &(pid, wid) in &selected {
-            let preferred = self
+            if !pinned_streaming.contains(&(pid, wid)) {
+                continue;
+            }
+            let fixed = self
                 .app_registry
                 .get(&(pid, wid))
                 .and_then(|e| e.slot_index)
                 .or_else(|| self.slot_history.get(&(pid, wid)).copied());
-            if let Some(slot) = preferred.filter(|&s| s < max_cap && !occupied_slots.contains(&s)) {
+            if let Some(slot) = fixed.filter(|&s| s < max_cap && !occupied_slots.contains(&s)) {
                 occupied_slots.insert(slot);
                 assigned_by_key.insert((pid, wid), slot);
+            }
+        }
+
+        // Group remaining non-streaming selected windows by application `pid` (preserving priority order).
+        let mut pid_order: Vec<i32> = Vec::new();
+        let mut by_pid: HashMap<i32, Vec<(i32, u32)>> = HashMap::new();
+        for &(pid, wid) in &selected {
+            if assigned_by_key.contains_key(&(pid, wid)) {
+                continue;
+            }
+            if !by_pid.contains_key(&pid) {
+                pid_order.push(pid);
+            }
+            by_pid.entry(pid).or_default().push((pid, wid));
+        }
+
+        let mut unplaced: Vec<(i32, u32)> = Vec::new();
+
+        // Pass 1: Place each app group — single windows restore historical slot;
+        // multi-window same-application groups are placed contiguously!
+        for pid in pid_order {
+            let group = by_pid.remove(&pid).unwrap_or_default();
+            if group.is_empty() {
+                continue;
+            }
+            // Check if a sibling window of this same `pid` is already pinned in a slot.
+            let pinned_sibling_slot: Option<usize> = assigned_by_key
+                .iter()
+                .filter(|(&(p, _), _)| p == pid)
+                .map(|(_, &s)| s)
+                .min();
+
+            if group.len() == 1 && pinned_sibling_slot.is_none() {
+                let (p, wid) = group[0];
+                let preferred = self
+                    .app_registry
+                    .get(&(p, wid))
+                    .and_then(|e| e.slot_index)
+                    .or_else(|| self.slot_history.get(&(p, wid)).copied());
+                if let Some(slot) = preferred.filter(|&s| s < max_cap && !occupied_slots.contains(&s)) {
+                    occupied_slots.insert(slot);
+                    assigned_by_key.insert((p, wid), slot);
+                } else {
+                    unplaced.push((p, wid));
+                }
+                continue;
+            }
+
+            // Same-app multi-window (or new sibling of a pinned streaming window):
+            // 1a) If every window already has a distinct free historical slot AND they are contiguous, keep them!
+            let hist_slots: Vec<Option<usize>> = group
+                .iter()
+                .map(|&(p, w)| {
+                    self.app_registry
+                        .get(&(p, w))
+                        .and_then(|e| e.slot_index)
+                        .or_else(|| self.slot_history.get(&(p, w)).copied())
+                })
+                .collect();
+            let all_hist_valid_and_contiguous = if pinned_sibling_slot.is_none()
+                && hist_slots.iter().all(|s| s.map(|idx| idx < max_cap && !occupied_slots.contains(&idx)).unwrap_or(false))
+            {
+                let mut sorted_s: Vec<usize> = hist_slots.iter().filter_map(|&s| s).collect();
+                sorted_s.sort_unstable();
+                sorted_s.dedup();
+                sorted_s.len() == group.len()
+                    && sorted_s.windows(2).all(|w| w[1] == w[0] + 1)
             } else {
-                unplaced.push((pid, wid));
+                false
+            };
+            if all_hist_valid_and_contiguous {
+                for ((p, w), slot_opt) in group.into_iter().zip(hist_slots.into_iter()) {
+                    if let Some(s) = slot_opt {
+                        occupied_slots.insert(s);
+                        assigned_by_key.insert((p, w), s);
+                    }
+                }
+                continue;
+            }
+
+            // 1b) Find a contiguous free block of length `group.len()`, preferring immediately
+            //     adjacent to `pinned_sibling_slot` or the group's earliest historical slot.
+            let desired_anchor = pinned_sibling_slot
+                .map(|s| s + 1)
+                .or_else(|| hist_slots.iter().filter_map(|&s| s).min())
+                .unwrap_or(0);
+            let need = group.len();
+            let mut best_start: Option<usize> = None;
+            let mut best_dist = usize::MAX;
+            if need <= max_cap {
+                for start in 0..=(max_cap - need) {
+                    if (start..(start + need)).all(|s| !occupied_slots.contains(&s)) {
+                        let dist = start.abs_diff(desired_anchor);
+                        if dist < best_dist {
+                            best_dist = dist;
+                            best_start = Some(start);
+                        }
+                    }
+                }
+            }
+            if let Some(start) = best_start {
+                for (offset, (p, w)) in group.into_iter().enumerate() {
+                    let s = start + offset;
+                    occupied_slots.insert(s);
+                    assigned_by_key.insert((p, w), s);
+                }
+            } else {
+                // Not enough contiguous free slots: keep any individual free historical slot or defer to Pass 2
+                for (p, w) in group {
+                    let preferred = self
+                        .app_registry
+                        .get(&(p, w))
+                        .and_then(|e| e.slot_index)
+                        .or_else(|| self.slot_history.get(&(p, w)).copied());
+                    if let Some(slot) = preferred.filter(|&s| s < max_cap && !occupied_slots.contains(&s)) {
+                        occupied_slots.insert(slot);
+                        assigned_by_key.insert((p, w), slot);
+                    } else {
+                        unplaced.push((p, w));
+                    }
+                }
             }
         }
 
@@ -1594,5 +1787,28 @@ mod tests {
         mgr.app_registry.remove(&(20, 200));
         let (sb_return, _, _) = mgr.assign_or_evict_slot_in_memory(20, 200, &none).unwrap();
         assert_eq!(sb_return, 1);
+    }
+
+    #[test]
+    fn same_app_windows_pack_contiguously_and_streaming_windows_stay_pinned_on_new_window() {
+        let layout = compute_stage_layout(0.0, 0.0, 3840.0, 2160.0, 900.0, 1000.0);
+        let mut mgr = DesktopStageManager::with_test_layout(layout, StageFontTierConfig::default());
+        let none = HashSet::new();
+
+        // Streaming window (App X, pid=10, wid=100) is pinned at slot 0.
+        let (sx, _, _) = mgr.assign_or_evict_slot_in_memory(10, 100, &none).unwrap();
+        assert_eq!(sx, 0);
+        // Non-streaming App Y (pid=20) opens 2 windows (wid=201, wid=202).
+        mgr.register_window_if_missing(20, 201, (0.0, 0.0, 900.0, 1000.0));
+        mgr.register_window_if_missing(20, 202, (0.0, 0.0, 900.0, 1000.0));
+
+        let pinned = HashSet::from([(10, 100)]);
+        let placed = mgr.relayout_registry_in_memory_with_pinned(&pinned);
+        assert_eq!(placed.len(), 3);
+        // Streaming App X MUST remain untouched at slot 0.
+        assert_eq!((placed[0].0, placed[0].1, placed[0].2.col), (10, 100, 0));
+        // Same-application App Y's 2 windows MUST be placed contiguously at slots 1 & 2.
+        assert_eq!((placed[1].0, placed[1].2.col), (20, 1));
+        assert_eq!((placed[2].0, placed[2].2.col), (20, 2));
     }
 }
