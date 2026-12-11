@@ -132,9 +132,9 @@ describe('RemoteWindowVideoContent view owner', () => {
       onVideoLifecycle: vi.fn(),
     };
     const { rerender } = render(<RemoteWindowVideoContent streamStarted streamStatus="awaiting-first-data" {...common} />);
-    expect(screen.getByTestId('remote-window-stage-status').textContent).toBe('已连接，正在传输数据');
+    expect(screen.getByTestId('remote-window-stage-status').textContent).toBe('已完成信令协商，等待视频数据');
     rerender(<RemoteWindowVideoContent streamStarted streamStatus="awaiting-first-frame" {...common} />);
-    expect(screen.getByTestId('remote-window-stage-status').textContent).toBe('正在接收画面数据');
+    expect(screen.getByTestId('remote-window-stage-status').textContent).toBe('正在接收视频数据，等待首帧');
     // The stage chip disappears once frames actually play.
     rerender(<RemoteWindowVideoContent streamStarted streamStatus="streaming" {...common} videoHasPlayed />);
     expect(screen.queryByTestId('remote-window-stage-status')).toBeNull();

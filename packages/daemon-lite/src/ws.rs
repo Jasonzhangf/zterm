@@ -649,7 +649,7 @@ async fn handle_health(State(state): State<WsServerState>) -> Response {
         .cloned()
         .unwrap_or_else(|| json!([]));
 
-    Json(json!({
+    let body = Json(json!({
         "ok": true,
         "service": "zterm-daemon",
         "version": env!("CARGO_PKG_VERSION"),
@@ -668,8 +668,8 @@ async fn handle_health(State(state): State<WsServerState>) -> Response {
             "maxUplinkMbps": max_uplink_mbps,
             "activeStreams": active_streams,
         },
-    }))
-    .into_response()
+    }));
+    ([(header::ACCESS_CONTROL_ALLOW_ORIGIN, "http://localhost")], body).into_response()
 }
 
 async fn handle_updates_file(

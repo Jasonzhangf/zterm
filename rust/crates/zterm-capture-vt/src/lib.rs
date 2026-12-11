@@ -103,7 +103,7 @@ pub fn list_window_targets_json() -> String {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 pub fn list_window_targets_json() -> String {
     r#"{"windows":[]}"#.to_string()
 }
@@ -285,10 +285,14 @@ type ErrCb = extern "C" fn(*mut c_void, *const c_char);
 #[cfg(target_os = "macos")]
 type AudioCb = extern "C" fn(*mut c_void, *const i16, usize, u32);
 
+// Linux x11grab uses root-window coordinates. Enable app-window capture once
+// the Linux adapter can isolate the selected drawable from the desktop.
+pub const APP_WINDOW_CAPTURE_AVAILABLE: bool = !cfg!(target_os = "linux");
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::CaptureVtSession;
+pub use linux::{list_window_targets_json, CaptureVtSession};
 
 #[cfg(target_os = "windows")]
 mod windows;

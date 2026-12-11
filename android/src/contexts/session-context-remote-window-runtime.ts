@@ -19,7 +19,7 @@ import type {
 } from '../lib/types';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
 import type { BridgeSettings } from '../lib/bridge-settings';
-import { buildTraversalPlan } from '../lib/traversal/config';
+import { buildDirectIceServers, buildTurnIceServers } from '../lib/traversal/config';
 import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
 import { projectRemoteWindowCleanupResult } from '../lib/remote-window-message-runtime';
@@ -309,11 +309,19 @@ function normalizeRemoteWindowIceServers(
   return normalized.length > 0 ? normalized : undefined;
 }
 
-export function resolveRemoteWindowStreamIceServers(options: {
+const MEDIA_ICE_SOURCES = {
+  all: [buildDirectIceServers, buildTurnIceServers],
+  relay: [buildTurnIceServers],
+} as const;
+
+type RemoteWindowMediaIceOptions = {
   session: Session;
   ws?: BridgeTransportSocket | null;
   bridgeSettings?: BridgeSettings | null;
-}): RTCIceServer[] | undefined {
+  iceTransportPolicy?: RTCIceTransportPolicy;
+};
+
+function resolveRemoteWindowMediaIcePolicy(options: RemoteWindowMediaIceOptions): RTCIceTransportPolicy {
   const resolvedPath = (() => {
     try {
       return options.ws?.getDiagnostics?.().resolvedPath || options.session.resolvedPath;
@@ -321,44 +329,18 @@ export function resolveRemoteWindowStreamIceServers(options: {
       return options.session.resolvedPath;
     }
   })();
+  return options.iceTransportPolicy ?? (resolvedPath === 'rtc-relay' ? 'relay' : 'all');
+}
+
+export function resolveRemoteWindowStreamIceServers(options: RemoteWindowMediaIceOptions): RTCIceServer[] | undefined {
   if (!options.bridgeSettings) {
     return undefined;
   }
-  try {
-    const plan = buildTraversalPlan({
-      bridgeHost: options.session.bridgeHost || '',
-      bridgePort: options.session.bridgePort || 0,
-      authToken: options.session.authToken,
-      daemonHostId: options.session.daemonHostId,
-      relayHostId: options.session.daemonHostId,
-      transportMode: 'webrtc',
-    }, options.bridgeSettings);
-    // When already on rtc-relay, return its exact TURN-only iceServers.
-    // Otherwise (ws-relay / tailscale / lan / rtc-direct), merge BOTH rtc-direct STUN
-    // and rtc-relay TURN servers so symmetric-CGNAT cellular phones always have TURN.
-    if (resolvedPath === 'rtc-relay') {
-      const relayCandidate = plan.candidates.find((item) => item.kind === 'rtc' && item.path === 'rtc-relay');
-      if (relayCandidate && relayCandidate.kind === 'rtc') {
-        return normalizeRemoteWindowIceServers(relayCandidate.iceServers);
-      }
-    }
-    const mergedIceServers: Array<{ urls: string | string[]; username?: string; credential?: string }> = [];
-    const seenUrls = new Set<string>();
-    const rtcCandidates = plan.candidates
-      .filter((item): item is Extract<(typeof plan.candidates)[number], { kind: 'rtc' }> => item.kind === 'rtc');
-    for (const candidate of rtcCandidates) {
-      for (const server of candidate.iceServers) {
-        const key = `${Array.isArray(server.urls) ? server.urls.join(',') : server.urls}|${server.username ?? ''}`;
-        if (!seenUrls.has(key)) {
-          seenUrls.add(key);
-          mergedIceServers.push(server);
-        }
-      }
-    }
-    return normalizeRemoteWindowIceServers(mergedIceServers);
-  } catch {
-    return undefined;
-  }
+  const settings = options.bridgeSettings;
+  const policy = resolveRemoteWindowMediaIcePolicy(options);
+  // Media signaling already has an open daemon socket. Its ICE setup does not
+  // need another signaling route, account token, or daemon identity.
+  return normalizeRemoteWindowIceServers(MEDIA_ICE_SOURCES[policy].flatMap((source) => source(settings)));
 }
 
 export function resolveRemoteWindowCatalogTransport(options: {
@@ -460,12 +442,21 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
     sleep: options.sleep,
   });
   const session = options.sessions.find((item) => item.id === targetSessionId)!;
+  const iceTransportPolicy = resolveRemoteWindowMediaIcePolicy({
+    session, ws, iceTransportPolicy: options.iceTransportPolicy,
+  });
   const iceServers = options.iceServers
     ?? resolveRemoteWindowStreamIceServers({
       session,
       ws,
       bridgeSettings: options.bridgeSettings,
+      iceTransportPolicy,
     });
+  if (iceTransportPolicy === 'relay' && !iceServers?.some((server) => (
+    [server.urls].flat().some((url) => /^turns?:/i.test(url.trim()))
+  ))) {
+    throw new Error('仅中继串流需要配置 TURN 服务器');
+  }
   const mediaPlan = (options.target.compositeWindows ?? []).length > 0
     ? 'overview-plus-focus' as const
     : 'single-focus' as const;
@@ -482,7 +473,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
     purpose: options.purpose,
     target: options.target,
     iceServers,
-    ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
+    iceTransportPolicy,
     protocolVersion: 2,
     sendIceCandidate: (candidate, requestId) => {
       options.remoteWindowMessageRuntime.sendStreamIceCandidate(targetSessionId, {
@@ -504,7 +495,7 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       mediaPlanVersion: 2,
       target: options.target,
       iceServers: iceServers?.map((server) => ({ ...server })) as Array<Record<string, unknown>> | undefined,
-      ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
+      iceTransportPolicy,
       videoProfile: options.videoProfile,
       sendSocketPayload: sendTargetPayload,
     }),

@@ -246,7 +246,15 @@ export function formatTargetSubtitle(target: RemoteWindowStreamTargetManifest) {
   return [tmux, `${geometry.width}x${geometry.height}`, route, inputMode].filter(Boolean).join(' · ');
 }
 
-export type RemoteWindowStageStatus = 'starting' | 'awaiting-first-frame' | 'streaming' | 'error';
+// @table:ui object=RemoteWindowStage kind=status_meta module=remote-window
+const REMOTE_WINDOW_STAGE_LABELS = {
+  starting: { label: '正在建立视频流' },
+  'awaiting-first-data': { label: '已完成信令协商，等待视频数据' },
+  'awaiting-first-frame': { label: '正在接收视频数据，等待首帧' },
+  streaming: { label: '画面已到达' },
+  error: { label: '视频流启动失败' },
+} as const;
+export type RemoteWindowStageStatus = keyof typeof REMOTE_WINDOW_STAGE_LABELS;
 
 /**
  * Stage contract projection. Each stage names a different user action, so
@@ -254,22 +262,9 @@ export type RemoteWindowStageStatus = 'starting' | 'awaiting-first-frame' | 'str
  * awaiting-first-frame names the real gap between data and a visible frame.
  */
 export function formatRemoteWindowStageLabel(status: string) {
-  if (status === 'awaiting-first-data') {
-    return '已连接，正在传输数据';
-  }
-  if (status === 'awaiting-first-frame') {
-    return '正在接收画面数据';
-  }
-  if (status === 'streaming') {
-    return '画面已到达';
-  }
-  if (status === 'starting') {
-    return '正在建立视频流';
-  }
-  if (status === 'error') {
-    return '视频流启动失败';
-  }
-  return '等待视频流';
+  return Object.hasOwn(REMOTE_WINDOW_STAGE_LABELS, status)
+    ? REMOTE_WINDOW_STAGE_LABELS[status as RemoteWindowStageStatus].label
+    : '等待视频流';
 }
 
 export interface RemoteWindowRouteLatencyFacts {

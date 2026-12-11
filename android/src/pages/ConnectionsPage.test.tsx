@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Host } from '../lib/types';
 import { ConnectionsPage, type ConnectionsHomeActiveSession } from './ConnectionsPage';
@@ -251,6 +251,12 @@ describe('ConnectionsPage server home', () => {
     render(
       <ConnectionsPage
         savedConnections={[macHost, linuxVpsHost]}
+        streamControlSessions={[makeActiveSession({
+          id: 'session-other-host',
+          connectionName: 'Mac Studio',
+          daemonHostId: 'daemon-other-host',
+          bridgeHost: '192.168.0.99',
+        })]}
         activeSessions={[
           {
             id: 'session-mac',
@@ -301,6 +307,64 @@ describe('ConnectionsPage server home', () => {
     const targetRow = await screen.findByTestId('stream-entry-target-row');
     expect(targetRow.textContent).toContain('Antigravity');
     fireEvent.click(targetRow);
+    expect(onRequestStreamTargets).toHaveBeenCalledTimes(1);
+    expect(onRequestStreamTargets).toHaveBeenCalledWith('session-mac');
     expect(onConnectStreamTarget).toHaveBeenCalledWith('session-mac', target);
+
+    fireEvent.click(screen.getByRole('button', { name: '收起' }));
+    onConnectStreamTarget.mockClear();
+    let completeRequest: (response: { requestId: string; targets: (typeof target)[] }) => void = () => {};
+    onRequestStreamTargets.mockImplementationOnce(() => new Promise((resolve) => { completeRequest = resolve; }));
+    fireEvent.click(screen.getByTestId('saved-connection-open-stream'));
+    expect(onRequestStreamTargets).toHaveBeenCalledTimes(2);
+    expect(screen.queryByTestId('stream-entry-target-row')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '收起' }));
+    await act(async () => completeRequest({ requestId: 'late-response', targets: [target] }));
+    expect(onConnectStreamTarget).not.toHaveBeenCalled();
+  });
+
+  it('resumes only the recorded daemon when another online host has the same name', async () => {
+    const savedHosts = [
+      makeSavedHost({ id: 'other-host', name: 'Shared label', daemonHostId: 'other-daemon', bridgeHost: '192.0.2.11' }),
+      makeSavedHost({ id: 'recorded-host', name: 'Shared label', daemonHostId: 'recorded-daemon', bridgeHost: '192.0.2.12' }),
+    ];
+    const sessions = savedHosts.map((host) => makeActiveSession({
+      id: `session-${host.id}`, connectionName: host.name, daemonHostId: host.daemonHostId, bridgeHost: host.bridgeHost,
+    }));
+    const relayDevices = savedHosts.map((host) => ({
+      deviceId: host.id,
+      deviceName: 'Shared label',
+      platform: 'darwin',
+      appVersion: '0.1.6',
+      updatedAt: '2026-12-09T00:00:00Z',
+      client: { connected: false, lastSeenAt: '2026-12-09T00:00:00Z' },
+      daemon: { hostId: host.daemonHostId!, version: '0.1.6', connected: true, lastSeenAt: '2026-12-09T00:00:00Z', endpoints: [] },
+    }));
+    localStorage.setItem('zterm:last-stream-session:v1', JSON.stringify({
+      machineKey: 'recorded-daemon', machineLabel: 'Shared label', hostId: 'recorded-host', streamTargetId: 'saved-window',
+    }));
+    const requestCatalog = vi.fn(async () => ({ requestId: 'empty-catalog', targets: [] }));
+    const onOpenSettings = vi.fn();
+    const renderConnections = (recordedOnline: boolean) => (
+      <ConnectionsPage
+        savedConnections={savedHosts}
+        activeSessions={recordedOnline ? sessions : sessions.slice(0, 1)}
+        relayDevices={recordedOnline ? relayDevices : relayDevices.slice(0, 1)}
+        onRequestStreamTargets={requestCatalog}
+        onOpenSettings={onOpenSettings}
+      />
+    );
+    try {
+      const { rerender } = render(renderConnections(true));
+      fireEvent.click(screen.getByTestId('resume-last-stream-button'));
+      await screen.findByText(/暂无可用串流目标/);
+      expect(requestCatalog.mock.calls).toEqual([['session-recorded-host']]);
+      fireEvent.click(screen.getByRole('button', { name: '收起' }));
+      rerender(renderConnections(false));
+      expect(screen.queryByTestId('resume-last-stream-button')).toBeNull();
+      expect(requestCatalog).toHaveBeenCalledTimes(1);
+    } finally {
+      localStorage.removeItem('zterm:last-stream-session:v1');
+    }
   });
 });

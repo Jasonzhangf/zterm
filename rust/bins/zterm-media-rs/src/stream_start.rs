@@ -10,7 +10,9 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
-use zterm_capture_vt::{capture_display_bounds, CaptureConfig, CaptureVtSession, VideoCodec};
+use zterm_capture_vt::{
+    capture_display_bounds, CaptureConfig, CaptureVtSession, VideoCodec, APP_WINDOW_CAPTURE_AVAILABLE,
+};
 use zterm_protocol::{
     RemoteWindowInputEventPayload, RemoteWindowStreamCaptureInfo,
     RemoteWindowStreamIceCandidatePayload, RemoteWindowStreamMediaBinding,
@@ -93,6 +95,15 @@ pub(crate) async fn handle_start_v2(
     out_tx: &mpsc::UnboundedSender<Value>,
 ) {
     let source = capture_source(&req.target.video_target);
+    if !APP_WINDOW_CAPTURE_AVAILABLE
+        && (matches!(source, Some(CaptureSource::Window { .. }))
+            || req.selected_targets.iter().any(|target| {
+                matches!(capture_source(&target.video_target), Some(CaptureSource::Window { .. }))
+            }))
+    {
+        reject_unavailable_source(&req, out_tx, "此主机暂不支持应用窗口采集。");
+        return;
+    }
     let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
         Some(CaptureSource::Display(id)) => match capture_display_bounds(id) {
             Some(bounds) => (0, 0, id, Some(bounds)),
@@ -817,7 +828,7 @@ pub(crate) async fn handle_start_v2(
             track_id: "video".to_string(),
         }],
         capture: RemoteWindowStreamCaptureInfo {
-            source: "ScreenCaptureKit".to_string(),
+            source: if cfg!(target_os = "linux") { "X11" } else { "ScreenCaptureKit" }.into(),
             frame_width: canvas_w,
             frame_height: canvas_h,
             frame_rate: capture_cfg.fps,
