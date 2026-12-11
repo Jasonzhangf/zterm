@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { OtaButtonView } from '@zterm/shared';
 import {
   getDefaultBridgeServer,
   removeBridgeServer,
@@ -76,6 +77,7 @@ interface SettingsPageProps {
   updateInstalling: boolean;
   updateError: string | null;
   hasNewVersion: boolean;
+  otaButtonView?: OtaButtonView;
   hasUpdateIgnorePolicy: boolean;
   onSave: (settings: BridgeSettings) => BridgeSettingsWriteResult;
   onRelaySettingsChange?: (settings: BridgeSettings['traversalRelay']) => void;
@@ -328,6 +330,7 @@ export function SettingsPage({
   updateInstalling,
   updateError,
   hasNewVersion,
+  otaButtonView,
   hasUpdateIgnorePolicy,
   onSave,
   onRelaySettingsChange,
@@ -704,6 +707,7 @@ export function SettingsPage({
             updateInstalling,
             updateError,
             hasNewVersion,
+            otaButtonView,
             hasUpdateIgnorePolicy,
             manifestCandidates,
             onUpdateDraftChange: (updater) => {

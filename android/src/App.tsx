@@ -228,6 +228,7 @@ export function AppContent({
     updateStage,
     runtimeVersionCode,
     hasNewVersion,
+    otaButtonView,
     hasUpdateIgnorePolicy,
     setPreferences: setAppUpdatePreferences,
     checkForUpdates,
@@ -855,6 +856,7 @@ export function AppContent({
             updateInstalling={updateInstalling}
             updateError={updateError}
             hasNewVersion={hasNewVersion}
+            otaButtonView={otaButtonView}
             hasUpdateIgnorePolicy={hasUpdateIgnorePolicy}
             onSave={(next) => persistBridgeSettings(() => ({
                 ...applyTraversalRelaySettings(next, next.traversalRelay),

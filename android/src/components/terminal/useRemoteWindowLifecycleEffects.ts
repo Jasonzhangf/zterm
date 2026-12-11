@@ -195,6 +195,13 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     setStreamCapability,
   ]);
 
+  const settleStreamOnce = useCallback((sid: string | null | undefined, targetStreamId: string, failureError?: Error) => {
+    if (settledBackgroundStreamIdsRef.current.has(targetStreamId)) return;
+    settledBackgroundStreamIdsRef.current.add(targetStreamId);
+    if (sid && stopStream) void Promise.resolve(stopStream(sid, targetStreamId)).catch(() => undefined);
+    settleStreamLocalTeardown(targetStreamId, failureError);
+  }, [settleStreamLocalTeardown, stopStream]);
+
   useEffect(() => {
     const leases = backgroundLeaseTableRef.current!;
     if (appForegroundActive !== false) {
@@ -215,10 +222,8 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
         const sid = activeSessionId;
         const stId = state.streamId;
         leases.arm('background-stream-idle', `${sid}:${stId}`, () => {
-          if (activeStreamIdRef.current !== stId || settledBackgroundStreamIdsRef.current.has(stId)) return;
-          settledBackgroundStreamIdsRef.current.add(stId);
-          if (stopStream) void Promise.resolve(stopStream(sid, stId)).catch(() => undefined);
-          settleStreamLocalTeardown(stId, new Error('远程窗口在后台空闲超时已释放'));
+          if (activeStreamIdRef.current !== stId) return;
+          settleStreamOnce(sid, stId, new Error('远程窗口在后台空闲超时已释放'));
         });
       } else {
         leases.cancel('background-stream-idle');
@@ -260,8 +265,8 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
       return;
     }
     backgroundLeaseTableRef.current?.cancel('background-stream-idle');
-    if (activeSessionId && stopStream) void Promise.resolve(stopStream(activeSessionId, streamInvalidation.streamId)).catch(() => undefined);
-    settleStreamLocalTeardown(
+    settleStreamOnce(
+      activeSessionId,
       streamInvalidation.streamId,
       new Error(streamInvalidation.message || 'remote window stream is no longer active'),
     );

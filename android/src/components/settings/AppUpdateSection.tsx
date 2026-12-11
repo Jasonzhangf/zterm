@@ -1,5 +1,4 @@
 import type { SettingsUpdateUiProps } from '../../lib/plugin-settings-update/settings-update-contract';
-import { projectAndroidAppUpdateButtonView } from '../../lib/app-update-runtime';
 export type {
   AppUpdateManifestCandidate,
   SettingsUpdateUiProps as AppUpdateSectionProps,
@@ -26,6 +25,7 @@ export function AppUpdateSection({
   updateInstalling,
   updateError,
   hasNewVersion,
+  otaButtonView,
   hasUpdateIgnorePolicy,
   manifestCandidates,
   onUpdateDraftChange,
@@ -43,15 +43,9 @@ export function AppUpdateSection({
   onRollbackToPrevious,
 }: SettingsUpdateUiProps) {
   const routeCandidates = manifestCandidates || [];
-  const otaButtonView = projectAndroidAppUpdateButtonView({
-    updateStage: updateInstalling ? 'downloading-and-installing' : updateChecking ? 'checking-manifest' : 'idle',
-    availableManifest: hasNewVersion ? latestManifest : null,
-    checking: updateChecking,
-    installing: updateInstalling,
-    lastError: updateError,
-    runtimeVersionCode: currentVersionCode,
-  });
-  const installDisabled = !hasNewVersion || otaButtonView.action !== 'downloadAndInstall' || otaButtonView.disabled || updateInstalling;
+  const installDisabled = otaButtonView
+    ? (otaButtonView.action !== 'downloadAndInstall' || otaButtonView.disabled || updateInstalling)
+    : (!hasNewVersion || !latestManifest?.apkUrl || updateInstalling);
 
   return (
     <div data-testid="settings-update-section" style={settingsSectionStyle()}>

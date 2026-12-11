@@ -95,10 +95,40 @@ describe('useTraversalRelayAccount', () => {
       updatedAt: 2,
     });
 
+    const publishedSnapshot = {
+      username: 'jason',
+      password: 'pw',
+      relayBaseUrl: 'https://relay.codewhisper.cc:18443/relay/',
+      accessToken: 'token',
+      user: { id: 'u1', username: 'jason', createdAt: 'now' },
+      deviceId: 'tablet-1',
+      deviceName: 'Jason Tablet',
+      platform: 'android' as const,
+      devices: [{
+        deviceId: 'daemon-online',
+        deviceName: 'Mac Studio',
+        platform: 'mac' as const,
+        appVersion: '0.1.3',
+        updatedAt: new Date().toISOString(),
+        client: { connected: false, lastSeenAt: new Date().toISOString() },
+        daemon: {
+          connected: true,
+          lastSeenAt: new Date().toISOString(),
+          hostId: 'daemon-host-online',
+          version: '0.1.3',
+        },
+      }],
+      directory: null,
+      updatedAt: 2,
+    };
+
+    // Keep storage read returning stale account (updatedAt: 1) so the test fails if subscriber re-reads storage instead of consuming record.snapshot.
+    vi.mocked(relayClient.readTraversalRelayAccountState).mockClear();
     act(() => {
-      relayClient.publishTraversalRelayAccountSnapshot(relayClient.readTraversalRelayAccountState());
+      relayClient.publishTraversalRelayAccountSnapshot(publishedSnapshot);
     });
 
+    expect(relayClient.readTraversalRelayAccountState).not.toHaveBeenCalled();
     expect(result.current.account?.updatedAt).toBe(2);
     expect(result.current.relayDevices).toEqual([
       expect.objectContaining({
