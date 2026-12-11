@@ -31,6 +31,116 @@ fn display_env() -> String {
         .unwrap_or_else(|| ":99".to_string())
 }
 
+pub fn capture_display_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    let display = display_env();
+    let out = Command::new("xdotool")
+        .env("DISPLAY", &display)
+        .arg("getdisplaygeometry")
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut parts = text.split_whitespace();
+    let w: f64 = parts.next()?.parse().ok()?;
+    let h: f64 = parts.next()?.parse().ok()?;
+    (w >= 320.0 && h >= 240.0).then_some((0.0, 0.0, w, h))
+}
+
+pub fn list_window_targets_json() -> String {
+    let display = display_env();
+    let (screen_w, screen_h) = capture_display_bounds(1)
+        .map(|(_, _, w, h)| (w.round() as i32, h.round() as i32))
+        .unwrap_or((1920, 1080));
+    let display_bounds = serde_json::json!({
+        "x": 0,
+        "y": 0,
+        "width": screen_w,
+        "height": screen_h,
+    });
+    let mut windows = vec![serde_json::json!({
+        "windowId": "display:1",
+        "ownerName": "桌面全屏",
+        "appBundleId": "com.zterm.desktop",
+        "pid": 0,
+        "title": format!("主显示器 ({screen_w}×{screen_h})"),
+        "frame": display_bounds,
+        "displayId": "1",
+        "displayBoundsTopLeftPx": display_bounds,
+    })];
+    if let Ok(out) = Command::new("xdotool")
+        .env("DISPLAY", &display)
+        .args(["search", "--onlyvisible", "--name", "."])
+        .output()
+    {
+        if out.status.success() {
+            let self_pid = std::process::id() as i32;
+            for wid in String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).take(32) {
+                let geom_out = match Command::new("xdotool")
+                    .env("DISPLAY", &display)
+                    .args(["getwindowgeometry", "--shell", wid])
+                    .output()
+                {
+                    Ok(o) if o.status.success() => o,
+                    _ => continue,
+                };
+                let mut x = 0i32;
+                let mut y = 0i32;
+                let mut w = 0i32;
+                let mut h = 0i32;
+                for line in String::from_utf8_lossy(&geom_out.stdout).lines() {
+                    if let Some((k, v)) = line.split_once('=') {
+                        match k {
+                            "X" => x = v.trim().parse().unwrap_or(0),
+                            "Y" => y = v.trim().parse().unwrap_or(0),
+                            "WIDTH" => w = v.trim().parse().unwrap_or(0),
+                            "HEIGHT" => h = v.trim().parse().unwrap_or(0),
+                            _ => {}
+                        }
+                    }
+                }
+                if w < 200 || h < 160 {
+                    continue;
+                }
+                let pid: i32 = Command::new("xdotool")
+                    .env("DISPLAY", &display)
+                    .args(["getwindowpid", wid])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
+                    .unwrap_or(0);
+                if pid <= 0 || pid == self_pid {
+                    continue;
+                }
+                let title = Command::new("xdotool")
+                    .env("DISPLAY", &display)
+                    .args(["getwindowname", wid])
+                    .output()
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                    .unwrap_or_default();
+                if title.is_empty() {
+                    continue;
+                }
+                windows.push(serde_json::json!({
+                    "windowId": wid,
+                    "ownerName": title,
+                    "appBundleId": "",
+                    "pid": pid,
+                    "title": title,
+                    "frame": { "x": x, "y": y, "width": w, "height": h },
+                    "displayId": "1",
+                    "displayBoundsTopLeftPx": display_bounds,
+                }));
+            }
+        }
+    }
+    serde_json::json!({ "windows": windows }).to_string()
+}
+
 fn resolve_capture_region(cfg: &CaptureConfig) -> (u32, u32, i32, i32, u32, u32) {
     if cfg.crop_w > 0.0 && cfg.crop_h > 0.0 {
         let x = (cfg.crop_x.round() as i32).max(0);
