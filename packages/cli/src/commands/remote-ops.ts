@@ -122,14 +122,92 @@ export function splitTargetArgs(
   return { slot, rest: args.slice(1) };
 }
 
+interface SessionSubcommandParsed {
+  readonly sessionName?: string;
+  readonly nextSessionName?: string;
+  readonly cwd?: string;
+}
+
+type SessionRpcConnection = Awaited<ReturnType<MainContext['connectionFactory']>>;
+type SessionRpcResult = Awaited<ReturnType<SessionRpcConnection['listSessions']>>;
+
+interface SessionSubcommandSpecRow {
+  readonly name: 'list' | 'create' | 'rename' | 'delete';
+  readonly aliases?: readonly string[];
+  readonly targetUsage: string;
+  readonly parseRest: (rest: string[]) => SessionSubcommandParsed | UsageError;
+  readonly execute: (conn: SessionRpcConnection, parsed: SessionSubcommandParsed, signal: AbortSignal) => Promise<SessionRpcResult>;
+  readonly formatBanner?: (parsed: SessionSubcommandParsed) => string;
+}
+
+export const SESSION_SUBCOMMAND_SPEC_TABLE: readonly SessionSubcommandSpecRow[] = [
+  {
+    name: 'list',
+    targetUsage: 'zterm session list <slot|--device <nameOrId>>',
+    parseRest: (rest) => (rest.length === 0 ? {} : usageFailure('zterm session list <slot|--device <nameOrId>>')),
+    execute: (conn, _p, signal) => conn.listSessions({}, signal),
+  },
+  {
+    name: 'create',
+    targetUsage: 'zterm session create <slot|--device <nameOrId>> <sessionName>',
+    parseRest: (rest) => {
+      const sessionName = rest[0];
+      const fullUsage = 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]';
+      if (!sessionName || sessionName.startsWith('--')) return usageFailure(fullUsage);
+      const cwd = optionValue(rest.slice(1), '--cwd');
+      if (isUsageError(cwd)) return cwd;
+      if (rest.slice(1).length !== (cwd === undefined ? 0 : 2)) return usageFailure(fullUsage);
+      return { sessionName, cwd };
+    },
+    execute: (conn, p, signal) =>
+      conn.createSession({ sessionName: p.sessionName!, ...(p.cwd ? { cwd: p.cwd } : {}) }, signal),
+    formatBanner: (p) => `已创建 session：${p.sessionName}`,
+  },
+  {
+    name: 'rename',
+    targetUsage: 'zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>',
+    parseRest: (rest) => {
+      const [sessionName, nextSessionName] = rest;
+      if (
+        !sessionName
+        || sessionName.startsWith('--')
+        || !nextSessionName
+        || nextSessionName.startsWith('--')
+        || rest.length !== 2
+      ) {
+        return usageFailure('zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>');
+      }
+      return { sessionName, nextSessionName };
+    },
+    execute: (conn, p, signal) =>
+      conn.renameSession({ sessionName: p.sessionName!, nextSessionName: p.nextSessionName! }, signal),
+    formatBanner: (p) => `已重命名 session：${p.sessionName} -> ${p.nextSessionName}`,
+  },
+  {
+    name: 'delete',
+    aliases: ['rm', 'kill'],
+    targetUsage: 'zterm session delete <slot|--device <nameOrId>> <sessionName>',
+    parseRest: (rest) => {
+      const sessionName = rest[0];
+      return !sessionName || sessionName.startsWith('--') || rest.length !== 1
+        ? usageFailure('zterm session delete <slot|--device <nameOrId>> <sessionName>')
+        : { sessionName };
+    },
+    execute: (conn, p, signal) => conn.killSession({ sessionName: p.sessionName! }, signal),
+    formatBanner: (p) => `已删除 session：${p.sessionName}`,
+  },
+];
+
 export async function runSession(args: string[], context: MainContext): Promise<number> {
   if (args.length === 0 || args[0] === '--help' || args[0] === '-h') {
     write(context.stdout, SESSION_HELP);
     return 0;
   }
   const [subcommand, ...rest] = args;
-  const action = subcommand === 'rm' || subcommand === 'kill' ? 'delete' : subcommand;
-  if (action !== 'list' && action !== 'create' && action !== 'rename' && action !== 'delete') {
+  const spec = SESSION_SUBCOMMAND_SPEC_TABLE.find(
+    (row) => row.name === subcommand || row.aliases?.includes(subcommand!),
+  );
+  if (!spec) {
     return usage(context.stderr, 'zterm session list|create|rename|delete ...');
   }
   if (hasHelp(rest)) {
@@ -137,97 +215,31 @@ export async function runSession(args: string[], context: MainContext): Promise<
     return 0;
   }
 
-  const parsedTarget = splitTargetArgs(
-    rest,
-    `zterm session ${action} <slot|--device <nameOrId>>${
-      action === 'list'
-        ? ''
-        : action === 'rename'
-          ? ' <sessionName> <nextSessionName>'
-          : ' <sessionName>'
-    }`,
-  );
+  const parsedTarget = splitTargetArgs(rest, spec.targetUsage);
   if (isUsageError(parsedTarget)) return usage(context.stderr, parsedTarget.usageMessage);
-
-  let sessionName: string | undefined;
-  let nextSessionName: string | undefined;
-  let cwd: string | undefined;
-  if (action === 'list') {
-    if (parsedTarget.rest.length !== 0) {
-      return usage(context.stderr, 'zterm session list <slot|--device <nameOrId>>');
-    }
-  } else if (action === 'create') {
-    sessionName = parsedTarget.rest[0];
-    if (!sessionName || sessionName.startsWith('--')) {
-      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]');
-    }
-    const cwdOption = optionValue(parsedTarget.rest.slice(1), '--cwd');
-    if (isUsageError(cwdOption)) return usage(context.stderr, cwdOption.usageMessage);
-    cwd = cwdOption;
-    if (parsedTarget.rest.slice(1).length !== (cwd === undefined ? 0 : 2)) {
-      return usage(context.stderr, 'zterm session create <slot|--device <nameOrId>> <sessionName> [--cwd <path>]');
-    }
-  } else if (action === 'rename') {
-    sessionName = parsedTarget.rest[0];
-    nextSessionName = parsedTarget.rest[1];
-    if (
-      !sessionName
-      || sessionName.startsWith('--')
-      || !nextSessionName
-      || nextSessionName.startsWith('--')
-      || parsedTarget.rest.length !== 2
-    ) {
-      return usage(
-        context.stderr,
-        'zterm session rename <slot|--device <nameOrId>> <sessionName> <nextSessionName>',
-      );
-    }
-  } else {
-    sessionName = parsedTarget.rest[0];
-    if (!sessionName || sessionName.startsWith('--') || parsedTarget.rest.length !== 1) {
-      return usage(context.stderr, 'zterm session delete <slot|--device <nameOrId>> <sessionName>');
-    }
-  }
+  const parsedArgs = spec.parseRest(parsedTarget.rest);
+  if (isUsageError(parsedArgs)) return usage(context.stderr, parsedArgs.usageMessage);
 
   const resolved = await resolveRemoteTarget(parsedTarget, context);
   if ('errorExitCode' in resolved) return resolved.errorExitCode;
 
   const connection = await context.connectionFactory(
     resolved.account,
-    {
-      deviceId: resolved.server.deviceId,
-      daemonHostId: resolved.server.daemonHostId,
-    },
+    { deviceId: resolved.server.deviceId, daemonHostId: resolved.server.daemonHostId },
     context.signal,
   );
 
   try {
-    const result = action === 'list'
-      ? await connection.listSessions({}, context.signal)
-      : action === 'create'
-        ? await connection.createSession({ sessionName: sessionName!, ...(cwd ? { cwd } : {}) }, context.signal)
-        : action === 'rename'
-          ? await connection.renameSession(
-              { sessionName: sessionName!, nextSessionName: nextSessionName! },
-              context.signal,
-            )
-          : await connection.killSession({ sessionName: sessionName! }, context.signal);
-
-    if (action === 'create') {
-      writeLine(context.stdout, `已创建 session：${sessionName}`);
-    } else if (action === 'rename') {
-      writeLine(context.stdout, `已重命名 session：${sessionName} -> ${nextSessionName}`);
-    } else if (action === 'delete') {
-      writeLine(context.stdout, `已删除 session：${sessionName}`);
+    const result = await spec.execute(connection, parsedArgs, context.signal);
+    if (spec.formatBanner) {
+      writeLine(context.stdout, spec.formatBanner(parsedArgs));
     }
     const catalog = sessionChoices(sessionCatalog(result));
     if (catalog.length === 0) {
       if (result.sessions.length === 0) {
         writeLine(context.stdout, '（无活跃 session）');
       } else {
-        for (const name of result.sessions) {
-          writeLine(context.stdout, `  - ${name}`);
-        }
+        for (const name of result.sessions) writeLine(context.stdout, `  - ${name}`);
       }
     } else {
       for (const session of catalog) {

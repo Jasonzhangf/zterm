@@ -1,3 +1,7 @@
+import {
+  evaluateFrameDispatchTable,
+  type FrameDispatchRow,
+} from '@zterm/shared';
 import type {
   FileDownloadChunkPayload,
   FileDownloadCompletePayload,
@@ -178,13 +182,11 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
   let previewReceivedBytes = 0;
   let previewExpectedChunks: number | null = null;
   const stateListeners = new Set<() => void>();
-  const downloadWaiters = new Map<string, {
+  const pendingTransferWaiters = new Map<string, {
+    kind: 'download' | 'upload';
     resolve: () => void;
     reject: (error: Error) => void;
-  }>();
-  const uploadWaiters = new Map<string, {
-    resolve: () => void;
-    reject: (error: Error) => void;
+    timer?: ReturnType<typeof setTimeout>;
   }>();
   const uploadProgressWaiters = new Map<string, Set<UploadProgressWaiter>>();
   const uploadChunkCounts = new Map<string, number>();
@@ -207,6 +209,12 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
   let disposing = false;
   const activeBinaryDownloadControllers = new Map<string, AbortController>();
 
+  const failPreview = (requestId: string | null, fileName: string | null, error: string): true => {
+    clearPreviewAssembly();
+    state = { ...state, preview: { requestId, fileName, loading: false, text: null, error } };
+    return true;
+  };
+
   const clearPreviewAssembly = () => {
     activePreviewRequestId = null;
     previewChunks = new Map();
@@ -215,30 +223,25 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
     previewExpectedChunks = null;
   };
 
-  const settleDownloadWaiter = (requestId: string, error?: Error) => {
-    const waiter = downloadWaiters.get(requestId);
-    if (!waiter) {
-      return;
-    }
-    downloadWaiters.delete(requestId);
-    if (error) {
-      waiter.reject(error);
-    } else {
-      waiter.resolve();
-    }
-  };
+  const registerTransferWaiter = (kind: 'download' | 'upload', requestId: string, defaultFailMsg: string, timeoutMs?: number, timeoutMsg?: string) =>
+    new Promise<void>((resolve, reject) => {
+      const transfer = findTransfer(requestId);
+      if (transfer?.status === 'done') { resolve(); return; }
+      if (transfer?.status === 'error') { reject(new Error(transfer.error || defaultFailMsg)); return; }
+      const timer = timeoutMs !== undefined
+        ? setTimeout(() => { pendingTransferWaiters.delete(requestId); reject(new Error(timeoutMsg || defaultFailMsg)); }, timeoutMs)
+        : undefined;
+      pendingTransferWaiters.set(requestId, { kind, resolve, reject, timer });
+    });
 
-  const settleUploadWaiter = (requestId: string, error?: Error) => {
-    const waiter = uploadWaiters.get(requestId);
-    if (!waiter) {
-      return;
-    }
-    uploadWaiters.delete(requestId);
-    if (error) {
-      waiter.reject(error);
-    } else {
-      waiter.resolve();
-    }
+  const settleTransferWaiter = (requestId: string, error?: Error, expectedKind?: 'download' | 'upload') => {
+    const waiter = pendingTransferWaiters.get(requestId);
+    if (!waiter) return;
+    if (expectedKind && waiter.kind !== expectedKind) return;
+    pendingTransferWaiters.delete(requestId);
+    if (waiter.timer !== undefined) clearTimeout(waiter.timer);
+    if (error) waiter.reject(error);
+    else waiter.resolve();
   };
 
   const clearDownloadAssembly = (
@@ -393,7 +396,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         throw new Error('file transfer session runtime is disposed');
       }
       for (const requestId of activeBinaryDownloadControllers.keys()) {
-        settleDownloadWaiter(requestId, new Error('file transfer session reopened'));
+        settleTransferWaiter(requestId, new Error('file transfer session reopened'));
       }
       for (const controller of activeBinaryDownloadControllers.values()) {
         controller.abort();
@@ -401,8 +404,10 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
       activeBinaryDownloadControllers.clear();
       sessionDownloads.clear();
       sessionGeneration += 1;
-      for (const requestId of uploadWaiters.keys()) {
-        settleUploadWaiter(requestId, new Error('file transfer sheet reopened'));
+      for (const [requestId, waiter] of Array.from(pendingTransferWaiters.entries())) {
+        if (waiter.kind === 'upload') {
+          settleTransferWaiter(requestId, new Error('file transfer sheet reopened'));
+        }
       }
       activeListRequestId = null;
       clearPreviewAssembly();
@@ -504,18 +509,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         };
       } = {
         requestId,
-        waitForDone: () => new Promise<void>((resolve, reject) => {
-          const transfer = findTransfer(requestId);
-          if (transfer?.status === 'done') {
-            resolve();
-            return;
-          }
-          if (transfer?.status === 'error') {
-            reject(new Error(transfer.error || 'download failed'));
-            return;
-          }
-          downloadWaiters.set(requestId, { resolve, reject });
-        }),
+        waitForDone: () => registerTransferWaiter('download', requestId, 'download failed'),
         isCurrentSession: () => (
           sessionGeneration === sessionGenerationAtStart
           && sessionScopeId === intent.scopeId
@@ -569,7 +563,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
                 })),
               };
               emitStateChange();
-              settleDownloadWaiter(requestId, new Error(effectiveMessage));
+              settleTransferWaiter(requestId, new Error(effectiveMessage));
             }
             sessionDownloads.delete(requestId);
           })();
@@ -631,7 +625,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
               })),
             };
             emitStateChange();
-            settleDownloadWaiter(requestId);
+            settleTransferWaiter(requestId);
             sessionDownloads.delete(requestId);
           }).catch((completeError) => {
             binarySettled = false;
@@ -736,37 +730,21 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         waitForProgress: (minTransferredChunks: number, timeoutMs = 15000) => (
           waitForUploadProgress(requestId, minTransferredChunks, timeoutMs)
         ),
-        waitForDone: (timeoutMs = 60000) => new Promise<void>((resolve, reject) => {
-          const transfer = findTransfer(requestId);
-          if (transfer?.status === 'done') {
-            resolve();
-            return;
-          }
-          if (transfer?.status === 'error') {
-            reject(new Error(transfer.error || 'upload failed'));
-            return;
-          }
-          const timer = setTimeout(() => {
-            uploadWaiters.delete(requestId);
-            reject(new Error('upload complete timeout'));
-          }, timeoutMs);
-          uploadWaiters.set(requestId, {
-            resolve: () => {
-              clearTimeout(timer);
-              resolve();
-            },
-            reject: (error) => {
-              clearTimeout(timer);
-              reject(error);
-            },
-          });
-        }),
+        waitForDone: (timeoutMs = 60000) => registerTransferWaiter('upload', requestId, 'upload failed', timeoutMs, 'upload complete timeout'),
       };
     },
 
     async applyMessage(msg: FileTransferSessionRuntimeMessage) {
-      switch (msg.type) {
-        case 'file-list-response':
+      const FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
+        FileTransferSessionRuntimeMessage,
+        undefined,
+        boolean | Promise<boolean>
+      >[] = [
+      {
+        on: 'file-list-response',
+        handle: (rawMsg) => {
+          const msg = rawMsg as Extract<FileTransferSessionRuntimeMessage, { type: 'file-list-response' }>;
+
           if (activeListRequestId !== msg.payload.requestId) {
             return false;
           }
@@ -780,7 +758,13 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             remoteError: null,
           };
           return true;
-        case 'file-list-error':
+        },
+      },
+      {
+        on: 'file-list-error',
+        handle: (rawMsg) => {
+          const msg = rawMsg as Extract<FileTransferSessionRuntimeMessage, { type: 'file-list-error' }>;
+
           if (activeListRequestId !== msg.payload.requestId) {
             return false;
           }
@@ -791,7 +775,13 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             remoteError: msg.payload.error,
           };
           return true;
-        case 'file-download-chunk':
+        },
+      },
+      {
+        on: 'file-download-chunk',
+        handle: (rawMsg) => {
+          const msg = rawMsg as Extract<FileTransferSessionRuntimeMessage, { type: 'file-download-chunk' }>;
+
           if (activePreviewRequestId === msg.payload.requestId) {
             if (
               !Number.isInteger(msg.payload.chunkIndex) ||
@@ -800,35 +790,13 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
               msg.payload.totalChunks < 0 ||
               msg.payload.chunkIndex >= msg.payload.totalChunks
             ) {
-              clearPreviewAssembly();
-              state = {
-                ...state,
-                preview: {
-                  requestId: msg.payload.requestId,
-                  fileName: msg.payload.fileName,
-                  loading: false,
-                  text: null,
-                  error: `invalid text preview chunk ${msg.payload.chunkIndex}`,
-                },
-              };
-              return true;
+              return failPreview(msg.payload.requestId, msg.payload.fileName, `invalid text preview chunk ${msg.payload.chunkIndex}`);
             }
             if (
               previewExpectedChunks !== null &&
               previewExpectedChunks !== msg.payload.totalChunks
             ) {
-              clearPreviewAssembly();
-              state = {
-                ...state,
-                preview: {
-                  requestId: msg.payload.requestId,
-                  fileName: msg.payload.fileName,
-                  loading: false,
-                  text: null,
-                  error: 'conflicting text preview chunk count',
-                },
-              };
-              return true;
+              return failPreview(msg.payload.requestId, msg.payload.fileName, 'conflicting text preview chunk count');
             }
             previewExpectedChunks = msg.payload.totalChunks;
             let chunkBytes: Uint8Array;
@@ -853,18 +821,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             const previousChunkBytes = previewChunkByteLengths.get(msg.payload.chunkIndex) ?? 0;
             previewReceivedBytes += chunkBytes.length - previousChunkBytes;
             if (previewReceivedBytes > TEXT_PREVIEW_MAX_BYTES) {
-              clearPreviewAssembly();
-              state = {
-                ...state,
-                preview: {
-                  requestId: msg.payload.requestId,
-                  fileName: msg.payload.fileName,
-                  loading: false,
-                  text: null,
-                  error: 'text preview exceeds 512 KiB limit',
-                },
-              };
-              return true;
+              return failPreview(msg.payload.requestId, msg.payload.fileName, 'text preview exceeds 512 KiB limit');
             }
             previewChunkByteLengths.set(msg.payload.chunkIndex, chunkBytes.length);
             previewChunks.set(msg.payload.chunkIndex, msg.payload.dataBase64);
@@ -911,7 +868,13 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             })),
           };
           return true;
-        case 'file-download-complete':
+        },
+      },
+      {
+        on: 'file-download-complete',
+        handle: (rawMsg) => {
+          const msg = rawMsg as Extract<FileTransferSessionRuntimeMessage, { type: 'file-download-complete' }>;
+
           if (activePreviewRequestId === msg.payload.requestId) {
             try {
               const orderedChunks = buildOrderedPreviewChunks({
@@ -975,6 +938,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           } else if (completeDownload.receivedBytes !== requestPayload.totalBytes) {
             validationError = `download payload size mismatch: received ${completeDownload.receivedBytes} bytes, expected ${requestPayload.totalBytes}`;
           }
+          return (async () => {
           let failure: Error | null = null;
           let completionOwnedCleanup = false;
           try {
@@ -1027,7 +991,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
                 error: failure?.message,
               })),
             };
-            settleDownloadWaiter(requestPayload.requestId, failure);
+            settleTransferWaiter(requestPayload.requestId, failure, 'download');
             clearDownloadAssembly(requestPayload.requestId, completeDownload);
           } else {
             completeDownload.status = 'done';
@@ -1039,25 +1003,21 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
                 transferredBytes: current.totalBytes,
               })),
             };
-            settleDownloadWaiter(requestPayload.requestId);
+            settleTransferWaiter(requestPayload.requestId, undefined, 'download');
             clearDownloadAssembly(requestPayload.requestId, completeDownload);
           }
           emitStateChange();
           return true;
-        case 'file-download-error':
+          })();
+        },
+      },
+      {
+        on: 'file-download-error',
+        handle: (rawMsg) => {
+          const msg = rawMsg as Extract<FileTransferSessionRuntimeMessage, { type: 'file-download-error' }>;
+
           if (activePreviewRequestId === msg.payload.requestId) {
-            clearPreviewAssembly();
-            state = {
-              ...state,
-              preview: {
-                requestId: msg.payload.requestId,
-                fileName: state.preview.fileName,
-                loading: false,
-                text: null,
-                error: msg.payload.error,
-              },
-            };
-            return true;
+            return failPreview(msg.payload.requestId, state.preview.fileName, msg.payload.error);
           }
           const failedDownload = sessionDownloads.get(msg.payload.requestId);
           if (!failedDownload || failedDownload.status !== 'receiving') {
@@ -1068,28 +1028,41 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           failedDownload.status = 'error';
           failedDownload.error = originalError.message;
           if (failedDownloadDestination && deps?.downloadStore) {
-            try {
-              await deps.downloadStore.abort({ destination: failedDownloadDestination });
-            } catch (cleanupError) {
-              const error = new Error(
-                `${originalError.message}; cleanup failed: ${
-                  cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
-                }`,
-              );
+            return (async () => {
+              try {
+                await deps.downloadStore!.abort({ destination: failedDownloadDestination });
+              } catch (cleanupError) {
+                const error = new Error(
+                  `${originalError.message}; cleanup failed: ${
+                    cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
+                  }`,
+                );
+                state = {
+                  ...state,
+                  transfers: updateTransfer(state.transfers, msg.payload.requestId, (current) => ({
+                    ...current,
+                    status: 'error',
+                    error: error.message,
+                  })),
+                };
+                settleTransferWaiter(msg.payload.requestId, error, 'download');
+                clearDownloadAssembly(msg.payload.requestId, failedDownload);
+                return true;
+              }
+              settleTransferWaiter(msg.payload.requestId, originalError, 'download');
               state = {
                 ...state,
                 transfers: updateTransfer(state.transfers, msg.payload.requestId, (current) => ({
                   ...current,
                   status: 'error',
-                  error: error.message,
+                  error: msg.payload.error,
                 })),
               };
-              settleDownloadWaiter(msg.payload.requestId, error);
               clearDownloadAssembly(msg.payload.requestId, failedDownload);
               return true;
-            }
+            })();
           }
-          settleDownloadWaiter(msg.payload.requestId, originalError);
+          settleTransferWaiter(msg.payload.requestId, originalError, 'download');
           state = {
             ...state,
             transfers: updateTransfer(state.transfers, msg.payload.requestId, (current) => ({
@@ -1100,7 +1073,13 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           };
           clearDownloadAssembly(msg.payload.requestId, failedDownload);
           return true;
-        case 'file-upload-progress':
+        },
+      },
+      {
+        on: 'file-upload-progress',
+        handle: (rawMsg) => {
+          const msg = rawMsg as Extract<FileTransferSessionRuntimeMessage, { type: 'file-upload-progress' }>;
+
           state = {
             ...state,
             transfers: updateTransfer(state.transfers, msg.payload.requestId, (current) => ({
@@ -1111,8 +1090,14 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           };
           resolveSatisfiedUploadProgressWaiters(msg.payload.requestId);
           return true;
-        case 'file-upload-complete':
-          settleUploadWaiter(msg.payload.requestId);
+        },
+      },
+      {
+        on: 'file-upload-complete',
+        handle: (rawMsg) => {
+          const msg = rawMsg as Extract<FileTransferSessionRuntimeMessage, { type: 'file-upload-complete' }>;
+
+          settleTransferWaiter(msg.payload.requestId, undefined, 'upload');
           state = {
             ...state,
             transfers: updateTransfer(state.transfers, msg.payload.requestId, (current) => ({
@@ -1123,8 +1108,14 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           };
           clearUploadProgressWaiters(msg.payload.requestId);
           return true;
-        case 'file-upload-error':
-          settleUploadWaiter(msg.payload.requestId, new Error(msg.payload.error || 'upload failed'));
+        },
+      },
+      {
+        on: 'file-upload-error',
+        handle: (rawMsg) => {
+          const msg = rawMsg as Extract<FileTransferSessionRuntimeMessage, { type: 'file-upload-error' }>;
+
+          settleTransferWaiter(msg.payload.requestId, new Error(msg.payload.error || 'upload failed'), 'upload');
           state = {
             ...state,
             transfers: updateTransfer(state.transfers, msg.payload.requestId, (current) => ({
@@ -1138,7 +1129,10 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             new Error(msg.payload.error || 'upload failed'),
           );
           return true;
-      }
+        },
+      },
+      ];
+      return evaluateFrameDispatchTable(FILE_TRANSFER_FRAME_DISPATCH_TABLE, msg);
     },
 
     markDownloadWriteError(requestId: string, error: string) {
@@ -1174,7 +1168,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           error,
         })),
       };
-      settleUploadWaiter(requestId, new Error(error));
+      settleTransferWaiter(requestId, new Error(error));
       return state;
     },
 
@@ -1241,7 +1235,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             }`;
           }
         }
-        settleDownloadWaiter(requestId, new Error(download.error));
+        settleTransferWaiter(requestId, new Error(download.error));
         clearDownloadAssembly(requestId, download);
       }
       state = {

@@ -24,4 +24,5 @@ export * from './ui-projection-tables';
 export * from './rpc-transaction-table';
 export * from './deadline-lease-table';
 export * from './config-form-table';
+export * from './storage-schema-table';
 

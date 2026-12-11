@@ -1,3 +1,8 @@
+import {
+  remoteWindowDirectImeSignalChannel,
+  remoteWindowFavoritesSignalChannel,
+  remoteWindowInputAckSignalChannel,
+} from '@zterm/shared';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
@@ -146,28 +151,25 @@ export function RemoteWindowBottomDocks({
   const directImeInputRef = useRef(directImeInput);
   directImeInputRef.current = directImeInput;
   const setDirectImeInputPersisted = (next: boolean) => {
-    setDirectImeInput(next);
     try {
       window.localStorage.setItem('zterm:remote-window-direct-ime:v1', next ? '1' : '0');
-    } catch { /* ignore */ }
-    window.dispatchEvent(new Event('zterm-rw-direct-ime-change'));
+    } catch {
+      return;
+    }
+    setDirectImeInput(next);
+    remoteWindowDirectImeSignalChannel.publish(next);
   };
   useEffect(() => {
-    const syncDirectIme = () => {
-      try {
-        const next = window.localStorage.getItem('zterm:remote-window-direct-ime:v1') === '1';
-        setDirectImeInput(next);
-        if (next) {
-          setInputDockExpanded(false);
-        } else {
-          // Leaving direct-IME mode: release native ImeAnchor focus lock so WebView
-          // floating composer textarea can focus and receive typing without focus-stealing loops.
-          void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
-        }
-      } catch { /* ignore */ }
-    };
-    window.addEventListener('zterm-rw-direct-ime-change', syncDirectIme);
-    return () => window.removeEventListener('zterm-rw-direct-ime-change', syncDirectIme);
+    return remoteWindowDirectImeSignalChannel.subscribe((next) => {
+      setDirectImeInput(next);
+      if (next) {
+        setInputDockExpanded(false);
+      } else {
+        // Leaving direct-IME mode: release native ImeAnchor focus lock so WebView
+        // floating composer textarea can focus and receive typing without focus-stealing loops.
+        void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -340,8 +342,7 @@ export function RemoteWindowBottomDocks({
   // Only clear persisted draft once daemon confirms receipt via remote-window-input-ack.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const onInputAck = (event: Event) => {
-      const detail = (event as CustomEvent<{ sequence?: string; streamId?: string; targetId?: string }>).detail;
+    const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
       const pending = pendingDraftSendRef.current;
       if (!pending || !detail?.sequence || detail.sequence !== pending.sequence) {
         return;
@@ -368,14 +369,11 @@ export function RemoteWindowBottomDocks({
         }, REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.autoEnterDelayMs);
       }
     };
-    window.addEventListener('zterm-rw-input-ack', onInputAck);
-    return () => window.removeEventListener('zterm-rw-input-ack', onInputAck);
+    return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
   }, [activeSessionId, sendInput, streamId]);
 
   useEffect(() => {
-    const onFavChange = () => setFavoriteApps(readRemoteWindowFavoriteApps());
-    window.addEventListener('zterm-rw-favorites-change', onFavChange);
-    return () => window.removeEventListener('zterm-rw-favorites-change', onFavChange);
+    return remoteWindowFavoritesSignalChannel.subscribe(() => setFavoriteApps(readRemoteWindowFavoriteApps()));
   }, []);
 
   useEffect(() => {

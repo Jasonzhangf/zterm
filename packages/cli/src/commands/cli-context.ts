@@ -133,11 +133,13 @@ export function cleanupFailure(errors: readonly CommandError[] | undefined, stde
   }
 }
 
+const COMMAND_KIND_EXIT_CODE_TABLE: Readonly<Record<string, number>> = {
+  ok: 0,
+  cancelled: 130,
+};
+
 export function commandExitCode(result: { kind: string; error?: CommandError }): number {
-  if (result.kind === 'ok') return 0;
-  if (result.kind === 'cancelled') return 130;
-  if (result.error?.code === 'invalid_slot') return 2;
-  return 1;
+  return COMMAND_KIND_EXIT_CODE_TABLE[result.kind] ?? (result.error?.code === 'invalid_slot' ? 2 : 1);
 }
 
 export function mapUnknownError(error: unknown, fallback = '命令执行失败。') {
@@ -209,4 +211,43 @@ export function usage(stderr: Writable, detail: string): number {
   writeLine(stderr, `用法错误：${detail}`);
   writeLine(stderr, '运行 zterm --help 查看完整命令。');
   return 2;
+}
+
+export interface CliSubcommandRow<TCtx = MainContext> {
+  readonly name: string;
+  readonly aliases?: readonly string[];
+  readonly helpText?: string;
+  readonly run: (args: string[], context: TCtx) => number | Promise<number>;
+}
+
+export async function evaluateCliSubcommandTable<TCtx>(
+  table: readonly CliSubcommandRow<TCtx>[],
+  args: readonly string[],
+  context: TCtx,
+  options: {
+    readonly helpFlags?: readonly string[];
+    readonly onHelp?: () => number | Promise<number>;
+    readonly onMissing?: () => number | Promise<number>;
+    readonly onUnknown: (subcommand: string) => number | Promise<number>;
+    readonly writeSubcommandHelp?: (helpText: string, context: TCtx) => number | Promise<number>;
+  },
+): Promise<number> {
+  const [subcommand, ...rest] = args;
+  if (subcommand === undefined) {
+    if (options.onMissing) return options.onMissing();
+    if (options.onHelp) return options.onHelp();
+    return options.onUnknown('');
+  }
+  const helpFlags = options.helpFlags ?? ['--help', '-h'];
+  if (options.onHelp && helpFlags.includes(subcommand)) {
+    return options.onHelp();
+  }
+  const row = table.find((candidate) => candidate.name === subcommand || candidate.aliases?.includes(subcommand));
+  if (!row) {
+    return options.onUnknown(subcommand);
+  }
+  if (row.helpText && hasHelp(rest) && options.writeSubcommandHelp) {
+    return options.writeSubcommandHelp(row.helpText, context);
+  }
+  return row.run(rest, context);
 }

@@ -1,3 +1,4 @@
+import { sessionStatusSignalChannel } from '@zterm/shared';
 import type { Host, ServerMessage, Session, SessionBufferState, SessionScheduleState, TerminalWidthMode } from '../lib/types';
 import type { SessionTransportHost } from '../lib/session-transport-runtime';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
@@ -1449,6 +1450,5 @@ export function createSessionTransportOrchestrationRuntime(options: {
 }
 
 function emitSessionStatus(sessionId: string, type: 'closed' | 'error', message?: string) {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent('zterm:session-status', { detail: { sessionId, type, message } }));
+  sessionStatusSignalChannel.publish({ sessionId, type, message });
 }

@@ -42,9 +42,7 @@ async function resolveLocalDaemon(explicitUrl?: string, env?: NodeJS.ProcessEnv)
     try {
       const rawRt = await readFile(join(ztermDir, 'daemon-runtime.json'), 'utf8');
       const rt = JSON.parse(rawRt) as { baseUrl?: string };
-      if (typeof rt.baseUrl === 'string' && rt.baseUrl.trim()) {
-        baseUrl = rt.baseUrl.trim();
-      }
+      if (typeof rt.baseUrl === 'string' && rt.baseUrl.trim()) baseUrl = rt.baseUrl.trim();
     } catch {
       // fallback to 127.0.0.1:port
     }
@@ -65,99 +63,57 @@ function parseTargets(values: string[]): string[] {
     for (const part of val.split(',')) {
       const trimmed = part.trim();
       if (!trimmed) continue;
-      if (trimmed.toLowerCase() === 'all' || trimmed === '*') {
-        return ['*'];
-      }
-      if (!out.includes(trimmed)) {
-        out.push(trimmed);
-      }
+      if (trimmed.toLowerCase() === 'all' || trimmed === '*') return ['*'];
+      if (!out.includes(trimmed)) out.push(trimmed);
     }
   }
   return out.length > 0 ? out : ['*'];
 }
 
-export async function runDeliverCommand(
-  args: readonly string[],
-  context: DeliverCommandContext,
-): Promise<number> {
-  if (args.length === 0 || args[0] === '--help' || args[0] === '-h' || args[0] === 'help') {
-    writeOut(context.stdout, DELIVER_HELP);
-    return 0;
-  }
+type DeliverSubcommandId = 'send' | 'list' | 'status';
 
-  let subcommand: 'send' | 'list' | 'status' = 'send';
-  let startIdx = 0;
-  if (args[0] === 'list' || args[0] === 'ls') {
-    subcommand = 'list';
-    startIdx = 1;
-  } else if (args[0] === 'status') {
-    subcommand = 'status';
-    startIdx = 1;
-  }
+interface DeliverParsedState {
+  filePath: string;
+  targetValues: string[];
+  message: string;
+  senderName: string;
+  sourceSession: string;
+  clientRequestId: string;
+  daemonUrl: string;
+  jsonOutput: boolean;
+  positionalId: string;
+}
 
-  let filePath = '';
-  const targetValues: string[] = [];
-  let message = '';
-  let senderName = '';
-  let sourceSession = '';
-  let clientRequestId = '';
-  let daemonUrl = '';
-  let jsonOutput = false;
-  let positionalId = '';
+const DELIVER_VALUE_FLAG_TABLE: ReadonlyArray<{
+  readonly flags: readonly string[];
+  readonly apply: (state: DeliverParsedState, value: string) => void;
+}> = [
+  { flags: ['--file', '-f'], apply: (s, v) => { s.filePath = v; } },
+  { flags: ['--to', '--target', '--target-device', '-t'], apply: (s, v) => { s.targetValues.push(v); } },
+  { flags: ['--message', '-m'], apply: (s, v) => { s.message = v; } },
+  { flags: ['--sender'], apply: (s, v) => { s.senderName = v; } },
+  { flags: ['--session'], apply: (s, v) => { s.sourceSession = v; } },
+  { flags: ['--request-id', '--client-request-id'], apply: (s, v) => { s.clientRequestId = v; } },
+  { flags: ['--daemon-url'], apply: (s, v) => { s.daemonUrl = v; } },
+];
 
-  for (let i = startIdx; i < args.length; i += 1) {
-    const arg = args[i];
-    if (arg === '--help' || arg === '-h') {
-      writeOut(context.stdout, DELIVER_HELP);
-      return 0;
-    }
-    if (arg === '--json') {
-      jsonOutput = true;
-      continue;
-    }
-    if ((arg === '--file' || arg === '-f') && i + 1 < args.length) {
-      filePath = args[++i];
-      continue;
-    }
-    if ((arg === '--to' || arg === '--target' || arg === '--target-device' || arg === '-t') && i + 1 < args.length) {
-      targetValues.push(args[++i]);
-      continue;
-    }
-    if ((arg === '--message' || arg === '-m') && i + 1 < args.length) {
-      message = args[++i];
-      continue;
-    }
-    if (arg === '--sender' && i + 1 < args.length) {
-      senderName = args[++i];
-      continue;
-    }
-    if (arg === '--session' && i + 1 < args.length) {
-      sourceSession = args[++i];
-      continue;
-    }
-    if ((arg === '--request-id' || arg === '--client-request-id') && i + 1 < args.length) {
-      clientRequestId = args[++i];
-      continue;
-    }
-    if (arg === '--daemon-url' && i + 1 < args.length) {
-      daemonUrl = args[++i];
-      continue;
-    }
-    if (!arg.startsWith('-') && !positionalId) {
-      positionalId = arg;
-      continue;
-    }
-    writeOut(context.stderr, `未知参数：${arg}\n${DELIVER_HELP}`);
-    return 2;
-  }
+const DELIVER_INITIAL_SUBCOMMAND_TABLE: Readonly<Record<string, DeliverSubcommandId>> = {
+  list: 'list',
+  ls: 'list',
+  status: 'status',
+};
 
-  const daemon = await resolveLocalDaemon(daemonUrl || undefined, context.env);
-  const headers: Record<string, string> = {};
-  if (daemon.token) {
-    headers.Authorization = `Bearer ${daemon.token}`;
-  }
+interface DeliverActionContext {
+  readonly state: DeliverParsedState;
+  readonly daemon: LocalDaemonConnection;
+  readonly headers: Record<string, string>;
+  readonly context: DeliverCommandContext;
+}
 
-  if (subcommand === 'list') {
+export const DELIVER_SUBCOMMAND_TABLE: Readonly<
+  Record<DeliverSubcommandId, (ctx: DeliverActionContext) => Promise<number>>
+> = {
+  list: async ({ state, daemon, headers, context }) => {
     const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries`, { headers });
     const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as {
       ok?: boolean;
@@ -177,7 +133,7 @@ export async function runDeliverCommand(
       writeOut(context.stderr, `查询投递队列失败：${body.message || `HTTP ${resp.status}`}`);
       return 1;
     }
-    if (jsonOutput) {
+    if (state.jsonOutput) {
       writeOut(context.stdout, JSON.stringify(body, null, 2));
       return 0;
     }
@@ -191,14 +147,13 @@ export async function runDeliverCommand(
       );
     }
     return 0;
-  }
-
-  if (subcommand === 'status') {
-    if (!positionalId) {
+  },
+  status: async ({ state, daemon, headers, context }) => {
+    if (!state.positionalId) {
       writeOut(context.stderr, `用法错误：请提供 attachmentId\n${DELIVER_HELP}`);
       return 2;
     }
-    const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries/${encodeURIComponent(positionalId)}`, { headers });
+    const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries/${encodeURIComponent(state.positionalId)}`, { headers });
     const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as Record<string, unknown>;
     if (!resp.ok || !body.ok) {
       writeOut(context.stderr, `查询投递状态失败：${String(body.message || `HTTP ${resp.status}`)}`);
@@ -206,81 +161,119 @@ export async function runDeliverCommand(
     }
     writeOut(context.stdout, JSON.stringify(body, null, 2));
     return 0;
-  }
-
-  // subcommand === 'send'
-  const effectivePath = filePath || positionalId;
-  if (!effectivePath) {
-    writeOut(context.stderr, `用法错误：缺少 --file <path>\n${DELIVER_HELP}`);
-    return 2;
-  }
-  const absPath = resolve(effectivePath);
-  const info = await stat(absPath).catch(() => null);
-  if (!info || !info.isFile()) {
-    writeOut(context.stderr, `文件不存在或不是普通文件：${absPath}`);
-    return 1;
-  }
-  if (info.size <= 0) {
-    writeOut(context.stderr, `无法投递空文件（0 字节）：${absPath}`);
-    return 1;
-  }
-
-  const targets = parseTargets(targetValues);
-  const payload: Record<string, unknown> = {
-    fileName: basename(absPath),
-    targetDeviceIds: targets,
-    senderAgentId: 'zterm-cli',
-    senderName: senderName || 'zterm CLI',
-    ...(sourceSession ? { sourceSession } : {}),
-    ...(message ? { message } : {}),
-    ...(clientRequestId ? { clientRequestId } : {}),
-  };
-
-  if (daemon.isLocal) {
-    payload.filePath = absPath;
-  } else {
-    const buf = await readFile(absPath);
-    payload.dataBase64 = buf.toString('base64');
-  }
-
-  const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries`, {
-    method: 'POST',
-    headers: {
-      ...headers,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(payload),
-  });
-  const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as {
-    ok?: boolean;
-    message?: string;
-    attachmentId?: string;
-    status?: string;
-    onlineClients?: number;
-    delivery?: {
-      fileName: string;
-      bytes: number;
-      targetDeviceIds: string[];
-      expiresAt: string;
+  },
+  send: async ({ state, daemon, headers, context }) => {
+    const effectivePath = state.filePath || state.positionalId;
+    if (!effectivePath) {
+      writeOut(context.stderr, `用法错误：缺少 --file <path>\n${DELIVER_HELP}`);
+      return 2;
+    }
+    const absPath = resolve(effectivePath);
+    const info = await stat(absPath).catch(() => null);
+    if (!info || !info.isFile()) {
+      writeOut(context.stderr, `文件不存在或不是普通文件：${absPath}`);
+      return 1;
+    }
+    if (info.size <= 0) {
+      writeOut(context.stderr, `无法投递空文件（0 字节）：${absPath}`);
+      return 1;
+    }
+    const targets = parseTargets(state.targetValues);
+    const payload: Record<string, unknown> = {
+      fileName: basename(absPath),
+      targetDeviceIds: targets,
+      senderAgentId: 'zterm-cli',
+      senderName: state.senderName || 'zterm CLI',
+      ...(state.sourceSession ? { sourceSession: state.sourceSession } : {}),
+      ...(state.message ? { message: state.message } : {}),
+      ...(state.clientRequestId ? { clientRequestId: state.clientRequestId } : {}),
     };
-  };
-  if (!resp.ok || !body.ok) {
-    writeOut(context.stderr, `投递失败：${body.message || `HTTP ${resp.status}`}`);
-    return 1;
-  }
+    if (daemon.isLocal) {
+      payload.filePath = absPath;
+    } else {
+      payload.dataBase64 = (await readFile(absPath)).toString('base64');
+    }
+    const resp = await fetch(`${daemon.baseUrl}/api/v1/deliveries`, {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const body = await resp.json().catch(() => ({ ok: false, message: `HTTP ${resp.status}` })) as {
+      ok?: boolean;
+      message?: string;
+      attachmentId?: string;
+      onlineClients?: number;
+      delivery?: { fileName: string; bytes: number; targetDeviceIds: string[] };
+    };
+    if (!resp.ok || !body.ok) {
+      writeOut(context.stderr, `投递失败：${body.message || `HTTP ${resp.status}`}`);
+      return 1;
+    }
+    if (state.jsonOutput) {
+      writeOut(context.stdout, JSON.stringify(body, null, 2));
+      return 0;
+    }
+    const onlineCount = body.onlineClients ?? 0;
+    const deliveryState = onlineCount > 0
+      ? `已入队并向 ${onlineCount} 个在线端触发推送`
+      : '目标当前离线，已写入 daemon 持久化队列（48h 有效，上线后自动发送并通知）';
+    writeOut(
+      context.stdout,
+      `投递成功：${body.attachmentId}\n文件：${body.delivery?.fileName ?? basename(absPath)} (${body.delivery?.bytes ?? info.size} B)\n目标：${(body.delivery?.targetDeviceIds ?? targets).join(', ')}\n状态：${deliveryState}`,
+    );
+    return 0;
+  },
+};
 
-  if (jsonOutput) {
-    writeOut(context.stdout, JSON.stringify(body, null, 2));
+export async function runDeliverCommand(
+  args: readonly string[],
+  context: DeliverCommandContext,
+): Promise<number> {
+  if (args.length === 0 || args[0] === '--help' || args[0] === '-h' || args[0] === 'help') {
+    writeOut(context.stdout, DELIVER_HELP);
     return 0;
   }
 
-  const onlineCount = body.onlineClients ?? 0;
-  const deliveryState = onlineCount > 0
-    ? `已入队并向 ${onlineCount} 个在线端触发推送`
-    : '目标当前离线，已写入 daemon 持久化队列（48h 有效，上线后自动发送并通知）';
-  writeOut(
-    context.stdout,
-    `投递成功：${body.attachmentId}\n文件：${body.delivery?.fileName ?? basename(absPath)} (${body.delivery?.bytes ?? info.size} B)\n目标：${(body.delivery?.targetDeviceIds ?? targets).join(', ')}\n状态：${deliveryState}`,
-  );
-  return 0;
+  const mappedSub = DELIVER_INITIAL_SUBCOMMAND_TABLE[args[0]!];
+  const subcommand: DeliverSubcommandId = mappedSub ?? 'send';
+  const startIdx = mappedSub ? 1 : 0;
+
+  const state: DeliverParsedState = {
+    filePath: '',
+    targetValues: [],
+    message: '',
+    senderName: '',
+    sourceSession: '',
+    clientRequestId: '',
+    daemonUrl: '',
+    jsonOutput: false,
+    positionalId: '',
+  };
+
+  for (let i = startIdx; i < args.length; i += 1) {
+    const arg = args[i]!;
+    if (arg === '--help' || arg === '-h') {
+      writeOut(context.stdout, DELIVER_HELP);
+      return 0;
+    }
+    if (arg === '--json') {
+      state.jsonOutput = true;
+      continue;
+    }
+    const valueSpec = DELIVER_VALUE_FLAG_TABLE.find((row) => row.flags.includes(arg));
+    if (valueSpec && i + 1 < args.length) {
+      valueSpec.apply(state, args[++i]!);
+      continue;
+    }
+    if (!arg.startsWith('-') && !state.positionalId) {
+      state.positionalId = arg;
+      continue;
+    }
+    writeOut(context.stderr, `未知参数：${arg}\n${DELIVER_HELP}`);
+    return 2;
+  }
+
+  const daemon = await resolveLocalDaemon(state.daemonUrl || undefined, context.env);
+  const headers: Record<string, string> = daemon.token ? { Authorization: `Bearer ${daemon.token}` } : {};
+  return DELIVER_SUBCOMMAND_TABLE[subcommand]({ state, daemon, headers, context });
 }

@@ -1,5 +1,6 @@
 import {
   computeResolutionScaledBitrateBps,
+  createStorageSchemaTable,
   isBaselineRelativeRttSpike,
   resolveRemoteWindowResolutionDimensions,
   updateBaselineRttMs,
@@ -46,37 +47,33 @@ export const REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY = 'zterm:remote-window-r
 export const REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY = 'zterm:remote-window-bitrate-tier:v1';
 export const REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY = 'zterm:remote-window-video-codec:v1';
 
-function createEnumStorageCell<T extends string>(key: string, fallback: T, allowed: readonly T[]) {
-  const set = new Set<string>(allowed);
-  return {
-    read: (): T => {
-      try {
-        const raw = typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem(key) : null;
-        return raw && set.has(raw) ? (raw as T) : fallback;
-      } catch {
-        return fallback;
-      }
-    },
-    write: (value: T): void => {
-      try {
-        if (typeof window !== 'undefined' && window.localStorage) window.localStorage.setItem(key, value);
-      } catch { /* ignore storage failures */ }
-    },
-  };
-}
+const VIDEO_ENUM_STORAGE_TABLE = createStorageSchemaTable({
+  codec: {
+    kind: 'enum',
+    key: REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY,
+    fallback: 'auto' as RemoteWindowVideoCodecPreference,
+    allowed: ['auto', 'h265', 'h264', 'vp8', 'av1', 'vp9'] as const,
+  },
+  resolutionScale: {
+    kind: 'enum',
+    key: REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY,
+    fallback: 'native' as RemoteWindowResolutionScale,
+    allowed: ['native', '2160p', '1080p', '720p', 'half'] as const,
+  },
+  bitrateTier: {
+    kind: 'enum',
+    key: REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY,
+    fallback: 'good' as RemoteWindowBitrateTier,
+    allowed: ['ultra-good', 'good', 'ok', 'smooth'] as const,
+  },
+});
 
-const VIDEO_ENUM_STORAGE_TABLE = {
-  codec: createEnumStorageCell<RemoteWindowVideoCodecPreference>(REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY, 'auto', ['auto', 'h265', 'h264', 'vp8', 'av1', 'vp9']),
-  resolutionScale: createEnumStorageCell<RemoteWindowResolutionScale>(REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY, 'native', ['native', '2160p', '1080p', '720p', 'half']),
-  bitrateTier: createEnumStorageCell<RemoteWindowBitrateTier>(REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY, 'good', ['ultra-good', 'good', 'ok', 'smooth']),
-} as const;
-
-export const readRemoteWindowVideoCodec = VIDEO_ENUM_STORAGE_TABLE.codec.read;
-export const writeRemoteWindowVideoCodec = VIDEO_ENUM_STORAGE_TABLE.codec.write;
-export const readRemoteWindowResolutionScale = VIDEO_ENUM_STORAGE_TABLE.resolutionScale.read;
-export const writeRemoteWindowResolutionScale = VIDEO_ENUM_STORAGE_TABLE.resolutionScale.write;
-export const readRemoteWindowBitrateTier = VIDEO_ENUM_STORAGE_TABLE.bitrateTier.read;
-export const writeRemoteWindowBitrateTier = VIDEO_ENUM_STORAGE_TABLE.bitrateTier.write;
+export const readRemoteWindowVideoCodec = () => VIDEO_ENUM_STORAGE_TABLE.codec.read();
+export const writeRemoteWindowVideoCodec = (v: RemoteWindowVideoCodecPreference) => VIDEO_ENUM_STORAGE_TABLE.codec.write(v);
+export const readRemoteWindowResolutionScale = () => VIDEO_ENUM_STORAGE_TABLE.resolutionScale.read();
+export const writeRemoteWindowResolutionScale = (v: RemoteWindowResolutionScale) => VIDEO_ENUM_STORAGE_TABLE.resolutionScale.write(v);
+export const readRemoteWindowBitrateTier = () => VIDEO_ENUM_STORAGE_TABLE.bitrateTier.read();
+export const writeRemoteWindowBitrateTier = (v: RemoteWindowBitrateTier) => VIDEO_ENUM_STORAGE_TABLE.bitrateTier.write(v);
 
 export const REMOTE_WINDOW_BITRATE_TIER_4K_BPS: Record<RemoteWindowBitrateTier, number> = {
   'ultra-good': 22_000_000, good: 10_000_000, ok: 10_000_000, smooth: 4_000_000,

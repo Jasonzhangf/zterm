@@ -447,7 +447,7 @@ vi.mock('@capacitor/network', () => ({
 }));
 
 vi.mock('./contexts/SessionContext', () => ({
-  SESSION_STATUS_EVENT: 'zterm:session-status',
+  subscribeSessionStatusSignal: () => () => {},
   SessionProvider: ({
     children,
     appForegroundActive,

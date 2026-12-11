@@ -1,7 +1,7 @@
+import { createStorageSchemaTable } from '@zterm/shared';
 import type { VirtualMicPttKey } from '@zterm/shared/protocol';
 
 export const VIRTUAL_MIC_PTT_KEY_STORAGE = 'zterm:virtual-mic-ptt-key:v1';
-export const VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT = 'zterm-virtual-mic-ptt-key-change';
 
 export const VIRTUAL_MIC_PTT_KEY_OPTIONS: ReadonlyArray<{
   id: VirtualMicPttKey;
@@ -18,32 +18,19 @@ export const VIRTUAL_MIC_PTT_KEY_OPTIONS: ReadonlyArray<{
   { id: 'space', label: 'Space (空格)', shortLabel: 'Space' },
 ];
 
-export function readStoredVirtualMicPttKey(): VirtualMicPttKey {
-  try {
-    if (typeof window === 'undefined') {
-      return 'fn';
-    }
-    const raw = window.localStorage.getItem(VIRTUAL_MIC_PTT_KEY_STORAGE);
-    if (raw && VIRTUAL_MIC_PTT_KEY_OPTIONS.some((opt) => opt.id === raw)) {
-      return raw as VirtualMicPttKey;
-    }
-  } catch {
-    // Ignore storage access failures
-  }
-  return 'fn';
-}
+const VIRTUAL_MIC_STORAGE_SCHEMA = createStorageSchemaTable({
+  pttKey: {
+    kind: 'enum',
+    key: VIRTUAL_MIC_PTT_KEY_STORAGE,
+    fallback: 'fn' as VirtualMicPttKey,
+    allowed: VIRTUAL_MIC_PTT_KEY_OPTIONS.map((o) => o.id),
+  },
+});
 
-export function writeStoredVirtualMicPttKey(key: VirtualMicPttKey): void {
-  try {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    window.localStorage.setItem(VIRTUAL_MIC_PTT_KEY_STORAGE, key);
-    window.dispatchEvent(new Event(VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT));
-  } catch {
-    // Ignore storage write failures
-  }
-}
+export const readStoredVirtualMicPttKey = (): VirtualMicPttKey => VIRTUAL_MIC_STORAGE_SCHEMA.pttKey.read();
+export const writeStoredVirtualMicPttKey = (key: VirtualMicPttKey): void => { VIRTUAL_MIC_STORAGE_SCHEMA.pttKey.write(key); };
+export const subscribeVirtualMicPttKey = (listener: (next: VirtualMicPttKey) => void): (() => void) =>
+  VIRTUAL_MIC_STORAGE_SCHEMA.pttKey.subscribe(listener);
 
 export function getVirtualMicPttKeyMeta(key: VirtualMicPttKey) {
   return VIRTUAL_MIC_PTT_KEY_OPTIONS.find((opt) => opt.id === key) ?? VIRTUAL_MIC_PTT_KEY_OPTIONS[0];

@@ -3,15 +3,157 @@ package com.zterm.android;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
 /**
  * Typed command envelope accepted by AndroidConnectionService.
  *
- * The UI may only mutate connection behavior via these typed commands. No
- * terminal business payload, wire metadata or route diagnostic may be passed
- * through this surface — those data classes own their own channels.
+ * All wire serialization (toJson), deserialization (fromJson), and state-machine
+ * event projection (toEvent) are driven from a single declarative COMMAND_CODEC_TABLE.
  */
 public final class AndroidConnectionCommand {
-    public enum Type { SET_ROUTE_POLICY, BIND_TARGET, RELEASE_TARGET, OPEN_CHANNEL, CHANNEL_MESSAGE, CHANNEL_BINARY, CLOSE_CHANNEL, TARGET_MESSAGE, PULSE_SESSION_NOTIFICATION }
+    public enum Type {
+        SET_ROUTE_POLICY,
+        BIND_TARGET,
+        RELEASE_TARGET,
+        OPEN_CHANNEL,
+        CHANNEL_MESSAGE,
+        CHANNEL_BINARY,
+        CLOSE_CHANNEL,
+        TARGET_MESSAGE,
+        PULSE_SESSION_NOTIFICATION
+    }
+
+    @FunctionalInterface
+    private interface JsonEncoder {
+        void encode(AndroidConnectionCommand cmd, JSONObject json) throws JSONException;
+    }
+
+    @FunctionalInterface
+    private interface JsonDecoder {
+        AndroidConnectionCommand decode(JSONObject json) throws JSONException;
+    }
+
+    private static final class CommandCodecRow {
+        final Type type;
+        final String wireType;
+        final JsonEncoder encoder;
+        final JsonDecoder decoder;
+        final Function<AndroidConnectionCommand, AndroidConnectionServiceEvent> toEvent;
+
+        CommandCodecRow(
+            Type type,
+            String wireType,
+            JsonEncoder encoder,
+            JsonDecoder decoder,
+            Function<AndroidConnectionCommand, AndroidConnectionServiceEvent> toEvent
+        ) {
+            this.type = type;
+            this.wireType = wireType;
+            this.encoder = encoder;
+            this.decoder = decoder;
+            this.toEvent = toEvent;
+        }
+    }
+
+    private static final Function<AndroidConnectionCommand, AndroidConnectionServiceEvent> REJECT_CHANNEL_EVENT =
+        cmd -> { throw new IllegalStateException("channel command is not a state-machine event"); };
+
+    private static final List<CommandCodecRow> COMMAND_CODEC_TABLE = List.of(
+        new CommandCodecRow(
+            Type.SET_ROUTE_POLICY,
+            "set-manual-route-policy",
+            (c, j) -> { if (c.policy != null) j.put("policy", c.policy.toJson()); },
+            j -> setRoutePolicy(AndroidConnectionServiceRoutePolicy.fromJson(j.optJSONObject("policy"))),
+            c -> AndroidConnectionServiceEvent.setRoutePolicy(c.policy)
+        ),
+        new CommandCodecRow(
+            Type.BIND_TARGET,
+            "bind-target",
+            (c, j) -> { if (c.target != null) j.put("target", c.target.toJson()); },
+            j -> bindTarget(AndroidConnectionServiceTarget.fromJson(j.optJSONObject("target"))),
+            c -> AndroidConnectionServiceEvent.bindTarget(c.target)
+        ),
+        new CommandCodecRow(
+            Type.RELEASE_TARGET,
+            "release-target",
+            (c, j) -> { j.put("targetKey", c.targetKey); j.put("reason", c.reason); },
+            j -> releaseTarget(requireTargetKey(j), j.optString("reason", "unspecified")),
+            c -> AndroidConnectionServiceEvent.releaseTarget(c.reason)
+        ),
+        new CommandCodecRow(
+            Type.OPEN_CHANNEL,
+            "open-channel",
+            (c, j) -> {
+                j.put("targetKey", c.targetKey);
+                j.put("channelId", c.channelId);
+                j.put("sessionName", c.sessionName);
+                if (c.channelOptions != null) j.put("options", c.channelOptions);
+            },
+            j -> openChannel(
+                requireTargetKey(j),
+                j.optString("channelId", ""),
+                j.optString("sessionName", ""),
+                j.optJSONObject("options")
+            ),
+            c -> { throw new IllegalStateException("open-channel is not a state-machine event"); }
+        ),
+        new CommandCodecRow(
+            Type.CHANNEL_MESSAGE,
+            "channel-message",
+            (c, j) -> { j.put("targetKey", c.targetKey); j.put("channelId", c.channelId); j.put("message", c.channelMessage); },
+            j -> channelMessage(requireTargetKey(j), j.optString("channelId", ""), j.optJSONObject("message")),
+            REJECT_CHANNEL_EVENT
+        ),
+        new CommandCodecRow(
+            Type.CHANNEL_BINARY,
+            "channel-binary",
+            (c, j) -> { j.put("targetKey", c.targetKey); j.put("channelId", c.channelId); j.put("dataBase64", c.channelDataBase64); },
+            j -> channelBinary(requireTargetKey(j), j.optString("channelId", ""), j.optString("dataBase64", "")),
+            REJECT_CHANNEL_EVENT
+        ),
+        new CommandCodecRow(
+            Type.CLOSE_CHANNEL,
+            "close-channel",
+            (c, j) -> { j.put("targetKey", c.targetKey); j.put("channelId", c.channelId); j.put("reason", c.reason); },
+            j -> closeChannel(requireTargetKey(j), j.optString("channelId", ""), j.optString("reason", "user-close")),
+            REJECT_CHANNEL_EVENT
+        ),
+        new CommandCodecRow(
+            Type.TARGET_MESSAGE,
+            "target-message",
+            (c, j) -> {
+                j.put("targetKey", c.targetKey);
+                if (c.requestId != null && !c.requestId.isEmpty()) j.put("requestId", c.requestId);
+                j.put("message", c.targetMessage);
+            },
+            j -> {
+                JSONObject message = j.optJSONObject("message");
+                if (message == null) throw new IllegalArgumentException("target-message message missing");
+                return targetMessage(requireTargetKey(j), j.optString("requestId", ""), message);
+            },
+            REJECT_CHANNEL_EVENT
+        )
+    );
+
+    private static final Map<Type, CommandCodecRow> CODEC_BY_TYPE;
+    private static final Map<String, CommandCodecRow> CODEC_BY_WIRE_TYPE;
+
+    static {
+        EnumMap<Type, CommandCodecRow> byType = new EnumMap<>(Type.class);
+        Map<String, CommandCodecRow> byWire = new HashMap<>();
+        for (CommandCodecRow row : COMMAND_CODEC_TABLE) {
+            byType.put(row.type, row);
+            byWire.put(row.wireType, row);
+        }
+        CODEC_BY_TYPE = Collections.unmodifiableMap(byType);
+        CODEC_BY_WIRE_TYPE = Collections.unmodifiableMap(byWire);
+    }
 
     public final Type type;
     public final AndroidConnectionServiceRoutePolicy policy;
@@ -27,17 +169,17 @@ public final class AndroidConnectionCommand {
     public final JSONObject targetMessage;
 
     private AndroidConnectionCommand(Type type,
-                                    AndroidConnectionServiceRoutePolicy policy,
-                                    AndroidConnectionServiceTarget target,
-                                    String reason,
-                                    String targetKey,
-                                    String sessionName,
-                                    String channelId,
-                                    JSONObject channelMessage,
-                                    String channelDataBase64,
-                                    JSONObject channelOptions,
-                                    String requestId,
-                                    JSONObject targetMessage) {
+                                     AndroidConnectionServiceRoutePolicy policy,
+                                     AndroidConnectionServiceTarget target,
+                                     String reason,
+                                     String targetKey,
+                                     String sessionName,
+                                     String channelId,
+                                     JSONObject channelMessage,
+                                     String channelDataBase64,
+                                     JSONObject channelOptions,
+                                     String requestId,
+                                     JSONObject targetMessage) {
         this.type = type;
         this.policy = policy;
         this.target = target;
@@ -111,51 +253,10 @@ public final class AndroidConnectionCommand {
 
     public JSONObject toJson() throws JSONException {
         JSONObject json = new JSONObject();
-        switch (type) {
-            case SET_ROUTE_POLICY:
-                json.put("type", "set-manual-route-policy");
-                if (policy != null) json.put("policy", policy.toJson());
-                break;
-            case BIND_TARGET:
-                json.put("type", "bind-target");
-                if (target != null) json.put("target", target.toJson());
-                break;
-            case RELEASE_TARGET:
-                json.put("type", "release-target");
-                json.put("targetKey", targetKey);
-                json.put("reason", reason);
-                break;
-            case OPEN_CHANNEL:
-                json.put("type", "open-channel");
-                json.put("targetKey", targetKey);
-                json.put("channelId", channelId);
-                json.put("sessionName", sessionName);
-                if (channelOptions != null) json.put("options", channelOptions);
-                break;
-            case CHANNEL_MESSAGE:
-                json.put("type", "channel-message");
-                json.put("targetKey", targetKey);
-                json.put("channelId", channelId);
-                json.put("message", channelMessage);
-                break;
-            case CHANNEL_BINARY:
-                json.put("type", "channel-binary");
-                json.put("targetKey", targetKey);
-                json.put("channelId", channelId);
-                json.put("dataBase64", channelDataBase64);
-                break;
-            case CLOSE_CHANNEL:
-                json.put("type", "close-channel");
-                json.put("targetKey", targetKey);
-                json.put("channelId", channelId);
-                json.put("reason", reason);
-                break;
-            case TARGET_MESSAGE:
-                json.put("type", "target-message");
-                json.put("targetKey", targetKey);
-                if (requestId != null && !requestId.isEmpty()) json.put("requestId", requestId);
-                json.put("message", targetMessage);
-                break;
+        CommandCodecRow row = CODEC_BY_TYPE.get(type);
+        if (row != null) {
+            json.put("type", row.wireType);
+            row.encoder.encode(this, json);
         }
         return json;
     }
@@ -163,36 +264,9 @@ public final class AndroidConnectionCommand {
     public static AndroidConnectionCommand fromJson(JSONObject json) throws JSONException {
         if (json == null) throw new IllegalArgumentException("command payload missing");
         String wireType = json.optString("type", "");
-        switch (wireType) {
-            case "set-manual-route-policy":
-                return setRoutePolicy(AndroidConnectionServiceRoutePolicy.fromJson(json.optJSONObject("policy")));
-            case "bind-target":
-                return bindTarget(AndroidConnectionServiceTarget.fromJson(json.optJSONObject("target")));
-            case "release-target":
-                return releaseTarget(requireTargetKey(json), json.optString("reason", "unspecified"));
-            case "open-channel":
-                return openChannel(requireTargetKey(json), json.optString("channelId", ""),
-                    json.optString("sessionName", ""), json.optJSONObject("options"));
-            case "channel-message":
-                return channelMessage(requireTargetKey(json), json.optString("channelId", ""),
-                    json.optJSONObject("message"));
-            case "channel-binary":
-                return channelBinary(requireTargetKey(json), json.optString("channelId", ""),
-                    json.optString("dataBase64", ""));
-            case "close-channel":
-                return closeChannel(requireTargetKey(json), json.optString("channelId", ""),
-                    json.optString("reason", "user-close"));
-            case "target-message":
-                {
-                    JSONObject message = json.optJSONObject("message");
-                    if (message == null) {
-                        throw new IllegalArgumentException("target-message message missing");
-                    }
-                    return targetMessage(requireTargetKey(json), json.optString("requestId", ""), message);
-                }
-            default:
-                throw new IllegalArgumentException("unknown command type: " + wireType);
-        }
+        CommandCodecRow row = CODEC_BY_WIRE_TYPE.get(wireType);
+        if (row == null) throw new IllegalArgumentException("unknown command type: " + wireType);
+        return row.decoder.decode(json);
     }
 
     private static String requireTargetKey(JSONObject json) {
@@ -203,28 +277,9 @@ public final class AndroidConnectionCommand {
         return targetKey;
     }
 
-    /**
-     * Translate the typed command into the internal typed event the state
-     * machine accepts. Commands are user intents; events are state-machine
-     * facts.
-     */
     public AndroidConnectionServiceEvent toEvent() {
-        switch (type) {
-            case SET_ROUTE_POLICY:
-                return AndroidConnectionServiceEvent.setRoutePolicy(policy);
-            case BIND_TARGET:
-                return AndroidConnectionServiceEvent.bindTarget(target);
-            case RELEASE_TARGET:
-                return AndroidConnectionServiceEvent.releaseTarget(reason);
-            case OPEN_CHANNEL:
-                throw new IllegalStateException("open-channel is not a state-machine event");
-            case CHANNEL_MESSAGE:
-            case CHANNEL_BINARY:
-            case CLOSE_CHANNEL:
-            case TARGET_MESSAGE:
-                throw new IllegalStateException("channel command is not a state-machine event");
-            default:
-                throw new IllegalStateException("unhandled command: " + type);
-        }
+        CommandCodecRow row = CODEC_BY_TYPE.get(type);
+        if (row == null) throw new IllegalStateException("unhandled command: " + type);
+        return row.toEvent.apply(this);
     }
 }

@@ -1,3 +1,4 @@
+import { remoteWindowFavoritesSignalChannel } from '@zterm/shared';
 import type { CSSProperties } from 'react';
 import {
   buildRemoteWindowAppTargetGroups,
@@ -57,7 +58,7 @@ export function writeRemoteWindowFavoriteApps(favorites: Record<string, RemoteWi
   try {
     if (typeof window === 'undefined' || !window.localStorage) return;
     window.localStorage.setItem(REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY, JSON.stringify(favorites));
-    window.dispatchEvent(new Event('zterm-rw-favorites-change'));
+    remoteWindowFavoritesSignalChannel.publish();
   } catch {
     // ignore storage failures
   }

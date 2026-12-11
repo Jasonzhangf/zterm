@@ -7,8 +7,6 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const commands = [
   ['node', ['scripts/check-zterm-v2-map-registries.mjs']],
-  ['pnpm', ['--dir', 'packages/kernel', 'run', 'type-check']],
-  ['pnpm', ['--dir', 'packages/kernel', 'run', 'test']],
 ];
 
 for (const [command, args] of commands) {

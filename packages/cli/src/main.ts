@@ -128,32 +128,55 @@ async function runLogout(args: string[], context: MainContext): Promise<number> 
   return commandExitCode(result);
 }
 
+interface CliGlobalShortcutRow {
+  readonly matches: (argv: readonly string[]) => boolean;
+  readonly run: (context: MainContext) => number;
+}
+
+const CLI_GLOBAL_FLAG_TABLE: readonly CliGlobalShortcutRow[] = [
+  { matches: (argv) => argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h'), run: (ctx) => { write(ctx.stdout, HELP); return 0; } },
+  { matches: (argv) => argv.length === 2 && (argv[0] === '--help' || argv[0] === '-h') && argv[1] === 'api', run: (ctx) => { write(ctx.stdout, readBundledApiDoc()); return 0; } },
+  { matches: (argv) => argv.length === 1 && (argv[0] === '--version' || argv[0] === '-v'), run: (ctx) => { writeLine(ctx.stdout, `zterm ${CLI_VERSION}`); return 0; } },
+];
+
+type CliSubcommandHandler = (args: string[], context: MainContext) => Promise<number> | number;
+
+const CLI_COMMAND_SPEC_TABLE: Readonly<Record<string, CliSubcommandHandler>> = {
+  list: runSlotList,
+  exec: runExec,
+  session: runSession,
+  skill: runSkill,
+  login: runLogin,
+  logout: runLogout,
+  slot: runSlot,
+  upgrade: runUpgrade,
+  daemon: runDaemon,
+  deliver: runDeliverCommand,
+  sync: runSyncCommand,
+  app: runAppCommand,
+  api: (args, ctx) => {
+    if (args.length === 0 || (args.length === 1 && (args[0] === '--help' || args[0] === '-h' || args[0] === 'doc' || args[0] === 'help'))) {
+      write(ctx.stdout, readBundledApiDoc());
+      return 0;
+    }
+    return usage(ctx.stderr, 'zterm api --help');
+  },
+  help: (args, ctx) => {
+    if (args.length === 0) { write(ctx.stdout, HELP); return 0; }
+    if (args.length === 1 && args[0] === 'api') { write(ctx.stdout, readBundledApiDoc()); return 0; }
+    return usage(ctx.stderr, 'zterm help [api]');
+  },
+};
+
 async function dispatch(argv: string[], context: MainContext): Promise<number> {
-  if (argv.length === 1 && (argv[0] === '--help' || argv[0] === '-h')) {
-    write(context.stdout, HELP);
-    return 0;
-  }
-  if (argv.length === 2 && (argv[0] === '--help' || argv[0] === '-h') && argv[1] === 'api') {
-    write(context.stdout, readBundledApiDoc());
-    return 0;
-  }
-  if (argv.length === 1 && (argv[0] === '--version' || argv[0] === '-v')) {
-    writeLine(context.stdout, `zterm ${CLI_VERSION}`);
-    return 0;
-  }
+  const globalFlagRow = CLI_GLOBAL_FLAG_TABLE.find((row) => row.matches(argv));
+  if (globalFlagRow) return globalFlagRow.run(context);
 
   const [command, ...args] = argv;
   if (command === undefined) {
-    const selected = await selectSlotCommand({
-      store: context.store,
-      prompts: context.prompts,
-      signal: context.signal,
-    });
+    const selected = await selectSlotCommand({ store: context.store, prompts: context.prompts, signal: context.signal });
     if (selected.kind !== 'ok') {
-      if (selected.kind === 'cancelled') {
-        writeLine(context.stderr, '槽位选择已取消。');
-        return 130;
-      }
+      if (selected.kind === 'cancelled') { writeLine(context.stderr, '槽位选择已取消。'); return 130; }
       printCommandFailure(selected, context.stderr);
       return commandExitCode(selected);
     }
@@ -163,69 +186,20 @@ async function dispatch(argv: string[], context: MainContext): Promise<number> {
   if (/^\d+$/.test(command)) {
     if (args.length > 0) return usage(context.stderr, 'zterm <slot>');
     const slot = parseSlot(command);
-    if (slot === undefined) {
-      return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
-    }
-    const resolved = await resolveSlotCommand({
-      store: context.store,
-      slot,
-      signal: context.signal,
-    });
+    if (slot === undefined) return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
+    const resolved = await resolveSlotCommand({ store: context.store, slot, signal: context.signal });
     if (resolved.kind !== 'ok') {
-      if (resolved.kind === 'cancelled') {
-        writeLine(context.stderr, '读取槽位已取消。');
-        return 130;
-      }
+      if (resolved.kind === 'cancelled') { writeLine(context.stderr, '读取槽位已取消。'); return 130; }
       printCommandFailure(resolved, context.stderr);
       return commandExitCode(resolved);
     }
     return launchBinding(resolved.value.binding, context);
   }
 
-  switch (command) {
-    case 'list':
-      return runSlotList(args, context);
-    case 'exec':
-      return runExec(args, context);
-    case 'session':
-      return runSession(args, context);
-    case 'skill':
-      return runSkill(args, context);
-    case 'login':
-      return runLogin(args, context);
-    case 'logout':
-      return runLogout(args, context);
-    case 'slot':
-      return runSlot(args, context);
-    case 'upgrade':
-      return runUpgrade(args, context);
-    case 'daemon':
-      return runDaemon(args, context);
-    case 'deliver':
-      return runDeliverCommand(args, context);
-    case 'sync':
-      return runSyncCommand(args, context);
-    case 'app':
-      return runAppCommand(args, context);
-    case 'api':
-      if (args.length === 0 || (args.length === 1 && (args[0] === '--help' || args[0] === '-h' || args[0] === 'doc' || args[0] === 'help'))) {
-        write(context.stdout, readBundledApiDoc());
-        return 0;
-      }
-      return usage(context.stderr, 'zterm api --help');
-    case 'help':
-      if (args.length === 0) {
-        write(context.stdout, HELP);
-        return 0;
-      }
-      if (args.length === 1 && args[0] === 'api') {
-        write(context.stdout, readBundledApiDoc());
-        return 0;
-      }
-      return usage(context.stderr, 'zterm help [api]');
-    default:
-      return usage(context.stderr, `未知命令：${command}`);
-  }
+  const handler = Object.hasOwn(CLI_COMMAND_SPEC_TABLE, command)
+    ? CLI_COMMAND_SPEC_TABLE[command]
+    : undefined;
+  return handler ? handler(args, context) : usage(context.stderr, `未知命令：${command}`);
 }
 
 export async function runMain(

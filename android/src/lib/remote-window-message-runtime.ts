@@ -1,6 +1,7 @@
 import {
   buildFrameDispatchSet,
   createRpcTransactionTable,
+  encoderBudgetConflictSignalChannel,
   evaluateFrameDispatchTable,
   type FrameDispatchRow,
   type RpcTransactionSpec,
@@ -146,14 +147,12 @@ export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
     timeoutMessage: 'Remote window stream start timed out',
     matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
     onErrorMatched: (_meta, payload) => {
-      if (payload.code === 'remote_window_encoder_budget_exceeded' && typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('zterm-rw-encoder-budget-conflict', {
-          detail: {
-            maxEncoders: payload.maxEncoders ?? 2,
-            activeStreams: payload.activeStreams ?? [],
-            message: payload.message,
-          },
-        }));
+      if (payload.code === 'remote_window_encoder_budget_exceeded') {
+        encoderBudgetConflictSignalChannel.publish({
+          maxEncoders: payload.maxEncoders ?? 2,
+          activeStreams: payload.activeStreams ?? [],
+          message: payload.message,
+        });
       }
     },
   },

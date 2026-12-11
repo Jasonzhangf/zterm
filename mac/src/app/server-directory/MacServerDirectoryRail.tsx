@@ -11,6 +11,7 @@ import {
   type MacServerDirectoryProjection,
   type MacServerDirectorySession,
 } from './MacServerDirectory';
+import { macHostThumbnailSignalChannel } from './MacServerDirectory';
 
 const MAC_NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: MacNetworkPolicy; label: string }> = [
   { id: 'auto', label: '自动择优' },
@@ -56,8 +57,7 @@ export function MacServerDirectoryRail({
 
   useEffect(() => {
     const onThumb = () => setThumbRevision((v) => v + 1);
-    window.addEventListener('zterm-mac-host-thumb-change', onThumb);
-    return () => window.removeEventListener('zterm-mac-host-thumb-change', onThumb);
+    return macHostThumbnailSignalChannel.subscribe(onThumb);
   }, []);
 
   useEffect(() => {

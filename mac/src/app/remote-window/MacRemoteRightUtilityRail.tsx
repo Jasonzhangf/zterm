@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
   applyWorkspaceUiShellEvent,
+  enabledWorkspaceUiShellOperations,
+  isFsmOpEnabled,
   REMOTE_WINDOW_QUALITY_PRESETS,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
@@ -86,8 +88,13 @@ export function MacRemoteRightUtilityRail({
   const routeMenuOpen = railPanelMemory.activePanel === 'ROUTE_MENU';
   const qualityMenuOpen = railPanelMemory.activePanel === 'QUALITY_MENU';
   const linkTestOpen = railPanelMemory.activePanel === 'DIAGNOSTICS';
-  const closeRailPanel = () => setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+  const railShellOps = enabledWorkspaceUiShellOperations(railPanelMemory);
+  const closeRailPanel = () => {
+    if (!isFsmOpEnabled(railShellOps, 'closePanel')) return;
+    setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+  };
   const toggleRailPanel = (panel: 'ROUTE_MENU' | 'QUALITY_MENU' | 'DIAGNOSTICS') => {
+    if (!isFsmOpEnabled(railShellOps, 'togglePanel')) return;
     setRailPanelMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'TOGGLE_PANEL', panel }).memory);
   };
   const [relayoutFeedback, setRelayoutFeedback] = useState(false);

@@ -127,6 +127,20 @@ function rejectDownload(attempt: DownloadAttempt, error: string) {
   return { id: attempt.item.id, error };
 }
 
+const TRANSFER_ROW_STATUS_FOLD_TABLE: Readonly<
+  Record<ResumableTransferStatus, (mem: FileTransferMemory, error?: string | null) => FileTransferMemory>
+> = {
+  transferring: (mem) => mem,
+  paused: (mem) => applyFileTransferEvent(mem, { type: 'PAUSE' }, { nowMs: 0 }).memory,
+  saving: (mem) => applyFileTransferEvent(mem, { type: 'BEGIN_SAVE' }, { nowMs: 0 }).memory,
+  done: (mem) => {
+    const saving = applyFileTransferEvent(mem, { type: 'BEGIN_SAVE' }, { nowMs: 0 }).memory;
+    return applyFileTransferEvent(saving, { type: 'COMPLETE' }, { nowMs: 0 }).memory;
+  },
+  error: (mem, error) =>
+    applyFileTransferEvent(mem, { type: 'FAIL', message: error || 'transfer failed' }, { nowMs: 0 }).memory,
+};
+
 export function foldFileTransferRowMemory(input: {
   id: string;
   direction: 'upload' | 'download';
@@ -145,20 +159,7 @@ export function foldFileTransferRowMemory(input: {
       ctx,
     ).memory;
   }
-  switch (input.status) {
-    case 'transferring':
-      return mem;
-    case 'paused':
-      return applyFileTransferEvent(mem, { type: 'PAUSE' }, ctx).memory;
-    case 'saving':
-      return applyFileTransferEvent(mem, { type: 'BEGIN_SAVE' }, ctx).memory;
-    case 'done': {
-      const saving = applyFileTransferEvent(mem, { type: 'BEGIN_SAVE' }, ctx).memory;
-      return applyFileTransferEvent(saving, { type: 'COMPLETE' }, ctx).memory;
-    }
-    case 'error':
-      return applyFileTransferEvent(mem, { type: 'FAIL', message: input.error || 'transfer failed' }, ctx).memory;
-  }
+  return TRANSFER_ROW_STATUS_FOLD_TABLE[input.status](mem, input.error);
 }
 
 export function getResumableTransferEnabledOps(
@@ -346,4 +347,14 @@ export function resolveParentDirectoryPath(dirPath: string): string | null {
   if (!trimmed || trimmed === '/') return null;
   const idx = trimmed.lastIndexOf('/');
   return idx <= 0 ? '/' : trimmed.slice(0, idx);
+}
+
+export function formatTransferBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function truncateTransferName(name: string, max: number): string {
+  return name.length <= max ? name : `${name.slice(0, max - 2)}…`;
 }

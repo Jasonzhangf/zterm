@@ -1,3 +1,4 @@
+import { sessionStatusSignalChannel } from '@zterm/shared';
 // @vitest-environment jsdom
 
 import { useEffect, useState } from 'react';
@@ -8191,7 +8192,7 @@ describe('SessionContext websocket dynamic refresh', () => {
 
   it('reopens the mux channel after a plain websocket closed message instead of treating it as terminal session close', async () => {
     const statusListener = vi.fn();
-    window.addEventListener('zterm:session-status', statusListener as EventListener);
+    const unsubStatus = sessionStatusSignalChannel.subscribe(statusListener);
     try {
       render(
         <SessionProvider wsUrl="ws://127.0.0.1:3333/ws">
@@ -8215,7 +8216,7 @@ describe('SessionContext websocket dynamic refresh', () => {
       expect(MockWebSocket.physicalInstances).toHaveLength(1);
       await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
     } finally {
-      window.removeEventListener('zterm:session-status', statusListener as EventListener);
+      unsubStatus();
     }
   });
 

@@ -1630,4 +1630,19 @@ describe('zterm public main contract', () => {
     const installed = readFileSync(`${homeDir}/.agents/skills/zterm-cli/SKILL.md`, 'utf8');
     expect(installed).toContain('zterm session rename');
   });
+
+  it('rejects prototype-named unknown commands with usage exit code 2', async () => {
+    const { store } = testStore();
+    for (const cmd of ['__proto__', 'toString', 'constructor']) {
+      const stderr = outputCapture();
+      const exitCode = await runMain([cmd], {
+        store,
+        stdout: outputCapture().stream,
+        stderr: stderr.stream,
+        signal: new AbortController().signal,
+      });
+      expect(exitCode).toBe(2);
+      expect(stderr.read()).toContain(`未知命令：${cmd}`);
+    }
+  });
 });
