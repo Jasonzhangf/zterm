@@ -133,13 +133,11 @@ fn spawn_ffmpeg(cfg: &CaptureConfig) -> std::io::Result<(Child, u32, u32)> {
         "-video_size".into(), size_spec,
         "-i".into(), "desktop".into(),
     ];
-    let (final_w, final_h) = if out_w < cap_w || out_h < cap_h {
+    let (final_w, final_h) = fit_capture_size(cap_w, cap_h, out_w, out_h);
+    if (final_w, final_h) != (cap_w, cap_h) {
         args.push("-vf".into());
-        args.push(format!("scale='min({out_w},iw)':'min({out_h},ih)':force_original_aspect_ratio=decrease,scale=trunc(iw/2)*2:trunc(ih/2)*2"));
-        (out_w, out_h)
-    } else {
-        (cap_w, cap_h)
-    };
+        args.push(format!("scale={final_w}:{final_h}"));
+    }
     args.extend([
         "-c:v".into(), "libx264".into(),
         "-preset".into(), "ultrafast".into(),
@@ -163,6 +161,14 @@ fn spawn_ffmpeg(cfg: &CaptureConfig) -> std::io::Result<(Child, u32, u32)> {
         .stderr(Stdio::inherit())
         .spawn()?;
     Ok((child, final_w, final_h))
+}
+
+fn fit_capture_size(cap_w: u32, cap_h: u32, out_w: u32, out_h: u32) -> (u32, u32) {
+    let scale = (f64::from(out_w) / f64::from(cap_w))
+        .min(f64::from(out_h) / f64::from(cap_h))
+        .min(1.0);
+    let fit = |dimension| ((f64::from(dimension) * scale) as u32 & !1).max(2);
+    (fit(cap_w), fit(cap_h))
 }
 
 fn find_next_start_code(buf: &[u8], from: usize) -> Option<(usize, usize)> {
@@ -322,6 +328,12 @@ impl CaptureVtSession {
 
     pub fn max_fps(&self) -> u32 {
         self.inner.cfg.lock().map(|c| c.fps).unwrap_or(30)
+    }
+
+    pub fn dimensions(&self) -> (u32, u32) {
+        let cfg = self.inner.cfg.lock().unwrap();
+        let (cap_w, cap_h, _, _, out_w, out_h) = resolve_capture_region(&cfg);
+        fit_capture_size(cap_w, cap_h, out_w, out_h)
     }
 
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {

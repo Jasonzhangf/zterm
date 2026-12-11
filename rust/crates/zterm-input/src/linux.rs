@@ -58,8 +58,28 @@ fn xdotool(args: &[&str]) -> Option<String> {
     }
 }
 
-pub fn get_window_bounds(_window_id: u32) -> Option<(f64, f64, f64, f64)> {
-    None
+pub fn get_window_bounds(window_id: u32) -> Option<(f64, f64, f64, f64)> {
+    if window_id == 0 {
+        return None;
+    }
+    let wid = window_id.to_string();
+    let out = xdotool(&["getwindowgeometry", "--shell", &wid])?;
+    let mut x = 0.0_f64;
+    let mut y = 0.0_f64;
+    let mut w = 0.0_f64;
+    let mut h = 0.0_f64;
+    for line in out.lines() {
+        if let Some((k, v)) = line.split_once('=') {
+            match k {
+                "X" => x = v.trim().parse().unwrap_or(0.0),
+                "Y" => y = v.trim().parse().unwrap_or(0.0),
+                "WIDTH" => w = v.trim().parse().unwrap_or(0.0),
+                "HEIGHT" => h = v.trim().parse().unwrap_or(0.0),
+                _ => {}
+            }
+        }
+    }
+    (w >= 10.0 && h >= 10.0).then_some((x, y, w, h))
 }
 
 pub fn remember_clicked_input_box(_pid: i32, _window_id: u32, _screen_x: f64, _screen_y: f64) -> bool {
@@ -74,14 +94,26 @@ pub fn focus_app_window(pid: i32) -> bool {
     if pid <= 0 {
         return false;
     }
-    let output = std::process::Command::new("xdotool")
-        .args(["search", "--pid", &pid.to_string(), "windowactivate"])
-        .output();
-    output.map(|o| o.status.success()).unwrap_or(false)
+    let pid_str = pid.to_string();
+    xdotool(&["search", "--pid", &pid_str, "windowactivate"]).is_some()
 }
 
-pub fn set_window_bounds(pid: i32, _x: f64, _y: f64, width: f64, height: f64) -> bool {
-    resize_app_window(pid, width, height)
+pub fn set_window_bounds(pid: i32, x: f64, y: f64, width: f64, height: f64) -> bool {
+    if pid <= 0 || !x.is_finite() || !y.is_finite() || !width.is_finite() || !height.is_finite() {
+        return false;
+    }
+    let xi = (x.round() as i32).max(0).to_string();
+    let yi = (y.round() as i32).max(0).to_string();
+    let w = (width.round() as i32).max(120).to_string();
+    let h = (height.round() as i32).max(120).to_string();
+    let pid_str = pid.to_string();
+    let Some(wids) = xdotool(&["search", "--onlyvisible", "--pid", &pid_str]) else {
+        return false;
+    };
+    let Some(wid) = wids.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return false;
+    };
+    xdotool(&["windowmove", wid, &xi, &yi, "windowsize", wid, &w, &h, "windowfocus", wid]).is_some()
 }
 
 pub fn resize_app_window(pid: i32, width: f64, height: f64) -> bool {
@@ -221,5 +253,9 @@ fn run_input_loop(rx: mpsc::Receiver<InputCommand>) {
 }
 
 pub fn main_display_bounds() -> Option<(f64, f64, f64, f64)> {
-    None
+    let out = xdotool(&["getdisplaygeometry"])?;
+    let mut parts = out.split_whitespace();
+    let w: f64 = parts.next()?.parse().ok()?;
+    let h: f64 = parts.next()?.parse().ok()?;
+    (w >= 320.0 && h >= 240.0).then_some((0.0, 0.0, w, h))
 }
