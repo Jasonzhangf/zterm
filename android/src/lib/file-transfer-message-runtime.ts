@@ -6,39 +6,75 @@ import type {
   ServerMessage,
 } from './types';
 
-export type FileTransferMessage =
-  Extract<
-    ServerMessage,
-    | { type: 'file-list-response' }
-    | { type: 'file-list-error' }
-    | { type: 'remote-screenshot-status' }
-    | { type: 'file-download-chunk' }
-    | { type: 'file-download-complete' }
-    | { type: 'file-download-error' }
-    | { type: 'file-upload-progress' }
-    | { type: 'file-upload-complete' }
-    | { type: 'file-upload-error' }
-  >;
+export const FILE_TRANSFER_MESSAGE_TYPES = Object.freeze([
+  'file-list-response',
+  'file-list-error',
+  'remote-screenshot-status',
+  'file-download-chunk',
+  'file-download-complete',
+  'file-download-error',
+  'file-upload-progress',
+  'file-upload-complete',
+  'file-upload-error',
+] as const);
+
+export type FileTransferMessageType = (typeof FILE_TRANSFER_MESSAGE_TYPES)[number];
+
+export type FileTransferMessage = Extract<ServerMessage, { type: FileTransferMessageType }>;
+
+const FILE_TRANSFER_MESSAGE_TYPE_SET: ReadonlySet<string> = new Set(FILE_TRANSFER_MESSAGE_TYPES);
 
 export function isFileTransferMessage(msg: ServerMessage): msg is FileTransferMessage {
-  return msg.type === 'file-list-response'
-    || msg.type === 'file-list-error'
-    || msg.type === 'remote-screenshot-status'
-    || msg.type === 'file-download-chunk'
-    || msg.type === 'file-download-complete'
-    || msg.type === 'file-download-error'
-    || msg.type === 'file-upload-progress'
-    || msg.type === 'file-upload-complete'
-    || msg.type === 'file-upload-error';
+  return FILE_TRANSFER_MESSAGE_TYPE_SET.has(msg.type);
 }
 
-export function createFileTransferMessageRuntime(input: {
+export interface FileTransferMessageRuntimeCallbacks {
   onRemoteScreenshotStatus?: (payload: RemoteScreenshotStatusPayload) => void;
   onRemoteScreenshotChunk?: (payload: FileDownloadChunkPayload) => void;
   onRemoteScreenshotComplete?: (payload: FileDownloadCompletePayload) => void;
   onRemoteScreenshotError?: (payload: FileDownloadErrorPayload) => void;
   onListenerError?: (phase: string, error: unknown) => void;
-}) {
+}
+
+interface FileTransferDispatchSpec<K extends FileTransferMessageType> {
+  readonly phase: 'status' | 'chunk' | 'complete' | 'error' | 'upload';
+  readonly forward?: (
+    callbacks: FileTransferMessageRuntimeCallbacks,
+    msg: Extract<FileTransferMessage, { type: K }>,
+  ) => void;
+}
+
+export const FILE_TRANSFER_DISPATCH_TABLE: {
+  readonly [K in FileTransferMessageType]: FileTransferDispatchSpec<K>;
+} = Object.freeze({
+  'remote-screenshot-status': {
+    phase: 'status',
+    forward: (callbacks, msg) =>
+      callbacks.onRemoteScreenshotStatus?.(msg.payload as RemoteScreenshotStatusPayload),
+  },
+  'file-download-chunk': {
+    phase: 'chunk',
+    forward: (callbacks, msg) =>
+      callbacks.onRemoteScreenshotChunk?.(msg.payload as FileDownloadChunkPayload),
+  },
+  'file-download-complete': {
+    phase: 'complete',
+    forward: (callbacks, msg) =>
+      callbacks.onRemoteScreenshotComplete?.(msg.payload as FileDownloadCompletePayload),
+  },
+  'file-download-error': {
+    phase: 'error',
+    forward: (callbacks, msg) =>
+      callbacks.onRemoteScreenshotError?.(msg.payload as FileDownloadErrorPayload),
+  },
+  'file-list-response': { phase: 'status' },
+  'file-list-error': { phase: 'status' },
+  'file-upload-progress': { phase: 'upload' },
+  'file-upload-complete': { phase: 'upload' },
+  'file-upload-error': { phase: 'upload' },
+});
+
+export function createFileTransferMessageRuntime(input: FileTransferMessageRuntimeCallbacks) {
   const listeners = new Set<(msg: FileTransferMessage) => void>();
 
   const notify = (msg: FileTransferMessage, phase: string) => {
@@ -60,34 +96,15 @@ export function createFileTransferMessageRuntime(input: {
     },
 
     dispatch(msg: FileTransferMessage): boolean {
-      switch (msg.type) {
-        case 'remote-screenshot-status':
-          input.onRemoteScreenshotStatus?.(msg.payload as RemoteScreenshotStatusPayload);
-          notify(msg, 'status');
-          return true;
-        case 'file-download-chunk':
-          input.onRemoteScreenshotChunk?.(msg.payload as FileDownloadChunkPayload);
-          notify(msg, 'chunk');
-          return true;
-        case 'file-download-complete':
-          input.onRemoteScreenshotComplete?.(msg.payload as FileDownloadCompletePayload);
-          notify(msg, 'complete');
-          return true;
-        case 'file-download-error':
-          input.onRemoteScreenshotError?.(msg.payload as FileDownloadErrorPayload);
-          notify(msg, 'error');
-          return true;
-        case 'file-list-response':
-        case 'file-list-error':
-          notify(msg, 'status');
-          return true;
-        case 'file-upload-progress':
-        case 'file-upload-complete':
-        case 'file-upload-error':
-          notify(msg, 'upload');
-          return true;
+      const spec = FILE_TRANSFER_DISPATCH_TABLE[msg.type] as
+        | FileTransferDispatchSpec<FileTransferMessageType>
+        | undefined;
+      if (!spec) {
+        return false;
       }
-      return false;
+      spec.forward?.(input, msg as never);
+      notify(msg, spec.phase);
+      return true;
     },
   };
 }

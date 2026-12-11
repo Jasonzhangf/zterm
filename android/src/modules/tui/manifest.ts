@@ -99,6 +99,177 @@ const INITIAL_MOCK_LINES: readonly string[] = Object.freeze([
   '提示：右上角可直接连接已保存的真实 zterm-daemon 主机与会话；未连接时自动保留交互演示模式。',
 ]);
 
+const TUI_CONNECTION_TONE_TABLE: Readonly<Record<TuiWindowState['connectionState'], 'ok' | 'warn' | 'neutral'>> = Object.freeze({
+  connected: 'ok',
+  connecting: 'warn',
+  disconnected: 'neutral',
+});
+
+const LIVE_SESSION_STATUS_TO_CONNECTION_STATE_TABLE: Readonly<
+  Record<string, TuiWindowState['connectionState']>
+> = Object.freeze({
+  connected: 'connected',
+  connecting: 'connecting',
+});
+
+interface TuiIntentDispatchContext {
+  readonly windowId: string;
+  readonly current: TuiWindowState;
+  readonly liveSessionId: string | null;
+  readonly runtimePort: TuiRuntimePort | null;
+  readonly syncFromRuntimePort: () => void;
+  readonly updateWindow: (updater: (prev: TuiWindowState) => TuiWindowState) => void;
+}
+
+type TuiIntentHandlerTable = {
+  readonly [K in TuiModuleIntent['type']]: (
+    ctx: TuiIntentDispatchContext,
+    intent: Extract<TuiModuleIntent, { type: K }>,
+  ) => void;
+};
+
+export const TUI_INTENT_HANDLER_TABLE: TuiIntentHandlerTable = Object.freeze({
+  'connect-host': ({ runtimePort, syncFromRuntimePort }, intent) => {
+    if (runtimePort) {
+      runtimePort.connectHost(intent.hostId);
+      syncFromRuntimePort();
+    }
+  },
+  'open-session-picker': ({ runtimePort }, intent) => {
+    runtimePort?.openSessionPicker?.(intent.hostId);
+  },
+  'quick-connect': ({ runtimePort, syncFromRuntimePort }, intent) => {
+    if (runtimePort?.quickConnect) {
+      runtimePort.quickConnect(intent.input);
+      syncFromRuntimePort();
+    }
+  },
+  'select-live-session': ({ windowId, runtimePort, syncFromRuntimePort, updateWindow }, intent) => {
+    updateWindow((prev) => ({
+      ...prev,
+      boundLiveSessionId: intent.sessionId,
+      activeLiveSessionId: intent.sessionId,
+    }));
+    if (runtimePort) {
+      runtimePort.selectSession(intent.sessionId, windowId);
+      syncFromRuntimePort();
+    }
+  },
+  'close-live-session': ({ runtimePort, syncFromRuntimePort }, intent) => {
+    if (runtimePort) {
+      runtimePort.closeSession(intent.sessionId);
+      syncFromRuntimePort();
+    }
+  },
+  'reconnect-live-session': ({ runtimePort, syncFromRuntimePort }, intent) => {
+    if (runtimePort) {
+      runtimePort.reconnectSession(intent.sessionId);
+      syncFromRuntimePort();
+    }
+  },
+  'select-session': ({ updateWindow }, intent) => {
+    updateWindow((prev) => ({
+      ...prev,
+      activeServerId: intent.serverId,
+      activeSessionId: intent.sessionId,
+      sessionCount: Math.max(prev.sessions.length, prev.sessionCount, 1),
+      connectionState: 'connected',
+      lines: [
+        ...prev.lines.slice(-40),
+        `$ tmux switch-client -t ${intent.serverId}/${intent.sessionId}`,
+        `[session] attached to ${intent.serverId} :: ${intent.sessionId}`,
+      ],
+    }));
+  },
+  'toggle-modifier': ({ updateWindow }, intent) => {
+    updateWindow((prev) => ({
+      ...prev,
+      activeModifierMask: prev.activeModifierMask.includes(intent.modifier)
+        ? prev.activeModifierMask.filter((item) => item !== intent.modifier)
+        : [...prev.activeModifierMask, intent.modifier],
+    }));
+  },
+  'set-ime-visible': ({ runtimePort, liveSessionId, updateWindow }, intent) => {
+    updateWindow((prev) => ({ ...prev, imeVisible: intent.visible }));
+    if (runtimePort?.setImeVisible && liveSessionId) {
+      runtimePort.setImeVisible(liveSessionId, intent.visible);
+    }
+  },
+  'set-connection-state': ({ updateWindow }, intent) => {
+    updateWindow((prev) => ({ ...prev, connectionState: intent.state }));
+  },
+  'set-draft': ({ runtimePort, liveSessionId, updateWindow }, intent) => {
+    updateWindow((prev) => ({ ...prev, draft: intent.draft }));
+    if (runtimePort?.setDraft && liveSessionId) {
+      runtimePort.setDraft(liveSessionId, intent.draft);
+    }
+  },
+  'send-command': ({ runtimePort, liveSessionId, updateWindow }, intent) => {
+    if (runtimePort && liveSessionId) {
+      runtimePort.sendInput(liveSessionId, `${intent.command}\r`);
+      runtimePort.setDraft?.(liveSessionId, '');
+      updateWindow((prev) => ({ ...prev, draft: '' }));
+      return;
+    }
+    updateWindow((prev) => ({
+      ...prev,
+      draft: '',
+      lines: [
+        ...prev.lines.slice(-40),
+        `$ ${intent.command}`,
+        `[mock-exec] ok (${prev.activeServerId ?? 'local'}/${prev.activeSessionId ?? 'shell'})`,
+      ],
+    }));
+  },
+  'send-quick-key': ({ current, runtimePort, liveSessionId, updateWindow }, intent) => {
+    const vtSeq = resolveQuickKeyVtSequence(intent.key, current.activeModifierMask);
+    if (runtimePort && liveSessionId) {
+      runtimePort.sendInput(liveSessionId, vtSeq);
+      return;
+    }
+    updateWindow((prev) => ({
+      ...prev,
+      lines: [...prev.lines.slice(-40), `[key] ${intent.key}`],
+    }));
+  },
+  'trigger-tool': ({ runtimePort, liveSessionId, updateWindow }, intent) => {
+    if (runtimePort?.executeTool && liveSessionId) {
+      runtimePort.executeTool(liveSessionId, intent.tool as TuiToolActionId);
+      return;
+    }
+    updateWindow((prev) => ({
+      ...prev,
+      lines: [...prev.lines.slice(-40), `[tool:${intent.tool}] ${intent.label}`],
+    }));
+  },
+  'toggle-copy-mode': ({ updateWindow }) => {
+    updateWindow((prev) => ({
+      ...prev,
+      copyMode: !prev.copyMode,
+      lines: [
+        ...prev.lines.slice(-40),
+        `[tool:copy-mode] ${!prev.copyMode ? '已进入拷贝选择模式' : '已退出拷贝模式'}`,
+      ],
+    }));
+  },
+  'toggle-line-numbers': ({ updateWindow }) => {
+    updateWindow((prev) => ({ ...prev, showLineNumbers: !prev.showLineNumbers }));
+  },
+  'toggle-debug-status': ({ updateWindow }) => {
+    updateWindow((prev) => ({ ...prev, showDebugStatus: !prev.showDebugStatus }));
+  },
+  'clear-output': ({ runtimePort, liveSessionId, updateWindow }) => {
+    if (runtimePort && liveSessionId) {
+      runtimePort.sendInput(liveSessionId, '\x0c');
+      return;
+    }
+    updateWindow((prev) => ({
+      ...prev,
+      lines: [`[cleared] ${prev.activeServerId ?? 'local'}/${prev.activeSessionId ?? 'shell'}`],
+    }));
+  },
+});
+
 export class TuiContractOperator extends BaseModuleOperator<
   TuiWindowState,
   TuiModuleIntent,
@@ -106,6 +277,7 @@ export class TuiContractOperator extends BaseModuleOperator<
 > {
   private readonly runtimePort: TuiRuntimePort | null;
   private unsubscribePort: (() => void) | null = null;
+  private lastVisibleLiveSessionSignature = '';
 
   constructor(context: OperatorRuntimeContext, runtimePort?: TuiRuntimePort) {
     const resolvedPort =
@@ -170,8 +342,6 @@ export class TuiContractOperator extends BaseModuleOperator<
     this.runtimePort = resolvedPort;
   }
 
-  private lastVisibleLiveSessionSignature = '';
-
   protected onStart(): void {
     if (!this.runtimePort) return;
     this.syncFromRuntimePort();
@@ -181,10 +351,8 @@ export class TuiContractOperator extends BaseModuleOperator<
   }
 
   protected onDispose(): void {
-    if (this.unsubscribePort) {
-      this.unsubscribePort();
-      this.unsubscribePort = null;
-    }
+    this.unsubscribePort?.();
+    this.unsubscribePort = null;
   }
 
   private pushVisibleLiveSessionIds(): void {
@@ -225,11 +393,7 @@ export class TuiContractOperator extends BaseModuleOperator<
         const hasLiveSession = Boolean(snap.mode === 'live' && effectiveLiveId);
         const activeLiveItem = snap.sessions.find((s) => s.sessionId === effectiveLiveId);
         const liveConnectionState: TuiWindowState['connectionState'] = activeLiveItem
-          ? activeLiveItem.status === 'connected'
-            ? 'connected'
-            : activeLiveItem.status === 'connecting'
-              ? 'connecting'
-              : 'disconnected'
+          ? (LIVE_SESSION_STATUS_TO_CONNECTION_STATE_TABLE[activeLiveItem.status] ?? 'disconnected')
           : snap.connectionState;
         return {
           ...prev,
@@ -264,174 +428,21 @@ export class TuiContractOperator extends BaseModuleOperator<
 
   protected onIntent(windowId: string, intent: TuiModuleIntent): void {
     const current = this.getState(windowId);
-    const liveSessionId = current.activeLiveSessionId;
-
-    switch (intent.type) {
-      case 'connect-host':
-        if (this.runtimePort) {
-          this.runtimePort.connectHost(intent.hostId);
-          this.syncFromRuntimePort();
-        }
-        break;
-      case 'open-session-picker':
-        if (this.runtimePort?.openSessionPicker) {
-          this.runtimePort.openSessionPicker(intent.hostId);
-        }
-        break;
-      case 'quick-connect':
-        if (this.runtimePort?.quickConnect) {
-          this.runtimePort.quickConnect(intent.input);
-          this.syncFromRuntimePort();
-        }
-        break;
-      case 'select-live-session':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          boundLiveSessionId: intent.sessionId,
-          activeLiveSessionId: intent.sessionId,
-        }));
-        if (this.runtimePort) {
-          this.runtimePort.selectSession(intent.sessionId, windowId);
-          this.syncFromRuntimePort();
-        }
-        break;
-      case 'close-live-session':
-        if (this.runtimePort) {
-          this.runtimePort.closeSession(intent.sessionId);
-          this.syncFromRuntimePort();
-        }
-        break;
-      case 'reconnect-live-session':
-        if (this.runtimePort) {
-          this.runtimePort.reconnectSession(intent.sessionId);
-          this.syncFromRuntimePort();
-        }
-        break;
-      case 'select-session':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          activeServerId: intent.serverId,
-          activeSessionId: intent.sessionId,
-          sessionCount: Math.max(prev.sessions.length, prev.sessionCount, 1),
-          connectionState: 'connected',
-          lines: [
-            ...prev.lines.slice(-40),
-            `$ tmux switch-client -t ${intent.serverId}/${intent.sessionId}`,
-            `[session] attached to ${intent.serverId} :: ${intent.sessionId}`,
-          ],
-        }));
-        break;
-      case 'toggle-modifier':
-        this.updateWindowState(windowId, (prev) => {
-          const exists = prev.activeModifierMask.includes(intent.modifier);
-          const nextModifiers = exists
-            ? prev.activeModifierMask.filter((item) => item !== intent.modifier)
-            : [...prev.activeModifierMask, intent.modifier];
-          return {
-            ...prev,
-            activeModifierMask: nextModifiers,
-          };
-        });
-        break;
-      case 'set-ime-visible':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          imeVisible: intent.visible,
-        }));
-        if (this.runtimePort?.setImeVisible && liveSessionId) {
-          this.runtimePort.setImeVisible(liveSessionId, intent.visible);
-        }
-        break;
-      case 'set-connection-state':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          connectionState: intent.state,
-        }));
-        break;
-      case 'set-draft':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          draft: intent.draft,
-        }));
-        if (this.runtimePort?.setDraft && liveSessionId) {
-          this.runtimePort.setDraft(liveSessionId, intent.draft);
-        }
-        break;
-      case 'send-command':
-        if (this.runtimePort && liveSessionId) {
-          this.runtimePort.sendInput(liveSessionId, `${intent.command}\r`);
-          this.runtimePort.setDraft?.(liveSessionId, '');
-          this.updateWindowState(windowId, (prev) => ({
-            ...prev,
-            draft: '',
-          }));
-        } else {
-          this.updateWindowState(windowId, (prev) => ({
-            ...prev,
-            draft: '',
-            lines: [
-              ...prev.lines.slice(-40),
-              `$ ${intent.command}`,
-              `[mock-exec] ok (${prev.activeServerId ?? 'local'}/${prev.activeSessionId ?? 'shell'})`,
-            ],
-          }));
-        }
-        break;
-      case 'send-quick-key': {
-        const vtSeq = resolveQuickKeyVtSequence(intent.key, current.activeModifierMask);
-        if (this.runtimePort && liveSessionId) {
-          this.runtimePort.sendInput(liveSessionId, vtSeq);
-        } else {
-          this.updateWindowState(windowId, (prev) => ({
-            ...prev,
-            lines: [...prev.lines.slice(-40), `[key] ${intent.key}`],
-          }));
-        }
-        break;
-      }
-      case 'trigger-tool':
-        if (this.runtimePort?.executeTool && liveSessionId) {
-          this.runtimePort.executeTool(liveSessionId, intent.tool as TuiToolActionId);
-        } else {
-          this.updateWindowState(windowId, (prev) => ({
-            ...prev,
-            lines: [...prev.lines.slice(-40), `[tool:${intent.tool}] ${intent.label}`],
-          }));
-        }
-        break;
-      case 'toggle-copy-mode':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          copyMode: !prev.copyMode,
-          lines: [
-            ...prev.lines.slice(-40),
-            `[tool:copy-mode] ${!prev.copyMode ? '已进入拷贝选择模式' : '已退出拷贝模式'}`,
-          ],
-        }));
-        break;
-      case 'toggle-line-numbers':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          showLineNumbers: !prev.showLineNumbers,
-        }));
-        break;
-      case 'toggle-debug-status':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          showDebugStatus: !prev.showDebugStatus,
-        }));
-        break;
-      case 'clear-output':
-        if (this.runtimePort && liveSessionId) {
-          this.runtimePort.sendInput(liveSessionId, '\x0c');
-        } else {
-          this.updateWindowState(windowId, (prev) => ({
-            ...prev,
-            lines: [`[cleared] ${prev.activeServerId ?? 'local'}/${prev.activeSessionId ?? 'shell'}`],
-          }));
-        }
-        break;
-    }
+    const handler = TUI_INTENT_HANDLER_TABLE[intent.type] as (
+      ctx: TuiIntentDispatchContext,
+      payload: TuiModuleIntent,
+    ) => void;
+    handler(
+      {
+        windowId,
+        current,
+        liveSessionId: current.activeLiveSessionId,
+        runtimePort: this.runtimePort,
+        syncFromRuntimePort: () => this.syncFromRuntimePort(),
+        updateWindow: (updater) => this.updateWindowState(windowId, updater),
+      },
+      intent,
+    );
   }
 }
 
@@ -456,12 +467,7 @@ export function createTuiShellModuleConfig(
         projectTrigger: (projection) => ({
           label: projection.activeLiveSessionId ? 'TUI · 实时' : 'TUI',
           icon: 'terminal',
-          statusTone:
-            projection.connectionState === 'connected'
-              ? 'ok'
-              : projection.connectionState === 'connecting'
-                ? 'warn'
-                : 'neutral',
+          statusTone: TUI_CONNECTION_TONE_TABLE[projection.connectionState],
           visible: true,
         }),
       },

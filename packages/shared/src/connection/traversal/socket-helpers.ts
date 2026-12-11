@@ -39,10 +39,7 @@ export function parseRtcCandidateField(payload: { candidate?: string; address?: 
   }
   const parts = String(payload.candidate || '').split(' ');
   const typIndex = parts.indexOf('typ');
-  if (typIndex <= 0) {
-    return '';
-  }
-  return parts[typIndex + offset] || '';
+  return typIndex <= 0 ? '' : parts[typIndex + offset] || '';
 }
 
 export function rtcCandidateAddress(payload: { candidate?: string; address?: string }) {
@@ -76,9 +73,7 @@ export function serializeIceCandidate(candidate: TraversalIceCandidateLike): Tra
 }
 
 export function isTailscaleIceAddress(value?: string) {
-  if (!value) {
-    return false;
-  }
+  if (!value) return false;
   return /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./.test(value)
     || /^fd7a:115c:a1e0:/i.test(value);
 }
@@ -94,62 +89,36 @@ function isIpv6IceCandidate(payload: { candidate?: string; address?: string }) {
     return true;
   }
   const raw = typeof payload.candidate === 'string' ? payload.candidate.trim() : '';
-  if (!raw) {
-    return false;
-  }
+  if (!raw) return false;
   const parts = raw.split(/\s+/);
   return typeof parts[4] === 'string' && parts[4].includes(':');
 }
 
-export function shouldSignalIceCandidate(plan: TraversalPlanCandidate, payload: { candidate?: string; address?: string }) {
-  if (plan.kind !== 'rtc' || plan.path !== 'rtc-direct') {
-    return true;
-  }
+const ALLOWED_RTC_DIRECT_CANDIDATE_TYPES: ReadonlySet<string> = new Set(['host', 'srflx', 'prflx']);
+
+function isAllowedRtcDirectCandidatePayload(payload: { candidate?: string; address?: string }): boolean {
   if (isTailscaleIceCandidate(payload) || isIpv6IceCandidate(payload)) {
     return false;
   }
-  // Allow host, srflx, and prflx candidates for rtc-direct. Filtering host
-  // candidates breaks same-NAT direct connections where host-to-host is the
-  // only viable path (STUN srflx may be unreachable or slow).
   const type = rtcCandidateType(payload);
-  if (type && type !== 'host' && type !== 'srflx' && type !== 'prflx') {
-    return false;
-  }
-  return true;
+  return !type || ALLOWED_RTC_DIRECT_CANDIDATE_TYPES.has(type);
+}
+
+export function shouldSignalIceCandidate(plan: TraversalPlanCandidate, payload: { candidate?: string; address?: string }) {
+  if (plan.kind !== 'rtc' || plan.path !== 'rtc-direct') return true;
+  return isAllowedRtcDirectCandidatePayload(payload);
 }
 
 export function shouldAcceptIceCandidate(plan: TraversalPlanCandidate, payload: { candidate?: string; address?: string }) {
-  if (plan.kind !== 'rtc' || plan.path !== 'rtc-direct') {
-    return true;
-  }
-  if (isTailscaleIceCandidate(payload) || isIpv6IceCandidate(payload)) {
-    return false;
-  }
-  const type = rtcCandidateType(payload);
-  if (type && type !== 'host' && type !== 'srflx' && type !== 'prflx') {
-    return false;
-  }
-  return true;
+  if (plan.kind !== 'rtc' || plan.path !== 'rtc-direct') return true;
+  return isAllowedRtcDirectCandidatePayload(payload);
 }
 
 export function stripRtcDirectSdp(sdp: string) {
-  if (typeof sdp !== 'string') {
-    return sdp;
-  }
-  return sdp.split(/\r?\n/).filter((line) => {
-    if (!line.startsWith('a=candidate:')) {
-      return true;
-    }
-    const payload = { candidate: line.slice(2) };
-    if (isTailscaleIceCandidate(payload) || isIpv6IceCandidate(payload)) {
-      return false;
-    }
-    const type = rtcCandidateType(payload);
-    if (type && type !== 'host' && type !== 'srflx' && type !== 'prflx') {
-      return false;
-    }
-    return true;
-  }).join('\r\n');
+  if (typeof sdp !== 'string') return sdp;
+  return sdp.split(/\r?\n/).filter((line) => (
+    !line.startsWith('a=candidate:') || isAllowedRtcDirectCandidatePayload({ candidate: line.slice(2) })
+  )).join('\r\n');
 }
 
 export type Backend = {
@@ -191,21 +160,15 @@ export function buildInitialRtcAttemptCandidate(
 
 export function resolveCandidateTimeoutMs(candidate: TraversalPlanCandidate, health: TraversalRouteHealthRecord | null) {
   if (candidate.kind === 'ws') {
-    if (candidate.path === 'tailscale') {
-      return TAILSCALE_WS_CANDIDATE_TIMEOUT_MS;
-    }
-    return WS_CANDIDATE_TIMEOUT_MS;
+    return candidate.path === 'tailscale' ? TAILSCALE_WS_CANDIDATE_TIMEOUT_MS : WS_CANDIDATE_TIMEOUT_MS;
   }
   if (candidate.path === 'rtc-direct') {
-    // P1-E: contract the direct-RTC budget while a recent failure is still
-    // quarantined, keep the full budget inside the success lease.
     return health?.status === 'failure'
       ? RTC_DIRECT_FAILURE_RETRY_TIMEOUT_MS
       : RTC_DIRECT_CANDIDATE_TIMEOUT_MS;
   }
   return RTC_RELAY_CANDIDATE_TIMEOUT_MS;
 }
-
 
 export const ADVANCE_SYSTEM_CODES = new Set([
   'ECONNREFUSED',
@@ -220,80 +183,83 @@ export const ADVANCE_SYSTEM_CODES = new Set([
 
 export const PROTOCOL_CLOSE_CODES = new Set([1002, 1003, 1007, 1008, 1010]);
 
-export function classifyInitialFailure(failure: AttemptFailure): FailureDecision {
-  const terminate = (
-    category: Extract<FailureDecision, { action: 'terminate' }>['category'],
-  ): FailureDecision => ({
-    action: 'terminate',
-    category,
-    failure,
-  });
-  const advance: FailureDecision = {
-    action: 'advance',
-    failure,
-  };
+type TerminateCategory = Extract<FailureDecision, { action: 'terminate' }>['category'];
 
-  switch (failure.kind) {
-    case 'system':
-      return failure.code && ADVANCE_SYSTEM_CODES.has(failure.code)
-        ? advance
-        : terminate('unknown');
-    case 'timeout':
-    case 'rtc-state':
-      return advance;
-    case 'ws-close':
-      if (failure.code === 1006) {
-        return advance;
-      }
-      if (failure.code === 4001) {
-        return terminate('auth');
-      }
-      if (failure.code !== undefined && PROTOCOL_CLOSE_CODES.has(failure.code)) {
-        return terminate('protocol');
-      }
+interface InitialFailureSpecRow<K extends AttemptFailure['kind']> {
+  readonly classify: (
+    failure: Extract<AttemptFailure, { kind: K }>,
+    helpers: {
+      readonly advance: FailureDecision;
+      readonly terminate: (category: TerminateCategory) => FailureDecision;
+    },
+  ) => FailureDecision;
+  readonly describe: (failure: Extract<AttemptFailure, { kind: K }>) => string;
+}
+
+export const INITIAL_FAILURE_SPEC_TABLE: {
+  readonly [K in AttemptFailure['kind']]: InitialFailureSpecRow<K>;
+} = {
+  system: {
+    classify: (f, { advance, terminate }) => (
+      f.code && ADVANCE_SYSTEM_CODES.has(f.code) ? advance : terminate('unknown')
+    ),
+    describe: (f) => (f.code ? `system ${f.code}` : 'system error'),
+  },
+  timeout: {
+    classify: (_f, { advance }) => advance,
+    describe: (f) => `${f.timer} timeout`,
+  },
+  'rtc-state': {
+    classify: (_f, { advance }) => advance,
+    describe: (f) => `RTC ${f.state}`,
+  },
+  'ws-close': {
+    classify: (f, { advance, terminate }) => {
+      if (f.code === 1006) return advance;
+      if (f.code === 4001) return terminate('auth');
+      if (f.code !== undefined && PROTOCOL_CLOSE_CODES.has(f.code)) return terminate('protocol');
       return terminate('unknown');
-    case 'http':
-      if (failure.status === 401 || failure.status === 403) {
-        return terminate('auth');
-      }
-      return failure.status === undefined
-        ? terminate('unknown')
-        : terminate('service');
-    case 'protocol':
-      return terminate('protocol');
-    case 'binding':
-      return terminate('binding');
-    case 'rtc-rejection':
-    case 'mux-rejection':
-      return terminate('service');
-    case 'unknown':
-      return terminate('unknown');
-  }
+    },
+    describe: (f) => f.reason || `websocket close ${f.code ?? 'unknown'}`,
+  },
+  http: {
+    classify: (f, { terminate }) => {
+      if (f.status === 401 || f.status === 403) return terminate('auth');
+      return f.status === undefined ? terminate('unknown') : terminate('service');
+    },
+    describe: (f) => `HTTP ${f.status ?? 'unknown'}`,
+  },
+  protocol: {
+    classify: (_f, { terminate }) => terminate('protocol'),
+    describe: (f) => `protocol ${f.code}`,
+  },
+  binding: {
+    classify: (_f, { terminate }) => terminate('binding'),
+    describe: (f) => `daemon identity ${f.actualDaemonHostId} does not match ${f.expectedDaemonHostId}`,
+  },
+  'rtc-rejection': {
+    classify: (_f, { terminate }) => terminate('service'),
+    describe: (f) => (f.code === undefined ? 'RTC control rejection' : `RTC control rejection ${f.code}`),
+  },
+  'mux-rejection': {
+    classify: (_f, { terminate }) => terminate('service'),
+    describe: (f) => (f.code ? `mux rejection ${f.code}` : 'mux rejection'),
+  },
+  unknown: {
+    classify: (_f, { terminate }) => terminate('unknown'),
+    describe: () => 'unknown initial attempt failure',
+  },
+};
+
+export function classifyInitialFailure(failure: AttemptFailure): FailureDecision {
+  const row = INITIAL_FAILURE_SPEC_TABLE[failure.kind] as InitialFailureSpecRow<AttemptFailure['kind']>;
+  return row.classify(failure, {
+    advance: { action: 'advance', failure },
+    terminate: (category) => ({ action: 'terminate', category, failure }),
+  });
 }
 
 export function describeInitialFailure(failure: AttemptFailure) {
-  switch (failure.kind) {
-    case 'http':
-      return `HTTP ${failure.status ?? 'unknown'}`;
-    case 'system':
-      return failure.code ? `system ${failure.code}` : 'system error';
-    case 'ws-close':
-      return failure.reason || `websocket close ${failure.code ?? 'unknown'}`;
-    case 'rtc-state':
-      return `RTC ${failure.state}`;
-    case 'rtc-rejection':
-      return failure.code === undefined
-        ? 'RTC control rejection'
-        : `RTC control rejection ${failure.code}`;
-    case 'timeout':
-      return `${failure.timer} timeout`;
-    case 'protocol':
-      return `protocol ${failure.code}`;
-    case 'binding':
-      return `daemon identity ${failure.actualDaemonHostId} does not match ${failure.expectedDaemonHostId}`;
-    case 'mux-rejection':
-      return failure.code ? `mux rejection ${failure.code}` : 'mux rejection';
-    case 'unknown':
-      return 'unknown initial attempt failure';
-  }
+  const row = INITIAL_FAILURE_SPEC_TABLE[failure.kind] as InitialFailureSpecRow<AttemptFailure['kind']>;
+  return row.describe(failure);
 }

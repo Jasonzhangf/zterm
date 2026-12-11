@@ -2,7 +2,7 @@ import type {
   RemoteWindowInputEventPayload,
   Session,
   SessionDebugOverlayMetrics,
-} from "../lib/types";
+} from '../lib/types';
 
 interface RemoteWindowInputDebugCountsShape {
   focus: number;
@@ -61,11 +61,105 @@ interface RemoteWindowInputContextShape {
   focusPolicy: string;
 }
 
+type RemoteWindowDebugEventUnion = RemoteWindowInputEventPayload['event'];
+type RemoteWindowDebugEventKind = RemoteWindowDebugEventUnion['kind'];
+
+interface RemoteWindowDebugEventSpec<K extends RemoteWindowDebugEventKind> {
+  readonly formatEvent: (event: Extract<RemoteWindowDebugEventUnion, { kind: K }>) => string;
+  readonly formatPoint: (event: Extract<RemoteWindowDebugEventUnion, { kind: K }>) => string;
+  readonly incrementCounts?: (
+    counts: RemoteWindowInputDebugCountsShape,
+    event: Extract<RemoteWindowDebugEventUnion, { kind: K }>,
+  ) => void;
+}
+
+const formatNormalizedPoint = (event: {
+  x: number;
+  y: number;
+  normalizedX: number;
+  normalizedY: number;
+}) => `${Math.round(event.x)},${Math.round(event.y)} n=${event.normalizedX.toFixed(2)},${event.normalizedY.toFixed(2)}`;
+
+const POINTER_PHASE_COUNT_KEY_TABLE: Readonly<Record<string, 'pointerDown' | 'pointerMove' | 'pointerUp'>> = Object.freeze({
+  down: 'pointerDown',
+  move: 'pointerMove',
+});
+
+export const SESSION_STATE_TO_DEBUG_STATUS_TABLE: Readonly<
+  Partial<Record<Session['state'], SessionDebugOverlayMetrics['status'] | 'connected'>>
+> = Object.freeze({
+  connected: 'connected',
+  error: 'error',
+  disconnected: 'closed',
+  closed: 'closed',
+  reconnecting: 'reconnecting',
+  connecting: 'connecting',
+});
+
+export const REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE: {
+  readonly [K in RemoteWindowDebugEventKind]: RemoteWindowDebugEventSpec<K>;
+} = Object.freeze({
+  focus: {
+    formatEvent: () => 'focus',
+    formatPoint: () => '-',
+    incrementCounts: (counts) => {
+      counts.focus += 1;
+    },
+  },
+  pointer: {
+    formatEvent: (event) => `ptr:${event.phase} #${event.pointerId} b${event.buttons}`,
+    formatPoint: formatNormalizedPoint,
+    incrementCounts: (counts, event) => {
+      const key = POINTER_PHASE_COUNT_KEY_TABLE[event.phase] ?? 'pointerUp';
+      counts[key] += 1;
+    },
+  },
+  click: {
+    formatEvent: (event) => `click #${event.pointerId} ${event.button}`,
+    formatPoint: formatNormalizedPoint,
+    incrementCounts: (counts) => {
+      counts.click += 1;
+    },
+  },
+  scroll: {
+    formatEvent: (event) => `scroll ${Math.round(event.deltaX)},${Math.round(event.deltaY)}`,
+    formatPoint: formatNormalizedPoint,
+    incrementCounts: (counts) => {
+      counts.scroll += 1;
+    },
+  },
+  gesture: {
+    formatEvent: (event) => `gesture:${event.gesture}/${event.phase}`,
+    formatPoint: (event) =>
+      `${Math.round(event.startX)},${Math.round(event.startY)} -> ${Math.round(event.x)},${Math.round(event.y)}`,
+  },
+  'window-resize': {
+    formatEvent: (event) => `resize ${Math.round(event.width)}x${Math.round(event.height)}`,
+    formatPoint: (event) => `${Math.round(event.width)}x${Math.round(event.height)}`,
+  },
+  key: {
+    formatEvent: (event) => {
+      const keyLabel = event.text
+        ? `text:${event.text.length}`
+        : `key:${event.key || event.code || '-'}`;
+      return `${keyLabel}/${event.phase}`;
+    },
+    formatPoint: () => '-',
+    incrementCounts: (counts, event) => {
+      counts.key += 1;
+      if (event.text) {
+        counts.text += 1;
+      }
+    },
+  },
+  'close-window': {
+    formatEvent: () => 'unknown',
+    formatPoint: () => '-',
+  },
+});
+
 function formatDebugRate(bytesPerSecond: number): string {
-  const safeValue = Math.max(
-    0,
-    Number.isFinite(bytesPerSecond) ? bytesPerSecond : 0,
-  );
+  const safeValue = Math.max(0, Number.isFinite(bytesPerSecond) ? bytesPerSecond : 0);
   if (safeValue >= 1024 * 1024) {
     return `${(safeValue / (1024 * 1024)).toFixed(2)} MB/s`;
   }
@@ -83,29 +177,14 @@ function formatDebugHz(value: number): string {
 function resolveDebugStatus(
   session: Pick<Session, 'state'> | null,
   metrics?: SessionDebugOverlayMetrics,
-): SessionDebugOverlayMetrics["status"] | "connected" {
+): SessionDebugOverlayMetrics['status'] | 'connected' {
   if (metrics?.status) {
     return metrics.status;
   }
   if (!session) {
-    return "waiting";
+    return 'waiting';
   }
-  if (session.state === "connected") {
-    return "connected";
-  }
-  switch (session.state) {
-    case "error":
-      return "error";
-    case "disconnected":
-    case "closed":
-      return "closed";
-    case "reconnecting":
-      return "reconnecting";
-    case "connecting":
-      return "connecting";
-    default:
-      return "waiting";
-  }
+  return SESSION_STATE_TO_DEBUG_STATUS_TABLE[session.state] ?? 'waiting';
 }
 
 export type RemoteWindowInputDebugSource =
@@ -166,48 +245,21 @@ export function abbreviateRemoteWindowDebugId(value?: string | null) {
   if (!value) {
     return '-';
   }
-  if (value.length <= 20) {
-    return value;
-  }
-  return `${value.slice(0, 7)}...${value.slice(-8)}`;
+  return value.length <= 20 ? value : `${value.slice(0, 7)}...${value.slice(-8)}`;
 }
 
-export function formatRemoteWindowInputDebugEvent(event: RemoteWindowInputEventPayload['event']) {
-  switch (event.kind) {
-    case 'focus':
-      return 'focus';
-    case 'pointer':
-      return `ptr:${event.phase} #${event.pointerId} b${event.buttons}`;
-    case 'click':
-      return `click #${event.pointerId} ${event.button}`;
-    case 'scroll':
-      return `scroll ${Math.round(event.deltaX)},${Math.round(event.deltaY)}`;
-    case 'gesture':
-      return `gesture:${event.gesture}/${event.phase}`;
-    case 'window-resize':
-      return `resize ${Math.round(event.width)}x${Math.round(event.height)}`;
-    case 'key': {
-      const keyLabel = event.text
-        ? `text:${event.text.length}`
-        : `key:${event.key || event.code || '-'}`;
-      return `${keyLabel}/${event.phase}`;
-    }
-    default:
-      return 'unknown';
-  }
+export function formatRemoteWindowInputDebugEvent(event: RemoteWindowDebugEventUnion) {
+  const spec = REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE[event.kind] as
+    | RemoteWindowDebugEventSpec<RemoteWindowDebugEventKind>
+    | undefined;
+  return spec ? spec.formatEvent(event as never) : 'unknown';
 }
 
-export function formatRemoteWindowInputDebugPoint(event: RemoteWindowInputEventPayload['event']) {
-  if (event.kind === 'pointer' || event.kind === 'scroll' || event.kind === 'click') {
-    return `${Math.round(event.x)},${Math.round(event.y)} n=${event.normalizedX.toFixed(2)},${event.normalizedY.toFixed(2)}`;
-  }
-  if (event.kind === 'gesture') {
-    return `${Math.round(event.startX)},${Math.round(event.startY)} -> ${Math.round(event.x)},${Math.round(event.y)}`;
-  }
-  if (event.kind === 'window-resize') {
-    return `${Math.round(event.width)}x${Math.round(event.height)}`;
-  }
-  return '-';
+export function formatRemoteWindowInputDebugPoint(event: RemoteWindowDebugEventUnion) {
+  const spec = REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE[event.kind] as
+    | RemoteWindowDebugEventSpec<RemoteWindowDebugEventKind>
+    | undefined;
+  return spec ? spec.formatPoint(event as never) : '-';
 }
 
 export function formatRemoteWindowInputDebugAge(lastAt: number | null) {
@@ -215,17 +267,11 @@ export function formatRemoteWindowInputDebugAge(lastAt: number | null) {
     return '-';
   }
   const ageMs = Math.max(0, Date.now() - lastAt);
-  if (ageMs < 1000) {
-    return `${Math.round(ageMs)}ms`;
-  }
-  return `${Math.round(ageMs / 1000)}s`;
+  return ageMs < 1000 ? `${Math.round(ageMs)}ms` : `${Math.round(ageMs / 1000)}s`;
 }
 
 export function truncateRemoteWindowInputResult(value: string) {
-  if (value.length <= 44) {
-    return value;
-  }
-  return `${value.slice(0, 41)}...`;
+  return value.length <= 44 ? value : `${value.slice(0, 41)}...`;
 }
 
 export function formatRemoteWindowVideoDebug(snapshot: RemoteWindowVideoDebugSnapshotShape) {
@@ -249,45 +295,31 @@ export function formatRemoteWindowVideoDebug(snapshot: RemoteWindowVideoDebugSna
 
 export function incrementRemoteWindowInputDebugCounts(
   counts: RemoteWindowInputDebugCountsShape,
-  event: RemoteWindowInputEventPayload['event'],
+  event: RemoteWindowDebugEventUnion,
 ): RemoteWindowInputDebugCountsShape {
   const next = { ...counts };
-  if (event.kind === 'focus') {
-    next.focus += 1;
-  } else if (event.kind === 'pointer') {
-    if (event.phase === 'down') {
-      next.pointerDown += 1;
-    } else if (event.phase === 'move') {
-      next.pointerMove += 1;
-    } else {
-      next.pointerUp += 1;
-    }
-  } else if (event.kind === 'scroll') {
-    next.scroll += 1;
-  } else if (event.kind === 'click') {
-    next.click += 1;
-  } else if (event.kind === 'key') {
-    next.key += 1;
-    if (event.text) {
-      next.text += 1;
-    }
-  }
+  const spec = REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE[event.kind] as
+    | RemoteWindowDebugEventSpec<RemoteWindowDebugEventKind>
+    | undefined;
+  spec?.incrementCounts?.(next, event as never);
   return next;
 }
+
+const INACTIVE_DEBUG_CONTEXT_PROJECTION = Object.freeze({
+  contextActive: false,
+  contextLabel: '-',
+  sessionId: '-',
+  streamId: '-',
+  targetId: '-',
+  inputRoute: '-',
+  focusPolicy: '-',
+});
 
 export function projectRemoteWindowInputDebugContext(
   context: RemoteWindowInputContextShape | null,
 ): Pick<RemoteWindowInputDebugSnapshotShape, 'contextActive' | 'contextLabel' | 'sessionId' | 'streamId' | 'targetId' | 'inputRoute' | 'focusPolicy'> {
   if (!context) {
-    return {
-      contextActive: false,
-      contextLabel: '-',
-      sessionId: '-',
-      streamId: '-',
-      targetId: '-',
-      inputRoute: '-',
-      focusPolicy: '-',
-    };
+    return { ...INACTIVE_DEBUG_CONTEXT_PROJECTION };
   }
   return {
     contextActive: true,

@@ -1,3 +1,4 @@
+import { evaluateFrameDispatchTable, type FrameDispatchRow } from '@zterm/shared';
 import {
   buildConnectedHeadRefreshPlan,
   buildSessionClosedUpdates,
@@ -7,7 +8,11 @@ import {
 import { hasSessionLocalWindow } from './session-buffer-planner-helpers';
 import { normalizeIncomingBufferPayload, normalizeTerminalCursorState } from '../lib/wire-ingress/buffer-wire-normalize';
 import { runtimeDebugPrechecked, setRuntimeDebugEnabled } from '../lib/runtime-debug';
-import { isFileTransferMessage } from '../lib/file-transfer-message-runtime';
+import {
+  FILE_TRANSFER_MESSAGE_TYPES,
+  isFileTransferMessage,
+  type FileTransferMessage,
+} from '../lib/file-transfer-message-runtime';
 import { type RemoteWindowControlMessage } from '../lib/remote-window-message-runtime';
 import { handleTerminalInputAck } from './session-context-input-runtime';
 import type { SessionReconnectStore } from '../lib/session-reconnect-store';
@@ -36,43 +41,14 @@ interface RuntimeDebugFn {
 }
 
 interface FileTransferDispatcher {
-  dispatch: (msg: Extract<ServerMessage, { type:
-    | 'file-list-response'
-    | 'file-list-error'
-    | 'remote-screenshot-status'
-    | 'file-download-chunk'
-    | 'file-download-complete'
-    | 'file-download-error'
-    | 'file-upload-progress'
-    | 'file-upload-complete'
-    | 'file-upload-error'
-  }>) => unknown;
+  dispatch: (msg: FileTransferMessage) => unknown;
 }
 
 interface RemoteWindowMessageDispatcher {
   dispatch: (msg: RemoteWindowControlMessage) => unknown;
 }
 
-function isTerminalSessionMissingCode(code?: string) {
-  return code === 'tmux_session_killed';
-}
-
-function isRetryableTerminalAttachCode(code?: string) {
-  return code === 'tmux_session_unavailable';
-}
-
-function isSessionBusinessErrorCode(code?: string) {
-  return (
-    code === 'paste_image_failed'
-    || code === 'herdr_file_transfer_unsupported'
-    || code === 'paste_image_no_pending'
-    || code === 'session_not_ready'
-    || code === 'session_required'
-    || code === 'attachment_read_failed'
-  );
-}
-
-export function handleSocketServerMessageRuntime(options: {
+export interface HandleSocketServerMessageOptions {
   params: {
     sessionId: string;
     host: Host;
@@ -118,36 +94,155 @@ export function handleSocketServerMessageRuntime(options: {
   imagePasteWaiterRuntime?: ImagePasteWaiterRuntime;
   updateSessionSync: (id: string, updates: Partial<Session>) => void;
   handleAttachmentError?: (message: string, code?: string) => void;
-}) {
-  const { params, msg } = options;
-  const currentSession = options.refs.stateRef.current.sessions.find((item) => item.id === params.sessionId) || null;
-  const shouldPromoteConnectedFromLiveBuffer =
-    Boolean(currentSession)
-    && currentSession!.state !== 'connected'
-    && (msg.type === 'buffer-sync' || msg.type === 'buffer-head');
-  const shouldAcceptLiveBufferPayload = options.shouldAcceptSessionLiveBuffer
-    ? options.shouldAcceptSessionLiveBuffer(params.sessionId)
-    : options.isSessionTransportActive(params.sessionId);
+}
 
-  if (msg.type === 'remote-window-shortcuts-state') {
-    options.remoteWindowMessageRuntime?.dispatch(msg);
-    return;
-  }
+interface SessionSocketFrameDispatchContext {
+  readonly options: HandleSocketServerMessageOptions;
+  readonly currentSession: Session | null;
+  readonly shouldPromoteConnectedFromLiveBuffer: boolean;
+  readonly shouldAcceptLiveBufferPayload: boolean;
+}
 
-  switch (msg.type) {
-    case 'connected':
+const IMAGE_PASTE_DIRECT_ERROR_CODES = new Set([
+  'paste_image_failed',
+  'herdr_file_transfer_unsupported',
+  'paste_image_no_pending',
+]);
+const IMAGE_PASTE_NOT_READY_CODES = new Set(['session_not_ready', 'session_required']);
+const ATTACHMENT_ERROR_CODES = new Set([
+  'attachment_read_failed',
+  'attach_file_failed',
+  'attach_file_size_mismatch',
+]);
+const SESSION_BUSINESS_ERROR_CODES = new Set([
+  'paste_image_failed',
+  'herdr_file_transfer_unsupported',
+  'paste_image_no_pending',
+  'session_not_ready',
+  'session_required',
+  'attachment_read_failed',
+]);
+
+interface SessionErrorRuleRow {
+  readonly match: (code: string | undefined) => boolean;
+  readonly handle: (
+    payload: Extract<ServerMessage, { type: 'error' }>['payload'],
+    options: HandleSocketServerMessageOptions,
+  ) => boolean;
+}
+
+const SESSION_ERROR_DISPATCH_TABLE: readonly SessionErrorRuleRow[] = [
+  {
+    match: (code) => Boolean(code && IMAGE_PASTE_DIRECT_ERROR_CODES.has(code)),
+    handle: (payload, { params, imagePasteWaiterRuntime, runtimeDebug }) => {
+      imagePasteWaiterRuntime?.reject(params.sessionId, payload.message);
+      runtimeDebug(`session.ws.${params.debugScope}.image-paste-failed`, {
+        sessionId: params.sessionId,
+        code: payload.code,
+        message: payload.message,
+      });
+      return true;
+    },
+  },
+  {
+    match: (code) => Boolean(code && IMAGE_PASTE_NOT_READY_CODES.has(code)),
+    handle: (payload, { params, imagePasteWaiterRuntime, runtimeDebug }) => {
+      if (!imagePasteWaiterRuntime?.reject(params.sessionId, payload.message)) return false;
+      runtimeDebug(`session.ws.${params.debugScope}.image-paste-failed`, {
+        sessionId: params.sessionId,
+        code: payload.code,
+        message: payload.message,
+      });
+      return true;
+    },
+  },
+  {
+    match: (code) => Boolean(code && ATTACHMENT_ERROR_CODES.has(code)),
+    handle: (payload, { params, handleAttachmentError, runtimeDebug }) => {
+      handleAttachmentError?.(payload.message, payload.code);
+      runtimeDebug(`session.ws.${params.debugScope}.attachment-read-failed`, {
+        sessionId: params.sessionId,
+        code: payload.code,
+        message: payload.message,
+      });
+      return true;
+    },
+  },
+  {
+    match: (code) => code === 'tmux_session_unavailable',
+    handle: (payload, { params, refs, runtimeDebug }) => {
+      runtimeDebug(`session.ws.${params.debugScope}.remote-session-unavailable`, {
+        sessionId: params.sessionId,
+        code: payload.code,
+        message: payload.message,
+        activeSessionId: refs.stateRef.current.activeSessionId,
+      });
+      params.onFailure(payload.message, true);
+      return true;
+    },
+  },
+  {
+    match: (code) => code === 'tmux_session_killed',
+    handle: (payload, { params, refs, runtimeDebug }) => {
+      runtimeDebug(`session.ws.${params.debugScope}.remote-session-missing`, {
+        sessionId: params.sessionId,
+        code: payload.code,
+        message: payload.message,
+        activeSessionId: refs.stateRef.current.activeSessionId,
+      });
+      params.ws.onopen = null;
+      params.ws.onmessage = null;
+      params.ws.onerror = null;
+      params.ws.onclose = null;
+      params.onClosed(payload.message || payload.code);
+      return true;
+    },
+  },
+  {
+    match: (code) => Boolean(code && SESSION_BUSINESS_ERROR_CODES.has(code)),
+    handle: (payload, { params, runtimeDebug }) => {
+      runtimeDebug(`session.ws.${params.debugScope}.business-error`, {
+        sessionId: params.sessionId,
+        code: payload.code,
+        message: payload.message,
+      });
+      return true;
+    },
+  },
+];
+
+const SESSION_SOCKET_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
+  ServerMessage,
+  SessionSocketFrameDispatchContext,
+  void
+>[] = [
+  {
+    on: 'remote-window-shortcuts-state',
+    handle: (msg, { options }) => {
+      options.remoteWindowMessageRuntime?.dispatch(msg as Extract<ServerMessage, { type: 'remote-window-shortcuts-state' }>);
+    },
+  },
+  {
+    on: 'connected',
+    handle: (raw, { options, currentSession }) => {
+      const msg = raw as Extract<ServerMessage, { type: 'connected' }>;
       if (msg.payload.daemonHostId) {
         options.recordRelayHostConnection?.(msg.payload.daemonHostId);
       }
-      options.updateSessionSync(params.sessionId, buildSessionConnectedUpdates({
+      options.updateSessionSync(options.params.sessionId, buildSessionConnectedUpdates({
         daemonHostId: msg.payload.daemonHostId,
         reliableInputSupported: msg.payload.capabilities?.reliableInput?.version === 1,
       }));
       if (currentSession?.state !== 'connected') {
-        params.onConnected();
+        options.params.onConnected();
       }
-      break;
-    case 'buffer-sync':
+    },
+  },
+  {
+    on: 'buffer-sync',
+    handle: (raw, { options, shouldAcceptLiveBufferPayload, shouldPromoteConnectedFromLiveBuffer }) => {
+      const msg = raw as Extract<ServerMessage, { type: 'buffer-sync' }>;
+      const { params } = options;
       if (!shouldAcceptLiveBufferPayload) {
         options.runtimeDebug(`session.ws.${params.debugScope}.buffer-sync.inactive-drop`, {
           sessionId: params.sessionId,
@@ -157,21 +252,20 @@ export function handleSocketServerMessageRuntime(options: {
           startIndex: msg.payload.startIndex,
           endIndex: msg.payload.endIndex,
         });
-        break;
+        return;
       }
       if (shouldPromoteConnectedFromLiveBuffer) {
         params.onConnected();
       }
+      const rev = Math.max(0, Math.floor(msg.payload.revision || 0));
       runtimeDebugPrechecked('terminal.performance.trace', {
         sessionId: params.sessionId,
-        traceId: `${params.sessionId}:${Math.max(0, Math.floor(msg.payload.revision || 0))}`,
-        mirrorRevision: Math.max(0, Math.floor(msg.payload.revision || 0)),
+        traceId: `${params.sessionId}:${rev}`,
+        mirrorRevision: rev,
         subscriberId: params.sessionId,
         stage: 'client-rx',
         at: Date.now(),
-        bytes: Number.isFinite(params.rawFrameBytes)
-          ? Math.max(0, Math.floor(params.rawFrameBytes || 0))
-          : 0,
+        bytes: Number.isFinite(params.rawFrameBytes) ? Math.max(0, Math.floor(params.rawFrameBytes || 0)) : 0,
         lineCount: Array.isArray(msg.payload.lines) ? msg.payload.lines.length : 0,
       });
       options.settleSessionPullState(params.sessionId, msg.payload);
@@ -181,8 +275,13 @@ export function handleSocketServerMessageRuntime(options: {
         activeSessionId: options.refs.stateRef.current.activeSessionId,
       });
       options.applyIncomingBufferSync(params.sessionId, normalizeIncomingBufferPayload(msg.payload));
-      break;
-    case 'buffer-head':
+    },
+  },
+  {
+    on: 'buffer-head',
+    handle: (raw, { options, shouldAcceptLiveBufferPayload, shouldPromoteConnectedFromLiveBuffer }) => {
+      const msg = raw as Extract<ServerMessage, { type: 'buffer-head' }>;
+      const { params } = options;
       if (!shouldAcceptLiveBufferPayload) {
         options.runtimeDebug(`session.ws.${params.debugScope}.buffer-head.inactive-drop`, {
           sessionId: params.sessionId,
@@ -192,7 +291,7 @@ export function handleSocketServerMessageRuntime(options: {
           availableStartIndex: msg.payload.availableStartIndex ?? null,
           availableEndIndex: msg.payload.availableEndIndex ?? null,
         });
-        break;
+        return;
       }
       if (shouldPromoteConnectedFromLiveBuffer) {
         params.onConnected();
@@ -206,147 +305,127 @@ export function handleSocketServerMessageRuntime(options: {
         normalizeTerminalCursorState(msg.payload.cursor),
         typeof msg.payload.cursorKeysApp === 'boolean' ? msg.payload.cursorKeysApp : undefined,
       );
-      break;
-    case 'schedule-state':
-      options.setScheduleStateForSession(params.sessionId, {
+    },
+  },
+  {
+    on: 'schedule-state',
+    handle: (raw, { options }) => {
+      const msg = raw as Extract<ServerMessage, { type: 'schedule-state' }>;
+      options.setScheduleStateForSession(options.params.sessionId, {
         sessionName: msg.payload.sessionName,
         jobs: msg.payload.jobs,
         loading: false,
-        lastEvent: options.refs.scheduleStatesRef.current[params.sessionId]?.lastEvent,
+        lastEvent: options.refs.scheduleStatesRef.current[options.params.sessionId]?.lastEvent,
       });
-      break;
-    case 'schedule-event':
-      options.setScheduleStateForSession(params.sessionId, (current) => ({
+    },
+  },
+  {
+    on: 'schedule-event',
+    handle: (raw, { options }) => {
+      const msg = raw as Extract<ServerMessage, { type: 'schedule-event' }>;
+      options.setScheduleStateForSession(options.params.sessionId, (current) => ({
         ...current,
         sessionName: msg.payload.sessionName,
         loading: false,
         lastEvent: msg.payload,
       }));
-      break;
-    case 'schedule-error':
-      options.setScheduleStateForSession(params.sessionId, (current) => ({
+    },
+  },
+  {
+    on: 'schedule-error',
+    handle: (raw, { options }) => {
+      const msg = raw as Extract<ServerMessage, { type: 'schedule-error' }>;
+      options.setScheduleStateForSession(options.params.sessionId, (current) => ({
         ...current,
         sessionName: msg.payload.sessionName || current.sessionName,
         loading: false,
         error: msg.payload.message,
       }));
-      break;
-    case 'debug-control':
+    },
+  },
+  {
+    on: 'debug-control',
+    handle: (raw, { options }) => {
+      const msg = raw as Extract<ServerMessage, { type: 'debug-control' }>;
       setRuntimeDebugEnabled(Boolean(msg.payload.enabled));
       options.runtimeDebug('session.runtime-debug.control', {
-        sessionId: params.sessionId,
+        sessionId: options.params.sessionId,
         enabled: Boolean(msg.payload.enabled),
         reason: msg.payload.reason || 'remote-control',
       });
-      break;
-    case 'title':
-      options.setSessionTitleSync(params.sessionId, msg.payload);
-      break;
-    case 'image-pasted':
-      options.imagePasteWaiterRuntime?.resolve(params.sessionId);
-      break;
-    case 'file-attached':
-      break;
-    case 'file-list-response':
-    case 'file-list-error':
-    case 'remote-screenshot-status':
-    case 'file-download-chunk':
-    case 'file-download-complete':
-    case 'file-download-error':
-    case 'file-upload-progress':
-    case 'file-upload-complete':
-    case 'file-upload-error':
+    },
+  },
+  {
+    on: 'title',
+    handle: (raw, { options }) => {
+      options.setSessionTitleSync(options.params.sessionId, (raw as Extract<ServerMessage, { type: 'title' }>).payload);
+    },
+  },
+  {
+    on: 'image-pasted',
+    handle: (_raw, { options }) => {
+      options.imagePasteWaiterRuntime?.resolve(options.params.sessionId);
+    },
+  },
+  {
+    on: FILE_TRANSFER_MESSAGE_TYPES,
+    handle: (msg, { options }) => {
       if (isFileTransferMessage(msg)) {
         options.fileTransferMessageRuntime.dispatch(msg);
       }
-      break;
-    case 'input-ack':
-      handleTerminalInputAck(params.sessionId, msg.payload);
-      break;
-    case 'error':
-      if (
-        msg.payload.code === 'paste_image_failed'
-        || msg.payload.code === 'herdr_file_transfer_unsupported'
-        || msg.payload.code === 'paste_image_no_pending'
-      ) {
-        options.imagePasteWaiterRuntime?.reject(params.sessionId, msg.payload.message);
-        options.runtimeDebug(`session.ws.${params.debugScope}.image-paste-failed`, {
-          sessionId: params.sessionId,
-          code: msg.payload.code,
-          message: msg.payload.message,
-        });
-        break;
-      }
-      if (
-        msg.payload.code === 'session_not_ready'
-        || msg.payload.code === 'session_required'
-      ) {
-        if (options.imagePasteWaiterRuntime?.reject(params.sessionId, msg.payload.message)) {
-          options.runtimeDebug(`session.ws.${params.debugScope}.image-paste-failed`, {
-            sessionId: params.sessionId,
-            code: msg.payload.code,
-            message: msg.payload.message,
-          });
-          break;
+    },
+  },
+  {
+    on: 'input-ack',
+    handle: (raw, { options }) => {
+      handleTerminalInputAck(options.params.sessionId, (raw as Extract<ServerMessage, { type: 'input-ack' }>).payload);
+    },
+  },
+  {
+    on: 'error',
+    handle: (raw, { options }) => {
+      const { payload } = raw as Extract<ServerMessage, { type: 'error' }>;
+      for (const rule of SESSION_ERROR_DISPATCH_TABLE) {
+        if (rule.match(payload.code) && rule.handle(payload, options)) {
+          return;
         }
       }
-      if (
-        msg.payload.code === 'attachment_read_failed'
-        || msg.payload.code === 'attach_file_failed'
-        || msg.payload.code === 'attach_file_size_mismatch'
-      ) {
-        options.handleAttachmentError?.(msg.payload.message, msg.payload.code);
-        options.runtimeDebug(`session.ws.${params.debugScope}.attachment-read-failed`, {
-          sessionId: params.sessionId,
-          code: msg.payload.code,
-          message: msg.payload.message,
-        });
-        break;
-      }
-      if (isRetryableTerminalAttachCode(msg.payload.code)) {
-        options.runtimeDebug(`session.ws.${params.debugScope}.remote-session-unavailable`, {
-          sessionId: params.sessionId,
-          code: msg.payload.code,
-          message: msg.payload.message,
-          activeSessionId: options.refs.stateRef.current.activeSessionId,
-        });
-        params.onFailure(msg.payload.message, true);
-        break;
-      }
-      if (isTerminalSessionMissingCode(msg.payload.code)) {
-        options.runtimeDebug(`session.ws.${params.debugScope}.remote-session-missing`, {
-          sessionId: params.sessionId,
-          code: msg.payload.code,
-          message: msg.payload.message,
-          activeSessionId: options.refs.stateRef.current.activeSessionId,
-        });
-        params.ws.onopen = null;
-        params.ws.onmessage = null;
-        params.ws.onerror = null;
-        params.ws.onclose = null;
-        params.onClosed(msg.payload.message || msg.payload.code);
-        break;
-      }
-      if (isSessionBusinessErrorCode(msg.payload.code)) {
-        options.runtimeDebug(`session.ws.${params.debugScope}.business-error`, {
-          sessionId: params.sessionId,
-          code: msg.payload.code,
-          message: msg.payload.message,
-        });
-        break;
-      }
-      params.onFailure(msg.payload.message, msg.payload.code !== 'unauthorized');
-      break;
-    case 'closed':
-      options.imagePasteWaiterRuntime?.reject(params.sessionId, msg.payload.reason || 'socket closed');
-      params.onFailure(msg.payload.reason || 'socket closed', true);
-      break;
-    case 'sessions':
-      break;
-    case 'pong':
-      options.refs.heartbeatStore.recordPong(params.sessionId, Date.now());
-      break;
-  }
+      options.params.onFailure(payload.message, payload.code !== 'unauthorized');
+    },
+  },
+  {
+    on: 'closed',
+    handle: (raw, { options }) => {
+      const reason = (raw as Extract<ServerMessage, { type: 'closed' }>).payload.reason || 'socket closed';
+      options.imagePasteWaiterRuntime?.reject(options.params.sessionId, reason);
+      options.params.onFailure(reason, true);
+    },
+  },
+  {
+    on: 'pong',
+    handle: (_raw, { options }) => {
+      options.refs.heartbeatStore.recordPong(options.params.sessionId, Date.now());
+    },
+  },
+];
+
+export function handleSocketServerMessageRuntime(options: HandleSocketServerMessageOptions) {
+  const { params, msg } = options;
+  const currentSession = options.refs.stateRef.current.sessions.find((item) => item.id === params.sessionId) || null;
+  const shouldPromoteConnectedFromLiveBuffer =
+    Boolean(currentSession)
+    && currentSession!.state !== 'connected'
+    && (msg.type === 'buffer-sync' || msg.type === 'buffer-head');
+  const shouldAcceptLiveBufferPayload = options.shouldAcceptSessionLiveBuffer
+    ? options.shouldAcceptSessionLiveBuffer(params.sessionId)
+    : options.isSessionTransportActive(params.sessionId);
+
+  evaluateFrameDispatchTable(SESSION_SOCKET_FRAME_DISPATCH_TABLE, msg, {
+    options,
+    currentSession,
+    shouldPromoteConnectedFromLiveBuffer,
+    shouldAcceptLiveBufferPayload,
+  });
 }
 
 export function handleSocketConnectedBaselineRuntime(options: {
@@ -385,9 +464,6 @@ export function handleSocketConnectedBaselineRuntime(options: {
   options.setScheduleStateForSession(options.sessionId, (current) => (
     buildSessionScheduleListLoadingState(current, options.sessionName)
   ));
-  // Head first: first-paint content must not wait behind the schedule list.
-  // schedule-list is still sent, but after the head request so the buffer
-  // head round trip starts immediately on connect (P2: lazy schedule-list).
   const connectedHeadRefreshPlan = buildConnectedHeadRefreshPlan({
     shouldLiveRefresh: true,
     hadLocalWindowBeforeConnected,

@@ -37,7 +37,7 @@ const ALL_PROD_CORPUS = ALL_PROD_FILES.map((file) => ({
   content: readFileSync(file, 'utf8'),
 }));
 
-describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 full ablation)', () => {
+describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + Wave 11 full ablation)', () => {
   it('ensures every shared FSM apply*Event transition operator has real production runtime callers', () => {
     const requiredApplyOperators = [
       { fn: 'applyAppPageNavEvent', defSuffix: 'app-page-navigation-fsm.ts' },
@@ -147,17 +147,29 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 fu
     expect(relayServerSrc).not.toContain("if (request.method === 'POST' && pathname ===");
   });
 
-  it('keeps historical snapshot, evidence archive, dead packages, and superseded pre-FSM prototypes physically deleted', () => {
-    expect(existsSync(join(REPO_ROOT, 'android/protected'))).toBe(false);
-    expect(existsSync(join(REPO_ROOT, 'v2/evidence'))).toBe(false);
-    expect(existsSync(join(REPO_ROOT, 'packages/kernel'))).toBe(false);
-    expect(existsSync(join(REPO_ROOT, 'packages/ui-contract'))).toBe(false);
-    expect(existsSync(join(REPO_ROOT, 'packages/ui-react'))).toBe(false);
-    expect(existsSync(join(REPO_ROOT, 'mac/src/components/file-transfer-resume.ts'))).toBe(false);
-    expect(existsSync(join(REPO_ROOT, 'packages/shared/src/harness'))).toBe(false);
-    expect(existsSync(join(REPO_ROOT, 'packages/shared/src/interaction/event.ts'))).toBe(false);
-    expect(existsSync(join(REPO_ROOT, 'packages/shared/src/interaction/operation.ts'))).toBe(false);
-    expect(existsSync(join(REPO_ROOT, 'mac/src/pages/TerminalSlot.tsx'))).toBe(false);
+  it('keeps historical snapshot, evidence archive, dead packages, pre-FSM prototypes, and orphan one-off scripts physically deleted', () => {
+    const deletedPaths = [
+      'android/protected',
+      'v2/evidence',
+      'packages/kernel',
+      'packages/ui-contract',
+      'packages/ui-react',
+      'mac/src/components/file-transfer-resume.ts',
+      'packages/shared/src/harness',
+      'packages/shared/src/interaction/event.ts',
+      'packages/shared/src/interaction/operation.ts',
+      'mac/src/pages/TerminalSlot.tsx',
+      'android/scripts/remote-window-perf-baseline.mjs',
+      'scripts/setup/deploy-linux-streaming.sh',
+      'mac/scripts/daemon-throughput-bench.ts',
+      'android/scripts/daemon-attach-lease-smoke.mjs',
+      'mac/scripts/mac-e2e-smoke.mjs',
+      'packages/daemon-lite/scripts/package-macos-daemon-app.sh',
+      'android/scripts/remote-window-node-stream-probe.mjs',
+    ];
+    for (const relPath of deletedPaths) {
+      expect(existsSync(join(REPO_ROOT, relPath)), `${relPath} must stay deleted`).toBe(false);
+    }
   });
 
   it('ensures every shared FSM enabled*Operations gate has real production callers (Wave 9)', () => {
@@ -290,5 +302,35 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 fu
     expect(javaSvcSrc).toContain('MUX_SERVER_FRAME_DISPATCH_TABLE');
     expect(javaSvcSrc).toContain('handlePulseSessionNotification');
     expect(javaSvcSrc).not.toContain('handleCommandIntent');
+  });
+
+  it('enforces Wave 11 full-stack socket/mux frame, permission, route projection, module intent, and Java IME/route tables', () => {
+    const wave11Expectations: Array<[string, string, string?]> = [
+      ['android/src/contexts/session-context-socket-message-runtime.ts', 'SESSION_SOCKET_FRAME_DISPATCH_TABLE', 'switch (msg.type)'],
+      ['android/src/contexts/session-context-socket-message-runtime.ts', 'SESSION_ERROR_DISPATCH_TABLE'],
+      ['android/src/lib/file-transfer-message-runtime.ts', 'FILE_TRANSFER_DISPATCH_TABLE', 'switch (msg.type)'],
+      ['android/src/lib/page-state.ts', 'PAGE_KIND_TO_NAV_MEMORY_TABLE', 'switch ('],
+      ['android/src/lib/android-permission-checklist.ts', 'ANDROID_PERMISSION_SPEC_TABLE', 'switch ('],
+      ['mac/electron/permissions.ts', 'MAC_PERMISSION_SPEC_TABLE', 'switch ('],
+      ['packages/shared/src/connection/traversal/socket-helpers.ts', 'INITIAL_FAILURE_SPEC_TABLE', 'switch (failure.kind)'],
+      ['packages/shared/src/connection/bridge-connection.ts', 'BRIDGE_INNER_MESSAGE_CALLBACK_TABLE', 'switch (msg.type)'],
+      ['packages/shared/src/domain/session-route-projection.ts', 'SESSION_CONNECTION_STATE_PROJECTION_TABLE', 'switch ('],
+      ['packages/shared/src/workspace/session-group-viewport.ts', 'SESSION_GROUP_BOUNDARY_PROJECTION_TABLE', 'switch ('],
+      ['android/src/components/terminal/terminal-session-drawer-helpers.ts', 'AGENT_STATE_DESCRIPTOR_TABLE', 'switch ('],
+      ['android/src/pages/terminal-page-debug-helpers.ts', 'REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE', 'switch ('],
+      ['android/src/modules/tui/manifest.ts', 'TUI_INTENT_HANDLER_TABLE', 'switch (intent.type)'],
+      ['android/src/modules/stream/manifest.ts', 'STREAM_INTENT_HANDLER_TABLE', 'switch (intent.type)'],
+      ['packages/cli/src/connection.ts', 'CLI_ATTEMPT_FAILURE_ERROR_TABLE', 'switch ('],
+      ['android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceRoutePolicy.java', 'BY_WIRE_TABLE', 'switch ('],
+      ['android/native/android/app/src/main/java/com/zterm/android/ImeAnchorPlugin.java', 'SPECIAL_KEY_SPEC_TABLE', 'switch ('],
+    ];
+
+    for (const [relPath, expectedTable, forbiddenSwitch] of wave11Expectations) {
+      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(src, `${relPath} must define ${expectedTable}`).toContain(expectedTable);
+      if (forbiddenSwitch) {
+        expect(src, `${relPath} must eliminate ${forbiddenSwitch}`).not.toContain(forbiddenSwitch);
+      }
+    }
   });
 });

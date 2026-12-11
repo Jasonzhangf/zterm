@@ -1,9 +1,9 @@
 package com.zterm.android;
 
 import android.content.Context;
+import android.graphics.Rect;
 import android.os.Handler;
 import android.os.Looper;
-import android.graphics.Rect;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Spannable;
@@ -26,11 +26,76 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @CapacitorPlugin(name = "ImeAnchor")
 public class ImeAnchorPlugin extends Plugin {
     private static final String TAG = "ImeAnchor";
+
+    static final class SpecialKeySpec {
+        final String key;
+        final String code;
+
+        SpecialKeySpec(String key, String code) {
+            this.key = key;
+            this.code = code;
+        }
+    }
+
+    static final class ModifiedSymbolKeySpec {
+        final String unshiftedKey;
+        final String shiftedKey;
+        final String code;
+
+        ModifiedSymbolKeySpec(String unshiftedKey, String shiftedKey, String code) {
+            this.unshiftedKey = unshiftedKey;
+            this.shiftedKey = shiftedKey;
+            this.code = code;
+        }
+    }
+
+    static final Map<Integer, SpecialKeySpec> SPECIAL_KEY_SPEC_TABLE;
+    static final Map<Integer, ModifiedSymbolKeySpec> MODIFIED_SYMBOL_KEY_SPEC_TABLE;
+    static final Set<Integer> ENTER_EDITOR_ACTION_SET;
+
+    static {
+        Map<Integer, SpecialKeySpec> special = new HashMap<>();
+        special.put(KeyEvent.KEYCODE_ESCAPE, new SpecialKeySpec("Escape", "Escape"));
+        special.put(KeyEvent.KEYCODE_DEL, new SpecialKeySpec("Backspace", "Backspace"));
+        special.put(KeyEvent.KEYCODE_FORWARD_DEL, new SpecialKeySpec("Delete", "Delete"));
+        special.put(KeyEvent.KEYCODE_DPAD_UP, new SpecialKeySpec("ArrowUp", "ArrowUp"));
+        special.put(KeyEvent.KEYCODE_DPAD_DOWN, new SpecialKeySpec("ArrowDown", "ArrowDown"));
+        special.put(KeyEvent.KEYCODE_DPAD_LEFT, new SpecialKeySpec("ArrowLeft", "ArrowLeft"));
+        special.put(KeyEvent.KEYCODE_DPAD_RIGHT, new SpecialKeySpec("ArrowRight", "ArrowRight"));
+        special.put(KeyEvent.KEYCODE_TAB, new SpecialKeySpec("Tab", "Tab"));
+        special.put(KeyEvent.KEYCODE_ENTER, new SpecialKeySpec("Enter", "Enter"));
+        special.put(KeyEvent.KEYCODE_NUMPAD_ENTER, new SpecialKeySpec("Enter", "NumpadEnter"));
+        SPECIAL_KEY_SPEC_TABLE = Collections.unmodifiableMap(special);
+
+        Map<Integer, ModifiedSymbolKeySpec> modified = new HashMap<>();
+        modified.put(KeyEvent.KEYCODE_LEFT_BRACKET, new ModifiedSymbolKeySpec("[", "[", "BracketLeft"));
+        modified.put(KeyEvent.KEYCODE_RIGHT_BRACKET, new ModifiedSymbolKeySpec("]", "]", "BracketRight"));
+        modified.put(KeyEvent.KEYCODE_BACKSLASH, new ModifiedSymbolKeySpec("\\", "\\", "Backslash"));
+        modified.put(KeyEvent.KEYCODE_SPACE, new ModifiedSymbolKeySpec(" ", "@", "Space"));
+        modified.put(KeyEvent.KEYCODE_MINUS, new ModifiedSymbolKeySpec("-", "_", "Minus"));
+        modified.put(KeyEvent.KEYCODE_GRAVE, new ModifiedSymbolKeySpec("`", "~", "Backquote"));
+        modified.put(KeyEvent.KEYCODE_EQUALS, new ModifiedSymbolKeySpec("=", "+", "Equal"));
+        MODIFIED_SYMBOL_KEY_SPEC_TABLE = Collections.unmodifiableMap(modified);
+
+        ENTER_EDITOR_ACTION_SET = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            EditorInfo.IME_ACTION_UNSPECIFIED,
+            EditorInfo.IME_ACTION_DONE,
+            EditorInfo.IME_ACTION_SEND,
+            EditorInfo.IME_ACTION_GO,
+            EditorInfo.IME_ACTION_NEXT
+        )));
+    }
 
     private ImeAnchorEditText imeEditText;
     private FrameLayout rootView;
@@ -110,16 +175,9 @@ public class ImeAnchorPlugin extends Plugin {
             Log.i(TAG, "setEditorActive(): active=" + active);
             if (imeEditText != null) {
                 if (active) {
-                    // Editor overlay is active: make ImeAnchor unfocusable so it
-                    // cannot steal focus from WebView <input>/<textarea> elements.
-                    // Do NOT hide keyboard — the HTML editor input needs it.
                     pendingShowRequest = false;
-                    setTerminalAnchorInputEnabled(false);
-                } else {
-                    // Terminal mode remains inert until the keyboard button
-                    // creates an explicit show request.
-                    setTerminalAnchorInputEnabled(false);
                 }
+                setTerminalAnchorInputEnabled(false);
             }
             call.resolve(buildState("setEditorActive"));
         });
@@ -283,25 +341,6 @@ public class ImeAnchorPlugin extends Plugin {
         );
     }
 
-    private void dispatchEditableSnapshot(String source) {
-        if (imeEditText == null) {
-            return;
-        }
-
-        Editable editable = imeEditText.getText();
-        if (editable == null) {
-            return;
-        }
-
-        String currentText = editable.toString();
-        boolean composing = hasComposingText(editable);
-        Log.i(TAG, "dispatchEditableSnapshot(): source=" + source + " composing=" + composing + " length=" + editable.length());
-        dispatchInputLogicEvents(
-            inputLogic.onEditableChanged(currentText, composing),
-            source
-        );
-    }
-
     private void clearImeEditText() {
         inputLogic.reset();
         if (imeEditText == null || imeEditText.getText() == null) {
@@ -396,128 +435,38 @@ public class ImeAnchorPlugin extends Plugin {
     }
 
     static String mapHardwareKeyToKey(int keyCode, boolean ctrlPressed, boolean altPressed, boolean shiftPressed) {
-        String specialKey = mapSpecialKeyCodeToKey(keyCode);
-        if (specialKey != null) {
-            return specialKey;
+        SpecialKeySpec special = SPECIAL_KEY_SPEC_TABLE.get(keyCode);
+        if (special != null) {
+            return special.key;
         }
         if (!ctrlPressed && !altPressed) {
             return null;
         }
-        return mapTerminalModifiedKeyCodeToKey(keyCode, shiftPressed);
-    }
-
-    static String mapHardwareKeyToCode(int keyCode, boolean ctrlPressed, boolean altPressed) {
-        String specialCode = mapSpecialKeyCodeToCode(keyCode);
-        if (specialCode != null) {
-            return specialCode;
-        }
-        if (!ctrlPressed && !altPressed) {
-            return null;
-        }
-        return mapTerminalModifiedKeyCodeToCode(keyCode);
-    }
-
-    private static String mapSpecialKeyCodeToKey(int keyCode) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_ESCAPE:
-                return "Escape";
-            case KeyEvent.KEYCODE_DEL:
-                return "Backspace";
-            case KeyEvent.KEYCODE_FORWARD_DEL:
-                return "Delete";
-            case KeyEvent.KEYCODE_DPAD_UP:
-                return "ArrowUp";
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-                return "ArrowDown";
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-                return "ArrowLeft";
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                return "ArrowRight";
-            case KeyEvent.KEYCODE_TAB:
-                return "Tab";
-            case KeyEvent.KEYCODE_ENTER:
-            case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                return "Enter";
-            default:
-                return null;
-        }
-    }
-
-    private static String mapSpecialKeyCodeToCode(int keyCode) {
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_ESCAPE:
-                return "Escape";
-            case KeyEvent.KEYCODE_DEL:
-                return "Backspace";
-            case KeyEvent.KEYCODE_FORWARD_DEL:
-                return "Delete";
-            case KeyEvent.KEYCODE_DPAD_UP:
-                return "ArrowUp";
-            case KeyEvent.KEYCODE_DPAD_DOWN:
-                return "ArrowDown";
-            case KeyEvent.KEYCODE_DPAD_LEFT:
-                return "ArrowLeft";
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
-                return "ArrowRight";
-            case KeyEvent.KEYCODE_TAB:
-                return "Tab";
-            case KeyEvent.KEYCODE_ENTER:
-                return "Enter";
-            case KeyEvent.KEYCODE_NUMPAD_ENTER:
-                return "NumpadEnter";
-            default:
-                return null;
-        }
-    }
-
-    private static String mapTerminalModifiedKeyCodeToKey(int keyCode, boolean shiftPressed) {
         if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z) {
             char base = (char) ('a' + (keyCode - KeyEvent.KEYCODE_A));
             return String.valueOf(shiftPressed ? Character.toUpperCase(base) : base);
         }
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_LEFT_BRACKET:
-                return "[";
-            case KeyEvent.KEYCODE_RIGHT_BRACKET:
-                return "]";
-            case KeyEvent.KEYCODE_BACKSLASH:
-                return "\\";
-            case KeyEvent.KEYCODE_SPACE:
-                return shiftPressed ? "@" : " ";
-            case KeyEvent.KEYCODE_MINUS:
-                return shiftPressed ? "_" : "-";
-            case KeyEvent.KEYCODE_GRAVE:
-                return shiftPressed ? "~" : "`";
-            case KeyEvent.KEYCODE_EQUALS:
-                return shiftPressed ? "+" : "=";
-            default:
-                return null;
-        }
+        ModifiedSymbolKeySpec symbol = MODIFIED_SYMBOL_KEY_SPEC_TABLE.get(keyCode);
+        return symbol == null ? null : (shiftPressed ? symbol.shiftedKey : symbol.unshiftedKey);
     }
 
-    private static String mapTerminalModifiedKeyCodeToCode(int keyCode) {
+    static String mapHardwareKeyToCode(int keyCode, boolean ctrlPressed, boolean altPressed) {
+        SpecialKeySpec special = SPECIAL_KEY_SPEC_TABLE.get(keyCode);
+        if (special != null) {
+            return special.code;
+        }
+        if (!ctrlPressed && !altPressed) {
+            return null;
+        }
         if (keyCode >= KeyEvent.KEYCODE_A && keyCode <= KeyEvent.KEYCODE_Z) {
-            char base = (char) ('A' + (keyCode - KeyEvent.KEYCODE_A));
-            return "Key" + base;
+            return "Key" + (char) ('A' + (keyCode - KeyEvent.KEYCODE_A));
         }
-        switch (keyCode) {
-            case KeyEvent.KEYCODE_LEFT_BRACKET:
-                return "BracketLeft";
-            case KeyEvent.KEYCODE_RIGHT_BRACKET:
-                return "BracketRight";
-            case KeyEvent.KEYCODE_BACKSLASH:
-                return "Backslash";
-            case KeyEvent.KEYCODE_SPACE:
-                return "Space";
-            case KeyEvent.KEYCODE_MINUS:
-                return "Minus";
-            case KeyEvent.KEYCODE_GRAVE:
-                return "Backquote";
-            case KeyEvent.KEYCODE_EQUALS:
-                return "Equal";
-            default:
-                return null;
-        }
+        ModifiedSymbolKeySpec symbol = MODIFIED_SYMBOL_KEY_SPEC_TABLE.get(keyCode);
+        return symbol == null ? null : symbol.code;
+    }
+
+    static boolean isEnterEditorAction(int actionCode) {
+        return ENTER_EDITOR_ACTION_SET.contains(actionCode);
     }
 
     private void dispatchInputLogicEvents(List<ImeAnchorInputLogic.Event> events, String source) {
@@ -801,23 +750,13 @@ public class ImeAnchorPlugin extends Plugin {
 
                 @Override
                 public boolean performEditorAction(int actionCode) {
-                    if (plugin != null) {
-                        switch (actionCode) {
-                            case EditorInfo.IME_ACTION_UNSPECIFIED:
-                            case EditorInfo.IME_ACTION_DONE:
-                            case EditorInfo.IME_ACTION_SEND:
-                            case EditorInfo.IME_ACTION_GO:
-                            case EditorInfo.IME_ACTION_NEXT:
-                                plugin.emitImeEnterKey("performEditorAction");
-                                plugin.clearImeEditText();
-                                return true;
-                            default:
-                                break;
-                        }
+                    if (plugin != null && isEnterEditorAction(actionCode)) {
+                        plugin.emitImeEnterKey("performEditorAction");
+                        plugin.clearImeEditText();
+                        return true;
                     }
                     return super.performEditorAction(actionCode);
                 }
-
             };
         }
 

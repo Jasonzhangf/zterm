@@ -1,5 +1,8 @@
 package com.zterm.android;
 
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.Map;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -9,35 +12,54 @@ import org.json.JSONObject;
  */
 public final class AndroidConnectionServiceRoutePolicy {
     public enum Path {
-        LAN,
-        TAILSCALE,
-        IPV4,
-        IPV6,
-        RTC_DIRECT,
-        RTC_RELAY;
+        LAN("lan"),
+        TAILSCALE("tailscale"),
+        IPV4("ipv4"),
+        IPV6("ipv6"),
+        RTC_DIRECT("rtc-direct"),
+        RTC_RELAY("rtc-relay");
+
+        private static final Map<String, Path> BY_WIRE_TABLE;
+
+        static {
+            Map<String, Path> table = new HashMap<>();
+            for (Path candidate : values()) {
+                table.put(candidate.wire, candidate);
+            }
+            BY_WIRE_TABLE = Collections.unmodifiableMap(table);
+        }
+
+        private final String wire;
+
+        Path(String wire) {
+            this.wire = wire;
+        }
 
         public String wireName() {
-            switch (this) {
-                case LAN: return "lan";
-                case TAILSCALE: return "tailscale";
-                case IPV4: return "ipv4";
-                case IPV6: return "ipv6";
-                case RTC_DIRECT: return "rtc-direct";
-                case RTC_RELAY: return "rtc-relay";
-                default: throw new IllegalStateException();
-            }
+            return wire;
         }
 
         public static Path fromWireName(String name) {
-            switch (name) {
-                case "lan": return LAN;
-                case "tailscale": return TAILSCALE;
-                case "ipv4": return IPV4;
-                case "ipv6": return IPV6;
-                case "rtc-direct": return RTC_DIRECT;
-                case "rtc-relay": return RTC_RELAY;
-                default: throw new IllegalArgumentException("unknown route path: " + name);
+            Path resolved = name == null ? null : BY_WIRE_TABLE.get(name);
+            if (resolved == null) {
+                throw new IllegalArgumentException("unknown route path: " + name);
             }
+            return resolved;
+        }
+    }
+
+    public enum Mode {
+        AUTO("auto"),
+        MANUAL("manual");
+
+        private final String wire;
+
+        Mode(String wire) {
+            this.wire = wire;
+        }
+
+        public String wireName() {
+            return wire;
         }
     }
 
@@ -62,7 +84,7 @@ public final class AndroidConnectionServiceRoutePolicy {
 
     public JSONObject toJson() throws JSONException {
         JSONObject json = new JSONObject();
-        json.put("mode", mode == Mode.AUTO ? "auto" : "manual");
+        json.put("mode", mode.wireName());
         if (path != null) json.put("path", path.wireName());
         return json;
     }
@@ -72,12 +94,10 @@ public final class AndroidConnectionServiceRoutePolicy {
             throw new IllegalArgumentException("route policy missing");
         }
         String mode = json.optString("mode", "");
-        if ("auto".equals(mode)) return auto();
-        if ("manual".equals(mode)) {
+        if (Mode.AUTO.wireName().equals(mode)) return auto();
+        if (Mode.MANUAL.wireName().equals(mode)) {
             return manual(Path.fromWireName(json.optString("path", "")));
         }
         throw new IllegalArgumentException("invalid route policy mode: " + mode);
     }
-
-    public enum Mode { AUTO, MANUAL }
 }
