@@ -400,31 +400,27 @@ describe('MacRemoteWindowClient', () => {
 
       expect(getStartPolicies()).toEqual(['all']);
 
-      // Simulate transient stream error -> escalation step 1 forces relay-only
+      // Control-plane/stream errors keep direct-first (#461): recovery must restart with 'all', never force relay-only
       onServerMessage!({
         type: 'remote-window-error',
         payload: { message: 'transient host restart' },
       });
       vi.advanceTimersByTime(500);
-      expect(getStartPolicies()).toEqual(['all', 'relay']);
+      expect(getStartPolicies()).toEqual(['all', 'all']);
 
-      // Subsequent fresh startStream MUST reset autoRouteOverride back to 'all'
-      client.startStream(desktopTarget, { width: 1920, height: 1080 });
-      expect(getStartPolicies()).toEqual(['all', 'relay', 'all']);
-
-      // Escalate to relay-only again, then simulate transport disconnect + reconnect
+      // Another recovery, then simulate transport disconnect + reconnect
       onServerMessage!({
         type: 'remote-window-error',
         payload: { message: 'daemon restart' },
       });
       vi.advanceTimersByTime(500);
-      expect(getStartPolicies()).toEqual(['all', 'relay', 'all', 'relay']);
+      expect(getStartPolicies()).toEqual(['all', 'all', 'all']);
 
       status = 'disconnected';
       for (const l of subscribers) l();
       status = 'connected';
       for (const l of subscribers) l();
-      // Transport recovery MUST also reset autoRouteOverride back to 'all'
+      // Transport recovery MUST also restart with 'all' so LAN streams never stay trapped on TURN
       expect(getStartPolicies()[getStartPolicies().length - 1]).toBe('all');
 
       client.dispose();

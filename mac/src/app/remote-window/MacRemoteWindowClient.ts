@@ -657,7 +657,7 @@ export class MacRemoteWindowClient {
     if (
       !isFsmOpEnabled(startOps, 'startStream')
       && !isFsmOpEnabled(startOps, 'switchTarget')
-      && !(options?.takeover && isFsmOpEnabled(startOps, 'takeover'))
+      && !(options?.takeover && (isFsmOpEnabled(startOps, 'takeover') || isFsmOpEnabled(startOps, 'stopStream')))
     ) {
       return;
     }
@@ -1552,7 +1552,6 @@ export class MacRemoteWindowClient {
     {
       on: 'remote-window-error',
       handle: (typed) => {
-        console.log('DBGERR', this.userStopped, this.snapshot.phase);
         const message = String(typed.payload?.message || 'Remote window stream error');
         if (typed.payload?.code === 'remote_window_source_unavailable') {
           if (!this.startRequestId || typed.payload.requestId !== this.startRequestId || typed.payload.streamId !== this.snapshot.streamId) return;
