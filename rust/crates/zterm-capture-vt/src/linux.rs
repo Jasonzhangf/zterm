@@ -31,7 +31,16 @@ fn display_env() -> String {
         .unwrap_or_else(|| ":99".to_string())
 }
 
-fn resolve_capture_region(cfg: &CaptureConfig) -> (u32, u32, i32, i32) {
+fn resolve_capture_region(cfg: &CaptureConfig) -> (u32, u32, i32, i32, u32, u32) {
+    if cfg.crop_w > 0.0 && cfg.crop_h > 0.0 {
+        let x = (cfg.crop_x.round() as i32).max(0);
+        let y = (cfg.crop_y.round() as i32).max(0);
+        let cap_w = ((cfg.crop_w.round() as u32).max(64) / 2) * 2;
+        let cap_h = ((cfg.crop_h.round() as u32).max(64) / 2) * 2;
+        let out_w = (cap_w.min(cfg.width.max(320)) / 2) * 2;
+        let out_h = (cap_h.min(cfg.height.max(240)) / 2) * 2;
+        return (cap_w, cap_h, x, y, out_w, out_h);
+    }
     let display = display_env();
     if cfg.target_window_id > 0 {
         let wid = cfg.target_window_id.to_string();
@@ -58,59 +67,80 @@ fn resolve_capture_region(cfg: &CaptureConfig) -> (u32, u32, i32, i32) {
                     }
                 }
                 if w >= 64 && h >= 64 {
-                    return ((w / 2) * 2, (h / 2) * 2, x.max(0), y.max(0));
+                    let cap_w = (w / 2) * 2;
+                    let cap_h = (h / 2) * 2;
+                    let out_w = (cap_w.min(cfg.width.max(320)) / 2) * 2;
+                    let out_h = (cap_h.min(cfg.height.max(240)) / 2) * 2;
+                    return (cap_w, cap_h, x.max(0), y.max(0), out_w, out_h);
                 }
             }
         }
     }
-    let w = cfg.width.clamp(320, 1920);
-    let h = cfg.height.clamp(240, 1080);
-    ((w / 2) * 2, (h / 2) * 2, 0, 0)
+    let w = (cfg.width.clamp(320, 1920) / 2) * 2;
+    let h = (cfg.height.clamp(240, 1080) / 2) * 2;
+    (w, h, 0, 0, w, h)
+}
+
+fn fit_capture_size(cap_w: u32, cap_h: u32, out_w: u32, out_h: u32) -> (u32, u32) {
+    let scale = (f64::from(out_w) / f64::from(cap_w))
+        .min(f64::from(out_h) / f64::from(cap_h))
+        .min(1.0);
+    let fit = |dimension| ((f64::from(dimension) * scale) as u32 & !1).max(2);
+    (fit(cap_w), fit(cap_h))
 }
 
 fn spawn_ffmpeg(cfg: &CaptureConfig) -> std::io::Result<(Child, u32, u32)> {
     let display = display_env();
-    let (w, h, x, y) = resolve_capture_region(cfg);
+    let (cap_w, cap_h, x, y, out_w, out_h) = resolve_capture_region(cfg);
     let fps = cfg.fps.clamp(5, 60);
     let gop = (fps * cfg.keyframe_interval_sec.clamp(2, 20)).max(fps);
     let kbps = (cfg.bitrate_bps / 1000).clamp(400, 20_000);
     let input_spec = format!("{display}+{x},{y}");
-    let size_spec = format!("{w}x{h}");
+    let size_spec = format!("{cap_w}x{cap_h}");
     let fps_str = fps.to_string();
     let gop_str = gop.to_string();
     let rate_str = format!("{kbps}k");
     let buf_str = format!("{}k", (kbps / 4).max(200));
 
+    let mut args: Vec<String> = vec![
+        "-loglevel".into(), "error".into(),
+        "-fflags".into(), "nobuffer".into(),
+        "-flags".into(), "low_delay".into(),
+        "-f".into(), "x11grab".into(),
+        "-framerate".into(), fps_str,
+        "-video_size".into(), size_spec,
+        "-draw_mouse".into(), if cfg.shows_cursor { "1" } else { "0" }.into(),
+        "-i".into(), input_spec,
+    ];
+    let (final_w, final_h) = fit_capture_size(cap_w, cap_h, out_w, out_h);
+    if (final_w, final_h) != (cap_w, cap_h) {
+        args.push("-vf".into());
+        args.push(format!("scale={final_w}:{final_h}"));
+    }
+    args.extend([
+        "-c:v".into(), "libx264".into(),
+        "-preset".into(), "ultrafast".into(),
+        "-tune".into(), "zerolatency".into(),
+        "-profile:v".into(), "baseline".into(),
+        "-pix_fmt".into(), "yuv420p".into(),
+        "-x264-params".into(), "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0".into(),
+        "-g".into(), gop_str.clone(),
+        "-keyint_min".into(), gop_str,
+        "-b:v".into(), rate_str.clone(),
+        "-maxrate".into(), rate_str,
+        "-bufsize".into(), buf_str,
+        "-flush_packets".into(), "1".into(),
+        "-f".into(), "h264".into(),
+        "pipe:1".into(),
+    ]);
+
     let child = Command::new("ffmpeg")
         .env("DISPLAY", &display)
-        .args([
-            "-loglevel", "error",
-            "-fflags", "nobuffer",
-            "-flags", "low_delay",
-            "-f", "x11grab",
-            "-framerate", &fps_str,
-            "-video_size", &size_spec,
-            "-draw_mouse", if cfg.shows_cursor { "1" } else { "0" },
-            "-i", &input_spec,
-            "-c:v", "libx264",
-            "-preset", "ultrafast",
-            "-tune", "zerolatency",
-            "-profile:v", "baseline",
-            "-pix_fmt", "yuv420p",
-            "-x264-params", "sliced-threads=0:slices=1:repeat-headers=1:rc-lookahead=0:sync-lookahead=0:bframes=0",
-            "-g", &gop_str,
-            "-keyint_min", &gop_str,
-            "-b:v", &rate_str,
-            "-maxrate", &rate_str,
-            "-bufsize", &buf_str,
-            "-flush_packets", "1",
-            "-f", "h264",
-            "pipe:1",
-        ])
+        .args(&args)
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()?;
-    Ok((child, w, h))
+    Ok((child, final_w, final_h))
 }
 
 fn find_next_start_code(buf: &[u8], from: usize) -> Option<(usize, usize)> {
@@ -272,6 +302,12 @@ impl CaptureVtSession {
         self.inner.cfg.lock().map(|c| c.fps).unwrap_or(30)
     }
 
+    pub fn dimensions(&self) -> (u32, u32) {
+        let cfg = self.inner.cfg.lock().unwrap();
+        let (cap_w, cap_h, _, _, out_w, out_h) = resolve_capture_region(&cfg);
+        fit_capture_size(cap_w, cap_h, out_w, out_h)
+    }
+
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {
         let (cur_bps, fps, kf, shows_cursor) = self
             .inner
@@ -314,7 +350,18 @@ impl CaptureVtSession {
         }
     }
 
-    pub fn set_source_rect(&self, _x: f64, _y: f64, _w: f64, _h: f64) {}
+    pub fn set_source_rect(&self, x: f64, y: f64, w: f64, h: f64) {
+        {
+            let mut cfg = self.inner.cfg.lock().unwrap();
+            cfg.crop_x = x;
+            cfg.crop_y = y;
+            cfg.crop_w = w;
+            cfg.crop_h = h;
+        }
+        if let Some(c) = self.inner.child.lock().unwrap().as_mut() {
+            let _ = c.kill();
+        }
+    }
 
     pub fn switch_target(&self, target_pid: i32, target_window_id: u32) {
         {

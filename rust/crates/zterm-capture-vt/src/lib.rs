@@ -3,7 +3,9 @@ pub use virtual_display::{VirtualDisplay, VirtualDisplayBounds};
 
 use bytes::Bytes;
 use std::collections::VecDeque;
+#[cfg(target_os = "macos")]
 use std::ffi::{c_void, CStr};
+#[cfg(target_os = "macos")]
 use std::os::raw::c_char;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -276,8 +278,11 @@ mod slot_tests {
     }
 }
 
+#[cfg(target_os = "macos")]
 type NaluCb = extern "C" fn(*mut c_void, *const u8, usize, i64, bool, u32, u32);
+#[cfg(target_os = "macos")]
 type ErrCb = extern "C" fn(*mut c_void, *const c_char);
+#[cfg(target_os = "macos")]
 type AudioCb = extern "C" fn(*mut c_void, *const i16, usize, u32);
 
 #[cfg(target_os = "linux")]
