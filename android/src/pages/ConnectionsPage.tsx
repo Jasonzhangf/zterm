@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  matchRememberedStreamTarget,
   projectHostStreamCatalog,
+  readRememberedStreamTarget,
   readRemoteStreamHistory,
   recordRemoteStreamHistory,
   resolveHostStreamCapability,
   resolveSessionSemanticDaemonId,
   sessionSemanticOwnersMatch,
+  writeRememberedStreamTarget,
   type RemoteStreamHistoryEntry,
 } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
@@ -441,6 +444,7 @@ export function ConnectionsPage({
   ) => {
     if (currentCatalogSessionRef.current !== sessionId) return;
     const ownerMachine = machine ?? resolvedStreamMachine;
+    writeRememberedStreamTarget(ownerMachine?.key || sessionId, target);
     if (ownerMachine) {
       const record: LastStreamSessionRecord = {
         machineKey: ownerMachine.key,
@@ -579,7 +583,12 @@ export function ConnectionsPage({
         }
       } else if (autoEnterStreamRef.current && onConnectStreamTarget) {
         autoEnterStreamRef.current = false;
-        const defaultTarget = pickDefaultStreamTarget(response.targets);
+        const hostKey = resolvedStreamMachine?.key || sessionId;
+        const remembered = matchRememberedStreamTarget(
+          response.targets,
+          readRememberedStreamTarget(hostKey),
+        );
+        const defaultTarget = remembered ?? pickDefaultStreamTarget(response.targets);
         if (defaultTarget) {
           launchAndRememberStreamTarget(sessionId, defaultTarget, resolvedStreamMachine);
         }

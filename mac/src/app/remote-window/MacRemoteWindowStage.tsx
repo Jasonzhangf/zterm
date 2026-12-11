@@ -417,7 +417,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           onReconnectTransportRef.current?.();
         },
       };
-      client = new MacRemoteWindowClient(transportWithIce, !embedded);
+      client = new MacRemoteWindowClient(transportWithIce, !embedded, thumbHostKey || persistKey || 'default');
       mic = new MacVirtualMicController(transport);
       if (persistKey) {
         embeddedStreamCache.set(persistKey, { client, mic, transport });
@@ -1855,6 +1855,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           micPending={micSnapshot.pending}
           clipboardHistory={clipboardHistory}
           fileTransferOpen={fileTransferOpen}
+          onOpenWindowPicker={openAppPicker}
           onToggleFileTransfer={() => setFileTransferOpen((v) => !v)}
           onPasteLocalClipboard={() => {
             const macClip = (window as unknown as { ztermMac?: { clipboard?: { readText?: () => Promise<string> } } }).ztermMac?.clipboard;
