@@ -75,6 +75,19 @@ function makeTarget(id = 'pane-1'): RemoteWindowStreamTargetManifest {
 }
 
 describe('remote window message runtime', () => {
+  it('publishes the host shortcut reply through the typed stream subscription', () => {
+    const runtime = createRemoteWindowMessageRuntime();
+    const onMessage = vi.fn();
+    const stop = runtime.subscribe(onMessage);
+    const message: RemoteWindowControlMessage = {
+      type: 'remote-window-shortcuts-state',
+      payload: { requestId: 'shortcuts-1', items: [], updatedAt: 20 },
+    };
+    expect(runtime.dispatch(message)).toBe(true);
+    expect(onMessage).toHaveBeenCalledWith(message);
+    stop();
+  });
+
   it('sends a catalog request and resolves the matching response', async () => {
     const sendSocketPayload = vi.fn();
     const runtime = createRemoteWindowMessageRuntime({
@@ -83,8 +96,9 @@ describe('remote window message runtime', () => {
       clearTimeoutFn: vi.fn() as any,
     });
 
+    const ws = makeSocket();
     const request = runtime.requestTargets('session-1', {
-      ws: makeSocket(),
+      ws,
       sendSocketPayload,
     });
     const sent = JSON.parse(sendSocketPayload.mock.calls[0][2] as string);
@@ -97,7 +111,7 @@ describe('remote window message runtime', () => {
       },
     });
 
-    runtime.handleTargetsResponse({
+    const response = {
       requestId: sent.payload.requestId,
       targets: [],
       errors: [{
@@ -105,7 +119,9 @@ describe('remote window message runtime', () => {
         code: 'iterm2_api_unavailable',
         message: 'iTerm2 API unavailable',
       }],
-    });
+    };
+    expect(runtime.handleTargetsResponse(response, makeSocket())).toBe(false);
+    expect(runtime.handleTargetsResponse(response, ws)).toBe(true);
 
     await expect(request).resolves.toMatchObject({
       requestId: sent.payload.requestId,

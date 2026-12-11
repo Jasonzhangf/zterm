@@ -585,11 +585,12 @@ describe('handleTargetMuxServerFrameRuntime', () => {
   it('settles mux target management frames through the target message handler', () => {
     const handleTargetMuxMessage = vi.fn(() => true);
     const runtimeDebug = vi.fn();
+    const ws = { readyState: WebSocket.OPEN } as any;
 
     handleTargetMuxServerFrameRuntime({
       anchorSessionId: 'session-anchor',
       host: makeHost(),
-      ws: { readyState: WebSocket.OPEN } as any,
+      ws,
       debugScope: 'connect',
       frame: {
         type: 'mux-target-message',
@@ -615,7 +616,7 @@ describe('handleTargetMuxServerFrameRuntime', () => {
         type: 'sessions',
         payload: { sessions: ['zterm'] },
       },
-    });
+    }, ws);
     expect(runtimeDebug).not.toHaveBeenCalledWith(
       'session.mux.target-frame',
       expect.anything(),

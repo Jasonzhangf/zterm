@@ -298,7 +298,7 @@ describe('session context remote window runtime', () => {
       catalogOpenPollIntervalMs: 50,
     })).resolves.toMatchObject({ requestId: 'rw-wait-success' });
 
-    expect(readAttempts).toBe(1);
+    expect(readAttempts).toBe(2);
     expect(sleep).not.toHaveBeenCalled();
     expect(requestTargets).toHaveBeenCalledTimes(1);
     expect(requestTargets).toHaveBeenCalledWith('session-1', {
@@ -337,7 +337,7 @@ describe('session context remote window runtime', () => {
       catalogOpenPollIntervalMs: 50,
     })).resolves.toMatchObject({ requestId: 'rw-delayed-socket' });
 
-    expect(reads).toBe(3);
+    expect(reads).toBe(4);
     expect(sleep).toHaveBeenCalled();
     expect(requestTargets).toHaveBeenCalledWith('session-1', expect.objectContaining({ ws: targetSocket }));
   });
@@ -613,6 +613,7 @@ describe('session context remote window runtime', () => {
       mediaPlanVersion: 2 as const,
       target,
       iceServers: undefined,
+      iceTransportPolicy: 'all',
       videoProfile: qualityVideoProfile,
       sendSocketPayload: expect.any(Function),
     });
@@ -799,6 +800,15 @@ describe('session context remote window runtime', () => {
       username: 'turn-user',
       credential: 'turn-credential',
     }]);
+    expect(resolveRemoteWindowStreamIceServers({
+      session: { ...session, daemonHostId: undefined, resolvedPath: 'lan' },
+      bridgeSettings,
+      iceTransportPolicy: 'all',
+    })).toContainEqual({
+      urls: 'turn:relay.codewhisper.cc:3479?transport=udp',
+      username: 'turn-user',
+      credential: 'turn-credential',
+    });
 
     await requestRemoteWindowStreamStartRuntime({
       sessionId: 'session-1',
@@ -866,6 +876,35 @@ describe('session context remote window runtime', () => {
     })).rejects.toThrow('Remote window stream requires an open daemon connection (socket=closed');
 
     expect(startStream).not.toHaveBeenCalled();
+  });
+
+  it('refuses relay-only video before starting any peer when TURN is absent', async () => {
+    const startStream = vi.fn();
+    const requestStreamStart = vi.fn();
+    await expect(requestRemoteWindowStreamStartRuntime({
+      sessionId: 'session-1',
+      streamId: 'stream-1',
+      target: makeTarget(),
+      videoProfile: smoothVideoProfile,
+      iceTransportPolicy: 'relay',
+      iceServers: [{ urls: 'stun:stun.example.test:3478' }],
+      sessions: [baseSession],
+      daemonConnection: makeDaemonConnection(makeSocket()),
+      remoteWindowMessageRuntime: {
+        requestTargets: vi.fn(),
+        requestStreamStart,
+        requestStreamClose: vi.fn(),
+        sendStreamQuality: vi.fn(),
+        sendStreamUpdateFocus: vi.fn(),
+        sendStreamIceCandidate: vi.fn(),
+        stopStream: vi.fn(),
+        sendInputEvent: vi.fn(),
+      },
+      remoteWindowReceiverRuntime: { startStream, stopStream: vi.fn() },
+      sendSocketPayload: vi.fn(),
+    })).rejects.toThrow('仅中继串流需要配置 TURN 服务器');
+    expect(startStream).not.toHaveBeenCalled();
+    expect(requestStreamStart).not.toHaveBeenCalled();
   });
 
   it('stops the local receiver before sending daemon stop over the stream transport', async () => {

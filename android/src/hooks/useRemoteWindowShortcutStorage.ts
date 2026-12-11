@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { SyncedRemoteWindowShortcutItem } from '@zterm/shared';
 import { STORAGE_KEYS } from '../lib/types';
 import {
   createDefaultRemoteWindowShortcutActions,
@@ -31,16 +32,14 @@ export function writeStoredRemoteWindowShortcutActions(actions: RemoteWindowShor
   return sorted;
 }
 
-export function useRemoteWindowShortcutStorage() {
+export function useRemoteWindowShortcutStorage(
+  subscribe: (handler: (items: SyncedRemoteWindowShortcutItem[]) => void) => () => void,
+) {
   const [remoteWindowShortcutActions, setRemoteWindowShortcutActionsState] = useState<RemoteWindowShortcutAction[]>(
     () => readStoredRemoteWindowShortcutActions(),
   );
 
-  useEffect(() => {
-    setRemoteWindowShortcutActionsState(readStoredRemoteWindowShortcutActions());
-    if (typeof window === 'undefined') return undefined;
-    const handleSynced = (event: Event) => {
-      const items = (event as CustomEvent).detail;
+  useEffect(() => subscribe((items) => {
       if (!Array.isArray(items) || items.length === 0) return;
       setRemoteWindowShortcutActionsState((current) => {
         const builtIns = current.filter((a) => a.builtIn);
@@ -51,10 +50,7 @@ export function useRemoteWindowShortcutStorage() {
         ]);
         return merged;
       });
-    };
-    window.addEventListener('zterm-rw-shortcuts-synced', handleSynced);
-    return () => window.removeEventListener('zterm-rw-shortcuts-synced', handleSynced);
-  }, []);
+  }), [subscribe]);
 
   const setRemoteWindowShortcutActions = useCallback((nextActions: RemoteWindowShortcutAction[]) => {
     const sorted = writeStoredRemoteWindowShortcutActions(nextActions);

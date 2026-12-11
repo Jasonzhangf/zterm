@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  projectHostStreamCatalog,
   readRemoteStreamHistory,
   recordRemoteStreamHistory,
   resolveHostStreamCapability,
 } from './stream-capability';
 
 describe('stream-capability', () => {
+  it.each([
+    [{ available: false, targetCount: 1 }, 'unavailable', []],
+    [{ available: true }, 'discoverable', ['readCatalog']],
+    [{ available: true, loading: true, targetCount: 1 }, 'checking', []],
+    [{ available: true, failed: true, targetCount: 1 }, 'failed', ['readCatalog']],
+    [{ available: true, targetCount: 0 }, 'empty', ['readCatalog']],
+    [{ available: true, targetCount: 1 }, 'ready', ['readCatalog', 'startStream']],
+  ] as const)('derives allowed operations from the current catalog observation %j', (observation, state, operations) => {
+    expect(projectHostStreamCatalog(observation)).toEqual({ state, availableOperations: operations });
+  });
+
   it('gates streaming capability strictly on mediaAvailable, zterm-media app, or desktop platform', () => {
     expect(resolveHostStreamCapability({ platform: 'linux', daemonVersion: '0.1.6' })).toBe(false);
     expect(resolveHostStreamCapability({ platform: 'unknown', daemonVersion: '0.1.6' })).toBe(false);

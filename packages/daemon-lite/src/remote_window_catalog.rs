@@ -82,8 +82,8 @@ fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
         .unwrap_or(window_id);
     let frame = w.get("frame")?.clone();
     let mut capture = json!({
-        "source": "ScreenCaptureKit",
-        "coordinateSpace": "macos-top-left-px",
+        "source": w.get("captureSource").and_then(Value::as_str).unwrap_or("ScreenCaptureKit"),
+        "coordinateSpace": w.get("coordinateSpace").and_then(Value::as_str).unwrap_or("macos-top-left-px"),
         "scale": 1,
         "createdAt": now,
     });

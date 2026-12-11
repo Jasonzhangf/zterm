@@ -1,4 +1,13 @@
 import type { TerminalBackendKind } from '@zterm/shared/protocol';
+import {
+  buildSessionSemanticOwnerKey,
+  resolveSessionSemanticDaemonId,
+  sessionSemanticOwnersMatch,
+  type SessionSemanticOwnerInput,
+} from '@zterm/shared';
+
+export { buildSessionSemanticOwnerKey, sessionSemanticOwnersMatch };
+export type { SessionSemanticOwnerInput };
 
 export interface SessionSemanticIdentityInput {
   daemonHostId?: string | null;
@@ -8,13 +17,6 @@ export interface SessionSemanticIdentityInput {
   sessionName: string;
   terminalBackend?: TerminalBackendKind;
   expectedSessionIdentity?: string;
-}
-
-export interface SessionSemanticOwnerInput {
-  daemonHostId?: string | null;
-  relayHostId?: string | null;
-  bridgeHost?: string | null;
-  bridgePort?: number | null;
 }
 
 function asTrimmedString(value?: string | null) {
@@ -44,21 +46,6 @@ function buildSessionSemanticExactIdentitySuffix(input: SessionSemanticIdentityI
   return identity ? `::identity:${encodeURIComponent(identity)}` : '';
 }
 
-export function resolveSessionSemanticDaemonId(input: SessionSemanticOwnerInput) {
-  return asTrimmedString(input.daemonHostId) || asTrimmedString(input.relayHostId);
-}
-
-export function buildSessionSemanticOwnerKey(input: SessionSemanticOwnerInput) {
-  const daemonHostId = resolveSessionSemanticDaemonId(input);
-  if (daemonHostId) {
-    return `daemon:${daemonHostId}`;
-  }
-
-  const bridgeHost = asTrimmedString(input.bridgeHost);
-  const bridgePort = normalizeBridgePort(input.bridgePort);
-  return `bridge:${bridgeHost}::${bridgePort}`;
-}
-
 export function buildSessionSemanticReuseKey(input: SessionSemanticIdentityInput) {
   const ownerKey = buildSessionSemanticOwnerKey(input);
   return `${ownerKey}::session:${asTrimmedString(input.sessionName)}${buildSessionSemanticBackendKeySuffix(input.terminalBackend)}${buildSessionSemanticExactIdentitySuffix(input)}`;
@@ -84,22 +71,6 @@ export function buildSessionSemanticReuseKeyVariants(input: SessionSemanticIdent
   const sessionName = asTrimmedString(input.sessionName);
   return buildSessionSemanticOwnerKeyVariants(input)
     .map((ownerKey) => `${ownerKey}::session:${sessionName}${buildSessionSemanticBackendKeySuffix(input.terminalBackend)}${buildSessionSemanticExactIdentitySuffix(input)}`);
-}
-
-export function sessionSemanticOwnersMatch(
-  left: SessionSemanticOwnerInput,
-  right: SessionSemanticOwnerInput,
-) {
-  const leftDaemonId = resolveSessionSemanticDaemonId(left);
-  const rightDaemonId = resolveSessionSemanticDaemonId(right);
-  if (leftDaemonId && rightDaemonId) {
-    return leftDaemonId === rightDaemonId;
-  }
-
-  return (
-    asTrimmedString(left.bridgeHost) === asTrimmedString(right.bridgeHost)
-    && normalizeBridgePort(left.bridgePort) === normalizeBridgePort(right.bridgePort)
-  );
 }
 
 export function sessionSemanticReuseMatch(

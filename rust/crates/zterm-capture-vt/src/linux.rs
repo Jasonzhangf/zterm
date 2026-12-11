@@ -1,4 +1,4 @@
-use crate::{CaptureConfig, EncodedFrame, LatestFrameSlot};
+use crate::{CaptureConfig, EncodedFrame, LatestFrameSlot, APP_WINDOW_CAPTURE_AVAILABLE};
 use bytes::Bytes;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
@@ -31,164 +31,110 @@ fn display_env() -> String {
         .unwrap_or_else(|| ":99".to_string())
 }
 
-pub fn capture_display_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> {
-    let display = display_env();
-    let out = Command::new("xdotool")
-        .env("DISPLAY", &display)
-        .arg("getdisplaygeometry")
-        .output()
-        .ok()?;
-    if !out.status.success() {
+fn xdotool(display: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new("xdotool").env("DISPLAY", display).args(args).output().ok()?;
+    output.status.success().then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn window_geometry(display: &str, id: &str) -> Option<(u32, u32, i32, i32)> {
+    let text = xdotool(display, &["getwindowgeometry", "--shell", id])?;
+    let field = |key| text.lines().find_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        (name == key).then_some(value)
+    });
+    let x: i32 = field("X")?.parse().ok()?;
+    let y: i32 = field("Y")?.parse().ok()?;
+    let width: u32 = field("WIDTH")?.parse().ok()?;
+    let height: u32 = field("HEIGHT")?.parse().ok()?;
+    (x >= 0 && y >= 0 && width >= 64 && height >= 64).then_some((width, height, x, y))
+}
+
+pub fn capture_display_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    if display_id != 1 {
         return None;
     }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let mut parts = text.split_whitespace();
-    let w: f64 = parts.next()?.parse().ok()?;
-    let h: f64 = parts.next()?.parse().ok()?;
-    (w >= 320.0 && h >= 240.0).then_some((0.0, 0.0, w, h))
+    let output = xdotool(&display_env(), &["getdisplaygeometry"])?;
+    let mut parts = output.split_whitespace();
+    let width: f64 = parts.next()?.parse().ok()?;
+    let height: f64 = parts.next()?.parse().ok()?;
+    (width >= 320.0 && height >= 240.0).then_some((0.0, 0.0, width, height))
 }
 
 pub fn list_window_targets_json() -> String {
-    let display = display_env();
-    let (screen_w, screen_h) = capture_display_bounds(1)
-        .map(|(_, _, w, h)| (w.round() as i32, h.round() as i32))
-        .unwrap_or((1920, 1080));
-    let display_bounds = serde_json::json!({
-        "x": 0,
-        "y": 0,
-        "width": screen_w,
-        "height": screen_h,
-    });
+    let Some((x, y, width, height)) = capture_display_bounds(1) else {
+        return r#"{"windows":[]}"#.to_string();
+    };
+    let display_bounds = serde_json::json!({ "x": x, "y": y, "width": width, "height": height });
     let mut windows = vec![serde_json::json!({
         "windowId": "display:1",
         "ownerName": "桌面全屏",
         "appBundleId": "com.zterm.desktop",
         "pid": 0,
-        "title": format!("主显示器 ({screen_w}×{screen_h})"),
+        "title": format!("主显示器 ({width}×{height})"),
         "frame": display_bounds,
         "displayId": "1",
         "displayBoundsTopLeftPx": display_bounds,
+        "captureSource": "X11",
+        "coordinateSpace": "x11-root-px"
     })];
-    if let Ok(out) = Command::new("xdotool")
-        .env("DISPLAY", &display)
-        .args(["search", "--onlyvisible", "--name", "."])
-        .output()
-    {
-        if out.status.success() {
-            let self_pid = std::process::id() as i32;
-            for wid in String::from_utf8_lossy(&out.stdout).lines().map(str::trim).filter(|l| !l.is_empty()).take(32) {
-                let geom_out = match Command::new("xdotool")
-                    .env("DISPLAY", &display)
-                    .args(["getwindowgeometry", "--shell", wid])
-                    .output()
-                {
-                    Ok(o) if o.status.success() => o,
-                    _ => continue,
-                };
-                let mut x = 0i32;
-                let mut y = 0i32;
-                let mut w = 0i32;
-                let mut h = 0i32;
-                for line in String::from_utf8_lossy(&geom_out.stdout).lines() {
-                    if let Some((k, v)) = line.split_once('=') {
-                        match k {
-                            "X" => x = v.trim().parse().unwrap_or(0),
-                            "Y" => y = v.trim().parse().unwrap_or(0),
-                            "WIDTH" => w = v.trim().parse().unwrap_or(0),
-                            "HEIGHT" => h = v.trim().parse().unwrap_or(0),
-                            _ => {}
-                        }
-                    }
-                }
-                if w < 200 || h < 160 {
-                    continue;
-                }
-                let pid: i32 = Command::new("xdotool")
-                    .env("DISPLAY", &display)
-                    .args(["getwindowpid", wid])
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
-                    .unwrap_or(0);
-                if pid <= 0 || pid == self_pid {
-                    continue;
-                }
-                let title = Command::new("xdotool")
-                    .env("DISPLAY", &display)
-                    .args(["getwindowname", wid])
-                    .output()
-                    .ok()
-                    .filter(|o| o.status.success())
-                    .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                    .unwrap_or_default();
-                if title.is_empty() {
-                    continue;
-                }
-                windows.push(serde_json::json!({
-                    "windowId": wid,
-                    "ownerName": title,
-                    "appBundleId": "",
-                    "pid": pid,
-                    "title": title,
-                    "frame": { "x": x, "y": y, "width": w, "height": h },
-                    "displayId": "1",
-                    "displayBoundsTopLeftPx": display_bounds,
-                }));
-            }
-        }
+    if !APP_WINDOW_CAPTURE_AVAILABLE {
+        return serde_json::json!({ "windows": windows }).to_string();
     }
+    let display = display_env();
+    let visible = xdotool(&display, &["search", "--onlyvisible", "--name", "."]).unwrap_or_default();
+    let self_pid = std::process::id() as i32;
+    windows.extend(visible.lines().take(32).filter_map(|id| {
+        let id = id.trim();
+        let window_id: u32 = id.parse().ok()?;
+        let pid: i32 = xdotool(&display, &["getwindowpid", id])?.trim().parse().ok()?;
+        if window_id == 0 || pid <= 0 || pid == self_pid {
+            return None;
+        }
+        let title = xdotool(&display, &["getwindowname", id])?;
+        let title = title.trim();
+        if title.is_empty() {
+            return None;
+        }
+        let (width, height, x, y) = window_geometry(&display, id)?;
+        Some(serde_json::json!({
+            "windowId": id,
+            "ownerName": title,
+            "appBundleId": "",
+            "pid": pid,
+            "title": title,
+            "frame": { "x": x, "y": y, "width": width, "height": height },
+            "displayId": "1",
+            "displayBoundsTopLeftPx": display_bounds,
+            "captureSource": "X11",
+            "coordinateSpace": "x11-root-px"
+        }))
+    }));
     serde_json::json!({ "windows": windows }).to_string()
 }
 
-fn resolve_capture_region(cfg: &CaptureConfig) -> (u32, u32, i32, i32, u32, u32) {
-    if cfg.crop_w > 0.0 && cfg.crop_h > 0.0 {
-        let x = (cfg.crop_x.round() as i32).max(0);
-        let y = (cfg.crop_y.round() as i32).max(0);
-        let cap_w = ((cfg.crop_w.round() as u32).max(64) / 2) * 2;
-        let cap_h = ((cfg.crop_h.round() as u32).max(64) / 2) * 2;
-        let out_w = (cap_w.min(cfg.width.max(320)) / 2) * 2;
-        let out_h = (cap_h.min(cfg.height.max(240)) / 2) * 2;
-        return (cap_w, cap_h, x, y, out_w, out_h);
+fn resolve_capture_region(cfg: &CaptureConfig) -> Option<(u32, u32, i32, i32, u32, u32)> {
+    if cfg.target_window_id > 0 && !APP_WINDOW_CAPTURE_AVAILABLE {
+        return None;
     }
-    let display = display_env();
-    if cfg.target_window_id > 0 {
-        let wid = cfg.target_window_id.to_string();
-        if let Ok(out) = Command::new("xdotool")
-            .env("DISPLAY", &display)
-            .args(["getwindowgeometry", "--shell", &wid])
-            .output()
-        {
-            if out.status.success() {
-                let text = String::from_utf8_lossy(&out.stdout);
-                let mut x = 0i32;
-                let mut y = 0i32;
-                let mut w = 0u32;
-                let mut h = 0u32;
-                for line in text.lines() {
-                    if let Some((k, v)) = line.split_once('=') {
-                        match k {
-                            "X" => x = v.parse().unwrap_or(0),
-                            "Y" => y = v.parse().unwrap_or(0),
-                            "WIDTH" => w = v.parse().unwrap_or(0),
-                            "HEIGHT" => h = v.parse().unwrap_or(0),
-                            _ => {}
-                        }
-                    }
-                }
-                if w >= 64 && h >= 64 {
-                    let cap_w = (w / 2) * 2;
-                    let cap_h = (h / 2) * 2;
-                    let out_w = (cap_w.min(cfg.width.max(320)) / 2) * 2;
-                    let out_h = (cap_h.min(cfg.height.max(240)) / 2) * 2;
-                    return (cap_w, cap_h, x.max(0), y.max(0), out_w, out_h);
-                }
-            }
-        }
-    }
-    let w = (cfg.width.clamp(320, 1920) / 2) * 2;
-    let h = (cfg.height.clamp(240, 1080) / 2) * 2;
-    (w, h, 0, 0, w, h)
+    let (cap_w, cap_h, x, y) = if cfg.crop_w > 0.0 && cfg.crop_h > 0.0 {
+        (
+            (cfg.crop_w.round() as u32).max(64) & !1,
+            (cfg.crop_h.round() as u32).max(64) & !1,
+            (cfg.crop_x.round() as i32).max(0),
+            (cfg.crop_y.round() as i32).max(0),
+        )
+    } else if cfg.target_window_id > 0 {
+        let id = cfg.target_window_id.to_string();
+        let (width, height, x, y) = window_geometry(&display_env(), &id)?;
+        (width & !1, height & !1, x, y)
+    } else {
+        let w = cfg.width.clamp(320, 1920) & !1;
+        let h = cfg.height.clamp(240, 1080) & !1;
+        return Some((w, h, 0, 0, w, h));
+    };
+    let out_w = cap_w.min(cfg.width.max(320)) & !1;
+    let out_h = cap_h.min(cfg.height.max(240)) & !1;
+    Some((cap_w, cap_h, x, y, out_w, out_h))
 }
 
 fn fit_capture_size(cap_w: u32, cap_h: u32, out_w: u32, out_h: u32) -> (u32, u32) {
@@ -201,7 +147,9 @@ fn fit_capture_size(cap_w: u32, cap_h: u32, out_w: u32, out_h: u32) -> (u32, u32
 
 fn spawn_ffmpeg(cfg: &CaptureConfig) -> std::io::Result<(Child, u32, u32)> {
     let display = display_env();
-    let (cap_w, cap_h, x, y, out_w, out_h) = resolve_capture_region(cfg);
+    let (cap_w, cap_h, x, y, out_w, out_h) = resolve_capture_region(cfg).ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "X11 capture window geometry is unavailable")
+    })?;
     let fps = cfg.fps.clamp(5, 60);
     let gop = (fps * cfg.keyframe_interval_sec.clamp(2, 20)).max(fps);
     let kbps = (cfg.bitrate_bps / 1000).clamp(400, 20_000);
@@ -413,9 +361,10 @@ impl CaptureVtSession {
     }
 
     pub fn dimensions(&self) -> (u32, u32) {
-        let cfg = self.inner.cfg.lock().unwrap();
-        let (cap_w, cap_h, _, _, out_w, out_h) = resolve_capture_region(&cfg);
-        fit_capture_size(cap_w, cap_h, out_w, out_h)
+        let config = self.inner.cfg.lock().unwrap().clone();
+        resolve_capture_region(&config)
+            .map(|(cap_w, cap_h, _, _, out_w, out_h)| fit_capture_size(cap_w, cap_h, out_w, out_h))
+            .unwrap_or_default()
     }
 
     pub fn apply_congestion_bitrate(&self, target_bitrate_bps: u32) {

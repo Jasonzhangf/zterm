@@ -305,6 +305,10 @@ type ErrCb = extern "C" fn(*mut c_void, *const c_char);
 #[cfg(target_os = "macos")]
 type AudioCb = extern "C" fn(*mut c_void, *const i16, usize, u32);
 
+// Linux x11grab uses root-window coordinates. Enable app-window capture once
+// the Linux adapter can isolate the selected drawable from the desktop.
+pub const APP_WINDOW_CAPTURE_AVAILABLE: bool = !cfg!(target_os = "linux");
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]

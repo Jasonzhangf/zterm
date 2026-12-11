@@ -5,6 +5,7 @@ import type {
 } from './types';
 import type { ScheduleErrorPayload, ScheduleEventPayload, ScheduleJobDraft, ScheduleStatePayload } from '../schedule/types';
 import type { TerminalWidthMode } from './bridge-settings';
+import type { SyncedRemoteWindowShortcutItem } from '../remote-window/remote-window-shortcuts';
 
 import type {
   FileCreateDirectoryRequestPayload,
@@ -120,6 +121,8 @@ export type BridgeClientMessage =
   | { type: 'attach-file-start'; payload: AttachFileStartPayload }
   | { type: 'remote-screenshot-request'; payload: RemoteScreenshotRequestPayload }
   | { type: 'remote-window-targets-request'; payload: RemoteWindowStreamRequestPayload }
+  | { type: 'remote-window-shortcuts-get-request'; payload: { requestId: string } }
+  | { type: 'remote-window-shortcuts-sync-request'; payload: { requestId: string; items: SyncedRemoteWindowShortcutItem[]; updatedAt: number } }
   | { type: 'remote-window-browser-user-agent-request'; payload: RemoteWindowBrowserUserAgentRequestPayload }
   | { type: 'remote-window-stream-start-request'; payload: RemoteWindowStreamStartRequestPayload }
   | { type: 'remote-window-stream-start-v2-request'; payload: RemoteWindowStreamStartRequestV2Payload }
@@ -211,6 +214,7 @@ export type BridgeServerControlMessage =
   | { type: 'file-create-directory-error'; payload: { requestId: string; error: string } }
   | { type: 'remote-screenshot-status'; payload: RemoteScreenshotStatusPayload }
   | { type: 'remote-window-targets-response'; payload: RemoteWindowStreamTargetsResponsePayload }
+  | { type: 'remote-window-shortcuts-state'; payload: { requestId: string; items: SyncedRemoteWindowShortcutItem[]; updatedAt: number } }
   | { type: 'remote-window-browser-user-agent-result'; payload: RemoteWindowBrowserUserAgentResultPayload }
   | { type: 'remote-window-stream-started'; payload: RemoteWindowStreamStartedPayload }
   | { type: 'remote-window-stream-offer-v2'; payload: RemoteWindowStreamStartedOfferV2Payload }
@@ -292,6 +296,8 @@ export type TerminalMuxTargetClientMessageType =
   | 'attachment-asset-request'
   | 'attachment-receipt'
   | 'terminal-snapshot-request'
+  | 'remote-window-shortcuts-get-request'
+  | 'remote-window-shortcuts-sync-request'
   | 'virtual-mic-start'
   | 'virtual-mic-stop'
   | 'virtual-mic-audio'
@@ -331,6 +337,7 @@ export type TerminalMuxTargetServerMessageType =
   | 'attachment-history'
   | 'attachment-asset-data'
   | 'terminal-snapshot-result'
+  | 'remote-window-shortcuts-state'
   | 'virtual-mic-state'
   | 'remote-clipboard-data';
 
@@ -374,6 +381,8 @@ export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES: readonly TerminalMuxTarge
   'attachment-asset-request',
   'attachment-receipt',
   'terminal-snapshot-request',
+  'remote-window-shortcuts-get-request',
+  'remote-window-shortcuts-sync-request',
   'virtual-mic-start',
   'virtual-mic-stop',
   'virtual-mic-audio',

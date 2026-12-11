@@ -382,7 +382,7 @@ export function useSessionProviderCoreAssemblies(
     onMuxReadyCapabilities: (caps) => {
       virtualMicControllerRef.current.setCapabilities(caps.virtualMic);
     },
-    handleTargetMuxMessage: (payload) => {
+    handleTargetMuxMessage: (payload, ws) => {
       // Handle attachment-asset-data messages from daemon
       if (payload.message.type === 'attachment-asset-data') {
         const dataPayload = payload.message.payload as AttachmentAssetDataPayload;
@@ -447,7 +447,7 @@ export function useSessionProviderCoreAssemblies(
       }
       const rawMsg = payload.message as ServerMessage;
       if (isRemoteWindowControlMessage(rawMsg)) {
-        remoteWindowMessageRuntimeRef.current.dispatch(rawMsg);
+        remoteWindowMessageRuntimeRef.current.dispatch(rawMsg, ws);
         return true;
       }
       if ((rawMsg as { type?: string }).type === 'remote-audio-data') {

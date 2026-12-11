@@ -487,7 +487,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 };
 
                 if let Some((old_key, canvas_w, canvas_h, is_multi_tiled)) = stream_snapshot {
-                    if old_key.target_display_id != 0 || is_display_target {
+                    if !zterm_capture_vt::APP_WINDOW_CAPTURE_AVAILABLE && target_window_id > 0 {
+                        reason = "app_window_capture_unavailable";
+                    } else if old_key.target_display_id != 0 || is_display_target {
                         reason = "display_switch_requires_start_v2";
                     } else if (roi_priority || is_multi_tiled) && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
                         // Keep multi-app union sourceRect & staged_slots intact; focus the target ROI window

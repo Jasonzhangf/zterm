@@ -10,14 +10,16 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tokio::sync::mpsc;
-use zterm_capture_vt::{capture_display_bounds, CaptureConfig, CaptureVtSession, VideoCodec};
+use zterm_capture_vt::{
+    capture_display_bounds, CaptureConfig, CaptureVtSession, VideoCodec, APP_WINDOW_CAPTURE_AVAILABLE,
+};
 use zterm_protocol::{
     RemoteWindowInputEventPayload, RemoteWindowStreamCaptureInfo,
     RemoteWindowStreamIceCandidatePayload, RemoteWindowStreamMediaBinding,
     RemoteWindowStreamOfferPayload, RemoteWindowStreamRtcDescription,
     RemoteWindowStreamStartRequestV2Payload, RemoteWindowStreamTransportInfo, RemoteWindowVideoTarget,
 };
-use zterm_webrtc::{RTCPeerConnectionState, WebRtcEvent, WebRtcStreamSession};
+use zterm_webrtc::{has_udp_media_turn, RTCPeerConnectionState, WebRtcEvent, WebRtcStreamSession};
 
 #[derive(Debug, PartialEq, Eq)]
 enum CaptureSource {
@@ -93,6 +95,15 @@ pub(crate) async fn handle_start_v2(
     out_tx: &mpsc::UnboundedSender<Value>,
 ) {
     let source = capture_source(&req.target.video_target);
+    if !APP_WINDOW_CAPTURE_AVAILABLE
+        && (matches!(source, Some(CaptureSource::Window { .. }))
+            || req.selected_targets.iter().any(|target| {
+                matches!(capture_source(&target.video_target), Some(CaptureSource::Window { .. }))
+            }))
+    {
+        reject_unavailable_source(&req, out_tx, "此主机暂不支持应用窗口采集。");
+        return;
+    }
     let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
         Some(CaptureSource::Display(id)) => match capture_display_bounds(id) {
             Some(bounds) => (0, 0, id, Some(bounds)),
@@ -108,6 +119,19 @@ pub(crate) async fn handle_start_v2(
             return;
         }
     };
+    let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
+    if relay_only && !has_udp_media_turn(&req.ice_servers) {
+        let _ = out_tx.send(json!({
+            "type": "remote-window-error",
+            "payload": {
+                "requestId": req.request_id,
+                "streamId": req.stream_id,
+                "code": "remote_window_turn_unavailable",
+                "message": "仅中继串流需要可用的 TURN/UDP 服务器。",
+            }
+        }));
+        return;
+    }
     // Isolate per client instance / panel slot so multiple panels on the same
     // transport can stream concurrently without kicking each other out.
     let slot_suffix = req
@@ -156,7 +180,6 @@ pub(crate) async fn handle_start_v2(
         Some("hevc") | Some("h265") => VideoCodec::Hevc,
         _ => VideoCodec::H264,
     };
-    let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
     let max_allowed_bps = if relay_only {
         RELAY_MAX_BITRATE_BPS
     } else {
@@ -817,7 +840,7 @@ pub(crate) async fn handle_start_v2(
             track_id: "video".to_string(),
         }],
         capture: RemoteWindowStreamCaptureInfo {
-            source: "ScreenCaptureKit".to_string(),
+            source: if cfg!(target_os = "linux") { "X11" } else { "ScreenCaptureKit" }.into(),
             frame_width: canvas_w,
             frame_height: canvas_h,
             frame_rate: capture_cfg.fps,

@@ -19,7 +19,6 @@ type ProbeCase = {
   expected: string;
   run: () => unknown;
   check: (value: unknown) => string[];
-  expectError?: string;
 };
 
 const relaySettings = {
@@ -153,8 +152,8 @@ const cases: ProbeCase[] = [
     check: (value) => value === undefined ? [] : [`expected undefined, got ${JSON.stringify(value)}`],
   },
   {
-    name: 'missing RTC signal configuration fails explicitly',
-    expected: 'WebRTC mode requires explicit signalUrl and relay daemon target',
+    name: 'relay media without configured TURN has no ICE servers',
+    expected: 'undefined so the relay-only start gate rejects the request',
     run: () => resolveRemoteWindowStreamIceServers({
       session: makeSession({ resolvedPath: 'rtc-relay' }),
       ws: makeWs('rtc-relay'),
@@ -163,19 +162,21 @@ const cases: ProbeCase[] = [
         traversalRelay: undefined,
       },
     }),
-    expectError: 'WebRTC mode requires explicit signalUrl and relay daemon target',
-    check: () => [],
+    check: (value) => value === undefined ? [] : [`expected undefined, got ${JSON.stringify(value)}`],
   },
   {
-    name: 'invalid RTC relay identity fails explicitly',
-    expected: 'WebRTC relay mode requires selecting an online relay daemon device',
+    name: 'an open relay transport can use configured media ICE without rebuilding signaling',
+    expected: 'exact TURN settings even when the session has no stored daemon ID',
     run: () => resolveRemoteWindowStreamIceServers({
       session: makeSession({ daemonHostId: undefined, resolvedPath: 'rtc-relay' }),
       ws: makeWs('rtc-relay'),
       bridgeSettings: relaySettings,
     }),
-    expectError: 'WebRTC relay mode requires selecting an online relay daemon device',
-    check: () => [],
+    check: (value) => JSON.stringify(value) === JSON.stringify([{
+      urls: 'turn:relay.codewhisper.cc:3479?transport=udp',
+      username: 'turn-user',
+      credential: 'turn-credential',
+    }]) ? [] : [`unexpected TURN projection: ${JSON.stringify(value)}`],
   },
 ];
 
@@ -210,15 +211,6 @@ async function main() {
   const results: ProbeResult[] = cases.map((probe) => {
     try {
       const value = probe.run();
-      if (probe.expectError) {
-        return {
-          name: probe.name,
-          status: 'fail',
-          observed: value,
-          expected: probe.expected,
-          error: `expected error "${probe.expectError}", got ${JSON.stringify(value)}`,
-        };
-      }
       const failures = probe.check(value);
       return {
         name: probe.name,
@@ -228,12 +220,11 @@ async function main() {
         ...(failures.length > 0 ? { error: failures.join('; ') } : {}),
       };
     } catch (error) {
-      const message = describeError(error);
       return {
         name: probe.name,
-        status: probe.expectError === message ? 'pass' : 'fail',
+        status: 'fail',
         expected: probe.expected,
-        ...(probe.expectError === message ? {} : { error: message }),
+        error: describeError(error),
       };
     }
   });

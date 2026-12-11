@@ -83,8 +83,8 @@ export interface RemoteWindowStreamTargetManifest {
   focusPolicy: 'bring-to-focus' | 'no-focus-steal';
   inputRoute: 'os-event' | 'iterm2-api' | 'tmux-input';
   capture: {
-    source: 'ScreenCaptureKit';
-    coordinateSpace: 'macos-top-left-px';
+    source: 'ScreenCaptureKit' | 'X11';
+    coordinateSpace: 'macos-top-left-px' | 'x11-root-px';
     /** Explicit units for legacy *Px geometry fields; absent means unknown. */
     logicalGeometry?: {
       coordinateSpace: 'macos-global-points';
@@ -445,7 +445,7 @@ export interface RemoteWindowStreamStartedOfferV2Payload {
   offer: RemoteWindowStreamRtcDescription;
   mediaBindings: readonly RemoteWindowStreamMediaBinding[];
   capture: {
-    source: 'ScreenCaptureKit';
+    source: RemoteWindowStreamTargetManifest['capture']['source'];
     frameWidth: number;
     frameHeight: number;
     frameRate: number;

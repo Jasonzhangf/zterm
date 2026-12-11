@@ -12,6 +12,7 @@ use webrtc::api::APIBuilder;
 use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
 use webrtc::data_channel::data_channel_message::DataChannelMessage;
 use webrtc::ice::network_type::NetworkType;
+use webrtc::ice::url::{ProtoType, SchemeType, Url};
 use webrtc::ice_transport::ice_candidate::RTCIceCandidateInit;
 use webrtc::ice_transport::ice_server::RTCIceServer;
 use webrtc::interceptor::registry::Registry;
@@ -32,6 +33,18 @@ use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSampl
 use webrtc::track::track_local::TrackLocal;
 use zterm_capture_vt::{CaptureConfig, CaptureVtSession, LatestFrameSlot, VideoCodec};
 use zterm_protocol::{RemoteWindowIceServer, RemoteWindowStreamIceCandidate};
+
+pub fn has_udp_media_turn(servers: &[RemoteWindowIceServer]) -> bool {
+    servers.iter().any(|server| {
+        server.username.as_deref().is_some_and(|value| !value.is_empty())
+            && server.credential.as_deref().is_some_and(|value| !value.is_empty())
+            && server.urls.iter().any(|value| {
+                Url::parse_url(value).is_ok_and(|url| {
+                    url.scheme == SchemeType::Turn && url.proto == ProtoType::Udp
+                })
+            })
+    })
+}
 
 #[derive(Debug, Clone)]
 pub enum WebRtcEvent {

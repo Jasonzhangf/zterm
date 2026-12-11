@@ -19,6 +19,8 @@ const MEDIA_MESSAGE_TYPES: &[&str] = &[
     "remote-window-stage-relayout-request",
     "remote-window-stage-font-scale-request",
     "remote-window-close-request",
+    "remote-window-shortcuts-get-request",
+    "remote-window-shortcuts-sync-request",
     "remote-window-input",
     "remote-clipboard-set",
     "remote-clipboard-get",
@@ -39,7 +41,11 @@ pub fn is_media_message(msg_type: &str) -> bool {
 pub fn is_target_lane_media_reply(msg_type: &str) -> bool {
     matches!(
         msg_type,
-        "remote-clipboard-data" | "virtual-mic-state" | "remote-audio-state" | "remote-audio-data"
+        "remote-clipboard-data"
+            | "remote-window-shortcuts-state"
+            | "virtual-mic-state"
+            | "remote-audio-state"
+            | "remote-audio-data"
     )
 }
 

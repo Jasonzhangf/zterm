@@ -74,17 +74,37 @@ function asTrimmedString(value?: string | null) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function buildSessionSemanticOwnerKey(input: {
-  daemonHostId?: string;
-  relayHostId?: string;
-  bridgeHost: string;
-  bridgePort: number;
-}) {
-  const daemonHostId = asTrimmedString(input.daemonHostId) || asTrimmedString(input.relayHostId);
+export interface SessionSemanticOwnerInput {
+  daemonHostId?: string | null;
+  relayHostId?: string | null;
+  bridgeHost?: string | null;
+  bridgePort?: number | null;
+}
+
+function normalizeOwnerPort(value?: number | null) {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+}
+
+export function resolveSessionSemanticDaemonId(input: SessionSemanticOwnerInput) {
+  return asTrimmedString(input.daemonHostId) || asTrimmedString(input.relayHostId);
+}
+
+export function sessionSemanticOwnersMatch(left: SessionSemanticOwnerInput, right: SessionSemanticOwnerInput) {
+  const leftDaemonId = resolveSessionSemanticDaemonId(left);
+  const rightDaemonId = resolveSessionSemanticDaemonId(right);
+  if (leftDaemonId && rightDaemonId) {
+    return leftDaemonId === rightDaemonId;
+  }
+  return asTrimmedString(left.bridgeHost) === asTrimmedString(right.bridgeHost)
+    && normalizeOwnerPort(left.bridgePort) === normalizeOwnerPort(right.bridgePort);
+}
+
+export function buildSessionSemanticOwnerKey(input: SessionSemanticOwnerInput) {
+  const daemonHostId = resolveSessionSemanticDaemonId(input);
   if (daemonHostId) {
     return `daemon:${daemonHostId}`;
   }
-  return `bridge:${asTrimmedString(input.bridgeHost)}::${Math.max(0, Math.floor(input.bridgePort || 0))}`;
+  return `bridge:${asTrimmedString(input.bridgeHost)}::${normalizeOwnerPort(input.bridgePort)}`;
 }
 
 export function buildHostSemanticReuseKey(target: {

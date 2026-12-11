@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
+  projectHostStreamCatalog,
   readRemoteStreamHistory,
   recordRemoteStreamHistory,
   resolveHostStreamCapability,
+  resolveSessionSemanticDaemonId,
+  sessionSemanticOwnersMatch,
   type RemoteStreamHistoryEntry,
 } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
@@ -120,8 +123,12 @@ export function ConnectionsPage({
   const [selectedStreamTarget, setSelectedStreamTarget] = useState<{ key: string; label: string; host: Host | null; sessionId: string | null } | null>(null);
   const autoEnterStreamRef = useRef(false);
   const streamLoadGenRef = useRef(0);
+  const currentCatalogSessionRef = useRef<string | null>(null);
   const streamRetryTimerRef = useRef<number | null>(null);
-  const [streamTargetsBySession, setStreamTargetsBySession] = useState<Record<string, RemoteWindowStreamTargetManifest[]>>({});
+  const [streamTargetSnapshot, setStreamTargetSnapshot] = useState<{
+    sessionId: string;
+    targets: RemoteWindowStreamTargetManifest[];
+  } | null>(null);
   const [streamTargetsLoading, setStreamTargetsLoading] = useState(false);
   const [streamTargetsError, setStreamTargetsError] = useState<string | null>(null);
   const [streamConnectError, setStreamConnectError] = useState<string | null>(null);
@@ -195,10 +202,7 @@ export function ConnectionsPage({
     const byKey = new Map<string, { key: string; label: string; sessionId: string | null; host: Host | null }>();
     for (const session of allStreamLookupSessions) {
       if (session.state !== 'connected') continue;
-      const matchedHost = savedConnections.find((h) => (
-        (session.daemonHostId && h.daemonHostId === session.daemonHostId)
-        || (h.bridgeHost && h.bridgeHost === session.bridgeHost && h.bridgePort === session.bridgePort)
-      )) || null;
+      const matchedHost = savedConnections.find((host) => sessionSemanticOwnersMatch(host, session)) || null;
       if (!resolveHostCanStream(matchedHost)) continue;
       const key = (session.daemonHostId || session.connectionName || `${session.bridgeHost}:${session.bridgePort}` || session.id).trim();
       if (!byKey.has(key)) {
@@ -217,10 +221,8 @@ export function ConnectionsPage({
     for (const device of relayDevices) {
       if (!device.daemon?.connected) continue;
       const matchedHost = savedConnections.find((h) => (
-        h.daemonHostId === device.daemon.hostId
-        || h.relayHostId === device.daemon.hostId
-        || formatServerDisplayLabel(h.name) === device.deviceName
-        || h.name === device.deviceName
+        resolveSessionSemanticDaemonId(h) === device.daemon.hostId
+        || (!resolveSessionSemanticDaemonId(h) && h.relayDeviceId === device.deviceId)
       )) || null;
       if (!resolveHostCanStream(matchedHost, device)) continue;
       const key = (device.daemon.hostId || device.deviceId || device.deviceName).trim();
@@ -232,23 +234,24 @@ export function ConnectionsPage({
         host: matchedHost,
       });
     }
+    for (const host of savedConnections) {
+      if (!hostHealthByKey[host.id] || !resolveHostCanStream(host)) continue;
+      const key = getServerPrefKey(host);
+      if (byKey.has(key) || [...byKey.values()].some((machine) => machine.host?.id === host.id)) continue;
+      byKey.set(key, { key, label: resolvePreferredServerName(host, relayDevices), sessionId: null, host });
+    }
     return Array.from(byKey.values());
-  }, [allStreamLookupSessions, relayDevices, resolveHostCanStream, savedConnections]);
+  }, [allStreamLookupSessions, hostHealthByKey, relayDevices, resolveHostCanStream, savedConnections]);
 
   const resolvedStreamMachine = useMemo(() => {
     if (!selectedStreamTarget) {
       return null;
     }
-    const connectedSession = allStreamLookupSessions.find((session) => (
-      session.state === 'connected'
-      && (
-        session.id === selectedStreamTarget.sessionId
-        || (selectedStreamTarget.key && session.daemonHostId === selectedStreamTarget.key)
-        || (selectedStreamTarget.host?.daemonHostId && session.daemonHostId === selectedStreamTarget.host.daemonHostId)
-        || (selectedStreamTarget.host?.relayHostId && session.daemonHostId === selectedStreamTarget.host.relayHostId)
-        || (selectedStreamTarget.host?.bridgeHost && session.bridgeHost === selectedStreamTarget.host.bridgeHost && session.bridgePort === selectedStreamTarget.host.bridgePort)
-        || (selectedStreamTarget.label && session.connectionName === selectedStreamTarget.label)
-      )
+    const connectedSessions = allStreamLookupSessions.filter((session) => session.state === 'connected');
+    const { host, sessionId, key } = selectedStreamTarget;
+    const connectedSession = connectedSessions.find((session) => (
+      (!sessionId || session.id === sessionId)
+      && (host ? sessionSemanticOwnersMatch(host, session) : session.daemonHostId === key)
     ));
     return {
       ...selectedStreamTarget,
@@ -256,13 +259,39 @@ export function ConnectionsPage({
     };
   }, [allStreamLookupSessions, selectedStreamTarget]);
   const resolvedStreamSessionId = resolvedStreamMachine?.sessionId ?? null;
+  const streamCapabilityAvailable = Boolean(resolvedStreamMachine && streamableMachines.some((machine) => (
+    machine.key === resolvedStreamMachine.key
+    || (resolvedStreamMachine.host && machine.host?.id === resolvedStreamMachine.host.id)
+  )));
+  const catalogSessionId = entryMode === 'stream' && streamCapabilityAvailable && onRequestStreamTargets
+    ? resolvedStreamSessionId
+    : null;
+  const currentStreamTargets = catalogSessionId && streamTargetSnapshot?.sessionId === catalogSessionId
+    ? streamTargetSnapshot.targets
+    : undefined;
+  const streamCatalog = projectHostStreamCatalog({
+    available: Boolean(catalogSessionId),
+    loading: streamTargetsLoading,
+    failed: Boolean(streamTargetsError),
+    targetCount: currentStreamTargets?.length,
+  });
+  useLayoutEffect(() => {
+    if (currentCatalogSessionRef.current && !catalogSessionId) {
+      pendingResumeRecordRef.current = null;
+      autoEnterStreamRef.current = false;
+    }
+    currentCatalogSessionRef.current = catalogSessionId;
+    streamLoadGenRef.current += 1;
+    setStreamTargetSnapshot(null);
+  }, [catalogSessionId, resolvedStreamMachine?.key]);
 
   const resolvedStreamPendingSession = useMemo(() => {
     if (!resolvedStreamMachine) return null;
     return allStreamLookupSessions.find((session) => (
-      session.id === selectedStreamTarget?.sessionId
-      || (resolvedStreamMachine.host?.daemonHostId && session.daemonHostId === resolvedStreamMachine.host.daemonHostId)
-      || (resolvedStreamMachine.host?.bridgeHost && session.bridgeHost === resolvedStreamMachine.host.bridgeHost && session.bridgePort === resolvedStreamMachine.host.bridgePort)
+      (!selectedStreamTarget?.sessionId || session.id === selectedStreamTarget.sessionId)
+      && (resolvedStreamMachine.host
+        ? sessionSemanticOwnersMatch(resolvedStreamMachine.host, session)
+        : session.daemonHostId === resolvedStreamMachine.key)
     )) || null;
   }, [allStreamLookupSessions, resolvedStreamMachine, selectedStreamTarget]);
 
@@ -305,6 +334,7 @@ export function ConnectionsPage({
   const triggerPrepareStreamHost = (machine: { key: string; label: string; host: Host | null }) => {
     if (!machine.host || !onPrepareStreamHost) return;
     streamLoadGenRef.current += 1;
+    setStreamTargetSnapshot(null);
     setStreamConnectError(null);
     setStreamTargetsError(null);
     setStreamTargetsLoading(false);
@@ -329,7 +359,7 @@ export function ConnectionsPage({
     if (typeof window === 'undefined' || typeof fetch !== 'function') return undefined;
     if (savedConnections.length === 0) return undefined;
     let cancelled = false;
-    const probeSingleCandidate = async (candidateHost: string, port: number): Promise<(HostHealthMediaLoad & { mediaAvailable?: boolean }) | null> => {
+    const probeSingleCandidate = async (candidateHost: string, port: number, expectedDaemonId: string): Promise<(HostHealthMediaLoad & { mediaAvailable?: boolean }) | null> => {
       const startedAt = Date.now();
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 1500);
@@ -339,9 +369,11 @@ export function ConnectionsPage({
         });
         if (!res.ok) return null;
         const data = (await res.json()) as {
+          daemonHostId?: string;
           mediaAvailable?: boolean;
           mediaLoad?: Partial<HostHealthMediaLoad>;
         };
+        if (expectedDaemonId && data?.daemonHostId && data.daemonHostId !== expectedDaemonId) return null;
         const ml = data?.mediaLoad;
         if (!ml && typeof data?.mediaAvailable !== 'boolean') return null;
         return {
@@ -379,7 +411,7 @@ export function ConnectionsPage({
           const candidates = Array.from(candidateSet);
           if (candidates.length === 0) return;
           const results = await Promise.all(
-            candidates.map((cand) => probeSingleCandidate(cand, bridgePort)),
+            candidates.map((cand) => probeSingleCandidate(cand, bridgePort, resolveSessionSemanticDaemonId(host))),
           );
           const reachable = results.filter((r): r is HostHealthMediaLoad => r !== null);
           if (reachable.length === 0) return;
@@ -407,6 +439,7 @@ export function ConnectionsPage({
     target: RemoteWindowStreamTargetManifest,
     machine?: { key: string; label: string; host: Host | null } | null,
   ) => {
+    if (currentCatalogSessionRef.current !== sessionId) return;
     const ownerMachine = machine ?? resolvedStreamMachine;
     if (ownerMachine) {
       const record: LastStreamSessionRecord = {
@@ -444,38 +477,26 @@ export function ConnectionsPage({
       || pickDefaultStreamTarget(targets);
   };
 
-  const matchedLastStreamMachine = useMemo(() => {
-    if (!lastStreamSession) return null;
-    return streamableMachines.find((m) => (
-      m.key === lastStreamSession.machineKey
-      || (lastStreamSession.hostId && m.host?.id === lastStreamSession.hostId)
-      || m.label === lastStreamSession.machineLabel
-    )) || null;
-  }, [lastStreamSession, streamableMachines]);
+  const findRecordedStreamMachine = (record: LastStreamSessionRecord) => (
+    streamableMachines.find((machine) => machine.key === record.machineKey)
+    ?? streamableMachines.find((machine) => record.hostId && machine.host?.id === record.hostId)
+  );
+  const matchedLastStreamMachine = lastStreamSession ? findRecordedStreamMachine(lastStreamSession) : undefined;
 
   const handleResumeLastStream = (record: LastStreamSessionRecord) => {
-    const machine = streamableMachines.find((m) => (
-      m.key === record.machineKey
-      || (record.hostId && m.host?.id === record.hostId)
-      || m.label === record.machineLabel
-    ));
+    const machine = findRecordedStreamMachine(record);
     if (!machine) return;
+    streamLoadGenRef.current += 1;
+    setStreamTargetSnapshot(null);
     setEntryMode('stream');
     setStreamConnectError(null);
     pendingResumeRecordRef.current = record;
     autoEnterStreamRef.current = false;
     if (machine.sessionId) {
       setSelectedStreamTarget(machine);
-      const cached = streamTargetsBySession[machine.sessionId];
-      if (cached && cached.length > 0) {
-        const matched = matchSavedStreamTarget(cached, record);
-        if (matched) {
-          pendingResumeRecordRef.current = null;
-          launchAndRememberStreamTarget(machine.sessionId, matched, machine);
-          return;
-        }
+      if (entryMode === 'stream' && resolvedStreamSessionId === machine.sessionId) {
+        void loadStreamTargets(machine.sessionId, 0, machine.host);
       }
-      void loadStreamTargets(machine.sessionId, 0, machine.host);
     } else if (machine.host && onPrepareStreamHost) {
       triggerPrepareStreamHost(machine);
     }
@@ -510,6 +531,8 @@ export function ConnectionsPage({
   }, [autoResumeStream, lastStreamSession, matchedLastStreamMachine]);
 
   useEffect(() => () => {
+    currentCatalogSessionRef.current = null;
+    streamLoadGenRef.current += 1;
     if (streamRetryTimerRef.current !== null) {
       window.clearTimeout(streamRetryTimerRef.current);
       streamRetryTimerRef.current = null;
@@ -521,7 +544,7 @@ export function ConnectionsPage({
     attempt = 0,
     ownerHostOverride?: Host | null,
   ) => {
-    if (!onRequestStreamTargets) {
+    if (!onRequestStreamTargets || currentCatalogSessionRef.current !== sessionId) {
       return;
     }
     if (streamRetryTimerRef.current !== null) {
@@ -534,13 +557,19 @@ export function ConnectionsPage({
     let scheduledRetry = false;
     try {
       const response = await onRequestStreamTargets(sessionId);
-      if (streamLoadGenRef.current !== reqGen) {
+      if (streamLoadGenRef.current !== reqGen || currentCatalogSessionRef.current !== sessionId) {
         return;
       }
-      setStreamTargetsBySession((current) => ({
-        ...current,
-        [sessionId]: response.targets,
-      }));
+      setStreamTargetSnapshot({ sessionId, targets: response.targets });
+      const catalog = projectHostStreamCatalog({
+        available: currentCatalogSessionRef.current === sessionId,
+        targetCount: response.targets.length,
+      });
+      if (!catalog.availableOperations.includes('startStream')) {
+        pendingResumeRecordRef.current = null;
+        autoEnterStreamRef.current = false;
+        return;
+      }
       if (pendingResumeRecordRef.current && onConnectStreamTarget) {
         const record = pendingResumeRecordRef.current;
         pendingResumeRecordRef.current = null;
@@ -563,12 +592,12 @@ export function ConnectionsPage({
       const maxAutoRetries = 6;
       if (isTransientStreamCatalogError(rawMessage) && attempt < maxAutoRetries) {
         const ownerHost = ownerHostOverride ?? resolvedStreamMachine?.host ?? matchedLastStreamMachine?.host ?? null;
-        let nextSessionId = sessionId;
         if (attempt === 0 && ownerHost && onPrepareStreamHost) {
           try {
             const prepared = onPrepareStreamHost(ownerHost);
-            if (typeof prepared === 'string' && prepared.trim()) {
-              nextSessionId = prepared.trim();
+            if (typeof prepared === 'string' && prepared.trim() && prepared.trim() !== sessionId) {
+              setSelectedStreamTarget((current) => current && { ...current, sessionId: prepared.trim() });
+              return;
             }
           } catch {
             // Keep retrying with existing sessionId while transport recovers.
@@ -580,7 +609,7 @@ export function ConnectionsPage({
         streamRetryTimerRef.current = window.setTimeout(() => {
           streamRetryTimerRef.current = null;
           if (streamLoadGenRef.current !== reqGen) return;
-          void loadStreamTargets(nextSessionId, attempt + 1, ownerHost);
+          void loadStreamTargets(sessionId, attempt + 1, ownerHost);
         }, delayMs);
         return;
       }
@@ -597,52 +626,44 @@ export function ConnectionsPage({
   };
 
   useEffect(() => {
-    if (entryMode !== 'stream' || !resolvedStreamSessionId || !onRequestStreamTargets) {
-      return;
+    if (catalogSessionId) void loadStreamTargets(catalogSessionId);
+  }, [catalogSessionId, resolvedStreamMachine?.key, onRequestStreamTargets]);
+
+  const dismissStreamCatalog = () => {
+    currentCatalogSessionRef.current = null;
+    streamLoadGenRef.current += 1;
+    pendingResumeRecordRef.current = null;
+    autoEnterStreamRef.current = false;
+    if (streamRetryTimerRef.current !== null) {
+      window.clearTimeout(streamRetryTimerRef.current);
+      streamRetryTimerRef.current = null;
     }
-    const cached = streamTargetsBySession[resolvedStreamSessionId];
-    if (cached && cached.length > 0) {
-      if (pendingResumeRecordRef.current && onConnectStreamTarget) {
-        const record = pendingResumeRecordRef.current;
-        pendingResumeRecordRef.current = null;
-        const matched = matchSavedStreamTarget(cached, record);
-        if (matched) {
-          launchAndRememberStreamTarget(resolvedStreamSessionId, matched, resolvedStreamMachine);
-        }
-      }
-      return;
-    }
-    void loadStreamTargets(resolvedStreamSessionId);
-  }, [entryMode, resolvedStreamSessionId, onRequestStreamTargets]);
+    setStreamTargetSnapshot(null);
+    setStreamTargetsLoading(false);
+    setSelectedStreamTarget(null);
+    setEntryMode('tui');
+  };
 
   const handleSelectStreamServer = (host: Host) => {
+    setEntryMode('stream');
     recordServerUsage(host);
     streamLoadGenRef.current += 1;
+    pendingResumeRecordRef.current = null;
+    setStreamTargetSnapshot(null);
     setStreamConnectError(null);
     setStreamTargetsError(null);
     setStreamTargetsLoading(false);
     const key = getServerPrefKey(host);
     const label = serverAliases[key] || formatServerDisplayLabel(host.name) || host.name;
     const connectedSession = (onPrepareStreamHost ? streamControlSessions : allStreamLookupSessions).find((session) => (
-      session.state === 'connected'
-      && (
-        (host.daemonHostId && session.daemonHostId === host.daemonHostId)
-        || (host.bridgeHost && session.bridgeHost === host.bridgeHost && session.bridgePort === host.bridgePort)
-      )
+      session.state === 'connected' && sessionSemanticOwnersMatch(host, session)
     ));
     if (connectedSession) {
       setSelectedStreamTarget({ key, label, host, sessionId: connectedSession.id });
-      const cached = streamTargetsBySession[connectedSession.id];
-      if (cached && cached.length > 0 && onConnectStreamTarget) {
-        const defaultTarget = pickDefaultStreamTarget(cached);
-        if (defaultTarget) {
-          autoEnterStreamRef.current = false;
-          onConnectStreamTarget(connectedSession.id, defaultTarget);
-          return;
-        }
-      }
       autoEnterStreamRef.current = true;
-      void loadStreamTargets(connectedSession.id);
+      if (entryMode === 'stream' && resolvedStreamSessionId === connectedSession.id) {
+        void loadStreamTargets(connectedSession.id, 0, host);
+      }
       return;
     }
     autoEnterStreamRef.current = true;
@@ -928,7 +949,7 @@ export function ConnectionsPage({
                   请先添加或连接一台 Mac 或桌面主机，再选择桌面或应用窗口进行串流。
                 </div>
                 <div>
-                  <AmbientButton type="button" variant="accent" onClick={() => setEntryMode('tui')}>
+                  <AmbientButton type="button" variant="accent" onClick={dismissStreamCatalog}>
                     返回终端列表
                   </AmbientButton>
                 </div>
@@ -953,9 +974,15 @@ export function ConnectionsPage({
                             data-testid="stream-entry-machine-chip"
                             onClick={() => {
                               setStreamConnectError(null);
+                              streamLoadGenRef.current += 1;
+                              pendingResumeRecordRef.current = null;
+                              autoEnterStreamRef.current = false;
+                              setStreamTargetSnapshot(null);
                               if (machine.sessionId) {
                                 setSelectedStreamTarget(machine);
-                                void loadStreamTargets(machine.sessionId, 0, machine.host);
+                                if (currentCatalogSessionRef.current === machine.sessionId) {
+                                  void loadStreamTargets(machine.sessionId, 0, machine.host);
+                                }
                               } else if (machine.host && onPrepareStreamHost) {
                                 triggerPrepareStreamHost(machine);
                               } else {
@@ -1053,18 +1080,16 @@ export function ConnectionsPage({
                       <AmbientButton
                         type="button"
                         data-testid="stream-entry-refresh-targets"
+                        disabled={!streamCatalog.availableOperations.includes('readCatalog')}
                         onClick={() => { void loadStreamTargets(resolvedStreamSessionId); }}
                         style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
                       >
-                        {streamTargetsLoading ? '加载中…' : '刷新'}
+                        {streamCatalog.state === 'checking' ? '加载中…' : '刷新'}
                       </AmbientButton>
                     ) : null}
                     <AmbientButton
                       type="button"
-                      onClick={() => {
-                        setEntryMode('tui');
-                        setSelectedStreamTarget(null);
-                      }}
+                      onClick={dismissStreamCatalog}
                       style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700 }}
                     >
                       收起
@@ -1075,7 +1100,7 @@ export function ConnectionsPage({
                   <div style={{ fontSize: '12px', color: 'var(--zterm-settings-danger)' }}>{streamTargetsError}</div>
                 ) : null}
                 <div data-testid="stream-entry-target-list" style={{ display: 'grid', gap: '8px' }}>
-                  {(resolvedStreamSessionId ? (streamTargetsBySession[resolvedStreamSessionId] || []) : []).map((target) => {
+                  {(streamCatalog.availableOperations.includes('startStream') ? currentStreamTargets ?? [] : []).map((target) => {
                     const isDesktop = target.videoTarget.windowId.startsWith('display:');
                     const title = formatConnectionsStreamAppName(target);
                     const bounds = target.videoTarget.windowBoundsTopLeftPx;
@@ -1113,7 +1138,7 @@ export function ConnectionsPage({
                       </AmbientButton>
                     );
                   })}
-                  {!streamTargetsLoading && resolvedStreamSessionId && (streamTargetsBySession[resolvedStreamSessionId] || []).length === 0 ? (
+                  {streamCatalog.state === 'empty' ? (
                     <div style={{ fontSize: '13px', color: mobileTheme.colors.lightMuted, padding: '8px 0' }}>
                       暂无可用串流目标，请点击右上角「刷新」重试。
                     </div>
@@ -1151,7 +1176,6 @@ export function ConnectionsPage({
                         type="button"
                         data-testid="active-stream-row"
                         onClick={() => {
-                          setEntryMode('stream');
                           handleSelectStreamServer(host);
                         }}
                         style={{
@@ -1204,7 +1228,6 @@ export function ConnectionsPage({
                           data-testid="history-stream-chip"
                           onClick={() => {
                             if (matchedMachine?.host) {
-                              setEntryMode('stream');
                               handleSelectStreamServer(matchedMachine.host);
                             }
                           }}
@@ -1412,7 +1435,7 @@ export function ConnectionsPage({
                         <span style={{ marginTop: '8px', display: 'flex', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
                           <HomeBadge>{hostBadge}</HomeBadge>
                           {routeProbeLabel ? <HomeBadge>{routeProbeLabel}</HomeBadge> : (relayAvailable && hostBadge !== '自动线路' ? <HomeBadge>自动线路</HomeBadge> : null)}
-                          {serverStreamable ? <HomeBadge>可串流</HomeBadge> : null}
+                          {serverStreamable ? <HomeBadge>可检查串流目标</HomeBadge> : null}
                           {loadBadgeText ? <HomeBadge>{loadBadgeText}</HomeBadge> : null}
                           {isFrequent ? <HomeBadge>{isPinned ? '常用' : `常用 · ${usage?.count ?? 0}次`}</HomeBadge> : null}
                         </span>
@@ -1483,7 +1506,6 @@ export function ConnectionsPage({
                           data-testid="saved-connection-open-stream"
                           aria-label={`串流 ${displayName}`}
                           onClick={() => {
-                            setEntryMode('stream');
                             handleSelectStreamServer(host);
                           }}
                           style={{
