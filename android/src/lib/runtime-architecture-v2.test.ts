@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createControlCommand, controlPlaneBrand } from '@zterm/shared/terminal/control-contract';
 import { createDataEnvelope, dataPlaneBrand } from '@zterm/shared/terminal/node-contract';
 import {
+  buildTerminalMuxTargetMessage,
   classifyTerminalMuxClientMessage,
   isTerminalMuxClientFrame,
 } from '@zterm/shared/protocol';
@@ -27,5 +28,16 @@ describe('runtime architecture v2 production invariants', () => {
         message: { type: 'debug-log' },
       },
     })).toBe(false);
+  });
+
+  it('routes remote window shortcuts to the host even when no terminal channel is open', () => {
+    const request = {
+      type: 'remote-window-shortcuts-get-request',
+      payload: { requestId: 'shortcuts-1' },
+    } as const;
+    expect(classifyTerminalMuxClientMessage(request)).toBe('target');
+    const frame = buildTerminalMuxTargetMessage(request);
+    expect(isTerminalMuxClientFrame(frame)).toBe(true);
+    expect(frame).toEqual({ type: 'mux-target-message', payload: { message: request } });
   });
 });

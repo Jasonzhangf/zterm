@@ -445,6 +445,13 @@ export function useSessionProviderCoreAssemblies(
         virtualMicControllerRef.current.handleServerState(payload.message.payload as VirtualMicStatePayload);
         return true;
       }
+      if (payload.message.type === 'remote-window-shortcuts-state') {
+        const { items } = payload.message.payload;
+        if (typeof window !== 'undefined' && Array.isArray(items)) {
+          window.dispatchEvent(new CustomEvent('zterm-rw-shortcuts-synced', { detail: items }));
+        }
+        return true;
+      }
       const rawMsg = payload.message as ServerMessage;
       if (isRemoteWindowControlMessage(rawMsg)) {
         remoteWindowMessageRuntimeRef.current.dispatch(rawMsg, ws);
