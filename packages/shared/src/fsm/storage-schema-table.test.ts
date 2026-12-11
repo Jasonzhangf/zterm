@@ -55,4 +55,37 @@ describe('createStorageSchemaTable & createTypedSignalChannel', () => {
     ch.publish({ id: 's2' });
     expect(fn).toHaveBeenCalledTimes(1);
   });
+
+  it('supports clear(), onWriteError throw propagation, and isolates subscriber errors', () => {
+    const map = new Map<string, string>();
+    const mem = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => { map.set(k, v); },
+      removeItem: (k: string) => { map.delete(k); },
+    };
+    const throwingStorage = {
+      getItem: () => null,
+      setItem: () => { throw new Error('quota exceeded'); },
+      removeItem: () => { throw new Error('quota exceeded'); },
+    };
+
+    const table = createStorageSchemaTable({
+      ignoredFlag: { kind: 'boolean', key: 'k:ignored', fallback: false },
+      strictFlag: { kind: 'boolean', key: 'k:strict', fallback: false, onWriteError: 'throw' },
+    });
+
+    expect(table.ignoredFlag.write(true, throwingStorage)).toBe(false);
+    expect(() => table.strictFlag.write(true, throwingStorage)).toThrow('quota exceeded');
+
+    const badSub = vi.fn(() => { throw new Error('sub crash'); });
+    const goodSub = vi.fn();
+    table.ignoredFlag.subscribe(badSub);
+    table.ignoredFlag.subscribe(goodSub);
+    expect(table.ignoredFlag.write(true, mem)).toBe(true);
+    expect(goodSub).toHaveBeenCalledWith(true);
+
+    table.ignoredFlag.clear(mem);
+    expect(map.has('k:ignored')).toBe(false);
+    expect(goodSub).toHaveBeenCalledWith(false);
+  });
 });

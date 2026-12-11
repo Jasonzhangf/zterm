@@ -48,6 +48,14 @@ import {
   readRemoteWindowVideoPreferenceGlobalDefault,
   writeRemoteWindowVideoPreferenceGlobalDefault,
 } from '../lib/remote-window-video-quality';
+import {
+  REMOTE_WINDOW_TOUCH_SCROLL_FRACTION_OPTIONS,
+  readRemoteWindowTouchScrollFraction,
+  readRemoteWindowTouchScrollInverted,
+  resolveTouchScrollFractionPreset,
+  writeRemoteWindowTouchScrollFraction,
+  writeRemoteWindowTouchScrollInverted,
+} from '../components/terminal/remote-window-overlay-storage';
 import type { RemoteWindowVideoPreference, TraversalRelayDeviceSnapshot } from '../lib/types';
 import { buildAppUpdateManifestCandidates, pickPreferredTailscaleManifestCandidate } from '../lib/app-update-relay-manifest';
 import {
@@ -140,7 +148,7 @@ interface SettingsFormCtx {
 const SKIN_FORM_OPTS = TERMINAL_SHELL_SKIN_OPTIONS.filter((o) => o.id !== 'blue');
 const GROUP_LAYOUT_OPTS = TERMINAL_SESSION_GROUP_LAYOUT_OPTIONS.map((o) => ({ id: o.id, label: getTerminalSessionGroupLayoutLabel(o.id), description: o.description }));
 const VIDEO_PREF_OPTS = REMOTE_WINDOW_VIDEO_PREFERENCES.map((p) => ({ id: p, label: p === 'smooth' ? '流畅优先' : '清晰优先' }));
-const SCROLL_FRAC_OPTS = [0.125, 0.25, 0.5, 1].map((f) => ({ id: String(f), label: f === 1 ? '整屏' : `${Math.round(f * 100)}%` }));
+const SCROLL_FRAC_OPTS = REMOTE_WINDOW_TOUCH_SCROLL_FRACTION_OPTIONS.map((f) => ({ id: String(f), label: f === 1 ? '整屏' : `${Math.round(f * 100)}%` }));
 
 const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategoryId, SettingsFormCtx>[] = [
   { id: 'terminal-font-size', category: 'terminal', title: '终端字号', descriptionLines: ['选择终端正文显示字号，当前默认字号为最小。'],
@@ -176,10 +184,10 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
       { kind: 'select', id: 'remoteWindowVideoPreference', fieldHeading: '默认串流偏好', options: VIDEO_PREF_OPTS, getValue: (c) => c.remoteWindowVideoPreference,
         onChange: (v, c) => { const next = v as RemoteWindowVideoPreference; c.setRemoteWindowVideoPreference(next); writeRemoteWindowVideoPreferenceGlobalDefault(next); } },
       { kind: 'select', id: 'remoteScrollFraction', fieldHeading: '滚动幅度', options: SCROLL_FRAC_OPTS, getValue: (c) => String(c.remoteScrollFraction),
-        onChange: (v, c) => { const next = Number(v); c.setRemoteScrollFraction(next); if (typeof window !== 'undefined') window.localStorage.setItem('zterm:remote-window:touch-scroll-fraction-v1', String(next)); } },
+        onChange: (v, c) => { const next = resolveTouchScrollFractionPreset(v); c.setRemoteScrollFraction(next); writeRemoteWindowTouchScrollFraction(next); } },
       { kind: 'toggle', id: 'remoteScrollInverted', fieldHeading: '滚动方向', getChecked: (c) => c.remoteScrollInverted,
         formatLabel: (chk) => (chk ? '反向滚动（已开启）' : '正向滚动'),
-        onToggle: (next, c) => { c.setRemoteScrollInverted(next); if (typeof window !== 'undefined') window.localStorage.setItem('zterm:remote-window:touch-scroll-inverted-v1', String(next)); } },
+        onToggle: (next, c) => { c.setRemoteScrollInverted(next); writeRemoteWindowTouchScrollInverted(next); } },
     ] },
   { id: 'system-runtime-debug', category: 'system', title: '调试日志（daemon）',
     descriptionLines: ['打开后，客户端会临时通过当前已连接的会话 WebSocket 上送 runtime debug 日志到 daemon，默认 10 分钟后自动停止。关闭后立即停止上送。'],
@@ -481,14 +489,8 @@ export function SettingsPage({
   const [remoteWindowVideoPreference, setRemoteWindowVideoPreference] = useState<RemoteWindowVideoPreference>(() => (
     readRemoteWindowVideoPreferenceGlobalDefault() || 'smooth'
   ));
-  const [remoteScrollFraction, setRemoteScrollFraction] = useState<number>(() => {
-    const raw = typeof window === 'undefined' ? null : window.localStorage.getItem('zterm:remote-window:touch-scroll-fraction-v1');
-    const parsed = raw === null ? NaN : Number(raw);
-    return [0.125, 0.25, 0.5, 1].includes(parsed) ? parsed : 0.25;
-  });
-  const [remoteScrollInverted, setRemoteScrollInverted] = useState<boolean>(() => (
-    typeof window !== 'undefined' && window.localStorage.getItem('zterm:remote-window:touch-scroll-inverted-v1') === 'true'
-  ));
+  const [remoteScrollFraction, setRemoteScrollFraction] = useState<number>(() => readRemoteWindowTouchScrollFraction());
+  const [remoteScrollInverted, setRemoteScrollInverted] = useState<boolean>(() => readRemoteWindowTouchScrollInverted());
   const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin'>> | null>(null);
   const updateDraftEditedRef = useRef(false);
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() => {

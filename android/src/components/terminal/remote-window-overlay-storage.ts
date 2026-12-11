@@ -86,7 +86,9 @@ export const writeStoredEntryPosition = (p: FloatingEntryPosition) => OVERLAY_ST
 export const readStoredBrowserEntryPosition = () => OVERLAY_STORAGE_SCHEMA_TABLE.browserEntryPosition.read();
 export const writeStoredBrowserEntryPosition = (p: FloatingEntryPosition) => OVERLAY_STORAGE_SCHEMA_TABLE.browserEntryPosition.write(p);
 export const readRemoteWindowTouchScrollFraction = () => OVERLAY_STORAGE_SCHEMA_TABLE.touchScrollFraction.read();
+export const writeRemoteWindowTouchScrollFraction = (f: RemoteWindowTouchScrollFraction) => OVERLAY_STORAGE_SCHEMA_TABLE.touchScrollFraction.write(f);
 export const readRemoteWindowTouchScrollInverted = () => OVERLAY_STORAGE_SCHEMA_TABLE.touchScrollInverted.read();
+export const writeRemoteWindowTouchScrollInverted = (i: boolean) => OVERLAY_STORAGE_SCHEMA_TABLE.touchScrollInverted.write(i);
 export const readRemoteWindowInputMode = () => OVERLAY_STORAGE_SCHEMA_TABLE.inputMode.read();
 export const writeRemoteWindowInputMode = (m: RemoteWindowInputMode) => OVERLAY_STORAGE_SCHEMA_TABLE.inputMode.write(m);
 export const readRemoteWindowDisplayOrientation = () => OVERLAY_STORAGE_SCHEMA_TABLE.displayOrientation.read();

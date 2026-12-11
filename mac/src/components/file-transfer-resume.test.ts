@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   computeTransferPercent,
   countContiguousChunks,
+  formatTransferBytes,
   reassembleDownloadBase64,
   RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS,
   resolveParentDirectoryPath,
   sliceBase64UploadChunks,
-} from './file-transfer-resume';
+  truncateTransferName,
+} from '@zterm/shared';
 
 describe('file-transfer-resume', () => {
   it('slices upload base64 into exact 3-byte aligned chunks without corruption', () => {

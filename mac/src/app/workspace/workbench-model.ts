@@ -1151,40 +1151,130 @@ export function resolveLocalTmuxSessionName(tab: MacWorkbenchTab | null | undefi
   return tab?.kind === 'local-tmux' ? tab.localSessionName?.trim() || '' : '';
 }
 
-export function resolveTabRuntimeKey(tab: MacWorkbenchTab | null | undefined, hosts: Host[]): MacRuntimeKey | null {
-  if (!tab || tab.kind === 'empty') {
-    return null;
-  }
-  if (tab.runtimeKey) {
-    return tab.runtimeKey;
-  }
-  if (tab.kind === 'local-tmux') {
-    const sessionName = resolveLocalTmuxSessionName(tab);
-    return sessionName ? buildLocalTmuxMacRuntimeKey(sessionName) : null;
-  }
+interface WorkbenchTabKindCodecRow {
+  readonly resolveRuntimeKey: (tab: MacWorkbenchTab, hosts: Host[]) => MacRuntimeKey | null;
+  readonly fromRecord: (tab: MacTabRecord, hosts: Host[]) => MacWorkbenchTab;
+  readonly toRecord: (tab: MacWorkbenchTab, hosts: Host[]) => MacTabRecord;
+}
+
+function hydrateRemoteTabFromRecord(
+  kind: 'connection' | 'remote-stream',
+  tab: MacTabRecord,
+  hosts: Host[],
+): MacWorkbenchTab {
+  const persistedHost = tab.serverId ? hosts.find((host) => host.id === tab.serverId) : undefined;
+  return {
+    id: tab.id,
+    kind,
+    title: tab.title,
+    runtimeKey: tab.runtimeKey,
+    persistedHostId: tab.serverId,
+    sessionName: tab.sessionName,
+    draftTarget: persistedHost ? {
+      name: persistedHost.name,
+      bridgeHost: persistedHost.bridgeHost,
+      bridgePort: persistedHost.bridgePort,
+      sessionName: tab.sessionName ?? persistedHost.sessionName,
+      authToken: persistedHost.authToken,
+      authType: persistedHost.authType,
+      password: persistedHost.password,
+      privateKey: persistedHost.privateKey,
+      tags: persistedHost.tags,
+      pinned: persistedHost.pinned,
+      lastConnected: persistedHost.lastConnected,
+      autoCommand: persistedHost.autoCommand,
+    } : undefined,
+  };
+}
+
+function serializeRemoteTabToRecord(
+  recordKind: 'remote' | 'remote-stream',
+  tab: MacWorkbenchTab,
+  hosts: Host[],
+): MacTabRecord {
   const target = resolveTabTarget(tab, hosts);
-  if (!target) {
-    return null;
-  }
-  return buildConnectionRuntimeKey(target, tab.persistedHostId);
+  const serverId = tab.persistedHostId || (target ? endpointServerId(target) : tab.runtimeKey || tab.id);
+  const sessionName = target?.sessionName || tab.title;
+  return createRemoteMacTab({ id: tab.id, kind: recordKind, title: tab.title, serverId, sessionName });
+}
+
+export const WORKBENCH_TAB_KIND_CODEC_TABLE: Readonly<Record<MacWorkbenchTab['kind'], WorkbenchTabKindCodecRow>> = {
+  empty: {
+    resolveRuntimeKey: () => null,
+    fromRecord: (tab) => ({ id: tab.id, kind: 'empty', title: tab.title }),
+    toRecord: (tab) => ({ ...createEmptyMacTab(tab.id), title: tab.title }),
+  },
+  'local-tmux': {
+    resolveRuntimeKey: (tab) => {
+      const sessionName = resolveLocalTmuxSessionName(tab);
+      return sessionName ? buildLocalTmuxMacRuntimeKey(sessionName) : null;
+    },
+    fromRecord: (tab) => ({
+      id: tab.id,
+      kind: 'local-tmux',
+      title: tab.title,
+      localSessionName: tab.localSessionName || tab.sessionName || tab.title,
+      runtimeKey: tab.runtimeKey,
+    }),
+    toRecord: (tab) => createLocalTmuxMacTab({
+      id: tab.id,
+      title: tab.title,
+      sessionName: resolveLocalTmuxSessionName(tab),
+    }),
+  },
+  web: {
+    resolveRuntimeKey: () => null,
+    fromRecord: (tab) => ({
+      id: tab.id,
+      kind: 'web',
+      title: tab.title,
+      webUrl: tab.webUrl || 'https://www.google.com',
+    }),
+    toRecord: (tab) => ({ id: tab.id, kind: 'web', title: tab.title, webUrl: tab.webUrl }),
+  },
+  connection: {
+    resolveRuntimeKey: (tab, hosts) => {
+      const target = resolveTabTarget(tab, hosts);
+      return target ? buildConnectionRuntimeKey(target, tab.persistedHostId) : null;
+    },
+    fromRecord: (tab, hosts) => hydrateRemoteTabFromRecord('connection', tab, hosts),
+    toRecord: (tab, hosts) => serializeRemoteTabToRecord('remote', tab, hosts),
+  },
+  'remote-stream': {
+    resolveRuntimeKey: (tab, hosts) => {
+      const target = resolveTabTarget(tab, hosts);
+      return target ? buildConnectionRuntimeKey(target, tab.persistedHostId) : null;
+    },
+    fromRecord: (tab, hosts) => hydrateRemoteTabFromRecord('remote-stream', tab, hosts),
+    toRecord: (tab, hosts) => serializeRemoteTabToRecord('remote-stream', tab, hosts),
+  },
+};
+
+const RECORD_KIND_TO_WORKBENCH_KIND_TABLE: Readonly<Record<MacTabRecord['kind'], MacWorkbenchTab['kind']>> = {
+  empty: 'empty',
+  'local-tmux': 'local-tmux',
+  web: 'web',
+  remote: 'connection',
+  'remote-stream': 'remote-stream',
+};
+
+export function resolveTabRuntimeKey(tab: MacWorkbenchTab | null | undefined, hosts: Host[]): MacRuntimeKey | null {
+  if (!tab || tab.kind === 'empty') return null;
+  return tab.runtimeKey ?? WORKBENCH_TAB_KIND_CODEC_TABLE[tab.kind].resolveRuntimeKey(tab, hosts);
 }
 
 export function listWorkbenchRuntimeKeys(state: MacWorkbenchState, hosts: Host[]): MacRuntimeKey[] {
   const runtimeKeys = new Set<MacRuntimeKey>();
   const collectPanes = (panes: WorkspacePane<MacWorkbenchTab>[]) => {
-    panes.forEach((pane) => {
-      pane.tabs.forEach((tab) => {
+    for (const pane of panes) {
+      for (const tab of pane.tabs) {
         const runtimeKey = resolveTabRuntimeKey(tab, hosts);
-        if (runtimeKey) {
-          runtimeKeys.add(runtimeKey);
-        }
-      });
-    });
+        if (runtimeKey) runtimeKeys.add(runtimeKey);
+      }
+    }
   };
   collectPanes(state.workspace.panes);
-  state.appTabs?.forEach((appTab) => {
-    collectPanes(appTab.workspace.panes);
-  });
+  state.appTabs?.forEach((appTab) => collectPanes(appTab.workspace.panes));
   return Array.from(runtimeKeys);
 }
 
@@ -1226,87 +1316,11 @@ function endpointServerId(target: EditableHost) {
 }
 
 function tabRecordToWorkbenchTab(tab: MacTabRecord, hosts: Host[]): MacWorkbenchTab {
-  if (tab.kind === 'empty') {
-    return {
-      id: tab.id,
-      kind: 'empty',
-      title: tab.title,
-    };
-  }
-  if (tab.kind === 'local-tmux') {
-    return {
-      id: tab.id,
-      kind: 'local-tmux',
-      title: tab.title,
-      localSessionName: tab.localSessionName || tab.sessionName || tab.title,
-      runtimeKey: tab.runtimeKey,
-    };
-  }
-  if (tab.kind === 'web') {
-    return {
-      id: tab.id,
-      kind: 'web',
-      title: tab.title,
-      webUrl: tab.webUrl || 'https://www.google.com',
-    };
-  }
-  const persistedHost = tab.serverId ? hosts.find((host) => host.id === tab.serverId) : undefined;
-  return {
-    id: tab.id,
-    kind: tab.kind === 'remote-stream' ? 'remote-stream' : 'connection',
-    title: tab.title,
-    runtimeKey: tab.runtimeKey,
-    persistedHostId: tab.serverId,
-    sessionName: tab.sessionName,
-    draftTarget: persistedHost ? {
-      name: persistedHost.name,
-      bridgeHost: persistedHost.bridgeHost,
-      bridgePort: persistedHost.bridgePort,
-      sessionName: tab.sessionName ?? persistedHost.sessionName,
-      authToken: persistedHost.authToken,
-      authType: persistedHost.authType,
-      password: persistedHost.password,
-      privateKey: persistedHost.privateKey,
-      tags: persistedHost.tags,
-      pinned: persistedHost.pinned,
-      lastConnected: persistedHost.lastConnected,
-      autoCommand: persistedHost.autoCommand,
-    } : undefined,
-  };
+  return WORKBENCH_TAB_KIND_CODEC_TABLE[RECORD_KIND_TO_WORKBENCH_KIND_TABLE[tab.kind]].fromRecord(tab, hosts);
 }
 
 function workbenchTabToRecord(tab: MacWorkbenchTab, hosts: Host[]): MacTabRecord {
-  if (tab.kind === 'empty') {
-    return {
-      ...createEmptyMacTab(tab.id),
-      title: tab.title,
-    };
-  }
-  if (tab.kind === 'local-tmux') {
-    return createLocalTmuxMacTab({
-      id: tab.id,
-      title: tab.title,
-      sessionName: resolveLocalTmuxSessionName(tab),
-    });
-  }
-  if (tab.kind === 'web') {
-    return {
-      id: tab.id,
-      kind: 'web',
-      title: tab.title,
-      webUrl: tab.webUrl,
-    };
-  }
-  const target = resolveTabTarget(tab, hosts);
-  const serverId = tab.persistedHostId || (target ? endpointServerId(target) : tab.runtimeKey || tab.id);
-  const sessionName = target?.sessionName || tab.title;
-  return createRemoteMacTab({
-    id: tab.id,
-    kind: tab.kind === 'remote-stream' ? 'remote-stream' : 'remote',
-    title: tab.title,
-    serverId,
-    sessionName,
-  });
+  return WORKBENCH_TAB_KIND_CODEC_TABLE[tab.kind].toRecord(tab, hosts);
 }
 
 export function createWorkbenchStateFromWorkspaceRecord(
@@ -1338,15 +1352,16 @@ export function createWorkspaceRecordFromWorkbenchState(
     updatedAt?: number;
   },
 ): MacWorkspaceRecord {
-  const panes = state.workspace.panes.map((pane): MacPaneRecord => {
-    const tabs = pane.tabs.map((tab) => workbenchTabToRecord(tab, options.hosts));
-    return createMacWorkspacePane(tabs[0], pane.size) as MacPaneRecord;
-  }).map((pane, index) => ({
-    ...pane,
-    id: state.workspace.panes[index].id,
-    tabs: state.workspace.panes[index].tabs.map((tab) => workbenchTabToRecord(tab, options.hosts)),
-    activeTabId: state.workspace.panes[index].activeTabId,
-  }));
+  const panes = state.workspace.panes.map((sourcePane): MacPaneRecord => {
+    const tabs = sourcePane.tabs.map((tab) => workbenchTabToRecord(tab, options.hosts));
+    const basePane = createMacWorkspacePane(tabs[0], sourcePane.size) as MacPaneRecord;
+    return {
+      ...basePane,
+      id: sourcePane.id,
+      tabs,
+      activeTabId: sourcePane.activeTabId,
+    };
+  });
   return parseMacWorkspaceRecord({
     workspaceId: options.previousRecord?.workspaceId || `workspace:${options.windowId}`,
     windowId: options.windowId,

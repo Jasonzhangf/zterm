@@ -89,10 +89,12 @@ export function RemoteWindowQuickBarBody({
   }), []);
   const handleToggleDirectIme = () => {
     const next = !directImeInput;
-    setDirectImeInput(next);
     try {
       window.localStorage.setItem('zterm:remote-window-direct-ime:v1', next ? '1' : '0');
-    } catch { /* ignore */ }
+    } catch {
+      return;
+    }
+    setDirectImeInput(next);
     remoteWindowDirectImeSignalChannel.publish(next);
     if (next && !keyboardVisible) {
       onToggleKeyboard?.();

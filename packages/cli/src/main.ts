@@ -196,7 +196,9 @@ async function dispatch(argv: string[], context: MainContext): Promise<number> {
     return launchBinding(resolved.value.binding, context);
   }
 
-  const handler = CLI_COMMAND_SPEC_TABLE[command];
+  const handler = Object.hasOwn(CLI_COMMAND_SPEC_TABLE, command)
+    ? CLI_COMMAND_SPEC_TABLE[command]
+    : undefined;
   return handler ? handler(args, context) : usage(context.stderr, `未知命令：${command}`);
 }
 

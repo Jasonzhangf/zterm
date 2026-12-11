@@ -1,14 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MinimalIcon } from './MinimalIcon';
 import {
+  computeTransferPercent,
+  createFileDownloadRuntime,
+  evaluateFrameDispatchTable,
+  formatTransferBytes as formatBytes,
+  projectTransferRowView,
+  reassembleDownloadBase64,
+  resolveParentDirectoryPath,
+  sliceBase64UploadChunks,
+  truncateTransferName as truncateName,
+  type FileDownloadChunkPayload,
+  type FileDownloadCompletePayload,
   type FileEntry,
   type FileListRequestPayload,
   type FileListResponsePayload,
-  type FileDownloadChunkPayload,
-  type FileDownloadCompletePayload,
-  type FileUploadStartPayload,
   type FileUploadChunkPayload,
   type FileUploadEndPayload,
+  type FileUploadStartPayload,
+  type FrameDispatchRow,
+  type ResumableTransferItem,
   type UiTone,
 } from '@zterm/shared';
 
@@ -19,15 +30,102 @@ const MAC_TRANSFER_TONE_COLOR: Readonly<Record<UiTone, string>> = {
   warning: '#fcd34d',
   danger: '#fca5a5',
 };
-import {
-  computeTransferPercent,
-  createFileDownloadRuntime,
-  projectTransferRowView,
-  reassembleDownloadBase64,
-  resolveParentDirectoryPath,
-  sliceBase64UploadChunks,
-  type ResumableTransferItem,
-} from './file-transfer-resume';
+
+interface MacFileTransferDispatchContext {
+  readonly activeListRequestRef: React.MutableRefObject<string | null>;
+  readonly uploadChunksByIdRef: React.MutableRefObject<Map<string, string[]>>;
+  readonly download: ReturnType<typeof createFileDownloadRuntime>;
+  readonly remotePath: string;
+  readonly showHiddenRemote: boolean;
+  readonly setRemotePath: React.Dispatch<React.SetStateAction<string>>;
+  readonly setRemoteParentPath: React.Dispatch<React.SetStateAction<string | null>>;
+  readonly setRemoteEntries: React.Dispatch<React.SetStateAction<FileEntry[]>>;
+  readonly setRemoteError: React.Dispatch<React.SetStateAction<string>>;
+  readonly setRemoteLoading: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setTransfers: React.Dispatch<React.SetStateAction<ResumableTransferItem[]>>;
+  readonly showDownloadError: (err: { id: string; error: string }) => void;
+  readonly finishDownload: (payload: FileDownloadCompletePayload) => Promise<void>;
+  readonly requestRemoteList: (path: string, showHidden: boolean) => void;
+}
+
+const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<Record<string, unknown>, MacFileTransferDispatchContext>[] = [
+  {
+    type: 'file-list-response',
+    handle: (raw, ctx) => {
+      const p = raw as unknown as FileListResponsePayload;
+      if (ctx.activeListRequestRef.current && ctx.activeListRequestRef.current !== p.requestId) return;
+      ctx.activeListRequestRef.current = null;
+      ctx.setRemotePath(p.path);
+      ctx.setRemoteParentPath(p.parentPath);
+      ctx.setRemoteEntries(p.entries);
+      ctx.setRemoteError('');
+      ctx.setRemoteLoading(false);
+    },
+  },
+  {
+    type: 'file-list-error',
+    handle: (raw, ctx) => {
+      const p = raw as { requestId?: string; error?: string };
+      ctx.activeListRequestRef.current = null;
+      ctx.setRemoteError(p.error || '读取远端目录失败');
+      ctx.setRemoteLoading(false);
+    },
+  },
+  {
+    type: 'file-download-chunk',
+    handle: (raw, ctx) => {
+      const result = ctx.download.receive(raw as unknown as FileDownloadChunkPayload);
+      if (!result) return;
+      if ('error' in result) { ctx.showDownloadError(result); return; }
+      ctx.setTransfers((prev) => prev.map((t) =>
+        t.id === result.id ? { ...t, totalChunks: result.totalChunks, completedChunks: result.completedChunks } : t,
+      ));
+    },
+  },
+  {
+    type: 'file-download-complete',
+    handle: (raw, ctx) => { void ctx.finishDownload(raw as unknown as FileDownloadCompletePayload); },
+  },
+  {
+    type: 'file-download-error',
+    handle: (raw, ctx) => {
+      const p = raw as { requestId: string; error: string };
+      const error = ctx.download.fail(p.requestId, p.error);
+      if (error) ctx.showDownloadError(error);
+    },
+  },
+  {
+    type: 'file-upload-progress',
+    handle: (raw, ctx) => {
+      const p = raw as { requestId: string; chunkIndex: number; totalChunks?: number };
+      ctx.setTransfers((prev) => prev.map((t) =>
+        t.id === p.requestId
+          ? { ...t, completedChunks: Math.max(t.completedChunks, p.chunkIndex), totalChunks: p.totalChunks || t.totalChunks }
+          : t,
+      ));
+    },
+  },
+  {
+    type: 'file-upload-complete',
+    handle: (raw, ctx) => {
+      const p = raw as { requestId: string };
+      ctx.uploadChunksByIdRef.current.delete(p.requestId);
+      ctx.setTransfers((prev) => prev.map((t) =>
+        t.id === p.requestId ? { ...t, completedChunks: t.totalChunks, status: 'done', error: undefined } : t,
+      ));
+      ctx.requestRemoteList(ctx.remotePath, ctx.showHiddenRemote);
+    },
+  },
+  {
+    type: 'file-upload-error',
+    handle: (raw, ctx) => {
+      const p = raw as { requestId: string; error: string };
+      ctx.setTransfers((prev) => prev.map((t) =>
+        t.id === p.requestId ? { ...t, status: 'error', error: p.error } : t,
+      ));
+    },
+  },
+];
 
 interface FileTransferSheetProps {
   open: boolean;
@@ -44,17 +142,6 @@ interface LocalFileEntry {
   type: 'file' | 'directory';
   size: number;
   modified: number;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function truncateName(name: string, max: number): string {
-  if (name.length <= max) return name;
-  return `${name.slice(0, max - 2)}…`;
 }
 
 function getMacFs() {
@@ -219,61 +306,15 @@ export function FileTransferSheet({
 
   useEffect(() => {
     if (!open || !onFileTransferMessage) return;
+    const dispatchCtx: MacFileTransferDispatchContext = {
+      activeListRequestRef, uploadChunksByIdRef, download, remotePath, showHiddenRemote,
+      setRemotePath, setRemoteParentPath, setRemoteEntries, setRemoteError, setRemoteLoading,
+      setTransfers, showDownloadError, finishDownload, requestRemoteList,
+    };
     return onFileTransferMessage((msg: unknown) => {
       const m = msg as { type?: string; payload?: Record<string, unknown> };
       if (!m?.type || !m.payload) return;
-      if (m.type === 'file-list-response') {
-        const p = m.payload as unknown as FileListResponsePayload;
-        if (activeListRequestRef.current && activeListRequestRef.current !== p.requestId) return;
-        activeListRequestRef.current = null;
-        setRemotePath(p.path);
-        setRemoteParentPath(p.parentPath);
-        setRemoteEntries(p.entries);
-        setRemoteError('');
-        setRemoteLoading(false);
-      } else if (m.type === 'file-list-error') {
-        const p = m.payload as { requestId?: string; error?: string };
-        activeListRequestRef.current = null;
-        setRemoteError(p.error || '读取远端目录失败');
-        setRemoteLoading(false);
-      } else if (m.type === 'file-download-chunk') {
-        const result = download.receive(m.payload as unknown as FileDownloadChunkPayload);
-        if (!result) return;
-        if ('error' in result) {
-          showDownloadError(result);
-          return;
-        }
-        setTransfers((prev) => prev.map((t) =>
-          t.id === result.id
-            ? { ...t, totalChunks: result.totalChunks, completedChunks: result.completedChunks }
-            : t,
-        ));
-      } else if (m.type === 'file-download-complete') {
-        void finishDownload(m.payload as unknown as FileDownloadCompletePayload);
-      } else if (m.type === 'file-download-error') {
-        const p = m.payload as { requestId: string; error: string };
-        const error = download.fail(p.requestId, p.error);
-        if (error) showDownloadError(error);
-      } else if (m.type === 'file-upload-progress') {
-        const p = m.payload as { requestId: string; chunkIndex: number; totalChunks?: number };
-        setTransfers((prev) => prev.map((t) =>
-          t.id === p.requestId
-            ? { ...t, completedChunks: Math.max(t.completedChunks, p.chunkIndex), totalChunks: p.totalChunks || t.totalChunks }
-            : t,
-        ));
-      } else if (m.type === 'file-upload-complete') {
-        const p = m.payload as { requestId: string };
-        uploadChunksByIdRef.current.delete(p.requestId);
-        setTransfers((prev) => prev.map((t) =>
-          t.id === p.requestId ? { ...t, completedChunks: t.totalChunks, status: 'done', error: undefined } : t,
-        ));
-        requestRemoteList(remotePath, showHiddenRemote);
-      } else if (m.type === 'file-upload-error') {
-        const p = m.payload as { requestId: string; error: string };
-        setTransfers((prev) => prev.map((t) =>
-          t.id === p.requestId ? { ...t, status: 'error', error: p.error } : t,
-        ));
-      }
+      evaluateFrameDispatchTable(MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE, m.type, m.payload, dispatchCtx);
     });
   }, [open, onFileTransferMessage, download, finishDownload, remotePath, showHiddenRemote, requestRemoteList, showDownloadError]);
 

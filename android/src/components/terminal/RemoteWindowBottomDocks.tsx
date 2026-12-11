@@ -151,27 +151,25 @@ export function RemoteWindowBottomDocks({
   const directImeInputRef = useRef(directImeInput);
   directImeInputRef.current = directImeInput;
   const setDirectImeInputPersisted = (next: boolean) => {
-    setDirectImeInput(next);
     try {
       window.localStorage.setItem('zterm:remote-window-direct-ime:v1', next ? '1' : '0');
-    } catch { /* ignore */ }
+    } catch {
+      return;
+    }
+    setDirectImeInput(next);
     remoteWindowDirectImeSignalChannel.publish(next);
   };
   useEffect(() => {
-    const syncDirectIme = () => {
-      try {
-        const next = window.localStorage.getItem('zterm:remote-window-direct-ime:v1') === '1';
-        setDirectImeInput(next);
-        if (next) {
-          setInputDockExpanded(false);
-        } else {
-          // Leaving direct-IME mode: release native ImeAnchor focus lock so WebView
-          // floating composer textarea can focus and receive typing without focus-stealing loops.
-          void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
-        }
-      } catch { /* ignore */ }
-    };
-    return remoteWindowDirectImeSignalChannel.subscribe(() => syncDirectIme());
+    return remoteWindowDirectImeSignalChannel.subscribe((next) => {
+      setDirectImeInput(next);
+      if (next) {
+        setInputDockExpanded(false);
+      } else {
+        // Leaving direct-IME mode: release native ImeAnchor focus lock so WebView
+        // floating composer textarea can focus and receive typing without focus-stealing loops.
+        void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
+      }
+    });
   }, []);
 
   useEffect(() => {

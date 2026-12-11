@@ -28,7 +28,7 @@ const VIRTUAL_MIC_STORAGE_SCHEMA = createStorageSchemaTable({
 });
 
 export const readStoredVirtualMicPttKey = (): VirtualMicPttKey => VIRTUAL_MIC_STORAGE_SCHEMA.pttKey.read();
-export const writeStoredVirtualMicPttKey = (key: VirtualMicPttKey): void => VIRTUAL_MIC_STORAGE_SCHEMA.pttKey.write(key);
+export const writeStoredVirtualMicPttKey = (key: VirtualMicPttKey): void => { VIRTUAL_MIC_STORAGE_SCHEMA.pttKey.write(key); };
 export const subscribeVirtualMicPttKey = (listener: (next: VirtualMicPttKey) => void): (() => void) =>
   VIRTUAL_MIC_STORAGE_SCHEMA.pttKey.subscribe(listener);
 

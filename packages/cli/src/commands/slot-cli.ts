@@ -26,6 +26,7 @@ import {
   authSession,
   cleanupFailure,
   commandExitCode,
+  evaluateCliSubcommandTable,
   hasHelp,
   isUsageError,
   MainCommandError,
@@ -39,6 +40,7 @@ import {
   usageFailure,
   write,
   writeLine,
+  type CliSubcommandRow,
   type MainAccountClient,
   type MainContext,
   type UsageError,
@@ -565,74 +567,21 @@ export async function runSlotList(
   return commandExitCode(result);
 }
 
-export async function runSlot(args: string[], context: MainContext): Promise<number> {
-  const [subcommand, ...rest] = args;
-  if (subcommand === undefined) {
-    writeLine(context.stderr, '用法错误：zterm slot list|rename|pull|push|set');
-    writeLine(context.stderr, '运行 zterm slot --help 查看槽位命令。');
-    return 2;
-  }
-  if (subcommand === '--help') {
-    write(context.stdout, SLOT_HELP);
-    return 0;
-  }
-
-  if (subcommand === 'list') {
-    return runSlotList(rest, context);
-  }
-
-  if (subcommand === 'rename') {
-    if (hasHelp(rest)) {
-      write(context.stdout, SLOT_RENAME_HELP);
-      return 0;
-    }
-    return runSlotRename(rest, context);
-  }
-
-  if (subcommand === 'pull' || subcommand === 'push') {
-    if (hasHelp(rest)) {
-      write(
-        context.stdout,
-        subcommand === 'pull' ? SLOT_PULL_HELP : SLOT_PUSH_HELP,
-      );
-      return 0;
-    }
-    const scope = syncScopeFromArgs(subcommand, rest);
-    if (isUsageError(scope)) return usage(context.stderr, scope.usageMessage);
-    return runSlotSync(subcommand, scope, context);
-  }
-
-  if (subcommand !== 'set') {
-    return usage(context.stderr, 'zterm slot list|rename|pull|push|set');
-  }
+async function runSlotSet(rest: string[], context: MainContext): Promise<number> {
   const slot = parseSlot(rest[0]);
-  if (slot === undefined) {
-    return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
-  }
+  if (slot === undefined) return usage(context.stderr, '槽位编号必须是大于等于 1 的整数。');
   const optionArgs = rest.slice(1);
   const widthValue = optionValue(optionArgs, '--width-mode');
-  if (isUsageError(widthValue)) {
-    return usage(context.stderr, widthValue.usageMessage);
-  }
-  if (
-    widthValue !== undefined
-    && widthValue !== 'adaptive-phone'
-    && widthValue !== 'mirror-fixed'
-  ) {
+  if (isUsageError(widthValue)) return usage(context.stderr, widthValue.usageMessage);
+  if (widthValue !== undefined && widthValue !== 'adaptive-phone' && widthValue !== 'mirror-fixed') {
     return usage(context.stderr, '--width-mode 仅支持 adaptive-phone 或 mirror-fixed。');
   }
   const deviceValue = optionValue(optionArgs, '--device');
-  if (isUsageError(deviceValue)) {
-    return usage(context.stderr, deviceValue.usageMessage);
-  }
+  if (isUsageError(deviceValue)) return usage(context.stderr, deviceValue.usageMessage);
   const sessionValue = optionValue(optionArgs, '--session');
-  if (isUsageError(sessionValue)) {
-    return usage(context.stderr, sessionValue.usageMessage);
-  }
+  if (isUsageError(sessionValue)) return usage(context.stderr, sessionValue.usageMessage);
   const aliasValue = optionValue(optionArgs, '--alias');
-  if (isUsageError(aliasValue)) {
-    return usage(context.stderr, aliasValue.usageMessage);
-  }
+  if (isUsageError(aliasValue)) return usage(context.stderr, aliasValue.usageMessage);
   const expectedLength =
     (widthValue === undefined ? 0 : 2)
     + (deviceValue === undefined ? 0 : 2)
@@ -644,17 +593,12 @@ export async function runSlot(args: string[], context: MainContext): Promise<num
       'zterm slot set <slot> [--device <nameOrId>] [--session <name>] [--alias <name>] [--width-mode adaptive-phone|mirror-fixed]',
     );
   }
-
   const result = await slotSetCommand({
     store: context.store,
     account: context.accountClient,
     prompts: context.prompts,
-    connectionFactory: createSlotConnectionFactory(
-      context.accountClient,
-      context.connectionFactory,
-    ),
-    renderPreview: (snapshot, target) =>
-      renderSnapshotPreview(snapshot, target, context.stdout),
+    connectionFactory: createSlotConnectionFactory(context.accountClient, context.connectionFactory),
+    renderPreview: (snapshot, target) => renderSnapshotPreview(snapshot, target, context.stdout),
     slot,
     ...(deviceValue === undefined ? {} : { device: deviceValue }),
     ...(sessionValue === undefined ? {} : { session: sessionValue }),
@@ -666,8 +610,7 @@ export async function runSlot(args: string[], context: MainContext): Promise<num
   if (result.kind === 'ok') {
     writeLine(
       context.stdout,
-      `已保存槽位 ${result.value.slot}：${result.value.binding.session.name} · `
-        + `${result.value.binding.server.displayName}`,
+      `已保存槽位 ${result.value.slot}：${result.value.binding.session.name} · ${result.value.binding.server.displayName}`,
     );
     return 0;
   }
@@ -677,4 +620,46 @@ export async function runSlot(args: string[], context: MainContext): Promise<num
   }
   printCommandFailure(result, context.stderr);
   return commandExitCode(result);
+}
+
+export const SLOT_SUBCOMMAND_TABLE: readonly CliSubcommandRow<MainContext>[] = [
+  { name: 'list', run: (rest, ctx) => runSlotList(rest, ctx) },
+  { name: 'rename', helpText: SLOT_RENAME_HELP, run: (rest, ctx) => runSlotRename(rest, ctx) },
+  {
+    name: 'pull',
+    helpText: SLOT_PULL_HELP,
+    run: (rest, ctx) => {
+      const scope = syncScopeFromArgs('pull', rest);
+      return isUsageError(scope) ? usage(ctx.stderr, scope.usageMessage) : runSlotSync('pull', scope, ctx);
+    },
+  },
+  {
+    name: 'push',
+    helpText: SLOT_PUSH_HELP,
+    run: (rest, ctx) => {
+      const scope = syncScopeFromArgs('push', rest);
+      return isUsageError(scope) ? usage(ctx.stderr, scope.usageMessage) : runSlotSync('push', scope, ctx);
+    },
+  },
+  { name: 'set', run: (rest, ctx) => runSlotSet(rest, ctx) },
+];
+
+export async function runSlot(args: string[], context: MainContext): Promise<number> {
+  return evaluateCliSubcommandTable(SLOT_SUBCOMMAND_TABLE, args, context, {
+    helpFlags: ['--help'],
+    onMissing: () => {
+      writeLine(context.stderr, '用法错误：zterm slot list|rename|pull|push|set');
+      writeLine(context.stderr, '运行 zterm slot --help 查看槽位命令。');
+      return 2;
+    },
+    onHelp: () => {
+      write(context.stdout, SLOT_HELP);
+      return 0;
+    },
+    writeSubcommandHelp: (text, ctx) => {
+      write(ctx.stdout, text);
+      return 0;
+    },
+    onUnknown: () => usage(context.stderr, 'zterm slot list|rename|pull|push|set'),
+  });
 }

@@ -5,6 +5,10 @@ import { homedir, hostname } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import {
+  evaluateCliSubcommandTable,
+  type CliSubcommandRow,
+} from './cli-context.js';
+import {
   buildBasicAuthHeader,
   deleteTargetFile,
   downloadFileResumable,
@@ -690,22 +694,128 @@ function parseFlags(args: readonly string[]): Record<string, string | boolean> {
   return flags;
 }
 
-export async function runSyncCommand(
-  args: readonly string[],
-  context: SyncCommandContext,
-): Promise<number> {
-  if (args.length === 0 || args[0] === '--help' || args[0] === '-h' || args[0] === 'help') {
-    writeOut(context.stdout, SYNC_HELP);
-    return 0;
-  }
+interface SyncScheduleActionContext {
+  readonly context: SyncCommandContext;
+  readonly jobs: SyncScheduleJob[];
+}
 
-  const sub = args[0];
-  const rest = args.slice(1);
-  const flags = parseFlags(rest);
-  const jsonOutput = flags.json === true;
+export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleActionContext>[] = [
+  {
+    name: 'list',
+    aliases: ['ls'],
+    run: (rest, { context, jobs }) => {
+      const subJson = parseFlags(rest).json === true;
+      if (subJson) {
+        writeOut(context.stdout, JSON.stringify({ ok: true, jobs }, null, 2));
+      } else if (jobs.length === 0) {
+        writeOut(context.stdout, '当前没有配置定时同步任务。');
+      } else {
+        for (const j of jobs) {
+          writeOut(context.stdout, `${j.id}\t${j.mode}\t每 ${j.intervalMinutes} 分钟\t${j.source} → ${j.target}`);
+        }
+      }
+      return 0;
+    },
+  },
+  {
+    name: 'add',
+    run: async (rest, { context, jobs }) => {
+      const subFlags = parseFlags(rest);
+      const subJson = subFlags.json === true;
+      const id = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
+      const mode = subFlags.mode === 'publish' || subFlags.mode === 'pull' ? subFlags.mode : null;
+      const source = typeof subFlags.source === 'string' ? subFlags.source.trim() : '';
+      const target = typeof subFlags.target === 'string'
+        ? subFlags.target.trim()
+        : (typeof subFlags.dest === 'string' ? subFlags.dest.trim() : '');
+      if (!id || !mode || !source || !target) {
+        writeOut(context.stderr, '用法：zterm sync schedule add --id <jobId> --mode publish|pull --source <src> --target <dst> [--interval <min>]');
+        return 2;
+      }
+      const job: SyncScheduleJob = {
+        id,
+        mode,
+        source,
+        target,
+        name: typeof subFlags.name === 'string' && subFlags.name.trim() ? subFlags.name.trim() : id,
+        intervalMinutes: typeof subFlags.interval === 'string' ? Math.max(1, Number(subFlags.interval) || 30) : 30,
+        exclude: parseCsv(typeof subFlags.exclude === 'string' ? subFlags.exclude : undefined),
+        preserve: parseCsv(typeof subFlags.preserve === 'string' ? subFlags.preserve : undefined),
+        concurrency: typeof subFlags.concurrency === 'string' ? Number(subFlags.concurrency) : undefined,
+        chunkKb: typeof subFlags['chunk-kb'] === 'string' ? Number(subFlags['chunk-kb']) : undefined,
+        bandwidthKbps: typeof subFlags['bandwidth-kbps'] === 'string' ? Number(subFlags['bandwidth-kbps']) : undefined,
+        retries: typeof subFlags.retries === 'string' ? Number(subFlags.retries) : undefined,
+        auth: typeof subFlags.auth === 'string' ? subFlags.auth : undefined,
+        createdAt: new Date().toISOString(),
+      };
+      await writeScheduleJobs([...jobs.filter((j) => j.id !== id), job], context.env);
+      const backend = await installOsSchedule(job, context.env);
+      if (subJson) {
+        writeOut(context.stdout, JSON.stringify({ ok: true, job, scheduler: backend }, null, 2));
+      } else {
+        writeOut(context.stdout, `已登记定时同步任务 ${id}（${mode}，每 ${job.intervalMinutes} 分钟，调度器：${backend}）`);
+      }
+      return 0;
+    },
+  },
+  {
+    name: 'remove',
+    aliases: ['rm', 'delete'],
+    run: async (rest, { context, jobs }) => {
+      const subFlags = parseFlags(rest);
+      const subJson = subFlags.json === true;
+      const id = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
+      if (!id) {
+        writeOut(context.stderr, '用法：zterm sync schedule remove --id <jobId>');
+        return 2;
+      }
+      await uninstallOsSchedule(id, context.env);
+      await writeScheduleJobs(jobs.filter((j) => j.id !== id), context.env);
+      if (subJson) {
+        writeOut(context.stdout, JSON.stringify({ ok: true, removedId: id }, null, 2));
+      } else {
+        writeOut(context.stdout, `已移除定时同步任务：${id}`);
+      }
+      return 0;
+    },
+  },
+  {
+    name: 'run',
+    run: async (rest, { context, jobs }) => {
+      const subFlags = parseFlags(rest);
+      const subJson = subFlags.json === true;
+      const filterId = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
+      const selected = filterId ? jobs.filter((j) => j.id === filterId) : jobs;
+      const results: unknown[] = [];
+      for (const job of selected) {
+        results.push(
+          job.mode === 'publish'
+            ? await publishFolderSync({
+                sourceDir: job.source, target: job.target, channel: job.name, excludes: job.exclude,
+                concurrency: job.concurrency, auth: job.auth, fetchImpl: context.fetchImpl, signal: context.signal,
+              })
+            : await pullFolderSync({
+                source: job.source, destDir: job.target, channel: job.name, preserve: job.preserve,
+                concurrency: job.concurrency, chunkKb: job.chunkKb, bandwidthKbps: job.bandwidthKbps,
+                maxRetries: job.retries, auth: job.auth, fetchImpl: context.fetchImpl, signal: context.signal,
+              }),
+        );
+      }
+      if (subJson) {
+        writeOut(context.stdout, JSON.stringify({ ok: true, results }, null, 2));
+      } else {
+        writeOut(context.stdout, `已执行 ${results.length} 个同步任务。`);
+      }
+      return 0;
+    },
+  },
+];
 
-  try {
-    if (sub === 'publish') {
+export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext>[] = [
+  {
+    name: 'publish',
+    run: async (rest, context) => {
+      const flags = parseFlags(rest);
       const source = typeof flags.source === 'string' ? flags.source : '';
       const target = typeof flags.target === 'string' ? flags.target : '';
       if (!source || !target) {
@@ -726,7 +836,7 @@ export async function runSyncCommand(
         fetchImpl: context.fetchImpl,
         signal: context.signal,
       });
-      if (jsonOutput) {
+      if (flags.json === true) {
         writeOut(context.stdout, JSON.stringify(result, null, 2));
       } else if (!result.changed) {
         writeOut(context.stdout, `未检测到变化（${result.channel} · ${result.version} · ${result.totalFiles} 文件），跳过发布。`);
@@ -737,9 +847,12 @@ export async function runSyncCommand(
         );
       }
       return 0;
-    }
-
-    if (sub === 'pull') {
+    },
+  },
+  {
+    name: 'pull',
+    run: async (rest, context) => {
+      const flags = parseFlags(rest);
       const source = typeof flags.source === 'string' ? flags.source : '';
       const dest = typeof flags.dest === 'string'
         ? flags.dest
@@ -762,7 +875,7 @@ export async function runSyncCommand(
         fetchImpl: context.fetchImpl,
         signal: context.signal,
       });
-      if (jsonOutput) {
+      if (flags.json === true) {
         writeOut(context.stdout, JSON.stringify(result, null, 2));
       } else if (!result.updated) {
         writeOut(context.stdout, `已是最新（${result.channel} v${result.version}，跳过 ${result.skippedFiles} 文件）→ ${result.destDir}`);
@@ -774,130 +887,25 @@ export async function runSyncCommand(
         );
       }
       return 0;
-    }
-
-    if (sub === 'schedule') {
-      const action = rest[0] || 'list';
-      const subFlags = parseFlags(rest.slice(1));
-      const subJson = subFlags.json === true;
+    },
+  },
+  {
+    name: 'schedule',
+    run: async (rest, context) => {
       const jobs = await readScheduleJobs(context.env);
-
-      if (action === 'list' || action === 'ls') {
-        if (subJson) {
-          writeOut(context.stdout, JSON.stringify({ ok: true, jobs }, null, 2));
-        } else if (jobs.length === 0) {
-          writeOut(context.stdout, '当前没有配置定时同步任务。');
-        } else {
-          for (const j of jobs) {
-            writeOut(
-              context.stdout,
-              `${j.id}\t${j.mode}\t每 ${j.intervalMinutes} 分钟\t${j.source} → ${j.target}`,
-            );
-          }
-        }
-        return 0;
-      }
-
-      if (action === 'add') {
-        const id = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
-        const mode = subFlags.mode === 'publish' || subFlags.mode === 'pull' ? subFlags.mode : null;
-        const source = typeof subFlags.source === 'string' ? subFlags.source.trim() : '';
-        const target = typeof subFlags.target === 'string'
-          ? subFlags.target.trim()
-          : (typeof subFlags.dest === 'string' ? subFlags.dest.trim() : '');
-        if (!id || !mode || !source || !target) {
-          writeOut(context.stderr, '用法：zterm sync schedule add --id <jobId> --mode publish|pull --source <src> --target <dst> [--interval <min>]');
+      const effectiveArgs = rest.length === 0 || rest[0]!.startsWith('--') ? ['list', ...rest] : rest;
+      return evaluateCliSubcommandTable(SYNC_SCHEDULE_ACTION_TABLE, effectiveArgs, { context, jobs }, {
+        onUnknown: (action) => {
+          writeOut(context.stderr, `未知 schedule 子命令：${action}`);
           return 2;
-        }
-        const job: SyncScheduleJob = {
-          id,
-          mode,
-          source,
-          target,
-          name: typeof subFlags.name === 'string' && subFlags.name.trim() ? subFlags.name.trim() : id,
-          intervalMinutes: typeof subFlags.interval === 'string' ? Math.max(1, Number(subFlags.interval) || 30) : 30,
-          exclude: parseCsv(typeof subFlags.exclude === 'string' ? subFlags.exclude : undefined),
-          preserve: parseCsv(typeof subFlags.preserve === 'string' ? subFlags.preserve : undefined),
-          concurrency: typeof subFlags.concurrency === 'string' ? Number(subFlags.concurrency) : undefined,
-          chunkKb: typeof subFlags['chunk-kb'] === 'string' ? Number(subFlags['chunk-kb']) : undefined,
-          bandwidthKbps: typeof subFlags['bandwidth-kbps'] === 'string' ? Number(subFlags['bandwidth-kbps']) : undefined,
-          retries: typeof subFlags.retries === 'string' ? Number(subFlags.retries) : undefined,
-          auth: typeof subFlags.auth === 'string' ? subFlags.auth : undefined,
-          createdAt: new Date().toISOString(),
-        };
-        const nextJobs = [...jobs.filter((j) => j.id !== id), job];
-        await writeScheduleJobs(nextJobs, context.env);
-        const backend = await installOsSchedule(job, context.env);
-        if (subJson) {
-          writeOut(context.stdout, JSON.stringify({ ok: true, job, scheduler: backend }, null, 2));
-        } else {
-          writeOut(context.stdout, `已登记定时同步任务 ${id}（${mode}，每 ${job.intervalMinutes} 分钟，调度器：${backend}）`);
-        }
-        return 0;
-      }
-
-      if (action === 'remove' || action === 'rm' || action === 'delete') {
-        const id = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
-        if (!id) {
-          writeOut(context.stderr, '用法：zterm sync schedule remove --id <jobId>');
-          return 2;
-        }
-        await uninstallOsSchedule(id, context.env);
-        const nextJobs = jobs.filter((j) => j.id !== id);
-        await writeScheduleJobs(nextJobs, context.env);
-        if (subJson) {
-          writeOut(context.stdout, JSON.stringify({ ok: true, removedId: id }, null, 2));
-        } else {
-          writeOut(context.stdout, `已移除定时同步任务：${id}`);
-        }
-        return 0;
-      }
-
-      if (action === 'run') {
-        const filterId = typeof subFlags.id === 'string' ? subFlags.id.trim() : '';
-        const selected = filterId ? jobs.filter((j) => j.id === filterId) : jobs;
-        const results: unknown[] = [];
-        for (const job of selected) {
-          if (job.mode === 'publish') {
-            results.push(await publishFolderSync({
-              sourceDir: job.source,
-              target: job.target,
-              channel: job.name,
-              excludes: job.exclude,
-              concurrency: job.concurrency,
-              auth: job.auth,
-              fetchImpl: context.fetchImpl,
-              signal: context.signal,
-            }));
-          } else {
-            results.push(await pullFolderSync({
-              source: job.source,
-              destDir: job.target,
-              channel: job.name,
-              preserve: job.preserve,
-              concurrency: job.concurrency,
-              chunkKb: job.chunkKb,
-              bandwidthKbps: job.bandwidthKbps,
-              maxRetries: job.retries,
-              auth: job.auth,
-              fetchImpl: context.fetchImpl,
-              signal: context.signal,
-            }));
-          }
-        }
-        if (subJson) {
-          writeOut(context.stdout, JSON.stringify({ ok: true, results }, null, 2));
-        } else {
-          writeOut(context.stdout, `已执行 ${results.length} 个同步任务。`);
-        }
-        return 0;
-      }
-
-      writeOut(context.stderr, `未知 schedule 子命令：${action}`);
-      return 2;
-    }
-
-    if (sub === 'status') {
+        },
+      });
+    },
+  },
+  {
+    name: 'status',
+    run: async (rest, context) => {
+      const flags = parseFlags(rest);
       const jobs = await readScheduleJobs(context.env);
       let destState: SyncLocalState | null = null;
       if (typeof flags.dest === 'string' && flags.dest.trim()) {
@@ -907,7 +915,7 @@ export async function runSyncCommand(
           destState = null;
         }
       }
-      if (jsonOutput) {
+      if (flags.json === true) {
         writeOut(context.stdout, JSON.stringify({ ok: true, jobs, destState }, null, 2));
       } else {
         writeOut(context.stdout, `已配置同步任务：${jobs.length} 个`);
@@ -916,10 +924,26 @@ export async function runSyncCommand(
         }
       }
       return 0;
-    }
+    },
+  },
+];
 
-    writeOut(context.stderr, `未知 sync 子命令：${sub}`);
-    return 2;
+export async function runSyncCommand(
+  args: readonly string[],
+  context: SyncCommandContext,
+): Promise<number> {
+  try {
+    return await evaluateCliSubcommandTable(SYNC_SUBCOMMAND_TABLE, args, context, {
+      helpFlags: ['--help', '-h', 'help'],
+      onHelp: () => {
+        writeOut(context.stdout, SYNC_HELP);
+        return 0;
+      },
+      onUnknown: (sub) => {
+        writeOut(context.stderr, `未知 sync 子命令：${sub}`);
+        return 2;
+      },
+    });
   } catch (err) {
     writeOut(context.stderr, err instanceof Error ? err.message : String(err));
     return 1;

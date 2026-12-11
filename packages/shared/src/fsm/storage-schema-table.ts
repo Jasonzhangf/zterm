@@ -21,6 +21,7 @@ export type StorageCellSpec<T = unknown> =
       readonly fallback: T;
       readonly allowed: readonly T[];
       readonly strictWrite?: boolean;
+      readonly onWriteError?: 'ignore' | 'throw';
     }
   | {
       readonly kind: 'boolean';
@@ -28,6 +29,7 @@ export type StorageCellSpec<T = unknown> =
       readonly fallback: boolean;
       readonly trueLiteral?: string;
       readonly falseLiteral?: string;
+      readonly onWriteError?: 'ignore' | 'throw';
     }
   | {
       readonly kind: 'custom';
@@ -35,12 +37,14 @@ export type StorageCellSpec<T = unknown> =
       readonly fallback: T;
       readonly parse: (raw: string | null) => T;
       readonly serialize: (value: T) => string | null;
+      readonly onWriteError?: 'ignore' | 'throw';
     };
 
 export interface StorageCellAccessor<T> {
   readonly key: string;
   read(storageOverride?: StorageLike | null): T;
-  write(value: T, storageOverride?: StorageLike | null): void;
+  write(value: T, storageOverride?: StorageLike | null): boolean;
+  clear(storageOverride?: StorageLike | null): void;
   subscribe(listener: (next: T) => void): () => void;
 }
 
@@ -75,12 +79,23 @@ function createSingleStorageCell<T>(spec: StorageCellSpec<T>): StorageCellAccess
     }
   };
 
-  const write = (value: T, storageOverride?: StorageLike | null): void => {
+  const notifyListeners = (nextValue: T) => {
+    for (const listener of Array.from(listeners)) {
+      try {
+        listener(nextValue);
+      } catch {
+        // isolate subscriber errors from storage commit and peer subscribers
+      }
+    }
+  };
+
+  const write = (value: T, storageOverride?: StorageLike | null): boolean => {
     const storage = storageOverride === undefined ? resolveDefaultBrowserStorage() : storageOverride;
-    if (!storage) return;
+    if (!storage) return false;
+    let committed = false;
     try {
       if (spec.kind === 'enum') {
-        if (spec.strictWrite && !allowedSet!.has(value)) return;
+        if (spec.strictWrite && !allowedSet!.has(value)) return false;
         storage.setItem(spec.key, String(value));
       } else if (spec.kind === 'boolean') {
         storage.setItem(spec.key, value ? trueLit : falseLit);
@@ -89,11 +104,28 @@ function createSingleStorageCell<T>(spec: StorageCellSpec<T>): StorageCellAccess
         if (serialized === null) storage.removeItem(spec.key);
         else storage.setItem(spec.key, serialized);
       }
-      for (const listener of Array.from(listeners)) {
-        listener(value);
-      }
-    } catch {
-      // ignore storage quota or security errors
+      committed = true;
+    } catch (error) {
+      if (spec.onWriteError === 'throw') throw error;
+    }
+    if (committed) {
+      notifyListeners(value);
+    }
+    return committed;
+  };
+
+  const clear = (storageOverride?: StorageLike | null): void => {
+    const storage = storageOverride === undefined ? resolveDefaultBrowserStorage() : storageOverride;
+    if (!storage) return;
+    let committed = false;
+    try {
+      storage.removeItem(spec.key);
+      committed = true;
+    } catch (error) {
+      if (spec.onWriteError === 'throw') throw error;
+    }
+    if (committed) {
+      notifyListeners(spec.fallback as T);
     }
   };
 
@@ -101,6 +133,7 @@ function createSingleStorageCell<T>(spec: StorageCellSpec<T>): StorageCellAccess
     key: spec.key,
     read,
     write,
+    clear,
     subscribe(listener: (next: T) => void): () => void {
       listeners.add(listener);
       return () => {

@@ -14,6 +14,10 @@ import {
 } from '../app-target-resolution.js';
 import { readStoredCliAuth } from './auth.js';
 import {
+  evaluateCliSubcommandTable,
+  type CliSubcommandRow,
+} from './cli-context.js';
+import {
   APP_FILE_CHUNK_BYTES,
   APP_MAX_FILE_BYTES,
   APP_MAX_PATH_IDENTITY_BYTES,
@@ -103,32 +107,31 @@ async function emitFrame(stream: Writable, frame: AppServerFrame) {
   await writeText(stream, `${JSON.stringify(frame)}\n`);
 }
 
+const APP_CLI_ERROR_CODE_TABLE: Readonly<Record<string, AppErrorCode>> = {
+  cancelled: 'cancelled',
+  invalid_request: 'invalid_frame',
+  file_not_found: 'invalid_frame',
+  file_not_regular: 'invalid_frame',
+  file_too_large: 'invalid_frame',
+  missing_identity: 'missing_identity',
+  auth_missing: 'unauthorized',
+  missing_auth_token: 'unauthorized',
+  unauthorized: 'unauthorized',
+  peer_ambiguous: 'ambiguous_message_id',
+  peer_not_found: 'not_found',
+  no_direct_endpoint: 'unreachable',
+  unreachable: 'unreachable',
+  source_changed: 'source_changed',
+  result_unknown: 'result_unknown',
+};
+
 async function emitLocalError(stream: Writable, error: unknown, requestId?: string) {
   const code = error instanceof AppCliError ? error.code : 'internal_error';
   const message = error instanceof Error ? error.message : String(error);
-  const mapped: AppErrorCode = code === 'cancelled'
-    ? 'cancelled'
-    : code === 'invalid_request' || code === 'file_not_found' || code === 'file_not_regular' || code === 'file_too_large'
-      ? 'invalid_frame'
-      : code === 'missing_identity'
-        ? 'missing_identity'
-        : code === 'auth_missing' || code === 'missing_auth_token' || code === 'unauthorized'
-          ? 'unauthorized'
-          : code === 'peer_ambiguous'
-            ? 'ambiguous_message_id'
-            : code === 'peer_not_found'
-              ? 'not_found'
-              : code === 'no_direct_endpoint' || code === 'unreachable'
-                ? 'unreachable'
-                : code === 'source_changed'
-                  ? 'source_changed'
-                  : code === 'result_unknown'
-                    ? 'result_unknown'
-                    : 'internal_error';
   await emitFrame(stream, {
     type: 'app-error',
     payload: appErrorPayload({
-      code: mapped,
+      code: APP_CLI_ERROR_CODE_TABLE[code] ?? 'internal_error',
       stage: 'cli',
       message,
       requestId,
@@ -526,6 +529,112 @@ async function runSettle(
   }
 }
 
+type StreamCommandHandler = (
+  command: Record<string, unknown>,
+  context: AppCommandContext,
+  connection: AppClientConnection,
+) => Promise<number | undefined>;
+
+function makeStreamSettleHandler(frameType: 'app-ack' | 'app-consume'): StreamCommandHandler {
+  return async (command, context, connection) => {
+    const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : '');
+    const senderDaemonHostId = typeof command.senderDaemonHostId === 'string' && command.senderDaemonHostId
+      ? command.senderDaemonHostId
+      : undefined;
+    const result = await connection.request({
+      type: frameType,
+      payload: { requestId: requestId(), messageId, ...(senderDaemonHostId ? { senderDaemonHostId } : {}) },
+    });
+    await emitFrame(context.stdout, result);
+    return undefined;
+  };
+}
+
+const APP_STREAM_COMMAND_TABLE: Readonly<Record<string, StreamCommandHandler>> = {
+  send: async (command, context, connection) => {
+    const target = await resolveTarget(
+      context,
+      String(command.peer ?? ''),
+      typeof command.daemonHostId === 'string' ? command.daemonHostId : undefined,
+    );
+    const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : randomUUID());
+    const sendRequestId = requestId();
+    try {
+      const result = await connection.request({
+        type: 'app-send-message',
+        payload: {
+          requestId: sendRequestId,
+          messageId,
+          target,
+          subject: typeof command.subject === 'string' ? command.subject : '',
+          body: typeof command.body === 'string' ? command.body : '',
+        },
+      });
+      await emitFrame(context.stdout, result);
+      return result.type === 'app-send-result' && result.payload.status === 'resultUnknown' ? 3 : undefined;
+    } catch (error) {
+      if (error instanceof AppCliError && error.code === 'result_unknown') {
+        await emitFrame(context.stdout, {
+          type: 'app-send-result',
+          payload: { requestId: sendRequestId, messageId, status: 'resultUnknown', stage: 'result_unknown' },
+        });
+        return 3;
+      }
+      throw error;
+    }
+  },
+  'send-file': async (command, context, connection) => {
+    if (typeof command.file !== 'string' || !command.file) throw usage('send-file requires file');
+    const described = await describeFile(command.file);
+    const target = await resolveTarget(
+      context,
+      String(command.peer ?? ''),
+      typeof command.daemonHostId === 'string' ? command.daemonHostId : undefined,
+    );
+    const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : randomUUID());
+    try {
+      const result = await runFileTransfer(
+        connection, target, messageId, typeof command.subject === 'string' ? command.subject : '', command.file, described,
+      );
+      await emitFrame(context.stdout, result);
+      return result.type === 'app-send-result' && result.payload.status === 'resultUnknown' ? 3 : undefined;
+    } catch (error) {
+      if (error instanceof AppCliError && error.code === 'result_unknown') {
+        await emitFrame(context.stdout, {
+          type: 'app-send-result',
+          payload: { requestId: requestId(), messageId, transferId: messageId, status: 'resultUnknown', stage: 'result_unknown' },
+        });
+        return 3;
+      }
+      throw error;
+    }
+  },
+  ack: makeStreamSettleHandler('app-ack'),
+  consume: makeStreamSettleHandler('app-consume'),
+  status: async (command, context, connection) => {
+    const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : '');
+    const senderDaemonHostId = typeof command.senderDaemonHostId === 'string' && command.senderDaemonHostId
+      ? command.senderDaemonHostId
+      : undefined;
+    const remote = command.remote === true;
+    const target = remote
+      ? await resolveTarget(context, String(command.peer ?? ''), typeof command.daemonHostId === 'string' ? command.daemonHostId : undefined)
+      : undefined;
+    const result = await connection.request({
+      type: 'app-status',
+      payload: {
+        requestId: requestId(),
+        messageId,
+        ...(senderDaemonHostId ? { senderDaemonHostId } : {}),
+        remote,
+        ...(target ? { target } : {}),
+      },
+    });
+    await emitFrame(context.stdout, result);
+    return undefined;
+  },
+};
+
 async function handleStreamCommand(
   line: string,
   context: AppCommandContext,
@@ -543,118 +652,14 @@ async function handleStreamCommand(
     });
     return;
   }
-  const kind = command.type;
+  const kind = typeof command.type === 'string' ? command.type : '';
+  const handler = APP_STREAM_COMMAND_TABLE[kind];
   try {
-    if (kind === 'send') {
-      const target = await resolveTarget(
-        context,
-        String(command.peer ?? ''),
-        typeof command.daemonHostId === 'string' ? command.daemonHostId : undefined,
-      );
-      const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : randomUUID());
-      const sendRequestId = requestId();
-      try {
-        const result = await connection.request({
-          type: 'app-send-message',
-          payload: {
-            requestId: sendRequestId,
-            messageId,
-            target,
-            subject: typeof command.subject === 'string' ? command.subject : '',
-            body: typeof command.body === 'string' ? command.body : '',
-          },
-        });
-        await emitFrame(context.stdout, result);
-        if (result.type === 'app-send-result' && result.payload.status === 'resultUnknown') {
-          return 3;
-        }
-      } catch (error) {
-        if (error instanceof AppCliError && error.code === 'result_unknown') {
-          await emitFrame(context.stdout, {
-            type: 'app-send-result',
-            payload: { requestId: sendRequestId, messageId, status: 'resultUnknown', stage: 'result_unknown' },
-          });
-          return 3;
-        }
-        throw error;
-      }
-      return;
-    }
-    if (kind === 'send-file') {
-      if (typeof command.file !== 'string' || !command.file) throw usage('send-file requires file');
-      const described = await describeFile(command.file);
-      const target = await resolveTarget(
-        context,
-        String(command.peer ?? ''),
-        typeof command.daemonHostId === 'string' ? command.daemonHostId : undefined,
-      );
-      const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : randomUUID());
-      try {
-        const result = await runFileTransfer(
-          connection,
-          target,
-          messageId,
-          typeof command.subject === 'string' ? command.subject : '',
-          command.file,
-          described,
-        );
-        await emitFrame(context.stdout, result);
-        if (result.type === 'app-send-result' && result.payload.status === 'resultUnknown') {
-          return 3;
-        }
-      } catch (error) {
-        if (error instanceof AppCliError && error.code === 'result_unknown') {
-          await emitFrame(context.stdout, {
-            type: 'app-send-result',
-            payload: { requestId: requestId(), messageId, transferId: messageId, status: 'resultUnknown', stage: 'result_unknown' },
-          });
-          return 3;
-        }
-        throw error;
-      }
-      return;
-    }
-    if (kind === 'ack' || kind === 'consume') {
-      const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : '');
-      const senderDaemonHostId = typeof command.senderDaemonHostId === 'string' && command.senderDaemonHostId
-        ? command.senderDaemonHostId
-        : undefined;
-      const result = await connection.request({
-        type: kind === 'ack' ? 'app-ack' : 'app-consume',
-        payload: {
-          requestId: requestId(),
-          messageId,
-          ...(senderDaemonHostId ? { senderDaemonHostId } : {}),
-        },
-      });
-      await emitFrame(context.stdout, result);
-      return;
-    }
-    if (kind === 'status') {
-      const messageId = requireIdentitySegment(typeof command.messageId === 'string' ? command.messageId : '');
-      const senderDaemonHostId = typeof command.senderDaemonHostId === 'string' && command.senderDaemonHostId
-        ? command.senderDaemonHostId
-        : undefined;
-      const remote = command.remote === true;
-      const target = remote
-        ? await resolveTarget(context, String(command.peer ?? ''), typeof command.daemonHostId === 'string' ? command.daemonHostId : undefined)
-        : undefined;
-      const result = await connection.request({
-        type: 'app-status',
-        payload: {
-          requestId: requestId(),
-          messageId,
-          ...(senderDaemonHostId ? { senderDaemonHostId } : {}),
-          remote,
-          ...(target ? { target } : {}),
-        },
-      });
-      await emitFrame(context.stdout, result);
-      return;
-    }
-    throw usage(`unsupported stream command: ${String(kind)}`);
+    if (!handler) throw usage(`unsupported stream command: ${String(command.type)}`);
+    return await handler(command, context, connection);
   } catch (error) {
     await emitLocalError(context.stdout, error);
+    return undefined;
   }
 }
 
@@ -701,37 +706,34 @@ async function runStream(args: readonly string[], context: AppCommandContext): P
   }
 }
 
+export const APP_SUBCOMMAND_TABLE: readonly CliSubcommandRow<AppCommandContext>[] = [
+  { name: 'stream', run: (rest, ctx) => runStream(rest, ctx) },
+  { name: 'send', run: (rest, ctx) => runSend(rest, ctx) },
+  { name: 'send-file', run: (rest, ctx) => runSendFile(rest, ctx) },
+  { name: 'status', run: (rest, ctx) => runStatus(rest, ctx) },
+  { name: 'ack', run: (rest, ctx) => runSettle('ack', rest, ctx) },
+  { name: 'consume', run: (rest, ctx) => runSettle('consume', rest, ctx) },
+];
+
 export async function runAppCommand(
   args: readonly string[],
   context: AppCommandContext,
 ): Promise<number> {
-  const [subcommand, ...rest] = args;
-  if (subcommand === undefined) {
-    await writeText(context.stderr, '用法错误：zterm app stream|send|send-file|status|ack|consume\n运行 zterm app --help 查看命令。\n');
-    return 2;
-  }
-  if (subcommand === '--help' || subcommand === '-h') {
-    await writeText(context.stdout, `${APP_HELP}\n`);
-    return 0;
-  }
   try {
-    switch (subcommand) {
-      case 'stream':
-        return await runStream(rest, context);
-      case 'send':
-        return await runSend(rest, context);
-      case 'send-file':
-        return await runSendFile(rest, context);
-      case 'status':
-        return await runStatus(rest, context);
-      case 'ack':
-        return await runSettle('ack', rest, context);
-      case 'consume':
-        return await runSettle('consume', rest, context);
-      default:
+    return await evaluateCliSubcommandTable(APP_SUBCOMMAND_TABLE, args, context, {
+      onMissing: async () => {
+        await writeText(context.stderr, '用法错误：zterm app stream|send|send-file|status|ack|consume\n运行 zterm app --help 查看命令。\n');
+        return 2;
+      },
+      onHelp: async () => {
+        await writeText(context.stdout, `${APP_HELP}\n`);
+        return 0;
+      },
+      onUnknown: async (subcommand) => {
         await writeText(context.stderr, `用法错误：未知 app 命令：${subcommand}\n运行 zterm app --help 查看命令。\n`);
         return 2;
-    }
+      },
+    });
   } catch (error) {
     if (context.signal.aborted) {
       await writeText(context.stderr, '操作已取消。\n');

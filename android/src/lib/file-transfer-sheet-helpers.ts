@@ -2,6 +2,10 @@
  * FileTransferSheet 纯 helper 子模块（client.file_browser）。
  * 从 FileTransferSheet.tsx 拆出：格式化 / 路径 / mime / markdown 预览 / 排序 / 标签解析。
  */
+import {
+  formatTransferBytes as formatBytes,
+  truncateTransferName as truncateName,
+} from '@zterm/shared';
 import { buildBoundedLocalCopyIdentity } from './file-transfer-local-edit-copy-storage';
 import { BROWSER_LOCAL_EDIT_DIR, EXTERNAL_STORAGE_ROOT, LOCAL_EDIT_COPY_NAME_MAX_CHARS } from './file-transfer-sheet-constants';
 import {
@@ -9,6 +13,7 @@ import {
 } from './file-transfer-path-runtime';
 import type { FileEntry } from './types';
 
+export { formatBytes, truncateName };
 export {
   joinLocalDisplayPath,
   normalizeLocalDisplayPath,
@@ -20,19 +25,6 @@ export type SortableFileEntry = Pick<
   FileEntry,
   'name' | 'type' | 'modified'
 >;
-
-
-
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-export function truncateName(name: string, max: number): string {
-  if (name.length <= max) return name;
-  return name.slice(0, max - 2) + "…";
-}
 
 export function shortenDisplayPath(path: string): string {
   const trimmed = path.trim();
@@ -47,18 +39,11 @@ export function isMarkdownFileName(name: string) {
   return /\.(md|markdown|mdown|mkdn)$/i.test(name.trim());
 }
 
+const TEXT_PREVIEW_BASENAME_SET = new Set(['dockerfile', 'makefile', 'rakefile', '.gitignore', '.env']);
+
 export function isTextPreviewFileName(name: string) {
   const trimmed = name.trim();
-  const lower = trimmed.toLowerCase();
-  if (
-    lower === "dockerfile" ||
-    lower === "makefile" ||
-    lower === "rakefile" ||
-    lower === ".gitignore" ||
-    lower === ".env"
-  ) {
-    return true;
-  }
+  if (TEXT_PREVIEW_BASENAME_SET.has(trimmed.toLowerCase())) return true;
   return /\.(md|markdown|mdown|mkdn|txt|log|json|jsonl|ya?ml|toml|ini|env|sh|bash|zsh|fish|ts|tsx|js|jsx|mjs|cjs|css|scss|html|xml|rs|go|py|rb|java|kt|swift|c|cc|cpp|h|hpp|sql)$/i.test(
     trimmed,
   );
@@ -72,17 +57,13 @@ export function encodeBytesToBase64(bytes: Uint8Array) {
   return btoa(binary);
 }
 
+const TEXT_MIME_RULE_TABLE: ReadonlyArray<{ readonly match: (name: string) => boolean; readonly mime: string }> = [
+  { match: isMarkdownFileName, mime: 'text/markdown' },
+  { match: (name) => /\.jsonl?$/i.test(name), mime: 'application/json' },
+];
+
 export function resolveTextMimeType(name: string) {
-  if (isMarkdownFileName(name)) {
-    return "text/markdown";
-  }
-  if (/\.jsonl?$/i.test(name)) {
-    return "application/json";
-  }
-  if (/\.(ts|tsx|js|jsx|mjs|cjs|css|scss|html|xml|rs|go|py|rb|java|kt|swift|c|cc|cpp|h|hpp|sql|sh|bash|zsh|fish)$/i.test(name)) {
-    return "text/plain";
-  }
-  return "text/plain";
+  return TEXT_MIME_RULE_TABLE.find((row) => row.match(name))?.mime ?? 'text/plain';
 }
 
 export function sanitizeLocalCopyFileName(fileName: string) {
