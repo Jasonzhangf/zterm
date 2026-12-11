@@ -1,5 +1,4 @@
-import { projectTiledLayoutToCanvasLayout } from '@zterm/shared';
-import { useEffect, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type {
   RemoteWindowCanvasLayoutV1,
   RemoteWindowStreamCapabilityTelemetry,
@@ -19,6 +18,7 @@ import {
 import {
   applyRemoteWindowCaptureStarted,
   applyRemoteWindowInputResultTarget,
+  createRemoteWindowAtlasViewTracker,
   failRemoteWindowStream,
   type RemoteWindowOverlayState,
 } from '../../lib/remote-window-overlay-runtime';
@@ -75,15 +75,16 @@ export function useRemoteWindowControlMessages({
   setRemoteTextInputFocusNonce,
   setRemoteTextInputBlurNonce,
 }: UseRemoteWindowControlMessagesOptions): void {
+  const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
+  if (!atlasTrackerRef.current) {
+    atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
+  }
   useEffect(() => {
     if (!onRemoteWindowMessage) {
       return undefined;
     }
     return onRemoteWindowMessage((msg) => {
       if (msg.type === 'remote-window-error') {
-        // Daemon focus-update rejection (stale / invalid / unsupported) must
-        // explicitly end the in-flight switch instead of waiting for the 3s
-        // timeout; otherwise the overlay hangs in focus-updating.
         if (msg.payload?.streamId && msg.payload.streamId !== activeStreamIdRef.current) {
           return;
         }
@@ -131,19 +132,34 @@ export function useRemoteWindowControlMessages({
         if (msg.payload.streamId !== activeStreamIdRef.current) {
           return;
         }
-        // Phase 1 of smooth Atlas expansion: temporarily hold full primary frame.
-        setCanvasLayout(null);
+        const outcome = atlasTrackerRef.current!.dispatch({
+          type: 'ATLAS_EXPANDING',
+          nextLayoutRev: msg.payload.nextLayoutRev ?? 0,
+        });
+        if (outcome.holdPrimaryFrame) {
+          setCanvasLayout(null);
+        }
         return;
       }
       if (msg.type === 'remote-window-atlas-layout') {
         if (msg.payload.streamId !== activeStreamIdRef.current) {
           return;
         }
-        const projected = projectTiledLayoutToCanvasLayout(msg.payload.tiledLayout, {
-          layoutGeneration: msg.payload.layoutRev,
-          atlasBounds: msg.payload.atlasBounds,
-        });
-        setCanvasLayout(projected);
+        if (!msg.payload.tiledLayout) {
+          setCanvasLayout(null);
+          return;
+        }
+        const outcome = atlasTrackerRef.current!.dispatch(
+          {
+            type: 'ATLAS_LAYOUT_COMMITTED',
+            layout: msg.payload.tiledLayout,
+            layoutRev: msg.payload.layoutRev,
+          },
+          msg.payload.atlasBounds,
+        );
+        if (outcome.canvasLayout !== undefined) {
+          setCanvasLayout(outcome.canvasLayout);
+        }
         return;
       }
       if (msg.type === 'remote-window-stream-status') {
@@ -155,6 +171,7 @@ export function useRemoteWindowControlMessages({
           if (!stoppedStreamId) {
             return;
           }
+          atlasTrackerRef.current!.dispatch({ type: 'STREAM_STOPPED' });
           activeStreamIdRef.current = null;
           if (stoppedStreamId === activeCanvasStreamIdRef.current) {
             activeCanvasStreamIdRef.current = null;
@@ -188,8 +205,6 @@ export function useRemoteWindowControlMessages({
         if (msg.payload.stage === 'capability-verified' && msg.payload.capability) {
           setStreamCapability(msg.payload.capability);
         }
-        // The daemon's capture-started event is the only truth for "data is
-        // flowing on the wire". A UI timer must not infer this stage.
         if (msg.payload.stage === 'capture-started') {
           setState((current) => applyRemoteWindowCaptureStarted(
             current,
@@ -231,10 +246,6 @@ export function useRemoteWindowControlMessages({
           width: msg.payload.capture.frameWidth,
           height: msg.payload.capture.frameHeight,
         });
-        // A remote window resize changes source geometry, not the user's
-        // local zoom intent. The viewport owner clamps the existing scale
-        // against the new frame on the next layout pass; resetting here
-        // snaps an active zoom gesture back to fill.
       }
       if (msg.payload.target) {
         const targetSessionId = activeSessionId?.trim() || '';

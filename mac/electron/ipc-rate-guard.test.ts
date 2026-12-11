@@ -2,13 +2,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IpcMainInvokeEvent } from 'electron';
 import {
   invalidateIpcRateCache,
+  registerDesktopGatewayCommandTable,
+  registerIpcEndpointTable,
   resetAllIpcRateStatesForTest,
+  validateObjectParamSchema,
   wrapRateGuardedIpcHandler,
 } from './ipc-rate-guard.js';
 
 const fakeEvent = {} as IpcMainInvokeEvent;
 
-describe('ipc-rate-guard', () => {
+describe('ipc-rate-guard & declarative endpoint table', () => {
   beforeEach(() => {
     resetAllIpcRateStatesForTest();
   });
@@ -53,5 +56,69 @@ describe('ipc-rate-guard', () => {
     now += 100;
     expect(await guarded(fakeEvent)).toEqual({ ok: true, throttled: true });
     expect(writeReport).toHaveBeenCalledTimes(1);
+  });
+
+  it('validates declarative schema, enforces rate policy, and triggers automatic cache invalidation via endpoint table', async () => {
+    let now = 5_000;
+    const handlers = new Map<string, (e: IpcMainInvokeEvent, p?: unknown) => Promise<unknown>>();
+    let clipValue = 'init';
+    const nativeRead = vi.fn(() => clipValue);
+
+    registerIpcEndpointTable(
+      { handle: (ch, fn) => handlers.set(ch, fn as (e: IpcMainInvokeEvent, p?: unknown) => Promise<unknown>) },
+      [
+        {
+          channel: 'zterm:clipboard:read-text',
+          handler: () => nativeRead(),
+        },
+        {
+          channel: 'zterm:clipboard:write-text',
+          invalidates: ['zterm:clipboard:read-text'],
+          handler: (_e, text: string) => {
+            clipValue = text;
+          },
+        },
+        {
+          channel: 'zterm:local-tmux:resize',
+          schema: { clientId: 'nonEmptyString', cols: 'positiveInt', rows: 'positiveInt' },
+          handler: (_e, p: { clientId: string; cols: number; rows: number }) => `${p.clientId}:${p.cols}x${p.rows}`,
+        },
+      ],
+      () => now,
+    );
+
+    expect(await handlers.get('zterm:clipboard:read-text')!(fakeEvent)).toBe('init');
+    now += 10;
+    expect(await handlers.get('zterm:clipboard:read-text')!(fakeEvent)).toBe('init');
+    expect(nativeRead).toHaveBeenCalledTimes(1);
+
+    await handlers.get('zterm:clipboard:write-text')!(fakeEvent, 'updated');
+    now += 10;
+    expect(await handlers.get('zterm:clipboard:read-text')!(fakeEvent)).toBe('updated');
+    expect(nativeRead).toHaveBeenCalledTimes(2);
+
+    await expect(handlers.get('zterm:local-tmux:resize')!(fakeEvent, { clientId: '', cols: 80, rows: 24 })).rejects.toThrow(
+      'Invalid IPC payload for zterm:local-tmux:resize',
+    );
+    expect(await handlers.get('zterm:local-tmux:resize')!(fakeEvent, { clientId: 'c1', cols: 120, rows: 40 })).toBe('c1:120x40');
+    expect(validateObjectParamSchema({ dirPath: '/tmp' }, { dirPath: 'nonEmptyString' })).toBe(true);
+  });
+
+  it('registers desktop gateway command table with fail-closed invalid params', async () => {
+    const registered = new Map<string, (params: unknown) => Promise<unknown>>();
+    registerDesktopGatewayCommandTable(
+      { register: (cmd, fn) => registered.set(cmd, fn) },
+      [
+        {
+          command: 'desktop.tmuxDisconnect',
+          schema: { clientId: 'nonEmptyString' },
+          invalidParamsMessage: 'clientId required',
+          handler: (p: { clientId: string }) => ({ clientId: p.clientId }),
+        },
+      ],
+      (msg) => new Error(`INVALID:${msg}`),
+    );
+    await expect(registered.get('desktop.tmuxDisconnect')!({})).rejects.toThrow('INVALID:clientId required');
+    await expect(registered.get('desktop.tmuxDisconnect')!({ clientId: 'abc' })).resolves.toEqual({ clientId: 'abc' });
   });
 });

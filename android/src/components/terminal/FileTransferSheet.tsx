@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  createInitialFileTransferMemory,
-  enabledFileTransferOperations,
-  projectFileTransferView,
-  type FileTransferState,
+  projectTransferRowView,
 } from "@zterm/shared";
 import { MINIMAL_ICON_SPECS } from "@zterm/shared/ui/minimal-icons";
 import type { FileTransferSessionRuntime } from "../../lib/file-transfer-session-runtime";
@@ -1222,16 +1219,19 @@ export function FileTransferSheet({
               传输进度
             </div>
             {transfers.map((t) => {
-              const fsmState: FileTransferState = t.status === "done"
-                ? "DONE"
+              const rowStatus = t.status === "done"
+                ? "done"
                 : t.status === "error"
-                  ? "ERROR"
-                  : "TRANSFERRING";
-              const fsmMem = {
-                ...createInitialFileTransferMemory(t.id, t.direction, 0),
-                state: fsmState,
-              };
-              const view = projectFileTransferView(fsmMem, enabledFileTransferOperations(fsmMem));
+                  ? "error"
+                  : "transferring";
+              const view = projectTransferRowView({
+                id: t.id,
+                direction: t.direction,
+                totalBytes: t.totalBytes,
+                bytesTransferred: t.transferredBytes * FILE_CHUNK_SIZE,
+                status: rowStatus,
+                error: t.error,
+              });
               const statusColor = view.tone === "success"
                 ? SHEET_ACCENT
                 : view.tone === "danger"
@@ -1258,9 +1258,9 @@ export function FileTransferSheet({
                     color: statusColor,
                   }}
                 >
-                  {fsmState === "DONE"
+                  {rowStatus === "done"
                     ? `✓ ${view.statusLabel}`
-                    : fsmState === "ERROR"
+                    : rowStatus === "error"
                       ? `✗ ${t.error || view.statusLabel}`
                       : `${formatBytes(t.transferredBytes * FILE_CHUNK_SIZE)} / ${formatBytes(t.totalBytes)}`}
                 </span>

@@ -113,7 +113,6 @@ import {
   assertSlotBindingIdentities,
   extractBearerAccessToken,
   handleApiRouteError,
-  isGetOrHead,
   parseSlotNumberFromPath,
   readBoundedJsonObject,
   rejectUnknownBodyKeys,
@@ -313,265 +312,176 @@ function isTrackedSocketPresent(socket: WebSocket): boolean {
   return socket.readyState !== WebSocket.CLOSED;
 }
 
-function isDevicePhysicallyConnected(
-  userId: string,
-  deviceId: string,
-  daemonHostId: string,
-): boolean {
-  for (const host of hosts.values()) {
-    if (
-      host.userId === userId
-      && (host.deviceId === deviceId || host.hostId === daemonHostId)
-      && isTrackedSocketPresent(host.socket)
-    ) {
-      return true;
+function isDevicePhysicallyConnected(userId: string, deviceId: string, daemonHostId: string): boolean {
+  const hostPools: ReadonlyArray<Iterable<{ userId: string; deviceId: string; hostId?: string; socket: WebSocket }>> = [
+    hosts.values(), clients.values(), idleClients.values(), deviceStreams.values(),
+  ];
+  return hostPools.some((pool) => {
+    for (const entry of pool) {
+      if (entry.userId === userId && (entry.deviceId === deviceId || (entry.hostId !== undefined && entry.hostId === daemonHostId)) && isTrackedSocketPresent(entry.socket)) {
+        return true;
+      }
     }
-  }
-  for (const client of clients.values()) {
-    if (
-      client.userId === userId
-      && (client.deviceId === deviceId || client.hostId === daemonHostId)
-      && isTrackedSocketPresent(client.socket)
-    ) {
-      return true;
-    }
-  }
-  for (const client of idleClients.values()) {
-    if (
-      client.userId === userId
-      && (client.deviceId === deviceId || client.hostId === daemonHostId)
-      && isTrackedSocketPresent(client.socket)
-    ) {
-      return true;
-    }
-  }
-  for (const connection of deviceStreams.values()) {
-    if (
-      connection.userId === userId
-      && connection.deviceId === deviceId
-      && isTrackedSocketPresent(connection.socket)
-    ) {
-      return true;
-    }
-  }
-  return false;
+    return false;
+  });
 }
 
-async function handleHttpRequest(request: IncomingMessage, response: ServerResponse) {
-  writeCorsHeaders(response);
-  response.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,OPTIONS');
-  if (request.method === 'OPTIONS') {
-    response.statusCode = 204;
-    response.end();
+interface RelayHttpRouteCtx {
+  request: IncomingMessage;
+  response: ServerResponse;
+  url: URL;
+  pathname: string;
+  pathTail: string;
+  user: TraversalRelayPublicUser;
+  body: Record<string, unknown>;
+}
+
+interface RelayHttpRouteRow {
+  readonly id: string;
+  readonly methods: readonly string[];
+  readonly exactPaths?: readonly string[];
+  readonly prefixPath?: string;
+  readonly suffixPath?: string;
+  readonly auth: 'public' | 'token-or-query' | 'bearer-strict';
+  readonly bodySchema?: { readonly allowedKeys: readonly string[]; readonly errorCode: string };
+  readonly handle: (ctx: RelayHttpRouteCtx) => Promise<void> | void;
+}
+
+function serveUpdateStaticFile(request: IncomingMessage, response: ServerResponse, pathname: string): void {
+  const filePath = resolveUpdateFilePath(pathname);
+  if (!filePath || !existsSync(filePath)) {
+    serveJson(response, { ok: false, message: 'update file not found' }, 404, { omitBody: request.method === 'HEAD' });
     return;
   }
-
-  const origin = resolveRequestOrigin(request);
-  const url = new URL(request.url || '/', origin);
-  const pathname = url.pathname;
-
-  if (request.method === 'GET' && pathname === routePath('/health')) {
-    serveJson(response, buildHealthSnapshot(request));
-    return;
-  }
-
-  if (isGetOrHead(request) && pathname === routePath('/updates/latest.json')) {
-    const manifestPath = join(UPDATES_DIR, 'latest.json');
-    if (!existsSync(manifestPath)) {
-      serveJson(response, { ok: false, message: 'update manifest not found' }, 404, { omitBody: request.method === 'HEAD' });
-      return;
-    }
-    try {
-      serveJson(response, JSON.parse(readFileSync(manifestPath, 'utf-8')), 200, { omitBody: request.method === 'HEAD' });
-    } catch (error) {
-      serveJson(
-        response,
-        { ok: false, message: `invalid update manifest: ${error instanceof Error ? error.message : String(error)}` },
-        500,
-        { omitBody: request.method === 'HEAD' },
-      );
-    }
-    return;
-  }
-
-  if (isGetOrHead(request) && pathname.startsWith(routePath('/updates/'))) {
-    const filePath = resolveUpdateFilePath(pathname);
-    if (!filePath || !existsSync(filePath)) {
-      serveJson(response, { ok: false, message: 'update file not found' }, 404, { omitBody: request.method === 'HEAD' });
-      return;
-    }
-    const fileStat = statSync(filePath);
-    const totalSize = fileStat.size;
-    const contentType = filePath.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream';
-    response.setHeader('Content-Type', contentType);
-    response.setHeader('Accept-Ranges', 'bytes');
-    const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range.trim() : '';
-    const rangeMatch = rangeHeader ? /^bytes=(\d+)-(\d*)$/.exec(rangeHeader) : null;
-    if (rangeMatch && totalSize > 0) {
-      const start = Number(rangeMatch[1]);
-      const requestedEnd = rangeMatch[2] ? Number(rangeMatch[2]) : totalSize - 1;
-      const end = Math.min(requestedEnd, totalSize - 1);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= totalSize) {
-        response.statusCode = 416;
-        response.setHeader('Content-Range', `bytes */${totalSize}`);
-        response.end();
-        return;
-      }
-      response.statusCode = 206;
-      response.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
-      response.setHeader('Content-Length', end - start + 1);
-      if (request.method === 'HEAD') {
-        response.end();
-        return;
-      }
-      createReadStream(filePath, { start, end }).pipe(response);
-      return;
-    }
-    response.statusCode = 200;
-    response.setHeader('Content-Length', totalSize);
-    if (request.method === 'HEAD') {
+  const totalSize = statSync(filePath).size;
+  response.setHeader('Content-Type', filePath.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream');
+  response.setHeader('Accept-Ranges', 'bytes');
+  const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range.trim() : '';
+  const rangeMatch = rangeHeader ? /^bytes=(\d+)-(\d*)$/.exec(rangeHeader) : null;
+  if (rangeMatch && totalSize > 0) {
+    const start = Number(rangeMatch[1]);
+    const end = Math.min(rangeMatch[2] ? Number(rangeMatch[2]) : totalSize - 1, totalSize - 1);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start > end || start >= totalSize) {
+      response.statusCode = 416;
+      response.setHeader('Content-Range', `bytes */${totalSize}`);
       response.end();
       return;
     }
-    createReadStream(filePath).pipe(response);
+    response.statusCode = 206;
+    response.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+    response.setHeader('Content-Length', end - start + 1);
+    if (request.method === 'HEAD') { response.end(); return; }
+    createReadStream(filePath, { start, end }).pipe(response);
     return;
   }
+  response.statusCode = 200;
+  response.setHeader('Content-Length', totalSize);
+  if (request.method === 'HEAD') { response.end(); return; }
+  createReadStream(filePath).pipe(response);
+}
 
-  if (request.method === 'GET' && (pathname === routePath('/') || pathname === routePath('/login'))) {
-    serveHtml(response, buildAuthPage('login', routePath, BASE_PATH));
-    return;
-  }
-
-  if (request.method === 'GET' && pathname === routePath('/register')) {
-    serveHtml(response, buildAuthPage('register', routePath, BASE_PATH));
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/auth/register')) {
-    try {
-      const body = await readJsonBody<{ username?: string; password?: string }>(request);
-      const user = store.register(asString(body.username), asString(body.password));
-      serveJson(response, { ok: true, user }, 201);
-    } catch (error) {
-      serveJson(response, { ok: false, message: error instanceof Error ? error.message : String(error) }, 400);
-    }
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/auth/login')) {
-    try {
-      const body = await readJsonBody<{ username?: string; password?: string; appId?: string; clientName?: string }>(request);
-      const login = store.login(asString(body.username), asString(body.password));
-      serveJson(response, buildAuthPayload(request, login.user, login.token, login.refreshToken, login.expiresAt));
-    } catch (error) {
-      serveJson(response, { ok: false, message: error instanceof Error ? error.message : String(error) }, 401);
-    }
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/auth/refresh')) {
-    try {
-      const body = await readJsonBody<{ refreshToken?: string }>(request).catch(() => ({} as { refreshToken?: string }));
-      const rawToken = asString(body.refreshToken) || extractBearerAccessToken(request);
-      if (!rawToken) {
-        throw new ApiRouteError(401, 'auth_invalid', 'refreshToken is required');
+const RELAY_HTTP_ROUTE_TABLE: readonly RelayHttpRouteRow[] = [
+  {
+    id: 'health', methods: ['GET'], exactPaths: ['/health'], auth: 'public',
+    handle: ({ request, response }) => serveJson(response, buildHealthSnapshot(request)),
+  },
+  {
+    id: 'updates-manifest', methods: ['GET', 'HEAD'], exactPaths: ['/updates/latest.json'], auth: 'public',
+    handle: ({ request, response }) => {
+      const manifestPath = join(UPDATES_DIR, 'latest.json');
+      if (!existsSync(manifestPath)) {
+        serveJson(response, { ok: false, message: 'update manifest not found' }, 404, { omitBody: request.method === 'HEAD' });
+        return;
       }
-      const refreshed = store.refreshToken(rawToken);
-      serveJson(response, buildAuthPayload(request, refreshed.user, refreshed.token, refreshed.refreshToken, refreshed.expiresAt));
-    } catch (error) {
-      if (error instanceof ApiRouteError) {
-        handleApiRouteError(response, error);
-      } else {
-        serveJson(response, { ok: false, code: 'auth_invalid', message: error instanceof Error ? error.message : String(error) }, 401);
+      try {
+        serveJson(response, JSON.parse(readFileSync(manifestPath, 'utf-8')), 200, { omitBody: request.method === 'HEAD' });
+      } catch (error) {
+        serveJson(response, { ok: false, message: `invalid update manifest: ${error instanceof Error ? error.message : String(error)}` }, 500, { omitBody: request.method === 'HEAD' });
       }
-    }
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/auth/logout')) {
-    try {
-      const accessToken = extractBearerAccessToken(request);
-      if (!accessToken) {
-        throw new ApiRouteError(401, 'auth_invalid', 'bearer authentication is required');
+    },
+  },
+  {
+    id: 'updates-file', methods: ['GET', 'HEAD'], prefixPath: '/updates/', auth: 'public',
+    handle: ({ request, response, pathname }) => serveUpdateStaticFile(request, response, pathname),
+  },
+  {
+    id: 'auth-page-login', methods: ['GET'], exactPaths: ['/', '/login'], auth: 'public',
+    handle: ({ response }) => serveHtml(response, buildAuthPage('login', routePath, BASE_PATH)),
+  },
+  {
+    id: 'auth-page-register', methods: ['GET'], exactPaths: ['/register'], auth: 'public',
+    handle: ({ response }) => serveHtml(response, buildAuthPage('register', routePath, BASE_PATH)),
+  },
+  {
+    id: 'auth-register', methods: ['POST'], exactPaths: ['/api/auth/register'], auth: 'public',
+    handle: async ({ request, response }) => {
+      try {
+        const body = await readJsonBody<{ username?: string; password?: string }>(request);
+        serveJson(response, { ok: true, user: store.register(asString(body.username), asString(body.password)) }, 201);
+      } catch (error) {
+        serveJson(response, { ok: false, message: error instanceof Error ? error.message : String(error) }, 400);
       }
-      const user = store.authenticate(accessToken);
-      if (!user) {
-        throw new ApiRouteError(401, 'auth_invalid', 'invalid access token');
+    },
+  },
+  {
+    id: 'auth-login', methods: ['POST'], exactPaths: ['/api/auth/login'], auth: 'public',
+    handle: async ({ request, response }) => {
+      try {
+        const body = await readJsonBody<{ username?: string; password?: string }>(request);
+        const login = store.login(asString(body.username), asString(body.password));
+        serveJson(response, buildAuthPayload(request, login.user, login.token, login.refreshToken, login.expiresAt));
+      } catch (error) {
+        serveJson(response, { ok: false, message: error instanceof Error ? error.message : String(error) }, 401);
       }
+    },
+  },
+  {
+    id: 'auth-refresh', methods: ['POST'], exactPaths: ['/api/auth/refresh'], auth: 'public',
+    handle: async ({ request, response }) => {
+      try {
+        const body = await readJsonBody<{ refreshToken?: string }>(request).catch(() => ({} as { refreshToken?: string }));
+        const rawToken = asString(body.refreshToken) || extractBearerAccessToken(request);
+        if (!rawToken) throw new ApiRouteError(401, 'auth_invalid', 'refreshToken is required');
+        const refreshed = store.refreshToken(rawToken);
+        serveJson(response, buildAuthPayload(request, refreshed.user, refreshed.token, refreshed.refreshToken, refreshed.expiresAt));
+      } catch (error) {
+        if (error instanceof ApiRouteError) handleApiRouteError(response, error);
+        else serveJson(response, { ok: false, code: 'auth_invalid', message: error instanceof Error ? error.message : String(error) }, 401);
+      }
+    },
+  },
+  {
+    id: 'auth-logout', methods: ['POST'], exactPaths: ['/api/auth/logout'], auth: 'bearer-strict',
+    handle: ({ request, response, user }) => {
+      const accessToken = extractBearerAccessToken(request)!;
       store.revokeToken(accessToken);
       serveJson(response, { ok: true, user: { id: user.id } });
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  if (request.method === 'GET' && pathname === routePath('/api/auth/me')) {
-    const accessToken = extractAccessToken(request, url);
-    const user = accessToken ? store.authenticate(accessToken) : null;
-    if (!user) {
-      serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-      return;
-    }
-    serveJson(response, buildAuthPayload(request, user));
-    return;
-  }
-
-  if (request.method === 'GET' && pathname === routePath('/api/devices')) {
-    const accessToken = extractAccessToken(request, url);
-    const user = accessToken ? store.authenticate(accessToken) : null;
-    if (!user) {
-      serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-      return;
-    }
-    serveJson(response, {
-      ok: true,
-      user,
-      devices: store.listDevices(user.id),
-    });
-    return;
-  }
-
-  if (request.method === 'GET' && pathname === routePath('/api/machines')) {
-    const accessToken = extractAccessToken(request, url);
-    const user = accessToken ? store.authenticate(accessToken) : null;
-    if (!user) {
-      serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-      return;
-    }
-    serveJson(response, {
-      ok: true,
-      user,
-      machines: store.listMachines(user.id),
-    });
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/machines/enroll/challenge')) {
-    try {
-      const user = authenticateBearerRequest(request);
-      const body = await readBoundedJsonObject(request, 'invalid_machine_request');
-      rejectUnknownBodyKeys(body, ['deviceId'], 'invalid_machine_request');
-      const challenge = store.createEnrollChallenge(
-        user.id,
-        requireMachineString(body, 'deviceId'),
-      );
+    },
+  },
+  {
+    id: 'auth-me', methods: ['GET'], exactPaths: ['/api/auth/me'], auth: 'token-or-query',
+    handle: ({ request, response, user }) => serveJson(response, buildAuthPayload(request, user)),
+  },
+  {
+    id: 'devices-list', methods: ['GET'], exactPaths: ['/api/devices'], auth: 'token-or-query',
+    handle: ({ response, user }) => serveJson(response, { ok: true, user, devices: store.listDevices(user.id) }),
+  },
+  {
+    id: 'machines-list', methods: ['GET'], exactPaths: ['/api/machines'], auth: 'token-or-query',
+    handle: ({ response, user }) => serveJson(response, { ok: true, user, machines: store.listMachines(user.id) }),
+  },
+  {
+    id: 'machines-enroll-challenge', methods: ['POST'], exactPaths: ['/api/machines/enroll/challenge'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['deviceId'], errorCode: 'invalid_machine_request' },
+    handle: ({ response, user, body }) => {
+      const challenge = store.createEnrollChallenge(user.id, requireMachineString(body, 'deviceId'));
       serveJson(response, { ok: true, ...challenge });
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/machines/enroll/verify')) {
-    try {
-      const user = authenticateBearerRequest(request);
-      const body = await readBoundedJsonObject(request, 'invalid_machine_request');
-      rejectUnknownBodyKeys(
-        body,
-        ['requestId', 'challenge', 'deviceToken', 'displayName'],
-        'invalid_machine_request',
-      );
+    },
+  },
+  {
+    id: 'machines-enroll-verify', methods: ['POST'], exactPaths: ['/api/machines/enroll/verify'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['requestId', 'challenge', 'deviceToken', 'displayName'], errorCode: 'invalid_machine_request' },
+    handle: ({ response, user, body }) => {
       const machine = store.verifyEnrollChallenge({
         userId: user.id,
         requestId: requireMachineString(body, 'requestId'),
@@ -579,315 +489,206 @@ async function handleHttpRequest(request: IncomingMessage, response: ServerRespo
         deviceToken: requireMachineString(body, 'deviceToken'),
         displayName: asString(body.displayName),
       });
-      serveJson(response, {
-        ok: true,
-        machineId: machine.machineId,
-        ownerAccountId: machine.ownerAccountId,
-      });
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/machines/possession/challenge')) {
-    try {
-      const user = authenticateBearerRequest(request);
-      const body = await readBoundedJsonObject(request, 'invalid_machine_request');
-      rejectUnknownBodyKeys(body, ['machineId'], 'invalid_machine_request');
-      const challenge = store.createPossessionChallenge(
-        user.id,
-        requireMachineString(body, 'machineId'),
-      );
+      serveJson(response, { ok: true, machineId: machine.machineId, ownerAccountId: machine.ownerAccountId });
+    },
+  },
+  {
+    id: 'machines-possession-challenge', methods: ['POST'], exactPaths: ['/api/machines/possession/challenge'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['machineId'], errorCode: 'invalid_machine_request' },
+    handle: ({ response, user, body }) => {
+      const challenge = store.createPossessionChallenge(user.id, requireMachineString(body, 'machineId'));
       serveJson(response, { ok: true, ...challenge });
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/machines/possession/verify')) {
-    try {
-      const user = authenticateBearerRequest(request);
-      const body = await readBoundedJsonObject(request, 'invalid_machine_request');
-      rejectUnknownBodyKeys(
-        body,
-        ['requestId', 'challenge', 'deviceToken'],
-        'invalid_machine_request',
-      );
+    },
+  },
+  {
+    id: 'machines-possession-verify', methods: ['POST'], exactPaths: ['/api/machines/possession/verify'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['requestId', 'challenge', 'deviceToken'], errorCode: 'invalid_machine_request' },
+    handle: ({ response, user, body }) => {
       const machine = store.verifyPossessionChallenge({
         userId: user.id,
         requestId: requireMachineString(body, 'requestId'),
         challenge: requireMachineString(body, 'challenge'),
         deviceToken: requireMachineString(body, 'deviceToken'),
       });
-      serveJson(response, {
-        ok: true,
-        machineId: machine.machineId,
-        ownerAccountId: machine.ownerAccountId,
-      });
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  const machineRevokePrefix = routePath('/api/machines/');
-  if (
-    request.method === 'POST'
-    && pathname.startsWith(machineRevokePrefix)
-    && pathname.endsWith('/revoke')
-  ) {
-    try {
-      const user = authenticateBearerRequest(request);
-      const rawMachineId = pathname.slice(
-        machineRevokePrefix.length,
-        -'/revoke'.length,
-      );
-      if (!rawMachineId || rawMachineId.includes('/')) {
-        throw new ApiRouteError(404, 'machine_not_found', 'machine was not found');
-      }
+      serveJson(response, { ok: true, machineId: machine.machineId, ownerAccountId: machine.ownerAccountId });
+    },
+  },
+  {
+    id: 'machines-revoke', methods: ['POST'], prefixPath: '/api/machines/', suffixPath: '/revoke', auth: 'bearer-strict',
+    handle: ({ response, user, pathTail }) => {
+      if (!pathTail || pathTail.includes('/')) throw new ApiRouteError(404, 'machine_not_found', 'machine was not found');
       let machineId = '';
-      try {
-        machineId = decodeURIComponent(rawMachineId);
-      } catch {
-        throw new ApiRouteError(400, 'invalid_machine_request', 'machineId is invalid');
-      }
+      try { machineId = decodeURIComponent(pathTail); }
+      catch { throw new ApiRouteError(400, 'invalid_machine_request', 'machineId is invalid'); }
       const machine = store.revokeMachine(user.id, machineId);
-      serveJson(response, {
-        ok: true,
-        machineId: machine.machineId,
-        status: machine.status,
-      });
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  if (request.method === 'GET' && pathname === routePath('/api/cli/slots')) {
-    try {
-      const user = authenticateBearerRequest(request);
-      const config = slotConfigStore.read(user.id);
-      sendSlotConfigSuccess(response, user, config);
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  if (request.method === 'PUT' && pathname === routePath('/api/cli/slots')) {
-    try {
-      const user = authenticateBearerRequest(request);
-      const body = await readBoundedJsonObject(request, 'invalid_request');
-      rejectUnknownBodyKeys(body, ['schemaVersion', 'slots'], 'invalid_request');
+      serveJson(response, { ok: true, machineId: machine.machineId, status: machine.status });
+    },
+  },
+  {
+    id: 'cli-slots-get', methods: ['GET'], exactPaths: ['/api/cli/slots'], auth: 'bearer-strict',
+    handle: ({ response, user }) => sendSlotConfigSuccess(response, user, slotConfigStore.read(user.id)),
+  },
+  {
+    id: 'cli-slots-put-all', methods: ['PUT'], exactPaths: ['/api/cli/slots'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['schemaVersion', 'slots'], errorCode: 'invalid_request' },
+    handle: ({ response, user, body }) => {
       if (body.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION) {
-        throw new SlotConfigValidationError(
-          'schemaVersion',
-          `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`,
-        );
+        throw new SlotConfigValidationError('schemaVersion', `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`);
       }
       const slots = parseSyncedSlots(body.slots);
-      for (const slot of slots) {
-        assertSlotBindingIdentities(slot);
-      }
-      const config = slotConfigStore.replaceAll(user.id, slots);
-      sendSlotConfigSuccess(response, user, config);
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  const singleSlotPrefix = routePath('/api/cli/slots/');
-  if (request.method === 'PUT' && pathname.startsWith(singleSlotPrefix)) {
-    try {
-      const user = authenticateBearerRequest(request);
-      const slot = parseSlotNumberFromPath(pathname.slice(singleSlotPrefix.length));
-      const body = await readBoundedJsonObject(request, 'invalid_request');
-      rejectUnknownBodyKeys(body, ['schemaVersion', 'binding'], 'invalid_request');
+      for (const slot of slots) assertSlotBindingIdentities(slot);
+      sendSlotConfigSuccess(response, user, slotConfigStore.replaceAll(user.id, slots));
+    },
+  },
+  {
+    id: 'cli-slots-put-one', methods: ['PUT'], prefixPath: '/api/cli/slots/', auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['schemaVersion', 'binding'], errorCode: 'invalid_request' },
+    handle: ({ response, user, pathTail, body }) => {
+      const slot = parseSlotNumberFromPath(pathTail);
       if (body.schemaVersion !== CLI_SLOT_CONFIG_SCHEMA_VERSION) {
-        throw new SlotConfigValidationError(
-          'schemaVersion',
-          `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`,
-        );
+        throw new SlotConfigValidationError('schemaVersion', `must be ${CLI_SLOT_CONFIG_SCHEMA_VERSION}`);
       }
       const binding = parseSyncedSlotBinding(body.binding);
       assertSlotBindingIdentities(binding);
       parseSyncedSlot({ ...binding, slot });
-      const config = slotConfigStore.replaceSlot(user.id, slot, binding);
-      sendSlotConfigSuccess(response, user, config);
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/devices/cleanup')) {
-    try {
-      const user = authenticateBearerRequest(request);
-      const body = await readBoundedJsonObject(request, 'invalid_device_set');
-      rejectUnknownBodyKeys(body, ['deviceIds'], 'invalid_device_set');
+      sendSlotConfigSuccess(response, user, slotConfigStore.replaceSlot(user.id, slot, binding));
+    },
+  },
+  {
+    id: 'devices-cleanup', methods: ['POST'], exactPaths: ['/api/devices/cleanup'], auth: 'bearer-strict',
+    bodySchema: { allowedKeys: ['deviceIds'], errorCode: 'invalid_device_set' },
+    handle: ({ response, user, body }) => {
       const deviceIds = validateCleanupDeviceIds(body.deviceIds);
       const result = store.cleanupOfflineDevices(
-        user.id,
-        deviceIds,
-        (deviceId, daemonHostId) => isDevicePhysicallyConnected(
-          user.id,
-          deviceId,
-          daemonHostId,
-        ),
+        user.id, deviceIds,
+        (deviceId, daemonHostId) => isDevicePhysicallyConnected(user.id, deviceId, daemonHostId),
       );
       if (result.removedDeviceIds.length > 0) {
-        try {
-          broadcastDevices(user.id);
-        } catch (error) {
-          console.warn(
-            'device cleanup committed but directory notification failed',
-            error,
-          );
-        }
+        try { broadcastDevices(user.id); }
+        catch (error) { console.warn('device cleanup committed but directory notification failed', error); }
       }
+      serveJson(response, { ok: true, user: { id: user.id }, removedDeviceIds: result.removedDeviceIds, absentDeviceIds: result.absentDeviceIds });
+    },
+  },
+  {
+    id: 'directory-get', methods: ['GET'], exactPaths: ['/api/directory'], auth: 'token-or-query',
+    handle: ({ response, url, user }) => {
+      const appId = asString(url.searchParams.get('appId'));
+      serveJson(response, { ok: true, user, directory: filterRelayDirectoryByAppId(store.getAccountDirectory(user.id), appId || null) });
+    },
+  },
+  {
+    id: 'debug-client-devices', methods: ['GET'], exactPaths: ['/api/debug/client-devices'], auth: 'token-or-query',
+    handle: ({ response, user }) => serveJson(response, { ok: true, user, devices: clientDebugStore.listDeviceSummaries(user.id) }),
+  },
+  {
+    id: 'debug-client-device-logs', methods: ['GET'], exactPaths: ['/api/debug/client-device-logs'], auth: 'token-or-query',
+    handle: ({ response, url, user }) => {
+      const deviceId = asString(url.searchParams.get('deviceId'));
+      if (!deviceId) { serveJson(response, { ok: false, message: 'deviceId is required' }, 400); return; }
+      const limit = Number.parseInt(asString(url.searchParams.get('limit')) || '200', 10);
+      const scopeIncludes = asString(url.searchParams.get('scope'));
       serveJson(response, {
-        ok: true,
-        user: { id: user.id },
-        removedDeviceIds: result.removedDeviceIds,
-        absentDeviceIds: result.absentDeviceIds,
+        ok: true, user, deviceId,
+        entries: clientDebugStore.listLogs(user.id, { deviceId, limit: Number.isFinite(limit) ? limit : 200, scopeIncludes: scopeIncludes || undefined }),
       });
-    } catch (error) {
-      handleApiRouteError(response, error);
-    }
-    return;
-  }
-
-  if (request.method === 'GET' && pathname === routePath('/api/directory')) {
-    const accessToken = extractAccessToken(request, url);
-    const user = accessToken ? store.authenticate(accessToken) : null;
-    if (!user) {
-      serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-      return;
-    }
-    const appId = asString(url.searchParams.get('appId'));
-    const directory = filterRelayDirectoryByAppId(store.getAccountDirectory(user.id), appId || null);
-    serveJson(response, {
-      ok: true,
-      user,
-      directory,
-    });
-    return;
-  }
-
-  if (request.method === 'GET' && pathname === routePath('/api/debug/client-devices')) {
-    const accessToken = extractAccessToken(request, url);
-    const user = accessToken ? store.authenticate(accessToken) : null;
-    if (!user) {
-      serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-      return;
-    }
-    serveJson(response, {
-      ok: true,
-      user,
-      devices: clientDebugStore.listDeviceSummaries(user.id),
-    });
-    return;
-  }
-
-  if (request.method === 'GET' && pathname === routePath('/api/debug/client-device-logs')) {
-    const accessToken = extractAccessToken(request, url);
-    const user = accessToken ? store.authenticate(accessToken) : null;
-    if (!user) {
-      serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-      return;
-    }
-    const deviceId = asString(url.searchParams.get('deviceId'));
-    if (!deviceId) {
-      serveJson(response, { ok: false, message: 'deviceId is required' }, 400);
-      return;
-    }
-    const limit = Number.parseInt(asString(url.searchParams.get('limit')) || '200', 10);
-    const scopeIncludes = asString(url.searchParams.get('scope'));
-    serveJson(response, {
-      ok: true,
-      user,
-      deviceId,
-      entries: clientDebugStore.listLogs(user.id, {
-        deviceId,
-        limit: Number.isFinite(limit) ? limit : 200,
-        scopeIncludes: scopeIncludes || undefined,
-      }),
-    });
-    return;
-  }
-
-  if (request.method === 'GET' && pathname === routePath('/api/debug/client-device-snapshot')) {
-    const accessToken = extractAccessToken(request, url);
-    const user = accessToken ? store.authenticate(accessToken) : null;
-    if (!user) {
-      serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-      return;
-    }
-    const deviceId = asString(url.searchParams.get('deviceId'));
-    if (!deviceId) {
-      serveJson(response, { ok: false, message: 'deviceId is required' }, 400);
-      return;
-    }
-    serveJson(response, {
-      ok: true,
-      user,
-      deviceId,
-      snapshot: clientDebugStore.getSnapshot(user.id, deviceId),
-    });
-    return;
-  }
-
-  if (request.method === 'POST' && pathname === routePath('/api/debug/client-device-request')) {
-    const accessToken = extractAccessToken(request, url);
-    const user = accessToken ? store.authenticate(accessToken) : null;
-    if (!user) {
-      serveJson(response, { ok: false, message: 'unauthorized' }, 401);
-      return;
-    }
-    const body = await readJsonBody<{
-      deviceId?: string;
-      reason?: string;
-      includeSnapshot?: boolean;
-      includeLogs?: boolean;
-      logLimit?: number;
-    }>(request);
-    const deviceId = asString(body.deviceId);
-    if (!deviceId) {
-      serveJson(response, { ok: false, message: 'deviceId is required' }, 400);
-      return;
-    }
-    const requestId = randomUUID();
-    let delivered = 0;
-    for (const connection of deviceStreams.values()) {
-      if (connection.userId !== user.id || connection.deviceId !== deviceId) {
-        continue;
+    },
+  },
+  {
+    id: 'debug-client-device-snapshot', methods: ['GET'], exactPaths: ['/api/debug/client-device-snapshot'], auth: 'token-or-query',
+    handle: ({ response, url, user }) => {
+      const deviceId = asString(url.searchParams.get('deviceId'));
+      if (!deviceId) { serveJson(response, { ok: false, message: 'deviceId is required' }, 400); return; }
+      serveJson(response, { ok: true, user, deviceId, snapshot: clientDebugStore.getSnapshot(user.id, deviceId) });
+    },
+  },
+  {
+    id: 'debug-client-device-request', methods: ['POST'], exactPaths: ['/api/debug/client-device-request'], auth: 'token-or-query',
+    handle: async ({ request, response, user }) => {
+      const body = await readJsonBody<{ deviceId?: string; reason?: string; includeSnapshot?: boolean; includeLogs?: boolean; logLimit?: number }>(request);
+      const deviceId = asString(body.deviceId);
+      if (!deviceId) { serveJson(response, { ok: false, message: 'deviceId is required' }, 400); return; }
+      const requestId = randomUUID();
+      let delivered = 0;
+      for (const connection of deviceStreams.values()) {
+        if (connection.userId !== user.id || connection.deviceId !== deviceId) continue;
+        sendDeviceEnvelope(connection.socket, {
+          type: 'client-debug-request',
+          payload: {
+            requestId,
+            reason: asString(body.reason) || 'remote-http-debug-request',
+            includeSnapshot: body.includeSnapshot !== false,
+            includeLogs: body.includeLogs !== false,
+            logLimit: typeof body.logLimit === 'number' && Number.isFinite(body.logLimit) ? body.logLimit : 120,
+          },
+        });
+        delivered += 1;
       }
-      sendDeviceEnvelope(connection.socket, {
-        type: 'client-debug-request',
-        payload: {
-          requestId,
-          reason: asString(body.reason) || 'remote-http-debug-request',
-          includeSnapshot: body.includeSnapshot !== false,
-          includeLogs: body.includeLogs !== false,
-          logLimit: typeof body.logLimit === 'number' && Number.isFinite(body.logLimit) ? body.logLimit : 120,
-        },
-      });
-      delivered += 1;
+      serveJson(response, { ok: true, user, deviceId, requestId, delivered });
+    },
+  },
+];
+
+function matchRelayRouteRow(row: RelayHttpRouteRow, method: string, pathname: string): string | null {
+  if (!row.methods.includes(method)) return null;
+  if (row.exactPaths) {
+    return row.exactPaths.some((p) => pathname === routePath(p)) ? '' : null;
+  }
+  if (row.prefixPath) {
+    const prefix = routePath(row.prefixPath);
+    if (!pathname.startsWith(prefix)) return null;
+    if (row.suffixPath) {
+      if (!pathname.endsWith(row.suffixPath)) return null;
+      return pathname.slice(prefix.length, -row.suffixPath.length);
     }
-    serveJson(response, {
-      ok: true,
-      user,
-      deviceId,
-      requestId,
-      delivered,
-    });
+    return pathname.slice(prefix.length);
+  }
+  return null;
+}
+
+async function dispatchRelayHttpRouteTable(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  writeCorsHeaders(response);
+  response.setHeader('Access-Control-Allow-Methods', 'GET,HEAD,POST,PUT,OPTIONS');
+  const method = request.method || 'GET';
+  if (method === 'OPTIONS') {
+    response.statusCode = 204;
+    response.end();
     return;
   }
-
+  const url = new URL(request.url || '/', resolveRequestOrigin(request));
+  const pathname = url.pathname;
+  for (const row of RELAY_HTTP_ROUTE_TABLE) {
+    const pathTail = matchRelayRouteRow(row, method, pathname);
+    if (pathTail === null) continue;
+    if (row.auth === 'token-or-query') {
+      const accessToken = extractAccessToken(request, url);
+      const user = accessToken ? store.authenticate(accessToken) : null;
+      if (!user) { serveJson(response, { ok: false, message: 'unauthorized' }, 401); return; }
+      await row.handle({ request, response, url, pathname, pathTail, user, body: {} });
+      return;
+    }
+    if (row.auth === 'bearer-strict') {
+      try {
+        const user = authenticateBearerRequest(request);
+        let body: Record<string, unknown> = {};
+        if (row.bodySchema) {
+          body = await readBoundedJsonObject(request, row.bodySchema.errorCode);
+          rejectUnknownBodyKeys(body, [...row.bodySchema.allowedKeys], row.bodySchema.errorCode);
+        }
+        await row.handle({ request, response, url, pathname, pathTail, user, body });
+      } catch (error) {
+        handleApiRouteError(response, error);
+      }
+      return;
+    }
+    await row.handle({ request, response, url, pathname, pathTail, user: null as unknown as TraversalRelayPublicUser, body: {} });
+    return;
+  }
   serveJson(response, { ok: false, message: 'not found' }, 404);
+}
+
+async function handleHttpRequest(request: IncomingMessage, response: ServerResponse) {
+  await dispatchRelayHttpRouteTable(request, response);
 }
 
 const server = createServer((request, response) => {

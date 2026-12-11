@@ -10,6 +10,10 @@ import {
   type EnabledFileTransferOp,
   type FileTransferMemory,
 } from '../fsm/file-transfer-fsm';
+import {
+  projectFileTransferView,
+  type FileTransferView,
+} from '../fsm/ui-projection-tables';
 
 const EMPTY_PREFIX_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 export const RESUMABLE_UPLOAD_RAW_CHUNK_BYTES = 16_383;
@@ -123,18 +127,56 @@ function rejectDownload(attempt: DownloadAttempt, error: string) {
   return { id: attempt.item.id, error };
 }
 
+export function foldFileTransferRowMemory(input: {
+  id: string;
+  direction: 'upload' | 'download';
+  totalBytes: number;
+  bytesTransferred?: number;
+  status: ResumableTransferStatus;
+  error?: string | null;
+}): FileTransferMemory {
+  const ctx = { nowMs: 0 };
+  let mem = createInitialFileTransferMemory(input.id, input.direction, 0);
+  mem = applyFileTransferEvent(mem, { type: 'START', totalBytes: input.totalBytes }, ctx).memory;
+  if ((input.bytesTransferred ?? 0) > 0) {
+    mem = applyFileTransferEvent(
+      mem,
+      { type: 'CHUNK_PROGRESS', bytesTransferred: input.bytesTransferred! },
+      ctx,
+    ).memory;
+  }
+  switch (input.status) {
+    case 'transferring':
+      return mem;
+    case 'paused':
+      return applyFileTransferEvent(mem, { type: 'PAUSE' }, ctx).memory;
+    case 'saving':
+      return applyFileTransferEvent(mem, { type: 'BEGIN_SAVE' }, ctx).memory;
+    case 'done': {
+      const saving = applyFileTransferEvent(mem, { type: 'BEGIN_SAVE' }, ctx).memory;
+      return applyFileTransferEvent(saving, { type: 'COMPLETE' }, ctx).memory;
+    }
+    case 'error':
+      return applyFileTransferEvent(mem, { type: 'FAIL', message: input.error || 'transfer failed' }, ctx).memory;
+  }
+}
+
 export function getResumableTransferEnabledOps(
   item: Pick<ResumableTransferItem, 'id' | 'direction' | 'totalBytes' | 'status'>,
 ): EnabledFileTransferOp[] {
-  const base = createInitialFileTransferMemory(item.id, item.direction, 0);
-  const stateMap: Record<ResumableTransferStatus, FileTransferMemory['state']> = {
-    transferring: 'TRANSFERRING',
-    paused: 'PAUSED',
-    saving: 'SAVING',
-    error: 'ERROR',
-    done: 'DONE',
-  };
-  return enabledFileTransferOperations({ ...base, state: stateMap[item.status], totalBytes: item.totalBytes });
+  return enabledFileTransferOperations(foldFileTransferRowMemory(item));
+}
+
+export function projectTransferRowView(input: {
+  id: string;
+  direction: 'upload' | 'download';
+  totalBytes: number;
+  bytesTransferred?: number;
+  status: ResumableTransferStatus;
+  error?: string | null;
+}): FileTransferView {
+  const mem = foldFileTransferRowMemory(input);
+  return projectFileTransferView(mem, enabledFileTransferOperations(mem));
 }
 
 export function createFileDownloadRuntime() {

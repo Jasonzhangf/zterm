@@ -5,7 +5,12 @@ import { homedir, networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { LocalTmuxManager } from './local-tmux.js';
-import { invalidateIpcRateCache, registerRateGuardedIpc } from './ipc-rate-guard.js';
+import {
+  registerDesktopGatewayCommandTable,
+  registerIpcEndpointTable,
+  type DesktopGatewayCommandRow,
+  type IpcEndpointRow,
+} from './ipc-rate-guard.js';
 import {
   checkForMacUpdates,
   getMacAppVersionInfo,
@@ -45,6 +50,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 type LocalBufferSyncRequestPayload = { knownRevision: number; localStartIndex: number; localEndIndex: number; requestStartIndex: number; requestEndIndex: number; missingRanges?: Array<{ startIndex: number; endIndex: number }> };
 
+const CLIPBOARD_READ_CHANNELS = ['zterm:clipboard:read-text', 'zterm:clipboard:read-image-png'] as const;
+
 const localTmuxManager = new LocalTmuxManager();
 const localFileSystem = createMacLocalFileSystemService({
   defaultDownloadDir: resolveDefaultMacDownloadDir(),
@@ -76,52 +83,7 @@ process.on('unhandledRejection', (err) => {
 
 function getDevServerUrl() {
   const value = process.env.VITE_DEV_SERVER_URL;
-  if (typeof value !== 'string' || value.trim().length === 0) {
-    return null;
-  }
-  return value;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isPositiveInt(value: unknown): value is number {
-  return Number.isSafeInteger(value) && (value as number) > 0;
-}
-
-function isClientParams(value: unknown): value is { clientId: string } {
-  return isRecord(value) && typeof value.clientId === 'string' && value.clientId.trim().length > 0;
-}
-
-function isTmuxConnectParams(value: unknown): value is {
-  clientId: string;
-  sessionName: string;
-  cols: number;
-  rows: number;
-} {
-  if (!isRecord(value)) return false;
-  if (typeof value.clientId !== 'string' || value.clientId.trim().length === 0) return false;
-  if (typeof value.sessionName !== 'string' || value.sessionName.trim().length === 0) return false;
-  if (!isPositiveInt(value.cols)) return false;
-  if (!isPositiveInt(value.rows)) return false;
-  return true;
-}
-
-function isResizeParams(value: unknown): value is { clientId: string; cols: number; rows: number } {
-  if (!isRecord(value)) return false;
-  if (typeof value.clientId !== 'string' || value.clientId.trim().length === 0) return false;
-  if (!isPositiveInt(value.cols)) return false;
-  if (!isPositiveInt(value.rows)) return false;
-  return true;
-}
-
-function isDirParams(value: unknown): value is { dirPath: string } {
-  return isRecord(value) && typeof value.dirPath === 'string' && value.dirPath.trim().length > 0;
-}
-
-function isFileParams(value: unknown): value is { filePath: string } {
-  return isRecord(value) && typeof value.filePath === 'string' && value.filePath.trim().length > 0;
+  return typeof value === 'string' && value.trim().length > 0 ? value : null;
 }
 
 function installHelperOnlyAppMenu() {
@@ -132,12 +94,7 @@ function installHelperOnlyAppMenu() {
         { label: '状态：运行中', enabled: false },
         { label: `Socket：${DEFAULT_REMOTE_SCREENSHOT_HELPER_SOCKET_PATH}`, enabled: false },
         { type: 'separator' },
-        {
-          label: '退出 Helper',
-          click: () => {
-            app.quit();
-          },
-        },
+        { label: '退出 Helper', click: () => app.quit() },
       ],
     },
   ]);
@@ -164,9 +121,7 @@ function createScreenshotHelperWindow() {
     show: true,
     title: 'ZTerm Screenshot Helper',
     backgroundColor: '#10131b',
-    webPreferences: {
-      sandbox: false,
-    },
+    webPreferences: { sandbox: false },
   });
 
   helperWindow.on('closed', () => {
@@ -192,12 +147,8 @@ function createScreenshotHelperWindow() {
 
 function installMainAppMenu(manager: MacWindowManager) {
   Menu.setApplicationMenu(Menu.buildFromTemplate(createMacWindowMenuTemplate({
-    newTab: () => {
-      BrowserWindow.getFocusedWindow()?.webContents.send('zterm:mac-menu:new-tab');
-    },
-    newWindow: () => {
-      manager.createWindow();
-    },
+    newTab: () => BrowserWindow.getFocusedWindow()?.webContents.send('zterm:mac-menu:new-tab'),
+    newWindow: () => manager.createWindow(),
   })));
 }
 
@@ -326,10 +277,6 @@ app.on('web-contents-created', (_event, contents) => {
     if (!capturedShortcutWebContents.has(contents.id)) return;
     if (input.isComposing) return;
     if (input.type !== 'keyDown' && input.type !== 'keyUp') return;
-
-    // Never intercept standalone modifier keys in before-input-event:
-    // Chromium/macOS NSFlagsChanged keyUp pairing is unreliable when preventDefault()
-    // is called on modifier keyDown, which leaves Ctrl/Shift/Cmd stuck on the host.
     if (MODIFIER_CODES.has(input.code)) return;
 
     const keyToken = input.code || input.key;
@@ -339,7 +286,6 @@ app.on('web-contents-created', (_event, contents) => {
 
     if (input.type === 'keyDown') {
       if (!hasModifier) return;
-      // Never swallow Cmd+Q or Cmd+Option+Escape so the user can always quit ZTerm locally.
       const isLocalQuit = Boolean(input.meta && !input.control && !input.alt && !input.shift && (input.code === 'KeyQ' || input.key.toLowerCase() === 'q'));
       const isForceQuitDialog = Boolean(input.meta && input.alt && input.code === 'Escape');
       if (isLocalQuit || isForceQuitDialog) return;
@@ -350,9 +296,6 @@ app.on('web-contents-created', (_event, contents) => {
       downSet.add(keyToken);
       const prevTimer = interceptedAutoReleaseTimers.get(timerKey);
       if (prevTimer) clearTimeout(prevTimer);
-      // On macOS, Cocoa swallows keyUp for non-modifier keys while Cmd (meta) is held
-      // (e.g. Ctrl+Cmd+A, Cmd+C). Auto-pair a synthetic keyUp after 90ms if macOS never delivers it,
-      // otherwise the key stays logically held on the remote host and blocks subsequent hotkeys.
       if (input.meta) {
         const payload = {
           phase: 'up' as const,
@@ -416,6 +359,344 @@ app.on('web-contents-created', (_event, contents) => {
   });
 });
 
+let cachedClipboardImage: { fingerprint: string; base64: string } | null = null;
+function computeFastBufFingerprint(buf: Buffer): string {
+  const len = buf.length;
+  if (len === 0) return '';
+  const head = buf.subarray(0, Math.min(64, len)).toString('hex');
+  const midStart = Math.max(0, Math.floor(len / 2) - 32);
+  const mid = buf.subarray(midStart, Math.min(len, midStart + 64)).toString('hex');
+  const tail = buf.subarray(Math.max(0, len - 64), len).toString('hex');
+  return `${len}:${head}:${mid}:${tail}`;
+}
+
+function readMacClipboardPngBase64(): string | null {
+  const formats = clipboard.availableFormats();
+  if (!formats.some((f) => f.startsWith('image/'))) {
+    cachedClipboardImage = null;
+    return null;
+  }
+  const rawPng = clipboard.readBuffer('public.png');
+  if (rawPng && rawPng.length > 0) {
+    const fp = `png:${computeFastBufFingerprint(rawPng)}`;
+    if (cachedClipboardImage?.fingerprint === fp) return cachedClipboardImage.base64;
+    const base64 = rawPng.toString('base64');
+    cachedClipboardImage = { fingerprint: fp, base64 };
+    return base64;
+  }
+  const rawTiff = clipboard.readBuffer('public.tiff');
+  if (rawTiff && rawTiff.length > 0) {
+    const fp = `tiff:${computeFastBufFingerprint(rawTiff)}`;
+    if (cachedClipboardImage?.fingerprint === fp) return cachedClipboardImage.base64;
+    const img = clipboard.readImage();
+    if (!img || img.isEmpty()) return null;
+    const base64 = img.toPNG().toString('base64');
+    cachedClipboardImage = { fingerprint: fp, base64 };
+    return base64;
+  }
+  const img = clipboard.readImage();
+  if (!img || img.isEmpty()) return null;
+  const sz = img.getSize();
+  const fp = `img:${sz.width}x${sz.height}:${formats.join(',')}`;
+  if (cachedClipboardImage?.fingerprint === fp) return cachedClipboardImage.base64;
+  const base64 = img.toPNG().toString('base64');
+  cachedClipboardImage = { fingerprint: fp, base64 };
+  return base64;
+}
+
+const MAC_DESKTOP_GATEWAY_COMMAND_TABLE: readonly DesktopGatewayCommandRow[] = [
+  {
+    command: 'desktop.listSessions',
+    handler: async () => ({ sessions: await localTmuxManager.listSessions() }),
+  },
+  {
+    command: 'desktop.tmuxConnect',
+    schema: { clientId: 'nonEmptyString', sessionName: 'nonEmptyString', cols: 'positiveInt', rows: 'positiveInt' },
+    invalidParamsMessage: 'clientId, sessionName, cols, rows required',
+    handler: async (params: { clientId: string; sessionName: string; cols: number; rows: number }) => {
+      await localTmuxManager.connect(params.clientId, params.sessionName, params.cols, params.rows);
+      return { clientId: params.clientId };
+    },
+  },
+  {
+    command: 'desktop.tmuxDisconnect',
+    schema: { clientId: 'nonEmptyString' },
+    invalidParamsMessage: 'clientId required',
+    handler: async (params: { clientId: string }) => {
+      await localTmuxManager.disconnect(params.clientId);
+      return { clientId: params.clientId };
+    },
+  },
+  {
+    command: 'desktop.tmuxResize',
+    schema: { clientId: 'nonEmptyString', cols: 'positiveInt', rows: 'positiveInt' },
+    invalidParamsMessage: 'clientId, cols, rows required',
+    handler: async (params: { clientId: string; cols: number; rows: number }) => {
+      await localTmuxManager.resize(params.clientId, params.cols, params.rows);
+      return { clientId: params.clientId };
+    },
+  },
+  {
+    command: 'desktop.listDir',
+    schema: { dirPath: 'nonEmptyString' },
+    invalidParamsMessage: 'dirPath required',
+    handler: async (params: { dirPath: string }) => {
+      const result = await localFileSystem.readdir(params.dirPath);
+      if (!result.ok) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'directory read failed');
+      return { path: result.path, entries: result.entries };
+    },
+  },
+  {
+    command: 'desktop.createWindow',
+    handler: () => {
+      if (screenshotHelperOnlyMode) {
+        throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'Window creation is unavailable in screenshot-helper mode');
+      }
+      const created = macWindowManager?.createWindow();
+      if (!created) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'MacWindowManager is not initialized');
+      return { windowId: created.windowId };
+    },
+  },
+  {
+    command: 'desktop.readFile',
+    schema: { filePath: 'nonEmptyString' },
+    invalidParamsMessage: 'filePath required',
+    handler: async (params: { filePath: string }) => {
+      const result = await localFileSystem.readFile(params.filePath);
+      if (!result.ok) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'file read failed');
+      return { dataBase64: result.dataBase64, size: result.size };
+    },
+  },
+];
+
+const MAC_MAIN_IPC_ENDPOINT_TABLE: readonly IpcEndpointRow[] = [
+  {
+    channel: 'zterm:local-tmux:list-sessions',
+    handler: () => localTmuxManager.listSessions(),
+  },
+  {
+    channel: 'zterm:local-tmux:connect',
+    schema: { clientId: 'nonEmptyString', sessionName: 'nonEmptyString', cols: 'positiveInt', rows: 'positiveInt' },
+    handler: (_event, payload: { clientId: string; sessionName: string; cols: number; rows: number; mode?: 'active' | 'idle' }) =>
+      localTmuxManager.connect(payload.clientId, payload.sessionName, payload.cols, payload.rows, payload.mode || 'active'),
+  },
+  {
+    channel: 'zterm:local-tmux:disconnect',
+    schema: { clientId: 'nonEmptyString' },
+    handler: (_event, payload: { clientId: string }) => localTmuxManager.disconnect(payload.clientId),
+  },
+  {
+    channel: 'zterm:local-tmux:force-close-for-smoke',
+    schema: { clientId: 'nonEmptyString' },
+    handler: (_event, payload: { clientId: string }) => {
+      if (!alphaSmokeMode) {
+        throw new Error('Local tmux smoke force-close is unavailable outside alpha smoke mode');
+      }
+      return localTmuxManager.forceCloseForSmoke(payload.clientId);
+    },
+  },
+  {
+    channel: 'zterm:local-tmux:input',
+    schema: { clientId: 'nonEmptyString', data: 'rawString' },
+    handler: (_event, payload: { clientId: string; data: string }) => localTmuxManager.sendInput(payload.clientId, payload.data),
+  },
+  {
+    channel: 'zterm:local-tmux:set-activity-mode',
+    schema: { clientId: 'nonEmptyString', mode: 'nonEmptyString' },
+    handler: (_event, payload: { clientId: string; mode: 'active' | 'idle' }) =>
+      localTmuxManager.setActivityMode(payload.clientId, payload.mode),
+  },
+  {
+    channel: 'zterm:local-tmux:resize',
+    schema: { clientId: 'nonEmptyString', cols: 'positiveInt', rows: 'positiveInt' },
+    handler: (_event, payload: { clientId: string; cols: number; rows: number }) =>
+      localTmuxManager.resize(payload.clientId, payload.cols, payload.rows),
+  },
+  {
+    channel: 'zterm:local-tmux:buffer-head-request',
+    schema: { clientId: 'nonEmptyString' },
+    handler: (_event, payload: { clientId: string }) => localTmuxManager.requestBufferHead(payload.clientId),
+  },
+  {
+    channel: 'zterm:local-tmux:buffer-sync-request',
+    schema: { clientId: 'nonEmptyString', request: 'object' },
+    handler: (_event, payload: { clientId: string; request: LocalBufferSyncRequestPayload }) =>
+      localTmuxManager.requestBufferSync(payload.clientId, payload.request),
+  },
+  {
+    channel: 'zterm:window:create',
+    handler: () => {
+      if (screenshotHelperOnlyMode) {
+        return { ok: false, error: 'Window creation is unavailable in screenshot-helper mode' };
+      }
+      const created = macWindowManager?.createWindow();
+      return created
+        ? { ok: true, windowId: created.windowId }
+        : { ok: false, error: 'MacWindowManager is not initialized' };
+    },
+  },
+  {
+    channel: DESKTOP_GATEWAY_COMMAND_CHANNEL,
+    handler: (_event, wire) => desktopCommandHandler.execute(wire),
+  },
+  {
+    channel: 'zterm:clipboard:read-text',
+    handler: () => clipboard.readText(),
+  },
+  {
+    channel: 'zterm:clipboard:write-text',
+    invalidates: CLIPBOARD_READ_CHANNELS,
+    handler: (_event, text: string) => {
+      if (typeof text === 'string') {
+        clipboard.writeText(text);
+      }
+    },
+  },
+  {
+    channel: 'zterm:clipboard:read-image-png',
+    handler: () => readMacClipboardPngBase64(),
+  },
+  {
+    channel: 'zterm:clipboard:write-image-png',
+    invalidates: CLIPBOARD_READ_CHANNELS,
+    handler: (_event, base64: string) => {
+      if (typeof base64 === 'string' && base64.length > 0) {
+        const img = nativeImage.createFromBuffer(Buffer.from(base64, 'base64'));
+        if (!img.isEmpty()) {
+          clipboard.writeImage(img);
+        }
+      }
+    },
+  },
+  {
+    channel: 'zterm:media:ask-microphone',
+    handler: async () => {
+      if (process.platform === 'darwin' && typeof systemPreferences.askForMediaAccess === 'function') {
+        return systemPreferences.askForMediaAccess('microphone');
+      }
+      return true;
+    },
+  },
+  {
+    channel: 'zterm:permissions:check-all',
+    handler: () => checkAllMacPermissions(),
+  },
+  {
+    channel: 'zterm:permissions:request',
+    schema: { id: 'nonEmptyString' },
+    handler: (_event, payload: { id: MacPermissionId }) => requestMacPermission(payload.id),
+  },
+  {
+    channel: 'zterm:app-update:get-info',
+    handler: () => getMacAppVersionInfo(),
+  },
+  {
+    channel: 'zterm:app-update:check',
+    handler: (_event, payload?: { manifestUrl?: string }) => checkForMacUpdates(payload),
+  },
+  {
+    channel: 'zterm:app-update:install',
+    schema: { packageUrl: 'nonEmptyString' },
+    handler: (event, payload: { packageUrl: string }) =>
+      installMacUpdate(payload.packageUrl, (progress) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('zterm:app-update:progress', progress);
+        }
+      }),
+  },
+  {
+    channel: 'zterm:panel:capture-screenshot',
+    invalidates: CLIPBOARD_READ_CHANNELS,
+    handler: async (event, payload: { rect: { x: number; y: number; width: number; height: number } }) => {
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (!win || win.isDestroyed()) {
+        return { ok: false, error: 'Window unavailable' };
+      }
+      const raw = payload?.rect;
+      if (!raw || !Number.isFinite(raw.width) || !Number.isFinite(raw.height) || raw.width < 1 || raw.height < 1) {
+        return { ok: false, error: 'Invalid capture rectangle' };
+      }
+      const rect = {
+        x: Math.max(0, Math.round(raw.x)),
+        y: Math.max(0, Math.round(raw.y)),
+        width: Math.max(1, Math.round(raw.width)),
+        height: Math.max(1, Math.round(raw.height)),
+      };
+      const image = await win.webContents.capturePage(rect);
+      if (image.isEmpty()) {
+        return { ok: false, error: 'Captured image is empty' };
+      }
+      clipboard.writeImage(image);
+      const size = image.getSize();
+      return {
+        ok: true,
+        pngBase64: image.toPNG().toString('base64'),
+        width: size.width,
+        height: size.height,
+      };
+    },
+  },
+  {
+    channel: 'zterm:panel:save-screenshot',
+    handler: async (_event, payload: { pngBase64: string; fileName?: string }) => {
+      const raw = typeof payload?.pngBase64 === 'string' ? payload.pngBase64.trim() : '';
+      if (!raw) {
+        return { ok: false, error: 'Empty screenshot data' };
+      }
+      const ztermDownloadDir = path.join(resolveDefaultMacDownloadDir(), 'ZTerm');
+      mkdirSync(ztermDownloadDir, { recursive: true });
+      const safeName = (payload.fileName && /^[a-zA-Z0-9._-]+$/.test(payload.fileName))
+        ? payload.fileName
+        : `zterm-panel-${Date.now()}.png`;
+      const filePath = path.join(ztermDownloadDir, safeName);
+      writeFileSync(filePath, Buffer.from(raw, 'base64'));
+      return { ok: true, filePath };
+    },
+  },
+  {
+    channel: 'zterm:diagnostics:write-report',
+    handler: async (_event, payload: unknown) => {
+      try {
+        const ztermDir = path.join(homedir(), '.zterm');
+        mkdirSync(ztermDir, { recursive: true });
+        const targetPath = path.join(ztermDir, 'mac-client-diagnostics.json');
+        const tmpPath = `${targetPath}.tmp`;
+        const raw = JSON.stringify(payload, null, 2);
+        if (raw.length > 512 * 1024) {
+          return { ok: false, error: 'diagnostics payload too large' };
+        }
+        writeFileSync(tmpPath, `${raw}\n`, 'utf8');
+        renameSync(tmpPath, targetPath);
+        return { ok: true, path: targetPath };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+  },
+  {
+    channel: 'zterm:network:list-interfaces',
+    handler: () => {
+      const ifaces = networkInterfaces();
+      const result: Array<{ name: string; address: string; kind: 'wifi' | 'ethernet' | 'tailscale' | 'other' }> = [];
+      for (const [name, entries] of Object.entries(ifaces)) {
+        if (!entries) continue;
+        for (const entry of entries) {
+          if (entry.internal || entry.family !== 'IPv4') continue;
+          const kind = name === 'en0'
+            ? 'wifi'
+            : name.startsWith('en')
+              ? 'ethernet'
+              : name.startsWith('utun') || entry.address.startsWith('100.')
+                ? 'tailscale'
+                : 'other';
+          result.push({ name, address: entry.address, kind });
+        }
+      }
+      return result;
+    },
+  },
+];
+
 app.whenReady().then(async () => {
   if (screenshotHelperOnlyMode) {
     app.setName('ZTerm Screenshot Helper');
@@ -437,36 +718,7 @@ app.whenReady().then(async () => {
     });
     installMainAppMenu(macWindowManager);
   }
-  ipcMain.handle('zterm:local-tmux:list-sessions', () => localTmuxManager.listSessions());
-  ipcMain.handle('zterm:local-tmux:connect', (_event, payload: { clientId: string; sessionName: string; cols: number; rows: number; mode?: 'active' | 'idle' }) =>
-    localTmuxManager.connect(payload.clientId, payload.sessionName, payload.cols, payload.rows, payload.mode || 'active'));
-  ipcMain.handle('zterm:local-tmux:disconnect', (_event, payload: { clientId: string }) =>
-    localTmuxManager.disconnect(payload.clientId));
-  ipcMain.handle('zterm:local-tmux:force-close-for-smoke', (_event, payload: { clientId: string }) => {
-    if (!alphaSmokeMode) {
-      throw new Error('Local tmux smoke force-close is unavailable outside alpha smoke mode');
-    }
-    return localTmuxManager.forceCloseForSmoke(payload.clientId);
-  });
-  ipcMain.handle('zterm:local-tmux:input', (_event, payload: { clientId: string; data: string }) =>
-    localTmuxManager.sendInput(payload.clientId, payload.data));
-  ipcMain.handle('zterm:local-tmux:set-activity-mode', (_event, payload: { clientId: string; mode: 'active' | 'idle' }) =>
-    localTmuxManager.setActivityMode(payload.clientId, payload.mode));
-  ipcMain.handle('zterm:local-tmux:resize', (_event, payload: { clientId: string; cols: number; rows: number }) =>
-    localTmuxManager.resize(payload.clientId, payload.cols, payload.rows));
-  ipcMain.handle('zterm:local-tmux:buffer-head-request', (_event, payload: { clientId: string }) =>
-    localTmuxManager.requestBufferHead(payload.clientId));
-  ipcMain.handle('zterm:local-tmux:buffer-sync-request', (_event, payload: { clientId: string; request: LocalBufferSyncRequestPayload }) =>
-    localTmuxManager.requestBufferSync(payload.clientId, payload.request));
-  ipcMain.handle('zterm:window:create', () => {
-    if (screenshotHelperOnlyMode) {
-      return { ok: false, error: 'Window creation is unavailable in screenshot-helper mode' };
-    }
-    const created = macWindowManager?.createWindow();
-    return created
-      ? { ok: true, windowId: created.windowId }
-      : { ok: false, error: 'MacWindowManager is not initialized' };
-  });
+
   ipcMain.on('zterm:remote-window:capture-shortcuts', (event, active: boolean) => {
     if (active) {
       capturedShortcutWebContents.add(event.sender.id);
@@ -477,225 +729,19 @@ app.whenReady().then(async () => {
     syncHotkeyTapState();
   });
 
-
-  desktopCommandHandler.register('desktop.listSessions', async () => ({
-    sessions: await localTmuxManager.listSessions(),
-  }));
-  desktopCommandHandler.register('desktop.tmuxConnect', async (params) => {
-    if (!isTmuxConnectParams(params)) {
-      throw new DesktopGatewayError('INVALID_PARAMS', 'clientId, sessionName, cols, rows required');
-    }
-    await localTmuxManager.connect(params.clientId, params.sessionName, params.cols, params.rows);
-    return { clientId: params.clientId };
-  });
-  desktopCommandHandler.register('desktop.tmuxDisconnect', async (params) => {
-    if (!isClientParams(params)) throw new DesktopGatewayError('INVALID_PARAMS', 'clientId required');
-    await localTmuxManager.disconnect(params.clientId);
-    return { clientId: params.clientId };
-  });
-  desktopCommandHandler.register('desktop.tmuxResize', async (params) => {
-    if (!isResizeParams(params)) {
-      throw new DesktopGatewayError('INVALID_PARAMS', 'clientId, cols, rows required');
-    }
-    await localTmuxManager.resize(params.clientId, params.cols, params.rows);
-    return { clientId: params.clientId };
-  });
-  desktopCommandHandler.register('desktop.listDir', async (params) => {
-    if (!isDirParams(params)) throw new DesktopGatewayError('INVALID_PARAMS', 'dirPath required');
-    const result = await localFileSystem.readdir(params.dirPath);
-    if (!result.ok) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'directory read failed');
-    return { path: result.path, entries: result.entries };
-  });
-  desktopCommandHandler.register('desktop.createWindow', () => {
-    if (screenshotHelperOnlyMode) {
-      throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'Window creation is unavailable in screenshot-helper mode');
-    }
-    const created = macWindowManager?.createWindow();
-    if (!created) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', 'MacWindowManager is not initialized');
-    return { windowId: created.windowId };
-  });
-  desktopCommandHandler.register('desktop.readFile', async (params) => {
-    if (!isFileParams(params)) throw new DesktopGatewayError('INVALID_PARAMS', 'filePath required');
-    const result = await localFileSystem.readFile(params.filePath);
-    if (!result.ok) throw new DesktopGatewayError('PLATFORM_CAPABILITY_UNAVAILABLE', result.error ?? 'file read failed');
-    return { dataBase64: result.dataBase64, size: result.size };
-  });
-  ipcMain.handle(DESKTOP_GATEWAY_COMMAND_CHANNEL, (_event, wire) => desktopCommandHandler.execute(wire));
-  registerRateGuardedIpc(ipcMain, 'zterm:clipboard:read-text', () => clipboard.readText());
-  ipcMain.handle('zterm:clipboard:write-text', (_event, text: string) => {
-    if (typeof text === 'string') {
-      clipboard.writeText(text);
-      invalidateIpcRateCache(['zterm:clipboard:read-text', 'zterm:clipboard:read-image-png']);
-    }
-  });
-  let cachedClipboardImage: { fingerprint: string; base64: string } | null = null;
-  const computeFastBufFingerprint = (buf: Buffer): string => {
-    const len = buf.length;
-    if (len === 0) return '';
-    const head = buf.subarray(0, Math.min(64, len)).toString('hex');
-    const midStart = Math.max(0, Math.floor(len / 2) - 32);
-    const mid = buf.subarray(midStart, Math.min(len, midStart + 64)).toString('hex');
-    const tail = buf.subarray(Math.max(0, len - 64), len).toString('hex');
-    return `${len}:${head}:${mid}:${tail}`;
-  };
-  registerRateGuardedIpc(ipcMain, 'zterm:clipboard:read-image-png', () => {
-    const formats = clipboard.availableFormats();
-    if (!formats.some((f) => f.startsWith('image/'))) {
-      cachedClipboardImage = null;
-      return null;
-    }
-    const rawPng = clipboard.readBuffer('public.png');
-    if (rawPng && rawPng.length > 0) {
-      const fp = `png:${computeFastBufFingerprint(rawPng)}`;
-      if (cachedClipboardImage?.fingerprint === fp) {
-        return cachedClipboardImage.base64;
-      }
-      const base64 = rawPng.toString('base64');
-      cachedClipboardImage = { fingerprint: fp, base64 };
-      return base64;
-    }
-    const rawTiff = clipboard.readBuffer('public.tiff');
-    if (rawTiff && rawTiff.length > 0) {
-      const fp = `tiff:${computeFastBufFingerprint(rawTiff)}`;
-      if (cachedClipboardImage?.fingerprint === fp) {
-        return cachedClipboardImage.base64;
-      }
-      const img = clipboard.readImage();
-      if (!img || img.isEmpty()) return null;
-      const base64 = img.toPNG().toString('base64');
-      cachedClipboardImage = { fingerprint: fp, base64 };
-      return base64;
-    }
-    const img = clipboard.readImage();
-    if (!img || img.isEmpty()) return null;
-    const sz = img.getSize();
-    const fp = `img:${sz.width}x${sz.height}:${formats.join(',')}`;
-    if (cachedClipboardImage?.fingerprint === fp) {
-      return cachedClipboardImage.base64;
-    }
-    const base64 = img.toPNG().toString('base64');
-    cachedClipboardImage = { fingerprint: fp, base64 };
-    return base64;
-  });
-  ipcMain.handle('zterm:clipboard:write-image-png', (_event, base64: string) => {
-    if (typeof base64 === 'string' && base64.length > 0) {
-      const img = nativeImage.createFromBuffer(Buffer.from(base64, 'base64'));
-      if (!img.isEmpty()) {
-        clipboard.writeImage(img);
-        invalidateIpcRateCache(['zterm:clipboard:read-text', 'zterm:clipboard:read-image-png']);
-      }
-    }
-  });
-  ipcMain.handle('zterm:media:ask-microphone', async () => {
-    if (process.platform === 'darwin' && typeof systemPreferences.askForMediaAccess === 'function') {
-      return systemPreferences.askForMediaAccess('microphone');
-    }
-    return true;
-  });
-  registerRateGuardedIpc(ipcMain, 'zterm:permissions:check-all', () => checkAllMacPermissions());
-  ipcMain.handle('zterm:permissions:request', (_event, payload: { id: MacPermissionId }) =>
-    requestMacPermission(payload.id),
+  registerDesktopGatewayCommandTable(
+    desktopCommandHandler,
+    MAC_DESKTOP_GATEWAY_COMMAND_TABLE,
+    (msg) => new DesktopGatewayError('INVALID_PARAMS', msg),
   );
-  ipcMain.handle('zterm:app-update:get-info', () => getMacAppVersionInfo());
-  registerRateGuardedIpc(ipcMain, 'zterm:app-update:check', (_event, payload?: { manifestUrl?: string }) =>
-    checkForMacUpdates(payload),
-  );
-  ipcMain.handle('zterm:app-update:install', (event, payload: { packageUrl: string }) =>
-    installMacUpdate(payload.packageUrl, (progress) => {
-      if (!event.sender.isDestroyed()) {
-        event.sender.send('zterm:app-update:progress', progress);
-      }
-    }),
-  );
-  ipcMain.handle('zterm:panel:capture-screenshot', async (event, payload: { rect: { x: number; y: number; width: number; height: number } }) => {
-    const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win || win.isDestroyed()) {
-      return { ok: false, error: 'Window unavailable' };
-    }
-    const raw = payload?.rect;
-    if (!raw || !Number.isFinite(raw.width) || !Number.isFinite(raw.height) || raw.width < 1 || raw.height < 1) {
-      return { ok: false, error: 'Invalid capture rectangle' };
-    }
-    const rect = {
-      x: Math.max(0, Math.round(raw.x)),
-      y: Math.max(0, Math.round(raw.y)),
-      width: Math.max(1, Math.round(raw.width)),
-      height: Math.max(1, Math.round(raw.height)),
-    };
-    const image = await win.webContents.capturePage(rect);
-    if (image.isEmpty()) {
-      return { ok: false, error: 'Captured image is empty' };
-    }
-    clipboard.writeImage(image);
-    invalidateIpcRateCache(['zterm:clipboard:read-text', 'zterm:clipboard:read-image-png']);
-    const size = image.getSize();
-    return {
-      ok: true,
-      pngBase64: image.toPNG().toString('base64'),
-      width: size.width,
-      height: size.height,
-    };
-  });
-  ipcMain.handle('zterm:panel:save-screenshot', async (_event, payload: { pngBase64: string; fileName?: string }) => {
-    const raw = typeof payload?.pngBase64 === 'string' ? payload.pngBase64.trim() : '';
-    if (!raw) {
-      return { ok: false, error: 'Empty screenshot data' };
-    }
-    const ztermDownloadDir = path.join(resolveDefaultMacDownloadDir(), 'ZTerm');
-    mkdirSync(ztermDownloadDir, { recursive: true });
-    const safeName = (payload.fileName && /^[a-zA-Z0-9._-]+$/.test(payload.fileName))
-      ? payload.fileName
-      : `zterm-panel-${Date.now()}.png`;
-    const filePath = path.join(ztermDownloadDir, safeName);
-    writeFileSync(filePath, Buffer.from(raw, 'base64'));
-    return { ok: true, filePath };
-  });
-  registerRateGuardedIpc(ipcMain, 'zterm:diagnostics:write-report', async (_event, payload: unknown) => {
-    try {
-      const ztermDir = path.join(homedir(), '.zterm');
-      mkdirSync(ztermDir, { recursive: true });
-      const targetPath = path.join(ztermDir, 'mac-client-diagnostics.json');
-      const tmpPath = `${targetPath}.tmp`;
-      const raw = JSON.stringify(payload, null, 2);
-      if (raw.length > 512 * 1024) {
-        return { ok: false, error: 'diagnostics payload too large' };
-      }
-      writeFileSync(tmpPath, `${raw}\n`, 'utf8');
-      renameSync(tmpPath, targetPath);
-      return { ok: true, path: targetPath };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
-  });
-  registerRateGuardedIpc(ipcMain, 'zterm:network:list-interfaces', () => {
-    const ifaces = networkInterfaces();
-    const result: Array<{ name: string; address: string; kind: 'wifi' | 'ethernet' | 'tailscale' | 'other' }> = [];
-    for (const [name, entries] of Object.entries(ifaces)) {
-      if (!entries) continue;
-      for (const entry of entries) {
-        if (entry.internal || entry.family !== 'IPv4') continue;
-        const kind = name === 'en0'
-          ? 'wifi'
-          : name.startsWith('en')
-            ? 'ethernet'
-            : name.startsWith('utun') || entry.address.startsWith('100.')
-              ? 'tailscale'
-              : 'other';
-        result.push({ name, address: entry.address, kind });
-      }
-    }
-    return result;
-  });
-  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
-    if (permission === 'media' || permission === 'clipboard-read' || permission === 'clipboard-sanitized-write') {
-      callback(true);
-      return;
-    }
-    callback(false);
-  });
+  registerIpcEndpointTable(ipcMain, MAC_MAIN_IPC_ENDPOINT_TABLE);
   registerMacFileSystemIpcHandlers(ipcMain, {
     service: localFileSystem,
     showOpenDialog: (options) => dialog.showOpenDialog(options),
+  });
+
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    callback(permission === 'media' || permission === 'clipboard-read' || permission === 'clipboard-sanitized-write');
   });
 
   if (!screenshotHelperOnlyMode) {

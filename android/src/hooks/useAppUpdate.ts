@@ -10,6 +10,7 @@ import {
 } from '../lib/app-update';
 import {
   createAppUpdateRuntime,
+  projectAndroidAppUpdateButtonView,
   type AppUpdatePreferencesWriteResult,
   type AppUpdateRuntimeSnapshot,
   type AppUpdateStage,
@@ -266,6 +267,10 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
     isRollingBack: snapshot.isRollingBack,
     rollbackToPreviousEntry: snapshot.rollbackToPreviousEntry,
     hasNewVersion: projection.hasNewVersion,
+    otaButtonView: projectAndroidAppUpdateButtonView({
+      ...projection,
+      updateStage: projection.updateStage as AppUpdateStage,
+    }),
     hasUpdateIgnorePolicy: projection.hasUpdateIgnorePolicy,
     updateManifestUrlConfigured: projection.updateManifestUrlConfigured,
     setPreferences,

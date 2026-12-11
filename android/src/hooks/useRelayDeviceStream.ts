@@ -4,6 +4,7 @@ import { applyTraversalRelaySettings } from '../lib/traversal-relay-client';
 import {
   connectTraversalRelayDevicesStream,
   readTraversalRelayAccountState,
+  subscribeTraversalRelayAccountState,
   sendTraversalRelayClientDebugLogs,
   sendTraversalRelayClientDebugSnapshot,
   traversalRelayRefreshMe,
@@ -88,31 +89,27 @@ export function useRelayDeviceStream(options: {
   }, []);
 
   useEffect(() => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    const handler = () => {
-      const next = readTraversalRelayAccountState();
-      const projectedDevices = projectRelayDevicesFromAccountState(next);
-      setRelayDevices(projectedDevices);
+    let lastHandledGen = -1;
+    const syncSnapshot = (gen?: number, publishedSnapshot?: TraversalRelayAccountState | null) => {
+      if (gen !== undefined) {
+        if (gen <= lastHandledGen) return;
+        lastHandledGen = gen;
+      }
+      const next = publishedSnapshot !== undefined
+        ? publishedSnapshot
+        : readTraversalRelayAccountState();
+      setRelayDevices(projectRelayDevicesFromAccountState(next));
       const nextRelay = next?.relaySettings;
-      if (!nextRelay) {
-        return;
-      }
-      if (areTraversalRelaySettingsEqual(options.bridgeSettings.traversalRelay, nextRelay)) {
-        return;
-      }
-      persistBridgeSettings((current) => {
-        const currentRelay = current.traversalRelay;
-        if (areTraversalRelaySettingsEqual(currentRelay, nextRelay)) {
-          return current;
-        }
-        return applyTraversalRelaySettings(current, nextRelay);
-      });
+      if (!nextRelay) return;
+      if (areTraversalRelaySettingsEqual(options.bridgeSettings.traversalRelay, nextRelay)) return;
+      persistBridgeSettings((current) => (
+        areTraversalRelaySettingsEqual(current.traversalRelay, nextRelay)
+          ? current
+          : applyTraversalRelaySettings(current, nextRelay)
+      ));
     };
-    handler();
-    window.addEventListener('traversal-relay-account-change', handler);
-    return () => window.removeEventListener('traversal-relay-account-change', handler);
+    syncSnapshot();
+    return subscribeTraversalRelayAccountState((rec) => syncSnapshot(rec.generation, rec.snapshot));
   }, [options.bridgeSettings.traversalRelay, persistBridgeSettings]);
 
   useEffect(() => {

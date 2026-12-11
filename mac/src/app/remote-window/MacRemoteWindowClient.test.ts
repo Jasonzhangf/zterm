@@ -400,32 +400,39 @@ describe('MacRemoteWindowClient', () => {
 
       expect(getStartPolicies()).toEqual(['all']);
 
-      // Simulate transient stream error -> escalation step 1 forces relay-only
+      // Control-plane/stream errors keep direct-first (#461): recovery must restart with 'all', never force relay-only
       onServerMessage!({
         type: 'remote-window-error',
         payload: { message: 'transient host restart' },
       });
       vi.advanceTimersByTime(500);
-      expect(getStartPolicies()).toEqual(['all', 'relay']);
+      expect(getStartPolicies()).toEqual(['all', 'all']);
 
-      // Subsequent fresh startStream MUST reset autoRouteOverride back to 'all'
-      client.startStream(desktopTarget, { width: 1920, height: 1080 });
-      expect(getStartPolicies()).toEqual(['all', 'relay', 'all']);
-
-      // Escalate to relay-only again, then simulate transport disconnect + reconnect
+      // Another recovery, then simulate transport disconnect + reconnect
       onServerMessage!({
         type: 'remote-window-error',
         payload: { message: 'daemon restart' },
       });
       vi.advanceTimersByTime(500);
-      expect(getStartPolicies()).toEqual(['all', 'relay', 'all', 'relay']);
+      expect(getStartPolicies()).toEqual(['all', 'all', 'all']);
+
+      const getStartRequests = () =>
+        sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
+      const beforeReconnectCount = getStartRequests().length;
+      const beforeReconnectStreamId = getStartRequests()[beforeReconnectCount - 1]?.payload?.streamId;
 
       status = 'disconnected';
       for (const l of subscribers) l();
       status = 'connected';
       for (const l of subscribers) l();
-      // Transport recovery MUST also reset autoRouteOverride back to 'all'
-      expect(getStartPolicies()[getStartPolicies().length - 1]).toBe('all');
+      // Transport recovery MUST issue a fresh takeover start-v2 with 'all' so LAN streams never stay trapped on TURN
+      const afterReconnectRequests = getStartRequests();
+      expect(afterReconnectRequests).toHaveLength(beforeReconnectCount + 1);
+      const reconnectStart = afterReconnectRequests[afterReconnectRequests.length - 1];
+      expect(reconnectStart?.payload?.iceTransportPolicy).toBe('all');
+      expect(reconnectStart?.payload?.takeover).toBe(true);
+      expect(reconnectStart?.payload?.streamId).toBeTruthy();
+      expect(reconnectStart?.payload?.streamId).not.toBe(beforeReconnectStreamId);
 
       client.dispose();
     } finally {

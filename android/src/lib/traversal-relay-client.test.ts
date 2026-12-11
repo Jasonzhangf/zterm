@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   connectTraversalRelayDevicesStream,
   getDefaultTraversalRelayBaseUrl,
+  migrateTraversalRelayAccountIdentityIfNeeded,
   normalizeTraversalRelayBaseUrl,
   readTraversalRelayAccountState,
   resolveTraversalRelayBaseUrl,
@@ -276,10 +277,12 @@ describe('traversal relay client truth', () => {
       },
     }));
 
+    const migrated = migrateTraversalRelayAccountIdentityIfNeeded();
     const first = readTraversalRelayAccountState();
     const second = readTraversalRelayAccountState();
     const persisted = JSON.parse(window.localStorage.getItem('zterm:traversal-relay-account') || '{}');
 
+    expect(migrated).toBe(true);
     expect(first?.deviceId).toMatch(/^zterm-android-[a-z0-9-]+$/);
     expect(first?.deviceId).not.toBe('zterm-android');
     expect(first?.relaySettings?.deviceId).toBe(first?.deviceId);

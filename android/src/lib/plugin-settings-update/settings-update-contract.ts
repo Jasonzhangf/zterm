@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import type { OtaButtonView } from '@zterm/shared';
 import type {
   AppUpdateManifest,
   AppUpdateManifestCandidate,
@@ -20,6 +21,7 @@ export interface SettingsUpdateUiProps {
   updateInstalling: boolean;
   updateError: string | null;
   hasNewVersion: boolean;
+  otaButtonView?: OtaButtonView;
   hasUpdateIgnorePolicy: boolean;
   manifestCandidates?: AppUpdateManifestCandidate[];
   onUpdateDraftChange: (updater: (current: AppUpdatePreferences) => AppUpdatePreferences) => void;

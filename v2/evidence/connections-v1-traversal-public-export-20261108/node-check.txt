@@ -1,3 +1,0 @@
-$ node --check v2/modules/connections/src/public/index.mjs
-
-exit code: 0

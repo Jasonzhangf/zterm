@@ -82,6 +82,7 @@ function readBridgeSettingsUpdater(setBridgeSettings: ReturnType<typeof createBr
 vi.mock('./lib/traversal-relay-client', () => ({
   connectTraversalRelayDevicesStream: (...args: any[]) => (connectRelayDevicesStreamMock as any)(...args),
   readTraversalRelayAccountState: (...args: any[]) => (readRelayAccountStateMock as any)(...args),
+  subscribeTraversalRelayAccountState: () => () => {},
   traversalRelayRefreshMe: (...args: any[]) => (traversalRelayRefreshMeMock as any)(...args),
   isTraversalRelayAuthenticationError: (error: unknown) => (
     error instanceof Error && error.name === 'TraversalRelayAuthenticationError'

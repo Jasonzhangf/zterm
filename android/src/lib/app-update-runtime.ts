@@ -1,8 +1,12 @@
 import {
+  applyAppUpdateOtaEvent,
   createInitialAppUpdateOtaMemory,
   enabledAppUpdateOtaOperations,
+  projectOtaButtonView,
+  type AppUpdateOtaMemory,
   type AppUpdateOtaState,
   type EnabledAppUpdateOtaOp,
+  type OtaButtonView,
 } from '@zterm/shared';
 import type { BrowserStorageLike } from './browser-storage';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
@@ -66,17 +70,59 @@ export function resolveAndroidAppUpdateOtaState(
   return stageState;
 }
 
+export function foldAndroidAppUpdateOtaMemory(
+  snapshot: Pick<AppUpdateRuntimeSnapshot, 'updateStage' | 'availableManifest' | 'checking' | 'installing'> & {
+    lastError?: string | null;
+    runtimeVersionCode?: number;
+  },
+): AppUpdateOtaMemory {
+  const ctx = { nowMs: 0 };
+  const currentVersion = snapshot.runtimeVersionCode ? String(snapshot.runtimeVersionCode) : '';
+  let mem = createInitialAppUpdateOtaMemory(currentVersion, 0);
+  const targetState = resolveAndroidAppUpdateOtaState(snapshot);
+  if (targetState === 'IDLE') {
+    return mem;
+  }
+  mem = applyAppUpdateOtaEvent(mem, { type: 'CHECK_START' }, ctx).memory;
+  if (targetState === 'CHECKING') {
+    return mem;
+  }
+  if (targetState === 'UP_TO_DATE') {
+    return applyAppUpdateOtaEvent(mem, { type: 'CHECK_UP_TO_DATE' }, ctx).memory;
+  }
+  if (targetState === 'ERROR') {
+    return applyAppUpdateOtaEvent(mem, { type: 'FAIL', message: snapshot.lastError || '检查更新失败' }, ctx).memory;
+  }
+  const manifest = snapshot.availableManifest;
+  if (!manifest?.apkUrl) {
+    return applyAppUpdateOtaEvent(mem, { type: 'CHECK_UP_TO_DATE' }, ctx).memory;
+  }
+  mem = applyAppUpdateOtaEvent(
+    mem,
+    {
+      type: 'CHECK_AVAILABLE',
+      versionName: manifest.versionName || '',
+      versionCode: manifest.versionCode,
+      packageUrl: manifest.apkUrl,
+    },
+    ctx,
+  ).memory;
+  if (targetState === 'UPDATE_AVAILABLE') {
+    return mem;
+  }
+  return applyAppUpdateOtaEvent(mem, { type: 'DOWNLOAD_START' }, ctx).memory;
+}
+
 export function getAndroidAppUpdateEnabledOps(
   snapshot: Pick<AppUpdateRuntimeSnapshot, 'updateStage' | 'availableManifest' | 'checking' | 'installing'>,
 ): EnabledAppUpdateOtaOp[] {
-  const base = createInitialAppUpdateOtaMemory('', 0);
-  return enabledAppUpdateOtaOperations({
-    ...base,
-    state: resolveAndroidAppUpdateOtaState(snapshot),
-    availableVersion: snapshot.availableManifest?.versionName ?? null,
-    availableVersionCode: snapshot.availableManifest?.versionCode ?? null,
-    packageUrl: snapshot.availableManifest?.apkUrl ?? null,
-  });
+  return enabledAppUpdateOtaOperations(foldAndroidAppUpdateOtaMemory(snapshot));
+}
+
+export function projectAndroidAppUpdateButtonView(
+  snapshot: Pick<AppUpdateRuntimeSnapshot, 'updateStage' | 'availableManifest' | 'checking' | 'installing' | 'lastError' | 'runtimeVersionCode'>,
+): OtaButtonView {
+  return projectOtaButtonView(foldAndroidAppUpdateOtaMemory(snapshot));
 }
 
 export interface AppUpdateRuntimeSnapshot {

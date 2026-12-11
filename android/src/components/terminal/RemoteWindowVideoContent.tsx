@@ -1,9 +1,7 @@
-import { useEffect, useState, type CSSProperties, type RefObject } from 'react';
-import {
-  deriveVideoRenderPipelineState,
-  VIDEO_RENDER_VISIBILITY_TABLE,
-} from '@zterm/shared';
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
+import type { VideoRenderPipelineMemory } from '@zterm/shared';
 import ztermRemoteWindowLogoUrl from '../../../../assets/logo_engraved.png';
+import { foldRemoteWindowVideoRenderSnapshot } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { formatRemoteWindowStageLabel, formatTargetSubtitle } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
@@ -74,15 +72,18 @@ export function RemoteWindowVideoContent({
   onVideoLifecycle,
 }: RemoteWindowVideoContentProps) {
   const canvasHasFrame = hasDecodedFrame ?? videoHasPlayed;
-  const renderPipelineState = deriveVideoRenderPipelineState({
+  const renderPipelineRef = useRef<VideoRenderPipelineMemory | null>(null);
+  const renderSnapshot = foldRemoteWindowVideoRenderSnapshot(renderPipelineRef.current, {
     streamStarted,
     receiverAttached,
     streamStatus,
     overviewCropVisible,
     hasDecodedFrame: canvasHasFrame,
     frozenFrameAvailable,
+    streamErrorMessage,
   });
-  const renderVisibility = VIDEO_RENDER_VISIBILITY_TABLE[renderPipelineState];
+  renderPipelineRef.current = renderSnapshot.memory;
+  const renderVisibility = renderSnapshot.visibility;
   const wallpaper = (
     <div
       data-testid="remote-window-video-wallpaper"

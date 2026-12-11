@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
+import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
   applyWorkspaceUiShellEvent,
-  createInitialWorkspaceUiShellMemory,
   REMOTE_WINDOW_QUALITY_PRESETS,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
@@ -82,7 +82,7 @@ export function MacRemoteRightUtilityRail({
   onUpdateVideoOptions,
   onSelectRoutePolicy,
 }: MacRemoteRightUtilityRailProps) {
-  const [railPanelMemory, setRailPanelMemory] = useState<WorkspaceUiShellMemory>(() => createInitialWorkspaceUiShellMemory());
+  const [railPanelMemory, setRailPanelMemory] = useWorkspaceUiShellMemory();
   const routeMenuOpen = railPanelMemory.activePanel === 'ROUTE_MENU';
   const qualityMenuOpen = railPanelMemory.activePanel === 'QUALITY_MENU';
   const linkTestOpen = railPanelMemory.activePanel === 'DIAGNOSTICS';

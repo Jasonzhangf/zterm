@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { useWorkspaceUiShellMemory } from './useWorkspaceUiShellMemory';
 import {
   applyWorkspaceUiShellEvent,
   buildRemoteWindowPreviewSlots,
   computeDesktopRemoteWindowResizeSize,
-  createInitialWorkspaceUiShellMemory,
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
@@ -195,7 +195,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const inputLockedByMode = isRemoteInputLockedForMode(appModeState.mode);
   const [surfaceBounds, setSurfaceBounds] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const [videoDims, setVideoDims] = useState<{ width: number; height: number } | null>(null);
-  const [uiShellMemory, setUiShellMemory] = useState<WorkspaceUiShellMemory>(() => createInitialWorkspaceUiShellMemory());
+  const [uiShellMemory, setUiShellMemory] = useWorkspaceUiShellMemory();
   const controlCenterOpen = uiShellMemory.activePanel === 'CONTROL_CENTER';
   const netStatsOpen = uiShellMemory.activePanel === 'NETWORK_HUD';
   const [fileTransferOpen, setFileTransferOpen] = useState(false);
@@ -236,6 +236,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     cursorMode: 'local-only',
     routePolicy: 'auto',
     routeState: 'IDLE',
+    routeView: { badgeLabel: '未连接', tone: 'neutral', isFallbackRelay: false },
+    recommendedRouteKind: null,
     enabledRouteOps: [],
     streamState: 'IDLE',
     enabledStreamOps: [],

@@ -225,13 +225,12 @@ organization/
 ```sh
 node --test v2/modules/organization/tests/organization.test.mjs
 node --test v2/modules/organization/tests/manager-relation.test.mjs
-node v2/evidence/zterm-v2-organization-impl-1103/self-check.mjs
 ```
 
 并行 A->B / B->A mount 公开用例证明单 authority 上恰好一成功、一 `MOUNT_CYCLE`，
 重开图无环；持久化失败以 `STORE_PERSIST_FAILED` typed 形式汇入同一 result。
 
-任务证据：`v2/evidence/zterm-v2-organization-impl-1103/`。
+历史任务证据归档于 `origin/main@709a32f5` 之前的 `v2/evidence/zterm-v2-organization-impl-1103/`。
 
 ## 依赖与未完成
 

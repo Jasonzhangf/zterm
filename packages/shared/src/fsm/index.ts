@@ -21,17 +21,7 @@ export * from './workspace-ui-shell-fsm';
 export * from './viewport-zoom-pan-fsm';
 export * from './app-page-navigation-fsm';
 export * from './ui-projection-tables';
+export * from './rpc-transaction-table';
+export * from './deadline-lease-table';
+export * from './config-form-table';
 
-export interface FsmEnabledOp<TOp extends string = string> {
-  op: TOp;
-  enabled: boolean;
-  reason?: string;
-}
-
-export function isFsmOpEnabled<TOp extends string>(
-  ops: readonly FsmEnabledOp<TOp>[] | undefined | null,
-  op: TOp,
-): boolean {
-  if (!ops) return false;
-  return ops.some((entry) => entry.op === op && entry.enabled);
-}
