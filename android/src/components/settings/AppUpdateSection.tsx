@@ -1,4 +1,5 @@
 import type { SettingsUpdateUiProps } from '../../lib/plugin-settings-update/settings-update-contract';
+import { projectAndroidAppUpdateButtonView } from '../../lib/app-update-runtime';
 export type {
   AppUpdateManifestCandidate,
   SettingsUpdateUiProps as AppUpdateSectionProps,
@@ -42,6 +43,15 @@ export function AppUpdateSection({
   onRollbackToPrevious,
 }: SettingsUpdateUiProps) {
   const routeCandidates = manifestCandidates || [];
+  const otaButtonView = projectAndroidAppUpdateButtonView({
+    updateStage: updateInstalling ? 'downloading-and-installing' : updateChecking ? 'checking-manifest' : 'idle',
+    availableManifest: hasNewVersion ? latestManifest : null,
+    checking: updateChecking,
+    installing: updateInstalling,
+    lastError: updateError,
+    runtimeVersionCode: currentVersionCode,
+  });
+  const installDisabled = !hasNewVersion || otaButtonView.action !== 'downloadAndInstall' || otaButtonView.disabled || updateInstalling;
 
   return (
     <div data-testid="settings-update-section" style={settingsSectionStyle()}>
@@ -195,7 +205,7 @@ export function AppUpdateSection({
         </AmbientButton>
         <AmbientButton
           onClick={onInstallUpdate}
-          disabled={!hasNewVersion || updateInstalling}
+          disabled={installDisabled}
           style={{
             minHeight: '44px',
             padding: '0 16px',
@@ -204,8 +214,8 @@ export function AppUpdateSection({
             backgroundColor: 'var(--zterm-settings-field)',
             color: 'var(--zterm-settings-accent)',
             fontWeight: 800,
-            cursor: !hasNewVersion || updateInstalling ? 'not-allowed' : 'pointer',
-            opacity: !hasNewVersion || updateInstalling ? 0.55 : 1,
+            cursor: installDisabled ? 'not-allowed' : 'pointer',
+            opacity: installDisabled ? 0.55 : 1,
           }}
        >
          {updateInstalling ? '准备安装…' : '下载并安装'}

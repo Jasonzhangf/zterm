@@ -90,12 +90,14 @@ export function useRelayDeviceStream(options: {
 
   useEffect(() => {
     let lastHandledGen = -1;
-    const syncSnapshot = (gen?: number) => {
+    const syncSnapshot = (gen?: number, publishedSnapshot?: TraversalRelayAccountState | null) => {
       if (gen !== undefined) {
         if (gen <= lastHandledGen) return;
         lastHandledGen = gen;
       }
-      const next = readTraversalRelayAccountState();
+      const next = publishedSnapshot !== undefined
+        ? publishedSnapshot
+        : readTraversalRelayAccountState();
       setRelayDevices(projectRelayDevicesFromAccountState(next));
       const nextRelay = next?.relaySettings;
       if (!nextRelay) return;
@@ -107,7 +109,7 @@ export function useRelayDeviceStream(options: {
       ));
     };
     syncSnapshot();
-    return subscribeTraversalRelayAccountState((rec) => syncSnapshot(rec.generation));
+    return subscribeTraversalRelayAccountState((rec) => syncSnapshot(rec.generation, rec.snapshot));
   }, [options.bridgeSettings.traversalRelay, persistBridgeSettings]);
 
   useEffect(() => {

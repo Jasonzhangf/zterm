@@ -94,13 +94,16 @@ export function foldAndroidAppUpdateOtaMemory(
     return applyAppUpdateOtaEvent(mem, { type: 'FAIL', message: snapshot.lastError || '检查更新失败' }, ctx).memory;
   }
   const manifest = snapshot.availableManifest;
+  if (!manifest?.apkUrl) {
+    return applyAppUpdateOtaEvent(mem, { type: 'CHECK_UP_TO_DATE' }, ctx).memory;
+  }
   mem = applyAppUpdateOtaEvent(
     mem,
     {
       type: 'CHECK_AVAILABLE',
-      versionName: manifest?.versionName || 'latest',
-      versionCode: manifest?.versionCode ?? ((snapshot.runtimeVersionCode ?? 0) + 1),
-      packageUrl: manifest?.apkUrl || 'https://update.invalid/app.apk',
+      versionName: manifest.versionName || '',
+      versionCode: manifest.versionCode,
+      packageUrl: manifest.apkUrl,
     },
     ctx,
   ).memory;

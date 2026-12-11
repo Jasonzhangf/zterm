@@ -243,26 +243,59 @@ function publishDirectory(socket: WebSocket, sessionName: string) {
 }
 
 describe('traversal relay server directory contract', () => {
-  it('exposes an authenticated account directory HTTP endpoint', () => {
-    const source = readServerSource();
+  it('exposes an authenticated account directory HTTP endpoint', async () => {
+    const relay = await startRelayServer();
+    try {
+      const unauth = await fetch(`${relay.baseUrl}/api/directory`);
+      expect(unauth.status).toBe(401);
 
-    expect(source).toContain("exactPaths: ['/api/directory']");
-    expect(source).toContain("message: 'unauthorized'");
-    expect(source).toContain('directory: store.getAccountDirectory(user.id)');
+      const regRes = await fetch(`${relay.baseUrl}/api/auth/register`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'dir-user', password: 'password-123' }),
+      });
+      expect(regRes.status).toBe(201);
+      const loginRes = await fetch(`${relay.baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username: 'dir-user', password: 'password-123' }),
+      });
+      expect(loginRes.status).toBe(200);
+      const auth = await loginRes.json() as { accessToken?: string };
+      const authed = await fetch(`${relay.baseUrl}/api/directory`, {
+        headers: { authorization: `Bearer ${auth.accessToken}` },
+      });
+      expect(authed.status).toBe(200);
+      const body = await authed.json() as { ok?: boolean; directory?: { devices?: unknown[] } };
+      expect(body.ok).toBe(true);
+      expect(Array.isArray(body.directory?.devices)).toBe(true);
+    } finally {
+      await stopRelayServer(relay.child, relay.tempRoot);
+    }
   });
 
-  it('serves update manifest and APK assets from the relay updates directory', () => {
-    const source = readServerSource();
+  it('serves update manifest and APK assets from the relay updates directory', async () => {
+    const relay = await startRelayServer();
+    try {
+      const manifestRes = await fetch(`${relay.baseUrl}/updates/latest.json`);
+      expect(manifestRes.status).toBe(200);
+      const manifest = await manifestRes.json() as { versionCode?: number; apkUrl?: string };
+      expect(manifest.versionCode).toBe(1);
+      expect(manifest.apkUrl).toBe('noop.apk');
 
-    expect(source).toContain('ZTERM_TRAVERSAL_UPDATES_DIR');
-    expect(source).toContain("exactPaths: ['/updates/latest.json']");
-    expect(source).toContain("prefixPath: '/updates/'");
-    expect(source).toContain("request.method === 'GET' || request.method === 'HEAD'");
-    expect(source).toContain("request.method === 'HEAD'");
-    expect(source).toContain("response.setHeader('Accept-Ranges', 'bytes')");
-    expect(source).toContain("response.setHeader('Content-Length'");
-    expect(source).toContain('createReadStream(filePath');
-    expect(source).toContain("message: 'update manifest not found'");
+      const headRes = await fetch(`${relay.baseUrl}/updates/latest.json`, { method: 'HEAD' });
+      expect(headRes.status).toBe(200);
+      expect(await headRes.text()).toBe('');
+
+      const rangeRes = await fetch(`${relay.baseUrl}/updates/noop.apk`, {
+        headers: { range: 'bytes=0-1' },
+      });
+      expect(rangeRes.status).toBe(206);
+      expect(rangeRes.headers.get('accept-ranges')).toBe('bytes');
+      expect(await rangeRes.text()).toBe('no');
+    } finally {
+      await stopRelayServer(relay.child, relay.tempRoot);
+    }
   });
 
   it('broadcasts directory snapshots alongside legacy device snapshots', () => {

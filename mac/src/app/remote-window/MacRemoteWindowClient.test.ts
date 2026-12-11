@@ -416,12 +416,23 @@ describe('MacRemoteWindowClient', () => {
       vi.advanceTimersByTime(500);
       expect(getStartPolicies()).toEqual(['all', 'all', 'all']);
 
+      const getStartRequests = () =>
+        sent.filter((m) => m.type === 'remote-window-stream-start-v2-request');
+      const beforeReconnectCount = getStartRequests().length;
+      const beforeReconnectStreamId = getStartRequests()[beforeReconnectCount - 1]?.payload?.streamId;
+
       status = 'disconnected';
       for (const l of subscribers) l();
       status = 'connected';
       for (const l of subscribers) l();
-      // Transport recovery MUST also restart with 'all' so LAN streams never stay trapped on TURN
-      expect(getStartPolicies()[getStartPolicies().length - 1]).toBe('all');
+      // Transport recovery MUST issue a fresh takeover start-v2 with 'all' so LAN streams never stay trapped on TURN
+      const afterReconnectRequests = getStartRequests();
+      expect(afterReconnectRequests).toHaveLength(beforeReconnectCount + 1);
+      const reconnectStart = afterReconnectRequests[afterReconnectRequests.length - 1];
+      expect(reconnectStart?.payload?.iceTransportPolicy).toBe('all');
+      expect(reconnectStart?.payload?.takeover).toBe(true);
+      expect(reconnectStart?.payload?.streamId).toBeTruthy();
+      expect(reconnectStart?.payload?.streamId).not.toBe(beforeReconnectStreamId);
 
       client.dispose();
     } finally {

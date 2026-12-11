@@ -148,6 +148,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   } = params;
 
   const wasBackgroundedForSuppressRef = useRef(false);
+  const settledBackgroundStreamIdsRef = useRef<Set<string>>(new Set());
   const backgroundLeaseTableRef = useRef<ReturnType<typeof createDeadlineLeaseTable<'background-stream-idle' | 'suppress-grace'>> | null>(null);
   if (!backgroundLeaseTableRef.current) {
     backgroundLeaseTableRef.current = createDeadlineLeaseTable([
@@ -158,6 +159,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   useEffect(() => () => backgroundLeaseTableRef.current?.cancelAll(), []);
 
   const settleStreamLocalTeardown = useCallback((targetStreamId: string, failureError?: Error) => {
+    settledBackgroundStreamIdsRef.current.add(targetStreamId);
     if (activeStreamIdRef.current === targetStreamId) activeStreamIdRef.current = null;
     if (activeCanvasStreamIdRef.current === targetStreamId) activeCanvasStreamIdRef.current = null;
     if (activeFocusStreamIdRef.current === targetStreamId) activeFocusStreamIdRef.current = null;
@@ -208,12 +210,13 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     wasBackgroundedForSuppressRef.current = true;
     if (Date.now() < suppressBackgroundCloseUntilRef.current) return undefined;
     if (state.phase === 'targetLocked') {
-      if (!pipActive && activeSessionId && state.streamId) {
+      if (!pipActive && activeSessionId && state.streamId && !settledBackgroundStreamIdsRef.current.has(state.streamId)) {
         videoElementRef.current?.pause?.();
         const sid = activeSessionId;
         const stId = state.streamId;
         leases.arm('background-stream-idle', `${sid}:${stId}`, () => {
-          if (activeStreamIdRef.current && activeStreamIdRef.current !== stId) return;
+          if (activeStreamIdRef.current !== stId || settledBackgroundStreamIdsRef.current.has(stId)) return;
+          settledBackgroundStreamIdsRef.current.add(stId);
           if (stopStream) void Promise.resolve(stopStream(sid, stId)).catch(() => undefined);
           settleStreamLocalTeardown(stId, new Error('远程窗口在后台空闲超时已释放'));
         });

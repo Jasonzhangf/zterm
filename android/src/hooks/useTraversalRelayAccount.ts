@@ -66,10 +66,11 @@ export function useTraversalRelayAccount(initialRelaySettings?: TraversalRelayCl
 
   useEffect(() => {
     migrateTraversalRelayAccountIdentityIfNeeded();
-    return subscribeTraversalRelayAccountState(() => {
-      refreshLocalAccount();
+    return subscribeTraversalRelayAccountState((record) => {
+      setAccount(record.snapshot);
+      setRelayDevices(projectRelayDevicesFromAccountState(record.snapshot));
     });
-  }, [refreshLocalAccount]);
+  }, []);
 
   const syncRelay = useCallback(async (
     mode: 'login' | 'register' | 'refresh',
