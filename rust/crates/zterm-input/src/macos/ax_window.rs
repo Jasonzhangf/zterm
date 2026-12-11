@@ -61,6 +61,47 @@ pub fn get_window_bounds(window_id: u32) -> Option<(f64, f64, f64, f64)> {
     }
 }
 
+pub fn get_window_owner_name(window_id: u32) -> Option<String> {
+    if window_id == 0 {
+        return None;
+    }
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(K_CG_WINDOW_LIST_OPTION_INCLUDING_WINDOW, window_id);
+        if list.is_null() {
+            return None;
+        }
+        let mut result = None;
+        if CFArrayGetCount(list) > 0 {
+            let dict = CFArrayGetValueAtIndex(list, 0);
+            if !dict.is_null() {
+                let key = CFStringCreateWithCString(
+                    std::ptr::null(),
+                    b"kCGWindowOwnerName\0".as_ptr() as *const i8,
+                    K_CF_STRING_ENCODING_UTF8,
+                );
+                if !key.is_null() {
+                    let owner_val = CFDictionaryGetValue(dict, key);
+                    if !owner_val.is_null() {
+                        let mut buf = [0i8; 256];
+                        if CFStringGetCString(owner_val, buf.as_mut_ptr(), buf.len() as isize, K_CF_STRING_ENCODING_UTF8) {
+                            let s = std::ffi::CStr::from_ptr(buf.as_ptr())
+                                .to_string_lossy()
+                                .trim()
+                                .to_string();
+                            if !s.is_empty() {
+                                result = Some(s);
+                            }
+                        }
+                    }
+                    CFRelease(key);
+                }
+            }
+        }
+        CFRelease(list);
+        result
+    }
+}
+
 /// Enumerates all visible, on-screen normal application windows (layer == 0,
 /// size >= 200x160, excluding this daemon process) sorted deterministically by
 /// `(pid, window_id)` so the 2-row x N-column desktop stage lays out ALL desktop

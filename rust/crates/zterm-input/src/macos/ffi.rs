@@ -61,6 +61,12 @@ extern "C" {
         c_str: *const i8,
         encoding: u32,
     ) -> *const c_void;
+    pub(super) fn CFStringGetCString(
+        the_string: *const c_void,
+        buffer: *mut i8,
+        buffer_size: isize,
+        encoding: u32,
+    ) -> bool;
     pub(super) fn CFArrayGetCount(the_array: *const c_void) -> isize;
     pub(super) fn CFArrayGetValueAtIndex(the_array: *const c_void, idx: isize) -> *const c_void;
     pub(super) fn CFDictionaryGetValue(the_dict: *const c_void, key: *const c_void) -> *const c_void;

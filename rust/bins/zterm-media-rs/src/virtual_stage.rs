@@ -177,10 +177,13 @@ pub(crate) struct MultiStageResult {
     pub mask_rects: Vec<(f64, f64, f64, f64)>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct GlobalAppWindowEntry {
     pub pid: i32,
     pub window_id: u32,
+    /// Stable application name (e.g. "Antigravity", "ChatGPT", "WeChat") so closing &
+    /// reopening an app with a new PID/window_id restores its exact fixed historical slot.
+    pub app_name: String,
     pub orig_x: f64,
     pub orig_y: f64,
     pub orig_w: f64,
@@ -451,7 +454,8 @@ impl DesktopStageManager {
         let mut app_out = HashMap::new();
         for (k, slot) in map {
             if let Some(app_key) = k.strip_prefix("app:") {
-                if !app_key.is_empty() {
+                // Skip legacy volatile `app-window:<pid>:<wid>` keys; keep stable app names (e.g. "Antigravity").
+                if !app_key.is_empty() && !app_key.starts_with("app-window:") {
                     app_out.insert(app_key.to_string(), slot);
                 }
             } else if let Some((pid_s, wid_s)) = k.split_once(':') {
@@ -486,21 +490,54 @@ impl DesktopStageManager {
         }
     }
 
-    fn lookup_historical_slot(&self, pid: i32, wid: u32, target_id: Option<&str>) -> Option<usize> {
+    fn resolve_app_name(window_id: u32) -> String {
+        #[cfg(target_os = "macos")]
+        {
+            zterm_input::get_window_owner_name(window_id).unwrap_or_default()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = window_id;
+            String::new()
+        }
+    }
+
+    fn lookup_historical_slot(&self, pid: i32, wid: u32, app_name: Option<&str>) -> Option<usize> {
+        let resolved_name = app_name
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .or_else(|| {
+                self.app_registry
+                    .get(&(pid, wid))
+                    .map(|e| e.app_name.clone())
+                    .filter(|s| !s.is_empty())
+            });
         self.slot_history
             .get(&(pid, wid))
             .copied()
-            .or_else(|| target_id.and_then(|id| self.app_slot_history.get(id).copied()))
+            .or_else(|| {
+                resolved_name
+                    .as_deref()
+                    .and_then(|name| self.app_slot_history.get(name).copied())
+            })
     }
 
     fn remember_slot(&mut self, key: (i32, u32), slot: usize) {
-        self.remember_slot_with_target(key, None, slot);
+        let app_name = self
+            .app_registry
+            .get(&key)
+            .map(|e| e.app_name.clone())
+            .filter(|s| !s.is_empty());
+        self.remember_slot_with_target(key, app_name.as_deref(), slot);
     }
 
-    fn remember_slot_with_target(&mut self, key: (i32, u32), target_id: Option<&str>, slot: usize) {
+    fn remember_slot_with_target(&mut self, key: (i32, u32), app_name: Option<&str>, slot: usize) {
         let mut changed = self.slot_history.insert(key, slot) != Some(slot);
-        if let Some(id) = target_id {
-            if !id.is_empty() && self.app_slot_history.insert(id.to_string(), slot) != Some(slot) {
+        if let Some(name) = app_name {
+            if !name.is_empty()
+                && !name.starts_with("app-window:")
+                && self.app_slot_history.insert(name.to_string(), slot) != Some(slot)
+            {
                 changed = true;
             }
         }
@@ -662,11 +699,13 @@ impl DesktopStageManager {
             return;
         }
         let (x, y, w, h) = zterm_input::get_window_bounds(window_id).unwrap_or(fallback_bounds);
+        let app_name = Self::resolve_app_name(window_id);
         self.app_registry.insert(
             key,
             GlobalAppWindowEntry {
                 pid,
                 window_id,
+                app_name,
                 orig_x: x,
                 orig_y: y,
                 orig_w: w,
@@ -698,11 +737,13 @@ impl DesktopStageManager {
         let seq = self.next_usage_seq();
 
         if !self.app_registry.contains_key(&key) {
+            let app_name = Self::resolve_app_name(window_id);
             self.app_registry.insert(
                 key,
                 GlobalAppWindowEntry {
                     pid,
                     window_id,
+                    app_name,
                     orig_x: layout.main_x,
                     orig_y: layout.main_y + TOP_MENU_MARGIN,
                     orig_w: layout.slot_w,
@@ -731,10 +772,10 @@ impl DesktopStageManager {
             }
         }
 
-        // Historical position table first: if this window has a remembered fixed slot
-        // that is still within capacity and currently free, restore it to its exact home slot
-        // instead of pulling it into slot 0.
-        if let Some(hist_slot) = self.slot_history.get(&key).copied() {
+        // Historical position table first (exact `(pid, wid)` OR stable `app_name`):
+        // if this window/app has a remembered fixed slot that is still within capacity
+        // and currently free, restore it to its exact home slot instead of slot 0 or last slot.
+        if let Some(hist_slot) = self.lookup_historical_slot(pid, window_id, None) {
             if hist_slot < max_cap && !self.occupied_slot_set().contains(&hist_slot) {
                 let rect = compute_slot_rect(layout, hist_slot)?;
                 if let Some(entry) = self.app_registry.get_mut(&key) {
@@ -744,6 +785,7 @@ impl DesktopStageManager {
                     entry.current_w = rect.w;
                     entry.current_h = rect.h;
                 }
+                self.remember_slot(key, hist_slot);
                 return Some((hist_slot, rect, None));
             }
         }
@@ -1071,7 +1113,7 @@ impl DesktopStageManager {
                 .app_registry
                 .get(&(pid, wid))
                 .and_then(|e| e.slot_index)
-                .or_else(|| self.slot_history.get(&(pid, wid)).copied());
+                .or_else(|| self.lookup_historical_slot(pid, wid, None));
             if let Some(slot) = fixed.filter(|&s| s < max_cap && !occupied_slots.contains(&s)) {
                 occupied_slots.insert(slot);
                 assigned_by_key.insert((pid, wid), slot);
@@ -1113,7 +1155,7 @@ impl DesktopStageManager {
                     .app_registry
                     .get(&(p, wid))
                     .and_then(|e| e.slot_index)
-                    .or_else(|| self.slot_history.get(&(p, wid)).copied());
+                    .or_else(|| self.lookup_historical_slot(p, wid, None));
                 if let Some(slot) = preferred.filter(|&s| s < max_cap && !occupied_slots.contains(&s)) {
                     occupied_slots.insert(slot);
                     assigned_by_key.insert((p, wid), slot);
@@ -1131,7 +1173,7 @@ impl DesktopStageManager {
                     self.app_registry
                         .get(&(p, w))
                         .and_then(|e| e.slot_index)
-                        .or_else(|| self.slot_history.get(&(p, w)).copied())
+                        .or_else(|| self.lookup_historical_slot(p, w, None))
                 })
                 .collect();
             let all_hist_valid_and_contiguous = if pinned_sibling_slot.is_none()
@@ -1188,7 +1230,7 @@ impl DesktopStageManager {
                         .app_registry
                         .get(&(p, w))
                         .and_then(|e| e.slot_index)
-                        .or_else(|| self.slot_history.get(&(p, w)).copied());
+                        .or_else(|| self.lookup_historical_slot(p, w, None));
                     if let Some(slot) = preferred.filter(|&s| s < max_cap && !occupied_slots.contains(&s)) {
                         occupied_slots.insert(slot);
                         assigned_by_key.insert((p, w), slot);
@@ -1268,9 +1310,7 @@ impl DesktopStageManager {
             }
             let occupied = self.occupied_slot_set();
             let chosen_slot = self
-                .slot_history
-                .get(&(pid, window_id))
-                .copied()
+                .lookup_historical_slot(pid, window_id, None)
                 .filter(|&s| s < max_cap && !occupied.contains(&s))
                 .or_else(|| self.find_first_free_slot(max_cap));
             let Some(free_slot) = chosen_slot else {
@@ -1393,95 +1433,34 @@ impl DesktopStageManager {
 
         let protected: HashSet<(i32, u32)> = valid.iter().map(|(p, w, _)| (*p, *w)).collect();
         let mut assigned: Vec<((i32, u32, String), StageSlotRect)> = Vec::with_capacity(valid.len());
-        if valid.len() >= 2 {
-            // Near-square compact packing with Historical Position Table:
-            // preserve each window's remembered fixed slot order (never shuffle by caller order).
-            let (grid_cols, grid_rows) = resolve_near_square_grid(valid.len(), layout.slot_w, layout.slot_h);
-            let grid_cap = (grid_cols * grid_rows).max(valid.len());
-            let max_w = ((layout.main_w - ((grid_cols.saturating_sub(1)) as f64) * TILE_GAP) / (grid_cols as f64)).max(240.0);
-            let max_h = (((layout.main_h - TOP_MENU_MARGIN - BOTTOM_MARGIN) - ((grid_rows.saturating_sub(1)) as f64) * TILE_GAP) / (grid_rows as f64)).max(240.0);
-            let cell_w = layout.slot_w.min(max_w);
-            let cell_h = layout.slot_h.min(max_h);
-
-            // Pass 1: restore remembered historical slots (or current slot_index) in stable slot order.
-            let mut claimed: HashSet<usize> = HashSet::new();
-            let mut placed_slots: Vec<((i32, u32, String), usize)> = Vec::with_capacity(valid.len());
-            let mut unplaced: Vec<(i32, u32, String)> = Vec::new();
-            let mut with_pref: Vec<((i32, u32, String), Option<usize>)> = valid
-                .iter()
-                .map(|(pid, wid, tid)| {
-                    let pref = self
-                        .app_registry
-                        .get(&(*pid, *wid))
-                        .and_then(|e| e.slot_index)
-                        .or_else(|| self.lookup_historical_slot(*pid, *wid, Some(tid.as_str())));
-                    ((*pid, *wid, tid.clone()), pref)
-                })
-                .collect();
-            // Sort windows that have historical slots ascending by their remembered slot so
-            // relative left-to-right / top-to-bottom order stays rock-steady even when grid_cap shrinks.
-            with_pref.sort_by_key(|&(_, pref)| pref.unwrap_or(usize::MAX));
-            for (item, pref) in with_pref {
-                if let Some(slot) = pref.filter(|&s| s < grid_cap && !claimed.contains(&s)) {
-                    claimed.insert(slot);
-                    placed_slots.push((item, slot));
-                } else {
-                    unplaced.push(item);
-                }
-            }
-            // Pass 2: assign remaining (new or out-of-range) windows to first free cell.
-            for item in unplaced {
-                if let Some(free_slot) = (0..grid_cap).find(|s| !claimed.contains(s)) {
-                    claimed.insert(free_slot);
-                    placed_slots.push((item, free_slot));
-                }
-            }
-            placed_slots.sort_by_key(|&(_, slot)| slot);
-
-            for ((pid, wid, target_id), slot) in placed_slots {
-                let row = slot / grid_cols;
-                let col = slot % grid_cols;
-                let rect = StageSlotRect {
-                    x: layout.main_x + (col as f64) * (cell_w + TILE_GAP),
-                    y: layout.main_y + TOP_MENU_MARGIN + (row as f64) * (cell_h + TILE_GAP),
-                    w: cell_w,
-                    h: cell_h,
-                    row,
-                    col,
-                };
-                self.register_window_if_missing(pid, wid, (rect.x, rect.y, rect.w, rect.h));
-                if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
-                    entry.slot_index = Some(slot);
-                    entry.current_x = rect.x;
-                    entry.current_y = rect.y;
-                    entry.current_w = rect.w;
-                    entry.current_h = rect.h;
-                }
-                self.remember_slot_with_target((pid, wid), Some(target_id.as_str()), slot);
-                Self::apply_bounds_os(pid, wid, rect);
-                assigned.push(((pid, wid, target_id), rect));
-            }
-        } else {
-            for (pid, wid, target_id) in &valid {
-                self.register_window_if_missing(
-                    *pid,
-                    *wid,
-                    (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
+        // Unified fixed-slot staging for BOTH single-app and multi-app/multi-window:
+        // EVERY window keeps its fixed historical desktop slot (never dragged into 0..grid_cap
+        // or overwritten when connecting/switching), while `union_rect` + `tiledLayout.slots`
+        // cleanly encodes their bounding rectangle into 1 shared StageAtlas encoder.
+        let mut ordered_valid: Vec<(usize, (i32, u32, String), StageSlotRect)> = Vec::with_capacity(valid.len());
+        for (pid, wid, target_id) in &valid {
+            self.register_window_if_missing(
+                *pid,
+                *wid,
+                (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
+            );
+            let (slot_idx, rect, evicted) =
+                self.assign_or_evict_slot_in_memory(*pid, *wid, &protected)?;
+            if let Some((ev_pid, ev_wid)) = evicted {
+                tracing::info!(
+                    evicted_pid = ev_pid,
+                    evicted_wid = ev_wid,
+                    new_pid = *pid,
+                    new_wid = *wid,
+                    "LRU evicted least-recently-used app from desktop stage"
                 );
-                let (_slot_idx, rect, evicted) =
-                    self.assign_or_evict_slot_in_memory(*pid, *wid, &protected)?;
-                if let Some((ev_pid, ev_wid)) = evicted {
-                    tracing::info!(
-                        evicted_pid = ev_pid,
-                        evicted_wid = ev_wid,
-                        new_pid = *pid,
-                        new_wid = *wid,
-                        "LRU evicted least-recently-used app from desktop stage"
-                    );
-                }
-                Self::apply_bounds_os(*pid, *wid, rect);
-                assigned.push(((*pid, *wid, target_id.clone()), rect));
             }
+            Self::apply_bounds_os(*pid, *wid, rect);
+            ordered_valid.push((slot_idx, (*pid, *wid, target_id.clone()), rect));
+        }
+        ordered_valid.sort_by_key(|&(slot_idx, _, _)| slot_idx);
+        for (_, item, rect) in ordered_valid {
+            assigned.push((item, rect));
         }
 
         // Raise selected windows (focusing the first one last so it owns keyboard focus)
@@ -1810,5 +1789,43 @@ mod tests {
         // Same-application App Y's 2 windows MUST be placed contiguously at slots 1 & 2.
         assert_eq!((placed[1].0, placed[1].2.col), (20, 1));
         assert_eq!((placed[2].0, placed[2].2.col), (20, 2));
+    }
+
+    #[test]
+    fn closing_and_reopening_app_with_new_pid_wid_restores_exact_fixed_slot() {
+        let layout = compute_stage_layout(0.0, 0.0, 3840.0, 2160.0, 900.0, 1000.0);
+        let mut mgr = DesktopStageManager::with_test_layout(layout, StageFontTierConfig::default());
+        let none = HashSet::new();
+
+        // Slot 0 = Chrome, Slot 1 = Antigravity, Slot 2 = ChatGPT
+        mgr.assign_or_evict_slot_in_memory(10, 100, &none).unwrap();
+        mgr.assign_or_evict_slot_in_memory(20, 200, &none).unwrap();
+        mgr.assign_or_evict_slot_in_memory(30, 300, &none).unwrap();
+        mgr.app_registry.get_mut(&(20, 200)).unwrap().app_name = "Antigravity".to_string();
+        mgr.remember_slot((20, 200), 1);
+
+        // User closes Antigravity (pid=20, wid=200 disappears) and reopens it with NEW pid=99, wid=999
+        mgr.app_registry.remove(&(20, 200));
+        mgr.app_registry.insert(
+            (99, 999),
+            GlobalAppWindowEntry {
+                pid: 99,
+                window_id: 999,
+                app_name: "Antigravity".to_string(),
+                orig_x: 0.0,
+                orig_y: 0.0,
+                orig_w: 900.0,
+                orig_h: 1000.0,
+                current_x: 0.0,
+                current_y: 0.0,
+                current_w: 900.0,
+                current_h: 1000.0,
+                slot_index: None,
+                last_used_seq: 0,
+            },
+        );
+        // Must restore Antigravity back to its exact fixed slot 1 (NOT slot 3 at the end!)
+        let (restored_slot, _, _) = mgr.assign_or_evict_slot_in_memory(99, 999, &none).unwrap();
+        assert_eq!(restored_slot, 1);
     }
 }
