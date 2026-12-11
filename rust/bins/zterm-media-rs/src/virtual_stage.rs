@@ -175,6 +175,9 @@ pub(crate) struct MultiStageResult {
     pub rows: usize,
     pub slots: Vec<StagedMultiSlot>,
     pub mask_rects: Vec<(f64, f64, f64, f64)>,
+    /// True when windows could not be arranged without self-occlusion or overflow,
+    /// instructing stream_start to omit `tiled_layout` and transmit the whole frame.
+    pub is_whole_frame_fallback: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -1468,45 +1471,103 @@ impl DesktopStageManager {
             let _ = zterm_input::focus_app_window(*pid);
         }
 
-        // For single-app streaming, settle actual OS window bounds (up to 360ms) so
-        // capture rect matches exact settled geometry without clipping.
-        if assigned.len() == 1 {
-            let (pid, wid, _) = assigned[0].0.clone();
-            let target_rect = assigned[0].1;
-            let mut last_bounds: Option<(f64, f64, f64, f64)> = None;
-            let mut settled: Option<(f64, f64, f64, f64)> = None;
-            for step in 0..6 {
+        // Settle and read back actual OS window bounds for ALL staged windows so
+        // capture geometry and overlap checks reflect real OS-enforced sizes.
+        if !assigned.is_empty() {
+            let max_steps = if assigned.len() == 1 { 6 } else { 3 };
+            let mut last_bounds: Vec<Option<(f64, f64, f64, f64)>> = vec![None; assigned.len()];
+            for step in 0..max_steps {
                 std::thread::sleep(std::time::Duration::from_millis(60));
-                if let Some(cur) = zterm_input::get_window_bounds(wid) {
-                    if let Some(prev) = last_bounds {
-                        let stable = (cur.0 - prev.0).abs() <= 1.0
-                            && (cur.1 - prev.1).abs() <= 1.0
-                            && (cur.2 - prev.2).abs() <= 1.0
-                            && (cur.3 - prev.3).abs() <= 1.0;
-                        let matches_target = (cur.2 - target_rect.w).abs() <= 8.0
-                            && (cur.3 - target_rect.h).abs() <= 8.0;
-                        if stable && (matches_target || step >= 3) {
-                            settled = Some(cur);
-                            break;
+                let mut all_settled = true;
+                for (i, ((pid, wid, _), rect)) in assigned.iter_mut().enumerate() {
+                    if let Some(cur) = zterm_input::get_window_bounds(*wid) {
+                        if cur.2 >= 200.0 && cur.3 >= 200.0 {
+                            let stable = last_bounds[i]
+                                .map(|prev| {
+                                    (cur.0 - prev.0).abs() <= 1.0
+                                        && (cur.1 - prev.1).abs() <= 1.0
+                                        && (cur.2 - prev.2).abs() <= 1.0
+                                        && (cur.3 - prev.3).abs() <= 1.0
+                                })
+                                .unwrap_or(false);
+                            let matches_target =
+                                (cur.2 - rect.w).abs() <= 8.0 && (cur.3 - rect.h).abs() <= 8.0;
+                            rect.x = cur.0;
+                            rect.y = cur.1;
+                            rect.w = cur.2;
+                            rect.h = cur.3;
+                            if let Some(entry) = self.app_registry.get_mut(&(*pid, *wid)) {
+                                entry.current_x = cur.0;
+                                entry.current_y = cur.1;
+                                entry.current_w = cur.2;
+                                entry.current_h = cur.3;
+                            }
+                            if !(stable && (matches_target || step >= 2)) {
+                                all_settled = false;
+                            }
                         }
+                        last_bounds[i] = Some(cur);
                     }
-                    last_bounds = Some(cur);
-                    settled = Some(cur);
+                }
+                if all_settled {
+                    break;
                 }
             }
-            if let Some((ax, ay, aw, ah)) = settled {
-                if aw >= 200.0 && ah >= 200.0 {
-                    assigned[0].1.x = ax;
-                    assigned[0].1.y = ay;
-                    assigned[0].1.w = aw;
-                    assigned[0].1.h = ah;
-                    if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
-                        entry.current_x = ax;
-                        entry.current_y = ay;
-                        entry.current_w = aw;
-                        entry.current_h = ah;
+        }
+
+        let mut is_whole_frame_fallback = false;
+        if assigned.len() >= 2 {
+            let rects: Vec<(f64, f64, f64, f64)> = assigned
+                .iter()
+                .map(|(_, r)| (r.x, r.y, r.w, r.h))
+                .collect();
+            if !Self::windows_fit_without_occlusion(layout, &rects) {
+                let actual_sizes: Vec<(i32, u32, usize, f64, f64)> = assigned
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, ((pid, wid, _), r))| (*pid, *wid, idx, r.w, r.h))
+                    .collect();
+                let (packed, overflow) = pack_fixed_slots_non_overlapping(layout, &actual_sizes);
+                if overflow.is_empty() && packed.len() == assigned.len() {
+                    for (pid, wid, _, new_rect) in &packed {
+                        Self::apply_bounds_os(*pid, *wid, *new_rect);
                     }
+                    std::thread::sleep(std::time::Duration::from_millis(180));
+                    for ((pid, wid, _), rect) in &mut assigned {
+                        if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(*wid) {
+                            if aw >= 200.0 && ah >= 200.0 {
+                                rect.x = ax;
+                                rect.y = ay;
+                                rect.w = aw;
+                                rect.h = ah;
+                                if let Some(entry) = self.app_registry.get_mut(&(*pid, *wid)) {
+                                    entry.current_x = ax;
+                                    entry.current_y = ay;
+                                    entry.current_w = aw;
+                                    entry.current_h = ah;
+                                }
+                            }
+                        }
+                    }
+                    let final_rects: Vec<(f64, f64, f64, f64)> = assigned
+                        .iter()
+                        .map(|(_, r)| (r.x, r.y, r.w, r.h))
+                        .collect();
+                    if !Self::windows_fit_without_occlusion(layout, &final_rects) {
+                        is_whole_frame_fallback = true;
+                    }
+                } else {
+                    is_whole_frame_fallback = true;
                 }
+            }
+        }
+        if is_whole_frame_fallback {
+            tracing::warn!(
+                window_count = assigned.len(),
+                "windows cannot be arranged without self-occlusion; falling back to whole-frame transmission"
+            );
+            if let Some(((pid, _, _), _)) = assigned.first() {
+                let _ = zterm_input::focus_app_window(*pid);
             }
         }
 
@@ -1546,6 +1607,41 @@ impl DesktopStageManager {
             rows,
             slots: staged_slots,
             mask_rects: Vec::new(),
+            is_whole_frame_fallback,
+        })
+    }
+
+    pub(crate) fn has_any_window_overlap(rects: &[(f64, f64, f64, f64)]) -> bool {
+        const TOLERANCE: f64 = 2.0;
+        for i in 0..rects.len() {
+            let (ax, ay, aw, ah) = rects[i];
+            for &(bx, by, bw, bh) in &rects[(i + 1)..] {
+                if ax + TOLERANCE < bx + bw
+                    && bx + TOLERANCE < ax + aw
+                    && ay + TOLERANCE < by + bh
+                    && by + TOLERANCE < ay + ah
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub(crate) fn windows_fit_without_occlusion(
+        layout: DesktopStageLayout,
+        rects: &[(f64, f64, f64, f64)],
+    ) -> bool {
+        if Self::has_any_window_overlap(rects) {
+            return false;
+        }
+        let max_x = layout.main_x + layout.main_w + 2.0;
+        let max_y = layout.main_y + layout.main_h + 2.0;
+        rects.iter().all(|&(x, y, w, h)| {
+            x >= layout.main_x - 2.0
+                && y >= layout.main_y - 2.0
+                && x + w <= max_x
+                && y + h <= max_y
         })
     }
 
@@ -1827,5 +1923,32 @@ mod tests {
         // Must restore Antigravity back to its exact fixed slot 1 (NOT slot 3 at the end!)
         let (restored_slot, _, _) = mgr.assign_or_evict_slot_in_memory(99, 999, &none).unwrap();
         assert_eq!(restored_slot, 1);
+    }
+
+    #[test]
+    fn detects_self_occlusion_and_rejects_overlapping_or_out_of_bounds_layouts() {
+        let layout = compute_stage_layout(0.0, 25.0, 2560.0, 1415.0, 900.0, 1000.0);
+        // Adjacent non-overlapping windows fit cleanly
+        let clean = vec![
+            (layout.main_x, layout.main_y, 900.0, 1000.0),
+            (layout.main_x + 908.0, layout.main_y, 900.0, 1000.0),
+        ];
+        assert!(!DesktopStageManager::has_any_window_overlap(&clean));
+        assert!(DesktopStageManager::windows_fit_without_occlusion(layout, &clean));
+
+        // Self-occluding windows (e.g. window 1 forced wider than slot_w and overlapping window 2)
+        let overlapping = vec![
+            (layout.main_x, layout.main_y, 1200.0, 1000.0),
+            (layout.main_x + 908.0, layout.main_y, 900.0, 1000.0),
+        ];
+        assert!(DesktopStageManager::has_any_window_overlap(&overlapping));
+        assert!(!DesktopStageManager::windows_fit_without_occlusion(layout, &overlapping));
+
+        // Out-of-bounds window fails fit check
+        let oob = vec![
+            (layout.main_x, layout.main_y, 900.0, 1000.0),
+            (layout.main_x + layout.main_w - 400.0, layout.main_y, 900.0, 1000.0),
+        ];
+        assert!(!DesktopStageManager::windows_fit_without_occlusion(layout, &oob));
     }
 }

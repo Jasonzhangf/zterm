@@ -262,6 +262,40 @@ impl MediaBridge {
         self.input_sessions.lock().unwrap().remove(transport_id);
     }
 
+    pub fn send_one_shot(&self, msg: &Value) -> bool {
+        if !self.is_available() {
+            return false;
+        }
+        let Ok(raw) = serde_json::to_string(msg) else {
+            return false;
+        };
+        self.ensure_running();
+        let ws_url = format!(
+            "ws://127.0.0.1:{}/ws?token={}",
+            self.port,
+            url::form_urlencoded::byte_serialize(self.ipc_token.as_bytes()).collect::<String>()
+        );
+        tokio::spawn(async move {
+            let mut connected = None;
+            for _ in 0..8 {
+                match connect_async(&ws_url).await {
+                    Ok((stream, _)) => {
+                        connected = Some(stream);
+                        break;
+                    }
+                    Err(_) => tokio::time::sleep(Duration::from_millis(120)).await,
+                }
+            }
+            let Some(ws_stream) = connected else {
+                return;
+            };
+            let (mut write, _read) = ws_stream.split();
+            let _ = write.send(Message::Text(raw)).await;
+            let _ = write.send(Message::Close(None)).await;
+        });
+        true
+    }
+
     pub fn shutdown(&self) {
         if let Ok(mut guard) = self.child.lock() {
             if let Some(ref mut c) = *guard {

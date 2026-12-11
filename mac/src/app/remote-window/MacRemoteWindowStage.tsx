@@ -1881,8 +1881,14 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               if (!base64) return;
               lastSyncedClipboardSigRef.current = buildClipboardImageSignature(base64);
               suppressRemotePullUntilRef.current = Date.now() + 4000;
-              transport.sendRawJson({ type: 'remote-clipboard-set', payload: { imagePngBase64: base64 } });
-              window.setTimeout(() => clientRef.current?.sendKeyTap('v', { metaKey: true }), 120);
+              transport.sendRawJson({
+                type: 'remote-clipboard-paste',
+                payload: {
+                  ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
+                  ...(snapshot.activeTarget?.streamTargetId ? { targetId: snapshot.activeTarget.streamTargetId } : {}),
+                  imagePngBase64: base64,
+                },
+              });
             };
             reader.readAsDataURL(file);
           }}
