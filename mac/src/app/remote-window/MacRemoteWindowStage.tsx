@@ -559,26 +559,32 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const sameAppTiledSlots = activeSameAppPid > 0
     ? enrichedTiledSlots.filter((s) => s.pid === activeSameAppPid)
     : [];
+  const sameAppTiledSlotsSig = sameAppTiledSlots
+    .map((s) => `${s.targetId}:${s.nx.toFixed(3)},${s.ny.toFixed(3)},${s.nw.toFixed(3)},${s.nh.toFixed(3)}`)
+    .join('|');
+  const sameAppTiledSlotsRef = useRef(sameAppTiledSlots);
+  sameAppTiledSlotsRef.current = sameAppTiledSlots;
   const [sameAppThumbs, setSameAppThumbs] = useState<Record<string, string>>({});
   useEffect(() => {
-    if (snapshot.phase !== 'streaming' || sameAppTiledSlots.length < 2) {
-      setSameAppThumbs({});
+    if (snapshot.phase !== 'streaming' || sameAppTiledSlotsRef.current.length < 2) {
+      setSameAppThumbs((prev) => (Object.keys(prev).length === 0 ? prev : {}));
       return undefined;
     }
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 80;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
     const captureThumbs = () => {
       const video = videoRef.current;
-      if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+      const slots = sameAppTiledSlotsRef.current;
+      if (!video || video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0 || slots.length < 2) {
         return;
       }
       const vw = video.videoWidth;
       const vh = video.videoHeight;
-      const canvas = document.createElement('canvas');
-      canvas.width = 128;
-      canvas.height = 80;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
       const next: Record<string, string> = {};
-      for (const s of sameAppTiledSlots) {
+      for (const s of slots) {
         try {
           ctx.clearRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(
@@ -604,7 +610,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     captureThumbs();
     const timer = window.setInterval(captureThumbs, 1200);
     return () => window.clearInterval(timer);
-  }, [snapshot.phase, sameAppTiledSlots]);
+  }, [snapshot.phase, sameAppTiledSlotsSig]);
   const viewerCropRect = (isLayoutPreview || snapshot.atlasExpanding)
     ? null
     : (activeSlotCrop ?? resolveViewerCropRect(snapshot));
