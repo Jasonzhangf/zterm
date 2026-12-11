@@ -500,33 +500,37 @@ pub(crate) async fn handle_start_v2(
                         h: s.slot.h,
                     })
                     .collect();
-                tiled_layout = Some(zterm_protocol::RemoteWindowTiledLayout {
-                    cols: multi.cols,
-                    rows: multi.rows,
-                    slots: multi
-                        .slots
-                        .iter()
-                        .map(|s| zterm_protocol::RemoteWindowTiledSlot {
-                            target_id: s.target_id.clone(),
-                            pid: s.pid,
-                            window_id: s.window_id,
-                            nx: s.nx,
-                            ny: s.ny,
-                            nw: s.nw,
-                            nh: s.nh,
-                        })
-                        .collect(),
-                    mask_rects: multi
-                        .mask_rects
-                        .iter()
-                        .map(|(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect {
-                            nx: *nx,
-                            ny: *ny,
-                            nw: *nw,
-                            nh: *nh,
-                        })
-                        .collect(),
-                });
+                tiled_layout = if multi.is_whole_frame_fallback {
+                    None
+                } else {
+                    Some(zterm_protocol::RemoteWindowTiledLayout {
+                        cols: multi.cols,
+                        rows: multi.rows,
+                        slots: multi
+                            .slots
+                            .iter()
+                            .map(|s| zterm_protocol::RemoteWindowTiledSlot {
+                                target_id: s.target_id.clone(),
+                                pid: s.pid,
+                                window_id: s.window_id,
+                                nx: s.nx,
+                                ny: s.ny,
+                                nw: s.nw,
+                                nh: s.nh,
+                            })
+                            .collect(),
+                        mask_rects: multi
+                            .mask_rects
+                            .iter()
+                            .map(|(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect {
+                                nx: *nx,
+                                ny: *ny,
+                                nw: *nw,
+                                nh: *nh,
+                            })
+                            .collect(),
+                    })
+                };
                 Some(multi.union_rect)
             } else {
                 None

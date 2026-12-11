@@ -124,7 +124,6 @@ impl TransferManager {
             write_image_to_clipboard(file_path, mime_type)?;
             if !stream_id.is_empty() && !target_id.is_empty() && media.is_available() {
                 if let Ok(bytes) = fs::read(file_path) {
-                    let (tx, _rx) = mpsc::channel::<Value>(4);
                     let msg = json!({
                         "type": "remote-clipboard-paste",
                         "payload": {
@@ -134,7 +133,7 @@ impl TransferManager {
                             "imagePngBase64": BASE64.encode(&bytes),
                         }
                     });
-                    let _ = media.forward("daemon-http-paste", &msg, tx);
+                    let _ = media.send_one_shot(&msg);
                 }
             }
             return Ok(());
