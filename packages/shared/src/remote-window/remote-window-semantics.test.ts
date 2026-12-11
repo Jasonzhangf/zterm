@@ -76,7 +76,8 @@ describe('remote-window-semantics', () => {
     expect(profile.maxFrameRateFps).toBe(30);
     expect(profile.maxCaptureWidth).toBe(3840);
     expect(profile.maxCaptureHeight).toBe(2160);
-    expect(profile.maxBitrateBps).toBe(6_250_000);
+    // Balanced uses 85% of the 22 Mbps 4K/30 reference, scaled to 2880×1800.
+    expect(profile.maxBitrateBps).toBe(11_687_500);
   });
 
   it('atomically computes tiled viewer crop rects and 1:1 preview slots', () => {

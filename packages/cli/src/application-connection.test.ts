@@ -343,7 +343,7 @@ describe('createApplicationConnection public contract', () => {
   });
 
   it.each([401, 403] as const)(
-    'terminates on a real HTTP %i response without opening the next route',
+    'terminates on a real HTTP %i response to a credentialed route without opening the next route',
     async (statusCode) => {
       const rejecting = await startAuthRejectingServer(statusCode);
       const signaling = await startSignalingProbe();
@@ -351,6 +351,10 @@ describe('createApplicationConnection public contract', () => {
         const account = accountFor(rejecting.url);
         const daemon = account.directory.devices[0]?.daemon;
         if (!daemon) throw new Error('test directory omitted the daemon');
+        const direct = daemon.endpoints[0];
+        if (!direct) throw new Error('test directory omitted the direct endpoint');
+        direct.authRequired = true;
+        direct.authToken = 'fixture-daemon-token';
         daemon.endpoints.push({
           id: 'rtc-direct-probe',
           kind: 'rtc-direct',
@@ -378,7 +382,7 @@ describe('createApplicationConnection public contract', () => {
             status: statusCode,
           },
         });
-        expect(rejecting.attempts.length).toBeGreaterThanOrEqual(1);
+        expect(rejecting.attempts).toEqual(['/?token=fixture-daemon-token']);
         expect(signaling.connectionCount()).toBe(0);
       } finally {
         await signaling.close();

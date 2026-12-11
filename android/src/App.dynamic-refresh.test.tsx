@@ -491,6 +491,7 @@ vi.mock('./contexts/SessionContext', () => ({
     sendFileAttach: sessionHarness.sendFileAttach,
     requestRemoteScreenshot: sessionHarness.requestRemoteScreenshot,
     requestRemoteWindowTargets: sessionHarness.requestRemoteWindowTargets,
+    onRemoteWindowMessage: vi.fn(() => () => {}),
     sendMessageRaw: sessionHarness.sendMessageRaw,
     onFileTransferMessage: sessionHarness.onFileTransferMessage,
     updateSessionViewport: sessionHarness.updateSessionViewport,
