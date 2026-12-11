@@ -1,19 +1,27 @@
 /**
  * Storage owner (client.dom_renderer) for the mirror-fixed horizontal pan offset.
- *
- * 层级：DOM renderer 视觉手势层（useMirrorFixedZoomPan）持有 offset 真源并经由本模块持久化；
- * renderer 只读视觉应用（grid translateX）。禁止其他组件直写 localStorage。
- *
- * Gate doc: docs/audits/2026-08-13-terminal-render-layer-decoupling.md §8.3
- * v2 owner: client.dom_renderer
  */
+import { createStorageSchemaTable } from '@zterm/shared';
 
 export const MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_KEY =
   'zterm:terminal:mirror-fixed-horizontal-offsets';
 
-/**
- * Clamp an offset to [0, max], rounded. Non-finite input resolves to 0.
- */
+export const MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_TABLE = createStorageSchemaTable({
+  offsetsBySession: {
+    kind: 'custom',
+    key: MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_KEY,
+    fallback: {} as Record<string, number>,
+    parse: (raw): Record<string, number> => {
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as unknown;
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, number>)
+        : {};
+    },
+    serialize: (value: Record<string, number>) => JSON.stringify(value),
+  },
+});
+
 export function clampHorizontalOffset(offsetPx: number, maxOffsetPx: number): number {
   if (!Number.isFinite(offsetPx)) {
     return 0;
@@ -21,53 +29,26 @@ export function clampHorizontalOffset(offsetPx: number, maxOffsetPx: number): nu
   return Math.max(0, Math.min(maxOffsetPx, Math.round(offsetPx)));
 }
 
-/**
- * Read the persisted horizontal offset for a session (0 when missing/invalid).
- */
 export function readStoredHorizontalOffset(sessionId: string | null): number {
-  if (!sessionId || typeof localStorage === 'undefined') {
+  if (!sessionId) {
     return 0;
   }
-  try {
-    const parsed = JSON.parse(
-      localStorage.getItem(MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_KEY) || '{}',
-    );
-    const value =
-      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? Number((parsed as Record<string, unknown>)[sessionId])
-        : 0;
-    return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
-  } catch {
-    return 0;
-  }
+  const map = MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_TABLE.offsetsBySession.read();
+  const value = Number(map[sessionId]);
+  return Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
 }
 
-/**
- * Persist the horizontal offset for a session (merged per-session map).
- * Writes without a session id are ignored.
- */
 export function writeStoredHorizontalOffset(
   sessionId: string | null,
   offsetPx: number,
 ): void {
-  if (!sessionId || typeof localStorage === 'undefined') {
+  if (!sessionId) {
     return;
   }
   const clamped = clampHorizontalOffset(offsetPx, Number.MAX_SAFE_INTEGER);
-  try {
-    const parsed = JSON.parse(
-      localStorage.getItem(MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_KEY) || '{}',
-    );
-    const next =
-      parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-        ? { ...(parsed as Record<string, unknown>) }
-        : {};
-    next[sessionId] = clamped;
-    localStorage.setItem(MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    localStorage.setItem(
-      MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_KEY,
-      JSON.stringify({ [sessionId]: clamped }),
-    );
-  }
+  const current = MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_TABLE.offsetsBySession.read();
+  MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_TABLE.offsetsBySession.write({
+    ...current,
+    [sessionId]: clamped,
+  });
 }

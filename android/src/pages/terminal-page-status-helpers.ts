@@ -1,10 +1,23 @@
 /**
- * TerminalPage 连接状态纯 helper（client.app_shell）。
- * 从 TerminalPage.tsx 拆出的子模块；唯一消费方：TerminalPage + TerminalConnectionStatusStrip。
+ * TerminalPage 连接状态表单化 helper（client.app_shell）。
  */
 import { isPrivateLanIpv4Host, parseEndpointHost } from '../lib/network-target';
 import { resolveDebugStatus } from './terminal-page-debug-helpers';
 import type { Session, SessionDebugOverlayMetrics } from '../lib/types';
+
+export type EffectiveConnectionStatus = SessionDebugOverlayMetrics['status'] | 'connected';
+
+const CONTROL_DIRECTORY_SYNC_ERRORS: ReadonlySet<string> = new Set([
+  'waiting for confirmed control directory',
+  'control directory confirmation timeout',
+]);
+
+const CONNECTION_ACTIVITY_STATUS_LABEL_TABLE: Readonly<
+  Partial<Record<EffectiveConnectionStatus, string>>
+> = Object.freeze({
+  reconnecting: '正在重连',
+  connecting: '正在连接',
+});
 
 export function resolveConnectionActivityLabel(
   session: Session,
@@ -13,22 +26,11 @@ export function resolveConnectionActivityLabel(
   if (session.state === 'connected') {
     return null;
   }
-  if (
-    session.lastError === 'waiting for confirmed control directory'
-    || session.lastError === 'control directory confirmation timeout'
-  ) {
+  if (session.lastError && CONTROL_DIRECTORY_SYNC_ERRORS.has(session.lastError)) {
     return '正在同步控制通道';
   }
-  if (status === 'reconnecting') {
-    return '正在重连';
-  }
-  if (status === 'connecting') {
-    return '正在连接';
-  }
-  return null;
+  return CONNECTION_ACTIVITY_STATUS_LABEL_TABLE[status] ?? null;
 }
-
-export type EffectiveConnectionStatus = SessionDebugOverlayMetrics['status'] | 'connected';
 
 export function resolveEffectiveConnectionStatus(
   session: Session,
@@ -37,34 +39,32 @@ export function resolveEffectiveConnectionStatus(
   if (session.state === 'connected') {
     return 'connected';
   }
-  // Connected truth comes only from the session/channel lifecycle
-  // (`connected` or an accepted `buffer-sync`/`buffer-head` promoting the
-  // session), never from raw wire byte rates: rx/tx counters also include
-  // pong, title, schedule and local echo traffic.
   return resolveDebugStatus(session, metrics || undefined);
 }
 
+export const CONNECTION_ROUTE_LABEL_TABLE: Readonly<
+  Record<string, (session: Session) => string>
+> = Object.freeze({
+  lan: () => '局域网',
+  'rtc-direct': () => 'UDP',
+  tailscale: () => 'Tailscale',
+  ipv6: () => 'IPv6',
+  ipv4: (session) => {
+    const endpointHost = parseEndpointHost(session.resolvedEndpoint || session.bridgeHost);
+    return isPrivateLanIpv4Host(endpointHost) ? '局域网' : 'IPv4';
+  },
+  'rtc-relay': (session) =>
+    session.resolvedRelayTransport === 'turn' ? 'Relay/TURN（降级）' : 'Relay（降级）',
+});
+
 export function formatConnectionRouteLabel(session: Session) {
-  switch (session.resolvedPath) {
-    case 'lan':
-      return '局域网';
-    case 'rtc-direct':
-      return 'UDP';
-    case 'tailscale':
-      return 'Tailscale';
-    case 'ipv6':
-      return 'IPv6';
-    case 'ipv4': {
-      const endpointHost = parseEndpointHost(
-        session.resolvedEndpoint || session.bridgeHost,
-      );
-      return isPrivateLanIpv4Host(endpointHost) ? '局域网' : 'IPv4';
-    }
-    case 'rtc-relay':
-      return session.resolvedRelayTransport === 'turn' ? 'Relay/TURN（降级）' : 'Relay（降级）';
-    default:
-      return session.state === 'connected' ? '已连接' : '未连接';
+  const formatter = session.resolvedPath
+    ? CONNECTION_ROUTE_LABEL_TABLE[session.resolvedPath]
+    : undefined;
+  if (formatter) {
+    return formatter(session);
   }
+  return session.state === 'connected' ? '已连接' : '未连接';
 }
 
 export function formatTerminalBackendSuffix(backend?: Session['terminalBackend']) {
@@ -77,15 +77,17 @@ export interface TerminalQuickBarCapabilityProjection {
   remoteScreenshotSupported: boolean;
 }
 
+const DEFAULT_QUICKBAR_CAPABILITY_PROJECTION: TerminalQuickBarCapabilityProjection = Object.freeze({
+  fileTransferSupported: true,
+  imagePasteSupported: true,
+  remoteScreenshotSupported: true,
+});
+
 export function resolveTerminalQuickBarCapabilityProjection(
   _backend: Session['terminalBackend'] | undefined,
   _remoteWindowInputActive: boolean,
 ): TerminalQuickBarCapabilityProjection {
-  return {
-    fileTransferSupported: true,
-    imagePasteSupported: true,
-    remoteScreenshotSupported: true,
-  };
+  return { ...DEFAULT_QUICKBAR_CAPABILITY_PROJECTION };
 }
 
 export const TERMINAL_PORTRAIT_STATUS_STRIP_TOP_OFFSET_PX = 8;

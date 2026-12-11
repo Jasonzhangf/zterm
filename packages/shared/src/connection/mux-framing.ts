@@ -8,9 +8,6 @@ import type { TerminalSessionBackendKind } from './terminal-session-protocol';
  *   3. Stream:        WebRTC video/audio negotiation & lifecycle (`remote-window-stream-*`)
  *   4. Operations:    atomic host/input/clipboard/audio/window actions
  *   5. Terminal TUI:  session-bound PTY/tmux channel (`mux-channel-open` / `mux-channel-message`)
- *
- * Control Plane, Stream, and Operations are host-scoped (`mux-target-message`) and MUST NOT
- * require an open Terminal TUI channel or tmux session.
  */
 export type ZTermMessageLayer = 'transport' | 'control' | 'stream' | 'operation' | 'tui';
 
@@ -55,11 +52,22 @@ export const MUX_TARGET_LANE_MESSAGE_TYPES: ReadonlySet<string> = new Set([
   ...OPERATION_MESSAGE_TYPES,
 ]);
 
+export const OUTBOUND_MESSAGE_LAYER_RULE_TABLE: ReadonlyArray<{
+  readonly layer: ZTermMessageLayer;
+  readonly matches: (msgType: string) => boolean;
+}> = Object.freeze([
+  { layer: 'transport', matches: (msgType) => msgType.startsWith('mux-') || msgType === 'ping' },
+  { layer: 'control', matches: (msgType) => CONTROL_PLANE_MESSAGE_TYPES.has(msgType) },
+  { layer: 'stream', matches: (msgType) => STREAM_SIGNALING_MESSAGE_TYPES.has(msgType) },
+  { layer: 'operation', matches: (msgType) => OPERATION_MESSAGE_TYPES.has(msgType) },
+]);
+
 export function classifyOutboundMessageLayer(msgType: string): ZTermMessageLayer {
-  if (msgType.startsWith('mux-') || msgType === 'ping') return 'transport';
-  if (CONTROL_PLANE_MESSAGE_TYPES.has(msgType)) return 'control';
-  if (STREAM_SIGNALING_MESSAGE_TYPES.has(msgType)) return 'stream';
-  if (OPERATION_MESSAGE_TYPES.has(msgType)) return 'operation';
+  for (const rule of OUTBOUND_MESSAGE_LAYER_RULE_TABLE) {
+    if (rule.matches(msgType)) {
+      return rule.layer;
+    }
+  }
   return 'tui';
 }
 
@@ -107,21 +115,12 @@ export function wrapMuxOutboundJson(data: string, channelId: string, nowMs = Dat
       return data;
     }
     if (msgType === 'ping') {
-      return JSON.stringify({
-        type: 'mux-ping',
-        payload: { sentAt: nowMs },
-      });
+      return JSON.stringify({ type: 'mux-ping', payload: { sentAt: nowMs } });
     }
     if (MUX_TARGET_LANE_MESSAGE_TYPES.has(msgType)) {
-      return JSON.stringify({
-        type: 'mux-target-message',
-        payload: { message: parsed },
-      });
+      return JSON.stringify({ type: 'mux-target-message', payload: { message: parsed } });
     }
-    return JSON.stringify({
-      type: 'mux-channel-message',
-      payload: { channelId, message: parsed },
-    });
+    return JSON.stringify({ type: 'mux-channel-message', payload: { channelId, message: parsed } });
   } catch {
     return data;
   }
@@ -135,55 +134,64 @@ export type UnwrappedMuxFrame =
   | { kind: 'error'; reason: string; code?: string }
   | { kind: 'ignore' };
 
+interface RawMuxWireEnvelope {
+  readonly type?: string;
+  readonly payload?: Record<string, unknown>;
+}
+
+const unwrapInnerMuxMessage = (raw: RawMuxWireEnvelope, includeRequestId: boolean): UnwrappedMuxFrame => {
+  const inner = raw.payload?.message as BridgeServerMessage | undefined;
+  if (!inner || typeof inner.type !== 'string') {
+    return { kind: 'ignore' };
+  }
+  if (includeRequestId && typeof raw.payload?.requestId === 'string') {
+    return { kind: 'message', message: inner, requestId: raw.payload.requestId };
+  }
+  return { kind: 'message', message: inner };
+};
+
+export const MUX_SERVER_FRAME_UNWRAP_TABLE: Readonly<
+  Record<string, (raw: RawMuxWireEnvelope) => UnwrappedMuxFrame>
+> = Object.freeze({
+  'mux-ready': (raw) => ({
+    kind: 'ready',
+    daemonHostId: typeof raw.payload?.daemonHostId === 'string' ? raw.payload.daemonHostId : undefined,
+  }),
+  'mux-pong': (raw) => ({ kind: 'pong', payload: raw.payload }),
+  'mux-channel-opened': (raw) =>
+    typeof raw.payload?.channelId === 'string'
+      ? {
+          kind: 'opened',
+          channelId: raw.payload.channelId,
+          stableId: typeof raw.payload.stableId === 'string' ? raw.payload.stableId : undefined,
+        }
+      : { kind: 'ignore' },
+  'mux-channel-message': (raw) => unwrapInnerMuxMessage(raw, false),
+  'mux-target-message': (raw) => unwrapInnerMuxMessage(raw, true),
+  'mux-channel-closed': (raw) => ({
+    kind: 'error',
+    reason: String(raw.payload?.reason || 'mux channel closed'),
+    code: typeof raw.payload?.code === 'string' ? raw.payload.code : undefined,
+  }),
+  'mux-error': (raw) => ({
+    kind: 'error',
+    reason: String(raw.payload?.message || 'mux error'),
+    code: typeof raw.payload?.code === 'string' ? raw.payload.code : undefined,
+  }),
+});
+
 export function unwrapMuxServerFrame(rawData: string): UnwrappedMuxFrame {
-  let raw: { type?: string; payload?: Record<string, unknown> };
+  let raw: RawMuxWireEnvelope;
   try {
-    raw = JSON.parse(rawData) as { type?: string; payload?: Record<string, unknown> };
+    raw = JSON.parse(rawData) as RawMuxWireEnvelope;
   } catch {
     return { kind: 'ignore' };
   }
-  switch (raw.type) {
-    case 'mux-ready':
-      return {
-        kind: 'ready',
-        daemonHostId: typeof raw.payload?.daemonHostId === 'string' ? raw.payload.daemonHostId : undefined,
-      };
-    case 'mux-pong':
-      return { kind: 'pong', payload: raw.payload };
-    case 'mux-channel-opened':
-      if (typeof raw.payload?.channelId !== 'string') return { kind: 'ignore' };
-      return {
-        kind: 'opened',
-        channelId: raw.payload.channelId,
-        stableId: typeof raw.payload.stableId === 'string' ? raw.payload.stableId : undefined,
-      };
-    case 'mux-channel-message':
-    case 'mux-target-message': {
-      const inner = raw.payload?.message as BridgeServerMessage | undefined;
-      if (inner && typeof inner.type === 'string') {
-        if (raw.type === 'mux-target-message' && typeof raw.payload?.requestId === 'string') {
-          return { kind: 'message', message: inner, requestId: raw.payload.requestId };
-        }
-        return { kind: 'message', message: inner };
-      }
-      return { kind: 'ignore' };
-    }
-    case 'mux-channel-closed':
-      return {
-        kind: 'error',
-        reason: String(raw.payload?.reason || 'mux channel closed'),
-        code: typeof raw.payload?.code === 'string' ? raw.payload.code : undefined,
-      };
-    case 'mux-error':
-      return {
-        kind: 'error',
-        reason: String(raw.payload?.message || 'mux error'),
-        code: typeof raw.payload?.code === 'string' ? raw.payload.code : undefined,
-      };
-    default:
-      if (typeof raw.type === 'string' && !raw.type.startsWith('mux-')) {
-        return { kind: 'message', message: raw as unknown as BridgeServerMessage };
-      }
-      return { kind: 'ignore' };
+  if (typeof raw.type === 'string' && Object.prototype.hasOwnProperty.call(MUX_SERVER_FRAME_UNWRAP_TABLE, raw.type)) {
+    return MUX_SERVER_FRAME_UNWRAP_TABLE[raw.type]!(raw);
   }
+  if (typeof raw.type === 'string' && !raw.type.startsWith('mux-')) {
+    return { kind: 'message', message: raw as unknown as BridgeServerMessage };
+  }
+  return { kind: 'ignore' };
 }

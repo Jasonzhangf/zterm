@@ -45,6 +45,34 @@ import type {
   SurfacePointerGesture,
 } from './remote-window-overlay-geometry';
 
+export const REMOTE_WINDOW_INPUT_ROUTE_LABEL_TABLE: Readonly<
+  Record<RemoteWindowStreamTargetManifest['inputRoute'], string>
+> = Object.freeze({
+  'tmux-input': 'tmux',
+  'iterm2-api': 'iTerm2 API',
+  'os-event': 'OS event',
+});
+
+export const REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE: Readonly<Record<string, string>> = Object.freeze({
+  lan: '局域网直连',
+  tailscale: 'Tailscale 线路',
+  ipv4: '公网直连',
+  ipv6: '公网直连',
+  'rtc-direct': 'P2P 直连',
+  'rtc-relay': '中继',
+});
+
+const PASSTHROUGH_TOUCH_GESTURE_MODE_SET: ReadonlySet<SurfacePointerGesture['mode']> = new Set([
+  'actionPending',
+  'actionDrag',
+  'actionScroll',
+  'actionLongPress',
+  'twoFingerCandidate',
+  'twoFingerScroll',
+  'twoFingerPan',
+  'pinch',
+]);
+
 export function formatTargetKind(target: RemoteWindowStreamTargetManifest) {
   return target.videoTarget.kind === 'iterm2-pane' ? 'iTerm2 Pane' : 'App Window';
 }
@@ -66,36 +94,39 @@ export function triggerAutoMobileBrowserUa(options: {
   if (!activeSessionId || !setBrowserUserAgentRequest || state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !isRemoteWindowCdpBrowserTarget(state.target)) return;
   if (lastStreamIdRef.current === state.streamId) return;
   lastStreamIdRef.current = state.streamId;
-  setBrowserUserAgent('mobile'); setBrowserUserAgentStatus('pending'); setBrowserUserAgentError(null);
-  void setBrowserUserAgentRequest(activeSessionId, state.target, 'mobile').then(() => setBrowserUserAgentStatus('applied')).catch((e: unknown) => { setBrowserUserAgentStatus('rejected'); setBrowserUserAgentError(e instanceof Error ? e.message : String(e)); });
+  setBrowserUserAgent('mobile');
+  setBrowserUserAgentStatus('pending');
+  setBrowserUserAgentError(null);
+  void setBrowserUserAgentRequest(activeSessionId, state.target, 'mobile')
+    .then(() => setBrowserUserAgentStatus('applied'))
+    .catch((e: unknown) => {
+      setBrowserUserAgentStatus('rejected');
+      setBrowserUserAgentError(e instanceof Error ? e.message : String(e));
+    });
 }
 
 export function formatInputRoute(target: RemoteWindowStreamTargetManifest) {
-  switch (target.inputRoute) {
-    case 'tmux-input':
-      return 'tmux';
-    case 'iterm2-api':
-      return 'iTerm2 API';
-    case 'os-event':
-      return 'OS event';
-  }
+  return REMOTE_WINDOW_INPUT_ROUTE_LABEL_TABLE[target.inputRoute];
 }
 
 export function isRemoteWindowInputSupported(target: RemoteWindowStreamTargetManifest) {
   return isRemoteWindowInputSupportedTarget(target);
 }
 
+export function getRemoteWindowNetworkConnection(): NavigatorConnectionLike | null {
+  if (typeof navigator === 'undefined') {
+    return null;
+  }
+  const nav = navigator as Navigator & {
+    connection?: NavigatorConnectionLike;
+    mozConnection?: NavigatorConnectionLike;
+    webkitConnection?: NavigatorConnectionLike;
+  };
+  return nav.connection || nav.mozConnection || nav.webkitConnection || null;
+}
+
 export function readRemoteWindowNetworkQuality(): RemoteWindowNetworkQualityInput | null {
-  const connection = typeof navigator === 'undefined'
-    ? null
-    : ((navigator as Navigator & {
-        connection?: NavigatorConnectionLike;
-        mozConnection?: NavigatorConnectionLike;
-        webkitConnection?: NavigatorConnectionLike;
-      }).connection
-      || (navigator as Navigator & { mozConnection?: NavigatorConnectionLike }).mozConnection
-      || (navigator as Navigator & { webkitConnection?: NavigatorConnectionLike }).webkitConnection
-      || null);
+  const connection = getRemoteWindowNetworkConnection();
   if (!connection) {
     return null;
   }
@@ -130,7 +161,11 @@ export function releasePointerCaptureSafely(element: HTMLElement, pointerId: num
 }
 
 export function setPointerCaptureSafely(element: HTMLElement, pointerId: number) {
-  try { element.setPointerCapture?.(pointerId); } catch (error) { console.warn('[RemoteWindowOverlay] pointer capture unavailable:', error); }
+  try {
+    element.setPointerCapture?.(pointerId);
+  } catch (error) {
+    console.warn('[RemoteWindowOverlay] pointer capture unavailable:', error);
+  }
 }
 
 export function toOverlayTouchGesture(
@@ -181,35 +216,11 @@ export function toRemoteWindowTouchGestureState(
       moved: gesture.moved,
     };
   }
-  if (
-    gesture.mode === 'actionPending'
-    || gesture.mode === 'actionDrag'
-    || gesture.mode === 'actionScroll'
-    || gesture.mode === 'actionLongPress'
-    || gesture.mode === 'twoFingerCandidate'
-    || gesture.mode === 'twoFingerScroll'
-    || gesture.mode === 'twoFingerPan'
-    || gesture.mode === 'pinch'
-  ) {
+  if (PASSTHROUGH_TOUCH_GESTURE_MODE_SET.has(gesture.mode)) {
     return gesture;
   }
   return createRemoteWindowTouchPointerState();
 }
-
-export function getRemoteWindowNetworkConnection(): NavigatorConnectionLike | null {
-  if (typeof navigator === 'undefined') {
-    return null;
-  }
-  return ((navigator as Navigator & {
-    connection?: NavigatorConnectionLike;
-    mozConnection?: NavigatorConnectionLike;
-    webkitConnection?: NavigatorConnectionLike;
-  }).connection
-    || (navigator as Navigator & { mozConnection?: NavigatorConnectionLike }).mozConnection
-    || (navigator as Navigator & { webkitConnection?: NavigatorConnectionLike }).webkitConnection
-    || null);
-}
-
 
 export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
   const windowId = target.videoTarget.windowId || '';
@@ -262,7 +273,7 @@ export type RemoteWindowStageStatus = keyof typeof REMOTE_WINDOW_STAGE_LABELS;
  * awaiting-first-frame names the real gap between data and a visible frame.
  */
 export function formatRemoteWindowStageLabel(status: string) {
-  return Object.hasOwn(REMOTE_WINDOW_STAGE_LABELS, status)
+  return Object.prototype.hasOwnProperty.call(REMOTE_WINDOW_STAGE_LABELS, status)
     ? REMOTE_WINDOW_STAGE_LABELS[status as RemoteWindowStageStatus].label
     : '等待视频流';
 }
@@ -319,21 +330,10 @@ export function formatRemoteWindowSenderDegradedSuffix(
  * missing paths return null so the caller keeps the plain stage wording.
  */
 export function resolveRemoteWindowRouteLabel(resolvedPath: string | null | undefined): string | null {
-  switch (resolvedPath) {
-    case 'lan':
-      return '局域网直连';
-    case 'tailscale':
-      return 'Tailscale 线路';
-    case 'ipv4':
-    case 'ipv6':
-      return '公网直连';
-    case 'rtc-direct':
-      return 'P2P 直连';
-    case 'rtc-relay':
-      return '中继';
-    default:
-      return null;
+  if (!resolvedPath || !Object.prototype.hasOwnProperty.call(REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE, resolvedPath)) {
+    return null;
   }
+  return REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE[resolvedPath];
 }
 
 export function getRemoteWindowAppGroupId(target: RemoteWindowStreamTargetManifest) {
@@ -349,4 +349,3 @@ export function buildRemoteWindowAppTargetGroups(
 export function safeRemoteWindowGroupId(groupId: string) {
   return groupId.replace(/[^a-zA-Z0-9_-]+/g, '-');
 }
-

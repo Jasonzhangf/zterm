@@ -1,7 +1,8 @@
-import { createTypedSignalChannel } from '@zterm/shared';
-export const macHostThumbnailSignalChannel = createTypedSignalChannel<void>();
 import {
   buildBridgeServerPresetIdentityId,
+  createStorageSchemaTable,
+  createTypedSignalChannel,
+  DEFAULT_BRIDGE_PORT,
   describeBridgePresetIdentity,
   fetchTmuxSessions,
   formatBridgeEndpoint,
@@ -9,13 +10,14 @@ import {
   resolveHostStreamCapability,
   sortBridgeServers,
   type BridgeServerPreset,
-  type BridgeTarget,
   type BridgeSettings,
+  type BridgeTarget,
   type Host,
   type RelayDirectoryDevice,
   type RelayEndpointCandidate,
-  DEFAULT_BRIDGE_PORT,
 } from '@zterm/shared';
+
+export const macHostThumbnailSignalChannel = createTypedSignalChannel<void>();
 
 export type MacServerDirectorySessionSource = 'saved-host' | 'live';
 
@@ -269,6 +271,20 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
       || !matchingHosts.some((host) => host.tags?.includes('offline'));
     const lastConnected = matchingHosts.reduce((max, host) => Math.max(max, host.lastConnected || 0), 0);
     const primaryHost = matchingHosts.find((host) => host.name?.trim()) ?? matchingHosts[0];
+    const targetDaemonId = primaryHost?.daemonHostId || primaryHost?.relayHostId || server.relayHostId;
+    const targetDeviceId = primaryHost?.relayDeviceId || server.relayDeviceId;
+    const relayMatch = (input.relayDevices ?? []).find(
+      (d) =>
+        Boolean(d.daemon?.hostId && d.daemon.hostId === targetDaemonId)
+        || Boolean(d.deviceId && d.deviceId === targetDeviceId),
+    );
+    const platform = relayMatch?.platform;
+    const daemonVersion = relayMatch?.daemon?.version;
+    const supportsStream = resolveHostStreamCapability({
+      platform,
+      daemonVersion,
+      relayApps: relayMatch?.daemon?.apps,
+    });
     const savedSessions = collectSavedSessions(server.id, input.hosts, openSessionKeys);
     const projectedLiveSessions = collectLiveSessions(server.id, liveSessions, openSessionKeys);
     return {
@@ -276,20 +292,9 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
       name: (server.name && server.name !== server.targetHost ? server.name : primaryHost?.name?.trim()) || server.targetHost,
       endpointLabel: formatBridgeEndpoint({ bridgeHost: server.targetHost, bridgePort: server.targetPort }),
       daemonLabel: identity.daemonLabel,
-      ...(() => {
-        const relayMatch = (input.relayDevices ?? []).find((d) => (
-          (d.daemon?.hostId && (d.daemon.hostId === (primaryHost?.daemonHostId || primaryHost?.relayHostId || server.relayHostId)))
-          || (d.deviceId && d.deviceId === (primaryHost?.relayDeviceId || server.relayDeviceId))
-        ));
-        const platform = relayMatch?.platform;
-        const daemonVersion = relayMatch?.daemon?.version;
-        const supportsStream = resolveHostStreamCapability({
-          platform,
-          daemonVersion,
-          relayApps: relayMatch?.daemon?.apps,
-        });
-        return { platform, daemonVersion, supportsStream };
-      })(),
+      platform,
+      daemonVersion,
+      supportsStream,
       targetHost: server.targetHost,
       targetPort: server.targetPort,
       authToken: server.authToken,
@@ -326,49 +331,47 @@ export function projectMacServerDirectory(input: MacServerDirectoryInput): MacSe
 }
 
 const MAC_SERVER_THUMB_PREFIX = 'zterm:mac-host-thumb:v1:';
-
-export function readMacServerThumb(hostKey: string): string | null {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage || !hostKey) return null;
-    return window.localStorage.getItem(`${MAC_SERVER_THUMB_PREFIX}${hostKey}`);
-  } catch {
-    return null;
-  }
-}
-
-export function writeMacServerThumb(hostKey: string, dataUrl: string): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage || !hostKey || !dataUrl) return;
-    window.localStorage.setItem(`${MAC_SERVER_THUMB_PREFIX}${hostKey}`, dataUrl);
-    macHostThumbnailSignalChannel.publish();
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
 export type MacNetworkPolicy = 'auto' | 'weak-net-stable' | 'high-quality';
 export const MAC_NETWORK_POLICY_STORAGE_KEY = 'zterm:remote-window:network-policy-v1';
 
-export function readMacNetworkPolicy(): MacNetworkPolicy {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return 'auto';
-    const stored = window.localStorage.getItem(MAC_NETWORK_POLICY_STORAGE_KEY);
-    if (stored === 'weak-net-stable' || stored === 'high-quality' || stored === 'auto') {
-      return stored;
-    }
-    return 'auto';
-  } catch {
-    return 'auto';
+export const MAC_SERVER_DIRECTORY_STORAGE_TABLE = createStorageSchemaTable({
+  networkPolicy: {
+    kind: 'enum',
+    key: MAC_NETWORK_POLICY_STORAGE_KEY,
+    fallback: 'auto' as MacNetworkPolicy,
+    allowed: ['auto', 'weak-net-stable', 'high-quality'] as const,
+  },
+});
+
+function getHostThumbStorageCell(hostKey: string) {
+  return createStorageSchemaTable({
+    thumb: {
+      kind: 'custom',
+      key: `${MAC_SERVER_THUMB_PREFIX}${hostKey}`,
+      fallback: null as string | null,
+      parse: (raw) => raw,
+      serialize: (value: string | null) => value,
+    },
+  }).thumb;
+}
+
+export function readMacServerThumb(hostKey: string): string | null {
+  return hostKey ? getHostThumbStorageCell(hostKey).read() : null;
+}
+
+export function writeMacServerThumb(hostKey: string, dataUrl: string): void {
+  if (!hostKey || !dataUrl) return;
+  if (getHostThumbStorageCell(hostKey).write(dataUrl)) {
+    macHostThumbnailSignalChannel.publish();
   }
 }
 
+export function readMacNetworkPolicy(): MacNetworkPolicy {
+  return MAC_SERVER_DIRECTORY_STORAGE_TABLE.networkPolicy.read();
+}
+
 export function writeMacNetworkPolicy(policy: MacNetworkPolicy): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(MAC_NETWORK_POLICY_STORAGE_KEY, policy);
-  } catch {
-    // ignore storage errors
-  }
+  MAC_SERVER_DIRECTORY_STORAGE_TABLE.networkPolicy.write(policy);
 }
 
 export interface MacHostActiveStreamSummary {

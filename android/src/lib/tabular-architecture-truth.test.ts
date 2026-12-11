@@ -37,7 +37,7 @@ const ALL_PROD_CORPUS = ALL_PROD_FILES.map((file) => ({
   content: readFileSync(file, 'utf8'),
 }));
 
-describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + Wave 11 full ablation)', () => {
+describe('tabular architecture truth gate (Wave 7–12 full-stack tabularization & ablation)', () => {
   it('ensures every shared FSM apply*Event transition operator has real production runtime callers', () => {
     const requiredApplyOperators = [
       { fn: 'applyAppPageNavEvent', defSuffix: 'app-page-navigation-fsm.ts' },
@@ -147,7 +147,7 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
     expect(relayServerSrc).not.toContain("if (request.method === 'POST' && pathname ===");
   });
 
-  it('keeps historical snapshot, evidence archive, dead packages, pre-FSM prototypes, and orphan one-off scripts physically deleted', () => {
+  it('keeps historical snapshot, evidence archive, dead packages, pre-FSM prototypes, orphan scripts, and dead Java stubs physically deleted', () => {
     const IGNORED_RESIDUAL_DIRS = new Set(['node_modules', 'dist', 'playground', 'evidence']);
     const hasResidualTrackedLikeFiles = (target: string): boolean => {
       if (!existsSync(target)) return false;
@@ -191,6 +191,7 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
       'mac/scripts/mac-e2e-smoke.mjs',
       'packages/daemon-lite/scripts/package-macos-daemon-app.sh',
       'android/scripts/remote-window-node-stream-probe.mjs',
+      'android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionCommandReceiver.java',
     ];
     for (const relFile of deletedFiles) {
       expect(existsSync(join(REPO_ROOT, relFile)), `${relFile} must stay deleted`).toBe(false);
@@ -355,6 +356,42 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
       expect(src, `${relPath} must define ${expectedTable}`).toContain(expectedTable);
       if (forbiddenSwitch) {
         expect(src, `${relPath} must eliminate ${forbiddenSwitch}`).not.toContain(forbiddenSwitch);
+      }
+    }
+  });
+
+  it('enforces Wave 12 wire-protocol validator, session/persistence domain, UI variant, CLI settlement, and storage schema tables', () => {
+    const wave12Expectations: Array<[string, string, string?]> = [
+      ['packages/shared/src/connection/protocol.ts', 'TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE', 'switch ('],
+      ['packages/shared/src/connection/protocol.ts', 'TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE'],
+      ['packages/shared/src/connection/protocol.ts', 'TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE'],
+      ['packages/shared/src/connection/app-protocol.ts', 'APP_CLIENT_FRAME_VALIDATOR_TABLE', 'switch ('],
+      ['packages/shared/src/connection/app-protocol.ts', 'APP_SERVER_FRAME_VALIDATOR_TABLE'],
+      ['packages/shared/src/connection/mux-framing.ts', 'MUX_SERVER_FRAME_UNWRAP_TABLE', 'switch ('],
+      ['packages/shared/src/domain/session-domain.ts', 'SESSION_DOMAIN_TRANSITION_TABLE', 'switch ('],
+      ['packages/shared/src/domain/permission-checklist.ts', 'PERMISSION_STATUS_LABEL_TABLE', 'switch ('],
+      ['packages/shared/src/domain/persistence-settings-projection.ts', 'PERSISTENCE_MUTATION_CODEC_TABLE', 'switch ('],
+      ['packages/shared/src/terminal/performance-trace.ts', 'TERMINAL_PERFORMANCE_TRACE_STAGE_SET', 'switch ('],
+      ['packages/shared/src/remote-window/stage-layout-config.ts', 'STAGE_FONT_TIER_STORAGE_TABLE', 'localStorage.'],
+      ['packages/cli/src/app-connection.ts', 'APP_CLIENT_SETTLEMENT_TABLE', 'switch ('],
+      ['android/src/modules/monitor/manifest.ts', 'MONITOR_INTENT_HANDLER_TABLE', 'switch (intent.type)'],
+      ['android/src/pages/terminal-page-status-helpers.ts', 'CONNECTION_ROUTE_LABEL_TABLE', 'switch ('],
+      ['android/src/lib/terminal-mirror-fixed-pan-storage.ts', 'MIRROR_FIXED_HORIZONTAL_OFFSET_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/components/ambient/AmbientButton.tsx', 'AMBIENT_BUTTON_VARIANT_SPEC_TABLE', 'switch ('],
+      ['android/src/contexts/session-context-core.ts', 'SESSION_MANAGER_ACTION_REDUCER_TABLE', 'switch ('],
+      ['android/src/components/terminal/remote-window-overlay-helpers.ts', 'REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE', 'switch ('],
+      ['android/src/components/terminal/remote-window-overlay-geometry.ts', 'REMEMBERED_REMOTE_WINDOW_TARGET_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/components/terminal/remote-window-canvas-profile.ts', 'REMOTE_WINDOW_FONT_SCALE_STORAGE_TABLE', 'localStorage.'],
+      ['mac/src/app/workspace/pane-dock-operator.ts', 'PANE_DROP_ZONE_PREVIEW_STYLE_TABLE', 'switch ('],
+      ['mac/src/app/server-directory/MacRelayAccount.ts', 'MAC_RELAY_ACCOUNT_STORAGE_TABLE', 'localStorage.'],
+      ['mac/src/app/server-directory/MacServerDirectory.ts', 'MAC_SERVER_DIRECTORY_STORAGE_TABLE', 'localStorage.'],
+    ];
+
+    for (const [relPath, expectedTable, forbiddenToken] of wave12Expectations) {
+      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(src, `${relPath} must define ${expectedTable}`).toContain(expectedTable);
+      if (forbiddenToken) {
+        expect(src, `${relPath} must eliminate ${forbiddenToken}`).not.toContain(forbiddenToken);
       }
     }
   });

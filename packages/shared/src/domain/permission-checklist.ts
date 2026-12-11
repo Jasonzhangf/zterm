@@ -43,8 +43,21 @@ export interface PermissionChecklistSummary {
   nextPendingId: string | null;
 }
 
+const SATISFIED_PERMISSION_STATUS_SET: ReadonlySet<PermissionCheckStatus> = new Set([
+  'granted',
+  'unsupported',
+]);
+
+export const PERMISSION_STATUS_LABEL_TABLE: Readonly<Record<PermissionCheckStatus, string>> = Object.freeze({
+  granted: '已授权',
+  denied: '未通过（需前往设置）',
+  missing: '未授权',
+  unsupported: '当前系统无需授权',
+  checking: '检测中…',
+});
+
 export function isPermissionSatisfied(status: PermissionCheckStatus): boolean {
-  return status === 'granted' || status === 'unsupported';
+  return SATISFIED_PERMISSION_STATUS_SET.has(status);
 }
 
 export function buildInitialPermissionItems(
@@ -64,14 +77,7 @@ export function applyPermissionCheckResults(
 ): PermissionItemState[] {
   return items.map((item) => {
     const next = results[item.id];
-    if (!next) {
-      return item;
-    }
-    return {
-      ...item,
-      status: next.status,
-      detail: next.detail,
-    };
+    return next ? { ...item, status: next.status, detail: next.detail } : item;
   });
 }
 
@@ -115,17 +121,5 @@ export function formatPermissionStatusLabel(
   requesting: boolean,
 ): string {
   if (requesting) return '申请中…';
-  switch (status) {
-    case 'granted':
-      return '已授权';
-    case 'denied':
-      return '未通过（需前往设置）';
-    case 'missing':
-      return '未授权';
-    case 'unsupported':
-      return '当前系统无需授权';
-    case 'checking':
-    default:
-      return '检测中…';
-  }
+  return PERMISSION_STATUS_LABEL_TABLE[status] ?? '检测中…';
 }

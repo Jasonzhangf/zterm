@@ -90,10 +90,6 @@ export type BridgeClientMessage =
   | { type: 'resize'; payload: { cols?: number; rows?: number; widthMode?: TerminalWidthMode } }
   | {
       type: 'body-subscription';
-      // Optional geometry carries the subscriber's current `adaptive-phone`
-      // request so a false->true reattach can restore tmux width ownership.
-      // It is per-message request metadata; the daemon must not store it as
-      // long-lived session/mirror truth.
       payload: {
         version: 1;
         subscribed: boolean;
@@ -162,11 +158,6 @@ export type BridgeBufferMessage =
 
 export type BridgeServerControlMessage =
   | {
-      /**
-       * Compatibility-only control reply for opening a session transport.
-       * The payload may be echoed back by the client, but it must not become
-       * daemon-side client/session state truth.
-       */
       type: 'session-ticket';
       payload: {
         openRequestId: string;
@@ -176,9 +167,6 @@ export type BridgeServerControlMessage =
       };
     }
   | {
-      /**
-       * Compatibility-only handshake failure for the two-phase attach flow.
-       */
       type: 'session-open-failed';
       payload: {
         openRequestId: string;
@@ -286,31 +274,39 @@ export interface TerminalMuxCapabilities {
   virtualMic?: TerminalVirtualMicCapabilities;
 }
 
+export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES = [
+  'list-sessions',
+  'tmux-create-session',
+  'tmux-rename-session',
+  'tmux-kill-session',
+  'pending-attachments-query',
+  'attachment-history-query',
+  'attachment-asset-request',
+  'attachment-receipt',
+  'terminal-snapshot-request',
+  'remote-window-shortcuts-get-request',
+  'remote-window-shortcuts-sync-request',
+  'virtual-mic-start',
+  'virtual-mic-stop',
+  'virtual-mic-audio',
+  'virtual-mic-ptt-down',
+  'virtual-mic-ptt-up',
+  'remote-clipboard-set',
+  'remote-clipboard-get',
+] as const;
+
 export type TerminalMuxTargetClientMessageType =
-  | 'list-sessions'
-  | 'tmux-create-session'
-  | 'tmux-rename-session'
-  | 'tmux-kill-session'
-  | 'pending-attachments-query'
-  | 'attachment-history-query'
-  | 'attachment-asset-request'
-  | 'attachment-receipt'
-  | 'terminal-snapshot-request'
-  | 'remote-window-shortcuts-get-request'
-  | 'remote-window-shortcuts-sync-request'
-  | 'virtual-mic-start'
-  | 'virtual-mic-stop'
-  | 'virtual-mic-audio'
-  | 'virtual-mic-ptt-down'
-  | 'virtual-mic-ptt-up'
-  | 'remote-clipboard-set'
-  | 'remote-clipboard-get';
+  (typeof TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES)[number];
+
+export const TERMINAL_MUX_LEGACY_CLIENT_MESSAGE_TYPES = [
+  'session-open',
+  'connect',
+  'ping',
+  'close',
+] as const;
 
 export type TerminalMuxLegacyClientMessageType =
-  | 'session-open'
-  | 'connect'
-  | 'ping'
-  | 'close';
+  (typeof TERMINAL_MUX_LEGACY_CLIENT_MESSAGE_TYPES)[number];
 
 export type TerminalMuxTargetClientMessage = Extract<
   BridgeClientMessage,
@@ -371,34 +367,6 @@ export type TerminalMuxServerFrame =
 
 export type TerminalTransportServerFrame = BridgeServerMessage | TerminalMuxServerFrame;
 
-export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES: readonly TerminalMuxTargetClientMessageType[] = [
-  'list-sessions',
-  'tmux-create-session',
-  'tmux-rename-session',
-  'tmux-kill-session',
-  'pending-attachments-query',
-  'attachment-history-query',
-  'attachment-asset-request',
-  'attachment-receipt',
-  'terminal-snapshot-request',
-  'remote-window-shortcuts-get-request',
-  'remote-window-shortcuts-sync-request',
-  'virtual-mic-start',
-  'virtual-mic-stop',
-  'virtual-mic-audio',
-  'virtual-mic-ptt-down',
-  'virtual-mic-ptt-up',
-  'remote-clipboard-set',
-  'remote-clipboard-get',
-] as const;
-
-export const TERMINAL_MUX_LEGACY_CLIENT_MESSAGE_TYPES: readonly TerminalMuxLegacyClientMessageType[] = [
-  'session-open',
-  'connect',
-  'ping',
-  'close',
-] as const;
-
 export const TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_TYPES = [
   'resize',
   'body-subscription',
@@ -445,6 +413,7 @@ const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_SET = new Set<string>(TERMINAL_MUX_TARG
 const TERMINAL_MUX_LEGACY_CLIENT_MESSAGE_SET = new Set<string>(TERMINAL_MUX_LEGACY_CLIENT_MESSAGE_TYPES);
 const TERMINAL_MUX_DEBUG_CLIENT_MESSAGE_SET = new Set<string>(['debug-log', 'debug-snapshot']);
 const TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_SET = new Set<string>(TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_TYPES);
+const TERMINAL_BACKEND_KIND_SET: ReadonlySet<TerminalBackendKind> = new Set(['tmux', 'herdr', 'rex']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -459,7 +428,7 @@ function hasFiniteNumber(value: unknown) {
 }
 
 export function isTerminalBackendKind(value: unknown): value is TerminalBackendKind {
-  return value === 'tmux' || value === 'herdr' || value === 'rex';
+  return typeof value === 'string' && TERMINAL_BACKEND_KIND_SET.has(value as TerminalBackendKind);
 }
 
 function isTerminalSnapshotRequestPayload(value: unknown): value is TerminalSnapshotRequestPayload {
@@ -472,23 +441,34 @@ function isTerminalSnapshotRequestPayload(value: unknown): value is TerminalSnap
     && value.maxLines > 0;
 }
 
+type TerminalSnapshotResultStatus = TerminalSnapshotResultPayload['status'];
+
+const RAW_TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE: {
+  readonly [K in TerminalSnapshotResultStatus]: (value: Record<string, unknown>) => boolean;
+} = {
+  available: (value) =>
+    isTerminalBackendKind(value.backend)
+    && Boolean(asNonEmptyString(value.stableId))
+    && isRecord(value.head)
+    && isRecord(value.body),
+  unavailable: (value) =>
+    value.reason === 'mirror_not_ready' || value.reason === 'mirror_not_present',
+  failed: (value) =>
+    value.code === 'session_not_found' || value.code === 'session_identity_mismatch',
+};
+
+export const TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE = Object.freeze(
+  RAW_TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE,
+);
+
 function isTerminalSnapshotResultPayload(value: unknown): value is TerminalSnapshotResultPayload {
-  if (!isRecord(value)) {
+  if (!isRecord(value) || typeof value.status !== 'string') {
     return false;
   }
-  switch (value.status) {
-    case 'available':
-      return isTerminalBackendKind(value.backend)
-        && Boolean(asNonEmptyString(value.stableId))
-        && isRecord(value.head)
-        && isRecord(value.body);
-    case 'unavailable':
-      return value.reason === 'mirror_not_ready' || value.reason === 'mirror_not_present';
-    case 'failed':
-      return value.code === 'session_not_found' || value.code === 'session_identity_mismatch';
-    default:
-      return false;
+  if (!Object.prototype.hasOwnProperty.call(TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE, value.status)) {
+    return false;
   }
+  return TERMINAL_SNAPSHOT_RESULT_VALIDATOR_TABLE[value.status as TerminalSnapshotResultStatus](value);
 }
 
 export function isTerminalMuxTargetClientMessageType(type: string): type is TerminalMuxTargetClientMessageType {
@@ -509,20 +489,32 @@ export function isTerminalMuxChannelClientMessageType(
   return TERMINAL_MUX_CHANNEL_CLIENT_MESSAGE_SET.has(type);
 }
 
-export function classifyTerminalMuxClientMessage(message: Pick<BridgeClientMessage, 'type'>) {
-  if (isTerminalMuxDebugClientMessageType(message.type)) {
-    return 'observability' as const;
+export type TerminalMuxClientMessageClass =
+  | 'observability'
+  | 'target'
+  | 'legacy'
+  | 'channel'
+  | 'invalid';
+
+export const TERMINAL_MUX_CLIENT_MESSAGE_CLASSIFIER_TABLE: ReadonlyArray<{
+  readonly kind: Exclude<TerminalMuxClientMessageClass, 'invalid'>;
+  readonly matches: (type: string) => boolean;
+}> = Object.freeze([
+  { kind: 'observability', matches: isTerminalMuxDebugClientMessageType },
+  { kind: 'target', matches: isTerminalMuxTargetClientMessageType },
+  { kind: 'legacy', matches: isTerminalMuxLegacyClientMessageType },
+  { kind: 'channel', matches: isTerminalMuxChannelClientMessageType },
+]);
+
+export function classifyTerminalMuxClientMessage(
+  message: Pick<BridgeClientMessage, 'type'>,
+): TerminalMuxClientMessageClass {
+  for (const rule of TERMINAL_MUX_CLIENT_MESSAGE_CLASSIFIER_TABLE) {
+    if (rule.matches(message.type)) {
+      return rule.kind;
+    }
   }
-  if (isTerminalMuxTargetClientMessageType(message.type)) {
-    return 'target' as const;
-  }
-  if (isTerminalMuxLegacyClientMessageType(message.type)) {
-    return 'legacy' as const;
-  }
-  if (isTerminalMuxChannelClientMessageType(message.type)) {
-    return 'channel' as const;
-  }
-  return 'invalid' as const;
+  return 'invalid';
 }
 
 export function isTerminalMuxChannelClientMessage(value: unknown): value is TerminalMuxChannelClientMessage {
@@ -610,12 +602,13 @@ export function buildTerminalMuxHello(clientInstanceId: string, deviceId?: strin
   if (!normalizedClientInstanceId) {
     throw new Error('terminal mux clientInstanceId is required');
   }
+  const normalizedDeviceId = asNonEmptyString(deviceId);
   return {
     type: 'mux-hello',
     payload: {
       version: TERMINAL_MUX_PROTOCOL_VERSION,
       clientInstanceId: normalizedClientInstanceId,
-      ...(asNonEmptyString(deviceId) ? { deviceId: asNonEmptyString(deviceId)! } : {}),
+      ...(normalizedDeviceId ? { deviceId: normalizedDeviceId } : {}),
     },
   };
 }
@@ -624,11 +617,12 @@ export function buildTerminalMuxReady(options: {
   daemonHostId?: string;
   capabilities?: TerminalMuxCapabilities;
 } = {}): TerminalMuxServerFrame {
+  const daemonHostId = asNonEmptyString(options.daemonHostId);
   return {
     type: 'mux-ready',
     payload: {
       version: TERMINAL_MUX_PROTOCOL_VERSION,
-      ...(asNonEmptyString(options.daemonHostId) ? { daemonHostId: asNonEmptyString(options.daemonHostId) } : {}),
+      ...(daemonHostId ? { daemonHostId } : {}),
       capabilities: options.capabilities || buildTerminalMuxCapabilities(),
     },
   };
@@ -641,10 +635,11 @@ export function buildTerminalMuxTargetMessage(
   if (classifyTerminalMuxClientMessage(message) !== 'target') {
     throw new Error(`terminal mux target message cannot carry ${message.type}`);
   }
+  const normalizedRequestId = asNonEmptyString(requestId);
   return {
     type: 'mux-target-message',
     payload: {
-      ...(asNonEmptyString(requestId) ? { requestId: asNonEmptyString(requestId) } : {}),
+      ...(normalizedRequestId ? { requestId: normalizedRequestId } : {}),
       message,
     },
   };
@@ -727,9 +722,7 @@ export function buildTerminalMuxPing(sentAt: number): TerminalMuxClientFrame {
   }
   return {
     type: 'mux-ping',
-    payload: {
-      sentAt,
-    },
+    payload: { sentAt },
   };
 }
 
@@ -757,10 +750,11 @@ export function buildTerminalMuxServerTargetMessage(
   message: TerminalMuxTargetServerMessage,
   requestId?: string,
 ): TerminalMuxServerFrame {
+  const normalizedRequestId = asNonEmptyString(requestId);
   return {
     type: 'mux-target-message',
     payload: {
-      ...(asNonEmptyString(requestId) ? { requestId: asNonEmptyString(requestId) } : {}),
+      ...(normalizedRequestId ? { requestId: normalizedRequestId } : {}),
       message,
     },
   };
@@ -771,12 +765,13 @@ export function buildTerminalMuxError(
   message: string,
   channelId?: string,
 ): TerminalMuxServerFrame {
+  const normalizedChannelId = asNonEmptyString(channelId);
   return {
     type: 'mux-error',
     payload: {
       code,
       message,
-      ...(asNonEmptyString(channelId) ? { channelId: asNonEmptyString(channelId) } : {}),
+      ...(normalizedChannelId ? { channelId: normalizedChannelId } : {}),
     },
   };
 }
@@ -788,96 +783,99 @@ export function buildTerminalMuxUnwrappedSessionMessageError(messageType: string
   );
 }
 
+type TerminalMuxClientFrameValidatorTable = {
+  readonly [K in TerminalMuxClientFrame['type']]: (payload: Record<string, unknown>) => boolean;
+};
+
+const RAW_TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE: TerminalMuxClientFrameValidatorTable = {
+  'mux-hello': (payload) =>
+    payload.version === TERMINAL_MUX_PROTOCOL_VERSION
+    && Boolean(asNonEmptyString(payload.clientInstanceId)),
+  'mux-target-message': (payload) =>
+    isRecord(payload.message)
+    && typeof payload.message.type === 'string'
+    && isTerminalMuxTargetClientMessageType(payload.message.type)
+    && (
+      payload.message.type !== 'terminal-snapshot-request'
+      || isTerminalSnapshotRequestPayload(payload.message.payload)
+    ),
+  'mux-channel-open': (payload) =>
+    Boolean(asNonEmptyString(payload.channelId))
+    && Boolean(asNonEmptyString(payload.sessionName))
+    && (typeof payload.backend === 'undefined' || isTerminalBackendKind(payload.backend))
+    && (typeof payload.expectedSessionIdentity === 'undefined' || Boolean(asNonEmptyString(payload.expectedSessionIdentity)))
+    && (typeof payload.existingOnly === 'undefined' || payload.existingOnly === true)
+    && (typeof payload.bodySubscribed === 'undefined' || typeof payload.bodySubscribed === 'boolean'),
+  'mux-channel-message': (payload) =>
+    Boolean(asNonEmptyString(payload.channelId))
+    && isRecord(payload.message)
+    && typeof payload.message.type === 'string'
+    && classifyTerminalMuxClientMessage(payload.message as Pick<BridgeClientMessage, 'type'>) === 'channel',
+  'mux-channel-binary': (payload) =>
+    Boolean(asNonEmptyString(payload.channelId)) && typeof payload.dataBase64 === 'string',
+  'mux-channel-close': (payload) => Boolean(asNonEmptyString(payload.channelId)),
+  'mux-ping': (payload) => hasFiniteNumber(payload.sentAt),
+};
+
+export const TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE: TerminalMuxClientFrameValidatorTable =
+  Object.freeze(RAW_TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE);
+
 export function isTerminalMuxClientFrame(value: unknown): value is TerminalMuxClientFrame {
   if (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) {
     return false;
   }
-  switch (value.type) {
-    case 'mux-hello':
-      return value.payload.version === TERMINAL_MUX_PROTOCOL_VERSION
-        && Boolean(asNonEmptyString(value.payload.clientInstanceId));
-    case 'mux-target-message':
-      return isRecord(value.payload.message)
-        && typeof value.payload.message.type === 'string'
-        && isTerminalMuxTargetClientMessageType(value.payload.message.type)
-        && (
-          value.payload.message.type !== 'terminal-snapshot-request'
-          || isTerminalSnapshotRequestPayload(value.payload.message.payload)
-        );
-    case 'mux-channel-open':
-      return Boolean(asNonEmptyString(value.payload.channelId))
-        && Boolean(asNonEmptyString(value.payload.sessionName))
-        && (
-          typeof value.payload.backend === 'undefined'
-          || isTerminalBackendKind(value.payload.backend)
-        )
-        && (
-          typeof value.payload.expectedSessionIdentity === 'undefined'
-          || Boolean(asNonEmptyString(value.payload.expectedSessionIdentity))
-        )
-        && (
-          typeof value.payload.existingOnly === 'undefined'
-          || value.payload.existingOnly === true
-        )
-        && (typeof value.payload.bodySubscribed === 'undefined' || typeof value.payload.bodySubscribed === 'boolean');
-    case 'mux-channel-message':
-      return Boolean(asNonEmptyString(value.payload.channelId))
-        && isRecord(value.payload.message)
-        && typeof value.payload.message.type === 'string'
-        && classifyTerminalMuxClientMessage(value.payload.message as Pick<BridgeClientMessage, 'type'>) === 'channel';
-    case 'mux-channel-binary':
-      return Boolean(asNonEmptyString(value.payload.channelId))
-        && typeof value.payload.dataBase64 === 'string';
-    case 'mux-channel-close':
-      return Boolean(asNonEmptyString(value.payload.channelId));
-    case 'mux-ping':
-      return hasFiniteNumber(value.payload.sentAt);
-    default:
-      return false;
+  if (!Object.prototype.hasOwnProperty.call(TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE, value.type)) {
+    return false;
   }
+  return TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE[value.type as TerminalMuxClientFrame['type']](value.payload);
 }
+
+type TerminalMuxServerFrameValidatorTable = {
+  readonly [K in TerminalMuxServerFrame['type']]: (payload: Record<string, unknown>) => boolean;
+};
+
+const RAW_TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE: TerminalMuxServerFrameValidatorTable = {
+  'mux-ready': (payload) =>
+    payload.version === TERMINAL_MUX_PROTOCOL_VERSION
+    && isRecord(payload.capabilities)
+    && payload.capabilities.version === TERMINAL_MUX_PROTOCOL_VERSION
+    && payload.capabilities.channelEnvelope === true
+    && payload.capabilities.targetMessages === true,
+  'mux-target-message': (payload) =>
+    isRecord(payload.message)
+    && typeof payload.message.type === 'string'
+    && (
+      payload.message.type !== 'terminal-snapshot-result'
+      || isTerminalSnapshotResultPayload(payload.message.payload)
+    ),
+  'mux-channel-opened': (payload) =>
+    Boolean(asNonEmptyString(payload.channelId))
+    && Boolean(asNonEmptyString(payload.sessionName))
+    && (typeof payload.stableId === 'undefined' || Boolean(asNonEmptyString(payload.stableId))),
+  'mux-channel-message': (payload) =>
+    Boolean(asNonEmptyString(payload.channelId))
+    && isRecord(payload.message)
+    && typeof payload.message.type === 'string'
+    && payload.message.type !== 'terminal-snapshot-result',
+  'mux-channel-closed': (payload) =>
+    Boolean(asNonEmptyString(payload.channelId)) && typeof payload.reason === 'string',
+  'mux-pong': (payload) =>
+    hasFiniteNumber(payload.sentAt) && hasFiniteNumber(payload.receivedAt),
+  'mux-error': (payload) =>
+    typeof payload.code === 'string' && typeof payload.message === 'string',
+};
+
+export const TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE: TerminalMuxServerFrameValidatorTable =
+  Object.freeze(RAW_TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE);
 
 export function isTerminalMuxServerFrame(value: unknown): value is TerminalMuxServerFrame {
   if (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) {
     return false;
   }
-  switch (value.type) {
-    case 'mux-ready':
-      return value.payload.version === TERMINAL_MUX_PROTOCOL_VERSION
-        && isRecord(value.payload.capabilities)
-        && value.payload.capabilities.version === TERMINAL_MUX_PROTOCOL_VERSION
-        && value.payload.capabilities.channelEnvelope === true
-        && value.payload.capabilities.targetMessages === true;
-    case 'mux-target-message':
-      return isRecord(value.payload.message)
-        && typeof value.payload.message.type === 'string'
-        && (
-          value.payload.message.type !== 'terminal-snapshot-result'
-          || isTerminalSnapshotResultPayload(value.payload.message.payload)
-        );
-    case 'mux-channel-opened':
-      return Boolean(asNonEmptyString(value.payload.channelId))
-        && Boolean(asNonEmptyString(value.payload.sessionName))
-        && (
-          typeof value.payload.stableId === 'undefined'
-          || Boolean(asNonEmptyString(value.payload.stableId))
-        );
-    case 'mux-channel-message':
-      return Boolean(asNonEmptyString(value.payload.channelId))
-        && isRecord(value.payload.message)
-        && typeof value.payload.message.type === 'string'
-        && value.payload.message.type !== 'terminal-snapshot-result';
-    case 'mux-channel-closed':
-      return Boolean(asNonEmptyString(value.payload.channelId))
-        && typeof value.payload.reason === 'string';
-    case 'mux-pong':
-      return hasFiniteNumber(value.payload.sentAt)
-        && hasFiniteNumber(value.payload.receivedAt);
-    case 'mux-error':
-      return typeof value.payload.code === 'string' && typeof value.payload.message === 'string';
-    default:
-      return false;
+  if (!Object.prototype.hasOwnProperty.call(TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE, value.type)) {
+    return false;
   }
+  return TERMINAL_MUX_SERVER_FRAME_VALIDATOR_TABLE[value.type as TerminalMuxServerFrame['type']](value.payload);
 }
 
 export function validateTerminalMuxChannelEnvelope(
