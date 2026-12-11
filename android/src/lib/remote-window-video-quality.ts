@@ -46,72 +46,48 @@ export const REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY = 'zterm:remote-window-r
 export const REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY = 'zterm:remote-window-bitrate-tier:v1';
 export const REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY = 'zterm:remote-window-video-codec:v1';
 
-export function readRemoteWindowVideoCodec(): RemoteWindowVideoCodecPreference {
-  if (typeof window === 'undefined') return 'auto';
-  const raw = window.localStorage.getItem(REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY);
-  return raw === 'h265' || raw === 'h264' || raw === 'vp8' || raw === 'av1' || raw === 'vp9' ? raw : 'auto';
+function createEnumStorageCell<T extends string>(key: string, fallback: T, allowed: readonly T[]) {
+  const set = new Set<string>(allowed);
+  return {
+    read: (): T => {
+      try {
+        const raw = typeof window !== 'undefined' && window.localStorage ? window.localStorage.getItem(key) : null;
+        return raw && set.has(raw) ? (raw as T) : fallback;
+      } catch {
+        return fallback;
+      }
+    },
+    write: (value: T): void => {
+      try {
+        if (typeof window !== 'undefined' && window.localStorage) window.localStorage.setItem(key, value);
+      } catch { /* ignore storage failures */ }
+    },
+  };
 }
 
-export function writeRemoteWindowVideoCodec(codec: RemoteWindowVideoCodecPreference) {
-  if (typeof window === 'undefined') return;
-  window.localStorage.setItem(REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY, codec);
-}
+const VIDEO_ENUM_STORAGE_TABLE = {
+  codec: createEnumStorageCell<RemoteWindowVideoCodecPreference>(REMOTE_WINDOW_VIDEO_CODEC_STORAGE_KEY, 'auto', ['auto', 'h265', 'h264', 'vp8', 'av1', 'vp9']),
+  resolutionScale: createEnumStorageCell<RemoteWindowResolutionScale>(REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY, 'native', ['native', '2160p', '1080p', '720p', 'half']),
+  bitrateTier: createEnumStorageCell<RemoteWindowBitrateTier>(REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY, 'good', ['ultra-good', 'good', 'ok', 'smooth']),
+} as const;
+
+export const readRemoteWindowVideoCodec = VIDEO_ENUM_STORAGE_TABLE.codec.read;
+export const writeRemoteWindowVideoCodec = VIDEO_ENUM_STORAGE_TABLE.codec.write;
+export const readRemoteWindowResolutionScale = VIDEO_ENUM_STORAGE_TABLE.resolutionScale.read;
+export const writeRemoteWindowResolutionScale = VIDEO_ENUM_STORAGE_TABLE.resolutionScale.write;
+export const readRemoteWindowBitrateTier = VIDEO_ENUM_STORAGE_TABLE.bitrateTier.read;
+export const writeRemoteWindowBitrateTier = VIDEO_ENUM_STORAGE_TABLE.bitrateTier.write;
 
 export const REMOTE_WINDOW_BITRATE_TIER_4K_BPS: Record<RemoteWindowBitrateTier, number> = {
-  'ultra-good': 22_000_000,
-  good: 10_000_000,
-  ok: 10_000_000,
-  smooth: 4_000_000,
+  'ultra-good': 22_000_000, good: 10_000_000, ok: 10_000_000, smooth: 4_000_000,
 };
 
-export function mapRemoteWindowBitrateTierToQualityPreset(
-  tier: RemoteWindowBitrateTier,
-): RemoteWindowQualityPreset {
-  if (tier === 'ultra-good') return 'sharp';
-  if (tier === 'smooth') return 'smooth';
-  return 'balanced';
-}
+const BITRATE_TIER_TO_PRESET_TABLE: Readonly<Record<RemoteWindowBitrateTier, RemoteWindowQualityPreset>> = {
+  'ultra-good': 'sharp', good: 'balanced', ok: 'balanced', smooth: 'smooth',
+};
 
-export function readRemoteWindowResolutionScale(): RemoteWindowResolutionScale {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return 'native';
-    const raw = window.localStorage.getItem(REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY);
-    if (raw === 'native' || raw === '2160p' || raw === '1080p' || raw === '720p' || raw === 'half') {
-      return raw;
-    }
-    return 'native';
-  } catch {
-    return 'native';
-  }
-}
-
-export function writeRemoteWindowResolutionScale(scale: RemoteWindowResolutionScale): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(REMOTE_WINDOW_RESOLUTION_SCALE_STORAGE_KEY, scale);
-  } catch {
-    // ignore storage failures
-  }
-}
-
-export function readRemoteWindowBitrateTier(): RemoteWindowBitrateTier {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return 'good';
-    const raw = window.localStorage.getItem(REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY);
-    if (raw === 'ultra-good' || raw === 'good' || raw === 'ok' || raw === 'smooth') return raw;
-    return 'good';
-  } catch {
-    return 'good';
-  }
-}
-
-export function writeRemoteWindowBitrateTier(tier: RemoteWindowBitrateTier): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(REMOTE_WINDOW_BITRATE_TIER_STORAGE_KEY, tier);
-  } catch {
-    // ignore storage failures
-  }
+export function mapRemoteWindowBitrateTierToQualityPreset(tier: RemoteWindowBitrateTier): RemoteWindowQualityPreset {
+  return BITRATE_TIER_TO_PRESET_TABLE[tier];
 }
 
 export function resolveRemoteWindowAreaScaledProfile(options: {
@@ -509,6 +485,54 @@ export function resolveDefaultRemoteWindowVideoPreference(
   return 'quality';
 }
 
+interface VideoPreferenceBaseSpec {
+  readonly defaultTier: RemoteWindowVideoQualityTier;
+  readonly defaultMultiplier: RemoteWindowVideoBudgetMultiplier;
+  readonly fallbackCaptureDim: number;
+  readonly activeFrameAgeMs: number;
+  readonly idleFrameAgeMs: number;
+  readonly activeOverviewBps: number;
+  readonly idleOverviewBps: number;
+  readonly useMaxBoundsOnInteraction: boolean;
+}
+
+const VIDEO_PREFERENCE_BASE_TABLE: Readonly<Record<RemoteWindowVideoPreference, VideoPreferenceBaseSpec>> = {
+  smooth: {
+    defaultTier: 'smooth-720', defaultMultiplier: 2, fallbackCaptureDim: 720,
+    activeFrameAgeMs: 80, idleFrameAgeMs: 100, activeOverviewBps: 150_000, idleOverviewBps: 250_000, useMaxBoundsOnInteraction: false,
+  },
+  quality: {
+    defaultTier: 'quality-1080', defaultMultiplier: 4, fallbackCaptureDim: 1920,
+    activeFrameAgeMs: 120, idleFrameAgeMs: 150, activeOverviewBps: 150_000, idleOverviewBps: 300_000, useMaxBoundsOnInteraction: true,
+  },
+};
+
+interface VideoDegradationRow {
+  readonly level: 1 | 2 | 3 | 4;
+  readonly latencyOnly?: boolean;
+  readonly preference?: RemoteWindowVideoPreference;
+  readonly resolveBitrateBps: (baseBps: number, cause: RemoteWindowVideoPressureCause, pref: RemoteWindowVideoPreference) => number;
+  readonly fps: number;
+  readonly useEmergencyResolution?: boolean;
+  readonly resolveFrameAgeMs: (cause: RemoteWindowVideoPressureCause, pref: RemoteWindowVideoPreference) => number;
+  readonly overviewCapBps: number;
+  readonly clampOverviewToBase?: boolean;
+  readonly overviewFps: number;
+}
+
+const VIDEO_PRESSURE_DEGRADATION_TABLE: readonly VideoDegradationRow[] = [
+  { level: 4, latencyOnly: true, resolveBitrateBps: () => 250_000, fps: 3, useEmergencyResolution: true, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 3, latencyOnly: true, resolveBitrateBps: () => 600_000, fps: 8, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 2, latencyOnly: true, resolveBitrateBps: (_b, _c, p) => (p === 'smooth' ? 1_000_000 : 3_000_000), fps: 15, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 100 : 140), overviewCapBps: 120_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 1, latencyOnly: true, resolveBitrateBps: (b) => b, fps: 30, resolveFrameAgeMs: (_c, p) => (p === 'smooth' ? 80 : 120), overviewCapBps: 150_000, clampOverviewToBase: true, overviewFps: 1 },
+  { level: 4, resolveBitrateBps: () => 250_000, fps: 3, useEmergencyResolution: true, resolveFrameAgeMs: () => 250, overviewCapBps: 80_000, overviewFps: 1 },
+  { level: 3, resolveBitrateBps: () => 600_000, fps: 8, resolveFrameAgeMs: () => 200, overviewCapBps: 100_000, overviewFps: 1 },
+  { level: 2, preference: 'smooth', resolveBitrateBps: (_b, c) => (c === 'network' ? 1_000_000 : 1_500_000), fps: 15, resolveFrameAgeMs: (c) => (c === 'network' ? 120 : 100), overviewCapBps: 100_000, overviewFps: 1 },
+  { level: 1, preference: 'smooth', resolveBitrateBps: () => 2_500_000, fps: 30, resolveFrameAgeMs: (c) => (c === 'network' ? 100 : 90), overviewCapBps: 150_000, overviewFps: 1 },
+  { level: 2, preference: 'quality', resolveBitrateBps: (_b, c) => (c === 'network' ? 4_000_000 : 5_000_000), fps: 15, resolveFrameAgeMs: () => 180, overviewCapBps: 150_000, overviewFps: 1 },
+  { level: 1, preference: 'quality', resolveBitrateBps: (_b, c) => (c === 'network' ? 6_000_000 : 7_000_000), fps: 24, resolveFrameAgeMs: () => 150, overviewCapBps: 200_000, overviewFps: 2 },
+];
+
 export function buildRemoteWindowVideoProfile(
   preference: RemoteWindowVideoPreference,
   options: {
@@ -525,9 +549,9 @@ export function buildRemoteWindowVideoProfile(
   const interactionActive = options.interactionActive === true;
   const cause = options.cause ?? 'none';
   const level = options.level ?? 0;
-  const bitrateBounds = REMOTE_WINDOW_VIDEO_BITRATE_BOUNDS[preference];
-  const qualityTier = options.qualityTier ?? (preference === 'smooth' ? 'smooth-720' : 'quality-1080');
-  const budgetMultiplier = options.budgetMultiplier ?? (preference === 'smooth' ? 2 : 4);
+  const spec = VIDEO_PREFERENCE_BASE_TABLE[preference];
+  const qualityTier = options.qualityTier ?? spec.defaultTier;
+  const budgetMultiplier = options.budgetMultiplier ?? spec.defaultMultiplier;
   const maxBitrateCapBps = finitePositiveNumber(options.maxBitrateCapBps);
   const capBitrate = (bps: number) => Math.min(bps, maxBitrateCapBps ?? Number.POSITIVE_INFINITY);
   const targetSize = options.target
@@ -536,159 +560,41 @@ export function buildRemoteWindowVideoProfile(
         : resolveRemoteWindowQualityStreamSize(getRemoteWindowSourceRect(options.target), qualityTier))
     : null;
   const tierBitrate = capBitrate(REMOTE_WINDOW_VIDEO_QUALITY_TIERS[qualityTier].baseBitrateBps * budgetMultiplier);
-  const base: RemoteWindowVideoProfile = preference === 'smooth'
-    ? {
-        preference,
-        // Smooth mode keeps a phone-sized half-resolution capture and a
-        // stable 30fps cadence; interaction changes frame age, not cadence.
-        maxBitrateBps: tierBitrate,
-        maxFrameRateFps: 30,
-        maxCaptureWidth: targetSize?.width ?? 720,
-        maxCaptureHeight: targetSize?.height ?? 720,
-        maxFrameAgeMs: interactionActive ? 80 : 100,
-        interactionActive,
-        overviewMaxBitrateBps: capBitrate(interactionActive ? 150_000 : 250_000),
-        overviewMaxFrameRateFps: interactionActive ? 1 : 2,
-      }
-    : {
-        preference,
-        maxBitrateBps: interactionActive ? capBitrate(bitrateBounds.maxBps) : tierBitrate,
-        maxFrameRateFps: 30,
-        maxCaptureWidth: targetSize?.width ?? 1920,
-        maxCaptureHeight: targetSize?.height ?? 1920,
-        maxFrameAgeMs: interactionActive ? 120 : 150,
-        interactionActive,
-        overviewMaxBitrateBps: capBitrate(interactionActive ? 150_000 : 300_000),
-        overviewMaxFrameRateFps: interactionActive ? 1 : 2,
-      };
-  if (level === 0 || cause === 'none') {
-    return base;
-  }
+  const base: RemoteWindowVideoProfile = {
+    preference,
+    maxBitrateBps: spec.useMaxBoundsOnInteraction && interactionActive
+      ? capBitrate(REMOTE_WINDOW_VIDEO_BITRATE_BOUNDS[preference].maxBps)
+      : tierBitrate,
+    maxFrameRateFps: 30,
+    maxCaptureWidth: targetSize?.width ?? spec.fallbackCaptureDim,
+    maxCaptureHeight: targetSize?.height ?? spec.fallbackCaptureDim,
+    maxFrameAgeMs: interactionActive ? spec.activeFrameAgeMs : spec.idleFrameAgeMs,
+    interactionActive,
+    overviewMaxBitrateBps: capBitrate(interactionActive ? spec.activeOverviewBps : spec.idleOverviewBps),
+    overviewMaxFrameRateFps: interactionActive ? 1 : 2,
+  };
+  if (level === 0 || cause === 'none') return base;
+  const normalizedLevel = (level >= 4 ? 4 : level) as 1 | 2 | 3 | 4;
+  const isLatency = cause === 'latency';
+  const row = VIDEO_PRESSURE_DEGRADATION_TABLE.find(
+    (r) => r.level === normalizedLevel && Boolean(r.latencyOnly) === isLatency && (!r.preference || r.preference === preference),
+  )!;
   const emergencyWidth = preference === 'smooth'
     ? Math.max(360, Math.min(base.maxCaptureWidth, Math.floor(base.maxCaptureWidth / 2 / 2) * 2 || 360))
     : base.maxCaptureWidth;
   const emergencyHeight = preference === 'smooth'
     ? Math.max(240, Math.min(base.maxCaptureHeight, Math.floor(base.maxCaptureHeight / 2 / 2) * 2 || 240))
     : base.maxCaptureHeight;
-  if (cause === 'latency') {
-    if (level >= 4) {
-      return {
-        ...base,
-        maxBitrateBps: capBitrate(250_000),
-        maxFrameRateFps: 3,
-        maxCaptureWidth: emergencyWidth,
-        maxCaptureHeight: emergencyHeight,
-        maxFrameAgeMs: 250,
-        overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 80_000),
-        overviewMaxFrameRateFps: 1,
-      };
-    }
-    if (level === 3) {
-      // Strict resolution lock: preserve user-selected resolution through level 3,
-      // absorbing network pressure via FPS and bitrate first.
-      return {
-        ...base,
-        maxBitrateBps: capBitrate(600_000),
-        maxFrameRateFps: 8,
-        maxCaptureWidth: base.maxCaptureWidth,
-        maxCaptureHeight: base.maxCaptureHeight,
-        maxFrameAgeMs: 200,
-        overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 100_000),
-        overviewMaxFrameRateFps: 1,
-      };
-    }
-    if (level === 2) {
-      return {
-        ...base,
-        maxBitrateBps: capBitrate(preference === 'smooth' ? 1_000_000 : 3_000_000),
-        maxFrameRateFps: 15,
-        maxCaptureWidth: base.maxCaptureWidth,
-        maxCaptureHeight: base.maxCaptureHeight,
-        maxFrameAgeMs: preference === 'smooth' ? 100 : 140,
-        overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 120_000),
-        overviewMaxFrameRateFps: 1,
-      };
-    }
-    return {
-      ...base,
-      maxCaptureWidth: base.maxCaptureWidth,
-      maxCaptureHeight: base.maxCaptureHeight,
-      maxFrameAgeMs: preference === 'smooth' ? 80 : 120,
-      overviewMaxBitrateBps: Math.min(base.overviewMaxBitrateBps, 150_000),
-      overviewMaxFrameRateFps: 1,
-    };
-  }
-  if (level >= 4) {
-    // Emergency floor only: extreme continuous packet loss + severe freeze/drops.
-    return {
-      ...base,
-      maxBitrateBps: capBitrate(250_000),
-      maxFrameRateFps: 3,
-      maxCaptureWidth: emergencyWidth,
-      maxCaptureHeight: emergencyHeight,
-      maxFrameAgeMs: 250,
-      overviewMaxBitrateBps: 80_000,
-      overviewMaxFrameRateFps: 1,
-    };
-  }
-  if (level === 3) {
-    // Strict resolution lock: keep user resolution at level 3, tighten FPS/bitrate.
-    return {
-      ...base,
-      maxBitrateBps: capBitrate(600_000),
-      maxFrameRateFps: 8,
-      maxCaptureWidth: base.maxCaptureWidth,
-      maxCaptureHeight: base.maxCaptureHeight,
-      maxFrameAgeMs: 200,
-      overviewMaxBitrateBps: 100_000,
-      overviewMaxFrameRateFps: 1,
-    };
-  }
-  if (preference === 'smooth') {
-    if (level === 2) {
-      return {
-        ...base,
-        maxBitrateBps: capBitrate(cause === 'network' ? 1_000_000 : 1_500_000),
-        maxFrameRateFps: 15,
-        maxCaptureWidth: base.maxCaptureWidth,
-        maxCaptureHeight: base.maxCaptureHeight,
-        maxFrameAgeMs: cause === 'network' ? 120 : 100,
-        overviewMaxBitrateBps: 100_000,
-        overviewMaxFrameRateFps: 1,
-      };
-    }
-    return {
-      ...base,
-      maxBitrateBps: capBitrate(2_500_000),
-      maxFrameRateFps: 30,
-      maxCaptureWidth: base.maxCaptureWidth,
-      maxCaptureHeight: base.maxCaptureHeight,
-      maxFrameAgeMs: cause === 'network' ? 100 : 90,
-      overviewMaxBitrateBps: 150_000,
-      overviewMaxFrameRateFps: 1,
-    };
-  }
-  if (level === 2) {
-    return {
-      ...base,
-      maxBitrateBps: capBitrate(cause === 'network' ? 4_000_000 : 5_000_000),
-      maxFrameRateFps: 15,
-      maxCaptureWidth: base.maxCaptureWidth,
-      maxCaptureHeight: base.maxCaptureHeight,
-      maxFrameAgeMs: 180,
-      overviewMaxBitrateBps: 150_000,
-      overviewMaxFrameRateFps: 1,
-    };
-  }
+  const rawBitrate = row.resolveBitrateBps(base.maxBitrateBps, cause, preference);
   return {
     ...base,
-    maxBitrateBps: capBitrate(cause === 'network' ? 6_000_000 : 7_000_000),
-    maxFrameRateFps: 24,
-    maxCaptureWidth: base.maxCaptureWidth,
-    maxCaptureHeight: base.maxCaptureHeight,
-    maxFrameAgeMs: 150,
-    overviewMaxBitrateBps: 200_000,
-    overviewMaxFrameRateFps: 2,
+    maxBitrateBps: rawBitrate === base.maxBitrateBps ? base.maxBitrateBps : capBitrate(rawBitrate),
+    maxFrameRateFps: row.fps,
+    maxCaptureWidth: row.useEmergencyResolution ? emergencyWidth : base.maxCaptureWidth,
+    maxCaptureHeight: row.useEmergencyResolution ? emergencyHeight : base.maxCaptureHeight,
+    maxFrameAgeMs: row.resolveFrameAgeMs(cause, preference),
+    overviewMaxBitrateBps: row.clampOverviewToBase ? Math.min(base.overviewMaxBitrateBps, row.overviewCapBps) : row.overviewCapBps,
+    overviewMaxFrameRateFps: row.overviewFps,
   };
 }
 

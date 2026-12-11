@@ -2,7 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import type { TraversalRelayClientSettings } from '../lib/bridge-settings';
 import { isDagpipeNativeCapable, runDagpipePhase2Relay } from '../lib/dagpipe-native-client';
 import {
+  migrateTraversalRelayAccountIdentityIfNeeded,
   readTraversalRelayAccountState,
+  subscribeTraversalRelayAccountState,
   getDefaultTraversalRelayBaseUrl,
   resolveTraversalRelayBaseUrl,
   traversalRelayLogin,
@@ -63,14 +65,10 @@ export function useTraversalRelayAccount(initialRelaySettings?: TraversalRelayCl
   }, [refreshLocalAccount, initialRelaySettings?.accessToken, initialRelaySettings?.relayBaseUrl]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-    const handleGlobalAccountChange = () => {
+    migrateTraversalRelayAccountIdentityIfNeeded();
+    return subscribeTraversalRelayAccountState(() => {
       refreshLocalAccount();
-    };
-    window.addEventListener('traversal-relay-account-change', handleGlobalAccountChange);
-    return () => window.removeEventListener('traversal-relay-account-change', handleGlobalAccountChange);
+    });
   }, [refreshLocalAccount]);
 
   const syncRelay = useCallback(async (

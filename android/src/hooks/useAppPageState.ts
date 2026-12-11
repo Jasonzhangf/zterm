@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
+import type { AppPageNavEvent, AppPageNavMemory } from '@zterm/shared';
 import {
-  openConnectionPropertiesPage,
+  deriveAppPageNavMemory,
   openConnectionsPage,
-  openSettingsPage,
   openTerminalPage,
   resolvePersistedPageStateTruth,
+  transitionAppPageState,
   type AppPageState,
 } from '../lib/page-state';
 import { STORAGE_KEYS, type Host, type Session } from '../lib/types';
@@ -27,8 +28,6 @@ function readPersistedPageState(options?: { allowTerminal?: boolean }): AppPageS
     if (parsed.kind === 'terminal' && options?.allowTerminal) {
       return openTerminalPage();
     }
-    // Never cold-start into Settings or Connection Properties after restart/OTA;
-    // always return to the main Connections/Stream entry screen.
     if (parsed.kind === 'settings' || parsed.kind === 'connection-properties') {
       return openConnectionsPage();
     }
@@ -93,11 +92,23 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   const [pageState, setPageState] = useState<AppPageState>(() => {
     return readPersistedPageState({ allowTerminal: initialActiveSessionOwnsTerminal });
   });
+  const navMemoryRef = useRef<AppPageNavMemory>(
+    deriveAppPageNavMemory(pageState, initialActiveSessionOwnsTerminal ? runtimeActiveSessionId : null),
+  );
   const restoredRouteHandledRef = useRef(false);
   const pageStateRef = useRef(pageState);
 
+  const dispatchNavEvent = useCallback((event: AppPageNavEvent) => {
+    setPageState((current) => {
+      const next = transitionAppPageState(current, navMemoryRef.current, event);
+      navMemoryRef.current = next.memory;
+      return next.pageState;
+    });
+  }, []);
+
   useEffect(() => {
     pageStateRef.current = pageState;
+    navMemoryRef.current = deriveAppPageNavMemory(pageState, navMemoryRef.current.activeTuiSessionId);
   }, [pageState]);
 
   useEffect(() => {
@@ -106,7 +117,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     void Promise.resolve(CapacitorApp.addListener('backButton', () => {
       const currentPage = pageStateRef.current;
       if (currentPage.kind === 'settings' || currentPage.kind === 'connection-properties') {
-        setPageState(openConnectionsPage());
+        dispatchNavEvent({ type: 'BACK_TO_HOME' });
         return;
       }
       if (currentPage.kind === 'terminal') {
@@ -126,7 +137,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
         void listener.remove();
       }
     };
-  }, []);
+  }, [dispatchNavEvent]);
 
   const activeSession = useMemo(
     () => sessions.find((session) => session.id === runtimeActiveSessionId) || null,
@@ -141,12 +152,12 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     restoredRouteHandledRef.current = true;
     const persistedPage = readPersistedPageState({ allowTerminal: true });
     if (persistedPage.kind === 'terminal' || initialPersistedTerminalPageRef.current) {
-      setPageState(openTerminalPage());
+      dispatchNavEvent({ type: 'OPEN_TUI_SESSION', sessionId: activeSession.id });
       ensureTerminalPageVisible();
       return;
     }
     setPageState(persistedPage);
-  }, [activeSession?.id, ensureTerminalPageVisible, runtimeActiveSessionId, sessions]);
+  }, [activeSession, dispatchNavEvent, ensureTerminalPageVisible, runtimeActiveSessionId, sessions]);
 
   useEffect(() => {
     try {
@@ -174,7 +185,14 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   }, [pageState]);
 
   const handleEdit = useCallback((host: Host) => {
-    setPageState(openConnectionPropertiesPage({ hostId: host.id }));
+    setPageState((current) => {
+      const home = current.kind === 'connections'
+        ? { pageState: current, memory: navMemoryRef.current }
+        : transitionAppPageState(current, navMemoryRef.current, { type: 'BACK_TO_HOME' });
+      const next = transitionAppPageState(home.pageState, home.memory, { type: 'OPEN_HOST_PROPS', hostId: host.id });
+      navMemoryRef.current = next.memory;
+      return next.pageState;
+    });
   }, []);
 
   const handleSaveHost = useCallback((hostData: Omit<Host, 'id' | 'createdAt'>) => {
@@ -184,24 +202,24 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
       addHost(hostData);
     }
     syncSavedHostToServerPreset?.(hostData);
-    setPageState(openConnectionsPage());
-  }, [addHost, editingHost, syncSavedHostToServerPreset, updateHost]);
+    dispatchNavEvent({ type: 'BACK_TO_HOME' });
+  }, [addHost, dispatchNavEvent, editingHost, syncSavedHostToServerPreset, updateHost]);
 
   const handleCancelHostForm = useCallback(() => {
-    setPageState(openConnectionsPage());
-  }, []);
+    dispatchNavEvent({ type: 'BACK_TO_HOME' });
+  }, [dispatchNavEvent]);
 
   const handleDelete = useCallback((host: Host) => {
     deleteHost(host.id);
   }, [deleteHost]);
 
   const handleOpenConnectionsPage = useCallback(() => {
-    setPageState(openConnectionsPage());
-  }, []);
+    dispatchNavEvent({ type: 'BACK_TO_HOME' });
+  }, [dispatchNavEvent]);
 
   const handleOpenSettingsPage = useCallback(() => {
-    setPageState(openSettingsPage());
-  }, []);
+    dispatchNavEvent({ type: 'OPEN_SETTINGS' });
+  }, [dispatchNavEvent]);
 
   return {
     pageState,

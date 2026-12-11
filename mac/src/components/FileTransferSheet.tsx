@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { MinimalIcon } from './MinimalIcon';
 import {
-  enabledFileTransferOperations,
-  projectFileTransferView,
   type FileEntry,
   type FileListRequestPayload,
   type FileListResponsePayload,
@@ -11,18 +9,8 @@ import {
   type FileUploadStartPayload,
   type FileUploadChunkPayload,
   type FileUploadEndPayload,
-  type FileTransferMemory,
-  type FileTransferState,
   type UiTone,
 } from '@zterm/shared';
-
-const MAC_TRANSFER_STATUS_TO_FSM: Readonly<Record<ResumableTransferItem['status'], FileTransferState>> = {
-  transferring: 'TRANSFERRING',
-  paused: 'PAUSED',
-  saving: 'SAVING',
-  done: 'DONE',
-  error: 'ERROR',
-};
 
 const MAC_TRANSFER_TONE_COLOR: Readonly<Record<UiTone, string>> = {
   neutral: '#94a3b8',
@@ -34,6 +22,7 @@ const MAC_TRANSFER_TONE_COLOR: Readonly<Record<UiTone, string>> = {
 import {
   computeTransferPercent,
   createFileDownloadRuntime,
+  projectTransferRowView,
   reassembleDownloadBase64,
   resolveParentDirectoryPath,
   sliceBase64UploadChunks,
@@ -580,17 +569,14 @@ export function FileTransferSheet({
             <div style={{ maxHeight: 110, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
               {transfers.map((t) => {
                 const pct = computeTransferPercent(t);
-                const fsmMem: FileTransferMemory = {
-                  state: MAC_TRANSFER_STATUS_TO_FSM[t.status],
-                  transferId: t.id,
+                const view = projectTransferRowView({
+                  id: t.id,
                   direction: t.direction,
-                  bytesTransferred: Math.round((pct / 100) * t.totalBytes),
                   totalBytes: t.totalBytes,
-                  errorMessage: t.error ?? null,
-                  enteredStateAtMs: 0,
-                  lastTransitionReason: null,
-                };
-                const view = projectFileTransferView(fsmMem, enabledFileTransferOperations(fsmMem));
+                  bytesTransferred: Math.round((pct / 100) * t.totalBytes),
+                  status: t.status,
+                  error: t.error,
+                });
                 const statusText = t.status === 'done'
                   ? '完成'
                   : t.status === 'paused'

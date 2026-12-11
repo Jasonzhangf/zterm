@@ -1,1 +1,0 @@
-persist-failure-typed: STORE_PERSIST_FAILED retry: retryable

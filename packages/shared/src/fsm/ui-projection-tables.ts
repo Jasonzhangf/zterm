@@ -12,7 +12,7 @@ import type { EnabledFileTransferOp, FileTransferMemory, FileTransferState } fro
 import type { EnabledRemoteWindowStreamOp, RemoteWindowStreamMemory, RemoteWindowStreamState } from './remote-window-stream-fsm';
 import type { EnabledViewportZoomPanOp, ViewportZoomPanMemory, ViewportZoomPanState } from './viewport-zoom-pan-fsm';
 import type { NetworkRouteMemory, NetworkRouteState } from '../remote-window/network-route-fsm';
-import { isFsmOpEnabled } from './index';
+import { isFsmOpEnabled } from './table-engine';
 
 export type UiTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 

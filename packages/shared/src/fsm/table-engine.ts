@@ -164,3 +164,17 @@ export function evaluateEnabledOpsTable<
     return { op: row.op, enabled: false, reason };
   });
 }
+
+export interface FsmEnabledOp<TOp extends string = string> {
+  op: TOp;
+  enabled: boolean;
+  reason?: string;
+}
+
+export function isFsmOpEnabled<TOp extends string>(
+  ops: readonly FsmEnabledOp<TOp>[] | undefined | null,
+  op: TOp,
+): boolean {
+  if (!ops) return false;
+  return ops.some((entry) => entry.op === op && entry.enabled);
+}

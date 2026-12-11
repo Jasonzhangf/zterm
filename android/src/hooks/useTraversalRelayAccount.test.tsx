@@ -96,7 +96,7 @@ describe('useTraversalRelayAccount', () => {
     });
 
     act(() => {
-      window.dispatchEvent(new CustomEvent('traversal-relay-account-change'));
+      relayClient.publishTraversalRelayAccountSnapshot(relayClient.readTraversalRelayAccountState());
     });
 
     expect(result.current.account?.updatedAt).toBe(2);

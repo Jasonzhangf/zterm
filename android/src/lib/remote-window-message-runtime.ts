@@ -1,3 +1,10 @@
+import {
+  buildFrameDispatchSet,
+  createRpcTransactionTable,
+  evaluateFrameDispatchTable,
+  type FrameDispatchRow,
+  type RpcTransactionSpec,
+} from '@zterm/shared';
 import type {
   ClientMessage,
   RemoteWindowStreamIceCandidate,
@@ -60,68 +67,32 @@ interface PendingRemoteWindowContinuousInput extends PendingRemoteWindowReliable
   control: RemoteWindowInputDeliveryControl & { lane: 'continuous' };
 }
 
-interface PendingRemoteWindowTargetsRequest {
-  kind: 'targets';
-  sessionId: string;
-  ws: BridgeTransportSocket;
-  streamId?: undefined;
-  timeoutId: number | null;
-  resolve: (payload: RemoteWindowStreamTargetsResponsePayload) => void;
-  reject: (error: Error) => void;
+type RemoteWindowRpcKind =
+  | 'targets'
+  | 'stream-start'
+  | 'stream-stop'
+  | 'stream-close'
+  | 'stream-quality'
+  | 'browser-user-agent';
+
+interface RemoteWindowRpcMetaMap {
+  targets: { sessionId: string; ws: BridgeTransportSocket };
+  'stream-start': { sessionId: string; streamId: string };
+  'stream-stop': { sessionId: string; streamId: string };
+  'stream-close': { sessionId: string; streamId: string; targetId: string };
+  'stream-quality': { sessionId: string; streamId: string; streamGroupId: string; revision: number };
+  'browser-user-agent': { sessionId: string };
 }
 
-interface PendingRemoteWindowStreamStartRequest {
-  kind: 'stream-start';
-  sessionId: string;
-  streamId: string;
-  timeoutId: number | null;
-  resolve: (payload: RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload) => void;
-  reject: (error: Error) => void;
+interface RemoteWindowRpcResultMap {
+  targets: RemoteWindowStreamTargetsResponsePayload;
+  'stream-start': RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload;
+  'stream-stop': RemoteWindowStreamStatusPayload;
+  'stream-close': RemoteWindowCloseResultPayload;
+  'stream-quality': RemoteWindowStreamQualityResultPayload;
+  'browser-user-agent': RemoteWindowBrowserUserAgentResultPayload;
 }
 
-interface PendingRemoteWindowStreamStopRequest {
-  kind: 'stream-stop';
-  sessionId: string;
-  streamId: string;
-  timeoutId: number | null;
-  resolve: (payload: RemoteWindowStreamStatusPayload) => void;
-  reject: (error: Error) => void;
-}
-
-interface PendingRemoteWindowStreamCloseRequest {
-  kind: 'stream-close';
-  sessionId: string;
-  streamId: string;
-  targetId: string;
-  timeoutId: number | null;
-  resolve: (payload: RemoteWindowCloseResultPayload) => void;
-  reject: (error: Error) => void;
-}
-
-interface PendingRemoteWindowStreamQualityRequest {
-  kind: 'stream-quality';
-  sessionId: string;
-  streamId: string;
-  streamGroupId: string;
-  revision: number;
-  timeoutId: number | null;
-  resolve: (payload: RemoteWindowStreamQualityResultPayload) => void;
-  reject: (error: Error) => void;
-}
-
-interface PendingRemoteWindowBrowserUserAgentRequest {
-  sessionId: string;
-  timeoutId: number | null;
-  resolve: (payload: RemoteWindowBrowserUserAgentResultPayload) => void;
-  reject: (error: Error) => void;
-}
-
-type PendingRemoteWindowRequest =
-  | PendingRemoteWindowTargetsRequest
-  | PendingRemoteWindowStreamStartRequest
-  | PendingRemoteWindowStreamStopRequest
-  | PendingRemoteWindowStreamCloseRequest
-  | PendingRemoteWindowStreamQualityRequest;
 type RemoteWindowMessageSubscriber = (msg: RemoteWindowControlMessage) => void | Promise<unknown>;
 
 export type RemoteWindowInputDeliveryOutcomeStatusV1 = 'delivered' | 'failed' | 'cancelled';
@@ -150,7 +121,6 @@ export interface RemoteWindowInputDeliveryOutcomeV1 {
 type RemoteWindowInputOutcomeSubscriber = (outcome: RemoteWindowInputDeliveryOutcomeV1) => void | Promise<unknown>;
 type RemoteWindowListenerPhase = 'ice-candidate' | 'status' | 'input-outcome' | 'input-send';
 
-// Daemon rejects these before any injection attempt, so a NACK carrying one of these codes proves zero submission.
 const REMOTE_WINDOW_INPUT_NOT_DISPATCHED_NACK_CODES = new Set([
   'remote_window_input_delivery_invalid',
   'remote_window_input_stream_missing',
@@ -162,11 +132,56 @@ export const REMOTE_WINDOW_STREAM_STOP_REQUEST_TIMEOUT_MS = 20_000;
 export const REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS = 30_000;
 export const REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS = 45_000;
 
-/**
- * Project the daemon-typed cleanup report from a stop status. Only an explicit `released` from the daemon is a
- * terminal success; an older server that reports no `cleanup` is an explicit `unverified`, never a manufactured
- * `released`. A `cleanup_failed`/`failed`/`unverified` report is preserved verbatim (remaining resources + errors).
- */
+export const REMOTE_WINDOW_RPC_SPEC_TABLE: readonly {
+  [K in RemoteWindowRpcKind]: RpcTransactionSpec<K, RemoteWindowRpcMetaMap[K], RemoteWindowStreamErrorPayload>;
+}[RemoteWindowRpcKind][] = [
+  {
+    kind: 'targets',
+    defaultTimeoutMs: REMOTE_WINDOW_TARGETS_REQUEST_TIMEOUT_MS,
+    timeoutMessage: 'Remote window target catalog timed out',
+  },
+  {
+    kind: 'stream-start',
+    defaultTimeoutMs: REMOTE_WINDOW_STREAM_START_REQUEST_TIMEOUT_MS,
+    timeoutMessage: 'Remote window stream start timed out',
+    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
+    onErrorMatched: (_meta, payload) => {
+      if (payload.code === 'remote_window_encoder_budget_exceeded' && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('zterm-rw-encoder-budget-conflict', {
+          detail: {
+            maxEncoders: payload.maxEncoders ?? 2,
+            activeStreams: payload.activeStreams ?? [],
+            message: payload.message,
+          },
+        }));
+      }
+    },
+  },
+  {
+    kind: 'stream-stop',
+    defaultTimeoutMs: REMOTE_WINDOW_STREAM_STOP_REQUEST_TIMEOUT_MS,
+    timeoutMessage: 'Remote window stream stop timed out',
+    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
+  },
+  {
+    kind: 'stream-close',
+    defaultTimeoutMs: REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS,
+    timeoutMessage: 'Remote window close result timed out',
+    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
+  },
+  {
+    kind: 'stream-quality',
+    defaultTimeoutMs: REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS,
+    timeoutMessage: 'Remote window stream quality timed out',
+    matchesError: (meta, err) => !err.streamId || err.streamId === meta.streamId,
+  },
+  {
+    kind: 'browser-user-agent',
+    defaultTimeoutMs: REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS,
+    timeoutMessage: 'Browser user-agent request timed out',
+  },
+];
+
 export function projectRemoteWindowCleanupResult(
   status: Pick<RemoteWindowStreamStatusPayload, 'phase' | 'cleanup'>,
 ): RemoteWindowStreamCleanupResult {
@@ -191,28 +206,33 @@ export function projectRemoteWindowCleanupResult(
 export function isRemoteWindowStreamCleanupReleased(cleanup: RemoteWindowStreamCleanupResult) {
   return cleanup.status === 'released';
 }
+
 export const REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS = 2;
 export const REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS = 8_000;
-// Action validity must outlive one ACK timeout, otherwise the single retry is always already expired.
 export const REMOTE_WINDOW_INPUT_ACTION_DEADLINE_MS =
   REMOTE_WINDOW_INPUT_RELIABLE_ACK_TIMEOUT_MS * REMOTE_WINDOW_INPUT_RELIABLE_MAX_ATTEMPTS;
 export const REMOTE_WINDOW_INPUT_SMOOTH_FLUSH_INTERVAL_MS = Math.ceil(1_000 / 45);
 
+const REMOTE_WINDOW_CONTROL_TYPE_SCHEMA: readonly FrameDispatchRow<RemoteWindowControlMessage, unknown>[] = [
+  { on: 'remote-window-targets-response', handle: () => true },
+  { on: 'remote-window-shortcuts-state', handle: () => true },
+  { on: 'remote-window-stream-started', handle: () => true },
+  { on: 'remote-window-stream-offer-v2', handle: () => true },
+  { on: 'remote-window-stream-ice-candidate', handle: () => true },
+  { on: 'remote-window-stream-status', handle: () => true },
+  { on: ['remote-window-atlas-expanding', 'remote-window-atlas-layout'], handle: () => true },
+  { on: 'remote-window-stream-focus-result', handle: () => true },
+  { on: 'remote-window-stream-quality-result', handle: () => true },
+  { on: 'remote-window-input-ack', handle: () => true },
+  { on: 'remote-window-error', handle: () => true },
+  { on: 'remote-window-browser-user-agent-result', handle: () => true },
+  { on: 'remote-window-close-result', handle: () => true },
+];
+
+const REMOTE_WINDOW_CONTROL_TYPES = buildFrameDispatchSet(REMOTE_WINDOW_CONTROL_TYPE_SCHEMA);
+
 export function isRemoteWindowControlMessage(msg: ServerMessage): msg is RemoteWindowControlMessage {
-  return msg.type === 'remote-window-targets-response'
-    || msg.type === 'remote-window-shortcuts-state'
-    || msg.type === 'remote-window-stream-started'
-    || msg.type === 'remote-window-stream-offer-v2'
-    || msg.type === 'remote-window-stream-ice-candidate'
-    || msg.type === 'remote-window-stream-status'
-    || msg.type === 'remote-window-atlas-expanding'
-    || msg.type === 'remote-window-atlas-layout'
-    || msg.type === 'remote-window-stream-focus-result'
-    || msg.type === 'remote-window-stream-quality-result'
-  || msg.type === 'remote-window-input-ack'
-  || msg.type === 'remote-window-error'
-  || msg.type === 'remote-window-browser-user-agent-result'
-  || msg.type === 'remote-window-close-result';
+  return REMOTE_WINDOW_CONTROL_TYPES.has(msg.type);
 }
 
 const FALLBACK_CLIENT_INSTANCE_ID = `rw-client-${Math.random().toString(36).slice(2, 10)}`;
@@ -264,12 +284,21 @@ export function createRemoteWindowMessageRuntime(input?: {
   onStreamStatus?: (payload: RemoteWindowStreamStatusPayload) => void | Promise<unknown>;
   onListenerError?: (phase: RemoteWindowListenerPhase, error: unknown) => void;
 }) {
-  const pendingRequests = new Map<string, PendingRemoteWindowTargetsRequest>();
-  const pendingStreamStarts = new Map<string, PendingRemoteWindowStreamStartRequest>();
-  const pendingStreamStops = new Map<string, PendingRemoteWindowStreamStopRequest>();
-  const pendingStreamCloses = new Map<string, PendingRemoteWindowStreamCloseRequest>();
-  const pendingStreamQuality = new Map<string, PendingRemoteWindowStreamQualityRequest>();
-  const pendingBrowserUserAgent = new Map<string, PendingRemoteWindowBrowserUserAgentRequest>();
+  const setTimeoutFn = input?.setTimeoutFn ?? globalThis.setTimeout.bind(globalThis);
+  const clearTimeoutFn = input?.clearTimeoutFn ?? globalThis.clearTimeout.bind(globalThis);
+  const now = input?.now ?? (() => Date.now());
+
+  const rpcTable = createRpcTransactionTable<
+    RemoteWindowRpcKind,
+    RemoteWindowRpcMetaMap,
+    RemoteWindowRpcResultMap,
+    RemoteWindowStreamErrorPayload
+  >(REMOTE_WINDOW_RPC_SPEC_TABLE, {
+    setTimeoutFn: (fn, ms) => setTimeoutFn(fn, ms),
+    clearTimeoutFn: (handle) => clearTimeoutFn(handle as number),
+    timeoutOverrideMs: input?.timeoutMs,
+  });
+
   const pendingContinuousInput = new Map<string, PendingRemoteWindowContinuousInput>();
   const reliableInputQueue: PendingRemoteWindowReliableInput[] = [];
   let reliableInputInFlight: PendingRemoteWindowReliableInput | null = null;
@@ -278,14 +307,7 @@ export function createRemoteWindowMessageRuntime(input?: {
   let nextInputSequence = 1;
   const subscribers = new Set<RemoteWindowMessageSubscriber>();
   const inputOutcomeSubscribers = new Set<RemoteWindowInputOutcomeSubscriber>();
-  const targetsTimeoutMs = input?.timeoutMs ?? REMOTE_WINDOW_TARGETS_REQUEST_TIMEOUT_MS;
-  const streamStartTimeoutMs = input?.timeoutMs ?? REMOTE_WINDOW_STREAM_START_REQUEST_TIMEOUT_MS;
-  const streamStopTimeoutMs = input?.timeoutMs ?? REMOTE_WINDOW_STREAM_STOP_REQUEST_TIMEOUT_MS;
-  const streamCloseTimeoutMs = input?.timeoutMs ?? REMOTE_WINDOW_STREAM_CLOSE_REQUEST_TIMEOUT_MS;
-  const streamQualityTimeoutMs = input?.timeoutMs ?? REMOTE_WINDOW_STREAM_QUALITY_REQUEST_TIMEOUT_MS;
-  const setTimeoutFn = input?.setTimeoutFn ?? globalThis.setTimeout.bind(globalThis);
-  const clearTimeoutFn = input?.clearTimeoutFn ?? globalThis.clearTimeout.bind(globalThis);
-  const now = input?.now ?? (() => Date.now());
+
   const dispatchListener = <TPayload,>(
     phase: RemoteWindowListenerPhase,
     handler: ((payload: TPayload) => void | Promise<unknown>) | undefined,
@@ -315,103 +337,6 @@ export function createRemoteWindowMessageRuntime(input?: {
     subscribers.forEach((handler) => {
       dispatchListener('status', handler, msg);
     });
-    return true;
-  };
-
-  const clearPendingTimeout = (pending: PendingRemoteWindowRequest) => {
-    if (pending.timeoutId !== null) {
-      clearTimeoutFn(pending.timeoutId);
-      pending.timeoutId = null;
-    }
-  };
-
-  const armPendingTimeout = (requestId: string) => {
-    const pending = pendingRequests.get(requestId);
-    if (!pending) {
-      return false;
-    }
-    clearPendingTimeout(pending);
-    pending.timeoutId = setTimeoutFn(() => {
-      const activePending = pendingRequests.get(requestId);
-      if (!activePending) {
-        return;
-      }
-      pendingRequests.delete(requestId);
-      activePending.timeoutId = null;
-      activePending.reject(new Error('Remote window target catalog timed out'));
-    }, targetsTimeoutMs) as unknown as number;
-    return true;
-  };
-
-  const armPendingStreamTimeout = (requestId: string) => {
-    const pending = pendingStreamStarts.get(requestId);
-    if (!pending) {
-      return false;
-    }
-    clearPendingTimeout(pending);
-    pending.timeoutId = setTimeoutFn(() => {
-      const activePending = pendingStreamStarts.get(requestId);
-      if (!activePending) {
-        return;
-      }
-      pendingStreamStarts.delete(requestId);
-      activePending.timeoutId = null;
-      activePending.reject(new Error('Remote window stream start timed out'));
-    }, streamStartTimeoutMs) as unknown as number;
-    return true;
-  };
-
-  const armPendingStreamStopTimeout = (requestId: string) => {
-    const pending = pendingStreamStops.get(requestId);
-    if (!pending) {
-      return false;
-    }
-    clearPendingTimeout(pending);
-    pending.timeoutId = setTimeoutFn(() => {
-      const activePending = pendingStreamStops.get(requestId);
-      if (!activePending) {
-        return;
-      }
-      pendingStreamStops.delete(requestId);
-      activePending.timeoutId = null;
-      activePending.reject(new Error('Remote window stream stop timed out'));
-    }, streamStopTimeoutMs) as unknown as number;
-    return true;
-  };
-
-  const armPendingStreamQualityTimeout = (requestId: string) => {
-    const pending = pendingStreamQuality.get(requestId);
-    if (!pending) {
-      return false;
-    }
-    clearPendingTimeout(pending);
-    pending.timeoutId = setTimeoutFn(() => {
-      const activePending = pendingStreamQuality.get(requestId);
-      if (!activePending) {
-        return;
-      }
-      pendingStreamQuality.delete(requestId);
-      activePending.timeoutId = null;
-      activePending.reject(new Error('Remote window stream quality timed out'));
-    }, streamQualityTimeoutMs) as unknown as number;
-    return true;
-  };
-
-  const armPendingStreamCloseTimeout = (requestId: string) => {
-    const pending = pendingStreamCloses.get(requestId);
-    if (!pending) {
-      return false;
-    }
-    clearPendingTimeout(pending);
-    pending.timeoutId = setTimeoutFn(() => {
-      const activePending = pendingStreamCloses.get(requestId);
-      if (!activePending) {
-        return;
-      }
-      pendingStreamCloses.delete(requestId);
-      activePending.timeoutId = null;
-      activePending.reject(new Error('Remote window close result timed out'));
-    }, streamCloseTimeoutMs) as unknown as number;
     return true;
   };
 
@@ -445,10 +370,6 @@ export function createRemoteWindowMessageRuntime(input?: {
     }
   };
 
-  /**
-   * The single settle exit for one reliable delivery record: remove it from pending state before emitting the
-   * client-local outcome, so a repeated/late ACK can never settle the same `streamId + sequence` twice.
-   */
   const settleReliableInput = (
     pending: PendingRemoteWindowReliableInput,
     result: {
@@ -556,8 +477,6 @@ export function createRemoteWindowMessageRuntime(input?: {
       try {
         sendRemoteWindowInputMessage(sample);
       } catch (error) {
-        // Continuous samples are best-effort and never produce a reliable outcome; surface the send failure
-        // through the typed listener-error channel instead of fabricating a daemon ACK.
         input?.onListenerError?.('input-send', error);
       }
     });
@@ -730,6 +649,128 @@ export function createRemoteWindowMessageRuntime(input?: {
     pumpReliableInput();
   };
 
+  const controlDispatchTable: readonly FrameDispatchRow<
+    RemoteWindowControlMessage,
+    { ws?: BridgeTransportSocket }
+  >[] = [
+    {
+      on: 'remote-window-targets-response',
+      handle: (msg, ctx) =>
+        msg.type === 'remote-window-targets-response' && runtime.handleTargetsResponse(msg.payload, ctx.ws),
+    },
+    {
+      on: ['remote-window-shortcuts-state', 'remote-window-atlas-expanding', 'remote-window-atlas-layout', 'remote-window-stream-focus-result'],
+      handle: (msg) => notifySubscribers(msg),
+    },
+    {
+      on: 'remote-window-stream-started',
+      handle: (msg) => msg.type === 'remote-window-stream-started' && runtime.handleStreamStarted(msg.payload),
+    },
+    {
+      on: 'remote-window-stream-offer-v2',
+      handle: (msg) => msg.type === 'remote-window-stream-offer-v2' && runtime.handleStreamOfferV2(msg.payload),
+    },
+    {
+      on: 'remote-window-stream-ice-candidate',
+      handle: (msg) =>
+        msg.type === 'remote-window-stream-ice-candidate'
+        && dispatchListener('ice-candidate', input?.onStreamIceCandidate, msg.payload),
+    },
+    {
+      on: 'remote-window-stream-status',
+      handle: (msg) => {
+        if (msg.type !== 'remote-window-stream-status') return false;
+        const settledStop = rpcTable.resolveIf(
+          'stream-stop',
+          msg.payload.requestId,
+          (meta) => meta.streamId === msg.payload.streamId,
+          msg.payload,
+        );
+        if (settledStop) {
+          notifySubscribers(msg);
+          return true;
+        }
+        const handled = dispatchListener('status', input?.onStreamStatus, msg.payload);
+        const observed = notifySubscribers(msg);
+        return handled || observed;
+      },
+    },
+    {
+      on: 'remote-window-close-result',
+      handle: (msg) => {
+        if (msg.type !== 'remote-window-close-result') return false;
+        const handled = rpcTable.resolveIf(
+          'stream-close',
+          msg.payload.requestId,
+          (meta) =>
+            meta.sessionId === msg.payload.sessionId
+            && meta.streamId === msg.payload.streamId
+            && meta.targetId === msg.payload.targetId,
+          msg.payload,
+        );
+        const observed = notifySubscribers(msg);
+        return handled || observed;
+      },
+    },
+    {
+      on: 'remote-window-stream-quality-result',
+      handle: (msg) => {
+        if (msg.type !== 'remote-window-stream-quality-result') return false;
+        const handled = rpcTable.settleIf(
+          'stream-quality',
+          msg.payload.requestId,
+          (meta) =>
+            meta.streamId === msg.payload.streamId
+            && meta.streamGroupId === msg.payload.streamGroupId
+            && meta.revision === msg.payload.revision,
+          () => {
+            if (msg.payload.status === 'applied' || msg.payload.status === 'degraded-unknown-bitrate') {
+              return { ok: true, value: msg.payload };
+            }
+            const error = new Error(msg.payload.error?.message || 'Remote window stream quality rejected');
+            error.name = msg.payload.error?.code || 'remote_window_stream_quality_rejected';
+            return { ok: false, error };
+          },
+        );
+        const observed = notifySubscribers(msg);
+        return handled || observed;
+      },
+    },
+    {
+      on: 'remote-window-input-ack',
+      handle: (msg) => msg.type === 'remote-window-input-ack' && acceptRemoteWindowInputAck(msg),
+    },
+    {
+      on: 'remote-window-browser-user-agent-result',
+      handle: (msg) => {
+        if (msg.type !== 'remote-window-browser-user-agent-result') return false;
+        const handled = rpcTable.settleIf(
+          'browser-user-agent',
+          msg.payload.requestId,
+          () => true,
+          () => {
+            if (msg.payload.status === 'applied') {
+              return { ok: true, value: msg.payload };
+            }
+            const error = new Error(msg.payload.error?.message || 'Browser user-agent rejected');
+            error.name = msg.payload.error?.code || 'remote_window_browser_cdp_failed';
+            return { ok: false, error };
+          },
+        );
+        return notifySubscribers(msg) || handled;
+      },
+    },
+    {
+      on: 'remote-window-error',
+      handle: (msg) => {
+        if (msg.type !== 'remote-window-error') return false;
+        const handled = runtime.handleError(msg.payload);
+        const observed = notifySubscribers(msg);
+        return handled || observed;
+      },
+    },
+  ];
+
   const runtime = {
     requestTargets(sessionId: string, options: {
       ws: BridgeTransportSocket;
@@ -741,33 +782,16 @@ export function createRemoteWindowMessageRuntime(input?: {
         throw new Error('No target session for remote window catalog');
       }
       const requestId = `rw-${now()}-${Math.random().toString(36).slice(2, 8)}`;
-      return new Promise<RemoteWindowStreamTargetsResponsePayload>((resolve, reject) => {
-        const pending: PendingRemoteWindowTargetsRequest = {
-          kind: 'targets',
-          sessionId: targetSessionId,
-          ws: options.ws,
-          timeoutId: null,
-          resolve,
-          reject,
-        };
-        pendingRequests.set(requestId, pending);
-        armPendingTimeout(requestId);
-
-        try {
-          const payload: RemoteWindowStreamRequestPayload = {
-            requestId,
-            includeAppWindows: options.request?.includeAppWindows ?? true,
-            includeIterm2: options.request?.includeIterm2 ?? true,
-          };
-          sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
-            type: 'remote-window-targets-request',
-            payload,
-          });
-        } catch (error) {
-          pendingRequests.delete(requestId);
-          clearPendingTimeout(pending);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
+      const payload: RemoteWindowStreamRequestPayload = {
+        requestId,
+        includeAppWindows: options.request?.includeAppWindows ?? true,
+        includeIterm2: options.request?.includeIterm2 ?? true,
+      };
+      return rpcTable.begin('targets', requestId, { sessionId: targetSessionId, ws: options.ws }, () => {
+        sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
+          type: 'remote-window-targets-request',
+          payload,
+        });
       });
     },
 
@@ -795,43 +819,26 @@ export function createRemoteWindowMessageRuntime(input?: {
         throw new Error('Remote window stream start requires streamId');
       }
       const requestId = `rw-start-${now()}-${Math.random().toString(36).slice(2, 8)}`;
-      return new Promise<RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload>((resolve, reject) => {
-        const pending: PendingRemoteWindowStreamStartRequest = {
-          kind: 'stream-start',
-          sessionId: targetSessionId,
-          streamId,
-          timeoutId: null,
-          resolve,
-          reject,
-        };
-        pendingStreamStarts.set(requestId, pending);
-        armPendingStreamTimeout(requestId);
-
-        const evictStreamId = (options as { evictStreamId?: string }).evictStreamId?.trim()
-          || consumePendingRemoteWindowEvictStreamId();
-        try {
-          sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
-            type: 'remote-window-stream-start-v2-request',
-            payload: {
-              requestId,
-              streamId,
-              clientInstanceId: options.clientInstanceId ?? resolveDefaultRemoteWindowClientInstanceId(),
-              ...(options.takeover ? { takeover: true } : {}),
-              ...(options.purpose ? { purpose: options.purpose } : {}),
-              mediaPlan: options.mediaPlan,
-              mediaPlanVersion: 2,
-              target: options.target,
-              ...(options.iceServers ? { iceServers: options.iceServers } : {}),
-              ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
-              ...(evictStreamId ? { evictStreamId } : {}),
-              videoProfile: options.videoProfile,
-            } satisfies RemoteWindowStreamStartRequestV2Payload,
-          });
-        } catch (error) {
-          pendingStreamStarts.delete(requestId);
-          clearPendingTimeout(pending);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
+      const evictStreamId = (options as { evictStreamId?: string }).evictStreamId?.trim()
+        || consumePendingRemoteWindowEvictStreamId();
+      return rpcTable.begin('stream-start', requestId, { sessionId: targetSessionId, streamId }, () => {
+        sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
+          type: 'remote-window-stream-start-v2-request',
+          payload: {
+            requestId,
+            streamId,
+            clientInstanceId: options.clientInstanceId ?? resolveDefaultRemoteWindowClientInstanceId(),
+            ...(options.takeover ? { takeover: true } : {}),
+            ...(options.purpose ? { purpose: options.purpose } : {}),
+            mediaPlan: options.mediaPlan,
+            mediaPlanVersion: 2,
+            target: options.target,
+            ...(options.iceServers ? { iceServers: options.iceServers } : {}),
+            ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
+            ...(evictStreamId ? { evictStreamId } : {}),
+            videoProfile: options.videoProfile,
+          } satisfies RemoteWindowStreamStartRequestV2Payload,
+        });
       });
     },
 
@@ -862,20 +869,16 @@ export function createRemoteWindowMessageRuntime(input?: {
         throw new Error('Remote window stream quality requires sessionId, streamId, and targetId');
       }
       const requestId = `rw-quality-${now()}-${Math.random().toString(36).slice(2, 8)}`;
-      return new Promise<RemoteWindowStreamQualityResultPayload>((resolve, reject) => {
-        const pending: PendingRemoteWindowStreamQualityRequest = {
-          kind: 'stream-quality',
+      return rpcTable.begin(
+        'stream-quality',
+        requestId,
+        {
           sessionId: targetSessionId,
           streamId,
           streamGroupId: options.payload.streamGroupId,
           revision: options.payload.revision,
-          timeoutId: null,
-          resolve,
-          reject,
-        };
-        pendingStreamQuality.set(requestId, pending);
-        armPendingStreamQualityTimeout(requestId);
-        try {
+        },
+        () => {
           sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
             type: 'remote-window-stream-quality-request',
             payload: {
@@ -885,12 +888,8 @@ export function createRemoteWindowMessageRuntime(input?: {
               requestId,
             },
           });
-        } catch (error) {
-          pendingStreamQuality.delete(requestId);
-          clearPendingTimeout(pending);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      });
+        },
+      );
     },
 
     sendBrowserUserAgent(sessionId: string, options: {
@@ -904,22 +903,11 @@ export function createRemoteWindowMessageRuntime(input?: {
         throw new Error('Browser user-agent requires sessionId and target');
       }
       const requestId = `rw-browser-ua-${now()}-${Math.random().toString(36).slice(2, 8)}`;
-      return new Promise<RemoteWindowBrowserUserAgentResultPayload>((resolve, reject) => {
-        const timeoutId = setTimeoutFn(() => {
-          pendingBrowserUserAgent.delete(requestId);
-          reject(new Error('Browser user-agent request timed out'));
-        }, streamQualityTimeoutMs) as unknown as number;
-        pendingBrowserUserAgent.set(requestId, { sessionId: targetSessionId, timeoutId, resolve, reject });
-        try {
-          sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
-            type: 'remote-window-browser-user-agent-request',
-            payload: { requestId, target: options.target, userAgent: options.userAgent },
-          });
-        } catch (error) {
-          pendingBrowserUserAgent.delete(requestId);
-          clearTimeoutFn(timeoutId);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
+      return rpcTable.begin('browser-user-agent', requestId, { sessionId: targetSessionId }, () => {
+        sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
+          type: 'remote-window-browser-user-agent-request',
+          payload: { requestId, target: options.target, userAgent: options.userAgent },
+        });
       });
     },
 
@@ -982,34 +970,16 @@ export function createRemoteWindowMessageRuntime(input?: {
         throw new Error('Remote window stream stop requires sessionId and streamId');
       }
       const requestId = `rw-stop-${now()}-${Math.random().toString(36).slice(2, 8)}`;
-      // Close this stream's client input admission and settle every queued/in-flight record before the stop request.
       cancelStreamInput(streamId);
-      return new Promise<RemoteWindowStreamStatusPayload>((resolve, reject) => {
-        const pending: PendingRemoteWindowStreamStopRequest = {
-          kind: 'stream-stop',
-          sessionId: targetSessionId,
-          streamId,
-          timeoutId: null,
-          resolve,
-          reject,
-        };
-        pendingStreamStops.set(requestId, pending);
-        armPendingStreamStopTimeout(requestId);
-
-        try {
-          sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
-            type: 'remote-window-stream-stop-request',
-            payload: {
-              requestId,
-              streamId,
-              ...(options.purpose ? { purpose: options.purpose } : {}),
-            },
-          });
-        } catch (error) {
-          pendingStreamStops.delete(requestId);
-          clearPendingTimeout(pending);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
+      return rpcTable.begin('stream-stop', requestId, { sessionId: targetSessionId, streamId }, () => {
+        sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
+          type: 'remote-window-stream-stop-request',
+          payload: {
+            requestId,
+            streamId,
+            ...(options.purpose ? { purpose: options.purpose } : {}),
+          },
+        });
       });
     },
 
@@ -1026,36 +996,23 @@ export function createRemoteWindowMessageRuntime(input?: {
         throw new Error('Remote window close requires sessionId, streamId, and targetId');
       }
       const requestId = `rw-close-${now()}-${Math.random().toString(36).slice(2, 8)}`;
-      return new Promise<RemoteWindowCloseResultPayload>((resolve, reject) => {
-        const pending: PendingRemoteWindowStreamCloseRequest = {
-          kind: 'stream-close',
-          sessionId: targetSessionId,
-          streamId,
-          targetId,
-          timeoutId: null,
-          resolve,
-          reject,
-        };
-        pendingStreamCloses.set(requestId, pending);
-        armPendingStreamCloseTimeout(requestId);
-
-        try {
-          const payload: RemoteWindowCloseRequestPayload = {
-            requestId,
-            sessionId: targetSessionId,
-            streamId,
-            targetId,
-          };
+      const payload: RemoteWindowCloseRequestPayload = {
+        requestId,
+        sessionId: targetSessionId,
+        streamId,
+        targetId,
+      };
+      return rpcTable.begin(
+        'stream-close',
+        requestId,
+        { sessionId: targetSessionId, streamId, targetId },
+        () => {
           sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
             type: 'remote-window-close-request',
             payload,
           });
-        } catch (error) {
-          pendingStreamCloses.delete(requestId);
-          clearPendingTimeout(pending);
-          reject(error instanceof Error ? error : new Error(String(error)));
-        }
-      });
+        },
+      );
     },
 
     sendInputEvent(sessionId: string, options: {
@@ -1108,196 +1065,23 @@ export function createRemoteWindowMessageRuntime(input?: {
     },
 
     handleTargetsResponse(payload: RemoteWindowStreamTargetsResponsePayload, ws: BridgeTransportSocket | undefined) {
-      const pending = pendingRequests.get(payload.requestId);
-      if (!pending || pending.ws !== ws) {
-        return false;
-      }
-      pendingRequests.delete(payload.requestId);
-      clearPendingTimeout(pending);
-      pending.resolve(payload);
-      return true;
+      return rpcTable.resolveIf('targets', payload.requestId, (meta) => meta.ws === ws, payload);
     },
 
     handleStreamStarted(payload: RemoteWindowStreamStartedPayload) {
-      const pending = pendingStreamStarts.get(payload.requestId);
-      if (!pending || pending.streamId !== payload.streamId) {
-        return false;
-      }
-      pendingStreamStarts.delete(payload.requestId);
-      clearPendingTimeout(pending);
-      pending.resolve(payload);
-      return true;
+      return rpcTable.resolveIf('stream-start', payload.requestId, (meta) => meta.streamId === payload.streamId, payload);
     },
 
     handleStreamOfferV2(payload: RemoteWindowStreamStartedOfferV2Payload) {
-      const pending = pendingStreamStarts.get(payload.requestId);
-      if (!pending || pending.streamId !== payload.streamId) {
-        return false;
-      }
-      pendingStreamStarts.delete(payload.requestId);
-      clearPendingTimeout(pending);
-      pending.resolve(payload);
-      return true;
+      return rpcTable.resolveIf('stream-start', payload.requestId, (meta) => meta.streamId === payload.streamId, payload);
     },
 
     handleError(payload: RemoteWindowStreamErrorPayload) {
-      const pending = pendingRequests.get(payload.requestId);
-      if (pending) {
-        pendingRequests.delete(payload.requestId);
-        clearPendingTimeout(pending);
-        pending.reject(buildRemoteWindowError(payload));
-        return true;
-      }
-      const streamPending = pendingStreamStarts.get(payload.requestId);
-      if (streamPending && (!payload.streamId || payload.streamId === streamPending.streamId)) {
-        pendingStreamStarts.delete(payload.requestId);
-        clearPendingTimeout(streamPending);
-        if (payload.code === 'remote_window_encoder_budget_exceeded' && typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('zterm-rw-encoder-budget-conflict', {
-            detail: {
-              maxEncoders: payload.maxEncoders ?? 2,
-              activeStreams: payload.activeStreams ?? [],
-              message: payload.message,
-            },
-          }));
-        }
-        streamPending.reject(buildRemoteWindowError(payload));
-        return true;
-      }
-      const stopPending = pendingStreamStops.get(payload.requestId);
-      if (stopPending && (!payload.streamId || payload.streamId === stopPending.streamId)) {
-        pendingStreamStops.delete(payload.requestId);
-        clearPendingTimeout(stopPending);
-        stopPending.reject(buildRemoteWindowError(payload));
-        return true;
-      }
-      const closePending = pendingStreamCloses.get(payload.requestId);
-      if (closePending && (!payload.streamId || payload.streamId === closePending.streamId)) {
-        pendingStreamCloses.delete(payload.requestId);
-        clearPendingTimeout(closePending);
-        closePending.reject(buildRemoteWindowError(payload));
-        return true;
-      }
-      const qualityPending = pendingStreamQuality.get(payload.requestId);
-      if (qualityPending && (!payload.streamId || payload.streamId === qualityPending.streamId)) {
-        pendingStreamQuality.delete(payload.requestId);
-        clearPendingTimeout(qualityPending);
-        qualityPending.reject(buildRemoteWindowError(payload));
-        return true;
-      }
-      const uaPending = pendingBrowserUserAgent.get(payload.requestId);
-      if (uaPending) {
-        pendingBrowserUserAgent.delete(payload.requestId);
-        if (uaPending.timeoutId !== null) {
-          clearTimeoutFn(uaPending.timeoutId);
-          uaPending.timeoutId = null;
-        }
-        uaPending.reject(buildRemoteWindowError(payload));
-        return true;
-      }
-      return false;
+      return rpcTable.rejectError(payload, buildRemoteWindowError);
     },
 
     dispatch(msg: RemoteWindowControlMessage, ws?: BridgeTransportSocket) {
-      if (msg.type === 'remote-window-targets-response') {
-        return runtime.handleTargetsResponse(msg.payload, ws);
-      }
-      if (msg.type === 'remote-window-shortcuts-state') {
-        return notifySubscribers(msg);
-      }
-      if (msg.type === 'remote-window-stream-started') {
-        return runtime.handleStreamStarted(msg.payload);
-      }
-      if (msg.type === 'remote-window-stream-offer-v2') {
-        return runtime.handleStreamOfferV2(msg.payload);
-      }
-      if (msg.type === 'remote-window-stream-ice-candidate') {
-        return dispatchListener('ice-candidate', input?.onStreamIceCandidate, msg.payload);
-      }
-      if (msg.type === 'remote-window-atlas-expanding' || msg.type === 'remote-window-atlas-layout') {
-        return notifySubscribers(msg);
-      }
-      if (msg.type === 'remote-window-stream-status') {
-        if (msg.payload.requestId) {
-          const pending = pendingStreamStops.get(msg.payload.requestId);
-          if (pending && pending.streamId === msg.payload.streamId) {
-            pendingStreamStops.delete(msg.payload.requestId);
-            clearPendingTimeout(pending);
-            pending.resolve(msg.payload);
-            notifySubscribers(msg);
-            return true;
-          }
-        }
-        const handled = dispatchListener('status', input?.onStreamStatus, msg.payload);
-        const observed = notifySubscribers(msg);
-        return handled || observed;
-      }
-      if (msg.type === 'remote-window-close-result') {
-        const pending = pendingStreamCloses.get(msg.payload.requestId);
-        let handled = false;
-        if (
-          pending
-          && pending.sessionId === msg.payload.sessionId
-          && pending.streamId === msg.payload.streamId
-          && pending.targetId === msg.payload.targetId
-        ) {
-          handled = true;
-          pendingStreamCloses.delete(msg.payload.requestId);
-          clearPendingTimeout(pending);
-          pending.resolve(msg.payload);
-        }
-        const observed = notifySubscribers(msg);
-        return handled || observed;
-      }
-      if (msg.type === 'remote-window-stream-quality-result') {
-        const pending = pendingStreamQuality.get(msg.payload.requestId);
-        let handled = false;
-        if (
-          pending
-          && pending.streamId === msg.payload.streamId
-          && pending.streamGroupId === msg.payload.streamGroupId
-          && pending.revision === msg.payload.revision
-        ) {
-          handled = true;
-          pendingStreamQuality.delete(msg.payload.requestId);
-          clearPendingTimeout(pending);
-          if (
-            msg.payload.status === 'applied'
-            || msg.payload.status === 'degraded-unknown-bitrate'
-          ) {
-            pending.resolve(msg.payload);
-          } else {
-            const error = new Error(msg.payload.error?.message || 'Remote window stream quality rejected');
-            error.name = msg.payload.error?.code || 'remote_window_stream_quality_rejected';
-            pending.reject(error);
-          }
-        }
-        const observed = notifySubscribers(msg);
-        return handled || observed;
-      }
-      if (msg.type === 'remote-window-stream-focus-result') {
-        return notifySubscribers(msg);
-      }
-      if (msg.type === 'remote-window-input-ack') {
-        return acceptRemoteWindowInputAck(msg);
-      }
-      if (msg.type === 'remote-window-browser-user-agent-result') {
-        const pending = pendingBrowserUserAgent.get(msg.payload.requestId);
-        if (pending) {
-          pendingBrowserUserAgent.delete(msg.payload.requestId);
-          if (pending.timeoutId !== null) clearTimeoutFn(pending.timeoutId);
-          if (msg.payload.status === 'applied') pending.resolve(msg.payload);
-          else {
-            const error = new Error(msg.payload.error?.message || 'Browser user-agent rejected');
-            error.name = msg.payload.error?.code || 'remote_window_browser_cdp_failed';
-            pending.reject(error);
-          }
-        }
-        return notifySubscribers(msg) || Boolean(pending);
-      }
-      const handled = runtime.handleError(msg.payload);
-      const observed = notifySubscribers(msg);
-      return handled || observed;
+      return evaluateFrameDispatchTable(controlDispatchTable, msg, { ws });
     },
 
     subscribe(handler: RemoteWindowMessageSubscriber) {
@@ -1314,73 +1098,17 @@ export function createRemoteWindowMessageRuntime(input?: {
       };
     },
 
-    /**
-     * Settle reliable input that can no longer be delivered because its physical transport is gone.
-     * The real per-session transport close owner is outside this runtime; callers pass the owning sessionId.
-     */
     teardownTransport(sessionId: string, reason = 'Remote window transport torn down') {
       const targetSessionId = sessionId.trim();
       if (!targetSessionId) {
         return;
       }
       cancelSessionInput(targetSessionId);
-      const teardownError = new Error(reason);
-      const rejectPendingMap = <T extends { sessionId: string; timeoutId: number | null; reject: (error: Error) => void }>(
-        map: Map<string, T>,
-      ) => {
-        for (const [requestId, pending] of Array.from(map.entries())) {
-          if (pending.sessionId !== targetSessionId) {
-            continue;
-          }
-          map.delete(requestId);
-          if (pending.timeoutId !== null) {
-            clearTimeoutFn(pending.timeoutId);
-            pending.timeoutId = null;
-          }
-          pending.reject(teardownError);
-        }
-      };
-      rejectPendingMap(pendingRequests);
-      rejectPendingMap(pendingStreamStarts);
-      rejectPendingMap(pendingStreamStops);
-      rejectPendingMap(pendingStreamCloses);
-      rejectPendingMap(pendingStreamQuality);
-      rejectPendingMap(pendingBrowserUserAgent);
+      rpcTable.rejectBySession(targetSessionId, reason);
     },
 
     dispose(reason = 'Session provider disposed before remote window request completed') {
-      for (const pending of pendingRequests.values()) {
-        clearPendingTimeout(pending);
-        pending.reject(new Error(reason));
-      }
-      pendingRequests.clear();
-      for (const pending of pendingStreamStarts.values()) {
-        clearPendingTimeout(pending);
-        pending.reject(new Error(reason));
-      }
-      pendingStreamStarts.clear();
-      for (const pending of pendingStreamStops.values()) {
-        clearPendingTimeout(pending);
-        pending.reject(new Error(reason));
-      }
-      pendingStreamStops.clear();
-      for (const pending of pendingStreamCloses.values()) {
-        clearPendingTimeout(pending);
-        pending.reject(new Error(reason));
-      }
-      pendingStreamCloses.clear();
-      for (const pending of pendingStreamQuality.values()) {
-        clearPendingTimeout(pending);
-        pending.reject(new Error(reason));
-      }
-      pendingStreamQuality.clear();
-      for (const pending of pendingBrowserUserAgent.values()) {
-        if (pending.timeoutId !== null) clearTimeoutFn(pending.timeoutId);
-        pending.reject(new Error(reason));
-      }
-      pendingBrowserUserAgent.clear();
-      // Settle queued/in-flight reliable input (notifying still-registered consumers) before clearing
-      // timers and subscriptions.
+      rpcTable.rejectAll(reason);
       [...reliableInputQueue].forEach((pending) => settleReliableInputAsCancelled(pending));
       if (reliableInputInFlight) {
         settleReliableInputAsCancelled(reliableInputInFlight);
@@ -1395,11 +1123,11 @@ export function createRemoteWindowMessageRuntime(input?: {
     },
 
     getPendingCount() {
-      return pendingRequests.size + pendingStreamStarts.size + pendingStreamStops.size + pendingStreamCloses.size + pendingStreamQuality.size + pendingBrowserUserAgent.size;
+      return rpcTable.size();
     },
 
     getPendingRequestIds() {
-      return [...pendingRequests.keys(), ...pendingStreamStarts.keys(), ...pendingStreamStops.keys(), ...pendingStreamCloses.keys(), ...pendingStreamQuality.keys(), ...pendingBrowserUserAgent.keys()];
+      return rpcTable.keys();
     },
   };
 

@@ -1,3 +1,4 @@
+import { createDeadlineLeaseTable } from '@zterm/shared';
 import { useCallback, useEffect, useRef } from 'react';
 import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from 'react';
 import {
@@ -147,73 +148,99 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   } = params;
 
   const wasBackgroundedForSuppressRef = useRef(false);
-  const backgroundStreamIdleTimerRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (backgroundStreamIdleTimerRef.current !== null) {
-      window.clearTimeout(backgroundStreamIdleTimerRef.current);
-      backgroundStreamIdleTimerRef.current = null;
+  const backgroundLeaseTableRef = useRef<ReturnType<typeof createDeadlineLeaseTable<'background-stream-idle' | 'suppress-grace'>> | null>(null);
+  if (!backgroundLeaseTableRef.current) {
+    backgroundLeaseTableRef.current = createDeadlineLeaseTable([
+      { key: 'background-stream-idle', durationMs: 300_000, mode: 'idempotent-per-identity' },
+      { key: 'suppress-grace', durationMs: 3_000, mode: 'sliding' },
+    ]);
+  }
+  useEffect(() => () => backgroundLeaseTableRef.current?.cancelAll(), []);
+
+  const settleStreamLocalTeardown = useCallback((targetStreamId: string, failureError?: Error) => {
+    if (activeStreamIdRef.current === targetStreamId) activeStreamIdRef.current = null;
+    if (activeCanvasStreamIdRef.current === targetStreamId) activeCanvasStreamIdRef.current = null;
+    if (activeFocusStreamIdRef.current === targetStreamId) activeFocusStreamIdRef.current = null;
+    if (pendingFocusStreamIdRef.current === targetStreamId) pendingFocusStreamIdRef.current = null;
+    collectStreamStatsRef.current = null;
+    lastAutoResizedKeyRef.current = null;
+    ephemeralRecoverySmoothRef.current = false;
+    resetQualityApplyState();
+    clearSurfacePointerState();
+    setReceiverMediaStream(null);
+    setOverviewMediaStream(null);
+    setReceiverStartupTelemetry(null);
+    setStreamCapability(null);
+    setCanvasLayout(null);
+    if (failureError) {
+      setState((current) => failRemoteWindowStream(current, targetStreamId, failureError));
     }
+  }, [
+    activeCanvasStreamIdRef,
+    activeFocusStreamIdRef,
+    activeStreamIdRef,
+    clearSurfacePointerState,
+    collectStreamStatsRef,
+    ephemeralRecoverySmoothRef,
+    lastAutoResizedKeyRef,
+    pendingFocusStreamIdRef,
+    resetQualityApplyState,
+    setCanvasLayout,
+    setOverviewMediaStream,
+    setReceiverMediaStream,
+    setReceiverStartupTelemetry,
+    setState,
+    setStreamCapability,
+  ]);
+
+  useEffect(() => {
+    const leases = backgroundLeaseTableRef.current!;
     if (appForegroundActive !== false) {
+      leases.cancel('background-stream-idle');
       if (wasBackgroundedForSuppressRef.current && suppressBackgroundCloseUntilRef.current > 0) {
         wasBackgroundedForSuppressRef.current = false;
-        const t = window.setTimeout(() => { suppressBackgroundCloseUntilRef.current = 0; }, 3000);
-        return () => window.clearTimeout(t);
+        leases.arm('suppress-grace', 'foreground-return', () => {
+          suppressBackgroundCloseUntilRef.current = 0;
+        });
       }
       return undefined;
     }
     wasBackgroundedForSuppressRef.current = true;
     if (Date.now() < suppressBackgroundCloseUntilRef.current) return undefined;
     if (state.phase === 'targetLocked') {
-      // Keep the WebRTC stream connection alive across background transitions (>= 5 min) so
-      // foreground resume is instant (no cold capture/ICE renegotiation). Only pause local
-      // video playback immediately and release the host stream after 5 min continuous background.
       if (!pipActive && activeSessionId && state.streamId) {
         videoElementRef.current?.pause?.();
         const sid = activeSessionId;
         const stId = state.streamId;
-        backgroundStreamIdleTimerRef.current = window.setTimeout(() => {
-          backgroundStreamIdleTimerRef.current = null;
-          stopStream?.(sid, stId);
-          activeStreamIdRef.current = null;
-          activeCanvasStreamIdRef.current = null;
-          activeFocusStreamIdRef.current = null;
-          pendingFocusStreamIdRef.current = null;
-          lastAutoResizedKeyRef.current = null;
-          ephemeralRecoverySmoothRef.current = false;
-          setReceiverMediaStream(null);
-          setOverviewMediaStream(null);
-        }, 300_000);
+        leases.arm('background-stream-idle', `${sid}:${stId}`, () => {
+          if (activeStreamIdRef.current && activeStreamIdRef.current !== stId) return;
+          if (stopStream) void Promise.resolve(stopStream(sid, stId)).catch(() => undefined);
+          settleStreamLocalTeardown(stId, new Error('远程窗口在后台空闲超时已释放'));
+        });
+      } else {
+        leases.cancel('background-stream-idle');
       }
-      return () => {
-        if (backgroundStreamIdleTimerRef.current !== null) {
-          window.clearTimeout(backgroundStreamIdleTimerRef.current);
-          backgroundStreamIdleTimerRef.current = null;
-        }
-      };
+      return undefined;
     }
+    leases.cancel('background-stream-idle');
     if (state.phase === 'closed') return undefined;
     lastReportedBodySuppressionRef.current = false;
     onBodySubscriptionSuppressedChange?.(false);
     handleClose();
     return undefined;
   }, [
-    activeCanvasStreamIdRef,
-    activeFocusStreamIdRef,
     activeSessionId,
     activeStreamIdRef,
     appForegroundActive,
-    ephemeralRecoverySmoothRef,
     handleClose,
-    lastAutoResizedKeyRef,
     lastReportedBodySuppressionRef,
     onBodySubscriptionSuppressedChange,
-    pendingFocusStreamIdRef,
     pipActive,
-    setOverviewMediaStream,
-    setReceiverMediaStream,
+    settleStreamLocalTeardown,
     state,
     stopStream,
     suppressBackgroundCloseUntilRef,
+    videoElementRef,
   ]);
 
   useEffect(() => {
@@ -229,21 +256,12 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
       handoffPreviousInvalidatedRef.current = streamInvalidation.streamId;
       return;
     }
-    activeStreamIdRef.current = null;
-    if (streamInvalidation.streamId === activeCanvasStreamIdRef.current) activeCanvasStreamIdRef.current = null;
-    if (streamInvalidation.streamId === activeFocusStreamIdRef.current) activeFocusStreamIdRef.current = null;
-    if (streamInvalidation.streamId === pendingFocusStreamIdRef.current) pendingFocusStreamIdRef.current = null;
-    collectStreamStatsRef.current = null;
-    lastAutoResizedKeyRef.current = null;
+    backgroundLeaseTableRef.current?.cancel('background-stream-idle');
     if (activeSessionId && stopStream) void Promise.resolve(stopStream(activeSessionId, streamInvalidation.streamId)).catch(() => undefined);
-    resetQualityApplyState();
-    clearSurfacePointerState();
-    setReceiverMediaStream(null);
-    setOverviewMediaStream(null);
-    setReceiverStartupTelemetry(null);
-    setStreamCapability(null);
-    setCanvasLayout(null);
-    setState((current) => failRemoteWindowStream(current, streamInvalidation.streamId, new Error(streamInvalidation.message || 'remote window stream is no longer active')));
+    settleStreamLocalTeardown(
+      streamInvalidation.streamId,
+      new Error(streamInvalidation.message || 'remote window stream is no longer active'),
+    );
   }, [
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,

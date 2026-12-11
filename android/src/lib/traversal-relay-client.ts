@@ -1,3 +1,4 @@
+import { createGenerationSnapshotTable } from '@zterm/shared';
 import { APP_VERSION } from './app-version';
 import { DEFAULT_RELAY_BASE_URL } from './mobile-config';
 import { getBrowserStorage } from './browser-storage';
@@ -334,6 +335,8 @@ function storedRelayDeviceIdentityNeedsMigration(
     || (relay ? asString(relay.deviceId).trim() !== normalized.relaySettings?.deviceId : false);
 }
 
+const relayAccountSnapshotTable = createGenerationSnapshotTable<TraversalRelayAccountState | null>(null);
+
 export function readTraversalRelayAccountState(): TraversalRelayAccountState | null {
   const storage = getBrowserStorage();
   if (!storage) {
@@ -341,16 +344,39 @@ export function readTraversalRelayAccountState(): TraversalRelayAccountState | n
   }
   try {
     const stored = storage.getItem(STORAGE_KEY) || 'null';
-    const parsed = JSON.parse(stored);
-    const normalized = normalizeStoredState(parsed);
-    if (normalized && storedRelayDeviceIdentityNeedsMigration(parsed, normalized)) {
-      storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-    }
-    return normalized;
+    return normalizeStoredState(JSON.parse(stored));
   } catch (error) {
     console.error('[traversal-relay-client] Failed to read account state:', error);
     return null;
   }
+}
+
+export function migrateTraversalRelayAccountIdentityIfNeeded(): boolean {
+  const storage = getBrowserStorage();
+  if (!storage) return false;
+  try {
+    const stored = storage.getItem(STORAGE_KEY) || 'null';
+    const parsed = JSON.parse(stored);
+    const normalized = normalizeStoredState(parsed);
+    if (normalized && storedRelayDeviceIdentityNeedsMigration(parsed, normalized)) {
+      storage.setItem(STORAGE_KEY, JSON.stringify(normalized));
+      relayAccountSnapshotTable.publish(normalized);
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function publishTraversalRelayAccountSnapshot(state: TraversalRelayAccountState | null) {
+  return relayAccountSnapshotTable.publish(state);
+}
+
+export function subscribeTraversalRelayAccountState(
+  listener: (record: { generation: number; snapshot: TraversalRelayAccountState | null }) => void,
+): () => void {
+  return relayAccountSnapshotTable.subscribe(listener);
 }
 
 export function writeTraversalRelayAccountState(state: TraversalRelayAccountState | null) {
@@ -360,20 +386,11 @@ export function writeTraversalRelayAccountState(state: TraversalRelayAccountStat
   }
   if (!state) {
     storage.removeItem(STORAGE_KEY);
-    emitTraversalRelayAccountChange(state);
+    relayAccountSnapshotTable.publish(null);
     return;
   }
   storage.setItem(STORAGE_KEY, JSON.stringify(state));
-  emitTraversalRelayAccountChange(state);
-}
-
-function emitTraversalRelayAccountChange(state: TraversalRelayAccountState | null) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.dispatchEvent(new CustomEvent('traversal-relay-account-change', { detail: { state } }));
-  } catch {
-    // ignore
-  }
+  relayAccountSnapshotTable.publish(state);
 }
 
 function readCurrentTraversalRelayStreamAccount(base: TraversalRelayAccountState) {

@@ -18,20 +18,16 @@ export default defineConfig({
     ],
   },
   test: {
-    include: [path.join(__dirname, "src/**/*.test.{ts,tsx}")],
+    include: [
+      path.join(__dirname, "src/**/*.test.{ts,tsx}"),
+      path.join(__dirname, "electron/**/*.test.{ts,tsx}"),
+    ],
     environment: 'jsdom',
     setupFiles: [path.join(__dirname, "src/test/setup.ts")],
     globals: false,
     server: {
       deps: {
         inline: ['@zterm/shared', /^@zterm\/shared\//],
-      },
-    },
-    deps: {
-      optimizer: {
-        web: {
-          include: ['@zterm/shared'],
-        },
       },
     },
   },

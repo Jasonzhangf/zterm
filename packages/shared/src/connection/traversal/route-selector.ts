@@ -18,57 +18,59 @@ interface SelectTraversalRouteOptions {
   traversalPathPriority?: TraversalResolvedPath[];
 }
 
-const FAILURE_ROUTE_PENALTY = 500;
-const AUTH_FAILURE_ROUTE_PENALTY = 900;
-const SUCCESS_ROUTE_LEASE_BONUS = -1000;
 const ROUTE_TIER_SPAN = 100;
-const HEALTH_BONUS_SCALE = 10;
+const UNKNOWN_ROUTE_HEALTH_COST = 20;
 
-function routeTierIndex(path: TraversalResolvedPath, priority: TraversalResolvedPath[]) {
-  // IPv4 and IPv6 are the same UDP-direct tier. Use the earliest position of
-  // either family so both share a tier without reordering unrelated paths,
-  // while DEFAULT_TRAVERSAL_PATH_PRIORITY orders ipv4 before ipv6 for tie-breaks.
-  if (path === 'ipv4' || path === 'ipv6') {
-    const ipv6Index = priority.indexOf('ipv6');
-    const ipv4Index = priority.indexOf('ipv4');
-    const familyIndex = ipv6Index >= 0 && ipv4Index >= 0
-      ? Math.min(ipv6Index, ipv4Index)
-      : ipv6Index >= 0
-        ? ipv6Index
-        : ipv4Index;
-    return familyIndex >= 0 ? familyIndex : priority.length;
-  }
-  const index = priority.indexOf(path);
-  return index >= 0 ? index : priority.length;
+const ROUTE_FAMILY_EQUIVALENTS_TABLE: Readonly<Partial<Record<TraversalResolvedPath, readonly TraversalResolvedPath[]>>> = {
+  ipv4: ['ipv4', 'ipv6'],
+  ipv6: ['ipv4', 'ipv6'],
+};
+
+const ROUTE_HEALTH_STATUS_COST_TABLE: Readonly<
+  Record<
+    TraversalRouteHealthRecord['status'],
+    {
+      baseCost: number;
+      formatReasons: (record: TraversalRouteHealthRecord) => string[];
+      rttBonus?: (rttMs: number) => number;
+    }
+  >
+> = {
+  'auth-failure': {
+    baseCost: 900,
+    formatReasons: (r) => [`health:auth-failure:${r.error || 'auth failed'}`],
+  },
+  failure: {
+    baseCost: 500,
+    formatReasons: (r) => [`health:failure:${r.error || 'failed'}`],
+  },
+  success: {
+    baseCost: -1000,
+    formatReasons: (r) =>
+      typeof r.rttMs === 'number' && Number.isFinite(r.rttMs)
+        ? ['health:recent-success', `rtt:${r.rttMs}`]
+        : ['health:recent-success'],
+    rttBonus: (rttMs) => Math.max(0, Math.min(100, Math.floor(rttMs / 10))),
+  },
+};
+
+function routeTierIndex(path: TraversalResolvedPath, priority: TraversalResolvedPath[]): number {
+  const family = ROUTE_FAMILY_EQUIVALENTS_TABLE[path] ?? [path];
+  const indices = family.map((member) => priority.indexOf(member)).filter((idx) => idx >= 0);
+  return indices.length > 0 ? Math.min(...indices) : priority.length;
 }
 
-function pathCost(
-  candidate: TraversalPlanCandidate,
-  priority: TraversalResolvedPath[],
-) {
-  const tierCost = routeTierIndex(candidate.path, priority) * ROUTE_TIER_SPAN;
-  return tierCost;
-}
-
-function healthCost(record: TraversalRouteHealthRecord | null, reasons: string[]) {
+function evaluateHealthCost(record: TraversalRouteHealthRecord | null, reasons: string[]): number {
   if (!record) {
     reasons.push('health:unknown');
-    return 20;
+    return UNKNOWN_ROUTE_HEALTH_COST;
   }
-  if (record.status === 'auth-failure') {
-    reasons.push(`health:auth-failure:${record.error || 'auth failed'}`);
-    return AUTH_FAILURE_ROUTE_PENALTY;
-  }
-  if (record.status === 'failure') {
-    reasons.push(`health:failure:${record.error || 'failed'}`);
-    return FAILURE_ROUTE_PENALTY;
-  }
-  reasons.push('health:recent-success');
-  if (typeof record.rttMs === 'number' && Number.isFinite(record.rttMs)) {
-    reasons.push(`rtt:${record.rttMs}`);
-    return SUCCESS_ROUTE_LEASE_BONUS + Math.max(0, Math.min(100, Math.floor(record.rttMs / HEALTH_BONUS_SCALE)));
-  }
-  return SUCCESS_ROUTE_LEASE_BONUS;
+  const spec = ROUTE_HEALTH_STATUS_COST_TABLE[record.status];
+  reasons.push(...spec.formatReasons(record));
+  const bonus = spec.rttBonus && typeof record.rttMs === 'number' && Number.isFinite(record.rttMs)
+    ? spec.rttBonus(record.rttMs)
+    : 0;
+  return spec.baseCost + bonus;
 }
 
 export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): TraversalRouteSelection {
@@ -80,17 +82,11 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
   const diagnostics: TraversalRouteSelectionDiagnostic[] = options.candidates.map((candidate) => {
     const reasons: string[] = [];
     const health = options.healthCache?.get(scope, candidate) || null;
-    const basePathCost = pathCost(candidate, priority);
-    const healthCostValue = healthCost(health, reasons);
-    // Tier order is the authoritative business decision; health/lease is
-    // only a tie-breaker inside one tier.
+    const basePathCost = routeTierIndex(candidate.path, priority) * ROUTE_TIER_SPAN;
+    const healthCostValue = evaluateHealthCost(health, reasons);
     const score = basePathCost + healthCostValue;
     const selectable = !health || health.status === 'success';
-    reasons.unshift(
-      `path-cost:${basePathCost}`,
-      `priority:${priority.indexOf(candidate.path)}`,
-      `health-cost:${healthCostValue}`,
-    );
+    reasons.unshift(`path-cost:${basePathCost}`, `priority:${priority.indexOf(candidate.path)}`, `health-cost:${healthCostValue}`);
     return {
       candidateId: candidate.id,
       path: candidate.path,
@@ -104,28 +100,18 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
     };
   });
 
-  const selectableDiagnostics = diagnostics.filter((diagnostic) => diagnostic.selectable);
+  const selectableDiagnostics = diagnostics.filter((d) => d.selectable);
   const selectionPool = selectableDiagnostics.length > 0 ? selectableDiagnostics : diagnostics;
-  // Tier order is the authoritative business decision; health only orders
-  // candidates inside one tier and cannot promote a lower tier over a
-  // healthy higher tier.
-  const selectedDiagnostic = [...selectionPool]
-    .sort(
-      (left, right) =>
-        (left.tierCost ?? left.score) - (right.tierCost ?? right.score)
-        || left.healthCost! - right.healthCost!
-        || priority.indexOf(left.path) - priority.indexOf(right.path)
-        || left.endpoint.localeCompare(right.endpoint),
-    )[0] || null;
+  const selectedDiagnostic = [...selectionPool].sort(
+    (l, r) =>
+      (l.tierCost ?? l.score) - (r.tierCost ?? r.score)
+      || l.healthCost! - r.healthCost!
+      || priority.indexOf(l.path) - priority.indexOf(r.path)
+      || l.endpoint.localeCompare(r.endpoint),
+  )[0] || null;
   const selected = selectedDiagnostic
-    ? options.candidates.find((candidate) =>
-        candidate.path === selectedDiagnostic.path
-        && candidate.endpoint === selectedDiagnostic.endpoint
-        && candidate.id === selectedDiagnostic.candidateId) || null
+    ? options.candidates.find((c) => c.path === selectedDiagnostic.path && c.endpoint === selectedDiagnostic.endpoint && c.id === selectedDiagnostic.candidateId) || null
     : null;
 
-  return {
-    selected,
-    diagnostics,
-  };
+  return { selected, diagnostics };
 }

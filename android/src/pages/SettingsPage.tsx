@@ -50,9 +50,13 @@ import {
 import type { RemoteWindowVideoPreference, TraversalRelayDeviceSnapshot } from '../lib/types';
 import { buildAppUpdateManifestCandidates, pickPreferredTailscaleManifestCandidate } from '../lib/app-update-relay-manifest';
 import {
+  clampConfigFormNumber,
+  evaluateVisibleFormSections,
   runFourLayerNetworkDiagnostics,
   uploadFourLayerDiagnosticsReport,
   type BridgeSettingsWriteResult,
+  type ConfigFormFieldRow,
+  type ConfigFormSectionRow,
   type DiagnosticsUploadResult,
   type FourLayerDiagnosticsReport,
 } from '@zterm/shared';
@@ -115,6 +119,152 @@ const SETTINGS_CATEGORIES: Array<{ id: SettingsCategoryId; label: string }> = [
   { id: 'remote-window', label: '远程窗口' },
   { id: 'system', label: '系统诊断' },
 ];
+
+interface SettingsFormCtx {
+  draft: BridgeSettings;
+  setDraft: React.Dispatch<React.SetStateAction<BridgeSettings>>;
+  livePreviewPatchRef: React.MutableRefObject<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin'>> | null>;
+  onTerminalShellSkinChange?: (skin: BridgeSettings['terminalShellSkin']) => void;
+  remoteWindowVideoPreference: RemoteWindowVideoPreference;
+  setRemoteWindowVideoPreference: React.Dispatch<React.SetStateAction<RemoteWindowVideoPreference>>;
+  remoteScrollFraction: number;
+  setRemoteScrollFraction: React.Dispatch<React.SetStateAction<number>>;
+  remoteScrollInverted: boolean;
+  setRemoteScrollInverted: React.Dispatch<React.SetStateAction<boolean>>;
+  runtimeDebugEnabled: boolean;
+  setRuntimeDebugEnabledState: React.Dispatch<React.SetStateAction<boolean>>;
+}
+
+const SKIN_FORM_OPTS = TERMINAL_SHELL_SKIN_OPTIONS.filter((o) => o.id !== 'blue');
+const GROUP_LAYOUT_OPTS = TERMINAL_SESSION_GROUP_LAYOUT_OPTIONS.map((o) => ({ id: o.id, label: getTerminalSessionGroupLayoutLabel(o.id), description: o.description }));
+const VIDEO_PREF_OPTS = REMOTE_WINDOW_VIDEO_PREFERENCES.map((p) => ({ id: p, label: p === 'smooth' ? '流畅优先' : '清晰优先' }));
+const SCROLL_FRAC_OPTS = [0.125, 0.25, 0.5, 1].map((f) => ({ id: String(f), label: f === 1 ? '整屏' : `${Math.round(f * 100)}%` }));
+
+const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategoryId, SettingsFormCtx>[] = [
+  { id: 'terminal-font-size', category: 'terminal', title: '终端字号', descriptionLines: ['选择终端正文显示字号，当前默认字号为最小。'],
+    fields: [{ kind: 'select', id: 'terminalFontSize', ariaLabel: '终端字号', testId: 'settings-terminal-font-size', options: TERMINAL_FONT_SIZE_OPTIONS,
+      getValue: (c) => c.draft.terminalFontSize ?? TERMINAL_FONT_SIZE_OPTIONS[0].id, onChange: (v, c) => c.setDraft((cur) => ({ ...cur, terminalFontSize: v as BridgeSettings['terminalFontSize'] })) }] },
+  { id: 'terminal-shell-skin', category: 'terminal', title: '终端外壳外观', descriptionLines: ['这里单独控制顶部栏、快捷栏和终端外壳，不改变终端 ANSI 颜色。默认跟主页保持白灰配色。'],
+    fields: [{ kind: 'skin-cards', id: 'terminalShellSkin', options: SKIN_FORM_OPTS, getValue: (c) => c.draft.terminalShellSkin ?? SKIN_FORM_OPTS[0].id,
+      onChange: (v, c) => {
+        const skin = v as BridgeSettings['terminalShellSkin'];
+        if (c.onTerminalShellSkinChange) c.livePreviewPatchRef.current = { terminalShellSkin: skin };
+        c.setDraft((cur) => ({ ...cur, terminalShellSkin: skin }));
+        c.onTerminalShellSkinChange?.(skin);
+      } }] },
+  { id: 'terminal-width-mode', category: 'terminal', title: '终端宽度模式', descriptionTestId: 'settings-terminal-width-details',
+    descriptionLines: ['适应手机屏宽（adaptive-phone）会请求 tmux / daemon 按手机屏宽重新排版，仅调整 cols，不调整 rows。', '保持远端宽度（mirror-fixed）会保留 tmux / daemon 镜像宽度，只做本地裁切。'],
+    fields: [{ kind: 'segment', id: 'terminalWidthMode', options: TERMINAL_WIDTH_MODE_OPTIONS, getValue: (c) => c.draft.terminalWidthMode,
+      onChange: (v, c) => c.setDraft((cur) => updateBridgeSettingsTerminalWidthMode(cur, v as BridgeSettings['terminalWidthMode'])) }] },
+  { id: 'terminal-session-group-layout', category: 'terminal', title: '会话组布局', descriptionLines: ['默认按宽高比决定：手机窄屏保持上下滚动；宽竖屏默认左右滚动。横屏始终左右滚动。'],
+    fields: [{ kind: 'segment', id: 'terminalSessionGroupLayoutMode', options: GROUP_LAYOUT_OPTS,
+      getValue: (c) => normalizeTerminalSessionGroupLayoutMode(c.draft.terminalSessionGroupLayoutMode),
+      onChange: (v, c) => c.setDraft((cur) => ({ ...cur, terminalSessionGroupLayoutMode: v as BridgeSettings['terminalSessionGroupLayoutMode'] })) }] },
+  { id: 'terminal-cache', category: 'terminal', title: '终端缓存',
+    fields: [{ kind: 'number', id: 'terminalCacheLines', inputId: 'settings-terminal-cache-lines', label: '缓存行数', min: 200, max: DEFAULT_TERMINAL_CACHE_LINES,
+      getValue: (c) => c.draft.terminalCacheLines, onChange: (clamped, c) => c.setDraft((cur) => ({ ...cur, terminalCacheLines: clamped })) }] },
+  { id: 'voice-ptt-key', category: 'input', title: '语音输入快捷键', descriptionLines: ['长按快捷栏上方的「按住语音输入」按钮时，在远端电脑同时按住该快捷键以触发系统/输入法语音听写。'],
+    fields: [{ kind: 'select', id: 'virtualMicPttKey', ariaLabel: '语音输入快捷键', options: VIRTUAL_MIC_PTT_KEY_OPTIONS,
+      getDefaultValue: () => readStoredVirtualMicPttKey(), onChange: (v) => writeStoredVirtualMicPttKey(v as VirtualMicPttKey) }] },
+  { id: 'shortcut-smart-sort', category: 'input', title: '快捷键智能排序', descriptionLines: ['开启后，高频使用的快捷键会自动排到前面（历史使用占 80%，最近 10 分钟占 20%），减少滚动查找。'],
+    fields: [{ kind: 'toggle', id: 'shortcutSmartSort', showToggleGlyph: true, getChecked: (c) => Boolean(c.draft.shortcutSmartSort),
+      formatLabel: (chk) => `智能排序 ${chk ? '已开启' : '已关闭'}`, onToggle: (next, c) => c.setDraft((cur) => ({ ...cur, shortcutSmartSort: next })) }] },
+  { id: 'remote-window-prefs', category: 'remote-window', descriptionLines: ['串流画质与触控滚动偏好，作用于后续远程窗口会话。'],
+    fields: [
+      { kind: 'select', id: 'remoteWindowVideoPreference', fieldHeading: '默认串流偏好', options: VIDEO_PREF_OPTS, getValue: (c) => c.remoteWindowVideoPreference,
+        onChange: (v, c) => { const next = v as RemoteWindowVideoPreference; c.setRemoteWindowVideoPreference(next); writeRemoteWindowVideoPreferenceGlobalDefault(next); } },
+      { kind: 'select', id: 'remoteScrollFraction', fieldHeading: '滚动幅度', options: SCROLL_FRAC_OPTS, getValue: (c) => String(c.remoteScrollFraction),
+        onChange: (v, c) => { const next = Number(v); c.setRemoteScrollFraction(next); if (typeof window !== 'undefined') window.localStorage.setItem('zterm:remote-window:touch-scroll-fraction-v1', String(next)); } },
+      { kind: 'toggle', id: 'remoteScrollInverted', fieldHeading: '滚动方向', getChecked: (c) => c.remoteScrollInverted,
+        formatLabel: (chk) => (chk ? '反向滚动（已开启）' : '正向滚动'),
+        onToggle: (next, c) => { c.setRemoteScrollInverted(next); if (typeof window !== 'undefined') window.localStorage.setItem('zterm:remote-window:touch-scroll-inverted-v1', String(next)); } },
+    ] },
+  { id: 'system-runtime-debug', category: 'system', title: '调试日志（daemon）',
+    descriptionLines: ['打开后，客户端会临时通过当前已连接的会话 WebSocket 上送 runtime debug 日志到 daemon，默认 10 分钟后自动停止。关闭后立即停止上送。'],
+    fields: [{ kind: 'toggle', id: 'runtimeDebugEnabled', showToggleGlyph: true, getChecked: (c) => c.runtimeDebugEnabled,
+      formatLabel: (chk) => `调试日志（daemon）${chk ? '已开启' : '已关闭'}`,
+      onToggle: (next, c) => { setRuntimeDebugEnabled(next); c.setRuntimeDebugEnabledState(next); } }] },
+];
+
+function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: SettingsFormCtx, muted: string) {
+  const heading = 'fieldHeading' in field && field.fieldHeading
+    ? <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.fieldHeading}</div> : null;
+  if (field.kind === 'select') {
+    return (
+      <div key={field.id} style={field.getDefaultValue ? { marginTop: '12px' } : undefined}>
+        {heading}
+        <AmbientSelect aria-label={field.ariaLabel} data-testid={field.testId}
+          {...(field.getValue ? { value: field.getValue(ctx) } : { defaultValue: field.getDefaultValue?.(ctx) })}
+          onChange={(e) => field.onChange(e.currentTarget.value, ctx)}>
+          {field.options.map((o) => <option key={o.id} value={o.id} style={{ background: '#182230', color: '#f3f6fb' }}>{o.label}</option>)}
+        </AmbientSelect>
+      </div>
+    );
+  }
+  if (field.kind === 'skin-cards') {
+    const cur = field.getValue(ctx);
+    return (
+      <div key={field.id} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(118px, 100%), 1fr))', gap: '10px' }}>
+        {field.options.map((o) => (
+          <AmbientButton key={o.id} variant="settings-skin-option" selected={cur === o.id} onClick={() => field.onChange(o.id, ctx)}>
+            <div style={{ fontSize: '15px', fontWeight: 850 }}>{o.label}</div>
+            <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: muted }}>{o.description}</div>
+          </AmbientButton>
+        ))}
+      </div>
+    );
+  }
+  if (field.kind === 'segment') {
+    const cur = field.getValue(ctx);
+    return (
+      <div key={field.id} style={{ display: 'flex', gap: '10px' }}>
+        {field.options.map((o) => (
+          <AmbientButton key={o.id} variant="settings-segment" selected={cur === o.id} title={o.description} onClick={() => field.onChange(o.id, ctx)}>{o.label}</AmbientButton>
+        ))}
+      </div>
+    );
+  }
+  if (field.kind === 'number') {
+    const cur = field.getValue(ctx);
+    return (
+      <div key={field.id}>
+        <label htmlFor={field.inputId} style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.label}</label>
+        <AmbientInput id={field.inputId} type="number" min={field.min} max={field.max} value={cur}
+          onChange={(e) => field.onChange(clampConfigFormNumber(e.target.value, cur, field.min, field.max), ctx)} />
+      </div>
+    );
+  }
+  const checked = field.getChecked(ctx);
+  return (
+    <div key={field.id}>
+      {heading}
+      <AmbientButton variant="settings-toggle" selected={checked} onClick={() => field.onToggle(!checked, ctx)}>
+        {field.showToggleGlyph ? <ToggleGlyph checked={checked} /> : null}
+        {field.formatLabel(checked, ctx)}
+      </AmbientButton>
+    </div>
+  );
+}
+
+function DeclarativeFormSections({ activeCategory, groupCategory, ctx, muted }: {
+  activeCategory: SettingsCategoryId; groupCategory: SettingsCategoryId; ctx: SettingsFormCtx; muted: string;
+}) {
+  return (
+    <>
+      {evaluateVisibleFormSections(SETTINGS_FORM_SCHEMA_TABLE, activeCategory, groupCategory, ctx).map((row) => (
+        <div key={row.id} style={settingsSectionStyle()}>
+          {row.title ? <SettingsSectionTitle>{row.title}</SettingsSectionTitle> : null}
+          {row.descriptionLines?.length ? (
+            <div data-testid={row.descriptionTestId} style={{ fontSize: '13px', lineHeight: 1.6, color: muted }}>
+              {row.descriptionLines.length === 1 ? row.descriptionLines[0] : row.descriptionLines.map((l) => <div key={l}>{l}</div>)}
+            </div>
+          ) : null}
+          {row.fields.map((f) => renderFormField(f, ctx, muted))}
+        </div>
+      ))}
+    </>
+  );
+}
 
 function SettingsGroup({
   title,
@@ -361,7 +511,6 @@ export function SettingsPage({
   });
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const settingsTheme = useMemo(() => resolveSettingsTheme(draft.terminalShellSkin), [draft.terminalShellSkin]);
-  const terminalShellSkinOptions = TERMINAL_SHELL_SKIN_OPTIONS.filter((option) => option.id !== 'blue');
   const saveResetTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (saveState !== 'saved') {
@@ -442,6 +591,13 @@ export function SettingsPage({
       return;
     }
     setSaveState('saved');
+  };
+
+  const formCtx: SettingsFormCtx = {
+    draft, setDraft, livePreviewPatchRef, onTerminalShellSkinChange,
+    remoteWindowVideoPreference, setRemoteWindowVideoPreference,
+    remoteScrollFraction, setRemoteScrollFraction, remoteScrollInverted, setRemoteScrollInverted,
+    runtimeDebugEnabled, setRuntimeDebugEnabledState,
   };
 
   return (
@@ -597,235 +753,19 @@ export function SettingsPage({
           }}
         />
 
-        <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>终端字号</SettingsSectionTitle>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            选择终端正文显示字号，当前默认字号为最小。
-          </div>
-          <AmbientSelect
-            aria-label="终端字号"
-            data-testid="settings-terminal-font-size"
-            value={draft.terminalFontSize}
-            onChange={(event) => setDraft((current) => ({
-              ...current,
-              terminalFontSize: event.currentTarget.value as BridgeSettings['terminalFontSize'],
-            }))}
-          >
-            {TERMINAL_FONT_SIZE_OPTIONS.map((option) => (
-              <option key={option.id} value={option.id} style={{ background: '#182230', color: '#f3f6fb' }}>{option.label}</option>
-            ))}
-          </AmbientSelect>
-        </div>
-
-        <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>终端外壳外观</SettingsSectionTitle>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            这里单独控制顶部栏、快捷栏和终端外壳，不改变终端 ANSI 颜色。默认跟主页保持白灰配色。
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(118px, 100%), 1fr))', gap: '10px' }}>
-            {terminalShellSkinOptions.map((option) => {
-              const active = draft.terminalShellSkin === option.id;
-              return (
-                <AmbientButton
-                  key={option.id}
-                  variant="settings-skin-option"
-                  selected={active}
-                  onClick={() => {
-                    if (onTerminalShellSkinChange) {
-                      livePreviewPatchRef.current = { terminalShellSkin: option.id };
-                    }
-                    setDraft((current) => ({ ...current, terminalShellSkin: option.id }));
-                    onTerminalShellSkinChange?.(option.id);
-                  }}
-                >
-                  <div style={{ fontSize: '15px', fontWeight: 850 }}>{option.label}</div>
-                  <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: settingsTheme.muted }}>
-                    {option.description}
-                  </div>
-                </AmbientButton>
-              );
-            })}
-          </div>
-        </div>
-
-        <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>终端宽度模式</SettingsSectionTitle>
-          <div data-testid="settings-terminal-width-details" style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            <div>适应手机屏宽（adaptive-phone）会请求 tmux / daemon 按手机屏宽重新排版，仅调整 cols，不调整 rows。</div>
-            <div>保持远端宽度（mirror-fixed）会保留 tmux / daemon 镜像宽度，只做本地裁切。</div>
-          </div>
-          <div style={{ display: 'flex', gap: '10px' }}>
-            {TERMINAL_WIDTH_MODE_OPTIONS.map((option) => {
-              const active = draft.terminalWidthMode === option.id;
-              return (
-                <AmbientButton
-                  key={option.id}
-                  variant="settings-segment"
-                  selected={active}
-                  onClick={() => setDraft((current) => updateBridgeSettingsTerminalWidthMode(current, option.id))}
-                >
-                  {option.label}
-                </AmbientButton>
-              );
-            })}
-          </div>
-        </div>
-
-        <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>会话组布局</SettingsSectionTitle>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            默认按宽高比决定：手机窄屏保持上下滚动；宽竖屏默认左右滚动。横屏始终左右滚动。
-          </div>
-          <div style={{ display: 'flex', gap: '10px' }}>
-            {TERMINAL_SESSION_GROUP_LAYOUT_OPTIONS.map((option) => {
-              const active = normalizeTerminalSessionGroupLayoutMode(draft.terminalSessionGroupLayoutMode) === option.id;
-              return (
-                <AmbientButton
-                  key={option.id}
-                  variant="settings-segment"
-                  selected={active}
-                  title={option.description}
-                  onClick={() => setDraft((current) => ({
-                    ...current,
-                    terminalSessionGroupLayoutMode: option.id,
-                  }))}
-                >
-                  {getTerminalSessionGroupLayoutLabel(option.id)}
-                </AmbientButton>
-              );
-            })}
-          </div>
-        </div>
-
-        <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>终端缓存</SettingsSectionTitle>
-          <div>
-            <label htmlFor="settings-terminal-cache-lines" style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>
-              缓存行数
-            </label>
-            <AmbientInput
-              id="settings-terminal-cache-lines"
-              type="number"
-              min={200}
-              max={DEFAULT_TERMINAL_CACHE_LINES}
-              value={draft.terminalCacheLines}
-              onChange={(event) =>
-                setDraft((current) => ({
-                  ...current,
-                  terminalCacheLines: Math.min(
-                    DEFAULT_TERMINAL_CACHE_LINES,
-                    Math.max(200, Number.parseInt(event.target.value, 10) || current.terminalCacheLines),
-                  ),
-                }))
-              }
-            />
-          </div>
-        </div>
+        <DeclarativeFormSections activeCategory={activeCategory} groupCategory="terminal" ctx={formCtx} muted={settingsTheme.muted} />
         </SettingsGroup>
         ) : null}
 
         {(activeCategory === 'all' || activeCategory === 'input') ? (
-        <SettingsGroup
-          title="输入与语音"
-          subtitle={draft.shortcutSmartSort ? '智能排序已开启' : '按默认顺序排列快捷键'}
-          forceOpen={activeCategory === 'input'}
-        >
-        <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>语音输入快捷键</SettingsSectionTitle>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            长按快捷栏上方的「按住语音输入」按钮时，在远端电脑同时按住该快捷键以触发系统/输入法语音听写。
-          </div>
-          <div style={{ marginTop: '12px' }}>
-            <AmbientSelect
-              aria-label="语音输入快捷键"
-              defaultValue={readStoredVirtualMicPttKey()}
-              onChange={(event) => {
-                writeStoredVirtualMicPttKey(event.currentTarget.value as VirtualMicPttKey);
-              }}
-            >
-              {VIRTUAL_MIC_PTT_KEY_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id} style={{ background: '#182230', color: '#f3f6fb' }}>
-                  {opt.label}
-                </option>
-              ))}
-            </AmbientSelect>
-          </div>
-        </div>
-
-        <div style={settingsSectionStyle()}>
-          <SettingsSectionTitle>快捷键智能排序</SettingsSectionTitle>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            开启后，高频使用的快捷键会自动排到前面（历史使用占 80%，最近 10 分钟占 20%），减少滚动查找。
-          </div>
-          <AmbientButton
-            variant="settings-toggle"
-            selected={draft.shortcutSmartSort}
-            onClick={() => setDraft((current) => ({ ...current, shortcutSmartSort: !current.shortcutSmartSort }))}
-          >
-            <ToggleGlyph checked={draft.shortcutSmartSort} />
-            智能排序 {draft.shortcutSmartSort ? '已开启' : '已关闭'}
-          </AmbientButton>
-        </div>
+        <SettingsGroup title="输入与语音" subtitle={draft.shortcutSmartSort ? '智能排序已开启' : '按默认顺序排列快捷键'} forceOpen={activeCategory === 'input'}>
+          <DeclarativeFormSections activeCategory={activeCategory} groupCategory="input" ctx={formCtx} muted={settingsTheme.muted} />
         </SettingsGroup>
         ) : null}
 
         {(activeCategory === 'all' || activeCategory === 'remote-window') ? (
-        <SettingsGroup
-          title="远程窗口"
-          subtitle={`${remoteWindowVideoPreference === 'smooth' ? '流畅优先' : '清晰优先'} · 滚动 ${remoteScrollFraction === 1 ? '整屏' : `${Math.round(remoteScrollFraction * 100)}%`}`}
-          forceOpen={activeCategory === 'remote-window'}
-        >
-        <div style={settingsSectionStyle()}>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-            串流画质与触控滚动偏好，作用于后续远程窗口会话。
-          </div>
-          <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>默认串流偏好</div>
-          <AmbientSelect
-            value={remoteWindowVideoPreference}
-            onChange={(event) => {
-              const next = event.currentTarget.value as RemoteWindowVideoPreference;
-              setRemoteWindowVideoPreference(next);
-              writeRemoteWindowVideoPreferenceGlobalDefault(next);
-            }}
-          >
-            {REMOTE_WINDOW_VIDEO_PREFERENCES.map((preference) => (
-              <option key={preference} value={preference} style={{ background: '#182230', color: '#f3f6fb' }}>
-                {preference === 'smooth' ? '流畅优先' : '清晰优先'}
-              </option>
-            ))}
-          </AmbientSelect>
-          <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>滚动幅度</div>
-          <AmbientSelect
-            value={String(remoteScrollFraction)}
-            onChange={(event) => {
-              const next = Number(event.currentTarget.value);
-              setRemoteScrollFraction(next);
-              if (typeof window !== 'undefined') {
-                window.localStorage.setItem('zterm:remote-window:touch-scroll-fraction-v1', String(next));
-              }
-            }}
-          >
-            {[0.125, 0.25, 0.5, 1].map((fraction) => (
-              <option key={fraction} value={fraction} style={{ background: '#182230', color: '#f3f6fb' }}>
-                {fraction === 1 ? '整屏' : `${Math.round(fraction * 100)}%`}
-              </option>
-            ))}
-          </AmbientSelect>
-          <div style={{ marginTop: '12px', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>滚动方向</div>
-          <AmbientButton
-            variant="settings-toggle"
-            selected={remoteScrollInverted}
-            onClick={() => {
-              const next = !remoteScrollInverted;
-              setRemoteScrollInverted(next);
-              if (typeof window !== 'undefined') {
-                window.localStorage.setItem('zterm:remote-window:touch-scroll-inverted-v1', String(next));
-              }
-            }}
-          >
-            {remoteScrollInverted ? '反向滚动（已开启）' : '正向滚动'}
-          </AmbientButton>
-        </div>
+        <SettingsGroup title="远程窗口" subtitle={`${remoteWindowVideoPreference === 'smooth' ? '流畅优先' : '清晰优先'} · 滚动 ${remoteScrollFraction === 1 ? '整屏' : `${Math.round(remoteScrollFraction * 100)}%`}`} forceOpen={activeCategory === 'remote-window'}>
+          <DeclarativeFormSections activeCategory={activeCategory} groupCategory="remote-window" ctx={formCtx} muted={settingsTheme.muted} />
         </SettingsGroup>
         ) : null}
 
@@ -977,24 +917,7 @@ export function SettingsPage({
             ) : null}
           </div>
 
-          <div style={settingsSectionStyle()}>
-            <SettingsSectionTitle>调试日志（daemon）</SettingsSectionTitle>
-            <div style={{ fontSize: '13px', lineHeight: 1.6, color: settingsTheme.muted }}>
-              打开后，客户端会临时通过当前已连接的会话 WebSocket 上送 runtime debug 日志到 daemon，默认 10 分钟后自动停止。关闭后立即停止上送。
-            </div>
-            <AmbientButton
-              variant="settings-toggle"
-              selected={runtimeDebugEnabled}
-              onClick={() => {
-                const nextEnabled = !runtimeDebugEnabled;
-                setRuntimeDebugEnabled(nextEnabled);
-                setRuntimeDebugEnabledState(nextEnabled);
-              }}
-            >
-              <ToggleGlyph checked={runtimeDebugEnabled} />
-              调试日志（daemon）{runtimeDebugEnabled ? '已开启' : '已关闭'}
-            </AmbientButton>
-          </div>
+          <DeclarativeFormSections activeCategory={activeCategory} groupCategory="system" ctx={formCtx} muted={settingsTheme.muted} />
         </SettingsGroup>
         ) : null}
 

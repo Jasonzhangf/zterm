@@ -246,7 +246,7 @@ describe('traversal relay server directory contract', () => {
   it('exposes an authenticated account directory HTTP endpoint', () => {
     const source = readServerSource();
 
-    expect(source).toContain("pathname === routePath('/api/directory')");
+    expect(source).toContain("exactPaths: ['/api/directory']");
     expect(source).toContain("message: 'unauthorized'");
     expect(source).toContain('directory: store.getAccountDirectory(user.id)');
   });
@@ -255,8 +255,8 @@ describe('traversal relay server directory contract', () => {
     const source = readServerSource();
 
     expect(source).toContain('ZTERM_TRAVERSAL_UPDATES_DIR');
-    expect(source).toContain("pathname === routePath('/updates/latest.json')");
-    expect(source).toContain("pathname.startsWith(routePath('/updates/'))");
+    expect(source).toContain("exactPaths: ['/updates/latest.json']");
+    expect(source).toContain("prefixPath: '/updates/'");
     expect(source).toContain("request.method === 'GET' || request.method === 'HEAD'");
     expect(source).toContain("request.method === 'HEAD'");
     expect(source).toContain("response.setHeader('Accept-Ranges', 'bytes')");
