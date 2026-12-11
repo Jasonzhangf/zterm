@@ -49,17 +49,45 @@ fn window_geometry(display: &str, id: &str) -> Option<(u32, u32, i32, i32)> {
     (x >= 0 && y >= 0 && width >= 64 && height >= 64).then_some((width, height, x, y))
 }
 
+pub fn capture_display_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    if display_id != 1 {
+        return None;
+    }
+    let output = xdotool(&display_env(), &["getdisplaygeometry"])?;
+    let mut parts = output.split_whitespace();
+    let width: f64 = parts.next()?.parse().ok()?;
+    let height: f64 = parts.next()?.parse().ok()?;
+    (width >= 320.0 && height >= 240.0).then_some((0.0, 0.0, width, height))
+}
+
 pub fn list_window_targets_json() -> String {
-    if !APP_WINDOW_CAPTURE_AVAILABLE {
+    let Some((x, y, width, height)) = capture_display_bounds(1) else {
         return r#"{"windows":[]}"#.to_string();
+    };
+    let display_bounds = serde_json::json!({ "x": x, "y": y, "width": width, "height": height });
+    let mut windows = vec![serde_json::json!({
+        "windowId": "display:1",
+        "ownerName": "桌面全屏",
+        "appBundleId": "com.zterm.desktop",
+        "pid": 0,
+        "title": format!("主显示器 ({width}×{height})"),
+        "frame": display_bounds,
+        "displayId": "1",
+        "displayBoundsTopLeftPx": display_bounds,
+        "captureSource": "X11",
+        "coordinateSpace": "x11-root-px"
+    })];
+    if !APP_WINDOW_CAPTURE_AVAILABLE {
+        return serde_json::json!({ "windows": windows }).to_string();
     }
     let display = display_env();
     let visible = xdotool(&display, &["search", "--onlyvisible", "--name", "."]).unwrap_or_default();
-    let windows: Vec<_> = visible.lines().filter_map(|id| {
+    let self_pid = std::process::id() as i32;
+    windows.extend(visible.lines().take(32).filter_map(|id| {
         let id = id.trim();
         let window_id: u32 = id.parse().ok()?;
         let pid: i32 = xdotool(&display, &["getwindowpid", id])?.trim().parse().ok()?;
-        if window_id == 0 || pid <= 0 {
+        if window_id == 0 || pid <= 0 || pid == self_pid {
             return None;
         }
         let title = xdotool(&display, &["getwindowname", id])?;
@@ -70,13 +98,17 @@ pub fn list_window_targets_json() -> String {
         let (width, height, x, y) = window_geometry(&display, id)?;
         Some(serde_json::json!({
             "windowId": id,
+            "ownerName": title,
+            "appBundleId": "",
             "pid": pid,
             "title": title,
             "frame": { "x": x, "y": y, "width": width, "height": height },
+            "displayId": "1",
+            "displayBoundsTopLeftPx": display_bounds,
             "captureSource": "X11",
             "coordinateSpace": "x11-root-px"
         }))
-    }).collect();
+    }));
     serde_json::json!({ "windows": windows }).to_string()
 }
 

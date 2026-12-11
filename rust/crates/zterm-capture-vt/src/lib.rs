@@ -85,7 +85,17 @@ pub fn capture_display_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
         .then_some((bounds[0], bounds[1], bounds[2], bounds[3]))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+pub fn capture_display_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    windows::capture_display_bounds(display_id)
+}
+
+#[cfg(target_os = "linux")]
+pub fn capture_display_bounds(display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    linux::capture_display_bounds(display_id)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub fn capture_display_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> {
     None
 }
@@ -103,7 +113,17 @@ pub fn list_window_targets_json() -> String {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(target_os = "windows")]
+pub fn list_window_targets_json() -> String {
+    windows::list_window_targets_json()
+}
+
+#[cfg(target_os = "linux")]
+pub fn list_window_targets_json() -> String {
+    linux::list_window_targets_json()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub fn list_window_targets_json() -> String {
     r#"{"windows":[]}"#.to_string()
 }
@@ -292,7 +312,7 @@ pub const APP_WINDOW_CAPTURE_AVAILABLE: bool = !cfg!(target_os = "linux");
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
-pub use linux::{list_window_targets_json, CaptureVtSession};
+pub use linux::CaptureVtSession;
 
 #[cfg(target_os = "windows")]
 mod windows;
