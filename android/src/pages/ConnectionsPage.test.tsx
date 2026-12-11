@@ -323,6 +323,29 @@ describe('ConnectionsPage server home', () => {
     expect(onConnectStreamTarget).not.toHaveBeenCalled();
   });
 
+  it('offers a verified direct stream entry before a terminal or Relay session exists', async () => {
+    const host = makeSavedHost({ daemonHostId: '', relayEndpointCandidates: [] });
+    const onPrepareStreamHost = vi.fn(() => 'stream-control');
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ daemonHostId: 'direct-daemon', mediaAvailable: true }),
+    })));
+    try {
+      render(
+        <ConnectionsPage
+          savedConnections={[host]}
+          onPrepareStreamHost={onPrepareStreamHost}
+          onRequestStreamTargets={vi.fn()}
+          onOpenSettings={vi.fn()}
+        />,
+      );
+      fireEvent.click(await screen.findByTestId('saved-connection-open-stream'));
+      expect(onPrepareStreamHost).toHaveBeenCalledWith(host);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('opens the online stream shortcut without accepting a different daemon at the same address', async () => {
     const host = makeSavedHost();
     const expected = makeActiveSession();

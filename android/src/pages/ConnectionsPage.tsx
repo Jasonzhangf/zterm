@@ -234,8 +234,14 @@ export function ConnectionsPage({
         host: matchedHost,
       });
     }
+    for (const host of savedConnections) {
+      if (!hostHealthByKey[host.id] || !resolveHostCanStream(host)) continue;
+      const key = getServerPrefKey(host);
+      if (byKey.has(key) || [...byKey.values()].some((machine) => machine.host?.id === host.id)) continue;
+      byKey.set(key, { key, label: resolvePreferredServerName(host, relayDevices), sessionId: null, host });
+    }
     return Array.from(byKey.values());
-  }, [allStreamLookupSessions, relayDevices, resolveHostCanStream, savedConnections]);
+  }, [allStreamLookupSessions, hostHealthByKey, relayDevices, resolveHostCanStream, savedConnections]);
 
   const resolvedStreamMachine = useMemo(() => {
     if (!selectedStreamTarget) {
