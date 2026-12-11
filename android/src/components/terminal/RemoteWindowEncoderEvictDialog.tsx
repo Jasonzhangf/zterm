@@ -1,3 +1,4 @@
+import { encoderBudgetConflictSignalChannel } from '@zterm/shared';
 import { useEffect, useState } from 'react';
 import { setPendingRemoteWindowEvictStreamId } from '../../lib/remote-window-message-runtime';
 
@@ -26,17 +27,11 @@ export function RemoteWindowEncoderEvictDialog({
 }: RemoteWindowEncoderEvictDialogProps) {
   const [conflict, setConflict] = useState<EncoderBudgetConflictDetail | null>(null);
 
-  useEffect(() => {
-    if (typeof window === 'undefined') return undefined;
-    const onConflict = (event: Event) => {
-      const detail = (event as CustomEvent<EncoderBudgetConflictDetail>).detail;
-      if (detail && Array.isArray(detail.activeStreams)) {
-        setConflict(detail);
-      }
-    };
-    window.addEventListener('zterm-rw-encoder-budget-conflict', onConflict);
-    return () => window.removeEventListener('zterm-rw-encoder-budget-conflict', onConflict);
-  }, []);
+  useEffect(() => encoderBudgetConflictSignalChannel.subscribe((detail) => {
+    if (detail && Array.isArray(detail.activeStreams)) {
+      setConflict(detail as EncoderBudgetConflictDetail);
+    }
+  }), []);
 
   if (!conflict) return null;
 

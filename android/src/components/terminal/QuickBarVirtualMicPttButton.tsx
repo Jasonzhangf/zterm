@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { VirtualMicPttKey } from "@zterm/shared/protocol";
 import { AmbientButton } from "../ambient";
 import {
-  VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT,
   getVirtualMicPttKeyMeta,
   readStoredVirtualMicPttKey,
+  subscribeVirtualMicPttKey,
 } from "../../lib/virtual-mic/virtual-mic-ptt-config";
 import {
   QUICK_BAR_SIDE_PADDING,
@@ -32,14 +32,12 @@ export function QuickBarVirtualMicPttButton({
   const pttHoldActiveRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      return;
-    }
+    const unsub = subscribeVirtualMicPttKey((next) => setVirtualMicPttKey(next));
+    if (typeof window === "undefined") return unsub;
     const syncKey = () => setVirtualMicPttKey(readStoredVirtualMicPttKey());
-    window.addEventListener(VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT, syncKey);
     window.addEventListener("storage", syncKey);
     return () => {
-      window.removeEventListener(VIRTUAL_MIC_PTT_KEY_CHANGE_EVENT, syncKey);
+      unsub();
       window.removeEventListener("storage", syncKey);
     };
   }, []);

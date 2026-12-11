@@ -1,3 +1,4 @@
+import { remoteWindowDirectImeSignalChannel } from '@zterm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
@@ -83,22 +84,16 @@ export function RemoteWindowQuickBarBody({
       return false;
     }
   });
-  useEffect(() => {
-    const syncDirectIme = () => {
-      try {
-        setDirectImeInput(window.localStorage.getItem('zterm:remote-window-direct-ime:v1') === '1');
-      } catch { /* ignore */ }
-    };
-    window.addEventListener('zterm-rw-direct-ime-change', syncDirectIme);
-    return () => window.removeEventListener('zterm-rw-direct-ime-change', syncDirectIme);
-  }, []);
+  useEffect(() => remoteWindowDirectImeSignalChannel.subscribe((next) => {
+    setDirectImeInput(next);
+  }), []);
   const handleToggleDirectIme = () => {
     const next = !directImeInput;
     setDirectImeInput(next);
     try {
       window.localStorage.setItem('zterm:remote-window-direct-ime:v1', next ? '1' : '0');
     } catch { /* ignore */ }
-    window.dispatchEvent(new Event('zterm-rw-direct-ime-change'));
+    remoteWindowDirectImeSignalChannel.publish(next);
     if (next && !keyboardVisible) {
       onToggleKeyboard?.();
     }

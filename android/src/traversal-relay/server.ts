@@ -1,3 +1,4 @@
+import { evaluateFrameDispatchTable, type FrameDispatchRow } from '@zterm/shared';
 import { createServer, type IncomingMessage, type ServerResponse } from 'http';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'fs';
 import { basename, dirname, join, resolve } from 'path';
@@ -1107,10 +1108,10 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
     payload: { directory: store.getAccountDirectory(user.id) },
   });
 
-  ws.on('message', (raw) => {
-    try {
-      const message = JSON.parse(String(raw)) as DevicePresenceInputEnvelope;
-      if (message.type === 'devices-request') {
+  const RELAY_DEVICE_WS_FRAME_TABLE: readonly FrameDispatchRow<DevicePresenceInputEnvelope, undefined, void>[] = [
+    {
+      on: 'devices-request',
+      handle: (message) => {
         if (connection.deviceId) {
           store.setClientConnected({
             userId: user.id,
@@ -1121,23 +1122,17 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
             connected: true,
           });
           broadcastDevices(user.id);
-        } else {
-          sendDeviceEnvelope(ws, {
-            type: 'devices-snapshot',
-            payload: { devices: store.listDevices(user.id) },
-          });
-          sendDeviceEnvelope(ws, {
-            type: 'directory-snapshot',
-            payload: { directory: store.getAccountDirectory(user.id) },
-          });
+          return;
         }
-        return;
-      }
-      if (message.type === 'device-meta') {
+        sendDeviceEnvelope(ws, { type: 'devices-snapshot', payload: { devices: store.listDevices(user.id) } });
+        sendDeviceEnvelope(ws, { type: 'directory-snapshot', payload: { directory: store.getAccountDirectory(user.id) } });
+      },
+    },
+    {
+      on: 'device-meta',
+      handle: (message) => {
         const nextDeviceId = asString(message.payload?.deviceId) || connection.deviceId;
-        if (!nextDeviceId) {
-          throw new Error('deviceId is required for device-meta');
-        }
+        if (!nextDeviceId) throw new Error('deviceId is required for device-meta');
         if (!connection.deviceId) {
           connection.deviceId = nextDeviceId;
           addLivePresence(liveClientDevices, connection.id, user.id, nextDeviceId);
@@ -1146,17 +1141,15 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
         connection.platform = asString(message.payload?.platform) || connection.platform;
         connection.appVersion = asString(message.payload?.appVersion) || connection.appVersion;
         store.setClientConnected({
-          userId: user.id,
-          deviceId: connection.deviceId,
-          deviceName: connection.deviceName,
-          platform: connection.platform,
-          appVersion: connection.appVersion,
-          connected: true,
+          userId: user.id, deviceId: connection.deviceId, deviceName: connection.deviceName,
+          platform: connection.platform, appVersion: connection.appVersion, connected: true,
         });
         broadcastDevices(user.id);
-        return;
-      }
-      if (message.type === 'control-ping') {
+      },
+    },
+    {
+      on: 'control-ping',
+      handle: (message) => {
         sendDeviceEnvelope(ws, {
           type: 'control-pong',
           payload: {
@@ -1164,39 +1157,38 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
             receivedAt: Date.now(),
           },
         });
-        return;
-      }
-      if (message.type === 'client-debug-log') {
+      },
+    },
+    {
+      on: 'client-debug-log',
+      handle: (message) => {
         const payloadDeviceId = asString(message.payload?.deviceId);
         const relayDeviceId = connection.deviceId;
-        if (!relayDeviceId) {
-          throw new Error('deviceId is required for client-debug-log');
-        }
-        if (payloadDeviceId && payloadDeviceId !== relayDeviceId) {
-          throw new Error('deviceId mismatch for client-debug-log');
-        }
-        clientDebugStore.appendLogs(
-          user.id,
-          relayDeviceId,
-          Array.isArray(message.payload?.entries) ? message.payload.entries : [],
-        );
-        return;
-      }
-      if (message.type === 'client-debug-snapshot') {
+        if (!relayDeviceId) throw new Error('deviceId is required for client-debug-log');
+        if (payloadDeviceId && payloadDeviceId !== relayDeviceId) throw new Error('deviceId mismatch for client-debug-log');
+        clientDebugStore.appendLogs(user.id, relayDeviceId, Array.isArray(message.payload?.entries) ? message.payload.entries : []);
+      },
+    },
+    {
+      on: 'client-debug-snapshot',
+      handle: (message) => {
         const payloadDeviceId = asString(message.payload?.deviceId);
         const relayDeviceId = connection.deviceId;
-        if (!relayDeviceId) {
-          throw new Error('deviceId is required for client-debug-snapshot');
-        }
-        if (payloadDeviceId && payloadDeviceId !== relayDeviceId) {
-          throw new Error('deviceId mismatch for client-debug-snapshot');
-        }
+        if (!relayDeviceId) throw new Error('deviceId is required for client-debug-snapshot');
+        if (payloadDeviceId && payloadDeviceId !== relayDeviceId) throw new Error('deviceId mismatch for client-debug-snapshot');
         clientDebugStore.setSnapshot(user.id, relayDeviceId, {
           requestId: asString(message.payload?.requestId),
           reason: asString(message.payload?.reason),
           snapshot: message.payload?.snapshot,
         });
-      }
+      },
+    },
+  ];
+
+  ws.on('message', (raw) => {
+    try {
+      const message = JSON.parse(String(raw)) as DevicePresenceInputEnvelope;
+      evaluateFrameDispatchTable(RELAY_DEVICE_WS_FRAME_TABLE, message);
     } catch (error) {
       sendDeviceEnvelope(ws, {
         type: 'relay-error',
@@ -1225,28 +1217,24 @@ function registerDeviceStream(ws: WebSocket, request: IncomingMessage, url: URL)
   ws.on('error', finalize);
 }
 
-server.on('upgrade', (request, socket, head) => {
-  const origin = resolveRequestOrigin(request);
-  const url = new URL(request.url || '/', origin);
-  const pathname = url.pathname;
+const RELAY_WS_UPGRADE_ROUTE_TABLE: ReadonlyArray<{
+  readonly path: string;
+  readonly register: (ws: WebSocket, request: IncomingMessage, url: URL) => void;
+}> = [
+  { path: '/ws/host', register: registerHost },
+  { path: '/ws/devices', register: registerDeviceStream },
+  { path: '/ws/client', register: registerClient },
+];
 
-  if (pathname !== routePath('/ws/host') && pathname !== routePath('/ws/client') && pathname !== routePath('/ws/devices')) {
+server.on('upgrade', (request, socket, head) => {
+  const url = new URL(request.url || '/', resolveRequestOrigin(request));
+  const route = RELAY_WS_UPGRADE_ROUTE_TABLE.find((row) => url.pathname === routePath(row.path));
+  if (!route) {
     socket.write('HTTP/1.1 404 Not Found\r\n\r\n');
     socket.destroy();
     return;
   }
-
-  wss.handleUpgrade(request, socket, head, (ws) => {
-    if (pathname === routePath('/ws/host')) {
-      registerHost(ws, request, url);
-      return;
-    }
-    if (pathname === routePath('/ws/devices')) {
-      registerDeviceStream(ws, request, url);
-      return;
-    }
-    registerClient(ws, request, url);
-  });
+  wss.handleUpgrade(request, socket, head, (ws) => route.register(ws, request, url));
 });
 
 server.listen(PORT, HOST, () => {

@@ -317,7 +317,7 @@ describe('traversal relay server directory contract', () => {
 
     expect(source).toContain("'control-ping'");
     expect(source).toContain("'control-pong'");
-    expect(deviceSource).toContain("message.type === 'control-ping'");
+    expect(deviceSource).toContain("on: 'control-ping'");
     expect(deviceSource).toContain("type: 'control-pong'");
     expect(deviceSource).toContain('receivedAt: Date.now()');
     expect(deviceSource).not.toContain("type: 'ping'");

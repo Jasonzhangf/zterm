@@ -1,3 +1,4 @@
+import { remoteWindowDirectImeSignalChannel, remoteWindowInputAckSignalChannel } from '@zterm/shared';
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createRef } from 'react';
@@ -186,7 +187,7 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     // Switching back from direct-IME to floating composer disables native ImeAnchor focus lock
     // so typing into the standalone textarea works without focus-stealing loops.
     window.localStorage.setItem('zterm:remote-window-direct-ime:v1', '0');
-    window.dispatchEvent(new Event('zterm-rw-direct-ime-change'));
+    remoteWindowDirectImeSignalChannel.publish(false);
     rerender(<RemoteWindowBottomDocks {...props} remoteTextInputFocusNonce={3} />);
     vi.advanceTimersByTime(100);
     const restoredTextarea = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
@@ -228,9 +229,9 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBe('important unsent message');
 
     // Daemon confirms receipt via zterm-rw-input-ack -> draft clears from localStorage
-    window.dispatchEvent(new CustomEvent('zterm-rw-input-ack', {
-      detail: { sequence: firstPayload.requestId, streamId: 'stream-1', targetId: 'app-window:101', duplicate: false },
-    }));
+    remoteWindowInputAckSignalChannel.publish({
+      sequence: firstPayload.requestId, streamId: 'stream-1', targetId: 'app-window:101', duplicate: false,
+    });
     expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBeNull();
   });
 });

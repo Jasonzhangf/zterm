@@ -151,4 +151,61 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 full ablation)', () =
     expect(existsSync(join(REPO_ROOT, 'android/protected'))).toBe(false);
     expect(existsSync(join(REPO_ROOT, 'v2/evidence'))).toBe(false);
   });
+
+  it('ensures every shared FSM enabled*Operations gate has real production callers (Wave 9)', () => {
+    const requiredEnabledOps = [
+      { fn: 'enabledAppPageNavOperations', defSuffix: 'app-page-navigation-fsm.ts' },
+      { fn: 'enabledAppUpdateOtaOperations', defSuffix: 'app-update-ota-fsm.ts' },
+      { fn: 'enabledClientTransportMuxOperations', defSuffix: 'client-transport-mux-fsm.ts' },
+      { fn: 'enabledFileTransferOperations', defSuffix: 'file-transfer-fsm.ts' },
+      { fn: 'enabledNetworkRouteOperations', defSuffix: 'network-route-fsm.ts' },
+      { fn: 'enabledNetworkTransportPlaneOperations', defSuffix: 'network-transport-plane-fsm.ts' },
+      { fn: 'enabledRemoteWindowStreamOperations', defSuffix: 'remote-window-stream-fsm.ts' },
+      { fn: 'enabledTerminalFollowScrollOperations', defSuffix: 'terminal-follow-scroll-fsm.ts' },
+      { fn: 'enabledVideoRenderPipelineOperations', defSuffix: 'video-render-pipeline-fsm.ts' },
+      { fn: 'enabledViewportZoomPanOperations', defSuffix: 'viewport-zoom-pan-fsm.ts' },
+      { fn: 'enabledWorkspaceUiShellOperations', defSuffix: 'workspace-ui-shell-fsm.ts' },
+    ];
+    for (const { fn, defSuffix } of requiredEnabledOps) {
+      const callers = ALL_PROD_CORPUS.filter(
+        ({ file, content }) =>
+          !file.endsWith(defSuffix)
+          && !file.endsWith('packages/shared/src/fsm/index.ts')
+          && !file.endsWith('packages/shared/src/index.ts')
+          && content.includes(`${fn}(`),
+      );
+      expect(callers.length, `Expected >0 active production callers for ${fn}`).toBeGreaterThan(0);
+    }
+  });
+
+  it('forbids pure-TS global DOM CustomEvent / window.dispatchEvent buses (Wave 9 ZT-A04 complete lock)', () => {
+    for (const { file, content } of ALL_PROD_CORPUS) {
+      const codeOnly = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      expect(codeOnly, `${file} must use createTypedSignalChannel instead of new CustomEvent`).not.toContain('new CustomEvent(');
+      expect(codeOnly, `${file} must not call window.dispatchEvent`).not.toContain('window.dispatchEvent(');
+    }
+  });
+
+  it('enforces declarative frame, storage, WS, and CLI command tables across Wave 9 targets', () => {
+    const ftSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/file-transfer-session-runtime.ts'), 'utf8');
+    expect(ftSrc).toContain('FILE_TRANSFER_FRAME_DISPATCH_TABLE');
+    expect(ftSrc).toContain('evaluateFrameDispatchTable');
+    expect(ftSrc).not.toContain('switch (msg.type)');
+
+    const overlayStorageSrc = readFileSync(join(REPO_ROOT, 'android/src/components/terminal/remote-window-overlay-storage.ts'), 'utf8');
+    expect(overlayStorageSrc).toContain('createStorageSchemaTable');
+    expect(overlayStorageSrc).not.toContain('localStorage.getItem');
+
+    const qbStorageSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/terminal-quickbar-storage.ts'), 'utf8');
+    expect(qbStorageSrc).toContain('createStorageSchemaTable');
+    expect(qbStorageSrc).not.toContain('localStorage.getItem');
+
+    const relayServerSrc = readFileSync(join(REPO_ROOT, 'android/src/traversal-relay/server.ts'), 'utf8');
+    expect(relayServerSrc).toContain('RELAY_DEVICE_WS_FRAME_TABLE');
+    expect(relayServerSrc).toContain('RELAY_WS_UPGRADE_ROUTE_TABLE');
+
+    const cliMainSrc = readFileSync(join(REPO_ROOT, 'packages/cli/src/main.ts'), 'utf8');
+    expect(cliMainSrc).toContain('CLI_COMMAND_SPEC_TABLE');
+    expect(cliMainSrc).not.toContain('switch (command)');
+  });
 });

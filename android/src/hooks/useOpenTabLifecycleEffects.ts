@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Network } from '@capacitor/network';
 import { shouldResumeForeground } from '@zterm/shared/terminal/foreground-resume';
-import { SESSION_STATUS_EVENT } from '../contexts/SessionContext';
+import { subscribeSessionStatusSignal } from '../contexts/SessionContext';
 import { createForegroundRefreshRuntime, markForegroundRuntimeHidden } from '../lib/app-foreground-refresh';
 import { runtimeDebug } from '../lib/runtime-debug';
 import type { Session } from '../lib/types';
@@ -361,12 +361,7 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
   ]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') {
-      return;
-    }
-
-    const onSessionStatus = (event: Event) => {
-      const detail = (event as CustomEvent<{ sessionId?: string; type?: 'closed' | 'error'; message?: string }>).detail;
+    return subscribeSessionStatusSignal((detail) => {
       const sessionId = typeof detail?.sessionId === 'string' ? detail.sessionId.trim() : '';
       if (!sessionId) {
         return;
@@ -387,11 +382,6 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
           console.error('[App] Failed to audit remote session truth after session-status closed:', error);
         });
       }
-    };
-
-    window.addEventListener(SESSION_STATUS_EVENT, onSessionStatus as EventListener);
-    return () => {
-      window.removeEventListener(SESSION_STATUS_EVENT, onSessionStatus as EventListener);
-    };
+    });
   }, [sessionsRef]);
 }

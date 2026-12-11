@@ -1,3 +1,8 @@
+import {
+  remoteWindowDirectImeSignalChannel,
+  remoteWindowFavoritesSignalChannel,
+  remoteWindowInputAckSignalChannel,
+} from '@zterm/shared';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
@@ -150,7 +155,7 @@ export function RemoteWindowBottomDocks({
     try {
       window.localStorage.setItem('zterm:remote-window-direct-ime:v1', next ? '1' : '0');
     } catch { /* ignore */ }
-    window.dispatchEvent(new Event('zterm-rw-direct-ime-change'));
+    remoteWindowDirectImeSignalChannel.publish(next);
   };
   useEffect(() => {
     const syncDirectIme = () => {
@@ -166,8 +171,7 @@ export function RemoteWindowBottomDocks({
         }
       } catch { /* ignore */ }
     };
-    window.addEventListener('zterm-rw-direct-ime-change', syncDirectIme);
-    return () => window.removeEventListener('zterm-rw-direct-ime-change', syncDirectIme);
+    return remoteWindowDirectImeSignalChannel.subscribe(() => syncDirectIme());
   }, []);
 
   useEffect(() => {
@@ -340,8 +344,7 @@ export function RemoteWindowBottomDocks({
   // Only clear persisted draft once daemon confirms receipt via remote-window-input-ack.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const onInputAck = (event: Event) => {
-      const detail = (event as CustomEvent<{ sequence?: string; streamId?: string; targetId?: string }>).detail;
+    const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
       const pending = pendingDraftSendRef.current;
       if (!pending || !detail?.sequence || detail.sequence !== pending.sequence) {
         return;
@@ -368,14 +371,11 @@ export function RemoteWindowBottomDocks({
         }, REMOTE_WINDOW_FOUR_CORNER_CONFIG.bottomDocks.autoEnterDelayMs);
       }
     };
-    window.addEventListener('zterm-rw-input-ack', onInputAck);
-    return () => window.removeEventListener('zterm-rw-input-ack', onInputAck);
+    return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
   }, [activeSessionId, sendInput, streamId]);
 
   useEffect(() => {
-    const onFavChange = () => setFavoriteApps(readRemoteWindowFavoriteApps());
-    window.addEventListener('zterm-rw-favorites-change', onFavChange);
-    return () => window.removeEventListener('zterm-rw-favorites-change', onFavChange);
+    return remoteWindowFavoritesSignalChannel.subscribe(() => setFavoriteApps(readRemoteWindowFavoriteApps()));
   }, []);
 
   useEffect(() => {

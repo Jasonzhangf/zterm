@@ -44,7 +44,8 @@ import {
 } from './session-context-core';
 export { shouldReconnectActivatedSession } from './session-transport-open-helpers';
 
-const SESSION_STATUS_EVENT = 'zterm:session-status';
+import { sessionStatusSignalChannel, type SessionStatusSignalPayload } from '@zterm/shared';
+export const subscribeSessionStatusSignal = (listener: (payload: SessionStatusSignalPayload) => void) => sessionStatusSignalChannel.subscribe(listener);
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
@@ -488,4 +489,3 @@ export function useSession(): SessionContextValue {
   return context;
 }
 
-export { SESSION_STATUS_EVENT };

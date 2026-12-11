@@ -1,3 +1,5 @@
+import { createTypedSignalChannel } from '@zterm/shared';
+export const macHostThumbnailSignalChannel = createTypedSignalChannel<void>();
 import {
   buildBridgeServerPresetIdentityId,
   describeBridgePresetIdentity,
@@ -338,7 +340,7 @@ export function writeMacServerThumb(hostKey: string, dataUrl: string): void {
   try {
     if (typeof window === 'undefined' || !window.localStorage || !hostKey || !dataUrl) return;
     window.localStorage.setItem(`${MAC_SERVER_THUMB_PREFIX}${hostKey}`, dataUrl);
-    window.dispatchEvent(new Event('zterm-mac-host-thumb-change'));
+    macHostThumbnailSignalChannel.publish();
   } catch {
     // ignore storage quota errors
   }
