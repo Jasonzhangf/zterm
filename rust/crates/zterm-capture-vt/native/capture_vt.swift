@@ -840,13 +840,20 @@ public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
             let width = (bounds["Width"] as? NSNumber)?.doubleValue,
             let height = (bounds["Height"] as? NSNumber)?.doubleValue
         else { continue }
-        if width < 160 || height < 120 { continue }
+        if width < 200 || height < 160 { continue }
         let pid = pidNumber.intValue
         guard let runningApp = NSRunningApplication(processIdentifier: pid_t(pid)),
               runningApp.activationPolicy == .regular
         else { continue }
         let ownerName = info[kCGWindowOwnerName as String] as? String ?? ""
         let rawTitle = info[kCGWindowName as String] as? String ?? ""
+        let isOnScreen = (info[kCGWindowIsOnscreen as String] as? NSNumber)?.boolValue ?? false
+        // Filter out hidden/off-screen unnamed backing/helper windows (e.g. ChatGPT's hidden
+        // 500x500 SwiftUI helper window) that are NOT real visible or minimized user windows,
+        // keeping target discovery 100% consistent with desktop stage sorting.
+        if !isOnScreen && rawTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            continue
+        }
         let appBundleId = runningApp.bundleIdentifier ?? ""
         let windowId = (info[kCGWindowNumber as String] as? NSNumber)?.stringValue ?? ""
         if windowId.isEmpty || !seenWindowIds.insert(windowId).inserted { continue }

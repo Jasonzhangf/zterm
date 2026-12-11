@@ -835,8 +835,19 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let target = {
                     let streams = state.active_streams.lock().await;
                     streams.get(&stream_id)
-                        .filter(|stream| stream.owner_conn_id == conn_id && stream.target_id == target_id)
-                        .map(|stream| (stream.encoder_key.target_pid, stream.encoder_key.target_window_id, stream.epoch))
+                        .filter(|stream| stream.owner_conn_id == conn_id)
+                        .and_then(|stream| {
+                            if let Some(slot) = stream.staged_slots.iter().find(|s| s.target_id == target_id && s.pid > 0 && s.window_id > 0) {
+                                return Some((slot.pid, slot.window_id, stream.epoch));
+                            }
+                            if stream.target_id == target_id && stream.encoder_key.target_pid > 0 && stream.encoder_key.target_window_id > 0 {
+                                return Some((stream.encoder_key.target_pid, stream.encoder_key.target_window_id, stream.epoch));
+                            }
+                            if let Some(slot) = stream.staged_slots.first().filter(|s| s.pid > 0 && s.window_id > 0) {
+                                return Some((slot.pid, slot.window_id, stream.epoch));
+                            }
+                            None
+                        })
                 };
                 let (status, error) = match target {
                     Some((pid, window_id, _)) if pid > 0 && window_id > 0 => close_native_window(pid, window_id).await,
@@ -873,13 +884,48 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let text = payload.get("text").and_then(|v| v.as_str()).map(|s| s.to_string());
                 let paste_shortcut = payload.get("pasteShortcut").and_then(|v| v.as_str()).unwrap_or("cmd+v").to_string();
                 let stream_id = payload.get("streamId").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let target_id = payload.get("targetId").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let parse_target_id_pid_wid = |tid: &str| -> Option<(i32, u32)> {
+                    let rest = tid.strip_prefix("app-window:")?;
+                    let (pid_s, wid_s) = rest.split_once(':')?;
+                    let pid = pid_s.parse::<i32>().ok().filter(|&p| p > 0)?;
+                    let wid = wid_s.parse::<u32>().ok().filter(|&w| w > 0)?;
+                    Some((pid, wid))
+                };
                 let (target_pid, target_window_id) = {
                     let guard = state.active_streams.lock().await;
-                    stream_id
+                    let from_stream = stream_id
                         .as_deref()
                         .and_then(|sid| guard.get(sid))
-                        .or_else(|| guard.values().find(|a| a.encoder_key.target_pid > 0))
-                        .map(|a| (a.encoder_key.target_pid, a.encoder_key.target_window_id))
+                        .and_then(|a| {
+                            if let Some(tid) = target_id.as_deref() {
+                                if let Some(slot) = a.staged_slots.iter().find(|s| s.target_id == tid && s.pid > 0) {
+                                    return Some((slot.pid, slot.window_id));
+                                }
+                            }
+                            if let Some(slot) = a.staged_slots.first().filter(|s| s.pid > 0) {
+                                return Some((slot.pid, slot.window_id));
+                            }
+                            if a.encoder_key.target_pid > 0 {
+                                return Some((a.encoder_key.target_pid, a.encoder_key.target_window_id));
+                            }
+                            None
+                        });
+                    from_stream
+                        .or_else(|| target_id.as_deref().and_then(parse_target_id_pid_wid))
+                        .or_else(|| {
+                            guard
+                                .values()
+                                .flat_map(|a| a.staged_slots.iter())
+                                .find(|s| s.pid > 0)
+                                .map(|s| (s.pid, s.window_id))
+                        })
+                        .or_else(|| {
+                            guard
+                                .values()
+                                .find(|a| a.encoder_key.target_pid > 0)
+                                .map(|a| (a.encoder_key.target_pid, a.encoder_key.target_window_id))
+                        })
                         .unwrap_or((0, 0))
                 };
                 tracing::info!(
@@ -1367,17 +1413,38 @@ async fn sync_stage_bounds_to_active_streams(
         return;
     }
     for &(pid, wid, rx, ry, rw, rh) in changed {
+        let mut updated_atlas_union: Option<(f64, f64, f64, f64)> = None;
         {
             let mut guard = state.active_streams.lock().await;
             for s in guard.values_mut() {
-                if s.encoder_key.target_pid == pid && s.encoder_key.target_window_id == wid {
-                    s.crop_rect = Some((rx, ry, rw, rh));
-                    if s.staged_slots.len() == 1 {
-                        s.staged_slots[0].x = rx;
-                        s.staged_slots[0].y = ry;
-                        s.staged_slots[0].w = rw;
-                        s.staged_slots[0].h = rh;
+                if s.staged_slots.iter().any(|slot| slot.pid == pid && slot.window_id == wid) {
+                    for slot in &mut s.staged_slots {
+                        if slot.pid == pid && slot.window_id == wid {
+                            slot.x = rx;
+                            slot.y = ry;
+                            slot.w = rw;
+                            slot.h = rh;
+                        }
                     }
+                    let mut min_x = f64::INFINITY;
+                    let mut min_y = f64::INFINITY;
+                    let mut max_x = f64::NEG_INFINITY;
+                    let mut max_y = f64::NEG_INFINITY;
+                    for slot in &s.staged_slots {
+                        min_x = min_x.min(slot.x);
+                        min_y = min_y.min(slot.y);
+                        max_x = max_x.max(slot.x + slot.w);
+                        max_y = max_y.max(slot.y + slot.h);
+                    }
+                    if min_x.is_finite() && max_x > min_x && max_y > min_y {
+                        let u = (min_x, min_y, max_x - min_x, max_y - min_y);
+                        s.crop_rect = Some(u);
+                        if s.encoder_key.target_pid == crate::encoder_pool::STAGE_ATLAS_PID {
+                            updated_atlas_union = Some(u);
+                        }
+                    }
+                } else if s.encoder_key.target_pid == pid && s.encoder_key.target_window_id == wid {
+                    s.crop_rect = Some((rx, ry, rw, rh));
                 }
             }
         }
@@ -1385,12 +1452,22 @@ async fn sync_stage_bounds_to_active_streams(
             let encoders = state.shared_encoders.lock().await;
             encoders
                 .iter()
-                .filter(|(k, _)| k.target_pid == pid && k.target_window_id == wid)
-                .map(|(_, c)| Arc::clone(c))
+                .filter(|(k, _)| {
+                    (k.target_pid == pid && k.target_window_id == wid)
+                        || (updated_atlas_union.is_some()
+                            && k.target_pid == crate::encoder_pool::STAGE_ATLAS_PID)
+                })
+                .map(|(k, c)| (k.target_pid == crate::encoder_pool::STAGE_ATLAS_PID, Arc::clone(c)))
                 .collect()
         };
-        for cap in matching_caps {
-            cap.set_source_rect(rx, ry, rw, rh);
+        for (is_atlas, cap) in matching_caps {
+            if is_atlas {
+                if let Some((ux, uy, uw, uh)) = updated_atlas_union {
+                    cap.set_source_rect(ux, uy, uw, uh);
+                }
+            } else {
+                cap.set_source_rect(rx, ry, rw, rh);
+            }
         }
     }
 }
