@@ -172,35 +172,8 @@ pub(crate) async fn handle_remote_input_envelope(
         } else if pid > 0 && !has_crop_stage {
             let state_for_resize = Arc::clone(state);
             tokio::spawn(async move {
-                // Record the original host window size before the first remote resize
-                // so it can be restored cleanly when the mobile client disconnects or backgrounds.
-                if let Some(key) = encoder_key {
-                    if key.target_window_id > 0 {
-                        let win_key = (pid, key.target_window_id);
-                        let already_saved = state_for_resize
-                            .original_window_bounds
-                            .lock()
-                            .await
-                            .contains_key(&win_key);
-                        if !already_saved {
-                            let wid = key.target_window_id;
-                            let current_bounds = tokio::task::spawn_blocking(move || {
-                                zterm_input::get_window_bounds(wid)
-                            })
-                            .await
-                            .ok()
-                            .flatten();
-                            if let Some((_, _, orig_w, orig_h)) = current_bounds {
-                                state_for_resize
-                                    .original_window_bounds
-                                    .lock()
-                                    .await
-                                    .entry(win_key)
-                                    .or_insert((orig_w, orig_h));
-                            }
-                        }
-                    }
-                }
+                // Static layout invariant: any explicit resize is kept as the new static state
+                // rather than reverted when the mobile client disconnects.
                 let resized = tokio::task::spawn_blocking(move || {
                     zterm_input::resize_app_window(pid, width, height)
                 })
@@ -256,23 +229,23 @@ pub(crate) async fn handle_remote_input_envelope(
                         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                     } else {
                         let _ = tokio::task::spawn_blocking(move || {
-                            zterm_input::focus_app_window(target_pid);
+                            zterm_input::focus_specific_window(target_pid, target_window_id);
                         }).await;
                     }
                 }
                 zterm_protocol::RemoteWindowInputEvent::Click { .. } => {
                     let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::focus_app_window(target_pid);
+                        zterm_input::focus_specific_window(target_pid, target_window_id);
                     }).await;
                 }
                 zterm_protocol::RemoteWindowInputEvent::Pointer { phase, .. } if phase == "down" => {
                     let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::focus_app_window(target_pid);
+                        zterm_input::focus_specific_window(target_pid, target_window_id);
                     }).await;
                 }
                 zterm_protocol::RemoteWindowInputEvent::Scroll { phase, .. } if phase.as_deref() == Some("start") => {
                     let _ = tokio::task::spawn_blocking(move || {
-                        zterm_input::focus_app_window(target_pid);
+                        zterm_input::focus_specific_window(target_pid, target_window_id);
                     }).await;
                 }
                 _ => {}
@@ -357,25 +330,36 @@ pub(crate) async fn handle_remote_input_envelope(
         // automatically switches keyboard/IME focus to that app before injecting input.
         if let Some((cx, cy)) = clicked_screen_pt {
             if staged_slots.len() > 1 {
-                if let Some(hit) = staged_slots.iter().find(|s| {
-                    cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h
-                }) {
-                    if hit.pid != target_pid || hit.window_id != target_window_id {
-                        target_pid = hit.pid;
-                        target_window_id = hit.window_id;
-                        {
-                            let mut guard = state.active_streams.lock().await;
-                            if let Some(active) = guard.get_mut(&input_payload.stream_id) {
-                                active.focused_pid = hit.pid;
-                                active.focused_window_id = hit.window_id;
-                                active.target_id = hit.target_id.clone();
+                let focused_slot_contains_pt = staged_slots.iter().any(|s| {
+                    s.pid == target_pid
+                        && s.window_id == target_window_id
+                        && cx >= s.x
+                        && cx <= s.x + s.w
+                        && cy >= s.y
+                        && cy <= s.y + s.h
+                });
+                if !focused_slot_contains_pt {
+                    if let Some(hit) = staged_slots.iter().find(|s| {
+                        cx >= s.x && cx <= s.x + s.w && cy >= s.y && cy <= s.y + s.h
+                    }) {
+                        if hit.pid != target_pid || hit.window_id != target_window_id {
+                            target_pid = hit.pid;
+                            target_window_id = hit.window_id;
+                            {
+                                let mut guard = state.active_streams.lock().await;
+                                if let Some(active) = guard.get_mut(&input_payload.stream_id) {
+                                    active.focused_pid = hit.pid;
+                                    active.focused_window_id = hit.window_id;
+                                    active.target_id = hit.target_id.clone();
+                                }
                             }
+                            let focus_pid = hit.pid;
+                            let focus_wid = hit.window_id;
+                            let _ = tokio::task::spawn_blocking(move || {
+                                zterm_input::focus_specific_window(focus_pid, focus_wid);
+                            })
+                            .await;
                         }
-                        let focus_pid = hit.pid;
-                        let _ = tokio::task::spawn_blocking(move || {
-                            zterm_input::focus_app_window(focus_pid);
-                        })
-                        .await;
                     }
                 }
             }

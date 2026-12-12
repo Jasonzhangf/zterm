@@ -11,6 +11,7 @@ import {
   enabledVideoRenderPipelineOperations,
   enabledViewportZoomPanOperations,
   isFsmOpEnabled,
+  isWindowOnActiveTransmissionPage,
   projectStreamLifecycleView,
   projectTiledLayoutToCanvasLayout,
   projectViewportZoomView,
@@ -205,6 +206,7 @@ export function createRemoteWindowAtlasViewTracker() {
     dispatch(
       event: AtlasViewEvent,
       atlasBounds?: { w: number; h: number } | null,
+      pageScope?: { focusTargetId?: string | null; activePid?: number | null; allowedTargetIds?: ReadonlyArray<string> },
     ): { holdPrimaryFrame: boolean; canvasLayout?: RemoteWindowCanvasLayoutV1 | null } {
       const result = applyAtlasViewSwitchEvent(memory, event);
       memory = result.memory;
@@ -218,7 +220,9 @@ export function createRemoteWindowAtlasViewTracker() {
             canvasLayout: projectTiledLayoutToCanvasLayout(memory.atlasLayout, {
               layoutGeneration: memory.layoutRev,
               atlasBounds,
-              focusTargetId: memory.activeTargetId,
+              focusTargetId: memory.activeTargetId ?? pageScope?.focusTargetId ?? null,
+              activePid: pageScope?.activePid ?? null,
+              allowedTargetIds: pageScope?.allowedTargetIds,
             }),
           };
         }
@@ -548,6 +552,9 @@ export function attachSameAppCompositeWindows(
   }
   const targetAppBundleId = target.videoTarget.appBundleId?.trim();
   const originalTargetOwnerName = target.videoTarget.ownerName?.trim();
+  const targetPid = target.videoTarget.pid;
+  const activeDisplayBounds = target.capture?.displayBoundsTopLeftPx ?? null;
+  const activeDisplayId = (target.capture as { displayId?: string | null } | undefined)?.displayId ?? null;
   if (!targetAppBundleId) {
     return target;
   }
@@ -560,6 +567,20 @@ export function attachSameAppCompositeWindows(
     }
     const itemAppBundleId = item.videoTarget.appBundleId?.trim();
     if (!itemAppBundleId || itemAppBundleId !== targetAppBundleId) {
+      return false;
+    }
+    if (targetPid > 0 && item.videoTarget.pid > 0 && item.videoTarget.pid !== targetPid) {
+      return false;
+    }
+    const b = item.videoTarget.windowBoundsTopLeftPx;
+    const itemDisplayId = (item.capture as { displayId?: string | null } | undefined)?.displayId ?? null;
+    if (!isWindowOnActiveTransmissionPage({
+      x: b.x,
+      y: b.y,
+      width: b.width,
+      height: b.height,
+      displayId: itemDisplayId,
+    }, activeDisplayBounds, activeDisplayId)) {
       return false;
     }
     return true;
@@ -581,9 +602,6 @@ export function attachSameAppCompositeWindows(
     }));
   if (compositeWindows.length > 0) {
     return { ...target, compositeWindows };
-  }
-  if (filteredCandidates.length > compositeWindows.length) {
-    return target;
   }
   return target;
 }

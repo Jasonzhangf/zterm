@@ -247,6 +247,19 @@ export function useRemoteWindowSurfaceInput({
         }
         return base;
       })(),
+      atlasNormCrop:
+        compositeLayout
+        && focusedWindowSlot
+        && !overviewMediaStream
+        && compositeLayout.canvasWidth > 0
+        && compositeLayout.canvasHeight > 0
+          ? {
+              nx: focusedWindowSlot.offsetX / compositeLayout.canvasWidth,
+              ny: focusedWindowSlot.offsetY / compositeLayout.canvasHeight,
+              nw: focusedWindowSlot.width / compositeLayout.canvasWidth,
+              nh: focusedWindowSlot.height / compositeLayout.canvasHeight,
+            }
+          : null,
     };
   }, [
     baseSurfaceSize,

@@ -129,32 +129,12 @@ async fn main() -> anyhow::Result<()> {
                 if !changed.is_empty() {
                     sync_stage_bounds_to_active_streams(&monitor_state, &changed).await;
                 }
-                // Every 2s: check for newly opened windows and relayout ONLY non-streaming windows
-                // while pinning all currently streaming windows at their exact fixed positions.
+                // Every 2s: detect newly popped-up (or closed) sibling windows belonging to an
+                // actively streamed application on the main transmission display, arrange them
+                // adjacently (or into a stacked max single rect if non-overlap is impossible),
+                // and push updated StageAtlas bounds + tiledLayout to subscribers.
                 if tick_count % 4 == 0 {
-                    let pinned_streaming: std::collections::HashSet<(i32, u32)> = {
-                        let guard = monitor_state.active_streams.lock().await;
-                        guard
-                            .values()
-                            .flat_map(|s| s.staged_slots.iter().map(|slot| (slot.pid, slot.window_id)))
-                            .filter(|&(p, w)| p > 0 && w > 0)
-                            .collect()
-                    };
-                    let ds_new = Arc::clone(&monitor_state.desktop_stage);
-                    let _ = tokio::task::spawn_blocking(move || {
-                        #[cfg(target_os = "macos")]
-                        let visible = zterm_input::list_visible_app_windows();
-                        #[cfg(not(target_os = "macos"))]
-                        let visible: Vec<(i32, u32)> = Vec::new();
-                        let Ok(mut guard) = ds_new.lock() else {
-                            return;
-                        };
-                        if guard.staged_window_count() == 0 {
-                            return;
-                        }
-                        let _ = guard.relayout_non_streaming_on_new_window(&visible, &pinned_streaming);
-                    })
-                    .await;
+                    sync_new_same_app_popups_to_active_streams(&monitor_state).await;
                 }
             }
         });
@@ -167,11 +147,11 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
-    // Ensure any tiled app windows are restored to their original desktop positions on exit.
+    // Unminimize any isolated background windows on exit while keeping static desktop layout intact.
     let ds = Arc::clone(&shutdown_state.desktop_stage);
     let _ = tokio::task::spawn_blocking(move || {
         if let Ok(mut guard) = ds.lock() {
-            guard.release_stage();
+            guard.unminimize_background_noise_only();
         }
     })
     .await;
@@ -492,9 +472,12 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     } else if old_key.target_display_id != 0 || is_display_target {
                         reason = "display_switch_requires_start_v2";
                     } else if (roi_priority || is_multi_tiled) && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
-                        // Keep multi-app union sourceRect & staged_slots intact; focus the target ROI window
-                        // and force a keyframe so encoder prioritizes the active panel.
-                        let _ = tokio::task::spawn_blocking(move || zterm_input::focus_app_window(target_pid)).await;
+                        // Raise the exact target CGWindowID (`AXMain + AXFocused + AXRaise`) so switching
+                        // between adjacent or stacked same-app windows brings the selected window to Z-top.
+                        let _ = tokio::task::spawn_blocking(move || {
+                            zterm_input::focus_specific_window(target_pid, target_window_id)
+                        })
+                        .await;
                         {
                             let mut guard = state.active_streams.lock().await;
                             for (sid, active) in guard.iter_mut() {
@@ -514,6 +497,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         reconcile_shared_encoder(old_key, &state).await;
                         if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
                             cap.refresh_capture_region();
+                            cap.force_keyframe();
                         }
                         switched = true;
                         reason = "ok_roi_focus";
@@ -1415,7 +1399,11 @@ async fn sync_stage_bounds_to_active_streams(
         return;
     }
     for &(pid, wid, rx, ry, rw, rh) in changed {
-        let mut updated_atlas_union: Option<(f64, f64, f64, f64)> = None;
+        let mut encoder_updates: Vec<(
+            crate::encoder_pool::EncoderKey,
+            (f64, f64, f64, f64),
+            Option<(tokio::sync::mpsc::UnboundedSender<Value>, zterm_protocol::RemoteWindowTiledLayout)>,
+        )> = Vec::new();
         {
             let mut guard = state.active_streams.lock().await;
             for s in guard.values_mut() {
@@ -1439,36 +1427,271 @@ async fn sync_stage_bounds_to_active_streams(
                         max_y = max_y.max(slot.y + slot.h);
                     }
                     if min_x.is_finite() && max_x > min_x && max_y > min_y {
-                        let u = (min_x, min_y, max_x - min_x, max_y - min_y);
+                        let uw = (max_x - min_x).max(1.0);
+                        let uh = (max_y - min_y).max(1.0);
+                        let u = (min_x, min_y, uw, uh);
                         s.crop_rect = Some(u);
-                        if s.encoder_key.target_pid == crate::encoder_pool::STAGE_ATLAS_PID {
-                            updated_atlas_union = Some(u);
-                        }
+                        let tl = zterm_protocol::RemoteWindowTiledLayout {
+                            cols: s.staged_slots.len().max(1),
+                            rows: 1,
+                            slots: s
+                                .staged_slots
+                                .iter()
+                                .map(|slot| zterm_protocol::RemoteWindowTiledSlot {
+                                    target_id: slot.target_id.clone(),
+                                    pid: slot.pid,
+                                    window_id: slot.window_id,
+                                    nx: (slot.x - min_x) / uw,
+                                    ny: (slot.y - min_y) / uh,
+                                    nw: slot.w / uw,
+                                    nh: slot.h / uh,
+                                })
+                                .collect(),
+                            mask_rects: Vec::new(),
+                        };
+                        encoder_updates.push((s.encoder_key, u, Some((s.out_tx.clone(), tl))));
                     }
                 } else if s.encoder_key.target_pid == pid && s.encoder_key.target_window_id == wid {
-                    s.crop_rect = Some((rx, ry, rw, rh));
+                    let u = (rx, ry, rw, rh);
+                    s.crop_rect = Some(u);
+                    encoder_updates.push((s.encoder_key, u, None));
                 }
             }
         }
-        let matching_caps: Vec<_> = {
-            let encoders = state.shared_encoders.lock().await;
-            encoders
+        for (enc_key, (ux, uy, uw, uh), notify_opt) in encoder_updates {
+            let cap_opt = state.shared_encoders.lock().await.get(&enc_key).cloned();
+            if let Some(cap) = cap_opt {
+                cap.set_source_rect(ux, uy, uw, uh);
+            }
+            if let Some((tx, tl)) = notify_opt {
+                let rev = state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                let _ = tx.send(json!({
+                    "type": "remote-window-atlas-layout",
+                    "payload": {
+                        "layoutRev": rev,
+                        "atlasBounds": { "x": ux, "y": uy, "w": uw, "h": uh },
+                        "tiledLayout": tl,
+                    }
+                }));
+            }
+        }
+    }
+}
+
+/// Periodically checks whether an actively streamed single-app StageAtlas page has opened a new
+/// popup/sibling window (or closed a popup window) on the active transmission display. Only
+/// re-stages and broadcasts an updated `remote-window-atlas-layout` when the app's on-page window
+/// set actually changed — keeping static desktop layouts untouched otherwise.
+async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
+    if !DesktopStageManager::is_enabled() {
+        return;
+    }
+    let candidate_pages: Vec<(
+        crate::encoder_pool::EncoderKey,
+        i32,
+        u32,
+        Vec<(i32, u32, String)>,
+    )> = {
+        let guard = state.active_streams.lock().await;
+        let mut by_key: std::collections::HashMap<
+            crate::encoder_pool::EncoderKey,
+            (i32, u32, Vec<(i32, u32, String)>),
+        > = std::collections::HashMap::new();
+        for active in guard.values() {
+            let k = active.encoder_key;
+            if k.target_pid == crate::encoder_pool::STAGE_ATLAS_PID
+                && k.target_display_id == 0
+                && k.target_window_id > 0
+                && (k.target_window_id & 0x8000_0000) == 0
+            {
+                let app_pid = k.target_window_id as i32;
+                let slots: Vec<(i32, u32, String)> = active
+                    .staged_slots
+                    .iter()
+                    .filter(|s| s.pid == app_pid && s.window_id > 0)
+                    .map(|s| (s.pid, s.window_id, s.target_id.clone()))
+                    .collect();
+                by_key
+                    .entry(k)
+                    .or_insert_with(|| (app_pid, active.focused_window_id, slots));
+            }
+        }
+        by_key
+            .into_iter()
+            .map(|(k, (pid, fwid, slots))| (k, pid, fwid, slots))
+            .collect()
+    };
+    if candidate_pages.is_empty() {
+        return;
+    }
+
+    #[cfg(target_os = "macos")]
+    let visible = tokio::task::spawn_blocking(zterm_input::list_visible_app_windows)
+        .await
+        .unwrap_or_default();
+    #[cfg(not(target_os = "macos"))]
+    let visible: Vec<(i32, u32)> = Vec::new();
+    if visible.is_empty() {
+        return;
+    }
+
+    for (enc_key, app_pid, focused_wid, existing_slots) in candidate_pages {
+        let visible_wids: Vec<u32> = visible
+            .iter()
+            .filter(|&&(p, w)| p == app_pid && w > 0)
+            .map(|&(_, w)| w)
+            .take(4)
+            .collect();
+        if visible_wids.is_empty() {
+            continue;
+        }
+        let mut prev_set: Vec<u32> = existing_slots.iter().map(|&(_, w, _)| w).collect();
+        prev_set.sort_unstable();
+        prev_set.dedup();
+        let mut next_set = visible_wids.clone();
+        next_set.sort_unstable();
+        next_set.dedup();
+        if prev_set == next_set {
+            continue;
+        }
+
+        // Preserve existing targetIds where known; place newly opened popup first in focus order
+        // if one appeared so `stage_selected_windows` raises the new popup cleanly, while keeping
+        // slot ordering deterministic.
+        let newly_opened_wid = next_set
+            .iter()
+            .copied()
+            .find(|w| !prev_set.contains(w));
+        let mut targets_for_stage: Vec<(i32, u32, String)> = Vec::with_capacity(next_set.len());
+        let preferred_top = newly_opened_wid.unwrap_or(focused_wid);
+        for &wid in &visible_wids {
+            let tid = existing_slots
                 .iter()
-                .filter(|(k, _)| {
-                    (k.target_pid == pid && k.target_window_id == wid)
-                        || (updated_atlas_union.is_some()
-                            && k.target_pid == crate::encoder_pool::STAGE_ATLAS_PID)
-                })
-                .map(|(k, c)| (k.target_pid == crate::encoder_pool::STAGE_ATLAS_PID, Arc::clone(c)))
-                .collect()
+                .find(|&&(_, w, _)| w == wid)
+                .map(|(_, _, t)| t.clone())
+                .unwrap_or_else(|| format!("app-window:{app_pid}:{wid}"));
+            targets_for_stage.push((app_pid, wid, tid));
+        }
+        if let Some(pos) = targets_for_stage.iter().position(|&(_, w, _)| w == preferred_top) {
+            if pos > 0 {
+                let top_item = targets_for_stage.remove(pos);
+                targets_for_stage.insert(0, top_item);
+            }
+        }
+
+        let ds = Arc::clone(&state.desktop_stage);
+        let staged_opt = tokio::task::spawn_blocking(move || {
+            let mut guard = ds.lock().ok()?;
+            guard.ensure_stage()?;
+            guard.stage_selected_windows(&targets_for_stage)
+        })
+        .await
+        .ok()
+        .flatten();
+
+        let Some(multi) = staged_opt else {
+            continue;
         };
-        for (is_atlas, cap) in matching_caps {
-            if is_atlas {
-                if let Some((ux, uy, uw, uh)) = updated_atlas_union {
-                    cap.set_source_rect(ux, uy, uw, uh);
+        let (rx, ry, rw, rh) = multi.union_rect;
+        let new_staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = multi
+            .slots
+            .iter()
+            .map(|s| crate::encoder_pool::ActiveStagedSlot {
+                pid: s.pid,
+                window_id: s.window_id,
+                target_id: s.target_id.clone(),
+                x: s.slot.x,
+                y: s.slot.y,
+                w: s.slot.w,
+                h: s.slot.h,
+            })
+            .collect();
+        let tl = zterm_protocol::RemoteWindowTiledLayout {
+            cols: multi.cols,
+            rows: multi.rows,
+            slots: multi
+                .slots
+                .iter()
+                .map(|s| zterm_protocol::RemoteWindowTiledSlot {
+                    target_id: s.target_id.clone(),
+                    pid: s.pid,
+                    window_id: s.window_id,
+                    nx: s.nx,
+                    ny: s.ny,
+                    nw: s.nw,
+                    nh: s.nh,
+                })
+                .collect(),
+            mask_rects: multi
+                .mask_rects
+                .iter()
+                .map(|&(nx, ny, nw, nh)| zterm_protocol::RemoteWindowNormalizedRect {
+                    nx,
+                    ny,
+                    nw,
+                    nh,
+                })
+                .collect(),
+        };
+
+        let next_layout_rev =
+            state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let (subscribers, bbox_changed) = {
+            let mut guard = state.active_streams.lock().await;
+            let mut subs = Vec::new();
+            let mut changed = false;
+            for active in guard.values_mut() {
+                if active.encoder_key == enc_key {
+                    if let Some((px, py, pw, ph)) = active.crop_rect {
+                        if (px - rx).abs() > 1.0
+                            || (py - ry).abs() > 1.0
+                            || (pw - rw).abs() > 1.0
+                            || (ph - rh).abs() > 1.0
+                        {
+                            changed = true;
+                        }
+                    } else {
+                        changed = true;
+                    }
+                    active.crop_rect = Some((rx, ry, rw, rh));
+                    active.staged_slots = new_staged_slots.clone();
+                    if let Some(new_wid) = newly_opened_wid {
+                        active.focused_pid = app_pid;
+                        active.focused_window_id = new_wid;
+                    }
+                    subs.push(active.out_tx.clone());
                 }
-            } else {
-                cap.set_source_rect(rx, ry, rw, rh);
+            }
+            (subs, changed)
+        };
+
+        if bbox_changed && !subscribers.is_empty() {
+            let expanding_msg = json!({
+                "type": "remote-window-atlas-expanding",
+                "payload": {
+                    "nextLayoutRev": next_layout_rev,
+                    "nextAtlasBounds": { "x": rx, "y": ry, "w": rw, "h": rh },
+                }
+            });
+            for tx in &subscribers {
+                let _ = tx.send(expanding_msg.clone());
+            }
+        }
+        if let Some(cap) = state.shared_encoders.lock().await.get(&enc_key).cloned() {
+            cap.set_source_rect(rx, ry, rw, rh);
+            cap.force_keyframe();
+        }
+        if !subscribers.is_empty() {
+            let layout_msg = json!({
+                "type": "remote-window-atlas-layout",
+                "payload": {
+                    "layoutRev": next_layout_rev,
+                    "atlasBounds": { "x": rx, "y": ry, "w": rw, "h": rh },
+                    "tiledLayout": tl,
+                }
+            });
+            for tx in &subscribers {
+                let _ = tx.send(layout_msg.clone());
             }
         }
     }

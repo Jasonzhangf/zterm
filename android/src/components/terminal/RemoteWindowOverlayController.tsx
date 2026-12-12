@@ -281,6 +281,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const inputModeRef = useRef(inputMode);
   const [focusedWindowId, setFocusedWindowId] = useState<string | null>(null);
   const [canvasLayout, setCanvasLayout] = useState<RemoteWindowCanvasLayoutV1 | null>(null);
+  const daemonStaticStageActiveRef = useRef<boolean>(false);
   const [dualStreamSwitch, setDualStreamSwitch] = useState<RemoteWindowDualStreamState>({
     phase: 'focus-committed',
     revision: 0,
@@ -328,7 +329,16 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     : null;
   const effectiveFocusedId = focusedWindowId ?? (state.phase === 'targetLocked' ? state.target.streamTargetId : null);
   const focusedWindowSlot = compositeLayout
-    ? (compositeLayout.windows.find((w) => w.windowId === effectiveFocusedId) ?? compositeLayout.windows[0] ?? null)
+    ? (compositeLayout.windows.find((w) => {
+        if (!effectiveFocusedId) return false;
+        if (w.windowId === effectiveFocusedId) return true;
+        if (w.windowId.endsWith(`:${effectiveFocusedId}`)) return true;
+        if (state.phase === 'targetLocked') {
+          const matchedTarget = state.targets.find((t) => t.streamTargetId === w.windowId);
+          if (matchedTarget && matchedTarget.videoTarget.windowId === effectiveFocusedId) return true;
+        }
+        return false;
+      }) ?? compositeLayout.windows[0] ?? null)
     : null;
   const focusedWindowSlotRef = useRef(focusedWindowSlot);
   focusedWindowSlotRef.current = focusedWindowSlot;
@@ -646,6 +656,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     : '';
   const currentLockedStreamId = state.phase === 'targetLocked' ? state.streamId || null : null;
   const currentLockedTarget = state.phase === 'targetLocked' ? state.target : null;
+  const currentLockedTargetRef = useRef<RemoteWindowStreamTargetManifest | null>(currentLockedTarget);
+  currentLockedTargetRef.current = currentLockedTarget;
   const lockedAppWindowGroup = useMemo(() => {
     if (state.phase !== 'targetLocked') {
       return null;
@@ -768,6 +780,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setReceiverStartupTelemetry(null);
     setStreamCapability(null);
     setCanvasLayout(null);
+    daemonStaticStageActiveRef.current = false;
     clearCompositeThumbCanvases();
     collectStreamStatsRef.current = null;
     setFloatingOffset({ x: 0, y: 0 });
@@ -917,7 +930,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setOverviewMediaStream,
     setReceiverStartupTelemetry,
     setStreamCapability,
+    canvasLayout,
     setCanvasLayout,
+    daemonStaticStageActiveRef,
     videoElementRef,
     fullscreenViewportRef,
     activeStreamIdRef,
@@ -1008,6 +1023,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setReceiverStartupTelemetry,
     setStreamCapability,
     setCanvasLayout,
+    daemonStaticStageActiveRef,
+    currentLockedTargetRef,
     setState,
     setRemoteTextInputFocusNonce,
     setRemoteTextInputBlurNonce,
@@ -1028,6 +1045,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     resolutionScale,
     bitrateTier,
     fontScalePresetRef,
+    daemonStaticStageActiveRef,
     pendingTakeoverRef,
     handoffVideoVisibilityRef,
     videoHasPlayedRef,
@@ -1235,7 +1253,17 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       streamStarted={state.streamStarted} streamStatus={state.streamStatus} streamErrorMessage={state.streamErrorMessage}
       reconnectStatusText={reconnectStatusText} frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive} recoveringForeground={recoveringForeground}
       onRetryStream={() => handleRetryFailedStream(true)}
-      atlasCompositeLayout={compositeLayout} atlasTargets={state.targets} atlasActiveWindowId={focusedWindowSlot?.windowId ?? effectiveFocusedId} onSelectAtlasWindow={setFocusedWindowId}
+      atlasCompositeLayout={compositeLayout} atlasTargets={state.targets} atlasActiveWindowId={focusedWindowSlot?.windowId ?? effectiveFocusedId} onSelectAtlasWindow={(selectedId) => {
+        setFocusedWindowId(selectedId);
+        if (state.phase === 'targetLocked' && activeSessionId && state.streamId && updateFocus) {
+          const matched = state.targets.find(
+            (t) => t.streamTargetId === selectedId || t.videoTarget.windowId === selectedId,
+          );
+          if (matched) {
+            updateFocus(activeSessionId, state.streamId, matched);
+          }
+        }
+      }}
       target={state.target}
       receiverAttached={Boolean(receiverMediaStream)}
       audioEnabled={audioEnabled}

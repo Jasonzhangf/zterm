@@ -339,19 +339,49 @@ export function projectTiledLayoutToCanvasLayout(
     layoutGeneration?: number;
     atlasBounds?: { w: number; h: number } | null;
     focusTargetId?: string | null;
+    activePid?: number | null;
+    allowedTargetIds?: ReadonlyArray<string>;
   },
 ): RemoteWindowCanvasLayoutV1 | null {
-  if (!tiledLayout || !Array.isArray(tiledLayout.slots) || tiledLayout.slots.length < 2) {
+  if (!tiledLayout || !Array.isArray(tiledLayout.slots) || tiledLayout.slots.length === 0) {
+    return null;
+  }
+  const allowedSet = options?.allowedTargetIds && options.allowedTargetIds.length > 0
+    ? new Set(options.allowedTargetIds)
+    : null;
+  const focusSlot = options?.focusTargetId
+    ? tiledLayout.slots.find((s) => s.targetId === options.focusTargetId)
+    : undefined;
+  const effectivePid = options?.activePid && options.activePid > 0
+    ? options.activePid
+    : (focusSlot && focusSlot.pid > 0 ? focusSlot.pid : null);
+
+  // Strictly filter out any slots outside the current transmission page (e.g., unrelated apps).
+  const pageSlots = tiledLayout.slots.filter((slot) => {
+    if (allowedSet) {
+      return allowedSet.has(slot.targetId) || (effectivePid !== null && slot.pid === effectivePid);
+    }
+    if (effectivePid !== null) {
+      return slot.pid === effectivePid;
+    }
+    return true;
+  });
+  const effectiveSlots = pageSlots.length > 0 ? pageSlots : tiledLayout.slots;
+  const hasSubFrameCrop = effectiveSlots.some((s) => s.nw < 0.995 || s.nh < 0.995);
+  if (effectiveSlots.length < 2 && !hasSubFrameCrop) {
     return null;
   }
   const canvasW = Math.max(1, Math.round(options?.atlasBounds?.w || 10_000));
   const canvasH = Math.max(1, Math.round(options?.atlasBounds?.h || 10_000));
+  const resolvedFocusId = (options?.focusTargetId && effectiveSlots.some((s) => s.targetId === options.focusTargetId))
+    ? options.focusTargetId
+    : (effectiveSlots[0]?.targetId || '');
   return {
     version: 1,
     layoutGeneration: Math.max(1, Math.round(options?.layoutGeneration ?? 1)),
     canvasSize: { width: canvasW, height: canvasH },
-    focusTargetId: options?.focusTargetId || tiledLayout.slots[0]?.targetId || '',
-    windows: tiledLayout.slots.map((slot, idx) => {
+    focusTargetId: resolvedFocusId,
+    windows: effectiveSlots.map((slot, idx) => {
       const rect = {
         x: Math.round(slot.nx * canvasW),
         y: Math.round(slot.ny * canvasH),
@@ -367,3 +397,4 @@ export function projectTiledLayoutToCanvasLayout(
     }),
   };
 }
+

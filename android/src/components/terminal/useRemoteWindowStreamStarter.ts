@@ -88,6 +88,7 @@ export interface UseRemoteWindowStreamStarterOptions {
   resolutionScale: RemoteWindowResolutionScale;
   bitrateTier: RemoteWindowBitrateTier;
   fontScalePresetRef: MutableRefObject<RemoteWindowFontScalePreset>;
+  daemonStaticStageActiveRef?: MutableRefObject<boolean>;
   pendingTakeoverRef: MutableRefObject<boolean>;
   handoffVideoVisibilityRef: MutableRefObject<boolean | null>;
   videoHasPlayedRef: MutableRefObject<boolean>;
@@ -163,6 +164,7 @@ export function useRemoteWindowStreamStarter({
   resolutionScale,
   bitrateTier,
   fontScalePresetRef,
+  daemonStaticStageActiveRef,
   pendingTakeoverRef,
   handoffVideoVisibilityRef,
   videoHasPlayedRef,
@@ -270,7 +272,11 @@ export function useRemoteWindowStreamStarter({
       activeStreamIdRef.current = previousStreamId;
       activeFocusStreamIdRef.current = previousStreamId;
       updateFocus(targetSessionId, previousStreamId, effectiveTarget);
-      if (resizeTargetWindow && !isDesktopDisplayTarget(effectiveTarget)) {
+      const isStaticOrCompositeStage = Boolean(
+        daemonStaticStageActiveRef?.current
+        || (effectiveTarget.compositeWindows && effectiveTarget.compositeWindows.length > 0),
+      );
+      if (resizeTargetWindow && !isDesktopDisplayTarget(effectiveTarget) && !isStaticOrCompositeStage) {
         try {
           resizeTargetWindow(targetSessionId, {
             streamId: previousStreamId,
@@ -515,10 +521,20 @@ export function useRemoteWindowStreamStarter({
           ));
           setReceiverFrameSize(resolveStartedCaptureFrameSize(committedResult.started));
           setReceiverStartupTelemetry(committedResult.startupTelemetry ?? null);
+          const startedTiledLayout = (committedResult.started as { tiledLayout?: import('@zterm/shared').RemoteWindowTiledLayout } | undefined)?.tiledLayout;
+          if (daemonStaticStageActiveRef) {
+            daemonStaticStageActiveRef.current = Boolean(
+              committedResult.started?.canvasLayout
+              || (startedTiledLayout && Array.isArray(startedTiledLayout.slots) && startedTiledLayout.slots.length > 0),
+            );
+          }
           const initialCanvasLayout = committedResult.started?.canvasLayout
             ?? projectTiledLayoutToCanvasLayout(
-              (committedResult.started as { tiledLayout?: import('@zterm/shared').RemoteWindowTiledLayout } | undefined)?.tiledLayout,
-              { focusTargetId: target.streamTargetId },
+              startedTiledLayout,
+              {
+                focusTargetId: target.streamTargetId,
+                activePid: target.videoTarget.pid > 0 ? target.videoTarget.pid : null,
+              },
             );
           setCanvasLayout(initialCanvasLayout);
           collectStreamStatsRef.current = typeof committedResult.collectStats === 'function' ? committedResult.collectStats : null;

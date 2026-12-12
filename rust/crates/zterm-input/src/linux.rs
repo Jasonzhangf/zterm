@@ -86,7 +86,17 @@ pub fn remember_clicked_input_box(_pid: i32, _window_id: u32, _screen_x: f64, _s
     false
 }
 
-pub fn ensure_text_input_focused(pid: i32, _window_id: u32) -> bool {
+pub fn ensure_text_input_focused(pid: i32, window_id: u32) -> bool {
+    focus_specific_window(pid, window_id)
+}
+
+pub fn focus_specific_window(pid: i32, window_id: u32) -> bool {
+    if window_id > 0 {
+        let wid_str = window_id.to_string();
+        if xdotool(&["windowactivate", &wid_str]).is_some() {
+            return true;
+        }
+    }
     focus_app_window(pid)
 }
 

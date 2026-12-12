@@ -24,6 +24,12 @@ export interface RemoteWindowTouchSurfaceGeometry {
   surfaceRect: RemoteWindowTouchSurfaceRect;
   contentRect: RemoteWindowTouchSurfaceRect;
   sourceRect: RemoteWindowStreamRect;
+  atlasNormCrop?: {
+    readonly nx: number;
+    readonly ny: number;
+    readonly nw: number;
+    readonly nh: number;
+  } | null;
 }
 
 export interface RemoteWindowTouchPointerSample {
@@ -445,14 +451,17 @@ export function resolveRemoteWindowTouchSurfacePointRuntime(
   ) {
     return null;
   }
-  const normalizedX = (clientX - surfaceRect.left - contentRect.left) / Math.max(1, contentRect.width);
-  const normalizedY = (clientY - surfaceRect.top - contentRect.top) / Math.max(1, contentRect.height);
-  if (normalizedX < 0 || normalizedX > 1 || normalizedY < 0 || normalizedY > 1) {
+  const localNormX = (clientX - surfaceRect.left - contentRect.left) / Math.max(1, contentRect.width);
+  const localNormY = (clientY - surfaceRect.top - contentRect.top) / Math.max(1, contentRect.height);
+  if (localNormX < 0 || localNormX > 1 || localNormY < 0 || localNormY > 1) {
     return null;
   }
+  const crop = geometry.atlasNormCrop;
+  const normalizedX = crop ? Math.max(0, Math.min(1, crop.nx + localNormX * crop.nw)) : localNormX;
+  const normalizedY = crop ? Math.max(0, Math.min(1, crop.ny + localNormY * crop.nh)) : localNormY;
   return {
-    x: sourceRect.x + normalizedX * sourceRect.width,
-    y: sourceRect.y + normalizedY * sourceRect.height,
+    x: sourceRect.x + localNormX * sourceRect.width,
+    y: sourceRect.y + localNormY * sourceRect.height,
     normalizedX,
     normalizedY,
   };

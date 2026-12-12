@@ -533,7 +533,23 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   }, [open]);
 
   const tiledSlots = snapshot.tiledLayout?.slots ?? [];
-  const enrichedTiledSlots: MacRemoteTiledSlotProp[] = tiledSlots.map((s) => {
+  const activeSameAppPid = snapshot.activeTarget?.videoTarget?.pid ?? 0;
+  const allowedSelectedIds = snapshot.selectedTargets.length > 0
+    ? new Set(snapshot.selectedTargets.map((t) => t.streamTargetId))
+    : null;
+  // Strictly exclude slots outside the active transmission page (other unrelated apps).
+  const pageScopedTiledSlots = tiledSlots.filter((s) => {
+    if (slotCrop && s.targetId === slotCrop.targetId) return true;
+    if (allowedSelectedIds && allowedSelectedIds.size > 1) {
+      return allowedSelectedIds.has(s.targetId) || (activeSameAppPid > 0 && s.pid === activeSameAppPid);
+    }
+    if (activeSameAppPid > 0) {
+      return s.pid === activeSameAppPid;
+    }
+    return true;
+  });
+  const effectiveTiledSlots = pageScopedTiledSlots.length > 0 ? pageScopedTiledSlots : tiledSlots;
+  const enrichedTiledSlots: MacRemoteTiledSlotProp[] = effectiveTiledSlots.map((s) => {
     const matched = snapshot.selectedTargets.find((t) => t.streamTargetId === s.targetId)
       ?? snapshot.targets.find((t) => t.streamTargetId === s.targetId);
     const bounds = matched?.videoTarget?.windowBoundsTopLeftPx;
@@ -560,9 +576,19 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const matchedLiveSlotCrop = hasLiveTiledLayout && slotCrop
     ? (enrichedTiledSlots.find((s) => s.targetId === slotCrop.targetId) ?? slotCrop)
     : null;
-  const activeSlotCrop: MacRemoteTiledSlotProp | null = matchedLiveSlotCrop
-    ?? (enrichedTiledSlots.length >= 2 ? enrichedTiledSlots[0]! : null);
-  const activeSameAppPid = snapshot.activeTarget?.videoTarget?.pid ?? 0;
+  const matchedActiveTargetSlot = hasLiveTiledLayout && !slotCrop && snapshot.selectedTargets.length <= 1
+    ? (enrichedTiledSlots.find(
+        (s) => s.targetId === snapshot.activeTarget?.streamTargetId
+          || (activeSameAppPid > 0
+              && s.pid === activeSameAppPid
+              && String(s.windowId) === snapshot.activeTarget?.videoTarget?.windowId),
+      ) ?? (enrichedTiledSlots.length >= 2 ? enrichedTiledSlots[0]! : null))
+    : null;
+  const rawSlotCrop: MacRemoteTiledSlotProp | null = matchedLiveSlotCrop ?? matchedActiveTargetSlot;
+  const activeSlotCrop: MacRemoteTiledSlotProp | null =
+    rawSlotCrop && (rawSlotCrop.nw < 0.995 || rawSlotCrop.nh < 0.995 || Boolean(matchedLiveSlotCrop))
+      ? rawSlotCrop
+      : null;
   const sameAppTiledSlots = activeSameAppPid > 0
     ? enrichedTiledSlots.filter((s) => s.pid === activeSameAppPid)
     : [];
@@ -1220,8 +1246,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         }}
         {...surfaceHandlers}
         onPointerDown={(e) => {
-          if (activeSlotCrop && activeSlotCrop.pid > 0 && activeSlotCrop.windowId > 0) {
-            clientRef.current?.focusStreamTarget(activeSlotCrop.targetId, activeSlotCrop.pid, activeSlotCrop.windowId);
+          if (rawSlotCrop && rawSlotCrop.pid > 0 && rawSlotCrop.windowId > 0) {
+            clientRef.current?.focusStreamTarget(rawSlotCrop.targetId, rawSlotCrop.pid, rawSlotCrop.windowId);
           }
           surfaceHandlers.onPointerDown?.(e);
         }}

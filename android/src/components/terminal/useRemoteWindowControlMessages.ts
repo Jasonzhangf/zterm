@@ -44,6 +44,8 @@ export interface UseRemoteWindowControlMessagesOptions {
   setReceiverStartupTelemetry: Dispatch<SetStateAction<RemoteWindowReceiverStartupTelemetry | null>>;
   setStreamCapability: Dispatch<SetStateAction<RemoteWindowStreamCapabilityTelemetry | null>>;
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
+  daemonStaticStageActiveRef?: MutableRefObject<boolean>;
+  currentLockedTargetRef?: MutableRefObject<RemoteWindowStreamTargetManifest | null>;
   setState: Dispatch<SetStateAction<RemoteWindowOverlayState>>;
   setRemoteTextInputFocusNonce: Dispatch<SetStateAction<number>>;
   setRemoteTextInputBlurNonce?: Dispatch<SetStateAction<number>>;
@@ -72,6 +74,8 @@ export function useRemoteWindowControlMessages({
   setReceiverStartupTelemetry,
   setStreamCapability,
   setCanvasLayout,
+  daemonStaticStageActiveRef,
+  currentLockedTargetRef,
   setState,
   setRemoteTextInputFocusNonce,
   setRemoteTextInputBlurNonce,
@@ -147,9 +151,14 @@ export function useRemoteWindowControlMessages({
           return;
         }
         if (!msg.payload.tiledLayout) {
+          if (daemonStaticStageActiveRef) daemonStaticStageActiveRef.current = false;
           setCanvasLayout(null);
           return;
         }
+        if (daemonStaticStageActiveRef) {
+          daemonStaticStageActiveRef.current = msg.payload.tiledLayout.slots.length > 0;
+        }
+        const lockedTarget = currentLockedTargetRef?.current ?? null;
         const outcome = atlasTrackerRef.current!.dispatch(
           {
             type: 'ATLAS_LAYOUT_COMMITTED',
@@ -157,6 +166,10 @@ export function useRemoteWindowControlMessages({
             layoutRev: msg.payload.layoutRev,
           },
           msg.payload.atlasBounds,
+          {
+            focusTargetId: lockedTarget?.streamTargetId ?? null,
+            activePid: lockedTarget && lockedTarget.videoTarget.pid > 0 ? lockedTarget.videoTarget.pid : null,
+          },
         );
         if (outcome.canvasLayout !== undefined) {
           setCanvasLayout(outcome.canvasLayout);

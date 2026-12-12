@@ -490,6 +490,58 @@ describe('remote window composite layout', () => {
     const attached = attachSameAppCompositeWindows(target, [target]);
     expect(attached.compositeWindows).toBeUndefined();
   });
+
+  it('excludes sibling windows outside the active transmission page (secondary monitor, different pid, or tiny chrome)', () => {
+    const displayBounds = { x: 0, y: 0, width: 1920, height: 1080 };
+    const main = makeTarget({
+      streamTargetId: 'app-window:100:1',
+      capture: {
+        source: 'ScreenCaptureKit',
+        coordinateSpace: 'macos-top-left-px',
+        scale: 1,
+        createdAt: '2026-08-08T00:00:00.000Z',
+        displayBoundsTopLeftPx: displayBounds,
+      },
+    });
+    const samePagePopup = makeTarget({
+      streamTargetId: 'app-window:100:2',
+      videoTarget: {
+        kind: 'app-window',
+        appBundleId: 'com.tencent.xinWeChat',
+        pid: 100,
+        windowId: '2',
+        title: 'Popup On Same Display',
+        windowBoundsTopLeftPx: { x: 820, y: 40, width: 420, height: 360 },
+        cropRectTopLeftPx: { x: 820, y: 40, width: 420, height: 360 },
+      },
+    });
+    const otherMonitorWin = makeTarget({
+      streamTargetId: 'app-window:100:3',
+      videoTarget: {
+        kind: 'app-window',
+        appBundleId: 'com.tencent.xinWeChat',
+        pid: 100,
+        windowId: '3',
+        title: 'Other Monitor Window',
+        windowBoundsTopLeftPx: { x: 2150, y: 40, width: 800, height: 600 },
+        cropRectTopLeftPx: { x: 2150, y: 40, width: 800, height: 600 },
+      },
+    });
+    const otherPidWin = makeTarget({
+      streamTargetId: 'app-window:999:4',
+      videoTarget: {
+        kind: 'app-window',
+        appBundleId: 'com.tencent.xinWeChat',
+        pid: 999,
+        windowId: '4',
+        title: 'Different Process Window',
+        windowBoundsTopLeftPx: { x: 200, y: 40, width: 600, height: 500 },
+        cropRectTopLeftPx: { x: 200, y: 40, width: 600, height: 500 },
+      },
+    });
+    const attached = attachSameAppCompositeWindows(main, [main, samePagePopup, otherMonitorWin, otherPidWin]);
+    expect(attached.compositeWindows?.map((w) => w.windowId)).toEqual(['2']);
+  });
 });
 
 describe('remote window session stage contract', () => {

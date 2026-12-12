@@ -113,6 +113,36 @@ export function useRemoteWindowCompositeCanvas({
             canvas.width,
             canvas.height,
           );
+          for (const windowSlot of cropLayout.windows) {
+            const suffixId = windowSlot.windowId.includes(':')
+              ? (windowSlot.windowId.split(':').pop() ?? '')
+              : '';
+            const thumbnail = thumbnailCanvasRefs.current.get(windowSlot.windowId)
+              ?? (suffixId ? thumbnailCanvasRefs.current.get(suffixId) : null);
+            if (!thumbnail || thumbnail.width <= 0 || thumbnail.height <= 0) {
+              continue;
+            }
+            const thumbCtx = thumbnail.getContext('2d');
+            if (!thumbCtx) continue;
+            thumbCtx.clearRect(0, 0, thumbnail.width, thumbnail.height);
+            const fitScale = Math.min(
+              thumbnail.width / Math.max(1, windowSlot.width),
+              thumbnail.height / Math.max(1, windowSlot.height),
+            );
+            const drawW = windowSlot.width * fitScale;
+            const drawH = windowSlot.height * fitScale;
+            thumbCtx.drawImage(
+              video,
+              windowSlot.offsetX * scaleX,
+              windowSlot.offsetY * scaleY,
+              windowSlot.width * scaleX,
+              windowSlot.height * scaleY,
+              (thumbnail.width - drawW) / 2,
+              (thumbnail.height - drawH) / 2,
+              drawW,
+              drawH,
+            );
+          }
         } else {
           cachedContext.drawImage(video, 0, 0, canvas.width, canvas.height);
         }
