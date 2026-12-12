@@ -54,14 +54,13 @@ function parseLine(line: string): TimelineEntry | null {
   const sessionIdMatch = rest.match(/\bsession=([A-Za-z0-9-]+)/u);
   const sessionId = sessionIdMatch?.[1] || null;
 
-  let category: TimelineEntry['category'] = 'other';
-  if (rest.includes('[client-debug')) {
-    category = 'client-debug';
-  } else if (rest.includes('[daemon-runtime:')) {
-    category = 'daemon-runtime';
-  } else if (rest.includes('[mirror:')) {
-    category = 'mirror';
-  }
+  const TIMELINE_CATEGORY_PREFIX_TABLE: ReadonlyArray<{ readonly token: string; readonly category: TimelineEntry['category'] }> = [
+    { token: '[client-debug', category: 'client-debug' },
+    { token: '[daemon-runtime:', category: 'daemon-runtime' },
+    { token: '[mirror:', category: 'mirror' },
+  ];
+  const category: TimelineEntry['category'] =
+    TIMELINE_CATEGORY_PREFIX_TABLE.find((row) => rest.includes(row.token))?.category ?? 'other';
 
   return {
     timestamp,

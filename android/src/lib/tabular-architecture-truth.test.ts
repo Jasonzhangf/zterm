@@ -616,4 +616,47 @@ describe('tabular architecture truth gate (Wave 7–14 full-stack tabularization
       }
     }
   });
+
+  it('enforces Wave 18 image viewer touch table, reliable input telemetry tables, surface input & mirror zoom tables, viewport/buffer/panel/monitor tables, and locks 0 multi-branch else-if cascades (elseIf >= 2) across 100% of active production TS/TSX workspaces', () => {
+    const wave18Expectations: Array<[string, string, string?]> = [
+      ['android/src/lib/image-viewer-touch-table.ts', 'IMAGE_VIEWER_TOUCH_START_TABLE', 'switch ('],
+      ['android/src/lib/image-viewer-touch-table.ts', 'ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE'],
+      ['android/src/components/terminal/AttachmentDrawer.tsx', 'resolveImageViewerTouchMove', 'else if'],
+      ['android/src/components/terminal/RemoteScreenshotSheet.tsx', 'resolveImageViewerTouchMove', 'else if'],
+      ['packages/shared/src/terminal/buffer-head-state.ts', 'BUFFER_HEAD_AVAILABLE_END_INDEX_TABLE', 'else if'],
+      ['android/src/lib/shell-skeleton/viewport-profile.ts', 'SHELL_VIEWPORT_MODE_SPEC_TABLE', 'else if'],
+      ['mac/src/app/remote-window/panel-screenshot-app-regions.ts', 'PANEL_SCREENSHOT_REGION_SOURCE_TABLE', 'else if'],
+      ['android/src/lib/reliable-input/reliable-input-queue.ts', 'RELIABLE_WAIT_REASON_EVENT_NAME_TABLE', 'else if'],
+      ['android/src/components/terminal/useRemoteWindowSurfaceInput.ts', 'SURFACE_LONG_PRESS_MODE_TABLE', 'else if'],
+      ['android/src/components/useMirrorFixedZoomPan.ts', 'TWO_FINGER_LOCK_DECISION_TABLE', 'else if'],
+      ['mac/src/app/server-directory/MacServerDirectoryRail.tsx', 'SERVER_DIRECTORY_LAUNCH_ACTION_TABLE', 'else if'],
+      ['android/src/lib/monitor-probe/mock-monitor-probe.ts', 'MOCK_MONITOR_SCENARIO_ALERT_SPEC_TABLE', 'else if'],
+      ['mac/electron/local-tmux.ts', 'ANSI_SGR_SET_FLAG_TABLE', 'else if'],
+      ['mac/electron/local-tmux.ts', 'ANSI_SGR_COLOR_RANGE_TABLE'],
+      ['mac/electron/ipc-rate-guard.ts', 'IPC_PARAM_FIELD_VALIDATOR_TABLE', 'else if'],
+      ['packages/cli/src/terminal-session.ts', 'viewportCommandTable', 'else if'],
+      ['packages/cli/src/connection.ts', 'responseSettlementTable', 'else if'],
+    ];
+
+    for (const [relPath, expectedTable, forbiddenToken] of wave18Expectations) {
+      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(src, `${relPath} must define/use ${expectedTable}`).toContain(expectedTable);
+      if (forbiddenToken) {
+        expect(src, `${relPath} must eliminate ${forbiddenToken}`).not.toContain(forbiddenToken);
+      }
+    }
+
+    const multiCascadeOffenders: string[] = [];
+    for (const { file, content } of ALL_PROD_CORPUS) {
+      const codeOnly = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      const count = (codeOnly.match(/\belse\s+if\b/g) ?? []).length;
+      if (count >= 2) {
+        multiCascadeOffenders.push(`${file.slice(REPO_ROOT.length + 1)} (${count})`);
+      }
+    }
+    expect(
+      multiCascadeOffenders,
+      'Zero production TS/TSX files across shared, android, mac, and win may contain multi-branch else-if cascades (elseIf >= 2)',
+    ).toEqual([]);
+  });
 });

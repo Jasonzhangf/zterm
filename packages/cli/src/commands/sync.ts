@@ -175,7 +175,9 @@ async function scanDirectoryFiles(
       if (shouldMatchPath(rel, excludes)) continue;
       if (item.isDirectory()) {
         await walk(full);
-      } else if (item.isFile() || item.isSymbolicLink()) {
+        continue;
+      }
+      if (item.isFile() || item.isSymbolicLink()) {
         const st = await stat(full).catch(() => null);
         if (!st || !st.isFile()) continue;
         const mtimeMs = Math.trunc(st.mtimeMs);
@@ -705,15 +707,17 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
     aliases: ['ls'],
     run: (rest, { context, jobs }) => {
       const subJson = parseFlags(rest).json === true;
-      if (subJson) {
-        writeOut(context.stdout, JSON.stringify({ ok: true, jobs }, null, 2));
-      } else if (jobs.length === 0) {
-        writeOut(context.stdout, '当前没有配置定时同步任务。');
-      } else {
-        for (const j of jobs) {
-          writeOut(context.stdout, `${j.id}\t${j.mode}\t每 ${j.intervalMinutes} 分钟\t${j.source} → ${j.target}`);
-        }
-      }
+      const scheduleOutputMode = subJson ? 'json' : (jobs.length === 0 ? 'empty' : 'table');
+      const scheduleFormatters = {
+        json: () => writeOut(context.stdout, JSON.stringify({ ok: true, jobs }, null, 2)),
+        empty: () => writeOut(context.stdout, '当前没有配置定时同步任务。'),
+        table: () => {
+          for (const j of jobs) {
+            writeOut(context.stdout, `${j.id}\t${j.mode}\t每 ${j.intervalMinutes} 分钟\t${j.source} → ${j.target}`);
+          }
+        },
+      } as const;
+      scheduleFormatters[scheduleOutputMode]();
       return 0;
     },
   },
@@ -836,16 +840,13 @@ export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext
         fetchImpl: context.fetchImpl,
         signal: context.signal,
       });
-      if (flags.json === true) {
-        writeOut(context.stdout, JSON.stringify(result, null, 2));
-      } else if (!result.changed) {
-        writeOut(context.stdout, `未检测到变化（${result.channel} · ${result.version} · ${result.totalFiles} 文件），跳过发布。`);
-      } else {
-        writeOut(
-          context.stdout,
-          `增量发布成功：${result.channel} v${result.version}（更新 ${result.uploadedFiles}/${result.totalFiles} 文件，删除 ${result.deletedFiles}，传输 ${result.uploadedBytes} bytes）→ ${result.target}`,
-        );
-      }
+      const pushOutputMode = flags.json === true ? 'json' : (!result.changed ? 'unchanged' : 'published');
+      const pushOutputTable = {
+        json: () => JSON.stringify(result, null, 2),
+        unchanged: () => `未检测到变化（${result.channel} · ${result.version} · ${result.totalFiles} 文件），跳过发布。`,
+        published: () => `增量发布成功：${result.channel} v${result.version}（更新 ${result.uploadedFiles}/${result.totalFiles} 文件，删除 ${result.deletedFiles}，传输 ${result.uploadedBytes} bytes）→ ${result.target}`,
+      } as const;
+      writeOut(context.stdout, pushOutputTable[pushOutputMode]());
       return 0;
     },
   },
@@ -875,17 +876,16 @@ export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext
         fetchImpl: context.fetchImpl,
         signal: context.signal,
       });
-      if (flags.json === true) {
-        writeOut(context.stdout, JSON.stringify(result, null, 2));
-      } else if (!result.updated) {
-        writeOut(context.stdout, `已是最新（${result.channel} v${result.version}，跳过 ${result.skippedFiles} 文件）→ ${result.destDir}`);
-      } else {
-        const resumeNote = result.resumedBytes > 0 ? `，断点续传 ${result.resumedBytes} bytes` : '';
-        writeOut(
-          context.stdout,
-          `增量同步完成：${result.channel} v${result.version}（拉取 ${result.downloadedFiles}、跳过 ${result.skippedFiles}、删除 ${result.deletedFiles}，传输 ${result.transferredBytes} bytes${resumeNote}，${result.throughputKBps} KB/s）→ ${result.destDir}`,
-        );
-      }
+      const pullOutputMode = flags.json === true ? 'json' : (!result.updated ? 'upToDate' : 'updated');
+      const pullOutputTable = {
+        json: () => JSON.stringify(result, null, 2),
+        upToDate: () => `已是最新（${result.channel} v${result.version}，跳过 ${result.skippedFiles} 文件）→ ${result.destDir}`,
+        updated: () => {
+          const resumeNote = result.resumedBytes > 0 ? `，断点续传 ${result.resumedBytes} bytes` : '';
+          return `增量同步完成：${result.channel} v${result.version}（拉取 ${result.downloadedFiles}、跳过 ${result.skippedFiles}、删除 ${result.deletedFiles}，传输 ${result.transferredBytes} bytes${resumeNote}，${result.throughputKBps} KB/s）→ ${result.destDir}`;
+        },
+      } as const;
+      writeOut(context.stdout, pullOutputTable[pullOutputMode]());
       return 0;
     },
   },

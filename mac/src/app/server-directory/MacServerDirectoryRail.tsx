@@ -38,6 +38,18 @@ function sessionSourceLabel(session: MacServerDirectorySession) {
   return session.source === 'live' ? 'live' : 'saved';
 }
 
+export const SERVER_DIRECTORY_RENAME_KEY_TABLE: Readonly<
+  Record<string, (ctx: { commit: () => void; close: () => void }) => void>
+> = Object.freeze({
+  Enter: ({ commit, close }) => { commit(); close(); },
+  Escape: ({ close }) => { close(); },
+});
+
+export const SERVER_DIRECTORY_LAUNCH_ACTION_TABLE = Object.freeze([
+  { id: 'stream' as const, when: (c: { supportsStream: boolean; hasStream: boolean }) => c.supportsStream && c.hasStream },
+  { id: 'tui' as const, when: (c: { hasTui: boolean }) => c.hasTui },
+] as const);
+
 export function MacServerDirectoryRail({
   projection,
   onOpenSession,
@@ -185,13 +197,13 @@ export function MacServerDirectoryRail({
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => setEditingName(e.target.value)}
                       onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          const trimmed = editingName.trim();
-                          if (trimmed) onRenameServer?.(server.id, trimmed);
-                          setEditingServerId(null);
-                        } else if (e.key === 'Escape') {
-                          setEditingServerId(null);
-                        }
+                        SERVER_DIRECTORY_RENAME_KEY_TABLE[e.key]?.({
+                          commit: () => {
+                            const trimmed = editingName.trim();
+                            if (trimmed) onRenameServer?.(server.id, trimmed);
+                          },
+                          close: () => setEditingServerId(null),
+                        });
                       }}
                       onBlur={() => {
                         const trimmed = editingName.trim();
@@ -316,11 +328,11 @@ export function MacServerDirectoryRail({
                     onClick={(e) => {
                       e.stopPropagation();
                       onSelectServer?.(server.id);
-                      if (supportsStream && onLaunchStream) {
-                        onLaunchStream(server.id);
-                      } else if (onLaunchTui) {
-                        onLaunchTui(server.id);
-                      }
+                      const launchRow = SERVER_DIRECTORY_LAUNCH_ACTION_TABLE.find((r) =>
+                        r.when({ supportsStream, hasStream: Boolean(onLaunchStream), hasTui: Boolean(onLaunchTui) }),
+                      );
+                      if (launchRow?.id === 'stream') onLaunchStream?.(server.id);
+                      if (launchRow?.id === 'tui') onLaunchTui?.(server.id);
                     }}
                     title={supportsStream ? '点击直接打开远程桌面串流' : '点击打开 TUI 终端'}
                     style={{

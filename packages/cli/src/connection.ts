@@ -763,34 +763,37 @@ export class SessionConnection {
     if (pending) {
       this.settlePendingRequest(requestId, pending);
       const { message } = frame.payload;
-      if (message.type === 'error') {
-        pending.reject(new SessionConnectionError(
-          message.payload.message || 'target request failed',
-          { stage: pending.stage, code: 'server_error', requestId },
-        ));
-      } else if (SESSION_CATALOG_REQUEST_KIND_SET.has(pending.kind) && message.type === 'sessions') {
-        pending.resolve(message.payload);
-      } else if (pending.kind === 'snapshot' && message.type === 'terminal-snapshot-result') {
-        const result = message.payload;
-        if (
-          result.status === 'available'
-          && (result.stableId !== pending.expectedStableId || result.backend !== pending.expectedBackend)
-        ) {
-          pending.reject(new SessionConnectionError('snapshot identity differs from the request', {
-            stage: pending.stage,
-            code: 'identity_mismatch',
-            requestId,
-          }));
-        } else {
+      const responseOutcome =
+        message.type === 'error'
+          ? 'serverError'
+          : (SESSION_CATALOG_REQUEST_KIND_SET.has(pending.kind) && message.type === 'sessions')
+            ? 'catalogSessions'
+            : (pending.kind === 'snapshot' && message.type === 'terminal-snapshot-result')
+              ? 'snapshotResult'
+              : 'protocolMismatch';
+      const responseSettlementTable = {
+        serverError: () => {
+          if (message.type !== 'error') return;
+          pending.reject(new SessionConnectionError(message.payload.message || 'target request failed', { stage: pending.stage, code: 'server_error', requestId }));
+        },
+        catalogSessions: () => {
+          if (message.type !== 'sessions') return;
+          pending.resolve(message.payload);
+        },
+        snapshotResult: () => {
+          if (message.type !== 'terminal-snapshot-result' || pending.kind !== 'snapshot') return;
+          const result = message.payload;
+          if (result.status === 'available' && (result.stableId !== pending.expectedStableId || result.backend !== pending.expectedBackend)) {
+            pending.reject(new SessionConnectionError('snapshot identity differs from the request', { stage: pending.stage, code: 'identity_mismatch', requestId }));
+            return;
+          }
           pending.resolve(result);
-        }
-      } else {
-        pending.reject(new SessionConnectionError('target response type does not match the request', {
-          stage: pending.stage,
-          code: 'protocol_error',
-          requestId,
-        }));
-      }
+        },
+        protocolMismatch: () => {
+          pending.reject(new SessionConnectionError('target response type does not match the request', { stage: pending.stage, code: 'protocol_error', requestId }));
+        },
+      } as const;
+      responseSettlementTable[responseOutcome]();
     }
     this.emit({
       type: 'target-message',

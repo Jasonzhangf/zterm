@@ -1,3 +1,4 @@
+import { resolveImageViewerTouchMove, resolveImageViewerTouchStart, type ImageViewerTouchSession } from '../../lib/image-viewer-touch-table';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { mobileTheme } from '../../lib/mobile-ui';
 import {
@@ -20,7 +21,7 @@ export function RemoteScreenshotSheet({
   const [zoomed, setZoomed] = useState(false);
   const [scale, setScale] = useState(1);
   const [translate, setTranslate] = useState({ x: 0, y: 0 });
-  const lastTouchRef = useRef<{ dist: number; x: number; y: number; scale: number; tx: number; ty: number } | null>(null);
+  const lastTouchRef = useRef<ImageViewerTouchSession | null>(null);
   const imgContainerRef = useRef<HTMLDivElement | null>(null);
 
   // Reset zoom when preview changes
@@ -31,50 +32,19 @@ export function RemoteScreenshotSheet({
   }, [state?.previewDataUrl]);
 
   const handlePinchStart = useCallback((e: React.TouchEvent) => {
-    if (e.touches.length === 2) {
-      const t0 = e.touches[0];
-      const t1 = e.touches[1];
-      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-      lastTouchRef.current = {
-        dist,
-        x: (t0.clientX + t1.clientX) / 2,
-        y: (t0.clientY + t1.clientY) / 2,
-        scale,
-        tx: translate.x,
-        ty: translate.y,
-      };
-    } else if (e.touches.length === 1 && scale > 1) {
-      lastTouchRef.current = {
-        dist: 0,
-        x: e.touches[0].clientX,
-        y: e.touches[0].clientY,
-        scale,
-        tx: translate.x,
-        ty: translate.y,
-      };
-    }
+    const nextSession = resolveImageViewerTouchStart(e.touches, scale, translate, scale > 1);
+    if (nextSession) lastTouchRef.current = nextSession;
   }, [scale, translate]);
 
   const handlePinchMove = useCallback((e: React.TouchEvent) => {
-    const last = lastTouchRef.current;
-    if (!last) return;
-
-    if (e.touches.length === 2 && last.dist > 0) {
-      const t0 = e.touches[0];
-      const t1 = e.touches[1];
-      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY);
-      const newScale = Math.max(1, Math.min(5, last.scale * (dist / last.dist)));
+    const effect = resolveImageViewerTouchMove(lastTouchRef.current, e.touches, scale > 1);
+    if (effect.kind === 'zoom') {
+      const newScale = Math.max(1, Math.min(5, effect.rawScale));
       setScale(newScale);
-      if (newScale <= 1) {
-        setTranslate({ x: 0, y: 0 });
-      }
-    } else if (e.touches.length === 1 && scale > 1) {
-      const dx = e.touches[0].clientX - last.x;
-      const dy = e.touches[0].clientY - last.y;
-      setTranslate({
-        x: last.tx + dx,
-        y: last.ty + dy,
-      });
+      if (newScale <= 1) setTranslate({ x: 0, y: 0 });
+    }
+    if (effect.kind === 'pan') {
+      setTranslate(effect.nextPan);
     }
   }, [scale]);
 

@@ -15,6 +15,22 @@ export interface ScreenshotAppRegion {
   rect: ScreenshotRect;
 }
 
+export const PANEL_SCREENSHOT_REGION_SOURCE_TABLE = Object.freeze([
+  {
+    id: 'tiledSlot',
+    when: (c: { hasSlot: boolean }) => c.hasSlot,
+  },
+  {
+    id: 'tiledExcluded',
+    when: (c: { hasSlot: boolean; hasAnyTiledSlots: boolean }) => !c.hasSlot && c.hasAnyTiledSlots,
+  },
+  {
+    id: 'activeSingleTarget',
+    when: (c: { hasSlot: boolean; hasAnyTiledSlots: boolean; isActiveTarget: boolean }) =>
+      !c.hasSlot && !c.hasAnyTiledSlots && c.isActiveTarget,
+  },
+] as const);
+
 export function intersectScreenshotRects(a: ScreenshotRect, b: ScreenshotRect): ScreenshotRect | null {
   const left = Math.max(a.left, b.left);
   const top = Math.max(a.top, b.top);
@@ -49,20 +65,24 @@ export function resolvePanelScreenshotAppRegions({
   for (const target of targets) {
     if (target.videoTarget.kind !== 'app-window' || isDesktopDisplayTarget(target)) continue;
     const slot = tiledLayout?.slots.find((entry) => entry.targetId === target.streamTargetId);
+    const regionRule = PANEL_SCREENSHOT_REGION_SOURCE_TABLE.find((r) =>
+      r.when({
+        hasSlot: Boolean(slot),
+        hasAnyTiledSlots: Boolean(tiledLayout?.slots.length),
+        isActiveTarget: target.streamTargetId === activeTarget.streamTargetId,
+      }),
+    );
+    if (!regionRule || regionRule.id === 'tiledExcluded') continue;
     let bounds: ScreenshotRect;
-    if (slot) {
+    if (regionRule.id === 'tiledSlot' && slot) {
       bounds = {
         left: media.left + slot.nx * media.width,
         top: media.top + slot.ny * media.height,
         width: slot.nw * media.width,
         height: slot.nh * media.height,
       };
-    } else if (tiledLayout?.slots.length) {
-      continue;
-    } else if (target.streamTargetId === activeTarget.streamTargetId) {
+    } else {
       if (activeTarget.capture.source === 'ScreenCaptureKit') {
-        // A dedicated ScreenCaptureKit window is fitted from the frame origin.
-        // The rest of the encoded frame can be padding on the right or bottom.
         const window = resolveRemoteWindowSourceRect(activeTarget);
         if (window.width <= 0 || window.height <= 0) continue;
         const scale = Math.min(frameSize.width / window.width, frameSize.height / window.height);
@@ -74,8 +94,6 @@ export function resolvePanelScreenshotAppRegions({
       } else {
         bounds = media;
       }
-    } else {
-      continue;
     }
     const rect = intersectScreenshotRects(bounds, visibleBox);
     if (!rect) continue;

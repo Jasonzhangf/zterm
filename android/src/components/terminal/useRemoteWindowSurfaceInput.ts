@@ -134,6 +134,11 @@ export interface UseRemoteWindowSurfaceInputParams {
   handleDoubleTapZoom: (clientX: number, clientY: number) => void;
 }
 
+export const SURFACE_LONG_PRESS_MODE_TABLE = Object.freeze({
+  actionPending: 'actionPending',
+  pan: 'pan',
+} as const);
+
 export function useRemoteWindowSurfaceInput({
   state,
   remoteWindowInteractionEnabled,
@@ -457,11 +462,11 @@ export function useRemoteWindowSurfaceInput({
     if (!gesture || inputModeRef.current !== 'touch' || surfacePointersRef.current.size > 1) {
       return;
     }
-    if (gesture.mode === 'actionPending') {
-      // 手指按住不动 ≥500ms：发右键（触控模式长按）
-      if (gesture.suppressTap) return;
-      const geometry = resolveSurfaceInputGeometry();
-      if (geometry) {
+    const longPressHandlers: Readonly<Partial<Record<typeof gesture.mode, () => void>>> = {
+      [SURFACE_LONG_PRESS_MODE_TABLE.actionPending]: () => {
+        if (gesture.mode !== 'actionPending' || gesture.suppressTap) return;
+        const geometry = resolveSurfaceInputGeometry();
+        if (!geometry) return;
         const rightClick = buildRemoteWindowClickInputEventRuntime({
           pointerId: gesture.pointerId,
           clientX: gesture.lastClientX,
@@ -477,20 +482,22 @@ export function useRemoteWindowSurfaceInput({
           startClientY: gesture.startClientY,
           startAtMs: gesture.startAtMs,
         };
-      }
-    } else if (gesture.mode === 'pan') {
-      const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
-      if (runtimeGesture.mode !== 'localPan') return;
-      const geometry = resolveSurfaceInputGeometry();
-      if (!geometry) return;
-      const result = resolveRemoteWindowTouchLongPressRuntime({ state: runtimeGesture, geometry });
-      surfaceGestureRef.current = toOverlayTouchGesture(
-        result.nextState,
-        fullscreenViewportRef.current,
-        surfaceLocalPanStartRef.current,
-      );
-      if (result.remoteEvents.length > 0) dispatchRemoteWindowInputEvents(result.remoteEvents);
-    }
+      },
+      [SURFACE_LONG_PRESS_MODE_TABLE.pan]: () => {
+        const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
+        if (runtimeGesture.mode !== 'localPan') return;
+        const geometry = resolveSurfaceInputGeometry();
+        if (!geometry) return;
+        const result = resolveRemoteWindowTouchLongPressRuntime({ state: runtimeGesture, geometry });
+        surfaceGestureRef.current = toOverlayTouchGesture(
+          result.nextState,
+          fullscreenViewportRef.current,
+          surfaceLocalPanStartRef.current,
+        );
+        if (result.remoteEvents.length > 0) dispatchRemoteWindowInputEvents(result.remoteEvents);
+      },
+    };
+    longPressHandlers[gesture.mode]?.();
   }, [
     dispatchRemoteWindowInputEvents,
     fullscreenViewportRef,
@@ -961,16 +968,19 @@ export function useRemoteWindowSurfaceInput({
           ? 'local-pan'
           : 'remote-action',
       });
-      if (pairResult.nextState.mode === 'localPan') {
-        surfaceLocalPanStartRef.current = {
-          pointerId: pairResult.nextState.pointerId,
-          startPanX: fullscreenViewportRef.current.panX,
-          startPanY: fullscreenViewportRef.current.panY,
-          moved: false,
-        };
-      } else if (pairResult.nextState.mode === 'idle') {
-        surfaceLocalPanStartRef.current = null;
-      }
+      const panStartSync: Readonly<Partial<Record<typeof pairResult.nextState.mode, () => void>>> = {
+        localPan: () => {
+          if (pairResult.nextState.mode !== 'localPan') return;
+          surfaceLocalPanStartRef.current = {
+            pointerId: pairResult.nextState.pointerId,
+            startPanX: fullscreenViewportRef.current.panX,
+            startPanY: fullscreenViewportRef.current.panY,
+            moved: false,
+          };
+        },
+        idle: () => { surfaceLocalPanStartRef.current = null; },
+      };
+      panStartSync[pairResult.nextState.mode]?.();
       surfaceGestureRef.current = toOverlayTouchGesture(
         pairResult.nextState,
         fullscreenViewportRef.current,

@@ -495,15 +495,18 @@ export async function runTerminalSession(
       void requestCleanup({ kind: 'normal' });
       return;
     }
-    let snapshot: RendererSnapshot;
-    if (command === 'scroll-up') snapshot = renderer.scrollLines(-1);
-    else if (command === 'scroll-down') snapshot = renderer.scrollLines(1);
-    else if (command === 'page-up') snapshot = renderer.scrollPages(-1);
-    else if (command === 'page-down') snapshot = renderer.scrollPages(1);
-    else if (command === 'pan-left') snapshot = renderer.panColumns(-1);
-    else if (command === 'pan-right') snapshot = renderer.panColumns(1);
-    else snapshot = renderer.follow();
-    publishRendererSnapshot(snapshot);
+    const viewportCommandTable: Readonly<Record<string, () => RendererSnapshot>> = {
+      'scroll-up': () => renderer.scrollLines(-1),
+      'scroll-down': () => renderer.scrollLines(1),
+      'page-up': () => renderer.scrollPages(-1),
+      'page-down': () => renderer.scrollPages(1),
+      'pan-left': () => renderer.panColumns(-1),
+      'pan-right': () => renderer.panColumns(1),
+    };
+    const runCmd = Object.prototype.hasOwnProperty.call(viewportCommandTable, command)
+      ? viewportCommandTable[command]!
+      : () => renderer.follow();
+    publishRendererSnapshot(runCmd());
   }
 
   async function processIntent(intent: LocalInputIntent) {

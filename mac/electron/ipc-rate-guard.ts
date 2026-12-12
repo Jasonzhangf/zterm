@@ -28,6 +28,14 @@ export type ParamFieldKind =
 
 export type ObjectParamSchema = Readonly<Record<string, ParamFieldKind>>;
 
+export const IPC_PARAM_FIELD_VALIDATOR_TABLE: Readonly<Record<ParamFieldKind, (v: unknown) => boolean>> = Object.freeze({
+  nonEmptyString: (v) => typeof v === 'string' && v.trim().length > 0,
+  rawString: (v) => typeof v === 'string',
+  positiveInt: (v) => Number.isSafeInteger(v) && (v as number) > 0,
+  optionalString: (v) => v === undefined || typeof v === 'string',
+  object: (v) => typeof v === 'object' && v !== null,
+});
+
 export function validateObjectParamSchema(
   value: unknown,
   schema: ObjectParamSchema,
@@ -35,18 +43,8 @@ export function validateObjectParamSchema(
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
   for (const [field, kind] of Object.entries(schema)) {
-    const v = record[field];
-    if (kind === 'nonEmptyString') {
-      if (typeof v !== 'string' || v.trim().length === 0) return false;
-    } else if (kind === 'rawString') {
-      if (typeof v !== 'string') return false;
-    } else if (kind === 'positiveInt') {
-      if (!Number.isSafeInteger(v) || (v as number) <= 0) return false;
-    } else if (kind === 'optionalString') {
-      if (v !== undefined && typeof v !== 'string') return false;
-    } else if (kind === 'object') {
-      if (typeof v !== 'object' || v === null) return false;
-    }
+    const validator = IPC_PARAM_FIELD_VALIDATOR_TABLE[kind];
+    if (!validator || !validator(record[field])) return false;
   }
   return true;
 }

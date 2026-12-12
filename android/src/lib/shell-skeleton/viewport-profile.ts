@@ -75,6 +75,15 @@ function sanitizeInset(value: number | undefined): number {
   return Math.round(value);
 }
 
+export const SHELL_VIEWPORT_MODE_SPEC_TABLE: Readonly<
+  Record<string, { readonly allowedGridLayouts: readonly ShellGridLayoutId[]; readonly maxSimultaneousWindows: 1 | 2 | 3; readonly triggerPillHeightPx: number }>
+> = Object.freeze({
+  'phone-portrait': { allowedGridLayouts: Object.freeze(['1x1'] as const), maxSimultaneousWindows: 1, triggerPillHeightPx: 36 },
+  'phone-landscape': { allowedGridLayouts: Object.freeze(['1x1'] as const), maxSimultaneousWindows: 1, triggerPillHeightPx: 32 },
+  'tablet-portrait': { allowedGridLayouts: Object.freeze(['1x1', '1x2'] as const), maxSimultaneousWindows: 2, triggerPillHeightPx: 38 },
+  'tablet-landscape': { allowedGridLayouts: Object.freeze(['1x1', '2x1', '1+2'] as const), maxSimultaneousWindows: 3, triggerPillHeightPx: 38 },
+});
+
 export function resolveShellViewportProfile(
   input: ShellViewportInput,
 ): ShellViewportProfile {
@@ -107,27 +116,8 @@ export function resolveShellViewportProfile(
   const topAnchorPx = safeArea.top + edgeMarginPx;
   const bottomTriggerLiftPx = safeArea.bottom + keyboardHeightPx + edgeMarginPx;
 
-  let allowedGridLayouts: readonly ShellGridLayoutId[];
-  let maxSimultaneousWindows: 1 | 2 | 3;
-  let triggerPillHeightPx: number;
-
-  if (mode === 'phone-portrait') {
-    allowedGridLayouts = Object.freeze(['1x1']);
-    maxSimultaneousWindows = 1;
-    triggerPillHeightPx = 36;
-  } else if (mode === 'phone-landscape') {
-    allowedGridLayouts = Object.freeze(['1x1']);
-    maxSimultaneousWindows = 1;
-    triggerPillHeightPx = 32;
-  } else if (mode === 'tablet-portrait') {
-    allowedGridLayouts = Object.freeze(['1x1', '1x2']);
-    maxSimultaneousWindows = 2;
-    triggerPillHeightPx = 38;
-  } else {
-    allowedGridLayouts = Object.freeze(['1x1', '2x1', '1+2']);
-    maxSimultaneousWindows = 3;
-    triggerPillHeightPx = 38;
-  }
+  const modeSpec = SHELL_VIEWPORT_MODE_SPEC_TABLE[mode] ?? SHELL_VIEWPORT_MODE_SPEC_TABLE['tablet-landscape']!;
+  const { allowedGridLayouts, maxSimultaneousWindows, triggerPillHeightPx } = modeSpec;
 
   const paneProfile = resolvePaneProfile({
     platform: formFactor,
