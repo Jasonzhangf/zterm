@@ -839,3 +839,71 @@ export function resolveRemoteWindowRenderProjection(options: {
   };
 }
 
+
+export interface RemoteWindowPhaseTraits {
+  readonly isLocked: boolean;
+  readonly isPickerOrEnumerating: boolean;
+  readonly isActiveOverlayPhase: boolean;
+}
+
+export const REMOTE_WINDOW_PHASE_META_TABLE: Readonly<
+  Record<RemoteWindowOverlayState['phase'], RemoteWindowPhaseTraits>
+> = {
+  closed: { isLocked: false, isPickerOrEnumerating: false, isActiveOverlayPhase: false },
+  targetEnumerating: { isLocked: false, isPickerOrEnumerating: true, isActiveOverlayPhase: true },
+  pickerOpen: { isLocked: false, isPickerOrEnumerating: true, isActiveOverlayPhase: true },
+  targetLocked: { isLocked: true, isPickerOrEnumerating: false, isActiveOverlayPhase: true },
+};
+
+export interface RemoteWindowLockedSliceProjection {
+  readonly isLocked: boolean;
+  readonly isPickerOrEnumerating: boolean;
+  readonly isActiveOverlayPhase: boolean;
+  readonly mode: 'floating' | 'fullscreen';
+  readonly isFullscreen: boolean;
+  readonly isFloating: boolean;
+  readonly target: RemoteWindowStreamTargetManifest | null;
+  readonly streamId: string | null;
+  readonly streamTargetId: string | null;
+  readonly streamStatus: Extract<RemoteWindowOverlayState, { phase: 'targetLocked' }>['streamStatus'] | null;
+  readonly streamStarted: boolean;
+  readonly activeStreamReady: boolean;
+  readonly overviewCropVisible: boolean;
+}
+
+export function projectRemoteWindowLockedSlice(
+  state: RemoteWindowOverlayState,
+  dualStreamSwitchPhase: string,
+): RemoteWindowLockedSliceProjection {
+  const traits = REMOTE_WINDOW_PHASE_META_TABLE[state.phase];
+  if (state.phase !== 'targetLocked') {
+    return {
+      ...traits,
+      mode: 'floating',
+      isFullscreen: false,
+      isFloating: true,
+      target: null,
+      streamId: null,
+      streamTargetId: null,
+      streamStatus: null,
+      streamStarted: false,
+      activeStreamReady: false,
+      overviewCropVisible: dualStreamSwitchPhase === 'overview-crop-visible',
+    };
+  }
+  const streamId = state.streamId || null;
+  const streamStarted = Boolean(state.streamStarted);
+  return {
+    ...traits,
+    mode: state.mode,
+    isFullscreen: state.mode === 'fullscreen',
+    isFloating: state.mode === 'floating',
+    target: state.target,
+    streamId,
+    streamTargetId: state.target.streamTargetId,
+    streamStatus: state.streamStatus,
+    streamStarted,
+    activeStreamReady: Boolean(streamStarted && streamId),
+    overviewCropVisible: dualStreamSwitchPhase === 'overview-crop-visible',
+  };
+}

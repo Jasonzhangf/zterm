@@ -1,3 +1,4 @@
+import { projectRemoteWindowLockedSlice } from './remote-window-overlay-projection';
 import {
   memo, useCallback, useEffect, useMemo, useRef, useState,
   type ReactNode,
@@ -459,8 +460,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setPlaybackBindingsByLane(new Map());
     setReceiverDecodedCommit(null);
   }, []);
-  const qualityStreamId = state.phase === 'targetLocked' ? state.streamId ?? null : null;
-  const qualityTargetId = state.phase === 'targetLocked' ? state.target.streamTargetId : null;
+  const lockedSlice = projectRemoteWindowLockedSlice(state, dualStreamSwitch.phase);
+  const qualityStreamId = lockedSlice.streamId;
+  const qualityTargetId = lockedSlice.streamTargetId;
   const {
     hasDecodedFrame,
     invalidatePlayback,
@@ -476,8 +478,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   } = useRemoteWindowPlayback({
     receiverMediaStream,
     overviewMediaStream,
-    streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
-    streamId: state.phase === 'targetLocked' ? state.streamId ?? null : null,
+    streamStatus: lockedSlice.streamStatus,
+    streamId: lockedSlice.streamId,
     videoElementRef,
     overviewVideoElementRef,
     onVideoDebug,
@@ -501,9 +503,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     state,
     setState,
     requestTargets,
-    activeStreamReady: state.phase === 'targetLocked' && Boolean(state.streamStarted && state.streamId),
-    suspendActiveRefresh: state.phase === 'targetLocked'
-      && state.streamId === activeCanvasStreamIdRef.current
+    activeStreamReady: lockedSlice.activeStreamReady,
+    suspendActiveRefresh: lockedSlice.isLocked
+      && lockedSlice.streamId === activeCanvasStreamIdRef.current
       && pendingFocusStreamIdRef.current !== null,
     onOpenPicker: () => {
       setItermPaneTargetsExpanded(false);
@@ -608,16 +610,16 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     streamId: qualityStreamId,
     targetId: qualityTargetId,
     mediaPlan: streamCapability?.mediaPlan ?? null,
-    streamReady: state.phase === 'targetLocked' && Boolean(state.streamStarted),
+    streamReady: lockedSlice.streamStarted,
     // state.streamId is the active stream that receives input/resize/status.
     // The old strict focus-ref equality dropped quality updates for the first
     // stream whenever focus projection lagged the committed active stream.
-    qualityStreamActive: state.phase === 'targetLocked' && Boolean(qualityStreamId && state.streamStarted),
+    qualityStreamActive: lockedSlice.activeStreamReady,
     videoPreference: qualitySettings.preference, bitrateTier, resolutionScale, maxBitrateCapBps,
     maxFrameRateFps: qualitySettings.maxFrameRateFps,
     audioEnabled,
-    zoomScale: state.phase === 'targetLocked' ? fullscreenViewportRef.current.scale : 1,
-    target: state.phase === 'targetLocked' ? state.target : null,
+    zoomScale: lockedSlice.isLocked ? fullscreenViewportRef.current.scale : 1,
+    target: lockedSlice.target,
     updateStreamQuality,
     collectStatsRef: collectStreamStatsRef,
   });
@@ -630,8 +632,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setFocusedWindowId,
     updateFocus,
   });
-  const quickBarSuppressed = pipActive || (!embedded && (state.phase === 'targetEnumerating' || state.phase === 'pickerOpen' || (state.phase === 'targetLocked' && state.mode === 'fullscreen')));
-  const bodySubscriptionSuppressed = state.phase === 'targetEnumerating' || state.phase === 'pickerOpen' || (state.phase === 'targetLocked' && state.mode === 'fullscreen');
+  const bodySubscriptionSuppressed = lockedSlice.isPickerOrEnumerating || lockedSlice.isFullscreen;
+  const quickBarSuppressed = pipActive || (!embedded && bodySubscriptionSuppressed);
   // The embedded half-sheet preview is passive: it must never advertise a
   // remote-window paste/input target while it is still floating.
   const inputContext = remoteWindowPublishesInput
@@ -654,8 +656,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const inputContextKey = inputContext
     ? [inputContext.sessionId, inputContext.streamId, inputContext.targetId, inputContext.targetKind, inputContext.inputTargetKind, inputContext.focusPolicy, inputContext.inputRoute, inputContext.pasteShortcut ?? 'cmd+v'].join('|')
     : '';
-  const currentLockedStreamId = state.phase === 'targetLocked' ? state.streamId || null : null;
-  const currentLockedTarget = state.phase === 'targetLocked' ? state.target : null;
+  const currentLockedStreamId = lockedSlice.streamId;
+  const currentLockedTarget = lockedSlice.target;
   const currentLockedTargetRef = useRef<RemoteWindowStreamTargetManifest | null>(currentLockedTarget);
   currentLockedTargetRef.current = currentLockedTarget;
   const lockedAppWindowGroup = useMemo(() => {
@@ -813,7 +815,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     onCloseEmbedded,
   ]);
 
-  const lockedStreamStatus = state.phase === 'targetLocked' ? state.streamStatus : null;
+  const lockedStreamStatus = lockedSlice.streamStatus;
   const handoffPreviousInvalidatedRef = useRef<string | null>(null);
   const frozenFrameBufferRef = useRef<RemoteWindowFrozenFrameBuffer>(new RemoteWindowFrozenFrameBuffer());
   const ephemeralRecoverySmoothRef = useRef(false);
@@ -992,7 +994,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   useRemoteWindowCompositeCanvas({
     layout: compositeLayout,
     focusedWindow: focusedWindowSlot,
-    overviewCropVisible: dualStreamSwitch.phase === 'overview-crop-visible',
+    overviewCropVisible: lockedSlice.overviewCropVisible,
     receiverMediaStream,
     overviewMediaStream,
     videoElementRef,
@@ -1189,8 +1191,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     ? Math.round(floatingOverlayWidthPx / Math.max(0.2, Math.min(5, lockedDisplaySourceSize.width / Math.max(1, lockedDisplaySourceSize.height))))
     : null;
   const geometrySnapshot = resolveRemoteWindowGeometrySnapshot({
-    locked: state.phase === 'targetLocked',
-    mode: state.phase === 'targetLocked' ? state.mode : 'floating',
+    locked: lockedSlice.isLocked,
+    mode: lockedSlice.mode,
     pipActive,
     embedded,
     receiverFrameSize,

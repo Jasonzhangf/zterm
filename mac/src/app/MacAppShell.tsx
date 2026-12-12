@@ -324,6 +324,47 @@ function saveMacAppTabsLayout(windowId: string, workbench: MacWorkbenchState): v
   createMacAppTabsLayoutCell(windowId).write(ensureAppTabs(workbench));
 }
 
+
+type MacOtaProgressPhase = 'downloading' | 'extracting' | 'installing' | 'restarting';
+interface MacOtaProgressSample {
+  readonly phase: MacOtaProgressPhase;
+  readonly receivedBytes?: number;
+  readonly totalBytes?: number;
+  readonly percent?: number;
+}
+
+const MAC_OTA_INSTALL_PHASE_TABLE: Readonly<
+  Record<
+    MacOtaProgressPhase,
+    {
+      readonly formatLabel: (p: MacOtaProgressSample) => string;
+      readonly toFsmEvent: (p: MacOtaProgressSample) => Parameters<typeof applyAppUpdateOtaEvent>[1] | null;
+    }
+  >
+> = {
+  downloading: {
+    formatLabel: (p) =>
+      typeof p.percent === 'number'
+        ? `下载中 ${p.percent}%`
+        : p.receivedBytes
+          ? `下载中 ${(p.receivedBytes / (1024 * 1024)).toFixed(1)}MB`
+          : '下载中…',
+    toFsmEvent: (p) => (typeof p.percent === 'number' ? { type: 'DOWNLOAD_PROGRESS', percent: p.percent } : null),
+  },
+  extracting: {
+    formatLabel: () => '解压中…',
+    toFsmEvent: () => ({ type: 'DOWNLOAD_COMPLETE' }),
+  },
+  installing: {
+    formatLabel: () => '安装中…',
+    toFsmEvent: () => ({ type: 'EXTRACT_COMPLETE' }),
+  },
+  restarting: {
+    formatLabel: () => '正在自动重启…',
+    toFsmEvent: () => ({ type: 'INSTALL_COMPLETE' }),
+  },
+};
+
 export function MacAppShell(props: MacAppShellProps) {
   const {
     hosts,
@@ -733,16 +774,26 @@ export function MacAppShell(props: MacAppShellProps) {
       setStartupRestoreItems([]);
       return;
     }
-    if (shouldPromptStartupRestore(items, appPreferences)) {
-      setPausedTabIds(new Set(items.map((i) => i.tabId)));
-      setStartupRestoreItems(items);
-    } else if (appPreferences.startupRestoreMode === 'manual') {
-      setPausedTabIds(new Set(items.map((i) => i.tabId)));
-      setStartupRestoreItems([]);
-    } else {
-      setPausedTabIds(resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId))));
-      setStartupRestoreItems([]);
-    }
+    const restoreDecision = shouldPromptStartupRestore(items, appPreferences)
+      ? 'prompt'
+      : appPreferences.startupRestoreMode === 'manual'
+        ? 'pause-all'
+        : 'auto-checked';
+    const restoreDecisionHandlers: Record<typeof restoreDecision, () => void> = {
+      prompt: () => {
+        setPausedTabIds(new Set(items.map((i) => i.tabId)));
+        setStartupRestoreItems(items);
+      },
+      'pause-all': () => {
+        setPausedTabIds(new Set(items.map((i) => i.tabId)));
+        setStartupRestoreItems([]);
+      },
+      'auto-checked': () => {
+        setPausedTabIds(resolvePausedTabIds(items, new Set(items.filter((i) => i.defaultChecked).map((i) => i.tabId))));
+        setStartupRestoreItems([]);
+      },
+    };
+    restoreDecisionHandlers[restoreDecision]();
   };
 
   const handleUpdatePreferences = (next: MacAppPreferences) => {
@@ -1144,61 +1195,44 @@ export function MacAppShell(props: MacAppShellProps) {
               data-testid="mac-check-update-button"
               disabled={otaView.disabled}
               onClick={() => {
-                if (otaView.action === 'downloadAndInstall' && macOtaMemory.packageUrl) {
-                  const updater = (window.ztermMac as {
-                    appUpdate?: {
-                      installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
-                      onProgress?: (listener: (p: { phase: 'downloading' | 'extracting' | 'installing' | 'restarting'; receivedBytes?: number; totalBytes?: number; percent?: number }) => void) => () => void;
-                    };
-                  } | undefined)?.appUpdate;
-                  if (!updater) return;
-                  const startRes = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_START' }, { nowMs: Date.now() });
-                  if (startRes.refusedReason) return;
-                  setMacOtaMemory(startRes.memory);
-                  setMacOtaProgressLabel('连接下载…');
-                  const offProgress = updater.onProgress?.((p) => {
-                    const nowMs = Date.now();
-                    const label = p.phase === 'downloading'
-                      ? (typeof p.percent === 'number'
-                        ? `下载中 ${p.percent}%`
-                        : p.receivedBytes
-                          ? `下载中 ${(p.receivedBytes / (1024 * 1024)).toFixed(1)}MB`
-                          : '下载中…')
-                      : p.phase === 'extracting'
-                        ? '解压中…'
-                        : p.phase === 'restarting'
-                          ? '正在自动重启…'
-                          : '安装中…';
-                    setMacOtaProgressLabel(label);
-                    setMacOtaMemory((prev) => {
-                      if (p.phase === 'downloading' && typeof p.percent === 'number') {
-                        return applyAppUpdateOtaEvent(prev, { type: 'DOWNLOAD_PROGRESS', percent: p.percent }, { nowMs }).memory;
+                const otaActionHandlers: Partial<Record<string, () => void>> = {
+                  check: () => { void runMacUpdateCheck(true); },
+                  downloadAndInstall: () => {
+                    if (!macOtaMemory.packageUrl) return;
+                    const updater = (window.ztermMac as {
+                      appUpdate?: {
+                        installUpdate: (url: string) => Promise<{ ok: boolean; error?: string }>;
+                        onProgress?: (listener: (p: MacOtaProgressSample) => void) => () => void;
+                      };
+                    } | undefined)?.appUpdate;
+                    if (!updater) return;
+                    const startRes = applyAppUpdateOtaEvent(macOtaMemory, { type: 'DOWNLOAD_START' }, { nowMs: Date.now() });
+                    if (startRes.refusedReason) return;
+                    setMacOtaMemory(startRes.memory);
+                    setMacOtaProgressLabel('连接下载…');
+                    const offProgress = updater.onProgress?.((p) => {
+                      const spec = MAC_OTA_INSTALL_PHASE_TABLE[p.phase];
+                      if (!spec) return;
+                      const nowMs = Date.now();
+                      setMacOtaProgressLabel(spec.formatLabel(p));
+                      const ev = spec.toFsmEvent(p);
+                      if (ev) {
+                        setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, ev, { nowMs }).memory);
                       }
-                      if (p.phase === 'extracting') {
-                        return applyAppUpdateOtaEvent(prev, { type: 'DOWNLOAD_COMPLETE' }, { nowMs }).memory;
-                      }
-                      if (p.phase === 'installing') {
-                        return applyAppUpdateOtaEvent(prev, { type: 'EXTRACT_COMPLETE' }, { nowMs }).memory;
-                      }
-                      if (p.phase === 'restarting') {
-                        return applyAppUpdateOtaEvent(prev, { type: 'INSTALL_COMPLETE' }, { nowMs }).memory;
-                      }
-                      return prev;
                     });
-                  });
-                  void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {
-                    offProgress?.();
-                    if (!res.ok) {
-                      setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: res.error || '更新失败' }, { nowMs: Date.now() }).memory);
-                    }
-                  }).catch((err: unknown) => {
-                    offProgress?.();
-                    const msg = err instanceof Error ? err.message : String(err);
-                    setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: msg }, { nowMs: Date.now() }).memory);
-                  });
-                } else if (otaView.action === 'check') {
-                  void runMacUpdateCheck(true);
-                }
+                    void updater.installUpdate(macOtaMemory.packageUrl).then((res) => {
+                      offProgress?.();
+                      if (!res.ok) {
+                        setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: res.error || '更新失败' }, { nowMs: Date.now() }).memory);
+                      }
+                    }).catch((err: unknown) => {
+                      offProgress?.();
+                      const msg = err instanceof Error ? err.message : String(err);
+                      setMacOtaMemory((prev) => applyAppUpdateOtaEvent(prev, { type: 'FAIL', message: msg }, { nowMs: Date.now() }).memory);
+                    });
+                  },
+                };
+                if (otaView.action) otaActionHandlers[otaView.action]?.();
               }}
               title={otaView.tooltip}
               style={otaView.tone === 'info' && otaView.action === 'downloadAndInstall' ? { borderColor: 'rgba(56, 189, 248, 0.5)', color: '#7dd3fc' } : undefined}

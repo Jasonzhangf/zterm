@@ -184,6 +184,35 @@ const sortControlStyle = {
   flexShrink: 0,
 };
 
+type FileEntryOpenIntent =
+  | 'enter-directory'
+  | 'preview-text'
+  | 'unsupported-browser-preview'
+  | 'toggle-select';
+
+const FILE_ENTRY_OPEN_DECISION_TABLE: ReadonlyArray<{
+  readonly intent: FileEntryOpenIntent;
+  readonly matches: (ctx: { isDirectory: boolean; canPreviewText: boolean; browserMode: boolean }) => boolean;
+}> = [
+  { intent: 'enter-directory', matches: (ctx) => ctx.isDirectory },
+  { intent: 'preview-text', matches: (ctx) => ctx.canPreviewText },
+  { intent: 'unsupported-browser-preview', matches: (ctx) => ctx.browserMode },
+  { intent: 'toggle-select', matches: () => true },
+];
+
+function resolveFileEntryOpenIntent(ctx: {
+  isDirectory: boolean;
+  canPreviewText: boolean;
+  browserMode: boolean;
+}): FileEntryOpenIntent {
+  return FILE_ENTRY_OPEN_DECISION_TABLE.find((row) => row.matches(ctx))?.intent ?? 'toggle-select';
+}
+
+const TRANSFER_ROW_STATUS_COERCE_TABLE: Readonly<Record<string, 'done' | 'error' | 'transferring'>> = {
+  done: 'done',
+  error: 'error',
+};
+
 export function FileTransferSheet({
   open,
   remoteCwd,
@@ -921,19 +950,18 @@ export function FileTransferSheet({
                   key={entry.name}
                   style={fileRowStyle}
                   onClick={() => {
-                    if (entry.type === "directory") {
-                      navigateRemotePath(
-                        remotePath === "/"
-                          ? `/${entry.name}`
-                          : `${remotePath}/${entry.name}`,
-                      );
-                    } else if (previewRemoteTextFile(entry)) {
-                      return;
-                    } else if (browserMode) {
-                      setUnsupportedRemotePreviewError(entry);
-                    } else {
-                      toggleRemote(entry.name);
-                    }
+                    const intent = resolveFileEntryOpenIntent({
+                      isDirectory: entry.type === "directory",
+                      canPreviewText: entry.type !== "directory" && previewRemoteTextFile(entry),
+                      browserMode,
+                    });
+                    const handlers: Record<FileEntryOpenIntent, () => void> = {
+                      'enter-directory': () => navigateRemotePath(remotePath === "/" ? `/${entry.name}` : `${remotePath}/${entry.name}`),
+                      'preview-text': () => {},
+                      'unsupported-browser-preview': () => setUnsupportedRemotePreviewError(entry),
+                      'toggle-select': () => toggleRemote(entry.name),
+                    };
+                    handlers[intent]();
                   }}
                 >
                   {entry.type === "file" ? (
@@ -1147,14 +1175,21 @@ export function FileTransferSheet({
                 key={entry.name}
                 style={fileRowStyle}
                 onClick={() => {
-                  if (entry.type === "directory") {
-                    setLocalPath(joinLocalDisplayPath(localPath, entry.name));
-                    setSelectedLocal(new Set());
-                  } else if (isTextPreviewFileName(entry.name)) {
-                    void previewLocalTextFile(entry);
-                  } else {
-                    toggleLocal(entry.name);
-                  }
+                  const intent = resolveFileEntryOpenIntent({
+                    isDirectory: entry.type === "directory",
+                    canPreviewText: entry.type !== "directory" && isTextPreviewFileName(entry.name),
+                    browserMode: false,
+                  });
+                  const handlers: Record<FileEntryOpenIntent, () => void> = {
+                    'enter-directory': () => {
+                      setLocalPath(joinLocalDisplayPath(localPath, entry.name));
+                      setSelectedLocal(new Set());
+                    },
+                    'preview-text': () => { void previewLocalTextFile(entry); },
+                    'unsupported-browser-preview': () => {},
+                    'toggle-select': () => toggleLocal(entry.name),
+                  };
+                  handlers[intent]();
                 }}
               >
                 <AmbientButton
@@ -1219,11 +1254,7 @@ export function FileTransferSheet({
               传输进度
             </div>
             {transfers.map((t) => {
-              const rowStatus = t.status === "done"
-                ? "done"
-                : t.status === "error"
-                  ? "error"
-                  : "transferring";
+              const rowStatus = TRANSFER_ROW_STATUS_COERCE_TABLE[t.status] ?? "transferring";
               const view = projectTransferRowView({
                 id: t.id,
                 direction: t.direction,

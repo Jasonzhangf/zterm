@@ -63,6 +63,7 @@ export function createLocalEditCopyStorageCell(
           : null;
       },
       serialize: (state: LocalEditCopyState | null) => (state ? JSON.stringify(state) : null),
+      onWriteError: 'throw',
     },
   }).copyState;
 }

@@ -467,3 +467,38 @@ export function resolveRemoteWindowTouchSurfacePointRuntime(
   };
 }
 
+
+export type RemoteWindowTouchMode = RemoteWindowTouchPointerState['mode'];
+
+export interface RemoteWindowTouchModeTraits {
+  readonly isMultiFingerPair: boolean;
+  readonly isPanLike: boolean;
+}
+
+export const TOUCH_GESTURE_MODE_TRAITS_TABLE: Readonly<Record<string, RemoteWindowTouchModeTraits>> = {
+  idle: { isMultiFingerPair: false, isPanLike: false },
+  actionPending: { isMultiFingerPair: false, isPanLike: false },
+  actionScroll: { isMultiFingerPair: false, isPanLike: false },
+  actionLongPress: { isMultiFingerPair: false, isPanLike: false },
+  actionDrag: { isMultiFingerPair: false, isPanLike: false },
+  localPan: { isMultiFingerPair: false, isPanLike: true },
+  pan: { isMultiFingerPair: false, isPanLike: true },
+  twoFingerCandidate: { isMultiFingerPair: true, isPanLike: false },
+  twoFingerScroll: { isMultiFingerPair: true, isPanLike: false },
+  twoFingerPan: { isMultiFingerPair: true, isPanLike: true },
+  pinch: { isMultiFingerPair: true, isPanLike: false },
+};
+
+export function isMultiFingerPairGestureState(
+  state: RemoteWindowTouchPointerState,
+): state is Extract<
+  RemoteWindowTouchPointerState,
+  { mode: 'twoFingerCandidate' | 'twoFingerScroll' | 'twoFingerPan' | 'pinch' }
+> {
+  return Boolean(TOUCH_GESTURE_MODE_TRAITS_TABLE[state.mode]?.isMultiFingerPair);
+}
+
+export function isPanLikeTouchMode(mode: string | null | undefined): boolean {
+  if (!mode) return false;
+  return Boolean(TOUCH_GESTURE_MODE_TRAITS_TABLE[mode]?.isPanLike);
+}

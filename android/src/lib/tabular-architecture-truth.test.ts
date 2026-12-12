@@ -531,4 +531,31 @@ describe('tabular architecture truth gate (Wave 7–14 full-stack tabularization
     }
     expect(storageOffenders, 'Zero raw localStorage/sessionStorage accesses permitted outside canonical storage operators').toEqual([]);
   });
+
+  it('enforces Wave 15 cross-platform WebRTC diagnostics/DC/PC tables, touch gesture/effect tables, locked slice projection, Mac OTA phase table, and file entry open decision table', () => {
+    const wave15Expectations: Array<[string, string, string?]> = [
+      ['packages/shared/src/remote-window/webrtc-diagnostics-table.ts', 'WEBRTC_DATA_CHANNEL_ROLE_TABLE', 'switch ('],
+      ['packages/shared/src/remote-window/webrtc-diagnostics-table.ts', 'WEBRTC_STATS_REPORT_EXTRACT_TABLE'],
+      ['packages/shared/src/remote-window/webrtc-diagnostics-table.ts', 'WEBRTC_PEER_CONNECTION_STATE_ACTION_TABLE'],
+      ['packages/shared/src/remote-window/stage-layout-config.ts', 'SAME_APP_PLACEMENT_STRATEGY_TABLE', 'switch ('],
+      ['mac/src/app/remote-window/MacRemoteWindowClient.ts', 'MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE', 'switch ('],
+      ['mac/src/app/remote-window/MacRemoteWindowClient.ts', 'MAC_TRANSPORT_ON_CONNECTED_RECOVERY_TABLE'],
+      ['mac/src/app/remote-window/MacRemoteWindowClient.ts', 'extractWebRtcStatsSnapshot'],
+      ['android/src/lib/remote-window-receiver-runtime.ts', 'extractWebRtcStatsSnapshot', 'switch ('],
+      ['android/src/lib/remote-window-receiver-runtime.ts', 'resolveWebRtcDataChannelRole'],
+      ['android/src/lib/remote-window-touch-action-types.ts', 'TOUCH_GESTURE_MODE_TRAITS_TABLE', 'switch ('],
+      ['android/src/components/terminal/useRemoteWindowSurfaceInput.ts', 'TOUCH_LOCAL_EFFECT_DISPATCH_TABLE', 'switch ('],
+      ['android/src/components/terminal/remote-window-overlay-projection.ts', 'REMOTE_WINDOW_PHASE_META_TABLE', 'switch ('],
+      ['mac/src/app/MacAppShell.tsx', 'MAC_OTA_INSTALL_PHASE_TABLE', 'switch ('],
+      ['android/src/components/terminal/FileTransferSheet.tsx', 'FILE_ENTRY_OPEN_DECISION_TABLE', 'switch ('],
+    ];
+
+    for (const [relPath, expectedTable, forbiddenToken] of wave15Expectations) {
+      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(src, `${relPath} must define/use ${expectedTable}`).toContain(expectedTable);
+      if (forbiddenToken) {
+        expect(src, `${relPath} must eliminate ${forbiddenToken}`).not.toContain(forbiddenToken);
+      }
+    }
+  });
 });
