@@ -289,7 +289,7 @@ interface MacPhaseFsmSyncCtx {
 }
 
 const MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE: Readonly<
-  Partial<Record<MacRemoteWindowPhase, (mem: RemoteWindowStreamMemory, ctx: MacPhaseFsmSyncCtx) => RemoteWindowStreamMemory>>
+  Partial<Record<MacRemoteWindowSessionSnapshot['phase'], (mem: RemoteWindowStreamMemory, ctx: MacPhaseFsmSyncCtx) => RemoteWindowStreamMemory>>
 > = {
   'loading-targets': (mem, ctx) =>
     applyRemoteWindowStreamEvent(mem, { type: 'LOAD_TARGETS' }, { nowMs: ctx.nowMs, hasTarget: ctx.hasTarget }).memory,
@@ -329,7 +329,7 @@ const MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE: Readonly<
 };
 
 const MAC_TRANSPORT_ON_CONNECTED_RECOVERY_TABLE: ReadonlyArray<{
-  readonly matches: (phase: MacRemoteWindowPhase, hasActiveTarget: boolean, hasPc: boolean) => boolean;
+  readonly matches: (phase: MacRemoteWindowSessionSnapshot['phase'], hasActiveTarget: boolean, hasPc: boolean) => boolean;
   readonly action: 'request-targets' | 'restart-stream';
 }> = [
   {
