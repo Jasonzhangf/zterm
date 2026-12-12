@@ -31,6 +31,34 @@ import {
   type PaneDropZone,
 } from './workspace/pane-dock-operator';
 
+export const MAC_TAB_RENAME_KEY_ACTION_TABLE: Readonly<
+  Record<string, (actions: { commit: () => void; cancel: () => void }) => void>
+> = Object.freeze({
+  Enter: ({ commit }) => commit(),
+  Escape: ({ cancel }) => cancel(),
+});
+
+export const MAC_PANE_DRAG_HIT_TRANSITION_TABLE = Object.freeze([
+  {
+    id: 'dragOver',
+    when: <THit,>(hit: THit | null, _prevHit: THit | null) => hit !== null,
+    run: <THit extends { targetPaneId: string; zone: unknown }>(
+      hit: THit | null,
+      _prevHit: THit | null,
+      cb: { over?: (id: string, zone: THit['zone']) => void; leave?: (id: string) => void },
+    ) => { if (hit) cb.over?.(hit.targetPaneId, hit.zone); },
+  },
+  {
+    id: 'dragLeave',
+    when: <THit,>(hit: THit | null, prevHit: THit | null) => hit === null && prevHit !== null,
+    run: <THit extends { targetPaneId: string; zone: unknown }>(
+      _hit: THit | null,
+      prevHit: THit | null,
+      cb: { over?: (id: string, zone: THit['zone']) => void; leave?: (id: string) => void },
+    ) => { if (prevHit) cb.leave?.(prevHit.targetPaneId); },
+  },
+] as const);
+
 export function MacTerminalPane({
   pane,
   paneIndex,
@@ -237,11 +265,8 @@ export function MacTerminalPane({
       const hit = findHit(ev.clientX, ev.clientY);
       const prevHit = currentHit;
       currentHit = hit;
-      if (hit) {
-        onPaneDragOver?.(hit.targetPaneId, hit.zone);
-      } else if (prevHit) {
-        onPaneDragLeave?.(prevHit.targetPaneId);
-      }
+      const dragRule = MAC_PANE_DRAG_HIT_TRANSITION_TABLE.find((r) => r.when(hit, prevHit));
+      dragRule?.run(hit, prevHit, { over: onPaneDragOver, leave: onPaneDragLeave });
     };
 
     const cleanup = () => {
@@ -484,12 +509,12 @@ export function MacTerminalPane({
                 onChange={(e) => onRenamingTabTitleChange?.(e.target.value)}
                 onBlur={() => onCommitRenameTab?.()}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
+                  if (Object.prototype.hasOwnProperty.call(MAC_TAB_RENAME_KEY_ACTION_TABLE, e.key)) {
                     e.preventDefault();
-                    onCommitRenameTab?.();
-                  } else if (e.key === 'Escape') {
-                    e.preventDefault();
-                    onCancelRenameTab?.();
+                    MAC_TAB_RENAME_KEY_ACTION_TABLE[e.key]!({
+                      commit: () => onCommitRenameTab?.(),
+                      cancel: () => onCancelRenameTab?.(),
+                    });
                   }
                 }}
                 style={{ flex: 1, background: '#1e293b', color: '#f8fafc', border: '1px solid rgba(59,130,246,0.7)', borderRadius: 4, padding: '2px 6px', fontSize: 12 }}

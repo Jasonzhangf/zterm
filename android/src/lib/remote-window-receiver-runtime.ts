@@ -134,6 +134,64 @@ interface ActiveRemoteWindowReceiverStream {
   statsBaselines: Map<RemoteWindowVideoLane, RemoteWindowVideoStatsBaseline>;
 }
 
+interface ReceiverTrackLaneAdapterRow {
+  readonly getPrimaryStream: (entry: ActiveRemoteWindowReceiverStream) => MediaStream | null;
+  readonly getFallbackStream: (entry: ActiveRemoteWindowReceiverStream) => MediaStream | null;
+  readonly bindEventStream: (entry: ActiveRemoteWindowReceiverStream, stream: MediaStream) => void;
+  readonly appendTrack: (entry: ActiveRemoteWindowReceiverStream, track: MediaStreamTrack) => void;
+  readonly markAttached: (entry: ActiveRemoteWindowReceiverStream, nowMs: number) => void;
+}
+
+export const RECEIVER_TRACK_LANE_ADAPTER_TABLE: Readonly<Record<RemoteWindowVideoLane, ReceiverTrackLaneAdapterRow>> = Object.freeze({
+  overview: {
+    getPrimaryStream: (e) => e.overviewMediaStream,
+    getFallbackStream: (e) => e.mediaStream,
+    bindEventStream: (e, stream) => { e.overviewMediaStream = stream; },
+    appendTrack: (e, track) => {
+      if (e.overviewMediaStream && typeof e.overviewMediaStream.addTrack === 'function') {
+        e.overviewMediaStream.addTrack(track);
+      }
+    },
+    markAttached: (e, nowMs) => {
+      e.overviewTrackAttached = true;
+      e.overviewTrackAttachedAt ??= nowMs;
+    },
+  },
+  focus: {
+    getPrimaryStream: (e) => e.mediaStream,
+    getFallbackStream: (e) => e.overviewMediaStream,
+    bindEventStream: (e, stream) => { e.mediaStream = stream; },
+    appendTrack: (e, track) => {
+      if (typeof e.mediaStream.addTrack === 'function') {
+        const existingTracks = new Set(e.mediaStream.getTracks());
+        if (!existingTracks.has(track)) {
+          e.mediaStream.addTrack(track);
+        }
+      }
+    },
+    markAttached: (e, nowMs) => {
+      e.trackAttached = true;
+      e.focusTrackAttachedAt ??= nowMs;
+    },
+  },
+});
+
+export const RECEIVER_MEDIA_PLAN_RECONCILE_TABLE = Object.freeze([
+  {
+    id: 'serverDowngradedToSingleFocus',
+    when: (ctx: { downgraded: boolean; startedPlan: string; expectedPlan: string }) => ctx.downgraded,
+    apply: (entry: ActiveRemoteWindowReceiverStream) => {
+      entry.needsOverview = false;
+      entry.requiredLaneRoles = ['focus'];
+    },
+  },
+  {
+    id: 'exactMatch',
+    when: (ctx: { downgraded: boolean; startedPlan: string; expectedPlan: string }) => ctx.startedPlan === ctx.expectedPlan,
+    apply: () => {},
+  },
+] as const);
+
 function normalizeLocalCandidate(candidate: RTCIceCandidate): RemoteWindowStreamIceCandidatePayload['candidate'] {
   const candidateLike = typeof candidate.toJSON === 'function'
     ? candidate.toJSON()
@@ -452,33 +510,19 @@ export function createRemoteWindowReceiverRuntime(input?: {
       cleanupEntry(entry, `Remote window receiver received duplicate ${isOverview ? 'overview' : 'focus'} track`);
       return;
     }
-    const mediaStream = eventStream
-      ?? (isOverview ? entry.overviewMediaStream : entry.mediaStream)
-      ?? (isOverview ? entry.mediaStream : entry.overviewMediaStream);
+    const laneKey: RemoteWindowVideoLane = isOverview ? 'overview' : 'focus';
+    const laneAdapter = RECEIVER_TRACK_LANE_ADAPTER_TABLE[laneKey];
+    const mediaStream = eventStream ?? laneAdapter.getPrimaryStream(entry) ?? laneAdapter.getFallbackStream(entry);
     if (!mediaStream) {
-      cleanupEntry(entry, `Remote window receiver received ${isOverview ? 'overview' : 'focus'} track without media stream`);
+      cleanupEntry(entry, `Remote window receiver received ${laneKey} track without media stream`);
       return;
     }
-    if (isOverview) {
-      if (eventStream) {
-        entry.overviewMediaStream = eventStream;
-      } else if (entry.overviewMediaStream && typeof entry.overviewMediaStream.addTrack === 'function') {
-        entry.overviewMediaStream.addTrack(event.track);
-      }
-      entry.overviewTrackAttached = true;
-      entry.overviewTrackAttachedAt ??= Date.now();
+    if (eventStream) {
+      laneAdapter.bindEventStream(entry, eventStream);
     } else {
-      if (eventStream) {
-        entry.mediaStream = eventStream;
-      } else if (typeof entry.mediaStream.addTrack === 'function') {
-        const existingTracks = new Set(entry.mediaStream.getTracks());
-        if (!existingTracks.has(event.track)) {
-          entry.mediaStream.addTrack(event.track);
-        }
-      }
-      entry.trackAttached = true;
-      entry.focusTrackAttachedAt ??= Date.now();
+      laneAdapter.appendTrack(entry, event.track);
     }
+    laneAdapter.markAttached(entry, Date.now());
     const lane = isOverview ? 'overview' : 'focus';
     const mediaPlanVersion = entry.protocolVersion;
     const declaredBinding = binding ?? {
@@ -694,12 +738,16 @@ export function createRemoteWindowReceiverRuntime(input?: {
         const serverDowngradedToSingleFocus = options.protocolVersion === 2
           && mediaPlan === 'overview-plus-focus'
           && started.mediaPlan === 'single-focus';
-        if (serverDowngradedToSingleFocus) {
-          entry.needsOverview = false;
-          entry.requiredLaneRoles = ['focus'];
-        } else if (started.mediaPlan !== mediaPlan) {
+        const planCtx = {
+          downgraded: serverDowngradedToSingleFocus,
+          startedPlan: String(started.mediaPlan),
+          expectedPlan: String(mediaPlan),
+        };
+        const matchedPlanRule = RECEIVER_MEDIA_PLAN_RECONCILE_TABLE.find((r) => r.when(planCtx));
+        if (!matchedPlanRule) {
           throw new Error(`Remote window media plan mismatch: expected ${mediaPlan}, got ${started.mediaPlan}`);
         }
+        matchedPlanRule.apply(entry);
         if (started.mediaPlanVersion !== mediaPlanContract.version) {
           throw new Error(`Remote window media plan version mismatch: expected ${mediaPlanContract.version}, got ${String(started.mediaPlanVersion)}`);
         }

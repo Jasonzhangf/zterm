@@ -592,4 +592,28 @@ describe('tabular architecture truth gate (Wave 7–14 full-stack tabularization
       }
     }
   });
+
+  it('enforces Wave 17 terminal buffer window tables, video render mode tables, receiver track lane & media plan tables, file download integrity table, and MacTerminalPane interaction tables', () => {
+    const wave17Expectations: Array<[string, string, string?]> = [
+      ['packages/shared/src/connection/terminal-buffer-window-table.ts', 'TERMINAL_CACHE_TRIM_ANCHOR_TABLE', 'switch ('],
+      ['packages/shared/src/connection/terminal-buffer-window-table.ts', 'TERMINAL_LOCAL_WINDOW_ALIGNMENT_TABLE'],
+      ['packages/shared/src/connection/terminal-buffer-window-table.ts', 'TERMINAL_BUFFER_UPDATE_KIND_TABLE'],
+      ['packages/shared/src/connection/terminal-buffer.ts', 'resolveUnclampedDesiredLocalWindow', 'else if'],
+      ['android/src/lib/remote-window-overlay-runtime.ts', 'VIDEO_RENDER_PRIMARY_MODE_TABLE', 'else if'],
+      ['android/src/lib/remote-window-overlay-runtime.ts', 'VIDEO_RENDER_ACTIVE_FRAME_STEP_TABLE'],
+      ['android/src/lib/remote-window-receiver-runtime.ts', 'RECEIVER_TRACK_LANE_ADAPTER_TABLE', 'else if'],
+      ['android/src/lib/remote-window-receiver-runtime.ts', 'RECEIVER_MEDIA_PLAN_RECONCILE_TABLE'],
+      ['android/src/lib/file-transfer-session-runtime.ts', 'FILE_DOWNLOAD_COMPLETION_VALIDATION_TABLE', 'else if'],
+      ['mac/src/app/MacTerminalPane.tsx', 'MAC_TAB_RENAME_KEY_ACTION_TABLE', 'else if'],
+      ['mac/src/app/MacTerminalPane.tsx', 'MAC_PANE_DRAG_HIT_TRANSITION_TABLE'],
+    ];
+
+    for (const [relPath, expectedTable, forbiddenToken] of wave17Expectations) {
+      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(src, `${relPath} must define/use ${expectedTable}`).toContain(expectedTable);
+      if (forbiddenToken) {
+        expect(src, `${relPath} must eliminate ${forbiddenToken}`).not.toContain(forbiddenToken);
+      }
+    }
+  });
 });

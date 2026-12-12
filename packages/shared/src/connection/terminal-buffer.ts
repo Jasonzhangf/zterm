@@ -1,3 +1,4 @@
+import { resolveTerminalBufferUpdateKind, resolveTerminalCacheTrimBounds, resolveUnclampedDesiredLocalWindow } from './terminal-buffer-window-table';
 import type {
   SessionBufferState,
   TerminalBufferPayload,
@@ -249,24 +250,13 @@ function trimToCache(
   }
 
   const safeEndIndex = safeStartIndex + lines.length;
-  let nextEndIndex = safeEndIndex;
-  let nextStartIndex = Math.max(safeStartIndex, nextEndIndex - safeCacheLines);
-
-  if (Number.isFinite(options?.preferredStartIndex)) {
-    const candidateStartIndex = Math.max(
-      safeStartIndex,
-      Math.min(Math.floor(options!.preferredStartIndex!), Math.max(safeStartIndex, safeEndIndex - safeCacheLines)),
-    );
-    nextStartIndex = candidateStartIndex;
-    nextEndIndex = Math.min(safeEndIndex, candidateStartIndex + safeCacheLines);
-  } else if (Number.isFinite(options?.preferredEndIndex)) {
-    const candidateEndIndex = Math.min(
-      safeEndIndex,
-      Math.max(Math.floor(options!.preferredEndIndex!), Math.min(safeEndIndex, safeStartIndex + safeCacheLines)),
-    );
-    nextEndIndex = candidateEndIndex;
-    nextStartIndex = Math.max(safeStartIndex, candidateEndIndex - safeCacheLines);
-  }
+  const { startIndex: nextStartIndex, endIndex: nextEndIndex } = resolveTerminalCacheTrimBounds({
+    safeStartIndex,
+    safeEndIndex,
+    safeCacheLines,
+    preferredStartIndex: options?.preferredStartIndex,
+    preferredEndIndex: options?.preferredEndIndex,
+  });
 
   const sliceStart = Math.max(0, nextStartIndex - safeStartIndex);
   const sliceEnd = Math.max(sliceStart, Math.min(lines.length, sliceStart + safeCacheLines));
@@ -465,44 +455,17 @@ function resolveDesiredLocalWindow(options: {
   const safeCacheLines = Math.max(1, Math.floor(options.cacheLines || 1));
 
   const currentHasWindow = Boolean(options.current && options.current.endIndex > options.current.startIndex);
-  if (!currentHasWindow) {
-    return clampWindowToBounds({
-      desiredStartIndex: Math.max(safeHead, options.sparseWindow.endIndex - safeCacheLines),
-      desiredEndIndex: options.sparseWindow.endIndex,
-      authoritativeHeadStartIndex: safeHead,
-      authoritativeTailEndIndex: safeTail,
-      cacheLines: safeCacheLines,
-    });
-  }
-
-  const current = options.current!;
-  if (options.preserveCurrentWindow) {
-    return clampWindowToBounds({
-      desiredStartIndex: current.startIndex,
-      desiredEndIndex: current.endIndex,
-      authoritativeHeadStartIndex: safeHead,
-      authoritativeTailEndIndex: safeTail,
-      cacheLines: safeCacheLines,
-    });
-  }
-
-  let desiredStartIndex = current.startIndex;
-  let desiredEndIndex = current.endIndex;
-
-  if (options.sparseWindow.endIndex >= safeTail) {
-    desiredEndIndex = options.sparseWindow.endIndex;
-    desiredStartIndex = desiredEndIndex - safeCacheLines;
-  } else if (options.sparseWindow.endIndex > current.endIndex) {
-    desiredEndIndex = options.sparseWindow.endIndex;
-    desiredStartIndex = desiredEndIndex - safeCacheLines;
-  } else if (options.sparseWindow.startIndex < current.startIndex) {
-    desiredStartIndex = options.sparseWindow.startIndex;
-    desiredEndIndex = desiredStartIndex + safeCacheLines;
-  }
-
+  const desired = resolveUnclampedDesiredLocalWindow({
+    current: currentHasWindow ? { startIndex: options.current!.startIndex, endIndex: options.current!.endIndex } : null,
+    sparseWindow: options.sparseWindow,
+    safeHead,
+    safeTail,
+    safeCacheLines,
+    preserveCurrentWindow: Boolean(options.preserveCurrentWindow),
+  });
   return clampWindowToBounds({
-    desiredStartIndex,
-    desiredEndIndex,
+    desiredStartIndex: desired.startIndex,
+    desiredEndIndex: desired.endIndex,
     authoritativeHeadStartIndex: safeHead,
     authoritativeTailEndIndex: safeTail,
     cacheLines: safeCacheLines,
@@ -558,21 +521,7 @@ function buildPatchedWindowFromCurrent(
   };
 }
 
-function detectUpdateKind(
-  current: SessionBufferState | undefined,
-  next: { startIndex: number; endIndex: number },
-) {
-  if (!current) {
-    return 'replace' as const;
-  }
-  if (next.startIndex >= current.endIndex) {
-    return 'append' as const;
-  }
-  if (next.endIndex <= current.startIndex) {
-    return 'prepend' as const;
-  }
-  return 'patch' as const;
-}
+const detectUpdateKind = resolveTerminalBufferUpdateKind;
 
 export function applyBufferSyncToSessionBuffer(
   current: SessionBufferState | undefined,

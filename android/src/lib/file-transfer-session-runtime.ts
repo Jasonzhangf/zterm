@@ -168,6 +168,43 @@ function updateTransfer(
   return transfers.map((item) => (item.id === requestId ? updater(item) : item));
 }
 
+export interface DownloadCompletionIntegrityInput {
+  readonly expectedChunks: number | null;
+  readonly orderedChunks: ReadonlyArray<string | undefined>;
+  readonly trackedTotalBytes: number;
+  readonly trackedReceivedBytes: number;
+  readonly reportedTotalBytes: number;
+}
+
+export const FILE_DOWNLOAD_COMPLETION_VALIDATION_TABLE = Object.freeze([
+  {
+    id: 'missingChunks',
+    when: (c: DownloadCompletionIntegrityInput) =>
+      c.expectedChunks === null
+      || (c.expectedChunks > 0 && c.orderedChunks.some((chunk) => typeof chunk !== 'string'))
+      || (c.expectedChunks === 0 && c.reportedTotalBytes !== 0),
+    message: () => 'download completed before every chunk was received',
+  },
+  {
+    id: 'sourceSizeChanged',
+    when: (c: DownloadCompletionIntegrityInput) => c.trackedTotalBytes !== c.reportedTotalBytes,
+    message: (c: DownloadCompletionIntegrityInput) => `download source size changed: received ${c.reportedTotalBytes} bytes`,
+  },
+  {
+    id: 'payloadSizeMismatch',
+    when: (c: DownloadCompletionIntegrityInput) => c.trackedReceivedBytes !== c.reportedTotalBytes,
+    message: (c: DownloadCompletionIntegrityInput) =>
+      `download payload size mismatch: received ${c.trackedReceivedBytes} bytes, expected ${c.reportedTotalBytes}`,
+  },
+] as const);
+
+export function validateCompletedSessionDownload(input: DownloadCompletionIntegrityInput): string | null {
+  for (const rule of FILE_DOWNLOAD_COMPLETION_VALIDATION_TABLE) {
+    if (rule.when(input)) return rule.message(input);
+  }
+  return null;
+}
+
 export function createFileTransferSessionRuntime(deps?: FileTransferSessionRuntimeDeps) {
   const binaryDownloadEnabled = deps?.binaryPath === 'lan' || deps?.binaryPath === 'tailscale';
   let state = createDefaultState();
@@ -926,18 +963,13 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
                 ? []
                 : Array.from({ length: expectedChunks }, (_, index) => completeDownload.chunks.get(index));
           const requestPayload = msg.payload;
-          let validationError: string | null = null;
-          if (
-            expectedChunks === null
-            || (expectedChunks > 0 && orderedChunks.some((chunk) => typeof chunk !== 'string'))
-            || (expectedChunks === 0 && requestPayload.totalBytes !== 0)
-          ) {
-            validationError = 'download completed before every chunk was received';
-          } else if (completeDownload.totalBytes !== requestPayload.totalBytes) {
-            validationError = `download source size changed: received ${requestPayload.totalBytes} bytes`;
-          } else if (completeDownload.receivedBytes !== requestPayload.totalBytes) {
-            validationError = `download payload size mismatch: received ${completeDownload.receivedBytes} bytes, expected ${requestPayload.totalBytes}`;
-          }
+          const validationError = validateCompletedSessionDownload({
+            expectedChunks,
+            orderedChunks,
+            trackedTotalBytes: completeDownload.totalBytes,
+            trackedReceivedBytes: completeDownload.receivedBytes,
+            reportedTotalBytes: requestPayload.totalBytes,
+          });
           return (async () => {
           let failure: Error | null = null;
           let completionOwnedCleanup = false;

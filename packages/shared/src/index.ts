@@ -71,3 +71,4 @@ export * from './remote-window/atlas-view-switch-fsm';
 export * from './remote-window/last-stream-target';
 export * from './remote-window/webrtc-diagnostics-table';
 export * from './connection/bridge-route-auth-table';
+export * from './connection/terminal-buffer-window-table';
