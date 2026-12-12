@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import {
   persistOpenTabsState,
+  readPersistedActiveSessionId,
   readPersistedOpenTabsState,
   clearLegacyTabListAndTombstoneStorage,
   resolveHostForPersistedOpenTab,
 } from '../lib/open-tab-persistence';
+import { APP_PAGE_STATE_STORAGE_TABLE } from './useAppPageState';
 import {
   deriveCloseOpenTabIntent,
   materializeOpenTabRuntimeSessions,
@@ -19,7 +21,7 @@ import { openTerminalPage, type AppPageState } from '../lib/page-state';
 import { runtimeDebug } from '../lib/runtime-debug';
 import type { OpenTabRuntimeSwitchReason } from '../lib/open-tab-runtime-switch';
 import type { BridgeSettings } from '../lib/bridge-settings';
-import { STORAGE_KEYS, type Host, type PersistedOpenTab, type Session, type SessionGroupHistory, type TraversalRelayDeviceSnapshot } from '../lib/types';
+import type { Host, PersistedOpenTab, Session, SessionGroupHistory, TraversalRelayDeviceSnapshot } from '../lib/types';
 import { useOpenTabLifecycleEffects, type OpenTabAuditReason } from './useOpenTabLifecycleEffects';
 import { useOpenTabRestoreRuntimeSync } from './useOpenTabRestoreRuntimeSync';
 import { useOpenTabSessionActions } from './useOpenTabSessionActions';
@@ -196,26 +198,13 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     hasStoredValue: boolean;
   } | null>(null);
   if (persistedOpenTabsBootstrapRef.current === null) {
-    let restoreFromTerminalPage = false;
-    let activeSessionId: string | null = null;
-    if (typeof window !== 'undefined') {
-      try {
-        const rawPage = localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE);
-        const parsedPage = rawPage ? (JSON.parse(rawPage) as { kind?: unknown } | null) : null;
-        restoreFromTerminalPage = parsedPage?.kind === 'terminal';
-        if (restoreFromTerminalPage) {
-          const rawActive = localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION);
-          activeSessionId = rawActive?.trim() || null;
-        }
-      } catch {
-        restoreFromTerminalPage = false;
-      }
-    }
+    const restoreFromTerminalPage =
+      typeof window !== 'undefined' && APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
     if (restoreFromTerminalPage) {
       const persisted = readPersistedOpenTabsState();
       persistedOpenTabsBootstrapRef.current = {
         tabs: persisted.tabs,
-        activeSessionId,
+        activeSessionId: readPersistedActiveSessionId(),
         hasStoredValue: persisted.hasStoredValue,
       };
     } else {

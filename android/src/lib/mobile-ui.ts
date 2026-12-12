@@ -109,23 +109,66 @@ export function writeStoredNetworkPolicy(policy: RemoteWindowNetworkPolicy) {
   MOBILE_UI_STORAGE_SCHEMA_TABLE.networkPolicy.write(policy);
 }
 
+export type SettingsNavigationCategoryId =
+  | 'all'
+  | 'connection'
+  | 'terminal'
+  | 'input'
+  | 'remote-window'
+  | 'system';
+
+export interface SettingsDiagTargetMachineHandoff {
+  label?: string;
+  host?: string;
+  port?: number;
+}
+
+export const SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE = createStorageSchemaTable(
+  {
+    initialCategory: {
+      kind: 'enum',
+      key: 'zterm:settings-initial-category',
+      fallback: 'all' as SettingsNavigationCategoryId,
+      allowed: ['all', 'connection', 'terminal', 'input', 'remote-window', 'system'] as const,
+    },
+    diagAutoRun: {
+      kind: 'boolean',
+      key: 'zterm:diag-auto-run',
+      fallback: false,
+      trueLiteral: '1',
+      falseLiteral: '0',
+    },
+    diagTargetMachine: {
+      kind: 'custom',
+      key: 'zterm:diag-target-machine',
+      fallback: null as SettingsDiagTargetMachineHandoff | null,
+      parse: (raw) => (raw ? (JSON.parse(raw) as SettingsDiagTargetMachineHandoff) : null),
+      serialize: (val) => (val ? JSON.stringify(val) : null),
+    },
+  },
+  { scope: 'session' },
+);
+
+const NETWORK_POLICY_TRANSFORM_TABLE: Record<
+  RemoteWindowNetworkPolicy,
+  <T extends { maxBitrateBps: number; maxFrameRateFps: number; preference?: string }>(profile: T) => T
+> = {
+  'weak-net-stable': (profile) => ({
+    ...profile,
+    maxBitrateBps: Math.min(profile.maxBitrateBps, 2_500_000),
+    maxFrameRateFps: Math.min(profile.maxFrameRateFps, 15),
+    ...(profile.preference !== undefined ? { preference: 'smooth' } : {}),
+  }),
+  'high-quality': (profile) => ({
+    ...profile,
+    ...(profile.preference !== undefined ? { preference: 'quality' } : {}),
+  }),
+  auto: (profile) => profile,
+};
+
 export function applyNetworkPolicyToVideoProfile<T extends { maxBitrateBps: number; maxFrameRateFps: number; preference?: string }>(
   profile: T,
   policy: RemoteWindowNetworkPolicy,
 ): T {
-  if (policy === 'weak-net-stable') {
-    return {
-      ...profile,
-      maxBitrateBps: Math.min(profile.maxBitrateBps, 2_500_000),
-      maxFrameRateFps: Math.min(profile.maxFrameRateFps, 15),
-      ...(profile.preference !== undefined ? { preference: 'smooth' } : {}),
-    };
-  }
-  if (policy === 'high-quality') {
-    return {
-      ...profile,
-      ...(profile.preference !== undefined ? { preference: 'quality' } : {}),
-    };
-  }
-  return profile;
+  return (NETWORK_POLICY_TRANSFORM_TABLE[policy] ?? NETWORK_POLICY_TRANSFORM_TABLE.auto)(profile);
 }

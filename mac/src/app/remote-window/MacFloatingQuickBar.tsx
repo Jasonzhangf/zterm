@@ -4,6 +4,7 @@ import {
   REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
   REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS,
   REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
+  createStorageSchemaTable,
   type SyncedRemoteWindowShortcutItem,
 } from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
@@ -98,50 +99,42 @@ function keyToDomCode(rawKey: string): string {
   return trimmed;
 }
 
-function readCustomShortcuts(): MacQuickBarShortcut[] {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return [];
-    const raw = window.localStorage.getItem(MAC_QUICKBAR_CONFIG.customShortcutsKey);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
+export const MAC_FLOATING_QUICKBAR_STORAGE_TABLE = createStorageSchemaTable({
+  customShortcuts: {
+    kind: 'custom',
+    key: MAC_QUICKBAR_CONFIG.customShortcutsKey,
+    fallback: [] as MacQuickBarShortcut[],
+    parse(raw) {
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    },
+    serialize: (items) => JSON.stringify(items),
+  },
+  offset: {
+    kind: 'custom',
+    key: MAC_QUICKBAR_CONFIG.positionKey,
+    fallback: { x: 0, y: 0 },
+    parse(raw) {
+      if (!raw) return { x: 0, y: 0 };
+      const parsed = JSON.parse(raw) as { x?: number; y?: number };
+      return {
+        x: typeof parsed?.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : 0,
+        y: typeof parsed?.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : 0,
+      };
+    },
+    serialize: (offset) => JSON.stringify(offset),
+  },
+});
 
-function writeCustomShortcuts(items: MacQuickBarShortcut[]): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(MAC_QUICKBAR_CONFIG.customShortcutsKey, JSON.stringify(items));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-function readQuickBarOffset(): { x: number; y: number } {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return { x: 0, y: 0 };
-    const raw = window.localStorage.getItem(MAC_QUICKBAR_CONFIG.positionKey);
-    if (!raw) return { x: 0, y: 0 };
-    const parsed = JSON.parse(raw) as { x?: number; y?: number };
-    return {
-      x: typeof parsed?.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : 0,
-      y: typeof parsed?.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : 0,
-    };
-  } catch {
-    return { x: 0, y: 0 };
-  }
-}
-
-function writeQuickBarOffset(offset: { x: number; y: number }): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(MAC_QUICKBAR_CONFIG.positionKey, JSON.stringify(offset));
-  } catch {
-    // ignore storage errors
-  }
-}
+const readCustomShortcuts = () => MAC_FLOATING_QUICKBAR_STORAGE_TABLE.customShortcuts.read();
+const writeCustomShortcuts = (items: MacQuickBarShortcut[]) => {
+  MAC_FLOATING_QUICKBAR_STORAGE_TABLE.customShortcuts.write(items);
+};
+const readQuickBarOffset = () => MAC_FLOATING_QUICKBAR_STORAGE_TABLE.offset.read();
+const writeQuickBarOffset = (offset: { x: number; y: number }) => {
+  MAC_FLOATING_QUICKBAR_STORAGE_TABLE.offset.write(offset);
+};
 
 const btnStyle = {
   fontSize: 11,

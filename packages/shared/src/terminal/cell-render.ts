@@ -235,85 +235,47 @@ export function isBlockShadeCodePoint(code: number) {
   return Number.isInteger(code) && code >= BLOCK_SHADE_CODEPOINT_MIN && code <= BLOCK_SHADE_CODEPOINT_MAX;
 }
 
+type BlockElementGradientSpec =
+  | readonly ['v-fg', number]
+  | readonly ['v-bg', number]
+  | readonly ['h-fg', number]
+  | readonly ['h-bg', number]
+  | readonly ['shade', number]
+  | readonly ['quad', number]
+  | readonly ['solid'];
+
+const QUADRANT_POSITIONS = ['0 0', '100% 0', '0 100%', '100% 100%'] as const;
+
+// Contiguous lookup table for U+2580..U+259F (Block Elements)
+const UNICODE_BLOCK_ELEMENT_SPEC_TABLE: readonly BlockElementGradientSpec[] = [
+  ['v-fg', 50], ['v-bg', 87.5], ['v-bg', 75], ['v-bg', 62.5],
+  ['v-bg', 50], ['v-bg', 37.5], ['v-bg', 25], ['v-bg', 12.5],
+  ['solid'], ['h-fg', 87.5], ['h-fg', 75], ['h-fg', 62.5],
+  ['h-fg', 50], ['h-fg', 37.5], ['h-fg', 25], ['h-fg', 12.5],
+  ['h-bg', 50], ['shade', 0.25], ['shade', 0.5], ['shade', 0.75],
+  ['v-fg', 12.5], ['h-bg', 87.5], ['quad', 0b0100], ['quad', 0b1000],
+  ['quad', 0b0001], ['quad', 0b1101], ['quad', 0b1001], ['quad', 0b0111],
+  ['quad', 0b1011], ['quad', 0b0010], ['quad', 0b0110], ['quad', 0b1110],
+];
+
 export function buildBlockBackground(code: number, fg: string, bg: string, themeBackground: string) {
-  switch (code) {
-    case 0x2580:
-      return `linear-gradient(${fg} 50%,${bg} 50%)`;
-    case 0x2581:
-      return `linear-gradient(${bg} 87.5%,${fg} 87.5%)`;
-    case 0x2582:
-      return `linear-gradient(${bg} 75%,${fg} 75%)`;
-    case 0x2583:
-      return `linear-gradient(${bg} 62.5%,${fg} 62.5%)`;
-    case 0x2584:
-      return `linear-gradient(${bg} 50%,${fg} 50%)`;
-    case 0x2585:
-      return `linear-gradient(${bg} 37.5%,${fg} 37.5%)`;
-    case 0x2586:
-      return `linear-gradient(${bg} 25%,${fg} 25%)`;
-    case 0x2587:
-      return `linear-gradient(${bg} 12.5%,${fg} 12.5%)`;
-    case 0x2588:
-      return fg;
-    case 0x2589:
-      return `linear-gradient(to right,${fg} 87.5%,${bg} 87.5%)`;
-    case 0x258a:
-      return `linear-gradient(to right,${fg} 75%,${bg} 75%)`;
-    case 0x258b:
-      return `linear-gradient(to right,${fg} 62.5%,${bg} 62.5%)`;
-    case 0x258c:
-      return `linear-gradient(to right,${fg} 50%,${bg} 50%)`;
-    case 0x258d:
-      return `linear-gradient(to right,${fg} 37.5%,${bg} 37.5%)`;
-    case 0x258e:
-      return `linear-gradient(to right,${fg} 25%,${bg} 25%)`;
-    case 0x258f:
-      return `linear-gradient(to right,${fg} 12.5%,${bg} 12.5%)`;
-    case 0x2590:
-      return `linear-gradient(to right,${bg} 50%,${fg} 50%)`;
-    case 0x2591:
-      return mixCssColors(fg, bg, 0.25, themeBackground);
-    case 0x2592:
-      return mixCssColors(fg, bg, 0.5, themeBackground);
-    case 0x2593:
-      return mixCssColors(fg, bg, 0.75, themeBackground);
-    case 0x2594:
-      return `linear-gradient(${fg} 12.5%,${bg} 12.5%)`;
-    case 0x2595:
-      return `linear-gradient(to right,${bg} 87.5%,${fg} 87.5%)`;
-    default: {
-      const quadrants: Record<number, [boolean, boolean, boolean, boolean]> = {
-        0x2596: [false, false, true, false],
-        0x2597: [false, false, false, true],
-        0x2598: [true, false, false, false],
-        0x2599: [true, false, true, true],
-        0x259a: [true, false, false, true],
-        0x259b: [true, true, true, false],
-        0x259c: [true, true, false, true],
-        0x259d: [false, true, false, false],
-        0x259e: [false, true, true, false],
-        0x259f: [false, true, true, true],
-      };
-      const quadrantFill = quadrants[code];
-      if (!quadrantFill) {
-        return fg;
-      }
-      const [topLeft, topRight, bottomLeft, bottomRight] = quadrantFill;
-      if (topLeft && topRight && bottomLeft && bottomRight) {
-        return fg;
-      }
-      const layers: string[] = [];
-      const positions = ['0 0', '100% 0', '0 100%', '100% 100%'];
-      quadrantFill.forEach((filled, index) => {
-        if (!filled) {
-          return;
-        }
-        layers.push(`linear-gradient(${fg},${fg}) ${positions[index]}/50% 50% no-repeat`);
-      });
-      layers.push(bg);
-      return layers.join(',');
+  const spec = UNICODE_BLOCK_ELEMENT_SPEC_TABLE[code - BLOCK_SHADE_CODEPOINT_MIN];
+  if (!spec || spec[0] === 'solid') return fg;
+  if (spec[0] === 'v-fg') return `linear-gradient(${fg} ${spec[1]}%,${bg} ${spec[1]}%)`;
+  if (spec[0] === 'v-bg') return `linear-gradient(${bg} ${spec[1]}%,${fg} ${spec[1]}%)`;
+  if (spec[0] === 'h-fg') return `linear-gradient(to right,${fg} ${spec[1]}%,${bg} ${spec[1]}%)`;
+  if (spec[0] === 'h-bg') return `linear-gradient(to right,${bg} ${spec[1]}%,${fg} ${spec[1]}%)`;
+  if (spec[0] === 'shade') return mixCssColors(fg, bg, spec[1], themeBackground);
+  const mask = spec[1];
+  if (mask === 0b1111) return fg;
+  const layers: string[] = [];
+  for (let index = 0; index < QUADRANT_POSITIONS.length; index += 1) {
+    if (mask & (1 << index)) {
+      layers.push(`linear-gradient(${fg},${fg}) ${QUADRANT_POSITIONS[index]}/50% 50% no-repeat`);
     }
   }
+  layers.push(bg);
+  return layers.join(',');
 }
 
 export function isSolidBlockBackground(background: string) {

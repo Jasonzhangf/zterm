@@ -17,7 +17,9 @@ import { AmbientInput } from '../components/ambient';
 import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
 import { useFrozenEntryOrder } from '../lib/frozen-list-order';
 import { formatServerDisplayLabel } from '../lib/server-identity';
+import { formatRemoteWindowAppName } from '../components/terminal/remote-window-overlay-helpers';
 import {
+  SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE,
   mobileTheme,
   readStoredNetworkPolicy,
   writeStoredNetworkPolicy,
@@ -82,25 +84,7 @@ interface ConnectionsPageProps {
 }
 
 
-function formatConnectionsStreamAppName(target: RemoteWindowStreamTargetManifest): string {
-  const windowId = target.videoTarget.windowId || '';
-  if (
-    windowId.startsWith('display:')
-    || target.videoTarget.appBundleId === 'com.zterm.desktop'
-    || target.streamTargetId.startsWith('display:')
-  ) {
-    return '全屏桌面';
-  }
-  const owner = target.videoTarget.ownerName?.trim();
-  if (owner) return owner;
-  const bundleId = target.videoTarget.appBundleId?.trim();
-  if (bundleId) {
-    const tail = bundleId.split('.').filter(Boolean).pop();
-    if (tail) return tail.charAt(0).toUpperCase() + tail.slice(1);
-    return bundleId;
-  }
-  return target.videoTarget.title?.trim() || target.streamTargetId;
-}
+
 
 export function ConnectionsPage({
   savedConnections = [],
@@ -452,7 +436,7 @@ export function ConnectionsPage({
         hostId: ownerMachine.host?.id,
         streamTargetId: target.streamTargetId,
         appBundleId: target.videoTarget.appBundleId || '',
-        title: formatConnectionsStreamAppName(target),
+        title: formatRemoteWindowAppName(target),
         savedAt: Date.now(),
       };
       writeLastStreamSession(record);
@@ -1043,22 +1027,13 @@ export function ConnectionsPage({
                         type="button"
                         data-testid="stream-entry-diagnostics"
                         onClick={() => {
-                          if (typeof window !== 'undefined') {
-                            try {
-                              window.sessionStorage.setItem('zterm:settings-initial-category', 'system');
-                              window.sessionStorage.setItem('zterm:diag-auto-run', '1');
-                              window.sessionStorage.setItem(
-                                'zterm:diag-target-machine',
-                                JSON.stringify({
-                                  label: resolvedStreamMachine.label,
-                                  host: resolvedStreamMachine.host?.bridgeHost || '',
-                                  port: resolvedStreamMachine.host?.bridgePort || 3333,
-                                }),
-                              );
-                            } catch {
-                              // ignore storage errors
-                            }
-                          }
+                          SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write('system');
+                          SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.diagAutoRun.write(true);
+                          SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.diagTargetMachine.write({
+                            label: resolvedStreamMachine.label,
+                            host: resolvedStreamMachine.host?.bridgeHost || '',
+                            port: resolvedStreamMachine.host?.bridgePort || 3333,
+                          });
                           onOpenSettings();
                         }}
                         style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800, whiteSpace: 'nowrap' }}
@@ -1111,7 +1086,7 @@ export function ConnectionsPage({
                 <div data-testid="stream-entry-target-list" style={{ display: 'grid', gap: '8px' }}>
                   {(streamCatalog.availableOperations.includes('startStream') ? currentStreamTargets ?? [] : []).map((target) => {
                     const isDesktop = target.videoTarget.windowId.startsWith('display:');
-                    const title = formatConnectionsStreamAppName(target);
+                    const title = formatRemoteWindowAppName(target);
                     const bounds = target.videoTarget.windowBoundsTopLeftPx;
                     return (
                       <AmbientButton

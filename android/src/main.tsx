@@ -1,3 +1,4 @@
+import { createStorageSchemaTable } from '@zterm/shared';
 import React, { Suspense, lazy, useCallback, useState } from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
@@ -185,33 +186,35 @@ if (typeof window !== 'undefined') {
 }
 
 const SHELL_MODE_STORAGE_KEY = 'zterm.v1.shell_mode';
+type ShellModeKind = 'legacy' | 'modular';
 
-function resolveInitialShellMode(): 'legacy' | 'modular' {
-  if (typeof window === 'undefined') return 'legacy';
-  try {
-    const params = new URLSearchParams(window.location.search);
-    const queryMode = params.get('shell');
-    if (queryMode === 'legacy') return 'legacy';
-    if (queryMode === 'modular') return 'modular';
-    const stored = window.localStorage.getItem(SHELL_MODE_STORAGE_KEY);
-    if (stored === 'legacy') return 'legacy';
-    if (stored === 'modular') return 'modular';
-  } catch {
-    // ignore storage/url errors
+const SHELL_MODE_STORAGE_TABLE = createStorageSchemaTable({
+  shellMode: {
+    kind: 'enum',
+    key: SHELL_MODE_STORAGE_KEY,
+    fallback: 'legacy' as ShellModeKind,
+    allowed: ['legacy', 'modular'] as const,
+  },
+});
+
+function resolveInitialShellMode(): ShellModeKind {
+  if (typeof window !== 'undefined') {
+    try {
+      const queryMode = new URLSearchParams(window.location.search).get('shell');
+      if (queryMode === 'legacy' || queryMode === 'modular') return queryMode;
+    } catch {
+      // ignore url errors
+    }
   }
-  return 'legacy';
+  return SHELL_MODE_STORAGE_TABLE.shellMode.read();
 }
 
 function ShellModeBootstrap() {
-  const [shellMode, setShellMode] = useState<'legacy' | 'modular'>(resolveInitialShellMode);
+  const [shellMode, setShellMode] = useState<ShellModeKind>(resolveInitialShellMode);
 
-  const switchShellMode = useCallback((next: 'legacy' | 'modular') => {
+  const switchShellMode = useCallback((next: ShellModeKind) => {
     setShellMode(next);
-    try {
-      window.localStorage.setItem(SHELL_MODE_STORAGE_KEY, next);
-    } catch {
-      // ignore storage errors
-    }
+    SHELL_MODE_STORAGE_TABLE.shellMode.write(next);
   }, []);
 
   if (shellMode === 'modular') {

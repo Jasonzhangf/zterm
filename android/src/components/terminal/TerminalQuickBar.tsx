@@ -147,6 +147,15 @@ const QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX =
 const QUICKBAR_COLLAPSED_REVEAL_SURFACE_HEIGHT_PX =
   QUICKBAR_COLLAPSED_BOTTOM_GESTURE_GUARD_PX * 2;
 
+export const REMOTE_SCREENSHOT_STATUS_LABEL_TABLE: Readonly<Record<string, string>> = {
+  capturing: "截图中",
+  transferring: "传图中",
+  "preview-ready": "预览中",
+  saving: "保存中",
+  failed: "截图失败",
+  idle: "截图",
+};
+
 function TerminalQuickBarComponent({
   remoteWindowMode = false,
   shortcutsOnly = false,
@@ -451,22 +460,7 @@ function TerminalQuickBarComponent({
     setShortcutEditorOpen(false);
   }, [onEditorDomFocusChange]);
 
-  const screenshotToolLabel = useMemo(() => {
-    switch (remoteScreenshotStatus) {
-      case "capturing":
-        return "截图中";
-      case "transferring":
-        return "传图中";
-      case "preview-ready":
-        return "预览中";
-      case "saving":
-        return "保存中";
-      case "failed":
-        return "截图失败";
-      default:
-        return "截图";
-    }
-  }, [remoteScreenshotStatus]);
+  const screenshotToolLabel = REMOTE_SCREENSHOT_STATUS_LABEL_TABLE[remoteScreenshotStatus] ?? "截图";
 
   const {
     imageUploadBatch,

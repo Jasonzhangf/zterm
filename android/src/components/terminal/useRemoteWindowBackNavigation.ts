@@ -1,3 +1,4 @@
+import { createStorageSchemaTable } from '@zterm/shared';
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 
@@ -13,12 +14,23 @@ export interface UseRemoteWindowBackNavigationOptions {
   exitLocalStream: () => void;
 }
 
+const POPOVER_OUTSIDE_IGNORE_SELECTOR = [
+  '[data-testid="remote-window-stream-status-popover"]',
+  '[data-testid="remote-window-stream-status-panel"]',
+  '[data-testid="remote-window-more-portal"]',
+  '[data-testid="remote-window-app-switch-popover"]',
+  '[data-testid="remote-window-app-switch-portal"]',
+  '[data-testid="remote-window-active-app-switch-list"]',
+  '[data-testid="remote-window-toolbar-dropdown"]',
+  '[data-testid="remote-window-settings-menu"]',
+  '[data-testid="remote-window-target-picker"]',
+].join(',');
+
 function focusLockedToolbarControl(
   lockedToolbarRef: RefObject<HTMLDivElement | null>,
   testId: string,
 ) {
-  const node = lockedToolbarRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
-  node?.focus?.();
+  lockedToolbarRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus?.();
 }
 
 export function useRemoteWindowBackNavigation({
@@ -33,21 +45,25 @@ export function useRemoteWindowBackNavigation({
   exitLocalStream,
 }: UseRemoteWindowBackNavigationOptions): () => boolean {
   const handleBack = useCallback((): boolean => {
-    if (streamStatusOpen) {
-      closeStreamStatus();
-      focusLockedToolbarControl(lockedToolbarRef, 'remote-window-more-toggle');
-      return true;
-    }
-    if (appSwitchOpen) {
-      closeAppSwitch();
-      focusLockedToolbarControl(lockedToolbarRef, 'remote-window-active-app-switch-button');
-      return true;
-    }
-    if (fullscreen) {
-      shrinkFullscreen();
-      return true;
-    }
-    exitLocalStream();
+    const backSteps: ReadonlyArray<{ readonly when: boolean; readonly run: () => void }> = [
+      {
+        when: streamStatusOpen,
+        run: () => {
+          closeStreamStatus();
+          focusLockedToolbarControl(lockedToolbarRef, 'remote-window-more-toggle');
+        },
+      },
+      {
+        when: appSwitchOpen,
+        run: () => {
+          closeAppSwitch();
+          focusLockedToolbarControl(lockedToolbarRef, 'remote-window-active-app-switch-button');
+        },
+      },
+      { when: fullscreen, run: shrinkFullscreen },
+      { when: true, run: exitLocalStream },
+    ];
+    backSteps.find((step) => step.when)?.run();
     return true;
   }, [
     appSwitchOpen,
@@ -61,14 +77,9 @@ export function useRemoteWindowBackNavigation({
   ]);
 
   useEffect(() => {
-    if (!active) {
-      return;
-    }
+    if (!active) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) {
-        return;
-      }
-      if (handleBack()) {
+      if (event.key === 'Escape' && !event.defaultPrevented && handleBack()) {
         event.preventDefault();
         event.stopPropagation();
       }
@@ -78,9 +89,7 @@ export function useRemoteWindowBackNavigation({
   }, [active, handleBack]);
 
   useEffect(() => {
-    if (!active) {
-      return;
-    }
+    if (!active) return;
     let disposed = false;
     let listenerHandle: { remove: () => Promise<void> | void } | null = null;
     void Promise.resolve(CapacitorApp.addListener('backButton', handleBack))
@@ -92,15 +101,11 @@ export function useRemoteWindowBackNavigation({
         listenerHandle = handle;
       })
       .catch((error) => {
-        if (!disposed) {
-          console.error('[RemoteWindowOverlay] backButton listener failed:', error);
-        }
+        if (!disposed) console.error('[RemoteWindowOverlay] backButton listener failed:', error);
       });
     return () => {
       disposed = true;
-      if (listenerHandle) {
-        void listenerHandle.remove();
-      }
+      if (listenerHandle) void listenerHandle.remove();
     };
   }, [active, handleBack]);
 
@@ -108,9 +113,7 @@ export function useRemoteWindowBackNavigation({
     if (!active || (!streamStatusOpen && !appSwitchOpen)) return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
-      if (!target) return;
-      if (lockedToolbarRef.current?.contains(target)) return;
-      if (target.closest?.('[data-testid="remote-window-stream-status-popover"],[data-testid="remote-window-stream-status-panel"],[data-testid="remote-window-more-portal"],[data-testid="remote-window-app-switch-popover"],[data-testid="remote-window-app-switch-portal"],[data-testid="remote-window-active-app-switch-list"],[data-testid="remote-window-toolbar-dropdown"],[data-testid="remote-window-settings-menu"],[data-testid="remote-window-target-picker"]')) {
+      if (!target || lockedToolbarRef.current?.contains(target) || target.closest?.(POPOVER_OUTSIDE_IGNORE_SELECTOR)) {
         return;
       }
       if (streamStatusOpen) closeStreamStatus();
@@ -132,23 +135,37 @@ interface LastActiveStreamRecord {
   updatedAt: number;
 }
 
-export function readAndroidAutoRestoreStreamEnabled(): boolean {
-  try {
-    const raw = window.localStorage?.getItem(AUTO_RESTORE_ENABLED_KEY);
-    return raw === null ? true : raw === 'true';
-  } catch {
-    return true;
-  }
-}
+export const REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE = createStorageSchemaTable({
+  autoRestoreEnabled: {
+    kind: 'boolean',
+    key: AUTO_RESTORE_ENABLED_KEY,
+    fallback: true,
+  },
+  lastActiveStream: {
+    kind: 'custom',
+    key: LAST_ACTIVE_STREAM_KEY,
+    fallback: null as LastActiveStreamRecord | null,
+    parse(raw) {
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<LastActiveStreamRecord>;
+      return typeof parsed?.active === 'boolean' && typeof parsed?.sessionId === 'string'
+        ? { active: parsed.active, sessionId: parsed.sessionId, updatedAt: Number(parsed.updatedAt || 0) }
+        : null;
+    },
+    serialize: (val) => (val ? JSON.stringify(val) : null),
+  },
+});
+
+export const readAndroidAutoRestoreStreamEnabled = (): boolean =>
+  REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.autoRestoreEnabled.read();
 
 export function writeLastActiveRemoteStream(sessionId: string | null | undefined, active: boolean): void {
   if (!sessionId) return;
-  try {
-    const payload: LastActiveStreamRecord = { active, sessionId, updatedAt: Date.now() };
-    window.localStorage?.setItem(LAST_ACTIVE_STREAM_KEY, JSON.stringify(payload));
-  } catch {
-    // ignore storage failures
-  }
+  REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.lastActiveStream.write({
+    active,
+    sessionId,
+    updatedAt: Date.now(),
+  });
 }
 
 export function useRemoteWindowAutoRestore(options: {
@@ -172,15 +189,9 @@ export function useRemoteWindowAutoRestore(options: {
     if (restoredForSessionRef.current === activeSessionId) return;
     restoredForSessionRef.current = activeSessionId;
     if (!readAndroidAutoRestoreStreamEnabled()) return;
-    try {
-      const raw = window.localStorage?.getItem(LAST_ACTIVE_STREAM_KEY);
-      if (!raw) return;
-      const last = JSON.parse(raw) as Partial<LastActiveStreamRecord>;
-      if (!last?.active || last.sessionId !== activeSessionId) return;
-      if (Date.now() - Number(last.updatedAt || 0) > 24 * 60 * 60 * 1000) return;
-      onAutoRestore();
-    } catch {
-      // ignore storage failures
-    }
+    const last = REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.lastActiveStream.read();
+    if (!last?.active || last.sessionId !== activeSessionId) return;
+    if (Date.now() - last.updatedAt > 24 * 60 * 60 * 1000) return;
+    onAutoRestore();
   }, [activeSessionId, embedded, onAutoRestore, phase]);
 }

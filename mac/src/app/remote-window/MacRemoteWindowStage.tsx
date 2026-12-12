@@ -4,6 +4,7 @@ import {
   applyWorkspaceUiShellEvent,
   buildRemoteWindowPreviewSlots,
   computeDesktopRemoteWindowResizeSize,
+  createStorageSchemaTable,
   isDesktopDisplayTarget,
   isRemoteWindowBrowserTarget,
   isRemoteWindowCdpBrowserTarget,
@@ -127,6 +128,15 @@ export function releaseMacRemoteStreamScope(scope: string): void {
   releaseSharedAppStreamModeState(scope);
 }
 
+export const MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE = createStorageSchemaTable({
+  appScaleMode: {
+    kind: 'enum',
+    key: 'zterm:mac-rw-app-scale:v2',
+    fallback: 'fit' as 'actual' | 'fit',
+    allowed: ['actual', 'fit'] as const,
+  },
+});
+
 export function MacRemoteWindowStage({ open, active = true, embedded = false, persistKey, sourcePersistKey, slotCrop, dedicatedStreamMode, dedicatedTargetId, thumbHostKey, hostEndpoint, preferBrowserTarget = false, transport, onReconnectTransport, bridgeSettings, onActiveTargetChange, onTiledSlotsChange, onToggleSplitDirection, onOpenDedicatedStreamTab, onAssignPanelAppTarget, onStreamSnapshot, onOpenFiles, onSplitPane, onClose }: MacRemoteWindowStageProps) {
   const bridgeSettingsRef = useRef(bridgeSettings);
   bridgeSettingsRef.current = bridgeSettings;
@@ -171,14 +181,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const [stageFocused, setStageFocused] = useState(false);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [displayMode, setDisplayMode] = useState<RemoteWindowDisplayMode>('fit');
-  const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>(() => {
-    try {
-      const saved = window.localStorage?.getItem('zterm:mac-rw-app-scale:v2');
-      return saved === 'actual' ? 'actual' : 'fit';
-    } catch {
-      return 'fit';
-    }
-  });
+  const [appScaleMode, setAppScaleMode] = useState<'actual' | 'fit'>(() =>
+    MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.appScaleMode.read(),
+  );
   const localViewScope = useId();
   const adjustKey = sourcePersistKey || persistKey || localViewScope;
   const [appModeState, setAppModeState] = useState<MacAppStreamModeState>(() => getSharedAppStreamModeState(adjustKey));
@@ -1613,7 +1618,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                   e.stopPropagation();
                   setAppScaleMode((m) => {
                     const next = m === 'actual' ? 'fit' : 'actual';
-                    try { window.localStorage?.setItem('zterm:mac-rw-app-scale:v2', next); } catch {}
+                    MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE.appScaleMode.write(next);
                     return next;
                   });
                 }}

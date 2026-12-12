@@ -4,9 +4,11 @@ import {
   applyAppUpdateOtaEvent,
   buildBridgeServerPresetIdentityId,
   createInitialAppUpdateOtaMemory,
+  createStorageSchemaTable,
   formatBridgeEndpoint,
   formatBridgeSessionTarget,
   projectOtaButtonView,
+  resolveDefaultBrowserStorage,
   setDefaultBridgeServer,
   upsertBridgeServer,
   type AppUpdateOtaMemory,
@@ -253,10 +255,8 @@ function resolveWorkbenchOpenSessionKeys(workbench: MacWorkbenchState, hosts: Ho
 }
 
 function createBrowserWorkspaceStore(): MacWorkspaceStore | null {
-  if (typeof globalThis.window === 'undefined' || !globalThis.window.localStorage) {
-    return null;
-  }
-  return createMacWorkspaceStore(globalThis.window.localStorage);
+  const storage = resolveDefaultBrowserStorage();
+  return storage ? createMacWorkspaceStore(storage) : null;
 }
 
 function createInitialWorkbenchForWindow(
@@ -299,27 +299,29 @@ function sanitizeRestoredAppTabs(appTabs: NonNullable<MacWorkbenchState['appTabs
   }));
 }
 
+function createMacAppTabsLayoutCell(windowId: string) {
+  return createStorageSchemaTable({
+    layout: {
+      kind: 'custom',
+      key: `${MAC_APP_TABS_LAYOUT_PREFIX}${windowId}`,
+      fallback: null as { appTabs: MacWorkbenchState['appTabs']; activeAppTabId?: string } | null,
+      parse: (raw) => {
+        if (!raw) return null;
+        const parsed = JSON.parse(raw) as { appTabs?: MacWorkbenchState['appTabs']; activeAppTabId?: string };
+        if (!Array.isArray(parsed?.appTabs) || parsed.appTabs.length === 0) return null;
+        return { appTabs: sanitizeRestoredAppTabs(parsed.appTabs), activeAppTabId: parsed.activeAppTabId };
+      },
+      serialize: (value) => (value ? JSON.stringify(value) : null),
+    },
+  }).layout;
+}
+
 function loadMacAppTabsLayout(windowId: string): { appTabs: MacWorkbenchState['appTabs']; activeAppTabId?: string } | null {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(`${MAC_APP_TABS_LAYOUT_PREFIX}${windowId}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { appTabs?: MacWorkbenchState['appTabs']; activeAppTabId?: string };
-    if (!Array.isArray(parsed?.appTabs) || parsed.appTabs.length === 0) return null;
-    return { appTabs: sanitizeRestoredAppTabs(parsed.appTabs), activeAppTabId: parsed.activeAppTabId };
-  } catch {
-    return null;
-  }
+  return createMacAppTabsLayoutCell(windowId).read();
 }
 
 function saveMacAppTabsLayout(windowId: string, workbench: MacWorkbenchState): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    const synced = ensureAppTabs(workbench);
-    window.localStorage.setItem(`${MAC_APP_TABS_LAYOUT_PREFIX}${windowId}`, JSON.stringify(synced));
-  } catch {
-    // ignore storage errors
-  }
+  createMacAppTabsLayoutCell(windowId).write(ensureAppTabs(workbench));
 }
 
 export function MacAppShell(props: MacAppShellProps) {
@@ -686,13 +688,18 @@ export function MacAppShell(props: MacAppShellProps) {
 
   const handleSharedWorkspace = async (action: 'save' | 'restore') => {
     try {
+      const storage = resolveDefaultBrowserStorage();
+      if (!storage) {
+        setSharedWorkspaceStatus('当前环境不支持本地存储。');
+        return;
+      }
       if (action === 'save') {
         const record = createWorkspaceRecordFromWorkbenchState(workbench, { windowId, hosts });
-        saveWorkspaceProfile(window.localStorage, exportMacWorkbenchProfile(record, hosts));
+        saveWorkspaceProfile(storage, exportMacWorkbenchProfile(record, hosts));
         setSharedWorkspaceStatus('已保存当前应用标签页的共享工作台。');
         return;
       }
-      const profile = loadWorkspaceProfile(window.localStorage);
+      const profile = loadWorkspaceProfile(storage);
       if (!profile) {
         setSharedWorkspaceStatus('还没有已保存的共享工作台。');
         return;

@@ -460,21 +460,24 @@ export interface TargetNetworkProbeOutcome {
   result: SessionTargetNetworkProbeResult;
 }
 
+export const TARGET_NETWORK_PROBE_FAILURE_MESSAGE_TABLE: {
+  readonly [K in SessionTargetNetworkProbeFailure['type']]: (
+    failure: Extract<SessionTargetNetworkProbeFailure, { type: K }>,
+  ) => string;
+} = {
+  TargetNetworkProbeError01GenerationTimeout: () => 'network generation target probe timeout',
+  TargetNetworkProbeError02SendFailure: () => 'network generation target probe send failed',
+  TargetNetworkProbeError03TerminalSocketState: (f) =>
+    `network generation target transport terminal state ${f.readyState}`,
+  TargetNetworkProbeError04NativeSnapshot: (f) =>
+    `native network identity snapshot failed: ${f.message}`,
+};
+
 function projectTargetNetworkProbeFailureMessage(failure: SessionTargetNetworkProbeFailure): string {
-  switch (failure.type) {
-    case 'TargetNetworkProbeError01GenerationTimeout':
-      return 'network generation target probe timeout';
-    case 'TargetNetworkProbeError02SendFailure':
-      return 'network generation target probe send failed';
-    case 'TargetNetworkProbeError03TerminalSocketState':
-      return `network generation target transport terminal state ${failure.readyState}`;
-    case 'TargetNetworkProbeError04NativeSnapshot':
-      return `native network identity snapshot failed: ${failure.message}`;
-    default: {
-      const unreachableFailure: never = failure;
-      throw new Error(`unhandled target network probe failure: ${String(unreachableFailure)}`);
-    }
-  }
+  const projector = TARGET_NETWORK_PROBE_FAILURE_MESSAGE_TABLE[failure.type] as (
+    f: SessionTargetNetworkProbeFailure,
+  ) => string;
+  return projector(failure);
 }
 
 export function notifyTargetNetworkSignalRuntime(options: {

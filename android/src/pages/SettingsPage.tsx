@@ -11,7 +11,7 @@ import {
 import { type AppUpdateManifest, type AppUpdatePreferences, type AppUpdateRollbackBackup } from '../lib/app-update';
 import { DEFAULT_TERMINAL_CACHE_LINES } from '../lib/mobile-config';
 import { isRuntimeDebugEnabled, setRuntimeDebugEnabled } from '../lib/runtime-debug';
-import { mobileTheme, resolveSettingsTheme } from '../lib/mobile-ui';
+import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE, mobileTheme, resolveSettingsTheme } from '../lib/mobile-ui';
 import {
   TERMINAL_WIDTH_MODE_OPTIONS,
   updateBridgeSettingsTerminalWidthMode,
@@ -367,27 +367,12 @@ export function SettingsPage({
   const [diagReport, setDiagReport] = useState<FourLayerDiagnosticsReport | null>(null);
   const [diagUploading, setDiagUploading] = useState(false);
   const [diagUploadResult, setDiagUploadResult] = useState<DiagnosticsUploadResult | null>(null);
-  const [diagTargetOverride] = useState<{ label?: string; host?: string; port?: number } | null>(() => {
-    if (typeof window === 'undefined') return null;
-    try {
-      const raw = window.sessionStorage.getItem('zterm:diag-target-machine');
-      if (!raw) return null;
-      window.sessionStorage.removeItem('zterm:diag-target-machine');
-      return JSON.parse(raw) as { label?: string; host?: string; port?: number };
-    } catch {
-      return null;
-    }
-  });
-  const diagAutoRunRef = useRef<boolean>((() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      const flag = window.sessionStorage.getItem('zterm:diag-auto-run') === '1';
-      if (flag) window.sessionStorage.removeItem('zterm:diag-auto-run');
-      return flag;
-    } catch {
-      return false;
-    }
-  })());
+  const [diagTargetOverride] = useState(() =>
+    SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.diagTargetMachine.consume(),
+  );
+  const diagAutoRunRef = useRef<boolean>(
+    SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.diagAutoRun.consume(),
+  );
 
   const resolveDaemonCandidates = useCallback(() => {
     const candidates: Array<{ id: string; label: string; url: string }> = [];
@@ -493,27 +478,9 @@ export function SettingsPage({
   const [remoteScrollInverted, setRemoteScrollInverted] = useState<boolean>(() => readRemoteWindowTouchScrollInverted());
   const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin'>> | null>(null);
   const updateDraftEditedRef = useRef(false);
-  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() => {
-    if (typeof window === 'undefined') return 'all';
-    try {
-      const requested = window.sessionStorage.getItem('zterm:settings-initial-category');
-      if (requested) {
-        window.sessionStorage.removeItem('zterm:settings-initial-category');
-        if (
-          requested === 'connection'
-          || requested === 'terminal'
-          || requested === 'input'
-          || requested === 'remote-window'
-          || requested === 'system'
-        ) {
-          return requested;
-        }
-      }
-    } catch {
-      // ignore storage errors
-    }
-    return 'all';
-  });
+  const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() =>
+    SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.consume(),
+  );
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const settingsTheme = useMemo(() => resolveSettingsTheme(draft.terminalShellSkin), [draft.terminalShellSkin]);
   const saveResetTimerRef = useRef<number | null>(null);

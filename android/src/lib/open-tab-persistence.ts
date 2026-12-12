@@ -1,3 +1,4 @@
+import { getBrowserStorage } from './browser-storage';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { findReusableManagedSession } from './session-reconnect-helpers';
 import {
@@ -42,7 +43,7 @@ export function readPersistedActiveSessionIdState(): PersistedActiveSessionIdSta
     return { status: 'unavailable', activeSessionId: null };
   }
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION);
+    const raw = getBrowserStorage()?.getItem(STORAGE_KEYS.ACTIVE_SESSION);
     const activeSessionId = typeof raw === 'string' && raw.trim() ? raw.trim() : null;
     return activeSessionId
       ? { status: 'available', activeSessionId }
@@ -58,11 +59,12 @@ export function persistActiveSessionId(activeSessionId: string | null): PersistO
     return { ok: true };
   }
   try {
+    const storage = getBrowserStorage();
     const normalized = typeof activeSessionId === 'string' ? activeSessionId.trim() : '';
     if (normalized) {
-      localStorage.setItem(STORAGE_KEYS.ACTIVE_SESSION, normalized);
+      storage?.setItem(STORAGE_KEYS.ACTIVE_SESSION, normalized);
     } else {
-      localStorage.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
+      storage?.removeItem(STORAGE_KEYS.ACTIVE_SESSION);
     }
     return { ok: true };
   } catch (error) {
@@ -168,7 +170,7 @@ export function readPersistedOpenTabsState(): PersistedOpenTabsState {
     return { status: 'unavailable', tabs: [], hasStoredValue: false };
   }
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.OPEN_TABS);
+    const raw = getBrowserStorage()?.getItem(STORAGE_KEYS.OPEN_TABS);
     if (!raw) {
       return { status: 'empty', tabs: [], hasStoredValue: false };
     }
@@ -272,19 +274,20 @@ export function persistOpenTabsState(
     return { ok: true };
   }
   try {
-    const previousTabs = localStorage.getItem(STORAGE_KEYS.OPEN_TABS);
+    const storage = getBrowserStorage();
+    const previousTabs = storage?.getItem(STORAGE_KEYS.OPEN_TABS) ?? null;
     if (tabs.length === 0) {
-      localStorage.removeItem(STORAGE_KEYS.OPEN_TABS);
+      storage?.removeItem(STORAGE_KEYS.OPEN_TABS);
     } else {
-      localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify(tabs));
+      storage?.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify(tabs));
     }
     const activeSessionResult = persistActiveSessionId(tabs.length === 0 ? null : activeSessionId);
     if (!activeSessionResult.ok) {
       try {
         if (previousTabs === null) {
-          localStorage.removeItem(STORAGE_KEYS.OPEN_TABS);
+          storage?.removeItem(STORAGE_KEYS.OPEN_TABS);
         } else {
-          localStorage.setItem(STORAGE_KEYS.OPEN_TABS, previousTabs);
+          storage?.setItem(STORAGE_KEYS.OPEN_TABS, previousTabs);
         }
       } catch (rollbackError) {
         return {
@@ -309,8 +312,9 @@ export function clearLegacyTabListAndTombstoneStorage(): PersistOpenTabsStateRes
     return { ok: true };
   }
   try {
+    const storage = getBrowserStorage();
     for (const key of LEGACY_TAB_STORAGE_KEYS_TO_CLEAR) {
-      localStorage.removeItem(key);
+      storage?.removeItem(key);
     }
     return { ok: true };
   } catch (error) {

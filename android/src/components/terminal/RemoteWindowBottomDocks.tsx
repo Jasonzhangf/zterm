@@ -11,6 +11,7 @@ import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } 
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import {
   REMOTE_WINDOW_FOUR_CORNER_CONFIG,
+  REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE,
   dispatchRemoteWindowStandaloneEnter,
   dispatchRemoteWindowStandaloneText,
   formatRemoteWindowNetStats,
@@ -98,6 +99,26 @@ const pillBaseStyle = {
   fontWeight: 600,
 };
 
+const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
+const PC_KEYBOARD_LAYOUT_TABLE = {
+  symbolRow: [
+    ['-', '-', 'Minus'], ['=', '=', 'Equal'], ['[', '[', 'BracketLeft'], [']', ']', 'BracketRight'],
+    ['\\', '\\', 'Backslash'], [';', ';', 'Semicolon'], ["'", "'", 'Quote'], [',', ',', 'Comma'],
+    ['.', '.', 'Period'], ['/', '/', 'Slash'],
+  ] as ReadonlyArray<readonly [string, string, string]>,
+  digitRow: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as const,
+  qRow: ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'] as const,
+  aRow: ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'] as const,
+  zRow: ['Z', 'X', 'C', 'V', 'B', 'N', 'M'] as const,
+  fnRows: [
+    [['Esc', 'Escape', 'Escape'], ['Tab', 'Tab', 'Tab'], ['~ `', '`', 'Backquote'], ['PrtScr', 'PrintScreen', 'PrintScreen'], ['ScrLK', 'ScrollLock', 'ScrollLock'], ['Pause', 'Pause', 'Pause']],
+    [['F1', 'F1', 'F1'], ['F2', 'F2', 'F2'], ['F3', 'F3', 'F3'], ['Ins', 'Insert', 'Insert'], ['Home', 'Home', 'Home'], ['PgUp', 'PageUp', 'PageUp']],
+    [['F4', 'F4', 'F4'], ['F5', 'F5', 'F5'], ['F6', 'F6', 'F6'], ['Del', 'Delete', 'Delete'], ['End', 'End', 'End'], ['PgDn', 'PageDown', 'PageDown']],
+    [['F7', 'F7', 'F7'], ['F8', 'F8', 'F8'], ['F9', 'F9', 'F9'], ['Caps', 'CapsLock', 'CapsLock'], ['▲', 'ArrowUp', 'ArrowUp']],
+    [['F10', 'F10', 'F10'], ['F11', 'F11', 'F11'], ['F12', 'F12', 'F12'], ['◀', 'ArrowLeft', 'ArrowLeft'], ['▼', 'ArrowDown', 'ArrowDown'], ['▶', 'ArrowRight', 'ArrowRight']],
+  ] as ReadonlyArray<ReadonlyArray<readonly [string, string, string]>>,
+} as const;
+
 export function RemoteWindowBottomDocks({
   activeSessionId,
   streamId,
@@ -140,22 +161,13 @@ export function RemoteWindowBottomDocks({
       pendingFocusTimerRef.current = null;
     }
   };
-  const [directImeInput, setDirectImeInput] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.localStorage.getItem('zterm:remote-window-direct-ime:v1') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
+  );
   const directImeInputRef = useRef(directImeInput);
   directImeInputRef.current = directImeInput;
   const setDirectImeInputPersisted = (next: boolean) => {
-    try {
-      window.localStorage.setItem('zterm:remote-window-direct-ime:v1', next ? '1' : '0');
-    } catch {
-      return;
-    }
+    if (!REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.write(next)) return;
     setDirectImeInput(next);
     remoteWindowDirectImeSignalChannel.publish(next);
   };
@@ -241,26 +253,13 @@ export function RemoteWindowBottomDocks({
   });
   const [measuredInputDockHeightPx, setMeasuredInputDockHeightPx] = useState(0);
   const [netStatsOpen, setNetStatsOpen] = useState(false);
-  const ACTIVE_DRAFT_STORAGE_KEY = 'zterm:remote-window-active-draft:v1';
-  const [inputDockDraft, setInputDockDraft] = useState<string>(() => {
-    if (typeof window === 'undefined') return '';
-    try {
-      return window.localStorage.getItem(ACTIVE_DRAFT_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [inputDockDraft, setInputDockDraft] = useState<string>(() =>
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.read(),
+  );
   const inputDockDraftRef = useRef(inputDockDraft);
   inputDockDraftRef.current = inputDockDraft;
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      if (inputDockDraft) {
-        window.localStorage.setItem(ACTIVE_DRAFT_STORAGE_KEY, inputDockDraft);
-      } else {
-        window.localStorage.removeItem(ACTIVE_DRAFT_STORAGE_KEY);
-      }
-    } catch { /* ignore */ }
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(inputDockDraft);
   }, [inputDockDraft]);
   const pendingDraftSendRef = useRef<{
     text: string;
@@ -280,39 +279,22 @@ export function RemoteWindowBottomDocks({
   const [dialogTransferStatus, setDialogTransferStatus] = useState<string | null>(null);
   const dialogImageInputRef = useRef<HTMLInputElement | null>(null);
   const dialogFileInputRef = useRef<HTMLInputElement | null>(null);
-  const [lastSentDraft, setLastSentDraft] = useState<string>(() => {
-    if (typeof window === 'undefined') return '';
-    try {
-      return window.localStorage.getItem('zterm:remote-window-last-sent-draft:v1') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [autoCollapseAfterSend, setAutoCollapseAfterSend] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return true;
-    try {
-      const raw = window.localStorage.getItem('zterm:remote-window-auto-collapse-after-send:v1');
-      return raw === null ? true : raw === '1';
-    } catch {
-      return true;
-    }
-  });
+  const [lastSentDraft, setLastSentDraft] = useState<string>(() =>
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.lastSentDraft.read(),
+  );
+  const [autoCollapseAfterSend, setAutoCollapseAfterSend] = useState<boolean>(() =>
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.autoCollapseAfterSend.read(),
+  );
   const [favoriteApps, setFavoriteApps] = useState<Record<string, RemoteWindowFavoriteAppEntry>>(() => readRemoteWindowFavoriteApps());
   const [orbPos, setOrbPos] = useState<{ x: number; y: number } | null>(() => {
     if (typeof window === 'undefined') return null;
-    try {
-      const raw = window.localStorage.getItem('zterm:remote-window-input-orb-pos:v1');
-      if (raw) {
-        const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
-        if (typeof parsed.x === 'number' && typeof parsed.y === 'number' && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
-          return {
-            x: Math.max(8, Math.min(window.innerWidth - 58, parsed.x)),
-            y: Math.max(64, Math.min(window.innerHeight - 64, parsed.y)),
-          };
+    const saved = REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.inputOrbPos.read();
+    return saved
+      ? {
+          x: Math.max(8, Math.min(window.innerWidth - 58, saved.x)),
+          y: Math.max(64, Math.min(window.innerHeight - 64, saved.y)),
         }
-      }
-    } catch { /* ignore */ }
-    return null;
+      : null;
   });
   const orbDragRef = useRef<{
     pointerId: number;
@@ -352,9 +334,7 @@ export function RemoteWindowBottomDocks({
       }
       pendingDraftSendRef.current = null;
       if (inputDockDraftRef.current === pending.text) {
-        try {
-          window.localStorage.removeItem(ACTIVE_DRAFT_STORAGE_KEY);
-        } catch { /* ignore */ }
+        REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.clear();
         setInputDockDraft('');
       }
       setDialogTransferStatus(null);
@@ -439,10 +419,8 @@ export function RemoteWindowBottomDocks({
     const text = inputDockDraft;
     if (!text.trim()) return;
     setLastSentDraft(text);
-    try {
-      window.localStorage.setItem('zterm:remote-window-last-sent-draft:v1', text);
-      window.localStorage.setItem(ACTIVE_DRAFT_STORAGE_KEY, text);
-    } catch { /* ignore */ }
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.lastSentDraft.write(text);
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(text);
 
     const prevPending = pendingDraftSendRef.current;
     if (prevPending?.retryTimerId != null) {
@@ -553,21 +531,6 @@ export function RemoteWindowBottomDocks({
     }
   };
 
-  const handleDialogPickedImages = async (files: File[]) => {
-    const targetSessionId = activeSessionId?.trim();
-    if (!targetSessionId || files.length === 0) return;
-    for (let i = 0; i < files.length; i += 1) {
-      try {
-        await handleTrackedImagePaste(targetSessionId, files[i]!);
-      } catch {
-        // Error state already surfaced inside dialog preview strip.
-      }
-      if (i + 1 < files.length) {
-        await new Promise((resolve) => window.setTimeout(resolve, 260));
-      }
-    }
-  };
-
   const handleTrackedFileSend = async (sid: string, file: File) => {
     setInputDockExpanded(true);
     const id = `dlg-file-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -590,18 +553,28 @@ export function RemoteWindowBottomDocks({
     }
   };
 
-  const handleDialogPickedFiles = async (files: File[]) => {
+  const runSequentialPickedTransfers = async (files: File[], transferOne: (sid: string, file: File) => Promise<void>) => {
     const targetSessionId = activeSessionId?.trim();
     if (!targetSessionId || files.length === 0) return;
     for (let i = 0; i < files.length; i += 1) {
       try {
-        await handleTrackedFileSend(targetSessionId, files[i]!);
+        await transferOne(targetSessionId, files[i]!);
       } catch {
         // Error state already surfaced inside dialog preview strip.
       }
       if (i + 1 < files.length) {
         await new Promise((resolve) => window.setTimeout(resolve, 260));
       }
+    }
+  };
+
+  const toggleFloatingInputOrb = () => {
+    if (directImeInputRef.current) {
+      setInputDockExpanded(false);
+      setPcKeyboardOpen(false);
+      onRequestKeyboard();
+    } else {
+      setInputDockExpanded((v) => !v);
     }
   };
 
@@ -731,28 +704,15 @@ export function RemoteWindowBottomDocks({
             if (typeof window !== 'undefined') {
               const nextX = Math.max(8, Math.min(window.innerWidth - 66, Math.round(drag.originX + (e.clientX - drag.startClientX))));
               const nextY = Math.max(64, Math.min(window.innerHeight - 66, Math.round(drag.originY + (e.clientY - drag.startClientY))));
-              try { window.localStorage.setItem('zterm:remote-window-input-orb-pos:v1', JSON.stringify({ x: nextX, y: nextY })); } catch { /* ignore */ }
+              REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.inputOrbPos.write({ x: nextX, y: nextY });
             }
-          } else if (directImeInputRef.current) {
-            setInputDockExpanded(false);
-            setPcKeyboardOpen(false);
-            onRequestKeyboard();
           } else {
-            setInputDockExpanded((v) => !v);
+            toggleFloatingInputOrb();
           }
         }}
         onPointerCancel={() => { orbDragRef.current = null; }}
         onClick={(e) => {
-          // Support keyboard / synthetic test clicks where pointer events did not run.
-          if (e.detail === 0) {
-            if (directImeInputRef.current) {
-              setInputDockExpanded(false);
-              setPcKeyboardOpen(false);
-              onRequestKeyboard();
-            } else {
-              setInputDockExpanded((v) => !v);
-            }
-          }
+          if (e.detail === 0) toggleFloatingInputOrb();
         }}
         style={{
           position: 'fixed',
@@ -1082,7 +1042,7 @@ export function RemoteWindowBottomDocks({
                 const files = Array.from(event.currentTarget.files ?? []);
                 event.currentTarget.value = '';
                 if (files.length > 0) {
-                  void handleDialogPickedImages(files);
+                  void runSequentialPickedTransfers(files, handleTrackedImagePaste);
                 }
               }}
             />
@@ -1096,7 +1056,7 @@ export function RemoteWindowBottomDocks({
                 const files = Array.from(event.currentTarget.files ?? []);
                 event.currentTarget.value = '';
                 if (files.length > 0) {
-                  void handleDialogPickedFiles(files);
+                  void runSequentialPickedTransfers(files, handleTrackedFileSend);
                 }
               }}
             />
@@ -1233,9 +1193,7 @@ export function RemoteWindowBottomDocks({
                 onClick={() => {
                   setAutoCollapseAfterSend((prev) => {
                     const next = !prev;
-                    try {
-                      window.localStorage.setItem('zterm:remote-window-auto-collapse-after-send:v1', next ? '1' : '0');
-                    } catch { /* ignore */ }
+                    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.autoCollapseAfterSend.write(next);
                     return next;
                   });
                 }}
@@ -1343,28 +1301,12 @@ export function RemoteWindowBottomDocks({
           { top: 'Esc', bottom: '退出', key: 'Escape', code: 'Escape', mods: {} },
           { top: 'Tab', bottom: '制表符', key: 'Tab', code: 'Tab', mods: {} },
         ];
-        const symbolRow: Array<[string, string, string]> = [
-          ['-', '-', 'Minus'], ['=', '=', 'Equal'], ['[', '[', 'BracketLeft'], [']', ']', 'BracketRight'],
-          ['\\', '\\', 'Backslash'], [';', ';', 'Semicolon'], ["'", "'", 'Quote'], [',', ',', 'Comma'],
-          ['.', '.', 'Period'], ['/', '/', 'Slash'],
-        ];
-        const digitRow = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
-        const qRow = ['Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'];
-        const aRow = ['A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'];
-        const zRow = ['Z', 'X', 'C', 'V', 'B', 'N', 'M'];
-        const fnRows: Array<Array<[string, string, string]>> = [
-          [['Esc', 'Escape', 'Escape'], ['Tab', 'Tab', 'Tab'], ['~ `', '`', 'Backquote'], ['PrtScr', 'PrintScreen', 'PrintScreen'], ['ScrLK', 'ScrollLock', 'ScrollLock'], ['Pause', 'Pause', 'Pause']],
-          [['F1', 'F1', 'F1'], ['F2', 'F2', 'F2'], ['F3', 'F3', 'F3'], ['Ins', 'Insert', 'Insert'], ['Home', 'Home', 'Home'], ['PgUp', 'PageUp', 'PageUp']],
-          [['F4', 'F4', 'F4'], ['F5', 'F5', 'F5'], ['F6', 'F6', 'F6'], ['Del', 'Delete', 'Delete'], ['End', 'End', 'End'], ['PgDn', 'PageDown', 'PageDown']],
-          [['F7', 'F7', 'F7'], ['F8', 'F8', 'F8'], ['F9', 'F9', 'F9'], ['Caps', 'CapsLock', 'CapsLock'], ['▲', 'ArrowUp', 'ArrowUp']],
-          [['F10', 'F10', 'F10'], ['F11', 'F11', 'F11'], ['F12', 'F12', 'F12'], ['◀', 'ArrowLeft', 'ArrowLeft'], ['▼', 'ArrowDown', 'ArrowDown'], ['▶', 'ArrowRight', 'ArrowRight']],
-        ];
-        const PC_VIEWS: ReadonlyArray<'shortcuts' | 'main' | 'fn'> = ['shortcuts', 'main', 'fn'];
+        const { symbolRow, digitRow, qRow, aRow, zRow, fnRows } = PC_KEYBOARD_LAYOUT_TABLE;
+        const pcModLabelTable = { ctrl: 'Ctrl', shift: 'Shift', alt: 'Alt', meta: isMacHost ? '⌘' : 'Win' } as const;
         const stepPcView = (delta: -1 | 1) => {
           setPcKeyboardView((cur) => {
             const idx = PC_VIEWS.indexOf(cur);
-            const nextIdx = (idx + delta + PC_VIEWS.length) % PC_VIEWS.length;
-            return PC_VIEWS[nextIdx]!;
+            return PC_VIEWS[(idx + delta + PC_VIEWS.length) % PC_VIEWS.length]!;
           });
         };
         const safeDispatchPcKey = (
@@ -1375,50 +1317,40 @@ export function RemoteWindowBottomDocks({
           if (Date.now() - pcSwipeConsumedAtRef.current < 260) return;
           dispatchPcKey(key, code, explicitMods);
         };
+        const beginPcSwipe = (clientX: number, clientY: number) => {
+          pcSwipeRef.current = { startX: clientX, startY: clientY, handled: false };
+        };
+        const movePcSwipe = (clientX: number, clientY: number) => {
+          const swipe = pcSwipeRef.current;
+          if (!swipe || swipe.handled) return;
+          const dx = clientX - swipe.startX;
+          const dy = clientY - swipe.startY;
+          if (Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+            swipe.handled = true;
+            pcSwipeConsumedAtRef.current = Date.now();
+            stepPcView(dx < 0 ? 1 : -1);
+          }
+        };
+        const clearPcSwipe = () => { pcSwipeRef.current = null; };
         return (
           <div
             ref={pcKeyboardPanelRef}
             data-no-drag="true"
             data-testid="remote-window-pc-keyboard-panel"
             data-pc-keyboard-view={pcKeyboardView}
-            onPointerDown={(e) => {
-              e.stopPropagation();
-              pcSwipeRef.current = { startX: e.clientX, startY: e.clientY, handled: false };
-            }}
-            onPointerMove={(e) => {
-              const swipe = pcSwipeRef.current;
-              if (!swipe || swipe.handled) return;
-              const dx = e.clientX - swipe.startX;
-              const dy = e.clientY - swipe.startY;
-              if (Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-                swipe.handled = true;
-                pcSwipeConsumedAtRef.current = Date.now();
-                stepPcView(dx < 0 ? 1 : -1);
-              }
-            }}
-            onPointerUp={() => { pcSwipeRef.current = null; }}
-            onPointerCancel={() => { pcSwipeRef.current = null; }}
+            onPointerDown={(e) => { e.stopPropagation(); beginPcSwipe(e.clientX, e.clientY); }}
+            onPointerMove={(e) => movePcSwipe(e.clientX, e.clientY)}
+            onPointerUp={clearPcSwipe}
+            onPointerCancel={clearPcSwipe}
             onTouchStart={(e) => {
               e.stopPropagation();
-              if (e.touches.length === 1) {
-                const t = e.touches[0]!;
-                pcSwipeRef.current = { startX: t.clientX, startY: t.clientY, handled: false };
-              }
+              if (e.touches.length === 1) beginPcSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY);
             }}
             onTouchMove={(e) => {
-              const swipe = pcSwipeRef.current;
-              if (!swipe || swipe.handled || e.touches.length !== 1) return;
-              const t = e.touches[0]!;
-              const dx = t.clientX - swipe.startX;
-              const dy = t.clientY - swipe.startY;
-              if (Math.abs(dx) >= 38 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-                swipe.handled = true;
-                pcSwipeConsumedAtRef.current = Date.now();
-                stepPcView(dx < 0 ? 1 : -1);
-              }
+              if (e.touches.length === 1) movePcSwipe(e.touches[0]!.clientX, e.touches[0]!.clientY);
             }}
-            onTouchEnd={() => { pcSwipeRef.current = null; }}
-            onTouchCancel={() => { pcSwipeRef.current = null; }}
+            onTouchEnd={clearPcSwipe}
+            onTouchCancel={clearPcSwipe}
             style={{
               position: 'fixed',
               left: 0,
@@ -1519,7 +1451,7 @@ export function RemoteWindowBottomDocks({
                         color: pcMods[mod] ? 'var(--zterm-settings-accent)' : keyBtnStyle.color,
                       }}
                     >
-                      {mod === 'ctrl' ? 'Ctrl' : mod === 'shift' ? 'Shift' : mod === 'alt' ? 'Alt' : (isMacHost ? '⌘' : 'Win')}
+                      {pcModLabelTable[mod]}
                     </button>
                   ))}
                 </div>

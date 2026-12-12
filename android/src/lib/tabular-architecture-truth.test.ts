@@ -13,7 +13,10 @@ function collectProdTsFiles(dir: string, acc: string[] = []): string[] {
       collectProdTsFiles(full, acc);
     } else if (
       (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx'))
+      && !entry.name.endsWith('.d.ts')
       && !entry.name.includes('.test.')
+      && !entry.name.includes('.spec.')
+      && entry.name !== 'vitest.setup.ts'
       && !full.includes('/__tests__/')
       && !full.includes('/tests/')
     ) {
@@ -25,9 +28,19 @@ function collectProdTsFiles(dir: string, acc: string[] = []): string[] {
 
 const ACTIVE_PROD_DIRS = [
   join(REPO_ROOT, 'packages/shared/src'),
+  join(REPO_ROOT, 'packages/cli/src'),
   join(REPO_ROOT, 'android/src'),
+  join(REPO_ROOT, 'android/scripts'),
   join(REPO_ROOT, 'mac/src'),
   join(REPO_ROOT, 'mac/electron'),
+  join(REPO_ROOT, 'win/src'),
+  join(REPO_ROOT, 'win/electron'),
+];
+
+const RUNTIME_STORAGE_GATE_DIRS = [
+  join(REPO_ROOT, 'packages/shared/src'),
+  join(REPO_ROOT, 'android/src'),
+  join(REPO_ROOT, 'mac/src'),
   join(REPO_ROOT, 'win/src'),
 ];
 
@@ -37,7 +50,7 @@ const ALL_PROD_CORPUS = ALL_PROD_FILES.map((file) => ({
   content: readFileSync(file, 'utf8'),
 }));
 
-describe('tabular architecture truth gate (Wave 7–13 full-stack tabularization & ablation)', () => {
+describe('tabular architecture truth gate (Wave 7–14 full-stack tabularization & ablation)', () => {
   it('ensures every shared FSM apply*Event transition operator has real production runtime callers', () => {
     const requiredApplyOperators = [
       { fn: 'applyAppPageNavEvent', defSuffix: 'app-page-navigation-fsm.ts' },
@@ -441,5 +454,81 @@ describe('tabular architecture truth gate (Wave 7–13 full-stack tabularization
         expect(src, `${relPath} must eliminate ${forbiddenToken}`).not.toContain(forbiddenToken);
       }
     }
+  });
+
+  it('enforces Wave 14 final deep-water block-element, key-sequence, mux/overlay/route, and cross-platform storage schema tables', () => {
+    const wave14Expectations: Array<[string, string, string?]> = [
+      ['packages/shared/src/terminal/cell-render.ts', 'UNICODE_BLOCK_ELEMENT_SPEC_TABLE', 'switch ('],
+      ['packages/shared/src/terminal/renderer.ts', 'TERMINAL_SPECIAL_KEY_SEQUENCE_TABLE', 'switch ('],
+      ['packages/shared/src/remote-window/remote-audio-playback.ts', 'REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE', 'localStorage.'],
+      ['packages/shared/src/remote-window/stream-capability.ts', 'REMOTE_STREAM_HISTORY_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/lib/session-transport-runtime.ts', 'TRANSPORT_SOCKET_STATE_BY_READY_STATE_TABLE', 'switch ('],
+      ['android/src/lib/traversal-relay-client.ts', 'RELAY_PLATFORM_DETECTION_RULE_TABLE', 'switch ('],
+      ['android/src/lib/traversal-relay-client.ts', 'DEFAULT_RELAY_DEVICE_NAME_BY_PLATFORM_TABLE'],
+      ['android/src/lib/mobile-ui.ts', 'SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE', 'sessionStorage.'],
+      ['android/src/lib/mobile-ui.ts', 'NETWORK_POLICY_TRANSFORM_TABLE'],
+      ['android/src/lib/remote-window-message-runtime.ts', 'RELAY_ANDROID_DEVICE_ID_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/main.tsx', 'SHELL_MODE_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/LiveTuiRuntimeAdapter.tsx', 'toolActionHandlerTable', 'switch ('],
+      ['android/src/hooks/useSessionOpenActions.ts', 'fallbackHandlers', 'switch ('],
+      ['android/src/hooks/useSessionHistoryStorage.ts', 'SESSION_HISTORY_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/contexts/session-context-transport-runtime.ts', 'SESSION_MUX_OPEN_INTENT_ERROR_MESSAGE_TABLE', 'switch ('],
+      ['android/src/contexts/session-context-transport-orchestration-runtime.ts', 'TARGET_NETWORK_PROBE_FAILURE_MESSAGE_TABLE', 'switch ('],
+      ['android/src/components/terminal/remote-window-overlay-projection.ts', 'REMOTE_WINDOW_CLOSE_DIALOG_PROJECTION_TABLE', 'switch ('],
+      ['android/src/components/terminal/remote-window-overlay-projection.ts', 'REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/components/terminal/RemoteWindowBottomDocks.tsx', 'PC_KEYBOARD_LAYOUT_TABLE', 'localStorage.'],
+      ['android/src/components/terminal/useRemoteWindowBackNavigation.ts', 'REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE', 'localStorage.'],
+      ['android/src/components/terminal/TerminalQuickBar.tsx', 'REMOTE_SCREENSHOT_STATUS_LABEL_TABLE', 'switch ('],
+      ['android/scripts/runtime-debug-remote.ts', 'RUNTIME_DEBUG_COMMAND_REQUEST_TABLE', 'switch ('],
+      ['mac/src/app/MacAppShell.tsx', 'createMacAppTabsLayoutCell', 'localStorage.'],
+      ['mac/src/app/workspace/layout-profile-operator.ts', 'MAC_WORKSPACE_LAYOUT_STORAGE_TABLE', 'localStorage.'],
+      ['mac/src/app/remote-window/MacRemoteWindowClient.ts', 'MAC_REMOTE_WINDOW_ROUTE_POLICY_MATCHER_TABLE', 'switch ('],
+      ['mac/src/app/remote-window/MacRemoteWindowClient.ts', 'MAC_REMOTE_WINDOW_STORAGE_TABLE', 'localStorage.'],
+      ['mac/src/app/remote-window/MacFloatingQuickBar.tsx', 'MAC_FLOATING_QUICKBAR_STORAGE_TABLE', 'localStorage.'],
+      ['mac/src/app/remote-window/mac-remote-window-stage-helpers.ts', 'MAC_CLIPBOARD_SYNC_STORAGE_TABLE', 'localStorage.'],
+      ['mac/src/app/remote-window/MacNetworkDiagnostics.ts', 'MAC_NETWORK_DIAGNOSTICS_STORAGE_TABLE', 'localStorage.'],
+      ['mac/src/app/remote-window/MacRemoteWindowStage.tsx', 'MAC_REMOTE_WINDOW_STAGE_STORAGE_TABLE', 'localStorage.'],
+      ['win/src/windows-profile-store.ts', 'WINDOWS_PROFILE_STORAGE_TABLE', 'localStorage.'],
+    ];
+
+    for (const [relPath, expectedTable, forbiddenToken] of wave14Expectations) {
+      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(src, `${relPath} must define/use ${expectedTable}`).toContain(expectedTable);
+      if (forbiddenToken) {
+        expect(src, `${relPath} must eliminate ${forbiddenToken}`).not.toContain(forbiddenToken);
+      }
+    }
+  });
+
+  it('locks 100% zero switch statements across all active product TypeScript/TSX production files (Wave 14 invariant)', () => {
+    const switchOffenders: string[] = [];
+    for (const { file, content } of ALL_PROD_CORPUS) {
+      const codeOnly = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      if (/\bswitch\s*\(/.test(codeOnly)) {
+        switchOffenders.push(file.slice(REPO_ROOT.length + 1));
+      }
+    }
+    expect(switchOffenders, 'Zero switch statements permitted across active TS/TSX production workspaces').toEqual([]);
+  });
+
+  it('locks 100% zero raw localStorage/sessionStorage accesses across all runtime TS/TSX modules outside canonical storage operators (Wave 14 invariant)', () => {
+    const allowedStorageAdapterSuffixes = [
+      'packages/shared/src/fsm/storage-schema-table.ts',
+      'android/src/lib/browser-storage.ts',
+      'android/src/traversal-relay/auth-page.ts',
+    ];
+    const runtimeFiles = RUNTIME_STORAGE_GATE_DIRS.flatMap((dir) => collectProdTsFiles(dir));
+    const storageOffenders: string[] = [];
+    for (const file of runtimeFiles) {
+      const rel = file.slice(REPO_ROOT.length + 1);
+      if (allowedStorageAdapterSuffixes.includes(rel)) continue;
+      const codeOnly = readFileSync(file, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/.*$/gm, '');
+      if (/\b(localStorage|sessionStorage)\s*(?:\?\.|\.)/.test(codeOnly) || /window\.(localStorage|sessionStorage)\b/.test(codeOnly)) {
+        storageOffenders.push(rel);
+      }
+    }
+    expect(storageOffenders, 'Zero raw localStorage/sessionStorage accesses permitted outside canonical storage operators').toEqual([]);
   });
 });

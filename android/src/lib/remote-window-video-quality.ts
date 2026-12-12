@@ -2,6 +2,7 @@ import {
   computeResolutionScaledBitrateBps,
   createStorageSchemaTable,
   isBaselineRelativeRttSpike,
+  resolveDefaultBrowserStorage,
   resolveRemoteWindowResolutionDimensions,
   updateBaselineRttMs,
   type RemoteWindowQualityPreset,
@@ -892,7 +893,7 @@ export function resolveInitialRemoteWindowVideoProfile(
 
 export function readRemoteWindowVideoPreference(
   target: RemoteWindowStreamTargetManifest,
-  storage: BrowserStorageLike | null | undefined = typeof window === 'undefined' ? null : window.localStorage,
+  storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowVideoPreference {
   const targetKey = resolveRemoteWindowVideoTargetKey(target);
   const resolutionKey = resolveRemoteWindowVideoResolutionKey(target);
@@ -915,7 +916,7 @@ export function readRemoteWindowVideoPreference(
 }
 
 export function readRemoteWindowVideoPreferenceGlobalDefault(
-  storage: BrowserStorageLike | null | undefined = typeof window === 'undefined' ? null : window.localStorage,
+  storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowVideoPreference | null {
   if (!storage) {
     return null;
@@ -937,7 +938,7 @@ export function readRemoteWindowVideoPreferenceGlobalDefault(
 
 export function writeRemoteWindowVideoPreferenceGlobalDefault(
   preference: RemoteWindowVideoPreference,
-  storage: BrowserStorageLike | null | undefined = typeof window === 'undefined' ? null : window.localStorage,
+  storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ) {
   if (!storage || !isRemoteWindowVideoPreference(preference)) {
     return false;
@@ -949,7 +950,7 @@ export function writeRemoteWindowVideoPreferenceGlobalDefault(
 export function writeRemoteWindowVideoPreference(
   target: RemoteWindowStreamTargetManifest,
   preference: RemoteWindowVideoPreference,
-  storage: BrowserStorageLike | null | undefined = typeof window === 'undefined' ? null : window.localStorage,
+  storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ) {
   if (!isRemoteWindowVideoPreference(preference)) {
     return false;
@@ -1032,7 +1033,7 @@ function writeCapStorage(
 }
 
 export function readRemoteWindowMaxFrameRateStored(
-  storage: BrowserStorageLike | null | undefined = typeof window === 'undefined' ? null : window.localStorage,
+  storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowQualityMaxFrameRate {
   if (!storage) {
     return 30;
@@ -1058,7 +1059,7 @@ function writeRemoteWindowMaxFrameRateStored(
 
 export function readRemoteWindowVideoQualitySettings(
   target: RemoteWindowStreamTargetManifest,
-  storage: BrowserStorageLike | null | undefined = typeof window === 'undefined' ? null : window.localStorage,
+  storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): RemoteWindowVideoQualitySettings {
   const preference = readRemoteWindowVideoPreference(target, storage);
   const maxFrameRateFps = readRemoteWindowMaxFrameRateStored(storage);
@@ -1093,7 +1094,7 @@ export function writeRemoteWindowVideoQualitySettings(
     maxBitrateCapMbps: number | null;
     maxFrameRateFps: RemoteWindowQualityMaxFrameRate;
   },
-  storage: BrowserStorageLike | null | undefined = typeof window === 'undefined' ? null : window.localStorage,
+  storage: BrowserStorageLike | null | undefined = resolveDefaultBrowserStorage(),
 ): boolean {
   if (!storage || !isRemoteWindowVideoPreference(settings.preference)) {
     return false;

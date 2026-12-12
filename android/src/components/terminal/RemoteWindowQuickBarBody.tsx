@@ -1,13 +1,14 @@
-import { remoteWindowDirectImeSignalChannel } from '@zterm/shared';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   REMOTE_WINDOW_SHORTCUT_KEY_REPEAT_MS,
   REMOTE_WINDOW_SHORTCUT_LONG_PRESS_MS,
   REMOTE_WINDOW_SHORTCUT_TEXT_REPEAT_MS,
+  remoteWindowDirectImeSignalChannel,
 } from '@zterm/shared';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MINIMAL_ICON_SPECS } from '@zterm/shared/ui/minimal-icons';
 import { AmbientButton, AmbientInput } from '../ambient';
 import type { RemoteWindowShortcutAction } from '../../lib/remote-window-shortcut-actions';
+import { REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE } from './remote-window-overlay-helpers';
 
 export interface RemoteWindowQuickBarBodyProps {
   activeSessionId?: string | null;
@@ -76,24 +77,13 @@ export function RemoteWindowQuickBarBody({
   onTogglePcKeyboard,
 }: RemoteWindowQuickBarBodyProps) {
   const [collapsed, setCollapsed] = useState(false);
-  const [directImeInput, setDirectImeInput] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return window.localStorage.getItem('zterm:remote-window-direct-ime:v1') === '1';
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => remoteWindowDirectImeSignalChannel.subscribe((next) => {
-    setDirectImeInput(next);
-  }), []);
+  const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
+  );
+  useEffect(() => remoteWindowDirectImeSignalChannel.subscribe(setDirectImeInput), []);
   const handleToggleDirectIme = () => {
     const next = !directImeInput;
-    try {
-      window.localStorage.setItem('zterm:remote-window-direct-ime:v1', next ? '1' : '0');
-    } catch {
-      return;
-    }
+    if (!REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.write(next)) return;
     setDirectImeInput(next);
     remoteWindowDirectImeSignalChannel.publish(next);
     if (next && !keyboardVisible) {
@@ -101,24 +91,11 @@ export function RemoteWindowQuickBarBody({
     }
   };
   const [inputFocused, setInputFocused] = useState(false);
-  const QUICKBAR_DRAFT_STORAGE_KEY = 'zterm:remote-window-quickbar-draft:v1';
-  const [draft, setDraft] = useState<string>(() => {
-    if (typeof window === 'undefined') return '';
-    try {
-      return window.localStorage.getItem(QUICKBAR_DRAFT_STORAGE_KEY) || '';
-    } catch {
-      return '';
-    }
-  });
+  const [draft, setDraft] = useState<string>(() =>
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.quickbarDraft.read(),
+  );
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      if (draft) {
-        window.localStorage.setItem(QUICKBAR_DRAFT_STORAGE_KEY, draft);
-      } else {
-        window.localStorage.removeItem(QUICKBAR_DRAFT_STORAGE_KEY);
-      }
-    } catch { /* ignore */ }
+    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.quickbarDraft.write(draft);
   }, [draft]);
   const [transferStatus, setTransferStatus] = useState<string | null>(null);
   const isComboShortcut = useCallback((action: RemoteWindowShortcutAction) => (

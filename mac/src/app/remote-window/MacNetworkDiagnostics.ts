@@ -1,4 +1,5 @@
 import {
+  createStorageSchemaTable,
   runFourLayerNetworkDiagnostics,
   uploadFourLayerDiagnosticsReport,
   type BridgeSettings,
@@ -73,6 +74,26 @@ export interface MacClientDiagnosticsReport {
 
 const MAX_HISTORY_ENTRIES = 80;
 const STORAGE_KEY = 'zterm:mac:client-diagnostics:v1';
+
+const MAC_NETWORK_DIAGNOSTICS_STORAGE_TABLE = createStorageSchemaTable({
+  snapshot: {
+    kind: 'custom',
+    key: STORAGE_KEY,
+    fallback: {
+      probes: [] as MacDiagnosticProbeResult[],
+      history: [] as MacConnectionHistoryEntry[],
+    },
+    parse: (raw) => {
+      if (!raw) return { probes: [], history: [] };
+      const parsed = JSON.parse(raw) as Partial<MacClientDiagnosticsReport>;
+      return {
+        probes: Array.isArray(parsed.probes) ? parsed.probes : [],
+        history: Array.isArray(parsed.history) ? parsed.history.slice(-MAX_HISTORY_ENTRIES) : [],
+      };
+    },
+    serialize: (value) => JSON.stringify(value),
+  },
+});
 
 async function gatherCandidatesWithTimeout(
   iceServers: RTCIceServer[],
@@ -456,20 +477,9 @@ class MacDiagnosticsStore {
   }
 
   private restoreFromStorage() {
-    try {
-      if (typeof window === 'undefined' || !window.localStorage) return;
-      const raw = window.localStorage.getItem(STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as Partial<MacClientDiagnosticsReport>;
-      if (Array.isArray(parsed.history)) {
-        this.history = parsed.history.slice(-MAX_HISTORY_ENTRIES);
-      }
-      if (Array.isArray(parsed.probes)) {
-        this.probes = parsed.probes;
-      }
-    } catch {
-      // ignore corrupted storage
-    }
+    const saved = MAC_NETWORK_DIAGNOSTICS_STORAGE_TABLE.snapshot.read();
+    this.history = saved.history;
+    this.probes = saved.probes;
   }
 
   setBridgeSettings(settings?: BridgeSettings) {
@@ -653,16 +663,10 @@ class MacDiagnosticsStore {
   private flushNow() {
     this.lastDiskFlushAt = Date.now();
     const report = this.getReport();
-    try {
-      if (typeof window !== 'undefined' && window.localStorage) {
-        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
-          probes: report.probes,
-          history: report.history,
-        }));
-      }
-    } catch {
-      // ignore storage errors
-    }
+    MAC_NETWORK_DIAGNOSTICS_STORAGE_TABLE.snapshot.write({
+      probes: report.probes,
+      history: report.history,
+    });
     try {
       const api = (window as unknown as {
         ztermMac?: { diagnostics?: { writeReport?: (data: unknown) => Promise<unknown> } };

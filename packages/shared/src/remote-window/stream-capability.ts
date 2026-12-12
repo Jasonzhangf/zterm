@@ -1,4 +1,5 @@
 import type { RelayRegisteredApp } from '../connection/relay-directory';
+import { createStorageSchemaTable, type StorageLike } from '../fsm/storage-schema-table';
 import { evaluateEnabledOpsTable, evaluateFsmTable, type FsmEnabledOpRow, type FsmTransitionRow } from '../fsm/table-engine';
 
 export interface HostStreamCapabilityInput {
@@ -115,34 +116,59 @@ export interface RemoteStreamHistoryEntry {
 export const REMOTE_STREAM_HISTORY_STORAGE_KEY = 'zterm:remote-window:stream-history:v1';
 const MAX_STREAM_HISTORY_ENTRIES = 8;
 
+const isRemoteStreamHistoryEntry = (item: unknown): item is RemoteStreamHistoryEntry => (
+  Boolean(item)
+  && typeof item === 'object'
+  && typeof (item as RemoteStreamHistoryEntry).id === 'string'
+  && typeof (item as RemoteStreamHistoryEntry).hostKey === 'string'
+  && typeof (item as RemoteStreamHistoryEntry).hostLabel === 'string'
+  && typeof (item as RemoteStreamHistoryEntry).targetTitle === 'string'
+  && typeof (item as RemoteStreamHistoryEntry).updatedAt === 'number'
+);
+
+export const REMOTE_STREAM_HISTORY_STORAGE_TABLE = createStorageSchemaTable({
+  entries: {
+    kind: 'custom',
+    key: REMOTE_STREAM_HISTORY_STORAGE_KEY,
+    fallback: [] as RemoteStreamHistoryEntry[],
+    parse(raw) {
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter(isRemoteStreamHistoryEntry).slice(0, MAX_STREAM_HISTORY_ENTRIES)
+        : [];
+    },
+    serialize: (entries) => JSON.stringify(entries),
+  },
+});
+
+const toStorageLike = (
+  storage: Pick<Storage, 'getItem'> | Pick<Storage, 'getItem' | 'setItem'> | null | undefined,
+): StorageLike | null | undefined => (
+  storage === undefined
+    ? undefined
+    : storage
+      ? {
+          getItem: (key) => storage.getItem(key),
+          setItem: (key, value) => {
+            if ('setItem' in storage && typeof storage.setItem === 'function') {
+              storage.setItem(key, value);
+            }
+          },
+          removeItem: () => {},
+        }
+      : null
+);
+
 export function readRemoteStreamHistory(
-  storage: Pick<Storage, 'getItem'> | null | undefined = typeof window !== 'undefined' ? window.localStorage : null,
+  storage?: Pick<Storage, 'getItem'> | null,
 ): RemoteStreamHistoryEntry[] {
-  if (!storage) return [];
-  try {
-    const raw = storage.getItem(REMOTE_STREAM_HISTORY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed
-      .filter((item): item is RemoteStreamHistoryEntry => (
-        Boolean(item)
-        && typeof item === 'object'
-        && typeof item.id === 'string'
-        && typeof item.hostKey === 'string'
-        && typeof item.hostLabel === 'string'
-        && typeof item.targetTitle === 'string'
-        && typeof item.updatedAt === 'number'
-      ))
-      .slice(0, MAX_STREAM_HISTORY_ENTRIES);
-  } catch {
-    return [];
-  }
+  return REMOTE_STREAM_HISTORY_STORAGE_TABLE.entries.read(toStorageLike(storage));
 }
 
 export function recordRemoteStreamHistory(
   entry: Omit<RemoteStreamHistoryEntry, 'id' | 'updatedAt'> & { updatedAt?: number },
-  storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined = typeof window !== 'undefined' ? window.localStorage : null,
+  storage?: Pick<Storage, 'getItem' | 'setItem'> | null,
 ): RemoteStreamHistoryEntry[] {
   const hostKey = entry.hostKey.trim();
   const targetTitle = entry.targetTitle.trim() || '桌面';
@@ -154,14 +180,10 @@ export function recordRemoteStreamHistory(
     targetTitle,
     updatedAt: entry.updatedAt ?? Date.now(),
   };
-  const existing = readRemoteStreamHistory(storage).filter((item) => item.id !== id);
-  const next = [nextItem, ...existing].slice(0, MAX_STREAM_HISTORY_ENTRIES);
-  if (storage) {
-    try {
-      storage.setItem(REMOTE_STREAM_HISTORY_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage quota errors
-    }
-  }
+  const next = [nextItem, ...readRemoteStreamHistory(storage).filter((item) => item.id !== id)].slice(
+    0,
+    MAX_STREAM_HISTORY_ENTRIES,
+  );
+  REMOTE_STREAM_HISTORY_STORAGE_TABLE.entries.write(next, toStorageLike(storage));
   return next;
 }

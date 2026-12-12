@@ -9,9 +9,9 @@ import {
 import {
   buildClipboardImageSignature,
   buildClipboardTextSignature,
-  CLIPBOARD_SYNC_STORAGE_KEY,
   isUrlLikeText,
   readClipboardSyncEnabled,
+  writeClipboardSyncEnabled,
 } from './mac-remote-window-stage-helpers';
 
 interface MacNativeClipboard {
@@ -210,9 +210,7 @@ export function useMacRemoteClipboardSync({
   const toggleClipboardSync = useCallback(() => {
     setAutoSyncClipboard((prev) => {
       const next = !prev;
-      try {
-        window.localStorage?.setItem(CLIPBOARD_SYNC_STORAGE_KEY, String(next));
-      } catch {}
+      writeClipboardSyncEnabled(next);
       return next;
     });
   }, []);

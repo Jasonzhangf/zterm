@@ -393,6 +393,25 @@ function resolveModifiedPrintableKeyboardInput(event: KeyboardEvent) {
   return null;
 }
 
+export const TERMINAL_SPECIAL_KEY_SEQUENCE_TABLE: Readonly<Record<string, string>> = {
+  Enter: '\r',
+  Backspace: '\x7f',
+  Tab: '\t',
+  Home: '\x1b[H',
+  End: '\x1b[F',
+  PageUp: '\x1b[5~',
+  PageDown: '\x1b[6~',
+  Delete: '\x1b[3~',
+  Insert: '\x1b[2~',
+  Escape: '\x1b',
+};
+
+const COMPOSITION_FLUSH_INPUT_TYPES = new Set([
+  'insertReplacementText',
+  'insertFromComposition',
+  'insertCompositionText',
+]);
+
 export function resolveTerminalKeyboardInput(
   event: KeyboardEvent,
   cursorKeysApp: boolean,
@@ -402,25 +421,15 @@ export function resolveTerminalKeyboardInput(
     return modifiedPrintable;
   }
   const arrows = cursorKeysApp ? APP_CURSOR_KEYS : NORMAL_CURSOR_KEYS;
-  if (event.key in arrows) {
+  if (Object.prototype.hasOwnProperty.call(arrows, event.key)) {
     return arrows[event.key as keyof typeof arrows];
   }
   if (event.key === 'Enter' && event.shiftKey) {
     return '\n';
   }
-  switch (event.key) {
-    case 'Enter': return '\r';
-    case 'Backspace': return '\x7f';
-    case 'Tab': return '\t';
-    case 'Home': return '\x1b[H';
-    case 'End': return '\x1b[F';
-    case 'PageUp': return '\x1b[5~';
-    case 'PageDown': return '\x1b[6~';
-    case 'Delete': return '\x1b[3~';
-    case 'Insert': return '\x1b[2~';
-    case 'Escape': return '\x1b';
-    default: return null;
-  }
+  return Object.prototype.hasOwnProperty.call(TERMINAL_SPECIAL_KEY_SEQUENCE_TABLE, event.key)
+    ? TERMINAL_SPECIAL_KEY_SEQUENCE_TABLE[event.key]!
+    : null;
 }
 
 export function createTerminalDomInputController({
@@ -439,7 +448,6 @@ export function createTerminalDomInputController({
   normalizeCommittedText: (text: string) => string;
 }) {
   let composing = false;
-  // FIX: track sessionId at composition start
   let compositionStartSessionId: string | null = null;
   let flushTimer: number | null = null;
   let flushRetryTimer: number | null = null;
@@ -455,51 +463,41 @@ export function createTerminalDomInputController({
     if (flushRetryTimer !== null) { window.clearTimeout(flushRetryTimer); flushRetryTimer = null; }
   };
 
-  const resetDomInput = () => { input.value = ''; };
-  const focusTerminal = () => { focusTerminalRef.current(); };
-
-  const flushDomInputValue = () => {
-    if (!input.value) return;
-    const targetSessionId = compositionStartSessionId ?? sessionIdRef.current;
-    if (!targetSessionId) return;
-    if (composing) return; // still composing — compositionend will flush
+  const commitTextToSession = (targetSessionId: string | null) => {
+    if (!targetSessionId || !input.value) return;
     const normalized = normalizeCommittedText(input.value).replace(/\n/g, '\r');
     onInputRef.current?.(targetSessionId, normalized);
-    resetDomInput();
-    focusTerminal();
+    input.value = '';
+    focusTerminalRef.current();
+  };
+
+  const flushDomInputValue = () => {
+    if (!composing) commitTextToSession(compositionStartSessionId ?? sessionIdRef.current);
   };
 
   const scheduleFlushDomInputValue = () => {
     clearScheduledFlush();
     flushTimer = window.setTimeout(() => { flushTimer = null; flushDomInputValue(); }, 0);
-    // FIX: removed 32ms retry timer — compositionend now flushes directly
   };
 
   const sendImmediateTerminalInput = (value: string) => {
     sendTerminalInput(value);
-    resetDomInput();
+    input.value = '';
     clearScheduledFlush();
   };
 
-  // FIX: record sessionId at composition start
   const handleCompositionStart = () => {
     composing = true;
     compositionStartSessionId = sessionIdRef.current;
-    resetDomInput();
+    input.value = '';
   };
 
-  // FIX: route to compositionStartSessionId; flush synchronously instead of schedule
   const handleCompositionEnd = (event: CompositionEvent) => {
     composing = false;
     const targetSessionId = compositionStartSessionId ?? sessionIdRef.current;
     compositionStartSessionId = null;
-    if (!targetSessionId) return;
-    if (event.data && !input.value) { input.value = event.data; }
-    if (!input.value) return;
-    const normalized = normalizeCommittedText(input.value).replace(/\n/g, '\r');
-    onInputRef.current?.(targetSessionId, normalized);
-    resetDomInput();
-    focusTerminal();
+    if (event.data && !input.value) input.value = event.data;
+    commitTextToSession(targetSessionId);
   };
 
   const handleBeforeInput = (event: InputEvent) => {
@@ -508,11 +506,7 @@ export function createTerminalDomInputController({
       sendImmediateTerminalInput('\r');
       return;
     }
-    if (
-      event.inputType === 'insertReplacementText'
-      || event.inputType === 'insertFromComposition'
-      || event.inputType === 'insertCompositionText'
-    ) {
+    if (COMPOSITION_FLUSH_INPUT_TYPES.has(event.inputType)) {
       scheduleFlushDomInputValue();
     }
   };

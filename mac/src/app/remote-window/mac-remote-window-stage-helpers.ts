@@ -1,15 +1,22 @@
-import type { BridgeSettings } from '@zterm/shared';
+import { createStorageSchemaTable, type BridgeSettings } from '@zterm/shared';
 import { readMacRelayAccount } from '../server-directory/MacRelayAccount';
 import type { MacRemoteWindowRoutePolicy } from './MacRemoteWindowClient';
 
 export const CLIPBOARD_SYNC_STORAGE_KEY = 'zterm:mac:clipboard-sync:v1';
 
+export const MAC_CLIPBOARD_SYNC_STORAGE_TABLE = createStorageSchemaTable({
+  enabled: {
+    kind: 'boolean',
+    key: CLIPBOARD_SYNC_STORAGE_KEY,
+    fallback: true,
+  },
+});
+
 const FNV1A_64_OFFSET = 0xcbf29ce484222325n;
 const FNV1A_64_PRIME = 0x100000001b3n;
 const FNV1A_64_MASK = 0xffffffffffffffffn;
 
-export function fnv1aHex(input: string): string {
-  const bytes = new TextEncoder().encode(input);
+function fnv1aHexBytes(bytes: Uint8Array): string {
   let hash = FNV1A_64_OFFSET;
   for (let i = 0; i < bytes.length; i += 1) {
     hash ^= BigInt(bytes[i]);
@@ -18,14 +25,13 @@ export function fnv1aHex(input: string): string {
   return hash.toString(16).padStart(16, '0');
 }
 
+export function fnv1aHex(input: string): string {
+  return fnv1aHexBytes(new TextEncoder().encode(input));
+}
+
 export function buildClipboardTextSignature(text: string): string {
   const bytes = new TextEncoder().encode(text);
-  let hash = FNV1A_64_OFFSET;
-  for (let i = 0; i < bytes.length; i += 1) {
-    hash ^= BigInt(bytes[i]);
-    hash = (hash * FNV1A_64_PRIME) & FNV1A_64_MASK;
-  }
-  return `txt:${bytes.length}:${hash.toString(16).padStart(16, '0')}`;
+  return `txt:${bytes.length}:${fnv1aHexBytes(bytes)}`;
 }
 
 export function buildClipboardImageSignature(pngBase64: string): string {
@@ -39,18 +45,15 @@ export function buildClipboardImageSignature(pngBase64: string): string {
 }
 
 export function isUrlLikeText(text: string): boolean {
-  const trimmed = text.trim();
-  return /^https?:\/\/\S+$/i.test(trimmed);
+  return /^https?:\/\/\S+$/i.test(text.trim());
 }
 
-export function readClipboardSyncEnabled(): boolean {
-  try {
-    const raw = window.localStorage?.getItem(CLIPBOARD_SYNC_STORAGE_KEY);
-    return raw === null ? true : raw === 'true';
-  } catch {
-    return true;
-  }
-}
+export const readClipboardSyncEnabled = (): boolean =>
+  MAC_CLIPBOARD_SYNC_STORAGE_TABLE.enabled.read();
+
+export const writeClipboardSyncEnabled = (enabled: boolean): void => {
+  MAC_CLIPBOARD_SYNC_STORAGE_TABLE.enabled.write(enabled);
+};
 
 function deriveRelayStunUrl(turnUrl: string, relayBaseUrl: string): string | null {
   if (turnUrl) {
@@ -93,10 +96,9 @@ export function buildIceServersFromBridgeSettings(
       || bridgeSettings?.turnCredential
       || relayAccount?.turnCredential
       || undefined;
-    const turnUrls = [turnUrl];
-    if (/transport=udp/i.test(turnUrl)) {
-      turnUrls.push(turnUrl.replace(/transport=udp/i, 'transport=tcp'));
-    }
+    const turnUrls = /transport=udp/i.test(turnUrl)
+      ? [turnUrl, turnUrl.replace(/transport=udp/i, 'transport=tcp')]
+      : [turnUrl];
     servers.push({
       urls: turnUrls.length > 1 ? turnUrls : turnUrl,
       ...(username ? { username } : {}),
@@ -104,14 +106,7 @@ export function buildIceServersFromBridgeSettings(
     });
   }
   if (routePolicy !== 'relay-only') {
-    const stunUrls: string[] = [];
-    const relayStun = deriveRelayStunUrl(turnUrl, relayBaseUrl);
-    if (relayStun) {
-      stunUrls.push(relayStun);
-    } else {
-      stunUrls.push('stun:stun.cloudflare.com:3478');
-    }
-    servers.push({ urls: stunUrls });
+    servers.push({ urls: [deriveRelayStunUrl(turnUrl, relayBaseUrl) ?? 'stun:stun.cloudflare.com:3478'] });
   }
   return servers;
 }
