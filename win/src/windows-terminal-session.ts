@@ -1,4 +1,5 @@
 import {
+  isBridgeAuthFailure,
   applyBufferSyncToSessionBuffer,
   createTmuxSession,
   createSessionBufferState,
@@ -233,8 +234,7 @@ export function createWindowsTerminalSession(): WindowsTerminalSession {
           if (snapshot.status !== 'idle') {
             update({ status: 'error', error: reason });
           }
-          const lower = (reason || '').toLowerCase();
-          const isAuthClose = lower.includes('unauthorized') || lower.includes('4001');
+          const isAuthClose = isBridgeAuthFailure(reason);
           if (!isAuthClose && lastTarget && reconnectAttempts < WIN_MAX_RECONNECT_ATTEMPTS) {
             const delay = Math.min(
               WIN_RECONNECT_BACKOFF_BASE_MS * (1 << reconnectAttempts),

@@ -30,7 +30,13 @@ import type { Host, RemoteWindowStreamTargetManifest, TraversalRelayDeviceSnapsh
 export type { ConnectionsHomeActiveSession } from './connections-page-helpers';
 import {
   NETWORK_POLICY_OPTIONS,
+  buildConnectionsActiveSessionIdentityKey,
   classifyDirectRouteKind,
+  getSessionStateSortRank,
+  resolveStreamCatalogPostLoadLaunchMode,
+  resolveStreamMachineActivationAction,
+  type StreamCatalogPostLoadLaunchMode,
+  type StreamMachineActivationAction,
   computeServerProbabilityScore,
   contentStyle,
   getHostBadge,
@@ -132,9 +138,7 @@ export function ConnectionsPage({
     const seen = new Set<string>();
     const deduped: ConnectionsHomeActiveSession[] = [];
     for (const session of activeSessions) {
-      const hostKey = (session.daemonHostId?.trim() || `${session.bridgeHost.trim()}:${session.bridgePort}`).toLowerCase();
-      const sessionKey = (session.sessionName?.trim() || session.title?.trim() || session.id).toLowerCase();
-      const key = `${hostKey}::${sessionKey}`;
+      const key = buildConnectionsActiveSessionIdentityKey(session);
       if (seen.has(key)) continue;
       seen.add(key);
       deduped.push(session);
@@ -142,21 +146,13 @@ export function ConnectionsPage({
     return deduped;
   }, [activeSessions]);
 
-  // Freeze active-session order on page entry so status transitions never jump rows.
   const orderedActiveSessions = useFrozenEntryOrder(
     dedupedActiveSessions,
-    (session) => {
-      const hostKey = (session.daemonHostId?.trim() || `${session.bridgeHost.trim()}:${session.bridgePort}`).toLowerCase();
-      const sessionKey = (session.sessionName?.trim() || session.title?.trim() || session.id).toLowerCase();
-      return `${hostKey}::${sessionKey}`;
-    },
+    buildConnectionsActiveSessionIdentityKey,
     (left, right) => {
-      const rank = (state: ConnectionsHomeActiveSession['state']) => (
-        state === 'connected' ? 0 : (state === 'connecting' || state === 'reconnecting') ? 1 : 2
-      );
       if (left.id === activeSessionId) return -1;
       if (right.id === activeSessionId) return 1;
-      const rankDiff = rank(left.state) - rank(right.state);
+      const rankDiff = getSessionStateSortRank(left.state) - getSessionStateSortRank(right.state);
       if (rankDiff !== 0) return rankDiff;
       return getSessionLabel(left).localeCompare(getSessionLabel(right));
     },
@@ -471,6 +467,33 @@ export function ConnectionsPage({
   );
   const matchedLastStreamMachine = lastStreamSession ? findRecordedStreamMachine(lastStreamSession) : undefined;
 
+  const executeStreamMachineActivation = (
+    machine: { key: string; label: string; sessionId: string | null; host: Host | null },
+    shouldReloadBoundCatalog: boolean,
+    fallbackSelectWhenUnprepared: boolean,
+  ) => {
+    const action = resolveStreamMachineActivationAction({
+      hasSessionId: Boolean(machine.sessionId),
+      shouldReloadBoundCatalog,
+      canPrepareHost: Boolean(machine.host && onPrepareStreamHost),
+      fallbackSelectWhenUnprepared,
+    });
+    const handlers: Readonly<Record<StreamMachineActivationAction, () => void>> = {
+      'select-and-reload': () => {
+        setSelectedStreamTarget(machine);
+        if (machine.sessionId) void loadStreamTargets(machine.sessionId, 0, machine.host);
+      },
+      'select-only': () => {
+        setSelectedStreamTarget(machine);
+      },
+      'prepare-host': () => {
+        triggerPrepareStreamHost(machine);
+      },
+      noop: () => {},
+    };
+    handlers[action]();
+  };
+
   const handleResumeLastStream = (record: LastStreamSessionRecord) => {
     const machine = findRecordedStreamMachine(record);
     if (!machine) return;
@@ -480,14 +503,11 @@ export function ConnectionsPage({
     setStreamConnectError(null);
     pendingResumeRecordRef.current = record;
     autoEnterStreamRef.current = false;
-    if (machine.sessionId) {
-      setSelectedStreamTarget(machine);
-      if (entryMode === 'stream' && resolvedStreamSessionId === machine.sessionId) {
-        void loadStreamTargets(machine.sessionId, 0, machine.host);
-      }
-    } else if (machine.host && onPrepareStreamHost) {
-      triggerPrepareStreamHost(machine);
-    }
+    executeStreamMachineActivation(
+      machine,
+      Boolean(machine.sessionId && entryMode === 'stream' && resolvedStreamSessionId === machine.sessionId),
+      false,
+    );
   };
 
   useEffect(() => {
@@ -558,25 +578,36 @@ export function ConnectionsPage({
         autoEnterStreamRef.current = false;
         return;
       }
-      if (pendingResumeRecordRef.current && onConnectStreamTarget) {
-        const record = pendingResumeRecordRef.current;
-        pendingResumeRecordRef.current = null;
-        const matched = matchSavedStreamTarget(response.targets, record);
-        if (matched) {
-          launchAndRememberStreamTarget(sessionId, matched, resolvedStreamMachine);
-        }
-      } else if (autoEnterStreamRef.current && onConnectStreamTarget) {
-        autoEnterStreamRef.current = false;
-        const hostKey = resolvedStreamMachine?.key || sessionId;
-        const remembered = matchRememberedStreamTarget(
-          response.targets,
-          readRememberedStreamTarget(hostKey),
-        );
-        const defaultTarget = remembered ?? pickDefaultStreamTarget(response.targets);
-        if (defaultTarget) {
-          launchAndRememberStreamTarget(sessionId, defaultTarget, resolvedStreamMachine);
-        }
-      }
+      const launchMode = resolveStreamCatalogPostLoadLaunchMode({
+        canConnect: Boolean(onConnectStreamTarget),
+        hasPendingResume: Boolean(pendingResumeRecordRef.current),
+        hasAutoEnter: Boolean(autoEnterStreamRef.current),
+      });
+      const postLoadHandlers: Readonly<Record<StreamCatalogPostLoadLaunchMode, () => void>> = {
+        'resume-saved': () => {
+          const record = pendingResumeRecordRef.current;
+          pendingResumeRecordRef.current = null;
+          if (!record) return;
+          const matched = matchSavedStreamTarget(response.targets, record);
+          if (matched) {
+            launchAndRememberStreamTarget(sessionId, matched, resolvedStreamMachine);
+          }
+        },
+        'auto-enter-default': () => {
+          autoEnterStreamRef.current = false;
+          const hostKey = resolvedStreamMachine?.key || sessionId;
+          const remembered = matchRememberedStreamTarget(
+            response.targets,
+            readRememberedStreamTarget(hostKey),
+          );
+          const defaultTarget = remembered ?? pickDefaultStreamTarget(response.targets);
+          if (defaultTarget) {
+            launchAndRememberStreamTarget(sessionId, defaultTarget, resolvedStreamMachine);
+          }
+        },
+        none: () => {},
+      };
+      postLoadHandlers[launchMode]();
     } catch (error) {
       if (streamLoadGenRef.current !== reqGen) {
         return;
@@ -971,16 +1002,11 @@ export function ConnectionsPage({
                               pendingResumeRecordRef.current = null;
                               autoEnterStreamRef.current = false;
                               setStreamTargetSnapshot(null);
-                              if (machine.sessionId) {
-                                setSelectedStreamTarget(machine);
-                                if (currentCatalogSessionRef.current === machine.sessionId) {
-                                  void loadStreamTargets(machine.sessionId, 0, machine.host);
-                                }
-                              } else if (machine.host && onPrepareStreamHost) {
-                                triggerPrepareStreamHost(machine);
-                              } else {
-                                setSelectedStreamTarget(machine);
-                              }
+                              executeStreamMachineActivation(
+                                machine,
+                                Boolean(machine.sessionId && currentCatalogSessionRef.current === machine.sessionId),
+                                true,
+                              );
                             }}
                             style={{
                               height: '36px',

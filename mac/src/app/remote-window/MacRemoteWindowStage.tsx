@@ -52,6 +52,9 @@ import {
   buildClipboardImageSignature,
   buildClipboardTextSignature,
   buildIceServersFromBridgeSettings,
+  buildMacRemoteClipboardSetPayload,
+  resolveDedicatedStreamAutoStart,
+  writeMacClipboardItemToLocal,
 } from './mac-remote-window-stage-helpers';
 import { useMacRemoteClipboardSync } from './useMacRemoteClipboardSync';
 import { useMacRemoteAudio } from './useMacRemoteAudio';
@@ -655,20 +658,19 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
     if (!open || sourcePersistKey || !dedicatedStreamMode || snapshot.targets.length === 0) return;
     const key = `${dedicatedStreamMode}:${dedicatedTargetId ?? ''}`;
     if (dedicatedAutoAppliedRef.current === key) return;
-    if (dedicatedStreamMode === 'desktop') {
-      const desktopTarget = snapshot.targets.find((t) => isDesktopDisplayTarget(t)
-        && (!dedicatedTargetId || t.streamTargetId === dedicatedTargetId));
-      if (desktopTarget) {
-        dedicatedAutoAppliedRef.current = key;
-        if (snapshot.activeTarget?.streamTargetId !== desktopTarget.streamTargetId) {
-          clientRef.current?.startStream(desktopTarget, getSurfaceSize(), { selectedTargets: [], fullscreenApp: false });
-        }
-      }
-    } else if (dedicatedStreamMode === 'fullscreen-app' && dedicatedTargetId) {
-      const appTarget = snapshot.targets.find((t) => t.streamTargetId === dedicatedTargetId);
-      if (appTarget) {
-        dedicatedAutoAppliedRef.current = key;
-        clientRef.current?.startStream(appTarget, getSurfaceSize(), { selectedTargets: [], fullscreenApp: true });
+    const plan = resolveDedicatedStreamAutoStart({
+      mode: dedicatedStreamMode,
+      dedicatedTargetId,
+      targets: snapshot.targets,
+      activeTargetId: snapshot.activeTarget?.streamTargetId ?? null,
+    });
+    if (plan) {
+      dedicatedAutoAppliedRef.current = key;
+      if (plan.shouldStartStream) {
+        clientRef.current?.startStream(plan.target, getSurfaceSize(), {
+          selectedTargets: [],
+          fullscreenApp: plan.fullscreenApp,
+        });
       }
     }
   }, [open, sourcePersistKey, dedicatedStreamMode, dedicatedTargetId, snapshot.targets, snapshot.activeTarget?.streamTargetId]);
@@ -1986,12 +1988,11 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               };
             }).ztermMac?.clipboard;
             lastSyncedClipboardSigRef.current = item.signature;
-            if (item.imagePngBase64 && macClip?.writeImagePngBase64) {
-              void macClip.writeImagePngBase64(item.imagePngBase64);
-            } else if (item.text) {
-              if (macClip?.writeText) void macClip.writeText(item.text);
-              else void navigator.clipboard?.writeText?.(item.text).catch(() => {});
-            }
+            writeMacClipboardItemToLocal(
+              item,
+              macClip,
+              navigator.clipboard?.writeText ? (t) => navigator.clipboard.writeText(t) : undefined,
+            );
             setClipboardFeedback('已写入本机剪贴板');
             window.setTimeout(() => setClipboardFeedback(''), 2000);
           }}
@@ -1999,10 +2000,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             if (!transport) return;
             lastSyncedClipboardSigRef.current = item.signature;
             suppressRemotePullUntilRef.current = Date.now() + 4000;
-            if (item.imagePngBase64) {
-              transport.sendRawJson({ type: 'remote-clipboard-set', payload: { imagePngBase64: item.imagePngBase64 } });
-            } else if (item.text) {
-              transport.sendRawJson({ type: 'remote-clipboard-set', payload: { text: item.text } });
+            const remotePayload = buildMacRemoteClipboardSetPayload(item);
+            if (remotePayload) {
+              transport.sendRawJson({ type: 'remote-clipboard-set', payload: remotePayload });
             }
             window.setTimeout(() => clientRef.current?.sendKeyTap('v', { metaKey: true }), 80);
           }}

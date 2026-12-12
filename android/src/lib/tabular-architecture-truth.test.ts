@@ -558,4 +558,38 @@ describe('tabular architecture truth gate (Wave 7–14 full-stack tabularization
       }
     }
   });
+
+  it('enforces Wave 16 cross-platform route/auth tables, Mac bridge transport dispatch table, session drawer tables, preview cell geometry table, Mac stage tables, and ConnectionsPage activation tables', () => {
+    const wave16Expectations: Array<[string, string, string?]> = [
+      ['packages/shared/src/connection/bridge-route-auth-table.ts', 'BRIDGE_AUTH_CLOSE_CODE_TABLE', 'switch ('],
+      ['packages/shared/src/connection/bridge-route-auth-table.ts', 'DIRECT_ENDPOINT_ROUTE_RULE_TABLE'],
+      ['packages/shared/src/connection/bridge-connection.ts', 'isBridgeAuthFailure'],
+      ['packages/shared/src/connection/traversal/socket-helpers.ts', 'isTailscaleEndpointHost'],
+      ['packages/shared/src/connection/traversal/recovery-coordinator.ts', 'isPrivateLanIpv4EndpointHost'],
+      ['win/src/windows-terminal-session.ts', 'isBridgeAuthFailure'],
+      ['mac/src/lib/bridge-transport-table.ts', 'MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE', 'switch ('],
+      ['mac/src/lib/bridge-transport-table.ts', 'BRIDGE_SIBLING_SERVER_MATCH_TABLE'],
+      ['mac/src/lib/bridge-transport.ts', 'dispatchMacBridgeServerMessage', 'else if'],
+      ['android/src/lib/terminal-session-drawer-table.ts', 'DRAWER_EFFECTIVE_HOST_RESOLUTION_TABLE', 'switch ('],
+      ['android/src/lib/terminal-session-drawer-table.ts', 'DRAWER_SCALAR_PROP_EQUALITY_TABLE'],
+      ['android/src/lib/terminal-session-drawer-table.ts', 'DRAWER_ARRAY_PROP_EQUALITY_TABLE'],
+      ['android/src/components/terminal/useTerminalSessionDrawerGroups.ts', 'collectTerminalSessionDrawerPropMismatches'],
+      ['android/src/lib/terminal-preview-cell-geometry-table.ts', 'PREVIEW_CELL_EDGE_GEOMETRY_TABLE', 'switch ('],
+      ['android/src/components/terminal/TerminalPreviewGrid.tsx', 'projectJunctionPreviewCellRects', 'else if'],
+      ['mac/src/app/remote-window/mac-remote-window-stage-helpers.ts', 'DEDICATED_STREAM_AUTO_START_TABLE', 'switch ('],
+      ['mac/src/app/remote-window/mac-remote-window-stage-helpers.ts', 'MAC_LOCAL_CLIPBOARD_WRITE_TABLE'],
+      ['mac/src/app/remote-window/MacRemoteWindowStage.tsx', 'resolveDedicatedStreamAutoStart', 'else if'],
+      ['android/src/pages/connections-page-helpers.tsx', 'STREAM_MACHINE_ACTIVATION_TABLE', 'switch ('],
+      ['android/src/pages/connections-page-helpers.tsx', 'STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE'],
+      ['android/src/pages/ConnectionsPage.tsx', 'resolveStreamMachineActivationAction', 'else if'],
+    ];
+
+    for (const [relPath, expectedTable, forbiddenToken] of wave16Expectations) {
+      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
+      expect(src, `${relPath} must define/use ${expectedTable}`).toContain(expectedTable);
+      if (forbiddenToken) {
+        expect(src, `${relPath} must eliminate ${forbiddenToken}`).not.toContain(forbiddenToken);
+      }
+    }
+  });
 });

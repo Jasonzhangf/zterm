@@ -1,5 +1,9 @@
 import {
   buildEmptyScheduleState,
+  classifyDirectTraversalHostPath,
+  extractNormalizedEndpointHost,
+  isBridgeAuthFailure,
+  isTailscaleEndpointHost,
   formatBridgeEndpoint,
   getResolvedSessionName,
   openBridgeConnection,
@@ -24,6 +28,13 @@ import {
   readMacRelayAccount,
 } from '../app/server-directory/MacRelayAccount';
 import { macDiagnosticsStore } from '../app/remote-window/MacNetworkDiagnostics';
+import {
+  BRIDGE_DIAG_DIRECT_ENDPOINT_KIND_SET,
+  dispatchMacBridgeServerMessage,
+  findMatchingSiblingBridgeServer,
+  isBridgeFileTransferMessageType,
+  type PendingRemoteScreenshotRecord,
+} from './bridge-transport-table';
 
 const CLIENT_PING_INTERVAL_MS = 10000;
 const CLIENT_PONG_TIMEOUT_MS = 25000;
@@ -33,29 +44,8 @@ const MAX_INITIAL_CONNECT_RETRIES = 1;
 const MAX_RECONNECT_ATTEMPTS = 6;
 const REMOTE_SCREENSHOT_TIMEOUT_MS = 30000;
 
-function isAuthCloseFailure(reason: string, code?: number): boolean {
-  if (code === 4001 || code === 4003 || code === 4401) {
-    return true;
-  }
-  const lower = reason.toLowerCase();
-  return lower.includes('unauthorized')
-    || lower.includes('forbidden')
-    || lower.includes('invalid token')
-    || lower.includes('4001')
-    || lower.includes('4401');
-}
-
-interface PendingRemoteScreenshot {
-  fileName: string;
-  chunks: Map<number, string>;
-  totalBytes: number;
-  phase: string;
-  timeoutId: ReturnType<typeof setTimeout> | null;
-  onStatus: (status: { phase: string; fileName?: string; totalBytes?: number; errorMessage?: string }) => void;
-  onChunk: (chunk: { requestId: string; fileName?: string; chunkIndex: number; dataBase64: string; totalChunks: number }) => void;
-  onComplete: (result: { requestId: string; fileName: string; totalBytes: number; dataBase64Parts: string[] }) => void;
-  onError: (error: Error) => void;
-}
+const isAuthCloseFailure = isBridgeAuthFailure;
+type PendingRemoteScreenshot = PendingRemoteScreenshotRecord;
 
 export interface RemoteScreenshotRequestOptions {
   requestId: string;
@@ -307,37 +297,24 @@ export function createBridgeTransportController(): BridgeTransportController {
         : undefined;
       const diagEndpoints = topology?.daemonNode?.advertisedEndpoints ?? [];
       const parseEndpointAddressHost = (address: string | undefined): string | undefined => {
-        const trimmed = address?.trim();
-        if (!trimmed) return undefined;
-        if (trimmed.startsWith('[')) {
-          const end = trimmed.indexOf(']');
-          return end > 1 ? trimmed.slice(1, end) : undefined;
-        }
-        const colonIdx = trimmed.lastIndexOf(':');
-        if (colonIdx > 0 && trimmed.indexOf(':') === colonIdx) {
-          return trimmed.slice(0, colonIdx);
-        }
-        return trimmed;
+        const normalized = extractNormalizedEndpointHost(address, false);
+        return normalized || undefined;
       };
       const diagTailscaleHost = parseEndpointAddressHost(
         diagEndpoints.find((ep) => ep.kind === 'tailscale')?.address,
       );
-
-      // Cold-start hydration from saved servers list: if a legacy preset only has LAN IP (e.g. 192.168.0.3),
-      // enrich it with sibling Tailscale / relayHostId from matching server entries even before diagnostics run.
       const savedServers = macDiagnosticsStore.getBridgeSettings()?.servers ?? [];
       const hostNameLower = (host.name ?? '').trim().toLowerCase();
-      const siblingServer = savedServers.find((s) => {
-        if (host.daemonHostId && s.relayHostId === host.daemonHostId) return true;
-        if (host.relayHostId && s.relayHostId === host.relayHostId) return true;
-        if (normalizedTarget.bridgeHost && s.targetHost === normalizedTarget.bridgeHost) return true;
-        if (hostNameLower && s.name.trim().toLowerCase() === hostNameLower) return true;
-        return false;
+      const siblingServer = findMatchingSiblingBridgeServer(savedServers, {
+        daemonHostId: host.daemonHostId,
+        relayHostId: host.relayHostId,
+        bridgeHost: normalizedTarget.bridgeHost,
+        hostNameLower,
       });
       const siblingTailscaleServer = !host.tailscaleHost && hostNameLower
         ? savedServers.find((s) =>
             s.name.trim().toLowerCase() === hostNameLower
-            && /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(s.targetHost?.trim() || ''),
+            && isTailscaleEndpointHost(s.targetHost),
           )
         : undefined;
 
@@ -356,7 +333,6 @@ export function createBridgeTransportController(): BridgeTransportController {
         || siblingServer?.relayHostId
         || diagDaemonHostId;
 
-      // Single-table route ranking: never pick a known-unreachable LAN IP ahead of a known-reachable Tailscale/direct endpoint.
       const directPool: Array<RankableTraversalCandidate & { host: string }> = [];
       const pushPool = (rawHost: string | undefined, path: RankableTraversalCandidate['path']) => {
         const trimmed = rawHost?.trim();
@@ -371,17 +347,15 @@ export function createBridgeTransportController(): BridgeTransportController {
         });
       };
       if (normalizedTarget.bridgeHost) {
-        const isTs = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(normalizedTarget.bridgeHost);
-        const isLan = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(normalizedTarget.bridgeHost);
-        pushPool(normalizedTarget.bridgeHost, isTs ? 'tailscale' : isLan ? 'lan' : 'ipv4');
+        pushPool(normalizedTarget.bridgeHost, classifyDirectTraversalHostPath(normalizedTarget.bridgeHost));
       }
       if (effectiveTailscaleHost) {
         pushPool(effectiveTailscaleHost, 'tailscale');
       }
       for (const ep of diagEndpoints) {
         const epHost = parseEndpointAddressHost(ep.address);
-        if (epHost && (ep.kind === 'lan' || ep.kind === 'tailscale' || ep.kind === 'ipv4' || ep.kind === 'ipv6')) {
-          pushPool(epHost, ep.kind);
+        if (epHost && BRIDGE_DIAG_DIRECT_ENDPOINT_KIND_SET.has(ep.kind)) {
+          pushPool(epHost, ep.kind as RankableTraversalCandidate['path']);
         }
       }
       const rankedDirect = rankTraversalCandidates(directPool);
@@ -522,85 +496,14 @@ export function createBridgeTransportController(): BridgeTransportController {
           if (token !== connectionToken) {
             return;
           }
-          if (message.type === 'pong') {
-            lastPongAt = Date.now();
-          } else if (message.type === 'schedule-state') {
-            setScheduleState({
-              sessionName: message.payload.sessionName,
-              jobs: message.payload.jobs,
-              loading: false,
-              lastEvent: scheduleState.lastEvent,
-              error: '',
-            });
-          } else if (message.type === 'schedule-event') {
-            setScheduleState((current) => ({
-              ...current,
-              sessionName: message.payload.sessionName,
-              lastEvent: message.payload,
-            }));
-          } else if (message.type === 'remote-screenshot-status') {
-            const payload = message.payload;
-            const pending = pendingRemoteScreenshots.get(payload.requestId);
-            if (pending) {
-              pending.phase = payload.phase;
-              pending.fileName = payload.fileName || pending.fileName;
-              pending.totalBytes = Math.max(0, Math.floor(payload.totalBytes || pending.totalBytes || 0));
-              armRemoteScreenshotTimeout(payload.requestId);
-              pending.onStatus({
-                phase: payload.phase,
-                fileName: payload.fileName || pending.fileName || undefined,
-                totalBytes: Math.max(0, Math.floor(payload.totalBytes || pending.totalBytes || 0)),
-                errorMessage: payload.errorMessage,
-              });
-              if (payload.phase === 'failed') {
-                pendingRemoteScreenshots.delete(payload.requestId);
-                clearRemoteScreenshotTimeout(pending);
-                pending.onError(new Error(payload.errorMessage || 'Remote screenshot failed'));
-              }
-            }
-          } else if (message.type === 'file-download-chunk') {
-            const payload = message.payload;
-            const pending = pendingRemoteScreenshots.get(payload.requestId);
-            if (pending) {
-              pending.phase = 'transferring';
-              pending.fileName = payload.fileName || pending.fileName;
-              pending.chunks.set(payload.chunkIndex, payload.dataBase64);
-              armRemoteScreenshotTimeout(payload.requestId);
-              pending.onChunk({
-                requestId: payload.requestId,
-                fileName: payload.fileName || pending.fileName || undefined,
-                chunkIndex: payload.chunkIndex,
-                dataBase64: payload.dataBase64,
-                totalChunks: payload.totalChunks,
-              });
-            }
-          } else if (message.type === 'file-download-complete') {
-            const payload = message.payload;
-            const pending = pendingRemoteScreenshots.get(payload.requestId);
-            if (pending) {
-              pendingRemoteScreenshots.delete(payload.requestId);
-              clearRemoteScreenshotTimeout(pending);
-              const ordered: string[] = [];
-              for (let index = 0; index < pending.chunks.size; index += 1) {
-                const chunk = pending.chunks.get(index);
-                if (chunk) ordered.push(chunk);
-              }
-              pending.onComplete({
-                requestId: payload.requestId,
-                fileName: payload.fileName || pending.fileName || `remote-screenshot-${Date.now()}.png`,
-                totalBytes: Math.max(0, Math.floor(payload.totalBytes || pending.totalBytes || 0)),
-                dataBase64Parts: ordered,
-              });
-            }
-          } else if (message.type === 'file-download-error') {
-            const payload = message.payload;
-            const pending = pendingRemoteScreenshots.get(payload.requestId);
-            if (pending) {
-              pendingRemoteScreenshots.delete(payload.requestId);
-              clearRemoteScreenshotTimeout(pending);
-              pending.onError(new Error(payload.error || 'File download failed'));
-            }
-          }
+          dispatchMacBridgeServerMessage(message, {
+            markPongNow: () => { lastPongAt = Date.now(); },
+            getScheduleState: () => scheduleState,
+            setScheduleState,
+            pendingRemoteScreenshots,
+            armRemoteScreenshotTimeout,
+            clearRemoteScreenshotTimeout,
+          });
           handlers?.onServerMessage?.(message);
           for (const ftHandler of fileTransferHandlers) {
             ftHandler(message);
@@ -700,16 +603,7 @@ export function createBridgeTransportController(): BridgeTransportController {
     onFileTransferMessage: (handler: (msg: unknown) => void) => {
       const wrappedHandler = (message: BridgeServerMessage) => {
         const t = (message as { type: string }).type;
-        if (
-          t === 'file-list-response' ||
-          t === 'file-list-error' ||
-          t === 'file-download-chunk' ||
-          t === 'file-download-complete' ||
-          t === 'file-download-error' ||
-          t === 'file-upload-progress' ||
-          t === 'file-upload-complete' ||
-          t === 'file-upload-error'
-        ) {
+        if (isBridgeFileTransferMessageType(t)) {
           handler(message);
         }
       };

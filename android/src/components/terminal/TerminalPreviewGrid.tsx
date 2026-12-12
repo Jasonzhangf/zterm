@@ -17,9 +17,9 @@ import { mobileTheme } from '../../lib/mobile-ui';
 import { AmbientButton } from '../ambient';
 import {
   JUNCTION_PREVIEW_HEADER_HEIGHT_PX,
-  JUNCTION_PREVIEW_GAP_PX,
   resolveJunctionPreviewLayout,
 } from '../../lib/junction-preview-layout';
+import { projectJunctionPreviewCellRects } from '../../lib/terminal-preview-cell-geometry-table';
 import {
   resolveJunctionPreviewCell,
   type JunctionPreviewCoordinate,
@@ -251,62 +251,13 @@ export const TerminalPreviewGrid = memo(function TerminalPreviewGrid({
     clearLongPress();
   };
 
-  const focusWidth = layout.focusSizePx.width;
-  const focusHeight = layout.focusSizePx.height;
-  const sideSizePx = layout.side.sizePx;
-  const topBottomSizePx = layout.topBottomSizePx;
-  const centerTop = topBottomSizePx + JUNCTION_PREVIEW_GAP_PX;
-  const centerLeft = layout.form === 'portrait' && layout.side.edge === 'right'
-    ? 0
-    : sideSizePx + JUNCTION_PREVIEW_GAP_PX;
-  const cellRects = new Map<string, {
-    clip: { left: number; top: number; width: number; height: number };
-    pane: { left: number; top: number; width: number; height: number };
-    isFocus: boolean;
-  }>();
-
-  for (const cell of layout.visibleCells) {
-    const isFocus = cell.col === focus.col && cell.row === focus.row;
-    let clip = { left: 0, top: 0, width: 0, height: 0 };
-    let pane = { left: centerLeft, top: centerTop, width: focusWidth, height: focusHeight };
-
-    if (layout.form === 'landscape' && cell.edge === 'focus') {
-      const paneLeft = cell.col === focus.col ? focusWidth + JUNCTION_PREVIEW_GAP_PX : 0;
-      clip = { left: paneLeft, top: centerTop, width: focusWidth, height: focusHeight };
-      pane = { left: paneLeft, top: centerTop, width: focusWidth, height: focusHeight };
-    } else if (cell.edge === 'focus') {
-      clip = { left: centerLeft, top: centerTop, width: focusWidth, height: focusHeight };
-      pane = { left: centerLeft, top: centerTop, width: focusWidth, height: focusHeight };
-    } else if (cell.edge === 'left') {
-      clip = { left: 0, top: centerTop, width: sideSizePx, height: focusHeight };
-      pane = { left: centerLeft - focusWidth, top: centerTop, width: focusWidth, height: focusHeight };
-    } else if (cell.edge === 'right') {
-      clip = {
-        left: layoutViewportWidth - sideSizePx,
-        top: centerTop,
-        width: sideSizePx,
-        height: focusHeight,
-      };
-      pane = { left: centerLeft + focusWidth, top: centerTop, width: focusWidth, height: focusHeight };
-    } else if (cell.edge === 'top') {
-      const topWidth = focusWidth;
-      const topLeft = layout.form === 'landscape' ? focusWidth + JUNCTION_PREVIEW_GAP_PX : centerLeft;
-      clip = { left: topLeft, top: 0, width: topWidth, height: topBottomSizePx };
-      pane = { left: topLeft, top: centerTop - focusHeight, width: topWidth, height: focusHeight };
-    } else if (cell.edge === 'bottom') {
-      const bottomWidth = focusWidth;
-      const bottomLeft = layout.form === 'landscape' ? focusWidth + JUNCTION_PREVIEW_GAP_PX : centerLeft;
-      clip = {
-        left: bottomLeft,
-        top: resolvedViewportHeight - topBottomSizePx,
-        width: bottomWidth,
-        height: topBottomSizePx,
-      };
-      pane = { left: bottomLeft, top: centerTop + focusHeight, width: bottomWidth, height: focusHeight };
-    }
-
-    cellRects.set(coordinateKey(cell), { clip, pane, isFocus });
-  }
+  const cellRects = projectJunctionPreviewCellRects({
+    layout,
+    focus,
+    layoutViewportWidth,
+    resolvedViewportHeight,
+    coordinateKey,
+  });
 
   const usedSessionIds = new Set(
     lattice.cells

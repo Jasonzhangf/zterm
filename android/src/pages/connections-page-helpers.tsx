@@ -1,5 +1,11 @@
 import type { CSSProperties } from 'react';
-import { createStorageSchemaTable } from '@zterm/shared';
+import {
+  DIRECT_ENDPOINT_ROUTE_RULE_TABLE,
+  classifyDirectEndpointRouteKind,
+  createStorageSchemaTable,
+  isPrivateLanIpv4EndpointHost,
+  isTailscaleEndpointHost,
+} from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import {
   mobileTheme,
@@ -36,20 +42,8 @@ export interface HostHealthMediaLoad {
   activeStreams: HostActiveStreamSummary[];
 }
 
-function extractNormalizedHostname(raw: string | null | undefined, lowerCase = false): string {
-  const value = (raw || '').trim();
-  const normalized = lowerCase ? value.toLowerCase() : value;
-  return normalized.replace(/^https?:\/\//i, '').replace(/^wss?:\/\//i, '').split('/')[0]!.split(':')[0]!;
-}
-
-export function isPrivateLanIpv4Host(raw: string | null | undefined): boolean {
-  return /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(extractNormalizedHostname(raw));
-}
-
-export function isTailscaleHost(raw: string | null | undefined): boolean {
-  const host = extractNormalizedHostname(raw, true);
-  return /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || host.endsWith('.ts.net');
-}
+export const isPrivateLanIpv4Host = isPrivateLanIpv4EndpointHost;
+export const isTailscaleHost = isTailscaleEndpointHost;
 
 export function isIpLikeServerLabel(label: string | null | undefined): boolean {
   const trimmed = (label || '').trim();
@@ -57,20 +51,8 @@ export function isIpLikeServerLabel(label: string | null | undefined): boolean {
   return /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(trimmed) || /^\[?[0-9a-f:]+\]?(:\d+)?$/i.test(trimmed);
 }
 
-export const DIRECT_ROUTE_KIND_RULE_TABLE: ReadonlyArray<{
-  readonly kind: 'tailscale' | 'lan';
-  readonly matches: (host: string) => boolean;
-}> = Object.freeze([
-  { kind: 'tailscale', matches: isTailscaleHost },
-  { kind: 'lan', matches: isPrivateLanIpv4Host },
-]);
-
-export function classifyDirectRouteKind(host: string): 'lan' | 'tailscale' | 'public' {
-  for (const rule of DIRECT_ROUTE_KIND_RULE_TABLE) {
-    if (rule.matches(host)) return rule.kind;
-  }
-  return 'public';
-}
+export const DIRECT_ROUTE_KIND_RULE_TABLE = DIRECT_ENDPOINT_ROUTE_RULE_TABLE;
+export const classifyDirectRouteKind = classifyDirectEndpointRouteKind;
 
 export function resolvePreferredServerName(host: Host, relayDevices: TraversalRelayDeviceSnapshot[]): string {
   const formattedName = formatServerDisplayLabel(host.name) || host.name.trim();
@@ -330,13 +312,13 @@ export function getSessionEndpoint(session: ConnectionsHomeActiveSession) {
 }
 
 export const CONNECTIONS_SESSION_STATE_META_TABLE: Readonly<
-  Record<string, { readonly label: string; readonly color: string }>
+  Record<string, { readonly label: string; readonly color: string; readonly sortRank: number }>
 > = Object.freeze({
-  connected: { label: '已连接', color: 'var(--zterm-settings-success)' },
-  connecting: { label: '连接中', color: 'var(--zterm-settings-warning)' },
-  reconnecting: { label: '重新连接中', color: 'var(--zterm-settings-warning)' },
-  error: { label: '错误', color: 'var(--zterm-settings-danger)' },
-  closed: { label: '已关闭', color: 'var(--zterm-settings-danger)' },
+  connected: { label: '已连接', color: 'var(--zterm-settings-success)', sortRank: 0 },
+  connecting: { label: '连接中', color: 'var(--zterm-settings-warning)', sortRank: 1 },
+  reconnecting: { label: '重新连接中', color: 'var(--zterm-settings-warning)', sortRank: 1 },
+  error: { label: '错误', color: 'var(--zterm-settings-danger)', sortRank: 2 },
+  closed: { label: '已关闭', color: 'var(--zterm-settings-danger)', sortRank: 2 },
 });
 
 export function getSessionStateColor(state: ConnectionsHomeActiveSession['state']) {
@@ -349,6 +331,71 @@ export function getSessionStateLabel(state: ConnectionsHomeActiveSession['state'
   return Object.prototype.hasOwnProperty.call(CONNECTIONS_SESSION_STATE_META_TABLE, state)
     ? CONNECTIONS_SESSION_STATE_META_TABLE[state]!.label
     : state;
+}
+
+export function getSessionStateSortRank(state: ConnectionsHomeActiveSession['state']): number {
+  return Object.prototype.hasOwnProperty.call(CONNECTIONS_SESSION_STATE_META_TABLE, state)
+    ? CONNECTIONS_SESSION_STATE_META_TABLE[state]!.sortRank
+    : 2;
+}
+
+export function buildConnectionsActiveSessionIdentityKey(session: ConnectionsHomeActiveSession): string {
+  const hostKey = (session.daemonHostId?.trim() || `${session.bridgeHost.trim()}:${session.bridgePort}`).toLowerCase();
+  const sessionKey = (session.sessionName?.trim() || session.title?.trim() || session.id).toLowerCase();
+  return `${hostKey}::${sessionKey}`;
+}
+
+export type StreamMachineActivationAction = 'select-and-reload' | 'select-only' | 'prepare-host' | 'noop';
+
+export interface StreamMachineActivationContext {
+  readonly hasSessionId: boolean;
+  readonly shouldReloadBoundCatalog: boolean;
+  readonly canPrepareHost: boolean;
+  readonly fallbackSelectWhenUnprepared: boolean;
+}
+
+export const STREAM_MACHINE_ACTIVATION_TABLE: ReadonlyArray<{
+  readonly action: StreamMachineActivationAction;
+  readonly when: (ctx: StreamMachineActivationContext) => boolean;
+}> = Object.freeze([
+  { action: 'select-and-reload', when: (c) => c.hasSessionId && c.shouldReloadBoundCatalog },
+  { action: 'select-only', when: (c) => c.hasSessionId },
+  { action: 'prepare-host', when: (c) => c.canPrepareHost },
+  { action: 'select-only', when: (c) => c.fallbackSelectWhenUnprepared },
+]);
+
+export function resolveStreamMachineActivationAction(
+  ctx: StreamMachineActivationContext,
+): StreamMachineActivationAction {
+  for (const row of STREAM_MACHINE_ACTIVATION_TABLE) {
+    if (row.when(ctx)) return row.action;
+  }
+  return 'noop';
+}
+
+export type StreamCatalogPostLoadLaunchMode = 'resume-saved' | 'auto-enter-default' | 'none';
+
+export const STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE: ReadonlyArray<{
+  readonly mode: Exclude<StreamCatalogPostLoadLaunchMode, 'none'>;
+  readonly when: (ctx: {
+    readonly canConnect: boolean;
+    readonly hasPendingResume: boolean;
+    readonly hasAutoEnter: boolean;
+  }) => boolean;
+}> = Object.freeze([
+  { mode: 'resume-saved', when: (c) => c.canConnect && c.hasPendingResume },
+  { mode: 'auto-enter-default', when: (c) => c.canConnect && c.hasAutoEnter },
+]);
+
+export function resolveStreamCatalogPostLoadLaunchMode(ctx: {
+  readonly canConnect: boolean;
+  readonly hasPendingResume: boolean;
+  readonly hasAutoEnter: boolean;
+}): StreamCatalogPostLoadLaunchMode {
+  for (const row of STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE) {
+    if (row.when(ctx)) return row.mode;
+  }
+  return 'none';
 }
 
 export function getHostEndpoint(

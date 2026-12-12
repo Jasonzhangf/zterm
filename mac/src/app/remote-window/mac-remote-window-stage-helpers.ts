@@ -1,4 +1,9 @@
-import { createStorageSchemaTable, type BridgeSettings } from '@zterm/shared';
+import {
+  createStorageSchemaTable,
+  isDesktopDisplayTarget,
+  type BridgeSettings,
+  type RemoteWindowStreamTargetManifest,
+} from '@zterm/shared';
 import { readMacRelayAccount } from '../server-directory/MacRelayAccount';
 import type { MacRemoteWindowRoutePolicy } from './MacRemoteWindowClient';
 
@@ -109,4 +114,132 @@ export function buildIceServersFromBridgeSettings(
     servers.push({ urls: [deriveRelayStunUrl(turnUrl, relayBaseUrl) ?? 'stun:stun.cloudflare.com:3478'] });
   }
   return servers;
+}
+
+export type DedicatedStreamMode = 'desktop' | 'multi-app' | 'fullscreen-app';
+
+interface DedicatedStreamAutoStartRule {
+  readonly fullscreenApp: boolean;
+  readonly skipWhenAlreadyActive: boolean;
+  readonly findTarget: (
+    targets: readonly RemoteWindowStreamTargetManifest[],
+    dedicatedTargetId?: string,
+  ) => RemoteWindowStreamTargetManifest | undefined;
+}
+
+export const DEDICATED_STREAM_AUTO_START_TABLE: Readonly<
+  Partial<Record<DedicatedStreamMode, DedicatedStreamAutoStartRule>>
+> = Object.freeze({
+  desktop: {
+    fullscreenApp: false,
+    skipWhenAlreadyActive: true,
+    findTarget: (targets, dedicatedTargetId) =>
+      targets.find((t) => isDesktopDisplayTarget(t) && (!dedicatedTargetId || t.streamTargetId === dedicatedTargetId)),
+  },
+  'fullscreen-app': {
+    fullscreenApp: true,
+    skipWhenAlreadyActive: false,
+    findTarget: (targets, dedicatedTargetId) =>
+      dedicatedTargetId ? targets.find((t) => t.streamTargetId === dedicatedTargetId) : undefined,
+  },
+});
+
+export function resolveDedicatedStreamAutoStart(input: {
+  readonly mode: DedicatedStreamMode;
+  readonly dedicatedTargetId?: string;
+  readonly targets: readonly RemoteWindowStreamTargetManifest[];
+  readonly activeTargetId?: string | null;
+}): {
+  readonly target: RemoteWindowStreamTargetManifest;
+  readonly fullscreenApp: boolean;
+  readonly shouldStartStream: boolean;
+} | null {
+  const rule = DEDICATED_STREAM_AUTO_START_TABLE[input.mode];
+  if (!rule) return null;
+  const target = rule.findTarget(input.targets, input.dedicatedTargetId);
+  if (!target) return null;
+  const shouldStartStream = !(rule.skipWhenAlreadyActive && input.activeTargetId === target.streamTargetId);
+  return {
+    target,
+    fullscreenApp: rule.fullscreenApp,
+    shouldStartStream,
+  };
+}
+
+export interface MacClipboardPayloadLike {
+  readonly text?: string;
+  readonly imagePngBase64?: string;
+}
+
+export interface MacLocalClipboardBridgeLike {
+  readonly writeText?: (text: string) => Promise<void>;
+  readonly writeImagePngBase64?: (pngBase64: string) => Promise<void>;
+}
+
+export type MacClipboardPayloadKind = 'image' | 'text' | 'empty';
+
+export function classifyMacClipboardPayloadKind(
+  item: MacClipboardPayloadLike,
+  requireImageWriter?: boolean,
+  hasImageWriter?: boolean,
+): MacClipboardPayloadKind {
+  if (item.imagePngBase64 && (!requireImageWriter || hasImageWriter)) {
+    return 'image';
+  }
+  if (item.text) {
+    return 'text';
+  }
+  return 'empty';
+}
+
+export const MAC_LOCAL_CLIPBOARD_WRITE_TABLE: Readonly<
+  Record<
+    MacClipboardPayloadKind,
+    (
+      item: MacClipboardPayloadLike,
+      macClip: MacLocalClipboardBridgeLike | undefined,
+      fallbackWriteText?: (text: string) => Promise<void>,
+    ) => void
+  >
+> = Object.freeze({
+  image: (item, macClip) => {
+    if (item.imagePngBase64 && macClip?.writeImagePngBase64) {
+      void macClip.writeImagePngBase64(item.imagePngBase64);
+    }
+  },
+  text: (item, macClip, fallbackWriteText) => {
+    if (!item.text) return;
+    if (macClip?.writeText) {
+      void macClip.writeText(item.text);
+      return;
+    }
+    if (fallbackWriteText) {
+      void fallbackWriteText(item.text).catch(() => {});
+    }
+  },
+  empty: () => {},
+});
+
+export function writeMacClipboardItemToLocal(
+  item: MacClipboardPayloadLike,
+  macClip: MacLocalClipboardBridgeLike | undefined,
+  fallbackWriteText?: (text: string) => Promise<void>,
+): void {
+  const kind = classifyMacClipboardPayloadKind(item, true, Boolean(macClip?.writeImagePngBase64));
+  MAC_LOCAL_CLIPBOARD_WRITE_TABLE[kind](item, macClip, fallbackWriteText);
+}
+
+export const MAC_REMOTE_CLIPBOARD_PAYLOAD_TABLE: Readonly<
+  Record<MacClipboardPayloadKind, (item: MacClipboardPayloadLike) => Record<string, string> | null>
+> = Object.freeze({
+  image: (item) => (item.imagePngBase64 ? { imagePngBase64: item.imagePngBase64 } : null),
+  text: (item) => (item.text ? { text: item.text } : null),
+  empty: () => null,
+});
+
+export function buildMacRemoteClipboardSetPayload(
+  item: MacClipboardPayloadLike,
+): Record<string, string> | null {
+  const kind = classifyMacClipboardPayloadKind(item);
+  return MAC_REMOTE_CLIPBOARD_PAYLOAD_TABLE[kind](item);
 }
