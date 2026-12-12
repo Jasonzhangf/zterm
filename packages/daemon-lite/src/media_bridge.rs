@@ -6,7 +6,10 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::mpsc;
-use tokio_tungstenite::{connect_async, tungstenite::Message};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio_tungstenite::{connect_async, tungstenite::Message, WebSocketStream};
+#[cfg(test)]
+type TestDuplexConnector = Arc<dyn Fn() -> Result<tokio::io::DuplexStream, String> + Send + Sync>;
 
 const MEDIA_MESSAGE_TYPES: &[&str] = &[
     "remote-window-stream-start-v2-request",
@@ -42,6 +45,7 @@ pub fn is_target_lane_media_reply(msg_type: &str) -> bool {
     matches!(
         msg_type,
         "remote-clipboard-data"
+            | "remote-clipboard-paste-result"
             | "remote-window-shortcuts-state"
             | "virtual-mic-state"
             | "remote-audio-state"
@@ -60,6 +64,10 @@ pub struct MediaBridge {
     /// so gestures and keystrokes never queue behind clipboard PNGs, audio, or video signaling.
     input_sessions: Mutex<HashMap<String, mpsc::Sender<String>>>,
     http_client: reqwest::Client,
+    skip_spawn_for_test: bool,
+    connect_attempts_override: Option<usize>,
+    #[cfg(test)]
+    test_duplex_connector: Option<TestDuplexConnector>,
 }
 
 impl MediaBridge {
@@ -104,6 +112,10 @@ impl MediaBridge {
             sessions: Mutex::new(HashMap::new()),
             input_sessions: Mutex::new(HashMap::new()),
             http_client,
+            skip_spawn_for_test: false,
+            connect_attempts_override: None,
+            #[cfg(test)]
+            test_duplex_connector: None,
         });
 
         if std::env::var("ZTERM_RUST_MEDIA_BRIDGE").ok().as_deref() != Some("0") {
@@ -117,12 +129,15 @@ impl MediaBridge {
     }
 
     pub fn is_available(&self) -> bool {
+        if self.skip_spawn_for_test {
+            return true;
+        }
         std::env::var("ZTERM_RUST_MEDIA_BRIDGE").ok().as_deref() != Some("0")
             && self.bin_path.exists()
     }
 
     pub fn ensure_running(&self) {
-        if !self.is_available() {
+        if self.skip_spawn_for_test || !self.is_available() {
             return;
         }
         let mut guard = self.child.lock().unwrap();
@@ -260,6 +275,168 @@ impl MediaBridge {
     pub fn close_transport(&self, transport_id: &str) {
         self.sessions.lock().unwrap().remove(transport_id);
         self.input_sessions.lock().unwrap().remove(transport_id);
+    }
+
+    pub fn send_one_shot(&self, msg: &Value) -> bool {
+        if !self.is_available() {
+            return false;
+        }
+        let Ok(raw) = serde_json::to_string(msg) else {
+            return false;
+        };
+        self.ensure_running();
+        let ws_url = format!(
+            "ws://127.0.0.1:{}/ws?token={}",
+            self.port,
+            url::form_urlencoded::byte_serialize(self.ipc_token.as_bytes()).collect::<String>()
+        );
+        tokio::spawn(async move {
+            let mut connected = None;
+            for _ in 0..8 {
+                match connect_async(&ws_url).await {
+                    Ok((stream, _)) => {
+                        connected = Some(stream);
+                        break;
+                    }
+                    Err(_) => tokio::time::sleep(Duration::from_millis(120)).await,
+                }
+            }
+            let Some(ws_stream) = connected else {
+                return;
+            };
+            let (mut write, _read) = ws_stream.split();
+            let _ = write.send(Message::Text(raw)).await;
+            let _ = write.send(Message::Close(None)).await;
+        });
+        true
+    }
+
+
+    pub async fn request_paste_with_receipt(
+        &self,
+        msg: &Value,
+        request_id: &str,
+        timeout_dur: Duration,
+    ) -> Result<(), String> {
+        if !self.is_available() {
+            return Err("media service is unavailable for remote-window paste".to_string());
+        }
+        let raw = serde_json::to_string(msg)
+            .map_err(|e| format!("failed to serialize remote-clipboard-paste payload: {e}"))?;
+        self.ensure_running();
+        let ws_url = format!(
+            "ws://127.0.0.1:{}/ws?token={}",
+            self.port,
+            url::form_urlencoded::byte_serialize(self.ipc_token.as_bytes()).collect::<String>()
+        );
+        #[cfg(test)]
+        if let Some(ref connector) = self.test_duplex_connector {
+            let stream = connector()?;
+            let (ws_stream, _) = tokio_tungstenite::client_async(&ws_url, stream)
+                .await
+                .map_err(|e| format!("failed WebSocket handshake with media service: {e}"))?;
+            return Self::exchange_paste_ws_with_receipt(ws_stream, raw, request_id, timeout_dur).await;
+        }
+        let attempts = self.connect_attempts_override.unwrap_or(8).max(1);
+        let mut connected = None;
+        let mut last_err = String::new();
+        for idx in 0..attempts {
+            match connect_async(&ws_url).await {
+                Ok((stream, _)) => {
+                    connected = Some(stream);
+                    break;
+                }
+                Err(err) => {
+                    last_err = err.to_string();
+                    if idx + 1 < attempts {
+                        tokio::time::sleep(Duration::from_millis(120)).await;
+                    }
+                }
+            }
+        }
+        let Some(ws_stream) = connected else {
+            return Err(format!(
+                "failed to connect to media service on port {}: {last_err}",
+                self.port
+            ));
+        };
+        Self::exchange_paste_ws_with_receipt(ws_stream, raw, request_id, timeout_dur).await
+    }
+
+    async fn exchange_paste_ws_with_receipt<S>(
+        ws_stream: WebSocketStream<S>,
+        raw: String,
+        request_id: &str,
+        timeout_dur: Duration,
+    ) -> Result<(), String>
+    where
+        S: AsyncRead + AsyncWrite + Unpin,
+    {
+        let (mut write, mut read) = ws_stream.split();
+        write
+            .send(Message::Text(raw))
+            .await
+            .map_err(|e| format!("failed to deliver remote-clipboard-paste to media service: {e}"))?;
+
+        let wait_receipt = async {
+            while let Some(frame) = read.next().await {
+                match frame {
+                    Ok(Message::Text(text)) => {
+                        let Ok(val) = serde_json::from_str::<Value>(&text) else {
+                            continue;
+                        };
+                        if val.get("type").and_then(|v| v.as_str()) != Some("remote-clipboard-paste-result") {
+                            continue;
+                        }
+                        let Some(payload) = val.get("payload") else {
+                            continue;
+                        };
+                        if payload.get("requestId").and_then(|v| v.as_str()) != Some(request_id) {
+                            continue;
+                        }
+                        let ok = payload.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let _ = write.send(Message::Close(None)).await;
+                        if ok {
+                            return Ok(());
+                        }
+                        let detail = payload
+                            .get("message")
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or("media service paste execution failed");
+                        return Err(detail.to_string());
+                    }
+                    Ok(Message::Close(_)) => {
+                        return Err("media service closed connection before confirming paste completion".to_string());
+                    }
+                    Err(err) => {
+                        return Err(format!("media service connection failed before paste confirmation: {err}"));
+                    }
+                    _ => {}
+                }
+            }
+            Err("media service disconnected before confirming paste completion".to_string())
+        };
+
+        tokio::time::timeout(timeout_dur, wait_receipt)
+            .await
+            .map_err(|_| "timed out waiting for media service paste completion receipt".to_string())?
+    }
+
+    #[cfg(test)]
+    pub fn new_for_test_duplex(connector: TestDuplexConnector) -> Arc<Self> {
+        Arc::new(Self {
+            bin_path: PathBuf::new(),
+            port: 3334,
+            ipc_token: "test-token".to_string(),
+            child: Mutex::new(None),
+            sessions: Mutex::new(HashMap::new()),
+            input_sessions: Mutex::new(HashMap::new()),
+            http_client: reqwest::Client::new(),
+            skip_spawn_for_test: true,
+            connect_attempts_override: Some(1),
+            test_duplex_connector: Some(connector),
+        })
     }
 
     pub fn shutdown(&self) {

@@ -866,68 +866,40 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let _ = out_tx.send(json!({ "type": "remote-window-close-result", "payload": response }));
             }
             "remote-clipboard-paste" => {
-                let image_b64 = payload.get("imagePngBase64").and_then(|v| v.as_str()).map(|s| s.to_string());
-                let text = payload.get("text").and_then(|v| v.as_str()).map(|s| s.to_string());
+                let request_id = payload.get("requestId").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+                let image_b64 = payload.get("imagePngBase64").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()).map(str::to_string);
+                let text = payload.get("text").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(str::to_string);
                 let paste_shortcut = payload.get("pasteShortcut").and_then(|v| v.as_str()).unwrap_or("cmd+v").to_string();
-                let stream_id = payload.get("streamId").and_then(|v| v.as_str()).map(|s| s.to_string());
-                let target_id = payload.get("targetId").and_then(|v| v.as_str()).map(|s| s.to_string());
-                let parse_target_id_pid_wid = |tid: &str| -> Option<(i32, u32)> {
-                    let rest = tid.strip_prefix("app-window:")?;
-                    let (pid_s, wid_s) = rest.split_once(':')?;
-                    let pid = pid_s.parse::<i32>().ok().filter(|&p| p > 0)?;
-                    let wid = wid_s.parse::<u32>().ok().filter(|&w| w > 0)?;
-                    Some((pid, wid))
-                };
-                let (target_pid, target_window_id) = {
+                let stream_id = payload.get("streamId").and_then(|v| v.as_str()).map(str::to_string);
+                let target_id = payload.get("targetId").and_then(|v| v.as_str()).map(str::to_string);
+                if image_b64.is_none() && text.is_none() {
+                    emit_remote_clipboard_paste_result(&out_tx, request_id.as_deref(), false, Some("remote-clipboard-paste requires non-empty imagePngBase64 or text".to_string()));
+                    continue;
+                }
+                let resolved_target = {
                     let guard = state.active_streams.lock().await;
-                    let from_stream = stream_id
-                        .as_deref()
-                        .and_then(|sid| guard.get(sid))
-                        .and_then(|a| {
-                            if let Some(tid) = target_id.as_deref() {
-                                if let Some(slot) = a.staged_slots.iter().find(|s| s.target_id == tid && s.pid > 0) {
-                                    return Some((slot.pid, slot.window_id));
-                                }
-                            }
-                            if let Some(slot) = a.staged_slots.first().filter(|s| s.pid > 0) {
-                                return Some((slot.pid, slot.window_id));
-                            }
-                            if a.encoder_key.target_pid > 0 {
-                                return Some((a.encoder_key.target_pid, a.encoder_key.target_window_id));
-                            }
-                            None
-                        });
-                    from_stream
-                        .or_else(|| target_id.as_deref().and_then(parse_target_id_pid_wid))
-                        .or_else(|| {
-                            guard
-                                .values()
-                                .flat_map(|a| a.staged_slots.iter())
-                                .find(|s| s.pid > 0)
-                                .map(|s| (s.pid, s.window_id))
-                        })
-                        .or_else(|| {
-                            guard
-                                .values()
-                                .find(|a| a.encoder_key.target_pid > 0)
-                                .map(|a| (a.encoder_key.target_pid, a.encoder_key.target_window_id))
-                        })
-                        .unwrap_or((0, 0))
+                    resolve_media_paste_target(stream_id.as_deref(), target_id.as_deref(), &guard)
                 };
-                tracing::info!(
-                    stream_id = ?stream_id,
-                    target_pid,
-                    target_window_id,
-                    has_image = image_b64.is_some(),
-                    has_text = text.is_some(),
-                    paste_shortcut = %paste_shortcut,
-                    "handling remote-clipboard-paste"
-                );
+                let resolved_target = match resolved_target {
+                    Ok(t) => t,
+                    Err(err) => {
+                        tracing::warn!(stream_id = ?stream_id, target_id = ?target_id, error = %err, "rejecting remote-clipboard-paste target");
+                        emit_remote_clipboard_paste_result(&out_tx, request_id.as_deref(), false, Some(err));
+                        continue;
+                    }
+                };
                 let state_clone = Arc::clone(&state);
+                let out_clone = out_tx.clone();
                 tokio::task::spawn_blocking(move || {
-                    if target_pid > 0 {
-                        zterm_input::ensure_text_input_focused(target_pid, target_window_id);
-                        std::thread::sleep(std::time::Duration::from_millis(80));
+                    if let ResolvedMediaPasteTarget::AppWindow { pid, window_id, verify_os_window } = resolved_target {
+                        if verify_os_window && zterm_input::get_window_bounds(window_id).is_none() {
+                            emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("remote-window target window {window_id} is no longer open")));
+                            return;
+                        }
+                        if pid > 0 {
+                            zterm_input::ensure_text_input_focused(pid, window_id);
+                            std::thread::sleep(std::time::Duration::from_millis(80));
+                        }
                     }
                     if let Some(b64) = image_b64 {
                         let sig = zterm_clipboard::image_signature(&b64);
@@ -938,50 +910,33 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 *state_clone.last_written_clipboard_change_count.lock().unwrap() = Some(cc);
                             }
                             Ok(false) => {
-                                tracing::warn!(b64_len = b64.len(), "remote-clipboard-paste write_png_base64 returned false");
+                                emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some("failed to write PNG image into host clipboard".to_string()));
+                                return;
                             }
                             Err(err) => {
-                                tracing::warn!(error = %err, b64_len = b64.len(), "remote-clipboard-paste write_png_base64 failed");
+                                emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("failed to write PNG image into host clipboard: {err}")));
+                                return;
                             }
                         }
                     } else if let Some(txt) = text {
                         state_clone.input.inject(zterm_protocol::RemoteWindowInputEvent::Key {
-                            phase: "down".to_string(),
-                            key: txt.clone(),
-                            code: String::new(),
-                            text: Some(txt),
-                            repeat: None,
-                            shift_key: None,
-                            alt_key: None,
-                            ctrl_key: None,
-                            meta_key: None,
+                            phase: "down".to_string(), key: txt.clone(), code: String::new(), text: Some(txt),
+                            repeat: None, shift_key: None, alt_key: None, ctrl_key: None, meta_key: None,
                         });
+                        emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), true, None);
                         return;
                     }
                     let use_ctrl = paste_shortcut == "ctrl+v";
-                    state_clone.input.inject(zterm_protocol::RemoteWindowInputEvent::Key {
-                        phase: "down".to_string(),
-                        key: "v".to_string(),
-                        code: "KeyV".to_string(),
-                        text: None,
-                        repeat: None,
-                        shift_key: Some(false),
-                        alt_key: Some(false),
-                        ctrl_key: Some(use_ctrl),
-                        meta_key: Some(!use_ctrl),
-                    });
-                    std::thread::sleep(std::time::Duration::from_millis(25));
-                    state_clone.input.inject(zterm_protocol::RemoteWindowInputEvent::Key {
-                        phase: "up".to_string(),
-                        key: "v".to_string(),
-                        code: "KeyV".to_string(),
-                        text: None,
-                        repeat: None,
-                        shift_key: Some(false),
-                        alt_key: Some(false),
-                        ctrl_key: Some(use_ctrl),
-                        meta_key: Some(!use_ctrl),
-                    });
+                    for (phase, sleep_after) in [("down", true), ("up", false)] {
+                        state_clone.input.inject(zterm_protocol::RemoteWindowInputEvent::Key {
+                            phase: phase.to_string(), key: "v".to_string(), code: "KeyV".to_string(), text: None,
+                            repeat: None, shift_key: Some(false), alt_key: Some(false), ctrl_key: Some(use_ctrl), meta_key: Some(!use_ctrl),
+                        });
+                        if sleep_after {
+                            std::thread::sleep(std::time::Duration::from_millis(25));
+                        }
+                    }
+                    emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), true, None);
                 });
             }
             "remote-window-stage-relayout-request" => {
@@ -1606,7 +1561,10 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
                 h: s.slot.h,
             })
             .collect();
-        let tl = zterm_protocol::RemoteWindowTiledLayout {
+        let tl = if multi.is_whole_frame_fallback {
+            None
+        } else {
+            Some(zterm_protocol::RemoteWindowTiledLayout {
             cols: multi.cols,
             rows: multi.rows,
             slots: multi
@@ -1632,7 +1590,7 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
                     nh,
                 })
                 .collect(),
-        };
+        }) };
 
         let next_layout_rev =
             state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -1694,5 +1652,154 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
                 let _ = tx.send(layout_msg.clone());
             }
         }
+    }
+}
+
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResolvedMediaPasteTarget {
+    AppWindow { pid: i32, window_id: u32, verify_os_window: bool },
+    DesktopOrCurrentFocus,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct PasteStreamSnapshot {
+    pub stream_id: String,
+    pub target_id: String,
+    pub focused_pid: i32,
+    pub focused_window_id: u32,
+    pub encoder_target_pid: i32,
+    pub encoder_target_window_id: u32,
+    pub staged_slots: Vec<(String, i32, u32)>,
+}
+
+pub(crate) fn parse_app_window_target_id(tid: &str) -> Option<(i32, u32)> {
+    let rest = tid.strip_prefix("app-window:")?;
+    let (pid_s, wid_s) = rest.split_once(':')?;
+    let pid = pid_s.parse::<i32>().ok().filter(|&p| p > 0)?;
+    let wid = wid_s.parse::<u32>().ok().filter(|&w| w > 0)?;
+    Some((pid, wid))
+}
+
+pub(crate) fn resolve_media_paste_target_from_snapshots(
+    stream_id: Option<&str>,
+    target_id: Option<&str>,
+    streams: &[PasteStreamSnapshot],
+) -> Result<ResolvedMediaPasteTarget, String> {
+    let sid = stream_id.map(str::trim).filter(|s| !s.is_empty());
+    let tid = target_id.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(sid) = sid {
+        if let Some(stream) = streams.iter().find(|s| s.stream_id == sid) {
+            if let Some(tid) = tid {
+                if tid.starts_with("desktop:") || (stream.target_id == tid && stream.target_id.starts_with("desktop:")) {
+                    return Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus);
+                }
+                if let Some(&(_, pid, wid)) = stream.staged_slots.iter().find(|(st, pid, _)| st == tid && *pid > 0) {
+                    return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: false });
+                }
+                if stream.target_id == tid && stream.encoder_target_pid > 0 {
+                    return Ok(ResolvedMediaPasteTarget::AppWindow { pid: stream.encoder_target_pid, window_id: stream.encoder_target_window_id, verify_os_window: false });
+                }
+                if let Some((pid, wid)) = parse_app_window_target_id(tid) {
+                    return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: true });
+                }
+                return Err(format!("remote-window target '{tid}' is not active in stream '{sid}'"));
+            }
+            if stream.focused_pid > 0 {
+                return Ok(ResolvedMediaPasteTarget::AppWindow { pid: stream.focused_pid, window_id: stream.focused_window_id, verify_os_window: false });
+            }
+            if let Some(&(_, pid, wid)) = stream.staged_slots.iter().find(|(_, pid, _)| *pid > 0) {
+                return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: false });
+            }
+            if stream.encoder_target_pid > 0 {
+                return Ok(ResolvedMediaPasteTarget::AppWindow { pid: stream.encoder_target_pid, window_id: stream.encoder_target_window_id, verify_os_window: false });
+            }
+            return Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus);
+        }
+        if let Some((pid, wid)) = tid.and_then(parse_app_window_target_id) {
+            return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: true });
+        }
+        return Err(format!("remote-window stream '{sid}' is not active"));
+    }
+    if let Some(tid) = tid {
+        if tid.starts_with("desktop:") {
+            if streams.iter().any(|s| s.target_id.starts_with("desktop:")) {
+                return Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus);
+            }
+            return Err(format!("desktop stream target '{tid}' is not active"));
+        }
+        if let Some(&(_, pid, wid)) = streams.iter().flat_map(|s| s.staged_slots.iter()).find(|(st, pid, _)| st == tid && *pid > 0) {
+            return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: false });
+        }
+        if let Some((pid, wid)) = parse_app_window_target_id(tid) {
+            return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: true });
+        }
+        return Err(format!("remote-window target '{tid}' is not active"));
+    }
+    if let Some(&(_, pid, wid)) = streams.iter().flat_map(|s| s.staged_slots.iter()).find(|(_, pid, _)| *pid > 0) {
+        return Ok(ResolvedMediaPasteTarget::AppWindow { pid, window_id: wid, verify_os_window: false });
+    }
+    if let Some(s) = streams.iter().find(|s| s.encoder_target_pid > 0) {
+        return Ok(ResolvedMediaPasteTarget::AppWindow { pid: s.encoder_target_pid, window_id: s.encoder_target_window_id, verify_os_window: false });
+    }
+    Ok(ResolvedMediaPasteTarget::DesktopOrCurrentFocus)
+}
+
+fn resolve_media_paste_target(
+    stream_id: Option<&str>,
+    target_id: Option<&str>,
+    active_streams: &HashMap<String, ActiveStreamOwner>,
+) -> Result<ResolvedMediaPasteTarget, String> {
+    let snapshots: Vec<PasteStreamSnapshot> = active_streams
+        .iter()
+        .map(|(sid, owner)| PasteStreamSnapshot {
+            stream_id: sid.clone(),
+            target_id: owner.target_id.clone(),
+            focused_pid: owner.focused_pid,
+            focused_window_id: owner.focused_window_id,
+            encoder_target_pid: owner.encoder_key.target_pid,
+            encoder_target_window_id: owner.encoder_key.target_window_id,
+            staged_slots: owner.staged_slots.iter().map(|s| (s.target_id.clone(), s.pid, s.window_id)).collect(),
+        })
+        .collect();
+    resolve_media_paste_target_from_snapshots(stream_id, target_id, &snapshots)
+}
+
+fn emit_remote_clipboard_paste_result(
+    out_tx: &mpsc::UnboundedSender<Value>,
+    request_id: Option<&str>,
+    ok: bool,
+    message: Option<String>,
+) {
+    let mut payload = json!({ "ok": ok });
+    if let Some(req_id) = request_id {
+        payload["requestId"] = json!(req_id);
+    }
+    if let Some(msg) = message {
+        payload["message"] = json!(msg);
+    }
+    let _ = out_tx.send(json!({ "type": "remote-clipboard-paste-result", "payload": payload }));
+}
+
+#[cfg(test)]
+mod paste_target_tests {
+    use super::*;
+    #[test]
+    fn rejects_inactive_stream_and_mismatched_target() {
+        let streams = vec![PasteStreamSnapshot {
+            stream_id: "rw-1".to_string(),
+            target_id: "app-window:42:100".to_string(),
+            focused_pid: 42,
+            focused_window_id: 100,
+            encoder_target_pid: 42,
+            encoder_target_window_id: 100,
+            staged_slots: vec![("app-window:42:100".to_string(), 42, 100)],
+        }];
+        assert_eq!(
+            resolve_media_paste_target_from_snapshots(Some("rw-1"), Some("app-window:42:100"), &streams),
+            Ok(ResolvedMediaPasteTarget::AppWindow { pid: 42, window_id: 100, verify_os_window: false })
+        );
+        assert!(resolve_media_paste_target_from_snapshots(Some("rw-stale"), Some("desktop:main"), &streams).is_err());
+        assert!(resolve_media_paste_target_from_snapshots(Some("rw-1"), Some("unknown-slot"), &streams).is_err());
     }
 }

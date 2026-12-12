@@ -17,6 +17,122 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::mpsc;
 
 impl TransferManager {
+
+    #[allow(clippy::too_many_arguments)]
+    fn dispatch_ws_paste_image(
+        &self,
+        file_path: &std::path::Path,
+        bytes_len: u64,
+        upload_request_id: Option<&str>,
+        mime_type: &str,
+        clipboard_only: bool,
+        paste_seq: Option<&str>,
+        paste_target: Option<&Value>,
+        session_name: Option<&str>,
+        channel_id: Option<&str>,
+        pty: &Arc<PtyManager>,
+        media: &Arc<MediaBridge>,
+        async_out_tx: &mpsc::Sender<OutboundFrame>,
+    ) -> Vec<OutboundFrame> {
+        let wrap_msg = |cid: Option<&str>, msg: Value| -> OutboundFrame {
+            let text = if let Some(cid) = cid {
+                json!({
+                    "type": "mux-channel-message",
+                    "payload": { "channelId": cid, "message": msg }
+                })
+                .to_string()
+            } else {
+                json!({
+                    "type": "mux-target-message",
+                    "payload": { "message": msg }
+                })
+                .to_string()
+            };
+            OutboundFrame { bulk: false, text }
+        };
+        let build_pasted_msg = |req_id: Option<&str>, fp: String, b: u64| -> Value {
+            let mut payload = json!({ "filePath": fp, "bytes": b });
+            if let Some(rid) = req_id {
+                payload["requestId"] = json!(rid);
+            }
+            json!({ "type": "image-pasted", "payload": payload })
+        };
+        let prepared = match self.prepare_paste_image_action(
+            file_path,
+            clipboard_only,
+            paste_seq,
+            paste_target,
+            session_name,
+            pty,
+            media,
+        ) {
+            Ok(p) => p,
+            Err(err) => {
+                return vec![wrap_msg(
+                    channel_id,
+                    json!({
+                        "type": "error",
+                        "payload": { "code": "paste_image_failed", "message": err }
+                    }),
+                )];
+            }
+        };
+        match prepared {
+            super::PreparedPasteImageAction::PasteToRemoteWindow { request_id, msg } => {
+                let media_clone = Arc::clone(media);
+                let out_tx = async_out_tx.clone();
+                let cid_owned = channel_id.map(str::to_string);
+                let req_owned = upload_request_id.map(str::to_string);
+                let fp_owned = file_path.display().to_string();
+                tokio::spawn(async move {
+                    let reply = match media_clone
+                        .request_paste_with_receipt(&msg, &request_id, super::REMOTE_PASTE_RECEIPT_TIMEOUT)
+                        .await
+                    {
+                        Ok(()) => build_pasted_msg(req_owned.as_deref(), fp_owned, bytes_len),
+                        Err(err) => json!({
+                            "type": "error",
+                            "payload": { "code": "paste_image_failed", "message": err }
+                        }),
+                    };
+                    let frame = if let Some(ref cid) = cid_owned {
+                        OutboundFrame {
+                            bulk: false,
+                            text: json!({
+                                "type": "mux-channel-message",
+                                "payload": { "channelId": cid, "message": reply }
+                            })
+                            .to_string(),
+                        }
+                    } else {
+                        OutboundFrame {
+                            bulk: false,
+                            text: json!({
+                                "type": "mux-target-message",
+                                "payload": { "message": reply }
+                            })
+                            .to_string(),
+                        }
+                    };
+                    let _ = out_tx.send(frame).await;
+                });
+                vec![]
+            }
+            other => match self.execute_sync_paste_image_action(file_path, mime_type, &other, pty) {
+                Ok(()) => vec![wrap_msg(
+                    channel_id,
+                    build_pasted_msg(upload_request_id, file_path.display().to_string(), bytes_len),
+                )],
+                Err(err) => vec![wrap_msg(
+                    channel_id,
+                    json!({
+                        "type": "error",
+                        "payload": { "code": "paste_image_failed", "message": err }
+                    }),
+                )],
+            },
+        }
+    }
     pub fn handle_ws_transfer_message(
         self: &Arc<Self>,
         transport_id: &str,
@@ -443,38 +559,20 @@ impl TransferManager {
                     .and_then(|v| v.as_str());
                 let paste_target = comp.paste_image.as_ref().and_then(|p| p.get("pasteTarget"));
 
-                match self.apply_paste_image_action(
+                self.dispatch_ws_paste_image(
                     &comp.file_path,
+                    comp.bytes,
+                    Some(request_id),
                     mime_type,
                     clipboard_only,
                     paste_seq,
                     paste_target,
                     session_name,
+                    channel_id,
                     pty,
                     media,
-                ) {
-                    Ok(()) => vec![wrap(
-                        false,
-                        json!({
-                            "type": "image-pasted",
-                            "payload": {
-                                "requestId": request_id,
-                                "filePath": comp.file_path.display().to_string(),
-                                "bytes": comp.bytes,
-                            }
-                        }),
-                    )],
-                    Err(err) => vec![wrap(
-                        false,
-                        json!({
-                            "type": "error",
-                            "payload": {
-                                "code": "paste_image_failed",
-                                "message": err,
-                            }
-                        }),
-                    )],
-                }
+                    async_out_tx,
+                )
             }
 
             "paste-image" => {
@@ -525,37 +623,20 @@ impl TransferManager {
                         }),
                     )];
                 }
-                match self.apply_paste_image_action(
+                self.dispatch_ws_paste_image(
                     &final_path,
+                    bytes.len() as u64,
+                    None,
                     mime_type,
                     clipboard_only,
                     paste_seq,
                     paste_target,
                     session_name,
+                    channel_id,
                     pty,
                     media,
-                ) {
-                    Ok(()) => vec![wrap(
-                        false,
-                        json!({
-                            "type": "image-pasted",
-                            "payload": {
-                                "filePath": final_path.display().to_string(),
-                                "bytes": bytes.len(),
-                            }
-                        }),
-                    )],
-                    Err(err) => vec![wrap(
-                        false,
-                        json!({
-                            "type": "error",
-                            "payload": {
-                                "code": "paste_image_failed",
-                                "message": err,
-                            }
-                        }),
-                    )],
-                }
+                    async_out_tx,
+                )
             }
 
             "attach-file-start" => {

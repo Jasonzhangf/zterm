@@ -229,20 +229,7 @@ impl TransferManager {
             .map(|m| m.len())
             .unwrap_or(new_len);
 
-        let paste_target = if let (Some(stream_id), Some(target_id)) =
-            (q.stream_id.as_deref(), q.target_id.as_deref())
-        {
-            Some(json!({
-                "kind": "remote-window",
-                "streamId": stream_id,
-                "targetId": target_id,
-                "pasteShortcut": q.paste_shortcut.as_deref(),
-            }))
-        } else if mode == "downloads-reveal" {
-            Some(json!({ "kind": "downloads-reveal" }))
-        } else {
-            None
-        };
+        let paste_target = build_http_paste_target(mode, &q);
 
         match mode {
             "paste-image" | "clipboard-image" => {
@@ -256,7 +243,7 @@ impl TransferManager {
                     q.session_name.as_deref(),
                     &pty,
                     &media,
-                ) {
+                ).await {
                     return apply_cors(
                         (
                             StatusCode::INTERNAL_SERVER_ERROR,
@@ -380,4 +367,19 @@ impl TransferManager {
         )
     }
 
+}
+
+pub(crate) fn build_http_paste_target(mode: &str, q: &super::RemoteTransferQuery) -> Option<serde_json::Value> {
+    if q.stream_id.is_some() || q.target_id.is_some() || q.paste_shortcut.is_some() {
+        Some(json!({
+            "kind": "remote-window",
+            "streamId": q.stream_id.as_deref().unwrap_or(""),
+            "targetId": q.target_id.as_deref().unwrap_or(""),
+            "pasteShortcut": q.paste_shortcut.as_deref(),
+        }))
+    } else if mode == "downloads-reveal" {
+        Some(json!({ "kind": "downloads-reveal" }))
+    } else {
+        None
+    }
 }

@@ -44,6 +44,11 @@ pub const PASTE_IMAGE_DECISION_SPEC: &[PasteDecisionSpecRow] = &[
     },
     PasteDecisionSpecRow {
         state: "validated_upload",
+        fact: "unsupported_paste_target",
+        op: "reject_unsupported_paste_target",
+    },
+    PasteDecisionSpecRow {
+        state: "validated_upload",
         fact: "remote_window_missing_target",
         op: "reject_missing_remote_target",
     },
@@ -74,9 +79,13 @@ pub const PASTE_IMAGE_DECISION_SPEC: &[PasteDecisionSpecRow] = &[
     },
 ];
 
+pub(crate) const REMOTE_PASTE_RECEIPT_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(5);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PasteImageDecisionFacts {
     pub clipboard_only: bool,
+    pub has_unsupported_target_kind: bool,
     pub is_remote_window: bool,
     pub has_remote_window_target: bool,
     pub media_available: bool,
@@ -91,6 +100,56 @@ pub enum PasteImageApprovedAction {
     PasteToTerminalSession,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PasteTargetClassification<'a> {
+    pub kind: Option<&'a str>,
+    pub has_unsupported_target_kind: bool,
+    pub is_remote_window: bool,
+    pub has_remote_window_target: bool,
+    pub stream_id: &'a str,
+    pub target_id: &'a str,
+    pub paste_shortcut: Option<&'a str>,
+}
+
+pub fn classify_paste_target(paste_target: Option<&Value>) -> PasteTargetClassification<'_> {
+    let Some(target) = paste_target.filter(|v| !v.is_null()) else {
+        return PasteTargetClassification {
+            kind: None,
+            has_unsupported_target_kind: false,
+            is_remote_window: false,
+            has_remote_window_target: false,
+            stream_id: "",
+            target_id: "",
+            paste_shortcut: None,
+        };
+    };
+    let kind = target.get("kind").and_then(|v| v.as_str()).map(str::trim);
+    let stream_id = target.get("streamId").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+    let target_id = target.get("targetId").and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
+    let paste_shortcut = target
+        .get("pasteShortcut")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let has_window_field = target.get("streamId").is_some()
+        || target.get("targetId").is_some()
+        || target.get("pasteShortcut").is_some();
+    let is_remote_window = kind == Some("remote-window") || (kind.is_none() && has_window_field);
+    let has_unsupported_target_kind = match kind {
+        None | Some("remote-window") | Some("terminal") => false,
+        Some(_) => true,
+    };
+    PasteTargetClassification {
+        kind,
+        has_unsupported_target_kind,
+        is_remote_window,
+        has_remote_window_target: !stream_id.is_empty() && !target_id.is_empty(),
+        stream_id,
+        target_id,
+        paste_shortcut,
+    }
+}
+
 pub fn resolve_paste_image_decision(
     facts: PasteImageDecisionFacts,
 ) -> Result<PasteImageApprovedAction, String> {
@@ -98,6 +157,7 @@ pub fn resolve_paste_image_decision(
         .iter()
         .find(|row| match row.fact {
             "clipboard_only" => facts.clipboard_only,
+            "unsupported_paste_target" => facts.has_unsupported_target_kind,
             "remote_window_missing_target" => facts.is_remote_window && !facts.has_remote_window_target,
             "remote_window_media_unavailable" => facts.is_remote_window && !facts.media_available,
             "remote_window_ready" => facts.is_remote_window,
@@ -113,6 +173,7 @@ pub fn resolve_paste_image_decision(
         "copy_clipboard_only" => Ok(PasteImageApprovedAction::CopyClipboardOnly),
         "paste_remote_window" => Ok(PasteImageApprovedAction::PasteToRemoteWindow),
         "paste_terminal_session" => Ok(PasteImageApprovedAction::PasteToTerminalSession),
+        "reject_unsupported_paste_target" => Err("unsupported pasteTarget kind".to_string()),
         "reject_missing_remote_target" => {
             Err("remote-window paste requires both streamId and targetId".to_string())
         }
@@ -125,6 +186,18 @@ pub fn resolve_paste_image_decision(
         "reject_unknown_session" => Err("target terminal session not found".to_string()),
         _ => Err("unsupported paste target".to_string()),
     }
+}
+
+pub(crate) enum PreparedPasteImageAction {
+    CopyClipboardOnly,
+    PasteToRemoteWindow {
+        request_id: String,
+        msg: Value,
+    },
+    PasteToTerminalSession {
+        session_name: String,
+        paste_seq: String,
+    },
 }
 
 impl TransferManager {
@@ -187,7 +260,100 @@ impl TransferManager {
         dir.join(safe_name)
     }
 
-    fn apply_paste_image_action(
+    pub(crate) fn prepare_paste_image_action(
+        &self,
+        file_path: &Path,
+        clipboard_only: bool,
+        paste_sequence: Option<&str>,
+        paste_target: Option<&Value>,
+        session_name: Option<&str>,
+        pty: &Arc<PtyManager>,
+        media: &Arc<MediaBridge>,
+    ) -> Result<PreparedPasteImageAction, String> {
+        let classified = classify_paste_target(paste_target);
+        let trimmed_session = session_name.map(str::trim).filter(|s| !s.is_empty());
+        let session_exists = trimmed_session
+            .map(|sess| pty.list_sessions().iter().any(|s| s.name == sess))
+            .unwrap_or(false);
+
+        let decision = resolve_paste_image_decision(PasteImageDecisionFacts {
+            clipboard_only,
+            has_unsupported_target_kind: classified.has_unsupported_target_kind,
+            is_remote_window: classified.is_remote_window,
+            has_remote_window_target: classified.has_remote_window_target,
+            media_available: media.is_available(),
+            has_session_name: trimmed_session.is_some(),
+            session_exists,
+        })?;
+
+        match decision {
+            PasteImageApprovedAction::CopyClipboardOnly => {
+                Ok(PreparedPasteImageAction::CopyClipboardOnly)
+            }
+            PasteImageApprovedAction::PasteToRemoteWindow => {
+                let bytes = fs::read(file_path).map_err(|e| {
+                    format!("failed to read paste image '{}': {e}", file_path.display())
+                })?;
+                let paste_shortcut = classified.paste_shortcut.unwrap_or(if cfg!(target_os = "macos") {
+                    "cmd+v"
+                } else {
+                    "ctrl+v"
+                });
+                let request_id = format!("paste-{}", uuid::Uuid::new_v4());
+                let msg = json!({
+                    "type": "remote-clipboard-paste",
+                    "payload": {
+                        "requestId": request_id,
+                        "streamId": classified.stream_id,
+                        "targetId": classified.target_id,
+                        "pasteShortcut": paste_shortcut,
+                        "imagePngBase64": BASE64.encode(&bytes),
+                    }
+                });
+                Ok(PreparedPasteImageAction::PasteToRemoteWindow { request_id, msg })
+            }
+            PasteImageApprovedAction::PasteToTerminalSession => {
+                let sess = trimmed_session.ok_or_else(|| {
+                    "terminal paste requires an explicit target sessionName".to_string()
+                })?;
+                let seq = paste_sequence.filter(|s| !s.is_empty()).unwrap_or("\x16");
+                Ok(PreparedPasteImageAction::PasteToTerminalSession {
+                    session_name: sess.to_string(),
+                    paste_seq: seq.to_string(),
+                })
+            }
+        }
+    }
+
+    pub(crate) fn execute_sync_paste_image_action(
+        &self,
+        file_path: &Path,
+        mime_type: &str,
+        action: &PreparedPasteImageAction,
+        pty: &Arc<PtyManager>,
+    ) -> Result<(), String> {
+        match action {
+            PreparedPasteImageAction::CopyClipboardOnly => {
+                write_image_to_clipboard(file_path, mime_type)?;
+                Ok(())
+            }
+            PreparedPasteImageAction::PasteToTerminalSession {
+                session_name,
+                paste_seq,
+            } => {
+                write_image_to_clipboard(file_path, mime_type)?;
+                pty.write_input(session_name, paste_seq.as_bytes()).map_err(|e| {
+                    format!("failed to deliver paste input to terminal session '{session_name}': {e}")
+                })?;
+                Ok(())
+            }
+            PreparedPasteImageAction::PasteToRemoteWindow { .. } => {
+                Err("remote-window paste requires async media receipt verification".to_string())
+            }
+        }
+    }
+
+    pub(crate) async fn apply_paste_image_action(
         &self,
         file_path: &Path,
         mime_type: &str,
@@ -198,76 +364,22 @@ impl TransferManager {
         pty: &Arc<PtyManager>,
         media: &Arc<MediaBridge>,
     ) -> Result<(), String> {
-        let target_kind = paste_target
-            .and_then(|t| t.get("kind"))
-            .and_then(|v| v.as_str());
-        let stream_id = paste_target
-            .and_then(|t| t.get("streamId"))
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .unwrap_or("");
-        let target_id = paste_target
-            .and_then(|t| t.get("targetId"))
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .unwrap_or("");
-        let trimmed_session = session_name.map(str::trim).filter(|s| !s.is_empty());
-        let session_exists = trimmed_session
-            .map(|sess| pty.list_sessions().iter().any(|s| s.name == sess))
-            .unwrap_or(false);
-
-        let decision = resolve_paste_image_decision(PasteImageDecisionFacts {
+        let prepared = self.prepare_paste_image_action(
+            file_path,
             clipboard_only,
-            is_remote_window: target_kind == Some("remote-window"),
-            has_remote_window_target: !stream_id.is_empty() && !target_id.is_empty(),
-            media_available: media.is_available(),
-            has_session_name: trimmed_session.is_some(),
-            session_exists,
-        })?;
-
-        match decision {
-            PasteImageApprovedAction::CopyClipboardOnly => {
-                write_image_to_clipboard(file_path, mime_type)?;
-                Ok(())
+            paste_sequence,
+            paste_target,
+            session_name,
+            pty,
+            media,
+        )?;
+        match prepared {
+            PreparedPasteImageAction::PasteToRemoteWindow { request_id, msg } => {
+                media
+                    .request_paste_with_receipt(&msg, &request_id, REMOTE_PASTE_RECEIPT_TIMEOUT)
+                    .await
             }
-            PasteImageApprovedAction::PasteToRemoteWindow => {
-                let bytes = fs::read(file_path)
-                    .map_err(|e| format!("failed to read paste image '{}': {e}", file_path.display()))?;
-                let paste_shortcut = paste_target
-                    .and_then(|t| t.get("pasteShortcut"))
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or(if cfg!(target_os = "macos") {
-                        "cmd+v"
-                    } else {
-                        "ctrl+v"
-                    });
-                let (tx, _rx) = mpsc::channel::<Value>(4);
-                let msg = json!({
-                    "type": "remote-clipboard-paste",
-                    "payload": {
-                        "streamId": stream_id,
-                        "targetId": target_id,
-                        "pasteShortcut": paste_shortcut,
-                        "imagePngBase64": BASE64.encode(&bytes),
-                    }
-                });
-                if !media.forward("daemon-http-paste", &msg, tx) {
-                    return Err("failed to forward remote-clipboard-paste to media service".to_string());
-                }
-                Ok(())
-            }
-            PasteImageApprovedAction::PasteToTerminalSession => {
-                let sess = trimmed_session.ok_or_else(|| {
-                    "terminal paste requires an explicit target sessionName".to_string()
-                })?;
-                write_image_to_clipboard(file_path, mime_type)?;
-                let seq = paste_sequence.filter(|s| !s.is_empty()).unwrap_or("\x16");
-                pty.write_input(sess, seq.as_bytes()).map_err(|e| {
-                    format!("failed to deliver paste input to terminal session '{sess}': {e}")
-                })?;
-                Ok(())
-            }
+            other => self.execute_sync_paste_image_action(file_path, mime_type, &other, pty),
         }
     }
 
@@ -278,12 +390,22 @@ impl TransferManager {
         session_name: Option<&str>,
         pty: &Arc<PtyManager>,
     ) -> Result<(), String> {
-        let target_kind = paste_target
-            .and_then(|t| t.get("kind"))
-            .and_then(|v| v.as_str());
-        if target_kind == Some("downloads-reveal") {
+        let classified = classify_paste_target(paste_target);
+        if classified.kind == Some("downloads-reveal") {
             reveal_file_in_manager(file_path);
             return Ok(());
+        }
+        if classified.is_remote_window {
+            if !classified.has_remote_window_target {
+                return Err(
+                    "remote-window attach-file requires both streamId and targetId".to_string(),
+                );
+            }
+            reveal_file_in_manager(file_path);
+            return Ok(());
+        }
+        if classified.has_unsupported_target_kind {
+            return Err("unsupported pasteTarget kind for attach-file".to_string());
         }
         let sess = session_name
             .map(str::trim)
@@ -294,7 +416,6 @@ impl TransferManager {
             .map_err(|e| format!("failed to attach file path to session '{sess}': {e}"))?;
         Ok(())
     }
-
 }
 
 #[cfg(test)]
@@ -306,6 +427,7 @@ mod tests {
     fn paste_decision_rejects_incomplete_targets_and_unavailable_media_before_side_effects() {
         assert_eq!(
             resolve_paste_image_decision(PasteImageDecisionFacts {
+                has_unsupported_target_kind: false,
                 clipboard_only: true,
                 is_remote_window: false,
                 has_remote_window_target: false,
@@ -316,6 +438,7 @@ mod tests {
             Ok(PasteImageApprovedAction::CopyClipboardOnly)
         );
         assert!(resolve_paste_image_decision(PasteImageDecisionFacts {
+            has_unsupported_target_kind: false,
             clipboard_only: false,
             is_remote_window: true,
             has_remote_window_target: false,
@@ -326,6 +449,7 @@ mod tests {
         .unwrap_err()
         .contains("streamId and targetId"));
         assert!(resolve_paste_image_decision(PasteImageDecisionFacts {
+            has_unsupported_target_kind: false,
             clipboard_only: false,
             is_remote_window: true,
             has_remote_window_target: true,
@@ -336,6 +460,7 @@ mod tests {
         .unwrap_err()
         .contains("media service is unavailable"));
         assert!(resolve_paste_image_decision(PasteImageDecisionFacts {
+            has_unsupported_target_kind: false,
             clipboard_only: false,
             is_remote_window: false,
             has_remote_window_target: false,
@@ -346,6 +471,7 @@ mod tests {
         .unwrap_err()
         .contains("explicit target sessionName"));
         assert!(resolve_paste_image_decision(PasteImageDecisionFacts {
+            has_unsupported_target_kind: false,
             clipboard_only: false,
             is_remote_window: false,
             has_remote_window_target: false,
@@ -608,5 +734,190 @@ mod tests {
         let past_end = past_end.expect("proof past-end response");
         assert_eq!(past_end.len(), 1);
         assert_eq!(past_end[0]["type"], "file-download-error");
+    }
+
+    #[tokio::test]
+    async fn http_and_ws_partial_remote_window_targets_never_fall_through_to_terminal_session() {
+        let tmp = std::env::temp_dir().join(format!("zterm-paste-partial-{}", uuid::Uuid::new_v4()));
+        let tm = TransferManager::new(&tmp);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let media = MediaBridge::new_for_test_duplex(Arc::new(|| Err("unused".to_string())));
+        let img = tmp.join("sample.png");
+        fs::write(&img, b"fakepng").unwrap();
+
+        for (stream_id, target_id, shortcut) in [
+            (Some("rw-1".to_string()), None, None),
+            (None, Some("app-window:1:2".to_string()), None),
+            (None, None, Some("cmd+v".to_string())),
+        ] {
+            let q = RemoteTransferQuery {
+                mode: Some("paste-image".to_string()),
+                name: Some("sample.png".to_string()),
+                mime_type: Some("image/png".to_string()),
+                token: None,
+                upload_id: Some("u1".to_string()),
+                offset: None,
+                total_bytes: None,
+                is_final: None,
+                target_dir: None,
+                session_name: Some("main".to_string()),
+                paste_sequence: None,
+                stream_id,
+                target_id,
+                paste_shortcut: shortcut,
+                reveal_in_file_manager: None,
+            };
+            let target = http::build_http_paste_target("paste-image", &q);
+            let err = tm
+                .apply_paste_image_action(
+                    &img,
+                    "image/png",
+                    false,
+                    None,
+                    target.as_ref(),
+                    Some("main"),
+                    &pty,
+                    &media,
+                )
+                .await
+                .expect_err("partial HTTP remote-window target must reject before terminal fallback");
+            assert!(err.contains("streamId and targetId"), "unexpected error: {err}");
+        }
+
+        let (tx, _rx) = mpsc::channel::<OutboundFrame>(8);
+        let ws_replies = tm.handle_ws_transfer_message(
+            "t1",
+            Some("ch1"),
+            Some("main"),
+            "paste-image",
+            &json!({
+                "name": "sample.png",
+                "mimeType": "image/png",
+                "dataBase64": BASE64.encode(b"fakepng"),
+                "pasteTarget": { "streamId": "rw-only" }
+            }),
+            &pty,
+            &media,
+            &tx,
+        );
+        assert_eq!(ws_replies.len(), 1);
+        let env: Value = serde_json::from_str(&ws_replies[0].text).unwrap();
+        assert_eq!(env["payload"]["message"]["type"], "error");
+        assert_eq!(env["payload"]["message"]["payload"]["code"], "paste_image_failed");
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[tokio::test]
+    async fn ws_and_http_remote_window_paste_require_real_media_completion_receipt() {
+        use futures_util::{SinkExt, StreamExt};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use tokio_tungstenite::{accept_async, tungstenite::Message};
+
+        let tmp = std::env::temp_dir().join(format!("zterm-paste-receipt-{}", uuid::Uuid::new_v4()));
+        let tm = TransferManager::new(&tmp);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let img = tmp.join("sample.png");
+        fs::write(&img, b"fakepng").unwrap();
+        let valid_target = json!({
+            "kind": "remote-window",
+            "streamId": "rw-1",
+            "targetId": "app-window:42:100",
+            "pasteShortcut": "cmd+v",
+        });
+
+        // 1. Media available in precheck, but connection fails after enqueue -> must NOT report pasted
+        let dead_media = MediaBridge::new_for_test_duplex(Arc::new(|| {
+            Err("failed to connect to media service: connection refused".to_string())
+        }));
+        let (tx, mut rx) = mpsc::channel::<OutboundFrame>(8);
+        let immediate = tm.handle_ws_transfer_message(
+            "t1",
+            Some("ch1"),
+            Some("main"),
+            "paste-image",
+            &json!({
+                "name": "sample.png",
+                "mimeType": "image/png",
+                "dataBase64": BASE64.encode(b"fakepng"),
+                "pasteTarget": valid_target,
+            }),
+            &pty,
+            &dead_media,
+            &tx,
+        );
+        assert!(immediate.is_empty());
+        let dead_frame = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let dead_json: Value = serde_json::from_str(&dead_frame.text).unwrap();
+        assert_eq!(dead_json["payload"]["message"]["type"], "error");
+
+        // 2. Real RFC6455 WebSocket upgrade over duplex: (0) drops without receipt, (1) ok=false, (2) ok=true
+        let step = Arc::new(AtomicUsize::new(0));
+        let step_clone = Arc::clone(&step);
+        let live_media = MediaBridge::new_for_test_duplex(Arc::new(move || {
+            let mode_idx = step_clone.fetch_add(1, Ordering::SeqCst);
+            let (client_io, server_io) = tokio::io::duplex(65536);
+            tokio::spawn(async move {
+                let mut ws = accept_async(server_io).await.unwrap();
+                let Some(Ok(Message::Text(raw))) = ws.next().await else { return };
+                let req: Value = serde_json::from_str(&raw).unwrap();
+                let req_id = req["payload"]["requestId"].as_str().unwrap().to_string();
+                match mode_idx {
+                    0 => {
+                        let _ = ws.close(None).await;
+                    }
+                    1 => {
+                        let _ = ws.send(Message::Text(json!({
+                            "type": "remote-clipboard-paste-result",
+                            "payload": { "requestId": req_id, "ok": false, "message": "clipboard write failed" }
+                        }).to_string())).await;
+                    }
+                    _ => {
+                        let _ = ws.send(Message::Text(json!({
+                            "type": "remote-clipboard-paste-result",
+                            "payload": { "requestId": req_id, "ok": true }
+                        }).to_string())).await;
+                    }
+                }
+            });
+            Ok(client_io)
+        }));
+
+        let drop_err = tm
+            .apply_paste_image_action(&img, "image/png", false, None, Some(&valid_target), None, &pty, &live_media)
+            .await
+            .expect_err("premature disconnect must fail");
+        assert!(drop_err.contains("before confirming paste completion"), "got: {drop_err}");
+
+        let exec_err = tm
+            .apply_paste_image_action(&img, "image/png", false, None, Some(&valid_target), None, &pty, &live_media)
+            .await
+            .expect_err("ok=false receipt must fail");
+        assert!(exec_err.contains("clipboard write failed"), "got: {exec_err}");
+
+        let _ = tm.handle_ws_transfer_message(
+            "t1",
+            Some("ch1"),
+            None,
+            "paste-image",
+            &json!({
+                "name": "sample.png",
+                "mimeType": "image/png",
+                "dataBase64": BASE64.encode(b"fakepng"),
+                "pasteTarget": valid_target,
+            }),
+            &pty,
+            &live_media,
+            &tx,
+        );
+        let ok_frame = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let ok_json: Value = serde_json::from_str(&ok_frame.text).unwrap();
+        assert_eq!(ok_json["payload"]["message"]["type"], "image-pasted");
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

@@ -1906,7 +1906,11 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             }).catch(() => {});
           }}
           onUploadImage={(file) => {
-            if (!transport) return;
+            if (!transport) {
+              setClipboardFeedback('远端控制通道未连接，无法粘贴图片');
+              window.setTimeout(() => setClipboardFeedback(''), 2500);
+              return;
+            }
             const reader = new FileReader();
             reader.onload = () => {
               const result = typeof reader.result === 'string' ? reader.result : '';
@@ -1914,8 +1918,19 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               if (!base64) return;
               lastSyncedClipboardSigRef.current = buildClipboardImageSignature(base64);
               suppressRemotePullUntilRef.current = Date.now() + 4000;
-              transport.sendRawJson({ type: 'remote-clipboard-set', payload: { imagePngBase64: base64 } });
-              window.setTimeout(() => clientRef.current?.sendKeyTap('v', { metaKey: true }), 120);
+              const targetId = snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId;
+              const sent = transport.sendRawJson({
+                type: 'remote-clipboard-paste',
+                payload: {
+                  ...(snapshot.streamId ? { streamId: snapshot.streamId } : {}),
+                  ...(targetId ? { targetId } : {}),
+                  imagePngBase64: base64,
+                },
+              });
+              if (!sent) {
+                setClipboardFeedback('远端控制通道未就绪，图片粘贴发送失败');
+                window.setTimeout(() => setClipboardFeedback(''), 2500);
+              }
             };
             reader.readAsDataURL(file);
           }}
