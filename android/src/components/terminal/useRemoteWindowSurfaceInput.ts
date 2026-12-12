@@ -317,6 +317,9 @@ export function useRemoteWindowSurfaceInput({
       ) => void;
     } = {
       none: () => {},
+      'two-finger-scroll-start': () => {},
+      'two-finger-scroll-move': () => {},
+      'two-finger-scroll-end': () => {},
       'local-pan-start': (eff) => {
         surfaceLocalPanStartRef.current = {
           pointerId: eff.pointerId,
@@ -523,6 +526,7 @@ export function useRemoteWindowSurfaceInput({
       const upgradesAppliedLocalPan = Boolean(
         currentGesture
         && isPanLikeTouchMode(currentGesture.mode)
+        && 'pointerId' in currentGesture
         && localPanBaseline
         && localPanBaseline.moved
         && localPanBaseline.pointerId === currentGesture.pointerId,
