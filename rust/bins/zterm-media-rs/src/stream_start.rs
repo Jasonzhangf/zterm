@@ -105,15 +105,53 @@ pub(crate) async fn handle_start_v2(
         return;
     }
     let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
-        Some(CaptureSource::Display(id)) => match capture_display_bounds(id) {
-            Some(bounds) => (0, 0, id, Some(bounds)),
-            None => {
-                reject_unavailable_source(&req, out_tx, "所选显示器已断开。请刷新来源列表。");
-                return;
+        Some(CaptureSource::Display(id)) => {
+            if zterm_capture_vt::is_display_asleep(id) {
+                zterm_capture_vt::wake_display_now();
             }
-        },
-        Some(CaptureSource::Window { pid, id }) => (pid, id, 0, None),
-        Some(CaptureSource::Desktop) => (0, 0, 0, None),
+            let mut resolved_bounds = capture_display_bounds(id);
+            if resolved_bounds.is_none() || zterm_capture_vt::is_display_asleep(id) {
+                for _ in 0..10 {
+                    zterm_capture_vt::wake_display_now();
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    resolved_bounds = capture_display_bounds(id);
+                    if resolved_bounds.is_some() && !zterm_capture_vt::is_display_asleep(id) {
+                        break;
+                    }
+                }
+            }
+            match resolved_bounds {
+                Some(bounds) => (0, 0, id, Some(bounds)),
+                None => {
+                    reject_unavailable_source(&req, out_tx, "所选显示器已断开。请刷新来源列表。");
+                    return;
+                }
+            }
+        }
+        Some(CaptureSource::Window { pid, id }) => {
+            if zterm_capture_vt::is_display_asleep(0) {
+                for _ in 0..8 {
+                    zterm_capture_vt::wake_display_now();
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    if !zterm_capture_vt::is_display_asleep(0) {
+                        break;
+                    }
+                }
+            }
+            (pid, id, 0, None)
+        }
+        Some(CaptureSource::Desktop) => {
+            if zterm_capture_vt::is_display_asleep(0) {
+                for _ in 0..8 {
+                    zterm_capture_vt::wake_display_now();
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    if !zterm_capture_vt::is_display_asleep(0) {
+                        break;
+                    }
+                }
+            }
+            (0, 0, 0, None)
+        }
         None => {
             reject_unavailable_source(&req, out_tx, "来源 ID 无效。请刷新来源列表。");
             return;
@@ -711,13 +749,16 @@ pub(crate) async fn handle_start_v2(
         };
         let arc_cap = Arc::new(cap);
         #[cfg(target_os = "macos")]
-        if target_display_id != 0 || (target_window_id != 0 && crop_rect.is_none()) {
+        {
             let opening_capture = Arc::clone(&arc_cap);
-            let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(2500))
+            let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(5000))
                 .await
                 .map_err(anyhow::Error::from)
                 .and_then(|result| result);
             if let Err(error) = startup {
+                if crop_rect.is_some() {
+                    schedule_desktop_stage_release_if_unused(state).await;
+                }
                 tracing::warn!(%error, "could not open selected capture source");
                 reject_unavailable_source(&req, out_tx, "无法打开所选来源。请刷新来源列表。");
                 return;

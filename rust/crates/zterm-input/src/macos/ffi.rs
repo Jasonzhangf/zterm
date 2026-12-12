@@ -56,6 +56,7 @@ extern "C" {
     pub(super) static kCFBooleanTrue: *const c_void;
     pub(super) static kCFBooleanFalse: *const c_void;
     pub(super) fn CFRelease(cf: *const c_void);
+    pub(super) fn CFBooleanGetValue(boolean: *const c_void) -> bool;
     pub(super) fn CFStringCreateWithCString(
         alloc: *const c_void,
         c_str: *const i8,
@@ -88,6 +89,7 @@ extern "C" {
     pub(super) fn CGDisplayBounds(display: u32) -> CGRect;
     pub(super) fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *const c_void;
     pub(super) fn CGRectMakeWithDictionaryRepresentation(dict: *const c_void, rect: *mut CGRect) -> bool;
+    pub(super) fn CGSessionCopyCurrentDictionary() -> *const c_void;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]

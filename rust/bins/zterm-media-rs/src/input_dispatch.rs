@@ -141,6 +141,7 @@ pub(crate) async fn handle_remote_input_envelope(
             return;
         }
     }
+    zterm_capture_vt::wake_display_for_remote_activity();
     if let zterm_protocol::RemoteWindowInputEvent::WindowResize { width, height } =
         input_payload.event
     {

@@ -58,6 +58,12 @@ async fn main() -> anyhow::Result<()> {
         anyhow::bail!("ZTERM_MEDIA_IPC_TOKEN is required (pass --allow-unauthenticated-dev only for local dev)");
     }
 
+    let _idle_system_sleep_guard = zterm_capture_vt::MacIdleSystemSleepGuard::acquire();
+    tracing::info!(
+        idle_system_sleep_prevented = _idle_system_sleep_guard.is_active(),
+        "initialized macOS idle system sleep guard"
+    );
+
     let state = Arc::new(AppState {
         next_conn_id: AtomicU64::new(1),
         next_epoch: AtomicU64::new(1),
@@ -891,6 +897,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
                 tokio::task::spawn_blocking(move || {
+                    zterm_capture_vt::wake_display_for_remote_activity();
                     if let ResolvedMediaPasteTarget::AppWindow { pid, window_id, verify_os_window } = resolved_target {
                         if verify_os_window && zterm_input::get_window_bounds(window_id).is_none() {
                             emit_remote_clipboard_paste_result(&out_clone, request_id.as_deref(), false, Some(format!("remote-window target window {window_id} is no longer open")));

@@ -3,6 +3,7 @@ import Foundation
 import CoreGraphics
 import CoreMedia
 import CoreVideo
+import IOKit.pwr_mgt
 import ScreenCaptureKit
 import VideoToolbox
 
@@ -29,6 +30,87 @@ public typealias ZtermVtAudioCallback = @convention(c) (
 ) -> Void
 
 private let annexBStartCode: [UInt8] = [0, 0, 0, 1]
+
+private final class ZtermMacPowerState {
+    static let shared = ZtermMacPowerState()
+    private let lock = NSLock()
+    private var userActivityAssertionId: IOPMAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
+
+    func declareUserActivity() -> UInt32 {
+        lock.lock()
+        defer { lock.unlock() }
+        let rc = IOPMAssertionDeclareUserActivity(
+            "ZTerm Remote Wake Up Display" as CFString,
+            kIOPMUserActiveLocal,
+            &userActivityAssertionId
+        )
+        if rc != kIOReturnSuccess {
+            fputs("[zterm-capture-vt] WARN: IOPMAssertionDeclareUserActivity returned \(rc)\n", stderr)
+            return 0
+        }
+        return userActivityAssertionId
+    }
+}
+
+@_cdecl("zterm_power_prevent_idle_system_sleep")
+public func zterm_power_prevent_idle_system_sleep() -> UInt32 {
+    var assertionId: IOPMAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
+    let rc = IOPMAssertionCreateWithName(
+        kIOPMAssertionTypePreventUserIdleSystemSleep as CFString,
+        IOPMAssertionLevel(kIOPMAssertionLevelOn),
+        "ZTerm Prevent User Idle System Sleep" as CFString,
+        &assertionId
+    )
+    if rc != kIOReturnSuccess {
+        fputs("[zterm-capture-vt] WARN: PreventUserIdleSystemSleep failed: \(rc)\n", stderr)
+        return 0
+    }
+    return assertionId
+}
+
+@_cdecl("zterm_power_prevent_idle_display_sleep")
+public func zterm_power_prevent_idle_display_sleep() -> UInt32 {
+    var assertionId: IOPMAssertionID = IOPMAssertionID(kIOPMNullAssertionID)
+    let rc = IOPMAssertionCreateWithName(
+        kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
+        IOPMAssertionLevel(kIOPMAssertionLevelOn),
+        "ZTerm Active Remote Stream" as CFString,
+        &assertionId
+    )
+    if rc != kIOReturnSuccess {
+        fputs("[zterm-capture-vt] WARN: PreventUserIdleDisplaySleep failed: \(rc)\n", stderr)
+        return 0
+    }
+    return assertionId
+}
+
+@_cdecl("zterm_power_release_assertion")
+public func zterm_power_release_assertion(_ assertionId: UInt32) {
+    guard assertionId != UInt32(kIOPMNullAssertionID) else { return }
+    _ = IOPMAssertionRelease(IOPMAssertionID(assertionId))
+}
+
+@_cdecl("zterm_power_wake_display_user_activity")
+public func zterm_power_wake_display_user_activity() -> UInt32 {
+    return ZtermMacPowerState.shared.declareUserActivity()
+}
+
+@_cdecl("zterm_power_is_display_asleep")
+public func zterm_power_is_display_asleep(_ displayId: UInt32) -> Bool {
+    let online = ztermCatalogOnlineDisplays()
+    if displayId != 0 {
+        guard online.contains(displayId) else { return true }
+        return CGDisplayIsAsleep(displayId) != 0
+    }
+    if online.isEmpty {
+        return true
+    }
+    let mainId = CGMainDisplayID()
+    if mainId != 0 && CGDisplayIsAsleep(mainId) != 0 {
+        return true
+    }
+    return online.allSatisfy { CGDisplayIsAsleep($0) != 0 }
+}
 
 private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate {
     let ctx: UnsafeMutableRawPointer?
@@ -65,6 +147,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
     var sessionHeight: UInt32 = 0
     var activeFilter: SCContentFilter?
     var switchEpoch: UInt64 = 0
+    var displaySleepAssertionId: UInt32 = 0
 
     init(
         ctx: UnsafeMutableRawPointer?,
@@ -174,26 +257,103 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         }
     }
 
+    private func releaseDisplaySleepAssertion() {
+        lock.lock()
+        let prev = displaySleepAssertionId
+        displaySleepAssertionId = 0
+        lock.unlock()
+        if prev != 0 {
+            zterm_power_release_assertion(prev)
+        }
+    }
+
+    private func shareableContentSatisfiesTarget(_ content: SCShareableContent) -> Bool {
+        if targetDisplayId > 0 {
+            return content.displays.contains(where: { $0.displayID == targetDisplayId })
+                && CGDisplayIsAsleep(targetDisplayId) == 0
+        }
+        if (cropW > 0 && cropH > 0) || targetPid <= 0 || targetWindowId == 0 {
+            return !content.displays.isEmpty && !zterm_power_is_display_asleep(0)
+        }
+        let hasWindow = content.windows.contains(where: {
+            $0.windowID == targetWindowId && $0.owningApplication?.processID == targetPid
+        })
+        return hasWindow && (!content.displays.isEmpty || !zterm_power_is_display_asleep(0))
+    }
+
     func start() async {
-        fputs("[zterm-capture-vt] start() enter pid=\(targetPid) win=\(targetWindowId)\n", stderr)
+        fputs("[zterm-capture-vt] start() enter pid=\(targetPid) win=\(targetWindowId) disp=\(targetDisplayId)\n", stderr)
+        let acquiredDispAssert = zterm_power_prevent_idle_display_sleep()
+        lock.lock()
+        if stopped {
+            lock.unlock()
+            if acquiredDispAssert != 0 {
+                zterm_power_release_assertion(acquiredDispAssert)
+            }
+            return
+        }
+        displaySleepAssertionId = acquiredDispAssert
+        lock.unlock()
+
+        var startedStream = false
+        defer {
+            if !startedStream {
+                releaseDisplaySleepAssertion()
+            }
+        }
+
+        if zterm_power_is_display_asleep(targetDisplayId) {
+            _ = zterm_power_wake_display_user_activity()
+        }
+
         do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-            fputs("[zterm-capture-vt] SCShareableContent displays=\(content.displays.count) windows=\(content.windows.count)\n", stderr)
+            let maxWakeAttempts = 12
+            var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            var attempt = 0
+            while !shareableContentSatisfiesTarget(content) && attempt < maxWakeAttempts {
+                lock.lock()
+                let wasStopped = stopped
+                lock.unlock()
+                if wasStopped { return }
+                _ = zterm_power_wake_display_user_activity()
+                if attempt == 0 {
+                    fputs("[zterm-capture-vt] display asleep or missing (displays=\(content.displays.count)); waking display...\n", stderr)
+                }
+                try? await Task.sleep(nanoseconds: 250_000_000)
+                content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                attempt += 1
+            }
+            fputs("[zterm-capture-vt] SCShareableContent displays=\(content.displays.count) windows=\(content.windows.count) wakeAttempts=\(attempt)\n", stderr)
             let filter: SCContentFilter
             var outW = width
             var outH = height
+            var effectiveCropW = cropW
+            var effectiveCropH = cropH
 
             if cropW > 0, cropH > 0 {
                 let mainId = CGMainDisplayID()
-                guard let display = content.displays.first(where: { $0.displayID == mainId }) ?? content.displays.first else {
+                if let display = content.displays.first(where: { $0.displayID == mainId }) ?? content.displays.first {
+                    filter = SCContentFilter(display: display, excludingWindows: [])
+                    let scale = displayScaleFactor(displayId: display.displayID)
+                    if outW == 0 || outH == 0 {
+                        outW = UInt32(max(320, (cropW * scale).rounded()))
+                        outH = UInt32(max(240, (cropH * scale).rounded()))
+                    }
+                } else if targetPid > 0, targetWindowId > 0,
+                          let win = content.windows.first(where: {
+                              $0.windowID == targetWindowId && $0.owningApplication?.processID == targetPid
+                          }) {
+                    filter = SCContentFilter(desktopIndependentWindow: win)
+                    effectiveCropW = 0
+                    effectiveCropH = 0
+                    let scale = displayScaleFactor(displayId: mainId)
+                    if outW == 0 || outH == 0 {
+                        outW = UInt32(max(320.0, Double(win.frame.width) * scale).rounded())
+                        outH = UInt32(max(240.0, Double(win.frame.height) * scale).rounded())
+                    }
+                } else {
                     reportError("No active display found")
                     return
-                }
-                filter = SCContentFilter(display: display, excludingWindows: [])
-                let scale = displayScaleFactor(displayId: display.displayID)
-                if outW == 0 || outH == 0 {
-                    outW = UInt32(max(320, (cropW * scale).rounded()))
-                    outH = UInt32(max(240, (cropH * scale).rounded()))
                 }
             } else if targetDisplayId > 0 {
                 guard let display = content.displays.first(where: { $0.displayID == targetDisplayId }) else {
@@ -242,8 +402,8 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             cfg.width = Int(outW)
             cfg.height = Int(outH)
             cfg.scalesToFit = true
-            if cropW > 0, cropH > 0 {
-                cfg.sourceRect = CGRect(x: cropX, y: cropY, width: cropW, height: cropH)
+            if effectiveCropW > 0, effectiveCropH > 0 {
+                cfg.sourceRect = CGRect(x: cropX, y: cropY, width: effectiveCropW, height: effectiveCropH)
             }
             if #available(macOS 14.0, *) {
                 cfg.ignoreShadowsSingleWindow = true
@@ -268,6 +428,7 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
             self.stream = scStream
             self.width = outW
             self.height = outH
+            startedStream = true
             lock.unlock()
         } catch {
             reportError("ScreenCaptureKit start failed: \(error.localizedDescription)")
@@ -403,7 +564,14 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
 
         Task {
             do {
-                let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                var content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                var attempt = 0
+                while content.displays.isEmpty && (nextPid <= 0 || nextWindowId == 0) && attempt < 8 {
+                    _ = zterm_power_wake_display_user_activity()
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+                    attempt += 1
+                }
                 self.lock.lock()
                 let superseded = self.stopped || self.stream !== scStream || self.switchEpoch != myEpoch
                 self.lock.unlock()
@@ -450,8 +618,13 @@ private final class CaptureVtContext: NSObject, SCStreamOutput, SCStreamDelegate
         stream = nil
         let vt = session
         session = nil
+        let dispAssert = displaySleepAssertionId
+        displaySleepAssertionId = 0
         lock.unlock()
 
+        if dispAssert != 0 {
+            zterm_power_release_assertion(dispAssert)
+        }
         if let scStream = scStream {
             let sem = DispatchSemaphore(value: 0)
             Task {
