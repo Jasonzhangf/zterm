@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
-import { createStorageSchemaTable, type AppPageNavEvent, type AppPageNavMemory } from '@zterm/shared';
+import type { AppPageNavEvent, AppPageNavMemory } from '@zterm/shared';
 import {
+  APP_PAGE_STATE_STORAGE_TABLE,
   deriveAppPageNavMemory,
   openConnectionsPage,
   openTerminalPage,
@@ -9,21 +10,9 @@ import {
   transitionAppPageState,
   type AppPageState,
 } from '../lib/page-state';
-import { STORAGE_KEYS, type Host, type Session } from '../lib/types';
+import type { Host, Session } from '../lib/types';
 
-export const APP_PAGE_STATE_STORAGE_TABLE = createStorageSchemaTable({
-  activePage: {
-    kind: 'custom',
-    key: STORAGE_KEYS.ACTIVE_PAGE,
-    fallback: null as Partial<AppPageState> | null,
-    parse: (raw): Partial<AppPageState> | null => {
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as Partial<AppPageState> | null;
-      return parsed && typeof parsed === 'object' ? parsed : null;
-    },
-    serialize: (state: Partial<AppPageState> | null) => (state ? JSON.stringify(state) : null),
-  },
-});
+export { APP_PAGE_STATE_STORAGE_TABLE };
 
 function readPersistedPageState(options?: { allowTerminal?: boolean }): AppPageState {
   const parsed = APP_PAGE_STATE_STORAGE_TABLE.activePage.read();

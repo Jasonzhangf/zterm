@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  matchRememberedStreamTarget,
+  formatRemoteWindowAppName,
+  matchSavedStreamSessionTarget,
   projectHostStreamCatalog,
   readRememberedStreamTarget,
+  resolveStreamTargetSelectionDecision,
   readRemoteStreamHistory,
   recordRemoteStreamHistory,
   resolveHostStreamCapability,
@@ -17,7 +19,6 @@ import { AmbientInput } from '../components/ambient';
 import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
 import { useFrozenEntryOrder } from '../lib/frozen-list-order';
 import { formatServerDisplayLabel } from '../lib/server-identity';
-import { formatRemoteWindowAppName } from '../components/terminal/remote-window-overlay-helpers';
 import {
   SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE,
   mobileTheme,
@@ -34,6 +35,7 @@ import {
   classifyDirectRouteKind,
   getSessionStateSortRank,
   resolveStreamCatalogPostLoadLaunchMode,
+  resolveStreamCatalogRetryDelayMs,
   resolveStreamMachineActivationAction,
   type StreamCatalogPostLoadLaunchMode,
   type StreamMachineActivationAction,
@@ -487,14 +489,13 @@ export function ConnectionsPage({
   const matchSavedStreamTarget = (
     targets: readonly RemoteWindowStreamTargetManifest[],
     record: LastStreamSessionRecord,
-  ): RemoteWindowStreamTargetManifest | null => {
-    return targets.find((t) => t.streamTargetId === record.streamTargetId)
-      || (record.appBundleId
-        ? targets.find((t) => t.videoTarget.appBundleId === record.appBundleId && (!record.title || t.videoTarget.title === record.title))
-          || targets.find((t) => t.videoTarget.appBundleId === record.appBundleId)
-        : undefined)
-      || pickDefaultStreamTarget(targets);
-  };
+  ): RemoteWindowStreamTargetManifest | null => (
+    matchSavedStreamSessionTarget(targets, {
+      streamTargetId: record.streamTargetId,
+      appBundleId: record.appBundleId,
+      title: record.title,
+    })
+  );
 
   const findRecordedStreamMachine = (record: LastStreamSessionRecord) => (
     streamableMachines.find((machine) => machine.key === record.machineKey)
@@ -624,11 +625,12 @@ export function ConnectionsPage({
         autoEnterDefault: () => {
           autoEnterStreamRef.current = false;
           const hostKey = resolvedStreamMachine?.key || sessionId;
-          const remembered = matchRememberedStreamTarget(
-            response.targets,
-            readRememberedStreamTarget(hostKey),
-          );
-          const defaultTarget = remembered ?? pickDefaultStreamTarget(response.targets);
+          const defaultTarget = resolveStreamTargetSelectionDecision({
+            targets: response.targets,
+            remembered: readRememberedStreamTarget(hostKey),
+            allowDefaultFallback: true,
+            pickDefaultTarget: (items) => pickDefaultStreamTarget([...items]) ?? null,
+          });
           if (defaultTarget) {
             launchAndRememberStreamTarget(sessionId, defaultTarget, resolvedStreamMachine);
           }
@@ -639,8 +641,10 @@ export function ConnectionsPage({
         return;
       }
       const rawMessage = error instanceof Error ? error.message : '读取可串流窗口失败';
-      const maxAutoRetries = 6;
-      if (isTransientStreamCatalogError(rawMessage) && attempt < maxAutoRetries) {
+      const retryDelayMs = isTransientStreamCatalogError(rawMessage)
+        ? resolveStreamCatalogRetryDelayMs(attempt)
+        : null;
+      if (retryDelayMs !== null) {
         const ownerHost = ownerHostOverride ?? resolvedStreamMachine?.host ?? matchedLastStreamMachine?.host ?? null;
         if (attempt === 0 && ownerHost && onPrepareStreamHost) {
           try {
@@ -653,14 +657,12 @@ export function ConnectionsPage({
             // Keep retrying with existing sessionId while transport recovers.
           }
         }
-        const retryDelaysMs = [350, 600, 1000, 1200, 1500, 1500];
-        const delayMs = retryDelaysMs[attempt] ?? 1500;
         scheduledRetry = true;
         streamRetryTimerRef.current = window.setTimeout(() => {
           streamRetryTimerRef.current = null;
           if (streamLoadGenRef.current !== reqGen) return;
           void loadStreamTargets(sessionId, attempt + 1, ownerHost);
-        }, delayMs);
+        }, retryDelayMs);
         return;
       }
       setStreamTargetsError(

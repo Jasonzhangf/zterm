@@ -1,3 +1,4 @@
+import type { RemoteWindowCanvasLayoutV1 } from '../../lib/types';
 /**
  * Remote window overlay 纯函数/类型子模块（client.remote_window_overlay）。
  * 唯一对外重导出入口，聚合几何、投影与目标元数据/网络/指针纯算子。
@@ -222,30 +223,7 @@ export function toRemoteWindowTouchGestureState(
   return createRemoteWindowTouchPointerState();
 }
 
-export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
-  const windowId = target.videoTarget.windowId || '';
-  if (
-    windowId.startsWith('display:')
-    || target.videoTarget.appBundleId === 'com.zterm.desktop'
-    || target.streamTargetId.startsWith('display:')
-  ) {
-    return '全屏桌面';
-  }
-  const owner = target.videoTarget.ownerName?.trim();
-  if (owner) {
-    return owner;
-  }
-  const bundleId = target.videoTarget.appBundleId?.trim();
-  if (bundleId) {
-    const parts = bundleId.split('.').filter(Boolean);
-    const tail = parts[parts.length - 1];
-    if (tail) {
-      return tail.charAt(0).toUpperCase() + tail.slice(1);
-    }
-    return bundleId;
-  }
-  return target.videoTarget.title?.trim() || target.streamTargetId;
-}
+export { formatRemoteWindowAppName } from '@zterm/shared';
 
 export function formatTargetSubtitle(target: RemoteWindowStreamTargetManifest) {
   const tmux = target.inputTarget.tmuxSession
@@ -379,4 +357,66 @@ export function isRemoteWindowLockedInFloating(state: {
     default: true,
   };
   return REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE.find((r) => facts[r.fact])?.op === 'locked_floating';
+}
+
+export function formatRemoteWindowQualityProfile(
+  profile: { maxBitrateBps: number; maxFrameRateFps: number } | null,
+): string {
+  return profile
+    ? `${profile.maxBitrateBps / 1_000_000} Mbps / ${profile.maxFrameRateFps} FPS`
+    : '尚未确认';
+}
+
+export interface ProjectedCompositeWindowRect {
+  readonly windowId: string;
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ProjectedCompositeLayout {
+  readonly windows: ProjectedCompositeWindowRect[];
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+}
+
+export function projectRemoteWindowCompositeFocus(
+  state: RemoteWindowOverlayState,
+  canvasLayout: RemoteWindowCanvasLayoutV1 | null | undefined,
+  focusedWindowId: string | null | undefined,
+): {
+  readonly compositeLayout: ProjectedCompositeLayout | null;
+  readonly effectiveFocusedId: string | null;
+  readonly focusedWindowSlot: ProjectedCompositeWindowRect | null;
+} {
+  const compositeLayout: ProjectedCompositeLayout | null =
+    state.phase === 'targetLocked' && canvasLayout
+      ? {
+          windows: canvasLayout.windows.map((window) => ({
+            windowId: window.windowId,
+            offsetX: window.canvasRectPx.x,
+            offsetY: window.canvasRectPx.y,
+            width: window.canvasRectPx.width,
+            height: window.canvasRectPx.height,
+          })),
+          canvasWidth: canvasLayout.canvasSize.width,
+          canvasHeight: canvasLayout.canvasSize.height,
+        }
+      : null;
+  const effectiveFocusedId =
+    focusedWindowId ?? (state.phase === 'targetLocked' ? state.target.streamTargetId : null);
+  const focusedWindowSlot = compositeLayout
+    ? (compositeLayout.windows.find((w) => {
+        if (!effectiveFocusedId) return false;
+        if (w.windowId === effectiveFocusedId) return true;
+        if (w.windowId.endsWith(`:${effectiveFocusedId}`)) return true;
+        if (state.phase === 'targetLocked') {
+          const matchedTarget = state.targets.find((t) => t.streamTargetId === w.windowId);
+          if (matchedTarget && matchedTarget.videoTarget.windowId === effectiveFocusedId) return true;
+        }
+        return false;
+      }) ?? compositeLayout.windows[0] ?? null)
+    : null;
+  return { compositeLayout, effectiveFocusedId, focusedWindowSlot };
 }

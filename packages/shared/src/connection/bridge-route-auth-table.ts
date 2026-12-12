@@ -10,19 +10,40 @@ export const BRIDGE_AUTH_ERROR_SUBSTRING_TABLE = Object.freeze([
   'unauthorized',
   'forbidden',
   ['invalid', 'token'].join(' '),
-  '4001',
-  '4401',
 ] as const);
+
+const BRIDGE_AUTH_REASON_CODE_TOKEN_RE = /(?:^|[^0-9])(4001|4003|4401)(?:$|[^0-9])/;
+
+export function normalizeBridgeCloseCode(code?: number | string | null): number | null {
+  if (typeof code === 'number') {
+    return Number.isInteger(code) ? code : null;
+  }
+  if (typeof code === 'string') {
+    const trimmed = code.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) ? parsed : null;
+    }
+  }
+  return null;
+}
 
 export function isBridgeAuthFailure(
   reason: string | null | undefined,
   code?: number | string | null,
 ): boolean {
-  if (typeof code === 'number' && BRIDGE_AUTH_CLOSE_CODE_SET.has(code)) {
+  const normalizedCode = normalizeBridgeCloseCode(code);
+  if (normalizedCode !== null && BRIDGE_AUTH_CLOSE_CODE_SET.has(normalizedCode)) {
     return true;
   }
-  const lower = `${reason ?? ''} ${code ?? ''}`.toLowerCase();
-  return BRIDGE_AUTH_ERROR_SUBSTRING_TABLE.some(( needle ) => lower.includes(needle));
+  const lowerReason = (reason ?? '').toLowerCase();
+  if (!lowerReason) {
+    return false;
+  }
+  if (BRIDGE_AUTH_ERROR_SUBSTRING_TABLE.some((needle) => lowerReason.includes(needle))) {
+    return true;
+  }
+  return BRIDGE_AUTH_REASON_CODE_TOKEN_RE.test(lowerReason);
 }
 
 export function extractNormalizedEndpointHost(

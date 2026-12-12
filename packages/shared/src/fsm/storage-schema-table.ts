@@ -45,10 +45,20 @@ export type StorageCellSpec<T = unknown> =
       readonly onWriteError?: 'ignore' | 'throw';
     };
 
+export type StorageReadResult<T> =
+  | { readonly ok: true; readonly status: 'empty' | 'present'; readonly value: T }
+  | { readonly ok: false; readonly status: 'unavailable' | 'parse_error'; readonly fallback: T; readonly error: unknown };
+
 export interface StorageCellAccessor<T> {
   readonly key: string;
   read(storageOverride?: StorageLike | null): T;
+  readResult(storageOverride?: StorageLike | null): StorageReadResult<T>;
   write(value: T, storageOverride?: StorageLike | null): boolean;
+  /**
+   * Safe read-modify-write: refuses to overwrite existing stored data when
+   * storage is unavailable, getItem throws, or existing data fails parsing.
+   */
+  update(updater: (current: T) => T, storageOverride?: StorageLike | null): boolean;
   clear(storageOverride?: StorageLike | null): void;
   consume(storageOverride?: StorageLike | null): T;
   subscribe(listener: (next: T) => void): () => void;
@@ -78,21 +88,46 @@ function createSingleStorageCell<T>(
     storageOverride === undefined ? resolveDefaultBrowserStorage(effectiveScope) : storageOverride
   );
 
-  const read = (storageOverride?: StorageLike | null): T => {
+  const readResult = (storageOverride?: StorageLike | null): StorageReadResult<T> => {
     const storage = resolveStorage(storageOverride);
-    if (!storage) return spec.fallback as T;
+    if (!storage) {
+      return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error: new Error('storage unavailable') };
+    }
+    let raw: string | null;
     try {
-      const raw = storage.getItem(spec.key);
+      raw = storage.getItem(spec.key);
+    } catch (error) {
+      return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error };
+    }
+    if (raw === null) {
+      try {
+        const emptyVal = spec.kind === 'custom' ? spec.parse(null) : (spec.fallback as T);
+        return { ok: true, status: 'empty', value: emptyVal };
+      } catch (error) {
+        return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
+      }
+    }
+    try {
       if (spec.kind === 'enum') {
-        return raw !== null && allowedSet!.has(raw) ? (raw as unknown as T) : spec.fallback;
+        return allowedSet!.has(raw)
+          ? { ok: true, status: 'present', value: raw as unknown as T }
+          : { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid enum value: ${raw}`) };
       }
       if (spec.kind === 'boolean') {
-        return (raw === null ? spec.fallback : raw === trueLit) as unknown as T;
+        if (raw === trueLit || raw === falseLit) {
+          return { ok: true, status: 'present', value: (raw === trueLit) as unknown as T };
+        }
+        return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid boolean literal: ${raw}`) };
       }
-      return spec.parse(raw);
-    } catch {
-      return spec.fallback as T;
+      return { ok: true, status: 'present', value: spec.parse(raw) };
+    } catch (error) {
+      return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
     }
+  };
+
+  const read = (storageOverride?: StorageLike | null): T => {
+    const res = readResult(storageOverride);
+    return res.ok ? res.value : res.fallback;
   };
 
   const notifyListeners = (nextValue: T) => {
@@ -141,10 +176,20 @@ function createSingleStorageCell<T>(
     if (committed) notifyListeners(spec.fallback as T);
   };
 
+  const update = (updater: (current: T) => T, storageOverride?: StorageLike | null): boolean => {
+    const current = readResult(storageOverride);
+    if (!current.ok) {
+      return false;
+    }
+    return write(updater(current.value), storageOverride);
+  };
+
   return {
     key: spec.key,
     read,
+    readResult,
     write,
+    update,
     clear,
     consume(storageOverride?: StorageLike | null): T {
       const value = read(storageOverride);

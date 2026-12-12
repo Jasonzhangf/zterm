@@ -1,3 +1,5 @@
+import { createStorageSchemaTable } from '@zterm/shared';
+import { STORAGE_KEYS } from './types';
 import {
   applyAppPageNavEvent,
   createInitialAppPageNavMemory,
@@ -143,3 +145,20 @@ export const resolvePersistedPageStateTruth = (pageState: AppPageState): AppPage
   if (pageState.kind === 'stream') return openConnectionsPage();
   return pageState.kind === 'terminal' ? openTerminalPage() : pageState;
 };
+
+export const APP_PAGE_STATE_STORAGE_TABLE = createStorageSchemaTable({
+  activePage: {
+    kind: 'custom',
+    key: STORAGE_KEYS.ACTIVE_PAGE,
+    fallback: null as Partial<AppPageState> | null,
+    parse: (raw): Partial<AppPageState> | null => {
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<AppPageState> | null;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new TypeError('corrupt persisted page state');
+      }
+      return parsed;
+    },
+    serialize: (state: Partial<AppPageState> | null) => (state ? JSON.stringify(state) : null),
+  },
+});

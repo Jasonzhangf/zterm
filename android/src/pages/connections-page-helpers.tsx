@@ -124,9 +124,18 @@ export interface ServerUsageRecord {
 function parseJsonRecordMap<T>(raw: string | null): Record<string, T> {
   if (!raw) return {};
   const parsed = JSON.parse(raw) as unknown;
-  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-    ? (parsed as Record<string, T>)
-    : {};
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new TypeError('corrupt JSON record map');
+  }
+  return parsed as Record<string, T>;
+}
+
+export const STREAM_CATALOG_RETRY_DELAYS_MS = [350, 600, 1000, 1200, 1500, 1500] as const;
+
+export function resolveStreamCatalogRetryDelayMs(attempt: number): number | null {
+  return attempt >= 0 && attempt < STREAM_CATALOG_RETRY_DELAYS_MS.length
+    ? STREAM_CATALOG_RETRY_DELAYS_MS[attempt]!
+    : null;
 }
 
 export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({

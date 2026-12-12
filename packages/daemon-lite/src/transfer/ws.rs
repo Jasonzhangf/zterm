@@ -588,15 +588,31 @@ impl TransferManager {
                         "attach-file"
                     };
                     let final_path = self.resolve_final_destination("", &name, mode);
-                    let _ = fs::write(&final_path, &[]);
-                    self.apply_attach_file_action(&final_path, paste_target.as_ref(), session_name, pty);
-                    return vec![wrap(
-                        false,
-                        json!({
-                            "type": "file-attached",
-                            "payload": { "filePath": final_path.display().to_string(), "bytes": 0 }
-                        }),
-                    )];
+                    if let Err(err) = fs::write(&final_path, &[]) {
+                        return vec![wrap(
+                            false,
+                            json!({
+                                "type": "error",
+                                "payload": { "code": "attach_file_failed", "message": err.to_string() }
+                            }),
+                        )];
+                    }
+                    return match self.apply_attach_file_action(&final_path, paste_target.as_ref(), session_name, pty) {
+                        Ok(()) => vec![wrap(
+                            false,
+                            json!({
+                                "type": "file-attached",
+                                "payload": { "filePath": final_path.display().to_string(), "bytes": 0 }
+                            }),
+                        )],
+                        Err(err) => vec![wrap(
+                            false,
+                            json!({
+                                "type": "error",
+                                "payload": { "code": "attach_file_failed", "message": err }
+                            }),
+                        )],
+                    };
                 }
 
                 self.pending_attach.lock().unwrap().insert(
@@ -815,14 +831,22 @@ impl TransferManager {
                 } else {
                     Some(done.session_name.as_str())
                 };
-                self.apply_attach_file_action(&final_path, done.paste_target.as_ref(), sess, pty);
-                json!({
-                    "type": "file-attached",
-                    "payload": {
-                        "filePath": final_path.display().to_string(),
-                        "bytes": write_len,
-                    }
-                })
+                match self.apply_attach_file_action(&final_path, done.paste_target.as_ref(), sess, pty) {
+                    Ok(()) => json!({
+                        "type": "file-attached",
+                        "payload": {
+                            "filePath": final_path.display().to_string(),
+                            "bytes": write_len,
+                        }
+                    }),
+                    Err(err) => json!({
+                        "type": "error",
+                        "payload": {
+                            "code": "attach_file_failed",
+                            "message": err,
+                        }
+                    }),
+                }
             }
             Err(err) => json!({
                 "type": "error",

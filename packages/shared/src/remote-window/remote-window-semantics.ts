@@ -572,3 +572,28 @@ export function resolveRemoteWindowVideoProfile(
     ...(options?.cursorMode ? { cursorMode: options.cursorMode } : {}),
   };
 }
+
+export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
+  const windowId = target.videoTarget.windowId || '';
+  if (
+    windowId.startsWith('display:')
+    || target.videoTarget.appBundleId === 'com.zterm.desktop'
+    || target.streamTargetId.startsWith('display:')
+  ) {
+    return '全屏桌面';
+  }
+  const owner = target.videoTarget.ownerName?.trim();
+  if (owner) {
+    return owner;
+  }
+  const bundleId = target.videoTarget.appBundleId?.trim();
+  if (bundleId) {
+    const parts = bundleId.split('.').filter(Boolean);
+    const tail = parts[parts.length - 1];
+    if (tail) {
+      return tail.charAt(0).toUpperCase() + tail.slice(1);
+    }
+    return bundleId;
+  }
+  return target.videoTarget.title?.trim() || target.streamTargetId;
+}

@@ -3,5 +3,5 @@
   "skeleton": "src/pages",
   "operators": "src/lib",
   "config": "docs",
-  "blackbox_test_command": "pnpm run test:feature-registry"
+  "blackbox_test_command": "pnpm run test:feature-registry && pnpm exec vitest run src/pages/ConnectionsPage.test.tsx src/contexts/session-context-buffer-runtime.test.ts"
 }

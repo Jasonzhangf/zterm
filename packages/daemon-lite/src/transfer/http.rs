@@ -267,12 +267,20 @@ impl TransferManager {
                 }
             }
             "attach-file" | "downloads-reveal" => {
-                self.apply_attach_file_action(
+                if let Err(err) = self.apply_attach_file_action(
                     &final_path,
                     paste_target.as_ref(),
                     q.session_name.as_deref(),
                     &pty,
-                );
+                ) {
+                    return apply_cors(
+                        (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({ "ok": false, "message": err })),
+                        )
+                            .into_response(),
+                    );
+                }
             }
             "upload-file" => {
                 if q.reveal_in_file_manager

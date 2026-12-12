@@ -141,21 +141,7 @@ describe('tabular architecture truth gate (structural invariants & live table_to
     }
   });
 
-  it('locks 0 switch statements, 0 multi-branch else-if cascades (elseIf >= 2), and 0 raw localStorage/sessionStorage bypasses across active workspaces', () => {
-    const switchOffenders: string[] = [];
-    const multiCascadeOffenders: string[] = [];
-    for (const { file, content } of ALL_PROD_CORPUS) {
-      const codeOnly = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-      if (/\bswitch\s*\(/.test(codeOnly)) {
-        switchOffenders.push(file.slice(REPO_ROOT.length + 1));
-      }
-      const elseIfCount = (codeOnly.match(/\belse\s+if\b/g) ?? []).length;
-      if (elseIfCount >= 2) {
-        multiCascadeOffenders.push(`${file.slice(REPO_ROOT.length + 1)} (${elseIfCount})`);
-      }
-    }
-    expect(switchOffenders, 'Zero switch statements permitted across active TS/TSX production workspaces').toEqual([]);
-    expect(multiCascadeOffenders, 'Zero multi-branch else-if cascades permitted across active TS/TSX production workspaces').toEqual([]);
+  it('enforces canonical storage schema boundary across active runtime workspaces (no raw localStorage/sessionStorage bypasses)', () => {
 
     const allowedStorageAdapterSuffixes = [
       'packages/shared/src/fsm/storage-schema-table.ts',

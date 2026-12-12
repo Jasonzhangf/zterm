@@ -1,7 +1,7 @@
 {
   "project_id": "zterm",
-  "skeleton": "android/src/pages",
+  "skeleton": "mac/src/app",
   "operators": "packages/shared/src",
   "config": "android/docs",
-  "blackbox_test_command": "pnpm run verify:ci"
+  "blackbox_test_command": "pnpm run verify:ci && pnpm --dir packages/shared exec vitest run && pnpm --dir mac exec vitest run src/lib/bridge-transport.test.ts"
 }

@@ -86,8 +86,10 @@ import {
   resolveRemoteWindowGeometrySnapshot,
   resolveRemoteWindowFocusedVideoStyle,
   resolveRemoteWindowRenderProjection,
+  formatRemoteWindowQualityProfile,
   isRemoteWindowLockedInFloating,
   isRemoteWindowLockedInFullscreen,
+  projectRemoteWindowCompositeFocus,
 } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowDeveloperDiagnostics } from './RemoteWindowDeveloperDiagnostics';
@@ -123,14 +125,6 @@ export type {
 import { useRemoteWindowScreenshot } from './useRemoteWindowScreenshot';
 import type { RemoteWindowScreenshotSaveResult } from './useRemoteWindowScreenshot';
 
-function formatRemoteWindowQualityProfile(profile: {
-  maxBitrateBps: number;
-  maxFrameRateFps: number;
-} | null) {
-  return profile
-    ? `${profile.maxBitrateBps / 1_000_000} Mbps / ${profile.maxFrameRateFps} FPS`
-    : '尚未确认';
-}
 
 export interface RemoteWindowOverlayProps {
   browserOnly?: boolean; browserEntryEnabled?: boolean;
@@ -315,34 +309,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     }, REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
   }, [dualStreamSwitch.phase]);
-  // Daemon layout is the only canvas truth. This projection only renames
-  // published rectangle fields for the existing canvas drawing surface.
-  const compositeLayout = state.phase === 'targetLocked' && canvasLayout
-    ? {
-        windows: canvasLayout.windows.map((window) => ({
-          windowId: window.windowId,
-          offsetX: window.canvasRectPx.x,
-          offsetY: window.canvasRectPx.y,
-          width: window.canvasRectPx.width,
-          height: window.canvasRectPx.height,
-        })),
-        canvasWidth: canvasLayout.canvasSize.width,
-        canvasHeight: canvasLayout.canvasSize.height,
-      }
-    : null;
-  const effectiveFocusedId = focusedWindowId ?? (state.phase === 'targetLocked' ? state.target.streamTargetId : null);
-  const focusedWindowSlot = compositeLayout
-    ? (compositeLayout.windows.find((w) => {
-        if (!effectiveFocusedId) return false;
-        if (w.windowId === effectiveFocusedId) return true;
-        if (w.windowId.endsWith(`:${effectiveFocusedId}`)) return true;
-        if (state.phase === 'targetLocked') {
-          const matchedTarget = state.targets.find((t) => t.streamTargetId === w.windowId);
-          if (matchedTarget && matchedTarget.videoTarget.windowId === effectiveFocusedId) return true;
-        }
-        return false;
-      }) ?? compositeLayout.windows[0] ?? null)
-    : null;
+  const { compositeLayout, effectiveFocusedId, focusedWindowSlot } = projectRemoteWindowCompositeFocus(state, canvasLayout, focusedWindowId);
   const focusedWindowSlotRef = useRef(focusedWindowSlot);
   focusedWindowSlotRef.current = focusedWindowSlot;
   const lastTapRef = useRef<{

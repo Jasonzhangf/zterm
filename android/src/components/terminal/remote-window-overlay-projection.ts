@@ -1,7 +1,6 @@
 import type { CSSProperties } from 'react';
 import {
   buildRemoteWindowAppTargetGroups,
-  createStorageSchemaTable,
   getRemoteWindowAppGroupId,
   isRemoteWindowBrowserTarget,
   remoteWindowFavoritesSignalChannel,
@@ -21,93 +20,20 @@ import {
   type SurfaceSize,
 } from './remote-window-overlay-geometry';
 
-export interface RemoteWindowFavoriteAppEntry {
-  favorite: boolean;
-  alias?: string;
-}
-
-export type RemoteWindowPasteShortcut = 'cmd+v' | 'ctrl+v';
-export const REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY = 'zterm:remote-window-favorite-apps:v1';
-export const REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY = 'zterm:remote-window-paste-shortcut:v1';
-
-export const REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE = createStorageSchemaTable({
-  favoriteApps: {
-    kind: 'custom',
-    key: REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY,
-    fallback: {} as Record<string, RemoteWindowFavoriteAppEntry>,
-    parse(raw) {
-      if (!raw) return {};
-      const parsed = JSON.parse(raw) as unknown;
-      if (!parsed || typeof parsed !== 'object') return {};
-      const result: Record<string, RemoteWindowFavoriteAppEntry> = {};
-      for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
-        if (val && typeof val === 'object' && typeof (val as RemoteWindowFavoriteAppEntry).favorite === 'boolean') {
-          const entry = val as RemoteWindowFavoriteAppEntry;
-          result[key] = {
-            favorite: entry.favorite,
-            ...(typeof entry.alias === 'string' && entry.alias.trim() ? { alias: entry.alias.trim() } : {}),
-          };
-        }
-      }
-      return result;
-    },
-    serialize: (favorites) => JSON.stringify(favorites),
-  },
-  pasteShortcut: {
-    kind: 'enum',
-    key: REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY,
-    fallback: 'cmd+v' as RemoteWindowPasteShortcut,
-    allowed: ['cmd+v', 'ctrl+v'] as const,
-  },
-  directIme: {
-    kind: 'boolean',
-    key: 'zterm:remote-window-direct-ime:v1',
-    fallback: false,
-    trueLiteral: '1',
-    falseLiteral: '0',
-  },
-  activeDraft: {
-    kind: 'custom',
-    key: 'zterm:remote-window-active-draft:v1',
-    fallback: '',
-    parse: (raw) => raw || '',
-    serialize: (val) => (val ? val : null),
-  },
-  quickbarDraft: {
-    kind: 'custom',
-    key: 'zterm:remote-window-quickbar-draft:v1',
-    fallback: '',
-    parse: (raw) => raw || '',
-    serialize: (val) => (val ? val : null),
-  },
-  lastSentDraft: {
-    kind: 'custom',
-    key: 'zterm:remote-window-last-sent-draft:v1',
-    fallback: '',
-    parse: (raw) => raw || '',
-    serialize: (val) => (val ? val : null),
-  },
-  autoCollapseAfterSend: {
-    kind: 'boolean',
-    key: 'zterm:remote-window-auto-collapse-after-send:v1',
-    fallback: true,
-    trueLiteral: '1',
-    falseLiteral: '0',
-  },
-  inputOrbPos: {
-    kind: 'custom',
-    key: 'zterm:remote-window-input-orb-pos:v1',
-    fallback: null as { x: number; y: number } | null,
-    parse(raw) {
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
-      return typeof parsed?.x === 'number' && typeof parsed?.y === 'number' && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)
-        ? { x: parsed.x, y: parsed.y }
-        : null;
-    },
-    serialize: (pos) => (pos ? JSON.stringify(pos) : null),
-  },
-});
+import {
+  REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY,
+  REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE,
+  REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY,
+  type RemoteWindowFavoriteAppEntry,
+  type RemoteWindowPasteShortcut,
+} from '../../lib/mobile-ui';
+export {
+  REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY,
+  REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE,
+  REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY,
+  type RemoteWindowFavoriteAppEntry,
+  type RemoteWindowPasteShortcut,
+};
 
 export function resolveRemoteWindowFavoriteKey(group: Pick<RemoteWindowAppTargetGroup, 'appBundleId' | 'groupId'>): string {
   return (group.appBundleId || group.groupId || '').trim();

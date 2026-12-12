@@ -15,7 +15,7 @@ import {
 describe('bridge-route-auth-table', () => {
   it('classifies auth failures across close codes and error substrings', () => {
     expect(BRIDGE_AUTH_CLOSE_CODE_TABLE).toEqual([4001, 4003, 4401]);
-    expect(BRIDGE_AUTH_ERROR_SUBSTRING_TABLE.length).toBeGreaterThanOrEqual(5);
+    expect(BRIDGE_AUTH_ERROR_SUBSTRING_TABLE.every((token) => !/^\d+$/.test(token))).toBe(true);
     expect(isBridgeAuthFailure('connection closed', 4001)).toBe(true);
     expect(isBridgeAuthFailure('connection closed', 4003)).toBe(true);
     expect(isBridgeAuthFailure('connection closed', 4401)).toBe(true);
@@ -57,5 +57,15 @@ describe('bridge-route-auth-table', () => {
     expect(classifyDirectTraversalHostPath('100.90.12.3')).toBe('tailscale');
     expect(classifyDirectTraversalHostPath('10.1.2.3')).toBe('lan');
     expect(classifyDirectTraversalHostPath('203.0.113.10')).toBe('ipv4');
+  });
+
+  it('classifies numeric and string auth close codes identically without substring false positives on 14001', () => {
+    expect(isBridgeAuthFailure('', 4003)).toBe(true);
+    expect(isBridgeAuthFailure('', '4003')).toBe(true);
+    expect(isBridgeAuthFailure('', 4001)).toBe(true);
+    expect(isBridgeAuthFailure('', '4001')).toBe(true);
+    expect(isBridgeAuthFailure('', 14001)).toBe(false);
+    expect(isBridgeAuthFailure('', '14001')).toBe(false);
+    expect(isBridgeAuthFailure('connect ECONNREFUSED 127.0.0.1:14001', 1006)).toBe(false);
   });
 });

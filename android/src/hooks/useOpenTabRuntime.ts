@@ -6,7 +6,6 @@ import {
   clearLegacyTabListAndTombstoneStorage,
   resolveHostForPersistedOpenTab,
 } from '../lib/open-tab-persistence';
-import { APP_PAGE_STATE_STORAGE_TABLE } from './useAppPageState';
 import {
   deriveCloseOpenTabIntent,
   materializeOpenTabRuntimeSessions,
@@ -17,7 +16,7 @@ import {
   buildOpenTabSessionCreateOptions,
 } from '../lib/open-tab-open-policy';
 import { createForegroundRefreshRuntime } from '../lib/app-foreground-refresh';
-import { openTerminalPage, type AppPageState } from '../lib/page-state';
+import { APP_PAGE_STATE_STORAGE_TABLE, openTerminalPage, type AppPageState } from '../lib/page-state';
 import { runtimeDebug } from '../lib/runtime-debug';
 import type { OpenTabRuntimeSwitchReason } from '../lib/open-tab-runtime-switch';
 import type { BridgeSettings } from '../lib/bridge-settings';

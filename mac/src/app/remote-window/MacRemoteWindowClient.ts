@@ -28,7 +28,7 @@ import {
   selectBestRouteCandidate,
   isDesktopDisplayTarget,
   isFsmOpEnabled,
-  matchRememberedStreamTarget,
+  resolveStreamTargetSelectionDecision,
   negotiateRemoteWindowReceiverOffer,
   normalizeStageFontTierConfig,
   readRememberedStreamTarget,
@@ -1398,8 +1398,14 @@ export class MacRemoteWindowClient {
           this.setSnapshot({ targets, activeTarget: listedTarget ?? activeTarget });
           return;
         }
-        const rememberedTarget = matchRememberedStreamTarget(targets, readRememberedStreamTarget(this.hostStorageKey));
-        const nextTarget = listedTarget ?? rememberedTarget ?? (this.autoStartDefaultTarget ? resolveDefaultRemoteWindowTarget(targets) : null);
+        const nextTarget = resolveStreamTargetSelectionDecision({
+          targets,
+          activeTargetId: activeTarget?.streamTargetId ?? null,
+          remembered: readRememberedStreamTarget(this.hostStorageKey),
+          explicitlyStopped,
+          allowDefaultFallback: this.autoStartDefaultTarget,
+          pickDefaultTarget: (items) => resolveDefaultRemoteWindowTarget([...items]),
+        });
         this.setSnapshot({ phase: explicitlyStopped ? 'stopped' : 'idle', targets, activeTarget: nextTarget });
         if (nextTarget && !explicitlyStopped) {
           this.startStream(nextTarget, this.lastSurfaceSize, { selectedTargets: [], fullscreenApp: false });

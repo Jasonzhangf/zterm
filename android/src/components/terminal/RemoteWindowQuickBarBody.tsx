@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MINIMAL_ICON_SPECS } from '@zterm/shared/ui/minimal-icons';
 import { AmbientButton, AmbientInput } from '../ambient';
 import type { RemoteWindowShortcutAction } from '../../lib/remote-window-shortcut-actions';
-import { REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE } from './remote-window-overlay-helpers';
+import { REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE } from '../../lib/mobile-ui';
 
 export interface RemoteWindowQuickBarBodyProps {
   activeSessionId?: string | null;
