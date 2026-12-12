@@ -86,6 +86,8 @@ import {
   resolveRemoteWindowGeometrySnapshot,
   resolveRemoteWindowFocusedVideoStyle,
   resolveRemoteWindowRenderProjection,
+  isRemoteWindowLockedInFloating,
+  isRemoteWindowLockedInFullscreen,
 } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowDeveloperDiagnostics } from './RemoteWindowDeveloperDiagnostics';
@@ -552,7 +554,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const remoteWindowInteractionEnabled = !embedded
     || state.phase === 'targetLocked';
   const remoteWindowPublishesInput = !embedded
-    || (state.phase === 'targetLocked' && state.mode === 'fullscreen');
+    || (isRemoteWindowLockedInFullscreen(state));
   const showEmbeddedLockedToolbar = embedded
     && state.phase === 'targetLocked'
     && state.mode === 'floating';
@@ -560,7 +562,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const lastReportedBodySuppressionRef = useRef<boolean | null>(null);
   const lastReportedInputContextKeyRef = useRef<string | null>(null);
   const [embeddedLockedPortalAnchorRef, embeddedLockedPortalHost] =
-    useRemoteWindowLockedPortal(embedded, state.phase === 'targetLocked', state.phase === 'targetLocked' && state.mode === 'fullscreen', rearmBoundVideoPlayback);
+    useRemoteWindowLockedPortal(embedded, state.phase === 'targetLocked', isRemoteWindowLockedInFullscreen(state), rearmBoundVideoPlayback);
   const clearSurfacePointerState = useCallback(() => { clearLongPressTimer(); surfacePointersRef.current.clear(); surfaceGestureRef.current = null; surfaceLocalPanStartRef.current = null; surfacePinchStartRef.current = null; virtualMouseGestureRef.current = null; }, [clearLongPressTimer]);
   const resetSurfaceGestures = clearSurfacePointerState;
   // Mode/Back/shrink/blur/lostpointercapture all settle through the one gesture
@@ -883,7 +885,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     lockedToolbarRef,
     streamStatusOpen,
     appSwitchOpen,
-    fullscreen: state.phase === 'targetLocked' && state.mode === 'fullscreen',
+    fullscreen: isRemoteWindowLockedInFullscreen(state),
     closeStreamStatus: () => setStreamStatusOpen(false),
     closeAppSwitch: () => setAppSwitchOpen(false),
     shrinkFullscreen: handleShrink,
@@ -891,13 +893,13 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
   const handleDisplayOrientationChange = useCallback((orientation: RemoteWindowOrientationPolicy) => {
     setDisplayOrientation(orientation);
-    if (state.phase === 'targetLocked' && state.mode === 'fullscreen') { const lockApi = (window.screen?.orientation as { lock?: (mode: string) => Promise<void>; unlock?: () => void } | undefined); if (orientation === 'landscape' || orientation === 'portrait') { void lockApi?.lock?.(orientation).catch(() => {}); } else { try { lockApi?.unlock?.(); } catch {} } }
+    if (isRemoteWindowLockedInFullscreen(state)) { const lockApi = (window.screen?.orientation as { lock?: (mode: string) => Promise<void>; unlock?: () => void } | undefined); if (orientation === 'landscape' || orientation === 'portrait') { void lockApi?.lock?.(orientation).catch(() => {}); } else { try { lockApi?.unlock?.(); } catch {} } }
     dispatchRemoteWindowAspectResize({ state, activeSessionId, surfaceSize, force: true, displayOrientation: orientation, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow });
   }, [activeSessionId, resizeTargetWindow, setDisplayOrientation, state, surfaceSize]);
   useEffect(() => {
     if (!embeddedFullscreen) { embeddedFullscreenRef.current = false; embeddedFullscreenPromotionPendingRef.current = false; suppressEmbeddedFullscreenPromotionRef.current = false; return; }
     if (!embeddedFullscreenRef.current) { embeddedFullscreenRef.current = true; embeddedFullscreenPromotionPendingRef.current = true; suppressEmbeddedFullscreenPromotionRef.current = false; }
-    if (embeddedFullscreenPromotionPendingRef.current && !suppressEmbeddedFullscreenPromotionRef.current && state.phase === 'targetLocked' && state.mode === 'floating') { embeddedFullscreenPromotionPendingRef.current = false; handleFullscreen(); }
+    if (embeddedFullscreenPromotionPendingRef.current && !suppressEmbeddedFullscreenPromotionRef.current && isRemoteWindowLockedInFloating(state)) { embeddedFullscreenPromotionPendingRef.current = false; handleFullscreen(); }
   }, [embeddedFullscreen, handleFullscreen, state]);
   const handleRequestKeyboard = useCallback(() => {
     publishRemoteWindowInputContext();
@@ -907,7 +909,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const lastAutoResizedKeyRef = useRef<string | null>(null);
   const imeOpenForAspectResize = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
   const unkeyboardedFullscreenHeightRef = useRef<number | null>(null);
-  if (!pipActive && state.phase === 'targetLocked' && state.mode === 'fullscreen' && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) {
+  if (!pipActive && isRemoteWindowLockedInFullscreen(state) && !imeOpenForAspectResize && typeof window !== 'undefined' && window.innerHeight > 0) {
     unkeyboardedFullscreenHeightRef.current = window.innerHeight;
   }
   const { handleCanvasProjectionError, handleBrowserUserAgentChange } = useRemoteWindowLifecycleEffects({
@@ -1173,7 +1175,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const lockedDisplaySource = state.phase === 'targetLocked'
     ? resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, compositeLayout ? focusedWindowSlot : null)
     : null;
-  const lockedDisplayMode = state.phase === 'targetLocked' && state.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode;
+  const lockedDisplayMode = isRemoteWindowLockedInFullscreen(state) ? fullscreenDisplayMode : initialFullscreenDisplayMode;
   const lockedBaseRect = useMemo(() => (
     state.phase === 'targetLocked' && lockedBaseSurface && lockedDisplaySource
       ? resolveAspectRect(lockedBaseSurface, lockedDisplaySource, lockedDisplayMode)
@@ -1306,7 +1308,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       : [state.target, ...state.targets];
   }, [state]);
 
-  const floatingOverlayStyle = state.phase === 'targetLocked' && state.mode === 'floating' && lockedDisplaySourceSize
+  const floatingOverlayStyle = isRemoteWindowLockedInFloating(state) && lockedDisplaySourceSize
     ? {
         ...styles.floatingOverlay,
         ...resolveFloatingOverlaySizing(lockedDisplaySourceSize),

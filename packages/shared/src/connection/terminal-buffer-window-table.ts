@@ -11,6 +11,16 @@ export interface TerminalWindowBounds {
   readonly endIndex: number;
 }
 
+// @table:decisions object=TerminalBufferWindowPolicy module=terminal-buffer-window-table
+export const TERMINAL_BUFFER_WINDOW_DECISION_SPEC = [
+  { state: 'cache_trim', fact: 'hasPreferredStartIndex', op: 'anchor_preferred_start' },
+  { state: 'cache_trim', fact: 'hasPreferredEndIndex', op: 'anchor_preferred_end' },
+  { state: 'cache_trim', fact: 'defaultTailWindow', op: 'anchor_tail_window' },
+  { state: 'buffer_update', fact: 'isAuthoritativeReset', op: 'replace_window' },
+  { state: 'buffer_update', fact: 'isContiguousAppend', op: 'append_tail' },
+  { state: 'buffer_update', fact: 'isDisjointRange', op: 'merge_sparse_range' },
+] as const;
+
 export const TERMINAL_CACHE_TRIM_ANCHOR_TABLE = Object.freeze([
   {
     id: 'preferredStart',

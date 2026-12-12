@@ -1,3 +1,7 @@
+import {
+  canSessionSendConnectedControl,
+  isSessionOpenRuntimeEntry,
+} from '@zterm/shared';
 /**
  * App - 主应用入口
  * 只负责页面级切换与跨页 orchestration。
@@ -359,7 +363,7 @@ export function AppContent({
     const sid = state.activeSessionId;
     if (!sid) return;
     const sess = state.sessions.find((s) => s.id === sid);
-    if (sess?.state !== 'connected') return;
+    if (!canSessionSendConnectedControl(sess)) return;
     sendMessageRaw(sid, {
       type: 'remote-window-shortcuts-get-request',
       payload: { requestId: `android-shortcuts-get-${Date.now()}` },
@@ -542,7 +546,7 @@ export function AppContent({
 
   const markRuntimeSessionEntered = useCallback((sessionId: string) => {
     const session = runtimeRefs.sessionsRef.current.find((candidate) => candidate.id === sessionId) || null;
-    if (!session || session.state === 'closed' || !session.sessionName.trim()) {
+    if (!session || !isSessionOpenRuntimeEntry(session) || !session.sessionName.trim()) {
       return;
     }
     markSessionGroupEntered({
@@ -747,7 +751,7 @@ export function AppContent({
         right.id === state.activeSessionId ? 1 : 0
       ) - (left.id === state.activeSessionId ? 1 : 0))
       .find((candidate) => (
-        candidate.state !== 'closed'
+        isSessionOpenRuntimeEntry(candidate)
         && candidate.sessionName === sessionName.trim()
         && buildKey(candidate) === targetKey.trim()
       ));

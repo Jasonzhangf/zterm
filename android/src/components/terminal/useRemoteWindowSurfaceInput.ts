@@ -462,42 +462,39 @@ export function useRemoteWindowSurfaceInput({
     if (!gesture || inputModeRef.current !== 'touch' || surfacePointersRef.current.size > 1) {
       return;
     }
-    const longPressHandlers: Readonly<Partial<Record<typeof gesture.mode, () => void>>> = {
-      [SURFACE_LONG_PRESS_MODE_TABLE.actionPending]: () => {
-        if (gesture.mode !== 'actionPending' || gesture.suppressTap) return;
-        const geometry = resolveSurfaceInputGeometry();
-        if (!geometry) return;
-        const rightClick = buildRemoteWindowClickInputEventRuntime({
-          pointerId: gesture.pointerId,
-          clientX: gesture.lastClientX,
-          clientY: gesture.lastClientY,
-          geometry,
-          button: 'right',
-        });
-        if (rightClick) dispatchRemoteWindowInputEvents([rightClick]);
-        surfaceGestureRef.current = {
-          mode: 'actionLongPress',
-          pointerId: gesture.pointerId,
-          startClientX: gesture.startClientX,
-          startClientY: gesture.startClientY,
-          startAtMs: gesture.startAtMs,
-        };
-      },
-      [SURFACE_LONG_PRESS_MODE_TABLE.pan]: () => {
-        const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
-        if (runtimeGesture.mode !== 'localPan') return;
-        const geometry = resolveSurfaceInputGeometry();
-        if (!geometry) return;
-        const result = resolveRemoteWindowTouchLongPressRuntime({ state: runtimeGesture, geometry });
-        surfaceGestureRef.current = toOverlayTouchGesture(
-          result.nextState,
-          fullscreenViewportRef.current,
-          surfaceLocalPanStartRef.current,
-        );
-        if (result.remoteEvents.length > 0) dispatchRemoteWindowInputEvents(result.remoteEvents);
-      },
-    };
-    longPressHandlers[gesture.mode]?.();
+    if (gesture.mode === SURFACE_LONG_PRESS_MODE_TABLE.actionPending && !gesture.suppressTap) {
+      const geometry = resolveSurfaceInputGeometry();
+      if (!geometry) return;
+      const rightClick = buildRemoteWindowClickInputEventRuntime({
+        pointerId: gesture.pointerId,
+        clientX: gesture.lastClientX,
+        clientY: gesture.lastClientY,
+        geometry,
+        button: 'right',
+      });
+      if (rightClick) dispatchRemoteWindowInputEvents([rightClick]);
+      surfaceGestureRef.current = {
+        mode: 'actionLongPress',
+        pointerId: gesture.pointerId,
+        startClientX: gesture.startClientX,
+        startClientY: gesture.startClientY,
+        startAtMs: gesture.startAtMs,
+      };
+      return;
+    }
+    if (gesture.mode === SURFACE_LONG_PRESS_MODE_TABLE.pan) {
+      const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
+      if (runtimeGesture.mode !== 'localPan') return;
+      const geometry = resolveSurfaceInputGeometry();
+      if (!geometry) return;
+      const result = resolveRemoteWindowTouchLongPressRuntime({ state: runtimeGesture, geometry });
+      surfaceGestureRef.current = toOverlayTouchGesture(
+        result.nextState,
+        fullscreenViewportRef.current,
+        surfaceLocalPanStartRef.current,
+      );
+      if (result.remoteEvents.length > 0) dispatchRemoteWindowInputEvents(result.remoteEvents);
+    }
   }, [
     dispatchRemoteWindowInputEvents,
     fullscreenViewportRef,
@@ -968,19 +965,17 @@ export function useRemoteWindowSurfaceInput({
           ? 'local-pan'
           : 'remote-action',
       });
-      const panStartSync: Readonly<Partial<Record<typeof pairResult.nextState.mode, () => void>>> = {
-        localPan: () => {
-          if (pairResult.nextState.mode !== 'localPan') return;
-          surfaceLocalPanStartRef.current = {
-            pointerId: pairResult.nextState.pointerId,
-            startPanX: fullscreenViewportRef.current.panX,
-            startPanY: fullscreenViewportRef.current.panY,
-            moved: false,
-          };
-        },
-        idle: () => { surfaceLocalPanStartRef.current = null; },
-      };
-      panStartSync[pairResult.nextState.mode]?.();
+      if (pairResult.nextState.mode === 'localPan') {
+        surfaceLocalPanStartRef.current = {
+          pointerId: pairResult.nextState.pointerId,
+          startPanX: fullscreenViewportRef.current.panX,
+          startPanY: fullscreenViewportRef.current.panY,
+          moved: false,
+        };
+      }
+      if (pairResult.nextState.mode === 'idle') {
+        surfaceLocalPanStartRef.current = null;
+      }
       surfaceGestureRef.current = toOverlayTouchGesture(
         pairResult.nextState,
         fullscreenViewportRef.current,

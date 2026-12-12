@@ -131,6 +131,24 @@ export function createInitialAtlasViewMemory(): AtlasViewMemory {
   };
 }
 
+// @table:transitions object=AtlasViewSwitch module=atlas-view-switch-fsm initial=Unbound
+export const ATLAS_VIEW_SWITCH_TRANSITION_SPEC = [
+  { from: 'Unbound', op: 'STREAM_STARTED', guard: 'has_target', to: 'CroppedAppView', emit: 'commit-layout-crop' },
+  { from: 'Unbound', op: 'STREAM_STARTED', guard: 'multi_grid', to: 'FullAtlasGridView', emit: 'clear-crop-grid' },
+  { from: 'CroppedAppView', op: 'SELECT_APP', guard: 'in_atlas', to: 'CroppedAppView', emit: 'local-crop-switch' },
+  { from: 'CroppedAppView', op: 'SELECT_APP', guard: 'needs_slot_swap', to: 'AwaitingSlotSwap', emit: 'request-slot-swap' },
+  { from: 'CroppedAppView', op: 'ATLAS_EXPANDING', guard: '-', to: 'ReauthorizingPrimary', emit: 'hold-primary-frame' },
+  { from: 'ReauthorizingPrimary', op: 'ATLAS_LAYOUT_COMMITTED', guard: '-', to: 'CroppedAppView', emit: 'commit-layout-crop' },
+  { from: 'AwaitingSlotSwap', op: 'ATLAS_LAYOUT_COMMITTED', guard: '-', to: 'CroppedAppView', emit: 'commit-layout-crop' },
+  { from: 'AwaitingSlotSwap', op: 'SWAP_TIMEOUT_OR_ERROR', guard: '-', to: 'CroppedAppView', emit: 'restore_previous_crop' },
+  { from: 'CroppedAppView', op: 'SELECT_MULTI_APP', guard: '-', to: 'FullAtlasGridView', emit: 'clear-crop-grid' },
+  { from: 'FullAtlasGridView', op: 'SELECT_APP', guard: '-', to: 'CroppedAppView', emit: 'local-crop-switch' },
+  { from: 'CroppedAppView', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
+  { from: 'FullAtlasGridView', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
+  { from: 'ReauthorizingPrimary', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
+  { from: 'AwaitingSlotSwap', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
+] as const;
+
 export const ATLAS_VIEW_SWITCH_TRANSITIONS: readonly FsmTransitionRow<
   AtlasViewState,
   AtlasViewMemory,

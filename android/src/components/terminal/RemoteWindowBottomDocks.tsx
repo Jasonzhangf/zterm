@@ -100,6 +100,18 @@ const pillBaseStyle = {
 };
 
 const PC_VIEWS = ['shortcuts', 'main', 'fn'] as const;
+// @table:ui object=PcVirtualKeyboard kind=pc_modifier_label_ui module=RemoteWindowBottomDocks
+const PC_MODIFIER_LABEL_UI_TABLE = {
+  ctrl: { mac: 'Ctrl', win: 'Ctrl' },
+  shift: { mac: 'Shift', win: 'Shift' },
+  alt: { mac: 'Alt', win: 'Alt' },
+  meta: { mac: '⌘', win: 'Win' },
+} as const;
+
+function resolvePcModifierLabel(mod: keyof typeof PC_MODIFIER_LABEL_UI_TABLE, isMacHost: boolean): string {
+  return isMacHost ? PC_MODIFIER_LABEL_UI_TABLE[mod].mac : PC_MODIFIER_LABEL_UI_TABLE[mod].win;
+}
+
 const PC_KEYBOARD_LAYOUT_TABLE = {
   symbolRow: [
     ['-', '-', 'Minus'], ['=', '=', 'Equal'], ['[', '[', 'BracketLeft'], [']', ']', 'BracketRight'],
@@ -1302,7 +1314,6 @@ export function RemoteWindowBottomDocks({
           { top: 'Tab', bottom: '制表符', key: 'Tab', code: 'Tab', mods: {} },
         ];
         const { symbolRow, digitRow, qRow, aRow, zRow, fnRows } = PC_KEYBOARD_LAYOUT_TABLE;
-        const pcModLabelTable = { ctrl: 'Ctrl', shift: 'Shift', alt: 'Alt', meta: isMacHost ? '⌘' : 'Win' } as const;
         const stepPcView = (delta: -1 | 1) => {
           setPcKeyboardView((cur) => {
             const idx = PC_VIEWS.indexOf(cur);
@@ -1451,7 +1462,7 @@ export function RemoteWindowBottomDocks({
                         color: pcMods[mod] ? 'var(--zterm-settings-accent)' : keyBtnStyle.color,
                       }}
                     >
-                      {pcModLabelTable[mod]}
+                      {resolvePcModifierLabel(mod, isMacHost)}
                     </button>
                   ))}
                 </div>

@@ -1997,14 +1997,32 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             window.setTimeout(() => setClipboardFeedback(''), 2000);
           }}
           onPasteToRemote={(item) => {
-            if (!transport) return;
+            if (!transport) {
+              setClipboardFeedback('远端控制通道未连接，无法粘贴');
+              window.setTimeout(() => setClipboardFeedback(''), 2500);
+              return;
+            }
+            const remotePayload = buildMacRemoteClipboardSetPayload(item);
+            if (!remotePayload) {
+              setClipboardFeedback('剪贴板条目为空，未发送粘贴');
+              window.setTimeout(() => setClipboardFeedback(''), 2500);
+              return;
+            }
             lastSyncedClipboardSigRef.current = item.signature;
             suppressRemotePullUntilRef.current = Date.now() + 4000;
-            const remotePayload = buildMacRemoteClipboardSetPayload(item);
-            if (remotePayload) {
-              transport.sendRawJson({ type: 'remote-clipboard-set', payload: remotePayload });
+            const sent = transport.sendRawJson({
+              type: 'remote-clipboard-paste',
+              payload: {
+                ...remotePayload,
+                streamId: snapshot.streamId || undefined,
+                targetId: snapshot.activeTarget?.streamTargetId || snapshot.selectedTargets[0]?.streamTargetId || undefined,
+                pasteShortcut: 'cmd+v',
+              },
+            });
+            if (!sent) {
+              setClipboardFeedback('远端控制通道未就绪，粘贴发送失败');
+              window.setTimeout(() => setClipboardFeedback(''), 2500);
             }
-            window.setTimeout(() => clientRef.current?.sendKeyTap('v', { metaKey: true }), 80);
           }}
         />
       </div>

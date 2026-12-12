@@ -354,48 +354,48 @@ export interface StreamMachineActivationContext {
   readonly fallbackSelectWhenUnprepared: boolean;
 }
 
-export const STREAM_MACHINE_ACTIVATION_TABLE: ReadonlyArray<{
-  readonly action: StreamMachineActivationAction;
-  readonly when: (ctx: StreamMachineActivationContext) => boolean;
-}> = Object.freeze([
-  { action: 'select-and-reload', when: (c) => c.hasSessionId && c.shouldReloadBoundCatalog },
-  { action: 'select-only', when: (c) => c.hasSessionId },
-  { action: 'prepare-host', when: (c) => c.canPrepareHost },
-  { action: 'select-only', when: (c) => c.fallbackSelectWhenUnprepared },
-]);
+// @table:decisions object=StreamMachineActivationPolicy module=connections-page-helpers
+export const STREAM_MACHINE_ACTIVATION_TABLE = Object.freeze([
+  { state: 'selected', fact: 'boundAndReloadRequested', op: 'select-and-reload' },
+  { state: 'selected', fact: 'boundSessionReady', op: 'select-only' },
+  { state: 'selected', fact: 'canPrepareUnboundHost', op: 'prepare-host' },
+  { state: 'selected', fact: 'fallbackSelectUnprepared', op: 'select-only' },
+  { state: 'selected', fact: 'unactionable', op: 'noop' },
+] as const);
 
 export function resolveStreamMachineActivationAction(
   ctx: StreamMachineActivationContext,
 ): StreamMachineActivationAction {
-  for (const row of STREAM_MACHINE_ACTIVATION_TABLE) {
-    if (row.when(ctx)) return row.action;
-  }
-  return 'noop';
+  const facts = {
+    boundAndReloadRequested: ctx.hasSessionId && ctx.shouldReloadBoundCatalog,
+    boundSessionReady: ctx.hasSessionId,
+    canPrepareUnboundHost: ctx.canPrepareHost,
+    fallbackSelectUnprepared: ctx.fallbackSelectWhenUnprepared,
+    unactionable: true,
+  };
+  return STREAM_MACHINE_ACTIVATION_TABLE.find((row) => facts[row.fact])?.op ?? 'noop';
 }
 
 export type StreamCatalogPostLoadLaunchMode = 'resume-saved' | 'auto-enter-default' | 'none';
 
-export const STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE: ReadonlyArray<{
-  readonly mode: Exclude<StreamCatalogPostLoadLaunchMode, 'none'>;
-  readonly when: (ctx: {
-    readonly canConnect: boolean;
-    readonly hasPendingResume: boolean;
-    readonly hasAutoEnter: boolean;
-  }) => boolean;
-}> = Object.freeze([
-  { mode: 'resume-saved', when: (c) => c.canConnect && c.hasPendingResume },
-  { mode: 'auto-enter-default', when: (c) => c.canConnect && c.hasAutoEnter },
-]);
+// @table:decisions object=StreamCatalogPostLoadPolicy module=connections-page-helpers
+export const STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE = Object.freeze([
+  { state: 'catalog_loaded', fact: 'canResumeSaved', op: 'resume-saved' },
+  { state: 'catalog_loaded', fact: 'canAutoEnterDefault', op: 'auto-enter-default' },
+  { state: 'catalog_loaded', fact: 'stayInCatalog', op: 'none' },
+] as const);
 
 export function resolveStreamCatalogPostLoadLaunchMode(ctx: {
   readonly canConnect: boolean;
   readonly hasPendingResume: boolean;
   readonly hasAutoEnter: boolean;
 }): StreamCatalogPostLoadLaunchMode {
-  for (const row of STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE) {
-    if (row.when(ctx)) return row.mode;
-  }
-  return 'none';
+  const facts = {
+    canResumeSaved: ctx.canConnect && ctx.hasPendingResume,
+    canAutoEnterDefault: ctx.canConnect && ctx.hasAutoEnter,
+    stayInCatalog: true,
+  };
+  return STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE.find((row) => facts[row.fact])?.op ?? 'none';
 }
 
 export function getHostEndpoint(

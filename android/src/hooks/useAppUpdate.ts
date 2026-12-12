@@ -93,7 +93,7 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
           setBackgroundDownload(state);
         }
       })
-      .catch(() => {});
+      .catch((err) => { console.warn('[useAppUpdate] native update bridge error:', err); });
     if (typeof AppUpdatePlugin.addListener === 'function') {
       void AppUpdatePlugin.addListener('updateDownloadProgress', (event) => {
         if (!disposed && event && event.status) {
@@ -110,7 +110,7 @@ export function useAppUpdate(options: UseAppUpdateOptions = {}) {
             listenerHandle = handle;
           }
         })
-        .catch(() => {});
+        .catch((err) => { console.warn('[useAppUpdate] native update bridge error:', err); });
     }
     return () => {
       disposed = true;

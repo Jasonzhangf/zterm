@@ -283,7 +283,7 @@ export async function negotiateRemoteWindowReceiverOffer(
     while (pending.length > 0) {
       const candidate = pending.shift();
       if (candidate) {
-        await peerConnection.addIceCandidate(candidate).catch(() => {});
+        await peerConnection.addIceCandidate(candidate).catch((err) => { console.warn('[remote-window-abr] pending ICE candidate rejected:', err); });
       }
     }
   }

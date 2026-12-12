@@ -69,6 +69,41 @@ export interface VisibleNonGapRepairLedgerKey {
   targetRevision: number;
 }
 
+// @table:transitions object=VisibleNonGapRepairLedger module=session-tail-refresh-store initial=repair_pending terminal=repair_fulfilled,repair_superseded
+export const VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC = [
+  { from: 'repair_pending', op: 'recordDispatch', guard: '-', to: 'repair_dispatched', emit: 'request_sent' },
+  { from: 'repair_pending', op: 'markFulfilled', guard: 'authoritative_cover', to: 'repair_fulfilled', emit: 'ledger_settled' },
+  { from: 'repair_pending', op: 'supersede', guard: 'newer_window_key', to: 'repair_superseded', emit: 'key_superseded' },
+  { from: 'repair_dispatched', op: 'recordDispatch', guard: 'retry_after_stale', to: 'repair_dispatched', emit: 'request_resent' },
+  { from: 'repair_dispatched', op: 'markPending', guard: 'deferred_requeue', to: 'repair_pending', emit: 'requeued' },
+  { from: 'repair_dispatched', op: 'markFulfilled', guard: 'authoritative_cover', to: 'repair_fulfilled', emit: 'ledger_settled' },
+  { from: 'repair_dispatched', op: 'supersede', guard: 'newer_window_key', to: 'repair_superseded', emit: 'key_superseded' },
+] as const;
+
+// @table:decisions object=VisibleNonGapRepairPolicy module=session-tail-refresh-store
+export const VISIBLE_NON_GAP_REPAIR_DECISION_TABLE = [
+  { state: 'dispatched', fact: 'withinFreshDispatchWindow', op: 'suppress_duplicate_dispatch' },
+  { state: 'any', fact: 'default', op: 'allow_dispatch' },
+] as const;
+
+export function isVisibleNonGapRepairInFlight(
+  entry: VisibleNonGapRepairLedgerState | null | undefined,
+  nowMs: number,
+  staleMs: number,
+): boolean {
+  if (!entry) return false;
+  const ageMs = nowMs - Math.max(0, Math.floor(entry.lastDispatchAt || 0));
+  const facts = {
+    withinFreshDispatchWindow: entry.status === 'dispatched' && ageMs >= 0 && ageMs < staleMs,
+    default: true,
+  };
+  return VISIBLE_NON_GAP_REPAIR_DECISION_TABLE.find((row) => facts[row.fact])?.op === 'suppress_duplicate_dispatch';
+}
+
+export function canFulfillVisibleNonGapRepair(entry: VisibleNonGapRepairLedgerState): boolean {
+  return entry.status !== 'fulfilled';
+}
+
 export interface SessionTailRefreshStore {
   /**
    * Mark that local input was sent and a tail refresh is expected.

@@ -92,6 +92,41 @@ interface ConnectionsPageProps {
 
 
 
+interface StreamMachineActivationBehaviorContext {
+  readonly selectTarget: () => void;
+  readonly reloadCatalogIfBound: () => void;
+  readonly prepareHost: () => void;
+}
+
+const STREAM_MACHINE_ACTIVATION_OPERATORS: Readonly<
+  Record<StreamMachineActivationAction, (ctx: StreamMachineActivationBehaviorContext) => void>
+> = Object.freeze({
+  'select-and-reload': (ctx) => {
+    ctx.selectTarget();
+    ctx.reloadCatalogIfBound();
+  },
+  'select-only': (ctx) => {
+    ctx.selectTarget();
+  },
+  'prepare-host': (ctx) => {
+    ctx.prepareHost();
+  },
+  noop: () => {},
+});
+
+interface StreamCatalogPostLoadBehaviorContext {
+  readonly resumeSaved: () => void;
+  readonly autoEnterDefault: () => void;
+}
+
+const STREAM_CATALOG_POST_LOAD_OPERATORS: Readonly<
+  Record<StreamCatalogPostLoadLaunchMode, (ctx: StreamCatalogPostLoadBehaviorContext) => void>
+> = Object.freeze({
+  'resume-saved': (ctx) => ctx.resumeSaved(),
+  'auto-enter-default': (ctx) => ctx.autoEnterDefault(),
+  none: () => {},
+});
+
 export function ConnectionsPage({
   savedConnections = [],
   activeSessions = [],
@@ -478,20 +513,13 @@ export function ConnectionsPage({
       canPrepareHost: Boolean(machine.host && onPrepareStreamHost),
       fallbackSelectWhenUnprepared,
     });
-    const handlers: Readonly<Record<StreamMachineActivationAction, () => void>> = {
-      'select-and-reload': () => {
-        setSelectedStreamTarget(machine);
+    STREAM_MACHINE_ACTIVATION_OPERATORS[action]({
+      selectTarget: () => setSelectedStreamTarget(machine),
+      reloadCatalogIfBound: () => {
         if (machine.sessionId) void loadStreamTargets(machine.sessionId, 0, machine.host);
       },
-      'select-only': () => {
-        setSelectedStreamTarget(machine);
-      },
-      'prepare-host': () => {
-        triggerPrepareStreamHost(machine);
-      },
-      noop: () => {},
-    };
-    handlers[action]();
+      prepareHost: () => triggerPrepareStreamHost(machine),
+    });
   };
 
   const handleResumeLastStream = (record: LastStreamSessionRecord) => {
@@ -583,8 +611,8 @@ export function ConnectionsPage({
         hasPendingResume: Boolean(pendingResumeRecordRef.current),
         hasAutoEnter: Boolean(autoEnterStreamRef.current),
       });
-      const postLoadHandlers: Readonly<Record<StreamCatalogPostLoadLaunchMode, () => void>> = {
-        'resume-saved': () => {
+      STREAM_CATALOG_POST_LOAD_OPERATORS[launchMode]({
+        resumeSaved: () => {
           const record = pendingResumeRecordRef.current;
           pendingResumeRecordRef.current = null;
           if (!record) return;
@@ -593,7 +621,7 @@ export function ConnectionsPage({
             launchAndRememberStreamTarget(sessionId, matched, resolvedStreamMachine);
           }
         },
-        'auto-enter-default': () => {
+        autoEnterDefault: () => {
           autoEnterStreamRef.current = false;
           const hostKey = resolvedStreamMachine?.key || sessionId;
           const remembered = matchRememberedStreamTarget(
@@ -605,9 +633,7 @@ export function ConnectionsPage({
             launchAndRememberStreamTarget(sessionId, defaultTarget, resolvedStreamMachine);
           }
         },
-        none: () => {},
-      };
-      postLoadHandlers[launchMode]();
+      });
     } catch (error) {
       if (streamLoadGenRef.current !== reqGen) {
         return;

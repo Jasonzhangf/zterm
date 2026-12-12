@@ -13,7 +13,11 @@ import {
 } from './session-visible-range-helpers';
 import type { SessionBufferHeadState } from './session-buffer-planner-helpers';
 import type { SessionPullPurpose } from '../lib/session-pull-state-helpers';
-import type { SessionTailRefreshStore } from '../lib/session-tail-refresh-store';
+import {
+  canFulfillVisibleNonGapRepair,
+  isVisibleNonGapRepairInFlight,
+  type SessionTailRefreshStore,
+} from '../lib/session-tail-refresh-store';
 import {
   expireBufferSyncFrameAssembly,
   hasBufferFrameRepairDispatch,
@@ -650,21 +654,11 @@ export function shouldSuppressRecentVisibleNonGapRepair(options: {
       && Math.max(0, Math.floor(entry.tailEndIndex || 0)) === Math.max(0, Math.floor(options.tailEndIndex || 0))
     ))
     .sort((left, right) => right.requestedAt - left.requestedAt)[0] || null;
-  if (!previous) {
-    return false;
-  }
-  if (previous.status === 'fulfilled' || previous.status === 'superseded') {
-    return false;
-  }
-  if (previous.status === 'pending') {
-    return false;
-  }
-  if (previous.status !== 'dispatched') {
-    return false;
-  }
-  const now = options.now ?? Date.now();
-  const ageMs = now - Math.max(0, Math.floor(previous.lastDispatchAt || 0));
-  return ageMs >= 0 && ageMs < VISIBLE_NON_GAP_REPAIR_STALE_MS;
+  return isVisibleNonGapRepairInFlight(
+    previous,
+    options.now ?? Date.now(),
+    VISIBLE_NON_GAP_REPAIR_STALE_MS,
+  );
 }
 
 export function fulfillVisibleNonGapRepairLedgerIfAuthoritative(options: {
@@ -683,7 +677,7 @@ export function fulfillVisibleNonGapRepairLedgerIfAuthoritative(options: {
     }
   }
   for (const entry of options.tailRefreshStore.listVisibleNonGapRepairs(options.sessionId)) {
-    if (entry.status === 'fulfilled') {
+    if (!canFulfillVisibleNonGapRepair(entry)) {
       continue;
     }
     if (payloadRevision < Math.max(0, Math.floor(entry.targetRevision || 0))) {

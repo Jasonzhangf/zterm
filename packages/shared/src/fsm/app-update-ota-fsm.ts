@@ -106,6 +106,23 @@ export const APP_UPDATE_OTA_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   },
 ];
 
+// @table:transitions object=AppUpdateOta module=app-update-ota-fsm initial=OTA_IDLE terminal=OTA_RESTARTING
+export const APP_UPDATE_OTA_TRANSITION_SPEC = [
+  { from: 'OTA_IDLE', op: 'CHECK_STARTED', guard: '-', to: 'OTA_CHECKING', emit: 'fetch_manifest' },
+  { from: 'OTA_CHECKING', op: 'CHECK_UP_TO_DATE', guard: '-', to: 'UP_TO_DATE', emit: 'up_to_date' },
+  { from: 'UP_TO_DATE', op: 'CHECK_STARTED', guard: '-', to: 'OTA_CHECKING', emit: 'fetch_manifest' },
+  { from: 'OTA_CHECKING', op: 'CHECK_AVAILABLE', guard: '-', to: 'UPDATE_AVAILABLE', emit: 'offer_upgrade' },
+  { from: 'UPDATE_AVAILABLE', op: 'DOWNLOAD_STARTED', guard: '-', to: 'OTA_DOWNLOADING', emit: 'stream_bundle' },
+  { from: 'OTA_DOWNLOADING', op: 'VERIFY_STARTED', guard: '-', to: 'VERIFYING_AND_EXTRACTING', emit: 'verify_sha256' },
+  { from: 'VERIFYING_AND_EXTRACTING', op: 'INSTALL_STARTED', guard: '-', to: 'OTA_INSTALLING', emit: 'apply_bundle' },
+  { from: 'OTA_INSTALLING', op: 'RESTART_TRIGGERED', guard: '-', to: 'OTA_RESTARTING', emit: 'relaunch_app' },
+  { from: 'OTA_CHECKING', op: 'UPDATE_FAILED', guard: '-', to: 'OTA_ERROR', emit: 'record_error' },
+  { from: 'OTA_DOWNLOADING', op: 'UPDATE_FAILED', guard: '-', to: 'OTA_ERROR', emit: 'record_error' },
+  { from: 'VERIFYING_AND_EXTRACTING', op: 'UPDATE_FAILED', guard: '-', to: 'OTA_ERROR', emit: 'record_error' },
+  { from: 'OTA_INSTALLING', op: 'UPDATE_FAILED', guard: '-', to: 'OTA_ERROR', emit: 'record_error' },
+  { from: 'OTA_ERROR', op: 'CHECK_STARTED', guard: '-', to: 'OTA_CHECKING', emit: 'retry_manifest' },
+] as const;
+
 export const APP_UPDATE_OTA_TRANSITION_TABLE: readonly FsmTransitionRow<
   AppUpdateOtaState,
   AppUpdateOtaMemory,

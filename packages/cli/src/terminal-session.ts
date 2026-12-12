@@ -49,6 +49,20 @@ import {
   type TerminalSignal,
 } from './terminal-lifecycle.js';
 
+// @table:protocols dir=ui protocol=cli_viewport_command module=terminal-session
+const CLI_VIEWPORT_COMMAND_SPEC_TABLE = [
+  { wireKey: 'scroll-up', canonical: 'scrollLines', targetOp: 'scroll_lines_up', delta: -1 },
+  { wireKey: 'scroll-down', canonical: 'scrollLines', targetOp: 'scroll_lines_down', delta: 1 },
+  { wireKey: 'page-up', canonical: 'scrollPages', targetOp: 'scroll_pages_up', delta: -1 },
+  { wireKey: 'page-down', canonical: 'scrollPages', targetOp: 'scroll_pages_down', delta: 1 },
+  { wireKey: 'pan-left', canonical: 'panColumns', targetOp: 'pan_columns_left', delta: -1 },
+  { wireKey: 'pan-right', canonical: 'panColumns', targetOp: 'pan_columns_right', delta: 1 },
+] as const;
+
+const CLI_VIEWPORT_COMMAND_BY_KEY = new Map<string, (typeof CLI_VIEWPORT_COMMAND_SPEC_TABLE)[number]>(
+  CLI_VIEWPORT_COMMAND_SPEC_TABLE.map((row) => [row.wireKey, row]),
+);
+
 export interface TerminalSessionIo {
   stdin: NodeJS.ReadStream;
   stdout: NodeJS.WriteStream;
@@ -495,18 +509,15 @@ export async function runTerminalSession(
       void requestCleanup({ kind: 'normal' });
       return;
     }
-    const viewportCommandTable: Readonly<Record<string, () => RendererSnapshot>> = {
-      'scroll-up': () => renderer.scrollLines(-1),
-      'scroll-down': () => renderer.scrollLines(1),
-      'page-up': () => renderer.scrollPages(-1),
-      'page-down': () => renderer.scrollPages(1),
-      'pan-left': () => renderer.panColumns(-1),
-      'pan-right': () => renderer.panColumns(1),
-    };
-    const runCmd = Object.prototype.hasOwnProperty.call(viewportCommandTable, command)
-      ? viewportCommandTable[command]!
-      : () => renderer.follow();
-    publishRendererSnapshot(runCmd());
+    const spec = CLI_VIEWPORT_COMMAND_BY_KEY.get(command);
+    const snapshot = !spec
+      ? renderer.follow()
+      : spec.canonical === 'scrollLines'
+        ? renderer.scrollLines(spec.delta)
+        : spec.canonical === 'scrollPages'
+          ? renderer.scrollPages(spec.delta)
+          : renderer.panColumns(spec.delta);
+    publishRendererSnapshot(snapshot);
   }
 
   async function processIntent(intent: LocalInputIntent) {

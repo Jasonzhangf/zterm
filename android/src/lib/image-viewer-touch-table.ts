@@ -113,17 +113,21 @@ export function resolveImageViewerTouchMove(
 
 export type AttachmentBatchDownloadAction = 'saveReady' | 'fetchOriginal' | 'skip';
 
+// @table:decisions object=AttachmentBatchDownloadPolicy module=image-viewer-touch-table
 export const ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE = Object.freeze([
-  { action: 'saveReady' as const, when: (ctx: { hasOriginalUrl: boolean; canFetch: boolean }) => ctx.hasOriginalUrl },
-  { action: 'fetchOriginal' as const, when: (ctx: { hasOriginalUrl: boolean; canFetch: boolean }) => ctx.canFetch },
+  { state: 'selected', fact: 'hasOriginalUrl', op: 'saveReady' },
+  { state: 'selected', fact: 'canFetchOriginal', op: 'fetchOriginal' },
+  { state: 'selected', fact: 'unavailable', op: 'skip' },
 ] as const);
 
 export function resolveAttachmentBatchDownloadAction(ctx: {
   readonly hasOriginalUrl: boolean;
   readonly canFetch: boolean;
 }): AttachmentBatchDownloadAction {
-  for (const row of ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE) {
-    if (row.when(ctx)) return row.action;
-  }
-  return 'skip';
+  const facts = {
+    hasOriginalUrl: ctx.hasOriginalUrl,
+    canFetchOriginal: !ctx.hasOriginalUrl && ctx.canFetch,
+    unavailable: true,
+  };
+  return ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE.find((row) => facts[row.fact])?.op ?? 'skip';
 }

@@ -1,3 +1,8 @@
+import {
+  canSessionSendConnectedControl,
+  isSessionOpenRuntimeEntry,
+  projectTuiRuntimeConnectionState,
+} from '@zterm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { Capacitor } from '@capacitor/core';
 import type { TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
@@ -210,7 +215,7 @@ export function useLiveTuiRuntimePort({
     (sessionId: string) => {
       const session =
         runtimeRefs.sessionsRef.current.find((candidate) => candidate.id === sessionId) || null;
-      if (!session || session.state === 'closed' || !session.sessionName.trim()) {
+      if (!session || !isSessionOpenRuntimeEntry(session) || !session.sessionName.trim()) {
         return;
       }
       markSessionGroupEntered(
@@ -356,7 +361,7 @@ export function useLiveTuiRuntimePort({
       latestCtxRef.current.switchSession(targetActiveSessionId, {
         refreshSource: 'explicit-resume',
       });
-      void auditOpenTabsAgainstRemoteSessions('resume').catch(() => {});
+      void auditOpenTabsAgainstRemoteSessions('resume').catch((err) => { console.warn('[LiveTuiRuntimeAdapter] resume tab audit failed:', err); });
     }
   }, [
     applyOpenTabState,
@@ -441,10 +446,7 @@ export function useLiveTuiRuntimePort({
       sessionCtx.state.sessions.find((s) => s.id === sessionCtx.state.activeSessionId) ??
       terminalActiveSession;
 
-    const connectionState: TuiRuntimeSnapshot['connectionState'] =
-      activeSession?.state === 'connected' || activeSession?.state === 'connecting'
-        ? activeSession.state
-        : 'disconnected';
+    const connectionState: TuiRuntimeSnapshot['connectionState'] = projectTuiRuntimeConnectionState(activeSession);
 
     return Object.freeze({
       mode: 'live' as const,
@@ -586,7 +588,7 @@ export function useLiveTuiRuntimePort({
         const ctx = latestCtxRef.current;
         const settings = latestBridgeSettingsRef.current;
         const activeSession = ctx.state.sessions.find((s) => s.id === sessionId);
-        const isConnected = activeSession?.state === 'connected';
+        const isConnected = canSessionSendConnectedControl(activeSession);
         const fontSize = resolveFontSizePx(settings.terminalFontSize);
         const showStatusBanner = Boolean(activeSession && !isConnected);
         const debugMetrics = showDebugStatus ? ctx.getSessionDebugMetrics(sessionId) : null;

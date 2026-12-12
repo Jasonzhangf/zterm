@@ -1,3 +1,4 @@
+import { canSessionSyncBufferOverTransport } from '@zterm/shared';
 import {
   applyBufferSyncToSessionBuffer,
   createSessionBufferState,
@@ -158,8 +159,7 @@ export function handleBufferHeadRuntime(options: {
   const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.sessionId) || null;
   const ws = readBufferRuntimeSocket(options, options.sessionId);
   if (
-    !session
-    || (session.state !== 'connected' && session.state !== 'connecting' && session.state !== 'reconnecting')
+    !canSessionSyncBufferOverTransport(session)
     || !ws
     || ws.readyState !== WebSocket.OPEN
   ) {
@@ -814,8 +814,7 @@ export function requestSessionBufferHeadRuntime(options: {
   const targetWs = options.ws || activeWs;
   const session = options.refs.stateRef.current.sessions.find((item) => item.id === options.sessionId) || null;
   if (
-    !session
-    || (session.state !== 'connected' && session.state !== 'connecting' && session.state !== 'reconnecting')
+    !canSessionSyncBufferOverTransport(session)
     || !targetWs
     || targetWs.readyState !== WebSocket.OPEN
   ) {

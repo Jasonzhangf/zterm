@@ -72,6 +72,30 @@ const SWIPE_CLOSE_THRESHOLD_PX = 48;
  * 屏幕黑屏，CDP/compositor 全部无响应；transform 终态无论 scale(1) 还是
  * none 都会触发）。布局缩放走常规重采样路径，不经过 transform 合成层。
  */
+interface AttachmentBatchBehaviorContext {
+  readonly id: string;
+  readonly entry: AttachmentEntry;
+  readonly saveEntryToDownloads: (entry: AttachmentEntry) => Promise<boolean>;
+  readonly markBatchDone: () => void;
+  readonly enqueueOriginalFetch: (id: string) => void;
+}
+
+const ATTACHMENT_BATCH_BEHAVIOR_OPERATORS: Readonly<
+  Record<'saveReady' | 'fetchOriginal' | 'skip', (ctx: AttachmentBatchBehaviorContext) => void>
+> = Object.freeze({
+  saveReady: (ctx) => {
+    ctx.saveEntryToDownloads(ctx.entry)
+      .then((ok) => { if (ok) ctx.markBatchDone(); })
+      .catch(() => ctx.markBatchDone());
+  },
+  fetchOriginal: (ctx) => {
+    ctx.enqueueOriginalFetch(ctx.id);
+  },
+  skip: (ctx) => {
+    ctx.markBatchDone();
+  },
+});
+
 function PreviewScaler({
   scale,
   pan,
@@ -273,17 +297,16 @@ function AttachmentDrawerComponent({
         hasOriginalUrl: Boolean(entry.originalUrl),
         canFetch: Boolean(fetchAttachmentAsset),
       });
-      const batchHandlers = {
-        saveReady: () => {
-          saveEntryToDownloads(entry).then((ok) => { if (ok) markBatchDone(); }).catch(() => markBatchDone());
+      ATTACHMENT_BATCH_BEHAVIOR_OPERATORS[batchAction]({
+        id,
+        entry,
+        saveEntryToDownloads,
+        markBatchDone,
+        enqueueOriginalFetch: (targetId) => {
+          setBatchQueue((prev) => new Set(prev).add(targetId));
+          fetchAttachmentAsset?.(targetId, 'original');
         },
-        fetchOriginal: () => {
-          setBatchQueue((prev) => new Set(prev).add(id));
-          fetchAttachmentAsset?.(id, 'original');
-        },
-        skip: () => markBatchDone(),
-      } as const;
-      batchHandlers[batchAction]();
+      });
     }
   }, [selectedIds, getPendingAttachments, saveEntryToDownloads, fetchAttachmentAsset, markBatchDone]);
 

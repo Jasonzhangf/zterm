@@ -109,6 +109,16 @@ type SpecificBridgeMessage<K extends HandledMacBridgeMessageType> = Extract<
   { type: K }
 >;
 
+// @table:protocols dir=resp_in protocol=mac_bridge_server_message module=bridge-transport-table
+export const MAC_BRIDGE_SERVER_MESSAGE_PROTOCOL_SPEC = [
+  { wireKey: 'connected', canonical: 'session.connected', targetOp: 'handleConnected' },
+  { wireKey: 'sessions', canonical: 'catalog.sessions', targetOp: 'handleSessions' },
+  { wireKey: 'terminal-buffer-head', canonical: 'buffer.head', targetOp: 'handleBufferHead' },
+  { wireKey: 'terminal-buffer', canonical: 'buffer.range', targetOp: 'handleBufferRange' },
+  { wireKey: 'output', canonical: 'terminal.output', targetOp: 'handleOutput' },
+  { wireKey: 'error', canonical: 'transport.error', targetOp: 'handleError' },
+] as const;
+
 export const MAC_BRIDGE_SERVER_MESSAGE_DISPATCH_TABLE: {
   readonly [K in HandledMacBridgeMessageType]: (
     message: SpecificBridgeMessage<K>,

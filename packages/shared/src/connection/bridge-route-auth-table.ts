@@ -84,6 +84,21 @@ export interface DirectEndpointRouteRuleRow {
   readonly matches: (rawHost: string | null | undefined) => boolean;
 }
 
+// @table:decisions object=DirectEndpointRoutePolicy module=bridge-route-auth-table
+export const DIRECT_ENDPOINT_ROUTE_DECISION_SPEC = [
+  { state: 'host_classified', fact: 'isEmptyHost', op: 'public' },
+  { state: 'host_classified', fact: 'isTailscaleHost', op: 'tailscale' },
+  { state: 'host_classified', fact: 'isLoopbackOrPrivateLan', op: 'lan' },
+  { state: 'host_classified', fact: 'defaultHost', op: 'public' },
+] as const;
+
+// @table:protocols dir=route protocol=direct_traversal_path module=bridge-route-auth-table
+export const ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC = [
+  { wireKey: 'tailscale', canonical: 'direct-tailscale', targetOp: 'select_tailscale_path' },
+  { wireKey: 'lan', canonical: 'direct-lan', targetOp: 'select_lan_path' },
+  { wireKey: 'public', canonical: 'direct-ipv6', targetOp: 'select_public_path' },
+] as const;
+
 export const DIRECT_ENDPOINT_ROUTE_RULE_TABLE: readonly DirectEndpointRouteRuleRow[] = Object.freeze([
   { kind: 'tailscale', matches: isTailscaleEndpointHost },
   { kind: 'lan', matches: isPrivateLanIpv4EndpointHost },

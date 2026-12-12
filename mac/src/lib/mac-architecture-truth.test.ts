@@ -344,7 +344,7 @@ describe('Mac architecture truth', () => {
     expect(appShellSource).toContain('createMacRuntimeRegistry');
     expect(appShellSource).not.toContain('createTerminalRuntime');
     expect(appShellSource).not.toContain('useTerminalRuntimeState');
-    expect(paneWorkbenchSource).toContain('useMacRuntimeState');
+    expect(readMac(path.join('src', 'app', 'MacTerminalPane.tsx'))).toContain('useMacRuntimeState');
     expect(paneWorkbenchSource).not.toContain('.connectRemote');
     expect(paneWorkbenchSource).not.toContain('.connectLocalTmux');
     expect(functionMap).toContain('`mac.runtime_registry` | `MacRuntimeRegistry`, `createMacRuntimeRegistry`, `useMacRuntimeState`');

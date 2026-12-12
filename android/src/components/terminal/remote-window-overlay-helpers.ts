@@ -349,3 +349,34 @@ export function buildRemoteWindowAppTargetGroups(
 export function safeRemoteWindowGroupId(groupId: string) {
   return groupId.replace(/[^a-zA-Z0-9_-]+/g, '-');
 }
+
+// @table:decisions object=RemoteWindowLockedModePolicy module=remote-window-overlay-helpers
+export const REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE = [
+  { state: 'targetLocked', fact: 'isFullscreenMode', op: 'locked_fullscreen' },
+  { state: 'targetLocked', fact: 'isFloatingMode', op: 'locked_floating' },
+  { state: 'any', fact: 'default', op: 'unlocked' },
+] as const;
+
+export function isRemoteWindowLockedInFullscreen(state: {
+  readonly phase: string;
+  readonly mode?: string;
+}): boolean {
+  const facts = {
+    isFullscreenMode: state.phase === 'targetLocked' && state.mode === 'fullscreen',
+    isFloatingMode: false,
+    default: true,
+  };
+  return REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE.find((r) => facts[r.fact])?.op === 'locked_fullscreen';
+}
+
+export function isRemoteWindowLockedInFloating(state: {
+  readonly phase: string;
+  readonly mode?: string;
+}): boolean {
+  const facts = {
+    isFullscreenMode: false,
+    isFloatingMode: state.phase === 'targetLocked' && state.mode === 'floating',
+    default: true,
+  };
+  return REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE.find((r) => facts[r.fact])?.op === 'locked_floating';
+}

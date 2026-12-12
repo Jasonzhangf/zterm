@@ -948,7 +948,7 @@ export function MacAppShell(props: MacAppShellProps) {
         setRelayAccount(fresh);
         syncRelayHosts(fresh);
       })
-      .catch(() => {});
+      .catch((err) => { console.warn('[MacAppShell] relay account refresh failed:', err); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded]);
 

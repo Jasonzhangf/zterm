@@ -1520,7 +1520,7 @@ export class MacRemoteWindowClient {
         const candidate = typed.payload?.candidate as RTCIceCandidateInit | undefined;
         if (streamId !== this.snapshot.streamId || !candidate) return;
         if (!shouldAllowIceCandidateForRoutePolicy(candidate.candidate || '', this.snapshot.routePolicy)) return;
-        if (this.pc?.remoteDescription) await this.pc.addIceCandidate(candidate).catch(() => {});
+        if (this.pc?.remoteDescription) await this.pc.addIceCandidate(candidate).catch((err) => { console.warn('[MacRemoteWindowClient] addIceCandidate rejected:', err); });
         else this.pendingRemoteIceCandidates.push(candidate);
       },
     },
