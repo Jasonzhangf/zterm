@@ -14,6 +14,10 @@ import type {
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { getRemoteWindowSourceRect } from '../../lib/remote-window-video-quality';
 import {
+  isMultiFingerPairGestureState,
+  isPanLikeTouchMode,
+} from '../../lib/remote-window-touch-action-types';
+import {
   buildRemoteWindowClickInputEventRuntime,
   createRemoteWindowTouchPointerState,
   resolveRemoteWindowTouchLongPressRuntime,
@@ -129,6 +133,11 @@ export interface UseRemoteWindowSurfaceInputParams {
   requestBoundVideoPlayback: () => void;
   handleDoubleTapZoom: (clientX: number, clientY: number) => void;
 }
+
+export const SURFACE_LONG_PRESS_MODE_TABLE = Object.freeze({
+  actionPending: 'actionPending',
+  pan: 'pan',
+} as const);
 
 export function useRemoteWindowSurfaceInput({
   state,
@@ -247,6 +256,19 @@ export function useRemoteWindowSurfaceInput({
         }
         return base;
       })(),
+      atlasNormCrop:
+        compositeLayout
+        && focusedWindowSlot
+        && !overviewMediaStream
+        && compositeLayout.canvasWidth > 0
+        && compositeLayout.canvasHeight > 0
+          ? {
+              nx: focusedWindowSlot.offsetX / compositeLayout.canvasWidth,
+              ny: focusedWindowSlot.offsetY / compositeLayout.canvasHeight,
+              nw: focusedWindowSlot.width / compositeLayout.canvasWidth,
+              nh: focusedWindowSlot.height / compositeLayout.canvasHeight,
+            }
+          : null,
     };
   }, [
     baseSurfaceSize,
@@ -294,105 +316,106 @@ export function useRemoteWindowSurfaceInput({
   }, [dispatchRemoteWindowInputEvents]);
 
   const applyRemoteWindowTouchLocalEffect = useCallback((effect: RemoteWindowTouchLocalEffect) => {
-    if (effect.kind === 'local-pan-start') {
-      surfaceLocalPanStartRef.current = {
-        pointerId: effect.pointerId,
-        startPanX: fullscreenViewportRef.current.panX,
-        startPanY: fullscreenViewportRef.current.panY,
-        moved: false,
-      };
-      return;
-    }
-    if (effect.kind === 'local-pan-move') {
-      const start = surfaceLocalPanStartRef.current;
-      if (!start || start.pointerId !== effect.pointerId) {
-        return;
-      }
-      start.moved = true;
-      const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
-      if (state.phase === 'targetLocked' && surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0) {
-        const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
-        setFullscreenViewport((current) => clampFullscreenViewport(
-          {
-            scale: current.scale,
-            panX: start.startPanX + effect.deltaX,
-            panY: start.startPanY + effect.deltaY,
-          },
-          { width: surfaceRect.width, height: surfaceRect.height },
-          displaySourceSize,
-          fullscreenDisplayModeRef.current,
-          Math.max(0, bottomInsetPx),
-        ));
-        return;
-      }
-      setFullscreenViewport({
-        scale: fullscreenViewportRef.current.scale,
-        panX: start.startPanX + effect.deltaX,
-        panY: start.startPanY + effect.deltaY,
-      });
-      return;
-    }
-    if (effect.kind === 'local-pan-end') {
-      surfaceLocalPanStartRef.current = null;
-      commitFullscreenViewport();
-      return;
-    }
-    if (effect.kind === 'pinch-start') {
-      surfacePinchStartRef.current = {
-        pointerId: effect.pointerId,
-        startScale: fullscreenViewportRef.current.scale,
-      };
-      return;
-    }
-    if (effect.kind === 'pinch-move') {
-      // 保护：只有真正双指在场时才应用缩放；单指滑动（残留手势/指针误判）不得改变 scale
-      if (surfacePointersRef.current.size < 2) {
+    const TOUCH_LOCAL_EFFECT_DISPATCH_TABLE: {
+      readonly [K in RemoteWindowTouchLocalEffect['kind']]: (
+        eff: Extract<RemoteWindowTouchLocalEffect, { kind: K }>,
+      ) => void;
+    } = {
+      none: () => {},
+      'two-finger-scroll-start': () => {},
+      'two-finger-scroll-move': () => {},
+      'two-finger-scroll-end': () => {},
+      'local-pan-start': (eff) => {
+        surfaceLocalPanStartRef.current = {
+          pointerId: eff.pointerId,
+          startPanX: fullscreenViewportRef.current.panX,
+          startPanY: fullscreenViewportRef.current.panY,
+          moved: false,
+        };
+      },
+      'local-pan-move': (eff) => {
+        const start = surfaceLocalPanStartRef.current;
+        if (!start || start.pointerId !== eff.pointerId) return;
+        start.moved = true;
+        const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
+        if (state.phase === 'targetLocked' && surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0) {
+          const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
+          setFullscreenViewport((current) => clampFullscreenViewport(
+            {
+              scale: current.scale,
+              panX: start.startPanX + eff.deltaX,
+              panY: start.startPanY + eff.deltaY,
+            },
+            { width: surfaceRect.width, height: surfaceRect.height },
+            displaySourceSize,
+            fullscreenDisplayModeRef.current,
+            Math.max(0, bottomInsetPx),
+          ));
+          return;
+        }
+        setFullscreenViewport({
+          scale: fullscreenViewportRef.current.scale,
+          panX: start.startPanX + eff.deltaX,
+          panY: start.startPanY + eff.deltaY,
+        });
+      },
+      'local-pan-end': () => {
+        surfaceLocalPanStartRef.current = null;
+        commitFullscreenViewport();
+      },
+      'pinch-start': (eff) => {
+        surfacePinchStartRef.current = {
+          pointerId: eff.pointerId,
+          startScale: fullscreenViewportRef.current.scale,
+        };
+      },
+      'pinch-move': (eff) => {
+        if (surfacePointersRef.current.size < 2) {
+          surfacePinchStartRef.current = null;
+          return;
+        }
+        const currentScale = fullscreenViewportRef.current.scale;
+        const start = eff.commit || surfacePinchStartRef.current?.pointerId !== eff.pointerId
+          ? { pointerId: eff.pointerId, startScale: currentScale }
+          : surfacePinchStartRef.current;
+        surfacePinchStartRef.current = start;
+        const nextScale = clampNumber(
+          start.startScale * eff.scaleRatio,
+          REMOTE_WINDOW_FULLSCREEN_MIN_SCALE,
+          REMOTE_WINDOW_FULLSCREEN_MAX_SCALE,
+        );
+        const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
+        if (
+          state.phase === 'targetLocked'
+          && remoteWindowInteractionEnabled
+          && surfaceRect
+          && surfaceRect.width > 0
+          && surfaceRect.height > 0
+        ) {
+          const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
+          setFullscreenViewport((current) => resolveAnchoredFullscreenViewportScale({
+            surface: { width: surfaceRect.width, height: surfaceRect.height },
+            source: displaySourceSize,
+            current,
+            nextScale,
+            anchorClientX: eff.anchorClientX,
+            anchorClientY: eff.anchorClientY,
+            surfaceLeft: surfaceRect.left,
+            surfaceTop: surfaceRect.top,
+            displayMode: fullscreenDisplayModeRef.current,
+            keyboardPanAllowancePx: Math.max(0, bottomInsetPx),
+          }));
+          return;
+        }
+        setFullscreenViewport((current) => ({ ...current, scale: nextScale }));
+      },
+      'pinch-end': () => {
         surfacePinchStartRef.current = null;
-        return;
-      }
-      const currentScale = fullscreenViewportRef.current.scale;
-      const start = effect.commit || surfacePinchStartRef.current?.pointerId !== effect.pointerId
-        ? { pointerId: effect.pointerId, startScale: currentScale }
-        : surfacePinchStartRef.current;
-      surfacePinchStartRef.current = start;
-      const nextScale = clampNumber(
-        start.startScale * effect.scaleRatio,
-        REMOTE_WINDOW_FULLSCREEN_MIN_SCALE,
-        REMOTE_WINDOW_FULLSCREEN_MAX_SCALE,
-      );
-      const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
-      if (
-        state.phase === 'targetLocked'
-        && remoteWindowInteractionEnabled
-        && surfaceRect
-        && surfaceRect.width > 0
-        && surfaceRect.height > 0
-      ) {
-        const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
-        setFullscreenViewport((current) => resolveAnchoredFullscreenViewportScale({
-          surface: { width: surfaceRect.width, height: surfaceRect.height },
-          source: displaySourceSize,
-          current,
-          nextScale,
-          anchorClientX: effect.anchorClientX,
-          anchorClientY: effect.anchorClientY,
-          surfaceLeft: surfaceRect.left,
-          surfaceTop: surfaceRect.top,
-          displayMode: fullscreenDisplayModeRef.current,
-          keyboardPanAllowancePx: Math.max(0, bottomInsetPx),
-        }));
-        return;
-      }
-      setFullscreenViewport((current) => ({
-        ...current,
-        scale: nextScale,
-      }));
-      return;
-    }
-    if (effect.kind === 'pinch-end') {
-      surfacePinchStartRef.current = null;
-      commitFullscreenViewport();
-    }
+        commitFullscreenViewport();
+      },
+    };
+    const handler = TOUCH_LOCAL_EFFECT_DISPATCH_TABLE[effect.kind] as (eff: RemoteWindowTouchLocalEffect) => void;
+    handler(effect);
   }, [
     bottomInsetPx,
     commitFullscreenViewport,
@@ -439,28 +462,27 @@ export function useRemoteWindowSurfaceInput({
     if (!gesture || inputModeRef.current !== 'touch' || surfacePointersRef.current.size > 1) {
       return;
     }
-    if (gesture.mode === 'actionPending') {
-      // 手指按住不动 ≥500ms：发右键（触控模式长按）
-      if (gesture.suppressTap) return;
+    if (gesture.mode === SURFACE_LONG_PRESS_MODE_TABLE.actionPending && !gesture.suppressTap) {
       const geometry = resolveSurfaceInputGeometry();
-      if (geometry) {
-        const rightClick = buildRemoteWindowClickInputEventRuntime({
-          pointerId: gesture.pointerId,
-          clientX: gesture.lastClientX,
-          clientY: gesture.lastClientY,
-          geometry,
-          button: 'right',
-        });
-        if (rightClick) dispatchRemoteWindowInputEvents([rightClick]);
-        surfaceGestureRef.current = {
-          mode: 'actionLongPress',
-          pointerId: gesture.pointerId,
-          startClientX: gesture.startClientX,
-          startClientY: gesture.startClientY,
-          startAtMs: gesture.startAtMs,
-        };
-      }
-    } else if (gesture.mode === 'pan') {
+      if (!geometry) return;
+      const rightClick = buildRemoteWindowClickInputEventRuntime({
+        pointerId: gesture.pointerId,
+        clientX: gesture.lastClientX,
+        clientY: gesture.lastClientY,
+        geometry,
+        button: 'right',
+      });
+      if (rightClick) dispatchRemoteWindowInputEvents([rightClick]);
+      surfaceGestureRef.current = {
+        mode: 'actionLongPress',
+        pointerId: gesture.pointerId,
+        startClientX: gesture.startClientX,
+        startClientY: gesture.startClientY,
+        startAtMs: gesture.startAtMs,
+      };
+      return;
+    }
+    if (gesture.mode === SURFACE_LONG_PRESS_MODE_TABLE.pan) {
       const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
       if (runtimeGesture.mode !== 'localPan') return;
       const geometry = resolveSurfaceInputGeometry();
@@ -507,7 +529,8 @@ export function useRemoteWindowSurfaceInput({
       const localPanBaseline = surfaceLocalPanStartRef.current;
       const upgradesAppliedLocalPan = Boolean(
         currentGesture
-        && (currentGesture.mode === 'localPan' || currentGesture.mode === 'pan')
+        && isPanLikeTouchMode(currentGesture.mode)
+        && 'pointerId' in currentGesture
         && localPanBaseline
         && localPanBaseline.moved
         && localPanBaseline.pointerId === currentGesture.pointerId,
@@ -641,12 +664,7 @@ export function useRemoteWindowSurfaceInput({
     }
 
     const runtimeGesture = toRemoteWindowTouchGestureState(gesture);
-    if (
-      runtimeGesture.mode === 'twoFingerCandidate'
-      || runtimeGesture.mode === 'twoFingerScroll'
-      || runtimeGesture.mode === 'twoFingerPan'
-      || runtimeGesture.mode === 'pinch'
-    ) {
+    if (isMultiFingerPairGestureState(runtimeGesture)) {
       const first = surfacePointersRef.current.get(runtimeGesture.firstPointerId);
       const second = surfacePointersRef.current.get(runtimeGesture.secondPointerId);
       if (!first || !second) {
@@ -888,12 +906,7 @@ export function useRemoteWindowSurfaceInput({
         }
       }
     }
-    if (
-      runtimeGesture.mode === 'twoFingerCandidate'
-      || runtimeGesture.mode === 'twoFingerScroll'
-      || runtimeGesture.mode === 'twoFingerPan'
-      || runtimeGesture.mode === 'pinch'
-    ) {
+    if (isMultiFingerPairGestureState(runtimeGesture)) {
       const first = surfacePointersRef.current.get(runtimeGesture.firstPointerId);
       const second = surfacePointersRef.current.get(runtimeGesture.secondPointerId);
       if (!first || !second) {
@@ -959,7 +972,8 @@ export function useRemoteWindowSurfaceInput({
           startPanY: fullscreenViewportRef.current.panY,
           moved: false,
         };
-      } else if (pairResult.nextState.mode === 'idle') {
+      }
+      if (pairResult.nextState.mode === 'idle') {
         surfaceLocalPanStartRef.current = null;
       }
       surfaceGestureRef.current = toOverlayTouchGesture(
@@ -1013,21 +1027,10 @@ export function useRemoteWindowSurfaceInput({
       gesture
       && (
         ('pointerId' in gesture && gesture.pointerId === event.pointerId)
-        || (
-          runtimeGesture.mode === 'twoFingerCandidate'
-          || runtimeGesture.mode === 'twoFingerScroll'
-          || runtimeGesture.mode === 'twoFingerPan'
-          || runtimeGesture.mode === 'pinch'
-        )
+        || isMultiFingerPairGestureState(runtimeGesture)
       )
     ) {
-      if (
-        runtimeGesture.mode !== 'idle'
-        && runtimeGesture.mode !== 'twoFingerCandidate'
-        && runtimeGesture.mode !== 'twoFingerScroll'
-        && runtimeGesture.mode !== 'twoFingerPan'
-        && runtimeGesture.mode !== 'pinch'
-      ) {
+      if (runtimeGesture.mode !== 'idle' && !isMultiFingerPairGestureState(runtimeGesture)) {
         const geometry = resolveSurfaceInputGeometry();
         if (geometry) {
           const result = resolveRemoteWindowTouchPointerCancelRuntime({

@@ -84,9 +84,7 @@ export function createSessionTargetIdentity(input: {
 }
 
 function compareText(left: string, right: string): number {
-  if (left < right) return -1;
-  if (left > right) return 1;
-  return 0;
+  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function normalizeRouteCandidate(candidate: RouteCandidate): RouteCandidate {
@@ -124,62 +122,95 @@ export function selectPreferredRoute(plan: RoutePlan): RouteCandidate | null {
   return plan.candidates[0] ?? null;
 }
 
-function requireSameSession(state: SessionDomainState, action: SessionAction): void {
-  if (action.sessionId !== state.sessionId) {
-    throw new DomainContractError('session_mismatch', 'action sessionId does not match domain state');
-  }
+interface SessionDomainTransitionSpec<K extends SessionAction['type']> {
+  readonly allowedFrom?: ReadonlySet<SessionLifecycleStatus>;
+  readonly forbiddenFrom?: ReadonlySet<SessionLifecycleStatus>;
+  readonly errorCode: string;
+  readonly errorMessage: (status: SessionLifecycleStatus) => string;
+  readonly apply: (
+    state: SessionDomainState,
+    action: Extract<SessionAction, { type: K }>,
+  ) => SessionDomainState;
 }
 
-export function reduceSessionState(state: SessionDomainState, action: SessionAction): SessionDomainState {
-  requireSameSession(state, action);
+type SessionDomainTransitionTable = {
+  readonly [K in SessionAction['type']]: SessionDomainTransitionSpec<K>;
+};
 
-  switch (action.type) {
-    case 'select-route': {
-      if (state.status === 'connected' || state.status === 'closed') {
-        throw new DomainContractError('invalid_route_transition', `cannot select a route while ${state.status}`);
-      }
-      return { ...state, selectedRoute: normalizeRouteCandidate(action.candidate) };
-    }
-    case 'request-connect': {
-      if (state.status !== 'idle' && state.status !== 'disconnected' && state.status !== 'error') {
-        throw new DomainContractError('invalid_connect_transition', `cannot connect from ${state.status}`);
-      }
+const RAW_SESSION_DOMAIN_TRANSITION_TABLE: SessionDomainTransitionTable = {
+  'select-route': {
+    forbiddenFrom: new Set<SessionLifecycleStatus>(['connected', 'closed']),
+    errorCode: 'invalid_route_transition',
+    errorMessage: (status) => `cannot select a route while ${status}`,
+    apply: (state, action) => ({
+      ...state,
+      selectedRoute: normalizeRouteCandidate(action.candidate),
+    }),
+  },
+  'request-connect': {
+    allowedFrom: new Set<SessionLifecycleStatus>(['idle', 'disconnected', 'error']),
+    errorCode: 'invalid_connect_transition',
+    errorMessage: (status) => `cannot connect from ${status}`,
+    apply: (state) => {
       if (!state.selectedRoute) {
         throw new DomainContractError('route_not_selected', 'connect requires an explicitly selected route');
       }
       return { ...state, status: 'connecting', reconnectAttempt: 0, lastError: null };
-    }
-    case 'confirm-connected': {
-      if (state.status !== 'connecting' && state.status !== 'reconnecting') {
-        throw new DomainContractError('invalid_connected_transition', `cannot confirm connection from ${state.status}`);
-      }
-      return { ...state, status: 'connected', reconnectAttempt: 0, lastError: null };
-    }
-    case 'report-disconnected': {
-      if (state.status !== 'connected') {
-        throw new DomainContractError('invalid_disconnect_transition', `cannot disconnect from ${state.status}`);
-      }
-      return { ...state, status: 'disconnected' };
-    }
-    case 'request-reconnect': {
-      if (state.status !== 'disconnected' && state.status !== 'error') {
-        throw new DomainContractError('invalid_reconnect_transition', `cannot reconnect from ${state.status}`);
-      }
-      return { ...state, status: 'reconnecting', reconnectAttempt: state.reconnectAttempt + 1, lastError: null };
-    }
-    case 'report-error': {
-      if (state.status === 'closed') {
-        throw new DomainContractError('invalid_error_transition', 'cannot report an error after close');
-      }
-      return { ...state, status: 'error', lastError: action.message };
-    }
-    case 'close': {
-      if (state.status === 'closed') {
-        throw new DomainContractError('invalid_close_transition', 'session is already closed');
-      }
-      return { ...state, status: 'closed' };
-    }
+    },
+  },
+  'confirm-connected': {
+    allowedFrom: new Set<SessionLifecycleStatus>(['connecting', 'reconnecting']),
+    errorCode: 'invalid_connected_transition',
+    errorMessage: (status) => `cannot confirm connection from ${status}`,
+    apply: (state) => ({ ...state, status: 'connected', reconnectAttempt: 0, lastError: null }),
+  },
+  'report-disconnected': {
+    allowedFrom: new Set<SessionLifecycleStatus>(['connected']),
+    errorCode: 'invalid_disconnect_transition',
+    errorMessage: (status) => `cannot disconnect from ${status}`,
+    apply: (state) => ({ ...state, status: 'disconnected' }),
+  },
+  'request-reconnect': {
+    allowedFrom: new Set<SessionLifecycleStatus>(['disconnected', 'error']),
+    errorCode: 'invalid_reconnect_transition',
+    errorMessage: (status) => `cannot reconnect from ${status}`,
+    apply: (state) => ({
+      ...state,
+      status: 'reconnecting',
+      reconnectAttempt: state.reconnectAttempt + 1,
+      lastError: null,
+    }),
+  },
+  'report-error': {
+    forbiddenFrom: new Set<SessionLifecycleStatus>(['closed']),
+    errorCode: 'invalid_error_transition',
+    errorMessage: () => 'cannot report an error after close',
+    apply: (state, action) => ({ ...state, status: 'error', lastError: action.message }),
+  },
+  close: {
+    forbiddenFrom: new Set<SessionLifecycleStatus>(['closed']),
+    errorCode: 'invalid_close_transition',
+    errorMessage: () => 'session is already closed',
+    apply: (state) => ({ ...state, status: 'closed' }),
+  },
+};
+
+export const SESSION_DOMAIN_TRANSITION_TABLE: SessionDomainTransitionTable = Object.freeze(
+  RAW_SESSION_DOMAIN_TRANSITION_TABLE,
+);
+
+export function reduceSessionState(state: SessionDomainState, action: SessionAction): SessionDomainState {
+  if (action.sessionId !== state.sessionId) {
+    throw new DomainContractError('session_mismatch', 'action sessionId does not match domain state');
   }
+  const spec = SESSION_DOMAIN_TRANSITION_TABLE[action.type] as SessionDomainTransitionSpec<SessionAction['type']>;
+  if (
+    (spec.allowedFrom && !spec.allowedFrom.has(state.status))
+    || (spec.forbiddenFrom && spec.forbiddenFrom.has(state.status))
+  ) {
+    throw new DomainContractError(spec.errorCode, spec.errorMessage(state.status));
+  }
+  return spec.apply(state, action as never);
 }
 
 export function canAcceptInput(state: SessionDomainState): boolean {

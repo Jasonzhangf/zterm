@@ -49,6 +49,20 @@ import {
   type TerminalSignal,
 } from './terminal-lifecycle.js';
 
+// @table:protocols dir=ui protocol=cli_viewport_command module=terminal-session
+const CLI_VIEWPORT_COMMAND_SPEC_TABLE = [
+  { wireKey: 'scroll-up', canonical: 'scrollLines', targetOp: 'scroll_lines_up', delta: -1 },
+  { wireKey: 'scroll-down', canonical: 'scrollLines', targetOp: 'scroll_lines_down', delta: 1 },
+  { wireKey: 'page-up', canonical: 'scrollPages', targetOp: 'scroll_pages_up', delta: -1 },
+  { wireKey: 'page-down', canonical: 'scrollPages', targetOp: 'scroll_pages_down', delta: 1 },
+  { wireKey: 'pan-left', canonical: 'panColumns', targetOp: 'pan_columns_left', delta: -1 },
+  { wireKey: 'pan-right', canonical: 'panColumns', targetOp: 'pan_columns_right', delta: 1 },
+] as const;
+
+const CLI_VIEWPORT_COMMAND_BY_KEY = new Map<string, (typeof CLI_VIEWPORT_COMMAND_SPEC_TABLE)[number]>(
+  CLI_VIEWPORT_COMMAND_SPEC_TABLE.map((row) => [row.wireKey, row]),
+);
+
 export interface TerminalSessionIo {
   stdin: NodeJS.ReadStream;
   stdout: NodeJS.WriteStream;
@@ -495,14 +509,14 @@ export async function runTerminalSession(
       void requestCleanup({ kind: 'normal' });
       return;
     }
-    let snapshot: RendererSnapshot;
-    if (command === 'scroll-up') snapshot = renderer.scrollLines(-1);
-    else if (command === 'scroll-down') snapshot = renderer.scrollLines(1);
-    else if (command === 'page-up') snapshot = renderer.scrollPages(-1);
-    else if (command === 'page-down') snapshot = renderer.scrollPages(1);
-    else if (command === 'pan-left') snapshot = renderer.panColumns(-1);
-    else if (command === 'pan-right') snapshot = renderer.panColumns(1);
-    else snapshot = renderer.follow();
+    const spec = CLI_VIEWPORT_COMMAND_BY_KEY.get(command);
+    const snapshot = !spec
+      ? renderer.follow()
+      : spec.canonical === 'scrollLines'
+        ? renderer.scrollLines(spec.delta)
+        : spec.canonical === 'scrollPages'
+          ? renderer.scrollPages(spec.delta)
+          : renderer.panColumns(spec.delta);
     publishRendererSnapshot(snapshot);
   }
 

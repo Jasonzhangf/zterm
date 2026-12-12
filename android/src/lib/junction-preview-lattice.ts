@@ -27,6 +27,25 @@ interface JunctionPreviewStorage {
   setItem: (key: string, value: string) => void;
 }
 
+interface MatchableOpenSession {
+  id: string;
+  daemonHostId?: string;
+  bridgeHost: string;
+  bridgePort: number;
+  sessionName: string;
+}
+
+export type JunctionPreviewDirection = 'left' | 'right' | 'up' | 'down';
+
+export const JUNCTION_PREVIEW_FOCUS_DELTA_TABLE: Readonly<
+  Record<JunctionPreviewDirection, { readonly dCol: number; readonly dRow: number }>
+> = Object.freeze({
+  left: { dCol: -1, dRow: 0 },
+  right: { dCol: 1, dRow: 0 },
+  up: { dCol: 0, dRow: -1 },
+  down: { dCol: 0, dRow: 1 },
+});
+
 export function createEmptyJunctionPreviewLattice(): JunctionPreviewLatticeV1 {
   return { version: 1, cells: [] };
 }
@@ -47,9 +66,8 @@ export function normalizeJunctionPreviewTarget(value: unknown): JunctionPreviewT
   if (!sessionId || !bridgeHost || !Number.isInteger(bridgePort) || bridgePort <= 0 || !sessionName) {
     return null;
   }
-  const daemonHostId = typeof candidate.daemonHostId === 'string'
-    ? candidate.daemonHostId.trim() || undefined
-    : undefined;
+  const daemonHostId =
+    typeof candidate.daemonHostId === 'string' ? candidate.daemonHostId.trim() || undefined : undefined;
   return { sessionId, daemonHostId, bridgeHost, bridgePort, sessionName };
 }
 
@@ -68,8 +86,7 @@ export function normalizeJunctionPreviewLattice(value: unknown): JunctionPreview
     const key = `${cell.col}:${cell.row}`;
     if (seenCoordinates.has(key)) return null;
     const target = normalizeJunctionPreviewTarget(cell.target);
-    if (!target) return null;
-    if (seenSessionIds.has(target.sessionId)) return null;
+    if (!target || seenSessionIds.has(target.sessionId)) return null;
     seenCoordinates.add(key);
     seenSessionIds.add(target.sessionId);
     cells.push({ col: cell.col, row: cell.row, target });
@@ -92,20 +109,31 @@ export function findJunctionPreviewCellBySessionId(
   return cell ? { col: cell.col, row: cell.row } : null;
 }
 
-export function findNearestJunctionPreviewCell<T extends {
-  id: string;
-  daemonHostId?: string;
-  bridgeHost: string;
-  bridgePort: number;
-  sessionName: string;
-}>(
+function findMatchingOpenSession<T extends MatchableOpenSession>(
+  openSessions: readonly T[],
+  target: JunctionPreviewTarget,
+): T | null {
+  const session = openSessions.find((candidate) => candidate.id === target.sessionId);
+  if (
+    !session
+    || session.bridgeHost !== target.bridgeHost
+    || session.bridgePort !== target.bridgePort
+    || session.sessionName !== target.sessionName
+    || (target.daemonHostId && session.daemonHostId !== target.daemonHostId)
+  ) {
+    return null;
+  }
+  return session;
+}
+
+export function findNearestJunctionPreviewCell<T extends MatchableOpenSession>(
   lattice: JunctionPreviewLatticeV1,
   focus: JunctionPreviewCoordinate,
   openSessions: readonly T[],
 ): JunctionPreviewCoordinate | null {
   let nearest: { coordinate: JunctionPreviewCoordinate; distance: number } | null = null;
   for (const cell of lattice.cells) {
-    if (!resolveJunctionPreviewCell(lattice, cell, openSessions)) continue;
+    if (!findMatchingOpenSession(openSessions, cell.target)) continue;
     const distance = Math.abs(cell.col - focus.col) + Math.abs(cell.row - focus.row);
     if (!nearest || distance < nearest.distance) {
       nearest = { coordinate: { col: cell.col, row: cell.row }, distance };
@@ -118,19 +146,21 @@ export function setJunctionPreviewCell(
   lattice: JunctionPreviewLatticeV1,
   coordinate: JunctionPreviewCoordinate,
   rawTarget: JunctionPreviewTarget,
-): { ok: true; lattice: JunctionPreviewLatticeV1 } | {
-  ok: false;
-  reason: 'invalid-coordinate' | 'invalid-target' | 'session-already-assigned';
-  lattice: JunctionPreviewLatticeV1;
-} {
+):
+  | { ok: true; lattice: JunctionPreviewLatticeV1 }
+  | {
+      ok: false;
+      reason: 'invalid-coordinate' | 'invalid-target' | 'session-already-assigned';
+      lattice: JunctionPreviewLatticeV1;
+    } {
   if (!isCoordinate(coordinate) || typeof coordinate.col !== 'number' || typeof coordinate.row !== 'number') {
     return { ok: false, reason: 'invalid-coordinate', lattice };
   }
   const target = normalizeJunctionPreviewTarget(rawTarget);
   if (!target) return { ok: false, reason: 'invalid-target', lattice };
   const previousTargetCoordinate = lattice.cells.find(
-    (cell) => cell.target.sessionId === target.sessionId
-      && (cell.col !== coordinate.col || cell.row !== coordinate.row),
+    (cell) =>
+      cell.target.sessionId === target.sessionId && (cell.col !== coordinate.col || cell.row !== coordinate.row),
   );
   if (previousTargetCoordinate) {
     return { ok: false, reason: 'session-already-assigned', lattice };
@@ -153,11 +183,13 @@ export function replaceJunctionPreviewFocusCell(
   lattice: JunctionPreviewLatticeV1,
   coordinate: JunctionPreviewCoordinate,
   rawTarget: JunctionPreviewTarget,
-): { ok: true; lattice: JunctionPreviewLatticeV1 } | {
-  ok: false;
-  reason: 'invalid-coordinate' | 'invalid-target';
-  lattice: JunctionPreviewLatticeV1;
-} {
+):
+  | { ok: true; lattice: JunctionPreviewLatticeV1 }
+  | {
+      ok: false;
+      reason: 'invalid-coordinate' | 'invalid-target';
+      lattice: JunctionPreviewLatticeV1;
+    } {
   if (!isCoordinate(coordinate)) {
     return { ok: false, reason: 'invalid-coordinate', lattice };
   }
@@ -168,10 +200,11 @@ export function replaceJunctionPreviewFocusCell(
     lattice: {
       version: 1,
       cells: [
-        ...lattice.cells.filter((cell) => (
-          (cell.col !== coordinate.col || cell.row !== coordinate.row)
-          && cell.target.sessionId !== target.sessionId
-        )),
+        ...lattice.cells.filter(
+          (cell) =>
+            (cell.col !== coordinate.col || cell.row !== coordinate.row)
+            && cell.target.sessionId !== target.sessionId,
+        ),
         { col: coordinate.col, row: coordinate.row, target },
       ],
     },
@@ -190,69 +223,30 @@ export function clearJunctionPreviewCell(
 
 export function moveJunctionPreviewFocus(
   focus: JunctionPreviewCoordinate,
-  direction: 'left' | 'right' | 'up' | 'down',
+  direction: JunctionPreviewDirection,
 ): JunctionPreviewCoordinate {
-  switch (direction) {
-    case 'left':
-      return { col: focus.col - 1, row: focus.row };
-    case 'right':
-      return { col: focus.col + 1, row: focus.row };
-    case 'up':
-      return { col: focus.col, row: focus.row - 1 };
-    case 'down':
-      return { col: focus.col, row: focus.row + 1 };
-  }
+  const delta = JUNCTION_PREVIEW_FOCUS_DELTA_TABLE[direction];
+  return { col: focus.col + delta.dCol, row: focus.row + delta.dRow };
 }
 
-export function resolveJunctionPreviewCell<T extends {
-  id: string;
-  daemonHostId?: string;
-  bridgeHost: string;
-  bridgePort: number;
-  sessionName: string;
-}>(
+export function resolveJunctionPreviewCell<T extends MatchableOpenSession>(
   lattice: JunctionPreviewLatticeV1,
   coordinate: JunctionPreviewCoordinate,
   openSessions: readonly T[],
 ): T | null {
   const cell = getJunctionPreviewCell(lattice, coordinate);
-  if (!cell) return null;
-  const target = cell.target;
-  const session = openSessions.find((candidate) => candidate.id === target.sessionId);
-  if (
-    !session
-    || session.bridgeHost !== target.bridgeHost
-    || session.bridgePort !== target.bridgePort
-    || session.sessionName !== target.sessionName
-    || (target.daemonHostId && session.daemonHostId !== target.daemonHostId)
-  ) {
-    return null;
-  }
-  return session;
+  return cell ? findMatchingOpenSession(openSessions, cell.target) : null;
 }
 
-export function resolveJunctionPreviewSessions<T extends {
-  id: string;
-  daemonHostId?: string;
-  bridgeHost: string;
-  bridgePort: number;
-  sessionName: string;
-}>(
+export function resolveJunctionPreviewSessions<T extends MatchableOpenSession>(
   lattice: JunctionPreviewLatticeV1,
   openSessions: readonly T[],
 ): T[] {
   const resolved: T[] = [];
   const seen = new Set<string>();
   for (const cell of lattice.cells) {
-    const session = openSessions.find((candidate) => candidate.id === cell.target.sessionId);
-    if (
-      session
-      && session.bridgeHost === cell.target.bridgeHost
-      && session.bridgePort === cell.target.bridgePort
-      && session.sessionName === cell.target.sessionName
-      && (!cell.target.daemonHostId || session.daemonHostId === cell.target.daemonHostId)
-      && !seen.has(session.id)
-    ) {
+    const session = findMatchingOpenSession(openSessions, cell.target);
+    if (session && !seen.has(session.id)) {
       seen.add(session.id);
       resolved.push(session);
     }
@@ -268,7 +262,9 @@ export function projectJunctionPreviewLiveIds(
   return [...new Set(previewOpen ? [...normalVisibleIds, ...previewVisibleIds] : normalVisibleIds)];
 }
 
-export function readJunctionPreviewLattice(storage: JunctionPreviewStorage):
+export function readJunctionPreviewLattice(
+  storage: JunctionPreviewStorage,
+):
   | { status: 'empty'; lattice: JunctionPreviewLatticeV1 }
   | { status: 'available'; lattice: JunctionPreviewLatticeV1 }
   | { status: 'invalid'; error: unknown } {

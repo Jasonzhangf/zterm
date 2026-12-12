@@ -175,7 +175,9 @@ async function scanDirectoryFiles(
       if (shouldMatchPath(rel, excludes)) continue;
       if (item.isDirectory()) {
         await walk(full);
-      } else if (item.isFile() || item.isSymbolicLink()) {
+        continue;
+      }
+      if (item.isFile() || item.isSymbolicLink()) {
         const st = await stat(full).catch(() => null);
         if (!st || !st.isFile()) continue;
         const mtimeMs = Math.trunc(st.mtimeMs);
@@ -705,14 +707,13 @@ export const SYNC_SCHEDULE_ACTION_TABLE: readonly CliSubcommandRow<SyncScheduleA
     aliases: ['ls'],
     run: (rest, { context, jobs }) => {
       const subJson = parseFlags(rest).json === true;
-      if (subJson) {
-        writeOut(context.stdout, JSON.stringify({ ok: true, jobs }, null, 2));
-      } else if (jobs.length === 0) {
-        writeOut(context.stdout, '当前没有配置定时同步任务。');
-      } else {
-        for (const j of jobs) {
-          writeOut(context.stdout, `${j.id}\t${j.mode}\t每 ${j.intervalMinutes} 分钟\t${j.source} → ${j.target}`);
-        }
+      const lines = subJson
+        ? [JSON.stringify({ ok: true, jobs }, null, 2)]
+        : jobs.length === 0
+          ? ['当前没有配置定时同步任务。']
+          : jobs.map((j) => `${j.id}\t${j.mode}\t每 ${j.intervalMinutes} 分钟\t${j.source} → ${j.target}`);
+      for (const line of lines) {
+        writeOut(context.stdout, line);
       }
       return 0;
     },
@@ -836,16 +837,12 @@ export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext
         fetchImpl: context.fetchImpl,
         signal: context.signal,
       });
-      if (flags.json === true) {
-        writeOut(context.stdout, JSON.stringify(result, null, 2));
-      } else if (!result.changed) {
-        writeOut(context.stdout, `未检测到变化（${result.channel} · ${result.version} · ${result.totalFiles} 文件），跳过发布。`);
-      } else {
-        writeOut(
-          context.stdout,
-          `增量发布成功：${result.channel} v${result.version}（更新 ${result.uploadedFiles}/${result.totalFiles} 文件，删除 ${result.deletedFiles}，传输 ${result.uploadedBytes} bytes）→ ${result.target}`,
-        );
-      }
+      const pushSummary = flags.json === true
+        ? JSON.stringify(result, null, 2)
+        : !result.changed
+          ? `未检测到变化（${result.channel} · ${result.version} · ${result.totalFiles} 文件），跳过发布。`
+          : `增量发布成功：${result.channel} v${result.version}（更新 ${result.uploadedFiles}/${result.totalFiles} 文件，删除 ${result.deletedFiles}，传输 ${result.uploadedBytes} bytes）→ ${result.target}`;
+      writeOut(context.stdout, pushSummary);
       return 0;
     },
   },
@@ -875,17 +872,13 @@ export const SYNC_SUBCOMMAND_TABLE: readonly CliSubcommandRow<SyncCommandContext
         fetchImpl: context.fetchImpl,
         signal: context.signal,
       });
-      if (flags.json === true) {
-        writeOut(context.stdout, JSON.stringify(result, null, 2));
-      } else if (!result.updated) {
-        writeOut(context.stdout, `已是最新（${result.channel} v${result.version}，跳过 ${result.skippedFiles} 文件）→ ${result.destDir}`);
-      } else {
-        const resumeNote = result.resumedBytes > 0 ? `，断点续传 ${result.resumedBytes} bytes` : '';
-        writeOut(
-          context.stdout,
-          `增量同步完成：${result.channel} v${result.version}（拉取 ${result.downloadedFiles}、跳过 ${result.skippedFiles}、删除 ${result.deletedFiles}，传输 ${result.transferredBytes} bytes${resumeNote}，${result.throughputKBps} KB/s）→ ${result.destDir}`,
-        );
-      }
+      const resumeNote = result.resumedBytes > 0 ? `，断点续传 ${result.resumedBytes} bytes` : '';
+      const pullSummary = flags.json === true
+        ? JSON.stringify(result, null, 2)
+        : !result.updated
+          ? `已是最新（${result.channel} v${result.version}，跳过 ${result.skippedFiles} 文件）→ ${result.destDir}`
+          : `增量同步完成：${result.channel} v${result.version}（拉取 ${result.downloadedFiles}、跳过 ${result.skippedFiles}、删除 ${result.deletedFiles}，传输 ${result.transferredBytes} bytes${resumeNote}，${result.throughputKBps} KB/s）→ ${result.destDir}`;
+      writeOut(context.stdout, pullSummary);
       return 0;
     },
   },

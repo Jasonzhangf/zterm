@@ -1,3 +1,5 @@
+import { createStorageSchemaTable } from '../fsm/storage-schema-table';
+
 export type RemoteWindowStageFontTierId = 'xlarge' | 'large' | 'standard';
 
 export interface RemoteWindowStageTierDimensions {
@@ -59,11 +61,11 @@ export const REMOTE_WINDOW_STAGE_FONT_TIERS: readonly RemoteWindowStageFontTierM
 export const DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER: RemoteWindowStageFontTierId = 'standard';
 
 export function createDefaultStageFontTierConfig(): RemoteWindowStageFontTierConfig {
-  return {
-    xlarge: { width: 400, height: 480 },
-    large: { width: 600, height: 720 },
-    standard: { width: 900, height: 1000 },
-  };
+  const out = {} as RemoteWindowStageFontTierConfig;
+  for (const tier of REMOTE_WINDOW_STAGE_FONT_TIERS) {
+    out[tier.id] = { width: tier.defaultWidth, height: tier.defaultHeight };
+  }
+  return out;
 }
 
 function clampDim(value: unknown, fallback: number, min: number, max: number): number {
@@ -76,20 +78,16 @@ export function normalizeStageFontTierConfig(
 ): RemoteWindowStageFontTierConfig {
   const defaults = createDefaultStageFontTierConfig();
   if (!raw || typeof raw !== 'object') return defaults;
-  return {
-    xlarge: {
-      width: clampDim(raw.xlarge?.width, defaults.xlarge.width, 240, 2400),
-      height: clampDim(raw.xlarge?.height, defaults.xlarge.height, 288, 2880),
-    },
-    large: {
-      width: clampDim(raw.large?.width, defaults.large.width, 240, 2400),
-      height: clampDim(raw.large?.height, defaults.large.height, 288, 2880),
-    },
-    standard: {
-      width: clampDim(raw.standard?.width, defaults.standard.width, 240, 2400),
-      height: clampDim(raw.standard?.height, defaults.standard.height, 288, 2880),
-    },
-  };
+  const out = {} as RemoteWindowStageFontTierConfig;
+  for (const tier of REMOTE_WINDOW_STAGE_FONT_TIERS) {
+    const candidate = raw[tier.id];
+    const base = defaults[tier.id];
+    out[tier.id] = {
+      width: clampDim(candidate?.width, base.width, 240, 2400),
+      height: clampDim(candidate?.height, base.height, 288, 2880),
+    };
+  }
+  return out;
 }
 
 export function resolveStageFontTierDimensions(
@@ -103,49 +101,91 @@ export function resolveStageFontTierDimensions(
 const STAGE_FONT_TIER_CONFIG_STORAGE_KEY = 'zterm:stage-font-tier-config:v1';
 const STAGE_FONT_TIER_SELECTED_STORAGE_KEY = 'zterm:stage-font-tier-selected:v1';
 
+export const STAGE_FONT_TIER_STORAGE_TABLE = createStorageSchemaTable({
+  config: {
+    kind: 'custom',
+    key: STAGE_FONT_TIER_CONFIG_STORAGE_KEY,
+    fallback: createDefaultStageFontTierConfig(),
+    parse: (raw): RemoteWindowStageFontTierConfig =>
+      raw ? normalizeStageFontTierConfig(JSON.parse(raw)) : createDefaultStageFontTierConfig(),
+    serialize: (value: RemoteWindowStageFontTierConfig) =>
+      JSON.stringify(normalizeStageFontTierConfig(value)),
+  },
+  selectedTier: {
+    kind: 'enum',
+    key: STAGE_FONT_TIER_SELECTED_STORAGE_KEY,
+    fallback: DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER,
+    allowed: ['xlarge', 'large', 'standard'] as const,
+  },
+});
+
 export function readStageFontTierConfig(): RemoteWindowStageFontTierConfig {
-  if (typeof window === 'undefined') return createDefaultStageFontTierConfig();
-  try {
-    const raw = window.localStorage.getItem(STAGE_FONT_TIER_CONFIG_STORAGE_KEY);
-    if (!raw) return createDefaultStageFontTierConfig();
-    return normalizeStageFontTierConfig(JSON.parse(raw));
-  } catch {
-    return createDefaultStageFontTierConfig();
-  }
+  return normalizeStageFontTierConfig(STAGE_FONT_TIER_STORAGE_TABLE.config.read());
 }
 
 export function writeStageFontTierConfig(
   config: RemoteWindowStageFontTierConfig,
 ): RemoteWindowStageFontTierConfig {
   const normalized = normalizeStageFontTierConfig(config);
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(STAGE_FONT_TIER_CONFIG_STORAGE_KEY, JSON.stringify(normalized));
-    } catch {
-      // ignore storage errors
-    }
-  }
+  STAGE_FONT_TIER_STORAGE_TABLE.config.write(normalized);
   return normalized;
 }
 
 export function readSelectedStageFontTier(): RemoteWindowStageFontTierId {
-  if (typeof window === 'undefined') return DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER;
-  try {
-    const raw = window.localStorage.getItem(STAGE_FONT_TIER_SELECTED_STORAGE_KEY);
-    if (raw === 'xlarge' || raw === 'large' || raw === 'standard') {
-      return raw;
-    }
-  } catch {
-    // ignore
-  }
-  return DEFAULT_REMOTE_WINDOW_STAGE_FONT_TIER;
+  return STAGE_FONT_TIER_STORAGE_TABLE.selectedTier.read();
 }
 
 export function writeSelectedStageFontTier(tier: RemoteWindowStageFontTierId): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STAGE_FONT_TIER_SELECTED_STORAGE_KEY, tier);
-  } catch {
-    // ignore
-  }
+  STAGE_FONT_TIER_STORAGE_TABLE.selectedTier.write(tier);
 }
+
+// ─── Static Stage Page & Same-App Multi-Window Layout Operators ──────────────
+
+export interface StageRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+
+export function isWindowOnActiveTransmissionPage(
+  candidate: {
+    readonly width: number;
+    readonly height: number;
+    readonly x?: number;
+    readonly y?: number;
+    readonly displayId?: string | null;
+    readonly isOnScreen?: boolean;
+  },
+  activeDisplayBounds?: StageRect | null,
+  activeDisplayId?: string | null,
+): boolean {
+  if (candidate.isOnScreen === false) return false;
+  if (!(candidate.width >= 200 && candidate.height >= 160)) return false;
+  const wantDisp = activeDisplayId?.trim();
+  const candDisp = candidate.displayId?.trim();
+  if (wantDisp && candDisp && wantDisp !== candDisp) {
+    return false;
+  }
+  if (
+    activeDisplayBounds
+    && activeDisplayBounds.width > 0
+    && activeDisplayBounds.height > 0
+    && typeof candidate.x === 'number'
+    && typeof candidate.y === 'number'
+    && Number.isFinite(candidate.x)
+    && Number.isFinite(candidate.y)
+  ) {
+    const cx = candidate.x + candidate.width * 0.5;
+    const cy = candidate.y + candidate.height * 0.5;
+    const inCenter =
+      cx >= activeDisplayBounds.x
+      && cx <= activeDisplayBounds.x + activeDisplayBounds.width
+      && cy >= activeDisplayBounds.y
+      && cy <= activeDisplayBounds.y + activeDisplayBounds.height;
+    if (!inCenter) return false;
+  }
+  return true;
+}
+

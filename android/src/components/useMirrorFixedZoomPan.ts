@@ -105,6 +105,16 @@ function createInitialWheelState(debug: WheelDebugState): TwoFingerWheelState {
   };
 }
 
+export const MIRROR_SCALE_ANCHOR_TRANSITION_TABLE = Object.freeze([
+  { id: 'saveBeforeShrink' as const, when: (clamped: number, prev: number) => clamped < 1 && prev >= 1 },
+  { id: 'restoreAfterUnshrink' as const, when: (clamped: number, prev: number) => clamped >= 1 && prev < 1 },
+] as const);
+
+export const TWO_FINGER_LOCK_DECISION_TABLE = Object.freeze([
+  { mode: 'scroll' as const, when: (midAbsY: number, _spanDelta: number, scrollLockPx: number) => midAbsY >= scrollLockPx },
+  { mode: 'pinch' as const, when: (_midAbsY: number, spanDelta: number, _scrollLockPx: number, pinchLockPx: number) => spanDelta >= pinchLockPx },
+] as const);
+
 export function useMirrorFixedZoomPan(
   options: MirrorFixedZoomPanOptions,
 ): MirrorFixedZoomPan {
@@ -176,13 +186,12 @@ export function useMirrorFixedZoomPan(
     if (!host) {
       return;
     }
-    if (clamped < 1 && previousScale >= 1) {
-      // Save the native anchor before the declarative zoom commit changes the
-      // host's scroll range. The actual clamp runs after that commit.
-      savedScrollTopRef.current = host.scrollTop;
+    const anchorRule = MIRROR_SCALE_ANCHOR_TRANSITION_TABLE.find((r) => r.when(clamped, previousScale));
+    if (anchorRule?.id === 'saveBeforeShrink') {
       const maxScrollTop = Math.max(0, host.scrollHeight - host.clientHeight);
-      savedScrollTopRef.current = Math.min(maxScrollTop, Math.max(0, savedScrollTopRef.current));
-    } else if (clamped >= 1 && previousScale < 1) {
+      savedScrollTopRef.current = Math.min(maxScrollTop, Math.max(0, host.scrollTop));
+    }
+    if (anchorRule?.id === 'restoreAfterUnshrink') {
       restoreScrollTopRef.current = true;
     }
   }, [options.hostRef]);
@@ -380,17 +389,17 @@ export function useMirrorFixedZoomPan(
         // The first meaningful midpoint displacement owns the gesture. A
         // natural span drift during a vertical two-finger scroll must not
         // steal it for pinch; pinch wins only while the midpoint is still.
-        if (Math.abs(midYFromStart) >= TWO_FINGER_SCROLL_LOCK_PX) {
-          wheel.mode = 'scroll';
-        } else if (spanDeltaFromStart >= TWO_FINGER_PINCH_LOCK_PX) {
-          wheel.mode = 'pinch';
-        } else {
+        const lockRow = TWO_FINGER_LOCK_DECISION_TABLE.find((r) =>
+          r.when(Math.abs(midYFromStart), spanDeltaFromStart, TWO_FINGER_SCROLL_LOCK_PX, TWO_FINGER_PINCH_LOCK_PX),
+        );
+        if (!lockRow) {
           wheel.debug.lastReason = 'awaiting-gesture-lock';
           event.preventDefault();
           event.stopPropagation();
           publishWheelDebug(wheel);
           return;
         }
+        wheel.mode = lockRow.mode;
         wheel.debug.lastReason = `locked-${wheel.mode}`;
       }
 

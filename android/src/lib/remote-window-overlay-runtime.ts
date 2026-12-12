@@ -11,6 +11,7 @@ import {
   enabledVideoRenderPipelineOperations,
   enabledViewportZoomPanOperations,
   isFsmOpEnabled,
+  isWindowOnActiveTransmissionPage,
   projectStreamLifecycleView,
   projectTiledLayoutToCanvasLayout,
   projectViewportZoomView,
@@ -139,6 +140,65 @@ export function foldRemoteWindowViewportSnapshot(options: {
   };
 }
 
+interface VideoRenderProjectionInputLike {
+  readonly streamStarted: boolean;
+  readonly receiverAttached: boolean;
+  readonly streamStatus: string;
+  readonly overviewCropVisible: boolean;
+  readonly hasDecodedFrame: boolean;
+  readonly frozenFrameAvailable: boolean;
+  readonly streamErrorMessage?: string | null;
+}
+
+export const VIDEO_RENDER_ACTIVE_FRAME_STEP_TABLE = Object.freeze([
+  {
+    id: 'overviewCrop',
+    when: (input: VideoRenderProjectionInputLike) => input.overviewCropVisible,
+    apply: (mem: VideoRenderPipelineMemory) => applyVideoRenderPipelineEvent(mem, { type: 'ENTER_OVERVIEW_CROP' }, 0).memory,
+  },
+  {
+    id: 'liveDecoded',
+    when: (input: VideoRenderProjectionInputLike) => input.hasDecodedFrame,
+    apply: (mem: VideoRenderPipelineMemory) => applyVideoRenderPipelineEvent(
+      mem,
+      { type: 'LIVE_FRAME_DECODED', width: 1920, height: 1080, presentedFrames: mem.presentedFrames + 1 },
+      0,
+    ).memory,
+  },
+  {
+    id: 'frozenReconnecting',
+    when: (input: VideoRenderProjectionInputLike, mem: VideoRenderPipelineMemory) =>
+      input.frozenFrameAvailable && mem.state !== 'RENDERING_FROZEN_PLACEHOLDER',
+    apply: (mem: VideoRenderPipelineMemory) => applyVideoRenderPipelineEvent(
+      { ...mem, hasFrozenFrame: true },
+      { type: 'STREAM_RECONNECTING' },
+      0,
+    ).memory,
+  },
+] as const);
+
+export const VIDEO_RENDER_PRIMARY_MODE_TABLE: Readonly<
+  Record<'detach' | 'failed' | 'active', (mem: VideoRenderPipelineMemory, input: VideoRenderProjectionInputLike) => VideoRenderPipelineMemory>
+> = Object.freeze({
+  detach: (mem) => applyVideoRenderPipelineEvent(mem, { type: 'DETACH_STREAM' }, 0).memory,
+  failed: (mem, input) => applyVideoRenderPipelineEvent(
+    mem,
+    { type: 'RENDER_FAILED', message: input.streamErrorMessage || 'remote window stream failed' },
+    0,
+  ).memory,
+  active: (initialMem, input) => {
+    let mem = (initialMem.state === 'IDLE' || initialMem.state === 'RENDER_ERROR')
+      ? applyVideoRenderPipelineEvent(initialMem, { type: 'ATTACH_STREAM', hasFrozenFrame: input.frozenFrameAvailable }, 0).memory
+      : initialMem;
+    for (const step of VIDEO_RENDER_ACTIVE_FRAME_STEP_TABLE) {
+      if (step.when(input, mem)) {
+        return step.apply(mem);
+      }
+    }
+    return mem;
+  },
+});
+
 export function foldRemoteWindowVideoRenderSnapshot(
   previous: VideoRenderPipelineMemory | null,
   input: {
@@ -157,38 +217,10 @@ export function foldRemoteWindowVideoRenderSnapshot(
   canPaintOverviewCrop: boolean;
 } {
   let mem = previous ?? createInitialVideoRenderPipelineMemory(0);
-  if (!input.streamStarted && !input.frozenFrameAvailable && input.streamStatus !== 'error') {
-    mem = applyVideoRenderPipelineEvent(mem, { type: 'DETACH_STREAM' }, 0).memory;
-  } else if (input.streamStatus === 'error' && !input.frozenFrameAvailable) {
-    mem = applyVideoRenderPipelineEvent(
-      mem,
-      { type: 'RENDER_FAILED', message: input.streamErrorMessage || 'remote window stream failed' },
-      0,
-    ).memory;
-  } else {
-    if (mem.state === 'IDLE' || mem.state === 'RENDER_ERROR') {
-      mem = applyVideoRenderPipelineEvent(
-        mem,
-        { type: 'ATTACH_STREAM', hasFrozenFrame: input.frozenFrameAvailable },
-        0,
-      ).memory;
-    }
-    if (input.overviewCropVisible) {
-      mem = applyVideoRenderPipelineEvent(mem, { type: 'ENTER_OVERVIEW_CROP' }, 0).memory;
-    } else if (input.hasDecodedFrame) {
-      mem = applyVideoRenderPipelineEvent(
-        mem,
-        { type: 'LIVE_FRAME_DECODED', width: 1920, height: 1080, presentedFrames: mem.presentedFrames + 1 },
-        0,
-      ).memory;
-    } else if (input.frozenFrameAvailable && mem.state !== 'RENDERING_FROZEN_PLACEHOLDER') {
-      mem = applyVideoRenderPipelineEvent(
-        { ...mem, hasFrozenFrame: true },
-        { type: 'STREAM_RECONNECTING' },
-        0,
-      ).memory;
-    }
-  }
+  const primaryKey = !input.streamStarted && !input.frozenFrameAvailable && input.streamStatus !== 'error'
+    ? 'detach'
+    : (input.streamStatus === 'error' && !input.frozenFrameAvailable ? 'failed' : 'active');
+  mem = VIDEO_RENDER_PRIMARY_MODE_TABLE[primaryKey](mem, input);
   const ops = enabledVideoRenderPipelineOperations(mem);
   return {
     memory: mem,
@@ -205,6 +237,7 @@ export function createRemoteWindowAtlasViewTracker() {
     dispatch(
       event: AtlasViewEvent,
       atlasBounds?: { w: number; h: number } | null,
+      pageScope?: { focusTargetId?: string | null; activePid?: number | null; allowedTargetIds?: ReadonlyArray<string> },
     ): { holdPrimaryFrame: boolean; canvasLayout?: RemoteWindowCanvasLayoutV1 | null } {
       const result = applyAtlasViewSwitchEvent(memory, event);
       memory = result.memory;
@@ -218,7 +251,9 @@ export function createRemoteWindowAtlasViewTracker() {
             canvasLayout: projectTiledLayoutToCanvasLayout(memory.atlasLayout, {
               layoutGeneration: memory.layoutRev,
               atlasBounds,
-              focusTargetId: memory.activeTargetId,
+              focusTargetId: memory.activeTargetId ?? pageScope?.focusTargetId ?? null,
+              activePid: pageScope?.activePid ?? null,
+              allowedTargetIds: pageScope?.allowedTargetIds,
             }),
           };
         }
@@ -548,6 +583,9 @@ export function attachSameAppCompositeWindows(
   }
   const targetAppBundleId = target.videoTarget.appBundleId?.trim();
   const originalTargetOwnerName = target.videoTarget.ownerName?.trim();
+  const targetPid = target.videoTarget.pid;
+  const activeDisplayBounds = target.capture?.displayBoundsTopLeftPx ?? null;
+  const activeDisplayId = (target.capture as { displayId?: string | null } | undefined)?.displayId ?? null;
   if (!targetAppBundleId) {
     return target;
   }
@@ -560,6 +598,20 @@ export function attachSameAppCompositeWindows(
     }
     const itemAppBundleId = item.videoTarget.appBundleId?.trim();
     if (!itemAppBundleId || itemAppBundleId !== targetAppBundleId) {
+      return false;
+    }
+    if (targetPid > 0 && item.videoTarget.pid > 0 && item.videoTarget.pid !== targetPid) {
+      return false;
+    }
+    const b = item.videoTarget.windowBoundsTopLeftPx;
+    const itemDisplayId = (item.capture as { displayId?: string | null } | undefined)?.displayId ?? null;
+    if (!isWindowOnActiveTransmissionPage({
+      x: b.x,
+      y: b.y,
+      width: b.width,
+      height: b.height,
+      displayId: itemDisplayId,
+    }, activeDisplayBounds, activeDisplayId)) {
       return false;
     }
     return true;
@@ -581,9 +633,6 @@ export function attachSameAppCompositeWindows(
     }));
   if (compositeWindows.length > 0) {
     return { ...target, compositeWindows };
-  }
-  if (filteredCandidates.length > compositeWindows.length) {
-    return target;
   }
   return target;
 }

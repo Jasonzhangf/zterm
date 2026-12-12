@@ -148,39 +148,35 @@ async function readTraversalRelayAuthPayload(response: Response, allowInvalidJso
   }
 }
 
+const RELAY_PLATFORM_DETECTION_RULE_TABLE: ReadonlyArray<{
+  readonly platform: string;
+  readonly tokens: readonly string[];
+}> = [
+  { platform: 'android', tokens: ['android'] },
+  { platform: 'ios', tokens: ['iphone', 'ipad', 'ios'] },
+  { platform: 'mac', tokens: ['mac os'] },
+  { platform: 'windows', tokens: ['windows'] },
+];
+
+export const DEFAULT_RELAY_DEVICE_NAME_BY_PLATFORM_TABLE: Readonly<Record<string, string>> = {
+  android: 'ZTerm Android',
+  ios: 'ZTerm iOS',
+  mac: 'ZTerm Mac',
+  windows: 'ZTerm Windows',
+};
+
 function resolvePlatform() {
-  if (typeof navigator === 'undefined') {
-    return 'web';
-  }
+  if (typeof navigator === 'undefined') return 'web';
   const userAgent = navigator.userAgent.toLowerCase();
-  if (userAgent.includes('android')) {
-    return 'android';
-  }
-  if (userAgent.includes('iphone') || userAgent.includes('ipad') || userAgent.includes('ios')) {
-    return 'ios';
-  }
-  if (userAgent.includes('mac os')) {
-    return 'mac';
-  }
-  if (userAgent.includes('windows')) {
-    return 'windows';
-  }
-  return 'web';
+  return (
+    RELAY_PLATFORM_DETECTION_RULE_TABLE.find((rule) =>
+      rule.tokens.some((token) => userAgent.includes(token)),
+    )?.platform ?? 'web'
+  );
 }
 
 function buildDefaultDeviceName(platform: string) {
-  switch (platform) {
-    case 'android':
-      return 'ZTerm Android';
-    case 'ios':
-      return 'ZTerm iOS';
-    case 'mac':
-      return 'ZTerm Mac';
-    case 'windows':
-      return 'ZTerm Windows';
-    default:
-      return 'ZTerm Client';
-  }
+  return DEFAULT_RELAY_DEVICE_NAME_BY_PLATFORM_TABLE[platform] ?? 'ZTerm Client';
 }
 
 export function buildDefaultDeviceId(platform: string) {

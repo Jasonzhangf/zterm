@@ -336,39 +336,13 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
             0
         }
     };
-    if remaining_subs > 0 {
-        reconcile_all_encoders(state).await;
-    } else {
-        reconcile_all_encoders(state).await;
-        if removed.encoder_key.target_pid > 0 && removed.encoder_key.target_window_id > 0 {
-            let still_watched = state.active_streams.lock().await.values().any(|a| {
-                a.encoder_key.target_pid == removed.encoder_key.target_pid
-                    && a.encoder_key.target_window_id == removed.encoder_key.target_window_id
-            });
-            if !still_watched {
-                let win_key = (
-                    removed.encoder_key.target_pid,
-                    removed.encoder_key.target_window_id,
-                );
-                let original = state.original_window_bounds.lock().await.remove(&win_key);
-                if let Some((orig_w, orig_h)) = original {
-                    let pid = removed.encoder_key.target_pid;
-                    tracing::info!(
-                        pid,
-                        window_id = removed.encoder_key.target_window_id,
-                        orig_w,
-                        orig_h,
-                        "restoring app window size after last stream subscriber disconnected"
-                    );
-                    tokio::spawn(async move {
-                        let _ = tokio::task::spawn_blocking(move || {
-                            zterm_input::resize_app_window(pid, orig_w, orig_h)
-                        })
-                        .await;
-                    });
-                }
-            }
-        }
+    reconcile_all_encoders(state).await;
+    if remaining_subs == 0 && removed.encoder_key.target_pid > 0 && removed.encoder_key.target_window_id > 0 {
+        let win_key = (
+            removed.encoder_key.target_pid,
+            removed.encoder_key.target_window_id,
+        );
+        state.original_window_bounds.lock().await.remove(&win_key);
     }
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();
@@ -393,7 +367,7 @@ pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppStat
             let ds = Arc::clone(&state_clone.desktop_stage);
             let _ = tokio::task::spawn_blocking(move || {
                 if let Ok(mut guard) = ds.lock() {
-                    guard.release_stage();
+                    guard.unminimize_background_noise_only();
                 }
             })
             .await;
@@ -413,7 +387,7 @@ pub(crate) async fn release_desktop_stage_immediately_if_unused(state: &Arc<AppS
         let ds = Arc::clone(&state.desktop_stage);
         let _ = tokio::task::spawn_blocking(move || {
             if let Ok(mut guard) = ds.lock() {
-                guard.release_stage();
+                guard.unminimize_background_noise_only();
             }
         })
         .await;

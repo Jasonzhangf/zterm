@@ -116,6 +116,19 @@ export const CLIENT_TRANSPORT_MUX_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   },
 ];
 
+// @table:transitions object=ClientTransportMux module=client-transport-mux-fsm initial=MUX_DISCONNECTED
+export const CLIENT_TRANSPORT_MUX_TRANSITION_SPEC = [
+  { from: 'MUX_DISCONNECTED', op: 'CONNECT_REQUESTED', guard: '-', to: 'MUX_CONNECTING', emit: 'open_socket' },
+  { from: 'MUX_CONNECTING', op: 'TRANSPORT_OPENED', guard: 'matching_generation', to: 'MUX_OPEN', emit: 'handshake_ready' },
+  { from: 'MUX_OPEN', op: 'BACKPRESSURE_HIGH', guard: 'matching_generation', to: 'MUX_BACKPRESSURED', emit: 'pause_writes' },
+  { from: 'MUX_BACKPRESSURED', op: 'BACKPRESSURE_DRAINED', guard: 'matching_generation', to: 'MUX_OPEN', emit: 'resume_writes' },
+  { from: 'MUX_OPEN', op: 'CLOSE_REQUESTED', guard: '-', to: 'MUX_CLOSING', emit: 'drain_channels' },
+  { from: 'MUX_BACKPRESSURED', op: 'CLOSE_REQUESTED', guard: '-', to: 'MUX_CLOSING', emit: 'drain_channels' },
+  { from: 'MUX_CONNECTING', op: 'TRANSPORT_CLOSED', guard: 'matching_generation', to: 'MUX_DISCONNECTED', emit: 'drop_channels' },
+  { from: 'MUX_OPEN', op: 'TRANSPORT_CLOSED', guard: 'matching_generation', to: 'MUX_DISCONNECTED', emit: 'drop_channels' },
+  { from: 'MUX_CLOSING', op: 'TRANSPORT_CLOSED', guard: 'matching_generation', to: 'MUX_DISCONNECTED', emit: 'drop_channels' },
+] as const;
+
 export const CLIENT_TRANSPORT_MUX_TRANSITION_TABLE: readonly FsmTransitionRow<
   ClientTransportState,
   MuxTableMemory,

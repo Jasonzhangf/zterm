@@ -1,9 +1,9 @@
-import { remoteWindowFavoritesSignalChannel } from '@zterm/shared';
 import type { CSSProperties } from 'react';
 import {
   buildRemoteWindowAppTargetGroups,
   getRemoteWindowAppGroupId,
   isRemoteWindowBrowserTarget,
+  remoteWindowFavoritesSignalChannel,
   type RemoteWindowAppTargetGroup,
 } from '@zterm/shared';
 import type {
@@ -20,47 +20,31 @@ import {
   type SurfaceSize,
 } from './remote-window-overlay-geometry';
 
-export interface RemoteWindowFavoriteAppEntry {
-  favorite: boolean;
-  alias?: string;
-}
-
-export const REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY = 'zterm:remote-window-favorite-apps:v1';
+import {
+  REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY,
+  REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE,
+  REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY,
+  type RemoteWindowFavoriteAppEntry,
+  type RemoteWindowPasteShortcut,
+} from '../../lib/mobile-ui';
+export {
+  REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY,
+  REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE,
+  REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY,
+  type RemoteWindowFavoriteAppEntry,
+  type RemoteWindowPasteShortcut,
+};
 
 export function resolveRemoteWindowFavoriteKey(group: Pick<RemoteWindowAppTargetGroup, 'appBundleId' | 'groupId'>): string {
   return (group.appBundleId || group.groupId || '').trim();
 }
 
-export function readRemoteWindowFavoriteApps(): Record<string, RemoteWindowFavoriteAppEntry> {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return {};
-    const raw = window.localStorage.getItem(REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    if (!parsed || typeof parsed !== 'object') return {};
-    const result: Record<string, RemoteWindowFavoriteAppEntry> = {};
-    for (const [key, val] of Object.entries(parsed as Record<string, unknown>)) {
-      if (val && typeof val === 'object' && typeof (val as RemoteWindowFavoriteAppEntry).favorite === 'boolean') {
-        const entry = val as RemoteWindowFavoriteAppEntry;
-        result[key] = {
-          favorite: entry.favorite,
-          ...(typeof entry.alias === 'string' && entry.alias.trim() ? { alias: entry.alias.trim() } : {}),
-        };
-      }
-    }
-    return result;
-  } catch {
-    return {};
-  }
-}
+export const readRemoteWindowFavoriteApps = (): Record<string, RemoteWindowFavoriteAppEntry> =>
+  REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.read();
 
 export function writeRemoteWindowFavoriteApps(favorites: Record<string, RemoteWindowFavoriteAppEntry>): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(REMOTE_WINDOW_FAVORITE_APPS_STORAGE_KEY, JSON.stringify(favorites));
+  if (REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.favoriteApps.write(favorites)) {
     remoteWindowFavoritesSignalChannel.publish();
-  } catch {
-    // ignore storage failures
   }
 }
 
@@ -91,7 +75,10 @@ export type RemoteWindowClosePhase =
   | { phase: 'idle' }
   | { phase: 'confirming' }
   | { phase: 'closing' }
-  | { phase: 'not_closed' | 'unverified' | 'failed' | 'unsupported'; message: string };
+  | { phase: 'not_closed'; message: string }
+  | { phase: 'unverified'; message: string }
+  | { phase: 'failed'; message: string }
+  | { phase: 'unsupported'; message: string };
 
 export type RemoteWindowCloseTone = 'warning' | 'error';
 
@@ -114,107 +101,120 @@ export interface RemoteWindowCloseDialogActions {
   onExitLocal: () => void;
 }
 
-const REMOTE_WINDOW_CLOSE_OUTCOME_TITLE: Record<'not_closed' | 'unverified' | 'failed', string> = {
+type RemoteWindowCloseErrorPhase = 'not_closed' | 'unverified' | 'failed';
+
+const REMOTE_WINDOW_CLOSE_OUTCOME_TITLE: Record<RemoteWindowCloseErrorPhase, string> = {
   not_closed: '远端窗口未关闭',
   failed: '远端关闭失败',
   unverified: '关闭结果未确认',
+};
+
+const buildRetryableCloseOutcomeProjection = (
+  phase: RemoteWindowCloseErrorPhase,
+  message: string,
+  actions: RemoteWindowCloseDialogActions,
+): RemoteWindowCloseDialogProjection => ({
+  open: true,
+  tone: 'error',
+  title: REMOTE_WINDOW_CLOSE_OUTCOME_TITLE[phase],
+  message,
+  confirmLabel: '重试',
+  cancelLabel: '本地退出',
+  busy: false,
+  showCancel: true,
+  onCancel: actions.onExitLocal,
+  onConfirm: actions.onConfirm,
+});
+
+export const REMOTE_WINDOW_CLOSE_DIALOG_PROJECTION_TABLE: {
+  readonly [K in RemoteWindowClosePhase['phase']]: (
+    state: Extract<RemoteWindowClosePhase, { phase: K }>,
+    actions: RemoteWindowCloseDialogActions,
+  ) => RemoteWindowCloseDialogProjection;
+} = {
+  idle: () => ({
+    open: false,
+    tone: 'warning',
+    title: '',
+    message: undefined,
+    confirmLabel: undefined,
+    cancelLabel: undefined,
+    busy: false,
+    showCancel: false,
+    onCancel: undefined,
+    onConfirm: undefined,
+  }),
+  confirming: (_state, actions) => ({
+    open: true,
+    tone: 'warning',
+    title: '关闭远端窗口？',
+    message: '这会请求远端关闭当前窗口并释放该串流资源，操作不可撤销。',
+    confirmLabel: '关闭远端窗口',
+    cancelLabel: '取消',
+    busy: false,
+    showCancel: true,
+    onCancel: actions.onCancelConfirm,
+    onConfirm: actions.onConfirm,
+  }),
+  closing: () => ({
+    open: true,
+    tone: 'warning',
+    title: '正在关闭远端窗口…',
+    message: '关闭请求已发出，正在等待远端确认。',
+    confirmLabel: '关闭中…',
+    cancelLabel: '',
+    busy: true,
+    showCancel: false,
+    onCancel: undefined,
+    onConfirm: undefined,
+  }),
+  unsupported: (state, actions) => ({
+    open: true,
+    tone: 'warning',
+    title: '远端不支持关闭',
+    message: state.message,
+    confirmLabel: '本地退出',
+    cancelLabel: '',
+    busy: false,
+    showCancel: false,
+    onCancel: undefined,
+    onConfirm: actions.onExitLocal,
+  }),
+  not_closed: (state, actions) => buildRetryableCloseOutcomeProjection('not_closed', state.message, actions),
+  failed: (state, actions) => buildRetryableCloseOutcomeProjection('failed', state.message, actions),
+  unverified: (state, actions) => buildRetryableCloseOutcomeProjection('unverified', state.message, actions),
 };
 
 export function resolveRemoteWindowCloseDialogProjection(
   state: RemoteWindowClosePhase,
   actions: RemoteWindowCloseDialogActions,
 ): RemoteWindowCloseDialogProjection {
-  switch (state.phase) {
-    case 'idle':
-      return {
-        open: false,
-        tone: 'warning',
-        title: '',
-        message: undefined,
-        confirmLabel: undefined,
-        cancelLabel: undefined,
-        busy: false,
-        showCancel: false,
-        onCancel: undefined,
-        onConfirm: undefined,
-      };
-    case 'confirming':
-      return {
-        open: true,
-        tone: 'warning',
-        title: '关闭远端窗口？',
-        message: '这会请求远端关闭当前窗口并释放该串流资源，操作不可撤销。',
-        confirmLabel: '关闭远端窗口',
-        cancelLabel: '取消',
-        busy: false,
-        showCancel: true,
-        onCancel: actions.onCancelConfirm,
-        onConfirm: actions.onConfirm,
-      };
-    case 'closing':
-      return {
-        open: true,
-        tone: 'warning',
-        title: '正在关闭远端窗口…',
-        message: '关闭请求已发出，正在等待远端确认。',
-        confirmLabel: '关闭中…',
-        cancelLabel: '',
-        busy: true,
-        showCancel: false,
-        onCancel: undefined,
-        onConfirm: undefined,
-      };
-    case 'unsupported':
-      return {
-        open: true,
-        tone: 'warning',
-        title: '远端不支持关闭',
-        message: state.message,
-        confirmLabel: '本地退出',
-        cancelLabel: '',
-        busy: false,
-        showCancel: false,
-        onCancel: undefined,
-        onConfirm: actions.onExitLocal,
-      };
-    default:
-      return {
-        open: true,
-        tone: 'error',
-        title: REMOTE_WINDOW_CLOSE_OUTCOME_TITLE[state.phase],
-        message: state.message,
-        confirmLabel: '重试',
-        cancelLabel: '本地退出',
-        busy: false,
-        showCancel: true,
-        onCancel: actions.onExitLocal,
-        onConfirm: actions.onConfirm,
-      };
-  }
+  const projector = REMOTE_WINDOW_CLOSE_DIALOG_PROJECTION_TABLE[state.phase] as (
+    s: RemoteWindowClosePhase,
+    a: RemoteWindowCloseDialogActions,
+  ) => RemoteWindowCloseDialogProjection;
+  return projector(state, actions);
 }
 
 export type RemoteWindowCloseResolution =
   | { kind: 'closed' }
   | { kind: 'outcome'; phase: 'not_closed' | 'unverified' | 'failed' | 'unsupported'; message: string };
 
+const REMOTE_WINDOW_CLOSE_STATUS_RESOLUTION_TABLE: Readonly<
+  Record<string, (errorMessage?: string) => RemoteWindowCloseResolution>
+> = {
+  closed: () => ({ kind: 'closed' }),
+  not_closed: () => ({ kind: 'outcome', phase: 'not_closed', message: '远端窗口仍在运行，未确认关闭。' }),
+  unsupported: (err) => ({ kind: 'outcome', phase: 'unsupported', message: err || '该远端目标不支持远程关闭。' }),
+  failed: (err) => ({ kind: 'outcome', phase: 'failed', message: err || '无法确认远端窗口是否已关闭。' }),
+};
+
 export function resolveRemoteWindowCloseResult(result: unknown): RemoteWindowCloseResolution {
   const payload = result as RemoteWindowCloseResultPayload | undefined;
-  const status = payload?.status;
-  const errorMessage = payload?.error;
-  if (status === 'closed') {
-    return { kind: 'closed' };
-  }
-  if (status === 'not_closed') {
-    return { kind: 'outcome', phase: 'not_closed', message: '远端窗口仍在运行，未确认关闭。' };
-  }
-  if (status === 'unsupported') {
-    return { kind: 'outcome', phase: 'unsupported', message: errorMessage || '该远端目标不支持远程关闭。' };
-  }
-  return {
-    kind: 'outcome',
-    phase: status === 'failed' ? 'failed' : 'unverified',
-    message: errorMessage || '无法确认远端窗口是否已关闭。',
-  };
+  const resolver = payload?.status ? REMOTE_WINDOW_CLOSE_STATUS_RESOLUTION_TABLE[payload.status] : undefined;
+  return resolver
+    ? resolver(payload?.error)
+    : { kind: 'outcome', phase: 'unverified', message: payload?.error || '无法确认远端窗口是否已关闭。' };
 }
 
 export function computeRemoteWindowAspectResizeSize(options: {
@@ -320,27 +320,12 @@ export function dispatchRemoteWindowAspectResize(options: {
   });
 }
 
-export type RemoteWindowPasteShortcut = 'cmd+v' | 'ctrl+v';
-export const REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY = 'zterm:remote-window-paste-shortcut:v1';
+export const readRemoteWindowPasteShortcut = (): RemoteWindowPasteShortcut =>
+  REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.pasteShortcut.read();
 
-export function readRemoteWindowPasteShortcut(): RemoteWindowPasteShortcut {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return 'cmd+v';
-    const raw = window.localStorage.getItem(REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY);
-    return raw === 'ctrl+v' ? 'ctrl+v' : 'cmd+v';
-  } catch {
-    return 'cmd+v';
-  }
-}
-
-export function writeRemoteWindowPasteShortcut(value: RemoteWindowPasteShortcut): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(REMOTE_WINDOW_PASTE_SHORTCUT_STORAGE_KEY, value);
-  } catch {
-    // ignore storage failures
-  }
-}
+export const writeRemoteWindowPasteShortcut = (value: RemoteWindowPasteShortcut): void => {
+  REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.pasteShortcut.write(value);
+};
 
 export const REMOTE_WINDOW_FOUR_CORNER_CONFIG = {
   corners: {
@@ -780,3 +765,71 @@ export function resolveRemoteWindowRenderProjection(options: {
   };
 }
 
+
+export interface RemoteWindowPhaseTraits {
+  readonly isLocked: boolean;
+  readonly isPickerOrEnumerating: boolean;
+  readonly isActiveOverlayPhase: boolean;
+}
+
+export const REMOTE_WINDOW_PHASE_META_TABLE: Readonly<
+  Record<RemoteWindowOverlayState['phase'], RemoteWindowPhaseTraits>
+> = {
+  closed: { isLocked: false, isPickerOrEnumerating: false, isActiveOverlayPhase: false },
+  targetEnumerating: { isLocked: false, isPickerOrEnumerating: true, isActiveOverlayPhase: true },
+  pickerOpen: { isLocked: false, isPickerOrEnumerating: true, isActiveOverlayPhase: true },
+  targetLocked: { isLocked: true, isPickerOrEnumerating: false, isActiveOverlayPhase: true },
+};
+
+export interface RemoteWindowLockedSliceProjection {
+  readonly isLocked: boolean;
+  readonly isPickerOrEnumerating: boolean;
+  readonly isActiveOverlayPhase: boolean;
+  readonly mode: 'floating' | 'fullscreen';
+  readonly isFullscreen: boolean;
+  readonly isFloating: boolean;
+  readonly target: RemoteWindowStreamTargetManifest | null;
+  readonly streamId: string | null;
+  readonly streamTargetId: string | null;
+  readonly streamStatus: Extract<RemoteWindowOverlayState, { phase: 'targetLocked' }>['streamStatus'] | null;
+  readonly streamStarted: boolean;
+  readonly activeStreamReady: boolean;
+  readonly overviewCropVisible: boolean;
+}
+
+export function projectRemoteWindowLockedSlice(
+  state: RemoteWindowOverlayState,
+  dualStreamSwitchPhase: string,
+): RemoteWindowLockedSliceProjection {
+  const traits = REMOTE_WINDOW_PHASE_META_TABLE[state.phase];
+  if (state.phase !== 'targetLocked') {
+    return {
+      ...traits,
+      mode: 'floating',
+      isFullscreen: false,
+      isFloating: true,
+      target: null,
+      streamId: null,
+      streamTargetId: null,
+      streamStatus: null,
+      streamStarted: false,
+      activeStreamReady: false,
+      overviewCropVisible: dualStreamSwitchPhase === 'overview-crop-visible',
+    };
+  }
+  const streamId = state.streamId || null;
+  const streamStarted = Boolean(state.streamStarted);
+  return {
+    ...traits,
+    mode: state.mode,
+    isFullscreen: state.mode === 'fullscreen',
+    isFloating: state.mode === 'floating',
+    target: state.target,
+    streamId,
+    streamTargetId: state.target.streamTargetId,
+    streamStatus: state.streamStatus,
+    streamStarted,
+    activeStreamReady: Boolean(streamStarted && streamId),
+    overviewCropVisible: dualStreamSwitchPhase === 'overview-crop-visible',
+  };
+}

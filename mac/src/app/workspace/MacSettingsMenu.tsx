@@ -6,22 +6,15 @@ import {
   writeAutoVirtualMicEnabled,
 } from '@zterm/shared';
 import { MinimalIcon } from '../../components/MinimalIcon';
+import {
+  readClipboardSyncEnabled,
+  writeClipboardSyncEnabled,
+} from '../remote-window/mac-remote-window-stage-helpers';
 import type {
   MacAppPreferences,
   MacLayoutProfile,
   MacStartupRestoreMode,
 } from './layout-profile-operator';
-
-const CLIPBOARD_SYNC_STORAGE_KEY = 'zterm:mac:clipboard-sync:v1';
-
-function readClipboardSync(): boolean {
-  try {
-    const raw = window.localStorage?.getItem(CLIPBOARD_SYNC_STORAGE_KEY);
-    return raw === null ? true : raw === 'true';
-  } catch {
-    return true;
-  }
-}
 
 interface MacSettingsMenuProps {
   open: boolean;
@@ -65,7 +58,7 @@ export function MacSettingsMenu({
   const [profileNameDraft, setProfileNameDraft] = useState('');
   const [autoMic, setAutoMic] = useState<boolean>(() => readAutoVirtualMicEnabled());
   const [autoAudio, setAutoAudio] = useState<boolean>(() => readAutoRemoteAudioEnabled());
-  const [clipboardSync, setClipboardSync] = useState<boolean>(() => readClipboardSync());
+  const [clipboardSync, setClipboardSync] = useState<boolean>(readClipboardSyncEnabled);
 
   if (!open) return null;
 
@@ -310,11 +303,7 @@ export function MacSettingsMenu({
               onChange={(e) => {
                 const next = e.target.checked;
                 setClipboardSync(next);
-                try {
-                  window.localStorage?.setItem(CLIPBOARD_SYNC_STORAGE_KEY, String(next));
-                } catch {
-                  // ignore
-                }
+                writeClipboardSyncEnabled(next);
               }}
             />
           </label>

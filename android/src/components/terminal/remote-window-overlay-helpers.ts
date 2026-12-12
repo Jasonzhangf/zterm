@@ -1,3 +1,4 @@
+import type { RemoteWindowCanvasLayoutV1 } from '../../lib/types';
 /**
  * Remote window overlay 纯函数/类型子模块（client.remote_window_overlay）。
  * 唯一对外重导出入口，聚合几何、投影与目标元数据/网络/指针纯算子。
@@ -45,6 +46,34 @@ import type {
   SurfacePointerGesture,
 } from './remote-window-overlay-geometry';
 
+export const REMOTE_WINDOW_INPUT_ROUTE_LABEL_TABLE: Readonly<
+  Record<RemoteWindowStreamTargetManifest['inputRoute'], string>
+> = Object.freeze({
+  'tmux-input': 'tmux',
+  'iterm2-api': 'iTerm2 API',
+  'os-event': 'OS event',
+});
+
+export const REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE: Readonly<Record<string, string>> = Object.freeze({
+  lan: '局域网直连',
+  tailscale: 'Tailscale 线路',
+  ipv4: '公网直连',
+  ipv6: '公网直连',
+  'rtc-direct': 'P2P 直连',
+  'rtc-relay': '中继',
+});
+
+const PASSTHROUGH_TOUCH_GESTURE_MODE_SET: ReadonlySet<SurfacePointerGesture['mode']> = new Set([
+  'actionPending',
+  'actionDrag',
+  'actionScroll',
+  'actionLongPress',
+  'twoFingerCandidate',
+  'twoFingerScroll',
+  'twoFingerPan',
+  'pinch',
+]);
+
 export function formatTargetKind(target: RemoteWindowStreamTargetManifest) {
   return target.videoTarget.kind === 'iterm2-pane' ? 'iTerm2 Pane' : 'App Window';
 }
@@ -66,36 +95,39 @@ export function triggerAutoMobileBrowserUa(options: {
   if (!activeSessionId || !setBrowserUserAgentRequest || state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !isRemoteWindowCdpBrowserTarget(state.target)) return;
   if (lastStreamIdRef.current === state.streamId) return;
   lastStreamIdRef.current = state.streamId;
-  setBrowserUserAgent('mobile'); setBrowserUserAgentStatus('pending'); setBrowserUserAgentError(null);
-  void setBrowserUserAgentRequest(activeSessionId, state.target, 'mobile').then(() => setBrowserUserAgentStatus('applied')).catch((e: unknown) => { setBrowserUserAgentStatus('rejected'); setBrowserUserAgentError(e instanceof Error ? e.message : String(e)); });
+  setBrowserUserAgent('mobile');
+  setBrowserUserAgentStatus('pending');
+  setBrowserUserAgentError(null);
+  void setBrowserUserAgentRequest(activeSessionId, state.target, 'mobile')
+    .then(() => setBrowserUserAgentStatus('applied'))
+    .catch((e: unknown) => {
+      setBrowserUserAgentStatus('rejected');
+      setBrowserUserAgentError(e instanceof Error ? e.message : String(e));
+    });
 }
 
 export function formatInputRoute(target: RemoteWindowStreamTargetManifest) {
-  switch (target.inputRoute) {
-    case 'tmux-input':
-      return 'tmux';
-    case 'iterm2-api':
-      return 'iTerm2 API';
-    case 'os-event':
-      return 'OS event';
-  }
+  return REMOTE_WINDOW_INPUT_ROUTE_LABEL_TABLE[target.inputRoute];
 }
 
 export function isRemoteWindowInputSupported(target: RemoteWindowStreamTargetManifest) {
   return isRemoteWindowInputSupportedTarget(target);
 }
 
+export function getRemoteWindowNetworkConnection(): NavigatorConnectionLike | null {
+  if (typeof navigator === 'undefined') {
+    return null;
+  }
+  const nav = navigator as Navigator & {
+    connection?: NavigatorConnectionLike;
+    mozConnection?: NavigatorConnectionLike;
+    webkitConnection?: NavigatorConnectionLike;
+  };
+  return nav.connection || nav.mozConnection || nav.webkitConnection || null;
+}
+
 export function readRemoteWindowNetworkQuality(): RemoteWindowNetworkQualityInput | null {
-  const connection = typeof navigator === 'undefined'
-    ? null
-    : ((navigator as Navigator & {
-        connection?: NavigatorConnectionLike;
-        mozConnection?: NavigatorConnectionLike;
-        webkitConnection?: NavigatorConnectionLike;
-      }).connection
-      || (navigator as Navigator & { mozConnection?: NavigatorConnectionLike }).mozConnection
-      || (navigator as Navigator & { webkitConnection?: NavigatorConnectionLike }).webkitConnection
-      || null);
+  const connection = getRemoteWindowNetworkConnection();
   if (!connection) {
     return null;
   }
@@ -130,7 +162,11 @@ export function releasePointerCaptureSafely(element: HTMLElement, pointerId: num
 }
 
 export function setPointerCaptureSafely(element: HTMLElement, pointerId: number) {
-  try { element.setPointerCapture?.(pointerId); } catch (error) { console.warn('[RemoteWindowOverlay] pointer capture unavailable:', error); }
+  try {
+    element.setPointerCapture?.(pointerId);
+  } catch (error) {
+    console.warn('[RemoteWindowOverlay] pointer capture unavailable:', error);
+  }
 }
 
 export function toOverlayTouchGesture(
@@ -181,60 +217,13 @@ export function toRemoteWindowTouchGestureState(
       moved: gesture.moved,
     };
   }
-  if (
-    gesture.mode === 'actionPending'
-    || gesture.mode === 'actionDrag'
-    || gesture.mode === 'actionScroll'
-    || gesture.mode === 'actionLongPress'
-    || gesture.mode === 'twoFingerCandidate'
-    || gesture.mode === 'twoFingerScroll'
-    || gesture.mode === 'twoFingerPan'
-    || gesture.mode === 'pinch'
-  ) {
+  if (PASSTHROUGH_TOUCH_GESTURE_MODE_SET.has(gesture.mode)) {
     return gesture;
   }
   return createRemoteWindowTouchPointerState();
 }
 
-export function getRemoteWindowNetworkConnection(): NavigatorConnectionLike | null {
-  if (typeof navigator === 'undefined') {
-    return null;
-  }
-  return ((navigator as Navigator & {
-    connection?: NavigatorConnectionLike;
-    mozConnection?: NavigatorConnectionLike;
-    webkitConnection?: NavigatorConnectionLike;
-  }).connection
-    || (navigator as Navigator & { mozConnection?: NavigatorConnectionLike }).mozConnection
-    || (navigator as Navigator & { webkitConnection?: NavigatorConnectionLike }).webkitConnection
-    || null);
-}
-
-
-export function formatRemoteWindowAppName(target: RemoteWindowStreamTargetManifest): string {
-  const windowId = target.videoTarget.windowId || '';
-  if (
-    windowId.startsWith('display:')
-    || target.videoTarget.appBundleId === 'com.zterm.desktop'
-    || target.streamTargetId.startsWith('display:')
-  ) {
-    return '全屏桌面';
-  }
-  const owner = target.videoTarget.ownerName?.trim();
-  if (owner) {
-    return owner;
-  }
-  const bundleId = target.videoTarget.appBundleId?.trim();
-  if (bundleId) {
-    const parts = bundleId.split('.').filter(Boolean);
-    const tail = parts[parts.length - 1];
-    if (tail) {
-      return tail.charAt(0).toUpperCase() + tail.slice(1);
-    }
-    return bundleId;
-  }
-  return target.videoTarget.title?.trim() || target.streamTargetId;
-}
+export { formatRemoteWindowAppName } from '@zterm/shared';
 
 export function formatTargetSubtitle(target: RemoteWindowStreamTargetManifest) {
   const tmux = target.inputTarget.tmuxSession
@@ -262,7 +251,7 @@ export type RemoteWindowStageStatus = keyof typeof REMOTE_WINDOW_STAGE_LABELS;
  * awaiting-first-frame names the real gap between data and a visible frame.
  */
 export function formatRemoteWindowStageLabel(status: string) {
-  return Object.hasOwn(REMOTE_WINDOW_STAGE_LABELS, status)
+  return Object.prototype.hasOwnProperty.call(REMOTE_WINDOW_STAGE_LABELS, status)
     ? REMOTE_WINDOW_STAGE_LABELS[status as RemoteWindowStageStatus].label
     : '等待视频流';
 }
@@ -319,21 +308,10 @@ export function formatRemoteWindowSenderDegradedSuffix(
  * missing paths return null so the caller keeps the plain stage wording.
  */
 export function resolveRemoteWindowRouteLabel(resolvedPath: string | null | undefined): string | null {
-  switch (resolvedPath) {
-    case 'lan':
-      return '局域网直连';
-    case 'tailscale':
-      return 'Tailscale 线路';
-    case 'ipv4':
-    case 'ipv6':
-      return '公网直连';
-    case 'rtc-direct':
-      return 'P2P 直连';
-    case 'rtc-relay':
-      return '中继';
-    default:
-      return null;
+  if (!resolvedPath || !Object.prototype.hasOwnProperty.call(REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE, resolvedPath)) {
+    return null;
   }
+  return REMOTE_WINDOW_RESOLVED_ROUTE_LABEL_TABLE[resolvedPath];
 }
 
 export function getRemoteWindowAppGroupId(target: RemoteWindowStreamTargetManifest) {
@@ -350,3 +328,95 @@ export function safeRemoteWindowGroupId(groupId: string) {
   return groupId.replace(/[^a-zA-Z0-9_-]+/g, '-');
 }
 
+// @table:decisions object=RemoteWindowLockedModePolicy module=remote-window-overlay-helpers
+export const REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE = [
+  { state: 'targetLocked', fact: 'isFullscreenMode', op: 'locked_fullscreen' },
+  { state: 'targetLocked', fact: 'isFloatingMode', op: 'locked_floating' },
+  { state: 'any', fact: 'default', op: 'unlocked' },
+] as const;
+
+export function isRemoteWindowLockedInFullscreen(state: {
+  readonly phase: string;
+  readonly mode?: string;
+}): boolean {
+  const facts = {
+    isFullscreenMode: state.phase === 'targetLocked' && state.mode === 'fullscreen',
+    isFloatingMode: false,
+    default: true,
+  };
+  return REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE.find((r) => facts[r.fact])?.op === 'locked_fullscreen';
+}
+
+export function isRemoteWindowLockedInFloating(state: {
+  readonly phase: string;
+  readonly mode?: string;
+}): boolean {
+  const facts = {
+    isFullscreenMode: false,
+    isFloatingMode: state.phase === 'targetLocked' && state.mode === 'floating',
+    default: true,
+  };
+  return REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE.find((r) => facts[r.fact])?.op === 'locked_floating';
+}
+
+export function formatRemoteWindowQualityProfile(
+  profile: { maxBitrateBps: number; maxFrameRateFps: number } | null,
+): string {
+  return profile
+    ? `${profile.maxBitrateBps / 1_000_000} Mbps / ${profile.maxFrameRateFps} FPS`
+    : '尚未确认';
+}
+
+export interface ProjectedCompositeWindowRect {
+  readonly windowId: string;
+  readonly offsetX: number;
+  readonly offsetY: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface ProjectedCompositeLayout {
+  readonly windows: ProjectedCompositeWindowRect[];
+  readonly canvasWidth: number;
+  readonly canvasHeight: number;
+}
+
+export function projectRemoteWindowCompositeFocus(
+  state: RemoteWindowOverlayState,
+  canvasLayout: RemoteWindowCanvasLayoutV1 | null | undefined,
+  focusedWindowId: string | null | undefined,
+): {
+  readonly compositeLayout: ProjectedCompositeLayout | null;
+  readonly effectiveFocusedId: string | null;
+  readonly focusedWindowSlot: ProjectedCompositeWindowRect | null;
+} {
+  const compositeLayout: ProjectedCompositeLayout | null =
+    state.phase === 'targetLocked' && canvasLayout
+      ? {
+          windows: canvasLayout.windows.map((window) => ({
+            windowId: window.windowId,
+            offsetX: window.canvasRectPx.x,
+            offsetY: window.canvasRectPx.y,
+            width: window.canvasRectPx.width,
+            height: window.canvasRectPx.height,
+          })),
+          canvasWidth: canvasLayout.canvasSize.width,
+          canvasHeight: canvasLayout.canvasSize.height,
+        }
+      : null;
+  const effectiveFocusedId =
+    focusedWindowId ?? (state.phase === 'targetLocked' ? state.target.streamTargetId : null);
+  const focusedWindowSlot = compositeLayout
+    ? (compositeLayout.windows.find((w) => {
+        if (!effectiveFocusedId) return false;
+        if (w.windowId === effectiveFocusedId) return true;
+        if (w.windowId.endsWith(`:${effectiveFocusedId}`)) return true;
+        if (state.phase === 'targetLocked') {
+          const matchedTarget = state.targets.find((t) => t.streamTargetId === w.windowId);
+          if (matchedTarget && matchedTarget.videoTarget.windowId === effectiveFocusedId) return true;
+        }
+        return false;
+      }) ?? compositeLayout.windows[0] ?? null)
+    : null;
+  return { compositeLayout, effectiveFocusedId, focusedWindowSlot };
+}

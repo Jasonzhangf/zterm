@@ -423,8 +423,8 @@ async function tryDirectHttpRemoteTransfer(options: {
       url.searchParams.set('final', isFinal ? '1' : '0');
     }
     if (pasteTarget?.kind === 'remote-window') {
-      if (pasteTarget.streamId) url.searchParams.set('streamId', pasteTarget.streamId);
-      if (pasteTarget.targetId) url.searchParams.set('targetId', pasteTarget.targetId);
+      url.searchParams.set('streamId', pasteTarget.streamId ?? '');
+      url.searchParams.set('targetId', pasteTarget.targetId ?? '');
       if ('pasteShortcut' in pasteTarget && pasteTarget.pasteShortcut) url.searchParams.set('pasteShortcut', pasteTarget.pasteShortcut);
     }
     return url.toString();

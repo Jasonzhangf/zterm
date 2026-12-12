@@ -7,31 +7,30 @@ export interface AmbientSelectProps extends SelectHTMLAttributes<HTMLSelectEleme
   variant?: AmbientSelectVariant;
 }
 
-function resolveVariantStyle(variant: AmbientSelectVariant): CSSProperties {
-  switch (variant) {
-    case 'settings':
-      return {
-        width: '100%',
-        minHeight: '44px',
-        borderRadius: '12px',
-        border: '1px solid var(--zterm-skeu-edge-dark)',
-        colorScheme: 'dark',
-        backgroundColor: 'var(--zterm-skeu-well)',
-        color: 'var(--zterm-skeu-text)',
-        boxShadow: 'var(--zterm-skeu-inset-shadow)',
-        textShadow: 'none',
-        fontSize: '15px',
-        padding: '0 12px',
-        boxSizing: 'border-box',
-        minWidth: 0,
-      };
-  }
-}
+export const AMBIENT_SELECT_VARIANT_STYLE_TABLE: Readonly<
+  Record<AmbientSelectVariant, CSSProperties>
+> = Object.freeze({
+  settings: {
+    width: '100%',
+    minHeight: '44px',
+    borderRadius: '12px',
+    border: '1px solid var(--zterm-skeu-edge-dark)',
+    colorScheme: 'dark',
+    backgroundColor: 'var(--zterm-skeu-well)',
+    color: 'var(--zterm-skeu-text)',
+    boxShadow: 'var(--zterm-skeu-inset-shadow)',
+    textShadow: 'none',
+    fontSize: '15px',
+    padding: '0 12px',
+    boxSizing: 'border-box',
+    minWidth: 0,
+  },
+});
 
 export const AmbientSelect = forwardRef<HTMLSelectElement, AmbientSelectProps>(
   function AmbientSelect({ variant = 'settings', style, className, ...props }, ref) {
     const ambientClass = ['ambient', 'ambient-control', 'amb-select', 'amb-chamfer', className].filter(Boolean).join(' ');
-    const materialStyle = resolveVariantStyle(variant);
+    const materialStyle = AMBIENT_SELECT_VARIANT_STYLE_TABLE[variant] ?? AMBIENT_SELECT_VARIANT_STYLE_TABLE.settings;
     return (
       <select
         ref={ref}

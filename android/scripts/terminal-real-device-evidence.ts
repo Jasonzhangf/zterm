@@ -592,9 +592,11 @@ async function ensureWebViewTerminalPage(
       }
       if (state.resumed === true) {
         resumeRequested = true;
-      } else if (state.connectionRequested === true) {
+      }
+      if (state.resumed !== true && state.connectionRequested === true) {
         connectionRequested = true;
-      } else if (!resumeRequested && !connectionRequested) {
+      }
+      if (!resumeRequested && !connectionRequested) {
         fail(`current Android WebView is not Terminal and has no Resume button for ${sessionName || 'the active session'}`);
       }
     } catch (error) {

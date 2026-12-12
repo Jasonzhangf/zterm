@@ -27,46 +27,55 @@ interface TabManagerSheetProps {
   onOpenQuickTabPicker: () => void;
 }
 
+export const TAB_MANAGER_RESOLVED_PATH_LABEL_TABLE: Readonly<
+  Record<
+    NonNullable<TabManagerSessionItem['resolvedPath']>,
+    (relayTransport?: TabManagerSessionItem['resolvedRelayTransport']) => string
+  >
+> = Object.freeze({
+  lan: () => '局域网',
+  'rtc-direct': () => 'RTC',
+  tailscale: () => 'Tailscale',
+  ipv6: () => 'IPv6',
+  ipv4: () => 'IPv4',
+  'rtc-relay': (relayTransport) => (relayTransport === 'turn' ? 'Relay TURN' : 'Relay'),
+});
+
 function formatResolvedPath(
   path?: TabManagerSessionItem['resolvedPath'],
   relayTransport?: TabManagerSessionItem['resolvedRelayTransport'],
 ) {
-  switch (path) {
-    case 'lan':
-      return '局域网';
-    case 'rtc-direct':
-      return 'RTC';
-    case 'tailscale':
-      return 'Tailscale';
-    case 'ipv6':
-      return 'IPv6';
-    case 'ipv4':
-      return 'IPv4';
-    case 'rtc-relay':
-      if (relayTransport === 'turn') {
-        return 'Relay TURN';
-      }
-      return 'Relay';
-    default:
-      return null;
-  }
+  return path && Object.prototype.hasOwnProperty.call(TAB_MANAGER_RESOLVED_PATH_LABEL_TABLE, path)
+    ? TAB_MANAGER_RESOLVED_PATH_LABEL_TABLE[path](relayTransport)
+    : null;
 }
 
 function moveSessionItem(sessions: TabManagerSessionItem[], sessionId: string, toIndex: number) {
   const currentIndex = sessions.findIndex((session) => session.id === sessionId);
-  if (currentIndex < 0) {
-    return sessions;
-  }
-
+  if (currentIndex < 0) return sessions;
   const nextIndex = Math.max(0, Math.min(toIndex, sessions.length - 1));
-  if (currentIndex === nextIndex) {
-    return sessions;
-  }
-
+  if (currentIndex === nextIndex) return sessions;
   const nextSessions = [...sessions];
   const [session] = nextSessions.splice(currentIndex, 1);
   nextSessions.splice(nextIndex, 0, session);
   return nextSessions;
+}
+
+interface TabDragState {
+  sessionId: string;
+  pointerId: number;
+  startY: number;
+  startIndex: number;
+  targetIndex: number;
+  offsetY: number;
+}
+
+function releaseElementPointerCaptureSafely(element: HTMLElement, pointerId: number) {
+  try {
+    element.releasePointerCapture(pointerId);
+  } catch (error) {
+    console.warn('[TabManagerSheet] Failed to release pointer capture:', error);
+  }
 }
 
 function TabManagerSheetComponent({
@@ -82,44 +91,24 @@ function TabManagerSheetComponent({
 }: TabManagerSheetProps) {
   const dragTimerRef = useRef<number | null>(null);
   const rowListRef = useRef<HTMLDivElement | null>(null);
-  const [dragState, setDragState] = useState<{
-    sessionId: string;
-    pointerId: number;
-    startY: number;
-    startIndex: number;
-    targetIndex: number;
-    offsetY: number;
-  } | null>(null);
+  const [dragState, setDragState] = useState<TabDragState | null>(null);
   const [renameTarget, setRenameTarget] = useState<TabManagerSessionItem | null>(null);
-  const dragStateRef = useRef<typeof dragState>(null);
+  const dragStateRef = useRef<TabDragState | null>(null);
   const lastPointerCloseIntentRef = useRef<{ sessionId: string; at: number } | null>(null);
 
   useEffect(() => {
     dragStateRef.current = dragState;
   }, [dragState]);
 
-  const setDragStateSync = (
-    next:
-      | {
-          sessionId: string;
-          pointerId: number;
-          startY: number;
-          startIndex: number;
-          targetIndex: number;
-          offsetY: number;
-        }
-      | null,
-  ) => {
+  const setDragStateSync = (next: TabDragState | null) => {
     dragStateRef.current = next;
     setDragState(next);
   };
 
-  const previewSessions = useMemo(() => {
-    if (!dragState) {
-      return sessions;
-    }
-    return moveSessionItem(sessions, dragState.sessionId, dragState.targetIndex);
-  }, [dragState, sessions]);
+  const previewSessions = useMemo(
+    () => (dragState ? moveSessionItem(sessions, dragState.sessionId, dragState.targetIndex) : sessions),
+    [dragState, sessions],
+  );
 
   const clearDragTimer = () => {
     if (dragTimerRef.current !== null) {
@@ -128,26 +117,15 @@ function TabManagerSheetComponent({
     }
   };
 
-  const requestRename = (session: TabManagerSessionItem) => {
-    setRenameTarget(session);
-  };
-
   const getTargetIndex = (clientY: number, draggedSessionId: string) => {
     const nodes = Array.from(rowListRef.current?.querySelectorAll<HTMLElement>('[data-tab-list-row="true"]') || []);
-    if (nodes.length === 0) {
-      return -1;
-    }
-
+    if (nodes.length === 0) return -1;
     const candidateNodes = nodes.filter((node) => node.dataset.tabRowSessionId !== draggedSessionId);
-    if (candidateNodes.length === 0) {
-      return 0;
-    }
-
+    if (candidateNodes.length === 0) return 0;
     let insertionIndex = 0;
     candidateNodes.forEach((node) => {
       const rect = node.getBoundingClientRect();
-      const centerY = rect.top + rect.height / 2;
-      if (clientY >= centerY) {
+      if (clientY >= rect.top + rect.height / 2) {
         insertionIndex += 1;
       }
     });
@@ -253,6 +231,8 @@ function TabManagerSheetComponent({
             {previewSessions.map((session, index) => {
               const active = session.id === activeSessionId;
               const dragging = dragState?.sessionId === session.id;
+              const resolvedPathLabel = formatResolvedPath(session.resolvedPath, session.resolvedRelayTransport);
+              const displayName = session.customName || session.sessionName;
               return (
                 <div
                   key={session.id}
@@ -285,20 +265,20 @@ function TabManagerSheetComponent({
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <div style={{ fontWeight: 800 }}>{session.customName || session.sessionName}</div>
+                      <div style={{ fontWeight: 800 }}>{displayName}</div>
                       {active && (
                         <span style={{ fontSize: '10px', color: mobileTheme.colors.accent, fontWeight: 800 }}>ACTIVE</span>
                       )}
                     </div>
                     <div style={{ marginTop: '4px', fontSize: '11px', color: mobileTheme.colors.lightMuted }}>
                       {session.bridgeHost}:{session.bridgePort} · {session.sessionName}
-                      {formatResolvedPath(session.resolvedPath, session.resolvedRelayTransport) ? ` · ${formatResolvedPath(session.resolvedPath, session.resolvedRelayTransport)}` : ''}
+                      {resolvedPathLabel ? ` · ${resolvedPathLabel}` : ''}
                     </div>
                   </AmbientButton>
                   <AmbientButton
                     type="button"
-                    aria-label={`重命名 ${session.customName || session.sessionName}`}
-                    onClick={() => requestRename(session)}
+                    aria-label={`重命名 ${displayName}`}
+                    onClick={() => setRenameTarget(session)}
                     style={{
                       width: '36px',
                       height: '36px',
@@ -312,7 +292,7 @@ function TabManagerSheetComponent({
                   </AmbientButton>
                   <AmbientButton
                     type="button"
-                    aria-label={`关闭 ${session.customName || session.sessionName}`}
+                    aria-label={`关闭 ${displayName}`}
                     tabIndex={-1}
                     onFocus={(event) => event.currentTarget.blur()}
                     onMouseDown={(event) => event.preventDefault()}
@@ -323,11 +303,7 @@ function TabManagerSheetComponent({
                     }}
                     onClick={() => {
                       const recentPointer = lastPointerCloseIntentRef.current;
-                      if (
-                        recentPointer
-                        && recentPointer.sessionId === session.id
-                        && Date.now() - recentPointer.at < 600
-                      ) {
+                      if (recentPointer && recentPointer.sessionId === session.id && Date.now() - recentPointer.at < 600) {
                         return;
                       }
                       onCloseSession(session.id, 'tab-manager-close-button');
@@ -386,11 +362,7 @@ function TabManagerSheetComponent({
                         }
                         setDragStateSync(null);
                       }
-                      try {
-                        event.currentTarget.releasePointerCapture(event.pointerId);
-                      } catch (error) {
-                        console.warn('[TabManagerSheet] Failed to release pointer capture on pointer up:', error);
-                      }
+                      releaseElementPointerCaptureSafely(event.currentTarget, event.pointerId);
                     }}
                     onPointerCancel={(event) => {
                       clearDragTimer();
@@ -398,11 +370,7 @@ function TabManagerSheetComponent({
                       if (currentDragState?.sessionId === session.id && currentDragState.pointerId === event.pointerId) {
                         setDragStateSync(null);
                       }
-                      try {
-                        event.currentTarget.releasePointerCapture(event.pointerId);
-                      } catch (error) {
-                        console.warn('[TabManagerSheet] Failed to release pointer capture on cancel:', error);
-                      }
+                      releaseElementPointerCaptureSafely(event.currentTarget, event.pointerId);
                     }}
                     style={{
                       width: '36px',
@@ -414,7 +382,7 @@ function TabManagerSheetComponent({
                       fontWeight: 800,
                       touchAction: 'none',
                     }}
-                    aria-label={`Sort ${session.customName || session.sessionName}`}
+                    aria-label={`Sort ${displayName}`}
                   >
                     ≡
                   </AmbientButton>
@@ -423,7 +391,6 @@ function TabManagerSheetComponent({
             })}
           </div>
         </div>
-
       </div>
       <RenameDialog
         open={renameTarget !== null}

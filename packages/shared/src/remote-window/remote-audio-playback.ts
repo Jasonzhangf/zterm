@@ -1,37 +1,34 @@
+import { createStorageSchemaTable } from '../fsm/storage-schema-table';
+
 export const AUTO_VIRTUAL_MIC_STORAGE_KEY = 'zterm:auto-virtual-mic:v1';
 export const AUTO_REMOTE_AUDIO_STORAGE_KEY = 'zterm:auto-remote-audio:v1';
 
-export function readAutoVirtualMicEnabled(): boolean {
-  try {
-    return window.localStorage?.getItem(AUTO_VIRTUAL_MIC_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
+export const REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE = createStorageSchemaTable({
+  autoVirtualMic: {
+    kind: 'boolean',
+    key: AUTO_VIRTUAL_MIC_STORAGE_KEY,
+    fallback: false,
+  },
+  autoRemoteAudio: {
+    kind: 'boolean',
+    key: AUTO_REMOTE_AUDIO_STORAGE_KEY,
+    fallback: false,
+  },
+});
 
-export function writeAutoVirtualMicEnabled(enabled: boolean): void {
-  try {
-    window.localStorage?.setItem(AUTO_VIRTUAL_MIC_STORAGE_KEY, String(enabled));
-  } catch {
-    // ignore storage failures
-  }
-}
+export const readAutoVirtualMicEnabled = (): boolean =>
+  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoVirtualMic.read();
 
-export function readAutoRemoteAudioEnabled(): boolean {
-  try {
-    return window.localStorage?.getItem(AUTO_REMOTE_AUDIO_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
+export const writeAutoVirtualMicEnabled = (enabled: boolean): void => {
+  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoVirtualMic.write(enabled);
+};
 
-export function writeAutoRemoteAudioEnabled(enabled: boolean): void {
-  try {
-    window.localStorage?.setItem(AUTO_REMOTE_AUDIO_STORAGE_KEY, String(enabled));
-  } catch {
-    // ignore storage failures
-  }
-}
+export const readAutoRemoteAudioEnabled = (): boolean =>
+  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.read();
+
+export const writeAutoRemoteAudioEnabled = (enabled: boolean): void => {
+  REMOTE_AUDIO_PLAYBACK_STORAGE_TABLE.autoRemoteAudio.write(enabled);
+};
 
 export class RemoteAudioPlaybackController {
   private ctx: AudioContext | null = null;

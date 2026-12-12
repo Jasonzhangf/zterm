@@ -14,7 +14,11 @@ import {
 } from '@zterm/shared/protocol';
 import {
   applyVideoReceiverPlayoutBuffer,
+  extractWebRtcStatsSnapshot,
   negotiateRemoteWindowReceiverOffer,
+  resolveActiveWebRtcCandidatePair,
+  resolveWebRtcDataChannelRole,
+  resolveWebRtcPeerConnectionStateAction,
   type RemoteWindowQualityPreset,
 } from '@zterm/shared';
 import {
@@ -129,6 +133,64 @@ interface ActiveRemoteWindowReceiverStream {
   rejectTrack: ((error: Error) => void) | null;
   statsBaselines: Map<RemoteWindowVideoLane, RemoteWindowVideoStatsBaseline>;
 }
+
+interface ReceiverTrackLaneAdapterRow {
+  readonly getPrimaryStream: (entry: ActiveRemoteWindowReceiverStream) => MediaStream | null;
+  readonly getFallbackStream: (entry: ActiveRemoteWindowReceiverStream) => MediaStream | null;
+  readonly bindEventStream: (entry: ActiveRemoteWindowReceiverStream, stream: MediaStream) => void;
+  readonly appendTrack: (entry: ActiveRemoteWindowReceiverStream, track: MediaStreamTrack) => void;
+  readonly markAttached: (entry: ActiveRemoteWindowReceiverStream, nowMs: number) => void;
+}
+
+export const RECEIVER_TRACK_LANE_ADAPTER_TABLE: Readonly<Record<RemoteWindowVideoLane, ReceiverTrackLaneAdapterRow>> = Object.freeze({
+  overview: {
+    getPrimaryStream: (e) => e.overviewMediaStream,
+    getFallbackStream: (e) => e.mediaStream,
+    bindEventStream: (e, stream) => { e.overviewMediaStream = stream; },
+    appendTrack: (e, track) => {
+      if (e.overviewMediaStream && typeof e.overviewMediaStream.addTrack === 'function') {
+        e.overviewMediaStream.addTrack(track);
+      }
+    },
+    markAttached: (e, nowMs) => {
+      e.overviewTrackAttached = true;
+      e.overviewTrackAttachedAt ??= nowMs;
+    },
+  },
+  focus: {
+    getPrimaryStream: (e) => e.mediaStream,
+    getFallbackStream: (e) => e.overviewMediaStream,
+    bindEventStream: (e, stream) => { e.mediaStream = stream; },
+    appendTrack: (e, track) => {
+      if (typeof e.mediaStream.addTrack === 'function') {
+        const existingTracks = new Set(e.mediaStream.getTracks());
+        if (!existingTracks.has(track)) {
+          e.mediaStream.addTrack(track);
+        }
+      }
+    },
+    markAttached: (e, nowMs) => {
+      e.trackAttached = true;
+      e.focusTrackAttachedAt ??= nowMs;
+    },
+  },
+});
+
+export const RECEIVER_MEDIA_PLAN_RECONCILE_TABLE = Object.freeze([
+  {
+    id: 'serverDowngradedToSingleFocus',
+    when: (ctx: { downgraded: boolean; startedPlan: string; expectedPlan: string }) => ctx.downgraded,
+    apply: (entry: ActiveRemoteWindowReceiverStream) => {
+      entry.needsOverview = false;
+      entry.requiredLaneRoles = ['focus'];
+    },
+  },
+  {
+    id: 'exactMatch',
+    when: (ctx: { downgraded: boolean; startedPlan: string; expectedPlan: string }) => ctx.startedPlan === ctx.expectedPlan,
+    apply: () => {},
+  },
+] as const);
 
 function normalizeLocalCandidate(candidate: RTCIceCandidate): RemoteWindowStreamIceCandidatePayload['candidate'] {
   const candidateLike = typeof candidate.toJSON === 'function'
@@ -448,33 +510,19 @@ export function createRemoteWindowReceiverRuntime(input?: {
       cleanupEntry(entry, `Remote window receiver received duplicate ${isOverview ? 'overview' : 'focus'} track`);
       return;
     }
-    const mediaStream = eventStream
-      ?? (isOverview ? entry.overviewMediaStream : entry.mediaStream)
-      ?? (isOverview ? entry.mediaStream : entry.overviewMediaStream);
+    const laneKey: RemoteWindowVideoLane = isOverview ? 'overview' : 'focus';
+    const laneAdapter = RECEIVER_TRACK_LANE_ADAPTER_TABLE[laneKey];
+    const mediaStream = eventStream ?? laneAdapter.getPrimaryStream(entry) ?? laneAdapter.getFallbackStream(entry);
     if (!mediaStream) {
-      cleanupEntry(entry, `Remote window receiver received ${isOverview ? 'overview' : 'focus'} track without media stream`);
+      cleanupEntry(entry, `Remote window receiver received ${laneKey} track without media stream`);
       return;
     }
-    if (isOverview) {
-      if (eventStream) {
-        entry.overviewMediaStream = eventStream;
-      } else if (entry.overviewMediaStream && typeof entry.overviewMediaStream.addTrack === 'function') {
-        entry.overviewMediaStream.addTrack(event.track);
-      }
-      entry.overviewTrackAttached = true;
-      entry.overviewTrackAttachedAt ??= Date.now();
+    if (eventStream) {
+      laneAdapter.bindEventStream(entry, eventStream);
     } else {
-      if (eventStream) {
-        entry.mediaStream = eventStream;
-      } else if (typeof entry.mediaStream.addTrack === 'function') {
-        const existingTracks = new Set(entry.mediaStream.getTracks());
-        if (!existingTracks.has(event.track)) {
-          entry.mediaStream.addTrack(event.track);
-        }
-      }
-      entry.trackAttached = true;
-      entry.focusTrackAttachedAt ??= Date.now();
+      laneAdapter.appendTrack(entry, event.track);
     }
+    laneAdapter.markAttached(entry, Date.now());
     const lane = isOverview ? 'overview' : 'focus';
     const mediaPlanVersion = entry.protocolVersion;
     const declaredBinding = binding ?? {
@@ -611,11 +659,9 @@ export function createRemoteWindowReceiverRuntime(input?: {
         peerConnection.ontrack = (event) => attachTrack(entry, event);
         peerConnection.ondatachannel = (event) => {
           if (!isCurrent(entry)) return;
-          if (event.channel?.label === 'zterm-input') {
-            entry.inputChannel = event.channel;
-          } else if (event.channel?.label === 'zterm-input-fast') {
-            entry.fastInputChannel = event.channel;
-          }
+          const role = resolveWebRtcDataChannelRole(event.channel?.label);
+          if (role?.slot === 'reliableInput') entry.inputChannel = event.channel;
+          if (role?.slot === 'fastInput') entry.fastInputChannel = event.channel;
         };
         peerConnection.oniceconnectionstatechange = () => {
           if (!isCurrent(entry)) {
@@ -634,43 +680,34 @@ export function createRemoteWindowReceiverRuntime(input?: {
           }
         };
         peerConnection.onconnectionstatechange = () => {
-          if (!isCurrent(entry)) {
-            return;
-          }
+          if (!isCurrent(entry)) return;
           const connState = peerConnection.connectionState;
-          if (connState === 'connected') {
+          const action = resolveWebRtcPeerConnectionStateAction(connState);
+          const clearGrace = () => {
             if (entry.disconnectTimerId !== null) {
               clearTimeoutFn(entry.disconnectTimerId);
               entry.disconnectTimerId = null;
             }
-            return;
-          }
-          if (connState === 'failed' || connState === 'closed') {
-            if (entry.disconnectTimerId !== null) {
-              clearTimeoutFn(entry.disconnectTimerId);
-              entry.disconnectTimerId = null;
-            }
-            cleanupEntry(entry, `WebRTC connection ${connState}`);
-            input?.onConnectionLost?.({
-              streamId,
-              reason: `WebRTC connection ${connState}`,
-            });
-            return;
-          }
-          if (connState === 'disconnected' && entry.disconnectTimerId === null) {
-            entry.disconnectTimerId = setTimeoutFn(() => {
-              entry.disconnectTimerId = null;
-              if (!isCurrent(entry)) {
-                return;
-              }
-              if (peerConnection.connectionState === 'disconnected' || peerConnection.connectionState === 'failed') {
-                input?.onConnectionLost?.({
-                  streamId,
-                  reason: 'WebRTC connection disconnected',
-                });
-              }
-            }, 3_000);
-          }
+          };
+          const stateActions: Record<string, () => void> = {
+            'clear-grace': clearGrace,
+            'fail-immediately': () => {
+              clearGrace();
+              cleanupEntry(entry, `WebRTC connection ${connState}`);
+              input?.onConnectionLost?.({ streamId, reason: `WebRTC connection ${connState}` });
+            },
+            'start-grace': () => {
+              if (entry.disconnectTimerId !== null) return;
+              entry.disconnectTimerId = setTimeoutFn(() => {
+                entry.disconnectTimerId = null;
+                if (!isCurrent(entry)) return;
+                if (peerConnection.connectionState === 'disconnected' || peerConnection.connectionState === 'failed') {
+                  input?.onConnectionLost?.({ streamId, reason: 'WebRTC connection disconnected' });
+                }
+              }, 3_000);
+            },
+          };
+          stateActions[action]?.();
         };
         const trackPromise = waitForRequiredTracks(entry);
         trackPromise.catch(() => undefined);
@@ -701,12 +738,16 @@ export function createRemoteWindowReceiverRuntime(input?: {
         const serverDowngradedToSingleFocus = options.protocolVersion === 2
           && mediaPlan === 'overview-plus-focus'
           && started.mediaPlan === 'single-focus';
-        if (serverDowngradedToSingleFocus) {
-          entry.needsOverview = false;
-          entry.requiredLaneRoles = ['focus'];
-        } else if (started.mediaPlan !== mediaPlan) {
+        const planCtx = {
+          downgraded: serverDowngradedToSingleFocus,
+          startedPlan: String(started.mediaPlan),
+          expectedPlan: String(mediaPlan),
+        };
+        const matchedPlanRule = RECEIVER_MEDIA_PLAN_RECONCILE_TABLE.find((r) => r.when(planCtx));
+        if (!matchedPlanRule) {
           throw new Error(`Remote window media plan mismatch: expected ${mediaPlan}, got ${started.mediaPlan}`);
         }
+        matchedPlanRule.apply(entry);
         if (started.mediaPlanVersion !== mediaPlanContract.version) {
           throw new Error(`Remote window media plan version mismatch: expected ${mediaPlanContract.version}, got ${String(started.mediaPlanVersion)}`);
         }
@@ -950,17 +991,18 @@ export function createRemoteWindowReceiverRuntime(input?: {
       const report = await entry.peerConnection.getStats();
       const items: Array<RTCStats & Record<string, unknown>> = [];
       report.forEach((item: RTCStats & Record<string, unknown>) => items.push(item));
+      const extracted = extractWebRtcStatsSnapshot(
+        report as unknown as { forEach: (cb: (r: Record<string, unknown>) => void) => void },
+      );
       const sample: RemoteWindowVideoStatsSample = {
         sampledAtMs: nowMs(),
         lane,
         mediaEpoch: binding.mediaEpoch,
         trackId: binding.trackId,
       };
-      const inbound = items.find((item) => (
-        item.type === 'inbound-rtp'
-        && item.kind === 'video'
-        && isInboundRtpForLane(entry, lane, item)
-      ));
+      const inbound = extracted.inboundVideoReports.find((item) =>
+        isInboundRtpForLane(entry, lane, item as RTCStats & Record<string, unknown>),
+      ) as (RTCStats & Record<string, unknown>) | undefined;
       if (!inbound) {
         return sample;
       }
@@ -983,17 +1025,13 @@ export function createRemoteWindowReceiverRuntime(input?: {
       sample.selectedCandidatePairId = selectedCandidatePairId;
       const selectedPair = selectedCandidatePairId === null
         ? undefined
-        : items.find((item) => item.type === 'candidate-pair' && item.id === selectedCandidatePairId);
-      if (typeof selectedPair?.currentRoundTripTime === 'number' && Number.isFinite(selectedPair.currentRoundTripTime)) {
-        sample.rttMs = selectedPair.currentRoundTripTime * 1000;
-      } else {
-        sample.rttMs = null;
-      }
-      if (typeof selectedPair?.availableIncomingBitrate === 'number' && Number.isFinite(selectedPair.availableIncomingBitrate)) {
-        sample.availableIncomingBitrateBps = selectedPair.availableIncomingBitrate;
-      } else {
-        sample.availableIncomingBitrateBps = null;
-      }
+        : resolveActiveWebRtcCandidatePair({ selectedCandidatePairId, candidatePairs: extracted.candidatePairs }, selectedCandidatePairId);
+      sample.rttMs = typeof selectedPair?.currentRoundTripTime === 'number'
+        ? selectedPair.currentRoundTripTime * 1000
+        : null;
+      sample.availableIncomingBitrateBps = typeof selectedPair?.availableIncomingBitrate === 'number'
+        ? selectedPair.availableIncomingBitrate
+        : null;
       const rawBytesReceived = typeof inbound.bytesReceived === 'number' && Number.isFinite(inbound.bytesReceived)
         ? inbound.bytesReceived
         : null;

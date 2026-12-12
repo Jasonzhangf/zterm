@@ -76,11 +76,11 @@ export function useTerminalFileAndResourceDomain({
     pasteOptions?: { clipboardOnly?: boolean },
   ) => {
     const context = remoteWindowInputContextRef.current;
-    const pasteTarget = context?.streamId && context.targetId
+    const pasteTarget = context
       ? {
           kind: 'remote-window' as const,
-          streamId: context.streamId,
-          targetId: context.targetId,
+          streamId: context.streamId ?? '',
+          targetId: context.targetId ?? '',
           pasteShortcut: context.pasteShortcut ?? ('cmd+v' as const),
         }
       : undefined;
@@ -105,12 +105,12 @@ export function useTerminalFileAndResourceDomain({
       return onFileAttach?.(sessionId, file, { pasteTarget: options.pasteTarget });
     }
     const context = remoteWindowInputContextRef.current;
-    if (context?.streamId && context.targetId) {
+    if (context) {
       return onFileAttach?.(sessionId, file, {
         pasteTarget: {
           kind: 'remote-window',
-          streamId: context.streamId,
-          targetId: context.targetId,
+          streamId: context.streamId ?? '',
+          targetId: context.targetId ?? '',
         },
       });
     }

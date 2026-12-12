@@ -105,15 +105,53 @@ pub(crate) async fn handle_start_v2(
         return;
     }
     let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
-        Some(CaptureSource::Display(id)) => match capture_display_bounds(id) {
-            Some(bounds) => (0, 0, id, Some(bounds)),
-            None => {
-                reject_unavailable_source(&req, out_tx, "所选显示器已断开。请刷新来源列表。");
-                return;
+        Some(CaptureSource::Display(id)) => {
+            if zterm_capture_vt::is_display_asleep(id) {
+                zterm_capture_vt::wake_display_now();
             }
-        },
-        Some(CaptureSource::Window { pid, id }) => (pid, id, 0, None),
-        Some(CaptureSource::Desktop) => (0, 0, 0, None),
+            let mut resolved_bounds = capture_display_bounds(id);
+            if resolved_bounds.is_none() || zterm_capture_vt::is_display_asleep(id) {
+                for _ in 0..10 {
+                    zterm_capture_vt::wake_display_now();
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    resolved_bounds = capture_display_bounds(id);
+                    if resolved_bounds.is_some() && !zterm_capture_vt::is_display_asleep(id) {
+                        break;
+                    }
+                }
+            }
+            match resolved_bounds {
+                Some(bounds) => (0, 0, id, Some(bounds)),
+                None => {
+                    reject_unavailable_source(&req, out_tx, "所选显示器已断开。请刷新来源列表。");
+                    return;
+                }
+            }
+        }
+        Some(CaptureSource::Window { pid, id }) => {
+            if zterm_capture_vt::is_display_asleep(0) {
+                for _ in 0..8 {
+                    zterm_capture_vt::wake_display_now();
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    if !zterm_capture_vt::is_display_asleep(0) {
+                        break;
+                    }
+                }
+            }
+            (pid, id, 0, None)
+        }
+        Some(CaptureSource::Desktop) => {
+            if zterm_capture_vt::is_display_asleep(0) {
+                for _ in 0..8 {
+                    zterm_capture_vt::wake_display_now();
+                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                    if !zterm_capture_vt::is_display_asleep(0) {
+                        break;
+                    }
+                }
+            }
+            (0, 0, 0, None)
+        }
         None => {
             reject_unavailable_source(&req, out_tx, "来源 ID 无效。请刷新来源列表。");
             return;
@@ -242,10 +280,30 @@ pub(crate) async fn handle_start_v2(
     }
 
     // Unified Stage Atlas: all APP streams on the desktop stage share 1 single Push encoder
-    // (`EncoderKey { target_pid: STAGE_ATLAS_PID, target_window_id: 0, codec_id }`) while
-    // FullDesktop uses `(0, 0, codec_id)`. Clients slice their own target from `tiledLayout`.
+    // Per-transmission-page StageAtlas key:
+    // - Single-app page (1..=N windows of the same `pid`): `(STAGE_ATLAS_PID, primary_pid as u32)`
+    //   so multiple clients watching the same app share 1 encoder while other apps never leak in.
+    // - Explicit multi-app page (`>= 2` distinct PIDs): `(STAGE_ATLAS_PID, page_hash | 0x8000_0000)`.
     let (enc_pid, enc_wid) = if !effective_stage_targets.is_empty() && DesktopStageManager::is_enabled() {
-        (STAGE_ATLAS_PID, 0)
+        let mut distinct_pids: Vec<i32> = effective_stage_targets.iter().map(|(p, _, _)| *p).collect();
+        distinct_pids.sort_unstable();
+        distinct_pids.dedup();
+        if distinct_pids.len() == 1 && distinct_pids[0] > 0 {
+            (STAGE_ATLAS_PID, distinct_pids[0] as u32)
+        } else {
+            let mut sorted_targets: Vec<(i32, u32)> = effective_stage_targets
+                .iter()
+                .map(|(p, w, _)| (*p, *w))
+                .collect();
+            sorted_targets.sort_unstable();
+            sorted_targets.dedup();
+            let mut h: u32 = 2166136261;
+            for (p, w) in sorted_targets {
+                h = (h ^ (p as u32)).wrapping_mul(16777619);
+                h = (h ^ w).wrapping_mul(16777619);
+            }
+            (STAGE_ATLAS_PID, h | 0x8000_0000)
+        }
     } else if effective_stage_targets.len() >= 2 {
         let mut h: u32 = 2166136261;
         for (p, w, _) in &effective_stage_targets {
@@ -387,36 +445,27 @@ pub(crate) async fn handle_start_v2(
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
     let crop_rect: Option<(f64, f64, f64, f64)> = if target_display_id == 0 && DesktopStageManager::is_enabled() {
         if effective_stage_targets.is_empty() {
-            // Full-desktop stream: never block WebRTC startup or hold `desktop_stage` lock
-            // across AX window discovery/restore; enumerate windows outside the lock, plan
-            // in-memory under the lock in microseconds, and execute OS AX IPC after unlocking.
+            // Full-desktop stream: keep static window layout untouched (never auto-relayout
+            // unstaged windows behind the user's back); only unminimize previously isolated noise.
             let ds_bg = Arc::clone(&state.desktop_stage);
             tokio::task::spawn_blocking(move || {
-                #[cfg(target_os = "macos")]
-                let visible = zterm_input::list_visible_app_windows();
-                #[cfg(not(target_os = "macos"))]
-                let visible: Vec<(i32, u32)> = Vec::new();
-                let (min_ops, bound_ops) = {
+                let min_ops = {
                     let Ok(mut guard) = ds_bg.lock() else {
                         return;
                     };
                     if guard.ensure_stage().is_none() {
                         return;
                     }
-                    let min_ops = guard.plan_sync_minimized_noise(&[]);
-                    let bound_ops = guard.plan_discover_and_fill_empty_slots(&visible);
-                    (min_ops, bound_ops)
+                    guard.plan_sync_minimized_noise(&[])
                 };
                 DesktopStageManager::apply_minimized_ops(&min_ops);
-                DesktopStageManager::apply_bounds_os_batch(&bound_ops);
             });
             None
         } else {
-            // Unified Stage Atlas target merge:
-            // 1) Include open sibling windows of the SAME application (same `pid`, up to 4 per app)
-            //    contiguously right next to the primary window so same-app multi-window streams
-            //    together in 1 Atlas and exposes per-window thumbnails for 0ms click switching.
-            // 2) Merge active APP targets across other StageAtlas subscribers into 1 shared encoder.
+            // Transmission-page scoped Stage Atlas target merge:
+            // 1) Include open on-display sibling windows of the SAME application (`pid`, up to 4).
+            // 2) Only merge `staged_slots` from subscribers sharing the EXACT same `(enc_pid, enc_wid)`
+            //    so windows from other apps/streams never leak onto this transmission page.
             let mut atlas_targets: Vec<(i32, u32, String)> = Vec::new();
             #[cfg(target_os = "macos")]
             let visible_siblings: Vec<(i32, u32)> = tokio::task::spawn_blocking(zterm_input::list_visible_app_windows)
@@ -440,13 +489,24 @@ pub(crate) async fn handle_start_v2(
                     }
                 }
             }
+            for &(pid, wid, _) in &atlas_targets {
+                if !keep_visible_windows.contains(&(pid, wid)) {
+                    keep_visible_windows.push((pid, wid));
+                }
+            }
+            if has_active_desktop_stream {
+                keep_visible_windows.clear();
+            }
             {
                 let guard = state.active_streams.lock().await;
                 for active in guard.values() {
                     if active.slot_key == slot_key {
                         continue;
                     }
-                    if active.encoder_key.target_pid == STAGE_ATLAS_PID {
+                    if active.encoder_key.target_pid == enc_pid
+                        && active.encoder_key.target_window_id == enc_wid
+                        && active.encoder_key.target_display_id == target_display_id
+                    {
                         for slot in &active.staged_slots {
                             if slot.pid > 0
                                 && slot.window_id > 0
@@ -471,19 +531,12 @@ pub(crate) async fn handle_start_v2(
             let ds_bg = Arc::clone(&state.desktop_stage);
             let keep_bg = keep_visible_windows.clone();
             tokio::task::spawn_blocking(move || {
-                #[cfg(target_os = "macos")]
-                let visible = zterm_input::list_visible_app_windows();
-                #[cfg(not(target_os = "macos"))]
-                let visible: Vec<(i32, u32)> = Vec::new();
-                let (bound_ops, min_ops) = {
+                let min_ops = {
                     let Ok(mut guard) = ds_bg.lock() else {
                         return;
                     };
-                    let bound_ops = guard.plan_discover_and_fill_empty_slots(&visible);
-                    let min_ops = guard.plan_sync_minimized_noise(&keep_bg);
-                    (bound_ops, min_ops)
+                    guard.plan_sync_minimized_noise(&keep_bg)
                 };
-                DesktopStageManager::apply_bounds_os_batch(&bound_ops);
                 DesktopStageManager::apply_minimized_ops(&min_ops);
             });
             if let Some(multi) = multi_opt {
@@ -696,13 +749,16 @@ pub(crate) async fn handle_start_v2(
         };
         let arc_cap = Arc::new(cap);
         #[cfg(target_os = "macos")]
-        if target_display_id != 0 || (target_window_id != 0 && crop_rect.is_none()) {
+        {
             let opening_capture = Arc::clone(&arc_cap);
-            let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(2500))
+            let startup = tokio::task::spawn_blocking(move || opening_capture.wait_for_startup(5000))
                 .await
                 .map_err(anyhow::Error::from)
                 .and_then(|result| result);
             if let Err(error) = startup {
+                if crop_rect.is_some() {
+                    schedule_desktop_stage_release_if_unused(state).await;
+                }
                 tracing::warn!(%error, "could not open selected capture source");
                 reject_unavailable_source(&req, out_tx, "无法打开所选来源。请刷新来源列表。");
                 return;

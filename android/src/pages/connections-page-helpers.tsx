@@ -1,4 +1,11 @@
 import type { CSSProperties } from 'react';
+import {
+  DIRECT_ENDPOINT_ROUTE_RULE_TABLE,
+  classifyDirectEndpointRouteKind,
+  createStorageSchemaTable,
+  isPrivateLanIpv4EndpointHost,
+  isTailscaleEndpointHost,
+} from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import {
   mobileTheme,
@@ -35,15 +42,8 @@ export interface HostHealthMediaLoad {
   activeStreams: HostActiveStreamSummary[];
 }
 
-export function isPrivateLanIpv4Host(raw: string | null | undefined): boolean {
-  const host = (raw || '').trim().replace(/^https?:\/\//i, '').replace(/^wss?:\/\//i, '').split('/')[0]!.split(':')[0]!;
-  return /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host);
-}
-
-export function isTailscaleHost(raw: string | null | undefined): boolean {
-  const host = (raw || '').trim().toLowerCase().replace(/^https?:\/\//i, '').replace(/^wss?:\/\//i, '').split('/')[0]!.split(':')[0]!;
-  return /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || host.endsWith('.ts.net');
-}
+export const isPrivateLanIpv4Host = isPrivateLanIpv4EndpointHost;
+export const isTailscaleHost = isTailscaleEndpointHost;
 
 export function isIpLikeServerLabel(label: string | null | undefined): boolean {
   const trimmed = (label || '').trim();
@@ -51,11 +51,8 @@ export function isIpLikeServerLabel(label: string | null | undefined): boolean {
   return /^(\d{1,3}\.){3}\d{1,3}(:\d+)?$/.test(trimmed) || /^\[?[0-9a-f:]+\]?(:\d+)?$/i.test(trimmed);
 }
 
-export function classifyDirectRouteKind(host: string): 'lan' | 'tailscale' | 'public' {
-  if (isTailscaleHost(host)) return 'tailscale';
-  if (isPrivateLanIpv4Host(host)) return 'lan';
-  return 'public';
-}
+export const DIRECT_ROUTE_KIND_RULE_TABLE = DIRECT_ENDPOINT_ROUTE_RULE_TABLE;
+export const classifyDirectRouteKind = classifyDirectEndpointRouteKind;
 
 export function resolvePreferredServerName(host: Host, relayDevices: TraversalRelayDeviceSnapshot[]): string {
   const formattedName = formatServerDisplayLabel(host.name) || host.name.trim();
@@ -79,19 +76,21 @@ export function resolvePreferredServerName(host: Host, relayDevices: TraversalRe
   return formattedName || bridgeHostTrimmed || 'server';
 }
 
+const TRANSIENT_STREAM_CATALOG_ERROR_TOKENS = [
+  'socket=missing',
+  'channel=closed',
+  'requires an open daemon connection',
+  'not connected',
+  'closed',
+  'timeout',
+  'timed out',
+  'network',
+  'econn',
+] as const;
+
 export function isTransientStreamCatalogError(message: string): boolean {
   const lower = message.toLowerCase();
-  return (
-    lower.includes('socket=missing')
-    || lower.includes('channel=closed')
-    || lower.includes('requires an open daemon connection')
-    || lower.includes('not connected')
-    || lower.includes('closed')
-    || lower.includes('timeout')
-    || lower.includes('timed out')
-    || lower.includes('network')
-    || lower.includes('econn')
-  );
+  return TRANSIENT_STREAM_CATALOG_ERROR_TOKENS.some((token) => lower.includes(token));
 }
 
 export const NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: RemoteWindowNetworkPolicy; label: string }> = [
@@ -116,69 +115,116 @@ export interface LastStreamSessionRecord {
   savedAt: number;
 }
 
-export function readLastStreamSession(): LastStreamSessionRecord | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(LAST_STREAM_SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<LastStreamSessionRecord>;
-    if (!parsed.machineKey || !parsed.streamTargetId) return null;
-    return {
-      machineKey: parsed.machineKey,
-      machineLabel: parsed.machineLabel || parsed.machineKey,
-      hostId: parsed.hostId,
-      streamTargetId: parsed.streamTargetId,
-      appBundleId: parsed.appBundleId || '',
-      title: parsed.title || parsed.streamTargetId,
-      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
-    };
-  } catch {
-    return null;
-  }
-}
-
-export function writeLastStreamSession(record: LastStreamSessionRecord): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(LAST_STREAM_SESSION_STORAGE_KEY, JSON.stringify(record));
-  } catch { /* ignore */ }
-}
-
-export function readAutoResumeStreamEnabled(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(AUTO_RESUME_STREAM_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function writeAutoResumeStreamEnabled(enabled: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(AUTO_RESUME_STREAM_STORAGE_KEY, enabled ? '1' : '0');
-  } catch { /* ignore */ }
-}
-
-export function pickDefaultStreamTarget(targets: readonly RemoteWindowStreamTargetManifest[]): RemoteWindowStreamTargetManifest | null {
-  if (targets.length === 0) return null;
-  let remembered: { appBundleId?: string; title?: string } | null = null;
-  try {
-    const raw = window.localStorage.getItem(LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY);
-    if (raw) remembered = JSON.parse(raw) as { appBundleId?: string; title?: string };
-  } catch { /* ignore */ }
-  if (remembered?.appBundleId) {
-    const exact = targets.find((t) => t.videoTarget.appBundleId === remembered!.appBundleId && (!remembered!.title || t.videoTarget.title === remembered!.title))
-      || targets.find((t) => t.videoTarget.appBundleId === remembered!.appBundleId);
-    if (exact) return exact;
-  }
-  return targets.find((t) => t.streamTargetId === 'desktop' || t.videoTarget.appBundleId === 'com.apple.windowserver') || targets[0] || null;
-}
-
 export interface ServerUsageRecord {
   count: number;
   lastUsedAt: number;
   pinned?: boolean;
+}
+
+function parseJsonRecordMap<T>(raw: string | null): Record<string, T> {
+  if (!raw) return {};
+  const parsed = JSON.parse(raw) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new TypeError('corrupt JSON record map');
+  }
+  return parsed as Record<string, T>;
+}
+
+export const STREAM_CATALOG_RETRY_DELAYS_MS = [350, 600, 1000, 1200, 1500, 1500] as const;
+
+export function resolveStreamCatalogRetryDelayMs(attempt: number): number | null {
+  return attempt >= 0 && attempt < STREAM_CATALOG_RETRY_DELAYS_MS.length
+    ? STREAM_CATALOG_RETRY_DELAYS_MS[attempt]!
+    : null;
+}
+
+export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({
+  lastStreamSession: {
+    kind: 'custom',
+    key: LAST_STREAM_SESSION_STORAGE_KEY,
+    fallback: null as LastStreamSessionRecord | null,
+    parse: (raw): LastStreamSessionRecord | null => {
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<LastStreamSessionRecord>;
+      if (!parsed.machineKey || !parsed.streamTargetId) return null;
+      return {
+        machineKey: parsed.machineKey,
+        machineLabel: parsed.machineLabel || parsed.machineKey,
+        hostId: parsed.hostId,
+        streamTargetId: parsed.streamTargetId,
+        appBundleId: parsed.appBundleId || '',
+        title: parsed.title || parsed.streamTargetId,
+        savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+      };
+    },
+    serialize: (record: LastStreamSessionRecord | null) => (record ? JSON.stringify(record) : null),
+  },
+  autoResumeStream: {
+    kind: 'boolean',
+    key: AUTO_RESUME_STREAM_STORAGE_KEY,
+    fallback: false,
+    trueLiteral: '1',
+    falseLiteral: '0',
+  },
+  rememberedTarget: {
+    kind: 'custom',
+    key: LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY,
+    fallback: null as { appBundleId?: string; title?: string } | null,
+    parse: (raw) => (raw ? (JSON.parse(raw) as { appBundleId?: string; title?: string }) : null),
+    serialize: (value: { appBundleId?: string; title?: string } | null) =>
+      value ? JSON.stringify(value) : null,
+  },
+  serverAliases: {
+    kind: 'custom',
+    key: SERVER_ALIASES_STORAGE_KEY,
+    fallback: {} as Record<string, string>,
+    parse: (raw) => parseJsonRecordMap<string>(raw),
+    serialize: (aliases: Record<string, string>) => JSON.stringify(aliases),
+  },
+  serverUsage: {
+    kind: 'custom',
+    key: SERVER_USAGE_STORAGE_KEY,
+    fallback: {} as Record<string, ServerUsageRecord>,
+    parse: (raw) => parseJsonRecordMap<ServerUsageRecord>(raw),
+    serialize: (usage: Record<string, ServerUsageRecord>) => JSON.stringify(usage),
+  },
+});
+
+export function readLastStreamSession(): LastStreamSessionRecord | null {
+  return CONNECTIONS_PAGE_STORAGE_TABLE.lastStreamSession.read();
+}
+
+export function writeLastStreamSession(record: LastStreamSessionRecord): void {
+  CONNECTIONS_PAGE_STORAGE_TABLE.lastStreamSession.write(record);
+}
+
+export function readAutoResumeStreamEnabled(): boolean {
+  return CONNECTIONS_PAGE_STORAGE_TABLE.autoResumeStream.read();
+}
+
+export function writeAutoResumeStreamEnabled(enabled: boolean): void {
+  CONNECTIONS_PAGE_STORAGE_TABLE.autoResumeStream.write(enabled);
+}
+
+export function pickDefaultStreamTarget(
+  targets: readonly RemoteWindowStreamTargetManifest[],
+): RemoteWindowStreamTargetManifest | null {
+  if (targets.length === 0) return null;
+  const remembered = CONNECTIONS_PAGE_STORAGE_TABLE.rememberedTarget.read();
+  if (remembered?.appBundleId) {
+    const exact =
+      targets.find(
+        (t) =>
+          t.videoTarget.appBundleId === remembered.appBundleId
+          && (!remembered.title || t.videoTarget.title === remembered.title),
+      ) || targets.find((t) => t.videoTarget.appBundleId === remembered.appBundleId);
+    if (exact) return exact;
+  }
+  return (
+    targets.find((t) => t.streamTargetId === 'desktop' || t.videoTarget.appBundleId === 'com.apple.windowserver')
+    || targets[0]
+    || null
+  );
 }
 
 export function getServerPrefKey(host: Host): string {
@@ -186,43 +232,19 @@ export function getServerPrefKey(host: Host): string {
 }
 
 export function readServerAliases(): Record<string, string> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(SERVER_ALIASES_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+  return { ...CONNECTIONS_PAGE_STORAGE_TABLE.serverAliases.read() };
 }
 
 export function writeServerAliases(aliases: Record<string, string>) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SERVER_ALIASES_STORAGE_KEY, JSON.stringify(aliases));
-  } catch {
-    // ignore quota errors
-  }
+  CONNECTIONS_PAGE_STORAGE_TABLE.serverAliases.write(aliases);
 }
 
 export function readServerUsage(): Record<string, ServerUsageRecord> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(SERVER_USAGE_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : null;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
+  return { ...CONNECTIONS_PAGE_STORAGE_TABLE.serverUsage.read() };
 }
 
 export function writeServerUsage(usage: Record<string, ServerUsageRecord>) {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SERVER_USAGE_STORAGE_KEY, JSON.stringify(usage));
-  } catch {
-    // ignore quota errors
-  }
+  CONNECTIONS_PAGE_STORAGE_TABLE.serverUsage.write(usage);
 }
 
 export function computeServerProbabilityScore(host: Host, usage: ServerUsageRecord | undefined, nowMs: number): number {
@@ -230,8 +252,6 @@ export function computeServerProbabilityScore(host: Host, usage: ServerUsageReco
   const count = Math.max(0, usage?.count ?? 0);
   const lastUsedAt = Math.max(usage?.lastUsedAt ?? 0, host.lastConnected || 0);
   const ageHours = lastUsedAt > 0 ? Math.max(0, (nowMs - lastUsedAt) / (1000 * 60 * 60)) : 720;
-  // Smoothed score: logarithmic usage weight + smooth exponential recency decay (72h tau)
-  // so a single tap or brief spike does not violently reorder servers on next entry.
   const frequencyScore = Math.log1p(count) * 40;
   const recencyScore = lastUsedAt > 0 ? 60 * Math.exp(-ageHours / 72) : 0;
   return (isPinned ? 1_000_000 : 0) + frequencyScore + recencyScore;
@@ -253,7 +273,6 @@ export type ConnectionsHomeActiveSession = Pick<
 > & {
   error?: string;
 };
-
 
 export const pageStyle: CSSProperties = {
   minHeight: '100dvh',
@@ -301,11 +320,91 @@ export function getSessionEndpoint(session: ConnectionsHomeActiveSession) {
   return session.resolvedEndpoint?.trim() || `${session.bridgeHost}:${session.bridgePort}`;
 }
 
+export const CONNECTIONS_SESSION_STATE_META_TABLE: Readonly<
+  Record<string, { readonly label: string; readonly color: string; readonly sortRank: number }>
+> = Object.freeze({
+  connected: { label: '已连接', color: 'var(--zterm-settings-success)', sortRank: 0 },
+  connecting: { label: '连接中', color: 'var(--zterm-settings-warning)', sortRank: 1 },
+  reconnecting: { label: '重新连接中', color: 'var(--zterm-settings-warning)', sortRank: 1 },
+  error: { label: '错误', color: 'var(--zterm-settings-danger)', sortRank: 2 },
+  closed: { label: '已关闭', color: 'var(--zterm-settings-danger)', sortRank: 2 },
+});
+
 export function getSessionStateColor(state: ConnectionsHomeActiveSession['state']) {
-  if (state === 'connected') return 'var(--zterm-settings-success)';
-  if (state === 'connecting' || state === 'reconnecting') return 'var(--zterm-settings-warning)';
-  if (state === 'error' || state === 'closed') return 'var(--zterm-settings-danger)';
-  return mobileTheme.colors.lightMuted;
+  return Object.prototype.hasOwnProperty.call(CONNECTIONS_SESSION_STATE_META_TABLE, state)
+    ? CONNECTIONS_SESSION_STATE_META_TABLE[state]!.color
+    : mobileTheme.colors.lightMuted;
+}
+
+export function getSessionStateLabel(state: ConnectionsHomeActiveSession['state']) {
+  return Object.prototype.hasOwnProperty.call(CONNECTIONS_SESSION_STATE_META_TABLE, state)
+    ? CONNECTIONS_SESSION_STATE_META_TABLE[state]!.label
+    : state;
+}
+
+export function getSessionStateSortRank(state: ConnectionsHomeActiveSession['state']): number {
+  return Object.prototype.hasOwnProperty.call(CONNECTIONS_SESSION_STATE_META_TABLE, state)
+    ? CONNECTIONS_SESSION_STATE_META_TABLE[state]!.sortRank
+    : 2;
+}
+
+export function buildConnectionsActiveSessionIdentityKey(session: ConnectionsHomeActiveSession): string {
+  const hostKey = (session.daemonHostId?.trim() || `${session.bridgeHost.trim()}:${session.bridgePort}`).toLowerCase();
+  const sessionKey = (session.sessionName?.trim() || session.title?.trim() || session.id).toLowerCase();
+  return `${hostKey}::${sessionKey}`;
+}
+
+export type StreamMachineActivationAction = 'select-and-reload' | 'select-only' | 'prepare-host' | 'noop';
+
+export interface StreamMachineActivationContext {
+  readonly hasSessionId: boolean;
+  readonly shouldReloadBoundCatalog: boolean;
+  readonly canPrepareHost: boolean;
+  readonly fallbackSelectWhenUnprepared: boolean;
+}
+
+// @table:decisions object=StreamMachineActivationPolicy module=connections-page-helpers
+export const STREAM_MACHINE_ACTIVATION_TABLE = Object.freeze([
+  { state: 'selected', fact: 'boundAndReloadRequested', op: 'select-and-reload' },
+  { state: 'selected', fact: 'boundSessionReady', op: 'select-only' },
+  { state: 'selected', fact: 'canPrepareUnboundHost', op: 'prepare-host' },
+  { state: 'selected', fact: 'fallbackSelectUnprepared', op: 'select-only' },
+  { state: 'selected', fact: 'unactionable', op: 'noop' },
+] as const);
+
+export function resolveStreamMachineActivationAction(
+  ctx: StreamMachineActivationContext,
+): StreamMachineActivationAction {
+  const facts = {
+    boundAndReloadRequested: ctx.hasSessionId && ctx.shouldReloadBoundCatalog,
+    boundSessionReady: ctx.hasSessionId,
+    canPrepareUnboundHost: ctx.canPrepareHost,
+    fallbackSelectUnprepared: ctx.fallbackSelectWhenUnprepared,
+    unactionable: true,
+  };
+  return STREAM_MACHINE_ACTIVATION_TABLE.find((row) => facts[row.fact])?.op ?? 'noop';
+}
+
+export type StreamCatalogPostLoadLaunchMode = 'resume-saved' | 'auto-enter-default' | 'none';
+
+// @table:decisions object=StreamCatalogPostLoadPolicy module=connections-page-helpers
+export const STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE = Object.freeze([
+  { state: 'catalog_loaded', fact: 'canResumeSaved', op: 'resume-saved' },
+  { state: 'catalog_loaded', fact: 'canAutoEnterDefault', op: 'auto-enter-default' },
+  { state: 'catalog_loaded', fact: 'stayInCatalog', op: 'none' },
+] as const);
+
+export function resolveStreamCatalogPostLoadLaunchMode(ctx: {
+  readonly canConnect: boolean;
+  readonly hasPendingResume: boolean;
+  readonly hasAutoEnter: boolean;
+}): StreamCatalogPostLoadLaunchMode {
+  const facts = {
+    canResumeSaved: ctx.canConnect && ctx.hasPendingResume,
+    canAutoEnterDefault: ctx.canConnect && ctx.hasAutoEnter,
+    stayInCatalog: true,
+  };
+  return STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE.find((row) => facts[row.fact])?.op ?? 'none';
 }
 
 export function getHostEndpoint(
@@ -314,10 +413,8 @@ export function getHostEndpoint(
   activeSession?: ConnectionsHomeActiveSession | null,
 ) {
   const port = host.bridgePort || DEFAULT_BRIDGE_PORT;
-  if (activeSession?.state === 'connected') {
-    if (activeSession.resolvedEndpoint?.trim()) {
-      return activeSession.resolvedEndpoint.trim();
-    }
+  if (activeSession?.state === 'connected' && activeSession.resolvedEndpoint?.trim()) {
+    return activeSession.resolvedEndpoint.trim();
   }
   if (healthLoad?.probedHost) {
     return `${healthLoad.probedHost}:${port}`;
@@ -329,52 +426,32 @@ export function getHostEndpoint(
   const publicIpv4Candidate = host.ipv4Host?.trim() && !isPrivateLanIpv4Host(host.ipv4Host)
     ? host.ipv4Host.trim()
     : '';
-  // When away from LAN (no LAN health reply) and the stored bridgeHost is a private LAN IP,
-  // prefer Tailscale / public IP / Relay identity instead of showing an unreachable LAN IP.
   if (bridgeHost && isPrivateLanIpv4Host(bridgeHost)) {
-    if (tailscaleCandidate) {
-      return `${tailscaleCandidate}:${port}`;
-    }
-    if (publicIpv4Candidate) {
-      return `${publicIpv4Candidate}:${port}`;
-    }
+    if (tailscaleCandidate) return `${tailscaleCandidate}:${port}`;
+    if (publicIpv4Candidate) return `${publicIpv4Candidate}:${port}`;
     if (hasRelayRtcCandidate(host)) {
       const id = host.daemonHostId?.trim() || host.relayHostId?.trim();
       return id ? `Relay · ${id}` : 'Relay 自动线路';
     }
   }
-  const fallbackHost = bridgeHost || tailscaleCandidate || publicIpv4Candidate || host.daemonHostId?.trim() || host.relayHostId?.trim() || 'server';
+  const fallbackHost =
+    bridgeHost || tailscaleCandidate || publicIpv4Candidate || host.daemonHostId?.trim() || host.relayHostId?.trim() || 'server';
   return `${fallbackHost}:${port}`;
 }
 
 export function getHostBadge(host: Host) {
+  if (hasRelayRtcCandidate(host)) return '自动线路';
   const tagText = (host.tags || []).join(' ').toLowerCase();
   const endpoint = getHostEndpoint(host).toLowerCase();
-  if (hasRelayRtcCandidate(host)) {
-    return '自动线路';
-  }
   if (tagText.includes('tailscale') || endpoint.includes('100.') || endpoint.includes('.ts.net')) {
     return 'Tailscale 线路';
   }
-  if (tagText.includes('bridge-server')) {
-    return '服务器预设';
-  }
-  return '直连';
-}
-
-export function getSessionStateLabel(state: ConnectionsHomeActiveSession['state']) {
-  if (state === 'connected') return '已连接';
-  if (state === 'connecting') return '连接中';
-  if (state === 'reconnecting') return '重新连接中';
-  if (state === 'error') return '错误';
-  if (state === 'closed') return '已关闭';
-  return state;
+  return tagText.includes('bridge-server') ? '服务器预设' : '直连';
 }
 
 export function getServerMark(label: string) {
   const trimmed = label.trim();
-  if (!trimmed) return '>';
-  return trimmed.slice(0, 1).toUpperCase();
+  return trimmed ? trimmed.slice(0, 1).toUpperCase() : '>';
 }
 
 export function HomeBadge({ children }: { children: string }) {
@@ -437,4 +514,3 @@ export function ServerGlyph({ label, active = false }: { label: string; active?:
     </span>
   );
 }
-

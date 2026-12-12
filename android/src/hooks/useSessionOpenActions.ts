@@ -581,28 +581,26 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     }
 
     const settings = bridgeSettingsRef.current;
-    switch (routedMessage.type) {
-      case 'list-sessions':
-        return fetchTmuxSessions(target, settings);
-      case 'tmux-create-session':
-        if (routedMessage.payload.cwd) {
-          return createTmuxSession(target, settings, routedMessage.payload.sessionName, { cwd: routedMessage.payload.cwd });
-        }
-        return fallbackOptions?.includeEmptyCreateOptions
-          ? createTmuxSession(target, settings, routedMessage.payload.sessionName, undefined)
-          : createTmuxSession(target, settings, routedMessage.payload.sessionName);
-      case 'tmux-rename-session':
-        return renameTmuxSession(
-          target,
-          settings,
-          routedMessage.payload.sessionName,
-          routedMessage.payload.nextSessionName,
-        );
-      case 'tmux-kill-session':
-        return killTmuxSession(target, settings, routedMessage.payload.sessionName);
-      default:
-        return Promise.resolve([]);
-    }
+    const fallbackHandlers: {
+      readonly [K in TerminalMuxTargetClientMessage['type']]?: (
+        msg: Extract<TerminalMuxTargetClientMessage, { type: K }>,
+      ) => Promise<string[]>;
+    } = {
+      'list-sessions': () => fetchTmuxSessions(target, settings),
+      'tmux-create-session': (msg) =>
+        msg.payload.cwd
+          ? createTmuxSession(target, settings, msg.payload.sessionName, { cwd: msg.payload.cwd })
+          : fallbackOptions?.includeEmptyCreateOptions
+            ? createTmuxSession(target, settings, msg.payload.sessionName, undefined)
+            : createTmuxSession(target, settings, msg.payload.sessionName),
+      'tmux-rename-session': (msg) =>
+        renameTmuxSession(target, settings, msg.payload.sessionName, msg.payload.nextSessionName),
+      'tmux-kill-session': (msg) => killTmuxSession(target, settings, msg.payload.sessionName),
+    };
+    const handler = fallbackHandlers[routedMessage.type] as
+      | ((msg: TerminalMuxTargetClientMessage) => Promise<string[]>)
+      | undefined;
+    return handler ? handler(routedMessage) : Promise.resolve([]);
   }, [
     bridgeSettingsRef,
     manageTmuxSessionsOnOpenTransport,

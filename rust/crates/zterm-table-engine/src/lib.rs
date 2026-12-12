@@ -127,37 +127,61 @@ mod tests {
         runs: u32,
     }
 
+    fn guard_start(_m: &Mem, ev: &Event, _ctx: &()) -> bool {
+        matches!(ev, Event::Start { .. })
+    }
+
+    fn apply_start(m: &Mem, _ev: &Event, _ctx: &()) -> Result<(Mem, &'static str), &'static str> {
+        Ok((
+            Mem {
+                state: State::Running,
+                runs: m.runs + 1,
+            },
+            "started",
+        ))
+    }
+
+    fn guard_locked_unforced(_m: &Mem, ev: &Event, _ctx: &()) -> bool {
+        matches!(ev, Event::Start { force: false })
+    }
+
+    fn apply_locked_refusal(
+        _m: &Mem,
+        _ev: &Event,
+        _ctx: &(),
+    ) -> Result<(Mem, &'static str), &'static str> {
+        Err("locked without force")
+    }
+
+    fn guard_stop(_m: &Mem, ev: &Event, _ctx: &()) -> bool {
+        matches!(ev, Event::Stop)
+    }
+
+    fn apply_stop(m: &Mem, _ev: &Event, _ctx: &()) -> Result<(Mem, &'static str), &'static str> {
+        Ok((
+            Mem {
+                state: State::Idle,
+                runs: m.runs,
+            },
+            "stopped",
+        ))
+    }
+
     const RULES: &[TransitionRule<State, Mem, Event, (), &'static str>] = &[
         TransitionRule {
             from: StateMatch::Exact(State::Idle),
-            guard: |_, ev, _| matches!(ev, Event::Start { .. }),
-            apply: |m, _, _| {
-                Ok((
-                    Mem {
-                        state: State::Running,
-                        runs: m.runs + 1,
-                    },
-                    "started",
-                ))
-            },
+            guard: guard_start,
+            apply: apply_start,
         },
         TransitionRule {
             from: StateMatch::Exact(State::Locked),
-            guard: |_, ev, _| matches!(ev, Event::Start { force: false }),
-            apply: |_, _, _| Err("locked without force"),
+            guard: guard_locked_unforced,
+            apply: apply_locked_refusal,
         },
         TransitionRule {
             from: StateMatch::Exact(State::Running),
-            guard: |_, ev, _| matches!(ev, Event::Stop),
-            apply: |m, _, _| {
-                Ok((
-                    Mem {
-                        state: State::Idle,
-                        runs: m.runs,
-                    },
-                    "stopped",
-                ))
-            },
+            guard: guard_stop,
+            apply: apply_stop,
         },
     ];
 

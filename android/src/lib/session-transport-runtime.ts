@@ -368,24 +368,17 @@ export function getSessionTransportRuntime(
   return store.sessions.get(sessionId) || null;
 }
 
+export const TRANSPORT_SOCKET_STATE_BY_READY_STATE_TABLE: Readonly<Record<number, SessionTransportSocketState>> = {
+  0: 'connecting',
+  1: 'open',
+  2: 'closing',
+  3: 'closed',
+};
+
 export function resolveTransportSocketState(
   socket: BridgeTransportSocket | null,
 ): SessionTransportSocketState {
-  if (!socket) {
-    return 'missing';
-  }
-  switch (socket.readyState) {
-    case 0:
-      return 'connecting';
-    case 1:
-      return 'open';
-    case 2:
-      return 'closing';
-    case 3:
-      return 'closed';
-    default:
-      return 'unknown';
-  }
+  return socket ? (TRANSPORT_SOCKET_STATE_BY_READY_STATE_TABLE[socket.readyState] ?? 'unknown') : 'missing';
 }
 
 export function getSessionTransportResource(

@@ -151,6 +151,30 @@ export const REMOTE_WINDOW_STREAM_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   },
 ];
 
+// @table:transitions object=RemoteWindowStream module=remote-window-stream-fsm initial=STREAM_IDLE
+export const REMOTE_WINDOW_STREAM_TRANSITION_SPEC = [
+  { from: 'STREAM_IDLE', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'LOADING_TARGETS', op: 'TARGETS_LOADED', guard: '-', to: 'STREAM_IDLE', emit: 'catalog_ready' },
+  { from: 'STREAM_IDLE', op: 'START_STREAM', guard: 'hasTarget', to: 'STREAM_CONNECTING', emit: 'offer_sent' },
+  { from: 'STREAM_CONNECTING', op: 'OFFER_ACCEPTED', guard: '-', to: 'AWAITING_FIRST_FRAME', emit: 'rtc_negotiated' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'video_live' },
+  { from: 'STREAMING', op: 'SWITCH_TARGET', guard: 'hasTarget', to: 'SWITCHING_TARGET', emit: 'target_switching' },
+  { from: 'SWITCHING_TARGET', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'switch_committed' },
+  { from: 'STREAM_CONNECTING', op: 'STREAM_OCCUPIED', guard: '-', to: 'STREAM_OCCUPIED', emit: 'occupied_notice' },
+  { from: 'STREAM_OCCUPIED', op: 'START_STREAM', guard: 'takeover_and_hasTarget', to: 'STREAM_CONNECTING', emit: 'takeover_requested' },
+  { from: 'STREAM_CONNECTING', op: 'STREAM_ERROR', guard: '-', to: 'STREAM_ERROR', emit: 'finalize_resources' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STREAM_ERROR', guard: '-', to: 'STREAM_ERROR', emit: 'finalize_resources' },
+  { from: 'STREAMING', op: 'STREAM_ERROR', guard: '-', to: 'STREAM_ERROR', emit: 'finalize_resources' },
+  { from: 'SWITCHING_TARGET', op: 'STREAM_ERROR', guard: '-', to: 'STREAM_ERROR', emit: 'finalize_resources' },
+  { from: 'STREAM_ERROR', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'STREAM_CONNECTING', emit: 'retry_offer' },
+  { from: 'STREAMING', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_sent' },
+  { from: 'STREAMING', op: 'STOP_REQUESTED', guard: 'immediate', to: 'STREAM_IDLE', emit: 'finalize_resources' },
+  { from: 'CLEANUP_PENDING', op: 'CLEANUP_CONFIRMED', guard: '-', to: 'STREAM_IDLE', emit: 'finalize_resources' },
+  { from: 'CLEANUP_PENDING', op: 'CLEANUP_TIMEOUT', guard: '-', to: 'STREAM_IDLE', emit: 'finalize_resources' },
+  { from: 'STREAM_OCCUPIED', op: 'STOP_REQUESTED', guard: '-', to: 'STREAM_IDLE', emit: 'finalize_resources' },
+  { from: 'STREAM_ERROR', op: 'STOP_REQUESTED', guard: '-', to: 'STREAM_IDLE', emit: 'finalize_resources' },
+] as const;
+
 export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
   RemoteWindowStreamState,
   RemoteWindowStreamMemory,

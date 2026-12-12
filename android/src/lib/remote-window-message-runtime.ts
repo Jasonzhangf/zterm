@@ -1,6 +1,7 @@
 import {
   buildFrameDispatchSet,
   createRpcTransactionTable,
+  createStorageSchemaTable,
   encoderBudgetConflictSignalChannel,
   evaluateFrameDispatchTable,
   type FrameDispatchRow,
@@ -248,18 +249,18 @@ function consumePendingRemoteWindowEvictStreamId(): string | undefined {
   return next || undefined;
 }
 
+const RELAY_ANDROID_DEVICE_ID_STORAGE_TABLE = createStorageSchemaTable({
+  deviceId: {
+    kind: 'custom',
+    key: 'zterm:relay-device-id:android',
+    fallback: '',
+    parse: (raw) => raw?.trim() || '',
+    serialize: (val) => (val ? val : null),
+  },
+});
+
 function resolveDefaultRemoteWindowClientInstanceId(): string {
-  try {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      const stored = window.localStorage.getItem('zterm:relay-device-id:android')?.trim();
-      if (stored) {
-        return stored;
-      }
-    }
-  } catch {
-    // Ignore storage access errors in restricted environments.
-  }
-  return FALLBACK_CLIENT_INSTANCE_ID;
+  return RELAY_ANDROID_DEVICE_ID_STORAGE_TABLE.deviceId.read() || FALLBACK_CLIENT_INSTANCE_ID;
 }
 
 function buildRemoteWindowError(payload: RemoteWindowStreamErrorPayload) {

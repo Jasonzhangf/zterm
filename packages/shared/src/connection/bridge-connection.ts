@@ -1,3 +1,4 @@
+import { isBridgeAuthFailure } from './bridge-route-auth-table';
 import { buildBridgeUrlFromTarget } from './bridge-url';
 import {
   buildMuxChannelOpenFrame,
@@ -42,11 +43,8 @@ export interface BridgeSessionIdentity {
   stableId: string;
 }
 
-const AUTH_ERROR_SUBSTRINGS = ['unauthorized', 'forbidden', 'invalid token', '4001', '4401'] as const;
-
 function isAuthErrorMessage(reason: string, code?: string): boolean {
-  const lower = `${reason} ${code ?? ''}`.toLowerCase();
-  return AUTH_ERROR_SUBSTRINGS.some((token) => lower.includes(token));
+  return isBridgeAuthFailure(reason, code);
 }
 
 function shouldUseTraversalSocket(options: BridgeConnectionOptions): boolean {

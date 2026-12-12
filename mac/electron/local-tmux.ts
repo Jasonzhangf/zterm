@@ -217,6 +217,37 @@ function createDefaultAnsiStyle(): AnsiStyleState {
   return { fg: DEFAULT_TERMINAL_COLOR, bg: DEFAULT_TERMINAL_COLOR, flags: 0 };
 }
 
+export const ANSI_SGR_SET_FLAG_TABLE: Readonly<Record<number, number>> = Object.freeze({
+  1: FLAG_BOLD,
+  2: FLAG_DIM,
+  3: FLAG_ITALIC,
+  4: FLAG_UNDERLINE,
+  7: FLAG_REVERSE,
+  8: FLAG_INVISIBLE,
+  9: FLAG_STRIKETHROUGH,
+});
+
+export const ANSI_SGR_CLEAR_FLAG_TABLE: Readonly<Record<number, number>> = Object.freeze({
+  22: FLAG_BOLD | FLAG_DIM,
+  23: FLAG_ITALIC,
+  24: FLAG_UNDERLINE,
+  27: FLAG_REVERSE,
+  28: FLAG_INVISIBLE,
+  29: FLAG_STRIKETHROUGH,
+});
+
+export const ANSI_SGR_COLOR_RANGE_TABLE = Object.freeze([
+  { min: 30, max: 37, target: 'fg' as const, offset: 0 },
+  { min: 40, max: 47, target: 'bg' as const, offset: 0 },
+  { min: 90, max: 97, target: 'fg' as const, offset: 8 },
+  { min: 100, max: 107, target: 'bg' as const, offset: 8 },
+] as const);
+
+export const ANSI_SGR_RESET_CHANNEL_TABLE: Readonly<Record<number, 'fg' | 'bg'>> = Object.freeze({
+  39: 'fg',
+  49: 'bg',
+});
+
 function applyAnsiSgr(style: AnsiStyleState, rawParams: string) {
   const params = rawParams.length === 0
     ? [0]
@@ -227,56 +258,25 @@ function applyAnsiSgr(style: AnsiStyleState, rawParams: string) {
       style.fg = DEFAULT_TERMINAL_COLOR;
       style.bg = DEFAULT_TERMINAL_COLOR;
       style.flags = 0;
-    } else if (code === 1) {
-      style.flags |= FLAG_BOLD;
-    } else if (code === 2) {
-      style.flags |= FLAG_DIM;
-    } else if (code === 3) {
-      style.flags |= FLAG_ITALIC;
-    } else if (code === 4) {
-      style.flags |= FLAG_UNDERLINE;
-    } else if (code === 7) {
-      style.flags |= FLAG_REVERSE;
-    } else if (code === 8) {
-      style.flags |= FLAG_INVISIBLE;
-    } else if (code === 9) {
-      style.flags |= FLAG_STRIKETHROUGH;
-    } else if (code === 22) {
-      style.flags &= ~(FLAG_BOLD | FLAG_DIM);
-    } else if (code === 23) {
-      style.flags &= ~FLAG_ITALIC;
-    } else if (code === 24) {
-      style.flags &= ~FLAG_UNDERLINE;
-    } else if (code === 27) {
-      style.flags &= ~FLAG_REVERSE;
-    } else if (code === 28) {
-      style.flags &= ~FLAG_INVISIBLE;
-    } else if (code === 29) {
-      style.flags &= ~FLAG_STRIKETHROUGH;
-    } else if (code >= 30 && code <= 37) {
-      style.fg = code - 30;
-    } else if (code === 39) {
-      style.fg = DEFAULT_TERMINAL_COLOR;
-    } else if (code >= 40 && code <= 47) {
-      style.bg = code - 40;
-    } else if (code === 49) {
-      style.bg = DEFAULT_TERMINAL_COLOR;
-    } else if (code >= 90 && code <= 97) {
-      style.fg = code - 90 + 8;
-    } else if (code >= 100 && code <= 107) {
-      style.bg = code - 100 + 8;
-    } else if (code === 38 || code === 48) {
+      continue;
+    }
+    const setMask = ANSI_SGR_SET_FLAG_TABLE[code];
+    if (setMask !== undefined) { style.flags |= setMask; continue; }
+    const clearMask = ANSI_SGR_CLEAR_FLAG_TABLE[code];
+    if (clearMask !== undefined) { style.flags &= ~clearMask; continue; }
+    const resetChan = ANSI_SGR_RESET_CHANNEL_TABLE[code];
+    if (resetChan) { style[resetChan] = DEFAULT_TERMINAL_COLOR; continue; }
+    const colorRange = ANSI_SGR_COLOR_RANGE_TABLE.find((r) => code >= r.min && code <= r.max);
+    if (colorRange) { style[colorRange.target] = code - colorRange.min + colorRange.offset; continue; }
+    if (code === 38 || code === 48) {
       const target = code === 38 ? 'fg' : 'bg';
       const mode = params[index + 1];
       if (mode === 5 && Number.isFinite(params[index + 2])) {
         style[target] = Math.max(0, Math.min(255, params[index + 2]!));
         index += 2;
-      } else if (
-        mode === 2
-        && Number.isFinite(params[index + 2])
-        && Number.isFinite(params[index + 3])
-        && Number.isFinite(params[index + 4])
-      ) {
+        continue;
+      }
+      if (mode === 2 && Number.isFinite(params[index + 2]) && Number.isFinite(params[index + 3]) && Number.isFinite(params[index + 4])) {
         style[target] = encodePackedTruecolorColor(params[index + 2]!, params[index + 3]!, params[index + 4]!);
         index += 4;
       }
@@ -349,12 +349,15 @@ function wrapAnsiLineToCellSegments(line: string, cols: number, cursorCol?: numb
       cursorSegmentCol = currentWidth;
     }
 
-    if (charWidth === 2 && currentWidth <= safeCols - 2) {
+    const fitsWide = charWidth === 2 && currentWidth <= safeCols - 2;
+    const fitsNarrow = !fitsWide && charWidth === 1 && currentWidth < safeCols;
+    if (fitsWide) {
       current.push(cloneAnsiCell(codePoint, 2, style));
       current.push(cloneAnsiCell(32, 0, style));
       currentWidth += 2;
       consumedWidth += 2;
-    } else if (charWidth === 1 && currentWidth < safeCols) {
+    }
+    if (fitsNarrow) {
       current.push(cloneAnsiCell(codePoint, 1, style));
       currentWidth += 1;
       consumedWidth += 1;

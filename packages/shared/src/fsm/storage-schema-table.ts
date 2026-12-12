@@ -2,7 +2,7 @@
  * Declarative Storage Schema Table & Zero-DOM Typed Signal Channel Engine.
  *
  * 1. `createStorageSchemaTable`: Replaces scattered `typeof window === 'undefined'`,
- *    `try/catch`, `JSON.parse`, and `localStorage.getItem/setItem/removeItem`
+ *    `try/catch`, `JSON.parse`, and `localStorage/sessionStorage` get/set/remove
  *    boilerplate with a single declarative schema table.
  * 2. `createTypedSignalChannel`: Pure zero-DOM pub/sub signal channel replacing
  *    ad-hoc `window.dispatchEvent(new CustomEvent(...))` side-channels (`ZT-A04`).
@@ -14,6 +14,8 @@ export interface StorageLike {
   removeItem(key: string): void;
 }
 
+export type BrowserStorageScope = 'local' | 'session';
+
 export type StorageCellSpec<T = unknown> =
   | {
       readonly kind: 'enum';
@@ -21,6 +23,7 @@ export type StorageCellSpec<T = unknown> =
       readonly fallback: T;
       readonly allowed: readonly T[];
       readonly strictWrite?: boolean;
+      readonly scope?: BrowserStorageScope;
       readonly onWriteError?: 'ignore' | 'throw';
     }
   | {
@@ -29,6 +32,7 @@ export type StorageCellSpec<T = unknown> =
       readonly fallback: boolean;
       readonly trueLiteral?: string;
       readonly falseLiteral?: string;
+      readonly scope?: BrowserStorageScope;
       readonly onWriteError?: 'ignore' | 'throw';
     }
   | {
@@ -37,46 +41,93 @@ export type StorageCellSpec<T = unknown> =
       readonly fallback: T;
       readonly parse: (raw: string | null) => T;
       readonly serialize: (value: T) => string | null;
+      readonly scope?: BrowserStorageScope;
       readonly onWriteError?: 'ignore' | 'throw';
     };
+
+export type StorageReadResult<T> =
+  | { readonly ok: true; readonly status: 'empty' | 'present'; readonly value: T }
+  | { readonly ok: false; readonly status: 'unavailable' | 'parse_error'; readonly fallback: T; readonly error: unknown };
 
 export interface StorageCellAccessor<T> {
   readonly key: string;
   read(storageOverride?: StorageLike | null): T;
+  readResult(storageOverride?: StorageLike | null): StorageReadResult<T>;
   write(value: T, storageOverride?: StorageLike | null): boolean;
+  /**
+   * Safe read-modify-write: refuses to overwrite existing stored data when
+   * storage is unavailable, getItem throws, or existing data fails parsing.
+   */
+  update(updater: (current: T) => T, storageOverride?: StorageLike | null): boolean;
   clear(storageOverride?: StorageLike | null): void;
+  consume(storageOverride?: StorageLike | null): T;
   subscribe(listener: (next: T) => void): () => void;
 }
 
-function resolveDefaultBrowserStorage(): StorageLike | null {
+export function resolveDefaultBrowserStorage(scope: BrowserStorageScope = 'local'): StorageLike | null {
   try {
-    return typeof window !== 'undefined' && window.localStorage ? window.localStorage : null;
+    if (typeof globalThis === 'undefined') return null;
+    const candidate = scope === 'session' ? globalThis.sessionStorage : globalThis.localStorage;
+    return candidate ?? null;
   } catch {
     return null;
   }
 }
 
-function createSingleStorageCell<T>(spec: StorageCellSpec<T>): StorageCellAccessor<T> {
+function createSingleStorageCell<T>(
+  spec: StorageCellSpec<T>,
+  defaultScope: BrowserStorageScope = 'local',
+): StorageCellAccessor<T> {
   const listeners = new Set<(next: T) => void>();
   const allowedSet = spec.kind === 'enum' ? new Set<unknown>(spec.allowed) : null;
   const trueLit = spec.kind === 'boolean' ? (spec.trueLiteral ?? 'true') : 'true';
   const falseLit = spec.kind === 'boolean' ? (spec.falseLiteral ?? 'false') : 'false';
+  const effectiveScope = spec.scope ?? defaultScope;
 
-  const read = (storageOverride?: StorageLike | null): T => {
-    const storage = storageOverride === undefined ? resolveDefaultBrowserStorage() : storageOverride;
-    if (!storage) return spec.fallback as T;
+  const resolveStorage = (storageOverride?: StorageLike | null): StorageLike | null => (
+    storageOverride === undefined ? resolveDefaultBrowserStorage(effectiveScope) : storageOverride
+  );
+
+  const readResult = (storageOverride?: StorageLike | null): StorageReadResult<T> => {
+    const storage = resolveStorage(storageOverride);
+    if (!storage) {
+      return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error: new Error('storage unavailable') };
+    }
+    let raw: string | null;
     try {
-      const raw = storage.getItem(spec.key);
+      raw = storage.getItem(spec.key);
+    } catch (error) {
+      return { ok: false, status: 'unavailable', fallback: spec.fallback as T, error };
+    }
+    if (raw === null) {
+      try {
+        const emptyVal = spec.kind === 'custom' ? spec.parse(null) : (spec.fallback as T);
+        return { ok: true, status: 'empty', value: emptyVal };
+      } catch (error) {
+        return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
+      }
+    }
+    try {
       if (spec.kind === 'enum') {
-        return raw !== null && allowedSet!.has(raw) ? (raw as unknown as T) : spec.fallback;
+        return allowedSet!.has(raw)
+          ? { ok: true, status: 'present', value: raw as unknown as T }
+          : { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid enum value: ${raw}`) };
       }
       if (spec.kind === 'boolean') {
-        return (raw === null ? spec.fallback : raw === trueLit) as unknown as T;
+        if (raw === trueLit || raw === falseLit) {
+          return { ok: true, status: 'present', value: (raw === trueLit) as unknown as T };
+        }
+        return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error: new Error(`invalid boolean literal: ${raw}`) };
       }
-      return spec.parse(raw);
-    } catch {
-      return spec.fallback as T;
+      return { ok: true, status: 'present', value: spec.parse(raw) };
+    } catch (error) {
+      return { ok: false, status: 'parse_error', fallback: spec.fallback as T, error };
     }
+  };
+
+  const read = (storageOverride?: StorageLike | null): T => {
+    const res = readResult(storageOverride);
+    return res.ok ? res.value : res.fallback;
   };
 
   const notifyListeners = (nextValue: T) => {
@@ -90,7 +141,7 @@ function createSingleStorageCell<T>(spec: StorageCellSpec<T>): StorageCellAccess
   };
 
   const write = (value: T, storageOverride?: StorageLike | null): boolean => {
-    const storage = storageOverride === undefined ? resolveDefaultBrowserStorage() : storageOverride;
+    const storage = resolveStorage(storageOverride);
     if (!storage) return false;
     let committed = false;
     try {
@@ -108,14 +159,12 @@ function createSingleStorageCell<T>(spec: StorageCellSpec<T>): StorageCellAccess
     } catch (error) {
       if (spec.onWriteError === 'throw') throw error;
     }
-    if (committed) {
-      notifyListeners(value);
-    }
+    if (committed) notifyListeners(value);
     return committed;
   };
 
   const clear = (storageOverride?: StorageLike | null): void => {
-    const storage = storageOverride === undefined ? resolveDefaultBrowserStorage() : storageOverride;
+    const storage = resolveStorage(storageOverride);
     if (!storage) return;
     let committed = false;
     try {
@@ -124,16 +173,29 @@ function createSingleStorageCell<T>(spec: StorageCellSpec<T>): StorageCellAccess
     } catch (error) {
       if (spec.onWriteError === 'throw') throw error;
     }
-    if (committed) {
-      notifyListeners(spec.fallback as T);
+    if (committed) notifyListeners(spec.fallback as T);
+  };
+
+  const update = (updater: (current: T) => T, storageOverride?: StorageLike | null): boolean => {
+    const current = readResult(storageOverride);
+    if (!current.ok) {
+      return false;
     }
+    return write(updater(current.value), storageOverride);
   };
 
   return {
     key: spec.key,
     read,
+    readResult,
     write,
+    update,
     clear,
+    consume(storageOverride?: StorageLike | null): T {
+      const value = read(storageOverride);
+      clear(storageOverride);
+      return value;
+    },
     subscribe(listener: (next: T) => void): () => void {
       listeners.add(listener);
       return () => {
@@ -147,6 +209,7 @@ export function createStorageSchemaTable<
   TSchema extends Record<string, StorageCellSpec<any>>,
 >(
   schema: TSchema,
+  options?: { readonly scope?: BrowserStorageScope },
 ): {
   [K in keyof TSchema]: TSchema[K] extends { readonly kind: 'boolean' }
     ? StorageCellAccessor<boolean>
@@ -154,9 +217,10 @@ export function createStorageSchemaTable<
       ? StorageCellAccessor<V>
       : never;
 } {
+  const defaultScope = options?.scope ?? 'local';
   const out: Record<string, StorageCellAccessor<unknown>> = {};
   for (const [field, spec] of Object.entries(schema)) {
-    out[field] = createSingleStorageCell(spec);
+    out[field] = createSingleStorageCell(spec, defaultScope);
   }
   return out as any;
 }

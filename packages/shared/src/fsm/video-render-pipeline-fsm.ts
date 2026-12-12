@@ -80,6 +80,22 @@ export const VIDEO_RENDER_PIPELINE_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   },
 ];
 
+// @table:transitions object=VideoRenderPipeline module=video-render-pipeline-fsm initial=RENDER_IDLE
+export const VIDEO_RENDER_PIPELINE_TRANSITION_SPEC = [
+  { from: 'RENDER_IDLE', op: 'BIND_STREAM', guard: '-', to: 'AWAITING_FIRST_FRAME', emit: 'prepare_surface' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'FIRST_LIVE_FRAME', guard: '-', to: 'RENDERING_LIVE_FOCUS', emit: 'paint_live' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'OVERVIEW_CROP_READY', guard: '-', to: 'RENDERING_OVERVIEW_CROP', emit: 'paint_crop' },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'FIRST_LIVE_FRAME', guard: '-', to: 'RENDERING_LIVE_FOCUS', emit: 'paint_live' },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'HOLD_FROZEN_FRAME', guard: '-', to: 'RENDERING_FROZEN_PLACEHOLDER', emit: 'freeze_frame' },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'FIRST_LIVE_FRAME', guard: '-', to: 'RENDERING_LIVE_FOCUS', emit: 'paint_live' },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'SURFACE_FAILURE', guard: '-', to: 'RENDER_ERROR', emit: 'surface_fault' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'UNBIND_STREAM', guard: '-', to: 'RENDER_IDLE', emit: 'clear_surface' },
+  { from: 'RENDERING_LIVE_FOCUS', op: 'UNBIND_STREAM', guard: '-', to: 'RENDER_IDLE', emit: 'clear_surface' },
+  { from: 'RENDERING_OVERVIEW_CROP', op: 'UNBIND_STREAM', guard: '-', to: 'RENDER_IDLE', emit: 'clear_surface' },
+  { from: 'RENDERING_FROZEN_PLACEHOLDER', op: 'UNBIND_STREAM', guard: '-', to: 'RENDER_IDLE', emit: 'clear_surface' },
+  { from: 'RENDER_ERROR', op: 'UNBIND_STREAM', guard: '-', to: 'RENDER_IDLE', emit: 'clear_surface' },
+] as const;
+
 export const VIDEO_RENDER_PIPELINE_TRANSITION_TABLE: readonly FsmTransitionRow<
   VideoRenderPipelineState,
   VideoRenderPipelineMemory,

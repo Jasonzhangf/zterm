@@ -1,3 +1,5 @@
+import { createStorageSchemaTable } from '@zterm/shared';
+
 export type RemoteWindowFontScalePreset = 'small' | 'medium' | 'large';
 
 export interface UnifiedStreamCanvasProfile {
@@ -24,14 +26,13 @@ const FONT_SCALE_STORAGE_KEY = 'zterm:remote-window-font-scale:v1';
 const FIXED_TRANSPORT_LONG_EDGE_PX = 1920;
 const MIN_HOST_WINDOW_BASELINE_W = 960;
 
-const PRESET_SPECS: Record<
-  RemoteWindowFontScalePreset,
-  { label: string; windowScale: number; targetLongEdgePx: number }
-> = {
+export const REMOTE_WINDOW_FONT_SCALE_PRESET_SPEC_TABLE: Readonly<
+  Record<RemoteWindowFontScalePreset, { readonly label: string; readonly windowScale: number; readonly targetLongEdgePx: number }>
+> = Object.freeze({
   large: { label: '大', windowScale: 1.0, targetLongEdgePx: FIXED_TRANSPORT_LONG_EDGE_PX },
   medium: { label: '中', windowScale: 1.5, targetLongEdgePx: FIXED_TRANSPORT_LONG_EDGE_PX },
   small: { label: '小', windowScale: 2.0, targetLongEdgePx: FIXED_TRANSPORT_LONG_EDGE_PX },
-};
+});
 
 export const REMOTE_WINDOW_FONT_SCALE_PRESETS: readonly {
   key: RemoteWindowFontScalePreset;
@@ -42,31 +43,26 @@ export const REMOTE_WINDOW_FONT_SCALE_PRESETS: readonly {
   { key: 'large', label: '大' },
 ];
 
+export const REMOTE_WINDOW_FONT_SCALE_STORAGE_TABLE = createStorageSchemaTable({
+  preset: {
+    kind: 'enum',
+    key: FONT_SCALE_STORAGE_KEY,
+    fallback: 'medium' as RemoteWindowFontScalePreset,
+    allowed: ['small', 'medium', 'large'] as const,
+  },
+});
+
 function roundTo16(value: number, min: number, max: number): number {
   const clamped = Math.max(min, Math.min(max, value));
   return Math.max(min, Math.round(clamped / 16) * 16);
 }
 
 export function readRemoteWindowFontScalePreset(): RemoteWindowFontScalePreset {
-  if (typeof window === 'undefined') return 'medium';
-  try {
-    const raw = window.localStorage.getItem(FONT_SCALE_STORAGE_KEY);
-    if (raw === 'small' || raw === 'medium' || raw === 'large') {
-      return raw;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return 'medium';
+  return REMOTE_WINDOW_FONT_SCALE_STORAGE_TABLE.preset.read();
 }
 
 export function writeRemoteWindowFontScalePreset(preset: RemoteWindowFontScalePreset): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(FONT_SCALE_STORAGE_KEY, preset);
-  } catch {
-    // ignore storage errors
-  }
+  REMOTE_WINDOW_FONT_SCALE_STORAGE_TABLE.preset.write(preset);
 }
 
 export function resolveUnifiedStreamCanvasProfile(options: {
@@ -75,26 +71,15 @@ export function resolveUnifiedStreamCanvasProfile(options: {
   preset: RemoteWindowFontScalePreset;
   displayBounds?: { width: number; height: number } | null;
 }): UnifiedStreamCanvasProfile {
-  const spec = PRESET_SPECS[options.preset] ?? PRESET_SPECS.medium;
+  const spec = REMOTE_WINDOW_FONT_SCALE_PRESET_SPEC_TABLE[options.preset] ?? REMOTE_WINDOW_FONT_SCALE_PRESET_SPEC_TABLE.medium;
   const vpW = Math.max(240, Number.isFinite(options.viewportWidthCss) ? options.viewportWidthCss : 412);
   const vpH = Math.max(240, Number.isFinite(options.viewportHeightCss) ? options.viewportHeightCss : 860);
   const aspect = Math.max(0.35, Math.min(3.0, vpW / vpH));
 
-  // Fixed canvas resolution depends ONLY on viewport aspect ratio + font preset,
-  // so every APP streamed under this preset shares the exact same encoder resolution.
-  let canvasW: number;
-  let canvasH: number;
-  if (aspect >= 1) {
-    canvasW = roundTo16(spec.targetLongEdgePx, 320, 2560);
-    canvasH = roundTo16(canvasW / aspect, 240, 2560);
-  } else {
-    canvasH = roundTo16(spec.targetLongEdgePx, 320, 2560);
-    canvasW = roundTo16(canvasH * aspect, 240, 2560);
-  }
+  const longEdge = roundTo16(spec.targetLongEdgePx, 320, 2560);
+  const canvasW = aspect >= 1 ? longEdge : roundTo16(longEdge * aspect, 240, 2560);
+  const canvasH = aspect >= 1 ? roundTo16(canvasW / aspect, 240, 2560) : longEdge;
 
-  // Remote logical window size uses the same aspect ratio scaled by 1:1 / 1.5:1 / 2:1
-  // above macOS app minimum width (960px), clamped cleanly to host display bounds while
-  // preserving exact aspect ratio so windows never overflow off-screen.
   const maxWinW = options.displayBounds && options.displayBounds.width > 400
     ? Math.max(400, Math.floor(options.displayBounds.width - 32))
     : 3808;
@@ -113,16 +98,14 @@ export function resolveUnifiedStreamCanvasProfile(options: {
     logicalH = maxWinH;
     logicalW = Math.round(logicalH * aspect);
   }
-  logicalW = Math.max(360, logicalW);
-  logicalH = Math.max(320, logicalH);
 
   return {
     preset: options.preset,
     label: spec.label,
     canvasWidth: canvasW,
     canvasHeight: canvasH,
-    logicalWindowWidth: logicalW,
-    logicalWindowHeight: logicalH,
+    logicalWindowWidth: Math.max(360, logicalW),
+    logicalWindowHeight: Math.max(320, logicalH),
     windowScale: spec.windowScale,
   };
 }

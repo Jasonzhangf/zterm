@@ -123,6 +123,44 @@ const TERMINAL_CONNECTION_STATE_SET: ReadonlySet<SessionConnectionState> = new S
   'failed',
 ]);
 
+// @table:decisions object=CliTargetResponsePolicy module=cli-connection
+const CLI_TARGET_RESPONSE_DECISION_TABLE = [
+  { state: 'pending_request', fact: 'isServerError', op: 'serverError' },
+  { state: 'pending_request', fact: 'isCatalogSessions', op: 'catalogSessions' },
+  { state: 'pending_request', fact: 'isSnapshotResult', op: 'snapshotResult' },
+  { state: 'pending_request', fact: 'isUnexpectedPayload', op: 'protocolMismatch' },
+] as const;
+
+const CLI_TARGET_RESPONSE_SETTLEMENT_OPERATORS: Readonly<
+  Record<
+    (typeof CLI_TARGET_RESPONSE_DECISION_TABLE)[number]['op'],
+    (ctx: { pending: PendingTargetRequest; message: Extract<TerminalMuxServerFrame, { type: 'mux-target-message' }>['payload']['message']; requestId: string }) => void
+  >
+> = Object.freeze({
+  serverError: ({ pending, message, requestId }) => {
+    if (message.type === 'error') {
+      pending.reject(new SessionConnectionError(message.payload.message || 'target request failed', { stage: pending.stage, code: 'server_error', requestId }));
+    }
+  },
+  catalogSessions: ({ pending, message }) => {
+    if (message.type === 'sessions') {
+      pending.resolve(message.payload);
+    }
+  },
+  snapshotResult: ({ pending, message, requestId }) => {
+    if (message.type !== 'terminal-snapshot-result' || pending.kind !== 'snapshot') return;
+    const result = message.payload;
+    if (result.status === 'available' && (result.stableId !== pending.expectedStableId || result.backend !== pending.expectedBackend)) {
+      pending.reject(new SessionConnectionError('snapshot identity differs from the request', { stage: pending.stage, code: 'identity_mismatch', requestId }));
+      return;
+    }
+    pending.resolve(result);
+  },
+  protocolMismatch: ({ pending, requestId }) => {
+    pending.reject(new SessionConnectionError('target response type does not match the request', { stage: pending.stage, code: 'protocol_error', requestId }));
+  },
+});
+
 const SESSION_CATALOG_REQUEST_KIND_SET: ReadonlySet<PendingTargetRequest['kind']> = new Set([
   'list-sessions',
   'create-session',
@@ -763,34 +801,15 @@ export class SessionConnection {
     if (pending) {
       this.settlePendingRequest(requestId, pending);
       const { message } = frame.payload;
-      if (message.type === 'error') {
-        pending.reject(new SessionConnectionError(
-          message.payload.message || 'target request failed',
-          { stage: pending.stage, code: 'server_error', requestId },
-        ));
-      } else if (SESSION_CATALOG_REQUEST_KIND_SET.has(pending.kind) && message.type === 'sessions') {
-        pending.resolve(message.payload);
-      } else if (pending.kind === 'snapshot' && message.type === 'terminal-snapshot-result') {
-        const result = message.payload;
-        if (
-          result.status === 'available'
-          && (result.stableId !== pending.expectedStableId || result.backend !== pending.expectedBackend)
-        ) {
-          pending.reject(new SessionConnectionError('snapshot identity differs from the request', {
-            stage: pending.stage,
-            code: 'identity_mismatch',
-            requestId,
-          }));
-        } else {
-          pending.resolve(result);
-        }
-      } else {
-        pending.reject(new SessionConnectionError('target response type does not match the request', {
-          stage: pending.stage,
-          code: 'protocol_error',
-          requestId,
-        }));
-      }
+      const responseFacts = {
+        isServerError: message.type === 'error',
+        isCatalogSessions: SESSION_CATALOG_REQUEST_KIND_SET.has(pending.kind) && message.type === 'sessions',
+        isSnapshotResult: pending.kind === 'snapshot' && message.type === 'terminal-snapshot-result',
+        isUnexpectedPayload: true,
+      };
+      const responseOutcome =
+        CLI_TARGET_RESPONSE_DECISION_TABLE.find((row) => responseFacts[row.fact])?.op ?? 'protocolMismatch';
+      CLI_TARGET_RESPONSE_SETTLEMENT_OPERATORS[responseOutcome]({ pending, message, requestId });
     }
     this.emit({
       type: 'target-message',

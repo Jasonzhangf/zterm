@@ -19,6 +19,24 @@ export interface SessionBufferHeadState {
  * Resolve the available bounds from the head state, falling back to the buffer's known bounds.
  * Returns { availableStartIndex, availableEndIndex } where each may be null.
  */
+export const BUFFER_HEAD_AVAILABLE_END_INDEX_TABLE = Object.freeze([
+  {
+    id: 'headAvailableEnd',
+    read: (h: SessionBufferHeadState) =>
+      h.availableEndIndex !== undefined && Number.isFinite(h.availableEndIndex) ? h.availableEndIndex : null,
+  },
+  {
+    id: 'headLatestEnd',
+    read: (h: SessionBufferHeadState) =>
+      typeof h.latestEndIndex === 'number' && h.latestEndIndex > 0 ? h.latestEndIndex : null,
+  },
+  {
+    id: 'bufferEnd',
+    read: (_h: SessionBufferHeadState, b: SessionBufferState) =>
+      b.endIndex !== undefined && Number.isFinite(b.endIndex) ? b.endIndex : null,
+  },
+] as const);
+
 export function resolveHeadAvailableBounds(
   head: SessionBufferHeadState | null | undefined,
   buffer: SessionBufferState,
@@ -35,12 +53,12 @@ export function resolveHeadAvailableBounds(
     return { availableStartIndex, availableEndIndex: null };
   }
 
-  if (head.availableEndIndex !== undefined && Number.isFinite(head.availableEndIndex)) {
-    availableEndIndex = Math.max(0, Math.floor(head.availableEndIndex));
-  } else if (typeof head.latestEndIndex === 'number' && head.latestEndIndex > 0) {
-    availableEndIndex = Math.max(0, Math.floor(head.latestEndIndex));
-  } else if (buffer.endIndex !== undefined && Number.isFinite(buffer.endIndex)) {
-    availableEndIndex = Math.max(0, Math.floor(buffer.endIndex));
+  for (const row of BUFFER_HEAD_AVAILABLE_END_INDEX_TABLE) {
+    const candidate = row.read(head, buffer);
+    if (candidate !== null) {
+      availableEndIndex = Math.max(0, Math.floor(candidate));
+      break;
+    }
   }
 
   return { availableStartIndex, availableEndIndex };

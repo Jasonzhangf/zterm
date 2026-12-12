@@ -18,6 +18,86 @@ use clap::{Parser, Subcommand};
 use std::fs;
 use std::sync::Arc;
 
+#[cfg(target_os = "macos")]
+mod macos_power {
+    use std::ffi::c_void;
+
+    const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+    const K_IOPM_ASSERTION_LEVEL_ON: u32 = 255;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFStringCreateWithCString(
+            alloc: *const c_void,
+            c_str: *const i8,
+            encoding: u32,
+        ) -> *const c_void;
+        fn CFRelease(cf: *const c_void);
+    }
+
+    #[link(name = "IOKit", kind = "framework")]
+    extern "C" {
+        fn IOPMAssertionCreateWithName(
+            assertion_type: *const c_void,
+            assertion_level: u32,
+            assertion_name: *const c_void,
+            assertion_id: *mut u32,
+        ) -> i32;
+        fn IOPMAssertionRelease(assertion_id: u32) -> i32;
+    }
+
+    pub struct IdleSystemSleepGuard {
+        assertion_id: u32,
+    }
+
+    impl IdleSystemSleepGuard {
+        pub fn acquire() -> Self {
+            unsafe {
+                let kind = CFStringCreateWithCString(
+                    std::ptr::null(),
+                    b"PreventUserIdleSystemSleep\0".as_ptr() as *const i8,
+                    K_CF_STRING_ENCODING_UTF8,
+                );
+                let name = CFStringCreateWithCString(
+                    std::ptr::null(),
+                    b"ZTerm Daemon Prevent Idle System Sleep\0".as_ptr() as *const i8,
+                    K_CF_STRING_ENCODING_UTF8,
+                );
+                let mut assertion_id: u32 = 0;
+                if !kind.is_null() && !name.is_null() {
+                    let rc = IOPMAssertionCreateWithName(
+                        kind,
+                        K_IOPM_ASSERTION_LEVEL_ON,
+                        name,
+                        &mut assertion_id,
+                    );
+                    if rc != 0 {
+                        assertion_id = 0;
+                    }
+                }
+                if !kind.is_null() {
+                    CFRelease(kind);
+                }
+                if !name.is_null() {
+                    CFRelease(name);
+                }
+                Self { assertion_id }
+            }
+        }
+    }
+
+    impl Drop for IdleSystemSleepGuard {
+        fn drop(&mut self) {
+            if self.assertion_id != 0 {
+                unsafe {
+                    let _ = IOPMAssertionRelease(self.assertion_id);
+                }
+                self.assertion_id = 0;
+            }
+        }
+    }
+}
+
 #[derive(Parser)]
 #[command(name = "zterm-daemon-lite", version, about = "Lightweight Rust zterm daemon (no Node.js, pure Rust DTLS-SCTP)")]
 struct Cli {
@@ -71,6 +151,9 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Commands::Run => {
+            #[cfg(target_os = "macos")]
+            let _idle_system_sleep_guard = macos_power::IdleSystemSleepGuard::acquire();
+
             let cfg = config::load_config()?;
             fs::create_dir_all(&cfg.zterm_dir)?;
             let pid_path = cfg.zterm_dir.join("daemon-lite.pid");

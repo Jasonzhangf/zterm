@@ -1,11 +1,12 @@
+import { createStorageSchemaTable } from '@zterm/shared';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { normalizeRelayEndpointCandidates, type RelayEndpointCandidate } from '@zterm/shared/relay-directory';
 import type { TerminalSessionCatalogEntry, TerminalSessionCollabProjection } from '@zterm/shared/protocol';
+import { STORAGE_KEYS } from '@zterm/shared/types';
 import { normalizeRemoteTmuxSessionNames } from '../lib/tmux-session-list';
 import { resolveRelayDaemonCanonicalHostId } from '../lib/relay-account-directory';
 import {
   DEFAULT_BRIDGE_PORT,
-  STORAGE_KEYS,
   type SessionGroupHistory,
   type TraversalRelayDeviceSnapshot,
 } from '../lib/types';
@@ -208,11 +209,18 @@ function normalizeGroupEntry(
   };
 }
 
-function saveJson(key: string, value: unknown) {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  localStorage.setItem(key, JSON.stringify(value));
+export const SESSION_HISTORY_STORAGE_TABLE = createStorageSchemaTable({
+  rawGroups: {
+    kind: 'custom',
+    key: STORAGE_KEYS.SESSION_GROUPS,
+    fallback: null as string | null,
+    parse: (raw) => raw,
+    serialize: (val) => val,
+  },
+});
+
+function saveSessionGroups(groups: SessionGroupHistory[]) {
+  SESSION_HISTORY_STORAGE_TABLE.rawGroups.write(JSON.stringify(groups));
 }
 
 function mergeSessionGroupEntries(
@@ -300,7 +308,7 @@ export function useSessionHistoryStorage(
     }
 
     try {
-      const rawGroups = localStorage.getItem(STORAGE_KEYS.SESSION_GROUPS);
+      const rawGroups = SESSION_HISTORY_STORAGE_TABLE.rawGroups.read();
       if (rawGroups) {
         const parsed = JSON.parse(rawGroups) as unknown;
         if (!Array.isArray(parsed)) {
@@ -316,7 +324,7 @@ export function useSessionHistoryStorage(
           if (JSON.stringify(current) === JSON.stringify(normalized)) {
             return current;
           }
-          saveJson(STORAGE_KEYS.SESSION_GROUPS, normalized);
+          saveSessionGroups(normalized);
           return normalized;
         });
       }
@@ -370,7 +378,7 @@ export function useSessionHistoryStorage(
       }, relayDevicesRef.current);
 
       const next = normalized ? collapseServerGroups([normalized, ...filtered], relayDevicesRef.current) : filtered;
-      saveJson(STORAGE_KEYS.SESSION_GROUPS, next);
+      saveSessionGroups(next);
       return next;
     });
   }, []);
@@ -381,7 +389,7 @@ export function useSessionHistoryStorage(
       const next = collapseServerGroups(current, relayDevicesRef.current).filter(
         (item) => !sessionGroupOwnersMatch(item, canonicalTarget),
       );
-      saveJson(STORAGE_KEYS.SESSION_GROUPS, next);
+      saveSessionGroups(next);
       return next;
     });
   }, []);
@@ -438,7 +446,7 @@ export function useSessionHistoryStorage(
         id: toServerGroupKey(canonicalTarget),
       }, relayDevicesRef.current);
       const next = normalized ? collapseServerGroups([normalized, ...filtered], relayDevicesRef.current) : filtered;
-      saveJson(STORAGE_KEYS.SESSION_GROUPS, next);
+      saveSessionGroups(next);
       return next;
     });
   }, []);
@@ -562,7 +570,7 @@ export function useSessionHistoryStorage(
         return current;
       }
       const collapsed = collapseServerGroups(next, relayDevicesRef.current);
-      saveJson(STORAGE_KEYS.SESSION_GROUPS, collapsed);
+      saveSessionGroups(collapsed);
       return collapsed;
     });
   }, []);

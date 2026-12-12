@@ -81,6 +81,21 @@ export const FILE_TRANSFER_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   { op: 'cancel', allowedStates: ['TRANSFERRING', 'PAUSED', 'ERROR'], disabledReason: (m) => `cannot cancel in ${m.state}` },
 ];
 
+// @table:transitions object=FileTransferSession module=file-transfer-fsm initial=TRANSFER_IDLE terminal=TRANSFER_DONE,TRANSFER_CANCELLED
+export const FILE_TRANSFER_TRANSITION_SPEC = [
+  { from: 'TRANSFER_IDLE', op: 'START', guard: '-', to: 'TRANSFERRING', emit: 'pump_chunks' },
+  { from: 'TRANSFERRING', op: 'PAUSE', guard: '-', to: 'TRANSFER_PAUSED', emit: 'halt_chunks' },
+  { from: 'TRANSFER_PAUSED', op: 'RESUME', guard: '-', to: 'TRANSFERRING', emit: 'resume_chunks' },
+  { from: 'TRANSFERRING', op: 'BEGIN_SAVE', guard: '-', to: 'TRANSFER_SAVING', emit: 'commit_file' },
+  { from: 'TRANSFER_SAVING', op: 'COMPLETE', guard: '-', to: 'TRANSFER_DONE', emit: 'finalize_success' },
+  { from: 'TRANSFERRING', op: 'FAIL', guard: '-', to: 'TRANSFER_ERROR', emit: 'record_fault' },
+  { from: 'TRANSFER_SAVING', op: 'FAIL', guard: '-', to: 'TRANSFER_ERROR', emit: 'record_fault' },
+  { from: 'TRANSFER_ERROR', op: 'RETRY', guard: '-', to: 'TRANSFERRING', emit: 'retry_from_offset' },
+  { from: 'TRANSFERRING', op: 'CANCEL', guard: '-', to: 'TRANSFER_CANCELLED', emit: 'abort_cleanup' },
+  { from: 'TRANSFER_PAUSED', op: 'CANCEL', guard: '-', to: 'TRANSFER_CANCELLED', emit: 'abort_cleanup' },
+  { from: 'TRANSFER_ERROR', op: 'CANCEL', guard: '-', to: 'TRANSFER_CANCELLED', emit: 'abort_cleanup' },
+] as const;
+
 export const FILE_TRANSFER_TRANSITION_TABLE: readonly FsmTransitionRow<
   FileTransferState,
   FileTransferMemory,

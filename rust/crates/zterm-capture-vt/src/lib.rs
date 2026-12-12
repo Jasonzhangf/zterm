@@ -71,11 +71,208 @@ impl Default for CaptureConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MacDisplayWakeDecisionSpecRow {
+    pub state: &'static str,
+    pub fact: &'static str,
+    pub op: &'static str,
+}
+
+// @table:decisions object=MacDisplayCaptureWakePolicy module=zterm-capture-vt
+pub const MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC: &[MacDisplayWakeDecisionSpecRow] = &[
+    MacDisplayWakeDecisionSpecRow {
+        state: "probe_shareable_content",
+        fact: "requested_display_awake_and_present",
+        op: "open_display_filter",
+    },
+    MacDisplayWakeDecisionSpecRow {
+        state: "probe_shareable_content",
+        fact: "uncropped_window_awake_and_present",
+        op: "open_window_filter",
+    },
+    MacDisplayWakeDecisionSpecRow {
+        state: "probe_shareable_content",
+        fact: "display_asleep_or_missing_within_budget",
+        op: "wake_and_retry_shareable_content",
+    },
+    MacDisplayWakeDecisionSpecRow {
+        state: "probe_shareable_content",
+        fact: "wake_budget_exhausted_headless_window_fallback",
+        op: "open_headless_window_filter",
+    },
+    MacDisplayWakeDecisionSpecRow {
+        state: "probe_shareable_content",
+        fact: "wake_budget_exhausted_missing_source",
+        op: "reject_unavailable_source",
+    },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MacDisplayWakeDecisionFacts {
+    pub needs_explicit_display: bool,
+    pub has_crop_stage: bool,
+    pub needs_window_only: bool,
+    pub display_present_and_awake: bool,
+    pub window_present: bool,
+    pub host_display_awake: bool,
+    pub attempt: u32,
+    pub max_wake_attempts: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MacDisplayWakeApprovedAction {
+    OpenDisplayFilter,
+    OpenWindowFilter,
+    WakeAndRetryShareableContent,
+    OpenHeadlessWindowFilter,
+    RejectUnavailableSource,
+}
+
+pub fn resolve_mac_display_wake_decision(
+    facts: MacDisplayWakeDecisionFacts,
+) -> MacDisplayWakeApprovedAction {
+    let matched_op = MAC_DISPLAY_CAPTURE_WAKE_DECISION_SPEC
+        .iter()
+        .find(|row| match row.fact {
+            "requested_display_awake_and_present" => {
+                !facts.needs_window_only && facts.display_present_and_awake
+            }
+            "uncropped_window_awake_and_present" => {
+                facts.needs_window_only && facts.window_present && facts.host_display_awake
+            }
+            "display_asleep_or_missing_within_budget" => facts.attempt < facts.max_wake_attempts,
+            "wake_budget_exhausted_headless_window_fallback" => {
+                !facts.needs_explicit_display && facts.window_present
+            }
+            "wake_budget_exhausted_missing_source" => true,
+            _ => false,
+        })
+        .map(|row| row.op)
+        .unwrap_or("reject_unavailable_source");
+
+    match matched_op {
+        "open_display_filter" => MacDisplayWakeApprovedAction::OpenDisplayFilter,
+        "open_window_filter" => MacDisplayWakeApprovedAction::OpenWindowFilter,
+        "wake_and_retry_shareable_content" => {
+            MacDisplayWakeApprovedAction::WakeAndRetryShareableContent
+        }
+        "open_headless_window_filter" => MacDisplayWakeApprovedAction::OpenHeadlessWindowFilter,
+        _ => MacDisplayWakeApprovedAction::RejectUnavailableSource,
+    }
+}
+
+pub const REMOTE_ACTIVITY_WAKE_COOLDOWN_MS: u64 = 2000;
+static LAST_REMOTE_WAKE_EPOCH_MS: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn should_emit_throttled_wake(
+    last_wake_ms: &AtomicU64,
+    now_ms: u64,
+    cooldown_ms: u64,
+) -> bool {
+    if now_ms == 0 {
+        return true;
+    }
+    loop {
+        let prev = last_wake_ms.load(Ordering::Relaxed);
+        if prev != 0 && now_ms.saturating_sub(prev) < cooldown_ms {
+            return false;
+        }
+        if last_wake_ms
+            .compare_exchange_weak(prev, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+        {
+            return true;
+        }
+    }
+}
+
 #[cfg(target_os = "macos")]
 extern "C" {
     fn zterm_list_window_targets_json() -> *mut c_char;
     fn zterm_free_cstring(ptr: *mut c_char);
     fn zterm_capture_display_bounds(display_id: u32, bounds: *mut f64) -> bool;
+    fn zterm_power_prevent_idle_system_sleep() -> u32;
+    fn zterm_power_release_assertion(assertion_id: u32);
+    fn zterm_power_wake_display_user_activity() -> u32;
+    fn zterm_power_is_display_asleep(display_id: u32) -> bool;
+}
+
+/// RAII guard holding an IOKit `PreventUserIdleSystemSleep` assertion on macOS so
+/// the controlled host stays reachable over Tailscale/Relay after initial unlock
+/// while still allowing physical displays to enter idle display sleep.
+pub struct MacIdleSystemSleepGuard {
+    assertion_id: u32,
+}
+
+impl MacIdleSystemSleepGuard {
+    pub fn acquire() -> Self {
+        #[cfg(target_os = "macos")]
+        let assertion_id = unsafe { zterm_power_prevent_idle_system_sleep() };
+        #[cfg(not(target_os = "macos"))]
+        let assertion_id = 0;
+        Self { assertion_id }
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.assertion_id != 0
+    }
+}
+
+impl Drop for MacIdleSystemSleepGuard {
+    fn drop(&mut self) {
+        #[cfg(target_os = "macos")]
+        if self.assertion_id != 0 {
+            unsafe {
+                zterm_power_release_assertion(self.assertion_id);
+            }
+            self.assertion_id = 0;
+        }
+    }
+}
+
+pub fn is_display_asleep(display_id: u32) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe { zterm_power_is_display_asleep(display_id) }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = display_id;
+        false
+    }
+}
+
+pub fn wake_display_now() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe { zterm_power_wake_display_user_activity() != 0 }
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+pub fn wake_display_for_remote_activity() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        if !should_emit_throttled_wake(
+            &LAST_REMOTE_WAKE_EPOCH_MS,
+            now_ms,
+            REMOTE_ACTIVITY_WAKE_COOLDOWN_MS,
+        ) {
+            return false;
+        }
+        wake_display_now()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -625,6 +822,86 @@ pub use macos::CaptureVtSession;
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn mac_display_wake_policy_wakes_sleeping_display_and_preserves_explicit_display_identity() {
+        assert_eq!(
+            resolve_mac_display_wake_decision(MacDisplayWakeDecisionFacts {
+                needs_explicit_display: true,
+                has_crop_stage: false,
+                needs_window_only: false,
+                display_present_and_awake: true,
+                window_present: false,
+                host_display_awake: true,
+                attempt: 0,
+                max_wake_attempts: 12,
+            }),
+            MacDisplayWakeApprovedAction::OpenDisplayFilter
+        );
+        assert_eq!(
+            resolve_mac_display_wake_decision(MacDisplayWakeDecisionFacts {
+                needs_explicit_display: true,
+                has_crop_stage: false,
+                needs_window_only: false,
+                display_present_and_awake: false,
+                window_present: true,
+                host_display_awake: false,
+                attempt: 3,
+                max_wake_attempts: 12,
+            }),
+            MacDisplayWakeApprovedAction::WakeAndRetryShareableContent
+        );
+        // Explicit display must reject (never substitute another display/window) if absent after wake budget
+        assert_eq!(
+            resolve_mac_display_wake_decision(MacDisplayWakeDecisionFacts {
+                needs_explicit_display: true,
+                has_crop_stage: false,
+                needs_window_only: false,
+                display_present_and_awake: false,
+                window_present: true,
+                host_display_awake: false,
+                attempt: 12,
+                max_wake_attempts: 12,
+            }),
+            MacDisplayWakeApprovedAction::RejectUnavailableSource
+        );
+        // Cropped app-window stream falls back to headless window filter only when no physical display exists after wake budget
+        assert_eq!(
+            resolve_mac_display_wake_decision(MacDisplayWakeDecisionFacts {
+                needs_explicit_display: false,
+                has_crop_stage: true,
+                needs_window_only: false,
+                display_present_and_awake: false,
+                window_present: true,
+                host_display_awake: false,
+                attempt: 12,
+                max_wake_attempts: 12,
+            }),
+            MacDisplayWakeApprovedAction::OpenHeadlessWindowFilter
+        );
+        assert_eq!(
+            resolve_mac_display_wake_decision(MacDisplayWakeDecisionFacts {
+                needs_explicit_display: false,
+                has_crop_stage: false,
+                needs_window_only: true,
+                display_present_and_awake: false,
+                window_present: true,
+                host_display_awake: true,
+                attempt: 0,
+                max_wake_attempts: 12,
+            }),
+            MacDisplayWakeApprovedAction::OpenWindowFilter
+        );
+    }
+
+    #[test]
+    fn remote_activity_wake_cooldown_throttles_bursts() {
+        let atom = AtomicU64::new(0);
+        assert!(should_emit_throttled_wake(&atom, 10_000, 2000));
+        assert!(!should_emit_throttled_wake(&atom, 10_500, 2000));
+        assert!(!should_emit_throttled_wake(&atom, 11_999, 2000));
+        assert!(should_emit_throttled_wake(&atom, 12_000, 2000));
+    }
 
     #[test]
     fn latest_frame_slot_preserves_idr_and_p_frame_order_without_dropping_idr() {

@@ -1,3 +1,4 @@
+import { resolveAttachmentBatchDownloadAction, resolveImageViewerTouchMove, resolveImageViewerTouchStart } from '../../lib/image-viewer-touch-table';
 /**
  * AttachmentDrawer - 显示从其他设备发送的附件列表
  * 
@@ -71,6 +72,30 @@ const SWIPE_CLOSE_THRESHOLD_PX = 48;
  * 屏幕黑屏，CDP/compositor 全部无响应；transform 终态无论 scale(1) 还是
  * none 都会触发）。布局缩放走常规重采样路径，不经过 transform 合成层。
  */
+interface AttachmentBatchBehaviorContext {
+  readonly id: string;
+  readonly entry: AttachmentEntry;
+  readonly saveEntryToDownloads: (entry: AttachmentEntry) => Promise<boolean>;
+  readonly markBatchDone: () => void;
+  readonly enqueueOriginalFetch: (id: string) => void;
+}
+
+const ATTACHMENT_BATCH_BEHAVIOR_OPERATORS: Readonly<
+  Record<'saveReady' | 'fetchOriginal' | 'skip', (ctx: AttachmentBatchBehaviorContext) => void>
+> = Object.freeze({
+  saveReady: (ctx) => {
+    ctx.saveEntryToDownloads(ctx.entry)
+      .then((ok) => { if (ok) ctx.markBatchDone(); })
+      .catch(() => ctx.markBatchDone());
+  },
+  fetchOriginal: (ctx) => {
+    ctx.enqueueOriginalFetch(ctx.id);
+  },
+  skip: (ctx) => {
+    ctx.markBatchDone();
+  },
+});
+
 function PreviewScaler({
   scale,
   pan,
@@ -268,17 +293,20 @@ function AttachmentDrawerComponent({
     for (const id of selectedIds) {
       const entry = getPendingAttachments().find((a) => a.attachmentId === id);
       if (!entry) continue;
-      if (entry.originalUrl) {
-        saveEntryToDownloads(entry)
-          .then((ok) => { if (ok) markBatchDone(); })
-          .catch(() => markBatchDone());
-      } else if (fetchAttachmentAsset) {
-        // 原图尚未下载：先通过 mux 拉取 original，轮询 effect 会在 originalUrl 出现后保存
-        setBatchQueue((prev) => new Set(prev).add(id));
-        fetchAttachmentAsset(id, 'original');
-      } else {
-        markBatchDone();
-      }
+      const batchAction = resolveAttachmentBatchDownloadAction({
+        hasOriginalUrl: Boolean(entry.originalUrl),
+        canFetch: Boolean(fetchAttachmentAsset),
+      });
+      ATTACHMENT_BATCH_BEHAVIOR_OPERATORS[batchAction]({
+        id,
+        entry,
+        saveEntryToDownloads,
+        markBatchDone,
+        enqueueOriginalFetch: (targetId) => {
+          setBatchQueue((prev) => new Set(prev).add(targetId));
+          fetchAttachmentAsset?.(targetId, 'original');
+        },
+      });
     }
   }, [selectedIds, getPendingAttachments, saveEntryToDownloads, fetchAttachmentAsset, markBatchDone]);
 
@@ -869,41 +897,18 @@ function AttachmentDrawerComponent({
           onClick={handlePreviewClose}
           onTouchStart={(e) => {
             e.stopPropagation();
-            if (e.touches.length >= 2) {
-              const d = Math.hypot(
-                e.touches[0].clientX - e.touches[1].clientX,
-                e.touches[0].clientY - e.touches[1].clientY,
-              );
-              gestureRef.current = { mode: 'pinch', startDist: d, startScale: scale, startX: 0, startY: 0, startPan: pan };
-            } else if (e.touches.length === 1) {
-              gestureRef.current = {
-                mode: 'pan',
-                startDist: 0,
-                startScale: scale,
-                startX: e.touches[0].clientX,
-                startY: e.touches[0].clientY,
-                startPan: pan,
-              };
-            }
+            const nextSession = resolveImageViewerTouchStart(e.touches, scale, pan, true);
+            if (nextSession) gestureRef.current = nextSession;
           }}
           onTouchMove={(e) => {
             e.stopPropagation();
-            const g = gestureRef.current;
-            if (!g) return;
-            if (g.mode === 'pinch' && e.touches.length >= 2) {
-              const d = Math.hypot(
-                e.touches[0].clientX - e.touches[1].clientX,
-                e.touches[0].clientY - e.touches[1].clientY,
-              );
-              if (d > 0 && g.startDist > 0) {
-                applyZoom(g.startScale * (d / g.startDist));
-              }
-            } else if (g.mode === 'pan' && e.touches.length === 1 && g.startScale > MIN_ZOOM) {
-              setPan(clampPanForScale({
-                x: g.startPan.x + (e.touches[0].clientX - g.startX),
-                y: g.startPan.y + (e.touches[0].clientY - g.startY),
-              }, g.startScale));
-            }
+            const effect = resolveImageViewerTouchMove(
+              gestureRef.current,
+              e.touches,
+              Boolean(gestureRef.current && gestureRef.current.startScale > MIN_ZOOM),
+            );
+            if (effect.kind === 'zoom') applyZoom(effect.rawScale);
+            if (effect.kind === 'pan') setPan(clampPanForScale(effect.nextPan, effect.scale));
           }}
           onTouchEnd={() => {
             gestureRef.current = null;

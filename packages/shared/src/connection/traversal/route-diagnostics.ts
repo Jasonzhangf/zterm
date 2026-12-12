@@ -31,37 +31,74 @@ function asString(value?: string | null) {
   return (value || '').trim();
 }
 
+export const TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE: Readonly<Record<TraversalResolvedPath, string>> =
+  Object.freeze({
+    lan: 'LAN',
+    'rtc-direct': 'WebRTC',
+    tailscale: 'Tailscale',
+    ipv6: 'IPv6',
+    ipv4: 'IPv4',
+    'rtc-relay': 'Relay RTC',
+  });
+
 function formatRouteLabel(path: TraversalResolvedPath) {
-  switch (path) {
-    case 'rtc-direct':
-      return 'WebRTC';
-    case 'tailscale':
-      return 'Tailscale';
-    case 'ipv6':
-      return 'IPv6';
-    case 'ipv4':
-      return 'IPv4';
-    case 'rtc-relay':
-      return 'Relay RTC';
-  }
+  return TRAVERSAL_ROUTE_DIAGNOSTIC_LABEL_TABLE[path];
 }
 
 function formatAgeLabel(updatedAt: number) {
-  const diff = Math.max(0, Date.now() - updatedAt);
-  const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) {
-    return 'just now';
-  }
-  if (minutes < 60) {
-    return `${minutes} min ago`;
-  }
+  const minutes = Math.floor(Math.max(0, Date.now() - updatedAt) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return `${hours} h ago`;
-  }
-  const days = Math.floor(hours / 24);
-  return `${days} d ago`;
+  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
 }
+
+const buildWsCandidate = (
+  path: Exclude<TraversalResolvedPath, 'rtc-direct' | 'rtc-relay'>,
+) => (id: string, endpoint: RelayEndpointCandidate): TraversalPlanCandidate => {
+  const endpointLabel =
+    asString(endpoint.host) || asString(endpoint.wsUrl) || asString(endpoint.relayHostId) || id;
+  return {
+    id,
+    kind: 'ws',
+    path,
+    endpoint: endpointLabel,
+    url: asString(endpoint.wsUrl) || `ws://${endpointLabel}`,
+  };
+};
+
+export const ENDPOINT_CANDIDATE_PROJECTION_TABLE: Readonly<
+  Record<RelayEndpointCandidate['kind'], (id: string, endpoint: RelayEndpointCandidate) => TraversalPlanCandidate>
+> = Object.freeze({
+  'rtc-direct': (id, endpoint) => {
+    const relayHostId = asString(endpoint.relayHostId) || id;
+    return {
+      id,
+      kind: 'rtc',
+      path: 'rtc-direct',
+      endpoint: asString(endpoint.host) && endpoint.port ? `${asString(endpoint.host)}:${endpoint.port}` : relayHostId,
+      signalUrl: asString(endpoint.wsUrl) || `wss://${relayHostId || 'relay.invalid'}`,
+      iceServers: [],
+      iceTransportPolicy: 'all',
+    };
+  },
+  'relay-rtc': (id, endpoint) => {
+    const relayHostId = asString(endpoint.relayHostId) || id;
+    return {
+      id,
+      kind: 'rtc',
+      path: 'rtc-relay',
+      endpoint: relayHostId || id,
+      signalUrl: asString(endpoint.wsUrl) || `wss://${relayHostId || 'relay.invalid'}`,
+      iceServers: [],
+      iceTransportPolicy: 'relay',
+    };
+  },
+  lan: buildWsCandidate('ipv4'),
+  tailscale: buildWsCandidate('tailscale'),
+  ipv6: buildWsCandidate('ipv6'),
+  ipv4: buildWsCandidate('ipv4'),
+});
 
 function buildTraversalRouteCandidates(endpointCandidates: RelayEndpointCandidate[]): TraversalPlanCandidate[] {
   const seen = new Set<string>();
@@ -69,51 +106,10 @@ function buildTraversalRouteCandidates(endpointCandidates: RelayEndpointCandidat
 
   for (const endpoint of endpointCandidates) {
     const id = asString(endpoint.id) || `${endpoint.kind}:${endpoint.host || endpoint.wsUrl || endpoint.relayHostId || 'route'}`;
-    if (!id || seen.has(id)) {
-      continue;
-    }
+    if (!id || seen.has(id)) continue;
     seen.add(id);
-
-    if (endpoint.kind === 'rtc-direct') {
-      const relayHostId = asString(endpoint.relayHostId) || id;
-      candidates.push({
-        id,
-        kind: 'rtc',
-        path: 'rtc-direct',
-        endpoint: asString(endpoint.host) && endpoint.port
-          ? `${asString(endpoint.host)}:${endpoint.port}`
-          : relayHostId,
-        signalUrl: asString(endpoint.wsUrl) || `wss://${relayHostId || 'relay.invalid'}`,
-        iceServers: [],
-        iceTransportPolicy: 'all',
-      });
-      continue;
-    }
-
-    if (endpoint.kind === 'relay-rtc') {
-      const relayHostId = asString(endpoint.relayHostId) || id;
-      candidates.push({
-        id,
-        kind: 'rtc',
-        path: 'rtc-relay',
-        endpoint: relayHostId || id,
-        signalUrl: asString(endpoint.wsUrl) || `wss://${relayHostId || 'relay.invalid'}`,
-        iceServers: [],
-        iceTransportPolicy: 'relay',
-      });
-      continue;
-    }
-
-    if (endpoint.kind === 'lan' || endpoint.kind === 'tailscale' || endpoint.kind === 'ipv6' || endpoint.kind === 'ipv4') {
-      const endpointLabel = asString(endpoint.host) || asString(endpoint.wsUrl) || asString(endpoint.relayHostId) || id;
-      const path = endpoint.kind === 'lan' ? 'ipv4' : endpoint.kind;
-      candidates.push({
-        id,
-        kind: 'ws',
-        path,
-        endpoint: endpointLabel,
-        url: asString(endpoint.wsUrl) || `ws://${endpointLabel}`,
-      });
+    if (Object.prototype.hasOwnProperty.call(ENDPOINT_CANDIDATE_PROJECTION_TABLE, endpoint.kind)) {
+      candidates.push(ENDPOINT_CANDIDATE_PROJECTION_TABLE[endpoint.kind](id, endpoint));
     }
   }
 

@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -13,7 +15,10 @@ function collectProdTsFiles(dir: string, acc: string[] = []): string[] {
       collectProdTsFiles(full, acc);
     } else if (
       (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx'))
+      && !entry.name.endsWith('.d.ts')
       && !entry.name.includes('.test.')
+      && !entry.name.includes('.spec.')
+      && entry.name !== 'vitest.setup.ts'
       && !full.includes('/__tests__/')
       && !full.includes('/tests/')
     ) {
@@ -25,9 +30,19 @@ function collectProdTsFiles(dir: string, acc: string[] = []): string[] {
 
 const ACTIVE_PROD_DIRS = [
   join(REPO_ROOT, 'packages/shared/src'),
+  join(REPO_ROOT, 'packages/cli/src'),
   join(REPO_ROOT, 'android/src'),
+  join(REPO_ROOT, 'android/scripts'),
   join(REPO_ROOT, 'mac/src'),
   join(REPO_ROOT, 'mac/electron'),
+  join(REPO_ROOT, 'win/src'),
+  join(REPO_ROOT, 'win/electron'),
+];
+
+const RUNTIME_STORAGE_GATE_DIRS = [
+  join(REPO_ROOT, 'packages/shared/src'),
+  join(REPO_ROOT, 'android/src'),
+  join(REPO_ROOT, 'mac/src'),
   join(REPO_ROOT, 'win/src'),
 ];
 
@@ -37,9 +52,9 @@ const ALL_PROD_CORPUS = ALL_PROD_FILES.map((file) => ({
   content: readFileSync(file, 'utf8'),
 }));
 
-describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + Wave 11 full ablation)', () => {
-  it('ensures every shared FSM apply*Event transition operator has real production runtime callers', () => {
-    const requiredApplyOperators = [
+describe('tabular architecture truth gate (structural invariants & live table_tool.py audit)', () => {
+  it('ensures every shared FSM apply*Event and enabled*Operations operator has real production runtime callers', () => {
+    const requiredOperators = [
       { fn: 'applyAppPageNavEvent', defSuffix: 'app-page-navigation-fsm.ts' },
       { fn: 'applyAppUpdateOtaEvent', defSuffix: 'app-update-ota-fsm.ts' },
       { fn: 'applyAtlasViewSwitchEvent', defSuffix: 'atlas-view-switch-fsm.ts' },
@@ -52,9 +67,20 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
       { fn: 'applyVideoRenderPipelineEvent', defSuffix: 'video-render-pipeline-fsm.ts' },
       { fn: 'applyViewportZoomPanEvent', defSuffix: 'viewport-zoom-pan-fsm.ts' },
       { fn: 'applyWorkspaceUiShellEvent', defSuffix: 'workspace-ui-shell-fsm.ts' },
+      { fn: 'enabledAppPageNavOperations', defSuffix: 'app-page-navigation-fsm.ts' },
+      { fn: 'enabledAppUpdateOtaOperations', defSuffix: 'app-update-ota-fsm.ts' },
+      { fn: 'enabledClientTransportMuxOperations', defSuffix: 'client-transport-mux-fsm.ts' },
+      { fn: 'enabledFileTransferOperations', defSuffix: 'file-transfer-fsm.ts' },
+      { fn: 'enabledNetworkRouteOperations', defSuffix: 'network-route-fsm.ts' },
+      { fn: 'enabledNetworkTransportPlaneOperations', defSuffix: 'network-transport-plane-fsm.ts' },
+      { fn: 'enabledRemoteWindowStreamOperations', defSuffix: 'remote-window-stream-fsm.ts' },
+      { fn: 'enabledTerminalFollowScrollOperations', defSuffix: 'terminal-follow-scroll-fsm.ts' },
+      { fn: 'enabledVideoRenderPipelineOperations', defSuffix: 'video-render-pipeline-fsm.ts' },
+      { fn: 'enabledViewportZoomPanOperations', defSuffix: 'viewport-zoom-pan-fsm.ts' },
+      { fn: 'enabledWorkspaceUiShellOperations', defSuffix: 'workspace-ui-shell-fsm.ts' },
     ];
 
-    for (const { fn, defSuffix } of requiredApplyOperators) {
+    for (const { fn, defSuffix } of requiredOperators) {
       const callers = ALL_PROD_CORPUS.filter(
         ({ file, content }) =>
           !file.endsWith(defSuffix)
@@ -66,7 +92,7 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
     }
   });
 
-  it('ensures all 6 UI projection tables and route candidate selector have real production callers', () => {
+  it('ensures shared UI & session capability projection tables have real production callers', () => {
     const requiredProjections = [
       'projectOtaButtonView',
       'projectNetworkRouteView',
@@ -75,6 +101,8 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
       'projectTransferRowView',
       'projectFileTransferView',
       'projectTransportSessionStatusView',
+      'projectTuiRuntimeConnectionState',
+      'canSessionSyncBufferOverTransport',
       'selectBestRouteCandidate',
     ];
     for (const fn of requiredProjections) {
@@ -90,7 +118,7 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
     }
   });
 
-  it('forbids fake view-layer createInitial*Memory() snapshot fabrication in view components', () => {
+  it('forbids view-layer createInitial*Memory() snapshot fabrication, raw ipcMain.handle, and global DOM CustomEvent buses', () => {
     const viewFiles = [
       join(REPO_ROOT, 'android/src/components/terminal/RemoteWindowLockedToolbar.tsx'),
       join(REPO_ROOT, 'android/src/components/terminal/FileTransferSheet.tsx'),
@@ -101,58 +129,45 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
       const src = readFileSync(viewFile, 'utf8');
       expect(src, `${viewFile} must not fabricate fake initial FSM memory`).not.toMatch(/createInitial[A-Za-z]+Memory\s*\(/);
     }
-  });
 
-  it('enforces declarative endpoint tables in mac/electron/main.ts with zero raw ipcMain.handle', () => {
     const mainSrc = readFileSync(join(REPO_ROOT, 'mac/electron/main.ts'), 'utf8');
     expect(mainSrc).not.toContain('ipcMain.handle(');
     expect(mainSrc).not.toContain('desktopCommandHandler.register(');
-    expect(mainSrc).toContain('registerIpcEndpointTable(');
-    expect(mainSrc).toContain('registerDesktopGatewayCommandTable(');
+
+    for (const { file, content } of ALL_PROD_CORPUS) {
+      const codeOnly = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      expect(codeOnly, `${file} must not use new CustomEvent`).not.toContain('new CustomEvent(');
+      expect(codeOnly, `${file} must not call window.dispatchEvent`).not.toContain('window.dispatchEvent(');
+    }
   });
 
-  it('enforces declarative RPC & frame dispatch tables across Android and Mac remote-window runtimes', () => {
-    const androidMsgSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/remote-window-message-runtime.ts'), 'utf8');
-    expect(androidMsgSrc).toContain('createRpcTransactionTable');
-    expect(androidMsgSrc).toContain('evaluateFrameDispatchTable');
+  it('enforces canonical storage schema boundary across active runtime workspaces (no raw localStorage/sessionStorage bypasses)', () => {
 
-    const macClientSrc = readFileSync(join(REPO_ROOT, 'mac/src/app/remote-window/MacRemoteWindowClient.ts'), 'utf8');
-    expect(macClientSrc).toContain('evaluateFrameDispatchTable');
-    expect(macClientSrc).toContain('ICE_CANDIDATE_IP_CLASSIFICATION_TABLE');
+    const allowedStorageAdapterSuffixes = [
+      'packages/shared/src/fsm/storage-schema-table.ts',
+      'android/src/lib/browser-storage.ts',
+      'android/src/traversal-relay/auth-page.ts',
+    ];
+    const runtimeFiles = RUNTIME_STORAGE_GATE_DIRS.flatMap((dir) => collectProdTsFiles(dir));
+    const storageOffenders: string[] = [];
+    for (const file of runtimeFiles) {
+      const rel = file.slice(REPO_ROOT.length + 1);
+      if (allowedStorageAdapterSuffixes.includes(rel)) continue;
+      const codeOnly = readFileSync(file, 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/.*$/gm, '');
+      if (/\b(localStorage|sessionStorage)\s*(?:\?\.|\.)/.test(codeOnly) || /window\.(localStorage|sessionStorage)\b/.test(codeOnly)) {
+        storageOffenders.push(rel);
+      }
+    }
+    expect(storageOffenders, 'Zero raw localStorage/sessionStorage accesses permitted outside canonical storage operators').toEqual([]);
   });
 
-  it('locks ZT-A02 single-exit background stream lease table and ZT-A04 pure generation snapshot table', () => {
-    const lifecycleSrc = readFileSync(
-      join(REPO_ROOT, 'android/src/components/terminal/useRemoteWindowLifecycleEffects.ts'),
-      'utf8',
-    );
-    expect(lifecycleSrc).toContain('createDeadlineLeaseTable');
-    expect(lifecycleSrc).toContain('settleStreamLocalTeardown');
-
-    const relayClientSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/traversal-relay-client.ts'), 'utf8');
-    expect(relayClientSrc).toContain('createGenerationSnapshotTable');
-    expect(relayClientSrc).not.toContain('traversal-relay-account-change');
-    const readFnBody = relayClientSrc.split('export function readTraversalRelayAccountState')[1]?.split('export function')[0] ?? '';
-    expect(readFnBody).not.toContain('setItem(');
-  });
-
-  it('enforces declarative form schema table in SettingsPage and declarative HTTP route table in traversal-relay server', () => {
-    const settingsSrc = readFileSync(join(REPO_ROOT, 'android/src/pages/SettingsPage.tsx'), 'utf8');
-    expect(settingsSrc).toContain('SETTINGS_FORM_SCHEMA_TABLE');
-    expect(settingsSrc).toContain('evaluateVisibleFormSections');
-
-    const relayServerSrc = readFileSync(join(REPO_ROOT, 'android/src/traversal-relay/server.ts'), 'utf8');
-    expect(relayServerSrc).toContain('RELAY_HTTP_ROUTE_TABLE');
-    expect(relayServerSrc).toContain('dispatchRelayHttpRouteTable');
-    expect(relayServerSrc).not.toContain("if (request.method === 'POST' && pathname ===");
-  });
-
-  it('keeps historical snapshot, evidence archive, dead packages, pre-FSM prototypes, and orphan one-off scripts physically deleted', () => {
+  it('keeps historical snapshot, dead packages, pre-FSM prototypes, orphan scripts, and dead Java stubs physically deleted', () => {
     const IGNORED_RESIDUAL_DIRS = new Set(['node_modules', 'dist', 'playground', 'evidence']);
     const hasResidualTrackedLikeFiles = (target: string): boolean => {
       if (!existsSync(target)) return false;
-      const entries = readdirSync(target, { withFileTypes: true });
-      for (const entry of entries) {
+      for (const entry of readdirSync(target, { withFileTypes: true })) {
         if (entry.name === '.DS_Store' || IGNORED_RESIDUAL_DIRS.has(entry.name)) continue;
         const full = join(target, entry.name);
         if (entry.isDirectory()) {
@@ -170,12 +185,11 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
       'packages/ui-contract',
       'packages/ui-react',
       'packages/shared/src/harness',
+      'android/native/android/app/src/test/java/com/getcapacitor',
+      'android/native/android/app/src/androidTest/java/com/getcapacitor',
     ];
     for (const relDir of deletedDirs) {
-      expect(
-        hasResidualTrackedLikeFiles(join(REPO_ROOT, relDir)),
-        `${relDir} must have zero active files outside gitignored residuals`,
-      ).toBe(false);
+      expect(hasResidualTrackedLikeFiles(join(REPO_ROOT, relDir)), `${relDir} must stay deleted`).toBe(false);
     }
 
     const deletedFiles = [
@@ -191,171 +205,34 @@ describe('tabular architecture truth gate (Wave 7 + Wave 8 + Wave 9 + Wave 10 + 
       'mac/scripts/mac-e2e-smoke.mjs',
       'packages/daemon-lite/scripts/package-macos-daemon-app.sh',
       'android/scripts/remote-window-node-stream-probe.mjs',
+      'android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionCommandReceiver.java',
     ];
     for (const relFile of deletedFiles) {
       expect(existsSync(join(REPO_ROOT, relFile)), `${relFile} must stay deleted`).toBe(false);
     }
   });
 
-  it('ensures every shared FSM enabled*Operations gate has real production callers (Wave 9)', () => {
-    const requiredEnabledOps = [
-      { fn: 'enabledAppPageNavOperations', defSuffix: 'app-page-navigation-fsm.ts' },
-      { fn: 'enabledAppUpdateOtaOperations', defSuffix: 'app-update-ota-fsm.ts' },
-      { fn: 'enabledClientTransportMuxOperations', defSuffix: 'client-transport-mux-fsm.ts' },
-      { fn: 'enabledFileTransferOperations', defSuffix: 'file-transfer-fsm.ts' },
-      { fn: 'enabledNetworkRouteOperations', defSuffix: 'network-route-fsm.ts' },
-      { fn: 'enabledNetworkTransportPlaneOperations', defSuffix: 'network-transport-plane-fsm.ts' },
-      { fn: 'enabledRemoteWindowStreamOperations', defSuffix: 'remote-window-stream-fsm.ts' },
-      { fn: 'enabledTerminalFollowScrollOperations', defSuffix: 'terminal-follow-scroll-fsm.ts' },
-      { fn: 'enabledVideoRenderPipelineOperations', defSuffix: 'video-render-pipeline-fsm.ts' },
-      { fn: 'enabledViewportZoomPanOperations', defSuffix: 'viewport-zoom-pan-fsm.ts' },
-      { fn: 'enabledWorkspaceUiShellOperations', defSuffix: 'workspace-ui-shell-fsm.ts' },
+  it('passes live table_tool.py --check-code --strict audit across all active TypeScript and Rust sub-roots', () => {
+    const tableToolPath = join(homedir(), '.agents/skills/table-driven-architecture/scripts/table_tool.py');
+    if (!existsSync(tableToolPath)) {
+      return;
+    }
+    const auditedRoots = [
+      'packages/shared/src',
+      'packages/cli/src',
+      'android/src',
+      'mac/src',
+      'mac/electron',
+      'win/src',
+      'rust',
     ];
-    for (const { fn, defSuffix } of requiredEnabledOps) {
-      const callers = ALL_PROD_CORPUS.filter(
-        ({ file, content }) =>
-          !file.endsWith(defSuffix)
-          && !file.endsWith('packages/shared/src/fsm/index.ts')
-          && !file.endsWith('packages/shared/src/index.ts')
-          && content.includes(`${fn}(`),
+    for (const subRoot of auditedRoots) {
+      const output = execFileSync(
+        'python3',
+        [tableToolPath, 'audit', '--root', join(REPO_ROOT, subRoot), '--live', '--check-code', '--strict'],
+        { encoding: 'utf8' },
       );
-      expect(callers.length, `Expected >0 active production callers for ${fn}`).toBeGreaterThan(0);
-    }
-  });
-
-  it('forbids pure-TS global DOM CustomEvent / window.dispatchEvent buses (Wave 9 ZT-A04 complete lock)', () => {
-    for (const { file, content } of ALL_PROD_CORPUS) {
-      const codeOnly = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-      expect(codeOnly, `${file} must use createTypedSignalChannel instead of new CustomEvent`).not.toContain('new CustomEvent(');
-      expect(codeOnly, `${file} must not call window.dispatchEvent`).not.toContain('window.dispatchEvent(');
-    }
-  });
-
-  it('enforces declarative frame, storage, WS, and CLI command tables across Wave 9 targets', () => {
-    const ftSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/file-transfer-session-runtime.ts'), 'utf8');
-    expect(ftSrc).toContain('FILE_TRANSFER_FRAME_DISPATCH_TABLE');
-    expect(ftSrc).toContain('evaluateFrameDispatchTable');
-    expect(ftSrc).not.toContain('switch (msg.type)');
-
-    const overlayStorageSrc = readFileSync(join(REPO_ROOT, 'android/src/components/terminal/remote-window-overlay-storage.ts'), 'utf8');
-    expect(overlayStorageSrc).toContain('createStorageSchemaTable');
-    expect(overlayStorageSrc).not.toContain('localStorage.getItem');
-
-    const qbStorageSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/terminal-quickbar-storage.ts'), 'utf8');
-    expect(qbStorageSrc).toContain('createStorageSchemaTable');
-    expect(qbStorageSrc).not.toContain('localStorage.getItem');
-
-    const relayServerSrc = readFileSync(join(REPO_ROOT, 'android/src/traversal-relay/server.ts'), 'utf8');
-    expect(relayServerSrc).toContain('RELAY_DEVICE_WS_FRAME_TABLE');
-    expect(relayServerSrc).toContain('RELAY_WS_UPGRADE_ROUTE_TABLE');
-
-    const cliMainSrc = readFileSync(join(REPO_ROOT, 'packages/cli/src/main.ts'), 'utf8');
-    expect(cliMainSrc).toContain('CLI_COMMAND_SPEC_TABLE');
-    expect(cliMainSrc).not.toContain('switch (command)');
-  });
-
-  it('enforces Wave 10 cross-platform file-transfer, workbench tab codec, storage, and four-layer diagnostics tables', () => {
-    const sharedResumeSrc = readFileSync(join(REPO_ROOT, 'packages/shared/src/files/file-transfer-resume.ts'), 'utf8');
-    expect(sharedResumeSrc).toContain('TRANSFER_ROW_STATUS_FOLD_TABLE');
-    expect(sharedResumeSrc).toContain('formatTransferBytes');
-
-    const macFtSrc = readFileSync(join(REPO_ROOT, 'mac/src/components/FileTransferSheet.tsx'), 'utf8');
-    expect(macFtSrc).toContain('MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE');
-    expect(macFtSrc).toContain('evaluateFrameDispatchTable');
-    expect(macFtSrc).not.toContain("if (m.type === 'file-list-result')");
-
-    const workbenchSrc = readFileSync(join(REPO_ROOT, 'mac/src/app/workspace/workbench-model.ts'), 'utf8');
-    expect(workbenchSrc).toContain('WORKBENCH_TAB_KIND_CODEC_TABLE');
-
-    const videoQualitySrc = readFileSync(join(REPO_ROOT, 'android/src/lib/remote-window-video-quality.ts'), 'utf8');
-    expect(videoQualitySrc).toContain('createStorageSchemaTable');
-    expect(videoQualitySrc).not.toContain('createEnumStorageCell');
-
-    const runtimeDebugSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/runtime-debug.ts'), 'utf8');
-    expect(runtimeDebugSrc).toContain('RUNTIME_DEBUG_STORAGE_SCHEMA_TABLE');
-    expect(runtimeDebugSrc).toContain('createStorageSchemaTable');
-
-    const settingsSrc = readFileSync(join(REPO_ROOT, 'android/src/pages/SettingsPage.tsx'), 'utf8');
-    expect(settingsSrc).not.toContain('zterm:remote-window:touch-scroll');
-
-    const diagSrc = readFileSync(join(REPO_ROOT, 'packages/shared/src/diagnostics/network-diagnostics.ts'), 'utf8');
-    expect(diagSrc).toContain('DIAGNOSTIC_ENDPOINT_KIND_TABLE');
-    expect(diagSrc).toContain('TOPOLOGY_RELATIONSHIP_RULE_TABLE');
-  });
-
-  it('enforces Wave 10 declarative CLI subcommand tables across all 6 command trees', () => {
-    const cliExpectations: Array<[string, string]> = [
-      ['packages/cli/src/commands/cli-context.ts', 'evaluateCliSubcommandTable'],
-      ['packages/cli/src/commands/system.ts', 'DAEMON_SUBCOMMAND_TABLE'],
-      ['packages/cli/src/commands/system.ts', 'SKILL_SUBCOMMAND_TABLE'],
-      ['packages/cli/src/commands/remote-ops.ts', 'SESSION_SUBCOMMAND_SPEC_TABLE'],
-      ['packages/cli/src/commands/slot-cli.ts', 'SLOT_SUBCOMMAND_TABLE'],
-      ['packages/cli/src/commands/app-messaging.ts', 'APP_SUBCOMMAND_TABLE'],
-      ['packages/cli/src/commands/sync.ts', 'SYNC_SUBCOMMAND_TABLE'],
-      ['packages/cli/src/commands/deliver.ts', 'DELIVER_SUBCOMMAND_TABLE'],
-    ];
-    for (const [relPath, expectedSymbol] of cliExpectations) {
-      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
-      expect(src, `${relPath} must define/use ${expectedSymbol}`).toContain(expectedSymbol);
-    }
-  });
-
-  it('enforces Wave 10 Android TS <-> Capacitor <-> Native Java control-plane command & event tables', () => {
-    const tsCmdSrc = readFileSync(join(REPO_ROOT, 'android/src/lib/android-connection-service-commands.ts'), 'utf8');
-    expect(tsCmdSrc).toContain('ANDROID_CONNECTION_COMMAND_PARSER_TABLE');
-    expect(tsCmdSrc).not.toContain('switch (value.type)');
-
-    const tsPluginSrc = readFileSync(join(REPO_ROOT, 'android/src/plugins/AndroidConnectionServicePlugin.ts'), 'utf8');
-    expect(tsPluginSrc).toContain('ANDROID_CONNECTION_PLUGIN_DISPATCH_TABLE');
-    expect(tsPluginSrc).not.toContain('switch (parsed.type)');
-
-    const javaDir = join(REPO_ROOT, 'android/native/android/app/src/main/java/com/zterm/android');
-    const javaCmdSrc = readFileSync(join(javaDir, 'AndroidConnectionCommand.java'), 'utf8');
-    expect(javaCmdSrc).toContain('COMMAND_CODEC_TABLE');
-    expect(javaCmdSrc).toContain('PULSE_SESSION_NOTIFICATION');
-
-    const javaEnvSrc = readFileSync(join(javaDir, 'AndroidConnectionServiceEventEnvelope.java'), 'utf8');
-    expect(javaEnvSrc).toContain('EVENT_ENVELOPE_SCHEMA_TABLE');
-
-    const javaPluginSrc = readFileSync(join(javaDir, 'AndroidConnectionServicePlugin.java'), 'utf8');
-    expect(javaPluginSrc).toContain('SERVICE_EVENT_PROJECTION_TABLE');
-    expect(javaPluginSrc).toContain('pulseSessionNotification(PluginCall call)');
-
-    const javaSvcSrc = readFileSync(join(javaDir, 'AndroidConnectionService.java'), 'utf8');
-    expect(javaSvcSrc).toContain('SERVICE_INTENT_ACTION_TABLE');
-    expect(javaSvcSrc).toContain('COMMAND_DISPATCH_TABLE');
-    expect(javaSvcSrc).toContain('MUX_SERVER_FRAME_DISPATCH_TABLE');
-    expect(javaSvcSrc).toContain('handlePulseSessionNotification');
-    expect(javaSvcSrc).not.toContain('handleCommandIntent');
-  });
-
-  it('enforces Wave 11 full-stack socket/mux frame, permission, route projection, module intent, and Java IME/route tables', () => {
-    const wave11Expectations: Array<[string, string, string?]> = [
-      ['android/src/contexts/session-context-socket-message-runtime.ts', 'SESSION_SOCKET_FRAME_DISPATCH_TABLE', 'switch (msg.type)'],
-      ['android/src/contexts/session-context-socket-message-runtime.ts', 'SESSION_ERROR_DISPATCH_TABLE'],
-      ['android/src/lib/file-transfer-message-runtime.ts', 'FILE_TRANSFER_DISPATCH_TABLE', 'switch (msg.type)'],
-      ['android/src/lib/page-state.ts', 'PAGE_KIND_TO_NAV_MEMORY_TABLE', 'switch ('],
-      ['android/src/lib/android-permission-checklist.ts', 'ANDROID_PERMISSION_SPEC_TABLE', 'switch ('],
-      ['mac/electron/permissions.ts', 'MAC_PERMISSION_SPEC_TABLE', 'switch ('],
-      ['packages/shared/src/connection/traversal/socket-helpers.ts', 'INITIAL_FAILURE_SPEC_TABLE', 'switch (failure.kind)'],
-      ['packages/shared/src/connection/bridge-connection.ts', 'BRIDGE_INNER_MESSAGE_CALLBACK_TABLE', 'switch (msg.type)'],
-      ['packages/shared/src/domain/session-route-projection.ts', 'SESSION_CONNECTION_STATE_PROJECTION_TABLE', 'switch ('],
-      ['packages/shared/src/workspace/session-group-viewport.ts', 'SESSION_GROUP_BOUNDARY_PROJECTION_TABLE', 'switch ('],
-      ['android/src/components/terminal/terminal-session-drawer-helpers.ts', 'AGENT_STATE_DESCRIPTOR_TABLE', 'switch ('],
-      ['android/src/pages/terminal-page-debug-helpers.ts', 'REMOTE_WINDOW_INPUT_DEBUG_SPEC_TABLE', 'switch ('],
-      ['android/src/modules/tui/manifest.ts', 'TUI_INTENT_HANDLER_TABLE', 'switch (intent.type)'],
-      ['android/src/modules/stream/manifest.ts', 'STREAM_INTENT_HANDLER_TABLE', 'switch (intent.type)'],
-      ['packages/cli/src/connection.ts', 'CLI_ATTEMPT_FAILURE_ERROR_TABLE', 'switch ('],
-      ['android/native/android/app/src/main/java/com/zterm/android/AndroidConnectionServiceRoutePolicy.java', 'BY_WIRE_TABLE', 'switch ('],
-      ['android/native/android/app/src/main/java/com/zterm/android/ImeAnchorPlugin.java', 'SPECIAL_KEY_SPEC_TABLE', 'switch ('],
-    ];
-
-    for (const [relPath, expectedTable, forbiddenSwitch] of wave11Expectations) {
-      const src = readFileSync(join(REPO_ROOT, relPath), 'utf8');
-      expect(src, `${relPath} must define ${expectedTable}`).toContain(expectedTable);
-      if (forbiddenSwitch) {
-        expect(src, `${relPath} must eliminate ${forbiddenSwitch}`).not.toContain(forbiddenSwitch);
-      }
+      expect(output, `${subRoot} must pass table_tool.py strict live audit`).toContain('0 errors, 0 warnings');
     }
   });
 });

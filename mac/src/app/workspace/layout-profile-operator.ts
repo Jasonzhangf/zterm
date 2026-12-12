@@ -1,4 +1,4 @@
-import type { Host } from '@zterm/shared';
+import { createStorageSchemaTable, type Host } from '@zterm/shared';
 import {
   ensureAppTabs,
   resolveTabTarget,
@@ -53,62 +53,58 @@ export const DEFAULT_MAC_APP_PREFERENCES: MacAppPreferences = {
   defaultProfileId: null,
 };
 
+export const MAC_WORKSPACE_LAYOUT_STORAGE_TABLE = createStorageSchemaTable({
+  appPreferences: {
+    kind: 'custom',
+    key: MAC_APP_PREFERENCES_STORAGE_KEY,
+    fallback: DEFAULT_MAC_APP_PREFERENCES,
+    parse: (raw): MacAppPreferences => {
+      if (!raw) return DEFAULT_MAC_APP_PREFERENCES;
+      const parsed = JSON.parse(raw) as Partial<MacAppPreferences>;
+      const mode = parsed.startupRestoreMode;
+      return {
+        startupRestoreMode: mode === 'auto' || mode === 'manual' || mode === 'prompt' ? mode : 'prompt',
+        autoRestoreTui: typeof parsed.autoRestoreTui === 'boolean' ? parsed.autoRestoreTui : true,
+        autoRestoreStream: typeof parsed.autoRestoreStream === 'boolean' ? parsed.autoRestoreStream : false,
+        itemAutoRestore: parsed.itemAutoRestore && typeof parsed.itemAutoRestore === 'object' ? { ...parsed.itemAutoRestore } : {},
+        lastConfirmedLayoutSignature: typeof parsed.lastConfirmedLayoutSignature === 'string' ? parsed.lastConfirmedLayoutSignature : null,
+        defaultProfileId: typeof parsed.defaultProfileId === 'string' ? parsed.defaultProfileId : null,
+      };
+    },
+    serialize: (value) => JSON.stringify(value),
+  },
+  layoutProfiles: {
+    kind: 'custom',
+    key: MAC_LAYOUT_PROFILES_STORAGE_KEY,
+    fallback: [] as MacLayoutProfile[],
+    parse: (raw): MacLayoutProfile[] => {
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as unknown;
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(
+        (item): item is MacLayoutProfile =>
+          Boolean(item && typeof item === 'object' && typeof (item as MacLayoutProfile).id === 'string' && Array.isArray((item as MacLayoutProfile).appTabs)),
+      );
+    },
+    serialize: (value) => JSON.stringify(value),
+  },
+});
+
 export function loadMacAppPreferences(storage?: Storage | null): MacAppPreferences {
-  try {
-    const target = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
-    if (!target) return { ...DEFAULT_MAC_APP_PREFERENCES, itemAutoRestore: {} };
-    const raw = target.getItem(MAC_APP_PREFERENCES_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_MAC_APP_PREFERENCES, itemAutoRestore: {} };
-    const parsed = JSON.parse(raw) as Partial<MacAppPreferences>;
-    const mode = parsed.startupRestoreMode;
-    return {
-      startupRestoreMode: mode === 'auto' || mode === 'manual' || mode === 'prompt' ? mode : 'prompt',
-      autoRestoreTui: typeof parsed.autoRestoreTui === 'boolean' ? parsed.autoRestoreTui : true,
-      autoRestoreStream: typeof parsed.autoRestoreStream === 'boolean' ? parsed.autoRestoreStream : false,
-      itemAutoRestore: parsed.itemAutoRestore && typeof parsed.itemAutoRestore === 'object' ? { ...parsed.itemAutoRestore } : {},
-      lastConfirmedLayoutSignature: typeof parsed.lastConfirmedLayoutSignature === 'string' ? parsed.lastConfirmedLayoutSignature : null,
-      defaultProfileId: typeof parsed.defaultProfileId === 'string' ? parsed.defaultProfileId : null,
-    };
-  } catch {
-    return { ...DEFAULT_MAC_APP_PREFERENCES, itemAutoRestore: {} };
-  }
+  const loaded = MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.appPreferences.read(storage);
+  return { ...loaded, itemAutoRestore: { ...loaded.itemAutoRestore } };
 }
 
 export function saveMacAppPreferences(prefs: MacAppPreferences, storage?: Storage | null): void {
-  try {
-    const target = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
-    if (!target) return;
-    target.setItem(MAC_APP_PREFERENCES_STORAGE_KEY, JSON.stringify(prefs));
-  } catch {
-    // ignore storage errors
-  }
+  MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.appPreferences.write(prefs, storage);
 }
 
 export function loadMacLayoutProfiles(storage?: Storage | null): MacLayoutProfile[] {
-  try {
-    const target = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
-    if (!target) return [];
-    const raw = target.getItem(MAC_LAYOUT_PROFILES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is MacLayoutProfile =>
-        Boolean(item && typeof item === 'object' && typeof (item as MacLayoutProfile).id === 'string' && Array.isArray((item as MacLayoutProfile).appTabs)),
-    );
-  } catch {
-    return [];
-  }
+  return [...MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.layoutProfiles.read(storage)];
 }
 
 export function saveMacLayoutProfiles(profiles: MacLayoutProfile[], storage?: Storage | null): void {
-  try {
-    const target = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
-    if (!target) return;
-    target.setItem(MAC_LAYOUT_PROFILES_STORAGE_KEY, JSON.stringify(profiles));
-  } catch {
-    // ignore storage errors
-  }
+  MAC_WORKSPACE_LAYOUT_STORAGE_TABLE.layoutProfiles.write(profiles, storage);
 }
 
 export function upsertMacLayoutProfile(

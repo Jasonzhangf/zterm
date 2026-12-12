@@ -1,3 +1,8 @@
+import {
+  canSessionSendConnectedControl,
+  isSessionOpenRuntimeEntry,
+  projectTuiRuntimeConnectionState,
+} from '@zterm/shared';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { Capacitor } from '@capacitor/core';
 import type { TerminalTabWizardEntry } from '@zterm/shared/workspace/terminal-tab-wizard';
@@ -26,6 +31,7 @@ import {
   TERMINAL_FONT_SIZE_OPTIONS,
   type BridgeSettings,
 } from './lib/bridge-settings';
+import { getBrowserStorage } from './lib/browser-storage';
 import { projectHomeSavedConnections } from './lib/home-connection-projection';
 import { resolveRequestedOpenTabActiveSessionId } from './lib/open-tab-intent';
 import {
@@ -209,7 +215,7 @@ export function useLiveTuiRuntimePort({
     (sessionId: string) => {
       const session =
         runtimeRefs.sessionsRef.current.find((candidate) => candidate.id === sessionId) || null;
-      if (!session || session.state === 'closed' || !session.sessionName.trim()) {
+      if (!session || !isSessionOpenRuntimeEntry(session) || !session.sessionName.trim()) {
         return;
       }
       markSessionGroupEntered(
@@ -355,7 +361,7 @@ export function useLiveTuiRuntimePort({
       latestCtxRef.current.switchSession(targetActiveSessionId, {
         refreshSource: 'explicit-resume',
       });
-      void auditOpenTabsAgainstRemoteSessions('resume').catch(() => {});
+      void auditOpenTabsAgainstRemoteSessions('resume').catch((err) => { console.warn('[LiveTuiRuntimeAdapter] resume tab audit failed:', err); });
     }
   }, [
     applyOpenTabState,
@@ -423,32 +429,24 @@ export function useLiveTuiRuntimePort({
   }, [projectedHosts]);
 
   const snapshot = useMemo<TuiRuntimeSnapshot>(() => {
+    const statusByState: Record<string, 'connected' | 'connecting' | 'error' | 'disconnected'> = {
+      connected: 'connected',
+      connecting: 'connecting',
+      error: 'error',
+    };
     const sessionItems = sessionCtx.state.sessions.map((s) => ({
       sessionId: s.id,
       hostId: s.hostId,
       hostName: s.connectionName || s.bridgeHost || s.hostId,
       title: s.customName || s.sessionName || s.title || s.id,
-      status:
-        s.state === 'connected'
-          ? ('connected' as const)
-          : s.state === 'connecting'
-            ? ('connecting' as const)
-            : s.state === 'error'
-              ? ('error' as const)
-              : ('disconnected' as const),
+      status: statusByState[s.state] ?? 'disconnected',
     }));
 
     const activeSession =
       sessionCtx.state.sessions.find((s) => s.id === sessionCtx.state.activeSessionId) ??
       terminalActiveSession;
 
-    const connectionState: TuiRuntimeSnapshot['connectionState'] = activeSession
-      ? activeSession.state === 'connected'
-        ? 'connected'
-        : activeSession.state === 'connecting'
-          ? 'connecting'
-          : 'disconnected'
-      : 'disconnected';
+    const connectionState: TuiRuntimeSnapshot['connectionState'] = projectTuiRuntimeConnectionState(activeSession);
 
     return Object.freeze({
       mode: 'live' as const,
@@ -476,18 +474,14 @@ export function useLiveTuiRuntimePort({
 
   const executeTool = useCallback((sessionId: string, toolId: TuiToolActionId) => {
     const ctx = latestCtxRef.current;
-    switch (toolId) {
-      case 'file-transfer':
-        setFileTransferSessionId(sessionId);
-        break;
-      case 'image-paste':
+    const toolActionHandlerTable: Record<TuiToolActionId, () => void> = {
+      'file-transfer': () => setFileTransferSessionId(sessionId),
+      'image-paste': () => {
         pendingImageSessionIdRef.current = sessionId;
         imageInputRef.current?.click();
-        break;
-      case 'buffer-sync':
-        ctx.resumeActiveSessionTransport(sessionId);
-        break;
-      case 'remote-screenshot':
+      },
+      'buffer-sync': () => ctx.resumeActiveSessionTransport(sessionId),
+      'remote-screenshot': () => {
         void ctx
           .requestRemoteScreenshot(sessionId)
           .then((result) => {
@@ -503,20 +497,16 @@ export function useLiveTuiRuntimePort({
           .catch((error: unknown) => {
             setToolError(error instanceof Error ? error.message : String(error));
           });
-        break;
-      case 'schedule':
+      },
+      schedule: () => {
         ctx.requestScheduleList(sessionId);
         setScheduleSessionId(sessionId);
-        break;
-      case 'scroll-up':
-        ctx.sendInput(sessionId, '\x1b[5~');
-        break;
-      case 'scroll-down':
-        ctx.sendInput(sessionId, '\x1b[6~');
-        break;
-      case 'shortcut-editor':
-        break;
-    }
+      },
+      'scroll-up': () => ctx.sendInput(sessionId, '\x1b[5~'),
+      'scroll-down': () => ctx.sendInput(sessionId, '\x1b[6~'),
+      'shortcut-editor': () => {},
+    };
+    toolActionHandlerTable[toolId]?.();
   }, []);
 
   const tuiRuntimePort = useMemo<TuiRuntimePort>(
@@ -598,7 +588,7 @@ export function useLiveTuiRuntimePort({
         const ctx = latestCtxRef.current;
         const settings = latestBridgeSettingsRef.current;
         const activeSession = ctx.state.sessions.find((s) => s.id === sessionId);
-        const isConnected = activeSession?.state === 'connected';
+        const isConnected = canSessionSendConnectedControl(activeSession);
         const fontSize = resolveFontSizePx(settings.terminalFontSize);
         const showStatusBanner = Boolean(activeSession && !isConnected);
         const debugMetrics = showDebugStatus ? ctx.getSessionDebugMetrics(sessionId) : null;
@@ -770,7 +760,9 @@ export function useLiveTuiRuntimePort({
       };
     });
     const activeIndex = openTabState.tabs.findIndex((tab) => tab.sessionId === openTabState.activeSessionId);
-    saveWorkspaceProfile(window.localStorage, {
+    const storage = getBrowserStorage();
+    if (!storage) throw new Error('本地存储不可用，无法保存工作台。');
+    saveWorkspaceProfile(storage as Storage, {
       kind: 'zterm.workspace-profile',
       schemaVersion: 2,
       activePaneId: paneId,
@@ -781,7 +773,8 @@ export function useLiveTuiRuntimePort({
   };
 
   const restoreProfile = () => {
-    const profile = loadWorkspaceProfile(window.localStorage);
+    const storage = getBrowserStorage();
+    const profile = storage ? loadWorkspaceProfile(storage as Storage) : null;
     if (!profile) throw new Error('请先保存工作台。');
     if (profile.layout.type !== 'pane') throw new Error('当前 Android 终端支持恢复单窗工作台。');
     const [pane] = profile.panes;

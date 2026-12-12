@@ -45,7 +45,9 @@ export interface UseRemoteWindowLifecycleEffectsParams<TInputContext = unknown> 
   setOverviewMediaStream: Dispatch<SetStateAction<MediaStream | null>>;
   setReceiverStartupTelemetry: Dispatch<SetStateAction<RemoteWindowReceiverStartupTelemetry | null>>;
   setStreamCapability: Dispatch<SetStateAction<RemoteWindowStreamCapabilityTelemetry | null>>;
+  canvasLayout?: RemoteWindowCanvasLayoutV1 | null;
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
+  daemonStaticStageActiveRef?: MutableRefObject<boolean>;
   videoElementRef: RefObject<HTMLVideoElement | null>;
   fullscreenViewportRef: MutableRefObject<{ scale: number; panX: number; panY: number }>;
   activeStreamIdRef: MutableRefObject<string | null>;
@@ -110,7 +112,9 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     setOverviewMediaStream,
     setReceiverStartupTelemetry,
     setStreamCapability,
+    canvasLayout,
     setCanvasLayout,
+    daemonStaticStageActiveRef,
     videoElementRef,
     fullscreenViewportRef,
     activeStreamIdRef,
@@ -351,6 +355,13 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
       return undefined;
     }
     if (state.target.videoTarget.kind !== 'app-window' || isDesktopDisplayTarget(state.target)) {
+      return undefined;
+    }
+    if (
+      daemonStaticStageActiveRef?.current
+      || canvasLayout != null
+      || (state.target.compositeWindows?.length ?? 0) > 0
+    ) {
       return undefined;
     }
     if (lastAutoResizedKeyRef.current === aspectResizeKey) {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { App as CapacitorApp } from '@capacitor/app';
 import type { AppPageNavEvent, AppPageNavMemory } from '@zterm/shared';
 import {
+  APP_PAGE_STATE_STORAGE_TABLE,
   deriveAppPageNavMemory,
   openConnectionsPage,
   openTerminalPage,
@@ -9,34 +10,26 @@ import {
   transitionAppPageState,
   type AppPageState,
 } from '../lib/page-state';
-import { STORAGE_KEYS, type Host, type Session } from '../lib/types';
+import type { Host, Session } from '../lib/types';
+
+export { APP_PAGE_STATE_STORAGE_TABLE };
 
 function readPersistedPageState(options?: { allowTerminal?: boolean }): AppPageState {
-  if (typeof window === 'undefined') {
-    return openConnectionsPage();
-  }
-
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE);
-    if (!raw) {
-      return openConnectionsPage();
-    }
-    const parsed = JSON.parse(raw) as Partial<AppPageState> | null;
-    if (!parsed || typeof parsed !== 'object') {
-      return openConnectionsPage();
-    }
-    if (parsed.kind === 'terminal' && options?.allowTerminal) {
-      return openTerminalPage();
-    }
-    if (parsed.kind === 'settings' || parsed.kind === 'connection-properties') {
-      return openConnectionsPage();
-    }
-  } catch (error) {
-    console.error('[App] Failed to restore page state:', error);
-  }
-
-  return openConnectionsPage();
+  const parsed = APP_PAGE_STATE_STORAGE_TABLE.activePage.read();
+  return parsed?.kind === 'terminal' && options?.allowTerminal
+    ? openTerminalPage()
+    : openConnectionsPage();
 }
+
+export const BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE: Readonly<
+  Record<AppPageState['kind'], 'back-to-home' | 'ignore' | 'exit-app'>
+> = Object.freeze({
+  settings: 'back-to-home',
+  'connection-properties': 'back-to-home',
+  terminal: 'ignore',
+  stream: 'exit-app',
+  connections: 'exit-app',
+});
 
 interface UseAppPageStateOptions {
   hosts: Host[];
@@ -77,21 +70,13 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
 
   const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
   if (initialPersistedTerminalPageRef.current === null) {
-    initialPersistedTerminalPageRef.current = (() => {
-      if (typeof window === 'undefined') return false;
-      try {
-        const raw = localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE);
-        const parsed = raw ? (JSON.parse(raw) as { kind?: unknown } | null) : null;
-        return parsed?.kind === 'terminal';
-      } catch {
-        return false;
-      }
-    })();
+    initialPersistedTerminalPageRef.current =
+      APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
   }
   const initialActiveSessionOwnsTerminal = sessions.some((session) => session.id === runtimeActiveSessionId);
-  const [pageState, setPageState] = useState<AppPageState>(() => {
-    return readPersistedPageState({ allowTerminal: initialActiveSessionOwnsTerminal });
-  });
+  const [pageState, setPageState] = useState<AppPageState>(() =>
+    readPersistedPageState({ allowTerminal: initialActiveSessionOwnsTerminal }),
+  );
   const navMemoryRef = useRef<AppPageNavMemory>(
     deriveAppPageNavMemory(pageState, initialActiveSessionOwnsTerminal ? runtimeActiveSessionId : null),
   );
@@ -114,17 +99,16 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   useEffect(() => {
     let removed = false;
     let listener: { remove: () => Promise<void> } | null = null;
-    void Promise.resolve(CapacitorApp.addListener('backButton', () => {
-      const currentPage = pageStateRef.current;
-      if (currentPage.kind === 'settings' || currentPage.kind === 'connection-properties') {
-        dispatchNavEvent({ type: 'BACK_TO_HOME' });
-        return;
-      }
-      if (currentPage.kind === 'terminal') {
-        return;
-      }
-      void CapacitorApp.exitApp();
-    })).then((registered) => {
+    void Promise.resolve(
+      CapacitorApp.addListener('backButton', () => {
+        const action = BACK_BUTTON_ACTION_BY_PAGE_KIND_TABLE[pageStateRef.current.kind] ?? 'exit-app';
+        if (action === 'back-to-home') {
+          dispatchNavEvent({ type: 'BACK_TO_HOME' });
+        } else if (action === 'exit-app') {
+          void CapacitorApp.exitApp();
+        }
+      }),
+    ).then((registered) => {
       if (removed) {
         void registered.remove();
         return;
@@ -148,7 +132,6 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     if (restoredRouteHandledRef.current || !activeSession) {
       return;
     }
-
     restoredRouteHandledRef.current = true;
     const persistedPage = readPersistedPageState({ allowTerminal: true });
     if (persistedPage.kind === 'terminal' || initialPersistedTerminalPageRef.current) {
@@ -160,14 +143,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   }, [activeSession, dispatchNavEvent, ensureTerminalPageVisible, runtimeActiveSessionId, sessions]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_KEYS.ACTIVE_PAGE,
-        JSON.stringify(resolvePersistedPageStateTruth(pageState)),
-      );
-    } catch (error) {
-      console.error('[App] Failed to persist page state:', error);
-    }
+    APP_PAGE_STATE_STORAGE_TABLE.activePage.write(resolvePersistedPageStateTruth(pageState));
   }, [activeSession, pageState, runtimeActiveSessionId]);
 
   const editingHost = useMemo(() => {
@@ -177,41 +153,49 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     return hosts.find((host) => host.id === pageState.hostId);
   }, [hosts, pageState]);
 
-  const editingDraft = useMemo(() => {
-    if (pageState.kind !== 'connection-properties') {
-      return undefined;
-    }
-    return pageState.draft;
-  }, [pageState]);
+  const editingDraft = useMemo(
+    () => (pageState.kind === 'connection-properties' ? pageState.draft : undefined),
+    [pageState],
+  );
 
   const handleEdit = useCallback((host: Host) => {
     setPageState((current) => {
-      const home = current.kind === 'connections'
-        ? { pageState: current, memory: navMemoryRef.current }
-        : transitionAppPageState(current, navMemoryRef.current, { type: 'BACK_TO_HOME' });
-      const next = transitionAppPageState(home.pageState, home.memory, { type: 'OPEN_HOST_PROPS', hostId: host.id });
+      const home =
+        current.kind === 'connections'
+          ? { pageState: current, memory: navMemoryRef.current }
+          : transitionAppPageState(current, navMemoryRef.current, { type: 'BACK_TO_HOME' });
+      const next = transitionAppPageState(home.pageState, home.memory, {
+        type: 'OPEN_HOST_PROPS',
+        hostId: host.id,
+      });
       navMemoryRef.current = next.memory;
       return next.pageState;
     });
   }, []);
 
-  const handleSaveHost = useCallback((hostData: Omit<Host, 'id' | 'createdAt'>) => {
-    if (editingHost) {
-      updateHost(editingHost.id, hostData);
-    } else {
-      addHost(hostData);
-    }
-    syncSavedHostToServerPreset?.(hostData);
-    dispatchNavEvent({ type: 'BACK_TO_HOME' });
-  }, [addHost, dispatchNavEvent, editingHost, syncSavedHostToServerPreset, updateHost]);
+  const handleSaveHost = useCallback(
+    (hostData: Omit<Host, 'id' | 'createdAt'>) => {
+      if (editingHost) {
+        updateHost(editingHost.id, hostData);
+      } else {
+        addHost(hostData);
+      }
+      syncSavedHostToServerPreset?.(hostData);
+      dispatchNavEvent({ type: 'BACK_TO_HOME' });
+    },
+    [addHost, dispatchNavEvent, editingHost, syncSavedHostToServerPreset, updateHost],
+  );
 
   const handleCancelHostForm = useCallback(() => {
     dispatchNavEvent({ type: 'BACK_TO_HOME' });
   }, [dispatchNavEvent]);
 
-  const handleDelete = useCallback((host: Host) => {
-    deleteHost(host.id);
-  }, [deleteHost]);
+  const handleDelete = useCallback(
+    (host: Host) => {
+      deleteHost(host.id);
+    },
+    [deleteHost],
+  );
 
   const handleOpenConnectionsPage = useCallback(() => {
     dispatchNavEvent({ type: 'BACK_TO_HOME' });

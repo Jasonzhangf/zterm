@@ -1,4 +1,5 @@
 import {
+  createStorageSchemaTable,
   DEFAULT_BRIDGE_PORT,
   DEFAULT_RELAY_BASE_URL,
   type EditableHost,
@@ -12,6 +13,8 @@ type RelayDirectoryEndpoint = NonNullable<RelayDirectoryDevice['daemon']>['endpo
 
 export const DEFAULT_MAC_RELAY_BASE_URL = DEFAULT_RELAY_BASE_URL;
 const STORAGE_KEY = 'zterm:mac:relay-account:v1';
+
+export const PREFERRED_RELAY_ENDPOINT_ORDER = ['lan', 'tailscale', 'direct', 'relay-rtc'] as const;
 
 export interface MacRelayAccountState {
   relayBaseUrl: string;
@@ -35,48 +38,59 @@ export function normalizeRelayBaseUrl(raw?: string): string {
 }
 
 function buildApiUrl(baseUrl: string, path: string): string {
-  const cleanPath = path.replace(/^\/+/, '');
-  return new URL(cleanPath, normalizeRelayBaseUrl(baseUrl)).toString();
+  return new URL(path.replace(/^\/+/, ''), normalizeRelayBaseUrl(baseUrl)).toString();
 }
 
+function buildWsApiUrl(baseUrl: string, path: string): string {
+  return buildApiUrl(baseUrl, path).replace(/^http:/, 'ws:').replace(/^https:/, 'wss:');
+}
+
+export const MAC_RELAY_ACCOUNT_STORAGE_TABLE = createStorageSchemaTable({
+  account: {
+    kind: 'custom',
+    key: STORAGE_KEY,
+    fallback: null as MacRelayAccountState | null,
+    parse: (raw): MacRelayAccountState | null => {
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<MacRelayAccountState>;
+      if (!parsed.accessToken || !parsed.username) return null;
+      return {
+        relayBaseUrl: normalizeRelayBaseUrl(parsed.relayBaseUrl),
+        signalBaseUrl: parsed.signalBaseUrl,
+        userId: parsed.userId,
+        username: parsed.username,
+        accessToken: parsed.accessToken,
+        wsDevicesUrl: parsed.wsDevicesUrl,
+        wsHostUrl: parsed.wsHostUrl,
+        wsClientUrl: parsed.wsClientUrl,
+        turnUrl: parsed.turnUrl,
+        turnUsername: parsed.turnUsername,
+        turnCredential: parsed.turnCredential,
+        directory: parsed.directory ?? null,
+        updatedAt: Number(parsed.updatedAt) || Date.now(),
+      };
+    },
+    serialize: (state: MacRelayAccountState | null) => (state ? JSON.stringify(state) : null),
+  },
+});
+
 export function readMacRelayAccount(): MacRelayAccountState | null {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<MacRelayAccountState>;
-    if (!parsed.accessToken || !parsed.username) return null;
-    return {
-      relayBaseUrl: normalizeRelayBaseUrl(parsed.relayBaseUrl),
-      signalBaseUrl: parsed.signalBaseUrl,
-      userId: parsed.userId,
-      username: parsed.username,
-      accessToken: parsed.accessToken,
-      wsDevicesUrl: parsed.wsDevicesUrl,
-      wsHostUrl: parsed.wsHostUrl,
-      wsClientUrl: parsed.wsClientUrl,
-      turnUrl: parsed.turnUrl,
-      turnUsername: parsed.turnUsername,
-      turnCredential: parsed.turnCredential,
-      directory: parsed.directory ?? null,
-      updatedAt: Number(parsed.updatedAt) || Date.now(),
-    };
-  } catch {
-    return null;
-  }
+  return MAC_RELAY_ACCOUNT_STORAGE_TABLE.account.read();
 }
 
 export function writeMacRelayAccount(state: MacRelayAccountState | null): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    if (!state) {
-      window.localStorage.removeItem(STORAGE_KEY);
-      return;
-    }
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // ignore storage errors
-  }
+  MAC_RELAY_ACCOUNT_STORAGE_TABLE.account.write(state);
+}
+
+interface RelayAuthPayload {
+  ok?: boolean;
+  accessToken?: string;
+  user?: { id?: string; username?: string };
+  directory?: RelayAccountDirectory;
+  signalBaseUrl?: string;
+  turn?: { url?: string; username?: string; credential?: string } | null;
+  ws?: { devices?: string; host?: string; client?: string } | null;
+  message?: string;
 }
 
 export async function loginMacRelayAccount(options: {
@@ -95,16 +109,7 @@ export async function loginMacRelayAccount(options: {
       password: options.password,
     }),
   });
-  const payload = (await response.json()) as {
-    ok?: boolean;
-    accessToken?: string;
-    user?: { id?: string; username?: string };
-    directory?: RelayAccountDirectory;
-    signalBaseUrl?: string;
-    turn?: { url?: string; username?: string; credential?: string } | null;
-    ws?: { devices?: string; host?: string; client?: string } | null;
-    message?: string;
-  };
+  const payload = (await response.json()) as RelayAuthPayload;
   if (!response.ok || !payload.accessToken) {
     throw new Error(payload.message || `Relay ${options.mode === 'register' ? 'register' : 'login'} failed (${response.status})`);
   }
@@ -131,19 +136,9 @@ export async function refreshMacRelayAccount(
   account: MacRelayAccountState,
 ): Promise<MacRelayAccountState> {
   const response = await fetch(buildApiUrl(account.relayBaseUrl, 'api/auth/me'), {
-    headers: {
-      authorization: `Bearer ${account.accessToken}`,
-    },
+    headers: { authorization: `Bearer ${account.accessToken}` },
   });
-  const payload = (await response.json()) as {
-    accessToken?: string;
-    user?: { id?: string; username?: string };
-    directory?: RelayAccountDirectory;
-    signalBaseUrl?: string;
-    turn?: { url?: string; username?: string; credential?: string } | null;
-    ws?: { devices?: string; host?: string; client?: string } | null;
-    message?: string;
-  };
+  const payload = (await response.json()) as RelayAuthPayload;
   if (!response.ok) {
     throw new Error(payload.message || `Relay refresh failed (${response.status})`);
   }
@@ -173,12 +168,9 @@ export function buildMacTraversalSettingsFromRelayAccount(
     return null;
   }
   const relayBaseUrl = normalizeRelayBaseUrl(account.relayBaseUrl);
-  const wsClientUrl = account.wsClientUrl
-    || buildApiUrl(relayBaseUrl, 'ws/client').replace(/^http:/, 'ws:').replace(/^https:/, 'wss:');
-  const wsHostUrl = account.wsHostUrl
-    || buildApiUrl(relayBaseUrl, 'ws/host').replace(/^http:/, 'ws:').replace(/^https:/, 'wss:');
-  const wsDevicesUrl = account.wsDevicesUrl
-    || buildApiUrl(relayBaseUrl, 'ws/devices').replace(/^http:/, 'ws:').replace(/^https:/, 'wss:');
+  const wsClientUrl = account.wsClientUrl || buildWsApiUrl(relayBaseUrl, 'ws/client');
+  const wsHostUrl = account.wsHostUrl || buildWsApiUrl(relayBaseUrl, 'ws/host');
+  const wsDevicesUrl = account.wsDevicesUrl || buildWsApiUrl(relayBaseUrl, 'ws/devices');
   return {
     signalUrl: account.signalBaseUrl || wsClientUrl,
     turnServerUrl: account.turnUrl || '',
@@ -204,34 +196,33 @@ export function buildMacTraversalSettingsFromRelayAccount(
   };
 }
 
-function pickPreferredEndpoint(endpoints: RelayDirectoryEndpoint[]): RelayDirectoryEndpoint | null {
-  const order = ['lan', 'tailscale', 'direct', 'relay-rtc'];
-  for (const kind of order) {
-    const match = endpoints.find((e) => e.kind === kind && ((e.host && e.port) || e.relayHostId));
-    if (match) return match;
-  }
-  return endpoints.find((e) => (e.host && e.port) || e.relayHostId) ?? null;
+function isConnectableRelayEndpoint(endpoint: RelayDirectoryEndpoint) {
+  return Boolean((endpoint.host && endpoint.port) || endpoint.relayHostId);
 }
 
-export function projectRelayDirectoryToHosts(
-  directory: RelayAccountDirectory | null | undefined,
-): Array<EditableHost & {
+function pickPreferredEndpoint(endpoints: RelayDirectoryEndpoint[]): RelayDirectoryEndpoint | null {
+  for (const kind of PREFERRED_RELAY_ENDPOINT_ORDER) {
+    const match = endpoints.find((e) => e.kind === kind && isConnectableRelayEndpoint(e));
+    if (match) return match;
+  }
+  return endpoints.find(isConnectableRelayEndpoint) ?? null;
+}
+
+export type ProjectedRelayDirectoryHost = EditableHost & {
   relayDeviceId?: string;
   relayDeviceName?: string;
   relayHostId?: string;
   daemonHostId?: string;
   relayEndpointCandidates?: RelayEndpointCandidate[];
-}> {
+};
+
+export function projectRelayDirectoryToHosts(
+  directory: RelayAccountDirectory | null | undefined,
+): ProjectedRelayDirectoryHost[] {
   if (!directory || !Array.isArray(directory.devices)) {
     return [];
   }
-  const results: Array<EditableHost & {
-    relayDeviceId?: string;
-    relayDeviceName?: string;
-    relayHostId?: string;
-    daemonHostId?: string;
-    relayEndpointCandidates?: RelayEndpointCandidate[];
-  }> = [];
+  const results: ProjectedRelayDirectoryHost[] = [];
   for (const device of directory.devices as RelayDirectoryDevice[]) {
     const daemon = device.daemon;
     if (!daemon || !Array.isArray(daemon.endpoints) || daemon.endpoints.length === 0) {

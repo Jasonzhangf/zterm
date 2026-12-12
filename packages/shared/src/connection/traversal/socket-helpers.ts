@@ -1,3 +1,4 @@
+import { isTailscaleEndpointHost } from '../bridge-route-auth-table';
 import type {
   AttemptFailure,
   AttemptId,
@@ -73,9 +74,7 @@ export function serializeIceCandidate(candidate: TraversalIceCandidateLike): Tra
 }
 
 export function isTailscaleIceAddress(value?: string) {
-  if (!value) return false;
-  return /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./.test(value)
-    || /^fd7a:115c:a1e0:/i.test(value);
+  return Boolean(value && isTailscaleEndpointHost(value));
 }
 
 export function isTailscaleIceCandidate(payload: { candidate?: string; address?: string }) {

@@ -1,4 +1,5 @@
 import { memo as ReactMemo, type ComponentProps, type ReactNode } from "react";
+import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE } from "../lib/mobile-ui";
 import type { Session } from "../lib/types";
 
 export function copyMenuButtonStyle(disabled = false, subtle = false) {
@@ -139,12 +140,8 @@ const TerminalNetworkBanner = ReactMemo(function TerminalNetworkBanner({
           type="button"
           data-testid={isAuthFailure ? "terminal-network-banner-login" : "terminal-network-banner-diagnostics"}
           onClick={() => {
-            if (!isAuthFailure && typeof window !== "undefined") {
-              try {
-                window.sessionStorage.setItem("zterm:settings-initial-category", "system");
-              } catch {
-                // ignore storage failure
-              }
+            if (!isAuthFailure) {
+              SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write("system");
             }
             onOpenSettings();
           }}

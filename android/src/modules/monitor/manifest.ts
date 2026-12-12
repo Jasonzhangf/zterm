@@ -44,6 +44,54 @@ export interface MonitorShellProjection {
   readonly lastDiagnostic: MonitorPingDiagnosticResult | null;
 }
 
+const MONITOR_OVERALL_HEALTH_TONE_TABLE: Readonly<
+  Record<InfraHealthSnapshot['overallHealth'], 'danger' | 'warn' | 'ok'>
+> = Object.freeze({
+  critical: 'danger',
+  degraded: 'warn',
+  healthy: 'ok',
+});
+
+interface MonitorIntentDispatchContext {
+  readonly probe: MonitorProbePort;
+  readonly updateWindow: (updater: (prev: MonitorWindowState) => MonitorWindowState) => void;
+}
+
+type MonitorIntentHandlerTable = {
+  readonly [K in MonitorModuleIntent['type']]: (
+    ctx: MonitorIntentDispatchContext,
+    intent: Extract<MonitorModuleIntent, { type: K }>,
+  ) => void | Promise<void>;
+};
+
+const RAW_MONITOR_INTENT_HANDLER_TABLE: MonitorIntentHandlerTable = {
+  'set-category-filter': ({ updateWindow }, intent) => {
+    updateWindow((prev) => ({ ...prev, categoryFilter: intent.category }));
+  },
+  'set-view-mode': ({ updateWindow }, intent) => {
+    updateWindow((prev) => ({ ...prev, viewMode: intent.viewMode }));
+  },
+  'set-auto-refresh': ({ updateWindow }, intent) => {
+    updateWindow((prev) => ({ ...prev, autoRefreshSec: intent.intervalSec }));
+  },
+  'refresh-now': async ({ probe, updateWindow }) => {
+    const latest = await probe.refreshNow();
+    updateWindow((prev) => ({ ...prev, snapshot: latest }));
+  },
+  'run-ping': async ({ probe, updateWindow }, intent) => {
+    const result = await probe.runPingDiagnostic(intent.nodeId);
+    updateWindow((prev) => ({ ...prev, lastDiagnostic: result }));
+  },
+  'mute-alert': ({ probe, updateWindow }, intent) => {
+    probe.setAlertMuted(intent.alertId, intent.muted);
+    updateWindow((prev) => ({ ...prev, snapshot: probe.getSnapshot() }));
+  },
+};
+
+export const MONITOR_INTENT_HANDLER_TABLE: MonitorIntentHandlerTable = Object.freeze(
+  RAW_MONITOR_INTENT_HANDLER_TABLE,
+);
+
 export class MonitorContractOperator extends BaseModuleOperator<
   MonitorWindowState,
   MonitorModuleIntent,
@@ -96,10 +144,7 @@ export class MonitorContractOperator extends BaseModuleOperator<
   protected onStart(): void {
     this.unsubscribeProbe = this.probe.subscribe((snapshot) => {
       for (const windowId of this.listWindowIds()) {
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          snapshot,
-        }));
+        this.updateWindowState(windowId, (prev) => ({ ...prev, snapshot }));
       }
       for (const alert of snapshot.alerts) {
         if (!alert.muted) {
@@ -119,56 +164,22 @@ export class MonitorContractOperator extends BaseModuleOperator<
   }
 
   protected async onIntent(windowId: string, intent: MonitorModuleIntent): Promise<void> {
-    switch (intent.type) {
-      case 'set-category-filter':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          categoryFilter: intent.category,
-        }));
-        break;
-      case 'set-view-mode':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          viewMode: intent.viewMode,
-        }));
-        break;
-      case 'set-auto-refresh':
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          autoRefreshSec: intent.intervalSec,
-        }));
-        break;
-      case 'refresh-now': {
-        const latest = await this.probe.refreshNow();
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          snapshot: latest,
-        }));
-        break;
-      }
-      case 'run-ping': {
-        const result = await this.probe.runPingDiagnostic(intent.nodeId);
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          lastDiagnostic: result,
-        }));
-        break;
-      }
-      case 'mute-alert':
-        this.probe.setAlertMuted(intent.alertId, intent.muted);
-        this.updateWindowState(windowId, (prev) => ({
-          ...prev,
-          snapshot: this.probe.getSnapshot(),
-        }));
-        break;
-    }
+    const handler = MONITOR_INTENT_HANDLER_TABLE[intent.type] as (
+      ctx: MonitorIntentDispatchContext,
+      payload: MonitorModuleIntent,
+    ) => void | Promise<void>;
+    await handler(
+      {
+        probe: this.probe,
+        updateWindow: (updater) => this.updateWindowState(windowId, updater),
+      },
+      intent,
+    );
   }
 
   protected onDispose(): void {
-    if (this.unsubscribeProbe) {
-      this.unsubscribeProbe();
-      this.unsubscribeProbe = null;
-    }
+    this.unsubscribeProbe?.();
+    this.unsubscribeProbe = null;
     if (this.ownsProbe) {
       this.probe.dispose();
     }
@@ -202,11 +213,7 @@ export function createMonitorShellModuleConfig(
           badgeCount:
             projection.unmutedAlertCount > 0 ? projection.unmutedAlertCount : undefined,
           statusTone:
-            projection.snapshot.overallHealth === 'critical'
-              ? 'danger'
-              : projection.snapshot.overallHealth === 'degraded'
-                ? 'warn'
-                : 'ok',
+            MONITOR_OVERALL_HEALTH_TONE_TABLE[projection.snapshot.overallHealth] ?? 'ok',
           visible: true,
         }),
       },

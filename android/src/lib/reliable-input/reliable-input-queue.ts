@@ -273,6 +273,21 @@ function activeQueueDepth(queue: AndroidReliableInputQueue) {
   return queue.core.snapshot().activeDepth;
 }
 
+export const RELIABLE_WAIT_REASON_EVENT_NAME_TABLE: Readonly<Record<string, string>> = Object.freeze({
+  ack: 'session.input.reliable-wait.ack',
+  backpressure: 'session.input.reliable-wait.backpressured-transport',
+});
+
+export const RELIABLE_RETRY_KIND_EVENT_NAME_TABLE: Readonly<Record<string, string>> = Object.freeze({
+  'generation-change': 'session.input.reliable-retry.transport-generation',
+  ack: 'session.input.reliable-nack.retry',
+});
+
+export const RELIABLE_SETTLEMENT_TELEMETRY_RULE_TABLE = Object.freeze([
+  { eventName: 'session.input.reliable-ack', matches: (outcome: string) => outcome === 'accepted' },
+  { eventName: 'session.input.reliable-nack', matches: (outcome: string, stage?: string) => outcome !== 'accepted' && (stage === 'nack' || stage === 'protocol') },
+] as const);
+
 function logQueueEvent(
   queue: AndroidReliableInputQueue,
   event: ReliableInputRuntimeEvent,
@@ -289,89 +304,39 @@ function logQueueEvent(
   if (event.kind === 'wait') {
     const resource = readDaemonConnectionSessionResource(options, sessionId);
     const ws = readDaemonConnectionSessionSocket(options, sessionId);
-    const bufferedBytes = ws && Number.isFinite(ws.bufferedAmount)
-      ? Math.max(0, Math.floor(ws.bufferedAmount || 0))
-      : 0;
-    if (event.reason === 'ack') {
-      options.runtimeDebug('session.input.reliable-wait.ack', {
-        sessionId,
-        seq: event.item?.seq ?? null,
-        attempt: event.item?.attempt ?? 0,
-        queueDepth: activeQueueDepth(queue),
-      });
-    } else if (event.reason === 'backpressure') {
-      options.runtimeDebug('session.input.reliable-wait.backpressured-transport', {
-        sessionId,
-        queueDepth: activeQueueDepth(queue),
-        bufferedBytes,
-        thresholdBytes: TERMINAL_INPUT_BACKPRESSURE_BUFFERED_BYTES,
-        reconnectInFlight: options.isReconnectInFlight(sessionId),
-      });
-    } else {
-      options.runtimeDebug('session.input.reliable-wait.transport-unavailable', {
-        sessionId,
-        queueDepth: activeQueueDepth(queue),
-        wsReadyState: readSocketReadyState(ws),
-        reconnectInFlight: options.isReconnectInFlight(sessionId),
-        resourceTargetKey: resource.targetKey,
-        resourceSocketState: resource.socketState,
-        channelState: resource.channel?.state ?? null,
-      });
-    }
+    const bufferedBytes = ws && Number.isFinite(ws.bufferedAmount) ? Math.max(0, Math.floor(ws.bufferedAmount || 0)) : 0;
+    const depth = activeQueueDepth(queue);
+    const waitBuilders: Readonly<Record<'ack' | 'backpressure' | 'unavailable', () => Record<string, unknown>>> = {
+      ack: () => ({ sessionId, seq: event.item?.seq ?? null, attempt: event.item?.attempt ?? 0, queueDepth: depth }),
+      backpressure: () => ({ sessionId, queueDepth: depth, bufferedBytes, thresholdBytes: TERMINAL_INPUT_BACKPRESSURE_BUFFERED_BYTES, reconnectInFlight: options.isReconnectInFlight(sessionId) }),
+      unavailable: () => ({ sessionId, queueDepth: depth, wsReadyState: readSocketReadyState(ws), reconnectInFlight: options.isReconnectInFlight(sessionId), resourceTargetKey: resource.targetKey, resourceSocketState: resource.socketState, channelState: resource.channel?.state ?? null }),
+    };
+    const waitKey = (event.reason === 'ack' || event.reason === 'backpressure') ? event.reason : 'unavailable';
+    options.runtimeDebug(RELIABLE_WAIT_REASON_EVENT_NAME_TABLE[waitKey] ?? 'session.input.reliable-wait.transport-unavailable', waitBuilders[waitKey]());
     return;
   }
   if (event.kind === 'retry') {
-    if (event.event.kind === 'generation-change') {
-      options.runtimeDebug('session.input.reliable-retry.transport-generation', {
-        sessionId,
-        queueDepth: activeQueueDepth(queue),
-        resetCount: 1,
-        resourceTargetKey: readDaemonConnectionSessionResource(options, sessionId).targetKey,
-      });
-    } else if (event.event.kind === 'ack') {
-      options.runtimeDebug('session.input.reliable-nack.retry', {
-        sessionId,
-        seq: event.item.seq,
-        accepted: event.event.ack.accepted,
-        bytes: event.event.ack.bytes,
-        error: event.event.ack.error,
-        queueDepth: activeQueueDepth(queue),
-      });
-    } else {
-      options.runtimeDebug('session.input.reliable-retry.in-flight', {
-        sessionId,
-        seq: event.item.seq,
-        attempt: event.item.attempt,
-        reason: event.event.kind,
-        queueDepth: activeQueueDepth(queue),
-      });
-    }
+    const depth = activeQueueDepth(queue);
+    const retryKey = (event.event.kind === 'generation-change' || event.event.kind === 'ack') ? event.event.kind : 'in-flight';
+    const retryEventName = RELIABLE_RETRY_KIND_EVENT_NAME_TABLE[retryKey] ?? 'session.input.reliable-retry.in-flight';
+    const retryPayload = event.event.kind === 'generation-change'
+      ? { sessionId, queueDepth: depth, resetCount: 1, resourceTargetKey: readDaemonConnectionSessionResource(options, sessionId).targetKey }
+      : event.event.kind === 'ack'
+        ? { sessionId, seq: event.item.seq, accepted: event.event.ack.accepted, bytes: event.event.ack.bytes, error: event.event.ack.error, queueDepth: depth }
+        : { sessionId, seq: event.item.seq, attempt: event.item.attempt, reason: event.event.kind, queueDepth: depth };
+    options.runtimeDebug(retryEventName, retryPayload);
     return;
   }
   if (event.kind === 'settled') {
-    if (queue.inputChannel && queue.core.snapshot().closed && activeQueueDepth(queue) === 0
-      && reliableInputQueues.get(sessionId) === queue) {
+    if (queue.inputChannel && queue.core.snapshot().closed && activeQueueDepth(queue) === 0 && reliableInputQueues.get(sessionId) === queue) {
       reliableInputQueues.delete(sessionId);
     }
-    if (event.settlement.outcome === 'accepted') {
-      options.runtimeDebug('session.input.reliable-ack', {
-        sessionId,
-        seq: event.settlement.item.seq,
-        accepted: true,
-        queueDepth: activeQueueDepth(queue),
-      });
-    } else if (
-      event.settlement.error?.stage === 'nack'
-      || event.settlement.error?.stage === 'protocol'
-    ) {
-      options.runtimeDebug('session.input.reliable-nack', {
-        sessionId,
-        seq: event.settlement.item.seq,
-        accepted: false,
-        bytes: event.settlement.error.ack?.bytes ?? 0,
-        error: event.settlement.error.code,
-        queueDepth: activeQueueDepth(queue),
-      });
+    const rule = RELIABLE_SETTLEMENT_TELEMETRY_RULE_TABLE.find((r) => r.matches(event.settlement.outcome, event.settlement.error?.stage));
+    if (rule) {
+      const payload = event.settlement.outcome === 'accepted'
+        ? { sessionId, seq: event.settlement.item.seq, accepted: true, queueDepth: activeQueueDepth(queue) }
+        : { sessionId, seq: event.settlement.item.seq, accepted: false, bytes: event.settlement.error?.ack?.bytes ?? 0, error: event.settlement.error?.code, queueDepth: activeQueueDepth(queue) };
+      options.runtimeDebug(rule.eventName, payload);
     }
     return;
   }

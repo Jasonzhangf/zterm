@@ -1,3 +1,4 @@
+import { isLoopbackEndpointHost, isPrivateLanIpv4EndpointHost } from '../bridge-route-auth-table';
 /**
  * Parallel connection recovery coordinator:
  * Runs direct fast-ping (known WS / direct IP) AND centralized Relay negotiation
@@ -52,17 +53,7 @@ export type ParallelRecoveryPreflightDecision =
     };
 
 function isPrivateLanUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl.includes('://') ? rawUrl : `http://${rawUrl}`);
-    const host = parsed.hostname;
-    return /^192\.168\./.test(host)
-      || /^10\./.test(host)
-      || /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-      || host === 'localhost'
-      || host === '127.0.0.1';
-  } catch {
-    return false;
-  }
+  return isPrivateLanIpv4EndpointHost(rawUrl) || isLoopbackEndpointHost(rawUrl);
 }
 
 async function defaultDirectFastPing(

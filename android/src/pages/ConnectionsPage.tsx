@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
-  matchRememberedStreamTarget,
+  formatRemoteWindowAppName,
+  matchSavedStreamSessionTarget,
   projectHostStreamCatalog,
   readRememberedStreamTarget,
+  resolveStreamTargetSelectionDecision,
   readRemoteStreamHistory,
   recordRemoteStreamHistory,
   resolveHostStreamCapability,
@@ -18,6 +20,7 @@ import { hasRelayRtcCandidate } from '../lib/home-connection-projection';
 import { useFrozenEntryOrder } from '../lib/frozen-list-order';
 import { formatServerDisplayLabel } from '../lib/server-identity';
 import {
+  SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE,
   mobileTheme,
   readStoredNetworkPolicy,
   writeStoredNetworkPolicy,
@@ -28,7 +31,14 @@ import type { Host, RemoteWindowStreamTargetManifest, TraversalRelayDeviceSnapsh
 export type { ConnectionsHomeActiveSession } from './connections-page-helpers';
 import {
   NETWORK_POLICY_OPTIONS,
+  buildConnectionsActiveSessionIdentityKey,
   classifyDirectRouteKind,
+  getSessionStateSortRank,
+  resolveStreamCatalogPostLoadLaunchMode,
+  resolveStreamCatalogRetryDelayMs,
+  resolveStreamMachineActivationAction,
+  type StreamCatalogPostLoadLaunchMode,
+  type StreamMachineActivationAction,
   computeServerProbabilityScore,
   contentStyle,
   getHostBadge,
@@ -82,25 +92,42 @@ interface ConnectionsPageProps {
 }
 
 
-function formatConnectionsStreamAppName(target: RemoteWindowStreamTargetManifest): string {
-  const windowId = target.videoTarget.windowId || '';
-  if (
-    windowId.startsWith('display:')
-    || target.videoTarget.appBundleId === 'com.zterm.desktop'
-    || target.streamTargetId.startsWith('display:')
-  ) {
-    return '全屏桌面';
-  }
-  const owner = target.videoTarget.ownerName?.trim();
-  if (owner) return owner;
-  const bundleId = target.videoTarget.appBundleId?.trim();
-  if (bundleId) {
-    const tail = bundleId.split('.').filter(Boolean).pop();
-    if (tail) return tail.charAt(0).toUpperCase() + tail.slice(1);
-    return bundleId;
-  }
-  return target.videoTarget.title?.trim() || target.streamTargetId;
+
+
+interface StreamMachineActivationBehaviorContext {
+  readonly selectTarget: () => void;
+  readonly reloadCatalogIfBound: () => void;
+  readonly prepareHost: () => void;
 }
+
+const STREAM_MACHINE_ACTIVATION_OPERATORS: Readonly<
+  Record<StreamMachineActivationAction, (ctx: StreamMachineActivationBehaviorContext) => void>
+> = Object.freeze({
+  'select-and-reload': (ctx) => {
+    ctx.selectTarget();
+    ctx.reloadCatalogIfBound();
+  },
+  'select-only': (ctx) => {
+    ctx.selectTarget();
+  },
+  'prepare-host': (ctx) => {
+    ctx.prepareHost();
+  },
+  noop: () => {},
+});
+
+interface StreamCatalogPostLoadBehaviorContext {
+  readonly resumeSaved: () => void;
+  readonly autoEnterDefault: () => void;
+}
+
+const STREAM_CATALOG_POST_LOAD_OPERATORS: Readonly<
+  Record<StreamCatalogPostLoadLaunchMode, (ctx: StreamCatalogPostLoadBehaviorContext) => void>
+> = Object.freeze({
+  'resume-saved': (ctx) => ctx.resumeSaved(),
+  'auto-enter-default': (ctx) => ctx.autoEnterDefault(),
+  none: () => {},
+});
 
 export function ConnectionsPage({
   savedConnections = [],
@@ -148,9 +175,7 @@ export function ConnectionsPage({
     const seen = new Set<string>();
     const deduped: ConnectionsHomeActiveSession[] = [];
     for (const session of activeSessions) {
-      const hostKey = (session.daemonHostId?.trim() || `${session.bridgeHost.trim()}:${session.bridgePort}`).toLowerCase();
-      const sessionKey = (session.sessionName?.trim() || session.title?.trim() || session.id).toLowerCase();
-      const key = `${hostKey}::${sessionKey}`;
+      const key = buildConnectionsActiveSessionIdentityKey(session);
       if (seen.has(key)) continue;
       seen.add(key);
       deduped.push(session);
@@ -158,21 +183,13 @@ export function ConnectionsPage({
     return deduped;
   }, [activeSessions]);
 
-  // Freeze active-session order on page entry so status transitions never jump rows.
   const orderedActiveSessions = useFrozenEntryOrder(
     dedupedActiveSessions,
-    (session) => {
-      const hostKey = (session.daemonHostId?.trim() || `${session.bridgeHost.trim()}:${session.bridgePort}`).toLowerCase();
-      const sessionKey = (session.sessionName?.trim() || session.title?.trim() || session.id).toLowerCase();
-      return `${hostKey}::${sessionKey}`;
-    },
+    buildConnectionsActiveSessionIdentityKey,
     (left, right) => {
-      const rank = (state: ConnectionsHomeActiveSession['state']) => (
-        state === 'connected' ? 0 : (state === 'connecting' || state === 'reconnecting') ? 1 : 2
-      );
       if (left.id === activeSessionId) return -1;
       if (right.id === activeSessionId) return 1;
-      const rankDiff = rank(left.state) - rank(right.state);
+      const rankDiff = getSessionStateSortRank(left.state) - getSessionStateSortRank(right.state);
       if (rankDiff !== 0) return rankDiff;
       return getSessionLabel(left).localeCompare(getSessionLabel(right));
     },
@@ -452,7 +469,7 @@ export function ConnectionsPage({
         hostId: ownerMachine.host?.id,
         streamTargetId: target.streamTargetId,
         appBundleId: target.videoTarget.appBundleId || '',
-        title: formatConnectionsStreamAppName(target),
+        title: formatRemoteWindowAppName(target),
         savedAt: Date.now(),
       };
       writeLastStreamSession(record);
@@ -472,20 +489,39 @@ export function ConnectionsPage({
   const matchSavedStreamTarget = (
     targets: readonly RemoteWindowStreamTargetManifest[],
     record: LastStreamSessionRecord,
-  ): RemoteWindowStreamTargetManifest | null => {
-    return targets.find((t) => t.streamTargetId === record.streamTargetId)
-      || (record.appBundleId
-        ? targets.find((t) => t.videoTarget.appBundleId === record.appBundleId && (!record.title || t.videoTarget.title === record.title))
-          || targets.find((t) => t.videoTarget.appBundleId === record.appBundleId)
-        : undefined)
-      || pickDefaultStreamTarget(targets);
-  };
+  ): RemoteWindowStreamTargetManifest | null => (
+    matchSavedStreamSessionTarget(targets, {
+      streamTargetId: record.streamTargetId,
+      appBundleId: record.appBundleId,
+      title: record.title,
+    })
+  );
 
   const findRecordedStreamMachine = (record: LastStreamSessionRecord) => (
     streamableMachines.find((machine) => machine.key === record.machineKey)
     ?? streamableMachines.find((machine) => record.hostId && machine.host?.id === record.hostId)
   );
   const matchedLastStreamMachine = lastStreamSession ? findRecordedStreamMachine(lastStreamSession) : undefined;
+
+  const executeStreamMachineActivation = (
+    machine: { key: string; label: string; sessionId: string | null; host: Host | null },
+    shouldReloadBoundCatalog: boolean,
+    fallbackSelectWhenUnprepared: boolean,
+  ) => {
+    const action = resolveStreamMachineActivationAction({
+      hasSessionId: Boolean(machine.sessionId),
+      shouldReloadBoundCatalog,
+      canPrepareHost: Boolean(machine.host && onPrepareStreamHost),
+      fallbackSelectWhenUnprepared,
+    });
+    STREAM_MACHINE_ACTIVATION_OPERATORS[action]({
+      selectTarget: () => setSelectedStreamTarget(machine),
+      reloadCatalogIfBound: () => {
+        if (machine.sessionId) void loadStreamTargets(machine.sessionId, 0, machine.host);
+      },
+      prepareHost: () => triggerPrepareStreamHost(machine),
+    });
+  };
 
   const handleResumeLastStream = (record: LastStreamSessionRecord) => {
     const machine = findRecordedStreamMachine(record);
@@ -496,14 +532,11 @@ export function ConnectionsPage({
     setStreamConnectError(null);
     pendingResumeRecordRef.current = record;
     autoEnterStreamRef.current = false;
-    if (machine.sessionId) {
-      setSelectedStreamTarget(machine);
-      if (entryMode === 'stream' && resolvedStreamSessionId === machine.sessionId) {
-        void loadStreamTargets(machine.sessionId, 0, machine.host);
-      }
-    } else if (machine.host && onPrepareStreamHost) {
-      triggerPrepareStreamHost(machine);
-    }
+    executeStreamMachineActivation(
+      machine,
+      Boolean(machine.sessionId && entryMode === 'stream' && resolvedStreamSessionId === machine.sessionId),
+      false,
+    );
   };
 
   useEffect(() => {
@@ -574,32 +607,44 @@ export function ConnectionsPage({
         autoEnterStreamRef.current = false;
         return;
       }
-      if (pendingResumeRecordRef.current && onConnectStreamTarget) {
-        const record = pendingResumeRecordRef.current;
-        pendingResumeRecordRef.current = null;
-        const matched = matchSavedStreamTarget(response.targets, record);
-        if (matched) {
-          launchAndRememberStreamTarget(sessionId, matched, resolvedStreamMachine);
-        }
-      } else if (autoEnterStreamRef.current && onConnectStreamTarget) {
-        autoEnterStreamRef.current = false;
-        const hostKey = resolvedStreamMachine?.key || sessionId;
-        const remembered = matchRememberedStreamTarget(
-          response.targets,
-          readRememberedStreamTarget(hostKey),
-        );
-        const defaultTarget = remembered ?? pickDefaultStreamTarget(response.targets);
-        if (defaultTarget) {
-          launchAndRememberStreamTarget(sessionId, defaultTarget, resolvedStreamMachine);
-        }
-      }
+      const launchMode = resolveStreamCatalogPostLoadLaunchMode({
+        canConnect: Boolean(onConnectStreamTarget),
+        hasPendingResume: Boolean(pendingResumeRecordRef.current),
+        hasAutoEnter: Boolean(autoEnterStreamRef.current),
+      });
+      STREAM_CATALOG_POST_LOAD_OPERATORS[launchMode]({
+        resumeSaved: () => {
+          const record = pendingResumeRecordRef.current;
+          pendingResumeRecordRef.current = null;
+          if (!record) return;
+          const matched = matchSavedStreamTarget(response.targets, record);
+          if (matched) {
+            launchAndRememberStreamTarget(sessionId, matched, resolvedStreamMachine);
+          }
+        },
+        autoEnterDefault: () => {
+          autoEnterStreamRef.current = false;
+          const hostKey = resolvedStreamMachine?.key || sessionId;
+          const defaultTarget = resolveStreamTargetSelectionDecision({
+            targets: response.targets,
+            remembered: readRememberedStreamTarget(hostKey),
+            allowDefaultFallback: true,
+            pickDefaultTarget: (items) => pickDefaultStreamTarget([...items]) ?? null,
+          });
+          if (defaultTarget) {
+            launchAndRememberStreamTarget(sessionId, defaultTarget, resolvedStreamMachine);
+          }
+        },
+      });
     } catch (error) {
       if (streamLoadGenRef.current !== reqGen) {
         return;
       }
       const rawMessage = error instanceof Error ? error.message : '读取可串流窗口失败';
-      const maxAutoRetries = 6;
-      if (isTransientStreamCatalogError(rawMessage) && attempt < maxAutoRetries) {
+      const retryDelayMs = isTransientStreamCatalogError(rawMessage)
+        ? resolveStreamCatalogRetryDelayMs(attempt)
+        : null;
+      if (retryDelayMs !== null) {
         const ownerHost = ownerHostOverride ?? resolvedStreamMachine?.host ?? matchedLastStreamMachine?.host ?? null;
         if (attempt === 0 && ownerHost && onPrepareStreamHost) {
           try {
@@ -612,14 +657,12 @@ export function ConnectionsPage({
             // Keep retrying with existing sessionId while transport recovers.
           }
         }
-        const retryDelaysMs = [350, 600, 1000, 1200, 1500, 1500];
-        const delayMs = retryDelaysMs[attempt] ?? 1500;
         scheduledRetry = true;
         streamRetryTimerRef.current = window.setTimeout(() => {
           streamRetryTimerRef.current = null;
           if (streamLoadGenRef.current !== reqGen) return;
           void loadStreamTargets(sessionId, attempt + 1, ownerHost);
-        }, delayMs);
+        }, retryDelayMs);
         return;
       }
       setStreamTargetsError(
@@ -987,16 +1030,11 @@ export function ConnectionsPage({
                               pendingResumeRecordRef.current = null;
                               autoEnterStreamRef.current = false;
                               setStreamTargetSnapshot(null);
-                              if (machine.sessionId) {
-                                setSelectedStreamTarget(machine);
-                                if (currentCatalogSessionRef.current === machine.sessionId) {
-                                  void loadStreamTargets(machine.sessionId, 0, machine.host);
-                                }
-                              } else if (machine.host && onPrepareStreamHost) {
-                                triggerPrepareStreamHost(machine);
-                              } else {
-                                setSelectedStreamTarget(machine);
-                              }
+                              executeStreamMachineActivation(
+                                machine,
+                                Boolean(machine.sessionId && currentCatalogSessionRef.current === machine.sessionId),
+                                true,
+                              );
                             }}
                             style={{
                               height: '36px',
@@ -1043,22 +1081,13 @@ export function ConnectionsPage({
                         type="button"
                         data-testid="stream-entry-diagnostics"
                         onClick={() => {
-                          if (typeof window !== 'undefined') {
-                            try {
-                              window.sessionStorage.setItem('zterm:settings-initial-category', 'system');
-                              window.sessionStorage.setItem('zterm:diag-auto-run', '1');
-                              window.sessionStorage.setItem(
-                                'zterm:diag-target-machine',
-                                JSON.stringify({
-                                  label: resolvedStreamMachine.label,
-                                  host: resolvedStreamMachine.host?.bridgeHost || '',
-                                  port: resolvedStreamMachine.host?.bridgePort || 3333,
-                                }),
-                              );
-                            } catch {
-                              // ignore storage errors
-                            }
-                          }
+                          SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.write('system');
+                          SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.diagAutoRun.write(true);
+                          SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.diagTargetMachine.write({
+                            label: resolvedStreamMachine.label,
+                            host: resolvedStreamMachine.host?.bridgeHost || '',
+                            port: resolvedStreamMachine.host?.bridgePort || 3333,
+                          });
                           onOpenSettings();
                         }}
                         style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800, whiteSpace: 'nowrap' }}
@@ -1111,7 +1140,7 @@ export function ConnectionsPage({
                 <div data-testid="stream-entry-target-list" style={{ display: 'grid', gap: '8px' }}>
                   {(streamCatalog.availableOperations.includes('startStream') ? currentStreamTargets ?? [] : []).map((target) => {
                     const isDesktop = target.videoTarget.windowId.startsWith('display:');
-                    const title = formatConnectionsStreamAppName(target);
+                    const title = formatRemoteWindowAppName(target);
                     const bounds = target.videoTarget.windowBoundsTopLeftPx;
                     return (
                       <AmbientButton

@@ -26,14 +26,14 @@ export interface OtaButtonView {
   tooltip: string;
 }
 
-const OTA_UI_TABLE: Record<
-  AppUpdateOtaState,
-  {
-    tone: UiTone;
-    action: 'check' | 'downloadAndInstall' | 'none';
-    formatLabel: (m: AppUpdateOtaMemory, progressLabel?: string) => string;
-  }
-> = {
+interface OtaUiRow {
+  tone: UiTone;
+  action: 'check' | 'downloadAndInstall' | 'none';
+  formatLabel: (m: AppUpdateOtaMemory, progressLabel?: string) => string;
+}
+
+// @table:ui object=AppUpdateOta kind=ota_button_ui module=ui-projection-tables
+const OTA_UI_TABLE: Record<AppUpdateOtaState, OtaUiRow> = {
   IDLE: {
     tone: 'neutral',
     action: 'check',
@@ -105,6 +105,7 @@ export interface NetworkRouteView {
   isFallbackRelay: boolean;
 }
 
+// @table:ui object=NetworkRoute kind=network_route_ui module=ui-projection-tables
 const NETWORK_ROUTE_UI_TABLE: Record<NetworkRouteState, { badgeLabel: string; tone: UiTone }> = {
   IDLE: { badgeLabel: '未连接', tone: 'neutral' },
   PROBING_DIRECT_FIRST: { badgeLabel: '优先直连探测中', tone: 'info' },
@@ -136,6 +137,7 @@ export interface StreamLifecycleView {
   showStopButton: boolean;
 }
 
+// @table:ui object=RemoteWindowStream kind=stream_lifecycle_ui module=ui-projection-tables
 const STREAM_LIFECYCLE_UI_TABLE: Record<RemoteWindowStreamState, { statusLabel: string; tone: UiTone }> = {
   IDLE: { statusLabel: '未开始串流', tone: 'neutral' },
   LOADING_TARGETS: { statusLabel: '读取可串流窗口…', tone: 'info' },
@@ -174,6 +176,7 @@ export interface ViewportZoomView {
   canSwitchMode: boolean;
 }
 
+// @table:ui object=ViewportZoomPan kind=viewport_zoom_ui module=ui-projection-tables
 const VIEWPORT_ZOOM_UI_TABLE: Record<ViewportZoomPanState, { modeLabel: string }> = {
   FIT_WIDTH_CENTERED: { modeLabel: '适应（完整宽度）' },
   FILL_CONTAINER: { modeLabel: '铺满容器' },
@@ -206,6 +209,7 @@ export interface FileTransferView {
   canCancel: boolean;
 }
 
+// @table:ui object=FileTransferSession kind=file_transfer_ui module=ui-projection-tables
 const FILE_TRANSFER_UI_TABLE: Record<FileTransferState, { statusLabel: string; tone: UiTone }> = {
   IDLE: { statusLabel: '等待开始', tone: 'neutral' },
   TRANSFERRING: { statusLabel: '传输中', tone: 'info' },
@@ -240,6 +244,7 @@ export interface TransportSessionStatusView {
   tone: UiTone;
 }
 
+// @table:ui object=TransportSession kind=transport_session_ui module=ui-projection-tables
 export const TRANSPORT_SESSION_STATUS_UI_TABLE: Readonly<
   Record<TransportSessionUiStatus, TransportSessionStatusView>
 > = {
@@ -253,4 +258,96 @@ export function projectTransportSessionStatusView(
   status: TransportSessionUiStatus,
 ): TransportSessionStatusView {
   return TRANSPORT_SESSION_STATUS_UI_TABLE[status];
+}
+
+export type RuntimeSessionLifecycleState =
+  | 'connected'
+  | 'connecting'
+  | 'reconnecting'
+  | 'idle'
+  | 'disconnected'
+  | 'error'
+  | 'closed';
+
+interface RuntimeSessionCapabilityRow {
+  readonly canSyncBufferOverTransport: boolean;
+  readonly isOpenEntry: boolean;
+  readonly canSendConnectedControl: boolean;
+  readonly tuiConnectionState: 'connected' | 'connecting' | 'disconnected';
+}
+
+// @table:ui object=SessionRuntimeCapability kind=session_runtime_capability_ui module=ui-projection-tables
+export const SESSION_RUNTIME_STATE_CAPABILITY_TABLE: Readonly<
+  Record<RuntimeSessionLifecycleState, RuntimeSessionCapabilityRow>
+> = Object.freeze({
+  connected: {
+    canSyncBufferOverTransport: true,
+    isOpenEntry: true,
+    canSendConnectedControl: true,
+    tuiConnectionState: 'connected',
+  },
+  connecting: {
+    canSyncBufferOverTransport: true,
+    isOpenEntry: true,
+    canSendConnectedControl: false,
+    tuiConnectionState: 'connecting',
+  },
+  reconnecting: {
+    canSyncBufferOverTransport: true,
+    isOpenEntry: true,
+    canSendConnectedControl: false,
+    tuiConnectionState: 'disconnected',
+  },
+  idle: {
+    canSyncBufferOverTransport: false,
+    isOpenEntry: true,
+    canSendConnectedControl: false,
+    tuiConnectionState: 'disconnected',
+  },
+  disconnected: {
+    canSyncBufferOverTransport: false,
+    isOpenEntry: true,
+    canSendConnectedControl: false,
+    tuiConnectionState: 'disconnected',
+  },
+  error: {
+    canSyncBufferOverTransport: false,
+    isOpenEntry: true,
+    canSendConnectedControl: false,
+    tuiConnectionState: 'disconnected',
+  },
+  closed: {
+    canSyncBufferOverTransport: false,
+    isOpenEntry: false,
+    canSendConnectedControl: false,
+    tuiConnectionState: 'disconnected',
+  },
+});
+
+export function canSessionSyncBufferOverTransport(
+  session: { readonly state: RuntimeSessionLifecycleState } | null | undefined,
+): boolean {
+  if (!session) return false;
+  return SESSION_RUNTIME_STATE_CAPABILITY_TABLE[session.state]?.canSyncBufferOverTransport ?? false;
+}
+
+export function isSessionOpenRuntimeEntry(
+  session: { readonly state: RuntimeSessionLifecycleState } | null | undefined,
+): boolean {
+  if (!session) return false;
+  return SESSION_RUNTIME_STATE_CAPABILITY_TABLE[session.state]?.isOpenEntry ?? false;
+}
+
+export function canSessionSendConnectedControl(
+  session: { readonly state: RuntimeSessionLifecycleState } | null | undefined,
+): boolean {
+  if (!session) return false;
+  return SESSION_RUNTIME_STATE_CAPABILITY_TABLE[session.state]?.canSendConnectedControl ?? false;
+}
+
+export function projectTuiRuntimeConnectionState(
+  session: { readonly state: RuntimeSessionLifecycleState } | null | undefined,
+): 'connected' | 'connecting' | 'disconnected' {
+  if (!session) return 'disconnected';
+  return SESSION_RUNTIME_STATE_CAPABILITY_TABLE[session.state]?.tuiConnectionState ?? 'disconnected';
 }

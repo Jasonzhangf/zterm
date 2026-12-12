@@ -1,4 +1,4 @@
-import { DEFAULT_BRIDGE_PORT } from '@zterm/shared';
+import { createStorageSchemaTable, DEFAULT_BRIDGE_PORT, type StorageLike } from '@zterm/shared';
 import type { WindowsTerminalTarget } from './windows-terminal-session';
 
 export interface WindowsConnectionProfile {
@@ -72,15 +72,36 @@ export function validateWindowsProfile(profile: Pick<WindowsConnectionProfile, '
   return null;
 }
 
-export function createWindowsProfileStore(storage: Storage = window.localStorage): WindowsProfileStore {
+export const WINDOWS_PROFILE_STORAGE_TABLE = createStorageSchemaTable({
+  profiles: {
+    kind: 'custom',
+    key: STORAGE_KEY,
+    fallback: [] as WindowsConnectionProfile[],
+    parse: (raw): WindowsConnectionProfile[] => {
+      if (!raw) return [];
+      const parsed = JSON.parse(raw) as unknown;
+      return Array.isArray(parsed) ? parsed.filter(isValidProfile) : [];
+    },
+    serialize: (profiles) => JSON.stringify(profiles),
+  },
+  activeProfileId: {
+    kind: 'custom',
+    key: ACTIVE_KEY,
+    fallback: '',
+    parse: (raw) => raw ?? '',
+    serialize: (id) => id,
+  },
+});
+
+export function createWindowsProfileStore(storage?: StorageLike | null): WindowsProfileStore {
   const listeners = new Set<() => void>();
   let snapshot: WindowsProfileStoreSnapshot = readStore(storage);
 
   const emit = () => listeners.forEach((listener) => listener());
   const write = (next: WindowsProfileStoreSnapshot) => {
     snapshot = next;
-    storage.setItem(STORAGE_KEY, JSON.stringify(next.profiles));
-    storage.setItem(ACTIVE_KEY, next.activeProfileId ?? '');
+    WINDOWS_PROFILE_STORAGE_TABLE.profiles.write(next.profiles, storage);
+    WINDOWS_PROFILE_STORAGE_TABLE.activeProfileId.write(next.activeProfileId ?? '', storage);
     emit();
   };
 
@@ -130,20 +151,12 @@ export function createWindowsProfileStore(storage: Storage = window.localStorage
   };
 }
 
-function readStore(storage: Storage): WindowsProfileStoreSnapshot {
-  let profiles: WindowsConnectionProfile[] = [];
-  try {
-    const parsed = JSON.parse(storage.getItem(STORAGE_KEY) || '[]') as unknown;
-    if (Array.isArray(parsed)) {
-      profiles = parsed.filter(isValidProfile);
-    }
-  } catch {
-    profiles = [];
-  }
+function readStore(storage?: StorageLike | null): WindowsProfileStoreSnapshot {
+  let profiles = WINDOWS_PROFILE_STORAGE_TABLE.profiles.read(storage);
   if (profiles.length === 0) {
     profiles = [defaultProfile()];
   }
-  const storedActive = storage.getItem(ACTIVE_KEY) || '';
+  const storedActive = WINDOWS_PROFILE_STORAGE_TABLE.activeProfileId.read(storage);
   const activeProfileId = profiles.some((profile) => profile.id === storedActive) ? storedActive : profiles[0]!.id;
   return { profiles, activeProfileId };
 }

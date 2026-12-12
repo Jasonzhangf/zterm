@@ -10,15 +10,83 @@ use ffi::*;
 use keymap::{flags_from_held_keys, is_modifier_keycode, post_modifier_flags_changed};
 
 pub use ax_window::{
-    close_app_window, ensure_text_input_focused, focus_app_window, get_window_bounds,
-    get_window_owner_name, list_visible_app_windows, main_display_bounds,
+    close_app_window, ensure_text_input_focused, focus_app_window, focus_specific_window,
+    get_window_bounds, get_window_owner_name, list_visible_app_windows, main_display_bounds,
     remember_clicked_input_box, resize_app_window, set_window_bounds,
     set_window_bounds_for_window, set_window_minimized,
 };
-pub use keymap::dom_code_to_macos_keycode;
+pub use keymap::{ascii_char_to_macos_keycode, dom_code_to_macos_keycode};
 
 const K_CG_MOUSE_EVENT_NUMBER: u32 = 0;
 const K_CG_MOUSE_EVENT_CLICK_STATE: u32 = 1;
+const K_CF_STRING_ENCODING_UTF8: u32 = 0x0800_0100;
+
+pub fn is_macos_screen_locked() -> bool {
+    unsafe {
+        let dict = CGSessionCopyCurrentDictionary();
+        if dict.is_null() {
+            return false;
+        }
+        let key_cstr = b"CGSSessionScreenIsLocked\0";
+        let key_cf = CFStringCreateWithCString(
+            std::ptr::null(),
+            key_cstr.as_ptr() as *const i8,
+            K_CF_STRING_ENCODING_UTF8,
+        );
+        let locked = if !key_cf.is_null() {
+            let val = CFDictionaryGetValue(dict, key_cf);
+            CFRelease(key_cf);
+            !val.is_null() && (val == kCFBooleanTrue || CFBooleanGetValue(val))
+        } else {
+            false
+        };
+        CFRelease(dict);
+        locked
+    }
+}
+
+fn inject_ascii_via_hid_keycodes(
+    source: CGEventSourceRef,
+    text: &str,
+    base_flags: CGEventFlags,
+) -> bool {
+    let mut mapped: Vec<(CGKeyCode, bool)> = Vec::with_capacity(text.len());
+    for ch in text.chars() {
+        let Some(pair) = ascii_char_to_macos_keycode(ch) else {
+            return false;
+        };
+        mapped.push(pair);
+    }
+    for (idx, (vk, needs_shift)) in mapped.into_iter().enumerate() {
+        if idx > 0 {
+            std::thread::sleep(std::time::Duration::from_micros(4000));
+        }
+        let mut key_flags = base_flags;
+        if needs_shift {
+            key_flags |= K_CG_EVENT_FLAG_MASK_SHIFT;
+            post_modifier_flags_changed(source, 56, true, key_flags);
+        }
+        unsafe {
+            let ev_down = CGEventCreateKeyboardEvent(source, vk, true);
+            if !ev_down.is_null() {
+                CGEventSetFlags(ev_down, key_flags);
+                CGEventPost(K_CG_HID_EVENT_TAP, ev_down);
+                CFRelease(ev_down);
+            }
+            let ev_up = CGEventCreateKeyboardEvent(source, vk, false);
+            if !ev_up.is_null() {
+                CGEventSetFlags(ev_up, key_flags);
+                CGEventPost(K_CG_HID_EVENT_TAP, ev_up);
+                CFRelease(ev_up);
+            }
+        }
+        if needs_shift {
+            post_modifier_flags_changed(source, 56, false, base_flags);
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_micros(4000));
+    true
+}
 
 struct ClickStateTracker {
     last_down_at: Option<std::time::Instant>,
@@ -509,6 +577,16 @@ fn execute_event(
             if unicode_str.is_empty() || !down {
                 return;
             }
+            // On macOS Lock Screen (`CGSSessionScreenIsLocked == true`), `NSSecureTextField`
+            // blocks `Cmd+V` clipboard paste and ignores `K_CG_SESSION_EVENT_TAP` synthetic strings.
+            // Inject ASCII password characters directly as hardware-equivalent `K_CG_HID_EVENT_TAP`
+            // virtual keystrokes so mobile/desktop remote password entry unlocks the screen cleanly.
+            if unicode_str.is_ascii()
+                && is_macos_screen_locked()
+                && inject_ascii_via_hid_keycodes(source, unicode_str, flags | flags_from_held_keys(held_keys))
+            {
+                return;
+            }
             let utf16: Vec<u16> = unicode_str.encode_utf16().collect();
             let has_non_ascii = !unicode_str.is_ascii();
             // For long text (>12 UTF-16 code units) OR any non-ASCII text (Chinese/CJK/emoji/full-width punctuation),
@@ -613,6 +691,24 @@ mod tests {
     }
 
     #[test]
+    fn maps_full_printable_ascii_for_lock_screen_hid_injection() {
+        for b in 0x20u8..=0x7eu8 {
+            let ch = b as char;
+            assert!(
+                ascii_char_to_macos_keycode(ch).is_some(),
+                "missing HID keycode mapping for ASCII char {ch:?} (0x{b:02x})"
+            );
+        }
+        assert_eq!(ascii_char_to_macos_keycode('a'), Some((0, false)));
+        assert_eq!(ascii_char_to_macos_keycode('A'), Some((0, true)));
+        assert_eq!(ascii_char_to_macos_keycode('!'), Some((18, true)));
+        assert_eq!(ascii_char_to_macos_keycode('@'), Some((19, true)));
+        assert_eq!(ascii_char_to_macos_keycode('\r'), Some((36, false)));
+        assert_eq!(ascii_char_to_macos_keycode('\n'), Some((36, false)));
+        assert_eq!(ascii_char_to_macos_keycode('中'), None);
+    }
+
+    #[test]
     fn injects_unicode_and_coalesced_moves_under_20ms() {
         let exec = InputExecutor::spawn();
         let t0 = Instant::now();
@@ -661,4 +757,3 @@ mod tests {
         assert!(n2 > n1);
     }
 }
-

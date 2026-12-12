@@ -6,28 +6,10 @@ import {
   type TerminalWidthMode,
 } from '../connection/bridge-settings';
 import { STORAGE_KEYS } from '../connection/types';
+import { createStorageSchemaTable } from '../fsm/storage-schema-table';
 
 function normalizeStoredTerminalWidthMode(input: unknown): TerminalWidthMode | null {
   return input === 'adaptive-phone' || input === 'mirror-fixed' ? input : null;
-}
-
-function readStoredTerminalWidthModePreference(): TerminalWidthMode | null {
-  if (typeof window === 'undefined') {
-    return null;
-  }
-  try {
-    return normalizeStoredTerminalWidthMode(localStorage.getItem(STORAGE_KEYS.TERMINAL_WIDTH_MODE_PREFERENCE));
-  } catch (error) {
-    console.error('[useBridgeSettingsStorage] Failed to load terminal width mode preference:', error);
-    return null;
-  }
-}
-
-function writeStoredTerminalWidthModePreference(mode: TerminalWidthMode) {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  localStorage.setItem(STORAGE_KEYS.TERMINAL_WIDTH_MODE_PREFERENCE, mode);
 }
 
 export type BridgeSettingsWriteResult =
@@ -42,14 +24,14 @@ export type BridgeSettingsWriteResult =
       persistedKeys: string[];
     };
 
-function resolveInitialTerminalWidthMode() {
+function resolveInitialTerminalWidthMode(): TerminalWidthMode {
   if (typeof window === 'undefined') {
     return DEFAULT_BRIDGE_SETTINGS.terminalWidthMode;
   }
-  const visualViewportWidth = Math.round(window.visualViewport?.width || 0);
-  const innerWidth = Math.round(window.innerWidth || 0);
-  const documentClientWidth = Math.round(window.document?.documentElement?.clientWidth || 0);
-  const width = visualViewportWidth || innerWidth || documentClientWidth;
+  const width =
+    Math.round(window.visualViewport?.width || 0)
+    || Math.round(window.innerWidth || 0)
+    || Math.round(window.document?.documentElement?.clientWidth || 0);
   return width > 0 && width <= 700 ? 'adaptive-phone' : 'mirror-fixed';
 }
 
@@ -60,40 +42,42 @@ function buildDetectedDefaultBridgeSettings(): BridgeSettings {
   };
 }
 
+export const BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
+  terminalWidthModePreference: {
+    kind: 'custom',
+    key: STORAGE_KEYS.TERMINAL_WIDTH_MODE_PREFERENCE,
+    fallback: null as TerminalWidthMode | null,
+    parse: (raw): TerminalWidthMode | null => normalizeStoredTerminalWidthMode(raw),
+    serialize: (mode: TerminalWidthMode | null) => mode,
+    onWriteError: 'throw',
+  },
+  bridgeSettings: {
+    kind: 'custom',
+    key: STORAGE_KEYS.BRIDGE_SETTINGS,
+    fallback: null as BridgeSettings | null,
+    parse: (raw): BridgeSettings | null => (raw ? normalizeStoredBridgeSettings(JSON.parse(raw)) : null),
+    serialize: (settings: BridgeSettings | null) => (settings ? JSON.stringify(settings) : null),
+    onWriteError: 'throw',
+  },
+});
+
 function normalizeStoredBridgeSettings(input: unknown): BridgeSettings {
   if (!input || typeof input !== 'object') {
     return buildDetectedDefaultBridgeSettings();
   }
   const candidate = input as Partial<BridgeSettings>;
-  const storedPreference = readStoredTerminalWidthModePreference();
+  const storedPreference = BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.terminalWidthModePreference.read();
   return normalizeBridgeSettings({
     ...candidate,
     terminalWidthMode:
-      candidate.terminalWidthMode === 'adaptive-phone' ||
-      candidate.terminalWidthMode === 'mirror-fixed'
-        ? candidate.terminalWidthMode
-        : storedPreference
-          ? storedPreference
-        : resolveInitialTerminalWidthMode(),
+      normalizeStoredTerminalWidthMode(candidate.terminalWidthMode)
+      ?? storedPreference
+      ?? resolveInitialTerminalWidthMode(),
   });
 }
 
 function readStoredBridgeSettings(): BridgeSettings {
-  if (typeof window === 'undefined') {
-    return buildDetectedDefaultBridgeSettings();
-  }
-
-  try {
-    const stored = localStorage.getItem(STORAGE_KEYS.BRIDGE_SETTINGS);
-    if (!stored) {
-      return buildDetectedDefaultBridgeSettings();
-    }
-
-    return normalizeStoredBridgeSettings(JSON.parse(stored));
-  } catch (error) {
-    console.error('[useBridgeSettingsStorage] Failed to load bridge settings:', error);
-    return buildDetectedDefaultBridgeSettings();
-  }
+  return BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.bridgeSettings.read() ?? buildDetectedDefaultBridgeSettings();
 }
 
 export function useBridgeSettingsStorage() {
@@ -104,34 +88,38 @@ export function useBridgeSettingsStorage() {
     if (typeof window === 'undefined') {
       return;
     }
-
     const next = readStoredBridgeSettings();
     committedSettingsRef.current = next;
     setSettingsState(next);
   }, []);
 
-  const setSettings = useCallback((next: BridgeSettings | ((current: BridgeSettings) => BridgeSettings)): BridgeSettingsWriteResult => {
-    const value = typeof next === 'function' ? next(committedSettingsRef.current) : next;
-    const persistedKeys: string[] = [];
-    if (typeof window !== 'undefined') {
-      try {
-        localStorage.setItem(STORAGE_KEYS.BRIDGE_SETTINGS, JSON.stringify(value));
-        persistedKeys.push(STORAGE_KEYS.BRIDGE_SETTINGS);
-      } catch (error) {
-        return { ok: false, error, persistedKeys };
+  const setSettings = useCallback(
+    (next: BridgeSettings | ((current: BridgeSettings) => BridgeSettings)): BridgeSettingsWriteResult => {
+      const value = typeof next === 'function' ? next(committedSettingsRef.current) : next;
+      const persistedKeys: string[] = [];
+      if (typeof window !== 'undefined') {
+        try {
+          if (BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.bridgeSettings.write(value)) {
+            persistedKeys.push(STORAGE_KEYS.BRIDGE_SETTINGS);
+          }
+        } catch (error) {
+          return { ok: false, error, persistedKeys };
+        }
+        try {
+          if (BRIDGE_SETTINGS_STORAGE_SCHEMA_TABLE.terminalWidthModePreference.write(value.terminalWidthMode)) {
+            persistedKeys.push(STORAGE_KEYS.TERMINAL_WIDTH_MODE_PREFERENCE);
+          }
+        } catch (error) {
+          committedSettingsRef.current = value;
+          return { ok: false, error, persistedKeys };
+        }
       }
-      try {
-        writeStoredTerminalWidthModePreference(value.terminalWidthMode);
-        persistedKeys.push(STORAGE_KEYS.TERMINAL_WIDTH_MODE_PREFERENCE);
-      } catch (error) {
-        committedSettingsRef.current = value;
-        return { ok: false, error, persistedKeys };
-      }
-    }
-    committedSettingsRef.current = value;
-    setSettingsState(value);
-    return { ok: true, settings: value, persistedKeys };
-  }, []);
+      committedSettingsRef.current = value;
+      setSettingsState(value);
+      return { ok: true, settings: value, persistedKeys };
+    },
+    [],
+  );
 
   return {
     settings,

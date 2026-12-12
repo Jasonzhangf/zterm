@@ -131,6 +131,24 @@ export function createInitialAtlasViewMemory(): AtlasViewMemory {
   };
 }
 
+// @table:transitions object=AtlasViewSwitch module=atlas-view-switch-fsm initial=Unbound
+export const ATLAS_VIEW_SWITCH_TRANSITION_SPEC = [
+  { from: 'Unbound', op: 'STREAM_STARTED', guard: 'has_target', to: 'CroppedAppView', emit: 'commit-layout-crop' },
+  { from: 'Unbound', op: 'STREAM_STARTED', guard: 'multi_grid', to: 'FullAtlasGridView', emit: 'clear-crop-grid' },
+  { from: 'CroppedAppView', op: 'SELECT_APP', guard: 'in_atlas', to: 'CroppedAppView', emit: 'local-crop-switch' },
+  { from: 'CroppedAppView', op: 'SELECT_APP', guard: 'needs_slot_swap', to: 'AwaitingSlotSwap', emit: 'request-slot-swap' },
+  { from: 'CroppedAppView', op: 'ATLAS_EXPANDING', guard: '-', to: 'ReauthorizingPrimary', emit: 'hold-primary-frame' },
+  { from: 'ReauthorizingPrimary', op: 'ATLAS_LAYOUT_COMMITTED', guard: '-', to: 'CroppedAppView', emit: 'commit-layout-crop' },
+  { from: 'AwaitingSlotSwap', op: 'ATLAS_LAYOUT_COMMITTED', guard: '-', to: 'CroppedAppView', emit: 'commit-layout-crop' },
+  { from: 'AwaitingSlotSwap', op: 'SWAP_TIMEOUT_OR_ERROR', guard: '-', to: 'CroppedAppView', emit: 'restore_previous_crop' },
+  { from: 'CroppedAppView', op: 'SELECT_MULTI_APP', guard: '-', to: 'FullAtlasGridView', emit: 'clear-crop-grid' },
+  { from: 'FullAtlasGridView', op: 'SELECT_APP', guard: '-', to: 'CroppedAppView', emit: 'local-crop-switch' },
+  { from: 'CroppedAppView', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
+  { from: 'FullAtlasGridView', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
+  { from: 'ReauthorizingPrimary', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
+  { from: 'AwaitingSlotSwap', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
+] as const;
+
 export const ATLAS_VIEW_SWITCH_TRANSITIONS: readonly FsmTransitionRow<
   AtlasViewState,
   AtlasViewMemory,
@@ -339,19 +357,49 @@ export function projectTiledLayoutToCanvasLayout(
     layoutGeneration?: number;
     atlasBounds?: { w: number; h: number } | null;
     focusTargetId?: string | null;
+    activePid?: number | null;
+    allowedTargetIds?: ReadonlyArray<string>;
   },
 ): RemoteWindowCanvasLayoutV1 | null {
-  if (!tiledLayout || !Array.isArray(tiledLayout.slots) || tiledLayout.slots.length < 2) {
+  if (!tiledLayout || !Array.isArray(tiledLayout.slots) || tiledLayout.slots.length === 0) {
+    return null;
+  }
+  const allowedSet = options?.allowedTargetIds && options.allowedTargetIds.length > 0
+    ? new Set(options.allowedTargetIds)
+    : null;
+  const focusSlot = options?.focusTargetId
+    ? tiledLayout.slots.find((s) => s.targetId === options.focusTargetId)
+    : undefined;
+  const effectivePid = options?.activePid && options.activePid > 0
+    ? options.activePid
+    : (focusSlot && focusSlot.pid > 0 ? focusSlot.pid : null);
+
+  // Strictly filter out any slots outside the current transmission page (e.g., unrelated apps).
+  const pageSlots = tiledLayout.slots.filter((slot) => {
+    if (allowedSet) {
+      return allowedSet.has(slot.targetId) || (effectivePid !== null && slot.pid === effectivePid);
+    }
+    if (effectivePid !== null) {
+      return slot.pid === effectivePid;
+    }
+    return true;
+  });
+  const effectiveSlots = pageSlots.length > 0 ? pageSlots : tiledLayout.slots;
+  const hasSubFrameCrop = effectiveSlots.some((s) => s.nw < 0.995 || s.nh < 0.995);
+  if (effectiveSlots.length < 2 && !hasSubFrameCrop) {
     return null;
   }
   const canvasW = Math.max(1, Math.round(options?.atlasBounds?.w || 10_000));
   const canvasH = Math.max(1, Math.round(options?.atlasBounds?.h || 10_000));
+  const resolvedFocusId = (options?.focusTargetId && effectiveSlots.some((s) => s.targetId === options.focusTargetId))
+    ? options.focusTargetId
+    : (effectiveSlots[0]?.targetId || '');
   return {
     version: 1,
     layoutGeneration: Math.max(1, Math.round(options?.layoutGeneration ?? 1)),
     canvasSize: { width: canvasW, height: canvasH },
-    focusTargetId: options?.focusTargetId || tiledLayout.slots[0]?.targetId || '',
-    windows: tiledLayout.slots.map((slot, idx) => {
+    focusTargetId: resolvedFocusId,
+    windows: effectiveSlots.map((slot, idx) => {
       const rect = {
         x: Math.round(slot.nx * canvasW),
         y: Math.round(slot.ny * canvasH),
@@ -367,3 +415,4 @@ export function projectTiledLayoutToCanvasLayout(
     }),
   };
 }
+

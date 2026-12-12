@@ -187,10 +187,6 @@ pub(crate) struct GlobalAppWindowEntry {
     /// Stable application name (e.g. "Antigravity", "ChatGPT", "WeChat") so closing &
     /// reopening an app with a new PID/window_id restores its exact fixed historical slot.
     pub app_name: String,
-    pub orig_x: f64,
-    pub orig_y: f64,
-    pub orig_w: f64,
-    pub orig_h: f64,
     pub current_x: f64,
     pub current_y: f64,
     pub current_w: f64,
@@ -416,6 +412,284 @@ pub(crate) fn pack_fixed_slots_non_overlapping(
         ));
     }
     (placed, overflow)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SameAppPlacementStrategy {
+    AdjacentHorizontal,
+    AdjacentVertical,
+    AdjacentGrid,
+    StackedSingleRect,
+}
+
+const SAME_APP_PLACEMENT_STRATEGY_TABLE: [SameAppPlacementStrategy; 4] = [
+    SameAppPlacementStrategy::AdjacentHorizontal,
+    SameAppPlacementStrategy::AdjacentVertical,
+    SameAppPlacementStrategy::AdjacentGrid,
+    SameAppPlacementStrategy::StackedSingleRect,
+];
+
+fn slot_rects_overlap(a: StageSlotRect, b: StageSlotRect) -> bool {
+    a.x + 1.5 < b.x + b.w
+        && a.x + a.w > b.x + 1.5
+        && a.y + 1.5 < b.y + b.h
+        && a.y + a.h > b.y + 1.5
+}
+
+fn try_build_same_app_strategy(
+    strategy: SameAppPlacementStrategy,
+    layout: DesktopStageLayout,
+    windows: &[(i32, u32, Option<StageSlotRect>, f64, f64)],
+    pref_x: f64,
+    pref_y: f64,
+) -> Option<Vec<(i32, u32, StageSlotRect)>> {
+    let n = windows.len();
+    if n == 0 {
+        return Some(Vec::new());
+    }
+    let min_x = layout.main_x;
+    let min_y = layout.main_y + TOP_MENU_MARGIN;
+    let max_x = layout.main_x + layout.main_w;
+    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
+    let usable_w = (max_x - min_x).max(240.0);
+    let usable_h = (max_y - min_y).max(240.0);
+
+    match strategy {
+        SameAppPlacementStrategy::AdjacentHorizontal => {
+            let total_w: f64 = windows.iter().map(|w| w.3).sum::<f64>()
+                + TILE_GAP * ((n.saturating_sub(1)) as f64);
+            let total_h: f64 = windows.iter().map(|w| w.4).fold(0.0_f64, f64::max);
+            if total_w > usable_w + 0.5 || total_h > usable_h + 0.5 {
+                return None;
+            }
+            let ax = pref_x.clamp(min_x, (max_x - total_w).max(min_x));
+            let ay = pref_y.clamp(min_y, (max_y - total_h).max(min_y));
+            let mut cx = ax;
+            let mut out = Vec::with_capacity(n);
+            for (col, &(pid, wid, _, w, h)) in windows.iter().enumerate() {
+                out.push((
+                    pid,
+                    wid,
+                    StageSlotRect {
+                        x: cx,
+                        y: ay,
+                        w,
+                        h,
+                        row: 0,
+                        col,
+                    },
+                ));
+                cx += w + TILE_GAP;
+            }
+            Some(out)
+        }
+        SameAppPlacementStrategy::AdjacentVertical => {
+            let total_w: f64 = windows.iter().map(|w| w.3).fold(0.0_f64, f64::max);
+            let total_h: f64 = windows.iter().map(|w| w.4).sum::<f64>()
+                + TILE_GAP * ((n.saturating_sub(1)) as f64);
+            if total_w > usable_w + 0.5 || total_h > usable_h + 0.5 {
+                return None;
+            }
+            let ax = pref_x.clamp(min_x, (max_x - total_w).max(min_x));
+            let ay = pref_y.clamp(min_y, (max_y - total_h).max(min_y));
+            let mut cy = ay;
+            let mut out = Vec::with_capacity(n);
+            for (row, &(pid, wid, _, w, h)) in windows.iter().enumerate() {
+                out.push((
+                    pid,
+                    wid,
+                    StageSlotRect {
+                        x: ax,
+                        y: cy,
+                        w,
+                        h,
+                        row,
+                        col: 0,
+                    },
+                ));
+                cy += h + TILE_GAP;
+            }
+            Some(out)
+        }
+        SameAppPlacementStrategy::AdjacentGrid => {
+            if n < 3 {
+                return None;
+            }
+            let cols = 2usize;
+            let rows = (n + cols - 1) / cols;
+            let mut row_widths = vec![0.0_f64; rows];
+            let mut row_heights = vec![0.0_f64; rows];
+            for (idx, &(_, _, _, w, h)) in windows.iter().enumerate() {
+                let r = idx / cols;
+                let c = idx % cols;
+                if c > 0 {
+                    row_widths[r] += TILE_GAP;
+                }
+                row_widths[r] += w;
+                row_heights[r] = row_heights[r].max(h);
+            }
+            let total_w = row_widths.iter().copied().fold(0.0_f64, f64::max);
+            let total_h = row_heights.iter().sum::<f64>()
+                + TILE_GAP * ((rows.saturating_sub(1)) as f64);
+            if total_w > usable_w + 0.5 || total_h > usable_h + 0.5 {
+                return None;
+            }
+            let ax = pref_x.clamp(min_x, (max_x - total_w).max(min_x));
+            let ay = pref_y.clamp(min_y, (max_y - total_h).max(min_y));
+            let mut out = Vec::with_capacity(n);
+            let mut cy = ay;
+            for r in 0..rows {
+                let mut cx = ax;
+                for c in 0..cols {
+                    let idx = r * cols + c;
+                    if idx >= n {
+                        break;
+                    }
+                    let (pid, wid, _, w, h) = windows[idx];
+                    out.push((
+                        pid,
+                        wid,
+                        StageSlotRect {
+                            x: cx,
+                            y: cy,
+                            w,
+                            h,
+                            row: r,
+                            col: c,
+                        },
+                    ));
+                    cx += w + TILE_GAP;
+                }
+                cy += row_heights[r] + TILE_GAP;
+            }
+            Some(out)
+        }
+        SameAppPlacementStrategy::StackedSingleRect => {
+            let stack_w = windows
+                .iter()
+                .map(|w| w.3.min(usable_w))
+                .fold(240.0_f64.min(usable_w), f64::max);
+            let stack_h = windows
+                .iter()
+                .map(|w| w.4.min(usable_h))
+                .fold(200.0_f64.min(usable_h), f64::max);
+            let ax = pref_x.clamp(min_x, (max_x - stack_w).max(min_x));
+            let ay = pref_y.clamp(min_y, (max_y - stack_h).max(min_y));
+            let mut out = Vec::with_capacity(n);
+            for &(pid, wid, _, w, h) in windows {
+                out.push((
+                    pid,
+                    wid,
+                    StageSlotRect {
+                        x: ax,
+                        y: ay,
+                        w: w.min(usable_w),
+                        h: h.min(usable_h),
+                        row: 0,
+                        col: 0,
+                    },
+                ));
+            }
+            Some(out)
+        }
+    }
+}
+
+/// Declarative same-application multi-window planner:
+/// 1. Static idempotence: if all windows already have recorded static positions within usable
+///    display bounds that are adjacent & non-overlapping (or already stacked at the same anchor
+///    when non-overlap is impossible), returns `mutated = false` with zero layout churn.
+/// 2. Evaluates `SAME_APP_PLACEMENT_STRATEGY_TABLE` in order (`AdjacentHorizontal` ->
+///    `AdjacentVertical` -> `AdjacentGrid` -> `StackedSingleRect` maximum single bounding rect).
+pub(crate) fn plan_same_app_multi_window_rects(
+    layout: DesktopStageLayout,
+    windows: &[(i32, u32, Option<StageSlotRect>, f64, f64)],
+) -> (SameAppPlacementStrategy, Vec<(i32, u32, StageSlotRect)>, bool) {
+    if windows.is_empty() {
+        return (SameAppPlacementStrategy::AdjacentHorizontal, Vec::new(), false);
+    }
+    let min_x = layout.main_x;
+    let min_y = layout.main_y + TOP_MENU_MARGIN;
+    let max_x = layout.main_x + layout.main_w;
+    let max_y = layout.main_y + layout.main_h - BOTTOM_MARGIN;
+    let (pref_x, pref_y) = windows[0]
+        .2
+        .map(|r| (r.x, r.y))
+        .unwrap_or((min_x, min_y));
+
+    let all_have_valid_prev = windows.iter().all(|&(_, _, prev_opt, w, h)| {
+        prev_opt.is_some_and(|prev| {
+            (prev.w - w).abs() <= 4.0
+                && (prev.h - h).abs() <= 4.0
+                && prev.x >= min_x - 1.5
+                && prev.y >= min_y - 1.5
+                && prev.x + prev.w <= max_x + 1.5
+                && prev.y + prev.h <= max_y + 1.5
+        })
+    });
+
+    let any_non_overlap_possible = [
+        SameAppPlacementStrategy::AdjacentHorizontal,
+        SameAppPlacementStrategy::AdjacentVertical,
+        SameAppPlacementStrategy::AdjacentGrid,
+    ]
+    .into_iter()
+    .any(|st| try_build_same_app_strategy(st, layout, windows, pref_x, pref_y).is_some());
+
+    if all_have_valid_prev {
+        let existing: Vec<(i32, u32, StageSlotRect)> = windows
+            .iter()
+            .filter_map(|&(p, w, prev, _, _)| prev.map(|r| (p, w, r)))
+            .collect();
+        let mut has_overlap = false;
+        for i in 0..existing.len() {
+            for j in (i + 1)..existing.len() {
+                if slot_rects_overlap(existing[i].2, existing[j].2) {
+                    has_overlap = true;
+                    break;
+                }
+            }
+        }
+        if !has_overlap {
+            let ux0 = existing.iter().map(|e| e.2.x).fold(f64::INFINITY, f64::min);
+            let uy0 = existing.iter().map(|e| e.2.y).fold(f64::INFINITY, f64::min);
+            let ux1 = existing.iter().map(|e| e.2.x + e.2.w).fold(f64::NEG_INFINITY, f64::max);
+            let uy1 = existing.iter().map(|e| e.2.y + e.2.h).fold(f64::NEG_INFINITY, f64::max);
+            let sum_w: f64 = existing.iter().map(|e| e.2.w).sum();
+            let sum_h: f64 = existing.iter().map(|e| e.2.h).sum();
+            let max_adj_span_w = sum_w + (existing.len() as f64) * TILE_GAP + 48.0;
+            let max_adj_span_h = sum_h + (existing.len() as f64) * TILE_GAP + 48.0;
+            if (ux1 - ux0) <= max_adj_span_w && (uy1 - uy0) <= max_adj_span_h {
+                return (SameAppPlacementStrategy::AdjacentHorizontal, existing, false);
+            }
+        } else if !any_non_overlap_possible {
+            let base = existing[0].2;
+            let all_stacked_at_anchor = existing
+                .iter()
+                .all(|e| (e.2.x - base.x).abs() <= 4.0 && (e.2.y - base.y).abs() <= 4.0);
+            if all_stacked_at_anchor {
+                return (SameAppPlacementStrategy::StackedSingleRect, existing, false);
+            }
+        }
+    }
+
+    for strategy in SAME_APP_PLACEMENT_STRATEGY_TABLE {
+        if let Some(planned) = try_build_same_app_strategy(strategy, layout, windows, pref_x, pref_y) {
+            let mutated = planned.iter().zip(windows.iter()).any(|(&(_, _, next), &(_, _, prev_opt, _, _))| {
+                match prev_opt {
+                    Some(prev) => {
+                        (prev.x - next.x).abs() > 2.0
+                            || (prev.y - next.y).abs() > 2.0
+                            || (prev.w - next.w).abs() > 2.0
+                            || (prev.h - next.h).abs() > 2.0
+                    }
+                    None => true,
+                }
+            });
+            return (strategy, planned, mutated);
+        }
+    }
+    (SameAppPlacementStrategy::StackedSingleRect, Vec::new(), false)
 }
 
 /// Single global daemon-side owner for APP window coordinates, sizes, usage priority,
@@ -678,16 +952,25 @@ impl DesktopStageManager {
             .collect()
     }
 
-    fn find_first_free_slot(&self, max_capacity: usize) -> Option<usize> {
-        let occupied = self.occupied_slot_set();
-        (0..max_capacity).find(|idx| !occupied.contains(idx))
-    }
-
     fn apply_bounds_os(pid: i32, window_id: u32, rect: StageSlotRect) {
         #[cfg(target_os = "macos")]
         let _ = zterm_input::set_window_bounds_for_window(pid, window_id, rect.x, rect.y, rect.w, rect.h);
         #[cfg(not(target_os = "macos"))]
         let _ = zterm_input::set_window_bounds(pid, rect.x, rect.y, rect.w, rect.h);
+    }
+
+    fn apply_bounds_os_if_needed(pid: i32, window_id: u32, rect: StageSlotRect) -> bool {
+        if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(window_id) {
+            if (ax - rect.x).abs() <= 4.0
+                && (ay - rect.y).abs() <= 4.0
+                && (aw - rect.w).abs() <= 4.0
+                && (ah - rect.h).abs() <= 4.0
+            {
+                return false;
+            }
+        }
+        Self::apply_bounds_os(pid, window_id, rect);
+        true
     }
 
     /// Registers `(pid, window_id)` if unknown without laying it out yet.
@@ -709,10 +992,6 @@ impl DesktopStageManager {
                 pid,
                 window_id,
                 app_name,
-                orig_x: x,
-                orig_y: y,
-                orig_w: w,
-                orig_h: h,
                 current_x: x,
                 current_y: y,
                 current_w: w,
@@ -725,7 +1004,7 @@ impl DesktopStageManager {
 
     /// Pure slot-assignment operator (separated for deterministic unit testing):
     /// - Marks `(pid, window_id)` as most recently used.
-    /// - If already staged in a valid slot `< max_capacity`, keeps its fixed slot.
+    /// - If already staged in a valid slot `< max_capacity`, keeps its recorded static geometry!
     /// - If unstaged: takes lowest free slot (row-major), OR if desktop is full,
     ///   evicts the least-recently-used staged app and takes its fixed slot!
     pub(crate) fn assign_or_evict_slot_in_memory(
@@ -747,10 +1026,6 @@ impl DesktopStageManager {
                     pid,
                     window_id,
                     app_name,
-                    orig_x: layout.main_x,
-                    orig_y: layout.main_y + TOP_MENU_MARGIN,
-                    orig_w: layout.slot_w,
-                    orig_h: layout.slot_h,
                     current_x: layout.main_x,
                     current_y: layout.main_y + TOP_MENU_MARGIN,
                     current_w: layout.slot_w,
@@ -764,12 +1039,26 @@ impl DesktopStageManager {
         if let Some(entry) = self.app_registry.get_mut(&key) {
             entry.last_used_seq = seq;
             if let Some(existing_slot) = entry.slot_index {
-                if let Some(rect) = compute_slot_rect(layout, existing_slot) {
-                    entry.current_x = rect.x;
-                    entry.current_y = rect.y;
-                    entry.current_w = rect.w;
-                    entry.current_h = rect.h;
-                    return Some((existing_slot, rect, None));
+                if let Some(grid_rect) = compute_slot_rect(layout, existing_slot) {
+                    // Preserve recorded static geometry (settled OS min-size, adjacent/stacked
+                    // multi-window rect, or user manual adjustment) instead of resetting!
+                    let static_rect = if entry.current_w >= 200.0 && entry.current_h >= 160.0 {
+                        StageSlotRect {
+                            x: entry.current_x,
+                            y: entry.current_y,
+                            w: entry.current_w,
+                            h: entry.current_h,
+                            row: grid_rect.row,
+                            col: grid_rect.col,
+                        }
+                    } else {
+                        entry.current_x = grid_rect.x;
+                        entry.current_y = grid_rect.y;
+                        entry.current_w = grid_rect.w;
+                        entry.current_h = grid_rect.h;
+                        grid_rect
+                    };
+                    return Some((existing_slot, static_rect, None));
                 }
                 entry.slot_index = None;
             }
@@ -831,6 +1120,7 @@ impl DesktopStageManager {
     }
 
     /// Stages (via fixed slot or LRU eviction) and focuses a single APP window.
+    /// Preserves static geometry if the window was already staged.
     pub(crate) fn stage_and_focus_window(
         &mut self,
         pid: i32,
@@ -845,8 +1135,13 @@ impl DesktopStageManager {
             window_id,
             (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
         );
+        let was_already_staged = self
+            .app_registry
+            .get(&(pid, window_id))
+            .and_then(|e| e.slot_index)
+            .is_some();
         let protected = HashSet::from([(pid, window_id)]);
-        let (_slot_idx, rect, evicted) =
+        let (_slot_idx, mut rect, evicted) =
             self.assign_or_evict_slot_in_memory(pid, window_id, &protected)?;
         if let Some((ev_pid, ev_wid)) = evicted {
             if self.minimized_windows.insert((ev_pid, ev_wid)) {
@@ -858,8 +1153,25 @@ impl DesktopStageManager {
             #[cfg(target_os = "macos")]
             let _ = zterm_input::set_window_minimized(pid, window_id, false);
         }
-        Self::apply_bounds_os(pid, window_id, rect);
-        let _ = zterm_input::focus_app_window(pid);
+        if was_already_staged {
+            if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(window_id) {
+                if aw >= 200.0 && ah >= 160.0 {
+                    rect.x = ax;
+                    rect.y = ay;
+                    rect.w = aw;
+                    rect.h = ah;
+                    if let Some(entry) = self.app_registry.get_mut(&(pid, window_id)) {
+                        entry.current_x = ax;
+                        entry.current_y = ay;
+                        entry.current_w = aw;
+                        entry.current_h = ah;
+                    }
+                }
+            }
+        } else {
+            let _ = Self::apply_bounds_os_if_needed(pid, window_id, rect);
+        }
+        let _ = zterm_input::focus_specific_window(pid, window_id);
         Some(rect)
     }
 
@@ -869,39 +1181,7 @@ impl DesktopStageManager {
         self.relayout_by_priority_with_pinned(&HashSet::new())
     }
 
-    /// Detects newly opened visible windows and triggers a live-streaming-safe relayout:
-    /// - Currently streaming windows (`pinned_streaming`) NEVER change position or get minimized.
-    /// - Only non-streaming windows are relaid out, keeping same-application windows contiguous.
-    pub(crate) fn relayout_non_streaming_on_new_window(
-        &mut self,
-        visible: &[(i32, u32)],
-        pinned_streaming: &HashSet<(i32, u32)>,
-    ) -> Vec<(i32, u32, f64, f64, f64, f64)> {
-        let Some(layout) = self.layout else {
-            return Vec::new();
-        };
-        let has_new = visible
-            .iter()
-            .any(|&(pid, wid)| pid > 0 && wid > 0 && !self.app_registry.contains_key(&(pid, wid)));
-        if !has_new {
-            return Vec::new();
-        }
-        for &(pid, wid) in visible {
-            if pid > 0 && wid > 0 {
-                self.register_window_if_missing(
-                    pid,
-                    wid,
-                    (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
-                );
-            }
-        }
-        tracing::info!(
-            visible_count = visible.len(),
-            pinned_streaming_count = pinned_streaming.len(),
-            "new window detected; triggering streaming-safe relayout for non-streaming windows"
-        );
-        self.relayout_by_priority_with_pinned(pinned_streaming)
-    }
+
 
     /// Priority relayout with streaming-window pinning & same-application contiguous grouping:
     /// - Any window in `pinned_streaming` stays locked at its current fixed slot (untouched).
@@ -1283,64 +1563,7 @@ impl DesktopStageManager {
             .collect()
     }
 
-    /// Initial non-destructive discovery pass: registers open visible apps and fills
-    /// only currently empty slots up to `max_capacity` (never moving already-staged
-    /// Pure in-memory planner: registers newly discovered visible windows and assigns
-    /// them to free slots up to `max_capacity`, returning OS move/resize operations
-    /// to execute AFTER releasing the `DesktopStageManager` lock.
-    pub(crate) fn plan_discover_and_fill_empty_slots(
-        &mut self,
-        windows: &[(i32, u32)],
-    ) -> Vec<(i32, u32, StageSlotRect)> {
-        let Some(layout) = self.layout else {
-            return Vec::new();
-        };
-        let max_cap = layout.max_capacity();
-        let mut ops = Vec::new();
-        for &(pid, window_id) in windows {
-            self.register_window_if_missing(
-                pid,
-                window_id,
-                (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
-            );
-            let already_staged = self
-                .app_registry
-                .get(&(pid, window_id))
-                .and_then(|e| e.slot_index)
-                .is_some();
-            if already_staged {
-                continue;
-            }
-            let occupied = self.occupied_slot_set();
-            let chosen_slot = self
-                .lookup_historical_slot(pid, window_id, None)
-                .filter(|&s| s < max_cap && !occupied.contains(&s))
-                .or_else(|| self.find_first_free_slot(max_cap));
-            let Some(free_slot) = chosen_slot else {
-                // Desktop full: leave overflow app unstaged (no layout)
-                continue;
-            };
-            let Some(rect) = compute_slot_rect(layout, free_slot) else {
-                continue;
-            };
-            if let Some(entry) = self.app_registry.get_mut(&(pid, window_id)) {
-                entry.slot_index = Some(free_slot);
-                entry.current_x = rect.x;
-                entry.current_y = rect.y;
-                entry.current_w = rect.w;
-                entry.current_h = rect.h;
-            }
-            self.remember_slot((pid, window_id), free_slot);
-            ops.push((pid, window_id, rect));
-        }
-        ops
-    }
 
-    pub(crate) fn apply_bounds_os_batch(ops: &[(i32, u32, StageSlotRect)]) {
-        for &(pid, window_id, rect) in ops {
-            Self::apply_bounds_os(pid, window_id, rect);
-        }
-    }
 
     /// Continuous monitor operator: polls real OS bounds for every staged window and
     /// updates `app_registry` whenever position or size changes (> 1px).
@@ -1418,6 +1641,59 @@ impl DesktopStageManager {
 
     /// Stages 1..=N selected APP windows on the daemon's unified 10:12 grid using
     /// fixed-slot preservation + LRU eviction when full, then reads back settled bounds.
+    fn settle_assigned_os_bounds(&mut self, assigned: &mut [((i32, u32, String), StageSlotRect)]) {
+        let n = assigned.len();
+        if n == 0 {
+            return;
+        }
+        let mut last_bounds: Vec<Option<(f64, f64, f64, f64)>> = vec![None; n];
+        let mut settled: Vec<Option<(f64, f64, f64, f64)>> = vec![None; n];
+        for step in 0..6 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let mut all_stable = true;
+            for idx in 0..n {
+                let wid = assigned[idx].0.1;
+                let target_rect = assigned[idx].1;
+                if let Some(cur) = zterm_input::get_window_bounds(wid) {
+                    if let Some(prev) = last_bounds[idx] {
+                        let stable = (cur.0 - prev.0).abs() <= 1.0
+                            && (cur.1 - prev.1).abs() <= 1.0
+                            && (cur.2 - prev.2).abs() <= 1.0
+                            && (cur.3 - prev.3).abs() <= 1.0;
+                        let matches_target = (cur.2 - target_rect.w).abs() <= 8.0
+                            && (cur.3 - target_rect.h).abs() <= 8.0;
+                        if !(stable && (matches_target || step >= 3)) {
+                            all_stable = false;
+                        }
+                    } else {
+                        all_stable = false;
+                    }
+                    last_bounds[idx] = Some(cur);
+                    settled[idx] = Some(cur);
+                }
+            }
+            if all_stable {
+                break;
+            }
+        }
+        for (idx, ((pid, wid, _), rect)) in assigned.iter_mut().enumerate() {
+            if let Some((ax, ay, aw, ah)) = settled[idx] {
+                if aw >= 200.0 && ah >= 160.0 {
+                    rect.x = ax;
+                    rect.y = ay;
+                    rect.w = aw;
+                    rect.h = ah;
+                    if let Some(entry) = self.app_registry.get_mut(&(*pid, *wid)) {
+                        entry.current_x = ax;
+                        entry.current_y = ay;
+                        entry.current_w = aw;
+                        entry.current_h = ah;
+                    }
+                }
+            }
+        }
+    }
+
     pub(crate) fn stage_selected_windows(
         &mut self,
         windows: &[(i32, u32, String)],
@@ -1436,10 +1712,8 @@ impl DesktopStageManager {
 
         let protected: HashSet<(i32, u32)> = valid.iter().map(|(p, w, _)| (*p, *w)).collect();
         let mut assigned: Vec<((i32, u32, String), StageSlotRect)> = Vec::with_capacity(valid.len());
-        // Unified fixed-slot staging for BOTH single-app and multi-app/multi-window:
-        // EVERY window keeps its fixed historical desktop slot (never dragged into 0..grid_cap
-        // or overwritten when connecting/switching), while `union_rect` + `tiledLayout.slots`
-        // cleanly encodes their bounding rectangle into 1 shared StageAtlas encoder.
+        let mut was_staged_map: HashMap<(i32, u32), bool> = HashMap::with_capacity(valid.len());
+        let mut any_os_bounds_applied = false;
         let mut ordered_valid: Vec<(usize, (i32, u32, String), StageSlotRect)> = Vec::with_capacity(valid.len());
         for (pid, wid, target_id) in &valid {
             self.register_window_if_missing(
@@ -1447,7 +1721,13 @@ impl DesktopStageManager {
                 *wid,
                 (layout.main_x + 100.0, layout.main_y + 100.0, layout.slot_w, layout.slot_h),
             );
-            let (slot_idx, rect, evicted) =
+            let was_already_staged = self
+                .app_registry
+                .get(&(*pid, *wid))
+                .and_then(|e| e.slot_index)
+                .is_some();
+            was_staged_map.insert((*pid, *wid), was_already_staged);
+            let (slot_idx, mut rect, evicted) =
                 self.assign_or_evict_slot_in_memory(*pid, *wid, &protected)?;
             if let Some((ev_pid, ev_wid)) = evicted {
                 tracing::info!(
@@ -1458,7 +1738,28 @@ impl DesktopStageManager {
                     "LRU evicted least-recently-used app from desktop stage"
                 );
             }
-            Self::apply_bounds_os(*pid, *wid, rect);
+            if self.minimized_windows.remove(&(*pid, *wid)) {
+                #[cfg(target_os = "macos")]
+                let _ = zterm_input::set_window_minimized(*pid, *wid, false);
+            }
+            if was_already_staged {
+                if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(*wid) {
+                    if aw >= 200.0 && ah >= 160.0 {
+                        rect.x = ax;
+                        rect.y = ay;
+                        rect.w = aw;
+                        rect.h = ah;
+                        if let Some(entry) = self.app_registry.get_mut(&(*pid, *wid)) {
+                            entry.current_x = ax;
+                            entry.current_y = ay;
+                            entry.current_w = aw;
+                            entry.current_h = ah;
+                        }
+                    }
+                }
+            } else if Self::apply_bounds_os_if_needed(*pid, *wid, rect) {
+                any_os_bounds_applied = true;
+            }
             ordered_valid.push((slot_idx, (*pid, *wid, target_id.clone()), rect));
         }
         ordered_valid.sort_by_key(|&(slot_idx, _, _)| slot_idx);
@@ -1466,51 +1767,75 @@ impl DesktopStageManager {
             assigned.push((item, rect));
         }
 
-        // Raise selected windows (focusing the first one last so it owns keyboard focus)
-        for (pid, _, _) in valid.iter().rev() {
-            let _ = zterm_input::focus_app_window(*pid);
+        if any_os_bounds_applied {
+            self.settle_assigned_os_bounds(&mut assigned);
+            any_os_bounds_applied = false;
         }
 
-        // Settle and read back actual OS window bounds for ALL staged windows so
-        // capture geometry and overlap checks reflect real OS-enforced sizes.
-        if !assigned.is_empty() {
-            let max_steps = if assigned.len() == 1 { 6 } else { 3 };
-            let mut last_bounds: Vec<Option<(f64, f64, f64, f64)>> = vec![None; assigned.len()];
-            for step in 0..max_steps {
-                std::thread::sleep(std::time::Duration::from_millis(60));
-                let mut all_settled = true;
-                for (i, ((pid, wid, _), rect)) in assigned.iter_mut().enumerate() {
-                    if let Some(cur) = zterm_input::get_window_bounds(*wid) {
-                        if cur.2 >= 200.0 && cur.3 >= 200.0 {
-                            let stable = last_bounds[i]
-                                .map(|prev| {
-                                    (cur.0 - prev.0).abs() <= 1.0
-                                        && (cur.1 - prev.1).abs() <= 1.0
-                                        && (cur.2 - prev.2).abs() <= 1.0
-                                        && (cur.3 - prev.3).abs() <= 1.0
-                                })
-                                .unwrap_or(false);
-                            let matches_target =
-                                (cur.2 - rect.w).abs() <= 8.0 && (cur.3 - rect.h).abs() <= 8.0;
-                            rect.x = cur.0;
-                            rect.y = cur.1;
-                            rect.w = cur.2;
-                            rect.h = cur.3;
-                            if let Some(entry) = self.app_registry.get_mut(&(*pid, *wid)) {
-                                entry.current_x = cur.0;
-                                entry.current_y = cur.1;
-                                entry.current_w = cur.2;
-                                entry.current_h = cur.3;
-                            }
-                            if !(stable && (matches_target || step >= 2)) {
-                                all_settled = false;
-                            }
-                        }
-                        last_bounds[i] = Some(cur);
+        // Same-application multi-window / popup layout:
+        // Place sibling windows adjacently without overlap, or compute their maximum single
+        // stacked bounding rectangle when OS minimum sizes prevent non-overlapping placement.
+        let first_pid = assigned[0].0.0;
+        let is_same_app_multi = assigned.len() >= 2
+            && assigned.iter().all(|((p, _, _), _)| *p == first_pid);
+        if is_same_app_multi {
+            let inputs: Vec<(i32, u32, Option<StageSlotRect>, f64, f64)> = assigned
+                .iter()
+                .map(|((p, w, _), r)| {
+                    let prev = if was_staged_map.get(&(*p, *w)).copied().unwrap_or(false) {
+                        Some(*r)
+                    } else {
+                        None
+                    };
+                    (*p, *w, prev, r.w, r.h)
+                })
+                .collect();
+            let (_strategy, planned, mutated) = plan_same_app_multi_window_rects(layout, &inputs);
+            if mutated && planned.len() == assigned.len() {
+                for (idx, &(_, _, next_rect)) in planned.iter().enumerate() {
+                    let (pid, wid, _) = (assigned[idx].0.0, assigned[idx].0.1, &assigned[idx].0.2);
+                    assigned[idx].1 = next_rect;
+                    if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
+                        entry.current_x = next_rect.x;
+                        entry.current_y = next_rect.y;
+                        entry.current_w = next_rect.w;
+                        entry.current_h = next_rect.h;
+                    }
+                    if Self::apply_bounds_os_if_needed(pid, wid, next_rect) {
+                        any_os_bounds_applied = true;
                     }
                 }
-                if all_settled {
-                    break;
+            }
+        }
+
+        if any_os_bounds_applied {
+            self.settle_assigned_os_bounds(&mut assigned);
+            // Re-verify once after OS minimum-size clamping so adjacent same-app windows
+            // never overlap even if macOS enforced a wider/taller window than requested.
+            if is_same_app_multi {
+                let recheck: Vec<(i32, u32, Option<StageSlotRect>, f64, f64)> = assigned
+                    .iter()
+                    .map(|((p, w, _), r)| (*p, *w, Some(*r), r.w, r.h))
+                    .collect();
+                let (_st2, planned2, mutated2) = plan_same_app_multi_window_rects(layout, &recheck);
+                if mutated2 && planned2.len() == assigned.len() {
+                    let mut nudged = false;
+                    for (idx, &(_, _, next_rect)) in planned2.iter().enumerate() {
+                        let (pid, wid) = (assigned[idx].0.0, assigned[idx].0.1);
+                        assigned[idx].1 = next_rect;
+                        if let Some(entry) = self.app_registry.get_mut(&(pid, wid)) {
+                            entry.current_x = next_rect.x;
+                            entry.current_y = next_rect.y;
+                            entry.current_w = next_rect.w;
+                            entry.current_h = next_rect.h;
+                        }
+                        if Self::apply_bounds_os_if_needed(pid, wid, next_rect) {
+                            nudged = true;
+                        }
+                    }
+                    if nudged {
+                        self.settle_assigned_os_bounds(&mut assigned);
+                    }
                 }
             }
         }
@@ -1522,42 +1847,30 @@ impl DesktopStageManager {
                 .map(|(_, r)| (r.x, r.y, r.w, r.h))
                 .collect();
             if !Self::windows_fit_without_occlusion(layout, &rects) {
-                let actual_sizes: Vec<(i32, u32, usize, f64, f64)> = assigned
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, ((pid, wid, _), r))| (*pid, *wid, idx, r.w, r.h))
-                    .collect();
-                let (packed, overflow) = pack_fixed_slots_non_overlapping(layout, &actual_sizes);
-                if overflow.is_empty() && packed.len() == assigned.len() {
-                    for (pid, wid, _, new_rect) in &packed {
-                        Self::apply_bounds_os(*pid, *wid, *new_rect);
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(180));
-                    for ((pid, wid, _), rect) in &mut assigned {
-                        if let Some((ax, ay, aw, ah)) = zterm_input::get_window_bounds(*wid) {
-                            if aw >= 200.0 && ah >= 200.0 {
-                                rect.x = ax;
-                                rect.y = ay;
-                                rect.w = aw;
-                                rect.h = ah;
-                                if let Some(entry) = self.app_registry.get_mut(&(*pid, *wid)) {
-                                    entry.current_x = ax;
-                                    entry.current_y = ay;
-                                    entry.current_w = aw;
-                                    entry.current_h = ah;
-                                }
-                            }
-                        }
-                    }
-                    let final_rects: Vec<(f64, f64, f64, f64)> = assigned
+                if is_same_app_multi {
+                    is_whole_frame_fallback = true;
+                } else {
+                    let actual_sizes: Vec<(i32, u32, usize, f64, f64)> = assigned
                         .iter()
-                        .map(|(_, r)| (r.x, r.y, r.w, r.h))
+                        .enumerate()
+                        .map(|(idx, ((pid, wid, _), r))| (*pid, *wid, idx, r.w, r.h))
                         .collect();
-                    if !Self::windows_fit_without_occlusion(layout, &final_rects) {
+                    let (packed, overflow) = pack_fixed_slots_non_overlapping(layout, &actual_sizes);
+                    if overflow.is_empty() && packed.len() == assigned.len() {
+                        for (pid, wid, _, new_rect) in &packed {
+                            Self::apply_bounds_os(*pid, *wid, *new_rect);
+                        }
+                        self.settle_assigned_os_bounds(&mut assigned);
+                        let final_rects: Vec<(f64, f64, f64, f64)> = assigned
+                            .iter()
+                            .map(|(_, r)| (r.x, r.y, r.w, r.h))
+                            .collect();
+                        if !Self::windows_fit_without_occlusion(layout, &final_rects) {
+                            is_whole_frame_fallback = true;
+                        }
+                    } else {
                         is_whole_frame_fallback = true;
                     }
-                } else {
-                    is_whole_frame_fallback = true;
                 }
             }
         }
@@ -1566,9 +1879,11 @@ impl DesktopStageManager {
                 window_count = assigned.len(),
                 "windows cannot be arranged without self-occlusion; falling back to whole-frame transmission"
             );
-            if let Some(((pid, _, _), _)) = assigned.first() {
-                let _ = zterm_input::focus_app_window(*pid);
-            }
+        }
+
+        // Raise selected windows by specific CGWindowID (focusing `valid[0]` last so it owns Z-top & focus)
+        for (pid, wid, _) in valid.iter().rev() {
+            let _ = zterm_input::focus_specific_window(*pid, *wid);
         }
 
         let mut min_x = f64::INFINITY;
@@ -1690,51 +2005,108 @@ impl DesktopStageManager {
         })
     }
 
-    /// Restores every staged window back to its original position & size.
-    pub(crate) fn release_stage(&mut self) {
+    /// Unminimizes background windows that were minimized for single-app stream isolation,
+    /// while strictly preserving the recorded static desktop layout & window bounds.
+    pub(crate) fn unminimize_background_noise_only(&mut self) {
         let minimized: Vec<(i32, u32)> = self.minimized_windows.drain().collect();
         for (pid, wid) in minimized {
             #[cfg(target_os = "macos")]
             let _ = zterm_input::set_window_minimized(pid, wid, false);
-        }
-        let registry = std::mem::take(&mut self.app_registry);
-        self.layout = None;
-        for ((pid, window_id), entry) in registry {
-            if entry.slot_index.is_none() {
-                continue;
-            }
-            let ok = zterm_input::set_window_bounds(
-                pid,
-                entry.orig_x,
-                entry.orig_y,
-                entry.orig_w,
-                entry.orig_h,
-            );
-            tracing::info!(
-                pid,
-                window_id,
-                orig_x = entry.orig_x,
-                orig_y = entry.orig_y,
-                orig_w = entry.orig_w,
-                orig_h = entry.orig_h,
-                ok,
-                "restored staged app window"
-            );
+            #[cfg(not(target_os = "macos"))]
+            let _ = (pid, wid);
         }
     }
+
 }
 
 impl Drop for DesktopStageManager {
     fn drop(&mut self) {
-        if self.staged_window_count() > 0 {
-            self.release_stage();
-        }
+        self.unminimize_background_noise_only();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn same_app_multi_window_places_adjacently_and_stays_static_idempotent_on_repeat() {
+        let layout = compute_stage_layout(0.0, 0.0, 1920.0, 1080.0, 800.0, 960.0);
+        let (strategy, placed, mutated) = plan_same_app_multi_window_rects(
+            layout,
+            &[
+                (42, 1001, None, 800.0, 900.0),
+                (42, 1002, None, 600.0, 700.0),
+            ],
+        );
+        assert_eq!(strategy, SameAppPlacementStrategy::AdjacentHorizontal);
+        assert!(mutated);
+        assert_eq!(placed.len(), 2);
+        assert!(!slot_rects_overlap(placed[0].2, placed[1].2));
+        assert_eq!(placed[1].2.x, placed[0].2.x + 800.0 + TILE_GAP);
+
+        // Second pass with recorded static rects MUST be idempotent (`mutated == false`)
+        let (_, placed2, mutated2) = plan_same_app_multi_window_rects(
+            layout,
+            &[
+                (42, 1001, Some(placed[0].2), 800.0, 900.0),
+                (42, 1002, Some(placed[1].2), 600.0, 700.0),
+            ],
+        );
+        assert!(!mutated2);
+        assert_eq!(placed2[0].2, placed[0].2);
+        assert_eq!(placed2[1].2, placed[1].2);
+    }
+
+    #[test]
+    fn same_app_multi_window_computes_stacked_max_single_rect_when_non_overlap_impossible() {
+        let layout = compute_stage_layout(0.0, 0.0, 1440.0, 900.0, 800.0, 820.0);
+        // Two windows (1100x760 and 900x680) cannot fit side-by-side (2008 > 1440) or vertically (1448 > 858)
+        let (strategy, placed, mutated) = plan_same_app_multi_window_rects(
+            layout,
+            &[
+                (77, 2001, None, 1100.0, 760.0),
+                (77, 2002, None, 900.0, 680.0),
+            ],
+        );
+        assert_eq!(strategy, SameAppPlacementStrategy::StackedSingleRect);
+        assert!(mutated);
+        assert_eq!(placed.len(), 2);
+        assert_eq!(placed[0].2.x, placed[1].2.x);
+        assert_eq!(placed[0].2.y, placed[1].2.y);
+        let union_w = placed.iter().map(|p| p.2.w).fold(0.0_f64, f64::max);
+        let union_h = placed.iter().map(|p| p.2.h).fold(0.0_f64, f64::max);
+        assert_eq!((union_w, union_h), (1100.0, 760.0));
+
+        // Re-running with recorded stacked rects must NOT mutate again
+        let (st2, _, mutated2) = plan_same_app_multi_window_rects(
+            layout,
+            &[
+                (77, 2001, Some(placed[0].2), 1100.0, 760.0),
+                (77, 2002, Some(placed[1].2), 900.0, 680.0),
+            ],
+        );
+        assert_eq!(st2, SameAppPlacementStrategy::StackedSingleRect);
+        assert!(!mutated2);
+    }
+
+    #[test]
+    fn already_staged_window_preserves_recorded_static_bounds_without_resetting_to_raw_grid() {
+        let layout = compute_stage_layout(0.0, 0.0, 1920.0, 1080.0, 800.0, 960.0);
+        let mut mgr = DesktopStageManager::with_test_layout(layout, StageFontTierConfig::default());
+        let none = HashSet::new();
+        let (slot, _, _) = mgr.assign_or_evict_slot_in_memory(10, 100, &none).unwrap();
+        assert_eq!(slot, 0);
+        // Simulate settled OS bounds or user static adjustment (e.g. 880x940 at x=24, y=42)
+        if let Some(entry) = mgr.app_registry.get_mut(&(10, 100)) {
+            entry.current_x = 24.0;
+            entry.current_y = 42.0;
+            entry.current_w = 880.0;
+            entry.current_h = 940.0;
+        }
+        let (_, static_rect, _) = mgr.assign_or_evict_slot_in_memory(10, 100, &none).unwrap();
+        assert_eq!((static_rect.x, static_rect.y, static_rect.w, static_rect.h), (24.0, 42.0, 880.0, 940.0));
+    }
 
     #[test]
     fn computes_exact_10_12_layout_for_default_tiers_and_row_major_slots() {
@@ -1908,10 +2280,6 @@ mod tests {
                 pid: 99,
                 window_id: 999,
                 app_name: "Antigravity".to_string(),
-                orig_x: 0.0,
-                orig_y: 0.0,
-                orig_w: 900.0,
-                orig_h: 1000.0,
                 current_x: 0.0,
                 current_y: 0.0,
                 current_w: 900.0,

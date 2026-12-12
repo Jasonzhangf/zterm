@@ -58,6 +58,208 @@ const accentButtonStyle: CSSProperties = {
   ].join(', '),
 };
 
+interface AmbientButtonVariantSpec {
+  readonly accent?: boolean;
+  readonly selectableSurface?: boolean;
+  readonly selectableBorder?: boolean;
+  readonly style: CSSProperties;
+}
+
+export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
+  Record<AmbientButtonVariant, AmbientButtonVariantSpec>
+> = Object.freeze({
+  settings: {
+    style: {
+      minWidth: '44px',
+      height: '40px',
+      padding: '0 10px',
+      borderRadius: '12px',
+      fontSize: '14px',
+      fontWeight: 900,
+      flex: '0 0 auto',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '6px',
+    },
+  },
+  'settings-back': {
+    style: { width: '44px', height: '44px', borderRadius: '14px', fontSize: '22px', cursor: 'pointer' },
+  },
+  'settings-save': {
+    accent: true,
+    style: {
+      minWidth: 'clamp(84px, 18vw, 96px)',
+      height: '44px',
+      borderRadius: '14px',
+      fontWeight: 800,
+      fontSize: '14px',
+      padding: '0 14px',
+      cursor: 'pointer',
+    },
+  },
+  'settings-segment': {
+    selectableSurface: true,
+    style: { flex: 1, minHeight: '40px', borderRadius: '12px', fontWeight: 800, cursor: 'pointer' },
+  },
+  'settings-toggle': {
+    selectableSurface: true,
+    style: {
+      minHeight: '40px',
+      width: '100%',
+      borderRadius: '12px',
+      fontWeight: 800,
+      fontSize: '15px',
+      cursor: 'pointer',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: '8px',
+    },
+  },
+  'settings-skin-option': {
+    selectableSurface: true,
+    selectableBorder: true,
+    style: { minHeight: '64px', borderRadius: '14px', cursor: 'pointer', textAlign: 'left', padding: '10px 12px' },
+  },
+  'terminal-pane-menu': {
+    selectableSurface: true,
+    selectableBorder: true,
+    style: {
+      minHeight: '34px',
+      borderRadius: '10px',
+      fontSize: '12px',
+      fontWeight: 700,
+      textAlign: 'left',
+      padding: '0 12px',
+    },
+  },
+  'terminal-route-badge': {
+    style: {
+      position: 'absolute',
+      right: '32px',
+      top: '50%',
+      transform: 'translateY(-50%)',
+      zIndex: 2,
+      minHeight: '18px',
+      padding: '2px 6px',
+      borderRadius: '999px',
+      fontSize: '9px',
+      fontWeight: 900,
+      lineHeight: 1.2,
+      cursor: 'pointer',
+    },
+  },
+  accent: {
+    accent: true,
+    style: {
+      width: '40px',
+      height: '40px',
+      borderRadius: '12px',
+      lineHeight: 1,
+      flex: '0 0 auto',
+      display: 'inline-flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  },
+  'accent-wide': {
+    accent: true,
+    style: {
+      marginTop: '6px',
+      minHeight: '40px',
+      padding: '0 14px',
+      borderRadius: '12px',
+      fontSize: '14px',
+      fontWeight: 800,
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '8px',
+      cursor: 'pointer',
+    },
+  },
+  'active-session': {
+    selectableSurface: true,
+    selectableBorder: true,
+    style: {
+      width: '100%',
+      minHeight: '68px',
+      padding: '10px 12px',
+      borderRadius: '16px',
+      display: 'grid',
+      gridTemplateColumns: 'auto 1fr auto',
+      alignItems: 'center',
+      gap: '12px',
+      textAlign: 'left',
+      minWidth: 0,
+    },
+  },
+  'saved-open': {
+    style: {
+      width: '100%',
+      minHeight: '72px',
+      padding: '10px 12px',
+      border: '1px solid transparent',
+      backgroundColor: 'transparent',
+      color: 'inherit',
+      boxShadow: 'none',
+      display: 'grid',
+      gridTemplateColumns: 'auto 1fr auto',
+      alignItems: 'center',
+      gap: '12px',
+      textAlign: 'left',
+      minWidth: 0,
+    },
+  },
+  back: {
+    style: { width: '44px', height: '44px', borderRadius: '14px', fontSize: '22px', cursor: 'pointer' },
+  },
+  save: {
+    accent: true,
+    style: {
+      minWidth: '84px',
+      height: '44px',
+      borderRadius: '14px',
+      fontWeight: 800,
+      fontSize: '14px',
+      padding: '0 14px',
+      cursor: 'pointer',
+    },
+  },
+  'compact-accent': {
+    accent: true,
+    style: { borderRadius: '12px', minHeight: '38px', padding: '0 12px', fontWeight: 900, fontSize: '14px', cursor: 'pointer' },
+  },
+  'compact-accent-shadow': {
+    accent: true,
+    style: { borderRadius: '12px', minHeight: '38px', padding: '0 14px', fontWeight: 800, fontSize: '14px', cursor: 'pointer' },
+  },
+  option: {
+    selectableSurface: true,
+    style: { borderRadius: '12px', padding: '10px 12px', cursor: 'pointer', textAlign: 'left' },
+  },
+  'option-strong': {
+    selectableSurface: true,
+    style: { borderRadius: '12px', padding: '10px 12px', cursor: 'pointer', fontWeight: 700 },
+  },
+  discover: {
+    accent: true,
+    style: { minWidth: '120px', minHeight: '38px', borderRadius: '12px', fontWeight: 800, cursor: 'pointer' },
+  },
+  outline: {
+    style: {
+      minHeight: '38px',
+      borderRadius: '12px',
+      border: '1px solid var(--zterm-skeu-edge-dark)',
+      backgroundColor: 'var(--zterm-skeu-material)',
+      color: 'var(--zterm-skeu-text)',
+      fontWeight: 800,
+      padding: '0 14px',
+      cursor: 'pointer',
+    },
+  },
+});
+
 function hasFlatMaterial(variant: AmbientButtonVariant, style: CSSProperties | undefined) {
   return (
     variant === 'saved-open'
@@ -72,247 +274,24 @@ function resolveVariantStyle(
   variant: AmbientButtonVariant,
   selected: boolean,
 ): CSSProperties {
-  switch (variant) {
-    case 'settings':
-      return {
-        minWidth: '44px',
-        height: '40px',
-        padding: '0 10px',
-        borderRadius: '12px',
-        fontSize: '14px',
-        fontWeight: 900,
-        flex: '0 0 auto',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '6px',
-      };
-    case 'settings-back':
-      return {
-        width: '44px',
-        height: '44px',
-        borderRadius: '14px',
-        fontSize: '22px',
-        cursor: 'pointer',
-      };
-    case 'settings-save':
-      return {
-        ...accentButtonStyle,
-        minWidth: 'clamp(84px, 18vw, 96px)',
-        height: '44px',
-        borderRadius: '14px',
-        fontWeight: 800,
-        fontSize: '14px',
-        padding: '0 14px',
-        cursor: 'pointer',
-      };
-    case 'settings-segment':
-      return {
-        flex: 1,
-        minHeight: '40px',
-        borderRadius: '12px',
-        backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
-        color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-skeu-text)',
-        fontWeight: 800,
-        cursor: 'pointer',
-      };
-    case 'settings-toggle':
-      return {
-        minHeight: '40px',
-        width: '100%',
-        borderRadius: '12px',
-        backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
-        color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-skeu-text)',
-        fontWeight: 800,
-        fontSize: '15px',
-        cursor: 'pointer',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '8px',
-      };
-    case 'settings-skin-option':
-      return {
-        minHeight: '64px',
-        borderRadius: '14px',
-        border: selected
-          ? '1px solid var(--zterm-settings-accent-border)'
-          : '1px solid var(--zterm-skeu-edge-dark)',
-        backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
-        color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-skeu-text)',
-        cursor: 'pointer',
-        textAlign: 'left',
-        padding: '10px 12px',
-      };
-    case 'terminal-pane-menu':
-      return {
-        minHeight: '34px',
-        borderRadius: '10px',
-        border: `1px solid ${
-          selected ? 'var(--zterm-settings-accent-border)' : 'var(--zterm-skeu-edge-dark)'
-        }`,
-        backgroundColor: selected
-          ? 'var(--zterm-skeu-material-active)'
-          : 'var(--zterm-skeu-material)',
-        color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-skeu-text)',
-        fontSize: '12px',
-        fontWeight: 700,
-        textAlign: 'left',
-        padding: '0 12px',
-      };
-    case 'terminal-route-badge':
-      return {
-        position: 'absolute',
-        right: '32px',
-        top: '50%',
-        transform: 'translateY(-50%)',
-        zIndex: 2,
-        minHeight: '18px',
-        padding: '2px 6px',
-        borderRadius: '999px',
-        fontSize: '9px',
-        fontWeight: 900,
-        lineHeight: 1.2,
-        cursor: 'pointer',
-      };
-    case 'accent':
-      return {
-        ...accentButtonStyle,
-        width: '40px',
-        height: '40px',
-        borderRadius: '12px',
-        lineHeight: 1,
-        flex: '0 0 auto',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-      };
-    case 'accent-wide':
-      return {
-        ...accentButtonStyle,
-        marginTop: '6px',
-        minHeight: '40px',
-        padding: '0 14px',
-        borderRadius: '12px',
-        fontSize: '14px',
-        fontWeight: 800,
-        display: 'inline-flex',
-        alignItems: 'center',
-        gap: '8px',
-        cursor: 'pointer',
-      };
-    case 'active-session':
-      return {
-        width: '100%',
-        minHeight: '68px',
-        padding: '10px 12px',
-        border: `1px solid ${
-          selected ? 'var(--zterm-settings-accent-border)' : 'var(--zterm-skeu-edge-dark)'
-        }`,
-        borderRadius: '16px',
-        backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
-        color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-skeu-text)',
-        display: 'grid',
-        gridTemplateColumns: 'auto 1fr auto',
-        alignItems: 'center',
-        gap: '12px',
-        textAlign: 'left',
-        minWidth: 0,
-      };
-    case 'saved-open':
-      return {
-        width: '100%',
-        minHeight: '72px',
-        padding: '10px 12px',
-        border: '1px solid transparent',
-        backgroundColor: 'transparent',
-        color: 'inherit',
-        boxShadow: 'none',
-        display: 'grid',
-        gridTemplateColumns: 'auto 1fr auto',
-        alignItems: 'center',
-        gap: '12px',
-        textAlign: 'left',
-        minWidth: 0,
-      };
-    case 'back':
-      return {
-        width: '44px',
-        height: '44px',
-        borderRadius: '14px',
-        fontSize: '22px',
-        cursor: 'pointer',
-      };
-    case 'save':
-      return {
-        ...accentButtonStyle,
-        minWidth: '84px',
-        height: '44px',
-        borderRadius: '14px',
-        fontWeight: 800,
-        fontSize: '14px',
-        padding: '0 14px',
-        cursor: 'pointer',
-      };
-    case 'compact-accent':
-      return {
-        ...accentButtonStyle,
-        borderRadius: '12px',
-        minHeight: '38px',
-        padding: '0 12px',
-        fontWeight: 900,
-        fontSize: '14px',
-        cursor: 'pointer',
-      };
-    case 'compact-accent-shadow':
-      return {
-        ...accentButtonStyle,
-        borderRadius: '12px',
-        minHeight: '38px',
-        padding: '0 14px',
-        fontWeight: 800,
-        fontSize: '14px',
-        cursor: 'pointer',
-      };
-    case 'option':
-      return {
-        borderRadius: '12px',
-        padding: '10px 12px',
-        backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
-        color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-skeu-text)',
-        cursor: 'pointer',
-        textAlign: 'left',
-      };
-    case 'option-strong':
-      return {
-        borderRadius: '12px',
-        padding: '10px 12px',
-        backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
-        color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-skeu-text)',
-        cursor: 'pointer',
-        fontWeight: 700,
-      };
-    case 'discover':
-      return {
-        ...accentButtonStyle,
-        minWidth: '120px',
-        minHeight: '38px',
-        borderRadius: '12px',
-        fontWeight: 800,
-        cursor: 'pointer',
-      };
-    case 'outline':
-      return {
-        minHeight: '38px',
-        borderRadius: '12px',
-        border: '1px solid var(--zterm-skeu-edge-dark)',
-        backgroundColor: 'var(--zterm-skeu-material)',
-        color: 'var(--zterm-skeu-text)',
-        fontWeight: 800,
-        padding: '0 14px',
-        cursor: 'pointer',
-      };
-  }
+  const spec = AMBIENT_BUTTON_VARIANT_SPEC_TABLE[variant] ?? AMBIENT_BUTTON_VARIANT_SPEC_TABLE.settings;
+  return {
+    ...(spec.accent ? accentButtonStyle : null),
+    ...spec.style,
+    ...(spec.selectableBorder
+      ? {
+          border: `1px solid ${
+            selected ? 'var(--zterm-settings-accent-border)' : 'var(--zterm-skeu-edge-dark)'
+          }`,
+        }
+      : null),
+    ...(spec.selectableSurface
+      ? {
+          backgroundColor: selected ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
+          color: selected ? 'var(--zterm-settings-accent)' : 'var(--zterm-skeu-text)',
+        }
+      : null),
+  };
 }
 
 export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
@@ -331,11 +310,11 @@ export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
     },
     ref,
   ) {
-    const ambientClass = ['ambient', 'ambient-control', 'amb-button', 'ambx-control', 'amb-chamfer', className].filter(Boolean).join(' ');
+    const ambientClass = ['ambient', 'ambient-control', 'amb-button', 'ambx-control', 'amb-chamfer', className]
+      .filter(Boolean)
+      .join(' ');
     const flatMaterial = hasFlatMaterial(variant, style);
     const [pressed, setPressed] = useState(false);
-    // An explicit caller geometry is authoritative: variant minimums must not
-    // inflate a checkbox, close button or icon button that asked for an exact size.
     const geometryOverride: CSSProperties = {};
     if (style?.width !== undefined && style?.minWidth === undefined) {
       geometryOverride.minWidth = 0;
@@ -353,8 +332,10 @@ export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
         data-amb-pressed={pressed && !flatMaterial ? 'true' : undefined}
         className={ambientClass}
         onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
-          if (!disabled && !flatMaterial) setPressed(true);
-          if (!disabled && !flatMaterial) event.currentTarget.setPointerCapture?.(event.pointerId);
+          if (!disabled && !flatMaterial) {
+            setPressed(true);
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }
           onPointerDown?.(event);
         }}
         onPointerUp={(event: PointerEvent<HTMLButtonElement>) => {

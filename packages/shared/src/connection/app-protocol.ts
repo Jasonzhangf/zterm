@@ -21,7 +21,6 @@ export const DEFAULT_APP_ID = 'zterm';
 
 export type AppMessageContentType = 'application/json' | 'text/plain';
 export type AppMessageDeliveryMode = 'fail_fast' | 'durable_queue';
-
 export type AppRole = 'local' | 'peer';
 
 export type AppErrorCode =
@@ -118,7 +117,9 @@ export interface AppHelloPayload {
   capabilities: Record<string, unknown>;
 }
 
-export type AppTargetDirectEndpointKind = 'lan' | 'ipv6' | 'ipv4' | 'tailscale';
+export const APP_TARGET_DIRECT_ENDPOINT_KINDS = ['lan', 'ipv6', 'ipv4', 'tailscale'] as const;
+export type AppTargetDirectEndpointKind = (typeof APP_TARGET_DIRECT_ENDPOINT_KINDS)[number];
+const APP_TARGET_DIRECT_ENDPOINT_KIND_SET: ReadonlySet<string> = new Set(APP_TARGET_DIRECT_ENDPOINT_KINDS);
 
 export interface AppTargetEndpoint {
   kind?: AppTargetDirectEndpointKind;
@@ -224,6 +225,20 @@ export interface AppReadyPayload {
   capabilities: AppCapabilities;
 }
 
+export const APP_RECORD_STATES = ['received', 'delivered', 'consumed', 'rejected'] as const;
+export type AppRecordState = (typeof APP_RECORD_STATES)[number];
+
+export const APP_SEND_STATUSES = [
+  'received',
+  'delivered',
+  'consumed',
+  'rejected',
+  'resultUnknown',
+  'unreachable',
+  'receiving',
+] as const;
+export type AppSendResultStatus = (typeof APP_SEND_STATUSES)[number];
+
 export interface AppInboundMessagePayload {
   messageId: string;
   senderDeviceId: string;
@@ -258,17 +273,6 @@ export interface AppInboundFilePayload {
   state: AppRecordState;
   receivedAt: string;
 }
-
-export type AppRecordState = 'received' | 'delivered' | 'consumed' | 'rejected';
-
-export type AppSendResultStatus =
-  | 'received'
-  | 'delivered'
-  | 'consumed'
-  | 'rejected'
-  | 'resultUnknown'
-  | 'unreachable'
-  | 'receiving';
 
 export interface AppSendResultPayload {
   requestId: string;
@@ -331,57 +335,41 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function throwInvalidFrame(message: string, stage: string, requestId?: string): never {
+  throw new AppProtocolError({ code: 'invalid_frame', message, stage, requestId });
+}
+
 function requiredString(value: unknown, field: string, stage: string): string {
   if (typeof value !== 'string' || !value.trim()) {
-    throw new AppProtocolError({
-      code: 'invalid_frame',
-      message: `${field} must be a non-empty string`,
-      stage,
-    });
+    throwInvalidFrame(`${field} must be a non-empty string`, stage);
   }
   return value;
 }
 
 function stringValue(value: unknown, field: string, stage: string): string {
   if (typeof value !== 'string') {
-    throw new AppProtocolError({
-      code: 'invalid_frame',
-      message: `${field} must be a string`,
-      stage,
-    });
+    throwInvalidFrame(`${field} must be a string`, stage);
   }
   return value;
 }
 
 function requiredInteger(value: unknown, field: string, stage: string, min: number): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min) {
-    throw new AppProtocolError({
-      code: 'invalid_frame',
-      message: `${field} must be an integer >= ${min}`,
-      stage,
-    });
+    throwInvalidFrame(`${field} must be an integer >= ${min}`, stage);
   }
   return value;
 }
 
 function requiredBoolean(value: unknown, field: string, stage: string): boolean {
   if (typeof value !== 'boolean') {
-    throw new AppProtocolError({
-      code: 'invalid_frame',
-      message: `${field} must be a boolean`,
-      stage,
-    });
+    throwInvalidFrame(`${field} must be a boolean`, stage);
   }
   return value;
 }
 
 function requiredFiniteNumber(value: unknown, field: string, stage: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new AppProtocolError({
-      code: 'invalid_frame',
-      message: `${field} must be a finite number`,
-      stage,
-    });
+    throwInvalidFrame(`${field} must be a finite number`, stage);
   }
   return value;
 }
@@ -394,20 +382,14 @@ function optionalString(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() ? value : undefined;
 }
 
+function optionalTrimmedString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined;
+}
+
 function optionalStringValue(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined;
 }
 
-const APP_RECORD_STATES: readonly AppRecordState[] = ['received', 'delivered', 'consumed', 'rejected'];
-const APP_SEND_STATUSES: readonly AppSendResultStatus[] = [
-  'received',
-  'delivered',
-  'consumed',
-  'rejected',
-  'resultUnknown',
-  'unreachable',
-  'receiving',
-];
 const APP_SEND_STAGES: readonly AppSendResultPayload['stage'][] = [
   'prepared',
   'sent',
@@ -444,11 +426,7 @@ const APP_ERROR_CODES: readonly AppErrorCode[] = [
 
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], field: string, stage: string): T {
   if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) {
-    throw new AppProtocolError({
-      code: 'invalid_frame',
-      message: `${field} must be one of ${allowed.join(', ')}`,
-      stage,
-    });
+    throwInvalidFrame(`${field} must be one of ${allowed.join(', ')}`, stage);
   }
   return value as T;
 }
@@ -466,17 +444,12 @@ export function assertAppProtocolVersion(value: unknown): 1 {
 
 export function validateAppHello(value: unknown): AppHelloPayload {
   if (!isRecord(value)) {
-    throw new AppProtocolError({ code: 'invalid_frame', message: 'hello must be an object', stage: 'admission' });
+    throwInvalidFrame('hello must be an object', 'admission');
   }
   const requestId = requiredString(value.requestId, 'requestId', 'admission');
   const role = value.role;
   if (role !== 'local' && role !== 'peer') {
-    throw new AppProtocolError({
-      code: 'invalid_frame',
-      message: 'role must be local or peer',
-      stage: 'admission',
-      requestId,
-    });
+    throwInvalidFrame('role must be local or peer', 'admission', requestId);
   }
   assertAppProtocolVersion(value.protocolVersion);
   return {
@@ -492,7 +465,7 @@ export function validateAppHello(value: unknown): AppHelloPayload {
 
 export function validateAppTarget(value: unknown, stage: string): AppTarget {
   if (!isRecord(value)) {
-    throw new AppProtocolError({ code: 'invalid_frame', message: 'target must be an object', stage });
+    throwInvalidFrame('target must be an object', stage);
   }
   const target: AppTarget = {
     deviceId: requiredString(value.deviceId, 'target.deviceId', stage),
@@ -502,43 +475,21 @@ export function validateAppTarget(value: unknown, stage: string): AppTarget {
   };
   if (value.endpoints !== undefined) {
     if (!Array.isArray(value.endpoints)) {
-      throw new AppProtocolError({
-        code: 'invalid_frame',
-        message: 'target.endpoints must be an array',
-        stage,
-      });
+      throwInvalidFrame('target.endpoints must be an array', stage);
     }
     target.endpoints = value.endpoints.map((endpoint, index) => {
       if (!isRecord(endpoint)) {
-        throw new AppProtocolError({
-          code: 'invalid_frame',
-          message: `target.endpoints[${index}] must be an object`,
-          stage,
-        });
+        throwInvalidFrame(`target.endpoints[${index}] must be an object`, stage);
       }
       const kind = endpoint.kind;
-      if (
-        kind !== undefined
-        && kind !== 'lan'
-        && kind !== 'ipv6'
-        && kind !== 'ipv4'
-        && kind !== 'tailscale'
-      ) {
-        throw new AppProtocolError({
-          code: 'invalid_frame',
-          message: `target.endpoints[${index}].kind must be one of lan, ipv6, ipv4, tailscale`,
-          stage,
-        });
+      if (kind !== undefined && (typeof kind !== 'string' || !APP_TARGET_DIRECT_ENDPOINT_KIND_SET.has(kind))) {
+        throwInvalidFrame(`target.endpoints[${index}].kind must be one of lan, ipv6, ipv4, tailscale`, stage);
       }
       if (typeof endpoint.authToken !== 'string') {
-        throw new AppProtocolError({
-          code: 'invalid_frame',
-          message: `target.endpoints[${index}].authToken must be a string`,
-          stage,
-        });
+        throwInvalidFrame(`target.endpoints[${index}].authToken must be a string`, stage);
       }
       return {
-        ...(kind === undefined ? {} : { kind }),
+        ...(kind === undefined ? {} : { kind: kind as AppTargetDirectEndpointKind }),
         wsUrl: requiredString(endpoint.wsUrl, `target.endpoints[${index}].wsUrl`, stage),
         authToken: endpoint.authToken,
       };
@@ -551,290 +502,286 @@ function optionalAppTarget(value: unknown, stage: string): AppTarget | undefined
   return value === undefined ? undefined : validateAppTarget(value, stage);
 }
 
+function parseAckOrConsumePayload(payload: Record<string, unknown>, stage: string): AppAckPayload {
+  return {
+    requestId: requiredString(payload.requestId, 'requestId', stage),
+    messageId: requiredString(payload.messageId, 'messageId', stage),
+    senderDaemonHostId: optionalString(payload.senderDaemonHostId),
+  };
+}
+
+function parseInboundCommonFields(payload: Record<string, unknown>) {
+  return {
+    messageId: requiredString(payload.messageId, 'messageId', 'inbound'),
+    senderDeviceId: requiredString(payload.senderDeviceId, 'senderDeviceId', 'inbound'),
+    senderDaemonHostId: requiredString(payload.senderDaemonHostId, 'senderDaemonHostId', 'inbound'),
+    receiverDeviceId: requiredString(payload.receiverDeviceId, 'receiverDeviceId', 'inbound'),
+    receiverDaemonHostId: requiredString(payload.receiverDaemonHostId, 'receiverDaemonHostId', 'inbound'),
+    subject: stringValue(payload.subject, 'subject', 'inbound'),
+    state: oneOf(payload.state, APP_RECORD_STATES, 'state', 'inbound'),
+    receivedAt: requiredString(payload.receivedAt, 'receivedAt', 'inbound'),
+  };
+}
+
+type AppClientFrameValidatorTable = {
+  readonly [K in AppClientFrame['type']]: (
+    payload: Record<string, unknown>,
+  ) => Extract<AppClientFrame, { type: K }>;
+};
+
+const RAW_APP_CLIENT_FRAME_VALIDATOR_TABLE: AppClientFrameValidatorTable = {
+  'app-hello': (payload) => ({ type: 'app-hello', payload: validateAppHello(payload) }),
+  'app-send-message': (payload) => {
+    const body = validateMessageBody(payload.body);
+    const sourceAppId = optionalTrimmedString(payload.sourceAppId);
+    const targetAppId = optionalTrimmedString(payload.targetAppId);
+    const topic = optionalTrimmedString(payload.topic);
+    const contentType: AppMessageContentType | undefined =
+      payload.contentType === 'application/json' || payload.contentType === 'text/plain'
+        ? payload.contentType
+        : undefined;
+    const correlationId = optionalTrimmedString(payload.correlationId);
+    const deliveryMode: AppMessageDeliveryMode | undefined =
+      payload.deliveryMode === 'fail_fast' || payload.deliveryMode === 'durable_queue'
+        ? payload.deliveryMode
+        : undefined;
+    const ttlMs = typeof payload.ttlMs === 'number' && Number.isFinite(payload.ttlMs) && payload.ttlMs > 0
+      ? Math.floor(payload.ttlMs)
+      : undefined;
+    return {
+      type: 'app-send-message',
+      payload: {
+        requestId: requiredString(payload.requestId, 'requestId', 'send-message'),
+        messageId: requiredString(payload.messageId, 'messageId', 'send-message'),
+        subject: requiredString(payload.subject, 'subject', 'send-message'),
+        body,
+        target: optionalAppTarget(payload.target, 'send-message'),
+        ...(sourceAppId ? { sourceAppId } : {}),
+        ...(targetAppId ? { targetAppId } : {}),
+        ...(topic ? { topic } : {}),
+        ...(contentType ? { contentType } : {}),
+        ...(correlationId ? { correlationId } : {}),
+        ...(deliveryMode ? { deliveryMode } : {}),
+        ...(ttlMs ? { ttlMs } : {}),
+      },
+    };
+  },
+  'app-send-file-start': (payload) => ({
+    type: 'app-send-file-start',
+    payload: {
+      requestId: requiredString(payload.requestId, 'requestId', 'file-start'),
+      messageId: requiredString(payload.messageId, 'messageId', 'file-start'),
+      subject: stringValue(payload.subject, 'subject', 'file-start'),
+      file: validateAppFileMetadata(payload.file, 'file-start'),
+      target: optionalAppTarget(payload.target, 'file-start'),
+    },
+  }),
+  'app-send-file-chunk': (payload) => ({
+    type: 'app-send-file-chunk',
+    payload: {
+      requestId: requiredString(payload.requestId, 'requestId', 'file-chunk'),
+      messageId: requiredString(payload.messageId, 'messageId', 'file-chunk'),
+      transferId: requiredString(payload.transferId, 'transferId', 'file-chunk'),
+      offset: validateOffset(payload.offset, 'file-chunk'),
+      chunkIndex: validateChunkIndex(payload.chunkIndex, 'file-chunk'),
+      dataBase64: requiredString(payload.dataBase64, 'dataBase64', 'file-chunk'),
+    },
+  }),
+  'app-send-file-commit': (payload) => ({
+    type: 'app-send-file-commit',
+    payload: {
+      requestId: requiredString(payload.requestId, 'requestId', 'file-commit'),
+      messageId: requiredString(payload.messageId, 'messageId', 'file-commit'),
+      transferId: requiredString(payload.transferId, 'transferId', 'file-commit'),
+    },
+  }),
+  'app-ack': (payload) => ({ type: 'app-ack', payload: parseAckOrConsumePayload(payload, 'ack') }),
+  'app-consume': (payload) => ({ type: 'app-consume', payload: parseAckOrConsumePayload(payload, 'consume') }),
+  'app-status': (payload) => ({
+    type: 'app-status',
+    payload: {
+      ...parseAckOrConsumePayload(payload, 'status'),
+      remote: payload.remote === true,
+      target: optionalAppTarget(payload.target, 'status'),
+    },
+  }),
+  'app-ping': (payload) => ({
+    type: 'app-ping',
+    payload: {
+      sentAt: requiredFiniteNumber(payload.sentAt, 'sentAt', 'ping'),
+      requestId: requiredString(payload.requestId, 'requestId', 'ping'),
+    },
+  }),
+};
+
+export const APP_CLIENT_FRAME_VALIDATOR_TABLE: AppClientFrameValidatorTable = Object.freeze(
+  RAW_APP_CLIENT_FRAME_VALIDATOR_TABLE,
+);
+
 export function validateAppClientFrame(value: unknown): AppClientFrame {
   if (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) {
-    throw new AppProtocolError({ code: 'invalid_frame', message: 'frame must have a type and payload object', stage: 'frame' });
+    throwInvalidFrame('frame must have a type and payload object', 'frame');
   }
-  const payload = value.payload;
-  switch (value.type) {
-    case 'app-hello':
-      return { type: 'app-hello', payload: validateAppHello(payload) };
-    case 'app-send-message': {
-      const body = validateMessageBody(payload.body);
-      const sourceAppId = typeof payload.sourceAppId === 'string' && payload.sourceAppId.trim()
-        ? payload.sourceAppId.trim()
-        : undefined;
-      const targetAppId = typeof payload.targetAppId === 'string' && payload.targetAppId.trim()
-        ? payload.targetAppId.trim()
-        : undefined;
-      const topic = typeof payload.topic === 'string' && payload.topic.trim()
-        ? payload.topic.trim()
-        : undefined;
-      const contentType: AppMessageContentType | undefined =
-        payload.contentType === 'application/json' || payload.contentType === 'text/plain'
-          ? payload.contentType
-          : undefined;
-      const correlationId = typeof payload.correlationId === 'string' && payload.correlationId.trim()
-        ? payload.correlationId.trim()
-        : undefined;
-      const deliveryMode: AppMessageDeliveryMode | undefined =
-        payload.deliveryMode === 'fail_fast' || payload.deliveryMode === 'durable_queue'
-          ? payload.deliveryMode
-          : undefined;
-      const ttlMs = typeof payload.ttlMs === 'number' && Number.isFinite(payload.ttlMs) && payload.ttlMs > 0
-        ? Math.floor(payload.ttlMs)
-        : undefined;
-      return {
-        type: 'app-send-message',
-        payload: {
-          requestId: requiredString(payload.requestId, 'requestId', 'send-message'),
-          messageId: requiredString(payload.messageId, 'messageId', 'send-message'),
-          subject: requiredString(payload.subject, 'subject', 'send-message'),
-          body,
-          target: optionalAppTarget(payload.target, 'send-message'),
-          ...(sourceAppId ? { sourceAppId } : {}),
-          ...(targetAppId ? { targetAppId } : {}),
-          ...(topic ? { topic } : {}),
-          ...(contentType ? { contentType } : {}),
-          ...(correlationId ? { correlationId } : {}),
-          ...(deliveryMode ? { deliveryMode } : {}),
-          ...(ttlMs ? { ttlMs } : {}),
-        },
-      };
-    }
-    case 'app-send-file-start':
-      return {
-        type: 'app-send-file-start',
-        payload: {
-          requestId: requiredString(payload.requestId, 'requestId', 'file-start'),
-          messageId: requiredString(payload.messageId, 'messageId', 'file-start'),
-          subject: stringValue(payload.subject, 'subject', 'file-start'),
-          file: validateAppFileMetadata(payload.file, 'file-start'),
-          target: optionalAppTarget(payload.target, 'file-start'),
-        },
-      };
-    case 'app-send-file-chunk':
-      return {
-        type: 'app-send-file-chunk',
-        payload: {
-          requestId: requiredString(payload.requestId, 'requestId', 'file-chunk'),
-          messageId: requiredString(payload.messageId, 'messageId', 'file-chunk'),
-          transferId: requiredString(payload.transferId, 'transferId', 'file-chunk'),
-          offset: validateOffset(payload.offset, 'file-chunk'),
-          chunkIndex: validateChunkIndex(payload.chunkIndex, 'file-chunk'),
-          dataBase64: requiredString(payload.dataBase64, 'dataBase64', 'file-chunk'),
-        },
-      };
-    case 'app-send-file-commit':
-      return {
-        type: 'app-send-file-commit',
-        payload: {
-          requestId: requiredString(payload.requestId, 'requestId', 'file-commit'),
-          messageId: requiredString(payload.messageId, 'messageId', 'file-commit'),
-          transferId: requiredString(payload.transferId, 'transferId', 'file-commit'),
-        },
-      };
-    case 'app-ack':
-      return {
-        type: 'app-ack',
-        payload: {
-          requestId: requiredString(payload.requestId, 'requestId', 'ack'),
-          messageId: requiredString(payload.messageId, 'messageId', 'ack'),
-          senderDaemonHostId: optionalString(payload.senderDaemonHostId),
-        },
-      };
-    case 'app-consume':
-      return {
-        type: 'app-consume',
-        payload: {
-          requestId: requiredString(payload.requestId, 'requestId', 'consume'),
-          messageId: requiredString(payload.messageId, 'messageId', 'consume'),
-          senderDaemonHostId: optionalString(payload.senderDaemonHostId),
-        },
-      };
-    case 'app-status':
-      return {
-        type: 'app-status',
-        payload: {
-          requestId: requiredString(payload.requestId, 'requestId', 'status'),
-          messageId: requiredString(payload.messageId, 'messageId', 'status'),
-          senderDaemonHostId: optionalString(payload.senderDaemonHostId),
-          remote: payload.remote === true,
-          target: optionalAppTarget(payload.target, 'status'),
-        },
-      };
-    case 'app-ping': {
-      const sentAt = payload.sentAt;
-      if (typeof sentAt !== 'number' || !Number.isFinite(sentAt)) {
-        throw new AppProtocolError({ code: 'invalid_frame', message: 'sentAt must be a finite number', stage: 'ping' });
-      }
-      return {
-        type: 'app-ping',
-        payload: {
-          requestId: requiredString(payload.requestId, 'requestId', 'ping'),
-          sentAt,
-        },
-      };
-    }
-    default:
-      throw new AppProtocolError({ code: 'invalid_frame', message: `unsupported frame: ${value.type}`, stage: 'frame' });
+  if (!Object.prototype.hasOwnProperty.call(APP_CLIENT_FRAME_VALIDATOR_TABLE, value.type)) {
+    throwInvalidFrame(`unsupported frame: ${value.type}`, 'frame');
   }
+  const validate = APP_CLIENT_FRAME_VALIDATOR_TABLE[value.type as AppClientFrame['type']] as (
+    payload: Record<string, unknown>,
+  ) => AppClientFrame;
+  return validate(value.payload);
 }
+
+type AppServerFrameValidatorTable = {
+  readonly [K in AppServerFrame['type']]: (
+    payload: Record<string, unknown>,
+  ) => Extract<AppServerFrame, { type: K }>;
+};
+
+const RAW_APP_SERVER_FRAME_VALIDATOR_TABLE: AppServerFrameValidatorTable = {
+  'app-ready': (payload) => {
+    const requestId = requiredString(payload.requestId, 'requestId', 'ready');
+    assertAppProtocolVersion(payload.protocolVersion);
+    const deviceId = requiredString(payload.deviceId, 'deviceId', 'ready');
+    const daemonHostId = requiredString(payload.daemonHostId, 'daemonHostId', 'ready');
+    if (!isRecord(payload.capabilities)) {
+      throwInvalidFrame('capabilities must be an object', 'ready', requestId);
+    }
+    return {
+      type: 'app-ready',
+      payload: {
+        requestId,
+        protocolVersion: APP_PROTOCOL_VERSION,
+        deviceId,
+        daemonHostId,
+        capabilities: payload.capabilities as unknown as AppCapabilities,
+      },
+    };
+  },
+  'app-inbound-message': (payload) => {
+    const common = parseInboundCommonFields(payload);
+    return {
+      type: 'app-inbound-message',
+      payload: {
+        messageId: common.messageId,
+        senderDeviceId: common.senderDeviceId,
+        senderDaemonHostId: common.senderDaemonHostId,
+        receiverDeviceId: common.receiverDeviceId,
+        receiverDaemonHostId: common.receiverDaemonHostId,
+        subject: common.subject,
+        body: stringValue(payload.body, 'body', 'inbound'),
+        state: common.state,
+        receivedAt: common.receivedAt,
+      },
+    };
+  },
+  'app-inbound-file': (payload) => {
+    const { messageId, senderDeviceId, senderDaemonHostId, receiverDeviceId, receiverDaemonHostId, subject, state, receivedAt } =
+      parseInboundCommonFields(payload);
+    return {
+      type: 'app-inbound-file',
+      payload: {
+        messageId,
+        transferId: requiredString(payload.transferId, 'transferId', 'inbound'),
+        senderDeviceId,
+        senderDaemonHostId,
+        receiverDeviceId,
+        receiverDaemonHostId,
+        subject,
+        fileName: validateSafeFileName(payload.fileName, 'inbound'),
+        totalBytes: requiredInteger(payload.totalBytes, 'totalBytes', 'inbound', 0),
+        sha256: requiredString(payload.sha256, 'sha256', 'inbound'),
+        absolutePath: requiredString(payload.absolutePath, 'absolutePath', 'inbound'),
+        state,
+        receivedAt,
+      },
+    };
+  },
+  'app-send-result': (payload) => ({
+    type: 'app-send-result',
+    payload: {
+      requestId: requiredString(payload.requestId, 'requestId', 'send-result'),
+      messageId: requiredString(payload.messageId, 'messageId', 'send-result'),
+      transferId: optionalStringValue(payload.transferId),
+      absolutePath: optionalStringValue(payload.absolutePath),
+      status: oneOf(payload.status, APP_SEND_STATUSES, 'status', 'send-result'),
+      stage: oneOf(payload.stage, APP_SEND_STAGES, 'stage', 'send-result'),
+      persistedOffset: optionalIntegerValue(payload.persistedOffset, 'persistedOffset', 'send-result', 0),
+    },
+  }),
+  'app-status-result': (payload) => ({
+    type: 'app-status-result',
+    payload: {
+      requestId: requiredString(payload.requestId, 'requestId', 'status-result'),
+      messageId: requiredString(payload.messageId, 'messageId', 'status-result'),
+      found: requiredBoolean(payload.found, 'found', 'status-result'),
+      kind: payload.kind === undefined ? undefined : oneOf(payload.kind, ['inbox', 'outbox'] as const, 'kind', 'status-result'),
+      senderDaemonHostId: optionalStringValue(payload.senderDaemonHostId),
+      targetDaemonHostId: optionalStringValue(payload.targetDaemonHostId),
+      state: payload.state === undefined ? undefined : oneOf(payload.state, APP_RECORD_STATES, 'state', 'status-result'),
+      transferId: optionalStringValue(payload.transferId),
+      absolutePath: optionalStringValue(payload.absolutePath),
+      outboxState: payload.outboxState === undefined
+        ? undefined
+        : oneOf(payload.outboxState, ['pending', 'sent', 'received', 'result_unknown', 'failed'] as const, 'outboxState', 'status-result'),
+      ambiguous: payload.ambiguous === undefined ? undefined : requiredBoolean(payload.ambiguous, 'ambiguous', 'status-result'),
+    },
+  }),
+  'app-connection-state': (payload) => ({
+    type: 'app-connection-state',
+    payload: {
+      requestId: requiredString(payload.requestId, 'requestId', 'connection-state'),
+      state: oneOf(
+        payload.state,
+        ['connected', 'disconnected', 'peer-connected', 'peer-disconnected'] as const,
+        'state',
+        'connection-state',
+      ),
+      daemonHostId: optionalStringValue(payload.daemonHostId),
+      code: optionalIntegerValue(payload.code, 'code', 'connection-state', 1000),
+      reason: optionalStringValue(payload.reason),
+    },
+  }),
+  'app-error': (payload) => ({
+    type: 'app-error',
+    payload: {
+      requestId: optionalStringValue(payload.requestId),
+      messageId: optionalStringValue(payload.messageId),
+      transferId: optionalStringValue(payload.transferId),
+      code: oneOf(payload.code, APP_ERROR_CODES, 'code', 'error'),
+      stage: stringValue(payload.stage, 'stage', 'error'),
+      message: stringValue(payload.message, 'message', 'error'),
+    },
+  }),
+  'app-pong': (payload) => ({
+    type: 'app-pong',
+    payload: {
+      requestId: requiredString(payload.requestId, 'requestId', 'pong'),
+      sentAt: requiredFiniteNumber(payload.sentAt, 'sentAt', 'pong'),
+      receivedAt: requiredFiniteNumber(payload.receivedAt, 'receivedAt', 'pong'),
+    },
+  }),
+};
+
+export const APP_SERVER_FRAME_VALIDATOR_TABLE: AppServerFrameValidatorTable = Object.freeze(
+  RAW_APP_SERVER_FRAME_VALIDATOR_TABLE,
+);
 
 export function validateAppServerFrame(value: unknown): AppServerFrame {
   if (!isRecord(value) || typeof value.type !== 'string' || !isRecord(value.payload)) {
-    throw new AppProtocolError({
-      code: 'invalid_frame',
-      message: 'server frame must have a type and payload object',
-      stage: 'frame',
-    });
+    throwInvalidFrame('server frame must have a type and payload object', 'frame');
   }
-  const payload = value.payload;
-  switch (value.type) {
-    case 'app-ready': {
-      const requestId = requiredString(payload.requestId, 'requestId', 'ready');
-      assertAppProtocolVersion(payload.protocolVersion);
-      return {
-        type: 'app-ready',
-        payload: {
-          requestId,
-          protocolVersion: APP_PROTOCOL_VERSION,
-          deviceId: requiredString(payload.deviceId, 'deviceId', 'ready'),
-          daemonHostId: requiredString(payload.daemonHostId, 'daemonHostId', 'ready'),
-          capabilities: isRecord(payload.capabilities)
-            ? payload.capabilities as unknown as AppCapabilities
-            : (() => {
-                throw new AppProtocolError({
-                  code: 'invalid_frame',
-                  message: 'capabilities must be an object',
-                  stage: 'ready',
-                  requestId,
-                });
-              })(),
-        },
-      };
-    }
-    case 'app-inbound-message':
-      return {
-        type: 'app-inbound-message',
-        payload: {
-          messageId: requiredString(payload.messageId, 'messageId', 'inbound'),
-          senderDeviceId: requiredString(payload.senderDeviceId, 'senderDeviceId', 'inbound'),
-          senderDaemonHostId: requiredString(payload.senderDaemonHostId, 'senderDaemonHostId', 'inbound'),
-          receiverDeviceId: requiredString(payload.receiverDeviceId, 'receiverDeviceId', 'inbound'),
-          receiverDaemonHostId: requiredString(payload.receiverDaemonHostId, 'receiverDaemonHostId', 'inbound'),
-          subject: stringValue(payload.subject, 'subject', 'inbound'),
-          body: stringValue(payload.body, 'body', 'inbound'),
-          state: oneOf(payload.state, APP_RECORD_STATES, 'state', 'inbound'),
-          receivedAt: requiredString(payload.receivedAt, 'receivedAt', 'inbound'),
-        },
-      };
-    case 'app-inbound-file':
-      return {
-        type: 'app-inbound-file',
-        payload: {
-          messageId: requiredString(payload.messageId, 'messageId', 'inbound'),
-          transferId: requiredString(payload.transferId, 'transferId', 'inbound'),
-          senderDeviceId: requiredString(payload.senderDeviceId, 'senderDeviceId', 'inbound'),
-          senderDaemonHostId: requiredString(payload.senderDaemonHostId, 'senderDaemonHostId', 'inbound'),
-          receiverDeviceId: requiredString(payload.receiverDeviceId, 'receiverDeviceId', 'inbound'),
-          receiverDaemonHostId: requiredString(payload.receiverDaemonHostId, 'receiverDaemonHostId', 'inbound'),
-          subject: stringValue(payload.subject, 'subject', 'inbound'),
-          fileName: validateSafeFileName(payload.fileName, 'inbound'),
-          totalBytes: requiredInteger(payload.totalBytes, 'totalBytes', 'inbound', 0),
-          sha256: requiredString(payload.sha256, 'sha256', 'inbound'),
-          absolutePath: requiredString(payload.absolutePath, 'absolutePath', 'inbound'),
-          state: oneOf(payload.state, APP_RECORD_STATES, 'state', 'inbound'),
-          receivedAt: requiredString(payload.receivedAt, 'receivedAt', 'inbound'),
-        },
-      };
-    case 'app-send-result': {
-      const requestId = requiredString(payload.requestId, 'requestId', 'send-result');
-      return {
-        type: 'app-send-result',
-        payload: {
-          requestId,
-          messageId: requiredString(payload.messageId, 'messageId', 'send-result'),
-          transferId: optionalStringValue(payload.transferId),
-          absolutePath: optionalStringValue(payload.absolutePath),
-          status: oneOf(payload.status, APP_SEND_STATUSES, 'status', 'send-result'),
-          stage: oneOf(payload.stage, APP_SEND_STAGES, 'stage', 'send-result'),
-          persistedOffset: optionalIntegerValue(payload.persistedOffset, 'persistedOffset', 'send-result', 0),
-        },
-      };
-    }
-    case 'app-status-result': {
-      const requestId = requiredString(payload.requestId, 'requestId', 'status-result');
-      return {
-        type: 'app-status-result',
-        payload: {
-          requestId,
-          messageId: requiredString(payload.messageId, 'messageId', 'status-result'),
-          found: requiredBoolean(payload.found, 'found', 'status-result'),
-          kind: payload.kind === undefined ? undefined : oneOf(payload.kind, ['inbox', 'outbox'] as const, 'kind', 'status-result'),
-          senderDaemonHostId: optionalStringValue(payload.senderDaemonHostId),
-          targetDaemonHostId: optionalStringValue(payload.targetDaemonHostId),
-          state: payload.state === undefined ? undefined : oneOf(payload.state, APP_RECORD_STATES, 'state', 'status-result'),
-          transferId: optionalStringValue(payload.transferId),
-          absolutePath: optionalStringValue(payload.absolutePath),
-          outboxState: payload.outboxState === undefined
-            ? undefined
-            : oneOf(payload.outboxState, ['pending', 'sent', 'received', 'result_unknown', 'failed'] as const, 'outboxState', 'status-result'),
-          ambiguous: payload.ambiguous === undefined ? undefined : requiredBoolean(payload.ambiguous, 'ambiguous', 'status-result'),
-        },
-      };
-    }
-    case 'app-connection-state': {
-      const requestId = requiredString(payload.requestId, 'requestId', 'connection-state');
-      return {
-        type: 'app-connection-state',
-        payload: {
-          requestId,
-          state: oneOf(
-            payload.state,
-            ['connected', 'disconnected', 'peer-connected', 'peer-disconnected'] as const,
-            'state',
-            'connection-state',
-          ),
-          daemonHostId: optionalStringValue(payload.daemonHostId),
-          code: optionalIntegerValue(payload.code, 'code', 'connection-state', 1000),
-          reason: optionalStringValue(payload.reason),
-        },
-      };
-    }
-    case 'app-error': {
-      const requestId = optionalStringValue(payload.requestId);
-      return {
-        type: 'app-error',
-        payload: {
-          requestId,
-          messageId: optionalStringValue(payload.messageId),
-          transferId: optionalStringValue(payload.transferId),
-          code: oneOf(payload.code, APP_ERROR_CODES, 'code', 'error'),
-          stage: stringValue(payload.stage, 'stage', 'error'),
-          message: stringValue(payload.message, 'message', 'error'),
-        },
-      };
-    }
-    case 'app-pong': {
-      const requestId = requiredString(payload.requestId, 'requestId', 'pong');
-      return {
-        type: 'app-pong',
-        payload: {
-          requestId,
-          sentAt: requiredFiniteNumber(payload.sentAt, 'sentAt', 'pong'),
-          receivedAt: requiredFiniteNumber(payload.receivedAt, 'receivedAt', 'pong'),
-        },
-      };
-    }
-    default:
-      throw new AppProtocolError({ code: 'invalid_frame', message: `unsupported server frame: ${value.type}`, stage: 'frame' });
+  if (!Object.prototype.hasOwnProperty.call(APP_SERVER_FRAME_VALIDATOR_TABLE, value.type)) {
+    throwInvalidFrame(`unsupported server frame: ${value.type}`, 'frame');
   }
+  const validate = APP_SERVER_FRAME_VALIDATOR_TABLE[value.type as AppServerFrame['type']] as (
+    payload: Record<string, unknown>,
+  ) => AppServerFrame;
+  return validate(value.payload);
 }
 
 export function validateMessageBody(value: unknown): string {
   if (typeof value !== 'string') {
-    throw new AppProtocolError({ code: 'invalid_frame', message: 'body must be a string', stage: 'validate' });
+    throwInvalidFrame('body must be a string', 'validate');
   }
   const bytes = new TextEncoder().encode(value).length;
   if (bytes > APP_MAX_MESSAGE_BYTES) {
@@ -845,7 +792,7 @@ export function validateMessageBody(value: unknown): string {
 
 export function validateAppFileMetadata(value: unknown, stage: string): AppFileMetadata {
   if (!isRecord(value)) {
-    throw new AppProtocolError({ code: 'invalid_frame', message: 'file metadata must be an object', stage });
+    throwInvalidFrame('file metadata must be an object', stage);
   }
   const transferId = requiredString(value.transferId, 'transferId', stage);
   const fileName = validateSafeFileName(value.fileName, stage);
@@ -871,8 +818,7 @@ export function validateAppFileMetadata(value: unknown, stage: string): AppFileM
 }
 
 export function computeAppChunkCount(totalBytes: number): number {
-  if (totalBytes <= 0) return 0;
-  return Math.ceil(totalBytes / APP_FILE_CHUNK_BYTES);
+  return totalBytes <= 0 ? 0 : Math.ceil(totalBytes / APP_FILE_CHUNK_BYTES);
 }
 
 export function validateSafeFileName(value: unknown, stage: string): string {
@@ -902,12 +848,12 @@ export function validateOffset(value: unknown, stage: string): number {
 
 export function encodeAppPathSegment(value: string): string {
   if (value.length === 0) {
-    throw new AppProtocolError({ code: 'invalid_frame', message: 'identity segment is empty', stage: 'storage' });
-  }
-  if (new TextEncoder().encode(value).length > APP_MAX_PATH_IDENTITY_BYTES) {
-    throw new AppProtocolError({ code: 'invalid_frame', message: 'identity segment exceeds 191 UTF-8 bytes', stage: 'storage' });
+    throwInvalidFrame('identity segment is empty', 'storage');
   }
   const bytes = new TextEncoder().encode(value);
+  if (bytes.length > APP_MAX_PATH_IDENTITY_BYTES) {
+    throwInvalidFrame('identity segment exceeds 191 UTF-8 bytes', 'storage');
+  }
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
   const base64 = (globalThis as unknown as { btoa?: (input: string) => string }).btoa?.(binary)

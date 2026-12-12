@@ -22,10 +22,52 @@ type PendingRequest = {
   expectedMessageId?: string;
 };
 
-type SettlementContract = {
-  allowedTypes: ReadonlySet<AppServerFrame['type']>;
-  expectedMessageId?: string;
+export interface SettlementContract {
+  readonly allowedTypes: ReadonlySet<AppServerFrame['type']>;
+  readonly expectedMessageId?: string;
+}
+
+const SEND_RESULT_FRAME_TYPES: ReadonlySet<AppServerFrame['type']> = new Set(['app-send-result']);
+const STATUS_RESULT_FRAME_TYPES: ReadonlySet<AppServerFrame['type']> = new Set(['app-status-result']);
+const PONG_RESULT_FRAME_TYPES: ReadonlySet<AppServerFrame['type']> = new Set(['app-pong']);
+const EMPTY_RESULT_FRAME_TYPES: ReadonlySet<AppServerFrame['type']> = new Set();
+
+export const APP_INBOUND_EVENT_FRAME_TYPES: ReadonlySet<AppServerFrame['type']> = new Set([
+  'app-inbound-message',
+  'app-inbound-file',
+  'app-connection-state',
+]);
+
+type AppClientSettlementTable = {
+  readonly [K in AppClientFrame['type']]: (
+    frame: Extract<AppClientFrame, { type: K }>,
+  ) => SettlementContract;
 };
+
+const settleWithSendResult = (frame: { payload: { messageId: string } }): SettlementContract => ({
+  allowedTypes: SEND_RESULT_FRAME_TYPES,
+  expectedMessageId: frame.payload.messageId,
+});
+
+const settleWithStatusResult = (): SettlementContract => ({
+  allowedTypes: STATUS_RESULT_FRAME_TYPES,
+});
+
+const RAW_APP_CLIENT_SETTLEMENT_TABLE: AppClientSettlementTable = {
+  'app-hello': () => ({ allowedTypes: EMPTY_RESULT_FRAME_TYPES }),
+  'app-send-message': settleWithSendResult,
+  'app-send-file-start': settleWithSendResult,
+  'app-send-file-chunk': settleWithSendResult,
+  'app-send-file-commit': settleWithSendResult,
+  'app-ack': settleWithStatusResult,
+  'app-consume': settleWithStatusResult,
+  'app-status': settleWithStatusResult,
+  'app-ping': () => ({ allowedTypes: PONG_RESULT_FRAME_TYPES }),
+};
+
+export const APP_CLIENT_SETTLEMENT_TABLE: AppClientSettlementTable = Object.freeze(
+  RAW_APP_CLIENT_SETTLEMENT_TABLE,
+);
 
 /**
  * Bind each outgoing request to the response frame type(s) that may legitimately settle it.
@@ -33,21 +75,13 @@ type SettlementContract = {
  * `app-pong`/`app-status-result` could be reported as a successful send.
  */
 function settlementFor(frame: AppClientFrame): SettlementContract {
-  switch (frame.type) {
-    case 'app-send-message':
-    case 'app-send-file-start':
-    case 'app-send-file-chunk':
-    case 'app-send-file-commit':
-      return { allowedTypes: new Set(['app-send-result']), expectedMessageId: frame.payload.messageId };
-    case 'app-ack':
-    case 'app-consume':
-    case 'app-status':
-      return { allowedTypes: new Set(['app-status-result']) };
-    case 'app-ping':
-      return { allowedTypes: new Set(['app-pong']) };
-    default:
-      return { allowedTypes: new Set() };
+  if (!Object.prototype.hasOwnProperty.call(APP_CLIENT_SETTLEMENT_TABLE, frame.type)) {
+    return { allowedTypes: EMPTY_RESULT_FRAME_TYPES };
   }
+  const resolveContract = APP_CLIENT_SETTLEMENT_TABLE[frame.type] as (
+    candidate: AppClientFrame,
+  ) => SettlementContract;
+  return resolveContract(frame);
 }
 
 const CONNECT_TIMEOUT_MS = 10_000;
@@ -83,80 +117,73 @@ export class AppClientConnection {
     ws.on('message', (raw) => {
       try {
         const parsed: unknown = JSON.parse(typeof raw === 'string' ? raw : Buffer.from(raw as ArrayBuffer).toString('utf8'));
-        const frame = validateAppServerFrame(parsed);
-        this.handleServerFrame(frame);
+        this.handleServerFrame(validateAppServerFrame(parsed));
       } catch {
         this.rejectAllPending(new AppCliError('invalid_frame', 'local /app returned an invalid frame'));
       }
     });
 
-    ws.on('close', (_code, reason) => {
-      this.closed = true;
-      this.onEvent?.({
-        type: 'app-connection-state',
-        payload: {
-          requestId: `event-${randomUUID()}`,
-          state: 'disconnected',
-          daemonHostId: this.ready.daemonHostId,
-          code: _code,
-          reason: reason.toString(),
-        },
-      });
-      this.rejectAllPending(new AppCliError('result_unknown', `local /app connection closed: ${reason.toString() || 'no reason'}`));
+    ws.on('close', (code, reason) => {
+      const reasonText = reason.toString();
+      this.handleSocketDisconnect(code, reasonText, `local /app connection closed: ${reasonText || 'no reason'}`);
     });
     ws.on('error', (error) => {
-      this.closed = true;
-      this.onEvent?.({
-        type: 'app-connection-state',
-        payload: {
-          requestId: `event-${randomUUID()}`,
-          state: 'disconnected',
-          daemonHostId: this.ready.daemonHostId,
-          code: 1006,
-          reason: error.message,
-        },
-      });
-      this.rejectAllPending(new AppCliError('result_unknown', `local /app connection failed: ${error.message}`));
+      this.handleSocketDisconnect(1006, error.message, `local /app connection failed: ${error.message}`);
     });
   }
 
+  private handleSocketDisconnect(code: number, reason: string, errorMessage: string) {
+    this.closed = true;
+    this.onEvent?.({
+      type: 'app-connection-state',
+      payload: {
+        requestId: `event-${randomUUID()}`,
+        state: 'disconnected',
+        daemonHostId: this.ready.daemonHostId,
+        code,
+        reason,
+      },
+    });
+    this.rejectAllPending(new AppCliError('result_unknown', errorMessage));
+  }
+
   private handleServerFrame(frame: AppServerFrame) {
-    if (frame.type === 'app-inbound-message' || frame.type === 'app-inbound-file' || frame.type === 'app-connection-state') {
-        this.onEvent?.(frame);
-        return;
+    if (APP_INBOUND_EVENT_FRAME_TYPES.has(frame.type)) {
+      this.onEvent?.(frame);
+      return;
     }
     if (frame.type === 'app-error' && frame.payload.requestId === undefined) {
       this.onEvent?.(frame);
       return;
     }
-      const requestId = 'payload' in frame && frame.payload && typeof frame.payload === 'object'
-        ? (frame.payload as { requestId?: unknown }).requestId
-        : undefined;
-      if (typeof requestId !== 'string') return;
-      const pending = this.pending.get(requestId);
-      if (!pending) return;
-      if (frame.type !== 'app-error') {
-        if (!pending.allowedTypes.has(frame.type)) {
+    const requestId = 'payload' in frame && frame.payload && typeof frame.payload === 'object'
+      ? (frame.payload as { requestId?: unknown }).requestId
+      : undefined;
+    if (typeof requestId !== 'string') return;
+    const pending = this.pending.get(requestId);
+    if (!pending) return;
+    if (frame.type !== 'app-error') {
+      if (!pending.allowedTypes.has(frame.type)) {
+        this.settleReject(requestId, pending, new AppCliError(
+          'unexpected_response_type',
+          `local /app returned ${frame.type} while waiting for ${[...pending.allowedTypes].join('/')}`,
+        ));
+        return;
+      }
+      if (pending.expectedMessageId !== undefined) {
+        const responseMessageId = (frame.payload as { messageId?: unknown }).messageId;
+        if (responseMessageId !== pending.expectedMessageId) {
           this.settleReject(requestId, pending, new AppCliError(
-            'unexpected_response_type',
-            `local /app returned ${frame.type} while waiting for ${[...pending.allowedTypes].join('/')}`,
+            'response_id_mismatch',
+            `local /app returned a response for messageId ${String(responseMessageId)} while waiting for ${pending.expectedMessageId}`,
           ));
           return;
         }
-        if (pending.expectedMessageId !== undefined) {
-          const responseMessageId = (frame.payload as { messageId?: unknown }).messageId;
-          if (responseMessageId !== pending.expectedMessageId) {
-            this.settleReject(requestId, pending, new AppCliError(
-              'response_id_mismatch',
-              `local /app returned a response for messageId ${String(responseMessageId)} while waiting for ${pending.expectedMessageId}`,
-            ));
-            return;
-          }
-        }
       }
-      clearTimeout(pending.timer);
-      this.pending.delete(requestId);
-      pending.resolve(frame);
+    }
+    clearTimeout(pending.timer);
+    this.pending.delete(requestId);
+    pending.resolve(frame);
   }
 
   private settleReject(requestId: string, pending: PendingRequest, error: AppCliError) {

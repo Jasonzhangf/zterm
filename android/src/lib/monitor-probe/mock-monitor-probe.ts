@@ -103,38 +103,19 @@ function buildScenarioNodes(
           health: 'healthy',
         };
 
-  const rawAlerts: MonitorAlertEvent[] = [];
-  if (scenario === 'router-wan-degraded') {
-    rawAlerts.push({
-      id: 'alert-router-wan-loss',
-      severity: 'warning',
-      nodeId: routerGateway.id,
-      nodeCategory: 'router',
-      summary: 'WAN packet loss elevated to 4.8% on OpenWrt Main Gateway',
-      occurredAtMs: nowMs,
-      muted: mutedAlertIds.has('alert-router-wan-loss'),
-    });
-  } else if (scenario === 'vps-high-load') {
-    rawAlerts.push({
-      id: 'alert-vps-cpu-saturation',
-      severity: 'critical',
-      nodeId: vpsEdge.id,
-      nodeCategory: 'vps',
-      summary: 'LAX Edge Relay VPS CPU reached 93% with elevated TCP RTT',
-      occurredAtMs: nowMs,
-      muted: mutedAlertIds.has('alert-vps-cpu-saturation'),
-    });
-  } else if (scenario === 'rcc-relay-critical') {
-    rawAlerts.push({
-      id: 'alert-rcc-relay- stall'.replace(' ', ''),
-      severity: 'critical',
-      nodeId: rccPrimary.id,
-      nodeCategory: 'rcc',
-      summary: 'RCC Homelab Hub relay RTT exceeded 400ms threshold',
-      occurredAtMs: nowMs,
-      muted: mutedAlertIds.has('alert-rcc-relay-stall'),
-    });
-  }
+  const nodeIdByCategory = { router: routerGateway.id, vps: vpsEdge.id, rcc: rccPrimary.id } as const;
+  const alertSpec = MOCK_MONITOR_SCENARIO_ALERT_SPEC_TABLE[scenario];
+  const rawAlerts: MonitorAlertEvent[] = alertSpec
+    ? [{
+        id: alertSpec.id,
+        severity: alertSpec.severity,
+        nodeId: nodeIdByCategory[alertSpec.nodeCategory],
+        nodeCategory: alertSpec.nodeCategory,
+        summary: alertSpec.summary,
+        occurredAtMs: nowMs,
+        muted: mutedAlertIds.has(alertSpec.id),
+      }]
+    : [];
 
   const rccNodes = Object.freeze([Object.freeze(rccPrimary)]);
   const routers = Object.freeze([Object.freeze(routerGateway)]);
@@ -156,6 +137,29 @@ function buildScenarioNodes(
     alerts,
   });
 }
+
+export const MOCK_MONITOR_SCENARIO_ALERT_SPEC_TABLE: Readonly<
+  Record<string, { readonly id: string; readonly severity: 'warning' | 'critical'; readonly nodeCategory: 'router' | 'vps' | 'rcc'; readonly summary: string }>
+> = Object.freeze({
+  'router-wan-degraded': {
+    id: 'alert-router-wan-loss',
+    severity: 'warning',
+    nodeCategory: 'router',
+    summary: 'WAN packet loss elevated to 4.8% on OpenWrt Main Gateway',
+  },
+  'vps-high-load': {
+    id: 'alert-vps-cpu-saturation',
+    severity: 'critical',
+    nodeCategory: 'vps',
+    summary: 'LAX Edge Relay VPS CPU reached 93% with elevated TCP RTT',
+  },
+  'rcc-relay-critical': {
+    id: 'alert-rcc-relay-stall',
+    severity: 'critical',
+    nodeCategory: 'rcc',
+    summary: 'RCC Homelab Hub relay RTT exceeded 400ms threshold',
+  },
+});
 
 export function createMockMonitorProbeAdapter(
   options: MockMonitorProbeOptions = {},
