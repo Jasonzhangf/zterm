@@ -56,7 +56,6 @@ import {
 import {
   REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS,
   REMOTE_WINDOW_FLOATING_BOTTOM_BASE_PX,
-  type RemoteWindowCorner,
   type RemoteWindowInputMode,
 } from './remote-window-overlay-constants';
 import {
@@ -101,7 +100,7 @@ import {
 } from './remote-window-canvas-profile';
 import { RemoteWindowLockedToolbar } from './RemoteWindowLockedToolbar';
 import { RemoteWindowTargetPicker } from './RemoteWindowTargetPicker';
-import { RemoteWindowAppSwitch } from './RemoteWindowAppSwitch';
+import { RemoteWindowLockedAppSwitch } from './RemoteWindowAppSwitch';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
 import { RemoteWindowMorePanel } from './RemoteWindowMorePanel'; import { RemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
 import type { VirtualMousePosition, VirtualMouseTouchGesture } from './remote-window-virtual-mouse';
@@ -344,15 +343,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const [browserUserAgentStatus, setBrowserUserAgentStatus] = useState<'idle' | 'pending' | 'applied' | 'rejected'>('idle');
   const [browserUserAgentError, setBrowserUserAgentError] = useState<string | null>(null);
   const lastAutoBrowserUaStreamIdRef = useRef<string | null>(null);
-  const [appSwitchOpen, setAppSwitchOpen] = useState(false);
-  const [streamStatusOpen, setStreamStatusOpen] = useState(false);
-  const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>(null);
-  const toggleCorner = (corner: RemoteWindowCorner) => {
-    const next = openCorner === corner ? null : corner;
-    setOpenCorner(next);
-    setAppSwitchOpen(next === 'target');
-    if (next !== 'tools') setStreamStatusOpen(false);
-  };
   const resetRemoteCloseStateRef = useRef<() => void>(() => {});
   const screenshotController = useRemoteWindowScreenshot({
     activeSessionId,
@@ -483,7 +473,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       && pendingFocusStreamIdRef.current !== null,
     onOpenPicker: () => {
       setItermPaneTargetsExpanded(false);
-      setAppSwitchOpen(false);
+      closeCorner();
       setReceiverFrameSize(null);
       setReceiverStartupTelemetry(null);
       setStreamCapability(null);
@@ -711,8 +701,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setBrowserUserAgentError(null);
     resetCatalog();
     setItermPaneTargetsExpanded(false);
-    setAppSwitchOpen(false);
-    setStreamStatusOpen(false);
+    closeStreamStatus();
+    closeCorner();
     resetRemoteCloseStateRef.current();
     clearFloatingResize();
     settleGestureSequence();
@@ -805,7 +795,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     lastReportedInputContextKeyRef.current = inputContextKey;
     onInputContextChange?.(inputContext);
   }, [inputContext, inputContextKey, onInputContextChange]);
-  const handleFullscreen = useCallback(() => { settleGestureSequence(); publishRemoteWindowInputContext(); resetFullscreenViewport(); setStreamStatusOpen(false); setState((current) => enterRemoteWindowFullscreen(current)); }, [publishRemoteWindowInputContext, resetFullscreenViewport, settleGestureSequence]);
+  const handleFullscreen = useCallback(() => {
+    settleGestureSequence();
+    publishRemoteWindowInputContext();
+    resetFullscreenViewport();
+    closeCorner();
+    closeStreamStatus();
+    setState((current) => enterRemoteWindowFullscreen(current));
+  }, [publishRemoteWindowInputContext, resetFullscreenViewport, settleGestureSequence]);
   const handleShrink = useCallback(() => {
     settleGestureSequence();
     publishRemoteWindowInputContext();
@@ -813,7 +810,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     // The More sheet is portalled to the body and re-measured against the
     // toolbar anchor; leaving it open across a mode transition would let the
     // floating sheet survive (and re-anchor) into fullscreen or shrink.
-    setStreamStatusOpen(false);
+    closeStreamStatus();
+    closeCorner();
     if (embedded) {
       embeddedFullscreenPromotionPendingRef.current = false;
       suppressEmbeddedFullscreenPromotionRef.current = true;
@@ -844,19 +842,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     onExplicitClose: handleExplicitClose,
   });
   resetRemoteCloseStateRef.current = resetRemoteCloseState;
-  useRemoteWindowBackNavigation({
+  const cornerNavigation = useRemoteWindowBackNavigation({
     active: state.phase === 'targetLocked' || state.phase === 'pickerOpen' || state.phase === 'targetEnumerating',
     lockedToolbarRef,
-    streamStatusOpen,
-    appSwitchOpen,
-    openCorner,
     fullscreen: isRemoteWindowLockedInFullscreen(state),
-    closeStreamStatus: () => { setStreamStatusOpen(false); setOpenCorner(null); },
-    closeAppSwitch: () => { setAppSwitchOpen(false); setOpenCorner(null); },
-    closeCorner: () => { setOpenCorner(null); setAppSwitchOpen(false); },
     shrinkFullscreen: handleShrink,
     exitLocalStream: handleExplicitClose,
   });
+  const { openCorner, streamStatusOpen, toggleCorner, openCornerPanel, closeCorner, closeStreamStatus, toggleStreamStatus } = cornerNavigation;
   const handleDisplayOrientationChange = useCallback((orientation: RemoteWindowOrientationPolicy) => {
     setDisplayOrientation(orientation);
     if (isRemoteWindowLockedInFullscreen(state)) { const lockApi = (window.screen?.orientation as { lock?: (mode: string) => Promise<void>; unlock?: () => void } | undefined); if (orientation === 'landscape' || orientation === 'portrait') { void lockApi?.lock?.(orientation).catch(() => {}); } else { try { lockApi?.unlock?.(); } catch {} } }
@@ -1035,7 +1028,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     resetQualityApplyState,
     resetScreenshot: screenshotController.reset,
     resetFullscreenViewport,
-    setAppSwitchOpen,
+    setAppSwitchOpen: (open) => open ? openCornerPanel('target') : closeCorner(),
     setFloatingOffset,
     setFloatingOverlayWidthPx,
     setFullscreenDisplayMode,
@@ -1362,23 +1355,20 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     />
   ) : null;
   const siblings = lockedAppWindowGroup?.targets;
-  const activeWindow = siblings?.find((target) => target.videoTarget.windowId === focusedWindowId) ?? currentLockedTarget;
-  const windowIndex = siblings?.findIndex((target) => target.streamTargetId === activeWindow?.streamTargetId) ?? -1;
-  const lockedAppSwitchContent = state.phase === 'targetLocked' ? (
-    <RemoteWindowAppSwitch
+  const windowIndex = siblings?.findIndex((target) => target.videoTarget.windowId === focusedWindowId) ?? -1;
+  const lockedAppSwitchContent = (
+    <RemoteWindowLockedAppSwitch
+      visible={state.phase === 'targetLocked'}
       targets={lockedSwitchTargets}
-      activeTargetId={activeWindow?.streamTargetId ?? state.target.streamTargetId}
+      siblings={siblings}
+      focusedWindowId={focusedWindowId}
+      currentTarget={currentLockedTarget}
       catalogSyncError={activeCatalogSyncError}
-      onSelectTarget={(target) => {
-        setAppSwitchOpen(false);
-        setOpenCorner(null);
-        if (siblings?.some((item) => item.streamTargetId === target.streamTargetId)) {
-          switchRemoteWindowFocus({ target, targetId: target.streamTargetId, windowId: target.videoTarget.windowId });
-        } else handleSelectTarget(target);
-      }}
-      onDismiss={() => { setAppSwitchOpen(false); setOpenCorner(null); }}
+      onSwitchFocus={(target) => switchRemoteWindowFocus({ target, targetId: target.streamTargetId, windowId: target.videoTarget.windowId })}
+      onSelectTarget={handleSelectTarget}
+      onDismiss={closeCorner}
     />
-  ) : null;
+  );
 
   const lockedMoreContent = (tools: ReactNode) => state.phase === 'targetLocked' ? (
     <RemoteWindowMorePanel
@@ -1391,7 +1381,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       qualitySettings={qualitySettings} onQualityApply={(settings) => { commitQualitySettings(settings); }}
       streamStatusText={`串流：${state.streamStatus === 'streaming' ? '已连接' : formatRemoteWindowStageLabel(state.streamStatus)} · ${qualityStatus}${formatRemoteWindowRouteLatency(routeLatencyFacts) ? ` · ${formatRemoteWindowRouteLatency(routeLatencyFacts)}` : ''}${lastAck ? ` · 已确认：${formatRemoteWindowQualityProfile(lastAck.profile)}` : ''}${failureMessage ? ` · ${failureMessage}` : ''}${formatRemoteWindowSenderDegradedSuffix(senderParametersDegraded)}`}
       networkStatusText={`压力：${adaptiveCause === 'none' ? '无' : adaptiveCause} · 网络：${networkQuality?.effectiveType || '未知'}${networkQuality?.rttMs ? ` · RTT ${networkQuality.rttMs}ms` : ''}`}
-      onDismiss={() => setStreamStatusOpen(false)} onRemoteClose={openRemoteCloseConfirm}
+      onDismiss={closeStreamStatus} onRemoteClose={openRemoteCloseConfirm}
       browserMode={state.phase === 'targetLocked' && isRemoteWindowChromeTarget(state.target)}
       browserUserAgent={browserUserAgent} browserUserAgentStatus={browserUserAgentStatus} browserUserAgentError={browserUserAgentError} onBrowserUserAgentChange={handleBrowserUserAgentChange}
       fullscreenDisplayMode={fullscreenDisplayMode} onFullscreenDisplayModeChange={handleDisplayModeChange} onToggleFullscreenDisplayMode={handleToggleFullscreenDisplayMode}
@@ -1453,10 +1443,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           targetKindLabel={formatTargetKind(state.target)}
            passivePreview={embedded && state.mode === 'floating'}
           onClose={handleExplicitClose}
-          onFullscreen={() => { setOpenCorner(null); handleFullscreen(); }}
+          onFullscreen={() => { closeCorner(); handleFullscreen(); }}
           onRequestKeyboard={handleRequestKeyboard}
           onScreenshot={handleRemoteWindowScreenshot}
-          onShrink={() => { setOpenCorner(null); handleShrink(); }}
+          onShrink={() => { closeCorner(); handleShrink(); }}
           onToggleAppSwitch={() => toggleCorner('target')}
           onToggleInputMode={() => handleSelectInputMode(inputMode === 'touch' ? 'mouse' : 'touch')}
           isDesktopTarget={isDesktopDisplayTarget(state.target)}
@@ -1481,7 +1471,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           onToggleVirtualMic={onToggleVirtualMic}
           zoomScale={fullscreenViewport.scale}
           onSelectQualityDirection={(next) => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }}
-          onToggleMore={() => { setOpenCorner('tools'); setAppSwitchOpen(false); setStreamStatusOpen((current) => !current); }}
+          onToggleMore={() => { openCornerPanel('tools'); toggleStreamStatus(); }}
           streamDebugInfo={state.mode === 'fullscreen' ? { frameSize: receiverFrameSize, videoSize: liveDiag && liveDiag.videoWidth > 0 && liveDiag.videoHeight > 0 ? { width: liveDiag.videoWidth, height: liveDiag.videoHeight } : null, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, targetBps: lastAck?.profile.maxBitrateBps ?? null, sample: lastStatsSample } : null}
         /> : null}
       {lockedVideoGroupContent}
@@ -1500,7 +1490,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           moreOpen={streamStatusOpen}
           onScreenshot={handleRemoteWindowScreenshot}
           screenshotBusy={screenshotBusy}
-          onToggleMore={() => { setOpenCorner('tools'); setAppSwitchOpen(false); setStreamStatusOpen((current) => !current); }}
+          onToggleMore={() => { openCornerPanel('tools'); toggleStreamStatus(); }}
           landscapeFloating={landscapeFullscreen}
           activeSessionId={activeSessionId} streamId={state.streamId} activeTarget={state.target} targets={lockedSwitchTargets}
           imeOpen={imeOpenForAspectResize} bottomInsetPx={bottomInsetPx} bottomChromeInsetPx={bottomChromeInsetPx} pasteShortcut={pasteShortcut}

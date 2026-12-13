@@ -1,5 +1,5 @@
 import { createStorageSchemaTable, formatRemoteWindowAppName, recordRemoteStreamHistory } from '@zterm/shared';
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { isDesktopDisplayTarget } from './remote-window-overlay-helpers';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
@@ -10,13 +10,7 @@ import { readRemoteWindowHostApp, writeRemoteWindowHostApp, resolveRemoteWindowR
 export interface UseRemoteWindowBackNavigationOptions {
   active: boolean;
   lockedToolbarRef: RefObject<HTMLDivElement | null>;
-  streamStatusOpen: boolean;
-  appSwitchOpen: boolean;
-  openCorner: RemoteWindowCorner | null;
   fullscreen: boolean;
-  closeStreamStatus: () => void;
-  closeAppSwitch: () => void;
-  closeCorner: () => void;
   shrinkFullscreen: () => void;
   exitLocalStream: () => void;
 }
@@ -50,16 +44,33 @@ function focusLockedToolbarControl(
 export function useRemoteWindowBackNavigation({
   active,
   lockedToolbarRef,
-  streamStatusOpen,
-  appSwitchOpen,
-  openCorner,
   fullscreen,
-  closeStreamStatus,
-  closeAppSwitch,
-  closeCorner,
   shrinkFullscreen,
   exitLocalStream,
-}: UseRemoteWindowBackNavigationOptions): () => boolean {
+}: UseRemoteWindowBackNavigationOptions): {
+  openCorner: RemoteWindowCorner | null;
+  streamStatusOpen: boolean;
+  appSwitchOpen: boolean;
+  toggleCorner: (corner: RemoteWindowCorner) => void;
+  openCornerPanel: (corner: RemoteWindowCorner) => void;
+  closeCorner: () => void;
+  closeStreamStatus: () => void;
+  toggleStreamStatus: () => void;
+  handleBack: () => boolean;
+} {
+  const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>(null);
+  const [streamStatusOpen, setStreamStatusOpen] = useState(false);
+  const appSwitchOpen = openCorner === 'target';
+  const closeCorner = useCallback(() => setOpenCorner(null), []);
+  const closeStreamStatus = useCallback(() => {
+    setStreamStatusOpen(false);
+    closeCorner();
+  }, [closeCorner]);
+  const toggleStreamStatus = useCallback(() => setStreamStatusOpen((current) => !current), []);
+  const openCornerPanel = useCallback((corner: RemoteWindowCorner) => setOpenCorner(corner), []);
+  const toggleCorner = useCallback((corner: RemoteWindowCorner) => {
+    setOpenCorner((current) => current === corner ? null : corner);
+  }, []);
   const handleBack = useCallback((): boolean => {
     const backSteps: ReadonlyArray<{ readonly when: boolean; readonly run: () => void }> = [
       {
@@ -72,7 +83,7 @@ export function useRemoteWindowBackNavigation({
       {
         when: appSwitchOpen,
         run: () => {
-          closeAppSwitch();
+          closeCorner();
           focusLockedToolbarControl(lockedToolbarRef, 'remote-window-active-app-switch-button');
         },
       },
@@ -87,7 +98,6 @@ export function useRemoteWindowBackNavigation({
     return true;
   }, [
     appSwitchOpen,
-    closeAppSwitch,
     closeCorner,
     closeStreamStatus,
     exitLocalStream,
@@ -139,14 +149,13 @@ export function useRemoteWindowBackNavigation({
         return;
       }
       if (streamStatusOpen) closeStreamStatus();
-      if (appSwitchOpen) closeAppSwitch();
       if (openCorner !== null) closeCorner();
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-  }, [active, appSwitchOpen, closeAppSwitch, closeCorner, closeStreamStatus, lockedToolbarRef, openCorner, streamStatusOpen]);
+  }, [active, appSwitchOpen, closeCorner, closeStreamStatus, lockedToolbarRef, openCorner, streamStatusOpen]);
 
-  return handleBack;
+  return { openCorner, streamStatusOpen, appSwitchOpen, toggleCorner, openCornerPanel, closeCorner, closeStreamStatus, toggleStreamStatus, handleBack };
 }
 
 const LAST_ACTIVE_STREAM_KEY = 'zterm:android:rw-last-active-session:v1';
