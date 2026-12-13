@@ -46,7 +46,7 @@ export type ConfigFormFieldRow<TCtx = unknown> =
       readonly inputId: string;
       readonly label: string;
       readonly min: number;
-      readonly max: number;
+      readonly max?: number;
       readonly getValue: (ctx: TCtx) => number;
       readonly onChange: (clampedValue: number, ctx: TCtx) => void;
     }
@@ -74,11 +74,12 @@ export function clampConfigFormNumber(
   rawInput: string,
   fallback: number,
   min: number,
-  max: number,
+  max?: number,
 ): number {
   const parsed = Number.parseInt(rawInput, 10);
-  const base = Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-  return Math.min(max, Math.max(min, base));
+  const base = Number.isFinite(parsed) ? parsed : fallback;
+  const value = Math.max(min, base);
+  return max === undefined ? value : Math.min(max, value);
 }
 
 export function evaluateVisibleFormSections<TCategory extends string, TCtx>(

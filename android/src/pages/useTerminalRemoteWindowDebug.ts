@@ -4,9 +4,10 @@ import type {
   RemoteWindowVideoDebugSnapshot,
 } from '../lib/plugin-remote-window/remote-window-contract';
 import type { RemoteWindowInputDebugSnapshot } from '../lib/plugin-debug-console/debug-console-contract';
-import type {
-  RemoteWindowControlMessage,
-  RemoteWindowInputDeliveryOutcomeV1,
+import {
+  REMOTE_WINDOW_INPUT_PERMISSION_DENIED,
+  type RemoteWindowControlMessage,
+  type RemoteWindowInputDeliveryOutcomeV1,
 } from '../lib/remote-window-message-runtime';
 import {
   abbreviateRemoteWindowDebugId,
@@ -144,11 +145,14 @@ export function useTerminalRemoteWindowDebug({
       });
       return;
     }
+    const permissionDenied = outcome.error?.code === REMOTE_WINDOW_INPUT_PERMISSION_DENIED;
     setRemoteWindowInputNotice({
       tone: 'error',
-      title: '输入未送达',
+      title: permissionDenied ? '远端未授权输入' : '输入未送达',
       message: outcome.execution === 'not-dispatched'
-        ? '远端未执行该输入。'
+        ? permissionDenied && outcome.error?.message
+          ? truncateRemoteWindowInputResult(outcome.error.message)
+          : '远端未执行该输入。'
         : outcome.error?.message
           ? `远端是否已执行该输入尚未确认：${truncateRemoteWindowInputResult(outcome.error.message)}`
           : '远端是否已执行该输入尚未确认。',

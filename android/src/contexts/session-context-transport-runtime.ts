@@ -288,7 +288,10 @@ export function handleTargetMuxServerFrameRuntime(options: {
   readRequestedTerminalGeometry?: (
     sessionId: string,
   ) => { cols?: number | null; rows?: number | null; widthMode?: 'adaptive-phone' | 'mirror-fixed' } | null;
-  updateSessionTerminalChannelState: (sessionId: string, state: 'opening' | 'open' | 'closing' | 'closed') => unknown;
+  updateSessionTerminalChannelState: (
+    sessionId: string,
+    state: 'opening' | 'open' | 'closing' | 'closed',
+  ) => Pick<SessionTerminalChannelRuntime, 'channelId' | 'state'> | null;
   sendSocketPayload?: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
   handleSocketServerMessage: (params: {
     sessionId: string;
@@ -458,7 +461,15 @@ export function handleTargetMuxServerFrameRuntime(options: {
           return;
         }
       }
-      options.updateSessionTerminalChannelState(sessionId, 'open');
+      const opened = options.updateSessionTerminalChannelState(sessionId, 'open');
+      if (!opened) {
+        options.runtimeDebug('session.mux.channel-opened.not-accepted', {
+          anchorSessionId: options.anchorSessionId,
+          sessionId,
+          channelId,
+        });
+        return;
+      }
       options.buildChannelCallbacks(sessionId).onChannelAllocated?.();
       const bodySubscribed = options.readSessionTerminalChannelBodySubscribed?.(sessionId);
       if (typeof bodySubscribed === 'boolean') {

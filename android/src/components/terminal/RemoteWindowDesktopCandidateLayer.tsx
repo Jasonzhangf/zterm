@@ -11,11 +11,11 @@ import {
 
 export function useRemoteWindowDesktopCandidate(options: {
   state: RemoteWindowOverlayState;
-  browserOnly: boolean;
+  allowLegacyAutoPick: boolean;
   onSelectTarget: (target: RemoteWindowStreamTargetManifest) => void;
   onRequestRefresh?: () => void;
 }) {
-  const { state, browserOnly, onSelectTarget, onRequestRefresh } = options;
+  const { state, allowLegacyAutoPick, onSelectTarget, onRequestRefresh } = options;
   const [candidateTarget, setCandidateTarget] = useState<RemoteWindowStreamTargetManifest | null>(null);
   const [previewAll, setPreviewAll] = useState(false);
   const autoPickedRef = useRef(false);
@@ -31,7 +31,7 @@ export function useRemoteWindowDesktopCandidate(options: {
       }
       return;
     }
-    if (!browserOnly && !state.errorMessage && !autoPickedRef.current && state.targets.length > 0) {
+    if (allowLegacyAutoPick && !state.errorMessage && !autoPickedRef.current && state.targets.length > 0) {
       const desktopTarget = state.targets.find((t) => isDesktopDisplayTarget(t));
       const remembered = readRememberedRemoteWindowTarget();
       const matchedRemembered = remembered
@@ -44,7 +44,7 @@ export function useRemoteWindowDesktopCandidate(options: {
         onSelectTarget(autoTarget);
       }
     }
-  }, [browserOnly, onSelectTarget, state]);
+  }, [allowLegacyAutoPick, onSelectTarget, state]);
 
   const handleSelectWithRemember = useCallback((target: RemoteWindowStreamTargetManifest) => {
     setCandidateTarget(null);

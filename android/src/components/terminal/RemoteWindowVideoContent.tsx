@@ -27,6 +27,7 @@ export interface RemoteWindowVideoContentProps {
   silentRetryActive?: boolean;
   recoveringForeground?: boolean;
   onRetryStream?: () => void;
+  onTakeoverStream?: () => void;
   atlasCompositeLayout?: RemoteWindowAtlasCompositeLayout | null;
   atlasTargets?: RemoteWindowStreamTargetManifest[];
   atlasActiveWindowId?: string | null;
@@ -54,6 +55,7 @@ export function RemoteWindowVideoContent({
   silentRetryActive = false,
   recoveringForeground = false,
   onRetryStream,
+  onTakeoverStream,
   atlasCompositeLayout = null,
   atlasTargets = [],
   atlasActiveWindowId = null,
@@ -335,7 +337,8 @@ export function RemoteWindowVideoContent({
               backdropFilter: 'blur(8px)',
             }}
           >
-            <span>{reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</span>
+            <span>{streamErrorMessage || reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</span>
+            {onTakeoverStream ? <button type="button" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream}>接管一次</button> : null}
             {onRetryStream ? (
               <button
                 type="button"
@@ -416,6 +419,7 @@ export function RemoteWindowVideoContent({
         {wallpaper}
         <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</div>
         <div style={styles.videoMeta}>{streamErrorMessage || 'remote window stream failed'}</div>
+        {onTakeoverStream ? <button type="button" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream} style={{ position: 'relative', zIndex: 3 }}>接管一次</button> : null}
         {onRetryStream && !silentRetryActive ? (
           <button
             type="button"

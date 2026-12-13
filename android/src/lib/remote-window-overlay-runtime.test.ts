@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { applyRemoteWindowStreamEvent } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from './remote-window-overlay-runtime';
 import {
   applyRemoteWindowCaptureStarted,
@@ -12,6 +13,7 @@ import {
   beginRemoteWindowStreamSetup,
   beginRemoteWindowTargetEnumeration,
   closeRemoteWindowOverlay,
+  settleRemoteWindowOverlayStop,
   commitRemoteWindowStreamHandoff,
   enterRemoteWindowFullscreen,
   failRemoteWindowStream,
@@ -53,6 +55,43 @@ function makeTarget(id: string, kind: 'app-window' | 'iterm2-pane'): RemoteWindo
 }
 
 describe('remote window overlay runtime', () => {
+  it('correlates stop settlement across picker reopen and ignores a stale stream outcome', () => {
+    const target = makeTarget('app-stop', 'app-window');
+    const picker = applyRemoteWindowTargetCatalog(beginRemoteWindowTargetEnumeration(initialRemoteWindowOverlayState).state, 1, { requestId: 'catalog', targets: [target] });
+    const starting = beginRemoteWindowStreamSetup(selectRemoteWindowTarget(picker, target.streamTargetId), 'old');
+    const closed = closeRemoteWindowOverlay(starting, true);
+    expect(closed).toMatchObject({ phase: 'closed', streamFsm: { state: 'CLEANUP_PENDING', streamId: 'old' } });
+    const enumeration = beginRemoteWindowTargetEnumeration(closed);
+    const reopened = selectRemoteWindowTarget(applyRemoteWindowTargetCatalog(enumeration.state, enumeration.requestEpoch, { requestId: 'reopen', targets: [target] }), target.streamTargetId);
+    expect(beginRemoteWindowStreamSetup(reopened, 'new')).toBe(reopened);
+    const settled = settleRemoteWindowOverlayStop(reopened, closed.streamFsm!, true);
+    const next = beginRemoteWindowStreamSetup(settled, 'new');
+    expect(next).toMatchObject({ streamId: 'new', streamFsm: { state: 'CONNECTING', streamId: 'new' } });
+    expect(settleRemoteWindowOverlayStop(next, closed.streamFsm!, false)).toBe(next);
+    const nextClosed = closeRemoteWindowOverlay(next, true);
+    expect(settleRemoteWindowOverlayStop(nextClosed, closed.streamFsm!, true)).toBe(nextClosed);
+    expect(settleRemoteWindowOverlayStop(nextClosed, nextClosed.streamFsm!, false)).toMatchObject({ streamFsm: { state: 'IDLE', streamId: null } });
+  });
+
+  it('preserves the old projection when shared admission rejects cleanup reentry', () => {
+    const target = makeTarget('app-1', 'app-window');
+    const picker = applyRemoteWindowTargetCatalog(beginRemoteWindowTargetEnumeration(initialRemoteWindowOverlayState).state, 1, { requestId: 'catalog', targets: [target] });
+    const starting = beginRemoteWindowStreamSetup(selectRemoteWindowTarget(picker, target.streamTargetId), 'old');
+    const cleanup = { ...starting, streamFsm: applyRemoteWindowStreamEvent(starting.streamFsm!, { type: 'STOP_REQUESTED', awaitCleanup: true }, { nowMs: 0, hasTarget: true }).memory };
+    expect(beginRemoteWindowStreamSetup(cleanup, 'new')).toBe(cleanup);
+    expect(beginRemoteWindowStreamHandoff(cleanup, { epoch: 1, previousStreamId: 'old', pendingStreamId: 'new', targetId: target.streamTargetId, status: 'starting' })).toBe(cleanup);
+    const confirmed = { ...cleanup, streamFsm: applyRemoteWindowStreamEvent(cleanup.streamFsm!, { type: 'CLEANUP_CONFIRMED' }, { nowMs: 0, hasTarget: true }).memory };
+    expect(beginRemoteWindowStreamSetup(confirmed, 'new')).toMatchObject({ streamId: 'new', streamStatus: 'starting', streamFsm: { state: 'CONNECTING', streamId: 'new' } });
+  });
+
+  it('keeps occupied ordinary starts rejected without inferring takeover', () => {
+    const target = makeTarget('app-1', 'app-window');
+    const picker = applyRemoteWindowTargetCatalog(beginRemoteWindowTargetEnumeration(initialRemoteWindowOverlayState).state, 1, { requestId: 'catalog', targets: [target] });
+    const starting = beginRemoteWindowStreamSetup(selectRemoteWindowTarget(picker, target.streamTargetId), 'old');
+    const occupied = { ...starting, streamFsm: applyRemoteWindowStreamEvent(starting.streamFsm!, { type: 'STREAM_OCCUPIED', message: 'busy' }, { nowMs: 0, hasTarget: true }).memory };
+    expect(beginRemoteWindowStreamSetup(occupied, 'new')).toBe(occupied);
+    expect(beginRemoteWindowStreamSetup(occupied, 'new', true)).toMatchObject({ streamId: 'new', streamStatus: 'starting', streamFsm: { state: 'CONNECTING', occupiedByOther: false } });
+  });
   it('does not resize iTerm2 targets because their window geometry controls shell size', () => {
     const itermWindow = {
       ...makeTarget('iterm-window', 'app-window'),

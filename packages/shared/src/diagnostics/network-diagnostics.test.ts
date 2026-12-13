@@ -5,6 +5,61 @@ import {
 } from './network-diagnostics';
 
 describe('4-layer network diagnostics', () => {
+  it.each([
+    { name: 'live device snapshot without presence or endpoints', daemon: { connected: true }, expected: true },
+    { name: 'live daemon false despite device online', daemon: { connected: false }, expected: false },
+    { name: 'directory presence', daemon: { presence: { connected: true } }, expected: true },
+    { name: 'directory false takes precedence over snapshot true', daemon: { presence: { connected: false }, connected: true }, expected: false },
+    { name: 'legacy flat status', daemon: {}, daemonConnected: true, expected: true },
+    { name: 'legacy flat false despite device online', daemon: {}, daemonConnected: false, expected: false },
+    { name: 'snapshot false takes precedence over legacy true', daemon: { connected: false }, daemonConnected: true, expected: false },
+    { name: 'device online alone does not prove daemon online', daemon: {}, expected: false },
+  ])('reports daemon and TURN availability for $name', async ({ daemon, daemonConnected, expected }) => {
+    const lastSeenAt = new Date(Date.now() - 4000).toISOString();
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/devices')) {
+        return new Response(JSON.stringify({ devices: [{
+          deviceId: 'mac-studio',
+          deviceName: 'Mac Studio',
+          lastSeenAt: new Date(Date.now() - 60000).toISOString(),
+          online: true,
+          daemonConnected,
+          daemon: { hostId: 'mac-studio', version: '0.1.6', lastSeenAt, ...daemon },
+        }] }), { status: 200 });
+      }
+      if (url.endsWith('/updates/latest.json')) return new Response('{}', { status: 200 });
+      throw new Error('Direct daemon HTTP unavailable');
+    });
+    const report = await runFourLayerNetworkDiagnostics({
+      clientPlatform: 'android',
+      targetLabel: 'Mac Studio',
+      targetDaemonHostId: 'mac-studio',
+      relayBaseUrl: 'https://relay.example.test',
+      relayAccessToken: 'test-token',
+      hasRelayAccount: true,
+      hasTurnCredentials: true,
+      relayIceServers: [{ urls: 'turn:relay.example.test:3478', username: 'u', credential: 'p' }],
+      fetchImpl: fetchMock as typeof fetch,
+      gatherIceCandidates: async (_servers, policy) => ({
+        candidates: policy === 'relay'
+          ? ['candidate:1 1 udp 16777215 198.51.100.10 50000 typ relay raddr 0.0.0.0 rport 0']
+          : [],
+        firstCandidateMs: 20,
+        error: null,
+      }),
+    });
+
+    expect(report.checks.find((check) => check.id === 'relay-to-daemon')?.ok).toBe(expected);
+    expect(report.topology?.daemonNode.relayOnline).toBe(expected);
+    expect(report.topology?.daemonNode.advertisedEndpoints).toEqual([]);
+    expect(report.topology?.links.find((link) => link.id === 'link-client-daemon-turn')?.reachable).toBe(expected);
+    expect(report.checks.find((check) => check.id === 'webrtc-turn-relay')?.ok).toBe(true);
+    if ('connected' in daemon && !('presence' in daemon)) {
+      expect(report.topology?.daemonNode.relayLastSeenAgoSec).toBe(4);
+    }
+  });
+
   it('runs all four layers (DNS, server, channel, application) and summarizes results', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);

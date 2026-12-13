@@ -151,41 +151,89 @@ export const REMOTE_WINDOW_STREAM_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   },
 ];
 
-// @table:transitions object=RemoteWindowStream module=remote-window-stream-fsm initial=STREAM_IDLE
+// Canonical state names are shared by extraction and execution; no audit-only aliases.
+// One row is one executable edge; guard and emit keys bind pure operators below.
+// STOPPING remains a supported input for API compatibility, but has no known production
+// entry or incoming transition. Keep that reachability gap visible to the audit.
+// @table:transitions object=RemoteWindowStream module=remote-window-stream-fsm initial=IDLE
 export const REMOTE_WINDOW_STREAM_TRANSITION_SPEC = [
-  { from: 'STREAM_IDLE', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
-  { from: 'LOADING_TARGETS', op: 'TARGETS_LOADED', guard: '-', to: 'STREAM_IDLE', emit: 'catalog_ready' },
-  { from: 'STREAM_IDLE', op: 'START_STREAM', guard: 'hasTarget', to: 'STREAM_CONNECTING', emit: 'offer_sent' },
-  { from: 'STREAM_CONNECTING', op: 'OFFER_ACCEPTED', guard: '-', to: 'AWAITING_FIRST_FRAME', emit: 'rtc_negotiated' },
-  { from: 'AWAITING_FIRST_FRAME', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'video_live' },
+  { from: 'IDLE', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'LOADING_TARGETS', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'CONNECTING', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'STREAMING', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'SWITCHING_TARGET', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'OCCUPIED', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'ERROR', op: 'LOAD_TARGETS', guard: '-', to: 'LOADING_TARGETS', emit: 'catalog_loading' },
+  { from: 'LOADING_TARGETS', op: 'TARGETS_LOADED', guard: '-', to: 'IDLE', emit: 'catalog_ready' },
+  { from: 'OCCUPIED', op: 'START_STREAM', guard: 'takeover_and_hasTarget', to: 'CONNECTING', emit: 'takeover_requested' },
+  { from: 'IDLE', op: 'START_STREAM', guard: 'ordinary_and_hasTarget', to: 'CONNECTING', emit: 'offer_sent' },
+  { from: 'LOADING_TARGETS', op: 'START_STREAM', guard: 'ordinary_and_hasTarget', to: 'CONNECTING', emit: 'offer_sent' },
+  { from: 'ERROR', op: 'START_STREAM', guard: 'ordinary_and_hasTarget', to: 'CONNECTING', emit: 'offer_sent' },
   { from: 'STREAMING', op: 'SWITCH_TARGET', guard: 'hasTarget', to: 'SWITCHING_TARGET', emit: 'target_switching' },
-  { from: 'SWITCHING_TARGET', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'switch_committed' },
-  { from: 'STREAM_CONNECTING', op: 'STREAM_OCCUPIED', guard: '-', to: 'STREAM_OCCUPIED', emit: 'occupied_notice' },
-  { from: 'STREAM_OCCUPIED', op: 'START_STREAM', guard: 'takeover_and_hasTarget', to: 'STREAM_CONNECTING', emit: 'takeover_requested' },
-  { from: 'STREAM_CONNECTING', op: 'STREAM_ERROR', guard: '-', to: 'STREAM_ERROR', emit: 'finalize_resources' },
-  { from: 'AWAITING_FIRST_FRAME', op: 'STREAM_ERROR', guard: '-', to: 'STREAM_ERROR', emit: 'finalize_resources' },
-  { from: 'STREAMING', op: 'STREAM_ERROR', guard: '-', to: 'STREAM_ERROR', emit: 'finalize_resources' },
-  { from: 'SWITCHING_TARGET', op: 'STREAM_ERROR', guard: '-', to: 'STREAM_ERROR', emit: 'finalize_resources' },
-  { from: 'STREAM_ERROR', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'STREAM_CONNECTING', emit: 'retry_offer' },
-  { from: 'STREAMING', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_sent' },
-  { from: 'STREAMING', op: 'STOP_REQUESTED', guard: 'immediate', to: 'STREAM_IDLE', emit: 'finalize_resources' },
-  { from: 'CLEANUP_PENDING', op: 'CLEANUP_CONFIRMED', guard: '-', to: 'STREAM_IDLE', emit: 'finalize_resources' },
-  { from: 'CLEANUP_PENDING', op: 'CLEANUP_TIMEOUT', guard: '-', to: 'STREAM_IDLE', emit: 'finalize_resources' },
-  { from: 'STREAM_OCCUPIED', op: 'STOP_REQUESTED', guard: '-', to: 'STREAM_IDLE', emit: 'finalize_resources' },
-  { from: 'STREAM_ERROR', op: 'STOP_REQUESTED', guard: '-', to: 'STREAM_IDLE', emit: 'finalize_resources' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'SWITCH_TARGET', guard: 'hasTarget', to: 'SWITCHING_TARGET', emit: 'target_switching' },
+  { from: 'CONNECTING', op: 'SWITCH_TARGET', guard: 'hasTarget', to: 'SWITCHING_TARGET', emit: 'target_switching' },
+  { from: 'OCCUPIED', op: 'SWITCH_TARGET', guard: 'hasTarget', to: 'SWITCHING_TARGET', emit: 'target_switching' },
+  { from: 'CONNECTING', op: 'OFFER_ACCEPTED', guard: '-', to: 'AWAITING_FIRST_FRAME', emit: 'rtc_negotiated' },
+  { from: 'SWITCHING_TARGET', op: 'OFFER_ACCEPTED', guard: '-', to: 'AWAITING_FIRST_FRAME', emit: 'rtc_negotiated' },
+  { from: 'CONNECTING', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'video_live' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'video_live' },
+  { from: 'SWITCHING_TARGET', op: 'FIRST_FRAME_RENDERED', guard: '-', to: 'STREAMING', emit: 'video_live' },
+  { from: 'LOADING_TARGETS', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'CONNECTING', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'STREAMING', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'SWITCHING_TARGET', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'OCCUPIED', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'ERROR', op: 'STREAM_OCCUPIED', guard: '-', to: 'OCCUPIED', emit: 'occupied_notice' },
+  { from: 'LOADING_TARGETS', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'CONNECTING', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'STREAMING', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'SWITCHING_TARGET', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'OCCUPIED', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'ERROR', op: 'STREAM_ERROR', guard: '-', to: 'ERROR', emit: 'stream_failed' },
+  { from: 'LOADING_TARGETS', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'CONNECTING', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'STREAMING', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'SWITCHING_TARGET', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'OCCUPIED', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'ERROR', op: 'STOP_REQUESTED', guard: 'awaitCleanup', to: 'CLEANUP_PENDING', emit: 'stop_resources' },
+  { from: 'LOADING_TARGETS', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'CONNECTING', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'AWAITING_FIRST_FRAME', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'STREAMING', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'SWITCHING_TARGET', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'OCCUPIED', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'ERROR', op: 'STOP_REQUESTED', guard: 'immediate', to: 'IDLE', emit: 'stop_resources' },
+  { from: 'STOPPING', op: 'CLEANUP_CONFIRMED', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
+  { from: 'CLEANUP_PENDING', op: 'CLEANUP_CONFIRMED', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
+  { from: 'STOPPING', op: 'CLEANUP_TIMEOUT', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
+  { from: 'CLEANUP_PENDING', op: 'CLEANUP_TIMEOUT', guard: '-', to: 'IDLE', emit: 'cleanup_resources' },
+  { from: 'ERROR', op: 'RETRY', guard: 'hasTarget_and_unoccupied', to: 'CONNECTING', emit: 'retry_offer' },
 ] as const;
 
-export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
+type StreamTransitionRow = FsmTransitionRow<
   RemoteWindowStreamState,
   RemoteWindowStreamMemory,
   RemoteWindowStreamEvent,
   RemoteWindowStreamEvalContext,
   StreamTableAction
->[] = [
-  {
-    from: NON_STOPPING_STATES,
-    on: 'LOAD_TARGETS',
-    to: 'LOADING_TARGETS',
+>;
+
+const STREAM_TRANSITION_GUARDS = {
+  '-': () => true,
+  hasTarget: (_m, _e, ctx) => ctx.hasTarget,
+  ordinary_and_hasTarget: (_m, e, ctx) => e.type === 'START_STREAM' && !e.takeover && ctx.hasTarget,
+  takeover_and_hasTarget: (_m, e, ctx) => e.type === 'START_STREAM' && Boolean(e.takeover) && ctx.hasTarget,
+  hasTarget_and_unoccupied: (m, _e, ctx) => ctx.hasTarget && !m.occupiedByOther,
+  awaitCleanup: (_m, e) => e.type === 'STOP_REQUESTED' && Boolean(e.awaitCleanup),
+  immediate: (_m, e) => e.type === 'STOP_REQUESTED' && !e.awaitCleanup,
+} satisfies Record<typeof REMOTE_WINDOW_STREAM_TRANSITION_SPEC[number]['guard'], NonNullable<StreamTransitionRow['guard']>>;
+
+const STREAM_TRANSITION_OPERATORS = {
+  catalog_loading: {
     reduce: (m, _e, ctx, to) => ({
       ...m,
       state: to,
@@ -195,10 +243,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{ reason: '加载可串流窗口列表', shouldFinalizeResources: false }],
   },
-  {
-    from: 'LOADING_TARGETS',
-    on: 'TARGETS_LOADED',
-    to: 'IDLE',
+  catalog_ready: {
     reduce: (m, _e, ctx, to) => ({
       ...m,
       state: to,
@@ -207,11 +252,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{ reason: '窗口列表加载完成', shouldFinalizeResources: false }],
   },
-  {
-    from: 'OCCUPIED',
-    on: 'START_STREAM',
-    guard: (_m, e, ctx) => e.type === 'START_STREAM' && Boolean(e.takeover) && ctx.hasTarget,
-    to: 'CONNECTING',
+  takeover_requested: {
     reduce: (m, e, ctx, to) => ({
       ...m,
       state: to,
@@ -224,11 +265,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{ reason: '强制接管并重建串流', shouldFinalizeResources: false }],
   },
-  {
-    from: ['IDLE', 'LOADING_TARGETS', 'ERROR'],
-    on: 'START_STREAM',
-    guard: (_m, e, ctx) => e.type === 'START_STREAM' && !e.takeover && ctx.hasTarget,
-    to: 'CONNECTING',
+  offer_sent: {
     reduce: (m, e, ctx, to) => ({
       ...m,
       state: to,
@@ -241,11 +278,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{ reason: '开始建立远程窗口串流', shouldFinalizeResources: false }],
   },
-  {
-    from: ['STREAMING', 'AWAITING_FIRST_FRAME', 'CONNECTING', 'OCCUPIED'],
-    on: 'SWITCH_TARGET',
-    guard: (_m, _e, ctx) => ctx.hasTarget,
-    to: 'SWITCHING_TARGET',
+  target_switching: {
     reduce: (m, e, ctx, to) => ({
       ...m,
       state: to,
@@ -258,10 +291,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{ reason: '切换远程窗口目标', shouldFinalizeResources: false }],
   },
-  {
-    from: ['CONNECTING', 'SWITCHING_TARGET'],
-    on: 'OFFER_ACCEPTED',
-    to: 'AWAITING_FIRST_FRAME',
+  rtc_negotiated: {
     reduce: (m, _e, ctx, to) => ({
       ...m,
       state: to,
@@ -270,10 +300,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{ reason: '信令协商完成，等待首帧视频', shouldFinalizeResources: false }],
   },
-  {
-    from: ['CONNECTING', 'AWAITING_FIRST_FRAME', 'SWITCHING_TARGET'],
-    on: 'FIRST_FRAME_RENDERED',
-    to: 'STREAMING',
+  video_live: {
     reduce: (m, _e, ctx, to) => ({
       ...m,
       state: to,
@@ -284,10 +311,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{ reason: '首帧已渲染，进入稳定串流', shouldFinalizeResources: false }],
   },
-  {
-    from: ACTIVE_STOPPABLE_STATES,
-    on: 'STREAM_OCCUPIED',
-    to: 'OCCUPIED',
+  occupied_notice: {
     reduce: (m, e, ctx, to) => ({
       ...m,
       state: to,
@@ -299,10 +323,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{ reason: '目标被其他设备占用，停止自动重试并等待用户决定是否接管', shouldFinalizeResources: true }],
   },
-  {
-    from: ACTIVE_STOPPABLE_STATES,
-    on: 'STREAM_ERROR',
-    to: 'ERROR',
+  stream_failed: {
     reduce: (m, e, ctx, to) => {
       const msg = e.type === 'STREAM_ERROR' ? e.message : 'stream error';
       return {
@@ -317,10 +338,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     },
     actions: (_m, e) => [{ reason: e.type === 'STREAM_ERROR' ? e.message : 'stream error', shouldFinalizeResources: true }],
   },
-  {
-    from: ACTIVE_STOPPABLE_STATES,
-    on: 'STOP_REQUESTED',
-    to: (_m, e) => (e.type === 'STOP_REQUESTED' && e.awaitCleanup ? 'CLEANUP_PENDING' : 'IDLE'),
+  stop_resources: {
     reduce: (m, e, ctx, to) => {
       const reason = e.type === 'STOP_REQUESTED' && e.awaitCleanup
         ? '等待远端确认释放串流资源'
@@ -340,10 +358,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
       shouldFinalizeResources: true,
     }],
   },
-  {
-    from: ['STOPPING', 'CLEANUP_PENDING'],
-    on: ['CLEANUP_CONFIRMED', 'CLEANUP_TIMEOUT'],
-    to: 'IDLE',
+  cleanup_resources: {
     reduce: (m, e, ctx, to) => {
       const reason = e.type === 'CLEANUP_CONFIRMED'
         ? '远端已确认释放资源'
@@ -363,11 +378,7 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
       shouldFinalizeResources: true,
     }],
   },
-  {
-    from: 'ERROR',
-    on: 'RETRY',
-    guard: (m, _e, ctx) => ctx.hasTarget && !m.occupiedByOther,
-    to: 'CONNECTING',
+  retry_offer: {
     reduce: (m, e, ctx, to) => ({
       ...m,
       state: to,
@@ -380,7 +391,19 @@ export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly FsmTransitionRow<
     }),
     actions: [{ reason: '从错误态重新建立串流', shouldFinalizeResources: false }],
   },
-];
+} satisfies Record<
+  typeof REMOTE_WINDOW_STREAM_TRANSITION_SPEC[number]['emit'],
+  Required<Pick<StreamTransitionRow, 'reduce' | 'actions'>>
+>;
+
+export const REMOTE_WINDOW_STREAM_TRANSITION_TABLE: readonly StreamTransitionRow[] =
+  REMOTE_WINDOW_STREAM_TRANSITION_SPEC.map((row) => ({
+    from: row.from,
+    on: row.op,
+    guard: STREAM_TRANSITION_GUARDS[row.guard],
+    to: row.to,
+    ...STREAM_TRANSITION_OPERATORS[row.emit],
+  }));
 
 export function createInitialRemoteWindowStreamMemory(nowMs = Date.now()): RemoteWindowStreamMemory {
   return {

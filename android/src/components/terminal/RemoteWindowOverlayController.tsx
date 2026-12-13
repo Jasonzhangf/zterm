@@ -5,9 +5,9 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useRemoteWindowFloatingGeometry } from './useRemoteWindowFloatingGeometry';
-import { useRemoteWindowCloseFlow } from './useRemoteWindowCloseFlow';
+import { stopRemoteWindowOverlayStreams, useRemoteWindowCloseFlow } from './useRemoteWindowCloseFlow';
 import { useRemoteWindowPipSync } from './useRemoteWindowPipSync';
-import { useRemoteWindowControlMessages } from './useRemoteWindowControlMessages';
+import { useRemoteWindowControlMessages, useRemoteWindowInputFeedback, type RemoteWindowInputContext, type SendDockInput } from './useRemoteWindowControlMessages';
 import { useRemoteWindowStreamStarter, type RemoteWindowStreamStartResult } from './useRemoteWindowStreamStarter';
 import { useRemoteWindowLifecycleEffects } from './useRemoteWindowLifecycleEffects';
 import {
@@ -33,9 +33,9 @@ import {
   applyRemoteWindowFirstDecodedFrame,
   applyRemoteWindowTargetCatalog,
   beginRemoteWindowTargetEnumeration,
-  closeRemoteWindowOverlay,
   enterRemoteWindowFullscreen,
   initialRemoteWindowOverlayState,
+  projectRemoteWindowOverlayStreamView,
   selectRemoteWindowTarget,
   shrinkRemoteWindowOverlay,
   type RemoteWindowStreamHandoffState,
@@ -82,7 +82,7 @@ import {
   formatRemoteWindowStageLabel,
   formatRemoteWindowRouteLatency, formatRemoteWindowSenderDegradedSuffix,
   type RemoteWindowRouteLatencyFacts, type RemoteWindowOrientationPolicy, type RemoteWindowPasteShortcut,
-  readRemoteWindowPasteShortcut, writeRemoteWindowPasteShortcut, dispatchRemoteWindowAspectResize,
+  readRemoteWindowPasteShortcut, writeRemoteWindowPasteShortcut,
   resolveRemoteWindowGeometrySnapshot,
   resolveRemoteWindowFocusedVideoStyle,
   resolveRemoteWindowRenderProjection,
@@ -129,6 +129,8 @@ import type { RemoteWindowScreenshotSaveResult } from './useRemoteWindowScreensh
 export interface RemoteWindowOverlayProps {
   browserOnly?: boolean; browserEntryEnabled?: boolean;
   activeSessionId?: string | null;
+  /** Stable host identity supplied by the session owner; never a transport/session ID. */
+  hostId?: string | null;
   sessionTransportReady?: boolean;
   appForegroundActive?: boolean;
   /**
@@ -178,10 +180,7 @@ export interface RemoteWindowOverlayProps {
     target: RemoteWindowStreamTargetManifest,
     options?: { persist?: boolean },
   ) => Promise<RemoteWindowScreenshotSaveResult>;
-  sendInput?: (
-    sessionId: string,
-    payload: Omit<RemoteWindowInputEventPayload, 'requestId'>,
-  ) => void;
+  sendInput?: SendDockInput;
   resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => string; sendStageControl?: (sessionId: string, type: 'remote-window-stage-relayout-request' | 'remote-window-stage-font-scale-request', payload: Record<string, unknown>) => void;
   onInputDebug?: (event: RemoteWindowTouchInputDebugEvent) => void;
   bottomInsetPx?: number; bottomChromeInsetPx?: number; embedded?: boolean; embeddedFullscreen?: boolean; onExitEmbeddedFullscreen?: () => void; onCloseEmbedded?: () => void;
@@ -200,18 +199,10 @@ export interface RemoteWindowOverlayProps {
   onToggleVirtualMic?: () => void;
   pendingStreamLaunchIntent?: { nonce: number; sessionId: string; target: RemoteWindowStreamTargetManifest } | null; onStreamLaunchIntentConsumed?: (nonce: number) => void; renderStreamQuickBar?: (props: { activeSessionId?: string | null; keyboardVisible: boolean; keyboardInsetPx: number; onToggleKeyboard: () => void; pcKeyboardOpen?: boolean; onTogglePcKeyboard?: () => void; onImagePaste: (sessionId: string, file: File, options?: { clipboardOnly?: boolean }) => Promise<void> | void; onFileAttach: (sessionId: string, file: File, options?: { pasteTarget?: { kind: 'downloads-reveal' } }) => Promise<void> | void }) => ReactNode;
 }
-export interface RemoteWindowInputContext {
-  sessionId: string;
-  streamId: string;
-  targetId: string;
-  targetKind: RemoteWindowStreamTargetManifest['videoTarget']['kind'];
-  inputTargetKind: RemoteWindowStreamTargetManifest['inputTarget']['kind'];
-  focusPolicy: RemoteWindowStreamTargetManifest['focusPolicy'];
-  inputRoute: RemoteWindowStreamTargetManifest['inputRoute'];
-  pasteShortcut?: RemoteWindowPasteShortcut;
-}
+export type { RemoteWindowInputContext };
 export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayController({
   activeSessionId,
+  hostId,
   sessionTransportReady = true,
   appForegroundActive = true,
   streamInvalidation = null,
@@ -387,7 +378,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
   const quickBarDockRef = useRef<HTMLDivElement | null>(null);
   const [bottomDockOcclusionPx, setBottomDockOcclusionPx] = useState(0);
-  const pendingTakeoverRef = useRef(false);
+  const [startRefusedReason, setStartRefusedReason] = useState<string | null>(null);
   const touchScrollFractionRef = useRef<RemoteWindowTouchScrollFraction>(touchScrollFraction);
   const touchScrollInvertedRef = useRef(touchScrollInverted);
   const lockedToolbarRef = useRef<HTMLDivElement | null>(null);
@@ -553,7 +544,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     resetFullscreenViewport,
     setFullscreenDisplayMode,
     setFullscreenViewport,
-    baseSurfaceSize,
+    baseSurfaceSize, landscapeFullscreen,
     surfaceSize,
     viewportDebugSnapshot,
   } = useRemoteWindowViewport({
@@ -629,6 +620,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const currentLockedTarget = lockedSlice.target;
   const currentLockedTargetRef = useRef<RemoteWindowStreamTargetManifest | null>(currentLockedTarget);
   currentLockedTargetRef.current = currentLockedTarget;
+  const { inputError, setInputError, sendDockInput } = useRemoteWindowInputFeedback(
+    activeSessionId, currentLockedStreamId, currentLockedTarget?.streamTargetId, sendInput);
   const lockedAppWindowGroup = useMemo(() => {
     if (state.phase !== 'targetLocked') {
       return null;
@@ -716,8 +709,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     activeHandoffRef.current = null;
     handoffVideoVisibilityRef.current = null;
     streamRequestEpochRef.current += 1;
+    const streamIdsToStop = new Set<string>();
     if (activeSessionId && stopStream) {
-      const streamIdsToStop = new Set<string>();
       if (state.phase === 'targetLocked' && state.streamId) {
         streamIdsToStop.add(state.streamId);
       }
@@ -730,12 +723,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       if (pendingFocusStreamIdRef.current) {
         streamIdsToStop.add(pendingFocusStreamIdRef.current);
       }
-      streamIdsToStop.forEach((streamId) => {
-        void Promise.resolve(stopStream(activeSessionId, streamId)).catch((error) => {
-          console.error('[RemoteWindowOverlay] remote stream stop failed:', error);
-        });
-      });
     }
+    stopRemoteWindowOverlayStreams(state, setState, activeSessionId, streamIdsToStop, stopStream);
     activeStreamIdRef.current = null;
     activeCanvasStreamIdRef.current = null;
     activeFocusStreamIdRef.current = null;
@@ -767,7 +756,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       overviewCropTargetId: null,
       error: null,
     }));
-    setState((current) => closeRemoteWindowOverlay(current));
     if (closeEmbedded && embedded) onCloseEmbedded?.();
   }, [
     activeSessionId,
@@ -826,11 +814,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     if (embedded) onExitEmbeddedFullscreen?.();
   }, [embedded, onExitEmbeddedFullscreen, resetFullscreenViewport, setDualStreamSwitch, settleGestureSequence]);
   const handleExplicitClose = useCallback(() => {
-    writeLastActiveRemoteStream(activeSessionId, false);
+    writeLastActiveRemoteStream(activeSessionId, false, hostId);
     handleClose(true);
     onExplicitClose?.();
-  }, [activeSessionId, handleClose, onExplicitClose]);
-  useRemoteWindowAutoRestore({ activeSessionId, phase: state.phase, streamStarted: state.phase === 'targetLocked' && state.streamStarted, embedded, onAutoRestore: handleOpenPicker });
+  }, [activeSessionId, hostId, handleClose, onExplicitClose]);
   const {
     remoteCloseState,
     resetRemoteCloseState,
@@ -861,8 +848,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const handleDisplayOrientationChange = useCallback((orientation: RemoteWindowOrientationPolicy) => {
     setDisplayOrientation(orientation);
     if (isRemoteWindowLockedInFullscreen(state)) { const lockApi = (window.screen?.orientation as { lock?: (mode: string) => Promise<void>; unlock?: () => void } | undefined); if (orientation === 'landscape' || orientation === 'portrait') { void lockApi?.lock?.(orientation).catch(() => {}); } else { try { lockApi?.unlock?.(); } catch {} } }
-    dispatchRemoteWindowAspectResize({ state, activeSessionId, surfaceSize, force: true, displayOrientation: orientation, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow });
-  }, [activeSessionId, resizeTargetWindow, setDisplayOrientation, state, surfaceSize]);
+  }, [setDisplayOrientation, state]);
   useEffect(() => {
     if (!embeddedFullscreen) { embeddedFullscreenRef.current = false; embeddedFullscreenPromotionPendingRef.current = false; suppressEmbeddedFullscreenPromotionRef.current = false; return; }
     if (!embeddedFullscreenRef.current) { embeddedFullscreenRef.current = true; embeddedFullscreenPromotionPendingRef.current = true; suppressEmbeddedFullscreenPromotionRef.current = false; }
@@ -922,6 +908,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     imeOpenForAspectResize,
     bottomInsetPx,
     resizePolicy,
+    fullscreenDisplayMode,
     quickBarSuppressed,
     bodySubscriptionSuppressed,
     inputContext,
@@ -939,11 +926,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setBrowserUserAgentStatus,
     setBrowserUserAgentError,
   });
-  const handleResizePolicyChange = useCallback((policy: 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote') => { setResizePolicy(policy); if (policy === 'preserve-remote' && state.phase === 'targetLocked' && state.streamStarted && state.streamId && activeSessionId && resizeTargetWindow && state.target.videoTarget.kind === 'app-window') { const b = state.target.videoTarget.windowBoundsTopLeftPx; resizeTargetWindow(activeSessionId, { streamId: state.streamId, targetId: state.target.streamTargetId, event: { kind: 'window-resize', x: b.x, y: b.y, width: b.width, height: b.height } }); lastAutoResizedKeyRef.current = null; } else if (policy !== 'preserve-remote') { dispatchRemoteWindowAspectResize({ state, activeSessionId, surfaceSize, force: true, displayOrientation, resizePolicy: policy, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow }); } }, [activeSessionId, displayOrientation, resizeTargetWindow, setResizePolicy, state, surfaceSize]);
+  const handleResizePolicyChange = setResizePolicy;
   const handleDisplayModeChange = useCallback((mode: 'fit' | 'fill') => {
-    settleGestureSequence(); resetFullscreenViewport(); setFullscreenDisplayMode(mode);
-    if (mode === 'fill' && resizePolicy !== 'preserve-remote') dispatchRemoteWindowAspectResize({ state, activeSessionId, surfaceSize: baseSurfaceSize ?? surfaceSize, force: true, displayOrientation, resizePolicy, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow });
-  }, [activeSessionId, baseSurfaceSize, displayOrientation, resetFullscreenViewport, resizePolicy, resizeTargetWindow, setFullscreenDisplayMode, settleGestureSequence, state, surfaceSize]);
+    settleGestureSequence(); setFullscreenDisplayMode(mode);
+  }, [setFullscreenDisplayMode, settleGestureSequence]);
   const handleToggleFullscreenDisplayMode = useCallback(() => {
     const nextMode = fullscreenDisplayModeRef.current === 'fill' ? 'fit' : 'fill';
     handleDisplayModeChange(nextMode);
@@ -999,6 +985,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setState,
     setRemoteTextInputFocusNonce,
     setRemoteTextInputBlurNonce,
+    setInputError,
   });
 
   const startSelectedTarget = useRemoteWindowStreamStarter({
@@ -1017,7 +1004,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     bitrateTier,
     fontScalePresetRef,
     daemonStaticStageActiveRef,
-    pendingTakeoverRef,
     handoffVideoVisibilityRef,
     videoHasPlayedRef,
     activeStreamIdRef,
@@ -1035,7 +1021,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     startStream,
     stopStream,
     updateFocus,
-    resizeTargetWindow,
     invalidatePlayback,
     restoreRetainedReceiverPlayback,
     updateReceiverVideoVisibility,
@@ -1056,15 +1041,32 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setStreamCapability,
     setCanvasLayout,
   });
-  startSelectedTargetRef.current = startSelectedTarget;
+  const requestSelectedTarget = useCallback((target: RemoteWindowStreamTargetManifest, targets: RemoteWindowStreamTargetManifest[], epoch: number, takeover = false) => {
+    const result = startSelectedTarget(target, targets, epoch, takeover);
+    setStartRefusedReason(result?.refusedReason ?? null);
+  }, [startSelectedTarget]);
+  startSelectedTargetRef.current = requestSelectedTarget;
 
   const handleSelectTarget = useRemoteWindowSelectionAdmission({
     activeSessionId, state, setState, requestFreshTargets, streamEnabled: Boolean(startStream),
-    streamRequestEpochRef, onAdmitted: startSelectedTarget,
+    streamRequestEpochRef, onAdmitted: requestSelectedTarget,
   });
-  const desktopCandidate = useRemoteWindowDesktopCandidate({ state, browserOnly, onSelectTarget: handleSelectTarget, onRequestRefresh: () => { if (activeSessionId) void refreshActiveCatalog(activeSessionId); } });
+  useRemoteWindowAutoRestore({
+    activeSessionId, hostId, state, phase: state.phase,
+    embedded: embedded || browserOnly,
+    explicitSelection: Boolean(pendingStreamLaunchIntent),
+    onAutoRestore: handleOpenPicker, onRestoreTarget: handleSelectTarget,
+  });
+  const desktopCandidate = useRemoteWindowDesktopCandidate({ state, allowLegacyAutoPick: !hostId && !browserOnly, onSelectTarget: handleSelectTarget, onRequestRefresh: () => { if (activeSessionId) void refreshActiveCatalog(activeSessionId); } });
   desktopCandidateTapRef.current = desktopCandidate.handleDesktopNormalizedTap;
-  useEffect(() => { if (!pendingStreamLaunchIntent || pendingStreamLaunchIntent.sessionId !== activeSessionId) return; setState((current) => (current.phase === 'closed' ? { phase: 'pickerOpen', requestEpoch: current.requestEpoch + 1, targets: [pendingStreamLaunchIntent.target], errors: [] } : current)); handleSelectTarget(pendingStreamLaunchIntent.target); onStreamLaunchIntentConsumed?.(pendingStreamLaunchIntent.nonce); }, [activeSessionId, handleSelectTarget, onStreamLaunchIntentConsumed, pendingStreamLaunchIntent]);
+  useEffect(() => {
+    if (!pendingStreamLaunchIntent || pendingStreamLaunchIntent.sessionId !== activeSessionId) return;
+    setState((current) => {
+      if (current.phase !== 'closed') return current;
+      const picker = beginRemoteWindowTargetEnumeration(current); return applyRemoteWindowTargetCatalog(picker.state, picker.requestEpoch, { requestId: `direct-launch-${pendingStreamLaunchIntent.nonce}`, targets: [pendingStreamLaunchIntent.target] });
+    });
+    handleSelectTarget(pendingStreamLaunchIntent.target); onStreamLaunchIntentConsumed?.(pendingStreamLaunchIntent.nonce);
+  }, [activeSessionId, handleSelectTarget, onStreamLaunchIntentConsumed, pendingStreamLaunchIntent]);
 
   const handleRemoteWindowScreenshot = useCallback(() => {
     if (state.phase !== 'targetLocked') {
@@ -1120,7 +1122,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
 
   const pickerContent = (state.phase === 'targetEnumerating' || state.phase === 'pickerOpen') ? (
-    state.phase === 'pickerOpen' && !state.errorMessage && state.targets.length > 0 && !state.targets.some(isDesktopDisplayTarget) ? (
+    state.phase === 'pickerOpen' && !state.errorMessage && state.targets.length > 0 && (hostId || !state.targets.some(isDesktopDisplayTarget)) ? (
       <RemoteWindowTargetPicker
         phase={state.phase} targets={state.targets} errors={state.errors} errorMessage={state.errorMessage ?? null}
         catalogRefreshing={catalogRefreshing} itermPaneTargetsExpanded={itermPaneTargetsExpanded}
@@ -1224,6 +1226,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       streamStarted={state.streamStarted} streamStatus={state.streamStatus} streamErrorMessage={state.streamErrorMessage}
       reconnectStatusText={reconnectStatusText} frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive} recoveringForeground={recoveringForeground}
       onRetryStream={() => handleRetryFailedStream(true)}
+      onTakeoverStream={projectRemoteWindowOverlayStreamView(state).showTakeoverButton ? () => {
+        requestSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, true);
+      } : undefined}
       atlasCompositeLayout={compositeLayout} atlasTargets={state.targets} atlasActiveWindowId={focusedWindowSlot?.windowId ?? effectiveFocusedId} onSelectAtlasWindow={(selectedId) => {
         setFocusedWindowId(selectedId);
         if (state.phase === 'targetLocked' && activeSessionId && state.streamId && updateFocus) {
@@ -1295,14 +1300,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       };
   const embeddedOverlayStyle = { ...styles.floatingOverlay,
     position: 'relative' as const, inset: 'auto', right: 'auto', bottom: 'auto', width: '100%', maxWidth: 'none', maxHeight: 'none', height: '100%', flex: '1 1 auto', border: 0, borderRadius: 0, boxShadow: 'none', zIndex: 'auto' };
-  const overlayPaddingBottomPx = bottomDockOcclusionPx > 0 ? bottomDockOcclusionPx : 0;
+  const overlayPaddingBottomPx = landscapeFullscreen ? 0 : Math.max(0, bottomDockOcclusionPx);
   const fullscreenOverlayStyle = imeOpenForAspectResize && unkeyboardedFullscreenHeightRef.current
     ? { ...styles.fullscreenOverlay, top: 0, bottom: 'auto', height: `${unkeyboardedFullscreenHeightRef.current}px`, paddingBottom: `${overlayPaddingBottomPx}px` }
     : { ...styles.fullscreenOverlay, paddingBottom: `${overlayPaddingBottomPx}px` };
   const renderProjection = resolveRemoteWindowRenderProjection({
     phase: state.phase,
     mode: state.phase === 'targetLocked' ? state.mode : 'floating',
-    pipActive,
+    pipActive, landscapeFullscreen,
     embedded,
     embeddedFullscreen,
     showEmbeddedLockedToolbar,
@@ -1415,6 +1420,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       data-surface-mode={renderProjection.surfaceMode}
       style={renderProjection.overlayContainerStyle}
     >
+      {inputError ? <div role="alert" data-testid="remote-window-input-error" style={{ position: 'absolute', top: 48, left: 12, right: 12, zIndex: 120, padding: 10, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)' }}>输入失败：{inputError}</div> : null}
       {renderProjection.showLockedToolbar ? <RemoteWindowLockedToolbar
           ref={lockedToolbarRef}
           activeTitle={formatRemoteWindowAppName(state.target)}
@@ -1479,6 +1485,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       ) : null}
       {renderProjection.showBottomDock && renderStreamQuickBar ? (
         <RemoteWindowBottomDocks
+          landscapeFloating={landscapeFullscreen}
           activeSessionId={activeSessionId} streamId={state.streamId} activeTarget={state.target} targets={lockedSwitchTargets}
           imeOpen={imeOpenForAspectResize} bottomInsetPx={bottomInsetPx} bottomChromeInsetPx={bottomChromeInsetPx} pasteShortcut={pasteShortcut}
           quickBarExpanded={quickBarExpanded} onToggleQuickBar={() => setQuickBarExpanded((v) => !v)}
@@ -1487,7 +1494,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           suppressBackgroundCloseUntilRef={suppressBackgroundCloseUntilRef} onRequestKeyboard={handleRequestKeyboard}
           remoteTextInputFocusNonce={remoteTextInputFocusNonce}
           remoteTextInputBlurNonce={remoteTextInputBlurNonce}
-          onSelectTarget={handleSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }} sendInput={sendInput} onImagePaste={onImagePaste} onFileAttach={onFileAttach}
+          onSelectTarget={handleSelectTarget} onBottomOcclusionChange={setBottomDockOcclusionPx} streamDebugInfo={{ frameSize: receiverFrameSize, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, sample: lastStatsSample }} sendInput={sendDockInput} onImagePaste={onImagePaste} onFileAttach={onFileAttach}
           renderStreamQuickBar={renderStreamQuickBar}
         />
       ) : null}
@@ -1508,6 +1515,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
 
   return (
     <>
+      {startRefusedReason ? <div role="alert" data-testid="remote-window-start-refused" style={{ position: 'fixed', top: 60, left: 16, right: 16, zIndex: 10000, background: '#182230', color: '#fff', padding: 12 }}>{startRefusedReason}</div> : null}
       <RemoteWindowFloatingEntryButtons
         embedded={embedded}
         browserEntryEnabled={browserEntryEnabled}

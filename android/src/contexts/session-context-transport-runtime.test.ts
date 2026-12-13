@@ -26,6 +26,7 @@ import {
   ensureSessionTerminalChannel,
   getOpeningSessionTerminalChannelsForTarget,
   getSessionTerminalChannel,
+  isTerminalChannelInputReady,
   updateSessionTerminalChannelState,
 } from '../lib/terminal-channel-mux-runtime';
 import {
@@ -102,7 +103,7 @@ function makeAttemptHarness(invalidHost?: ExactSessionTransportHost) {
       finalizeSocketFailureBaseline: ({ markCompleted }) => ({ shouldContinue: markCompleted(), manualClosed: false }),
     });
     pending.current.set(id, intent);
-    openSessionMuxChannelByIntentRuntime({ intent, daemonConnection: { readSessionTargetSocket: () => ws } as any,
+    return openSessionMuxChannelByIntentRuntime({ intent, daemonConnection: { readSessionTargetSocket: () => ws } as any,
       readSessionTargetTerminalSocket: () => ws, isSessionTargetMuxReady: () => ready,
       ensureSessionTerminalChannel: (sid, opts) => ensureSessionTerminalChannel(store.terminalChannels, sid, opts),
       updateSessionTerminalChannelState: write, readRequestedTerminalGeometry: geometry,
@@ -147,6 +148,49 @@ function makeAttemptHarness(invalidHost?: ExactSessionTransportHost) {
 }
 
 describe('exact open attempt isolation through mux wire', () => {
+  it('does not admit input or repeat channel effects from a late opened reply after close', () => {
+    const h = makeAttemptHarness(); h.start();
+    const channelId = h.read('legacy')!.channelId;
+    h.ack(channelId);
+    expect(h.read('legacy')?.state).toBe('open');
+    expect(h.allocated.mock.calls).toEqual([['legacy']]);
+    const subscribedBeforeClose = h.frames().filter((frame) => frame.type === 'mux-channel-message').length;
+
+    h.receive({ type: 'mux-channel-closed', payload: { channelId, reason: 'peer closed', code: 'terminal_channel_closed' } });
+    expect(h.read('legacy')?.state).toBe('closed');
+
+    h.ack(channelId);
+    h.ack(channelId);
+    expect(h.read('legacy')?.state).toBe('closed');
+    expect(h.allocated.mock.calls).toEqual([['legacy']]);
+    expect(h.frames().filter((frame) => frame.type === 'mux-channel-message')).toHaveLength(subscribedBeforeClose);
+    expect(isTerminalChannelInputReady(h.read('legacy')!)).toBe(false);
+
+    h.open('legacy');
+    const fresh = h.read('legacy');
+    expect(fresh?.channelId).not.toBe(channelId);
+    h.ack(channelId);
+    expect(h.read('legacy')?.state).toBe('opening');
+    expect(isTerminalChannelInputReady(h.read('legacy')!)).toBe(false);
+    expect(h.allocated.mock.calls).toEqual([['legacy']]);
+    expect(h.frames().filter((frame) => frame.type === 'mux-channel-message')).toHaveLength(subscribedBeforeClose);
+    h.ack(fresh!.channelId);
+    expect(h.read('legacy')?.state).toBe('open');
+    expect(isTerminalChannelInputReady(h.read('legacy')!)).toBe(true);
+    expect(h.allocated.mock.calls).toEqual([['legacy'], ['legacy']]);
+  });
+
+  it('keeps one channel open and one allocation effect when the same opened reply repeats', () => {
+    const h = makeAttemptHarness(); h.start();
+    const channelId = h.read('legacy')!.channelId;
+    h.ack(channelId);
+    const bodyFrames = h.frames().filter((frame) => frame.type === 'mux-channel-message').length;
+    h.ack(channelId);
+    expect(h.read('legacy')?.state).toBe('open');
+    expect(h.allocated.mock.calls).toEqual([['legacy']]);
+    expect(h.frames().filter((frame) => frame.type === 'mux-channel-message')).toHaveLength(bodyFrames);
+  });
+
   it.each(['send', 'builder'])('keeps unexpected %s failures on the retryable owner', (stage) => {
     const h = makeAttemptHarness(); h.start();
     const failure = () => { throw new Error(`${stage} failed`); };
@@ -702,7 +746,7 @@ describe('handleTargetMuxServerFrameRuntime', () => {
   });
 
   it('marks only the opened channel as allocated without projecting terminal connected', () => {
-    const updateSessionTerminalChannelState = vi.fn();
+    const updateSessionTerminalChannelState = vi.fn(() => ({ channelId: 'channel-b', state: 'open' as const }));
     const onChannelAllocated = vi.fn();
     const onConnected = vi.fn();
     const sendSocketPayload = vi.fn();
@@ -749,7 +793,7 @@ describe('handleTargetMuxServerFrameRuntime', () => {
   });
 
   it('admits an exact channel only when the current opening reply carries the same opaque identity', () => {
-    const updateSessionTerminalChannelState = vi.fn();
+    const updateSessionTerminalChannelState = vi.fn(() => ({ channelId: 'channel-exact', state: 'open' as const }));
     const onChannelAllocated = vi.fn();
     const sendSocketPayload = vi.fn();
     const onExactChannelRejected = vi.fn();
@@ -915,7 +959,7 @@ describe('handleTargetMuxServerFrameRuntime', () => {
   );
 
   it('rewrites body=true over the same transport when the opened channel is body-subscribed', () => {
-    const updateSessionTerminalChannelState = vi.fn();
+    const updateSessionTerminalChannelState = vi.fn(() => ({ channelId: 'channel-b', state: 'open' as const }));
     const onChannelAllocated = vi.fn();
     const sendSocketPayload = vi.fn();
     const sameTransport = { readyState: WebSocket.OPEN, targetKey: 'mac-studio' } as any;

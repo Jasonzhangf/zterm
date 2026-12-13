@@ -179,6 +179,7 @@ export function createSessionInteractionRuntime(options: {
       imagePasteWaiterRuntime,
       imagePasteResultTimeoutMs: 30_000,
       ensureSessionReadyForPaste,
+      readTargetSocket: (id) => daemonConnection.readOpenTargetSocket(id, 'image paste'),
       subscribeFileTransferMessages: options.refs.fileTransferMessageRuntimeRef.current.subscribe,
       sendSocketPayload: options.sendSocketPayload,
     });

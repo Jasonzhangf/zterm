@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowIcon } from './remote-window-icons';
+import { useRemoteWindowFloatingDock } from './useRemoteWindowFloatingDock';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import {
@@ -25,6 +26,7 @@ import {
 } from './remote-window-overlay-helpers';
 
 export interface RemoteWindowBottomDocksProps {
+  landscapeFloating?: boolean;
   activeSessionId?: string | null;
   streamId?: string | null;
   activeTarget: RemoteWindowStreamTargetManifest;
@@ -132,6 +134,7 @@ const PC_KEYBOARD_LAYOUT_TABLE = {
 } as const;
 
 export function RemoteWindowBottomDocks({
+  landscapeFloating = false,
   activeSessionId,
   streamId,
   activeTarget,
@@ -318,6 +321,10 @@ export function RemoteWindowBottomDocks({
   } | null>(null);
   const inputDockRef = useRef<HTMLDivElement | null>(null);
   const pcKeyboardPanelRef = useRef<HTMLDivElement | null>(null);
+  const floatingImeInsetPx = imeOpen ? Math.max(0, bottomInsetPx - bottomChromeInsetPx) : 0;
+  const floatingQuickbar = useRemoteWindowFloatingDock('quickbar', landscapeFloating, quickBarExpanded, quickBarDockRef, floatingImeInsetPx);
+  const floatingKeyboard = useRemoteWindowFloatingDock('keyboard', landscapeFloating, pcKeyboardOpen, pcKeyboardPanelRef, floatingImeInsetPx);
+  const floatingComposer = useRemoteWindowFloatingDock('composer', landscapeFloating, inputDockExpanded, inputDockRef, floatingImeInsetPx);
   const pcSwipeRef = useRef<{ startX: number; startY: number; handled: boolean } | null>(null);
   const pcSwipeConsumedAtRef = useRef(0);
   const pendingEnterTimerRef = useRef<number | null>(null);
@@ -396,6 +403,10 @@ export function RemoteWindowBottomDocks({
 
   useLayoutEffect(() => {
     const report = () => {
+      if (landscapeFloating) {
+        onBottomOcclusionChange?.(0);
+        return;
+      }
       const quickH = quickBarExpanded ? (quickBarDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const pcH = pcKeyboardOpen ? (pcKeyboardPanelRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const baseOcclusion = resolveRemoteWindowBottomOcclusionPx({
@@ -413,7 +424,7 @@ export function RemoteWindowBottomDocks({
     if (quickBarDockRef.current) observer.observe(quickBarDockRef.current);
     if (pcKeyboardPanelRef.current) observer.observe(pcKeyboardPanelRef.current);
     return () => observer.disconnect();
-  }, [onBottomOcclusionChange, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, quickBarExpanded]);
+  }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, quickBarExpanded]);
 
   const layout = resolveRemoteWindowBottomDockLayout({
     imeOpen,
@@ -604,6 +615,7 @@ export function RemoteWindowBottomDocks({
         style={{
           ...pillBaseStyle,
           left: layout.horizontalInsetPx,
+          ...(landscapeFloating ? { minHeight: 30, padding: '3px 9px', fontSize: 11 } : {}),
           bottom: layout.shortcutPillBottom,
           transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
           background: quickBarExpanded ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
@@ -616,7 +628,7 @@ export function RemoteWindowBottomDocks({
         }}
       >
         <RemoteWindowIcon name="keyboard" size={14} />
-        <span>{quickBarExpanded ? bottomLeft.expandedLabel.replace(/^⌨\s*/, '') : bottomLeft.collapsedLabel.replace(/^⌨\s*/, '')}</span>
+        <span>{landscapeFloating ? (quickBarExpanded ? '收起' : '快捷栏') : quickBarExpanded ? bottomLeft.expandedLabel.replace(/^⌨\s*/, '') : bottomLeft.collapsedLabel.replace(/^⌨\s*/, '')}</span>
       </button>
       <button
         type="button"
@@ -626,6 +638,7 @@ export function RemoteWindowBottomDocks({
         style={{
           ...pillBaseStyle,
           left: '50%',
+          ...(landscapeFloating ? { minHeight: 26, padding: '2px 7px', fontSize: 11 } : {}),
           bottom: layout.shortcutPillBottom,
           transform: imeOpen ? `translate3d(-50%, -${layout.imeLift}px, 0)` : 'translate3d(-50%, 0, 0)',
           background: netStatsOpen ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
@@ -785,8 +798,16 @@ export function RemoteWindowBottomDocks({
             transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
             pointerEvents: 'none',
             zIndex: 110,
+            ...floatingQuickbar.style,
           }}
         >
+          {landscapeFloating ? (
+            <div style={{ display: 'flex', gap: 3, position: 'sticky', top: 0, zIndex: 2, pointerEvents: 'auto' }}>
+              {floatingQuickbar.handle}
+              <button type="button" aria-label="收拢浮动快捷栏" onClick={onToggleQuickBar}
+                style={{ flex: '0 0 36px', borderRadius: 9, border: '1px solid var(--zterm-panel-border)', color: 'var(--zterm-panel-text)', background: 'var(--zterm-panel-bg)', fontSize: 18 }}>−</button>
+            </div>
+          ) : null}
           <div style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
             {quickSlots.length >= 2 ? (
               <div
@@ -797,7 +818,7 @@ export function RemoteWindowBottomDocks({
                   gap: 6,
                   overflowX: 'auto',
                   scrollbarWidth: 'none',
-                  padding: '4px 8px',
+                  padding: landscapeFloating ? '1px 4px' : '4px 8px',
                   borderRadius: 12,
                   background: 'color-mix(in srgb, var(--zterm-panel-bg) 90%, transparent)',
                   border: '1px solid var(--zterm-panel-border)',
@@ -820,7 +841,7 @@ export function RemoteWindowBottomDocks({
                       style={{
                         flex: '0 0 auto',
                         minHeight: 28,
-                        padding: '3px 10px',
+                        padding: landscapeFloating ? '2px 5px' : '3px 10px',
                         borderRadius: 8,
                         border: isActive ? '1px solid var(--zterm-settings-accent-border)' : '1px solid var(--zterm-settings-border)',
                         background: isActive ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
@@ -899,8 +920,10 @@ export function RemoteWindowBottomDocks({
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
+            ...floatingComposer.style,
           }}
         >
+          {floatingComposer.handle}
           <div data-testid="remote-window-favorite-slots" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', scrollbarWidth: 'none' }}>
             {quickSlots.map((slot) => {
               const slotTarget = slot.targets[0];
@@ -1376,8 +1399,10 @@ export function RemoteWindowBottomDocks({
               gap: 6,
               color: '#f1f5f9',
               touchAction: 'pan-y',
+              ...floatingKeyboard.style,
             }}
           >
+            {floatingKeyboard.handle}
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
               <div style={{ display: 'flex', gap: 14, paddingLeft: 8 }}>
                 {([

@@ -2,10 +2,18 @@
  * Remote window overlay 本地持久化 owner（client.remote_window_overlay）。
  * 全部持久化项通过声明式 `OVERLAY_STORAGE_SCHEMA_TABLE` 统一管理。
  */
-import { createStorageSchemaTable } from '@zterm/shared';
+import { createStorageSchemaTable, matchSavedStreamSessionTarget } from '@zterm/shared';
 import { REMOTE_WINDOW_TOUCH_SCROLL_DEFAULT_FRACTION } from '../../lib/remote-window-touch-action-runtime';
 import type { RemoteWindowInputMode } from './remote-window-overlay-constants';
 import type { RemoteWindowOrientationPolicy } from './remote-window-overlay-helpers';
+import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
+
+export interface RemoteWindowHostAppRecord {
+  hostId: string;
+  appBundleId: string;
+  streamTargetId?: string;
+  active: boolean;
+}
 
 export const REMOTE_WINDOW_ENTRY_POSITION_STORAGE_KEY = 'zterm:remote-window:entry-position-v1';
 export const REMOTE_WINDOW_BROWSER_ENTRY_POSITION_STORAGE_KEY = 'zterm:remote-window:browser-entry-position-v1';
@@ -47,6 +55,19 @@ function parseFloatingPosition(raw: string | null): FloatingEntryPosition {
 }
 
 const OVERLAY_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
+  hostApps: {
+    kind: 'custom', key: 'zterm:remote-window:host-apps-v1', fallback: [] as RemoteWindowHostAppRecord[],
+    parse: (raw) => {
+      const records: unknown = JSON.parse(raw ?? '[]');
+      if (!Array.isArray(records) || records.some((r) => !r || typeof r.hostId !== 'string'
+        || typeof r.appBundleId !== 'string' || typeof r.active !== 'boolean'
+        || (r.streamTargetId !== undefined && typeof r.streamTargetId !== 'string'))) {
+        throw new Error('Invalid remote window host App records');
+      }
+      return records as RemoteWindowHostAppRecord[];
+    },
+    serialize: (records) => JSON.stringify(records),
+  },
   entryPosition: {
     kind: 'custom', key: REMOTE_WINDOW_ENTRY_POSITION_STORAGE_KEY, fallback: { x: null, y: null } as FloatingEntryPosition,
     parse: parseFloatingPosition, serialize: (v) => JSON.stringify(v),
@@ -80,6 +101,23 @@ const OVERLAY_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
   audioEnabled: { kind: 'boolean', key: REMOTE_WINDOW_AUDIO_ENABLED_STORAGE_KEY, fallback: false },
   networkHudOpen: { kind: 'boolean', key: REMOTE_WINDOW_NETWORK_HUD_STORAGE_KEY, fallback: false },
 });
+
+export const readRemoteWindowHostApp = (hostId: string) =>
+  OVERLAY_STORAGE_SCHEMA_TABLE.hostApps.read().find((record) => record.hostId === hostId) ?? null;
+export function writeRemoteWindowHostApp(record: RemoteWindowHostAppRecord): void {
+  const records = OVERLAY_STORAGE_SCHEMA_TABLE.hostApps.read().filter((item) => item.hostId !== record.hostId);
+  OVERLAY_STORAGE_SCHEMA_TABLE.hostApps.write([...records, record]);
+}
+
+export function resolveRemoteWindowRestoreApp(
+  targets: readonly RemoteWindowStreamTargetManifest[], remembered: RemoteWindowHostAppRecord | null,
+): RemoteWindowStreamTargetManifest | null {
+  if (!remembered?.appBundleId) return null;
+  const appTargets = targets.filter((item) => item.videoTarget.appBundleId === remembered.appBundleId);
+  return matchSavedStreamSessionTarget(appTargets, {
+    streamTargetId: remembered.streamTargetId ?? '', appBundleId: remembered.appBundleId,
+  });
+}
 
 export const readStoredEntryPosition = () => OVERLAY_STORAGE_SCHEMA_TABLE.entryPosition.read();
 export const writeStoredEntryPosition = (p: FloatingEntryPosition) => OVERLAY_STORAGE_SCHEMA_TABLE.entryPosition.write(p);

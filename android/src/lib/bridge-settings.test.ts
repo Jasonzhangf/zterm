@@ -262,11 +262,25 @@ describe('bridge-settings helpers', () => {
     expect(normalizeBridgeSettings(legacySettings).terminalShellSkin).toBe('auto');
   });
 
-  it('clamps terminal cache lines to the client max 1000', () => {
-    expect(normalizeBridgeSettings({
-      ...baseSettings,
-      terminalCacheLines: 5000,
-    }).terminalCacheLines).toBe(DEFAULT_TERMINAL_CACHE_LINES);
+  it('normalizes terminal cache lines without treating the default span as the maximum', () => {
+    expect(DEFAULT_TERMINAL_CACHE_LINES).toBe(3000);
+    const cases: Array<[unknown, number]> = [
+      [undefined, DEFAULT_TERMINAL_CACHE_LINES],
+      [500, 500],
+      [3000, 3000],
+      [6000, 6000],
+      [199.7, 200],
+      [0, 200],
+      [Number.NaN, DEFAULT_TERMINAL_CACHE_LINES],
+    ];
+    for (const [input, expected] of cases) {
+      const normalized = normalizeBridgeSettings({
+        ...baseSettings,
+        terminalCacheLines: input as number,
+      });
+      expect(normalized.terminalCacheLines).toBe(expected);
+      expect(normalizeBridgeSettings(JSON.parse(JSON.stringify(normalized))).terminalCacheLines).toBe(expected);
+    }
   });
 
   it('normalizes terminal width mode and defaults unknown values to adaptive-phone', () => {

@@ -990,7 +990,7 @@ function StaleFollowVisibleTruthHarness() {
         cols: 56,
         rows: 33,
         revision: 6,
-        cacheLines: DEFAULT_TERMINAL_CACHE_LINES,
+        cacheLines: 1000,
       }),
     });
     switchSession('stale-visible-session');
@@ -1431,7 +1431,7 @@ describe('SessionContext websocket dynamic refresh', () => {
     }
   });
 
-  it('keeps at most the latest 1000 local buffer lines even if bridge settings request more', async () => {
+  it('keeps exactly the configured 5000 latest lines above the default', async () => {
     render(
       <SessionProvider
         wsUrl="ws://127.0.0.1:3333/ws"
@@ -1453,7 +1453,7 @@ describe('SessionContext websocket dynamic refresh', () => {
 
     await waitFor(() => expect(screen.getByTestId('session-state').textContent).toBe('connected'));
 
-    const fullBuffer = Array.from({ length: 1200 }, (_, index) => `line-${String(index).padStart(4, '0')}`);
+    const fullBuffer = Array.from({ length: 5200 }, (_, index) => `line-${String(index).padStart(4, '0')}`);
     ws.triggerMessage({
       type: 'buffer-sync',
       payload: linesToPayload(fullBuffer, fullBuffer.length, 1),
@@ -1462,11 +1462,11 @@ describe('SessionContext websocket dynamic refresh', () => {
     await waitFor(() => {
       expect(screen.getByTestId('session-lines').textContent).toContain('line-0200');
       const renderedLines = (screen.getByTestId('session-lines').textContent || '').split('|');
-      expect(renderedLines).toHaveLength(DEFAULT_TERMINAL_CACHE_LINES);
+      expect(renderedLines).toHaveLength(5000);
       expect(renderedLines[0]).toBe('line-0200');
-      expect(renderedLines[DEFAULT_TERMINAL_CACHE_LINES - 1]).toBe('line-1199');
+      expect(renderedLines[4999]).toBe('line-5199');
       expect(screen.getByTestId('session-start-index').textContent).toBe('200');
-      expect(screen.getByTestId('session-end-index').textContent).toBe('1200');
+      expect(screen.getByTestId('session-end-index').textContent).toBe('5200');
     });
   });
 

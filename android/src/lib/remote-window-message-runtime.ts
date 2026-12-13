@@ -123,7 +123,9 @@ export interface RemoteWindowInputDeliveryOutcomeV1 {
 type RemoteWindowInputOutcomeSubscriber = (outcome: RemoteWindowInputDeliveryOutcomeV1) => void | Promise<unknown>;
 type RemoteWindowListenerPhase = 'ice-candidate' | 'status' | 'input-outcome' | 'input-send';
 
+export const REMOTE_WINDOW_INPUT_PERMISSION_DENIED = 'remote_window_input_permission_denied';
 const REMOTE_WINDOW_INPUT_NOT_DISPATCHED_NACK_CODES = new Set([
+  REMOTE_WINDOW_INPUT_PERMISSION_DENIED,
   'remote_window_input_delivery_invalid',
   'remote_window_input_stream_missing',
 ]);

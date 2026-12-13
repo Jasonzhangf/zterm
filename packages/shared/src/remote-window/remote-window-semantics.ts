@@ -330,15 +330,15 @@ export function resolveRenderedMediaContentRect(
 export function resolveAspectRect(
   surface: RemoteWindowSurfaceSize,
   source: { width: number; height: number },
-  displayMode: RemoteWindowDisplayMode = 'fit',
+  _displayMode: RemoteWindowDisplayMode = 'fit',
 ): RemoteWindowSurfaceRect {
   const surfaceWidth = Math.max(1, surface.width);
   const surfaceHeight = Math.max(1, surface.height);
   const sourceWidth = Math.max(1, source.width);
   const sourceHeight = Math.max(1, source.height);
-  const scaleRatio = displayMode === 'fill'
-    ? Math.max(surfaceWidth / sourceWidth, surfaceHeight / sourceHeight)
-    : Math.min(surfaceWidth / sourceWidth, surfaceHeight / sourceHeight);
+  // Fill requests source adaptation at the control boundary. Rendering always
+  // uses the actual source, including while resize is pending or constrained.
+  const scaleRatio = Math.min(surfaceWidth / sourceWidth, surfaceHeight / sourceHeight);
   const baseWidth = sourceWidth * scaleRatio;
   const baseHeight = sourceHeight * scaleRatio;
   return {

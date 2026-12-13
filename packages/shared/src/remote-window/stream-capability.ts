@@ -105,6 +105,7 @@ export function projectHostStreamCatalog(observation: StreamCatalogObservation) 
 export interface RemoteStreamHistoryEntry {
   id: string;
   hostKey: string;
+  appBundleId?: string;
   hostId?: string;
   hostLabel: string;
   targetId?: string;

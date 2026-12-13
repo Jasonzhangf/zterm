@@ -29,6 +29,7 @@ import type {
 import {
   isRemoteWindowControlMessage,
 } from "../lib/remote-window-message-runtime";
+import { isFileTransferMessage } from "../lib/file-transfer-message-runtime";
 import type { ServerMessage } from "../lib/types";
 import type {
   AttachmentAssetDataPayload,
@@ -446,6 +447,11 @@ export function useSessionProviderCoreAssemblies(
         return true;
       }
       const rawMsg = payload.message as ServerMessage;
+      if (isFileTransferMessage(rawMsg)) {
+        fileTransferMessageRuntimeRef.current.dispatch(rawMsg);
+        return true;
+      }
+      if (imagePasteWaiterRuntimeRef.current.handleTargetReceipt(ws, payload.message)) return true;
       if (isRemoteWindowControlMessage(rawMsg)) {
         remoteWindowMessageRuntimeRef.current.dispatch(rawMsg, ws);
         return true;

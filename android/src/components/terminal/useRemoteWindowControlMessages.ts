@@ -1,5 +1,36 @@
 import { remoteWindowInputAckSignalChannel } from '@zterm/shared';
-import { useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import type { RemoteWindowPasteShortcut } from './remote-window-overlay-helpers';
+import type { RemoteWindowInputEventPayload } from '../../lib/types';
+
+export interface RemoteWindowInputContext {
+  sessionId: string;
+  streamId: string;
+  targetId: string;
+  targetKind: RemoteWindowStreamTargetManifest['videoTarget']['kind'];
+  inputTargetKind: RemoteWindowStreamTargetManifest['inputTarget']['kind'];
+  focusPolicy: RemoteWindowStreamTargetManifest['focusPolicy'];
+  inputRoute: RemoteWindowStreamTargetManifest['inputRoute'];
+  pasteShortcut?: RemoteWindowPasteShortcut;
+}
+
+export type SendDockInput = (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => void;
+
+export function useRemoteWindowInputFeedback(session: string | null | undefined, stream: string | null | undefined,
+  target: string | undefined, sendInput?: SendDockInput) {
+  const [inputError, setInputError] = useState<string | null>(null);
+  useEffect(() => { setInputError(null); }, [session, stream, target]);
+  const sendDockInput = useCallback((sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => {
+    try {
+      if (!sendInput) throw new Error('输入连接未就绪');
+      return sendInput(sessionId, payload);
+    } catch (error) {
+      setInputError(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  }, [sendInput]);
+  return { inputError, setInputError, sendDockInput };
+}
 import type {
   RemoteWindowCanvasLayoutV1,
   RemoteWindowStreamCapabilityTelemetry,
@@ -49,6 +80,7 @@ export interface UseRemoteWindowControlMessagesOptions {
   setState: Dispatch<SetStateAction<RemoteWindowOverlayState>>;
   setRemoteTextInputFocusNonce: Dispatch<SetStateAction<number>>;
   setRemoteTextInputBlurNonce?: Dispatch<SetStateAction<number>>;
+  setInputError?: Dispatch<SetStateAction<string | null>>;
 }
 
 /**
@@ -79,6 +111,7 @@ export function useRemoteWindowControlMessages({
   setState,
   setRemoteTextInputFocusNonce,
   setRemoteTextInputBlurNonce,
+  setInputError,
 }: UseRemoteWindowControlMessagesOptions): void {
   const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
   if (!atlasTrackerRef.current) {
@@ -234,12 +267,20 @@ export function useRemoteWindowControlMessages({
         }
         return;
       }
-      if (msg.type !== 'remote-window-input-ack' || msg.control.accepted !== true) {
+      if (msg.type !== 'remote-window-input-ack') {
         return;
       }
       if (msg.payload.streamId !== activeStreamIdRef.current) {
         return;
       }
+      if (msg.payload.targetId !== currentLockedTargetRef?.current?.streamTargetId) {
+        return;
+      }
+      if (!msg.control.accepted) {
+        setInputError?.(msg.control.error?.message || '远端拒绝输入');
+        return;
+      }
+      setInputError?.(null);
       remoteWindowInputAckSignalChannel.publish({
         sequence: msg.control.sequence,
         streamId: msg.payload.streamId,
@@ -292,6 +333,7 @@ export function useRemoteWindowControlMessages({
     setReceiverStartupTelemetry,
     setRemoteTextInputFocusNonce,
     setRemoteTextInputBlurNonce,
+    setInputError,
     setState,
     setStreamCapability,
   ]);

@@ -231,6 +231,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     };
   }, [appSwitchOpen, moreOpen, measureMoreAnchor]);
   const isCornerFullscreen = mode === 'fullscreen' && !passivePreview;
+  const [toolsCollapsed, setToolsCollapsed] = useState(false);
+  const toolsHidden = isCornerFullscreen && toolsCollapsed;
   const cornerPillStyle: CSSProperties = {
     pointerEvents: 'auto',
     borderRadius: 999,
@@ -314,7 +316,16 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           </span>
         </div>
         <div data-testid="remote-window-primary-actions" style={isCornerFullscreen ? { ...styles.lockedPrimaryActions, ...cornerPillStyle, minWidth: 0, maxWidth: '100%', overflow: 'hidden' } : { ...styles.lockedPrimaryActions, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: '1 1 auto', minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }}>
+          {isCornerFullscreen ? (
+            <AmbientButton type="button" data-no-drag="true" aria-expanded={!toolsHidden}
+              aria-label={toolsHidden ? '展开顶部工具栏' : '收起顶部工具栏'}
+              style={{ ...styles.headerIconButton, flexShrink: 0 }}
+              onClick={() => {
+                if (moreOpen) onToggleMore();
+                setToolsCollapsed(!toolsHidden);
+              }}>{toolsHidden ? '‹' : '›'}</AmbientButton>
+          ) : null}
+          <div style={{ display: toolsHidden ? 'none' : 'flex', alignItems: 'center', gap: 4, flex: '1 1 auto', minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }}>
           {mode === 'fullscreen' && !passivePreview ? <div data-testid="remote-window-control-strip" data-no-drag="true" style={styles.lockedControlStrip}>
             <div data-testid="remote-window-input-group" style={styles.lockedControlGroup}>
               <span

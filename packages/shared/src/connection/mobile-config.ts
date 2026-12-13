@@ -2,7 +2,7 @@ export const MOBILE_BRIDGE_CONFIG = {
   defaultBridgePort: 3333,
   defaultMediaRsPort: 3334,
   daemonHost: '0.0.0.0',
-  defaultTerminalCacheLines: 1000,
+  defaultTerminalCacheLines: 3000,
   defaultRelayHost: 'relay.codewhisper.cc',
   defaultRelayPort: 18443,
 } as const;

@@ -1800,7 +1800,7 @@ describe('remote window input delivery outcomes', () => {
     ]);
   });
 
-  it('maps typed pre-submission daemon NACKs to not-dispatched and other NACKs to unconfirmed', () => {
+  it.each(['remote_window_input_stream_missing', 'remote_window_input_permission_denied'])('maps %s to not-dispatched and other NACKs to unconfirmed', (code) => {
     const sendSocketPayload = vi.fn();
     const runtime = createRemoteWindowMessageRuntime({ now: () => 8_000 });
     const { outcomes } = collectOutcomes(runtime);
@@ -1820,7 +1820,7 @@ describe('remote window input delivery outcomes', () => {
         retryable: false,
         duplicate: false,
         receivedAtMs: 8_001,
-        error: { code: 'remote_window_input_stream_missing', message: 'stream gone' },
+        error: { code, message: 'rejected before dispatch' },
       },
       payload: { streamId: 'stream-nack', targetId: 'target-nack' },
     } as any);
@@ -1853,7 +1853,7 @@ describe('remote window input delivery outcomes', () => {
         status: 'failed',
         source: 'daemon-ack',
         execution: 'not-dispatched',
-        error: expect.objectContaining({ code: 'remote_window_input_stream_missing' }),
+        error: { code, message: 'rejected before dispatch' },
       }),
       expect.objectContaining({
         status: 'failed',

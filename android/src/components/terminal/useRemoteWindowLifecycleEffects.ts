@@ -18,10 +18,8 @@ import {
   isRemoteWindowChromeTarget,
   triggerAutoMobileBrowserUa,
 } from './remote-window-overlay-helpers';
-import {
-  resolveUnifiedStreamCanvasProfile,
-  type RemoteWindowFontScalePreset,
-} from './remote-window-canvas-profile';
+import type { RemoteWindowFontScalePreset } from './remote-window-canvas-profile';
+import { dispatchRemoteWindowAspectResize } from './remote-window-overlay-projection';
 
 export interface UseRemoteWindowLifecycleEffectsParams<TInputContext = unknown> {
   activeSessionId?: string | null;
@@ -66,6 +64,7 @@ export interface UseRemoteWindowLifecycleEffectsParams<TInputContext = unknown> 
   imeOpenForAspectResize: boolean;
   bottomInsetPx: number;
   resizePolicy: 'resize-remote' | 'resize-remote-ppi' | 'preserve-remote';
+  fullscreenDisplayMode: 'fit' | 'fill';
   quickBarSuppressed: boolean;
   bodySubscriptionSuppressed: boolean;
   inputContext: TInputContext | null;
@@ -133,6 +132,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     imeOpenForAspectResize,
     bottomInsetPx,
     resizePolicy,
+    fullscreenDisplayMode,
     quickBarSuppressed,
     bodySubscriptionSuppressed,
     inputContext,
@@ -348,7 +348,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     : '';
 
   useEffect(() => {
-    if (pipActive || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') {
+    if (pipActive || fullscreenDisplayMode !== 'fill' || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') {
       return undefined;
     }
     if (state.phase !== 'targetLocked' || !state.streamId || !activeSessionId || !resizeTargetWindow) {
@@ -364,26 +364,10 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     ) {
       return undefined;
     }
-    if (lastAutoResizedKeyRef.current === aspectResizeKey) {
-      return undefined;
-    }
     const t = window.setTimeout(() => {
-      if (lastAutoResizedKeyRef.current === aspectResizeKey) return;
-      const profile = resolveUnifiedStreamCanvasProfile({
-        viewportWidthCss: baseSurfaceSize.width,
-        viewportHeightCss: baseSurfaceSize.height,
-        preset: fontScalePresetRef.current,
-        displayBounds: state.target.capture?.displayBoundsTopLeftPx ?? null,
-      });
-      lastAutoResizedKeyRef.current = aspectResizeKey;
-      resizeTargetWindow(activeSessionId, {
-        streamId: state.streamId!,
-        targetId: state.target.streamTargetId,
-        event: {
-          kind: 'window-resize',
-          width: profile.logicalWindowWidth,
-          height: profile.logicalWindowHeight,
-        },
+      dispatchRemoteWindowAspectResize({
+        state, activeSessionId, surfaceSize: baseSurfaceSize, force: true,
+        resizePolicy, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow,
       });
     }, 220);
     return () => window.clearTimeout(t);
@@ -397,6 +381,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     lastAutoResizedKeyRef,
     pipActive,
     resizePolicy,
+    fullscreenDisplayMode,
     resizeTargetWindow,
     state,
   ]);

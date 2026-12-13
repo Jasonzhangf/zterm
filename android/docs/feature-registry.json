@@ -316,6 +316,7 @@
         "src/components/terminal/useRemoteWindowCatalog.test.tsx",
         "src/components/terminal/useRemoteWindowViewport.ts",
         "src/components/terminal/useRemoteWindowViewport.test.tsx",
+        "src/components/terminal/useRemoteWindowFloatingDock.tsx",
         "src/components/terminal/useRemoteWindowFocusSwitch.ts",
         "src/components/terminal/useRemoteWindowFocusSwitch.test.tsx",
         "src/components/terminal/remote-window-icons.tsx",
