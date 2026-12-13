@@ -7,7 +7,6 @@ import { createPortal } from 'react-dom';
 import { useRemoteWindowFloatingGeometry } from './useRemoteWindowFloatingGeometry';
 import { stopRemoteWindowOverlayStreams, useRemoteWindowCloseFlow } from './useRemoteWindowCloseFlow';
 import { useRemoteWindowPipSync } from './useRemoteWindowPipSync';
-import type { StreamSurface } from '../../hooks/useTerminalPipEligibility';
 import { useRemoteWindowControlMessages, useRemoteWindowInputFeedback, type RemoteWindowInputContext, type SendDockInput } from './useRemoteWindowControlMessages';
 import { useRemoteWindowStreamStarter, type RemoteWindowStreamStartResult } from './useRemoteWindowStreamStarter';
 import { useRemoteWindowLifecycleEffects } from './useRemoteWindowLifecycleEffects';
@@ -22,6 +21,7 @@ import type {
   RemoteWindowCloseResultPayload, RemoteWindowStreamPurpose,
   RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload, RemoteWindowBrowserUserAgent,
   RemoteWindowVideoProfile,
+  RemoteWindowPipSurface,
 } from '../../lib/types';
 import type { RemoteWindowControlMessage } from '../../lib/remote-window-message-runtime';
 import { ZtermDialog } from './ZtermDialog';
@@ -190,7 +190,7 @@ export interface RemoteWindowOverlayProps {
   onOpenResourceDrawer?: (tab: 'web' | 'stream') => void;
   onOpenStateChange?: (open: boolean) => void;
   onExplicitClose?: () => void;
-  onPipSurfaceChange?: (surface: StreamSurface) => void;
+  onPipSurfaceChange?: (surface: RemoteWindowPipSurface) => void;
   onBodySubscriptionSuppressedChange?: (suppressed: boolean) => void;
   onInputContextChange?: (context: RemoteWindowInputContext | null) => void;
   onRequestKeyboard?: () => void;

@@ -1393,6 +1393,7 @@
       "owned_paths": [
         "src/pages/TerminalPageStageShell.tsx",
         "src/pages/terminal-page-shell-ui.tsx",
+        "src/hooks/useTerminalPipEligibility.ts",
         "src/pages/useTerminalPageShellActionsRuntime.ts",
         "src/pages/useTerminalPageCopyRuntime.ts",
         "src/pages/terminal-copy-selection.ts",

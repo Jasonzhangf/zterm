@@ -719,7 +719,7 @@ vi.mock('./pages/TerminalPage', () => ({
     onSwitchSession: (sessionId: string) => void;
     onMoveSession: (sessionId: string, toIndex: number) => void;
     onCloseSession: (sessionId: string) => void;
-    onOpenConnections: () => void;
+    onOpenConnections: (entryMode?: 'stream') => void;
     onTerminalInput?: (sessionId: string, data: string) => void;
     onTerminalWidthModeChange?: (sessionId: string, mode: 'adaptive-phone' | 'mirror-fixed', cols?: number | null) => void;
     onSessionDrawerFilterConfigChange?: (config: unknown) => void;
@@ -837,6 +837,7 @@ vi.mock('./pages/TerminalPage', () => ({
         >
           open-connections
         </button>
+        <button type="button" onClick={() => onOpenConnections('stream')}>exit-stream</button>
         <button
           type="button"
           data-testid="send-draft-to-second-tab"
@@ -1179,6 +1180,18 @@ describe('App dynamic refresh matrix', () => {
 
     await waitFor(() => expect(connectionsPageHarness.readProps()).toBeTruthy());
     expect(connectionsPageHarness.readProps()?.focusSettingsButtonNonce).toBe(0);
+  });
+
+  it('routes direct stream exit to the machine list with the TUI still available', async () => {
+    render(<AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={makeBridgeSettingsSetter()} />);
+    fireEvent.click(screen.getByTestId('open-connections'));
+    act(() => connectionsPageHarness.readProps().onConnectStreamTarget('s1', { streamTargetId: 'editor' }));
+    expect(screen.getByTestId('terminal-revision')).toBeTruthy();
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE)!)).toEqual({ kind: 'connections', entryMode: 'stream' });
+    fireEvent.click(screen.getByText('exit-stream'));
+    expect(connectionsPageHarness.readProps().initialEntryMode).toBe('stream');
+    expect(connectionsPageHarness.readProps().activeSessions.map((s: { id: string }) => s.id)).toContain('s1');
+    expect(settingsPageHarness.readProps()).toBeNull();
   });
 
   it('consumes Settings Back focus before a later Terminal-to-Home navigation', async () => {

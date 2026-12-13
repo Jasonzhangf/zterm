@@ -1,8 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
-import type { Session } from '../lib/types';
+import type { Session, RemoteWindowPipSurface } from '../lib/types';
 
-type Aspect = { width: number; height: number };
-export type StreamSurface = 'closed' | 'blocked' | Aspect;
+type Aspect = Exclude<RemoteWindowPipSurface, string>;
 
 // A picker or pending stream covers the TUI even when its session is still connected.
 const PIP_ELIGIBILITY = { blocked: false, tui: true, stream: true } as const;
@@ -18,7 +17,7 @@ function publishPip(surface: keyof typeof PIP_ELIGIBILITY, aspect?: Aspect) {
 }
 
 export function useTerminalPipEligibility({ blocked, tui }: { blocked: boolean; tui: Session | null }) {
-  const [overlay, setOverlay] = useState<StreamSurface>('closed');
+  const [overlay, setOverlay] = useState<RemoteWindowPipSurface>('closed');
   const visibleTui = tui?.state === 'connected' && tui.sessionName !== '__zterm_stream_control__';
   const surface = blocked || overlay === 'blocked' ? 'blocked'
     : overlay !== 'closed' ? 'stream' : visibleTui ? 'tui' : 'blocked';

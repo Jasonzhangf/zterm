@@ -4,6 +4,8 @@
  * 基于 android/docs/spec.md 的主机/会话范围定义
  */
 
+export type RemoteWindowPipSurface = 'closed' | 'blocked' | { width: number; height: number };
+
 import type {
   RelayEndpointCandidate,
   RelayTmuxSessionSnapshot,
