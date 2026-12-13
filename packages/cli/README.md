@@ -31,7 +31,7 @@ zterm session delete --device coder2 work-v2
 For offline installation from a packed tarball:
 
 ```sh
-npm install -g ./jsonstudio-zterm-cli-0.1.6.tgz
+npm install -g ./jsonstudio-zterm-cli-0.1.7.tgz
 zterm skill install
 ```
 
@@ -67,8 +67,11 @@ mirror delivery.
 registry. CLI `0.1.5` adds the `zterm app` cross-machine message and file
 commands; daemon `0.1.4` adds the `/app` WebSocket gateway they use.
 
-`@jsonstudio/zterm-cli@0.1.6` and `@jsonstudio/zterm-daemon@0.1.5` are now the
-public `latest` pair. CLI `0.1.6` adds multi-endpoint `/app` target resolution;
+CLI 0.1.7 builds independently of the retired Node server tree. Compatibility
+tests use published daemon packages. To run the isolated fixture, set
+`CLI_BLACKBOX_RUNTIME` to the extracted platform package's runtime directory.
+
+CLI `0.1.6` adds multi-endpoint `/app` target resolution;
 daemon `0.1.5` adds the matching ordered endpoint fallback, so a fresh
 cross-machine `zterm app send` reaches a peer even when its first advertised
 endpoint is not yet live. Un-upgraded daemons remain single-endpoint.
@@ -107,12 +110,11 @@ and the exact server and session identity saved in the slot.
 
 ## Install
 
-Global npm installation (`@jsonstudio/zterm-cli@0.1.6` and `@jsonstudio/zterm-daemon@0.1.5`):
+Global CLI installation on the client:
 
 ```sh
 npm install --global @jsonstudio/zterm-cli
 zterm --version
-zterm daemon install --version 0.1.5
 ```
 
 See [`../../docs/install-from-zero.md`](../../docs/install-from-zero.md) for OS-specific dependency setup (including Node.js 22 LTS `ABI 127` for `zterm-daemon` and `TMUX_TMPDIR="$HOME/.tmux/run"`).

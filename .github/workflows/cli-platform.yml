@@ -3,6 +3,11 @@ name: CLI Platform
 on:
   workflow_dispatch:
     inputs:
+      registry_install:
+        description: Test the CLI version in package.json from public npm
+        required: false
+        default: false
+        type: boolean
       require_remote_cli:
         description: Require the managed Windows remote CLI receipt
         required: false
@@ -16,19 +21,9 @@ on:
       - 'packages/cli/**'
       - 'packages/shared/**'
       - 'android/package.json'
-      - 'android/native/dagpipe/**'
-      - 'android/scripts/build-dagpipe-native.sh'
       - 'android/scripts/cli-blackbox.ts'
       - 'android/scripts/cli-blackbox-pty.ts'
       - 'android/scripts/cli-blackbox-tmux-wrapper.mjs'
-      - 'android/scripts/ensure-dagpipe-sdk.sh'
-      - 'android/scripts/prepare-daemon-release-wrtc-input.mjs'
-      - 'android/scripts/prepare-daemon-platform-release.mjs'
-      - 'android/scripts/prepare-daemon-npm-package.mjs'
-      - 'android/scripts/prepare-daemon-ci-wrtc-input.mjs'
-      - 'android/scripts/prepare-global-daemon-release.sh'
-      - 'android/scripts/windows/zterm-daemon.ps1'
-      - 'android/src/server/**'
       - 'android/src/traversal-relay/**'
   push:
     branches:
@@ -40,24 +35,18 @@ on:
       - 'packages/cli/**'
       - 'packages/shared/**'
       - 'android/package.json'
-      - 'android/native/dagpipe/**'
-      - 'android/scripts/build-dagpipe-native.sh'
       - 'android/scripts/cli-blackbox.ts'
       - 'android/scripts/cli-blackbox-pty.ts'
       - 'android/scripts/cli-blackbox-tmux-wrapper.mjs'
-      - 'android/scripts/ensure-dagpipe-sdk.sh'
-      - 'android/scripts/prepare-daemon-release-wrtc-input.mjs'
-      - 'android/scripts/prepare-daemon-platform-release.mjs'
-      - 'android/scripts/prepare-daemon-npm-package.mjs'
-      - 'android/scripts/prepare-daemon-ci-wrtc-input.mjs'
-      - 'android/scripts/prepare-global-daemon-release.sh'
-      - 'android/scripts/windows/zterm-daemon.ps1'
-      - 'android/src/server/**'
       - 'android/src/traversal-relay/**'
 
 concurrency:
   group: cli-platform-${{ github.ref }}
   cancel-in-progress: true
+
+# Published compatibility fixture only. Never produce daemon release artifacts here.
+env:
+  COMPAT_DAEMON_VERSION: '0.1.6'
 
 permissions:
   contents: read
@@ -110,25 +99,6 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Fetch pinned DAGpipe SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          SDK_DIR="$RUNNER_TEMP/dagpipe-sdk"
-          git clone https://github.com/Jasonzhangf/DAGpipe.git "$SDK_DIR"
-          git -C "$SDK_DIR" checkout d88070c9a2ebaaf06d19ebc00ae313bd5f44fd8b
-          if command -v cygpath >/dev/null 2>&1; then
-            SDK_DIR="$(cygpath -u "$SDK_DIR")"
-          fi
-          echo "DAGPIPE_SDK_PATH=$SDK_DIR" >> "$GITHUB_ENV"
-
-      - name: Build DAGpipe native
-        shell: bash
-        run: pnpm --dir android run build:dagpipe-native
-
       - name: Run CLI tests
         run: pnpm --dir packages/cli test
 
@@ -145,49 +115,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/zterm-platform-evidence"
           echo "ZTERM_PLATFORM_EVIDENCE=$RUNNER_TEMP/zterm-platform-evidence" >> "$GITHUB_ENV"
 
-      - name: Materialize declared wrtc release input
+      - name: Load published platform fixture for compatibility tests
         shell: bash
         run: |
           set -euo pipefail
-          MANIFEST="$(node android/scripts/prepare-daemon-ci-wrtc-input.mjs \
-            --output-dir "$ZTERM_PLATFORM_EVIDENCE/wrtc-input")"
-          echo "ZTERM_DAEMON_WRTC_INPUT_MANIFEST=$MANIFEST" >> "$GITHUB_ENV"
-
-      - name: Stage daemon platform payload
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p 'require("./android/package.json").version')"
-          node android/scripts/prepare-daemon-platform-release.mjs \
-            --output-dir "$ZTERM_PLATFORM_EVIDENCE/daemon-platform" \
-            --version "$VERSION" \
-            --dagpipe-native "android/native/dagpipe/index.node" \
-            --wrtc-input-manifest "$ZTERM_DAEMON_WRTC_INPUT_MANIFEST"
-
-      - name: Archive daemon platform payload
-        shell: bash
-        run: |
-          set -euo pipefail
-          ARCHIVE_DIR="$RUNNER_TEMP/zterm-daemon-release"
-          PAYLOAD_DIR="$ZTERM_PLATFORM_EVIDENCE/daemon-platform"
-          if [ "${{ matrix.platform }}" = "win32" ]; then
-            ARCHIVE_DIR="$(cygpath -u "$ARCHIVE_DIR")"
-            PAYLOAD_DIR="$(cygpath -u "$PAYLOAD_DIR")"
-          fi
-          mkdir -p "$ARCHIVE_DIR"
-          tar -czf "$ARCHIVE_DIR/payload.tgz" \
-            -C "$PAYLOAD_DIR" .
-
-      - name: Upload daemon platform release
-        uses: actions/upload-artifact@v4
-        with:
-          name: zterm-daemon-release-${{ matrix.tuple }}
-          path: ${{ runner.temp }}/zterm-daemon-release/payload.tgz
-          if-no-files-found: error
-          retention-days: 14
+          DEST="$ZTERM_PLATFORM_EVIDENCE/daemon-platform"
+          if command -v cygpath >/dev/null; then DEST="$(cygpath -u "$DEST")"; fi
+          mkdir -p "$DEST"
+          cd "$DEST"
+          ARCHIVE="$(npm pack --ignore-scripts --silent "@jsonstudio/zterm-daemon-${{ matrix.tuple }}@$COMPAT_DAEMON_VERSION")"
+          tar -xzf "$ARCHIVE" --strip-components=1
 
       - name: Run installed CLI platform smoke
         shell: bash
+        env:
+          CLI_SMOKE_PUBLIC_NPM: ${{ inputs.registry_install || false }}
         run: |
           set -euo pipefail
           node packages/cli/scripts/platform-smoke.mjs \
@@ -232,8 +174,8 @@ jobs:
         run: |
           set -euo pipefail
           BLACKBOX_HOME="$ZTERM_PLATFORM_EVIDENCE/full-user-home"
-          mkdir -p "$BLACKBOX_HOME/.zterm/daemon-runtime" "$ZTERM_PLATFORM_EVIDENCE/full-user-path"
-          cp android/native/dagpipe/index.node "$BLACKBOX_HOME/.zterm/daemon-runtime/dagpipe.node"
+          mkdir -p "$BLACKBOX_HOME" "$ZTERM_PLATFORM_EVIDENCE/full-user-path"
+          CLI_BLACKBOX_RUNTIME="$ZTERM_PLATFORM_EVIDENCE/daemon-platform/runtime" \
           HOME="$BLACKBOX_HOME" \
           CLI_BLACKBOX_TARBALL="$ZTERM_PLATFORM_EVIDENCE/platform-smoke/zterm-cli-platform-smoke.tgz" \
           CLI_BLACKBOX_EVIDENCE_DIR="$ZTERM_PLATFORM_EVIDENCE/full-user-path" \
@@ -311,23 +253,15 @@ jobs:
           name: zterm-cli-platform-win32-x64
           path: ${{ runner.temp }}/cli-platform
 
-      - name: Download Windows daemon payload
-        uses: actions/download-artifact@v4
-        with:
-          name: zterm-daemon-release-win32-x64
-          path: ${{ runner.temp }}/zterm-daemon-release
-
-      - name: Extract Windows daemon payload
+      - name: Load published Windows PTY fixture
         shell: bash
         run: |
           set -euo pipefail
-          ARCHIVE_FILE="$RUNNER_TEMP/zterm-daemon-release/payload.tgz"
-          DEST_DIR="$RUNNER_TEMP/daemon-platform"
-          ARCHIVE_FILE="$(cygpath -u "$ARCHIVE_FILE")"
-          DEST_DIR="$(cygpath -u "$DEST_DIR")"
-          test -f "$ARCHIVE_FILE"
-          mkdir -p "$DEST_DIR"
-          tar -xzf "$ARCHIVE_FILE" -C "$DEST_DIR"
+          DEST="$(cygpath -u "$RUNNER_TEMP")/daemon-platform"
+          mkdir -p "$DEST"
+          cd "$DEST"
+          ARCHIVE="$(npm pack --ignore-scripts --silent "@jsonstudio/zterm-daemon-win32-x64@$COMPAT_DAEMON_VERSION")"
+          tar -xzf "$ARCHIVE" --strip-components=1
 
       - name: Run Windows remote CLI acceptance
         shell: bash
@@ -363,74 +297,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-  aggregate-pack:
-    name: aggregate daemon packages
-    needs: platform
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-22.04
-    timeout-minutes: 20
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Node 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Download darwin-arm64 daemon release
-        uses: actions/download-artifact@v4
-        with:
-          name: zterm-daemon-release-darwin-arm64
-          path: ${{ runner.temp }}/daemon-releases/darwin-arm64
-
-      - name: Download linux-x64 daemon release
-        uses: actions/download-artifact@v4
-        with:
-          name: zterm-daemon-release-linux-x64
-          path: ${{ runner.temp }}/daemon-releases/linux-x64
-
-      - name: Download win32-x64 daemon release
-        uses: actions/download-artifact@v4
-        with:
-          name: zterm-daemon-release-win32-x64
-          path: ${{ runner.temp }}/daemon-releases/win32-x64
-
-      - name: Extract daemon platform releases
-        shell: bash
-        run: |
-          set -euo pipefail
-          for tuple in darwin-arm64 linux-x64 win32-x64; do
-            RELEASE_DIR="$RUNNER_TEMP/daemon-releases/$tuple"
-            test -f "$RELEASE_DIR/payload.tgz"
-            tar -xzf "$RELEASE_DIR/payload.tgz" -C "$RELEASE_DIR"
-          done
-
-      - name: Build three-payload daemon npm packages
-        shell: bash
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p 'require("./android/package.json").version')"
-          node android/scripts/prepare-daemon-npm-package.mjs \
-            --version "$VERSION" \
-            --release "darwin-arm64=$RUNNER_TEMP/daemon-releases/darwin-arm64" \
-            --release "linux-x64=$RUNNER_TEMP/daemon-releases/linux-x64" \
-            --release "win32-x64=$RUNNER_TEMP/daemon-releases/win32-x64" \
-            --output-dir "$RUNNER_TEMP/daemon-packages"
-
-      - name: Upload daemon packages
-        uses: actions/upload-artifact@v4
-        with:
-          name: zterm-daemon-packages
-          path: ${{ runner.temp }}/daemon-packages/*.tgz
-          if-no-files-found: error
-          retention-days: 14
-
   install:
     name: install ${{ matrix.tuple }}
-    needs: aggregate-pack
-    if: ${{ !cancelled() && needs.aggregate-pack.result == 'success' }}
+    needs: platform
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -476,11 +345,19 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Download daemon packages
-        uses: actions/download-artifact@v4
-        with:
-          name: zterm-daemon-packages
-          path: ${{ runner.temp }}/daemon-packages
+      - name: Fetch published packages for CLI daemon install compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEST="$RUNNER_TEMP/daemon-packages"
+          if command -v cygpath >/dev/null; then DEST="$(cygpath -u "$DEST")"; fi
+          mkdir -p "$DEST"
+          cd "$DEST"
+          npm pack --ignore-scripts --silent \
+            "@jsonstudio/zterm-daemon@$COMPAT_DAEMON_VERSION" \
+            "@jsonstudio/zterm-daemon-darwin-arm64@$COMPAT_DAEMON_VERSION" \
+            "@jsonstudio/zterm-daemon-linux-x64@$COMPAT_DAEMON_VERSION" \
+            "@jsonstudio/zterm-daemon-win32-x64@$COMPAT_DAEMON_VERSION"
 
       - name: Download CLI platform artifact
         uses: actions/download-artifact@v4
