@@ -1189,9 +1189,17 @@ describe('remote window receiver runtime', () => {
     const inbound = (framesReceived: number, framesDecoded?: number) => new Map<string, unknown>([
       ['inbound-focus', {
         id: 'inbound-focus', type: 'inbound-rtp', kind: 'video', trackIdentifier: track.id, mid: '0',
-        ssrc: 111, framesReceived, framesDecoded,
+        ssrc: 111, framesReceived, framesDecoded, bytesReceived: framesReceived * 20,
       }],
     ]);
+    peer.getStats.mockResolvedValue(inbound(10, 10));
+    await expect(result.readMediaActivity?.()).resolves.toMatchObject({
+      streamId: offer.streamId,
+      lane: 'focus',
+      mediaEpoch: 0,
+      trackId: track.id,
+      bytesReceived: 200,
+    });
     peer.getStats.mockResolvedValue(inbound(10));
     await runtime.getStatsSample(offer.streamId, 'focus');
     now = 3_000;

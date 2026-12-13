@@ -13,6 +13,7 @@ import type {
 import type {
   DecodedFrameCommit,
   RemoteWindowPlaybackBinding,
+  RemoteWindowMediaActivitySample,
   RemoteWindowReceiverStartResult,
   RemoteWindowReceiverStartupTelemetry,
 } from '../../lib/remote-window-receiver-runtime';
@@ -68,6 +69,7 @@ export interface RemoteWindowStreamStartResult {
   started?: RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload;
   startupTelemetry?: RemoteWindowReceiverStartupTelemetry;
   collectStats?: () => Promise<RemoteWindowVideoStatsSample | null>;
+  readMediaActivity?: () => Promise<RemoteWindowMediaActivitySample | null>;
   setPlayoutPreset?: (preset: RemoteWindowQualityPreset) => void;
 }
 
@@ -100,6 +102,7 @@ export interface UseRemoteWindowStreamStarterOptions {
   ephemeralRecoverySmoothRef: MutableRefObject<boolean>;
   pendingIceTransportPolicyRef?: MutableRefObject<'all' | 'relay' | undefined>;
   collectStreamStatsRef: MutableRefObject<(() => Promise<RemoteWindowVideoStatsSample | null>) | null>;
+  readMediaActivityRef?: MutableRefObject<(() => Promise<RemoteWindowMediaActivitySample | null>) | null>;
   setPlayoutPresetRef: MutableRefObject<((preset: RemoteWindowQualityPreset) => void) | null>;
   startStream?: (
     sessionId: string,
@@ -174,6 +177,7 @@ export function useRemoteWindowStreamStarter({
   ephemeralRecoverySmoothRef,
   pendingIceTransportPolicyRef,
   collectStreamStatsRef,
+  readMediaActivityRef,
   setPlayoutPresetRef,
   startStream,
   stopStream,
@@ -483,6 +487,9 @@ export function useRemoteWindowStreamStarter({
             );
           setCanvasLayout(initialCanvasLayout);
           collectStreamStatsRef.current = typeof committedResult.collectStats === 'function' ? committedResult.collectStats : null;
+          if (readMediaActivityRef) {
+            readMediaActivityRef.current = typeof committedResult.readMediaActivity === 'function' ? committedResult.readMediaActivity : null;
+          }
           setPlayoutPresetRef.current = typeof committedResult.setPlayoutPreset === 'function' ? committedResult.setPlayoutPreset : null;
         }
         if (handoff) {
@@ -520,6 +527,7 @@ export function useRemoteWindowStreamStarter({
               setOverviewMediaStream(null);
               updateReceiverVideoVisibility(false);
               collectStreamStatsRef.current = null;
+              if (readMediaActivityRef) readMediaActivityRef.current = null;
               resetQualityApplyState();
               setState((current) => failRemoteWindowStream(
                 beginRemoteWindowStreamSetup(
@@ -546,6 +554,7 @@ export function useRemoteWindowStreamStarter({
         setStreamCapability(null);
         updateReceiverVideoVisibility(false);
         collectStreamStatsRef.current = null;
+        if (readMediaActivityRef) readMediaActivityRef.current = null;
         setPlayoutPresetRef.current = null;
         resetQualityApplyState();
         activeCanvasStreamIdRef.current = null;
@@ -566,6 +575,7 @@ export function useRemoteWindowStreamStarter({
     bottomDockOcclusionPx,
     browserPickerOpen,
     collectStreamStatsRef,
+    readMediaActivityRef,
     embedded,
     embeddedFullscreen,
     ephemeralRecoverySmoothRef,

@@ -41,6 +41,7 @@ function harness(
     activeCanvasStreamIdRef: ref(null), activeFocusStreamIdRef: ref(null), pendingFocusStreamIdRef: ref(null),
     streamRequestEpochRef: ref(1), handoffEpochRef: ref(0), activeHandoffRef: ref(null),
     handoffPreviousInvalidatedRef: ref(null), ephemeralRecoverySmoothRef: ref(false), collectStreamStatsRef: ref(null),
+    readMediaActivityRef: ref(null),
     setPlayoutPresetRef: ref(null), startStream,
   } as unknown as Omit<UseRemoteWindowStreamStarterOptions, 'state' | 'setState'>;
   const hook = renderHook(() => {
@@ -171,6 +172,16 @@ describe('remote window start admission', () => {
     expect(startStream).toHaveBeenCalledTimes(1);
     expect(startStream.mock.calls[0][3].takeover).toBeUndefined();
     expect(result.current.state).toMatchObject({ streamId: 'committed', streamStatus: 'awaiting-first-data', streamFsm: { streamId: 'committed', state: 'AWAITING_FIRST_FRAME' } });
+  });
+
+  it('forwards the committed receiver media activity reader to playback health observation', async () => {
+    const readMediaActivity = vi.fn(async () => null);
+    const { result, startStream, options } = harness(locked('IDLE'));
+    startStream.mockResolvedValue({ streamId: 'committed', readMediaActivity });
+
+    await act(async () => { result.current.start(target, [target], 1); });
+
+    expect(options.readMediaActivityRef?.current).toBe(readMediaActivity);
   });
 
   it('consumes explicit takeover once even before React commits the new projection', async () => {

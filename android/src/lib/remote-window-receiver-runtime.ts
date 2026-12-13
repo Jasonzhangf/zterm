@@ -44,8 +44,18 @@ export interface RemoteWindowReceiverStartResult {
   started: RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload;
   startupTelemetry?: RemoteWindowReceiverStartupTelemetry;
   collectStats?: () => Promise<RemoteWindowVideoStatsSample | null>;
+  readMediaActivity?: () => Promise<RemoteWindowMediaActivitySample | null>;
   sendDataChannelInput?: (payload: unknown, lane?: 'reliable' | 'continuous') => boolean;
   setPlayoutPreset?: (preset: RemoteWindowQualityPreset) => void;
+}
+
+export interface RemoteWindowMediaActivitySample {
+  streamId: string;
+  lane: 'focus';
+  mediaEpoch: number;
+  trackId: string;
+  bytesReceived: number;
+  sampledAtMs: number;
 }
 
 export interface RemoteWindowPlaybackBinding {
@@ -929,6 +939,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
               : {}),
           },
           collectStats: () => runtime.getStatsSample(streamId),
+          readMediaActivity: () => runtime.getMediaActivitySample(streamId),
           sendDataChannelInput: (payload: unknown, lane: 'reliable' | 'continuous' = 'reliable') => (
             runtime.sendStreamInput(streamId, payload, lane)
           ),
@@ -1155,6 +1166,30 @@ export function createRemoteWindowReceiverRuntime(input?: {
         });
       }
       return sample;
+    },
+
+    async getMediaActivitySample(streamId: string): Promise<RemoteWindowMediaActivitySample | null> {
+      const entry = activeStreams.get(streamId.trim());
+      const binding = entry?.playbackBindings.get('focus');
+      if (!entry || entry.cleanupDone || !binding || typeof entry.peerConnection.getStats !== 'function') return null;
+      const report = await entry.peerConnection.getStats();
+      const extracted = extractWebRtcStatsSnapshot(
+        report as unknown as { forEach: (cb: (r: Record<string, unknown>) => void) => void },
+      );
+      const inbound = extracted.inboundVideoReports.find((item) =>
+        isInboundRtpForLane(entry, 'focus', item as RTCStats & Record<string, unknown>));
+      const bytesReceived = typeof inbound?.bytesReceived === 'number' && Number.isFinite(inbound.bytesReceived)
+        ? inbound.bytesReceived
+        : null;
+      if (bytesReceived === null) return null;
+      return {
+        streamId: entry.streamId,
+        lane: 'focus',
+        mediaEpoch: binding.mediaEpoch,
+        trackId: binding.trackId,
+        bytesReceived,
+        sampledAtMs: nowMs(),
+      };
     },
 
     sendStreamInput(

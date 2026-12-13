@@ -25,7 +25,7 @@ import type {
 import type { RemoteWindowControlMessage } from '../../lib/remote-window-message-runtime';
 import { ZtermDialog } from './ZtermDialog';
 import { RemoteWindowEncoderEvictDialog } from './RemoteWindowEncoderEvictDialog';
-import type { DecodedFrameCommit, RemoteWindowPlaybackBinding, RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
+import type { DecodedFrameCommit, RemoteWindowMediaActivitySample, RemoteWindowPlaybackBinding, RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
 import {
   resetRemoteWindowDualStreamSwitch, type RemoteWindowDualStreamState,
 } from '../../lib/remote-window-dual-stream-runtime';
@@ -401,6 +401,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const activeHandoffRef = useRef<RemoteWindowStreamHandoffState | null>(null);
   const handoffVideoVisibilityRef = useRef<boolean | null>(null);
   const collectStreamStatsRef = useRef<(() => Promise<RemoteWindowVideoStatsSample | null>) | null>(null);
+  const readMediaActivityRef = useRef<(() => Promise<RemoteWindowMediaActivitySample | null>) | null>(null);
   const setPlayoutPresetRef = useRef<((preset: RemoteWindowQualityPreset) => void) | null>(null);
   const handleCanvasProjectionErrorRef = useRef<(message: string) => void>(() => {});
   const handlePlaybackProjectionError = useCallback(
@@ -452,6 +453,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     receiverPlaybackBinding: playbackBindingsByLane.get('focus') ?? null,
     overviewPlaybackBinding: playbackBindingsByLane.get('overview') ?? null,
     commitDecodedFrame: receiverDecodedCommit ?? undefined,
+    readMediaActivityRef,
   });
   const {
     activeCatalogSyncError,
@@ -728,6 +730,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     activeFocusStreamIdRef.current = null;
     pendingFocusStreamIdRef.current = null;
     collectStreamStatsRef.current = null;
+    readMediaActivityRef.current = null;
     lastAutoResizedKeyRef.current = null;
     frozenFrameBufferRef.current.clearAll();
     ephemeralRecoverySmoothRef.current = false;
@@ -740,7 +743,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setCanvasLayout(null);
     daemonStaticStageActiveRef.current = false;
     clearCompositeThumbCanvases();
-    collectStreamStatsRef.current = null;
     setFloatingOffset({ x: 0, y: 0 });
     setFloatingOverlayWidthPx(null);
     resetFullscreenViewport();
@@ -889,7 +891,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,
     pendingFocusStreamIdRef,
-    collectStreamStatsRef,
+    collectStreamStatsRef, readMediaActivityRef,
     activeHandoffRef,
     handoffPreviousInvalidatedRef,
     suppressBackgroundCloseUntilRef,
@@ -1009,7 +1011,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     handoffPreviousInvalidatedRef,
     ephemeralRecoverySmoothRef,
     pendingIceTransportPolicyRef,
-    collectStreamStatsRef,
+    collectStreamStatsRef, readMediaActivityRef,
     setPlayoutPresetRef,
     startStream,
     stopStream,
