@@ -32,7 +32,8 @@ import {
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const androidDir = dirname(scriptDir);
 const repoRoot = dirname(androidDir);
-const defaultDaemonEntry = join(androidDir, 'src', 'server', 'server.ts');
+const fixtureRuntime = process.env.CLI_BLACKBOX_RUNTIME || join(homedir(), '.zterm', 'daemon-runtime');
+const defaultDaemonEntry = join(fixtureRuntime, 'server.cjs');
 const defaultRelayEntry = join(androidDir, 'src', 'traversal-relay', 'server.ts');
 const cliPackageDir = join(repoRoot, 'packages', 'cli');
 const defaultCliBin = join(repoRoot, 'packages', 'cli', 'bin', 'zterm.mjs');
@@ -40,7 +41,7 @@ const defaultCliMain = join(repoRoot, 'packages', 'cli', 'src', 'main.ts');
 const tmuxWrapperPath = join(scriptDir, 'cli-blackbox-tmux-wrapper.mjs');
 const tsxPackagePath = join(androidDir, 'node_modules', 'tsx', 'package.json');
 const ephemeralHost = '127.0.0.1';
-const installedDagpipeNative = join(homedir(), '.zterm', 'daemon-runtime', 'dagpipe.node');
+const installedDagpipeNative = join(fixtureRuntime, 'dagpipe.node');
 const moduleRequire = createRequire(import.meta.url);
 
 type NodePtyModule = typeof import('node-pty');

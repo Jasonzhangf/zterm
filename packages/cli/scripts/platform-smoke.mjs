@@ -690,9 +690,14 @@ async function main() {
       });
     }
 
-    const packResult = await runCheck('real-npm-pack', async () => {
+    const fromRegistry = process.env.CLI_SMOKE_PUBLIC_NPM === 'true';
+    const packResult = await runCheck(fromRegistry ? 'public-npm-pack' : 'real-npm-pack', async () => {
       const npm = resolveNpmInvocation([
         'pack',
+        ...(fromRegistry ? [
+          `${packageManifest.name}@${packageManifest.version}`,
+          '--registry=https://registry.npmjs.org/',
+        ] : []),
         '--ignore-scripts',
         '--pack-destination',
         tarballDir,

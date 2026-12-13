@@ -53,9 +53,10 @@ const cliDir = dirname(scriptDir);
 const repoRoot = dirname(dirname(cliDir));
 const androidDir = join(repoRoot, 'android');
 const relayEntry = join(androidDir, 'src', 'traversal-relay', 'server.ts');
-const daemonEntry = join(androidDir, 'src', 'server', 'server.ts');
+const fixtureRuntime = process.env.CLI_BLACKBOX_RUNTIME || join(homedir(), '.zterm', 'daemon-runtime');
+const daemonEntry = join(fixtureRuntime, 'server.cjs');
 const tmuxWrapper = join(androidDir, 'scripts', 'cli-blackbox-tmux-wrapper.mjs');
-const installedDagpipeNative = join(homedir(), '.zterm', 'daemon-runtime', 'dagpipe.node');
+const installedDagpipeNative = join(fixtureRuntime, 'dagpipe.node');
 const nodeExecutable = process.execPath;
 const defaultTimeoutMs = 60_000;
 
