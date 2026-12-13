@@ -143,6 +143,7 @@ function makeTarget(): RemoteWindowStreamTargetManifest {
 function createRuntime(
   timeoutHandlers?: Array<() => void>,
   nowMs: () => number = Date.now,
+  onConnectionLost?: (event: { streamId: string; reason: string }) => void,
 ) {
   MockRTCPeerConnection.reset();
   return createRemoteWindowReceiverRuntime({
@@ -150,6 +151,7 @@ function createRuntime(
     mediaStreamFactory: () => new MockMediaStream() as unknown as MediaStream,
     trackTimeoutMs: 50,
     nowMs,
+    onConnectionLost,
     setTimeoutFn: vi.fn((handler) => {
       timeoutHandlers?.push(handler as () => void);
       return 1;
@@ -1137,6 +1139,109 @@ describe('remote window receiver runtime', () => {
     ]));
     await expect(runtime.getStatsSample(offer.streamId, 'focus')).resolves.toMatchObject({
       receivedPacketLossRatio: 12 / 12,
+    });
+  });
+
+  it('reports a confirmed receive-progressing but decode-stalled video pipeline once', async () => {
+    let now = 1_000;
+    const onConnectionLost = vi.fn();
+    const runtime = createRuntime(undefined, () => now, onConnectionLost);
+    const offer: RemoteWindowStreamStartedOfferV2Payload = {
+      requestId: 'rw-decode-stall',
+      streamId: 'stream-decode-stall',
+      targetId: 'pane-1',
+      mediaPlan: 'single-focus',
+      mediaPlanVersion: 2,
+      offer: { type: 'offer', sdp: 'host-offer' },
+      mediaBindings: [{
+        role: 'focus', epoch: 0, mediaStreamId: 'sender-focus-stream', trackId: 'sender-focus-track',
+      }],
+      capture: {
+        source: 'ScreenCaptureKit', frameWidth: 640, frameHeight: 360, frameRate: 30, targetKind: 'iterm2-pane',
+      },
+      transport: { kind: 'webrtc-video' },
+    };
+    const started = runtime.startStream({
+      streamId: offer.streamId,
+      target: makeTarget(),
+      protocolVersion: 2,
+      sendIceCandidate: vi.fn(),
+      sendAnswer: vi.fn(),
+      startRemote: vi.fn(async () => offer),
+    });
+    await flushMicrotasks(20);
+    const peer = MockRTCPeerConnection.instances[0]!;
+    const track = new MockMediaTrack();
+    track.id = 'receiver-focus-track';
+    peer.emitVideoTrack(new MockMediaStream([track]), '0');
+    const result = await started;
+    expect(result.commitDecodedFrame({
+      streamId: offer.streamId,
+      mediaPlanVersion: 2,
+      lane: 'focus',
+      mediaEpoch: 0,
+      trackId: track.id,
+      frameId: 1,
+      width: 640,
+      height: 360,
+    })).toBe(true);
+
+    const inbound = (framesReceived: number, framesDecoded?: number) => new Map<string, unknown>([
+      ['inbound-focus', {
+        id: 'inbound-focus', type: 'inbound-rtp', kind: 'video', trackIdentifier: track.id, mid: '0',
+        ssrc: 111, framesReceived, framesDecoded, bytesReceived: framesReceived * 20,
+      }],
+    ]);
+    peer.getStats.mockResolvedValue(inbound(10, 10));
+    await expect(result.readMediaActivity?.()).resolves.toMatchObject({
+      streamId: offer.streamId,
+      lane: 'focus',
+      mediaEpoch: 0,
+      trackId: track.id,
+      bytesReceived: 200,
+    });
+    peer.getStats.mockResolvedValue(inbound(10));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    now = 3_000;
+    peer.getStats.mockResolvedValue(inbound(10));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    expect(result.commitDecodedFrame({
+      streamId: offer.streamId,
+      mediaPlanVersion: 2,
+      lane: 'focus',
+      mediaEpoch: 0,
+      trackId: track.id,
+      frameId: 2,
+      width: 640,
+      height: 360,
+    })).toBe(true);
+    now = 5_000;
+    peer.getStats.mockResolvedValue(inbound(40, 39));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    now = 7_000;
+    peer.getStats.mockResolvedValue(inbound(80, 79));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    now = 9_000;
+    peer.getStats.mockResolvedValue(inbound(110, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    now = 11_000;
+    peer.getStats.mockResolvedValue(inbound(140, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    now = 13_000;
+    peer.getStats.mockResolvedValue(inbound(170, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    now = 15_000;
+    peer.getStats.mockResolvedValue(inbound(200, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).toHaveBeenCalledTimes(1);
+    expect(onConnectionLost).toHaveBeenCalledWith({
+      streamId: offer.streamId,
+      reason: 'Remote window video receive advanced without decoded frame progress',
     });
   });
 

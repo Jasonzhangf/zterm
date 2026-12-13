@@ -6,6 +6,7 @@ import {
   type NetworkRouteMemory,
 } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import { subscribeNativeForegroundResume } from '../../lib/native-lifecycle-channel';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
   reduceRemoteWindowRecoveryDecision,
@@ -14,7 +15,10 @@ import {
 export interface UseRemoteWindowAutoReconnectOptions {
   state: RemoteWindowOverlayState;
   activeSessionId?: string | null;
+  appForegroundActive?: boolean;
   sessionTransportReady?: boolean;
+  receiverAttached?: boolean;
+  videoHasPlayed?: boolean;
   onRetryTarget: (
     target: RemoteWindowStreamTargetManifest,
     targets: RemoteWindowStreamTargetManifest[],
@@ -25,7 +29,10 @@ export interface UseRemoteWindowAutoReconnectOptions {
 export function useRemoteWindowAutoReconnect({
   state,
   activeSessionId,
+  appForegroundActive = true,
   sessionTransportReady = true,
+  receiverAttached = true,
+  videoHasPlayed = true,
   onRetryTarget,
 }: UseRemoteWindowAutoReconnectOptions) {
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
@@ -33,6 +40,10 @@ export function useRemoteWindowAutoReconnect({
   const reconnectTimerRef = useRef<number | null>(null);
   const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
+  const prevAppForegroundActiveRef = useRef(appForegroundActive);
+  const resumedFailureRef = useRef<RemoteWindowOverlayState | null>(null);
+  const onRetryTargetRef = useRef(onRetryTarget);
+  onRetryTargetRef.current = onRetryTarget;
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -50,11 +61,11 @@ export function useRemoteWindowAutoReconnect({
     }
     clearReconnectTimer();
     setWaitingForNetworkOnline(false);
-    onRetryTarget(state.target, state.targets, {
+    onRetryTargetRef.current(state.target, state.targets, {
       ephemeralSmoothFallback: fallbackToSmooth,
       ...(iceTransportPolicy ? { iceTransportPolicy } : {}),
     });
-  }, [activeSessionId, clearReconnectTimer, onRetryTarget, state]);
+  }, [activeSessionId, clearReconnectTimer, state]);
 
   const autoReconnectSuppressed = state.phase === 'targetLocked'
     && state.streamStatus === 'error'
@@ -67,6 +78,54 @@ export function useRemoteWindowAutoReconnect({
       || state.streamErrorMessage?.includes('remote_window_encoder_budget_exceeded'),
     );
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
+  const recoveryDecision = reduceRemoteWindowRecoveryDecision({
+    type: 'sync',
+    locked: state.phase === 'targetLocked',
+    streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
+    hasSession: Boolean(activeSessionId?.trim()),
+    transportReady: sessionTransportReady,
+    online: typeof navigator === 'undefined' || navigator.onLine !== false,
+    attempt: reconnectAttempt,
+  });
+  const retryExhausted = isErrorOrWaiting && recoveryDecision.phase === 'exhausted';
+
+  const resumeFailedTarget = useCallback(() => {
+    if (
+      resumedFailureRef.current === state
+      || autoReconnectSuppressed
+      || state.phase !== 'targetLocked'
+      || state.streamStatus !== 'error'
+      || state.streamHandoff !== null
+      || !activeSessionId?.trim()
+      || !sessionTransportReady
+      || (receiverAttached && videoHasPlayed)
+    ) return;
+    const decision = reduceRemoteWindowRecoveryDecision({
+      type: 'foreground-resume',
+      locked: true,
+      streamStatus: state.streamStatus,
+      hasSession: Boolean(activeSessionId?.trim()),
+      transportReady: sessionTransportReady,
+    });
+    if (!decision.retryNow) return;
+    resumedFailureRef.current = state;
+    clearReconnectTimer();
+    if (decision.resetAttempt) {
+      setReconnectAttempt(0);
+      routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
+    }
+    handleRetryFailedStream(decision.fallbackToSmooth);
+  }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, receiverAttached, sessionTransportReady, state, videoHasPlayed]);
+
+  useEffect(() => {
+    const returning = appForegroundActive && !prevAppForegroundActiveRef.current;
+    prevAppForegroundActiveRef.current = appForegroundActive;
+    if (!isErrorOrWaiting || !appForegroundActive) resumedFailureRef.current = null;
+    if (!isErrorOrWaiting) return;
+    if (returning) resumeFailedTarget();
+    // ArkWeb can resume without ever reporting a DOM visibility transition.
+    return subscribeNativeForegroundResume(resumeFailedTarget);
+  }, [appForegroundActive, isErrorOrWaiting, resumeFailedTarget]);
 
   useEffect(() => {
     clearReconnectTimer();
@@ -88,7 +147,7 @@ export function useRemoteWindowAutoReconnect({
       routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
     }
     setWaitingForNetworkOnline(decision.phase === 'awaiting-online');
-    const delayMs = decision.delayMs ?? (decision.phase === 'exhausted' ? 5_000 : null);
+    const delayMs = decision.delayMs;
     if (delayMs === null) {
       return;
     }
@@ -163,12 +222,13 @@ export function useRemoteWindowAutoReconnect({
     return () => window.removeEventListener('online', onOnline);
   }, [activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state]);
 
-  // Keep auto-reconnect silent so no blocking manual reconnect prompt pops up after 10s;
-  // user can always exit via the fixed top-right close button.
-  const silentRetryActive = isErrorOrWaiting;
+  // Reveal the manual action once automatic attempts are exhausted.
+  const silentRetryActive = isErrorOrWaiting && !retryExhausted;
 
   const reconnectStatusText = isErrorOrWaiting
-    ? waitingForNetworkOnline
+    ? retryExhausted
+      ? '自动重连已停止，可手动重试'
+      : waitingForNetworkOnline
       ? '网络已断开，等待网络恢复后自动重连...'
       : `正在自动重连 (${reconnectAttempt + 1})...`
     : null;

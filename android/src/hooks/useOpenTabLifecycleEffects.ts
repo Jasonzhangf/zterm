@@ -5,6 +5,7 @@ import { shouldResumeForeground } from '@zterm/shared/terminal/foreground-resume
 import { subscribeSessionStatusSignal } from '../contexts/SessionContext';
 import { createForegroundRefreshRuntime, markForegroundRuntimeHidden } from '../lib/app-foreground-refresh';
 import { runtimeDebug } from '../lib/runtime-debug';
+import { subscribeNativeForegroundResume } from '../lib/native-lifecycle-channel';
 import type { Session } from '../lib/types';
 import { projectNetworkIdentitySnapshotError, type NetworkIdentityRuntime } from '../lib/network-identity';
 import type {
@@ -121,6 +122,12 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
     networkIdentity,
     foregroundResamplesNetworkIdentity,
   };
+  const foregroundProjectionActiveRef = useRef(true);
+  const projectForegroundActive = useCallback((active: boolean) => {
+    if (foregroundProjectionActiveRef.current === active) return;
+    foregroundProjectionActiveRef.current = active;
+    callbacksRef.current.onForegroundActiveChange?.(active);
+  }, []);
   // Foreground-resume path: re-read the platform status + local interfaces so a
   // network change that happened while hidden (and whose event was dropped) is
   // recovered as a generation change. The immediate same-generation signal is
@@ -220,17 +227,16 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
     });
   }, [foregroundRefreshRuntimeRef, openTabStateRef, sessionsRef, refreshNetworkIdentityForForeground]);
 
+  const onNativeForegroundResume = useCallback(() => {
+    projectForegroundActive(true);
+    maybeProjectForegroundResume('resume');
+  }, [maybeProjectForegroundResume, projectForegroundActive]);
+
   useEffect(() => {
-    let foregroundProjectionActive = true;
+    return subscribeNativeForegroundResume(onNativeForegroundResume);
+  }, [onNativeForegroundResume]);
 
-    const projectForegroundActive = (active: boolean) => {
-      if (foregroundProjectionActive === active) {
-        return;
-      }
-      foregroundProjectionActive = active;
-      callbacksRef.current.onForegroundActiveChange?.(active);
-    };
-
+  useEffect(() => {
     const markHidden = () => {
       markForegroundRuntimeHidden(foregroundRefreshRuntimeRef.current, document.visibilityState);
       projectForegroundActive(false);
@@ -338,6 +344,7 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
     foregroundRefreshRuntimeRef,
     maybeProjectForegroundResume,
     openTabStateRef,
+    projectForegroundActive,
   ]);
 
   useEffect(() => {

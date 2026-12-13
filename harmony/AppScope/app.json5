@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "com.zterm.harmony",
     "vendor": "ZTerm",
-    "versionCode": 1,
-    "versionName": "0.1.0",
+    "versionCode": 1100036160,
+    "versionName": "0.1.6.3616",
     "icon": "$media:app_icon",
     "label": "$string:app_name"
   }

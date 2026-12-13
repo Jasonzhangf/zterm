@@ -2,12 +2,17 @@ import { JSDOM } from 'jsdom';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { buildDisplayVersion, computeNormalVersionCode } from '../../android/scripts/app-version.mjs';
 import androidConfig from '../../android/vite.config';
 import { verifyWeb, webDirectory } from './verify-web.mjs';
 
 const { app } = JSON.parse(readFileSync(new URL('../AppScope/app.json5', import.meta.url), 'utf8'));
-if (typeof app.bundleName !== 'string' || !app.bundleName || typeof app.versionName !== 'string' || !app.versionName || !Number.isSafeInteger(app.versionCode) || app.versionCode <= 0) {
-  throw new Error('Harmony AppScope requires bundleName, versionName and a positive versionCode.');
+const { version: baseVersion } = JSON.parse(readFileSync(new URL('../../android/package.json', import.meta.url), 'utf8'));
+const { buildNumber } = JSON.parse(readFileSync(new URL('../../android/.build-meta.json', import.meta.url), 'utf8'));
+const expectedVersionName = buildDisplayVersion(baseVersion, buildNumber);
+const expectedVersionCode = computeNormalVersionCode(buildNumber);
+if (typeof app.bundleName !== 'string' || !app.bundleName || app.versionName !== expectedVersionName || app.versionCode !== expectedVersionCode) {
+  throw new Error(`Harmony AppScope version is stale; run harmony/scripts/build-hap.sh (expected ${expectedVersionName}/${expectedVersionCode}).`);
 }
 
 // Resolve only these platform boundaries; Android's own build keeps its owners.
@@ -29,7 +34,7 @@ export default {
     ...androidConfig.define,
     __APP_VERSION__: JSON.stringify(app.versionName),
     __APP_BASE_VERSION__: JSON.stringify(app.versionName),
-    __APP_BUILD_NUMBER__: JSON.stringify(String(app.versionCode)),
+    __APP_BUILD_NUMBER__: JSON.stringify(String(buildNumber)),
     __APP_VERSION_CODE__: JSON.stringify(String(app.versionCode)),
     __APP_PACKAGE_NAME__: JSON.stringify(app.bundleName),
   },

@@ -28,6 +28,11 @@ const renderDebugConsole = (props: TerminalDebugOverlayProps) => (
 );
 
 const streamQuickBar = () => screen.getAllByTestId('terminal-quickbar').at(-1)!;
+const openRemoteWindowCorner = (name: '布局' | '工具' | '目标' | '输入') => {
+  const testId = { 布局: 'remote-window-corner-layout', 工具: 'remote-window-quickbar-toggle-pill', 目标: 'remote-window-active-app-switch-button', 输入: 'remote-window-input-fav-toggle-pill' }[name];
+  const trigger = screen.getByTestId(testId);
+  if (trigger.getAttribute('aria-expanded') !== 'true') fireEvent.click(trigger);
+};
 const renderRemoteWindow = (props: RemoteWindowUiProps) => (
   <RemoteWindowOverlay {...props} />
 );
@@ -346,10 +351,12 @@ describe('TerminalPage remote window overlay', () => {
       }));
       expect(screen.getByTestId('remote-window-video')).toBeTruthy();
       expect(screen.queryByTestId('terminal-view-s1')).toBeTruthy();
+      openRemoteWindowCorner('工具');
       expect(screen.getByTestId('remote-window-own-quickbar-dock')).toBeTruthy();
       expect(streamQuickBar()).toBeTruthy();
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(true);
     });
+    await screen.findByTestId('remote-window-corner-layout');
 
     fireEvent.click(screen.getAllByText('quickbar-image').at(-1)!);
     await waitFor(() => {
@@ -363,6 +370,7 @@ describe('TerminalPage remote window overlay', () => {
       });
     });
 
+    openRemoteWindowCorner('布局');
     fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     fireEvent.pointerDown(screen.getByTestId('terminal-pane-shell'));
     await waitFor(() => {
@@ -374,6 +382,7 @@ describe('TerminalPage remote window overlay', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
+    openRemoteWindowCorner('工具');
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-own-quickbar-dock')).toBeTruthy();
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(true);
@@ -430,13 +439,19 @@ describe('TerminalPage remote window overlay', () => {
       expect(Keyboard.show).toHaveBeenCalled();
     });
 
+    openRemoteWindowCorner('布局');
     fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     await waitFor(() => {
       expect(streamQuickBar().getAttribute('data-remote-window-input-active')).toBe('true');
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(false);
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
+    fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
+    });
+    openRemoteWindowCorner('布局');
+    fireEvent.click(await screen.findByRole('button', { name: '退出串流' }));
     await waitFor(() => {
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
       expect(screen.getAllByTestId('terminal-quickbar').length).toBeGreaterThan(0);
@@ -533,7 +548,11 @@ describe('TerminalPage remote window overlay', () => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
+    });
+    fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
       expect(screen.queryByTestId('resource-bottom-sheet')).toBeNull();
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
@@ -608,9 +627,6 @@ describe('TerminalPage remote window overlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-
-    // The persistent strip exposes exactly one labelled local-exit control.
-    expect(screen.getByRole('button', { name: '退出串流' })).toBeTruthy();
 
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
@@ -773,6 +789,7 @@ describe('TerminalPage remote window overlay', () => {
     });
     expect(onTerminalInput).not.toHaveBeenCalled();
 
+    openRemoteWindowCorner('布局');
     fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     fireEvent.click(screen.getByRole('button', { name: '工具' }));
     fireEvent.click(screen.getByRole('button', { name: '状态' }));
@@ -1158,6 +1175,7 @@ describe('TerminalPage remote window overlay', () => {
     await screen.findByTestId('remote-window-video');
     onSendRemoteWindowInput.mockClear();
 
+    openRemoteWindowCorner('工具');
     fireEvent.click(screen.getByRole('button', { name: '截屏远程窗口' }));
 
     await waitFor(() => {

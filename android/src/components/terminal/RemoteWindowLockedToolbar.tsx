@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { foldRemoteWindowViewportSnapshot } from '../../lib/remote-window-overlay-runtime';
 import { RemoteWindowIcon } from './remote-window-icons';
 import { styles } from './remote-window-overlay-styles';
+import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import { AmbientButton } from '../ambient';
 
@@ -39,6 +40,8 @@ export interface RemoteWindowStreamDebugInfo {
 }
 
 export interface RemoteWindowLockedToolbarProps {
+  openCorner?: RemoteWindowCorner | null;
+  onToggleCorner?: (corner: RemoteWindowCorner) => void;
   activeTitle: string;
   windowCountLabel?: string;
   appSwitchContent: ReactNode;
@@ -92,6 +95,8 @@ export interface RemoteWindowLockedToolbarProps {
 }
 
 export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindowLockedToolbarProps>(function RemoteWindowLockedToolbar({
+  openCorner = null,
+  onToggleCorner,
   activeTitle,
   windowCountLabel,
   appSwitchContent,
@@ -162,6 +167,13 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   useEffect(() => clearPreviewLongPress, [clearPreviewLongPress]);
   const [openMenu, setOpenMenu] = useState<{ kind: 'quality' | 'display' | 'font-scale' | 'input'; top: number; left: number } | null>(null);
   const isAndroidPlatform = Capacitor.getPlatform() === 'android';
+  const [isLandscapeViewport, setIsLandscapeViewport] = useState(() => typeof window !== 'undefined' && window.innerWidth > window.innerHeight);
+  useEffect(() => {
+    const sync = () => setIsLandscapeViewport(window.innerWidth > window.innerHeight);
+    sync();
+    window.addEventListener('resize', sync);
+    return () => window.removeEventListener('resize', sync);
+  }, []);
   const [nativeSafeTopPx, setNativeSafeTopPx] = useState<number>(() => readRemoteWindowSafeTopPx(isAndroidPlatform));
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
@@ -366,6 +378,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     </>
   );
   const [toolsCollapsed, setToolsCollapsed] = useState(false);
+  const cornerTargetOpen = isCornerFullscreen ? openCorner === 'target' : appSwitchOpen;
+  const layoutOpen = openCorner === 'layout';
   const adjusting = picture === 'adjust';
   const toolsHidden = isCornerFullscreen && toolsCollapsed && !adjusting;
   const cornerPillStyle: CSSProperties = {
@@ -393,8 +407,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
         pointerEvents: 'none',
       } : styles.lockedToolbar}
     >
-      <div {...dragHandleProps} data-testid="remote-window-drag-handle" style={isCornerFullscreen ? { ...styles.lockedTopBar, padding: 0, gap: 8 } : styles.lockedTopBar}>
-        {mode === 'floating' && !passivePreview ? (
+      <div {...(mode === 'floating' && isLandscapeViewport ? {} : dragHandleProps)} data-testid="remote-window-drag-handle" style={isCornerFullscreen ? { ...styles.lockedTopBar, padding: 0, gap: 8 } : styles.lockedTopBar}>
+        {mode === 'floating' && !passivePreview && !isLandscapeViewport ? (
           <span
             data-testid="remote-window-floating-drag-handle"
             aria-label="拖动浮窗"
@@ -421,7 +435,62 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             ⋮⋮
           </span>
         ) : null}
-        <div style={isCornerFullscreen ? { ...styles.lockedTitle, ...cornerPillStyle, flex: '0 1 auto', maxWidth: '42%', boxSizing: 'border-box' } : styles.lockedTitle}>
+        {isCornerFullscreen ? (
+          <div data-testid="remote-window-corner-entries" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, width: '100%', minWidth: 0, flex: '1 1 auto' }}>
+            <div data-testid={layoutOpen ? 'remote-window-corner-panel-layout' : undefined}
+              className={layoutOpen ? 'rw-corner-layout-panel' : undefined} data-no-drag="true" style={{ pointerEvents: 'auto', flexShrink: 0 }}>
+            <AmbientButton variant="quickbar" type="button" data-testid="remote-window-corner-layout"
+              data-no-drag="true" aria-label="布局" aria-expanded={openCorner === 'layout'} onClick={() => onToggleCorner?.('layout')}
+              style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, height: 48, flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', pointerEvents: 'auto' }}>
+              <RemoteWindowIcon name="more" size={16} /> 布局
+              {layoutOpen ? <span aria-hidden="true" style={{ marginLeft: 'auto' }}>▴</span> : null}
+            </AmbientButton>
+            {layoutOpen ? <div className="rw-layout-actions">
+                {tools}
+                {adjusting ? <AmbientButton variant="quickbar" type="button" onClick={() => onPictureAction('reset')} style={styles.headerModeButton}>还原画面</AmbientButton> : null}
+                <AmbientButton variant="quickbar" type="button" data-testid="remote-window-input-mode-toggle"
+                  aria-label={inputMode === 'touch' ? '选择输入模式（当前触控）' : '选择输入模式（当前鼠标）'}
+                  onClick={() => onToggleInputMode()} style={inputMode === 'touch' ? styles.headerModeButtonActive : styles.headerModeButton}>
+                  输入模式 · {inputMode === 'touch' ? '触控' : '鼠标'}
+                </AmbientButton>
+                <AmbientButton className="rw-corner-layout-exit" variant="quickbar" type="button" data-testid="remote-window-exit-stream" aria-label="退出串流" onClick={onClose} style={{ ...styles.exitStreamButton, minHeight: 44, minWidth: 0, width: '100%', flex: '0 0 auto', whiteSpace: 'nowrap' }}>
+                  × 关闭串流
+                </AmbientButton>
+            </div> : null}
+            </div>
+            <div
+              data-testid="remote-window-corner-target-card"
+              className="rw-corner-target-card"
+              style={{
+                alignSelf: 'flex-start',
+                marginLeft: 'auto',
+                width: cornerTargetOpen ? 'min(68vw, 310px)' : 'auto',
+                minWidth: 48,
+                maxWidth: cornerTargetOpen ? 'min(68vw, 310px)' : 'min(48vw, 240px)',
+                pointerEvents: 'auto',
+                ...(cornerTargetOpen ? {
+                  border: '1px solid var(--zterm-panel-border)',
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  background: 'var(--zterm-panel-bg)',
+                  boxShadow: 'var(--zterm-settings-shadow)',
+                } : {}),
+              }}
+            >
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-active-app-switch-button" data-no-drag="true"
+                aria-label="目标" aria-haspopup="listbox" aria-expanded={cornerTargetOpen ? 'true' : 'false'}
+                onClick={onToggleAppSwitch}
+                style={{ ...styles.headerButton, minHeight: 48, height: 48, minWidth: 48, width: '100%', maxWidth: 'none', flex: '0 1 auto', display: 'inline-flex', alignItems: 'center', gap: 6, border: cornerTargetOpen ? 'none' : '1px solid var(--zterm-panel-border)', borderRadius: cornerTargetOpen ? 0 : 10, background: cornerTargetOpen ? 'var(--zterm-panel-bg)' : 'var(--zterm-panel-surface)', overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'auto' }}
+                title={activeTitle}>
+                <RemoteWindowIcon name="display" size={16} />
+                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>目标 · {activeTitle}</span>
+                {windowCountLabel ? <span style={{ flex: '0 0 auto' }}>{windowCountLabel}</span> : null}
+                {cornerTargetOpen ? <span aria-hidden="true" style={{ marginLeft: 'auto' }}>▴</span> : null}
+              </AmbientButton>
+              {cornerTargetOpen ? appSwitchContent : null}
+            </div>
+          </div>
+        ) : <div style={styles.lockedTitle}>
           <span style={styles.activeAppSwitch}>
             <AmbientButton variant="quickbar"
               type="button"
@@ -430,30 +499,16 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               aria-haspopup="listbox"
               aria-expanded={appSwitchOpen ? 'true' : 'false'}
               onClick={onToggleAppSwitch}
-              style={isCornerFullscreen ? { ...styles.activeAppSwitchButton, borderRadius: 999 } : styles.activeAppSwitchButton}
+              style={styles.activeAppSwitchButton}
             >
-              {isCornerFullscreen ? (
-                <span
-                  data-testid="remote-window-corner-dot"
-                  style={{
-                    display: 'inline-block',
-                    width: 7,
-                    height: 7,
-                    borderRadius: '50%',
-                    marginRight: 6,
-                    background: streamStatusText.includes('已连接') ? '#38d47d' : '#f5a623',
-                  }}
-                />
-              ) : null}
               <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{activeTitle}</span>
               {windowCountLabel && <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{windowCountLabel}</span>}
               <span aria-hidden="true">▾</span>
             </AmbientButton>
           </span>
-        </div>
-        <div data-testid="remote-window-primary-actions" style={{
+        </div>}
+        {!isCornerFullscreen ? <div data-testid="remote-window-primary-actions" style={{
           ...styles.lockedPrimaryActions,
-          ...(isCornerFullscreen ? cornerPillStyle : {}),
           flexShrink: toolsInSheet ? 0 : 1,
           maxWidth: toolsInSheet ? 'calc(100% - 64px)' : '100%',
           overflow: 'hidden',
@@ -542,13 +597,33 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             data-testid="remote-window-exit-stream"
             aria-label="退出串流"
             onClick={onClose}
-            style={{ ...styles.exitStreamButton, flexShrink: 0 }}
+            style={{ ...styles.exitStreamButton, flex: '0 0 auto' }}
             title="退出串流"
           >
             ×
           </AmbientButton>
-        </div>
+        </div> : null}
       </div>
+      <style>{`
+      .rw-corner-layout-panel {
+        width: min(252px, 65vw); border: 1px solid var(--zterm-panel-border);
+        background: var(--zterm-panel-bg); border-radius: 10px; overflow: hidden;
+        box-shadow: var(--zterm-settings-shadow); color: var(--zterm-panel-text);
+      }
+      .rw-corner-layout-panel > button, .rw-corner-target-card > button[aria-expanded="true"] {
+        width: 100%; border: 0 !important; border-radius: 0 !important;
+        background: transparent !important; box-shadow: none !important;
+      }
+      .rw-layout-actions {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+        max-height: min(46dvh, calc(100dvh - 134px)); overflow-y: auto; gap: 5px; padding: 0 6px 6px;
+      }
+      .rw-layout-actions button { min-height: 44px; min-width: 0; border-radius: 9px; }
+      .rw-layout-actions [data-testid="remote-window-input-mode-toggle"], .rw-corner-layout-exit { grid-column: 1 / -1; }
+      .rw-corner-target-card .rw-corner-target-list { position: static !important; inset: auto !important; width: 100% !important; max-height: min(52vh, 420px) !important; overflow-y: auto !important; gap: 6px !important; padding: 6px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+      @media (orientation: landscape) {
+        [data-testid="remote-window-floating-drag-handle"] { display: none !important; }
+      }`}</style>
       {deviceError || adjusting || picture === 'unsupported' ? (
         <div role="status" style={{ ...cornerPillStyle, pointerEvents: 'none', alignSelf: 'center',
           marginTop: 6, padding: '6px 12px', color: 'var(--zterm-panel-text)', fontSize: 13 }}>
@@ -560,10 +635,11 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
       {mode === 'fullscreen' ? (
         <div data-testid="remote-window-toolbar-status" role="status" style={{ display: 'none' }}>
           <span>{streamStatusText}</span>
+          <span data-testid="remote-window-input-mode" aria-label={inputSupported ? '输入状态：可操作' : '输入状态：只读'}>{inputSupported ? '可操作' : '只读'}</span>
           <span data-testid="remote-window-gesture-guide" data-mode={mode} style={styles.gestureGuideInline}>{gestureGuide}</span>
         </div>
       ) : null}
-      {appSwitchOpen && moreAnchor && typeof document !== 'undefined'
+      {!isCornerFullscreen && appSwitchOpen && moreAnchor && typeof document !== 'undefined'
         ? createPortal(
             <div
               data-testid="remote-window-app-switch-portal"
@@ -580,7 +656,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             </div>,
             document.body,
           )
-        : appSwitchOpen
+        : !isCornerFullscreen && appSwitchOpen
           ? appSwitchContent
           : null}
       {openMenu && typeof document !== 'undefined'

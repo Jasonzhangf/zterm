@@ -3,10 +3,15 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useRemoteWindowPlayback } from './useRemoteWindowPlayback';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function stream(id: string, trackId = `${id}-track`): MediaStream {
-  const track = { id: trackId, kind: 'video', readyState: 'live', muted: false };
+  const track = Object.assign(new EventTarget(), {
+    id: trackId,
+    kind: 'video',
+    readyState: 'live',
+    muted: false,
+  });
   return {
     id,
     getTracks: () => [track],
@@ -35,6 +40,274 @@ describe('useRemoteWindowPlayback owner', () => {
     }));
 
     await waitFor(() => expect(result.current.videoHasPlayed).toBe(true));
+  });
+
+  it('rearms the same live receiver on browser foreground lifecycle events', async () => {
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: () => void) => number;
+    };
+    const callbacks: Array<() => void> = [];
+    video.requestVideoFrameCallback = vi.fn((callback: () => void) => {
+      callbacks.push(callback);
+      return callbacks.length;
+    });
+    video.cancelVideoFrameCallback = vi.fn();
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('resume-live');
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+    }));
+
+    await waitFor(() => expect(callbacks.length).toBeGreaterThan(0));
+    const callbackCount = callbacks.length;
+    act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
+
+    await waitFor(() => expect(callbacks.length).toBeGreaterThan(callbackCount));
+    expect(video.srcObject).toBe(receiver);
+    expect(video.play).toHaveBeenCalledTimes(2);
+  });
+
+  it('rearms an active receiver on native resume when ArkWeb keeps visibility hidden', async () => {
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: () => void) => number;
+    };
+    const callbacks: Array<() => void> = [];
+    video.requestVideoFrameCallback = vi.fn((callback: () => void) => {
+      callbacks.push(callback);
+      return callbacks.length;
+    });
+    video.cancelVideoFrameCallback = vi.fn();
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('native-resume-live');
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+    }));
+
+    await waitFor(() => expect(callbacks.length).toBeGreaterThan(0));
+    const callbackCount = callbacks.length;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+
+    await waitFor(() => expect(callbacks.length).toBeGreaterThan(callbackCount));
+    expect(video.srcObject).toBe(receiver);
+    expect(video.play).toHaveBeenCalledTimes(2);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+
+  it('does not classify a quiet desktop as a failed stream after resume', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: () => void) => number;
+    };
+    video.requestVideoFrameCallback = vi.fn(() => 1);
+    video.cancelVideoFrameCallback = vi.fn();
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('resume-stalled');
+    const onProjectionError = vi.fn();
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+    }));
+
+    act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(onProjectionError).not.toHaveBeenCalled();
+  });
+
+  it('keeps the receiver connected when a static desktop still delivers media bytes', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('resume-static-active');
+    const onProjectionError = vi.fn();
+    let bytesReceived = 100;
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'resume-static-active-track',
+        bytesReceived,
+        sampledAtMs: Date.now(),
+      })),
+    };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
+    for (let index = 0; index < 6; index += 1) {
+      bytesReceived += 20;
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+      });
+    }
+    expect(readMediaActivityRef.current).toHaveBeenCalled();
+    expect(onProjectionError).not.toHaveBeenCalled();
+    expect(video.srcObject).toBe(receiver);
+  });
+
+  it.each([0, 1200])('reports confirmed zero receive activity with a %d ms first read', async (delay) => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('resume-no-receive');
+    const onProjectionError = vi.fn();
+    const readMediaActivityRef = {
+      current: vi.fn(async () => ({
+        streamId: receiver.id,
+        lane: 'focus' as const,
+        mediaEpoch: 0,
+        trackId: 'resume-no-receive-track',
+        bytesReceived: 100,
+        sampledAtMs: Date.now(),
+      })),
+    };
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+      readMediaActivityRef,
+    }));
+
+    if (delay) {
+      const sample = await readMediaActivityRef.current();
+      readMediaActivityRef.current.mockClear().mockImplementationOnce(
+        () => new Promise(resolve => setTimeout(() => resolve(sample), delay)),
+      );
+    }
+    act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
+    for (let index = 0; index < 9; index += 1) {
+      await act(async () => {
+        vi.advanceTimersByTime(1_000);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+    }
+    expect(readMediaActivityRef.current).toHaveBeenCalledTimes(6);
+    expect(onProjectionError).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video receive stopped after foreground resume');
+    expect(video.srcObject).toBe(receiver);
+  });
+
+  it('reports a receiver track that remains muted during bounded foreground health observation', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: () => void) => number;
+    };
+    video.requestVideoFrameCallback = vi.fn(() => 1);
+    video.cancelVideoFrameCallback = vi.fn();
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('resume-muted');
+    const track = receiver.getVideoTracks()[0] as MediaStreamTrack & { muted: boolean };
+    track.muted = true;
+    const onProjectionError = vi.fn();
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+    }));
+
+    act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
+    act(() => { vi.advanceTimersByTime(3_000); });
+    expect(onProjectionError).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video track remained muted after foreground resume');
+  });
+
+  it('reports an explicitly ended media track without waiting for frame inactivity', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('ended-track');
+    const track = receiver.getTracks()[0] as MediaStreamTrack & { readyState: string };
+    const onProjectionError = vi.fn();
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+    }));
+
+    await act(async () => { await Promise.resolve(); });
+    track.readyState = 'ended';
+    act(() => { track.dispatchEvent(new Event('ended')); });
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video track ended');
+  });
+
+  it('does not rearm a receiver after its stream has failed', async () => {
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: () => void) => number;
+    };
+    video.requestVideoFrameCallback = vi.fn(() => 1);
+    video.cancelVideoFrameCallback = vi.fn();
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('native-resume-failed');
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    const { rerender } = renderHook(
+      ({ streamStatus }) => useRemoteWindowPlayback({
+        receiverMediaStream: receiver,
+        overviewMediaStream: null,
+        streamStatus,
+        streamId: receiver.id,
+        videoElementRef,
+        overviewVideoElementRef,
+      }),
+      { initialProps: { streamStatus: 'streaming' } },
+    );
+    await waitFor(() => expect(video.play).toHaveBeenCalledTimes(1));
+    rerender({ streamStatus: 'error' });
+    act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+    await new Promise((resolve) => window.setTimeout(resolve, 5));
+    expect(video.play).toHaveBeenCalledTimes(1);
   });
 
   it('reports track attach, decoded first frame, and playing as separate telemetry facts', async () => {

@@ -353,10 +353,11 @@ export function resolveRemoteWindowCanvasPixelSize(
   sourceWidth: number,
   sourceHeight: number,
   pipActive: boolean,
+  preserveSourceResolution = false,
 ): RemoteWindowSurfaceSize {
   const safeW = Math.max(1, Math.round(sourceWidth));
   const safeH = Math.max(1, Math.round(sourceHeight));
-  const maxEdge = pipActive ? 640 : 1920;
+  const maxEdge = pipActive ? 640 : preserveSourceResolution ? Math.max(safeW, safeH) : 1920;
   const sourceMaxEdge = Math.max(safeW, safeH);
   const scaleDown = sourceMaxEdge > maxEdge ? maxEdge / sourceMaxEdge : 1;
   return {

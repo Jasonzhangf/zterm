@@ -36,7 +36,6 @@ export interface UseRemoteWindowViewportOptions {
   bottomChromeInsetPx: number;
   quickBarDockRef?: RefObject<HTMLDivElement | null>;
   extraBottomDockHeightPx?: number;
-  preImePaddingBottomPx?: number;
   pipActive?: boolean;
   onResetGestures: () => void;
 }
@@ -57,7 +56,6 @@ export function useRemoteWindowViewport({
   bottomChromeInsetPx,
   quickBarDockRef,
   extraBottomDockHeightPx = 0,
-  preImePaddingBottomPx = 0,
   pipActive = false,
   onResetGestures,
 }: UseRemoteWindowViewportOptions) {
@@ -65,7 +63,6 @@ export function useRemoteWindowViewport({
   const [quickBarHeightPx, setQuickBarHeightPx] = useState(0);
   const [landscapeFullscreen, setLandscapeFullscreen] = useState(false);
   const lockedBaseSurfaceSizeRef = useRef<SurfaceSize | null>(null);
-  const lockedPaddingBottomRef = useRef<number>(0);
   const pipActiveRef = useRef(pipActive);
   pipActiveRef.current = pipActive;
   const isPipWindowActive = () => (
@@ -75,7 +72,6 @@ export function useRemoteWindowViewport({
   const imeLiftActive = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
   if (!imeLiftActive && !pipActive && surfaceSize) {
     lockedBaseSurfaceSizeRef.current = surfaceSize;
-    lockedPaddingBottomRef.current = landscapeFullscreen ? 0 : Math.max(0, Math.round(preImePaddingBottomPx));
   }
   const baseSurfaceSize = imeLiftActive && lockedBaseSurfaceSizeRef.current
     ? lockedBaseSurfaceSizeRef.current
@@ -395,11 +391,9 @@ export function useRemoteWindowViewport({
     const keyboardLiftPx = safeBottomInsetPx > safeChromeInsetPx
       ? Math.max(0, safeBottomInsetPx - safeChromeInsetPx)
       : 0;
-    // When IME is closed, fullscreenOverlay physical paddingBottom already
-    // reserves exact space for the quickbar/input docks; applying quickBarHeightPx
-    // here as a second panY lift causes a ~90px empty gap above the quickbar.
-    const safeQuickBarHeightPx = keyboardLiftPx > 0 && !landscapeFullscreen
-      ? Math.max(0, Math.round(quickBarHeightPx), Math.round(extraBottomDockHeightPx))
+    // A corner card overlays the stable video surface. Only pan by actual overlap.
+    const safeQuickBarHeightPx = !landscapeFullscreen
+      ? Math.max(0, keyboardLiftPx > 0 ? Math.round(quickBarHeightPx) : 0, Math.round(extraBottomDockHeightPx))
       : 0;
     const totalLiftPx = keyboardLiftPx + safeQuickBarHeightPx;
     if (totalLiftPx <= 0) {
@@ -448,14 +442,9 @@ export function useRemoteWindowViewport({
       safeQuickBarHeightPx,
     ].join('|');
     const baseRect = resolveAspectRect(effectiveSurfaceSize, displaySourceSize, fullscreenDisplayMode);
-    // `effectiveSurfaceSize.height` was measured before the IME opened while
-    // `lockedPaddingBottomRef.current` was applied as `paddingBottom` on
-    // `fullscreenOverlay`. Add it back before subtracting `totalLiftPx` so the
-    // quickbar/dock height is not subtracted twice when the IME opens.
-    const unpaddedSurfaceHeight = effectiveSurfaceSize.height + lockedPaddingBottomRef.current;
-    const visibleBottomPx = unpaddedSurfaceHeight - totalLiftPx;
+    const visibleBottomPx = effectiveSurfaceSize.height - totalLiftPx;
     const overlapPx = Math.max(0, Math.round(baseRect.top + baseRect.height - visibleBottomPx));
-    const effectiveLiftAllowancePx = Math.max(0, totalLiftPx - lockedPaddingBottomRef.current);
+    const effectiveLiftAllowancePx = keyboardLiftPx > 0 ? totalLiftPx : Math.min(totalLiftPx, Math.max(0, baseRect.top));
     const requestedPanY = overlapPx > 0 ? -Math.min(overlapPx, effectiveLiftAllowancePx) : 0;
     const current = fullscreenViewportRef.current;
     const lastAutoPan = lastAutoImePanRef.current;

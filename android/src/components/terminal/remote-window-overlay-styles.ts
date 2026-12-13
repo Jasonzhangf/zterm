@@ -940,7 +940,7 @@ export const styles: Record<string, CSSProperties> = {
     position: 'absolute',
     left: 12,
     right: 12,
-    bottom: 12,
+    bottom: 68,
     zIndex: 5,
     display: 'grid',
     gap: 2,

@@ -351,7 +351,7 @@ label:focus {
   --zterm-dialog-error-soft: rgba(196, 62, 77, 0.12);
   --zterm-dialog-error-border: rgba(196, 62, 77, 0.34);
   --zterm-dialog-accent-text: #07110b;
-  --zterm-video-bg: #050608;
+  --zterm-video-bg: var(--zterm-stage-bg);
   /* Full-surface skeuomorphic material. Controls, cards and sheets consume
    * these roles so light/black share one depth model instead of page-local
    * shadows. The terminal renderer owns its own canvas colors. */
@@ -423,7 +423,6 @@ label:focus {
   --zterm-dialog-error-soft: rgba(255, 122, 134, 0.14);
   --zterm-dialog-error-border: rgba(255, 122, 134, 0.38);
   --zterm-dialog-accent-text: #07110b;
-  --zterm-video-bg: #10141a;
   --zterm-skeu-material: #20252d;
   --zterm-skeu-material-hover: #282e37;
   --zterm-skeu-material-active: #29313b;

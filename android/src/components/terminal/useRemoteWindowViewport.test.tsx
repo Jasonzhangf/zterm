@@ -128,6 +128,27 @@ describe('useRemoteWindowViewport geometry owner', () => {
     expect(result.current.fullscreenViewport.scale).toBe(2);
   });
 
+  it('moves a fitted frame only by its overlap with a corner card and restores it on close', async () => {
+    vi.stubGlobal('innerWidth', 400);
+    vi.stubGlobal('innerHeight', 800);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 400, 800);
+    const options = {
+      state: lockedState(true), receiverFrameSize: { width: 800, height: 600 },
+      focusedWindowSlotRef: { current: null }, videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null }, bottomChromeInsetPx: 0, bottomInsetPx: 0, onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook((height: number) =>
+      useRemoteWindowViewport({ ...options, extraBottomDockHeightPx: height }), { initialProps: 0 });
+    await waitFor(() => expect(result.current.baseSurfaceSize).toEqual({ width: 400, height: 800 }));
+    rerender(160);
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+    rerender(300);
+    expect(result.current.fullscreenViewport).toEqual({ scale: 1, panX: 0, panY: -50 });
+    rerender(0);
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+  });
+
   it('measures the surface and owns deterministic double-tap/reset state', async () => {
     const surface = document.createElement('div');
     surface.getBoundingClientRect = vi.fn(() => ({

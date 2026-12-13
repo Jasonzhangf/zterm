@@ -30,6 +30,7 @@ export interface MacRailAnchorRect {
 }
 
 export interface MacRemoteRightUtilityRailProps {
+  cornerLayout?: boolean;
   micActive: boolean;
   appsMenuOpen?: boolean;
   selectedAppCount?: number;
@@ -62,6 +63,7 @@ export interface MacRemoteRightUtilityRailProps {
 }
 
 export function MacRemoteRightUtilityRail({
+  cornerLayout = false,
   micActive,
   appsMenuOpen = false,
   selectedAppCount = 0,
@@ -150,21 +152,23 @@ export function MacRemoteRightUtilityRail({
       data-testid="mac-remote-right-utility-rail"
       onPointerDown={(e) => e.stopPropagation()}
       style={{
-        width: 68,
-        flexShrink: 0,
-        borderLeft: '1px solid rgba(255,255,255,0.1)',
-        background: 'rgba(11, 15, 25, 0.92)',
+        width: cornerLayout ? '100%' : 68,
+        flexShrink: cornerLayout ? 1 : 0,
+        borderLeft: cornerLayout ? 0 : '1px solid rgba(255,255,255,0.1)',
+        background: cornerLayout ? 'transparent' : 'rgba(11, 15, 25, 0.92)',
+        color: cornerLayout ? 'var(--shell-panelText)' : undefined,
         display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        padding: '10px 4px',
-        gap: 8,
-        overflowY: 'auto',
+        flexDirection: cornerLayout ? 'row' : 'column',
+        alignItems: cornerLayout ? 'flex-start' : 'center',
+        flexWrap: cornerLayout ? 'wrap' : 'nowrap',
+        padding: cornerLayout ? 0 : '10px 4px',
+        gap: cornerLayout ? 6 : 8,
+        overflowY: cornerLayout ? 'visible' : 'auto',
         userSelect: 'none',
       }}
     >
-      <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>文件</div>
-      <button
+      {!cornerLayout ? <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>文件</div> : null}
+      {!cornerLayout ? <button
         type="button"
         className="mac-secondary-button"
         data-testid="mac-rail-file-transfer"
@@ -174,11 +178,11 @@ export function MacRemoteRightUtilityRail({
       >
         <MinimalIcon name="file-transfer" size={16} />
         <span>文件传输</span>
-      </button>
+      </button> : null}
 
       <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
       <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>视图</div>
-      {onToggleAppsMenu ? (
+      {!cornerLayout && onToggleAppsMenu ? (
         <button
           type="button"
           className="mac-secondary-button"
@@ -208,7 +212,7 @@ export function MacRemoteRightUtilityRail({
           <span>{selectedAppCount >= 2 ? `拼图·${selectedAppCount}` : selectedAppCount === 1 ? '单应用' : '选择来源'}</span>
         </button>
       ) : null}
-      {onStageRelayout ? (
+      {!cornerLayout && onStageRelayout ? (
         <button
           type="button"
           className="mac-secondary-button"
@@ -240,7 +244,7 @@ export function MacRemoteRightUtilityRail({
 
       <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
       <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>快捷区</div>
-      <button
+      {!cornerLayout ? <button
         type="button"
         className="mac-secondary-button"
         onClick={onToggleMic}
@@ -261,7 +265,7 @@ export function MacRemoteRightUtilityRail({
       >
         <MinimalIcon name="mic" size={15} />
         <span>{micActive ? '麦·开' : '语音麦'}</span>
-      </button>
+      </button> : null}
       <button
         type="button"
         className="mac-secondary-button"

@@ -22,6 +22,8 @@ if (location.origin === 'http://zterm.localhost' && window === window.top) {
   };
 }
 `;
+const NATIVE_FOREGROUND_RESUME_SCRIPT =
+  'window.ZTermNativeLifecycle.notifyForegroundResume()';
 const CONTENT_TYPES: Record<string, string> = {
   'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css', 'png': 'image/png',
   'svg': 'image/svg+xml', 'wasm': 'application/wasm', 'woff2': 'font/woff2'
@@ -93,9 +95,8 @@ struct Index {
       throw new Error('Theme update requires the current ArkUI window');
     }
     const target = window.findWindow(name);
-    // Non-immersive layout keeps the system's insets. Paint the underlying
-    // window too, so the bottom avoid area never retains a white background.
-    target.setWindowBackgroundColor(background);
+    // Non-immersive layout keeps the system's insets. Apply the system bars
+    // first, then paint the window behind the bottom navigation indicator.
     await target.setWindowSystemBarProperties({
       statusBarColor: background,
       navigationBarColor: background,
@@ -106,13 +107,18 @@ struct Index {
       enableStatusBarAnimation: false,
       enableNavigationBarAnimation: false
     });
+    target.setWindowBackgroundColor(background);
     this.themeBackground = background;
   }, (message: string) => {
     hilog.error(0x0000, 'ZTerm', 'Cannot apply system bar theme: %{public}s', message);
   });
 
   onPageShow(): void {
-    if (this.controllerAttached) this.controller.onActive();
+    if (!this.controllerAttached) return;
+    this.controller.onActive();
+    this.controller.runJavaScript(NATIVE_FOREGROUND_RESUME_SCRIPT).catch((error: Error) => {
+      hilog.error(0x0000, 'ZTerm', 'Cannot notify Web foreground recovery: %{public}s', error.message);
+    });
   }
 
   onPageHide(): void {

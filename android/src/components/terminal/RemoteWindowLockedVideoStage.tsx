@@ -214,7 +214,7 @@ export function RemoteWindowLockedVideoStage({
           style={styles.streamFeedbackToast}
         >
           <span style={styles.screenshotToastTitle}>{streamFeedback.title}</span>
-          <span style={styles.screenshotToastDetail}>{streamFeedback.detail}</span>
+          <span style={{ ...styles.screenshotToastDetail, maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{streamFeedback.detail}</span>
         </div>
       ) : null}
     </div>

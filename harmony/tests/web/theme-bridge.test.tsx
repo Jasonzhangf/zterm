@@ -84,7 +84,11 @@ it('projects both system bars and the native safe-area background from the same 
   const body = page.match(/new SystemBarsBridge\(async \([^\n]+\) => \{([\s\S]*?)\n  \}, \(message/)?.[1];
   expect(body).toBeTruthy();
   const apply = new Function('window', `return async function(light, background, foreground) { ${body} };`);
-  const target = { setWindowBackgroundColor: vi.fn(), setWindowSystemBarProperties: vi.fn().mockResolvedValue(undefined) };
+  const effects: string[] = [];
+  const target = {
+    setWindowBackgroundColor: vi.fn(() => effects.push('window-background')),
+    setWindowSystemBarProperties: vi.fn().mockImplementation(async () => { effects.push('system-bars'); }),
+  };
   const native = { findWindow: vi.fn().mockReturnValue(target) };
   const owner = { getUIContext: () => ({ getWindowName: () => 'zterm-test-window' }), themeBackground: 'transparent' };
   for (const [light, background, foreground] of [[false, '#16191f', '#f2f5fa'], [true, '#f0f2f4', '#111315']] as const) {
@@ -97,6 +101,7 @@ it('projects both system bars and the native safe-area background from the same 
       isStatusBarLightIcon: !light, isNavigationBarLightIcon: !light,
       enableStatusBarAnimation: false, enableNavigationBarAnimation: false,
     });
+    expect(effects.slice(-2)).toEqual(['system-bars', 'window-background']);
     expect(owner.themeBackground).toBe(background);
   }
   expect(page.match(/\.backgroundColor\(this.themeBackground\)/g)).toHaveLength(2);

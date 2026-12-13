@@ -106,6 +106,31 @@ describe('ensureActiveSessionFreshRuntime', () => {
     expect(reconnectSession).not.toHaveBeenCalled();
   });
 
+  it('refreshes a valid transport on foreground resume without retiring the active chain', () => {
+    const ws = { readyState: WebSocket.OPEN } as any;
+    const requestSessionBufferHead = vi.fn(() => true);
+    const reconnectSession = vi.fn();
+    const reopenSessionTerminalChannel = vi.fn();
+    const options = createBaseOptions({
+      refreshOptions: {
+        sessionId: 'session-1',
+        source: 'foreground-resume',
+        forceHead: true,
+        markResumeTail: true,
+      },
+      daemonConnection: makeDaemonConnection(ws),
+      readSessionTerminalChannel: () => ({ state: 'open' }),
+      requestSessionBufferHead,
+      reconnectSession,
+      reopenSessionTerminalChannel,
+    });
+
+    expect(ensureActiveSessionFreshRuntime(options)).toBe(true);
+    expect(requestSessionBufferHead).toHaveBeenCalledWith('session-1', ws, { force: true });
+    expect(reopenSessionTerminalChannel).not.toHaveBeenCalled();
+    expect(reconnectSession).not.toHaveBeenCalled();
+  });
+
   it('reopens a closed mux channel on an open target transport only for explicit resume', () => {
     const targetSocket = { readyState: WebSocket.OPEN } as any;
     const requestSessionBufferHead = vi.fn(() => true);

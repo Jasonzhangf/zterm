@@ -10,6 +10,11 @@ function read(relativePath: string) {
 }
 
 describe('ambient control ownership truth', () => {
+  it('uses the local stage color around the remote image in either skin', () => {
+    const css = read('src/index.css');
+    expect(css.match(/--zterm-video-bg:[^;]+;/g)).toEqual(['--zterm-video-bg: var(--zterm-stage-bg);']);
+  });
+
   it('keeps the shared control owner present and exported', () => {
     expect(existsSync(join(root, 'src/components/ambient/AmbientButton.tsx'))).toBe(true);
     expect(existsSync(join(root, 'src/components/ambient/AmbientInput.tsx'))).toBe(true);

@@ -1158,17 +1158,21 @@ pub fn set_window_bounds_for_window(
             if !ax_pos.is_null() && !attr_pos.is_null() {
                 moved = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_pos, ax_pos) == 0;
             }
+            // AppKit can cancel an animated move when AXSize arrives at the old
+            // origin. Wait only while the exact window is still moving into place.
+            if moved && window_id != 0 {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_millis(400);
+                while let Some((left, top, _, _)) = get_window_bounds(window_id) {
+                    if ((left - x).abs() <= 1.0 && (top - y).abs() <= 1.0)
+                        || std::time::Instant::now() >= deadline
+                    {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(16));
+                }
+            }
             if !ax_size.is_null() && !attr_size.is_null() {
                 resized = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_size, ax_size) == 0;
-            }
-            // Brief yield + second pass so Electron/Chromium/SwiftUI apps honor exact uniform
-            // position and size without async layout clamp drift.
-            std::thread::sleep(std::time::Duration::from_millis(12));
-            if !ax_pos.is_null() && !attr_pos.is_null() {
-                moved = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_pos, ax_pos) == 0 || moved;
-            }
-            if !ax_size.is_null() && !attr_size.is_null() {
-                resized = AXUIElementSetAttributeValue(target_win as *mut c_void, attr_size, ax_size) == 0 || resized;
             }
             if !ax_pos.is_null() { CFRelease(ax_pos); }
             if !ax_size.is_null() { CFRelease(ax_size); }

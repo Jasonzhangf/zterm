@@ -7,6 +7,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { useState, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -477,7 +478,8 @@ describe("TerminalPage Android IME bridge", () => {
     await waitFor(() => {
       expect(onRequestRemoteWindowStreamStart).toHaveBeenCalled();
     });
-    fireEvent.click(screen.getByRole("button", { name: "输入" }));
+    const stream = within(screen.getByTestId("remote-window-locked-overlay"));
+    fireEvent.click(stream.getByRole("button", { name: "输入" }));
     expect(imeListeners.has("input")).toBe(true);
     expect(imeListeners.has("backspace")).toBe(true);
     expect(imeListeners.has("key")).toBe(true);

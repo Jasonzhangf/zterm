@@ -74,6 +74,7 @@
         "src/lib/android-notification-deep-link.test.ts",
         "src/lib/android-notification-deep-link.ts",
         "src/lib/app-foreground-refresh.ts",
+        "src/lib/native-lifecycle-channel.ts",
         "src/lib/app-version.ts",
         "src/lib/browser-storage.ts",
         "src/lib/dagpipe-bridge.ts",
