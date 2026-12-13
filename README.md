@@ -4,6 +4,10 @@ zterm is the app-level repository for the Android, Mac, and Windows clients plus
 
 The terminal runtime source is not vendored here. Runtime changes belong in the upstream runtime repository and are consumed here through published `@jsonstudio/wtermmod-*` npm packages.
 
+## Client workspace
+
+[Shared Pane workspace plan](docs/goals/shared-pane-workspace.md) covers adaptive layouts, four-corner controls, nested splits and Rex / iTerm2 layout integration across Android, HarmonyOS, iOS, macOS and Windows. It distinguishes planned capabilities from verified client behavior.
+
 ## Repository Layout
 
 ```text
