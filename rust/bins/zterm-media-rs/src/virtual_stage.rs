@@ -1025,6 +1025,10 @@ impl DesktopStageManager {
             && y + h <= bottom
     }
 
+    fn is_requested(key: (i32, u32), requested: &[(i32, u32, String)]) -> bool {
+        requested.iter().any(|&(pid, wid, _)| (pid, wid) == key)
+    }
+
     fn confirm_registered_bounds(
         layout: DesktopStageLayout,
         cell: StageSlotRect,
@@ -1037,7 +1041,7 @@ impl DesktopStageManager {
         if Self::fits_cell(layout, cell, current) {
             return Some(current);
         }
-        if !requested.iter().any(|&(pid, wid, _)| (pid, wid) == key) {
+        if !Self::is_requested(key, requested) {
             return None;
         }
         restore(cell).filter(|bounds| Self::fits_cell(layout, cell, *bounds))
@@ -1212,8 +1216,18 @@ impl DesktopStageManager {
         }
         if explicit {
             self.project_visible(&active.into_iter().collect::<Vec<_>>());
+            // Atlas siblings are observation-only during a target switch. A
+            // displaced sibling cannot be included in this cell's crop.
+            #[cfg(target_os = "macos")]
+            assigned.retain(|((pid, wid, _), cell)| {
+                Self::is_requested((*pid, *wid), requested)
+                    || zterm_input::get_window_bounds(*wid)
+                        .is_some_and(|b| Self::fits_cell(layout, *cell, b))
+            });
             for ((pid, wid, _), rect) in &assigned {
-                moved |= self.place_once((*pid, *wid), *rect);
+                if Self::is_requested((*pid, *wid), requested) {
+                    moved |= self.place_once((*pid, *wid), *rect);
+                }
             }
         }
         if moved {
@@ -1261,7 +1275,7 @@ impl DesktopStageManager {
                     );
                     self.registry = before;
                     self.relayout_registry_in_memory();
-                    for ((p, w, _), _) in &assigned {
+                    for (p, w, _) in requested {
                         let key = (*p, *w);
                         if !self.protected.contains(&key)
                             || self.app_registry[&key].slot_index.is_none()

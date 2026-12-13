@@ -256,6 +256,9 @@ function createCapabilityStatusChannel() {
 }
 
 describe('RemoteWindowOverlay', () => {
+  it('keeps handoff errors above both collapsed bottom controls', () => {
+    expect(styles.streamFeedbackToast.bottom).toBeGreaterThanOrEqual(10 + 48 + 8);
+  });
   it('restores a host App through the public overlay and rejects its disappearance during admission', async () => {
     writeRemoteWindowHostApp({ hostId: 'resume-host', appBundleId: 'com.apple.TextEdit', active: true });
     const remembered = makeTarget('resume-editor', 'TextEdit', 'app-window');
