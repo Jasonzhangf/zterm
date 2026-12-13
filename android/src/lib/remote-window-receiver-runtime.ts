@@ -81,6 +81,10 @@ type RemoteWindowVideoLane = 'focus' | 'overview';
 
 interface RemoteWindowVideoStatsBaseline {
   bytesReceived: number | null;
+  framesReceived: number | null;
+  decodedFrameId: number | null;
+  decodeStallIntervals: number;
+  mediaStallReported: boolean;
   packetsReceived: number | null;
   packetsLost: number | null;
   sampledAtMs: number;
@@ -1038,6 +1042,9 @@ export function createRemoteWindowReceiverRuntime(input?: {
       const rawBytesReceived = typeof inbound.bytesReceived === 'number' && Number.isFinite(inbound.bytesReceived)
         ? inbound.bytesReceived
         : null;
+      const rawFramesReceived = typeof inbound.framesReceived === 'number' && Number.isFinite(inbound.framesReceived)
+        ? inbound.framesReceived
+        : null;
       const rawFramesDropped = typeof inbound.framesDropped === 'number' && Number.isFinite(inbound.framesDropped)
         ? inbound.framesDropped
         : null;
@@ -1061,6 +1068,9 @@ export function createRemoteWindowReceiverRuntime(input?: {
         : null;
       const previous = entry.statsBaselines.get(lane);
       const sameIdentity = previous !== undefined && sameStatsIdentity(previous, identity);
+      const decodedFrameId = entry.committedFrameIds.get(lane) ?? null;
+      let decodeStallIntervals = 0;
+      let mediaStallReported = false;
       sample.receivedBitrateBps = null;
       sample.receivedPacketLossRatio = null;
       sample.framesDropped = null;
@@ -1068,6 +1078,16 @@ export function createRemoteWindowReceiverRuntime(input?: {
       sample.jitterBufferDelayMs = null;
       if (sameIdentity && previous) {
         const elapsedMs = sample.sampledAtMs - previous.sampledAtMs;
+        const receiveProgressed = rawFramesReceived !== null
+          && previous.framesReceived !== null
+          && rawFramesReceived > previous.framesReceived
+          && entry.mediaTracks.get(lane)?.readyState !== 'ended';
+        const decodeProgressed = decodedFrameId !== previous.decodedFrameId;
+        decodeStallIntervals = receiveProgressed && !decodeProgressed
+          ? previous.decodeStallIntervals + 1
+          : 0;
+        mediaStallReported = previous.mediaStallReported
+          || (decodeStallIntervals >= 2 && !decodeProgressed && receiveProgressed);
         if (rawBytesReceived !== null && previous.bytesReceived !== null && elapsedMs > 0) {
           sample.receivedBitrateBps = Math.max(
             0,
@@ -1113,6 +1133,10 @@ export function createRemoteWindowReceiverRuntime(input?: {
       }
       entry.statsBaselines.set(lane, {
         bytesReceived: rawBytesReceived,
+        framesReceived: rawFramesReceived,
+        decodedFrameId,
+        decodeStallIntervals,
+        mediaStallReported,
         packetsReceived: rawPacketsReceived,
         packetsLost: rawPacketsLost,
         sampledAtMs: sample.sampledAtMs,
@@ -1122,6 +1146,12 @@ export function createRemoteWindowReceiverRuntime(input?: {
         jitterBufferEmittedCount: rawJitterBufferEmittedCount,
         identity,
       });
+      if (sameIdentity && previous && !previous.mediaStallReported && mediaStallReported) {
+        input?.onConnectionLost?.({
+          streamId: entry.streamId,
+          reason: 'Remote window video receive advanced without decoded frame progress',
+        });
+      }
       return sample;
     },
 

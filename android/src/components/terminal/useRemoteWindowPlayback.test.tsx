@@ -130,6 +130,31 @@ describe('useRemoteWindowPlayback owner', () => {
     expect(onProjectionError).not.toHaveBeenCalled();
   });
 
+  it('reports an explicitly ended media track without waiting for frame inactivity', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video');
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('ended-track');
+    const track = receiver.getTracks()[0] as MediaStreamTrack & { readyState: string };
+    const onProjectionError = vi.fn();
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+    }));
+
+    await act(async () => { await Promise.resolve(); });
+    track.readyState = 'ended';
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video track ended');
+  });
+
   it('does not rearm a receiver after its stream has failed', async () => {
     const video = document.createElement('video') as HTMLVideoElement & {
       requestVideoFrameCallback: (callback: () => void) => number;
