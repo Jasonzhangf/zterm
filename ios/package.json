@@ -5,12 +5,14 @@
   "type": "module",
   "scripts": {
     "type-check": "tsc --noEmit",
-    "test": "node --import tsx --test src/ios-native.test.ts",
+    "test": "node --import tsx --test src/ios-native.test.ts && vitest run src/app-plugin-integration.test.ts",
+    "test:home": "bash tests/home.sh",
     "build": "pnpm run type-check"
   },
   "dependencies": {
-    "@capacitor/core": "^6.2.1",
-    "@capacitor/ios": "^6.2.1",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.5.0",
+    "@capacitor/ios": "8.5.0",
     "@zterm/ios-host": "workspace:*",
     "@zterm/runtime-contracts": "workspace:*"
   },

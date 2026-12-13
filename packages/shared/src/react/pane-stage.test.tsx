@@ -32,6 +32,39 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
 
 describe('PaneStage public consumer', () => {
+  it.each([[800, 600], [320, 240], [740, 360]])('uses the same reserved touch-safe divider and geometry across profiles at %s × %s', (w, h) => {
+    width = w; height = h;
+    const view = render(<PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} />);
+    const geometry = () => [...screen.getAllByTestId('pane-stage-frame'), ...screen.getAllByRole('separator'), screen.getByTestId('pane-stage-canvas')]
+      .map(el => [el.style.left, el.style.top, el.style.width, el.style.height]);
+    const expected = geometry();
+    for (const platform of ['tablet', 'desktop', 'phone'] as const) {
+      view.rerender(<PaneStage platform={platform} splitVisible slots={slots} splitTree={tree} />);
+      expect(geometry()).toEqual(expected);
+      expect(divider('root').style.width).toBe('44px');
+      expect(divider('nested').style.height).toBe('44px');
+      // Hit regions occupy reserved space, never the neighbouring pane controls.
+      expect(parseFloat(frame('a').style.width)).toBeCloseTo(parseFloat(divider('root').style.left));
+      expect(parseFloat(frame('b').style.left)).toBeCloseTo(parseFloat(divider('root').style.left) + 44);
+      expect(parseFloat(frame('b').style.height)).toBeCloseTo(parseFloat(divider('nested').style.top));
+      expect(parseFloat(frame('c').style.top)).toBeCloseTo(parseFloat(divider('nested').style.top) + 44);
+    }
+  });
+  it.each(['phone', 'tablet', 'desktop'] as const)('preserves both subtree minima during touch dragging on %s', platform => {
+    const change = vi.fn();
+    render(<PaneStage platform={platform} splitVisible slots={slots} splitTree={tree} onSplitResize={change} />);
+    for (const [id, x, y, key] of [['root', 320, 100, 'width'], ['nested', 500, 360, 'height']] as const) {
+      const handle = divider(id);
+      pointer(handle, 'pointerdown', x, y);
+      pointer(handle, 'pointermove', -1000, -1000);
+      expect(parseFloat(frame(id === 'root' ? 'a' : 'b').style[key])).toBeGreaterThanOrEqual(key === 'width' ? 160 : 120);
+      pointer(handle, 'pointermove', 2000, 2000);
+      expect(parseFloat(frame('c').style[key])).toBeGreaterThanOrEqual(key === 'width' ? 160 : 120);
+      pointer(handle, 'pointerup', 2000, 2000);
+      expect(release).toHaveBeenCalledWith(1);
+    }
+    expect(change).toHaveBeenCalled();
+  });
   it('projects a mixed nested tree and retains expected ratios after container resizing', () => {
     const onSplitResize = vi.fn();
     render(<PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} onSplitResize={onSplitResize} />);

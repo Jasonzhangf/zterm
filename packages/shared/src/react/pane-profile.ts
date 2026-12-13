@@ -504,10 +504,12 @@ export function resolvePaneProfile(input: PaneProfileInput): PaneProfile {
   };
 }
 
-/** Tree stages share content minima; input density only changes the separator. */
+/** Tree geometry depends on available space, never on platform identity.
+ * Reserve the full touch target so it cannot cover adjacent pane controls.
+ */
 export const PANE_TREE_LAYOUT = {
   minWidth: 160,
   minHeight: 120,
   keyboardStep: 0.05,
-  dividerPx: { phone: 44, tablet: 44, desktop: 8 },
+  dividerPx: 44,
 } as const;

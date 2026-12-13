@@ -147,7 +147,7 @@ export function PaneTreeStage<TTabId extends string>({ tree, profile, slots, zoo
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const divider = PANE_TREE_LAYOUT.dividerPx[profile.platform];
+  const divider = PANE_TREE_LAYOUT.dividerPx;
   const minima = new Map<string, Size>();
   const min = measureTree(tree, divider, minima);
   const canvas = { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) };
