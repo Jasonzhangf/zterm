@@ -91,3 +91,31 @@ button, input { font: inherit; letter-spacing: 0; }
 .session-close-confirm .workspace-toolbar-actions { justify-content: flex-end; }
 .session-close-confirm button { white-space: nowrap; flex-shrink: 0; }
 @media (max-width: 640px) { .connection-state { max-width: 170px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } }
+
+/* Workspace chrome uses shared shell roles. Terminal ANSI and remote video remain renderer-owned. */
+:root { color-scheme: light dark; background: var(--shell-panelBg); color: var(--shell-panelText); }
+html, body, #root, .windows-shell { background: var(--shell-panelBg); color: var(--shell-panelText); }
+.windows-sidebar, .titlebar, .windows-statusbar, .windows-file-browser,
+.sidebar-section, .session-control, .file-browser-toolbar { background-color: var(--shell-panelSurface); color: var(--shell-panelText); }
+.sidebar-title, .connection-state, .windows-statusbar, .profile-row span:last-child,
+.file-browser-current, .file-browser-size, .file-browser-empty, .session-empty { color: var(--shell-panelMuted); }
+.profile-row, .session-name, .file-browser-toolbar input, .windows-sidebar input[aria-label="搜索 Session"] {
+  background-color: var(--shell-panelBg); color: var(--shell-panelText);
+}
+.profile-row.active, .session-name:hover, .statusbar-segment, .connect-empty,
+.file-browser-toolbar button, .file-browser-preview button, .session-close,
+.secondary, .file-browser-entry:hover, .file-browser-entry[data-selected="true"] {
+  background-color: var(--shell-panelActive); color: var(--shell-panelActiveText);
+}
+.session-control-header, .file-browser-entry { color: var(--shell-panelText); }
+.windows-pane-toolbar, .windows-pane-context-menu, .connection-panel, .file-browser-preview,
+.title-command, .icon-button, .windows-pane-context-menu button, .terminal-empty {
+  background: var(--shell-panelSurface); color: var(--shell-panelText);
+}
+.connection-panel input, .file-browser-preview pre { background: var(--shell-panelBg); color: var(--shell-panelText); }
+.connection-panel label, .file-browser-confirm, .file-browser-kind, .workspace-toolbar-label,
+.windows-pane-context-menu button:disabled { color: var(--shell-panelMuted); }
+.title-command:hover, .icon-button:hover, .windows-pane-context-menu button:hover:not(:disabled),
+.terminal-empty:hover, .primary { background: var(--shell-panelActive); color: var(--shell-panelActiveText); }
+.windows-shell .primary { border: 1px solid currentColor; }
+.windows-shell :is(button, input):focus-visible { outline: 2px solid var(--shell-panelText); }

@@ -2522,3 +2522,28 @@ textarea:focus-visible {
   border-color: rgba(125, 211, 252, 0.55);
   background: rgba(14, 116, 144, 0.18);
 }
+
+/* Keep renderer-owned terminal and video pixels independent of shell chrome. */
+html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
+  background: var(--shell-panelBg);
+  color: var(--shell-panelText);
+}
+.mac-shell-header, .mac-pane-context-menu, .mac-terminal-meta,
+[data-pane-active="false"] .mac-terminal-meta, .mac-compact-panes {
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelText);
+}
+.mac-shell-loading, .mac-empty-stage span, .mac-terminal-meta,
+[data-pane-active="false"] .mac-terminal-meta { color: var(--shell-panelMuted); }
+.mac-shell-header button, .mac-compact-panes button, .mac-pane-context-menu button {
+  background: var(--shell-panelBg);
+  color: var(--shell-panelText);
+}
+.mac-shell-header button:hover, .mac-compact-panes button:hover,
+.mac-compact-panes [aria-pressed="true"], .mac-pane-context-menu button:hover,
+.mac-terminal-empty:hover, [data-pane-active="true"] .mac-terminal-empty:hover {
+  background: var(--shell-panelActive);
+  color: var(--shell-panelActiveText);
+  border-color: currentColor;
+}
+.mac-shell-root :is(button, input):focus-visible { outline-color: var(--shell-panelText); }

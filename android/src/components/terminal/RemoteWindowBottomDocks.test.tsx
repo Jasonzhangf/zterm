@@ -138,6 +138,32 @@ describe('landscape floating docks through the public components', () => {
     });
   }
 
+  it('reuses the window strip in a measured portrait composer and restores the quick bar', () => {
+    const other = { ...activeTarget, streamTargetId: 'other', videoTarget: {
+      ...activeTarget.videoTarget, pid: 77, appBundleId: 'org.example.Editor', title: 'Editor', windowId: '303',
+    } };
+    const props = { ...floatingProps(), landscapeFloating: false, targets: [activeTarget, other] };
+    render(<RemoteWindowBottomDocks {...props} />);
+    const open = screen.getByTestId('remote-window-input-fav-toggle-pill');
+    expect(screen.getByTestId('remote-window-quickbar-slot-other')).toBeTruthy();
+    fireEvent.click(open);
+    const dock = screen.getByTestId('remote-window-input-fav-dock');
+    expect(screen.queryByTestId('remote-window-own-quickbar-dock')).toBeNull();
+    expect(dock.style.position).toBe('absolute');
+    const direct = within(dock).getByTestId('remote-window-direct-ime-toggle');
+    expect(direct.getAttribute('aria-pressed')).toBe('false');
+    expect(direct.hasAttribute('disabled')).toBe(false);
+    for (const action of within(dock).getAllByRole('button')) {
+      expect(action.classList.contains('stream-action')).toBe(true);
+      expect(action.style.background || action.style.color).toBe('');
+    }
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(292);
+    fireEvent.click(within(dock).getByTestId('remote-window-quickbar-slot-other'));
+    expect(props.onSelectTarget).toHaveBeenCalledWith(other);
+    fireEvent.click(open);
+    expect(screen.getByTestId('remote-window-own-quickbar-dock')).toBeTruthy();
+  });
+
   it('gives landscape video the whole surface and keeps a compact collapsible scroll lane', () => {
     const projection = resolveRemoteWindowRenderProjection({
       phase: 'targetLocked', mode: 'fullscreen', pipActive: false, landscapeFullscreen: true,
@@ -182,6 +208,8 @@ describe('landscape floating docks through the public components', () => {
     expect(keyboard.dataset.pcKeyboardView).toBe('main');
     expect(props.sendInput).not.toHaveBeenCalled();
     const qKey = within(keyboard).getByRole('button', { name: 'Q' });
+    expect(qKey.closest('.stream-keyboard')).toBe(keyboard);
+    expect(qKey.style.background || qKey.style.color).toBe('');
     const keyPosition = [keyboard.style.left, keyboard.style.top];
     pointer(qKey, 'pointerdown', 300, 300);
     pointer(qKey, 'pointerup', 300, 300);

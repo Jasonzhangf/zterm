@@ -9,6 +9,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./react/shell-palette": "./src/react/shell-palette.ts",
     "./workspace/workspace-focus": "./src/workspace/workspace-focus.ts",
     "./workspace/workspace-profile": "./src/workspace/workspace-profile.ts",
     "./workspace/terminal-tab-wizard": "./src/workspace/terminal-tab-wizard.tsx",

@@ -1077,9 +1077,9 @@ export function MacAppShell(props: MacAppShellProps) {
                   cursor: 'pointer',
                   fontSize: 12,
                   fontWeight: isActive ? 600 : 400,
-                  background: isActive ? 'rgba(59,130,246,0.22)' : 'rgba(255,255,255,0.05)',
-                  border: isActive ? '1px solid rgba(59,130,246,0.55)' : '1px solid rgba(255,255,255,0.1)',
-                  color: '#f8fafc',
+                  background: isActive ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
+                  border: isActive ? '1px solid currentColor' : '1px solid transparent',
+                  color: isActive ? 'var(--shell-panelActiveText)' : 'var(--shell-panelText)',
                   whiteSpace: 'nowrap',
                 }}
               >
@@ -1113,8 +1113,8 @@ export function MacAppShell(props: MacAppShellProps) {
                     }}
                     style={{
                       width: Math.max(80, renamingAppTabTitle.length * 8 + 16),
-                      background: 'rgba(15, 23, 42, 0.9)',
-                      color: '#f8fafc',
+                      background: 'var(--shell-panelSurface)',
+                      color: 'var(--shell-panelText)',
                       border: '1px solid rgba(59,130,246,0.75)',
                       borderRadius: 4,
                       padding: '1px 5px',
@@ -1136,7 +1136,7 @@ export function MacAppShell(props: MacAppShellProps) {
                     style={{
                       background: 'transparent',
                       border: 'none',
-                      color: '#94a3b8',
+                      color: 'var(--shell-panelMuted)',
                       cursor: 'pointer',
                       padding: '0 2px',
                       fontSize: 12,
@@ -1235,7 +1235,7 @@ export function MacAppShell(props: MacAppShellProps) {
                 if (otaView.action) otaActionHandlers[otaView.action]?.();
               }}
               title={otaView.tooltip}
-              style={otaView.tone === 'info' && otaView.action === 'downloadAndInstall' ? { borderColor: 'rgba(56, 189, 248, 0.5)', color: '#7dd3fc' } : undefined}
+              style={otaView.tone === 'info' && otaView.action === 'downloadAndInstall' ? { borderColor: 'currentColor' } : undefined}
             >
               {otaView.label}
             </button>

@@ -252,17 +252,4 @@ export const REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE = createStorageSchemaTabl
     trueLiteral: '1',
     falseLiteral: '0',
   },
-  inputOrbPos: {
-    kind: 'custom',
-    key: 'zterm:remote-window-input-orb-pos:v1',
-    fallback: null as { x: number; y: number } | null,
-    parse(raw) {
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { x?: unknown; y?: unknown };
-      return typeof parsed?.x === 'number' && typeof parsed?.y === 'number' && Number.isFinite(parsed.x) && Number.isFinite(parsed.y)
-        ? { x: parsed.x, y: parsed.y }
-        : null;
-    },
-    serialize: (pos) => (pos ? JSON.stringify(pos) : null),
-  },
 });
