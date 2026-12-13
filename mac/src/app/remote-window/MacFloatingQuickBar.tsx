@@ -461,16 +461,16 @@ export function MacFloatingQuickBar({
             transform: 'translateX(-50%)',
             width: 360,
             maxWidth: 'calc(100% - 24px)',
-            background: 'rgba(15, 23, 42, 0.97)',
-            border: '1px solid rgba(255,255,255,0.18)',
+            background: 'var(--shell-panelSurface)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
             borderRadius: 12,
             padding: 12,
             zIndex: 1320,
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
-            boxShadow: '0 18px 48px rgba(0,0,0,0.6)',
-            color: '#f8fafc',
+            boxShadow: '0 18px 48px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+            color: 'var(--shell-panelText)',
             fontSize: 12,
           }}
         >
@@ -486,14 +486,14 @@ export function MacFloatingQuickBar({
               value={draftLabel}
               onChange={(e) => setDraftLabel(e.target.value)}
               placeholder="按钮名 (如 保存)"
-              style={{ flex: 1, minWidth: 0, padding: '4px 8px', borderRadius: 6, border: '1px solid #374151', background: '#1f2937', color: '#f8fafc', fontSize: 12 }}
+              style={{ flex: 1, minWidth: 0, padding: '4px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', fontSize: 12 }}
             />
             <input
               type="text"
               value={draftKey}
               onChange={(e) => setDraftKey(e.target.value)}
               placeholder="按键 (如 s / Enter)"
-              style={{ width: 110, padding: '4px 8px', borderRadius: 6, border: '1px solid #374151', background: '#1f2937', color: '#f8fafc', fontSize: 12 }}
+              style={{ width: 110, padding: '4px 8px', borderRadius: 6, border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 42%, transparent)', background: 'var(--shell-panelBg)', color: 'var(--shell-panelText)', fontSize: 12 }}
             />
           </div>
           <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
@@ -529,9 +529,9 @@ export function MacFloatingQuickBar({
             </button>
           </div>
           {customShortcuts.length > 0 ? (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 6, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingTop: 6, borderTop: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)' }}>
               {customShortcuts.map((item) => (
-                <span key={item.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 6px', borderRadius: 6, background: 'rgba(30,41,59,0.9)', border: '1px solid rgba(255,255,255,0.12)', fontSize: 11 }}>
+                <span key={item.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '2px 6px', borderRadius: 6, background: 'var(--shell-panelBg)', border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent)', fontSize: 11 }}>
                   <span>{item.label}</span>
                   <button type="button" onClick={() => handleDeleteShortcut(item.id)} style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', padding: 0, fontSize: 12 }}>
                     ×
@@ -555,16 +555,16 @@ export function MacFloatingQuickBar({
             width: 460,
             maxWidth: 'calc(100% - 24px)',
             maxHeight: 340,
-            background: 'rgba(15, 23, 42, 0.96)',
-            border: '1px solid rgba(255,255,255,0.16)',
+            background: 'var(--shell-panelSurface)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
             borderRadius: 12,
             padding: 12,
             zIndex: 1300,
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
-            boxShadow: '0 18px 48px rgba(0,0,0,0.6)',
-            color: '#f8fafc',
+            boxShadow: '0 18px 48px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+            color: 'var(--shell-panelText)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -594,8 +594,8 @@ export function MacFloatingQuickBar({
                 <div
                   key={item.id}
                   style={{
-                    background: 'rgba(30, 41, 59, 0.9)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    background: 'var(--shell-panelBg)',
+                    border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 18%, transparent)',
                     borderRadius: 8,
                     padding: 8,
                     display: 'flex',
@@ -639,21 +639,23 @@ export function MacFloatingQuickBar({
         aria-label="Remote input shortcuts"
         onPointerDown={(e) => e.stopPropagation()}
         style={{
-          position: 'absolute',
-          bottom: 10,
-          left: '50%',
-          transform: `translate3d(calc(-50% + ${offset.x}px), ${offset.y}px, 0)`,
+          position: cornerInputOnly ? 'relative' : 'absolute',
+          bottom: cornerInputOnly ? 'auto' : 10,
+          left: cornerInputOnly ? 'auto' : '50%',
+          transform: cornerInputOnly ? 'none' : `translate3d(calc(-50% + ${offset.x}px), ${offset.y}px, 0)`,
           display: 'flex',
           flexDirection: 'column',
           gap: 5,
           padding: collapsed ? '4px 8px' : '6px 8px',
-          background: 'rgba(15, 23, 42, 0.9)',
+          background: 'var(--shell-panelSurface)',
+          color: 'var(--shell-panelText)',
           backdropFilter: 'blur(12px)',
-          border: '1px solid rgba(255,255,255,0.16)',
+          border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
           borderRadius: collapsed ? 999 : 14,
           zIndex: 1250,
-          boxShadow: '0 8px 28px rgba(0,0,0,0.48)',
-          maxWidth: 'calc(100% - 24px)',
+          boxShadow: '0 8px 28px color-mix(in srgb, var(--shell-panelText) 20%, transparent)',
+          maxWidth: cornerInputOnly ? '100%' : 'calc(100% - 24px)',
+          width: cornerInputOnly ? '100%' : undefined,
           userSelect: 'none',
         }}
       >

@@ -207,7 +207,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
   const controlCenterOpen = uiShellMemory.activePanel === 'CONTROL_CENTER';
   const netStatsOpen = uiShellMemory.activePanel === 'NETWORK_HUD';
   const [fileTransferOpen, setFileTransferOpen] = useState(false);
+  const [activeCornerMenu, setActiveCornerMenu] = useState<'layout' | 'target' | 'tools' | 'input' | null>(null);
   const [railAnchorRect, setRailAnchorRect] = useState<{ top: number; bottom: number; left: number } | null>(null);
+  const [targetMenuPosition, setTargetMenuPosition] = useState<{ left: number; top: number; width: number; maxHeight: number } | null>(null);
   const [autoResizeWindow, setAutoResizeWindow] = useState<boolean>(true);
   const lastResizedWindowKeyRef = useRef<string>('');
   const lastAutoDesktopUaStreamIdRef = useRef<string>('');
@@ -713,6 +715,15 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       currentSlots: enrichedTiledSlots,
     });
   };
+  const toggleCornerMenu = (menu: 'layout' | 'target' | 'tools' | 'input') => {
+    setActiveCornerMenu((current) => current === menu ? null : menu);
+    if (controlCenterOpen || netStatsOpen) {
+      setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
+    }
+    if (appsMenuOpen) cancelAppPicker();
+    setRailAnchorRect(null);
+    setTargetMenuPosition(null);
+  };
   const openAppPickerRef = useRef(openAppPicker);
   openAppPickerRef.current = openAppPicker;
 
@@ -750,7 +761,11 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
       if (controlCenterOpen || netStatsOpen) {
         setUiShellMemory((prev) => applyWorkspaceUiShellEvent(prev, { type: 'CLOSE_PANEL' }).memory);
       }
-      if (appsMenuOpen) cancelAppPicker();
+      if (appsMenuOpen) {
+        cancelAppPicker();
+        setActiveCornerMenu(null);
+        setTargetMenuPosition(null);
+      }
       setRailAnchorRect(null);
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
@@ -1025,28 +1040,38 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
 
       {appsMenuOpen ? (
         <div
+          id="mac-stream-menu-target"
           data-testid="mac-remote-window-apps-menu"
           onPointerDown={(e) => e.stopPropagation()}
+          onWheelCapture={(e) => e.stopPropagation()}
+          onKeyDownCapture={(e) => e.stopPropagation()}
+          onKeyUpCapture={(e) => e.stopPropagation()}
           style={{
             position: 'fixed',
-            right: railAnchorRect ? Math.max(76, (typeof window !== 'undefined' ? window.innerWidth : 1200) - railAnchorRect.left + 8) : 76,
-            top: railAnchorRect ? Math.max(12, Math.min(railAnchorRect.top, (typeof window !== 'undefined' ? window.innerHeight : 800) - 420)) : 56,
+            left: targetMenuPosition?.left ?? (railAnchorRect
+              ? Math.max(8, Math.min(railAnchorRect.left, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 328))
+              : 8),
+            top: targetMenuPosition?.top ?? (railAnchorRect
+              ? Math.max(8, Math.min(railAnchorRect.bottom + 8, (typeof window !== 'undefined' ? window.innerHeight : 800) - 428))
+              : 56),
             zIndex: 80,
-            width: 320,
-            maxHeight: '72vh',
+            width: targetMenuPosition?.width ?? 320,
+            maxWidth: targetMenuPosition?.width ?? 'calc(100vw - 16px)',
+            boxSizing: 'border-box',
+            maxHeight: targetMenuPosition?.maxHeight ?? '72vh',
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
             padding: 12,
             borderRadius: 12,
-            background: 'rgba(11, 15, 25, 0.96)',
-            border: '1px solid rgba(148, 163, 184, 0.25)',
-            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.55)',
-            color: '#e2e8f0',
+            background: 'var(--shell-panelSurface)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+            boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+            color: 'var(--shell-panelText)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#f8fafc' }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelText)' }}>
               选择显示器或窗口
             </div>
             <button
@@ -1090,7 +1115,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               );
             })}
             {snapshot.targets.length === 0 && (
-              <div role="status" style={{ fontSize: 12, color: '#94a3b8' }}>暂无可用目标。连接主机后刷新。</div>
+              <div role="status" style={{ fontSize: 12, color: 'var(--shell-panelMuted)' }}>暂无可用目标。连接主机后刷新。</div>
             )}
             {snapshot.targets
               .filter((t) => t.videoTarget.kind === 'app-window' && t.videoTarget.pid > 0)
@@ -1109,8 +1134,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                       gap: 6,
                       padding: '5px 8px',
                       borderRadius: 8,
-                      background: isSelected ? 'rgba(56, 189, 248, 0.12)' : 'rgba(30, 41, 59, 0.45)',
-                      border: `1px solid ${isSelected ? 'rgba(56, 189, 248, 0.4)' : 'rgba(148, 163, 184, 0.14)'}`,
+                      background: isSelected ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
+                      border: `1px solid color-mix(in srgb, var(--shell-panelMuted) ${isSelected ? '44%' : '24%'}, transparent)`,
                     }}
                   >
                     <input
@@ -1140,7 +1165,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                         background: 'transparent',
                         border: 'none',
                         padding: 0,
-                        color: isSelected ? '#e0f2fe' : '#e2e8f0',
+                        color: isSelected ? 'var(--shell-panelActiveText)' : 'var(--shell-panelText)',
                         cursor: 'pointer',
                       }}
                     >
@@ -1148,7 +1173,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                         {label}
                       </div>
                       {subTitle ? (
-                        <div style={{ fontSize: 10, color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {subTitle}
                         </div>
                       ) : null}
@@ -1175,7 +1200,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                         flexShrink: 0,
                         background: isFullscreenPreferred ? 'rgba(16, 185, 129, 0.18)' : undefined,
                         borderColor: isFullscreenPreferred ? 'rgba(16, 185, 129, 0.5)' : undefined,
-                        color: isFullscreenPreferred ? '#6ee7b7' : '#94a3b8',
+                        color: isFullscreenPreferred ? '#6ee7b7' : 'var(--shell-panelMuted)',
                       }}
                     >
                       全屏 Tab
@@ -1838,17 +1863,6 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             })}
           </div>
         ) : null}
-        {awaitingSourceSelection && !appsMenuOpen ? (
-          <button
-            type="button"
-            className="mac-primary-button"
-            data-testid="mac-stream-source-picker"
-            style={{ position: 'absolute', zIndex: 7, top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
-            onClick={openAppPicker}
-          >
-            选择显示器或窗口
-          </button>
-        ) : null}
         {snapshot.phase !== 'streaming' && !awaitingSourceSelection && recoveryOverlayReady ? (
           <div
             style={{
@@ -1891,12 +1905,21 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             </div>
           </div>
         ) : null}
+      </div>
         <div
           className="mac-remote-stage-corner mac-remote-stage-corner--bottom-right"
           data-testid="mac-stream-corner-bottom-right"
           role="group"
-          aria-label="Remote input shortcuts"
+          aria-label="输入"
         >
+          <button
+            type="button"
+            className="mac-secondary-button mac-remote-stage-corner-entry"
+            aria-expanded={activeCornerMenu === 'input'}
+            aria-controls={activeCornerMenu === 'input' ? 'mac-stream-menu-input' : undefined}
+            onClick={() => toggleCornerMenu('input')}
+          >输入</button>
+          <div className="mac-remote-stage-menu" id="mac-stream-menu-input" data-testid="mac-stream-menu-input" role="region" aria-label="输入" hidden={activeCornerMenu !== 'input'}>
         <MacFloatingQuickBar
           micActive={micSnapshot.active}
           micPending={micSnapshot.pending}
@@ -2047,6 +2070,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             }
           }}
         />
+          </div>
         </div>
       </div>
       {fileTransferOpen && transport ? (
@@ -2067,58 +2091,83 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           className="mac-remote-stage-corner mac-remote-stage-corner--top-left"
           data-testid="mac-stream-corner-top-left"
           role="group"
-          aria-label="Workspace and layout"
+          aria-label="布局"
         >
           <button
             type="button"
-            className="mac-secondary-button"
-            aria-label="返回串流工作区"
-            onClick={onClose}
-          >
-            返回
-          </button>
-          <button
-            type="button"
-            className="mac-secondary-button"
-            data-testid="mac-rail-stage-relayout"
-            aria-label="恢复远端窗口布局"
-            title="按优先级与 10:12 比例恢复远端窗口布局"
-            onClick={() => void clientRef.current?.requestStageRelayout()}
-          >
-            恢复布局
-          </button>
+            className="mac-secondary-button mac-remote-stage-corner-entry"
+            aria-expanded={activeCornerMenu === 'layout'}
+            aria-controls={activeCornerMenu === 'layout' ? 'mac-stream-menu-layout' : undefined}
+            onClick={() => toggleCornerMenu('layout')}
+          >布局</button>
+          {activeCornerMenu === 'layout' ? <div className="mac-remote-stage-menu" id="mac-stream-menu-layout" data-testid="mac-stream-menu-layout" role="region" aria-label="布局">
+            <button type="button" className="mac-secondary-button" data-testid="mac-rail-stage-relayout" aria-label="恢复远端窗口布局" title="按优先级与 10:12 比例恢复远端窗口布局" onClick={() => void clientRef.current?.requestStageRelayout()}>恢复布局</button>
+            <button type="button" className="mac-secondary-button" aria-label="关闭串流标签" onClick={onClose}>关闭串流标签</button>
+          </div> : null}
         </div>
         <div
           className="mac-remote-stage-corner mac-remote-stage-corner--bottom-left"
           data-testid="mac-stream-corner-bottom-left"
           role="group"
-          aria-label="Remote tools"
+          aria-label="目标"
         >
           <button
             type="button"
-            className="mac-secondary-button"
-            data-testid="mac-rail-file-transfer"
-            aria-label="打开文件传输"
-            onClick={() => setFileTransferOpen((value) => !value)}
-          >
-            文件传输
-          </button>
-          <button
-            type="button"
-            className="mac-secondary-button"
-            aria-label="语音虚拟麦克风"
-            aria-pressed={micSnapshot.active}
-            onClick={() => void micRef.current?.toggle()}
-          >
-            {micSnapshot.pending ? '麦克风…' : micSnapshot.active ? '麦克风开' : '语音麦克风'}
-          </button>
+            className="mac-secondary-button mac-remote-stage-corner-entry"
+            data-testid="mac-stream-menu-entry-target"
+            aria-expanded={activeCornerMenu === 'target'}
+            aria-controls={appsMenuOpen ? 'mac-stream-menu-target' : undefined}
+            onClick={(event) => {
+              if (activeCornerMenu === 'target' && appsMenuOpen) {
+                cancelAppPicker();
+                setActiveCornerMenu(null);
+                setRailAnchorRect(null);
+                setTargetMenuPosition(null);
+                return;
+              }
+              toggleCornerMenu('target');
+              const rect = event.currentTarget.getBoundingClientRect();
+              setRailAnchorRect({ top: rect.top, bottom: rect.bottom, left: rect.left });
+              const body = stageRootRef.current?.querySelector<HTMLElement>('[data-layout-contract="four-corners-by-container-width"]');
+              const bounds = body?.getBoundingClientRect();
+              const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1200;
+              const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 800;
+              const containerLeft = bounds && bounds.width > 0 ? bounds.left : 0;
+              const containerTop = bounds && bounds.height > 0 ? bounds.top : 0;
+              const containerWidth = bounds && bounds.width > 0 ? bounds.width : viewportWidth;
+              const containerHeight = bounds && bounds.height > 0 ? bounds.height : viewportHeight;
+              const width = Math.max(0, Math.min(320, containerWidth - 16));
+              const maxHeight = Math.max(0, Math.min(viewportHeight * 0.72, containerHeight - 16));
+              const minLeft = containerLeft + 8;
+              const maxLeft = Math.max(minLeft, containerLeft + containerWidth - width - 8);
+              const minTop = containerTop + 8;
+              const maxTop = Math.max(minTop, containerTop + containerHeight - maxHeight - 8);
+              setTargetMenuPosition({
+                left: Math.max(minLeft, Math.min(rect.left, maxLeft)),
+                top: Math.max(minTop, Math.min(rect.bottom + 8, maxTop)),
+                width,
+                maxHeight,
+              });
+              openAppPicker();
+            }}
+          >目标</button>
         </div>
         <div
           className="mac-remote-stage-corner mac-remote-stage-corner--top-right"
           data-testid="mac-stream-corner-top-right"
           role="group"
-          aria-label="Window and stream targets"
+          aria-label="工具"
         >
+          <button
+            type="button"
+            className="mac-secondary-button mac-remote-stage-corner-entry"
+            aria-expanded={activeCornerMenu === 'tools'}
+            aria-controls={activeCornerMenu === 'tools' ? 'mac-stream-menu-tools' : undefined}
+            onClick={() => toggleCornerMenu('tools')}
+          >工具</button>
+          {activeCornerMenu === 'tools' ? <div className="mac-remote-stage-menu mac-remote-stage-menu--tools" id="mac-stream-menu-tools" data-testid="mac-stream-menu-tools" role="region" aria-label="工具">
+          <button type="button" className="mac-secondary-button" data-testid="mac-rail-file-transfer" aria-label="打开文件传输" onClick={() => setFileTransferOpen((value) => !value)}>文件传输</button>
+          <button type="button" className="mac-secondary-button" aria-label="语音虚拟麦克风" aria-pressed={micSnapshot.active} onClick={() => void micRef.current?.toggle()}>{micSnapshot.pending ? '麦克风…' : micSnapshot.active ? '麦克风开' : '语音麦克风'}</button>
         <MacRemoteRightUtilityRail
           cornerLayout
           micActive={micSnapshot.active}
@@ -2168,8 +2217,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             }
           }}
         />
+          </div> : null}
         </div>
-      </div>
     </div>
   );
 }

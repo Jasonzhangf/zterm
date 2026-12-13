@@ -2713,152 +2713,143 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   cursor: not-allowed;
 }
 
-/* Remote stream controls follow the available stage width, with one home per intent. */
+/* Remote stream controls use the shared shell palette and expand one corner at a time. */
 .mac-remote-stage-body[data-layout-contract="four-corners-by-container-width"] {
   container-type: inline-size;
+  container-name: mac-remote-stage;
   position: relative;
 }
 
 .mac-remote-stage-corner {
   position: absolute;
-  z-index: 20;
+  z-index: 24;
   display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: calc(100% - 24px);
-  padding: 6px;
-  border: 1px solid rgba(180, 199, 228, 0.16);
-  border-radius: 10px;
-  background: rgba(12, 17, 26, 0.88);
-  color: #edf2fa;
-  backdrop-filter: blur(12px);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  max-width: calc(100% - 16px);
   pointer-events: auto;
 }
 
 .mac-remote-stage-corner :is(button, input, textarea, select):focus-visible {
-  outline: 2px solid #93c5fd;
+  outline: 2px solid var(--shell-panelActive);
   outline-offset: 2px;
 }
 
-.mac-remote-stage-corner--top-left {
-  top: 12px;
-  left: 12px;
+.mac-remote-stage-corner-entry {
+  min-width: 56px;
+  min-height: 34px;
 }
 
-.mac-remote-stage-corner--top-right {
-  top: 12px;
-  right: 12px;
-  width: max-content;
-  max-width: min(650px, calc(100% - 230px));
-  max-height: 44%;
-  overflow: visible;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] {
-  width: max-content !important;
-  min-width: 0;
-  max-width: 100%;
-  flex: 0 1 auto;
-  flex-direction: row !important;
+.mac-remote-stage-menu {
+  position: absolute;
+  z-index: 30;
+  display: flex;
   flex-wrap: wrap;
-  justify-content: flex-end;
-  max-height: 44vh;
-  padding: 0 !important;
-  border: 0 !important;
-  background: transparent !important;
-  overflow-y: auto !important;
-  overflow-x: visible !important;
+  align-items: center;
+  gap: 8px;
+  width: min(360px, calc(100cqw - 16px));
+  max-width: calc(100vw - 16px);
+  max-height: min(72vh, calc(100vh - 16px));
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent);
+  border-radius: 12px;
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelText);
+  box-shadow: 0 10px 28px color-mix(in srgb, var(--shell-panelText) 22%, transparent);
+  backdrop-filter: blur(12px);
 }
 
-.mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] > button {
-  flex-shrink: 0;
+.mac-remote-stage-menu[hidden] {
+  display: none;
 }
 
-.mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] > div[style*="height: 1px"] {
-  width: 1px !important;
-  height: 36px !important;
-  flex: 0 0 1px;
-  margin: 0 2px !important;
+.mac-remote-stage-menu--tools {
+  align-items: flex-start;
 }
 
-.mac-remote-stage-corner--bottom-left {
-  bottom: 12px;
-  left: 12px;
+[data-testid="mac-stream-menu-input"] > [data-testid="mac-floating-quickbar"] {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
-.mac-remote-stage-corner--bottom-right {
-  right: 12px;
-  bottom: 12px;
-  width: min(650px, calc(100% - 24px));
-  justify-content: flex-end;
-  overflow: visible;
-}
-
-.mac-remote-stage-corner--bottom-right > [data-testid="mac-floating-quickbar"] {
-  position: relative !important;
-  inset: auto !important;
-  left: auto !important;
-  bottom: auto !important;
-  width: max-content;
-  min-width: 0;
-  max-width: 100% !important;
-  transform: none !important;
-}
-
-.mac-remote-stage-corner--bottom-right [data-testid="mac-quickbar-row-1"],
-.mac-remote-stage-corner--bottom-right [data-testid="mac-quickbar-row-2"] {
+[data-testid="mac-stream-menu-input"] [data-testid="mac-quickbar-row-1"],
+[data-testid="mac-stream-menu-input"] [data-testid="mac-quickbar-row-2"] {
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
+.mac-remote-stage-corner--top-left {
+  top: 8px;
+  left: 8px;
+}
+
+.mac-remote-stage-corner--top-left .mac-remote-stage-menu {
+  top: calc(100% + 6px);
+  left: 0;
+}
+
+.mac-remote-stage-corner--top-right {
+  top: 8px;
+  right: 8px;
+}
+
+.mac-remote-stage-corner--top-right .mac-remote-stage-menu {
+  top: calc(100% + 6px);
+  right: 0;
+}
+
+.mac-remote-stage-corner--bottom-left {
+  bottom: 8px;
+  left: 8px;
+}
+
+.mac-remote-stage-corner--bottom-left .mac-remote-stage-menu {
+  bottom: calc(100% + 6px);
+  left: 0;
+}
+
+.mac-remote-stage-corner--bottom-right {
+  right: 8px;
+  bottom: 8px;
+}
+
+.mac-remote-stage-corner--bottom-right .mac-remote-stage-menu {
+  right: 0;
+  bottom: calc(100% + 6px);
+}
+
+.mac-remote-stage-menu [data-testid="mac-remote-right-utility-rail"] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--shell-panelText);
+  overflow: visible;
+}
+
+.mac-remote-stage-menu [data-testid="mac-remote-right-utility-rail"] > button {
+  flex: 0 1 auto;
+}
+
+.mac-remote-stage-menu [data-testid="mac-remote-right-utility-rail"] > div[style*="height: 1px"] {
+  display: none;
+}
+
 @container (max-width: 640px) {
-  .mac-remote-stage-corner--top-left {
-    top: 8px;
-    left: 8px;
-    max-width: calc(100% - 16px);
-  }
-
-  .mac-remote-stage-corner--top-right {
-    top: 58px;
-    right: 8px;
-    left: 8px;
-    width: auto;
-    max-width: none;
-    max-height: 132px;
-    justify-content: flex-start;
-    overflow: visible;
-  }
-
-  .mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] {
-    flex-wrap: wrap;
-    width: 100% !important;
-    max-width: 100%;
-    max-height: 132px;
-    overflow-y: auto !important;
-  }
-
-  .mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] > div {
-    flex: 0 0 auto;
-  }
-
-  .mac-remote-stage-corner--bottom-left {
-    bottom: 8px;
-    left: 8px;
-    max-width: 48%;
-    flex-wrap: wrap;
-  }
-
-  .mac-remote-stage-corner--bottom-right {
-    right: 8px;
-    bottom: 8px;
-    width: 48%;
+  .mac-remote-stage-menu {
+    width: min(360px, calc(100cqw - 16px));
+    padding: 8px;
   }
 }

@@ -152,16 +152,18 @@ export function MacRemoteRightUtilityRail({
       data-testid="mac-remote-right-utility-rail"
       onPointerDown={(e) => e.stopPropagation()}
       style={{
-        width: 68,
-        flexShrink: 0,
-        borderLeft: '1px solid rgba(255,255,255,0.1)',
-        background: 'rgba(11, 15, 25, 0.92)',
+        width: cornerLayout ? '100%' : 68,
+        flexShrink: cornerLayout ? 1 : 0,
+        borderLeft: cornerLayout ? 0 : '1px solid rgba(255,255,255,0.1)',
+        background: cornerLayout ? 'transparent' : 'rgba(11, 15, 25, 0.92)',
+        color: cornerLayout ? 'var(--shell-panelText)' : undefined,
         display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        padding: '10px 4px',
-        gap: 8,
-        overflowY: 'auto',
+        flexDirection: cornerLayout ? 'row' : 'column',
+        alignItems: cornerLayout ? 'flex-start' : 'center',
+        flexWrap: cornerLayout ? 'wrap' : 'nowrap',
+        padding: cornerLayout ? 0 : '10px 4px',
+        gap: cornerLayout ? 6 : 8,
+        overflowY: cornerLayout ? 'visible' : 'auto',
         userSelect: 'none',
       }}
     >
@@ -180,7 +182,7 @@ export function MacRemoteRightUtilityRail({
 
       <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
       <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>视图</div>
-      {onToggleAppsMenu ? (
+      {!cornerLayout && onToggleAppsMenu ? (
         <button
           type="button"
           className="mac-secondary-button"
