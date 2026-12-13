@@ -181,6 +181,25 @@ describe('WindowsDesktopApp responsive workspace', () => {
     fireEvent.keyDown(terminal, { key: 'Escape' });
     expect(stub.session.sendInput).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps session search focused across compact-to-wide expansion and does not send search keys to the terminal', () => {
+    const stub = sessionStub('connected');
+    getMock.mockReturnValue(stub.session);
+    const resize = renderResizableShell();
+    resize(1280, 820);
+    fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
+    resize(390, 844);
+    fireEvent.click(screen.getByRole('button', { name: '窗口与会话' }));
+    const search = screen.getByLabelText('搜索 Session');
+    fireEvent.change(search, { target: { value: 'alpha query' } });
+
+    resize(1280, 820);
+
+    expect(screen.getByLabelText('搜索 Session')).toHaveValue('alpha query');
+    expect(screen.getByLabelText('搜索 Session')).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' });
+    expect(stub.session.sendInput).not.toHaveBeenCalled();
+  });
 });
 
 it('splits the active pane in either axis and restores zoom without closing sessions', () => {

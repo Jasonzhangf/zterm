@@ -126,6 +126,7 @@ export function WindowsSidebar({
   activeProfileId,
   newSessionName,
   filter,
+  onSearchFocusChange,
   onActiveProfileChange,
   onNewSessionNameChange,
   onFilterChange,
@@ -143,6 +144,7 @@ export function WindowsSidebar({
   activeProfileId: string | null;
   newSessionName: string;
   filter: string;
+  onSearchFocusChange: (focused: boolean) => void;
   onActiveProfileChange: (profileId: string) => void;
   onNewSessionNameChange: (value: string) => void;
   onFilterChange: (value: string) => void;
@@ -199,7 +201,9 @@ export function WindowsSidebar({
           <button className="secondary small" disabled={controlSnapshot.status === 'loading'} onClick={onRefresh}>刷新</button>
         </div>
         {controlSnapshot.error ? <div className="control-error">{controlSnapshot.error}</div> : null}
-        <input ref={searchRef} aria-label="搜索 Session" placeholder="filter sessions" value={filter} onChange={(event) => onFilterChange(event.target.value)} />
+        <input ref={searchRef} aria-label="搜索 Session" placeholder="filter sessions" value={filter}
+          onFocus={() => onSearchFocusChange(true)} onBlur={() => onSearchFocusChange(false)}
+          onChange={(event) => onFilterChange(event.target.value)} />
         <div className="session-create-row">
           <input aria-label="新建 Session" placeholder="new-session" value={newSessionName} onChange={(event) => onNewSessionNameChange(event.target.value)} />
           <button className="secondary small" disabled={!normalizeWindowsNewSessionName(newSessionName) || controlSnapshot.status === 'loading'} onClick={onCreateSession}>新建</button>
@@ -372,6 +376,7 @@ export function WindowsDesktopApp() {
   const [profileDraft, setProfileDraft] = useState<WindowsConnectionProfile | null>(null);
   const [panel, setPanel] = useState<ShellPanel | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
   const [splitDirection, setSplitDirection] = useState<SplitTreePlacement>('right');
   const [contextMenu, setContextMenu] = useState<WindowsPaneContextMenuState | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
@@ -401,6 +406,7 @@ export function WindowsDesktopApp() {
 
   const dismissPanel = () => {
     setPanel(null);
+    setSearchFocused(false);
     setPendingSessionReplacement(null);
   };
   useLayoutEffect(() => {
@@ -599,6 +605,7 @@ export function WindowsDesktopApp() {
           activeProfileId={profileSnapshot.activeProfileId}
           newSessionName={newSessionName}
           filter={sessionFilter}
+          onSearchFocusChange={setSearchFocused}
           onActiveProfileChange={id => {
             profileStore.setActiveProfile(id);
             setProfileDraft(null);
@@ -615,7 +622,7 @@ export function WindowsDesktopApp() {
         />}
         <WindowsWorkspaceStage
           workspace={workspace}
-          inputEnabled={!panel && !contextMenu}
+          inputEnabled={!panel && !contextMenu && !searchFocused}
           registry={registry}
           onChange={setWorkspace}
           onEmptyPaneSelect={handleEmptyPaneSelect}
