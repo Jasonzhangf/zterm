@@ -199,6 +199,30 @@ describe('file browser session port', () => {
     await owner.dispose();
   });
 
+  it('rejects a receiving mux download when reopening the session removes its producer', async () => {
+    const port = createFileBrowserSessionPort({
+      session: { ...session, resolvedPath: 'rtc-relay' },
+      send: vi.fn(),
+      subscribe: vi.fn(() => vi.fn()),
+    });
+    try {
+      const runtime = port.fileTransferRuntime;
+      runtime.open('/remote', port.daemonFileScopeId);
+      const task = runtime.startDownload({ name: 'partial.bin', size: 8 }, '/remote', {
+        scopeId: port.daemonFileScopeId,
+        downloadDir: '/storage/emulated/0/Download',
+      });
+      const settled = vi.fn();
+      void task.waitForDone().then(() => settled('done'), (error: Error) => settled(error));
+      runtime.open('/other', 'daemon:other');
+      await Promise.resolve();
+      expect(settled).toHaveBeenCalledWith(expect.any(Error));
+      expect(settled).toHaveBeenCalledTimes(1);
+    } finally {
+      await port.dispose();
+    }
+  });
+
   it('keeps explicit rtc-relay downloads on the mux chunk path despite a private bridgeHost', () => {
     const downloadStore: FileTransferDownloadStore = {
       createDestination: vi.fn((input) => ({

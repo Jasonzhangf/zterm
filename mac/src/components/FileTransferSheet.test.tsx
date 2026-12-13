@@ -58,12 +58,32 @@ afterEach(async () => {
 });
 
 describe('Mac FileTransferSheet', () => {
+  it('only settles the current upload once and preserves retry data after invalid receipts', async () => {
+    const { frames, receive } = await setupTransfer();
+    fireEvent.click(await within(screen.getByTestId('mac-file-local-pane')).findByText(fileName));
+    fireEvent.click(screen.getByTestId('mac-file-upload-btn'));
+    const row = within(await screen.findByTestId(/^mac-transfer-row-ful-/));
+    const current = () => frames.filter(f => f.type === 'file-upload-end').at(-1)!.payload.requestId;
+    const first = current();
+    await receive('file-upload-complete', { requestId: first, bytes: 1, filePath: '/x' });
+    expect(row.getByText(/中断/)).toBeTruthy();
+    await receive('file-upload-complete', { requestId: first, bytes: 2, filePath: '/x' });
+    fireEvent.click(row.getByRole('button', { name: /断点续传/ }));
+    const second = current();
+    expect(second).not.toBe(first);
+    await receive('file-upload-error', { requestId: first, error: 'late' });
+    expect(row.queryByText(/中断/)).toBeNull();
+    await receive('file-upload-complete', { requestId: second, bytes: 2, filePath: '/x' });
+    await receive('file-upload-error', { requestId: second, error: 'late' });
+    expect(row.getByText('完成')).toBeTruthy();
+  });
+
   it('restarts a partial legacy download without combining bytes from two attempts', async () => {
     const { frames, receive, saveFile, localDir, localFile } = await setupTransfer();
     fireEvent.click(within(screen.getByTestId('mac-file-remote-pane')).getByText(fileName));
     fireEvent.click(screen.getByTestId('mac-file-download-btn'));
     const requestId = frames.find((frame) => frame.type === 'file-download-request')?.payload.requestId;
-    const row = within(screen.getByTestId(`mac-transfer-row-${requestId}`));
+    const row = within(screen.getByTestId(/^mac-transfer-row-fdl-/));
     await receive('file-download-chunk', { requestId, fileName, chunkIndex: 0, totalChunks: 2, dataBase64: 'QQ==' });
     await receive('file-download-complete', { requestId, fileName, totalBytes: 2 });
     expect(saveFile).not.toHaveBeenCalled();
@@ -92,7 +112,7 @@ describe('Mac FileTransferSheet', () => {
     const emptyProof = createHash('sha256').digest('hex');
     expect(initial.prefixSha256).toBe(emptyProof);
     const { requestId } = initial;
-    const row = within(screen.getByTestId(`mac-transfer-row-${requestId}`));
+    const row = within(screen.getByTestId(/^mac-transfer-row-fdl-/));
     await receive('file-download-chunk', { requestId, fileName, chunkIndex: 0, totalChunks: 2, dataBase64: 'QQ==', prefixSha256: emptyProof });
     fireEvent.click(row.getByRole('button', { name: /暂停/ }));
     fireEvent.click(row.getByRole('button', { name: /断点续传/ }));
@@ -123,7 +143,7 @@ describe('Mac FileTransferSheet', () => {
     const chunk = (chunkIndex: number, dataBase64: string) => ({ fileName, chunkIndex, totalChunks: 3, dataBase64 });
     await receive('file-download-chunk', { requestId, ...chunk(0, 'QQ=='), prefixSha256: empty });
     await receive('file-download-chunk', { requestId, ...chunk(2, 'Wg=='), prefixSha256: empty });
-    const row = within(screen.getByTestId(`mac-transfer-row-${requestId}`));
+    const row = within(screen.getByTestId(/^mac-transfer-row-fdl-/));
     fireEvent.click(row.getByRole('button', { name: /暂停/ }));
     fireEvent.click(row.getByRole('button', { name: /断点续传/ }));
     const proof = createHash('sha256').update('A').digest('hex');

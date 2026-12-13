@@ -6,6 +6,7 @@ use crate::pty::PtyManager;
 use anyhow::{ensure, Result};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -16,7 +17,32 @@ use std::time::UNIX_EPOCH;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::sync::mpsc;
 
+// Admission and dispatch share the wire names of this exhaustive handler set.
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum TransferRequest {
+    FileListRequest,
+    FileCreateDirectoryRequest,
+    FileUploadStart,
+    FileUploadChunk,
+    FileUploadEnd,
+    FileDownloadRequest,
+    PasteImage,
+    PasteImageFromUpload,
+    AttachFileStart,
+}
+
+impl TransferRequest {
+    fn parse(name: &str) -> Option<Self> {
+        use serde::de::value::{Error, StrDeserializer};
+        Self::deserialize(StrDeserializer::<Error>::new(name)).ok()
+    }
+}
+
 impl TransferManager {
+    pub fn is_transfer_message(msg_type: &str) -> bool {
+        TransferRequest::parse(msg_type).is_some()
+    }
 
     #[allow(clippy::too_many_arguments)]
     fn dispatch_ws_paste_image(
@@ -161,8 +187,11 @@ impl TransferManager {
             OutboundFrame { bulk, text }
         };
 
-        match inner_type {
-            "file-list-request" => {
+        let Some(request) = TransferRequest::parse(inner_type) else {
+            return vec![];
+        };
+        match request {
+            TransferRequest::FileListRequest => {
                 let request_id = payload
                     .get("requestId")
                     .and_then(|v| v.as_str())
@@ -242,7 +271,7 @@ impl TransferManager {
                 }
             }
 
-            "file-create-directory-request" => {
+            TransferRequest::FileCreateDirectoryRequest => {
                 let request_id = payload
                     .get("requestId")
                     .and_then(|v| v.as_str())
@@ -282,7 +311,7 @@ impl TransferManager {
                 }
             }
 
-            "file-upload-start" => {
+            TransferRequest::FileUploadStart => {
                 let request_id = payload
                     .get("requestId")
                     .and_then(|v| v.as_str())
@@ -298,12 +327,16 @@ impl TransferManager {
                     .and_then(|v| v.as_str())
                     .unwrap_or("upload.bin")
                     .to_string();
-                let file_size = payload.get("fileSize").and_then(|v| v.as_u64()).unwrap_or(0);
-                let chunk_count = payload
-                    .get("chunkCount")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(1)
-                    .max(1) as usize;
+                let reject = |error: &str| vec![wrap(false, json!({
+                    "type":"file-upload-error", "payload":{"requestId":request_id,"error":error}
+                }))];
+                let Some(file_size) = payload.get("fileSize").and_then(Value::as_u64) else {
+                    return reject("missing upload size");
+                };
+                let chunk_count = file_size.div_ceil(WS_TRANSFER_CHUNK_BYTES as u64).max(1) as usize;
+                if request_id.is_empty() || payload.get("chunkCount").and_then(Value::as_u64) != Some(chunk_count as u64) {
+                    return reject("invalid upload id or chunk count");
+                }
                 let resume = payload
                     .get("resume")
                     .and_then(|v| v.as_bool())
@@ -315,71 +348,55 @@ impl TransferManager {
                 let paste_image = payload.get("pasteImage").cloned();
 
                 let _ = fs::create_dir_all(&self.partial_dir);
-                let part_path = self
-                    .partial_dir
-                    .join(format!("{}.part", sanitize_id(&request_id)));
-
-                let mut resumed_chunks = 0usize;
-                let mut received_chunks = HashSet::new();
-                if resume || part_path.exists() {
-                    if let Ok(meta) = fs::metadata(&part_path) {
-                        let existing_bytes = meta.len();
-                        let full_chunks = (existing_bytes as usize) / WS_TRANSFER_CHUNK_BYTES;
-                        resumed_chunks = full_chunks.min(chunk_count);
-                        for idx in 0..resumed_chunks {
-                            received_chunks.insert(idx);
-                        }
+                let mut uploads = self.active_ws_uploads.lock().unwrap();
+                // A sparse file's length proves nothing about which chunks arrived.
+                if resume {
+                    let Some(previous) = uploads.get_mut(&request_id) else {
+                        return reject("upload resume state unavailable");
+                    };
+                    if previous.target_dir != target_dir || previous.file_name != file_name
+                        || previous.file_size != file_size || previous.paste_image != paste_image
+                        || !previous.part_path.is_file() {
+                        return reject("upload resume mismatch");
                     }
-                } else {
-                    let _ = fs::write(&part_path, &[]);
+                    previous.last_activity = tokio::time::Instant::now();
+                    return vec![wrap(false, json!({
+                        "type":"file-upload-progress", "payload":{"requestId":request_id,
+                            "chunkIndex":previous.contiguous_acked,"totalChunks":chunk_count}
+                    }))];
                 }
-
-                let session = WsUploadSession {
+                let part_path = self.partial_dir.join(format!("ws-{}.part", uuid::Uuid::new_v4()));
+                if let Err(err) = fs::File::create_new(&part_path) {
+                    return reject(&format!("upload staging failed: {err}"));
+                }
+                uploads.insert(request_id, WsUploadSession {
+                    last_activity: tokio::time::Instant::now(),
                     part_path,
                     target_dir,
                     file_name,
                     file_size,
                     chunk_count,
-                    received_chunks,
-                    contiguous_acked: resumed_chunks,
+                    received_chunks: HashSet::new(),
+                    contiguous_acked: 0,
                     reveal_in_file_manager,
                     paste_image,
-                };
-                self.active_ws_uploads
-                    .lock()
-                    .unwrap()
-                    .insert(request_id.clone(), session);
-
-                if resumed_chunks > 0 {
-                    vec![wrap(
-                        false,
-                        json!({
-                            "type": "file-upload-progress",
-                            "payload": {
-                                "requestId": request_id,
-                                "chunkIndex": resumed_chunks,
-                                "totalChunks": chunk_count,
-                            }
-                        }),
-                    )]
-                } else {
-                    vec![]
-                }
+                });
+                vec![]
             }
 
-            "file-upload-chunk" => {
+            TransferRequest::FileUploadChunk => {
                 let request_id = payload
                     .get("requestId")
                     .and_then(|v| v.as_str())
                     .unwrap_or("");
-                let chunk_index = payload
-                    .get("chunkIndex")
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0) as usize;
-                let data_b64 = payload
-                    .get("dataBase64")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
+                let (Some(index), Some(data_b64)) = (
+                    payload.get("chunkIndex").and_then(Value::as_u64),
+                    payload.get("dataBase64").and_then(Value::as_str),
+                ) else {
+                    return vec![wrap(false, json!({"type":"file-upload-error",
+                        "payload":{"requestId":request_id,"error":"invalid upload chunk"}}))];
+                };
+                let chunk_index = index as usize;
 
                 let bytes = match BASE64.decode(data_b64) {
                     Ok(b) => b,
@@ -405,9 +422,13 @@ impl TransferManager {
                     )];
                 };
 
-                let write_offset = (chunk_index as u64) * (WS_TRANSFER_CHUNK_BYTES as u64);
+                let width = WS_TRANSFER_CHUNK_BYTES as u64;
+                if index >= sess.chunk_count as u64 || bytes.len() as u64 != (sess.file_size - index * width).min(width) {
+                    return vec![wrap(false, json!({"type":"file-upload-error",
+                        "payload":{"requestId":request_id,"error":"invalid upload chunk range"}}))];
+                }
+                let write_offset = index * width;
                 let write_res = OpenOptions::new()
-                    .create(true)
                     .write(true)
                     .open(&sess.part_path)
                     .and_then(|mut f| {
@@ -424,6 +445,7 @@ impl TransferManager {
                     )];
                 }
 
+                sess.last_activity = tokio::time::Instant::now();
                 sess.received_chunks.insert(chunk_index);
                 while sess.received_chunks.contains(&sess.contiguous_acked) {
                     sess.contiguous_acked += 1;
@@ -443,14 +465,14 @@ impl TransferManager {
                 )]
             }
 
-            "file-upload-end" => {
+            TransferRequest::FileUploadEnd => {
                 let request_id = payload
                     .get("requestId")
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
                 let sess_opt = self.active_ws_uploads.lock().unwrap().remove(&request_id);
-                let Some(sess) = sess_opt else {
+                let Some(mut sess) = sess_opt else {
                     return vec![wrap(
                         false,
                         json!({
@@ -460,6 +482,11 @@ impl TransferManager {
                     )];
                 };
 
+                if sess.contiguous_acked != sess.chunk_count
+                    || fs::metadata(&sess.part_path).map(|m| m.len()).ok() != Some(sess.file_size) {
+                    return vec![wrap(false, json!({"type":"file-upload-error",
+                        "payload":{"requestId":request_id,"error":"incomplete upload"}}))];
+                }
                 let effective_name = sess
                     .paste_image
                     .as_ref()
@@ -472,11 +499,6 @@ impl TransferManager {
                     "upload-file"
                 };
                 let final_path = self.resolve_final_destination(&sess.target_dir, effective_name, mode);
-                if sess.file_size > 0 {
-                    if let Ok(f) = OpenOptions::new().write(true).open(&sess.part_path) {
-                        let _ = f.set_len(sess.file_size);
-                    }
-                }
                 if let Err(err) = fs::rename(&sess.part_path, &final_path) {
                     if let Err(copy_err) = fs::copy(&sess.part_path, &final_path) {
                         return vec![wrap(
@@ -487,10 +509,9 @@ impl TransferManager {
                             }),
                         )];
                     }
-                    let _ = fs::remove_file(&sess.part_path);
                 }
 
-                let bytes = fs::metadata(&final_path).map(|m| m.len()).unwrap_or(sess.file_size);
+                let bytes = sess.file_size;
                 if sess.reveal_in_file_manager {
                     reveal_file_in_manager(&final_path);
                 }
@@ -500,7 +521,7 @@ impl TransferManager {
                     CompletedUpload {
                         file_path: final_path.clone(),
                         bytes,
-                        paste_image: sess.paste_image,
+                        paste_image: sess.paste_image.take(),
                     },
                 );
 
@@ -517,7 +538,7 @@ impl TransferManager {
                 )]
             }
 
-            "paste-image-from-upload" => {
+            TransferRequest::PasteImageFromUpload => {
                 let request_id = payload
                     .get("requestId")
                     .and_then(|v| v.as_str())
@@ -575,7 +596,7 @@ impl TransferManager {
                 )
             }
 
-            "paste-image" => {
+            TransferRequest::PasteImage => {
                 let name = payload
                     .get("name")
                     .and_then(|v| v.as_str())
@@ -639,7 +660,7 @@ impl TransferManager {
                 )
             }
 
-            "attach-file-start" => {
+            TransferRequest::AttachFileStart => {
                 let name = payload
                     .get("name")
                     .and_then(|v| v.as_str())
@@ -711,7 +732,7 @@ impl TransferManager {
                 vec![]
             }
 
-            "file-download-request" => {
+            TransferRequest::FileDownloadRequest => {
                 let request_id = payload
                     .get("requestId")
                     .and_then(|v| v.as_str())
@@ -861,8 +882,6 @@ impl TransferManager {
 
                 vec![]
             }
-
-            _ => vec![],
         }
     }
 

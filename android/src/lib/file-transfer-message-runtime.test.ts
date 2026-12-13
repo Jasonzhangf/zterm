@@ -1,10 +1,40 @@
 // @vitest-environment jsdom
 
 import { describe, expect, it, vi } from 'vitest';
-import { createFileTransferMessageRuntime, isFileTransferMessage } from './file-transfer-message-runtime';
+import {
+  createFileTransferMessageRuntime,
+  FILE_TRANSFER_DISPATCH_TABLE,
+  FILE_TRANSFER_MESSAGE_TYPES,
+  isFileTransferMessage,
+} from './file-transfer-message-runtime';
 import type { ServerMessage } from './types';
 
 describe('file transfer message runtime', () => {
+  it('admits and delivers every registered response exactly once', () => {
+    const runtime = createFileTransferMessageRuntime({});
+    const seen: string[] = [];
+    runtime.subscribe(msg => seen.push(msg.type));
+    const registered = Object.keys(FILE_TRANSFER_DISPATCH_TABLE);
+    expect(FILE_TRANSFER_MESSAGE_TYPES).toEqual(registered);
+    for (const type of registered) {
+      const msg = { type, payload: { requestId: 'r1' } } as ServerMessage;
+      expect(isFileTransferMessage(msg)).toBe(true);
+      expect(runtime.dispatch(msg)).toBe(true);
+    }
+    expect(seen).toEqual(registered);
+  });
+
+  it.each(['file-list-request', 'file-create-directory-complete', 'image-pasted',
+    'unknown', 'constructor', '__proto__', 'toString'])('rejects %s without notifying listeners', type => {
+    const listener = vi.fn();
+    const runtime = createFileTransferMessageRuntime({});
+    runtime.subscribe(listener);
+    const msg = { type, payload: {} } as ServerMessage;
+    expect(isFileTransferMessage(msg)).toBe(false);
+    expect(runtime.dispatch(msg)).toBe(false);
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it('routes remote screenshot lifecycle messages to hooks and listeners', () => {
     const seen: string[] = [];
     const runtime = createFileTransferMessageRuntime({

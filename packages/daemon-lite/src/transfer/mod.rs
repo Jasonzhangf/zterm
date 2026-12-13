@@ -31,51 +31,63 @@ pub struct TransferManager {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PasteDecisionSpecRow {
     pub state: &'static str,
-    pub fact: &'static str,
-    pub op: &'static str,
+    pub fact: PasteImageFact,
+    pub op: Result<PasteImageApprovedAction, &'static str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteImageFact {
+    ClipboardOnly,
+    UnsupportedPasteTarget,
+    RemoteWindowMissingTarget,
+    RemoteWindowMediaUnavailable,
+    RemoteWindowReady,
+    TerminalMissingSession,
+    TerminalUnknownSession,
+    TerminalSessionReady,
 }
 
 // @table:decisions object=DaemonPasteImagePolicy module=daemon-transfer
 pub const PASTE_IMAGE_DECISION_SPEC: &[PasteDecisionSpecRow] = &[
     PasteDecisionSpecRow {
         state: "validated_upload",
-        fact: "clipboard_only",
-        op: "copy_clipboard_only",
+        fact: PasteImageFact::ClipboardOnly,
+        op: Ok(PasteImageApprovedAction::CopyClipboardOnly),
     },
     PasteDecisionSpecRow {
         state: "validated_upload",
-        fact: "unsupported_paste_target",
-        op: "reject_unsupported_paste_target",
+        fact: PasteImageFact::UnsupportedPasteTarget,
+        op: Err("unsupported pasteTarget kind"),
     },
     PasteDecisionSpecRow {
         state: "validated_upload",
-        fact: "remote_window_missing_target",
-        op: "reject_missing_remote_target",
+        fact: PasteImageFact::RemoteWindowMissingTarget,
+        op: Err("remote-window paste requires both streamId and targetId"),
     },
     PasteDecisionSpecRow {
         state: "validated_upload",
-        fact: "remote_window_media_unavailable",
-        op: "reject_media_unavailable",
+        fact: PasteImageFact::RemoteWindowMediaUnavailable,
+        op: Err("media service is unavailable for remote-window paste"),
     },
     PasteDecisionSpecRow {
         state: "validated_upload",
-        fact: "remote_window_ready",
-        op: "paste_remote_window",
+        fact: PasteImageFact::RemoteWindowReady,
+        op: Ok(PasteImageApprovedAction::PasteToRemoteWindow),
     },
     PasteDecisionSpecRow {
         state: "validated_upload",
-        fact: "terminal_missing_session",
-        op: "reject_missing_session",
+        fact: PasteImageFact::TerminalMissingSession,
+        op: Err("terminal paste requires an explicit target sessionName"),
     },
     PasteDecisionSpecRow {
         state: "validated_upload",
-        fact: "terminal_unknown_session",
-        op: "reject_unknown_session",
+        fact: PasteImageFact::TerminalUnknownSession,
+        op: Err("target terminal session not found"),
     },
     PasteDecisionSpecRow {
         state: "validated_upload",
-        fact: "terminal_session_ready",
-        op: "paste_terminal_session",
+        fact: PasteImageFact::TerminalSessionReady,
+        op: Ok(PasteImageApprovedAction::PasteToTerminalSession),
     },
 ];
 
@@ -153,39 +165,45 @@ pub fn classify_paste_target(paste_target: Option<&Value>) -> PasteTargetClassif
 pub fn resolve_paste_image_decision(
     facts: PasteImageDecisionFacts,
 ) -> Result<PasteImageApprovedAction, String> {
-    let matched_op = PASTE_IMAGE_DECISION_SPEC
-        .iter()
-        .find(|row| match row.fact {
-            "clipboard_only" => facts.clipboard_only,
-            "unsupported_paste_target" => facts.has_unsupported_target_kind,
-            "remote_window_missing_target" => facts.is_remote_window && !facts.has_remote_window_target,
-            "remote_window_media_unavailable" => facts.is_remote_window && !facts.media_available,
-            "remote_window_ready" => facts.is_remote_window,
-            "terminal_missing_session" => !facts.has_session_name,
-            "terminal_unknown_session" => !facts.session_exists,
-            "terminal_session_ready" => true,
-            _ => false,
-        })
-        .map(|row| row.op)
-        .unwrap_or("reject_missing_session");
+    resolve_paste_image_with_rules(facts, PASTE_IMAGE_DECISION_SPEC)
+}
 
-    match matched_op {
-        "copy_clipboard_only" => Ok(PasteImageApprovedAction::CopyClipboardOnly),
-        "paste_remote_window" => Ok(PasteImageApprovedAction::PasteToRemoteWindow),
-        "paste_terminal_session" => Ok(PasteImageApprovedAction::PasteToTerminalSession),
-        "reject_unsupported_paste_target" => Err("unsupported pasteTarget kind".to_string()),
-        "reject_missing_remote_target" => {
-            Err("remote-window paste requires both streamId and targetId".to_string())
-        }
-        "reject_media_unavailable" => {
-            Err("media service is unavailable for remote-window paste".to_string())
-        }
-        "reject_missing_session" => {
-            Err("terminal paste requires an explicit target sessionName".to_string())
-        }
-        "reject_unknown_session" => Err("target terminal session not found".to_string()),
-        _ => Err("unsupported paste target".to_string()),
-    }
+fn resolve_paste_image_with_rules(
+    facts: PasteImageDecisionFacts,
+    rules: &[PasteDecisionSpecRow],
+) -> Result<PasteImageApprovedAction, String> {
+    use PasteImageFact::*;
+    let fact = match facts {
+        PasteImageDecisionFacts {
+            clipboard_only: true,
+            ..
+        } => ClipboardOnly,
+        PasteImageDecisionFacts {
+            has_unsupported_target_kind: true,
+            ..
+        } => UnsupportedPasteTarget,
+        PasteImageDecisionFacts {
+            is_remote_window: true,
+            ..
+        } => match (facts.has_remote_window_target, facts.media_available) {
+            (false, _) => RemoteWindowMissingTarget,
+            (true, false) => RemoteWindowMediaUnavailable,
+            (true, true) => RemoteWindowReady,
+        },
+        PasteImageDecisionFacts {
+            is_remote_window: false,
+            ..
+        } => match (facts.has_session_name, facts.session_exists) {
+            (false, _) => TerminalMissingSession,
+            (true, false) => TerminalUnknownSession,
+            (true, true) => TerminalSessionReady,
+        },
+    };
+    let row = rules
+        .iter()
+        .find(|row| row.fact == fact)
+        .ok_or_else(|| format!("missing paste image decision for {fact:?}"))?;
+    row.op.map_err(str::to_owned)
 }
 
 pub(crate) enum PreparedPasteImageAction {
@@ -205,29 +223,27 @@ impl TransferManager {
         let uploads_dir = zterm_dir.join("uploads");
         let partial_dir = uploads_dir.join(".partial");
         let _ = fs::create_dir_all(&partial_dir);
-        Arc::new(Self {
+        let manager = Arc::new(Self {
             uploads_dir,
             partial_dir,
             active_ws_uploads: Mutex::new(HashMap::new()),
             completed_uploads: Mutex::new(HashMap::new()),
             completed_order: Mutex::new(VecDeque::new()),
             pending_attach: Mutex::new(HashMap::new()),
-        })
-    }
-
-    pub fn is_transfer_message(msg_type: &str) -> bool {
-        matches!(
-            msg_type,
-            "file-list-request"
-                | "file-create-directory-request"
-                | "file-upload-start"
-                | "file-upload-chunk"
-                | "file-upload-end"
-                | "file-download-request"
-                | "paste-image"
-                | "paste-image-from-upload"
-                | "attach-file-start"
-        )
+        });
+        // A lost peer may never send End. Keep the retry window independent of
+        // unrelated traffic, and do not keep the manager alive for the timer.
+        const IDLE_LIMIT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+        let weak = Arc::downgrade(&manager);
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                let Some(owner) = weak.upgrade() else { break };
+                owner.active_ws_uploads.lock().unwrap()
+                    .retain(|_, task| task.last_activity.elapsed() < IDLE_LIMIT);
+            }
+        });
+        manager
     }
 
     fn record_completed_upload(&self, request_id: String, completed: CompletedUpload) {
@@ -424,6 +440,133 @@ mod tests {
     use crate::protocol::OutboundFrame;
 
     #[test]
+    fn paste_decision_requires_a_binding_for_the_specific_fact() {
+        let remote = PasteImageDecisionFacts {
+            clipboard_only: false,
+            has_unsupported_target_kind: false,
+            is_remote_window: true,
+            has_remote_window_target: true,
+            media_available: true,
+            has_session_name: true,
+            session_exists: true,
+        };
+        assert_eq!(
+            resolve_paste_image_decision(remote),
+            Ok(PasteImageApprovedAction::PasteToRemoteWindow)
+        );
+        assert_eq!(
+            resolve_paste_image_decision(PasteImageDecisionFacts {
+                is_remote_window: false,
+                ..remote
+            }),
+            Ok(PasteImageApprovedAction::PasteToTerminalSession)
+        );
+        let unsupported = PasteImageDecisionFacts {
+            has_unsupported_target_kind: true,
+            ..remote
+        };
+        assert_eq!(
+            resolve_paste_image_decision(unsupported),
+            Err("unsupported pasteTarget kind".into())
+        );
+        assert_eq!(
+            resolve_paste_image_decision(PasteImageDecisionFacts {
+                clipboard_only: true,
+                ..unsupported
+            }),
+            Ok(PasteImageApprovedAction::CopyClipboardOnly)
+        );
+        let incomplete: Vec<_> = PASTE_IMAGE_DECISION_SPEC
+            .iter()
+            .copied()
+            .filter(|row| row.fact != PasteImageFact::RemoteWindowReady)
+            .collect();
+        assert_eq!(
+            resolve_paste_image_with_rules(remote, &incomplete),
+            Err("missing paste image decision for RemoteWindowReady".into())
+        );
+    }
+
+    #[test]
+    fn transfer_admission_accepts_only_request_handlers() {
+        for request in [
+            "file-list-request",
+            "file-create-directory-request",
+            "file-upload-start",
+            "file-upload-chunk",
+            "file-upload-end",
+            "file-download-request",
+            "paste-image",
+            "paste-image-from-upload",
+            "attach-file-start",
+        ] {
+            assert!(TransferManager::is_transfer_message(request), "{request}");
+        }
+        for other in [
+            "file-list-response",
+            "file-download-chunk",
+            "image-pasted",
+            "unknown",
+            "",
+        ] {
+            assert!(!TransferManager::is_transfer_message(other), "{other}");
+        }
+    }
+
+    #[tokio::test]
+    async fn target_requests_reach_directory_paste_and_attachment_handlers() {
+        struct TempDir(PathBuf);
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                fs::remove_dir_all(&self.0).expect("remove transfer fixture");
+            }
+        }
+        let tmp =
+            TempDir(std::env::temp_dir().join(format!("zterm-route-{}", uuid::Uuid::new_v4())));
+        let tm = TransferManager::new(&tmp.0);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let media = MediaBridge::new_for_test_duplex(Arc::new(|| panic!("unexpected media call")));
+        let (tx, mut rx) = mpsc::channel(4);
+        let send = |kind: &str, payload: Value| {
+            tm.handle_ws_transfer_message("t", None, None, kind, &payload, &pty, &media, &tx)
+        };
+        let reply = |frames: Vec<OutboundFrame>| {
+            assert_eq!(frames.len(), 1);
+            let envelope: Value = serde_json::from_str(&frames[0].text).unwrap();
+            assert_eq!(envelope["type"], "mux-target-message");
+            envelope["payload"]["message"].clone()
+        };
+        let created = reply(send(
+            "file-create-directory-request",
+            json!({
+                "requestId": "mkdir", "path": tmp.0, "name": "child"
+            }),
+        ));
+        assert_eq!(created["type"], "file-create-directory-complete");
+        let list = reply(send(
+            "file-list-request",
+            json!({"requestId": "ls", "path": tmp.0}),
+        ));
+        assert_eq!(list["type"], "file-list-response");
+        assert!(list["payload"]["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|entry| entry["name"] == "child" && entry["type"] == "directory"));
+        let paste = reply(send("paste-image-from-upload", json!({"requestId": "absent"})));
+        assert_eq!(paste["payload"]["code"], "paste_image_no_pending");
+        assert!(send("attach-file-start", json!({"byteLength": 1})).is_empty());
+        let attach = reply(tm.handle_ws_binary_chunk("t", None, b"x", &pty));
+        assert_eq!(attach["payload"]["code"], "attach_file_failed");
+        assert_eq!(
+            attach["payload"]["message"],
+            "attach-file requires an explicit target sessionName"
+        );
+        assert!(send("unknown", json!({})).is_empty());
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
     fn paste_decision_rejects_incomplete_targets_and_unavailable_media_before_side_effects() {
         assert_eq!(
             resolve_paste_image_decision(PasteImageDecisionFacts {
@@ -489,6 +632,69 @@ mod tests {
         assert_eq!(parse_byte_range("bytes=50-", 100), Some((50, 99)));
         assert_eq!(parse_byte_range("bytes=-10", 100), Some((90, 99)));
         assert_eq!(parse_byte_range("bytes=100-110", 100), None);
+    }
+
+    #[tokio::test]
+    async fn abandoned_upload_expires_without_publishing_and_activity_extends_resume() {
+        let tmp = std::env::temp_dir().join(format!("zterm-idle-{}", uuid::Uuid::new_v4()));
+        let tm = TransferManager::new(&tmp);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let media = MediaBridge::new(&tmp);
+        let (tx, _rx) = mpsc::channel::<OutboundFrame>(64);
+        let send = |kind: &str, payload: Value| tm.handle_ws_transfer_message(
+            "t", Some("c"), Some("main"), kind, &payload, &pty, &media, &tx,
+        );
+        tokio::time::pause();
+        for id in ["abandoned", "active"] {
+            send("file-upload-start", json!({"requestId":id,"fileName":id,"targetDir":tmp,
+                "fileSize":1,"chunkCount":1}));
+        }
+        let path = tm.active_ws_uploads.lock().unwrap()["abandoned"].part_path.clone();
+        assert!(path.exists());
+        tokio::task::yield_now().await;
+        tokio::time::advance(std::time::Duration::from_secs(1200)).await;
+        tokio::task::yield_now().await;
+        send("file-upload-chunk", json!({"requestId":"active","chunkIndex":0,"dataBase64":"YQ=="}));
+        tokio::time::advance(std::time::Duration::from_secs(720)).await;
+        tokio::task::yield_now().await;
+        let expired = !tm.active_ws_uploads.lock().unwrap().contains_key("abandoned")
+            && !path.exists() && !tmp.join("abandoned").exists();
+        let done = send("file-upload-end", json!({"requestId":"active"}));
+        assert!(done[0].text.contains("file-upload-complete"));
+        assert_eq!(fs::read(tmp.join("active")).unwrap(), b"a");
+        fs::remove_dir_all(tmp).unwrap();
+        assert!(expired);
+    }
+
+    #[tokio::test]
+    async fn incomplete_uploads_never_publish_or_overwrite_the_destination() {
+        let tmp = std::env::temp_dir().join(format!("zterm-incomplete-{}", uuid::Uuid::new_v4()));
+        let tm = TransferManager::new(&tmp);
+        let pty = Arc::new(PtyManager::new().expect("pty"));
+        let media = MediaBridge::new(&tmp);
+        let (tx, _rx) = mpsc::channel::<OutboundFrame>(64);
+        let send = |kind: &str, payload: Value| tm.handle_ws_transfer_message(
+            "t", Some("c"), Some("main"), kind, &payload, &pty, &media, &tx,
+        );
+        fs::create_dir_all(&tmp).unwrap();
+        let target = tmp.join("keep.bin");
+        fs::write(&target, b"original").unwrap();
+        let start = json!({"requestId":"gap","fileName":"keep.bin","targetDir":tmp,
+            "fileSize":WS_TRANSFER_CHUNK_BYTES + 1,"chunkCount":2});
+        send("file-upload-start", start.clone());
+        send("file-upload-chunk", json!({"requestId":"gap","chunkIndex":1,"dataBase64":"YQ=="}));
+        let mut restart = start.clone();
+        restart["resume"] = json!(true);
+        send("file-upload-start", restart);
+        let done = send("file-upload-end", json!({"requestId":"gap"}));
+        assert!(done[0].text.contains("file-upload-error"));
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        send("file-upload-start", start);
+        for i in [0, 2] {
+            let reply = send("file-upload-chunk", json!({"requestId":"gap","chunkIndex":i,"dataBase64":"YQ=="}));
+            assert!(reply[0].text.contains("file-upload-error"));
+        }
+        fs::remove_dir_all(tmp).unwrap();
     }
 
     #[tokio::test]
@@ -863,6 +1069,8 @@ mod tests {
                 let mut ws = accept_async(server_io).await.unwrap();
                 let Some(Ok(Message::Text(raw))) = ws.next().await else { return };
                 let req: Value = serde_json::from_str(&raw).unwrap();
+                assert_eq!(req["payload"]["streamId"], "rw-1");
+                assert_eq!(req["payload"]["targetId"], "app-window:42:100");
                 let req_id = req["payload"]["requestId"].as_str().unwrap().to_string();
                 match mode_idx {
                     0 => {

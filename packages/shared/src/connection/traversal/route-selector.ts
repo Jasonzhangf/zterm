@@ -1,4 +1,4 @@
-import { DEFAULT_TRAVERSAL_PATH_PRIORITY, normalizeTraversalPathPriority } from './policy.ts';
+import { resolveTraversalPathPriority } from './policy.ts';
 import type {
   TraversalPlanCandidate,
   TraversalResolvedPath,
@@ -15,16 +15,11 @@ interface SelectTraversalRouteOptions {
   candidates: TraversalPlanCandidate[];
   healthCache?: Pick<TraversalRouteHealthCache, 'get'>;
   scope?: TraversalRouteHealthScope;
-  traversalPathPriority?: TraversalResolvedPath[];
+  traversalPathPriority?: readonly TraversalResolvedPath[];
 }
 
 const ROUTE_TIER_SPAN = 100;
 const UNKNOWN_ROUTE_HEALTH_COST = 20;
-
-const ROUTE_FAMILY_EQUIVALENTS_TABLE: Readonly<Partial<Record<TraversalResolvedPath, readonly TraversalResolvedPath[]>>> = {
-  ipv4: ['ipv4', 'ipv6'],
-  ipv6: ['ipv4', 'ipv6'],
-};
 
 const ROUTE_HEALTH_STATUS_COST_TABLE: Readonly<
   Record<
@@ -54,12 +49,6 @@ const ROUTE_HEALTH_STATUS_COST_TABLE: Readonly<
   },
 };
 
-function routeTierIndex(path: TraversalResolvedPath, priority: TraversalResolvedPath[]): number {
-  const family = ROUTE_FAMILY_EQUIVALENTS_TABLE[path] ?? [path];
-  const indices = family.map((member) => priority.indexOf(member)).filter((idx) => idx >= 0);
-  return indices.length > 0 ? Math.min(...indices) : priority.length;
-}
-
 function evaluateHealthCost(record: TraversalRouteHealthRecord | null, reasons: string[]): number {
   if (!record) {
     reasons.push('health:unknown');
@@ -74,15 +63,13 @@ function evaluateHealthCost(record: TraversalRouteHealthRecord | null, reasons: 
 }
 
 export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): TraversalRouteSelection {
-  const priority = normalizeTraversalPathPriority(
-    options.traversalPathPriority || DEFAULT_TRAVERSAL_PATH_PRIORITY,
-  ) as TraversalResolvedPath[];
+  const { priority, tiers, comparePeers } = resolveTraversalPathPriority(options.traversalPathPriority);
   const scope = options.scope || {};
 
   const diagnostics: TraversalRouteSelectionDiagnostic[] = options.candidates.map((candidate) => {
     const reasons: string[] = [];
     const health = options.healthCache?.get(scope, candidate) || null;
-    const basePathCost = routeTierIndex(candidate.path, priority) * ROUTE_TIER_SPAN;
+    const basePathCost = (tiers[candidate.path] - 1) * ROUTE_TIER_SPAN;
     const healthCostValue = evaluateHealthCost(health, reasons);
     const score = basePathCost + healthCostValue;
     const selectable = !health || health.status === 'success';
@@ -105,8 +92,9 @@ export function selectBestTraversalRoute(options: SelectTraversalRouteOptions): 
   const selectedDiagnostic = [...selectionPool].sort(
     (l, r) =>
       (l.tierCost ?? l.score) - (r.tierCost ?? r.score)
-      || l.healthCost! - r.healthCost!
-      || priority.indexOf(l.path) - priority.indexOf(r.path)
+      || (l.health?.status === r.health?.status
+        ? comparePeers(l.path, r.path, l.health?.rttMs, r.health?.rttMs)
+        : l.healthCost! - r.healthCost!)
       || l.endpoint.localeCompare(r.endpoint),
   )[0] || null;
   const selected = selectedDiagnostic

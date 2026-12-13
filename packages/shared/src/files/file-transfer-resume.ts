@@ -1,7 +1,11 @@
+import { FILE_TRANSFER_WIRE_CHUNK_BYTES } from '../connection/file-transfer-protocol';
 import type {
   FileDownloadChunkPayload,
   FileDownloadCompletePayload,
   FileDownloadRequestPayload,
+  FileUploadCompletePayload,
+  FileUploadErrorPayload,
+  FileUploadProgressPayload,
 } from '../connection/file-transfer-protocol';
 import {
   applyFileTransferEvent,
@@ -16,8 +20,8 @@ import {
 } from '../fsm/ui-projection-tables';
 
 const EMPTY_PREFIX_SHA256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
-export const RESUMABLE_UPLOAD_RAW_CHUNK_BYTES = 16_383;
-export const RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS = (RESUMABLE_UPLOAD_RAW_CHUNK_BYTES / 3) * 4; // 21844
+export const RESUMABLE_UPLOAD_RAW_CHUNK_BYTES = FILE_TRANSFER_WIRE_CHUNK_BYTES;
+export const RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS = Math.ceil(FILE_TRANSFER_WIRE_CHUNK_BYTES / 3) * 4;
 
 export type ResumableTransferStatus = 'transferring' | 'paused' | 'saving' | 'error' | 'done';
 
@@ -37,8 +41,9 @@ export interface ResumableTransferItem {
 export function sliceBase64UploadChunks(base64: string): string[] {
   if (!base64) return [''];
   const chunks: string[] = [];
-  for (let offset = 0; offset < base64.length; offset += RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS) {
-    chunks.push(base64.slice(offset, offset + RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS));
+  const bytes = globalThis.atob(base64);
+  for (let offset = 0; offset < bytes.length; offset += FILE_TRANSFER_WIRE_CHUNK_BYTES) {
+    chunks.push(globalThis.btoa(bytes.slice(offset, offset + FILE_TRANSFER_WIRE_CHUNK_BYTES)));
   }
   return chunks;
 }
@@ -127,19 +132,14 @@ function rejectDownload(attempt: DownloadAttempt, error: string) {
   return { id: attempt.item.id, error };
 }
 
-const TRANSFER_ROW_STATUS_FOLD_TABLE: Readonly<
-  Record<ResumableTransferStatus, (mem: FileTransferMemory, error?: string | null) => FileTransferMemory>
-> = {
-  transferring: (mem) => mem,
-  paused: (mem) => applyFileTransferEvent(mem, { type: 'PAUSE' }, { nowMs: 0 }).memory,
-  saving: (mem) => applyFileTransferEvent(mem, { type: 'BEGIN_SAVE' }, { nowMs: 0 }).memory,
-  done: (mem) => {
-    const saving = applyFileTransferEvent(mem, { type: 'BEGIN_SAVE' }, { nowMs: 0 }).memory;
-    return applyFileTransferEvent(saving, { type: 'COMPLETE' }, { nowMs: 0 }).memory;
-  },
-  error: (mem, error) =>
-    applyFileTransferEvent(mem, { type: 'FAIL', message: error || 'transfer failed' }, { nowMs: 0 }).memory,
-};
+// Rows are snapshots. Rendering one must never replay a transport or filesystem event.
+const TRANSFER_ROW_STATUS_FOLD_TABLE = {
+  transferring: 'TRANSFERRING',
+  paused: 'PAUSED',
+  saving: 'SAVING',
+  done: 'DONE',
+  error: 'ERROR',
+} as const satisfies Record<ResumableTransferStatus, FileTransferMemory['state']>;
 
 export function foldFileTransferRowMemory(input: {
   id: string;
@@ -149,17 +149,14 @@ export function foldFileTransferRowMemory(input: {
   status: ResumableTransferStatus;
   error?: string | null;
 }): FileTransferMemory {
-  const ctx = { nowMs: 0 };
-  let mem = createInitialFileTransferMemory(input.id, input.direction, 0);
-  mem = applyFileTransferEvent(mem, { type: 'START', totalBytes: input.totalBytes }, ctx).memory;
-  if ((input.bytesTransferred ?? 0) > 0) {
-    mem = applyFileTransferEvent(
-      mem,
-      { type: 'CHUNK_PROGRESS', bytesTransferred: input.bytesTransferred! },
-      ctx,
-    ).memory;
-  }
-  return TRANSFER_ROW_STATUS_FOLD_TABLE[input.status](mem, input.error);
+  const state = TRANSFER_ROW_STATUS_FOLD_TABLE[input.status];
+  return {
+    ...createInitialFileTransferMemory(input.id, input.direction, 0),
+    state,
+    totalBytes: input.totalBytes,
+    bytesTransferred: state === 'DONE' ? input.totalBytes : input.bytesTransferred ?? 0,
+    errorMessage: state === 'ERROR' ? input.error ?? null : null,
+  };
 }
 
 export function getResumableTransferEnabledOps(
@@ -180,9 +177,107 @@ export function projectTransferRowView(input: {
   return projectFileTransferView(mem, enabledFileTransferOperations(mem));
 }
 
+export function acceptsUploadProgress(p: FileUploadProgressPayload, count: number | undefined, acknowledged: number) {
+  return p.totalChunks === count && Number.isSafeInteger(p.chunkIndex)
+    && p.chunkIndex > acknowledged && p.chunkIndex <= p.totalChunks;
+}
+
+export function uploadReceiptError(bytes: number, expected: number) {
+  return Number.isSafeInteger(bytes) && bytes === expected ? undefined
+    : new Error(`upload size mismatch: remote confirmed ${bytes} bytes, expected ${expected}`);
+}
+
+export function createFileUploadRuntime(publish: (row: ResumableTransferItem) => void) {
+  type Attempt = {
+    row: ResumableTransferItem;
+    memory: FileTransferMemory;
+    chunks: string[];
+    ended: boolean;
+    generation: number;
+  };
+  const active = new Map<string, Attempt>();
+  const retained = new Map<string, string[]>();
+  let sequence = 0;
+  function pump(requestId: string, task: Attempt, start: number) {
+    const generation = ++task.generation;
+    publish(task.row);
+    return {
+      requestId, chunks: task.chunks, start,
+      current: () => active.get(requestId) === task && generation === task.generation,
+      end: () => { task.ended = true; },
+    };
+  }
+  function fail({ requestId, error }: FileUploadErrorPayload) {
+    const task = active.get(requestId);
+    if (!task) return;
+    const result = applyFileTransferEvent(task.memory, { type: 'FAIL', message: error }, { nowMs: Date.now() });
+    if (result.refusedReason) return;
+    active.delete(requestId);
+    publish({ ...task.row, status: 'error', error });
+  }
+  return {
+    begin(item: ResumableTransferItem, data?: string[]) {
+      const existing = [...active].find(([, t]) => t.row.id === item.id);
+      if (existing) {
+        const [requestId, task] = existing;
+        if (task.memory.state !== 'PAUSED') return null;
+        task.memory = applyFileTransferEvent(task.memory, { type: 'RESUME' }, { nowMs: Date.now() }).memory;
+        task.row = { ...task.row, status: 'transferring' };
+        return pump(requestId, task, task.row.completedChunks);
+      }
+      const chunks = data ?? retained.get(item.id);
+      if (!chunks || item.direction !== 'upload') return null;
+      const requestId = `${item.id}-upload-${++sequence}`;
+      const row = { ...item, status: 'transferring' as const, completedChunks: 0, error: undefined };
+      const memory = applyFileTransferEvent(createInitialFileTransferMemory(item.id, 'upload'),
+        { type: 'START', totalBytes: item.totalBytes }, { nowMs: Date.now() }).memory;
+      const task: Attempt = { row, memory, chunks, ended: false, generation: 0 };
+      retained.set(item.id, chunks);
+      active.set(requestId, task);
+      return pump(requestId, task, 0);
+    },
+    pause(id: string) {
+      const task = [...active.values()].find(t => t.row.id === id);
+      if (!task || task.ended) return;
+      const paused = applyFileTransferEvent(task.memory, { type: 'PAUSE' }, { nowMs: Date.now() });
+      if (paused.refusedReason) return;
+      task.memory = paused.memory;
+      task.generation++;
+      task.row = { ...task.row, status: 'paused' };
+      publish(task.row);
+    },
+    progress(p: FileUploadProgressPayload) {
+      const task = active.get(p.requestId);
+      if (!task || !acceptsUploadProgress(p, task.chunks.length, task.row.completedChunks)) return;
+      task.row = { ...task.row, completedChunks: p.chunkIndex };
+      publish(task.row);
+    },
+    complete({ requestId, bytes }: FileUploadCompletePayload) {
+      const task = active.get(requestId);
+      if (!task || !task.ended) return false;
+      const error = uploadReceiptError(bytes, task.row.totalBytes);
+      if (error) {
+        fail({ requestId, error: error.message });
+        return false;
+      }
+      const ctx = { nowMs: Date.now() };
+      const progress = applyFileTransferEvent(task.memory, { type: 'CHUNK_PROGRESS', bytesTransferred: bytes }, ctx);
+      const done = applyFileTransferEvent(progress.memory, { type: 'COMPLETE' }, ctx);
+      if (done.refusedReason) return false;
+      active.delete(requestId);
+      retained.delete(task.row.id);
+      publish({ ...task.row, completedChunks: task.chunks.length, status: 'done' });
+      return true;
+    },
+    fail,
+    dispose() { active.clear(); retained.clear(); },
+  };
+}
+
 export function createFileDownloadRuntime() {
   const requests = new Map<string, DownloadAttempt>();
-  let resumeSequence = 0;
+  let requestSequence = 0;
+  const nextRequestId = (id: string) => `${id}-download-${++requestSequence}`;
 
   return {
     start(item: DownloadAttempt['item']) {
@@ -198,8 +293,12 @@ export function createFileDownloadRuntime() {
         receivedBytes: 0,
         prefixSha256: EMPTY_PREFIX_SHA256,
       };
-      requests.set(item.id, attempt);
-      return downloadRequest(item.id, attempt);
+      for (const [key, previous] of requests) {
+        if (previous.item.id === item.id) requests.delete(key);
+      }
+      const requestId = nextRequestId(item.id);
+      requests.set(requestId, attempt);
+      return downloadRequest(requestId, attempt);
     },
 
     pause(id: string) {
@@ -252,7 +351,7 @@ export function createFileDownloadRuntime() {
       const next = applyFileTransferEvent(attempt.fsm, resumeEvent, { nowMs: Date.now() });
       attempt.resumingInFlight = false;
       if (next.refusedReason) return null;
-      const requestId = `${id}-resume-${++resumeSequence}`;
+      const requestId = nextRequestId(id);
       requests.delete(oldId);
       requests.set(requestId, attempt);
       attempt.fsm = next.memory;
@@ -309,29 +408,32 @@ export function createFileDownloadRuntime() {
       const saving = applyFileTransferEvent(attempt.fsm, { type: 'BEGIN_SAVE' }, { nowMs: Date.now() });
       if (saving.refusedReason) return null;
       attempt.fsm = saving.memory;
+      // A filesystem callback belongs to this save, even if the request ID is reused.
+      const { requestId } = payload;
+      const isSaving = () => requests.get(requestId) === attempt && attempt.fsm === saving.memory;
       return {
         id: attempt.item.id,
         fileName: attempt.item.fileName,
         localDir: attempt.item.localDir,
         chunks: attempt.chunks,
+        isSaving,
+        fail: (error: string) => isSaving() ? rejectDownload(attempt, error) : null,
+        saved: () => {
+          if (!isSaving()) return false;
+          const done = applyFileTransferEvent(attempt.fsm, { type: 'COMPLETE' }, { nowMs: Date.now() });
+          if (done.refusedReason) return false;
+          attempt.fsm = done.memory;
+          return requests.delete(requestId);
+        },
       };
     },
 
-    fail(requestId: string, error: string, activeStatus: 'receiving' | 'saving' = 'receiving') {
+    fail(requestId: string, error: string) {
       const attempt = requests.get(requestId);
       if (!attempt || attempt.resumingInFlight) return null;
-      const expectedFsmState = activeStatus === 'saving' ? 'SAVING' : 'TRANSFERRING';
-      return attempt.fsm.state === expectedFsmState ? rejectDownload(attempt, error) : null;
+      return attempt.fsm.state === 'TRANSFERRING' ? rejectDownload(attempt, error) : null;
     },
 
-    isSaving: (requestId: string) => requests.get(requestId)?.fsm.state === 'SAVING',
-    saved: (requestId: string) => {
-      const attempt = requests.get(requestId);
-      if (attempt) {
-        attempt.fsm = applyFileTransferEvent(attempt.fsm, { type: 'COMPLETE' }, { nowMs: Date.now() }).memory;
-      }
-      return requests.delete(requestId);
-    },
     dispose: () => requests.clear(),
   };
 }

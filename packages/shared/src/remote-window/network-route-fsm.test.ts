@@ -181,6 +181,15 @@ describe('network-route-fsm operator', () => {
     expect(sameReachability.map((c) => c.path)).toEqual(['lan', 'rtc-direct', 'tailscale', 'rtc-relay']);
   });
 
+  it('keeps a direct pool intact and compares RTT within the dual-stack tier', () => {
+    const ranked = rankTraversalCandidates([
+      { id: 'v6', path: 'ipv6', rttMs: 90 },
+      { id: 'v4', path: 'ipv4', rttMs: 20 },
+      { id: 'ts', path: 'tailscale', rttMs: 150 },
+    ], ['rtc-relay', 'ipv6']);
+    expect(ranked.map((item) => item.id)).toEqual(['v4', 'v6', 'ts']);
+  });
+
   it('immediately falls back to FALLBACK_RELAY when an active Tailscale stream drops with ICE_FAILED', () => {
     let mem = createInitialNetworkRouteMemory('auto', 1_000);
     mem = applyNetworkRouteEvent(mem, { type: 'USER_START' }, { nowMs: 1_000 }).memory;

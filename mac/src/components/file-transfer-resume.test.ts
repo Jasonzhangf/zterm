@@ -11,13 +11,14 @@ import {
 } from '@zterm/shared';
 
 describe('file-transfer-resume', () => {
-  it('slices upload base64 into exact 3-byte aligned chunks without corruption', () => {
-    const raw = 'A'.repeat(25_000) + 'B'.repeat(12_345);
-    const b64 = Buffer.from(raw, 'utf8').toString('base64');
-    const chunks = sliceBase64UploadChunks(b64);
-    expect(chunks.length).toBeGreaterThan(2);
-    expect(chunks[0]!.length).toBe(RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS);
-    expect(Buffer.from(chunks.join(''), 'base64').toString('utf8')).toBe(raw);
+  it.each([0, 16383, 16384, 16385, 37345])('preserves %i bytes at daemon wire offsets', size => {
+    const raw = Buffer.from(Array.from({ length: size }, (_, i) => i % 251 + 1));
+    const chunks = sliceBase64UploadChunks(raw.toString('base64'));
+    expect(chunks.length).toBe(Math.max(1, Math.ceil(size / 16384)));
+    if (size >= 16384) expect(chunks[0]!.length).toBe(RESUMABLE_UPLOAD_BASE64_CHUNK_CHARS);
+    const restored = Buffer.alloc(size);
+    chunks.forEach((chunk, i) => Buffer.from(chunk, 'base64').copy(restored, i * 16384));
+    expect(restored.equals(raw)).toBe(true);
   });
 
   it('tracks contiguous received chunks for download resume and reassembles cleanly', () => {

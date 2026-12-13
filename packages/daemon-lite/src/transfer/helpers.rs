@@ -243,8 +243,9 @@ pub fn parse_byte_range(header_val: &str, total_len: u64) -> Option<(u64, u64)> 
     Some((start, end))
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub(super) struct WsUploadSession {
+    pub(super) last_activity: tokio::time::Instant,
     pub(super) part_path: PathBuf,
     pub(super) target_dir: String,
     pub(super) file_name: String,
@@ -254,6 +255,17 @@ pub(super) struct WsUploadSession {
     pub(super) contiguous_acked: usize,
     pub(super) reveal_in_file_manager: bool,
     pub(super) paste_image: Option<Value>,
+}
+
+impl Drop for WsUploadSession {
+    fn drop(&mut self) {
+        // Successful rename already removed the staging path.
+        if let Err(err) = fs::remove_file(&self.part_path) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("upload staging cleanup failed: {err}");
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
