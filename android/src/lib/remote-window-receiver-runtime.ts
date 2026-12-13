@@ -82,7 +82,7 @@ type RemoteWindowVideoLane = 'focus' | 'overview';
 interface RemoteWindowVideoStatsBaseline {
   bytesReceived: number | null;
   framesReceived: number | null;
-  decodedFrameId: number | null;
+  framesDecoded: number | null;
   decodeStallIntervals: number;
   mediaStallReported: boolean;
   packetsReceived: number | null;
@@ -1068,7 +1068,10 @@ export function createRemoteWindowReceiverRuntime(input?: {
         : null;
       const previous = entry.statsBaselines.get(lane);
       const sameIdentity = previous !== undefined && sameStatsIdentity(previous, identity);
-      const decodedFrameId = entry.committedFrameIds.get(lane) ?? null;
+      // Playback commits mark a binding or size change, not every decoded frame.
+      const framesDecoded = typeof inbound.framesDecoded === 'number' && Number.isFinite(inbound.framesDecoded)
+        ? inbound.framesDecoded
+        : null;
       let decodeStallIntervals = 0;
       let mediaStallReported = false;
       sample.receivedBitrateBps = null;
@@ -1082,12 +1085,11 @@ export function createRemoteWindowReceiverRuntime(input?: {
           && previous.framesReceived !== null
           && rawFramesReceived > previous.framesReceived
           && entry.mediaTracks.get(lane)?.readyState !== 'ended';
-        const decodeProgressed = decodedFrameId !== previous.decodedFrameId;
-        decodeStallIntervals = receiveProgressed && !decodeProgressed
+        const decodeStopped = framesDecoded !== null && framesDecoded === previous.framesDecoded;
+        decodeStallIntervals = receiveProgressed && decodeStopped && elapsedMs > 0
           ? previous.decodeStallIntervals + 1
           : 0;
-        mediaStallReported = previous.mediaStallReported
-          || (decodeStallIntervals >= 2 && !decodeProgressed && receiveProgressed);
+        mediaStallReported = decodeStallIntervals >= 2;
         if (rawBytesReceived !== null && previous.bytesReceived !== null && elapsedMs > 0) {
           sample.receivedBitrateBps = Math.max(
             0,
@@ -1134,7 +1136,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
       entry.statsBaselines.set(lane, {
         bytesReceived: rawBytesReceived,
         framesReceived: rawFramesReceived,
-        decodedFrameId,
+        framesDecoded,
         decodeStallIntervals,
         mediaStallReported,
         packetsReceived: rawPacketsReceived,

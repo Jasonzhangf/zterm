@@ -1186,10 +1186,10 @@ describe('remote window receiver runtime', () => {
       height: 360,
     })).toBe(true);
 
-    const inbound = (framesReceived: number) => new Map<string, unknown>([
+    const inbound = (framesReceived: number, framesDecoded?: number) => new Map<string, unknown>([
       ['inbound-focus', {
         id: 'inbound-focus', type: 'inbound-rtp', kind: 'video', trackIdentifier: track.id, mid: '0',
-        ssrc: 111, framesReceived,
+        ssrc: 111, framesReceived, framesDecoded,
       }],
     ]);
     peer.getStats.mockResolvedValue(inbound(10));
@@ -1209,15 +1209,26 @@ describe('remote window receiver runtime', () => {
       height: 360,
     })).toBe(true);
     now = 5_000;
-    peer.getStats.mockResolvedValue(inbound(40));
+    peer.getStats.mockResolvedValue(inbound(40, 39));
     await runtime.getStatsSample(offer.streamId, 'focus');
     expect(onConnectionLost).not.toHaveBeenCalled();
     now = 7_000;
-    peer.getStats.mockResolvedValue(inbound(80));
+    peer.getStats.mockResolvedValue(inbound(80, 79));
     await runtime.getStatsSample(offer.streamId, 'focus');
     expect(onConnectionLost).not.toHaveBeenCalled();
     now = 9_000;
-    peer.getStats.mockResolvedValue(inbound(110));
+    peer.getStats.mockResolvedValue(inbound(110, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    now = 11_000;
+    peer.getStats.mockResolvedValue(inbound(140, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    expect(onConnectionLost).not.toHaveBeenCalled();
+    now = 13_000;
+    peer.getStats.mockResolvedValue(inbound(170, 109));
+    await runtime.getStatsSample(offer.streamId, 'focus');
+    now = 15_000;
+    peer.getStats.mockResolvedValue(inbound(200, 109));
     await runtime.getStatsSample(offer.streamId, 'focus');
     expect(onConnectionLost).toHaveBeenCalledTimes(1);
     expect(onConnectionLost).toHaveBeenCalledWith({
