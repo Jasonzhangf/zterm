@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildSplitTreeFromPanes,
   createSplitTreeWorkspace,
   closeSplitTreePane,
   listSplitTreePaneIds,
   resizeSplitTreeNode,
   splitTreePane,
   type SplitTreeLeafNode,
+  type SplitTreeNode,
 } from './split-tree-workspace';
 
 function leafTab(id: string) {
@@ -18,6 +20,64 @@ function findLeaf(tree: ReturnType<typeof createSplitTreeWorkspace<{ id: string 
 }
 
 describe('split-tree workspace iTerm2 semantics', () => {
+  it.each([3, 4])('migrates %i panes with equal widths and original identities', (count) => {
+    const tabs = Array.from({ length: count }, (_, i) => leafTab(String(i)));
+    const ids = tabs.map((_, i) => `pane-${i}`);
+    const state = buildSplitTreeFromPanes(tabs, ids, (i) => tabs[i].id)!;
+    const widths = (node: SplitTreeNode, width = 1): number[] => node.type === 'leaf'
+      ? [width]
+      : [...widths(node.first, width * node.ratio), ...widths(node.second, width * (1 - node.ratio))];
+    for (const width of widths(state.tree)) expect(width).toBeCloseTo(1 / count);
+    expect(listSplitTreePaneIds(state.tree)).toEqual(ids);
+    expect(state.activePaneId).toBe(ids[0]);
+    ids.forEach((id, i) => {
+      expect(findLeaf(state.tree, id)?.pane.tabs[0]).toBe(tabs[i]);
+      expect(findLeaf(state.tree, id)?.pane.activeTabId).toBe(tabs[i].id);
+    });
+  });
+
+  it.each([[], ['a'], ['a', 'b', 'c'], ['a', ''], ['a', 'a']].map((ids) => ({ ids })))('rejects invalid pane mappings $ids without emitting fake leaves', ({ ids }) => {
+    let calls = 0;
+    expect(buildSplitTreeFromPanes([leafTab('a'), leafTab('b')], ids, () => { calls++; return ''; })).toBeNull();
+    expect(calls).toBe(0);
+  });
+
+  it('preserves tabs, untouched branches and focus across consecutive split, resize and close', () => {
+    const a = { ...leafTab('a'), draft: 'input', metadata: new Map([['key', 'value']]) };
+    const b = { ...leafTab('b'), draft: '', metadata: new Map<string, string>() };
+    const c = { ...leafTab('c'), draft: '', metadata: new Map<string, string>() };
+    const initial = createSplitTreeWorkspace(a);
+    const pair = splitTreePane(initial, initial.activePaneId, 'right', b, 'pane-b');
+    if (pair.tree.type !== 'split') throw new Error('expected split');
+    expect(pair.tree.first).toBe(initial.tree);
+    const nested = splitTreePane(pair, 'pane-b', 'down', c, 'pane-c');
+    if (nested.tree.type !== 'split' || nested.tree.second.type !== 'split') throw new Error('expected nested split');
+    expect(nested.tree.first).toBe(pair.tree.first);
+    expect(nested.tree.second.first).toBe(pair.tree.second);
+    const resized = resizeSplitTreeNode(nested, nested.tree.second.id, 0.7);
+    if (resized.tree.type !== 'split' || resized.tree.second.type !== 'split') throw new Error('expected nested split');
+    expect(resized.tree.first).toBe(nested.tree.first);
+    expect(resized.tree.second.first).toBe(nested.tree.second.first);
+    expect(resized.tree.second.second).toBe(nested.tree.second.second);
+    expect(nested.tree.second.ratio).toBe(0.5);
+    expect(resized.activePaneId).toBe('pane-c');
+    const closed = closeSplitTreePane(resized, 'pane-c', { fallbackPaneId: 'pane-b' });
+    if (closed.tree.type !== 'split') throw new Error('expected split');
+    expect(closed.tree.first).toBe(pair.tree.first);
+    expect(closed.tree.second).toBe(pair.tree.second);
+    expect(closed.activePaneId).toBe('pane-b');
+    expect(findLeaf(closed.tree, initial.activePaneId)?.pane.tabs[0]).toBe(a);
+    expect(findLeaf(closed.tree, 'pane-b')?.pane.tabs[0]).toBe(b);
+    expect(closeSplitTreePane(closed, initial.activePaneId).tree).toBe(closed.tree.second);
+    expect(closeSplitTreePane(closed, initial.activePaneId).activePaneId).toBe('pane-b');
+    expect(splitTreePane(closed, 'missing', 'up', c)).toBe(closed);
+    expect(resizeSplitTreeNode(closed, 'missing', 0.2)).toBe(closed);
+    expect(resizeSplitTreeNode(closed, closed.tree.id, closed.tree.ratio)).toBe(closed);
+    expect(closeSplitTreePane(closed, 'missing')).toBe(closed);
+    expect(listSplitTreePaneIds(initial.tree)).toEqual([initial.activePaneId]);
+    expect(a.metadata.get('key')).toBe('value');
+  });
+
   it('splits active pane to the right as a row split node', () => {
     const initial = createSplitTreeWorkspace(leafTab('a'));
     const next = splitTreePane(initial, initial.activePaneId, 'right', leafTab('b'));

@@ -32,9 +32,9 @@ button, input { font: inherit; letter-spacing: 0; }
 .title-command:hover { background: #282c33; color: #eef0f3; }
 .windows-pane { width: 100%; height: 100%; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #05070b; }
 .windows-workspace { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
-.windows-pane-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid #303640; border-radius: 7px; background: #151922; }
+.windows-pane-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid #303640; border-radius: 7px; background: #151922; }
 .workspace-toolbar-label { color: #aeb4be; font-size: 11px; font-weight: 700; text-transform: uppercase; }
-.workspace-toolbar-actions { display: flex; align-items: center; gap: 6px; }
+.workspace-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .terminal-stage { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .terminal-stage > [data-terminal-viewport], .terminal-stage > div { width: 100%; height: 100%; }
 .terminal-empty { display: grid; place-items: center; width: 100%; height: 100%; border: 0; background: transparent; color: #777f8b; font-size: 12px; cursor: pointer; }

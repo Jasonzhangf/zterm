@@ -3,8 +3,8 @@
  *
  * 核心：
  * - 每个 pane 渲染自己的 tab 列表（shared PaneTabs） + terminal surface
- * - 当 workbench.paneTreeRoot 存在时走递归 split tree 渲染（iTerm2 风格嵌套分屏）
- * - 无 paneTreeRoot 时回退 PaneStage flat 渲染
+ * - PaneStage owns recursive split rendering and divider interaction
+ * - Mac owns leaf content and temporary zoom presentation
  * - desktop profile 从 shared pane-profile 读取
  */
 
@@ -53,7 +53,6 @@ import {
   type PaneDropZone,
 } from './workspace/pane-dock-operator';
 import { MacTerminalPane } from './MacTerminalPane';
-import { MacPaneTreeNode } from './MacPaneTreeNode';
 import { releaseMacRemoteStreamScope } from './remote-window/MacRemoteWindowStage';
 
 interface MacPaneWorkbenchProps {
@@ -107,8 +106,25 @@ export function MacPaneWorkbench({
     retainedStreamScopes.current.clear();
   }, []);
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
-  const compact = splitVisible && resolveLayoutProfile({ width: windowWidth }).columns === 1;
+  const compact = splitVisible && !workbench.paneTreeRoot && resolveLayoutProfile({ width: windowWidth }).columns === 1;
   const profile = resolvePaneProfile({ platform, splitVisible: splitVisible && !compact });
+  const [requestedZoomedPaneId, setZoomedPaneId] = useState<string | null>(null);
+  const zoomedPaneId = workbench.workspace.panes.some((pane) => pane.id === requestedZoomedPaneId)
+    ? requestedZoomedPaneId : null;
+  useEffect(() => {
+    if (requestedZoomedPaneId !== zoomedPaneId) setZoomedPaneId(null);
+  }, [requestedZoomedPaneId, zoomedPaneId]);
+  const handleTogglePaneZoom = useCallback((paneId: string) => {
+    setZoomedPaneId((current) => current === paneId ? null : paneId);
+  }, []);
+  useEffect(() => {
+    if (!zoomedPaneId) return;
+    const restoreOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented) setZoomedPaneId(null);
+    };
+    window.addEventListener('keydown', restoreOnEscape);
+    return () => window.removeEventListener('keydown', restoreOnEscape);
+  }, [zoomedPaneId]);
   useEffect(() => {
     const updateWidth = () => setWindowWidth(window.innerWidth);
     window.addEventListener('resize', updateWidth);
@@ -473,8 +489,6 @@ export function MacPaneWorkbench({
     );
   }, [workbench.paneTreeRoot]);
 
-  const renderTreeMode = Boolean(workbench.paneTreeRoot && splitVisible);
-
   const slots: PaneSlotDefinition[] = workbench.workspace.panes.map((pane, index) => ({
     id: pane.id,
     title: `Pane ${index + 1}`,
@@ -485,7 +499,7 @@ export function MacPaneWorkbench({
     render: () => (
       <MacTerminalPane
         pane={pane}
-        paneIndex={index}
+        paneIndex={paneIndexLookup.get(pane.id) ?? index + 1}
         isActivePane={pane.id === workbench.workspace.activePaneId}
         hosts={hosts}
         platform={platform}
@@ -500,6 +514,8 @@ export function MacPaneWorkbench({
         onEmptyPaneClick={handleEmptyPaneClick}
         onSelectPaneContent={handleSelectPaneContent}
         onSplitPane={handleSplitPaneDirect}
+        onTogglePaneZoom={handleTogglePaneZoom}
+        zoomed={zoomedPaneId === pane.id}
         onOpenFiles={onOpenFiles}
         pausedTabIds={pausedTabIds}
         onResumePausedTab={onResumePausedTab}
@@ -547,69 +563,21 @@ export function MacPaneWorkbench({
         data-testid="mac-pane-workbench-surface"
         style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, width: '100%', height: '100%' }}
       >
-        {renderTreeMode ? (
-          <div
-            data-testid="mac-pane-workbench-tree"
-            style={{ display: 'flex', flexDirection: 'row', flex: 1, minHeight: 0, minWidth: 0, width: '100%', height: '100%' }}
-          >
-            <MacPaneTreeNode
-              node={workbench.paneTreeRoot!}
-              activePaneId={workbench.workspace.activePaneId}
-              compact={compact}
-              panes={workbench.workspace.panes}
-              hosts={hosts}
-              platform={platform}
-              profile={profile}
-              runtimeRegistry={runtimeRegistry}
-              bridgeSettings={bridgeSettings}
-              onSelectTab={handleSelectTab}
-              onCloseTab={handleCloseTab}
-              onActivatePane={handleActivatePane}
-              onContextMenuTab={handleContextMenuTab}
-              onRenameTab={handleRenameTab}
-              onEmptyPaneClick={handleEmptyPaneClick}
-              onSelectPaneContent={handleSelectPaneContent}
-              onSplitPane={handleSplitPaneDirect}
-              onOpenFiles={onOpenFiles}
-              pausedTabIds={pausedTabIds}
-              onResumePausedTab={onResumePausedTab}
-              onBindPaneHost={onBindPaneHost}
-              onAutoTitleTab={handleAutoTitleTab}
-              onRemoteTiledSlotsChange={handleRemoteTiledSlotsChange}
-              onToggleSplitDirection={handleToggleSplitDirection}
-              onOpenDedicatedStreamTab={handleOpenDedicatedStreamTab}
-              onAssignPanelAppTarget={handleAssignPanelAppTarget}
-              renamingTab={renamingPaneTab}
-              onRenamingTabTitleChange={(title) => setRenamingPaneTab((prev) => (prev ? { ...prev, title } : null))}
-              onCommitRenameTab={handleCommitRenamePaneTab}
-              onCancelRenameTab={handleCancelRenamePaneTab}
-              splitVisible={splitVisible}
-              dropPreview={layoutPreviewRects ? null : dropPreview}
-              draggingPaneId={dragSession?.sourcePaneId ?? null}
-              onDragStartTab={handleDragStartTab}
-              onDragEndTab={handleDragEndTab}
-              onPaneDragOver={handlePaneDragOver}
-              onPaneDragLeave={handlePaneDragLeave}
-              onPaneDrop={handlePaneDrop}
-              onPaneRatioChange={handleTreePaneRatioChange}
-              paneIndexLookup={paneIndexLookup}
-            />
-          </div>
-        ) : null}
-        {!renderTreeMode ? (
-          <PaneStage
-            platform={platform}
-            splitVisible={splitVisible && !compact}
-            slots={compact ? slots.filter((slot) => slot.isActive) : slots}
-            onActivatePane={handleActivatePane}
-            onPaneRatioChange={(event) => {
-              setWorkbench((prev) => ({
-                ...prev,
-                workspace: resizePaneRatio(prev.workspace, event.sourcePaneId, event.targetPaneId, event.ratio),
-              }));
-            }}
-          />
-        ) : null}
+        <PaneStage
+          platform={platform}
+          splitVisible={splitVisible && !compact}
+          slots={compact ? slots.filter((slot) => slot.isActive) : slots}
+          splitTree={splitVisible ? workbench.paneTreeRoot ?? undefined : undefined}
+          onSplitResize={handleTreePaneRatioChange}
+          zoomedPaneId={zoomedPaneId}
+          onActivatePane={handleActivatePane}
+          onPaneRatioChange={(event) => {
+            setWorkbench((prev) => ({
+              ...prev,
+              workspace: resizePaneRatio(prev.workspace, event.sourcePaneId, event.targetPaneId, event.ratio),
+            }));
+          }}
+        />
         {layoutPreviewRects && layoutPreviewRects.length > 0 ? (
           <div
             data-testid="mac-pane-layout-preview-overlay"

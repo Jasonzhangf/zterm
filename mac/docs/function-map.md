@@ -4,6 +4,9 @@ The Mac workspace stream tab uses the saved host and existing bridge runtime. Th
 
 ## Purpose
 
+Dynamic pane presentation follows `MacPaneWorkbench -> shared PaneStage -> MacTerminalPane`.
+`paneTreeRoot` and shared `resizeSplitTreeNode` remain the layout state owner. `PaneStage` owns recursive geometry, split handles and mounted zoom presentation. `MacPaneWorkbench` supplies all slots, split resize intent and a temporary zoom target. `MacTerminalPane` emits zoom/restore from pane chrome. Session, runtime and persistence owners are unchanged. The old `MacPaneTreeNode` presentation implementation is removed. The consumer awaits the shared-stage worker's new props in the integration tree.
+
 This file is the Mac desktop workspace owner registry. Use it before changing Mac workspace, runtime, server, file, or Electron window code.
 
 Rules:

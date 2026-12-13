@@ -13,6 +13,10 @@ Use it with:
 
 ## Lifecycle Under Test
 
+The dynamic pane consumer uses `MacPaneWorkbench -> shared PaneStage -> MacTerminalPane`.
+`MacPaneWorkbench.shared-stage.test.tsx` exercises the real consumer and shared stage: nested tree handoff at 320px, split keyboard resize by node identity, pane-header zoom/restore and Escape, unchanged tree and mounted content. Existing recursive, ratio and drag-preview regressions use accessible shared separators. No platform tree renderer or divider implementation remains.
+After the shared stage change is integrated, run those tests with the other workbench regressions and type-check. The worker's isolated baseline does not yet provide the new shared props. Real Mac client verification of resize, drag cancellation, focus, zoom, narrow-window scrolling and restoration remains an integration gate; DOM tests do not establish GUI acceptance.
+
 The packaged renderer uses the shared Rust focus operator during tab selection and active pane/tab projection. Check that a missing explicit tab leaves focus where it was and that an unavailable saved focus recovers to the first candidate. The workspace store still owns the window-scoped record.
 
 Save Workspace and Restore Workspace use the shared profile codec. Verify persisted split direction, ratio, terminal target and selected pane after a fresh renderer launch. Save two populated panes, narrow the window below the shared two-column breakpoint, reach each pane from the compact selector, and widen the window to recover the layout. Remove a saved local tmux target, restore, and check the error and the current terminal. A missing host or local session must leave the current workbench available.

@@ -400,6 +400,7 @@ export function AppContent({
     setPageState,
     editingHost,
     editingDraft,
+    handleAddConnection,
     handleSaveHost,
     handleCancelHostForm,
     handleOpenConnectionsPage,
@@ -829,6 +830,7 @@ export function AppContent({
             onConnectStreamTarget={handleConnectStreamTarget}
             onPrepareStreamHost={handlePrepareStreamHost}
             onOpenSettings={handleOpenSettingsPage}
+            onAddConnection={handleAddConnection}
             focusSettingsButtonNonce={connectionsFocusNonce}
             onFocusSettingsButtonConsumed={handleConsumeConnectionsFocus}
           />

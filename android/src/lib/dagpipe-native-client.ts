@@ -32,7 +32,8 @@ interface DagpipeCoreNativePlugin {
 const DagpipeCore = registerPlugin<DagpipeCoreNativePlugin>('DagpipeCore');
 
 export function isDagpipeNativeCapable(): boolean {
-  return Capacitor.isNativePlatform();
+  // DagpipeCore is Android-only. A missing Android plugin must still fail at the call site.
+  return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 }
 
 function parseResult(method: keyof DagpipeCoreNativePlugin, raw: string): DagpipeResult {

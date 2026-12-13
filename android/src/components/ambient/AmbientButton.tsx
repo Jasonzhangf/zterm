@@ -8,6 +8,7 @@ import {
 
 export type AmbientButtonVariant =
   | 'settings'
+  | 'settings-disclosure'
   | 'settings-back'
   | 'settings-save'
   | 'settings-segment'
@@ -81,6 +82,27 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
       alignItems: 'center',
       justifyContent: 'center',
       gap: '6px',
+    },
+  },
+  'settings-disclosure': {
+    style: {
+      width: '100%',
+      minWidth: 0,
+      height: 'auto',
+      minHeight: '44px',
+      boxSizing: 'border-box',
+      padding: '10px 12px',
+      borderRadius: '12px',
+      backgroundColor: 'var(--zterm-settings-surface)',
+      color: 'var(--zterm-settings-text)',
+      display: 'flex',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: '8px 12px',
+      textAlign: 'left',
+      whiteSpace: 'normal',
+      overflowWrap: 'anywhere',
     },
   },
   'settings-back': {

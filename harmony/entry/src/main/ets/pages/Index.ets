@@ -1,0 +1,127 @@
+import { webview } from '@kit.ArkWeb';
+import { window } from '@kit.ArkUI';
+import { hilog } from '@kit.PerformanceAnalysisKit';
+import { SystemBarsBridge } from '../theme/SystemBarsBridge';
+
+// ArkWeb gives resource:// documents an opaque origin, so module scripts
+// cannot load. Serve only the bundled Vite files under one local origin.
+const APP_ORIGIN = 'http://zterm.localhost/';
+// Adapt the existing Web notification, after its owner has written the CSS
+// palette. This is a production bridge, not a second theme or storage owner.
+const SYSTEM_BARS_SCRIPT = `
+if (location.origin === 'http://zterm.localhost' && window === window.top) {
+  window.ZTermSystemBars = {
+    setLight(light) {
+      const style = getComputedStyle(document.documentElement);
+      window.ZTermHarmonySystemBars.applyTheme(light,
+        style.getPropertyValue('--zterm-settings-background').trim(),
+        style.getPropertyValue('--zterm-settings-text').trim());
+    }
+  };
+}
+`;
+const CONTENT_TYPES: Record<string, string> = {
+  'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css', 'png': 'image/png',
+  'svg': 'image/svg+xml', 'wasm': 'application/wasm', 'woff2': 'font/woff2'
+};
+
+function localResource(url: string): WebResourceResponse | null {
+  if (!url.startsWith(APP_ORIGIN)) {
+    return null;
+  }
+  const path = url.slice(APP_ORIGIN.length).split(/[?#]/)[0];
+  const mime = CONTENT_TYPES[path.slice(path.lastIndexOf('.') + 1)];
+  const response = new WebResourceResponse();
+  if (!mime || !/^(index\.html|assets\/[\w-]+\.[a-z0-9]+)$/.test(path)) {
+    response.setResponseCode(404);
+    response.setReasonMessage('Not Found');
+    response.setResponseData('');
+    return response;
+  }
+  response.setResponseCode(200);
+  response.setReasonMessage('OK');
+  response.setResponseMimeType(mime);
+  response.setResponseData($rawfile('web/' + path));
+  return response;
+}
+
+@Entry
+@Component
+struct Index {
+  private controller: webview.WebviewController = new webview.WebviewController();
+  private controllerAttached: boolean = false;
+  @State private themeBackground: string = 'transparent';
+  private systemBars: SystemBarsBridge = new SystemBarsBridge(async (light: boolean, background: string, foreground: string) => {
+    const name = this.getUIContext().getWindowName();
+    if (!name) {
+      throw new Error('Theme update requires the current ArkUI window');
+    }
+    const target = window.findWindow(name);
+    // Non-immersive layout keeps the system's insets. Paint the underlying
+    // window too, so the bottom avoid area never retains a white background.
+    target.setWindowBackgroundColor(background);
+    await target.setWindowSystemBarProperties({
+      statusBarColor: background,
+      navigationBarColor: background,
+      statusBarContentColor: foreground,
+      navigationBarContentColor: foreground,
+      isStatusBarLightIcon: !light,
+      isNavigationBarLightIcon: !light,
+      enableStatusBarAnimation: false,
+      enableNavigationBarAnimation: false
+    });
+    this.themeBackground = background;
+  }, (message: string) => {
+    hilog.error(0x0000, 'ZTerm', 'Cannot apply system bar theme: %{public}s', message);
+  });
+
+  aboutToDisappear(): void {
+    if (this.controllerAttached) {
+      this.controller.deleteJavaScriptRegister('ZTermHarmonySystemBars');
+      this.controllerAttached = false;
+    }
+  }
+
+  // Controller history is the only history owner. Before attachment or at the
+  // root, let the system perform its normal Back action.
+  onBackPress(): boolean {
+    if (!this.controllerAttached || !this.controller.accessBackward()) {
+      return false;
+    }
+    this.controller.backward();
+    return true;
+  }
+
+  build() {
+    Column() {
+      Web({ src: APP_ORIGIN + 'index.html', controller: this.controller })
+        // The SDK documents null for pass-through but omits it from the callback type.
+        .onInterceptRequest((event) => localResource(event.request.getRequestUrl())!)
+        .onControllerAttached(() => {
+          this.controllerAttached = true;
+        })
+        .javaScriptProxy({
+          object: this.systemBars,
+          name: 'ZTermHarmonySystemBars',
+          methodList: ['applyTheme'],
+          controller: this.controller,
+          permission: '{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"http","host":"zterm.localhost","port":"80","path":"/index.html"}]}}'
+        })
+        .javaScriptOnDocumentStart([{ script: SYSTEM_BARS_SCRIPT, scriptRules: ['http://zterm.localhost'] }])
+        // This is ArkWeb's default: resize both viewports. The existing Web
+        // viewport owner handles layout; do not add native IME offsets/focus.
+        .keyboardAvoidMode(WebKeyboardAvoidMode.RESIZE_CONTENT)
+        .javaScriptAccess(true)
+        .domStorageAccess(true)
+        .fileAccess(false)
+        .onlineImageAccess(true)
+        .mixedMode(MixedMode.None)
+        .backgroundColor(this.themeBackground)
+        .width('100%')
+        .height('100%')
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.themeBackground)
+  }
+}

@@ -26,6 +26,7 @@ import type {
   WorkspacePane,
   WorkspaceState,
   WorkspaceTab,
+  SplitTreeNode,
 } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from './mobile-config';
 import { createDefaultShortcutActions } from './terminal-shortcut-actions';
@@ -175,7 +176,9 @@ export interface AndroidWorkspaceTab extends WorkspaceTab {
 }
 
 export type AndroidWorkspacePane = WorkspacePane<AndroidWorkspaceTab>;
-export type AndroidWorkspaceState = WorkspaceState<AndroidWorkspaceTab>;
+export type AndroidWorkspaceState = WorkspaceState<AndroidWorkspaceTab> & {
+  splitTree?: SplitTreeNode<AndroidWorkspaceTab>;
+};
 
 export interface TerminalLayoutState {
   splitEnabled: boolean;

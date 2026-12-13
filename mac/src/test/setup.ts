@@ -11,6 +11,16 @@ class ResizeObserverMock {
 }
 (globalThis as any).ResizeObserver = ResizeObserverMock;
 
+// jsdom has pointer events but doesn't track pointer capture.
+if (!HTMLElement.prototype.setPointerCapture) {
+  const owners = new Map<number, HTMLElement>();
+  HTMLElement.prototype.setPointerCapture = function (id) { owners.set(id, this); };
+  HTMLElement.prototype.hasPointerCapture = function (id) { return owners.get(id) === this; };
+  HTMLElement.prototype.releasePointerCapture = function (id) {
+    if (owners.get(id) === this) owners.delete(id);
+  };
+}
+
 if (!HTMLElement.prototype.scrollIntoView) {
   Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
     configurable: true,

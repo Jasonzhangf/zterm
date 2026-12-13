@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
 import { useEffect } from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { Capacitor } from '@capacitor/core';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { DEFAULT_TERMINAL_CACHE_LINES } from './lib/mobile-config';
@@ -9,6 +10,21 @@ import { STORAGE_KEYS, type ServerMessage, type TerminalCell } from './lib/types
 import { useSessionRenderBufferSnapshot } from './lib/session-render-buffer-store';
 
 const fetchTmuxSessionsMock = vi.fn();
+
+const dagpipePlugin = vi.hoisted(() => ({
+  runPhase6Composition: vi.fn(),
+  runPhase6Control: vi.fn(),
+}));
+
+vi.mock('@capacitor/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@capacitor/core')>();
+  return {
+    ...actual,
+    registerPlugin: (name: string, implementations?: Parameters<typeof actual.registerPlugin>[1]) => (
+      name === 'DagpipeCore' ? dagpipePlugin : actual.registerPlugin(name, implementations)
+    ),
+  };
+});
 
 class MockWebSocket {
   static CONNECTING = 0;
@@ -105,6 +121,11 @@ vi.mock('@capacitor/app', () => ({
   App: {
     addListener: vi.fn(async () => ({ remove: vi.fn() })),
   },
+}));
+
+vi.mock('./plugins/ScreenOrientationPlugin', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./plugins/ScreenOrientationPlugin')>(),
+  ScreenOrientationPlugin: { setOrientation: vi.fn(async () => ({ orientation: 'portrait' })) },
 }));
 
 vi.mock('./hooks/useBridgeSettingsStorage', () => ({
@@ -299,10 +320,43 @@ describe('App first paint regression', () => {
     });
   });
 
-  afterEach(() => {
-    cleanup();
+  afterEach(async () => {
+    await act(async () => cleanup());
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     globalThis.WebSocket = originalWebSocket;
+  });
+
+  it.each(['ios', 'web'])('starts the existing Web app path on %s without DagpipeCore', async (platform) => {
+    vi.spyOn(Capacitor, 'getPlatform').mockReturnValue(platform);
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(platform !== 'web');
+    dagpipePlugin.runPhase6Composition.mockReset().mockRejectedValue(
+      new Error(`"DagpipeCore" plugin is not implemented on ${platform}`),
+    );
+    dagpipePlugin.runPhase6Control.mockReset().mockRejectedValue(new Error('DagpipeCore unavailable'));
+
+    await act(async () => { render(<App />); });
+
+    await waitFor(() => expect(screen.getByTestId('connections-page')).toBeTruthy());
+    expect(screen.queryByText('应用初始化失败')).toBeNull();
+    expect(dagpipePlugin.runPhase6Composition).not.toHaveBeenCalled();
+    await act(async () => cleanup());
+    expect(dagpipePlugin.runPhase6Control).not.toHaveBeenCalled();
+  });
+
+  it('shows the initialization failure when Android is missing DagpipeCore', async () => {
+    vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android');
+    vi.spyOn(Capacitor, 'isNativePlatform').mockReturnValue(true);
+    const message = '"DagpipeCore" plugin is not implemented on android';
+    dagpipePlugin.runPhase6Composition.mockReset().mockRejectedValue(new Error(message));
+    dagpipePlugin.runPhase6Control.mockReset().mockRejectedValue(new Error(message));
+
+    await act(async () => { render(<App />); });
+
+    await waitFor(() => expect(screen.getByText('应用初始化失败')).toBeTruthy());
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByTestId('connections-page')).toBeNull();
+    expect(dagpipePlugin.runPhase6Composition).toHaveBeenCalledTimes(1);
   });
 
   it('cold start drops current-process tab keys while routing stale page focus to connections', async () => {

@@ -1,0 +1,8 @@
+{
+  "modelVersion": "6.0.0",
+  "name": "zterm-harmony",
+  "version": "0.1.0",
+  "description": "ZTerm HarmonyOS Stage shell for the shared React application",
+  "dependencies": {},
+  "devDependencies": {}
+}

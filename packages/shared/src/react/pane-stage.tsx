@@ -1,21 +1,15 @@
 /**
  * 跨平台 PaneStage 容器。
  *
- * 设计原则：
- * - 核心是 **horizontal split flex container**，和具体的尺寸/手势无关
- * - pane 之间的 divider 在 desktop/tablet 显示 drag handle，phone 隐藏
- * - pane 比例 (pane.size) 由调用方传入（workspace-model normalizePaneSizes 已经处理）
- *
- * 平台差异仅在 onPointerDown onDivider / 是否显示 drag handle 上：
- * - phone: divider hit area 18px，但视觉透明
- * - desktop/tablet: divider 始终可见 + drag handle
- *
- * 核心算法（比例变更、pane 添加/删除）由 workspace-model 负责
- * 本组件不持有 workspace 状态，只渲染 + 暴露 drag 事件
+ * splitTree 提供递归布局；内容按 pane ID 稳定挂载，放大只改变呈现。
+ * 期望比例由调用方持有，尺寸约束只影响当前显示。手势通过 typed 回调提交。
+ * 无 splitTree 时保留已有 single/flat split 接口和平台行为。
  */
 
 import type { CSSProperties, ReactNode } from 'react';
 import { resolvePaneProfile, type PanePlatform, type PaneProfile, type PaneStageTokens } from './pane-profile';
+import type { SplitTreeNode, SplitTreeTab } from '../workspace/split-tree-workspace';
+import { PaneTreeStage } from './pane-stage-tree';
 
 export interface PaneSlotDefinition<TTabId extends string = string> {
   id: string;
@@ -45,6 +39,12 @@ interface PaneStageProps<TTabId extends string> {
   slots: PaneSlotDefinition<TTabId>[];
   topInsetPx?: number;
   landscape?: boolean;
+  /** Authoritative layout. Every leaf must have a matching slot. */
+  splitTree?: SplitTreeNode<SplitTreeTab>;
+  /** Live resize intents; cancellation emits the original desired ratio. */
+  onSplitResize?: (splitNodeId: string, ratio: number) => void;
+  /** Controlled presentation only. A missing target displays the current tree. */
+  zoomedPaneId?: string | null;
   /**
    * desktop/tablet 拖拽 divider 改 pane 比例时回调
    * 父组件负责把 ratio 写回 workspace state
@@ -79,10 +79,14 @@ function PaneFrame<TTabId extends string>({
   slot,
   profile,
   onActivate,
+  style,
+  hidden,
 }: {
   slot: PaneSlotDefinition<TTabId>;
   profile: PaneProfile;
   onActivate?: (paneId: string) => void;
+  style?: CSSProperties;
+  hidden?: boolean;
 }) {
   const stageTokens: PaneStageTokens = profile.stage;
   const isDesktopSplit = profile.mode === 'desktop-split';
@@ -95,6 +99,8 @@ function PaneFrame<TTabId extends string>({
     backgroundColor: isDesktopSplit ? '#05070b' : slot.isActive ? '#05070b' : '#252a31',
     boxShadow: isDesktopSplit && slot.isActive ? 'inset 0 0 0 1px rgba(125, 162, 224, 0.28)' : undefined,
     cursor: profile.gesture.dragResizeEnabled && !slot.isActive ? 'pointer' : undefined,
+    ...style,
+    ...(hidden ? { display: 'none' } : {}),
   };
 
   return (
@@ -102,6 +108,7 @@ function PaneFrame<TTabId extends string>({
       data-testid="pane-stage-frame"
       data-pane-id={slot.id}
       data-pane-active={slot.isActive ? 'true' : 'false'}
+      hidden={hidden}
       onPointerDown={() => onActivate?.(slot.id)}
       style={frameStyle}
     >
@@ -242,8 +249,26 @@ export function PaneStage<TTabId extends string = string>({
   landscape = false,
   onPaneRatioChange,
   onActivatePane,
+  splitTree,
+  onSplitResize,
+  zoomedPaneId,
 }: PaneStageProps<TTabId>) {
   const profile = resolvePaneProfile({ platform, splitVisible, topInsetPx, landscape });
+
+  if (splitTree) {
+    return (
+      <PaneTreeStage
+        tree={splitTree}
+        profile={profile}
+        slots={slots}
+        onSplitResize={onSplitResize}
+        zoomedPaneId={zoomedPaneId}
+        renderFrame={(slot, style, hidden) => (
+          <PaneFrame slot={slot} profile={profile} style={style} hidden={hidden} onActivate={onActivatePane} />
+        )}
+      />
+    );
+  }
 
   if (!splitVisible) {
     // single-pane: render only first slot

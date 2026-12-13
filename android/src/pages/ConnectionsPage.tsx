@@ -87,6 +87,7 @@ interface ConnectionsPageProps {
   onConnectStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
   onPrepareStreamHost?: (host: Host) => string | void;
   onOpenSettings: () => void;
+  onAddConnection?: () => void;
   focusSettingsButtonNonce?: number;
   onFocusSettingsButtonConsumed?: () => void;
 }
@@ -141,6 +142,7 @@ export function ConnectionsPage({
   onConnectStreamTarget,
   onPrepareStreamHost,
   onOpenSettings,
+  onAddConnection,
   focusSettingsButtonNonce = 0,
   onFocusSettingsButtonConsumed,
 }: ConnectionsPageProps) {
@@ -1365,14 +1367,15 @@ export function ConnectionsPage({
                     {visibleSavedConnections.length}
                   </span>
                 </div>
-                <AmbientButton
+                {visibleSavedConnections.length > 0 ? <AmbientButton
                   variant="accent"
                   aria-label="配置服务器"
                   title="配置服务器"
-                  onClick={onOpenSettings}
+                  onClick={onAddConnection}
+                  disabled={!onAddConnection}
                 >
                   <PlusGlyph />
-                </AmbientButton>
+                </AmbientButton> : null}
               </div>
               {visibleSavedConnections.length === 0 ? (
             <div
@@ -1404,7 +1407,8 @@ export function ConnectionsPage({
                 variant="accent-wide"
                 aria-label="添加第一台服务器"
                 title="添加服务器"
-                onClick={onOpenSettings}
+                onClick={onAddConnection}
+                disabled={!onAddConnection}
               >
                 <PlusGlyph />
                 添加服务器

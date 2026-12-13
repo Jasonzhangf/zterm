@@ -503,3 +503,11 @@ export function resolvePaneProfile(input: PaneProfileInput): PaneProfile {
     quickBar: platformProfile.quickBar,
   };
 }
+
+/** Tree stages share content minima; input density only changes the separator. */
+export const PANE_TREE_LAYOUT = {
+  minWidth: 160,
+  minHeight: 120,
+  keyboardStep: 0.05,
+  dividerPx: { phone: 44, tablet: 44, desktop: 8 },
+} as const;

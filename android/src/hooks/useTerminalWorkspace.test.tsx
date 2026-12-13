@@ -142,7 +142,7 @@ describe('useTerminalWorkspace explicit pane truth', () => {
       maxSplitCount: 4,
     }));
 
-    expect(result.current.workspace).toEqual({
+    expect(result.current.workspace).toMatchObject({
       panes: [{
         id: 'pane-main',
         size: 1,
@@ -253,7 +253,7 @@ describe('useTerminalWorkspace explicit pane truth', () => {
     expect(result.current.workspace.panes.map((pane) => pane.size)).toEqual([0.25, 0.25, 0.25, 0.25]);
   });
 
-  it('hides split control and keeps one pane when width is not greater than 70% of height', () => {
+  it('allows manual splitting on a narrow phone', () => {
     const { result } = renderHook(() => useTerminalWorkspace({
       sessions: [makeSession('s1'), makeSession('s2')],
       activeSessionId: 's1',
@@ -262,17 +262,17 @@ describe('useTerminalWorkspace explicit pane truth', () => {
       maxSplitCount: 4,
     }));
 
-    expect(result.current.splitAvailable).toBe(false);
-    expect(result.current.currentMaxSplitCount).toBe(1);
+    expect(result.current.splitAvailable).toBe(true);
+    expect(result.current.currentMaxSplitCount).toBe(4);
 
     act(() => {
       result.current.setSplitCount(2);
     });
 
-    expect(result.current.workspace.panes).toHaveLength(1);
+    expect(result.current.workspace.panes).toHaveLength(2);
   });
 
-  it('shows split control when width is greater than 70% of height while still capping count by phone-like pane aspect', () => {
+  it('uses the explicit pane capacity instead of a screen aspect cap', () => {
     const { result } = renderHook(() => useTerminalWorkspace({
       sessions: [makeSession('s1'), makeSession('s2'), makeSession('s3')],
       activeSessionId: 's1',
@@ -282,7 +282,7 @@ describe('useTerminalWorkspace explicit pane truth', () => {
     }));
 
     expect(result.current.splitAvailable).toBe(true);
-    expect(result.current.currentMaxSplitCount).toBe(1);
+    expect(result.current.currentMaxSplitCount).toBe(4);
   });
 
   it('adds newly opened explicit sessions into the single-pane workspace so split actions have real tabs to split', () => {

@@ -9,7 +9,8 @@ describe("ConnectionsPage accessibility and motion baseline", () => {
 
   it("exposes a primary CTA and guidance when no servers are configured", () => {
     const onOpenSettings = vi.fn();
-    render(<ConnectionsPage onOpenSettings={onOpenSettings} />);
+    const onAddConnection = vi.fn();
+    render(<ConnectionsPage onOpenSettings={onOpenSettings} onAddConnection={onAddConnection} />);
 
     const emptyState = screen.getByTestId("connections-empty-state");
     expect(emptyState.textContent).toMatch(/配置第一台服务器/);
@@ -19,14 +20,25 @@ describe("ConnectionsPage accessibility and motion baseline", () => {
     cta.focus();
     expect(document.activeElement).toBe(cta);
     fireEvent.click(cta);
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onAddConnection).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "配置服务器" })).toBeNull();
   });
 
   it("uses an svg icon, not a raw plus character, for the add-server entry", () => {
     render(<ConnectionsPage onOpenSettings={vi.fn()} />);
 
-    const cta = screen.getByRole("button", { name: "配置服务器" });
+    const cta = screen.getByRole("button", { name: "添加第一台服务器" });
     expect(cta.querySelector("svg")).not.toBeNull();
+  });
+
+  it("does not route an unwired add intent to unrelated settings", () => {
+    const onOpenSettings = vi.fn();
+    render(<ConnectionsPage onOpenSettings={onOpenSettings} />);
+    const cta = screen.getByRole('button', { name: '添加第一台服务器' });
+    expect(cta.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(cta);
+    expect(onOpenSettings).not.toHaveBeenCalled();
   });
 
   it("keeps the saved connection list usable on a desktop viewport width", () => {

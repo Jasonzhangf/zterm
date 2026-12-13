@@ -20,24 +20,19 @@ export function TerminalThemeSection({
   return (
     <div style={settingsSectionStyle()}>
       <AmbientButton
+        variant="settings-disclosure"
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((current) => !current)}
         style={{
-          width: '100%',
           border: 'none',
           background: 'transparent',
           padding: 0,
           margin: 0,
-          cursor: 'pointer',
-          textAlign: 'left',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
         }}
       >
         <SettingsSectionTitle>Terminal Theme</SettingsSectionTitle>
-        <span style={{ fontSize: '13px', color: mobileTheme.colors.lightMuted, fontWeight: 700, flexShrink: 0 }}>
+        <span style={{ minWidth: 0, fontSize: '13px', color: 'var(--zterm-settings-muted)', fontWeight: 700 }}>
           {expanded ? '收起 ▴' : `${selectedTerminalTheme.name} · 展开 ▾`}
         </span>
       </AmbientButton>

@@ -50,6 +50,28 @@ describe('useAppPageState', () => {
     createdAt: 1,
   } as any;
 
+  it('opens a blank create form after editing and cancels without saving', () => {
+    const host = { id: 'existing-host', name: 'Existing', createdAt: 1 } as any;
+    const addHost = vi.fn();
+    const updateHost = vi.fn();
+    const { result } = renderHook(() => useAppPageState({
+      hosts: [host], sessions: [], runtimeActiveSessionId: null,
+      addHost, updateHost, deleteHost: vi.fn(), ensureTerminalPageVisible: vi.fn(),
+    }));
+
+    act(() => result.current.handleEdit(host));
+    expect(result.current.editingHost).toBe(host);
+    act(() => result.current.handleCancelHostForm());
+    act(() => result.current.handleAddConnection());
+    expect(result.current.pageState).toEqual({ kind: 'connection-properties' });
+    expect(result.current.editingHost).toBeUndefined();
+    expect(result.current.editingDraft).toBeUndefined();
+    act(() => result.current.handleCancelHostForm());
+    expect(result.current.pageState).toEqual({ kind: 'connections' });
+    expect(addHost).not.toHaveBeenCalled();
+    expect(updateHost).not.toHaveBeenCalled();
+  });
+
   it('returns from settings to connections on the Android back gesture', async () => {
     const { result } = renderHook(() => useAppPageState({
       hosts: [],
@@ -282,13 +304,14 @@ describe('useAppPageState', () => {
       ...host,
     }));
     const syncSavedHostToServerPreset = vi.fn();
+    const updateHost = vi.fn();
 
     const { result } = renderHook(() => useAppPageState({
       hosts: [],
       sessions: [],
       runtimeActiveSessionId: null,
       addHost,
-      updateHost: vi.fn(),
+      updateHost,
       deleteHost: vi.fn(),
       ensureTerminalPageVisible: vi.fn(),
       syncSavedHostToServerPreset,
@@ -311,11 +334,14 @@ describe('useAppPageState', () => {
       lastConnected: undefined,
     };
 
+    act(() => result.current.handleAddConnection());
+    expect(result.current.editingHost).toBeUndefined();
     act(() => {
       result.current.handleSaveHost(hostData);
     });
 
     expect(addHost).toHaveBeenCalledWith(hostData);
+    expect(updateHost).not.toHaveBeenCalled();
     expect(syncSavedHostToServerPreset).toHaveBeenCalledWith(hostData);
     expect(result.current.pageState.kind).toBe('connections');
   });

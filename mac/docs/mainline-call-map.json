@@ -116,7 +116,7 @@
           "id": "MAC-10-TerminalProjection",
           "label": "Terminal projection consumption",
           "owner_feature": "mac.terminal_pane",
-          "entrypoint": "MacTerminalPane nested in mac/src/app/MacPaneWorkbench.tsx",
+          "entrypoint": "MacPaneWorkbench -> shared PaneStage -> MacTerminalPane in mac/src/app/MacTerminalPane.tsx",
           "status": "anchored"
         },
         {

@@ -505,6 +505,7 @@
         "src/hooks/useTerminalShellActions.ts",
         "src/hooks/useTerminalWorkspace.ts",
         "src/lib/workspace-persistence.ts",
+        "src/lib/workspace-split-tree.ts",
         "src/index.css",
         "src/main.tsx",
         "src/ModularShellHost.tsx",

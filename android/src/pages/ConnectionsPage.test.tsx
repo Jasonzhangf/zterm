@@ -49,6 +49,7 @@ describe('ConnectionsPage server home', () => {
     const onResumeSession = vi.fn();
     const onOpenSavedConnection = vi.fn();
     const onOpenSettings = vi.fn();
+    const onAddConnection = vi.fn();
     const savedHost = makeSavedHost();
     const activeSession = makeActiveSession();
 
@@ -60,6 +61,7 @@ describe('ConnectionsPage server home', () => {
         onResumeSession={onResumeSession}
         onOpenSavedConnection={onOpenSavedConnection}
         onOpenSettings={onOpenSettings}
+        onAddConnection={onAddConnection}
       />,
     );
 
@@ -86,7 +88,8 @@ describe('ConnectionsPage server home', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开 Mac Studio Tailscale' }));
     expect(onOpenSavedConnection).toHaveBeenCalledWith(savedHost);
     fireEvent.click(screen.getByRole('button', { name: '配置服务器' }));
-    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+    expect(onAddConnection).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).not.toHaveBeenCalled();
   });
 
   it('opens a route-aware saved server row directly when it has relay-rtc candidates', () => {
