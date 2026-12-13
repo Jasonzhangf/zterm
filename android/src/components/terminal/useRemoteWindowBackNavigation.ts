@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { isDesktopDisplayTarget } from './remote-window-overlay-helpers';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { readRemoteWindowHostApp, writeRemoteWindowHostApp, resolveRemoteWindowRestoreApp } from './remote-window-overlay-storage';
 
@@ -11,9 +12,11 @@ export interface UseRemoteWindowBackNavigationOptions {
   lockedToolbarRef: RefObject<HTMLDivElement | null>;
   streamStatusOpen: boolean;
   appSwitchOpen: boolean;
+  openCorner: RemoteWindowCorner | null;
   fullscreen: boolean;
   closeStreamStatus: () => void;
   closeAppSwitch: () => void;
+  closeCorner: () => void;
   shrinkFullscreen: () => void;
   exitLocalStream: () => void;
 }
@@ -28,6 +31,13 @@ const POPOVER_OUTSIDE_IGNORE_SELECTOR = [
   '[data-testid="remote-window-toolbar-dropdown"]',
   '[data-testid="remote-window-settings-menu"]',
   '[data-testid="remote-window-target-picker"]',
+  '[data-testid="remote-window-corner-panel-layout"]',
+  '[data-testid="remote-window-corner-panel-tools"]',
+  '[data-testid="remote-window-input-fav-dock"]',
+  '[data-testid="remote-window-corner-layout"]',
+  '[data-testid="remote-window-active-app-switch-button"]',
+  '[data-testid="remote-window-quickbar-toggle-pill"]',
+  '[data-testid="remote-window-input-fav-toggle-pill"]',
 ].join(',');
 
 function focusLockedToolbarControl(
@@ -42,9 +52,11 @@ export function useRemoteWindowBackNavigation({
   lockedToolbarRef,
   streamStatusOpen,
   appSwitchOpen,
+  openCorner,
   fullscreen,
   closeStreamStatus,
   closeAppSwitch,
+  closeCorner,
   shrinkFullscreen,
   exitLocalStream,
 }: UseRemoteWindowBackNavigationOptions): () => boolean {
@@ -64,6 +76,10 @@ export function useRemoteWindowBackNavigation({
           focusLockedToolbarControl(lockedToolbarRef, 'remote-window-active-app-switch-button');
         },
       },
+      {
+        when: openCorner !== null,
+        run: closeCorner,
+      },
       { when: fullscreen, run: shrinkFullscreen },
       { when: true, run: exitLocalStream },
     ];
@@ -72,9 +88,11 @@ export function useRemoteWindowBackNavigation({
   }, [
     appSwitchOpen,
     closeAppSwitch,
+    closeCorner,
     closeStreamStatus,
     exitLocalStream,
     fullscreen,
+    openCorner,
     lockedToolbarRef,
     shrinkFullscreen,
     streamStatusOpen,
@@ -114,7 +132,7 @@ export function useRemoteWindowBackNavigation({
   }, [active, handleBack]);
 
   useEffect(() => {
-    if (!active || (!streamStatusOpen && !appSwitchOpen)) return undefined;
+    if (!active || (!streamStatusOpen && !appSwitchOpen && openCorner === null)) return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
       if (!target || lockedToolbarRef.current?.contains(target) || target.closest?.(POPOVER_OUTSIDE_IGNORE_SELECTOR)) {
@@ -122,10 +140,11 @@ export function useRemoteWindowBackNavigation({
       }
       if (streamStatusOpen) closeStreamStatus();
       if (appSwitchOpen) closeAppSwitch();
+      if (openCorner !== null) closeCorner();
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-  }, [active, appSwitchOpen, closeAppSwitch, closeStreamStatus, lockedToolbarRef, streamStatusOpen]);
+  }, [active, appSwitchOpen, closeAppSwitch, closeCorner, closeStreamStatus, lockedToolbarRef, openCorner, streamStatusOpen]);
 
   return handleBack;
 }

@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { foldRemoteWindowViewportSnapshot } from '../../lib/remote-window-overlay-runtime';
 import { RemoteWindowIcon } from './remote-window-icons';
 import { styles } from './remote-window-overlay-styles';
+import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import { AmbientButton } from '../ambient';
 
@@ -39,6 +40,8 @@ export interface RemoteWindowStreamDebugInfo {
 }
 
 export interface RemoteWindowLockedToolbarProps {
+  openCorner?: RemoteWindowCorner | null;
+  onToggleCorner?: (corner: RemoteWindowCorner) => void;
   activeTitle: string;
   windowCountLabel?: string;
   appSwitchContent: ReactNode;
@@ -92,6 +95,8 @@ export interface RemoteWindowLockedToolbarProps {
 }
 
 export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindowLockedToolbarProps>(function RemoteWindowLockedToolbar({
+  openCorner = null,
+  onToggleCorner,
   activeTitle,
   windowCountLabel,
   appSwitchContent,
@@ -421,11 +426,28 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             ⋮⋮
           </span>
         ) : null}
-        <div style={isCornerFullscreen ? { ...styles.lockedTitle, ...cornerPillStyle, flex: '0 1 auto', maxWidth: '42%', boxSizing: 'border-box' } : styles.lockedTitle}>
+        {isCornerFullscreen ? (
+          <>
+            <AmbientButton variant="quickbar" type="button" data-testid="remote-window-corner-layout"
+              data-no-drag="true" aria-label="布局" aria-expanded={openCorner === 'layout'} onClick={() => onToggleCorner?.('layout')}
+              style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, pointerEvents: 'auto' }}>
+              <RemoteWindowIcon name="more" size={16} /> 布局
+            </AmbientButton>
+            <AmbientButton variant="quickbar" type="button" data-testid="remote-window-active-app-switch-button" data-no-drag="true"
+              aria-label="目标" aria-haspopup="listbox" aria-expanded={appSwitchOpen ? 'true' : 'false'}
+              onClick={onToggleAppSwitch}
+              style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, maxWidth: 'min(52vw, 240px)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'auto' }}
+              title={activeTitle}>
+              <RemoteWindowIcon name="display" size={16} /> 目标 · {activeTitle}
+              {windowCountLabel ? <span style={{ flexShrink: 0 }}>{windowCountLabel}</span> : null}
+            </AmbientButton>
+          </>
+        ) : <div style={styles.lockedTitle}>
           <span style={styles.activeAppSwitch}>
             <AmbientButton variant="quickbar"
               type="button"
               data-testid="remote-window-active-app-switch-button"
+              aria-label={isCornerFullscreen ? '目标' : undefined}
               data-no-drag="true"
               aria-haspopup="listbox"
               aria-expanded={appSwitchOpen ? 'true' : 'false'}
@@ -450,8 +472,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               <span aria-hidden="true">▾</span>
             </AmbientButton>
           </span>
-        </div>
-        <div data-testid="remote-window-primary-actions" style={{
+        </div>}
+        {!isCornerFullscreen ? <div data-testid="remote-window-primary-actions" style={{
           ...styles.lockedPrimaryActions,
           ...(isCornerFullscreen ? cornerPillStyle : {}),
           flexShrink: toolsInSheet ? 0 : 1,
@@ -547,8 +569,31 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           >
             ×
           </AmbientButton>
-        </div>
+        </div> : null}
       </div>
+      {isCornerFullscreen && openCorner === 'layout' ? (
+        <div data-testid="remote-window-corner-panel-layout" data-no-drag="true" onPointerDown={(event) => event.stopPropagation()}
+          style={{ position: 'absolute', top: 48, left: 0, zIndex: 420, display: 'flex', flexDirection: 'column', gap: 8,
+            width: 'min(320px, calc(100vw - 24px))', maxHeight: 'min(70vh, 520px)', overflowY: 'auto', padding: 10,
+            borderRadius: 14, border: '1px solid var(--zterm-panel-border)', background: 'var(--zterm-panel-bg)',
+            color: 'var(--zterm-panel-text)', boxShadow: 'var(--zterm-settings-shadow)', pointerEvents: 'auto' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <strong>布局</strong>
+            <AmbientButton variant="quickbar" type="button" aria-label="收起布局" onClick={() => onToggleCorner?.('layout')}
+              style={styles.headerIconButton}>×</AmbientButton>
+          </div>
+          {tools}
+          {adjusting ? <AmbientButton variant="quickbar" type="button" onClick={() => onPictureAction('reset')} style={styles.headerModeButton}>还原画面</AmbientButton> : null}
+          <AmbientButton variant="quickbar" type="button" data-testid="remote-window-input-mode-toggle"
+            aria-label={inputMode === 'touch' ? '选择输入模式（当前触控）' : '选择输入模式（当前鼠标）'}
+            onClick={() => onToggleInputMode()} style={inputMode === 'touch' ? styles.headerModeButtonActive : styles.headerModeButton}>
+            输入模式 · {inputMode === 'touch' ? '触控' : '鼠标'}
+          </AmbientButton>
+          <AmbientButton variant="quickbar" type="button" data-testid="remote-window-exit-stream" aria-label="退出串流" onClick={onClose} style={styles.exitStreamButton}>
+            × 关闭串流
+          </AmbientButton>
+        </div>
+      ) : null}
       {deviceError || adjusting || picture === 'unsupported' ? (
         <div role="status" style={{ ...cornerPillStyle, pointerEvents: 'none', alignSelf: 'center',
           marginTop: 6, padding: '6px 12px', color: 'var(--zterm-panel-text)', fontSize: 13 }}>
@@ -560,6 +605,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
       {mode === 'fullscreen' ? (
         <div data-testid="remote-window-toolbar-status" role="status" style={{ display: 'none' }}>
           <span>{streamStatusText}</span>
+          <span data-testid="remote-window-input-mode" aria-label={inputSupported ? '输入状态：可操作' : '输入状态：只读'}>{inputSupported ? '可操作' : '只读'}</span>
           <span data-testid="remote-window-gesture-guide" data-mode={mode} style={styles.gestureGuideInline}>{gestureGuide}</span>
         </div>
       ) : null}
