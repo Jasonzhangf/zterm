@@ -191,6 +191,27 @@ describe("TerminalQuickBar", () => {
     }
   });
 
+  it("removes repeated floating and layout controls when hosted in the terminal tool corner", () => {
+    render(
+      <TerminalQuickBar
+        activeSessionId="session-1"
+        quickActions={[]}
+        shortcutActions={[]}
+        sessionDraft=""
+        cornerDocked
+        shortcutsOnly
+        splitAvailable
+        splitCountOptions={[1, 2, 3]}
+      />,
+    );
+
+    expect(screen.getByTestId("terminal-quickbar-shell-rows")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "文件浏览" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "键盘" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "2 分屏" })).toBeNull();
+    expect(screen.queryByTestId("terminal-quickbar-collapsed-keyboard")).toBeNull();
+  });
+
   it("keeps one shortcut editor entry in each portrait shortcut row", () => {
     const onSendSequence = vi.fn();
     Object.defineProperty(window, "innerWidth", {

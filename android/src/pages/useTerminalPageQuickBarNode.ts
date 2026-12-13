@@ -34,6 +34,7 @@ export interface UseTerminalPageQuickBarNodeParams {
   splitAvailable: boolean;
   splitVisible: boolean;
   shellMode: TerminalQuickBarProps['shellMode'];
+  cornerDocked?: boolean;
   quickBarCollapsed: boolean;
   setQuickBarCollapsed: Dispatch<SetStateAction<boolean>>;
   currentSplitCount: number;
@@ -100,6 +101,7 @@ export function useTerminalPageQuickBarNode(
     splitAvailable,
     splitVisible,
     shellMode,
+    cornerDocked = false,
     quickBarCollapsed,
     setQuickBarCollapsed,
     currentSplitCount,
@@ -146,12 +148,13 @@ export function useTerminalPageQuickBarNode(
     );
     return renderQuickBar({
       remoteWindowMode: Boolean(remoteWindowInputContext),
+      cornerDocked,
       onSendRemoteKeyboardInput: handleQuickBarRemoteKeyboardInput,
       activeSessionId: terminalActionSessionId,
       quickActions,
       shortcutActions,
       remoteWindowShortcutActions,
-      onMeasuredHeightChange: handleQuickBarMeasuredHeightChange,
+      onMeasuredHeightChange: cornerDocked ? () => {} : handleQuickBarMeasuredHeightChange,
       onSendSequence: handleQuickBarSendSequence,
       onImagePaste: handleQuickBarImagePaste,
       onFileAttach: handleQuickBarFileAttach,
@@ -170,9 +173,10 @@ export function useTerminalPageQuickBarNode(
       onOpenScheduleComposer: handleQuickBarOpenScheduleComposer,
       splitAvailable,
       splitVisible,
-      shellMode,
-      collapseAvailable: true,
-      collapsed: quickBarCollapsed,
+      shellMode: cornerDocked ? 'inline' : shellMode,
+      shortcutsOnly: cornerDocked,
+      collapseAvailable: !cornerDocked,
+      collapsed: cornerDocked ? false : quickBarCollapsed,
       onCollapsedChange: setQuickBarCollapsed,
       currentSplitCount,
       splitCountOptions,
@@ -247,6 +251,7 @@ export function useTerminalPageQuickBarNode(
     setQuickBarCollapsed,
     shellHeight,
     shellMode,
+    cornerDocked,
     shortcutActions,
     shortcutFrequencyMap,
     shortcutSmartSort,

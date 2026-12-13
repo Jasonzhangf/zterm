@@ -4,8 +4,8 @@ import { createSessionViewportModeStore } from '../lib/session-viewport-mode-sto
 import { TerminalHeader } from '../components/terminal/TerminalHeader';
 import {
   RemoteWindowInputNoticeBanner,
-  TerminalPortraitTopButtons,
 } from './TerminalPageChromePrimitives';
+import { TerminalCornerActions } from '../components/terminal/TerminalCornerActions';
 import { TerminalPageOverlays } from './TerminalPageOverlays';
 import {
   resolveTerminalSessionGroupActiveSessionProjection,
@@ -303,7 +303,6 @@ function TerminalPageComponent({
   const [tabManagerOpen, setTabManagerOpen] = useState(false);
   const [tabManagerScopePaneId, setTabManagerScopePaneId] = useState<string | null>(null);
   const [scheduleComposerTarget, setScheduleComposerTarget] = useState<ScheduleComposerTarget | null>(null);
-  const [remoteWindowQuickBarSuppressed, setRemoteWindowQuickBarSuppressed] = useState(false);
   const [debugOverlayVisible, setDebugOverlayVisible] = useState(false);
   const [absoluteLineNumbersVisible, setAbsoluteLineNumbersVisible] = useState(false);
   const [sessionGroupSlotIds, setSessionGroupSlotIds] = useState<TerminalSessionGroupSlotIds>(() => ({
@@ -826,7 +825,6 @@ function TerminalPageComponent({
   }, [pendingStreamLaunchIntent]);
 
   const handleRemoteWindowOverlayOpenStateChange = useCallback((open: boolean) => {
-    setRemoteWindowQuickBarSuppressed(open);
     if (open) {
       hideTerminalInputForRemoteWindow();
     }
@@ -1022,6 +1020,7 @@ function TerminalPageComponent({
     splitAvailable,
     splitVisible,
     shellMode: layoutProfile.quickBar.shellMode,
+    cornerDocked: true,
     quickBarCollapsed,
     setQuickBarCollapsed,
     currentSplitCount: workspacePanes.length,
@@ -1230,14 +1229,24 @@ function TerminalPageComponent({
                 onRenameRemoteSession,
               }
             : null,
-          controls: (portraitSessionDrawerEnabled || sessionDrawerGestureEnabled) ? (
+          controls: (
             <>
-              {portraitSessionDrawerEnabled && !sessionDrawerOpen ? (
-                <TerminalPortraitTopButtons
-                  headerTopInsetPx={headerTopInsetPx}
+              {!sessionDrawerOpen ? (
+                <TerminalCornerActions
+                  bottomOffsetPx={terminalStageBottomPx}
+                  splitCountOptions={splitCountOptions}
+                  onSetSplitCount={handleSetSplitCount}
+                  hasZoomedPane={Boolean(zoomedPaneId)}
+                  onRestoreLayout={zoomedPaneId ? () => togglePaneZoom(zoomedPaneId) : undefined}
                   onOpenSessionDrawer={handleOpenSessionDrawer}
-                  onOpenConnections={onOpenConnections}
+                  onOpenTargetPicker={() => handleOpenQuickTabPickerForPane(workspace.activePaneId)}
+                  onOpenTabManager={handleOpenTabManager}
+                  onOpenConnections={() => onOpenConnections?.()}
                   onOpenSettings={onOpenSettings}
+                  onOpenTools={() => setAttachmentDrawerOpen(true)}
+                  toolsContent={quickBarNode}
+                  onRequestScreenshot={streamSession ? handleQuickBarRequestRemoteScreenshot : undefined}
+                  onToggleKeyboard={handleToggleKeyboard}
                 />
               ) : null}
               {sessionDrawerGestureEnabled && renderSessionDrawer ? renderSessionDrawer({
@@ -1272,7 +1281,7 @@ function TerminalPageComponent({
                 terminalShellSkin: effectiveTerminalShellSkin,
               }) : null}
             </>
-          ) : null,
+          ),
         },
         stage: {
           interactiveSession,
@@ -1403,7 +1412,7 @@ function TerminalPageComponent({
           </>
         ),
         quickBarShell: {
-          visible: !sessionDrawerOpen && !remoteWindowQuickBarSuppressed && Boolean(quickBarNode),
+          visible: false,
           bottomPx:
             quickBarShellKeyboardLiftPx
             + layoutProfile.quickBar.touchSafeOffsetPx

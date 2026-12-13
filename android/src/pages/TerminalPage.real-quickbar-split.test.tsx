@@ -210,7 +210,76 @@ describe('TerminalPage real quickbar split integration', () => {
     vi.unstubAllGlobals();
   });
 
-  it('opens split from the real inline quickbar row when viewport satisfies the split gate', async () => {
+  it('exposes the shared four-corner actions from the real terminal shell at phone width', async () => {
+    setViewport(320, 800);
+    const sessions = [makeSession('s1')];
+    const onOpenQuickTabPicker = vi.fn();
+
+    render(
+      <TerminalPage
+        sessions={sessions}
+        activeSession={sessions[0]}
+        onSwitchSession={vi.fn()}
+        onMoveSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onCloseSession={vi.fn()}
+        onOpenConnections={vi.fn()}
+        onOpenQuickTabPicker={onOpenQuickTabPicker}
+        onResize={vi.fn()}
+        onTerminalInput={vi.fn()}
+        onTerminalViewportChange={vi.fn()}
+        quickActions={[]}
+        shortcutActions={[]}
+        sessionDraft=""
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: '布局与恢复' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '窗口与目标' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '工具' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '输入' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    expect(screen.getByRole('region', { name: '工具面板' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '窗口与目标' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '选择目标' }));
+    expect(onOpenQuickTabPicker).toHaveBeenCalled();
+  });
+
+  it('dismisses corner menus outside and restores focus on Escape', () => {
+    setViewport(320, 800);
+    const session = makeSession('s1');
+    render(
+      <TerminalPage
+        sessions={[session]}
+        activeSession={session}
+        onSwitchSession={vi.fn()}
+        onMoveSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onCloseSession={vi.fn()}
+        onOpenConnections={vi.fn()}
+        onOpenQuickTabPicker={vi.fn()}
+        onResize={vi.fn()}
+        onTerminalInput={vi.fn()}
+        onTerminalViewportChange={vi.fn()}
+        quickActions={[]}
+        shortcutActions={[]}
+        sessionDraft=""
+      />,
+    );
+
+    const layoutButton = screen.getByRole('button', { name: '布局与恢复' });
+    fireEvent.click(layoutButton);
+    expect(screen.getByRole('menu', { name: '布局与恢复操作' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: '布局与恢复操作' })).toBeNull();
+    expect(document.activeElement).toBe(layoutButton);
+
+    fireEvent.click(layoutButton);
+    fireEvent.pointerDown(screen.getByTestId('terminal-view-s1'));
+    expect(screen.queryByRole('menu', { name: '布局与恢复操作' })).toBeNull();
+  });
+
+  it('opens split from the tools corner when viewport satisfies the split gate', async () => {
     setViewport(800, 844);
     const sessions = [makeSession('s1'), makeSession('s2')];
 
@@ -233,7 +302,8 @@ describe('TerminalPage real quickbar split integration', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '2 分屏' }));
+    fireEvent.click(screen.getByRole('button', { name: '布局与恢复' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '2 窗格' }));
 
     await waitFor(() => {
       expect(screen.getAllByTestId('terminal-pane-shell')).toHaveLength(2);
@@ -263,11 +333,12 @@ describe('TerminalPage real quickbar split integration', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: '3 分屏' })).not.toBeNull();
-    expect(screen.getByRole('button', { name: '4 分屏' })).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '布局与恢复' }));
+    expect(screen.getByRole('menuitem', { name: '3 窗格' })).not.toBeNull();
+    expect(screen.getByRole('menuitem', { name: '4 窗格' })).not.toBeNull();
   });
 
-  it('hides split actions on a narrow phone viewport below the split gate', async () => {
+  it('keeps layout actions reachable on a narrow phone viewport', async () => {
     setViewport(320, 800);
     const sessions = [makeSession('s1'), makeSession('s2')];
 
@@ -290,7 +361,8 @@ describe('TerminalPage real quickbar split integration', () => {
       />,
     );
 
-    expect(screen.queryByRole('button', { name: '2 分屏' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '布局与恢复' }));
+    expect(screen.getByRole('menuitem', { name: '2 窗格' })).toBeTruthy();
   });
 
   it('routes image and file buttons through the real terminal page quickbar path', async () => {
@@ -320,6 +392,7 @@ describe('TerminalPage real quickbar split integration', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
     const inputs = Array.from(
       document.querySelectorAll<HTMLInputElement>('input[type="file"]'),
     );
@@ -371,6 +444,7 @@ describe('TerminalPage real quickbar split integration', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
     const terminalView = screen.getByTestId('terminal-view-s1');
     expect(terminalView.getAttribute('data-copy-mode-active')).toBe('false');
 

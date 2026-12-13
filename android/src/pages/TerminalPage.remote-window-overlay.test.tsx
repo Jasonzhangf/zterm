@@ -26,6 +26,8 @@ import type { RemoteWindowUiProps } from '../lib/plugin-remote-window/remote-win
 const renderDebugConsole = (props: TerminalDebugOverlayProps) => (
   <TerminalDebugOverlay {...props} />
 );
+
+const streamQuickBar = () => screen.getAllByTestId('terminal-quickbar').at(-1)!;
 const renderRemoteWindow = (props: RemoteWindowUiProps) => (
   <RemoteWindowOverlay {...props} />
 );
@@ -309,17 +311,15 @@ describe('TerminalPage remote window overlay', () => {
     );
 
     expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
-    await waitFor(() => {
-      expect(screen.getByTestId('terminal-stage-shell').getAttribute('style') || '').toMatch(/bottom: (?!0px)\d+px/);
-    });
+    expect(screen.getByTestId('terminal-stage-shell').getAttribute('style') || '').toMatch(/bottom: 0px/);
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
 
     await waitFor(() => {
       expect(onRequestRemoteWindowTargets).toHaveBeenCalledWith('s1');
       expect(screen.getByTestId('remote-window-target-app-1')).toBeTruthy();
-      expect(screen.queryByTestId('terminal-quickbar')).toBeNull();
+      expect(screen.getAllByTestId('terminal-quickbar').length).toBeGreaterThan(0);
       expect(screen.queryByTestId('terminal-quickbar-shell')).toBeNull();
-      expect(screen.getByTestId('terminal-stage-shell').getAttribute('style') || '').toMatch(/bottom: (?!0px)\d+px/);
+      expect(screen.getByTestId('terminal-stage-shell').getAttribute('style') || '').toMatch(/bottom: 0px/);
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenCalledWith(true);
     });
 
@@ -347,11 +347,11 @@ describe('TerminalPage remote window overlay', () => {
       expect(screen.getByTestId('remote-window-video')).toBeTruthy();
       expect(screen.queryByTestId('terminal-view-s1')).toBeTruthy();
       expect(screen.getByTestId('remote-window-own-quickbar-dock')).toBeTruthy();
-      expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
+      expect(streamQuickBar()).toBeTruthy();
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(true);
     });
 
-    fireEvent.click(screen.getByText('quickbar-image'));
+    fireEvent.click(screen.getAllByText('quickbar-image').at(-1)!);
     await waitFor(() => {
       expect(onImagePaste).toHaveBeenCalledWith('s1', expect.any(File), {
         pasteTarget: {
@@ -366,9 +366,9 @@ describe('TerminalPage remote window overlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     fireEvent.pointerDown(screen.getByTestId('terminal-pane-shell'));
     await waitFor(() => {
-      expect(screen.getByTestId('terminal-quickbar').getAttribute('data-remote-window-input-active')).toBe('false');
+      expect(streamQuickBar().getAttribute('data-remote-window-input-active')).toBe('false');
     });
-    fireEvent.click(screen.getByText('quickbar-image'));
+    fireEvent.click(screen.getAllByText('quickbar-image').at(-1)!);
     await waitFor(() => {
       expect(onImagePaste).toHaveBeenLastCalledWith('s1', expect.any(File));
     });
@@ -380,7 +380,7 @@ describe('TerminalPage remote window overlay', () => {
     });
 
     onSendRemoteWindowInput.mockClear();
-    fireEvent.click(screen.getByText('quickbar-arrow-up'));
+    fireEvent.click(screen.getAllByText('quickbar-arrow-up').at(-1)!);
     await waitFor(() => {
       expect(onSendRemoteWindowInput).toHaveBeenCalledWith('s1', expect.objectContaining({
         streamId: expect.stringMatching(/^rw-stream-/),
@@ -401,7 +401,7 @@ describe('TerminalPage remote window overlay', () => {
     expectNoRemoteWindowInputFocus(onSendRemoteWindowInput);
 
     onSendRemoteWindowInput.mockClear();
-    fireEvent.click(screen.getByText('quickbar-send-draft'));
+    fireEvent.click(screen.getAllByText('quickbar-send-draft').at(-1)!);
     await waitFor(() => {
       expect(onSendRemoteWindowInput).toHaveBeenCalledWith('s1', expect.objectContaining({
         targetId: 'app-1',
@@ -425,22 +425,21 @@ describe('TerminalPage remote window overlay', () => {
     });
     expectNoRemoteWindowInputFocus(onSendRemoteWindowInput);
 
-    fireEvent.click(screen.getByText('quickbar-keyboard'));
+    fireEvent.click(screen.getAllByText('quickbar-keyboard').at(-1)!);
     await waitFor(() => {
       expect(Keyboard.show).toHaveBeenCalled();
     });
 
     fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
     await waitFor(() => {
-      expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
-      expect(screen.getByTestId('terminal-quickbar').getAttribute('data-remote-window-input-active')).toBe('true');
+      expect(streamQuickBar().getAttribute('data-remote-window-input-active')).toBe('true');
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(false);
     });
 
     fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
     await waitFor(() => {
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
-      expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
+      expect(screen.getAllByTestId('terminal-quickbar').length).toBeGreaterThan(0);
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(false);
     });
   });
@@ -775,6 +774,7 @@ describe('TerminalPage remote window overlay', () => {
     expect(onTerminalInput).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
     fireEvent.click(screen.getByRole('button', { name: '状态' }));
     await waitFor(() => {
       expect(screen.getByTestId('terminal-debug-remote-window-context').textContent).toContain('CTX Y');
@@ -1310,10 +1310,10 @@ describe('TerminalPage remote window overlay', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-video')).toBeTruthy();
-      expect(screen.getByTestId('terminal-quickbar').getAttribute('data-remote-window-input-active')).toBe('false');
+      expect(streamQuickBar().getAttribute('data-remote-window-input-active')).toBe('false');
     });
 
-    fireEvent.click(screen.getByText('quickbar-arrow-up'));
+    fireEvent.click(screen.getAllByText('quickbar-arrow-up').at(-1)!);
     expect(onSendRemoteWindowInput).not.toHaveBeenCalled();
     expect(onQuickActionInput).toHaveBeenCalledWith('\x1b[A', 's1');
   });
@@ -1424,7 +1424,7 @@ describe('TerminalPage remote window input outcome projection', () => {
       expect(screen.getByTestId('remote-window-video')).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByText('quickbar-arrow-up'));
+    fireEvent.click(screen.getAllByText('quickbar-arrow-up').at(-1)!);
     await waitFor(() => {
       expect(onSendRemoteWindowInput).toHaveBeenCalledWith('s1', expect.objectContaining({
         streamId: expect.stringMatching(/^rw-stream-/),
