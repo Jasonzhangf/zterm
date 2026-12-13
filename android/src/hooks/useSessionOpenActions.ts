@@ -1201,7 +1201,11 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       sessionSemanticOwnersMatch(host, session)
       && session.sessionName === '__zterm_stream_control__'
     ));
-    if (existing) {
+    if (existing?.state === 'error') {
+      // A rejected control is terminal. Reopening its cached transport would
+      // keep the previous host settings after the user edits the connection.
+      closeSession(existing.id);
+    } else if (existing) {
       if (existing.state !== 'connected') {
         reconnectSession(existing.id);
       }
@@ -1226,7 +1230,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       activate: false,
       connect: true,
     });
-  }, [createSession, hosts, reconnectSession, sessionsRef]);
+  }, [closeSession, createSession, hosts, reconnectSession, sessionsRef]);
 
   const closePicker = useCallback(() => {
     setPickerMode(null);

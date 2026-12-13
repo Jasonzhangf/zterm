@@ -187,6 +187,23 @@ describe('useSessionOpenActions explicit-open truth', () => {
     }));
   });
 
+  it('reopens only the failed control using the newly saved host on explicit selection', () => {
+    const host = { id: 'saved', name: 'Air', bridgeHost: '100.127.23.27', bridgePort: 3333,
+      daemonHostId: 'daemon-a', authToken: 'updated', authType: 'password' as const,
+      tags: [], pinned: false, createdAt: 1, sessionName: '' };
+    const harness = createOptions({ hosts: [host], sessions: [
+      { ...host, id: 'terminal', sessionName: 'work', state: 'connected' },
+      { ...host, id: 'failed', sessionName: '__zterm_stream_control__', state: 'error', authToken: '' },
+    ] });
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+    result.current.handlePrepareStreamHost(host);
+    expect(harness.spies.closeSession.mock.calls).toEqual([['failed']]);
+    expect(harness.spies.createSession).toHaveBeenCalledWith(expect.objectContaining({
+      sessionName: '__zterm_stream_control__', authToken: 'updated',
+    }), { activate: false, connect: true });
+    expect(harness.spies.reconnectSession).not.toHaveBeenCalled();
+  });
+
   it('clears close tombstones when explicitly reopening a previously closed semantic tab', () => {
     const target = {
       bridgeHost: '100.127.23.27',

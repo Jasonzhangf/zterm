@@ -148,6 +148,13 @@ function makeAttemptHarness(invalidHost?: ExactSessionTransportHost) {
 }
 
 describe('exact open attempt isolation through mux wire', () => {
+  it('preserves the service refusal through close and the subsequent socket error', () => {
+    const h = makeAttemptHarness();
+    h.ws.onclose({ code: 4001, reason: '401 unauthorized', retryable: false });
+    h.ws.onerror();
+    expect(h.finalizeFailure.mock.calls).toEqual([['401 unauthorized', false]]);
+  });
+
   it('does not admit input or repeat channel effects from a late opened reply after close', () => {
     const h = makeAttemptHarness(); h.start();
     const channelId = h.read('legacy')!.channelId;

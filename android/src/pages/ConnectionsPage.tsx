@@ -120,6 +120,7 @@ interface ConnectionsPageProps {
   onPrepareStreamHost?: (host: Host) => string | void;
   onOpenSettings: () => void;
   onAddConnection?: () => void;
+  onEditConnection?: (host: Host) => void;
   focusSettingsButtonNonce?: number;
   onFocusSettingsButtonConsumed?: () => void;
 }
@@ -182,6 +183,7 @@ export function ConnectionsPage({
   onPrepareStreamHost,
   onOpenSettings,
   onAddConnection,
+  onEditConnection,
   focusSettingsButtonNonce = 0,
   onFocusSettingsButtonConsumed,
 }: ConnectionsPageProps) {
@@ -1059,7 +1061,18 @@ export function ConnectionsPage({
                   <AmbientButton type="button" onClick={() => chooseWorkspacePickerKind(workspacePickerKind)} style={homeAction}>返回主机</AmbientButton>
                 </div>
                 {workspacePickerLoading ? <div role="status">正在读取主机目录…</div> : null}
-                {pickerError ? <div role="alert">{pickerError}<AmbientButton type="button" onClick={() => selectedStreamTarget?.host && chooseWorkspaceHost(selectedStreamTarget.host)} style={homeAction}>重试</AmbientButton></div> : null}
+                {pickerError ? <div role="alert" style={{ overflowWrap: 'anywhere' }}>
+                  <div>{pickerError}</div>
+                  {onEditConnection && selectedStreamTarget?.host && <AmbientButton type="button" onClick={() => {
+                    const host = selectedStreamTarget.host;
+                    if (!host) return;
+                    chooseWorkspacePickerKind(workspacePickerKind);
+                    onEditConnection(host);
+                  }} style={homeAction}>编辑主机</AmbientButton>}
+                  {resolvedStreamPendingSession?.state !== 'error' && (
+                    <AmbientButton type="button" onClick={() => selectedStreamTarget?.host && chooseWorkspaceHost(selectedStreamTarget.host)} style={homeAction}>重试</AmbientButton>
+                  )}
+                </div> : null}
                 {workspacePickerTargets?.map((target) => (
                   <AmbientButton key={target.streamTargetId} type="button" data-testid="workspace-picker-target" onClick={() => connectWorkspacePickerTarget(target)} style={{ ...homeAction, textAlign: 'left', minWidth: 0 }}>
                     <span style={{ display: 'block', overflowWrap: 'anywhere' }}>{isWorkspaceVirtualDisplayTarget(target) ? VIRTUAL_DISPLAY_TARGET_TITLE : formatRemoteWindowAppName(target)}</span>

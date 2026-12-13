@@ -412,6 +412,7 @@ export function AppContent({
     setPageState,
     editingHost,
     editingDraft,
+    handleEdit,
     handleAddConnection,
     handleSaveHost,
     handleCancelHostForm,
@@ -887,7 +888,7 @@ export function AppContent({
     <ConnectionPropertiesPage
       embedded={workspacePickerOpen}
       host={editingHost}
-      draft={editingDraft}
+      draft={editingDraft ?? homeSavedConnections.find(item => item.id === pageState.hostId)}
       shareableHosts={hosts}
       quickActions={quickActions}
       shortcutActions={shortcutActions}
@@ -1051,6 +1052,7 @@ export function AppContent({
               {hostEditor}
               <div hidden={Boolean(hostEditor)} style={{ height: '100%' }}>
               <ConnectionsPage
+              key={workspacePickerOriginRef.current?.paneId}
               workspacePicker
               savedConnections={homeSavedConnections}
               activeSessions={tuiHomeSessions}
@@ -1084,6 +1086,7 @@ export function AppContent({
               onConnectStreamTarget={handleConnectStreamTarget}
               onOpenSettings={handleOpenSettingsPage}
               onAddConnection={handleAddConnection}
+              onEditConnection={handleEdit}
               onDismissPicker={dismissWorkspacePicker}
               />
               </div>

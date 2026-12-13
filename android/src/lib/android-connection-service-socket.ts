@@ -282,6 +282,7 @@ export class AndroidConnectionServiceTransportSocket implements BridgeTransportS
     const event: BridgeSocketCloseLike = {
       code: options?.authFailure ? 4001 : 4000,
       reason,
+      retryable: !options?.authFailure,
     };
     this.disposed = true;
     this.readyState = WebSocket.CLOSED;

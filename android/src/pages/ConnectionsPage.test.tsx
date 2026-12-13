@@ -495,11 +495,18 @@ describe('ConnectionsPage workspace picker', () => {
 
   it('reports the control session failure in the originating picker without waiting for a generic timeout', async () => {
     const failed = { ...session, state: 'error' as const, lastError: '远端主机拒绝连接' };
+    const edit = vi.fn();
     render(<ConnectionsPage workspacePicker savedConnections={[host]} streamControlSessions={[failed]}
+      onEditConnection={edit}
       onPrepareStreamHost={() => failed.id} onRequestStreamTargets={vi.fn()} onOpenSettings={vi.fn()} />);
     fireEvent.click(screen.getByRole('button', { name: '串流' }));
     fireEvent.click(screen.getByRole('button', { name: /Picker Mac/ }));
     expect((await screen.findByRole('alert')).textContent).toContain(failed.lastError);
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '编辑主机' }));
+    expect(edit).toHaveBeenCalledWith(host);
+    expect(screen.getByText('选择主机 · 串流')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('shows three peer content choices, then host and catalog selection, with cancellation and no home recovery controls', async () => {

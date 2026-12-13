@@ -655,6 +655,27 @@ describe('handleTargetMuxTransportFailureRuntime', () => {
     expect(pendingSession2.finalizeFailure).not.toHaveBeenCalled();
   });
 
+  it('forwards a terminal refusal to every affected session without reopening any channel', () => {
+    const state = vi.fn();
+    const schedule = vi.fn();
+    const update = vi.fn();
+    handleTargetMuxTransportFailureRuntime({
+      anchorSessionId: 'control', message: '401 Unauthorized', retryable: false,
+      failedSocket: makeFailedSocket(WebSocket.CLOSED),
+      readSessionTargetRuntime: () => ({ key: 'target', sessionIds: ['control', 'tui', 'closed'] }),
+      readSessionTerminalChannel: id => ({ state: id === 'closed' ? 'closed' : 'opening' }),
+      writeSessionTerminalChannelState: state, writeSessionTargetTerminalSocket: vi.fn(),
+      writeSessionTargetTerminalMuxReady: vi.fn(), clearSessionHandshakeTimeout: vi.fn(),
+      pendingSessionTransportOpenIntentsRef: { current: new Map() },
+      updateSessionSync: update, scheduleReconnect: schedule, runtimeDebug: vi.fn(),
+    });
+    expect(state.mock.calls).toEqual([['control', 'closed'], ['tui', 'closed']]);
+    expect(schedule.mock.calls).toEqual([
+      ['control', '401 Unauthorized', false], ['tui', '401 Unauthorized', false],
+    ]);
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('does not schedule duplicate reconnects when multiple recoverable channels share the same failed target', () => {
     const failedSocket = makeFailedSocket(WebSocket.CLOSING);
     const pendingSessionTransportOpenIntentsRef = {

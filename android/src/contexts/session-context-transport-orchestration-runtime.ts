@@ -317,6 +317,7 @@ export function retireRejectedExactChannelRuntime(options: {
 export function handleTargetMuxTransportFailureRuntime(options: {
   anchorSessionId: string;
   message: string;
+  retryable?: boolean;
   failedSocket: BridgeTransportSocket;
   readSessionTargetRuntime: (sessionId: string) => { key?: string; sessionIds: string[] } | null;
   readSessionTerminalChannel: (sessionId: string) => {
@@ -374,6 +375,10 @@ export function handleTargetMuxTransportFailureRuntime(options: {
     if (pending) {
       options.clearSessionHandshakeTimeout(sessionId);
       deletePendingSessionTransportOpenIntent(options.pendingSessionTransportOpenIntentsRef.current, sessionId);
+    }
+    if (options.retryable === false) {
+      options.scheduleReconnect(sessionId, options.message, false);
+      continue;
     }
     options.updateSessionSync(sessionId, buildSessionReconnectingFailureUpdates(options.message, 0));
     options.writeSessionTerminalChannelState(sessionId, 'opening');
@@ -950,6 +955,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
     targetKey: string,
     failedSocket: BridgeTransportSocket,
     message: string,
+    retryable?: boolean,
   ) => {
     routeTargetSocketFailureRuntime({
       targetKey,
@@ -963,6 +969,7 @@ export function createSessionTransportOrchestrationRuntime(options: {
       handleAnchoredFailure: (anchorSessionId) => handleTargetMuxTransportFailureRuntime({
         anchorSessionId,
         message,
+        retryable,
         failedSocket,
         readSessionTargetRuntime: options.readSessionTargetRuntime,
         readSessionTerminalChannel: options.readSessionTerminalChannel,
@@ -1032,8 +1039,8 @@ export function createSessionTransportOrchestrationRuntime(options: {
         options.updateSessionSync(readySessionId, { state: 'connected' });
       },
       runtimeDebug: options.runtimeDebug,
-      finalizeFailure: (message) => {
-        submitTargetSocketFailure(targetKey, bindOptions.ws, message);
+      finalizeFailure: (message, retryable) => {
+        submitTargetSocketFailure(targetKey, bindOptions.ws, message, retryable);
       },
       handleTargetMuxServerFrame: (frame, rawFrameBytes, rawFrameData) => {
         handleTargetMuxServerFrameRuntime({

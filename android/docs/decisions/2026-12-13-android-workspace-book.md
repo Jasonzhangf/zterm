@@ -49,3 +49,9 @@ The Android update cannot install the Mac media service. The virtual target
 requires a host build with this capability. Browser zoom on macOS uses discrete
 keyboard commands. Native system touch injection and pen input are outside
 this release.
+
+When Android reports an authentication failure, the native connection service
+owns that decision. The socket forwards the failure reason and retryability to
+the mux lifecycle. The workspace shows the session error in the requesting
+pane. Closing the socket must not turn a refused connection into a transient
+disconnect, or replace its reason with a later generic error.
