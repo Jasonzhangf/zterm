@@ -1239,11 +1239,13 @@ function TerminalPageComponent({
                   hasZoomedPane={Boolean(zoomedPaneId)}
                   onRestoreLayout={zoomedPaneId ? () => togglePaneZoom(zoomedPaneId) : undefined}
                   onOpenSessionDrawer={handleOpenSessionDrawer}
+                  landscape={landscape}
                   onOpenTargetPicker={() => handleOpenQuickTabPickerForPane(workspace.activePaneId)}
                   onOpenTabManager={handleOpenTabManager}
                   onOpenConnections={() => onOpenConnections?.()}
                   onOpenSettings={onOpenSettings}
                   onOpenTools={() => setAttachmentDrawerOpen(true)}
+                  onOpenFileBrowser={() => handleQuickBarOpenFileTransfer('browser')}
                   toolsContent={quickBarNode}
                   onRequestScreenshot={streamSession ? handleQuickBarRequestRemoteScreenshot : undefined}
                   onToggleKeyboard={handleToggleKeyboard}

@@ -10,7 +10,6 @@ import {
   QuickBarTransferToolButton,
 } from "./QuickBarActionButtons";
 import { QuickBarClipboardAndUploadOverlays } from "./QuickBarClipboardAndUploadOverlays";
-import { QuickBarFileBrowserBubble } from "./QuickBarFileBrowserBubble";
 import { QuickBarVirtualMicPttButton } from "./QuickBarVirtualMicPttButton";
 import {
   QuickActionEditorOverlay,
@@ -1092,17 +1091,6 @@ function TerminalQuickBarComponent({
         onCycleSplitPane={onCycleSplitPane}
         onOpenScheduleComposer={onOpenScheduleComposer}
       />
-      <QuickBarFileBrowserBubble
-        visible={!cornerDocked && !editorOpen && !shortcutEditorOpen}
-        collapsed={collapsed}
-        keyboardInsetPx={keyboardInsetPx}
-        fileTransferSupported={fileTransferSupported}
-        onOpenFileBrowser={() => {
-          setFloatingMenuOpen(false);
-          onOpenFileTransfer?.("browser");
-        }}
-      />
-
       {shellMode === "inline" && !shellCollapsed && !floatingMenuOpen && (
         <div
           data-testid="terminal-quickbar-shell-rows"

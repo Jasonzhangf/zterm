@@ -18,11 +18,13 @@ export interface TerminalCornerActionsProps {
   onRestoreLayout?: () => void;
   hasZoomedPane: boolean;
   onOpenSessionDrawer: () => void;
+  landscape: boolean;
   onOpenTargetPicker: () => void;
   onOpenTabManager: () => void;
   onOpenConnections: () => void;
   onOpenSettings?: () => void;
   onOpenTools: () => void;
+  onOpenFileBrowser: () => void;
   toolsContent?: ReactNode;
   onRequestScreenshot?: () => void;
   onToggleKeyboard: () => void;
@@ -35,11 +37,13 @@ export function TerminalCornerActions({
   onRestoreLayout,
   hasZoomedPane,
   onOpenSessionDrawer,
+  landscape,
   onOpenTargetPicker,
   onOpenTabManager,
   onOpenConnections,
   onOpenSettings,
   onOpenTools,
+  onOpenFileBrowser,
   toolsContent,
   onRequestScreenshot,
   onToggleKeyboard,
@@ -83,13 +87,14 @@ export function TerminalCornerActions({
         : []),
     ],
     'top-right': [
-      { id: 'session-drawer', label: '会话与窗口', run: onOpenSessionDrawer },
+      ...(!landscape ? [{ id: 'session-drawer', label: '会话与窗口', run: onOpenSessionDrawer }] : []),
       { id: 'target-picker', label: '选择目标', run: onOpenTargetPicker },
       { id: 'tab-manager', label: '标签管理', run: onOpenTabManager },
       { id: 'connections', label: '返回连接列表', run: onOpenConnections },
       ...(onOpenSettings ? [{ id: 'settings', label: '设置', run: onOpenSettings }] : []),
     ],
     'bottom-left': [
+      { id: 'file-browser', label: '文件浏览器', run: onOpenFileBrowser },
       ...(!toolsContent ? [{ id: 'tools', label: '文件与工具', run: onOpenTools }] : []),
       ...(!toolsContent && onRequestScreenshot
         ? [{ id: 'screenshot', label: '截图', run: onRequestScreenshot }]

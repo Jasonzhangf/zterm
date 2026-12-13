@@ -13,10 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Capacitor } from "@capacitor/core";
 import { Keyboard } from "@capacitor/keyboard";
 import { TerminalQuickBar } from "./TerminalQuickBar";
-import {
-  FLOATING_BUBBLE_POSITION_STORAGE_KEY,
-  resolveOverlayViewportMetrics,
-} from "./terminal-quickbar-helpers";
+import { resolveOverlayViewportMetrics } from "./terminal-quickbar-helpers";
 
 vi.mock("@capacitor/core", () => ({
   Capacitor: {
@@ -522,86 +519,6 @@ describe("TerminalQuickBar", () => {
 
 
 
-  it("persists floating bubble position after drag", async () => {
-    renderQuickBar();
-
-    const bubble = screen.getByRole("button", {
-      name: "文件浏览",
-    });
-    fireEvent.pointerDown(bubble, {
-      pointerId: 1,
-      pointerType: "mouse",
-      clientX: 10,
-      clientY: 10,
-    });
-    fireEvent.pointerMove(bubble, {
-      pointerId: 1,
-      pointerType: "mouse",
-      clientX: 40,
-      clientY: 54,
-    });
-    fireEvent.pointerUp(bubble, {
-      pointerId: 1,
-      pointerType: "mouse",
-      clientX: 40,
-      clientY: 54,
-    });
-
-    await waitFor(() => {
-      const raw = localStorage.getItem("zterm:floating-bubble-position");
-      expect(raw).toBeTruthy();
-      const parsed = JSON.parse(raw || "{}");
-      expect(typeof parsed.x).toBe("number");
-      expect(typeof parsed.y).toBe("number");
-    });
-  });
-
-  it("rescues stored floating bubble position back into viewport on mount", async () => {
-    localStorage.setItem(
-      "zterm:floating-bubble-position",
-      JSON.stringify({ x: 9999, y: 9999 }),
-    );
-
-    renderQuickBar();
-
-    await waitFor(() => {
-      const raw = localStorage.getItem("zterm:floating-bubble-position");
-      expect(raw).toBeTruthy();
-      const parsed = JSON.parse(raw || "{}");
-      expect(parsed.x).toBeLessThan(window.innerWidth);
-      expect(parsed.y).toBeLessThan(window.innerHeight);
-    });
-  });
-
-  it("re-clamps floating bubble position after viewport resize", async () => {
-    localStorage.setItem(
-      "zterm:floating-bubble-position",
-      JSON.stringify({ x: 500, y: 500 }),
-    );
-    renderQuickBar();
-
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      writable: true,
-      value: 220,
-    });
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      writable: true,
-      value: 180,
-    });
-
-    fireEvent(window, new Event("resize"));
-
-    await waitFor(() => {
-      const raw = localStorage.getItem("zterm:floating-bubble-position");
-      expect(raw).toBeTruthy();
-      const parsed = JSON.parse(raw || "{}");
-      expect(parsed.x).toBeLessThan(window.innerWidth);
-      expect(parsed.y).toBeLessThan(window.innerHeight);
-    });
-  });
-
   it("uses stable layout viewport metrics for overlay bottom inset when IME shrinks visual viewport", () => {
     Object.defineProperty(window, "innerHeight", {
       configurable: true,
@@ -627,46 +544,6 @@ describe("TerminalQuickBar", () => {
 
 
 
-
-  it("lifts the primary floating bubble (file browser) above keyboard inset", async () => {
-    renderQuickBar({
-      keyboardVisible: true,
-      keyboardInsetPx: 240,
-    });
-
-    const bubble = screen.getByRole("button", {
-      name: "文件浏览",
-    });
-    const style = bubble.getAttribute("style") || "";
-    expect(style).toContain("bottom: calc(312px");
-  });
-
-  it("rescues a dragged floating bubble below the status bar guard", async () => {
-    Object.defineProperty(window, "innerWidth", {
-      configurable: true,
-      writable: true,
-      value: 390,
-    });
-    Object.defineProperty(window, "innerHeight", {
-      configurable: true,
-      writable: true,
-      value: 820,
-    });
-    stubVisualViewport({ width: 390, height: 820, offsetTop: 0, offsetLeft: 0 });
-    localStorage.setItem(
-      FLOATING_BUBBLE_POSITION_STORAGE_KEY,
-      JSON.stringify({ x: 320, y: 8 }),
-    );
-
-    renderQuickBar();
-
-    await waitFor(() => {
-      const bubble = screen.getByRole("button", {
-        name: "文件浏览",
-      });
-      expect(bubble.getAttribute("style") || "").toContain("top: 64px");
-    });
-  });
 
   it("does not add a second keyboard inset padding inside shell quick rows", async () => {
     renderQuickBar({
@@ -1034,9 +911,7 @@ describe("TerminalQuickBar", () => {
     });
 
     expect(screen.queryByTestId("terminal-quickbar-shell-rows")).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "文件浏览" }),
-    ).not.toBeNull();
+    expect(screen.queryByRole("button", { name: "文件浏览" })).toBeNull();
     expect(screen.queryByRole("button", { name: "状态" })).toBeNull();
     expect(screen.queryByRole("button", { name: "文件" })).toBeNull();
   });
@@ -1216,65 +1091,7 @@ describe("TerminalQuickBar", () => {
       expect(onRequestRemoteScreenshot).toHaveBeenCalledTimes(1);
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "文件浏览" }));
-    expect(onOpenFileTransfer).toHaveBeenCalledTimes(2);
-    expect(onOpenFileTransfer).toHaveBeenNthCalledWith(2, "browser");
     expect(screen.queryByText("快捷输入")).toBeNull();
-    // The floating quick-menu bubble coexists with the file-browser entry.
-    expect(
-      screen.queryByRole("button", { name: "文件浏览" }),
-    ).not.toBeNull();
-  });
-
-
-
-  it("keeps the file browser entry draggable without opening it", async () => {
-    const onOpenFileTransfer = vi.fn();
-
-    renderQuickBar({ onOpenFileTransfer });
-
-    const fileBrowserButton = screen.getByRole("button", { name: "文件浏览" });
-    Object.defineProperty(fileBrowserButton, "getBoundingClientRect", {
-      configurable: true,
-      value: () => ({
-        top: 100,
-        left: 40,
-        right: 88,
-        bottom: 148,
-        width: 48,
-        height: 48,
-        x: 40,
-        y: 100,
-        toJSON: () => ({}),
-      }),
-    });
-
-    fireEvent.pointerDown(fileBrowserButton, {
-      pointerId: 7,
-      pointerType: "mouse",
-      clientX: 48,
-      clientY: 108,
-    });
-    fireEvent.pointerMove(fileBrowserButton, {
-      pointerId: 7,
-      pointerType: "mouse",
-      clientX: 108,
-      clientY: 168,
-    });
-    fireEvent.pointerUp(fileBrowserButton, {
-      pointerId: 7,
-      pointerType: "mouse",
-      clientX: 108,
-      clientY: 168,
-    });
-    fireEvent.click(fileBrowserButton);
-
-    expect(onOpenFileTransfer).not.toHaveBeenCalled();
-    await waitFor(() => {
-      const position = JSON.parse(localStorage.getItem(FLOATING_BUBBLE_POSITION_STORAGE_KEY) || "{}");
-      expect(position.x).toBe(100);
-      expect(position.y).toBe(160);
-    });
   });
 
   it("activates copy mode immediately from pointer press and suppresses the follow-up click", () => {
@@ -1651,7 +1468,7 @@ describe("TerminalQuickBar", () => {
       onRequestRemoteScreenshot,
     });
 
-    for (const name of ["图片", "文件", "同步", "截图", "文件浏览"]) {
+    for (const name of ["图片", "文件", "同步", "截图"]) {
       const button = screen.getByRole<HTMLButtonElement>("button", { name });
       expect(button.disabled).toBe(true);
       fireEvent.click(button);
@@ -1687,13 +1504,11 @@ describe("TerminalQuickBar", () => {
     const fileButton = screen.getByRole<HTMLButtonElement>("button", { name: "文件" });
     const syncButton = screen.getByRole<HTMLButtonElement>("button", { name: "同步" });
     const screenshotButton = screen.getByRole<HTMLButtonElement>("button", { name: "截图" });
-    const browserButton = screen.getByRole<HTMLButtonElement>("button", { name: "文件浏览" });
 
     expect(imageButton.disabled).toBe(false);
     expect(fileButton.disabled).toBe(true);
     expect(syncButton.disabled).toBe(true);
     expect(screenshotButton.disabled).toBe(true);
-    expect(browserButton.disabled).toBe(true);
 
     const fileInputs = Array.from(
       document.querySelectorAll<HTMLInputElement>('input[type="file"]'),

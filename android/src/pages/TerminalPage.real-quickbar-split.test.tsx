@@ -214,6 +214,60 @@ describe('TerminalPage real quickbar split integration', () => {
     setViewport(320, 800);
     const sessions = [makeSession('s1')];
     const onOpenQuickTabPicker = vi.fn();
+    const fileBrowserPort = {
+      daemonFileScopeId: 'daemon-s1',
+      fileTransferRuntime: {},
+      sendJson: vi.fn(),
+      onFileTransferMessage: vi.fn(() => () => undefined),
+      onFileTransferStateChange: vi.fn(() => () => undefined),
+      dispose: vi.fn(async () => undefined),
+    };
+
+    render(
+      <TerminalPage
+        sessions={sessions}
+        activeSession={sessions[0]}
+        onSwitchSession={vi.fn()}
+        onMoveSession={vi.fn()}
+        onRenameSession={vi.fn()}
+        onCloseSession={vi.fn()}
+        onOpenConnections={vi.fn()}
+        onOpenQuickTabPicker={onOpenQuickTabPicker}
+        resolveFileBrowserSessionPort={() => fileBrowserPort as any}
+        renderFileBrowser={(props) => (
+          <div data-testid="file-browser-slot" data-open={props.open ? 'true' : 'false'} data-mode={props.mode} />
+        )}
+        onResize={vi.fn()}
+        onTerminalInput={vi.fn()}
+        onTerminalViewportChange={vi.fn()}
+        quickActions={[]}
+        shortcutActions={[]}
+        sessionDraft=""
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: '布局与恢复' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '窗口与目标' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '工具' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '输入' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    expect(screen.getByRole('region', { name: '工具面板' })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: '文件浏览器' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('menuitem', { name: '文件浏览器' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('file-browser-slot').getAttribute('data-open')).toBe('true');
+      expect(screen.getByTestId('file-browser-slot').getAttribute('data-mode')).toBe('browser');
+    });
+    expect(screen.queryByRole('menu', { name: '工具操作' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '窗口与目标' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '选择目标' }));
+    expect(onOpenQuickTabPicker).toHaveBeenCalled();
+  });
+
+  it('uses the working target picker for session switching in ordinary landscape', () => {
+    setViewport(800, 390);
+    const sessions = [makeSession('s1'), makeSession('s2')];
+    const onOpenQuickTabPicker = vi.fn();
 
     render(
       <TerminalPage
@@ -234,15 +288,11 @@ describe('TerminalPage real quickbar split integration', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: '布局与恢复' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '窗口与目标' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '工具' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '输入' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '工具' }));
-    expect(screen.getByRole('region', { name: '工具面板' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '窗口与目标' }));
+    expect(screen.queryByRole('menuitem', { name: '会话与窗口' })).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: '选择目标' }));
     expect(onOpenQuickTabPicker).toHaveBeenCalled();
+    expect(screen.queryByTestId('terminal-session-drawer')).toBeNull();
   });
 
   it('dismisses corner menus outside and restores focus on Escape', () => {
