@@ -78,6 +78,111 @@ afterEach(() => {
   delete (window as any).ztermWindows;
 });
 
+function renderResizableShell() {
+  const listeners = new Set<(width: number, height: number) => void>();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private notify: (entries: { contentRect: { width: number; height: number } }[]) => void) {}
+    observe(element: HTMLElement) {
+      if (element.matches('.windows-shell')) {
+        listeners.add((width, height) => this.notify([{ contentRect: { width, height } }]));
+      }
+    }
+    disconnect() {}
+  });
+  render(<WindowsDesktopApp />);
+  return (width: number, height: number) => act(() => listeners.forEach(notify => notify(width, height)));
+}
+
+describe('WindowsDesktopApp responsive workspace', () => {
+  it('folds the catalog and split controls by available space and preserves drafts and panes', () => {
+    const resize = renderResizableShell();
+    resize(1280, 820);
+    fireEvent.change(screen.getByLabelText('新建 Session'), { target: { value: 'my-draft' } });
+    fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
+    const frame = screen.getByTestId('pane-stage-frame');
+    for (const [width, height] of [[320, 640], [390, 844], [740, 360], [820, 600], [1280, 360]]) {
+      resize(width, height);
+      expect(screen.queryByTestId('windows-sidebar')).toBeNull();
+      expect(screen.queryByLabelText('Split direction')).toBeNull();
+      expect(screen.getByTestId('pane-stage-frame')).toBe(frame);
+    }
+    fireEvent.click(screen.getByRole('button', { name: '窗口与会话' }));
+    expect(screen.getByLabelText('新建 Session')).toHaveValue('my-draft');
+    fireEvent.click(screen.getByRole('button', { name: '布局' }));
+    expect(screen.queryByTestId('windows-sidebar')).toBeNull();
+    expect(screen.getByLabelText('Split direction')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Files' }));
+    expect(screen.queryByLabelText('Split direction')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Local file browser' })).toBeVisible();
+    fireEvent.click(screen.getByTitle('连接设置'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.change(screen.getByLabelText('主机'), { target: { value: 'draft.host' } });
+    resize(1280, 820);
+    expect(screen.getByLabelText('主机')).toHaveValue('draft.host');
+    expect(screen.getByLabelText('新建 Session')).toHaveValue('my-draft');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByLabelText('主机')).toBeNull();
+    expect(screen.getByTestId('pane-stage-frame')).toBe(frame);
+    expect(ensureMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('switches live panes and returns to the previous pane while zoomed, then exits one layer at a time', () => {
+    const resize = renderResizableShell();
+    resize(320, 640);
+    fireEvent.click(screen.getByText('Choose a session'));
+    fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
+    expect(screen.queryByTestId('windows-sidebar')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '布局' }));
+    fireEvent.click(screen.getByTestId('windows-split-new-session'));
+    fireEvent.click(screen.getByRole('button', { name: 'beta' }));
+    const frames = screen.getAllByTestId('pane-stage-frame');
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize active pane' }));
+    const quick = within(screen.getByRole('navigation', { name: '快速切窗' }));
+    const first = quick.getByRole('button', { name: 'P1 alpha' });
+    fireEvent.click(first);
+    expect(first).toHaveAttribute('aria-pressed', 'true');
+    expect(frames[0]).toBeVisible();
+    expect(frames[1]).not.toBeVisible();
+    fireEvent.click(first);
+    expect(quick.getByRole('button', { name: 'P2 beta' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Files' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Restore pane layout' })).toBeVisible();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.getAllByTestId('pane-stage-frame')).toEqual(frames);
+    expect(frames[0]).toBeVisible();
+    expect(frames[1]).toBeVisible();
+    expect(retainMock).toHaveBeenLastCalledWith(new Set(ensureMock.mock.calls.map(([tab]) => tab.id)));
+    expect(closeMock).not.toHaveBeenCalled();
+  });
+
+  it('selects an existing tab from the window list and handles zoom Escape before terminal input', () => {
+    const stub = sessionStub('connected');
+    getMock.mockReturnValue(stub.session);
+    const resize = renderResizableShell();
+    resize(1280, 820);
+    fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
+    fireEvent.click(screen.getByRole('button', { name: 'beta' }));
+    const retained = retainMock.mock.lastCall![0];
+    resize(390, 844);
+    fireEvent.click(screen.getByRole('button', { name: '窗口与会话' }));
+    expect(screen.getByLabelText('搜索 Session')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'P1 · alpha' }));
+    expect(screen.getByTestId('windows-connection-state')).toHaveTextContent('alpha');
+    expect(screen.queryByTestId('windows-sidebar')).toBeNull();
+    expect(retainMock).toHaveBeenLastCalledWith(retained);
+    const terminal = screen.getByTestId('windows-workspace').querySelector('[data-mac-terminal-input]')!;
+    expect(terminal).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Maximize active pane' }));
+    fireEvent.keyDown(terminal, { key: 'Escape' });
+    expect(stub.session.sendInput).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Maximize active pane' })).toBeVisible();
+    fireEvent.keyDown(terminal, { key: 'Escape' });
+    expect(stub.session.sendInput).toHaveBeenCalledTimes(1);
+  });
+});
+
 it('splits the active pane in either axis and restores zoom without closing sessions', () => {
   const { container } = render(<WindowsDesktopApp />);
   fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
@@ -313,7 +418,9 @@ describe('WindowsDesktopApp pane/session UX', () => {
     fireEvent.click(screen.getByRole('button', { name: 'beta' }));
 
     await waitFor(() => expect(ensureMock).toHaveBeenCalledWith(expect.objectContaining({ title: 'beta' })));
-    expect(screen.getByText('alpha')).toBeInTheDocument();
+    const stage = within(screen.getByTestId('windows-workspace'));
+    expect(stage.getByText('alpha')).toBeInTheDocument();
+    expect(stage.getByText('beta')).toBeInTheDocument();
   });
 
   it('opens the selected session when a pending replacement tab was closed', async () => {

@@ -1,8 +1,11 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import {
   MacTerminalView,
   PaneStage,
   PaneTabs,
+  PANE_TREE_LAYOUT,
+  resolveActiveTab,
+  resolveLayoutProfile,
   resolvePaneProfile,
   type PaneSlotDefinition,
   type PaneTabDescriptor,
@@ -54,6 +57,57 @@ const SPLIT_DIRECTIONS: ReadonlyArray<{ value: SplitTreePlacement; label: string
   { value: 'up', label: 'Up' },
 ];
 
+type ShellPanel = 'layout' | 'targets' | 'files' | 'connection';
+
+function useShellLayout() {
+  const shell = useRef<HTMLElement>(null);
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      // Leave room for two minimum-height panes, their divider and the shell bars.
+      const { minHeight, dividerPx } = PANE_TREE_LAYOUT;
+      setCompact(resolveLayoutProfile(contentRect).columns === 1
+        || contentRect.height < 2 * minHeight + dividerPx + 128);
+    });
+    observer.observe(shell.current!);
+    return () => observer.disconnect();
+  }, []);
+  return { shell, compact };
+}
+
+function QuickPaneSwitch({ workspace, onSwitch }: {
+  workspace: WindowsWorkspaceState;
+  onSwitch: (paneId: string) => void;
+}) {
+  const { panes, activePaneId } = workspace;
+  const history = useRef<string[]>([]);
+  const selected = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const ids = new Set(panes.map(pane => pane.id));
+    history.current = [activePaneId, ...history.current.filter(id => id !== activePaneId && ids.has(id))];
+    selected.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [workspace]);
+
+  return (
+    <nav className="quick-panes" aria-label="快速切窗">
+      {panes.length > 1 && panes.map((pane, index) => {
+        const active = pane.id === activePaneId;
+        const title = pane.tabs.find(tab => tab.id === pane.activeTabId)!.title;
+        return (
+          <button type="button" key={pane.id} ref={active ? selected : null}
+            aria-pressed={active} title={title}
+            onClick={() => {
+              const target = active ? history.current[1] : pane.id;
+              if (target) onSwitch(target);
+            }}>
+            {`P${index + 1} ${title}`}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 function hasWindowsWorkspaceTab(
   workspace: WindowsWorkspaceState,
   replacement: { paneId: string; tabId: string } | null,
@@ -64,6 +118,9 @@ function hasWindowsWorkspaceTab(
 }
 
 export function WindowsSidebar({
+  searchRef,
+  workspace,
+  onSwitchTab,
   store,
   controlSnapshot,
   activeProfileId,
@@ -78,6 +135,9 @@ export function WindowsSidebar({
   onCloseSession,
   controlTargetKey,
 }: {
+  searchRef: Ref<HTMLInputElement>;
+  workspace: WindowsWorkspaceState;
+  onSwitchTab: (paneId: string, tabId: string) => void;
   store: ReturnType<typeof createWindowsProfileStore>;
   controlSnapshot: { status: 'idle' | 'loading' | 'error'; error: string; sessions: string[] };
   activeProfileId: string | null;
@@ -106,6 +166,18 @@ export function WindowsSidebar({
   }, [pendingCloseSession, visibleSessions]);
   return (
     <aside className="windows-sidebar" aria-label="连接与 Session" data-testid="windows-sidebar">
+      {workspace.panes.some(pane => pane.tabs.some(tab => tab.target)) && (
+        <nav className="sidebar-section" aria-label="已打开的窗口">
+          <div className="sidebar-title">当前窗口</div>
+          {workspace.panes.flatMap((pane, index) => pane.tabs.map(tab => (
+            <button type="button" key={tab.id} className="session-name" title={tab.title}
+              aria-pressed={pane.id === workspace.activePaneId && tab.id === pane.activeTabId}
+              onClick={() => onSwitchTab(pane.id, tab.id)}>
+              {`P${index + 1} · ${tab.title}`}
+            </button>
+          )))}
+        </nav>
+      )}
       <div className="sidebar-section">
         <div className="sidebar-title">Hosts</div>
         {store.getSnapshot().profiles.map((profile) => (
@@ -127,7 +199,7 @@ export function WindowsSidebar({
           <button className="secondary small" disabled={controlSnapshot.status === 'loading'} onClick={onRefresh}>刷新</button>
         </div>
         {controlSnapshot.error ? <div className="control-error">{controlSnapshot.error}</div> : null}
-        <input aria-label="搜索 Session" placeholder="filter sessions" value={filter} onChange={(event) => onFilterChange(event.target.value)} />
+        <input ref={searchRef} aria-label="搜索 Session" placeholder="filter sessions" value={filter} onChange={(event) => onFilterChange(event.target.value)} />
         <div className="session-create-row">
           <input aria-label="新建 Session" placeholder="new-session" value={newSessionName} onChange={(event) => onNewSessionNameChange(event.target.value)} />
           <button className="secondary small" disabled={!normalizeWindowsNewSessionName(newSessionName) || controlSnapshot.status === 'loading'} onClick={onCreateSession}>新建</button>
@@ -160,6 +232,7 @@ function WindowsTerminalPane({
   pane,
   paneIndex,
   active,
+  inputEnabled,
   splitVisible,
   session,
   onSelectTab,
@@ -167,11 +240,11 @@ function WindowsTerminalPane({
   onActivatePane,
   onEmptyPaneClick,
   onContextMenuTab,
-  onNewPaneTab,
 }: {
   pane: WorkspacePane<WindowsWorkspaceTab>;
   paneIndex: number;
   active: boolean;
+  inputEnabled: boolean;
   splitVisible: boolean;
   session: WindowsTerminalSession | null;
   onSelectTab: (tabId: string) => void;
@@ -179,7 +252,6 @@ function WindowsTerminalPane({
   onActivatePane: () => void;
   onEmptyPaneClick: () => void;
   onContextMenuTab: (tabId: string, anchor: { left: number; top: number }) => void;
-  onNewPaneTab: () => void;
 }) {
   const profile = resolvePaneProfile({ platform: 'desktop', splitVisible });
   const snapshot = useSyncExternalStore(
@@ -207,7 +279,7 @@ function WindowsTerminalPane({
         onCloseTab={onCloseTab}
         onActivatePane={onActivatePane}
         onContextMenuTab={onContextMenuTab}
-        plusButton={{ onQuickNew: onNewPaneTab, onOpenTabManager: onNewPaneTab }}
+        plusButton={{ onQuickNew: onEmptyPaneClick, onOpenTabManager: onEmptyPaneClick }}
       />
       <div className="terminal-stage">
         {!active && snapshot?.error ? <div className="error-banner">{snapshot.error}</div> : null}
@@ -216,8 +288,8 @@ function WindowsTerminalPane({
             sessionId={snapshot.sessionId}
             projection={projectWindowsTerminalBuffer(snapshot.buffer)}
             active={active && snapshot.status === 'connected'}
-            allowDomFocus
-            onInput={session.sendInput}
+            allowDomFocus={active && inputEnabled}
+            onInput={active && inputEnabled ? session.sendInput : undefined}
             onViewportChange={(value) => session.requestVisibleRange(value as { startIndex?: number; endIndex?: number })}
           />
         ) : (
@@ -232,32 +304,19 @@ function WindowsTerminalPane({
 
 export function WindowsWorkspaceStage({
   workspace,
+  inputEnabled,
   registry,
   onChange,
   onEmptyPaneSelect,
   onTabContextMenu,
-  onSplitCurrentTab,
-  onSplitNewSession,
-  onNewPaneTab,
 }: {
   workspace: WindowsWorkspaceState;
+  inputEnabled: boolean;
   registry: ReturnType<typeof createWindowsTerminalRegistry>;
   onChange: (next: WindowsWorkspaceState) => void;
   onEmptyPaneSelect: (paneId: string) => void;
   onTabContextMenu: (paneId: string, tabId: string, anchor: { left: number; top: number }) => void;
-  onSplitCurrentTab: (paneId: string, tabId: string, placement: SplitTreePlacement) => void;
-  onSplitNewSession: (placement: SplitTreePlacement) => void;
-  onNewPaneTab: (paneId: string) => void;
 }) {
-  const [splitDirection, setSplitDirection] = useState<SplitTreePlacement>('right');
-  useEffect(() => {
-    if (!workspace.zoomedPaneId) return;
-    const restore = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onChange(zoomWindowsWorkspacePane(workspace, null));
-    };
-    window.addEventListener('keydown', restore);
-    return () => window.removeEventListener('keydown', restore);
-  }, [workspace, onChange]);
   const slots: PaneSlotDefinition[] = workspace.panes.map((pane, paneIndex) => {
     const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId) ?? pane.tabs[0]!;
     return {
@@ -272,6 +331,7 @@ export function WindowsWorkspaceStage({
           pane={pane}
           paneIndex={paneIndex}
           active={pane.id === workspace.activePaneId}
+          inputEnabled={inputEnabled}
           splitVisible={workspace.panes.length > 1}
           session={registry.get(activeTab.id)}
           onSelectTab={(tabId) => onChange(activateWindowsWorkspaceTab(workspace, pane.id, tabId))}
@@ -279,25 +339,12 @@ export function WindowsWorkspaceStage({
           onActivatePane={() => onChange(activateWindowsWorkspacePane(workspace, pane.id))}
           onEmptyPaneClick={() => onEmptyPaneSelect(pane.id)}
           onContextMenuTab={(tabId, anchor) => onTabContextMenu(pane.id, tabId, anchor)}
-          onNewPaneTab={() => onNewPaneTab(pane.id)}
         />
       ),
     };
   });
   return (
     <section className="windows-workspace" data-testid="windows-workspace">
-      <div className="windows-pane-toolbar">
-        <span className="workspace-toolbar-label">Panes</span>
-        <div className="workspace-toolbar-actions">
-          <select aria-label="Split direction" value={splitDirection} onChange={(event) => setSplitDirection(event.target.value as SplitTreePlacement)}>
-            {SPLIT_DIRECTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-          </select>
-          <button type="button" className="secondary small" data-testid="windows-split-current-tab" title="Split current session into a new pane" aria-label="Split current session into a new pane" disabled={!workspace.panes.some((pane) => pane.id === workspace.activePaneId && pane.tabs.some((tab) => tab.id === pane.activeTabId && tab.target))} onClick={() => { const pane = workspace.panes.find((candidate) => candidate.id === workspace.activePaneId)!; const tab = pane.tabs.find((candidate) => candidate.id === pane.activeTabId && candidate.target); if (tab) onSplitCurrentTab(pane.id, tab.id, splitDirection); }}>分屏当前 Session</button>
-          <button type="button" className="secondary small" data-testid="windows-split-new-session" title="Open a new empty pane and choose a session" aria-label="Open a new empty pane and choose a session" onClick={() => onSplitNewSession(splitDirection)}>新建分屏</button>
-          <button type="button" className="secondary small" aria-label={workspace.zoomedPaneId ? 'Restore pane layout' : 'Maximize active pane'} onClick={() => onChange(zoomWindowsWorkspacePane(workspace, workspace.zoomedPaneId ? null : workspace.activePaneId))}>{workspace.zoomedPaneId ? '还原' : '放大'}</button>
-          <button type="button" className="secondary small" aria-label="Close active pane" onClick={() => onChange(closeWindowsWorkspacePane(workspace, workspace.activePaneId))}>关闭窗格</button>
-        </div>
-      </div>
       <PaneStage
         platform="desktop"
         splitVisible={workspace.panes.length > 1}
@@ -312,6 +359,7 @@ export function WindowsWorkspaceStage({
 }
 
 export function WindowsDesktopApp() {
+  const { shell, compact } = useShellLayout();
   const registry = useMemo(() => createWindowsTerminalRegistry(), []);
   const sessionControl = useMemo(() => createWindowsSessionControl(), []);
   const controlSnapshot = useSyncExternalStore(sessionControl.subscribe, sessionControl.getSnapshot, sessionControl.getSnapshot);
@@ -322,7 +370,9 @@ export function WindowsDesktopApp() {
   const [newSessionName, setNewSessionName] = useState('');
   const [sessionFilter, setSessionFilter] = useState('');
   const [profileDraft, setProfileDraft] = useState<WindowsConnectionProfile | null>(null);
-  const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
+  const [panel, setPanel] = useState<ShellPanel | null>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [splitDirection, setSplitDirection] = useState<SplitTreePlacement>('right');
   const [contextMenu, setContextMenu] = useState<WindowsPaneContextMenuState | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
   const [pendingSessionReplacement, setPendingSessionReplacement] = useState<{ paneId: string; tabId: string } | null>(null);
@@ -345,18 +395,32 @@ export function WindowsDesktopApp() {
       }
       setContextMenu(null);
     };
-    const dismissOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setContextMenu(null);
-      }
-    };
     window.addEventListener('pointerdown', dismissOnPointerDown, true);
-    window.addEventListener('keydown', dismissOnEscape);
-    return () => {
-      window.removeEventListener('pointerdown', dismissOnPointerDown, true);
-      window.removeEventListener('keydown', dismissOnEscape);
-    };
+    return () => window.removeEventListener('pointerdown', dismissOnPointerDown, true);
   }, [contextMenu]);
+
+  const dismissPanel = () => {
+    setPanel(null);
+    setPendingSessionReplacement(null);
+  };
+  useLayoutEffect(() => {
+    if (panel === 'targets') searchRef.current?.focus();
+    if (!compact && (panel === 'layout' || panel === 'targets')) setPanel(null);
+  }, [panel, compact]);
+
+  useEffect(() => {
+    if (!contextMenu && !panel && !workspace.zoomedPaneId) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (contextMenu) setContextMenu(null);
+      else if (panel) dismissPanel();
+      else setWorkspace(current => zoomWindowsWorkspacePane(current, null));
+    };
+    window.addEventListener('keydown', dismiss, true);
+    return () => window.removeEventListener('keydown', dismiss, true);
+  }, [contextMenu, panel, workspace.zoomedPaneId]);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -378,6 +442,16 @@ export function WindowsDesktopApp() {
   const activeProfile = profileSnapshot.profiles.find((profile) => profile.id === profileSnapshot.activeProfileId)
     ?? profileSnapshot.profiles[0]
     ?? null;
+  const activeTab = resolveActiveTab(workspace);
+  const showTargets = () => {
+    setPanel(compact ? 'targets' : null);
+    if (!compact) searchRef.current?.focus();
+  };
+  const splitEmpty = (placement: SplitTreePlacement) => {
+    setPendingSessionReplacement(null);
+    setWorkspace(current => splitWindowsWorkspaceEmpty(current, placement));
+    showTargets();
+  };
   const target = activeProfile ? profileStore.resolveTarget(activeProfile) : null;
   const controlTarget = target ? { bridgeHost: target.bridgeHost, bridgePort: target.bridgePort, authToken: target.authToken } : null;
   const validTarget = Boolean(target && !validateWindowsProfile(target));
@@ -406,7 +480,7 @@ export function WindowsDesktopApp() {
       }
       return split ? splitWindowsWorkspace(current, selectedTarget) : openWindowsWorkspaceTab(current, selectedTarget);
     });
-    setPendingSessionReplacement(null);
+    dismissPanel();
   };
   const openSessionInActivePane = (sessionName: string) => {
     const nextTarget = targetForSession(sessionName);
@@ -423,17 +497,19 @@ export function WindowsDesktopApp() {
       }
       return openWindowsWorkspaceTabInPane(current, current.activePaneId, nextTarget);
     });
-    setPendingSessionReplacement(null);
+    dismissPanel();
   };
   const handleEmptyPaneSelect = (paneId: string) => {
     setPendingSessionReplacement(null);
     setWorkspace((current) => activateWindowsWorkspacePane(current, paneId));
+    showTargets();
   };
   const handleChangeContextSession = () => {
     const current = contextMenu;
     if (!current) return;
     setPendingSessionReplacement({ paneId: current.paneId, tabId: current.tabId });
-    setProfileDraft(activeProfile);
+    setProfileDraft(profileDraft ?? activeProfile);
+    setPanel('connection');
     setWorkspace((workspace) => activateWindowsWorkspacePane(workspace, current.paneId));
     setContextMenu(null);
   };
@@ -468,23 +544,67 @@ export function WindowsDesktopApp() {
     );
   };
   return (
-    <main className="windows-shell" data-platform={window.ztermWindows?.platform || 'browser'}>
+    <main ref={shell} className="windows-shell" data-compact={compact} data-platform={window.ztermWindows?.platform || 'browser'}>
       <header className="titlebar">
-        <div className="brand">ZTerm</div>
-        <WindowsConnectionStateIndicator registry={registry} workspace={workspace} />
-        <div className="titlebar-actions">
-          <button className="title-command" onClick={() => setFileBrowserOpen((open) => !open)}>Files</button>
-          <button className="icon-button" title="连接设置" aria-label="连接设置" onClick={() => setProfileDraft(activeProfile)}>⚙</button>
+        <div className="layout-actions">
+          {compact && (
+            <button className="title-command" aria-expanded={panel === 'layout'}
+              onClick={() => {
+                setPendingSessionReplacement(null);
+                setPanel(panel === 'layout' ? null : 'layout');
+              }}>布局</button>
+          )}
+          {(!compact || panel === 'layout') && (
+            <div className="windows-pane-toolbar" role="group" aria-label="窗格布局">
+              <select aria-label="Split direction" value={splitDirection}
+                onChange={event => setSplitDirection(event.target.value as SplitTreePlacement)}>
+                {SPLIT_DIRECTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <button className="title-command" data-testid="windows-split-current-tab"
+                title="Split current session into a new pane" aria-label="Split current session into a new pane"
+                disabled={!activeTab?.target} onClick={() => {
+                  if (!activeTab?.target) return;
+                  setWorkspace(splitWindowsWorkspace(workspace, activeTab.target, splitDirection));
+                  dismissPanel();
+                }}>分屏当前 Session</button>
+              <button className="title-command" data-testid="windows-split-new-session"
+                title="Open a new empty pane and choose a session" aria-label="Open a new empty pane and choose a session"
+                onClick={() => splitEmpty(splitDirection)}>新建分屏</button>
+              <button className="title-command" aria-label="Close active pane" onClick={() => {
+                setWorkspace(closeWindowsWorkspacePane(workspace, workspace.activePaneId));
+                dismissPanel();
+              }}>关闭窗格</button>
+            </div>
+          )}
+          <button className="title-command" aria-label={workspace.zoomedPaneId ? 'Restore pane layout' : 'Maximize active pane'}
+            onClick={() => {
+              dismissPanel();
+              setWorkspace(zoomWindowsWorkspacePane(workspace, workspace.zoomedPaneId ? null : workspace.activePaneId));
+            }}>{workspace.zoomedPaneId ? '还原' : '放大'}</button>
         </div>
+        <WindowsConnectionStateIndicator registry={registry} workspace={workspace} />
+        <button className="title-command" aria-label="窗口与会话" aria-expanded={compact ? panel === 'targets' : undefined}
+          onClick={() => panel === 'targets' ? dismissPanel() : showTargets()}>窗口与会话</button>
       </header>
       <div className="windows-body">
-        <WindowsSidebar
+        {(!compact || panel === 'targets') && <WindowsSidebar
+          searchRef={searchRef}
+          workspace={workspace}
+          onSwitchTab={(paneId, tabId) => {
+            setWorkspace(activateWindowsWorkspaceTab(workspace, paneId, tabId));
+            dismissPanel();
+          }}
           store={profileStore}
           controlSnapshot={controlSnapshot}
           activeProfileId={profileSnapshot.activeProfileId}
           newSessionName={newSessionName}
           filter={sessionFilter}
-          onActiveProfileChange={profileStore.setActiveProfile}
+          onActiveProfileChange={id => {
+            profileStore.setActiveProfile(id);
+            setProfileDraft(null);
+            setPendingSessionReplacement(null);
+            if (panel === 'connection') setPanel(null);
+          }}
           onNewSessionNameChange={setNewSessionName}
           onFilterChange={setSessionFilter}
           onRefresh={refreshSessions}
@@ -492,29 +612,14 @@ export function WindowsDesktopApp() {
           onOpenSession={openSessionInActivePane}
           onCloseSession={closeSession}
           controlTargetKey={target ? `${target.bridgeHost}:${target.bridgePort}:${target.authToken ?? ''}` : 'none'}
-        />
+        />}
         <WindowsWorkspaceStage
-        workspace={workspace}
-        registry={registry}
-        onChange={setWorkspace}
-        onEmptyPaneSelect={handleEmptyPaneSelect}
-        onTabContextMenu={(paneId, tabId, anchor) => setContextMenu({ paneId, tabId, left: anchor.left, top: anchor.top })}
-        onSplitCurrentTab={(paneId, tabId, placement) => {
-          const pane = workspace.panes.find((candidate) => candidate.id === paneId);
-          const tab = pane?.tabs.find((candidate) => candidate.id === tabId);
-          const target = tab?.target;
-          if (pane && target) {
-            setWorkspace((current) => splitWindowsWorkspace(current, target, placement, paneId));
-          }
-        }}
-        onSplitNewSession={(placement) => {
-          setPendingSessionReplacement(null);
-          setWorkspace((current) => splitWindowsWorkspaceEmpty(current, placement));
-        }}
-        onNewPaneTab={(paneId) => {
-          setPendingSessionReplacement(null);
-          setWorkspace((current) => activateWindowsWorkspacePane(current, paneId));
-        }}
+          workspace={workspace}
+          inputEnabled={!panel && !contextMenu}
+          registry={registry}
+          onChange={setWorkspace}
+          onEmptyPaneSelect={handleEmptyPaneSelect}
+          onTabContextMenu={(paneId, tabId, anchor) => setContextMenu({ paneId, tabId, left: anchor.left, top: anchor.top })}
         />
       {contextMenu ? (
         <div ref={contextMenuRef} className="windows-pane-context-menu" data-testid="windows-pane-context-menu" role="menu" style={{ left: contextMenu.left, top: contextMenu.top }}>
@@ -536,8 +641,24 @@ export function WindowsDesktopApp() {
           workspace={workspace}
         />
       </div>
-      <WindowsFileBrowserPanel open={fileBrowserOpen} onClose={() => setFileBrowserOpen(false)} />
-      {profileDraft ? (
+      <div className="workspace-dock">
+        <button className="title-command" aria-expanded={panel === 'files'}
+          onClick={() => {
+            setPendingSessionReplacement(null);
+            setPanel(panel === 'files' ? null : 'files');
+          }}>Files</button>
+        <QuickPaneSwitch workspace={workspace} onSwitch={paneId => {
+          dismissPanel();
+          setWorkspace(activateWindowsWorkspacePane(workspace, paneId));
+        }} />
+        <button className="primary" title="连接设置" aria-label="连接设置" aria-expanded={panel === 'connection'}
+          onClick={() => {
+            setProfileDraft(profileDraft ?? activeProfile);
+            setPanel('connection');
+          }}>连接设置</button>
+      </div>
+      <WindowsFileBrowserPanel open={panel === 'files'} onClose={dismissPanel} />
+      {panel === 'connection' && profileDraft ? (
         <aside className="connection-panel" aria-label="连接设置" role="complementary">
           <div className="panel-title">连接 Profile</div>
           <label>名称<input value={profileDraft.name} onChange={(event) => setProfileDraft({ ...profileDraft, name: event.target.value })} /></label>
@@ -547,11 +668,11 @@ export function WindowsDesktopApp() {
           <label>Token<input type="password" value={profileDraft.authToken || ''} onChange={(event) => setProfileDraft({ ...profileDraft, authToken: event.target.value || undefined })} /></label>
           {draftError ? <div className="control-error">{draftError}</div> : null}
           <div className="panel-actions">
-            <button className="secondary" type="button" onClick={() => setWorkspace((current) => splitWindowsWorkspaceEmpty(current))}>空分屏</button>
+            <button className="secondary" type="button" onClick={() => splitEmpty('right')}>空分屏</button>
             <button className="secondary" disabled={!canConnect} onClick={() => openTarget(true)}>分屏连接</button>
             <button className="primary" disabled={!canConnect} onClick={() => openTarget(false)}>连接</button>
-            <button className="secondary" type="button" onClick={() => setProfileDraft(null)}>取消</button>
-            <button className="primary" disabled={Boolean(draftError)} onClick={() => { if (draftError) return; profileStore.saveProfile(profileDraft); setProfileDraft(null); }}>保存</button>
+            <button className="secondary" type="button" onClick={() => { setProfileDraft(null); dismissPanel(); }}>取消</button>
+            <button className="primary" disabled={Boolean(draftError)} onClick={() => { if (draftError) return; profileStore.saveProfile(profileDraft); setProfileDraft(null); dismissPanel(); }}>保存</button>
           </div>
         </aside>
       ) : null}
