@@ -53,6 +53,7 @@ export function RemoteWindowLockedAppSwitch({
       activeTargetId={activeTarget.streamTargetId}
       catalogSyncError={catalogSyncError}
       onSelectTarget={(target) => {
+        onDismiss();
         if (siblings?.some((item) => item.streamTargetId === target.streamTargetId)) onSwitchFocus(target);
         else onSelectTarget(target);
       }}
