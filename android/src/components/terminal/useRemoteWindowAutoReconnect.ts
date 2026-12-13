@@ -7,6 +7,7 @@ import {
 } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
+import { subscribeNativeForegroundResume } from '../../lib/native-lifecycle-channel';
 import {
   reduceRemoteWindowRecoveryDecision,
 } from './remote-window-recovery-state';
@@ -38,6 +39,8 @@ export function useRemoteWindowAutoReconnect({
   const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
   const nativeResumeAttemptKeyRef = useRef<string | null>(null);
+  const onRetryTargetRef = useRef(onRetryTarget);
+  onRetryTargetRef.current = onRetryTarget;
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current !== null) {
@@ -55,11 +58,11 @@ export function useRemoteWindowAutoReconnect({
     }
     clearReconnectTimer();
     setWaitingForNetworkOnline(false);
-    onRetryTarget(state.target, state.targets, {
+    onRetryTargetRef.current(state.target, state.targets, {
       ephemeralSmoothFallback: fallbackToSmooth,
       ...(iceTransportPolicy ? { iceTransportPolicy } : {}),
     });
-  }, [activeSessionId, clearReconnectTimer, onRetryTarget, state]);
+  }, [activeSessionId, clearReconnectTimer, state]);
 
   const autoReconnectSuppressed = state.phase === 'targetLocked'
     && state.streamStatus === 'error'
@@ -74,12 +77,12 @@ export function useRemoteWindowAutoReconnect({
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
 
   useEffect(() => {
-    if (state.phase !== 'targetLocked' || state.streamStatus !== 'error') {
+    if (state.phase !== 'targetLocked' || state.streamStatus !== 'error' || state.streamHandoff !== null) {
       nativeResumeAttemptKeyRef.current = null;
       return;
     }
     const episodeKey = `${activeSessionId || ''}:${state.target.streamTargetId}:${state.streamId || ''}`;
-    const onNativeForegroundResume = () => {
+    return subscribeNativeForegroundResume(() => {
       if (
         nativeResumeAttemptKeyRef.current === episodeKey
         || autoReconnectSuppressed
@@ -88,13 +91,22 @@ export function useRemoteWindowAutoReconnect({
         || !sessionTransportReady
         || (receiverAttached && videoHasPlayed)
       ) return;
+      const decision = reduceRemoteWindowRecoveryDecision({
+        type: 'foreground-resume',
+        locked: true,
+        streamStatus: state.streamStatus,
+        hasSession: Boolean(activeSessionId?.trim()),
+        transportReady: sessionTransportReady,
+      });
+      if (!decision.retryNow) return;
       nativeResumeAttemptKeyRef.current = episodeKey;
       clearReconnectTimer();
-      setReconnectAttempt((attempt) => Math.min(attempt + 1, 5));
-      handleRetryFailedStream(false);
-    };
-    window.addEventListener('zterm-native-foreground-resume', onNativeForegroundResume);
-    return () => window.removeEventListener('zterm-native-foreground-resume', onNativeForegroundResume);
+      if (decision.resetAttempt) {
+        setReconnectAttempt(0);
+        routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
+      }
+      handleRetryFailedStream(decision.fallbackToSmooth);
+    });
   }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, receiverAttached, sessionTransportReady, state, videoHasPlayed]);
 
   useEffect(() => {

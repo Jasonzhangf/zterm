@@ -67,6 +67,29 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
     });
   });
 
+  it('routes foreground resume through the bounded error recovery decision', () => {
+    expect(reduceRemoteWindowRecoveryDecision({
+      type: 'foreground-resume',
+      locked: true,
+      streamStatus: 'error',
+      hasSession: true,
+      transportReady: true,
+    })).toEqual({
+      phase: 'idle',
+      delayMs: null,
+      fallbackToSmooth: true,
+      resetAttempt: true,
+      retryNow: true,
+    });
+    expect(reduceRemoteWindowRecoveryDecision({
+      type: 'foreground-resume',
+      locked: true,
+      streamStatus: 'error',
+      hasSession: true,
+      transportReady: false,
+    })).toMatchObject({ retryNow: false });
+  });
+
   it('applies bounded exponential backoff on error and stops at max attempts', () => {
     expect(reduceRemoteWindowRecoveryDecision({
       type: 'sync',

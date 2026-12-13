@@ -15,7 +15,7 @@ export type RemoteWindowRecoverySignal =
       attempt: number;
     }
   | {
-      type: 'online' | 'transport-ready';
+      type: 'online' | 'transport-ready' | 'foreground-resume';
       locked: boolean;
       streamStatus: string | null;
       hasSession: boolean;
