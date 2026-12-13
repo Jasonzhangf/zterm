@@ -32,6 +32,41 @@ function Harness({ initial }: { initial: MacWorkbenchState }) {
 function latestProps() { return observedStage.mock.lastCall?.[0]; }
 
 describe('Mac public workbench shared stage consumer', () => {
+  it('keeps legacy pane content mounted when the available width changes', () => {
+    vi.stubGlobal('innerWidth', 320);
+    const initial = { ...nestedWorkspace(), paneTreeRoot: undefined };
+    const view = render(<Harness initial={initial} />);
+    const frames = view.getAllByTestId('pane-stage-frame');
+    expect(frames).toHaveLength(initial.workspace.panes.length);
+    fireEvent.click(view.getByTestId(`mac-narrow-pane-${initial.workspace.panes[0].id}`));
+    expect(frames[0]).toHaveAttribute('data-pane-active', 'true');
+    vi.stubGlobal('innerWidth', 1280);
+    fireEvent.resize(window);
+    frames.forEach((frame, i) => expect(view.getAllByTestId('pane-stage-frame')[i]).toBe(frame));
+  });
+
+  it('switches a zoomed pane, returns to the previous pane and retains the draft and tree', () => {
+    const initial = nestedWorkspace();
+    const view = render(<Harness initial={initial} />);
+    const [first, second] = initial.workspace.panes;
+    const firstFrame = view.getAllByTestId('pane-stage-frame')[0];
+    const draft = within(firstFrame).getByRole('textbox');
+    fireEvent.change(draft, { target: { value: 'https://draft.example' } });
+    fireEvent.click(within(firstFrame).getByRole('button', { name: '放大面板' }));
+    const panes = within(view.getByRole('navigation', { name: 'Workspace panes' }));
+    const a = panes.getByTestId(`mac-narrow-pane-${first.id}`);
+    const b = panes.getByTestId(`mac-narrow-pane-${second.id}`);
+    expect(a).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(b);
+    expect(b).toHaveAttribute('aria-pressed', 'true');
+    expect(latestProps().zoomedPaneId).toBeNull();
+    fireEvent.click(b);
+    expect(a).toHaveAttribute('aria-pressed', 'true');
+    expect(latestProps().splitTree).toBe(initial.paneTreeRoot);
+    expect(within(view.getAllByTestId('pane-stage-frame')[0]).getByRole('textbox')).toBe(draft);
+    expect(draft).toHaveValue('https://draft.example');
+  });
+
   it('hands the complete nested tree and all slots to shared stage even at narrow widths', () => {
     vi.stubGlobal('innerWidth', 320);
     const initial = nestedWorkspace();

@@ -1061,6 +1061,7 @@ button {
 }
 
 .mac-shell-root {
+  container: mac-workspace / inline-size;
   width: 100%;
   height: 100%;
   display: flex;
@@ -1207,10 +1208,81 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
-.mac-shell-header.mac-tab-strip {
-  gap: 6px;
-  padding: 3px 8px;
-  border-radius: 8px;
+.mac-shell-header.mac-tab-strip,
+.mac-workspace-dock {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 24%, transparent);
+  border-radius: 10px;
+  background: var(--shell-panelSurface);
+  flex: none;
+  min-width: 0;
+  overflow: visible;
+  font-size: 12px;
+}
+
+:is(.mac-shell-header, .mac-workspace-dock) > button,
+.mac-compact-panes button, .mac-window-card, .mac-window-chooser {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  min-width: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: var(--shell-panelBg);
+  color: var(--shell-panelText);
+  white-space: nowrap;
+}
+
+.mac-window-chooser {
+  width: clamp(80px, 21cqi, 180px);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.mac-window-card {
+  max-width: min(30cqi, 240px);
+  gap: 2px;
+  padding-inline: 6px;
+  cursor: pointer;
+}
+
+.mac-shell-header .mac-window-card button {
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 2px;
+}
+
+.mac-window-card > :first-child, .mac-compact-panes button span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.mac-window-card[data-active="true"], .mac-settings-card button[aria-pressed="true"] {
+  color: var(--shell-panelActiveText);
+  background: var(--shell-panelActive);
+  border-color: currentColor;
+  font-weight: 600;
+}
+
+@container mac-workspace (max-width: 38rem) {
+  .mac-shell-header.mac-tab-strip .mac-action-label,
+  .mac-workspace-dock .mac-action-label {
+    display: none;
+  }
+  :is(.mac-shell-header, .mac-workspace-dock) > button {
+    padding-inline: 5px;
+  }
+  .mac-window-card { max-width: 34cqi; }
 }
 
 .mac-shell-header.mac-tab-strip span {
@@ -1435,18 +1507,68 @@ textarea:focus-visible {
 
 .mac-compact-panes {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 4px 8px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  gap: 4px;
+  scrollbar-width: thin;
 }
 
-.mac-compact-panes [aria-pressed="true"] {
-  border-color: #648ad5;
+.mac-compact-panes button {
+  max-width: clamp(84px, 28cqi, 210px);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Override the shared flat stage's inline display without unmounting legacy views. */
+.mac-flat-stage[data-zoomed="true"] { --mac-inactive-display: none; }
+@container mac-workspace (max-width: 38rem) {
+  .mac-flat-stage { --mac-inactive-display: none; }
+}
+.mac-flat-stage > main > div > section[data-pane-active="false"],
+.mac-flat-stage > main > div > [role="separator"] {
+  display: var(--mac-inactive-display, flex) !important;
+}
+
+.mac-workspace-dock > .mac-primary-button {
+  background: var(--shell-panelText);
+  color: var(--shell-panelBg);
+}
+
+.mac-pane-heading, .mac-web-controls {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding: 2px 6px;
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelMuted);
+  user-select: none;
+}
+
+[data-pane-active="true"] > .mac-pane-heading {
+  color: var(--shell-panelActiveText);
+  background: var(--shell-panelActive);
+  box-shadow: inset 0 -1px var(--shell-panelMuted);
+}
+
+.mac-pane-heading button, .mac-terminal-control {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
 }
 
 .mac-terminal-meta {
   display: flex;
   align-items: center;
+  flex: none;
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 8px;
   min-height: 26px;
   padding: 0 8px;
@@ -1516,16 +1638,15 @@ textarea:focus-visible {
   cursor: pointer;
 }
 
-.mac-terminal-empty:hover,
-[data-pane-active="true"] .mac-terminal-empty:hover {
-  color: #dce6f5;
-  background: rgba(113, 164, 255, 0.08);
-}
-
 .mac-pane-context-menu {
   position: fixed;
   z-index: 80;
   min-width: 150px;
+  --menu-width: min(210px, 100cqi - 8px);
+  --menu-height: min(330px, 100vh - 8px);
+  width: var(--menu-width);
+  max-height: var(--menu-height);
+  overflow-y: auto;
   padding: 5px;
   border: 1px solid rgba(180, 196, 220, 0.2);
   border-radius: 8px;
@@ -1554,16 +1675,17 @@ textarea:focus-visible {
   position: fixed;
   top: 70px;
   right: 14px;
-  bottom: 14px;
+  bottom: 48px;
   z-index: 45;
-  width: min(760px, calc(100vw - 28px));
-  min-width: 360px;
+  width: min(760px, 100cqi - 28px);
+  min-width: 0;
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-radius: 12px;
   border: 1px solid rgba(180, 196, 220, 0.16);
-  background: rgba(9, 13, 20, 0.98);
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelText);
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
 }
 
@@ -1589,8 +1711,8 @@ textarea:focus-visible {
   padding: 0 10px;
   border-radius: 8px;
   border: 1px solid rgba(170, 188, 214, 0.14);
-  color: #edf4ff;
-  background: rgba(255, 255, 255, 0.045);
+  color: var(--shell-panelText);
+  background: var(--shell-panelBg);
 }
 
 .mac-file-browser-current {
@@ -1598,7 +1720,7 @@ textarea:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: #91a2bb;
+  color: var(--shell-panelMuted);
   font-size: 12px;
 }
 
@@ -1623,7 +1745,7 @@ textarea:focus-visible {
 
 .mac-file-browser-preview {
   padding: 10px;
-  background: #070a10;
+  background: var(--shell-panelBg);
 }
 
 .mac-file-browser-entry {
@@ -1636,7 +1758,7 @@ textarea:focus-visible {
   align-items: center;
   padding: 0 8px;
   border-radius: 8px;
-  color: #dce6f5;
+  color: var(--shell-panelText);
   background: transparent;
   cursor: pointer;
 }
@@ -1647,7 +1769,7 @@ textarea:focus-visible {
 }
 
 .mac-file-browser-entry-kind {
-  color: #8fb8a4;
+  color: var(--shell-panelMuted);
   font-size: 11px;
   text-transform: uppercase;
 }
@@ -1663,13 +1785,13 @@ textarea:focus-visible {
 .mac-file-browser-entry-size,
 .mac-file-browser-empty,
 .mac-file-browser-confirm span {
-  color: #8fa0b8;
+  color: var(--shell-panelMuted);
   font-size: 12px;
 }
 
 .mac-file-browser-preview-title {
   margin-bottom: 8px;
-  color: #edf4ff;
+  color: var(--shell-panelText);
   font-size: 13px;
   font-weight: 700;
 }
@@ -1679,7 +1801,7 @@ textarea:focus-visible {
   min-height: 100%;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  color: #e7eef8;
+  color: var(--shell-panelText);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   line-height: 1.45;
@@ -1688,7 +1810,7 @@ textarea:focus-visible {
 .mac-file-browser-error {
   padding: 10px;
   border-radius: 8px;
-  color: #ffb8c0;
+  color: var(--shell-panelText);
   border: 1px solid rgba(218, 91, 104, 0.24);
   background: rgba(118, 35, 45, 0.2);
   font-size: 12px;
@@ -1699,6 +1821,16 @@ textarea:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
+}
+
+@container mac-workspace (max-width: 34rem) {
+  .mac-file-browser-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+  .mac-file-browser-path-row { grid-template-columns: repeat(3, minmax(0, 1fr)) 30px; }
+  .mac-file-browser-path-input { grid-column: 1 / -1; }
+  .mac-file-browser-path-row button { padding-inline: 2px; font-size: 12px; }
 }
 
 .mac-empty-stage {
@@ -1728,6 +1860,7 @@ textarea:focus-visible {
   inset: 0;
   z-index: 50;
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   padding: 24px;
   background: rgba(4, 7, 12, 0.72);
@@ -1735,6 +1868,8 @@ textarea:focus-visible {
 }
 
 .mac-launcher {
+  min-width: 0;
+  overflow-wrap: anywhere;
   width: min(1080px, 100%);
   max-height: min(760px, 100%);
   display: flex;
@@ -1743,7 +1878,8 @@ textarea:focus-visible {
   padding: 18px;
   border-radius: 18px;
   border: 1px solid rgba(170, 188, 214, 0.14);
-  background: rgba(11, 15, 24, 0.98);
+  background: var(--shell-panelSurface);
+  color: var(--shell-panelText);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.45);
 }
 
@@ -1761,7 +1897,7 @@ textarea:focus-visible {
 
 .mac-launcher-header p {
   margin-top: 6px;
-  color: #8fa0b8;
+  color: var(--shell-panelMuted);
   font-size: 13px;
 }
 
@@ -1776,6 +1912,8 @@ textarea:focus-visible {
 .mac-launcher-saved,
 .mac-launcher-editor {
   min-height: 0;
+  min-width: 0;
+  overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1789,7 +1927,7 @@ textarea:focus-visible {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: #7f91ab;
+  color: var(--shell-panelMuted);
 }
 
 .mac-saved-list {
@@ -1808,13 +1946,13 @@ textarea:focus-visible {
   padding: 12px;
   border-radius: 12px;
   border: 1px solid rgba(170, 188, 214, 0.08);
-  background: rgba(11, 15, 24, 0.7);
+  background: var(--shell-panelBg);
 }
 
-.mac-saved-open {
+.mac-launcher .mac-saved-open {
   padding: 0;
   text-align: left;
-  color: #dce6f5;
+  color: var(--shell-panelText);
   background: transparent;
 }
 
@@ -1826,7 +1964,7 @@ textarea:focus-visible {
 .mac-saved-open span,
 .mac-empty-copy {
   margin-top: 4px;
-  color: #8fa0b8;
+  color: var(--shell-panelMuted);
   font-size: 12px;
 }
 
@@ -1834,11 +1972,13 @@ textarea:focus-visible {
 .mac-launcher-actions,
 .mac-field-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
 .mac-field-row .mac-field {
-  flex: 1;
+  flex: 1 1 120px;
+  min-width: 0;
 }
 
 .mac-field {
@@ -1848,17 +1988,31 @@ textarea:focus-visible {
 }
 
 .mac-field span {
-  color: #8fa0b8;
+  color: var(--shell-panelMuted);
   font-size: 12px;
 }
 
 .mac-field input {
+  min-width: 0;
   min-height: 36px;
   padding: 0 10px;
   border-radius: 10px;
   border: 1px solid rgba(170, 188, 214, 0.12);
-  color: #edf2fa;
-  background: rgba(5, 8, 14, 0.84);
+  color: var(--shell-panelText);
+  background: var(--shell-panelBg);
+}
+
+@container mac-workspace (max-width: 48rem) {
+  .mac-launcher-backdrop { padding: 8px; }
+  .mac-launcher { padding: 10px; gap: 8px; }
+  .mac-launcher-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    overflow-y: auto;
+    gap: 8px;
+  }
+  .mac-launcher-saved, .mac-launcher-editor { overflow: visible; padding: 8px; }
+  .mac-launcher-saved .mac-saved-list { flex: auto; max-height: 30vh; }
 }
 
 /* ─── Remote Screenshot Sheet ─── */
@@ -2535,15 +2689,26 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 }
 .mac-shell-loading, .mac-empty-stage span, .mac-terminal-meta,
 [data-pane-active="false"] .mac-terminal-meta { color: var(--shell-panelMuted); }
-.mac-shell-header button, .mac-compact-panes button, .mac-pane-context-menu button {
+.mac-shell-header button, .mac-compact-panes button, .mac-pane-context-menu button,
+.mac-web-controls button, .mac-terminal-empty button, .mac-launcher button,
+.mac-file-browser-panel :is(.mac-secondary-button, .mac-primary-button, .mac-chip-button),
+.mac-settings-card button, .mac-workspace-dock > .mac-secondary-button {
   background: var(--shell-panelBg);
   color: var(--shell-panelText);
 }
-.mac-shell-header button:hover, .mac-compact-panes button:hover,
+.mac-shell-header button:hover, .mac-workspace-dock button:hover, .mac-settings-card button:hover,
 .mac-compact-panes [aria-pressed="true"], .mac-pane-context-menu button:hover,
-.mac-terminal-empty:hover, [data-pane-active="true"] .mac-terminal-empty:hover {
+.mac-terminal-empty button:hover, .mac-web-controls button:hover, .mac-launcher button:hover,
+.mac-terminal-control:hover, .mac-pane-heading button:hover {
   background: var(--shell-panelActive);
   color: var(--shell-panelActiveText);
   border-color: currentColor;
 }
-.mac-shell-root :is(button, input):focus-visible { outline-color: var(--shell-panelText); }
+.mac-shell-root :is(button, input, select):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+.mac-shell-root :is(.mac-shell-header, .mac-settings-card) button:disabled {
+  color: var(--shell-panelMuted);
+  cursor: not-allowed;
+}

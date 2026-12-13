@@ -92,6 +92,11 @@ describe('settings disclosures through SettingsPage', () => {
       expect(disclosure.getAttribute('aria-expanded')).toBe('false');
       fireEvent.click(disclosure);
       expect(disclosure.getAttribute('aria-expanded')).toBe('true');
+      if (disclosure === connection) {
+        const preset = screen.getByText(settings.servers[0].name).closest('button')!;
+        expect(preset.style.height).toBe('auto');
+        expect(preset.style.overflowWrap).toBe('anywhere');
+      }
       fireEvent.click(disclosure);
       expect(disclosure.getAttribute('aria-expanded')).toBe('false');
     }

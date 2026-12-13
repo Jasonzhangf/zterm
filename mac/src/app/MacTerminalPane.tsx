@@ -375,20 +375,7 @@ export function MacTerminalPane({
       {activeTab ? (
         <div
           data-testid={`mac-pane-rex-header-${pane.id}`}
-          style={{
-            height: 26,
-            flexShrink: 0,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 6,
-            padding: '0 8px',
-            background: isActivePane ? 'rgba(30, 41, 59, 0.96)' : 'rgba(15, 23, 42, 0.94)',
-            borderBottom: isActivePane
-              ? '1px solid rgba(56, 189, 248, 0.45)'
-              : '1px solid rgba(148, 163, 184, 0.16)',
-            userSelect: 'none',
-          }}
+          className="mac-pane-heading"
         >
           <div
             data-testid={`mac-pane-move-handle-${pane.id}`}
@@ -402,7 +389,6 @@ export function MacTerminalPane({
               flex: 1,
               height: '100%',
               cursor: isBeingDragged ? 'grabbing' : 'grab',
-              color: isActivePane ? '#e2e8f0' : '#94a3b8',
               fontSize: 11,
               fontWeight: 600,
               touchAction: 'none',
@@ -425,7 +411,6 @@ export function MacTerminalPane({
                   event.stopPropagation();
                   onTogglePaneZoom(pane.id);
                 }}
-                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '2px 5px', borderRadius: 4 }}
               >
                 {zoomed ? '⊡' : '□'}
               </button>
@@ -438,16 +423,6 @@ export function MacTerminalPane({
                 e.stopPropagation();
                 onSplitPane(pane.id, 'right');
               }}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: '#94a3b8',
-                cursor: 'pointer',
-                padding: '2px 5px',
-                borderRadius: 4,
-                fontSize: 12,
-                lineHeight: 1,
-              }}
             >
               ◫
             </button>
@@ -459,16 +434,6 @@ export function MacTerminalPane({
                 e.stopPropagation();
                 onSplitPane(pane.id, 'down');
               }}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: '#94a3b8',
-                cursor: 'pointer',
-                padding: '2px 5px',
-                borderRadius: 4,
-                fontSize: 12,
-                lineHeight: 1,
-              }}
             >
               ⬓
             </button>
@@ -479,16 +444,6 @@ export function MacTerminalPane({
               onClick={(e) => {
                 e.stopPropagation();
                 onCloseTab(pane.id, activeTab.id);
-              }}
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: '#94a3b8',
-                cursor: 'pointer',
-                padding: '2px 5px',
-                borderRadius: 4,
-                fontSize: 13,
-                lineHeight: 1,
               }}
             >
               ×
@@ -691,7 +646,7 @@ export function MacTerminalPane({
             onClose={() => onCloseTab(pane.id, activeTab.id)}
           />
         ) : activeTab?.kind === 'web' ? (
-          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: '#0f172a' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, background: 'var(--shell-panelBg)' }}>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -701,7 +656,7 @@ export function MacTerminalPane({
                 setWebUrlDraft(normalized);
                 setWebUrlActive(normalized);
               }}
-              style={{ display: 'flex', gap: 6, padding: '6px 10px', borderBottom: '1px solid rgba(255,255,255,0.1)', background: '#111827', alignItems: 'center' }}
+              className="mac-web-controls"
             >
               {isElectronWebviewSupported ? (
                 <>
@@ -716,9 +671,10 @@ export function MacTerminalPane({
                 onChange={(e) => setWebUrlDraft(e.target.value)}
                 style={{
                   flex: 1,
-                  background: '#1f2937',
-                  color: '#f8fafc',
-                  border: '1px solid #374151',
+                  minWidth: 0,
+                  background: 'var(--shell-panelBg)',
+                  color: 'var(--shell-panelText)',
+                  border: '1px solid var(--shell-panelMuted)',
                   borderRadius: 6,
                   padding: '4px 8px',
                   fontSize: 12,
@@ -788,7 +744,7 @@ export function MacTerminalPane({
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              justifyContent: 'center',
+              justifyContent: 'safe center',
               gap: 14,
               flex: 1,
               width: '100%',
@@ -799,7 +755,7 @@ export function MacTerminalPane({
           >
             {pendingBindKind === null ? (
               <>
-                <div style={{ fontSize: 14, fontWeight: 600, color: '#e2e8f0' }}>选择新建内容类型</div>
+                <div style={{ fontSize: 14, fontWeight: 600 }}>选择新建内容类型</div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, justifyContent: 'center' }}>
                   <button
                     className="mac-secondary-button"
@@ -865,7 +821,7 @@ export function MacTerminalPane({
                   >
                     ← 返回
                   </button>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: '#e2e8f0' }}>
+                  <div style={{ fontSize: 14, fontWeight: 600 }}>
                     选择机器 · {pendingBindKind === 'tui' ? '终端 TUI' : pendingBindKind === 'web' ? '浏览器 Web' : '远程桌面串流'}
                   </div>
                 </div>
@@ -899,8 +855,8 @@ export function MacTerminalPane({
                         textAlign: 'left',
                       }}
                     >
-                      <span style={{ fontSize: 13, fontWeight: 600, color: '#f8fafc' }}>本机 (Local Browser)</span>
-                      <span style={{ fontSize: 11, color: '#94a3b8' }}>本地内置浏览器</span>
+                      <span style={{ fontSize: 13, fontWeight: 600 }}>本机 (Local Browser)</span>
+                      <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>本地内置浏览器</span>
                     </button>
                   ) : null}
                   {(pendingBindKind === 'tui' ? hosts : hosts.filter(supportsRemoteWindowHost)).map((host) => (
@@ -932,10 +888,10 @@ export function MacTerminalPane({
                         textAlign: 'left',
                       }}
                     >
-                      <span style={{ fontSize: 13, fontWeight: 600, color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {host.name || host.bridgeHost}
                       </span>
-                      <span style={{ fontSize: 11, color: '#94a3b8', flexShrink: 0 }}>
+                      <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)', maxWidth: '55%', overflowWrap: 'anywhere' }}>
                         {host.bridgeHost}:{host.bridgePort}
                       </span>
                     </button>

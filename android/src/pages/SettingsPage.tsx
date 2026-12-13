@@ -37,6 +37,7 @@ import {
   AmbientSelect,
 } from '../components/ambient';
 import {
+  settingsCardGrid,
   settingsViewportPadding,
   SettingsSectionTitle,
   settingsSectionStyle,
@@ -244,9 +245,9 @@ function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: Settin
   if (field.kind === 'skin-cards') {
     const cur = field.getValue(ctx);
     return (
-      <div key={field.id} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(118px, 100%), 1fr))', gap: '10px' }}>
+      <div key={field.id} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(8rem, 100%), 1fr))', gap: '8px' }}>
         {field.options.map((o) => (
-          <AmbientButton key={o.id} variant="settings-skin-option" selected={cur === o.id} onClick={() => field.onChange(o.id, ctx)}>
+          <AmbientButton key={o.id} variant="settings-skin-option" selected={cur === o.id} aria-pressed={cur === o.id} onClick={() => field.onChange(o.id, ctx)}>
             <div style={{ fontSize: '15px', fontWeight: 850 }}>{o.label}</div>
             <div style={{ marginTop: '5px', fontSize: '11px', lineHeight: 1.35, color: muted }}>{o.description}</div>
           </AmbientButton>
@@ -257,9 +258,19 @@ function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: Settin
   if (field.kind === 'segment') {
     const cur = field.getValue(ctx);
     return (
-      <div key={field.id} style={{ display: 'flex', gap: '10px' }}>
+      <div key={field.id} style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
         {field.options.map((o) => (
-          <AmbientButton key={o.id} variant="settings-segment" selected={cur === o.id} aria-pressed={cur === o.id} title={o.description} onClick={() => field.onChange(o.id, ctx)}>{o.label}</AmbientButton>
+          <AmbientButton
+            key={o.id}
+            variant="settings-segment"
+            selected={cur === o.id}
+            aria-pressed={cur === o.id}
+            title={o.description}
+            onClick={() => field.onChange(o.id, ctx)}
+            style={{ flex: '1 1 max-content', minHeight: '44px', padding: '6px 10px', maxWidth: '100%' }}
+          >
+            {o.label}
+          </AmbientButton>
         ))}
       </div>
     );
@@ -327,29 +338,31 @@ function SettingsGroup({
       className="zterm-settings-group"
       data-testid="settings-group"
       data-state={isOpen ? 'open' : 'closed'}
-      style={{ minWidth: 0 }}
+      style={{ minWidth: 0, gridTemplateColumns: 'minmax(0, 1fr)', gap: '6px' }}
       open={isOpen}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary style={{ minWidth: 0, width: '100%', boxSizing: 'border-box' }}>
         <span style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
-          <span style={{ fontSize: '15px', fontWeight: 750, overflowWrap: 'anywhere' }}>{title}</span>
+          <span style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px', fontSize: '16px', fontWeight: 750, overflowWrap: 'anywhere' }}>
+            {title}
+            {badge ? (
+              <span style={{ fontSize: '12px', padding: '2px 8px', borderRadius: '999px', background: 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)', color: 'var(--zterm-settings-accent)' }}>
+                {badge}
+              </span>
+            ) : null}
+          </span>
           {subtitle ? (
             <span style={{ fontSize: '12px', fontWeight: 400, opacity: 0.72, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
               {subtitle}
             </span>
           ) : null}
         </span>
-        {badge ? (
-          <span style={{ flexShrink: 0, fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)', color: 'var(--zterm-settings-accent)', whiteSpace: 'nowrap', marginRight: '6px' }}>
-            {badge}
-          </span>
-        ) : null}
         <svg aria-hidden="true" className="zterm-settings-chevron" fill="none" height="20" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 24 24" width="20">
           <path d="m9 6 6 6-6 6" />
         </svg>
       </summary>
-      <div data-settings-group-content>{children}</div>
+      <div data-settings-group-content style={{ ...settingsCardGrid, padding: 'clamp(6px, 1.5cqi, 12px)' }}>{children}</div>
     </details>
   );
 }
@@ -608,6 +621,9 @@ export function SettingsPage({
     <div
       data-testid="settings-scroll"
       style={{
+        containerType: 'inline-size',
+        minWidth: 0,
+        overflowWrap: 'anywhere',
         minHeight: '100dvh',
         maxHeight: '100dvh',
         overflowY: 'auto',
@@ -648,30 +664,31 @@ export function SettingsPage({
         >
           ‹
         </AmbientButton>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: '20px', fontWeight: 800 }}>设置</div>
+          <span
+            data-settings-save-status
+            data-state={saveState}
+            role="status"
+            aria-live="polite"
+            style={{ fontSize: '13px' }}
+          >
+            {saveState === 'saved' ? '已保存' : saveState === 'error' ? '保存失败，请重试' : ''}
+          </span>
         </div>
-        <span
-          data-settings-save-status
-          data-state={saveState}
-          role="status"
-          aria-live="polite"
-          style={{ fontSize: '13px', minWidth: 0, marginRight: '6px' }}
-        >
-          {saveState === 'saved' ? '已保存' : saveState === 'error' ? '保存失败，请重试' : ''}
-        </span>
         <AmbientButton
           variant="settings-save"
           aria-label="保存"
           title="保存设置"
+          style={{ height: 'auto', minHeight: '44px', minWidth: '5em', padding: '6px 12px' }}
           onClick={handleSave}
           disabled={saveState === 'saving'}
         >
-          {saveState === 'saved' ? '已保存' : saveState === 'error' ? '重试保存' : '保存'}
+          {saveState === 'error' ? '重试保存' : '保存'}
         </AmbientButton>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: `12px ${settingsViewportPadding} 32px`, width: '100%', boxSizing: 'border-box', minWidth: 0 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: `12px ${settingsViewportPadding} max(32px, ${mobileTheme.safeArea.bottom})`, width: '100%', maxWidth: '72rem', margin: '0 auto', boxSizing: 'border-box', minWidth: 0 }}>
         <nav aria-label="设置分类" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', minWidth: 0, paddingBottom: '2px' }}>
           {SETTINGS_CATEGORIES.map((category) => {
             const selected = activeCategory === category.id;
@@ -683,7 +700,7 @@ export function SettingsPage({
                 selected={selected}
                 aria-pressed={selected}
                 onClick={() => setActiveCategory(category.id)}
-                style={{ flex: '0 0 auto', minHeight: '34px', padding: '0 12px', fontSize: '12px', fontWeight: 700, borderRadius: '999px' }}
+                style={{ flex: '1 1 max-content', minHeight: '44px', padding: '6px 12px', fontSize: '13px', fontWeight: 700, borderRadius: '999px' }}
               >
                 {category.label}
               </AmbientButton>

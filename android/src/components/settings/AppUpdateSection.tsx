@@ -78,7 +78,7 @@ export function AppUpdateSection({
             style={{
               marginTop: '12px',
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(116px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 8rem), 1fr))',
               gap: '8px',
             }}
           >
@@ -89,6 +89,7 @@ export function AppUpdateSection({
                   key={candidate.id}
                   type="button"
                   aria-label={formatManifestCandidateButtonLabel(candidate.label)}
+                  aria-pressed={selected}
                   title={candidate.label}
                   onClick={() =>
                     onUpdateDraftChange((current) => ({
@@ -99,6 +100,7 @@ export function AppUpdateSection({
                     }))
                   }
                   style={{
+                    height: 'auto',
                     minHeight: '44px',
                     padding: '6px 12px',
                     borderRadius: '12px',
@@ -114,10 +116,9 @@ export function AppUpdateSection({
                     alignItems: 'center',
                     justifyContent: 'flex-start',
                     gap: '7px',
-                    overflow: 'hidden',
                   }}
                 >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <span style={{ minWidth: 0, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
                     {`${selected ? '●' : '○'} ${formatCompactMachineName(candidate.label)}`}
                   </span>
                 </AmbientButton>

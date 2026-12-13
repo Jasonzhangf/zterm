@@ -13,7 +13,13 @@ const AXES = {
   row: { size: 'width', position: 'left', pointer: 'clientX', orientation: 'vertical', cursor: 'col-resize', decrease: 'ArrowLeft', increase: 'ArrowRight', label: '调整左右窗格大小' },
   column: { size: 'height', position: 'top', pointer: 'clientY', orientation: 'horizontal', cursor: 'row-resize', decrease: 'ArrowUp', increase: 'ArrowDown', label: '调整上下窗格大小' },
 } as const;
-const clamp = (ratio: number, min: number, max: number) => Math.max(min, Math.min(max, ratio));
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+function revealOffset(offset: number, start: number, length: number, viewport: number, canvas: number) {
+  // Scroll as little as possible. Align oversized panes to their leading edge.
+  const nearest = start - Math.max(0, viewport - length);
+  return clamp(offset, Math.max(0, nearest), Math.min(start, canvas - viewport));
+}
 
 function measureTree(node: SplitTreeNode, divider: number, sizes: Map<string, Size>): Size {
   let size: Size;
@@ -53,7 +59,7 @@ function TreeDivider({ split, onChange, onPreview }: {
   onPreview: (preview: Preview) => void;
 }) {
   const axis = AXES[split.direction];
-  const drag = useRef<{ pointerId: number; coordinate: number; ratio: number; shownRatio: number; element: HTMLDivElement } | null>(null);
+  const drag = useRef<{ pointerId: number; coordinate: number; ratio: number; shownRatio: number; lastRatio: number; element: HTMLDivElement } | null>(null);
   const latest = useRef({ split, onChange, onPreview });
   latest.current = { split, onChange, onPreview };
   const [dragging, setDragging] = useState(false);
@@ -64,7 +70,7 @@ function TreeDivider({ split, onChange, onPreview }: {
     if (current.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId);
     setDragging(false);
     onPreview(null);
-    if (cancel) onChange?.(split.id, current.ratio);
+    if (cancel && current.lastRatio !== current.ratio) onChange?.(split.id, current.ratio);
   };
   useEffect(() => () => {
     const current = drag.current;
@@ -72,14 +78,18 @@ function TreeDivider({ split, onChange, onPreview }: {
     drag.current = null;
     if (current.element.hasPointerCapture(current.pointerId)) current.element.releasePointerCapture(current.pointerId);
     latest.current.onPreview(null);
-    latest.current.onChange?.(latest.current.split.id, current.ratio);
+    if (current.lastRatio !== current.ratio) latest.current.onChange?.(latest.current.split.id, current.ratio);
   }, []);
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.stopPropagation();
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
     event.preventDefault();
-    const ratio = clamp(current.shownRatio + (event[axis.pointer] - current.coordinate) / split.available, split.min, split.max);
+    const shown = clamp(current.shownRatio + (event[axis.pointer] - current.coordinate) / split.available, split.min, split.max);
+    // A click or a return to the start must preserve the unclamped preference.
+    const ratio = shown === current.shownRatio ? current.ratio : shown;
+    if (ratio === current.lastRatio) return;
+    current.lastRatio = ratio;
     onPreview({ id: split.id, ratio });
     onChange?.(split.id, ratio);
   };
@@ -102,7 +112,7 @@ function TreeDivider({ split, onChange, onPreview }: {
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
         event.currentTarget.focus({ preventScroll: true });
-        drag.current = { pointerId: event.pointerId, coordinate: event[axis.pointer], ratio: split.ratio, shownRatio: split.shownRatio, element: event.currentTarget };
+        drag.current = { pointerId: event.pointerId, coordinate: event[axis.pointer], ratio: split.ratio, shownRatio: split.shownRatio, lastRatio: split.ratio, element: event.currentTarget };
         setDragging(true);
       }}
       onPointerMove={move}
@@ -115,7 +125,8 @@ function TreeDivider({ split, onChange, onPreview }: {
         const delta = { [axis.decrease]: -PANE_TREE_LAYOUT.keyboardStep, [axis.increase]: PANE_TREE_LAYOUT.keyboardStep }[event.key];
         if (delta === undefined) return;
         event.preventDefault(); event.stopPropagation();
-        onChange(split.id, clamp(split.shownRatio + delta, split.min, split.max));
+        const ratio = clamp(split.shownRatio + delta, split.min, split.max);
+        if (ratio !== split.shownRatio) onChange(split.id, ratio);
       }}
       onDoubleClick={event => { event.preventDefault(); event.stopPropagation(); if (!drag.current) onChange?.(split.id, .5); }}
     >
@@ -163,10 +174,11 @@ export function PaneTreeStage<TTabId extends string>({ tree, profile, slots, zoo
   useLayoutEffect(() => {
     const element = container.current!;
     if (zoom) { element.scrollLeft = 0; element.scrollTop = 0; return; }
-    if (!activeRect) return;
-    element.scrollLeft = Math.max(Math.min(element.scrollLeft, activeRect.left), activeRect.left + activeRect.width - size.width);
-    element.scrollTop = Math.max(Math.min(element.scrollTop, activeRect.top), activeRect.top + activeRect.height - size.height);
-  }, [activeId, zoom, size.width, size.height]);
+    if (!activeRect || !size.width || !size.height) return;
+    element.scrollLeft = revealOffset(element.scrollLeft, activeRect.left, activeRect.width, size.width, canvas.width);
+    element.scrollTop = revealOffset(element.scrollTop, activeRect.top, activeRect.height, size.height, canvas.height);
+  }, [activeId, zoom, size.width, size.height, canvas.width, canvas.height,
+    activeRect?.left, activeRect?.top, activeRect?.width, activeRect?.height]);
   return (
     <main ref={container} data-testid="pane-stage-split" data-stage-mode={profile.mode} data-pane-tree="true" style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'auto', margin: profile.stage.outerMargin }}>
       <div data-testid="pane-stage-canvas" style={{ position: 'relative', ...(zoom ? { width: zoomRect.width, height: zoomRect.height } : canvas) }}>

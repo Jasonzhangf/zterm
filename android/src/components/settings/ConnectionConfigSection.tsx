@@ -358,7 +358,7 @@ export function ConnectionConfigSection({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '88px minmax(0, 1fr)',
+                gridTemplateColumns: 'max-content minmax(0, 1fr)',
                 alignItems: 'center',
                 gap: '12px',
               }}
@@ -379,7 +379,7 @@ export function ConnectionConfigSection({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: '88px minmax(0, 1fr)',
+                gridTemplateColumns: 'max-content minmax(0, 1fr)',
                 alignItems: 'center',
                 gap: '12px',
               }}
@@ -445,8 +445,8 @@ export function ConnectionConfigSection({
               style={settingsInputStyle()}
             />
           </label>
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 96px', gap: '8px' }}>
-            <label style={{ display: 'grid', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+            <label style={{ display: 'grid', minWidth: 0, flex: '2 1 9rem', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
               主机
               <AmbientInput
                 aria-label="服务器地址"
@@ -456,7 +456,7 @@ export function ConnectionConfigSection({
                 style={settingsInputStyle()}
               />
             </label>
-            <label style={{ display: 'grid', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
+            <label style={{ display: 'grid', minWidth: 0, flex: '1 1 6rem', gap: '5px', fontSize: '13px', fontWeight: 700 }}>
               端口
               <AmbientInput
                 aria-label="服务器端口"
@@ -519,8 +519,13 @@ export function ConnectionConfigSection({
               return (
                 <AmbientButton
                   key={`preset:${entry.server.id}`}
+                  aria-pressed={active}
                   onClick={() => onSettingsChange((current) => setDefaultBridgeServer(current, entry.server.id))}
                   style={{
+                    height: 'auto',
+                    minHeight: '44px',
+                    overflowWrap: 'anywhere',
+                    whiteSpace: 'normal',
                     border: '1px solid var(--zterm-skeu-edge-dark)',
                     borderRadius: '20px',
                     padding: '14px 16px',
@@ -535,7 +540,7 @@ export function ConnectionConfigSection({
                     alignItems: 'center',
                   }}
                 >
-                  <div>
+                  <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 800, fontSize: '14px' }}>{entry.server.name}</div>
                     <div style={{ fontSize: '12px', opacity: 0.8, marginTop: '3px' }}>{entry.bridgeLabel}</div>
                     {entry.daemonLabel ? (
@@ -572,8 +577,8 @@ export function ConnectionConfigSection({
                   alignItems: 'center',
                 }}
               >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
                     <span style={{
                       fontSize: '11px',
                       fontWeight: 800,

@@ -75,6 +75,21 @@ import {
 
 let coldStartAutoResumeConsumed = false;
 
+const homeCardGrid = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 19rem), 1fr))',
+  gap: '10px',
+};
+const homeAction = {
+  height: 'auto', minHeight: '44px', maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere',
+} as const;
+const homeTitle = {
+  display: 'block', fontSize: '15px', fontWeight: 900, whiteSpace: 'normal', overflowWrap: 'anywhere',
+} as const;
+const homeEndpoint = {
+  ...homeTitle, marginTop: '4px', fontSize: '12px', fontWeight: 500, color: mobileTheme.colors.lightMuted,
+};
+
 interface ConnectionsPageProps {
   savedConnections?: Host[];
   activeSessions?: ConnectionsHomeActiveSession[];
@@ -805,7 +820,7 @@ export function ConnectionsPage({
     <main
       data-testid="connections-home"
       className="connections-home-shell"
-      style={pageStyle}
+      style={{ ...pageStyle, minWidth: 0, overflowWrap: 'anywhere' }}
     >
       <div style={contentStyle}>
         <header
@@ -814,8 +829,8 @@ export function ConnectionsPage({
             position: 'sticky',
             top: 0,
             zIndex: 4,
-            margin: `calc(${mobileTheme.safeArea.top} * -1) -16px 0`,
-            padding: `${mobileTheme.safeArea.top} 16px 14px`,
+            margin: `calc(${mobileTheme.safeArea.top} * -1) -14px 0`,
+            padding: `${mobileTheme.safeArea.top} 14px 10px`,
             backgroundColor: 'color-mix(in srgb, var(--zterm-settings-background) 94%, transparent)',
             backdropFilter: 'blur(14px)',
             borderBottom: `1px solid ${mobileTheme.colors.lightBorder}`,
@@ -829,9 +844,9 @@ export function ConnectionsPage({
             <div
               aria-hidden="true"
               style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '16px',
+                width: '40px',
+                height: '40px',
+                borderRadius: '12px',
                 backgroundColor: 'var(--zterm-skeu-material-active)',
                 color: 'var(--zterm-settings-accent)',
                 display: 'grid',
@@ -848,10 +863,6 @@ export function ConnectionsPage({
               <h1 style={{ margin: 0, fontSize: '22px', lineHeight: 1.05, fontWeight: 920, letterSpacing: 0 }}>
                 zterm
               </h1>
-              <div style={{ marginTop: '5px', display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-                <HomeBadge>{`${orderedSavedConnections.length} 台服务器`}</HomeBadge>
-                {orderedActiveSessions.length > 0 ? <HomeBadge>{`${orderedActiveSessions.length} 个活跃会话`}</HomeBadge> : null}
-              </div>
             </div>
           </div>
           <AmbientButton
@@ -861,6 +872,7 @@ export function ConnectionsPage({
             aria-label="设置和升级"
             title="设置和升级"
             onClick={onOpenSettings}
+            style={homeAction}
           >
             <SettingsGlyph />
             <span>设置</span>
@@ -871,6 +883,7 @@ export function ConnectionsPage({
           data-testid="home-network-policy-bar"
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: '8px',
@@ -884,7 +897,7 @@ export function ConnectionsPage({
           <span style={{ fontSize: '12px', fontWeight: 800, color: mobileTheme.colors.lightMuted, whiteSpace: 'nowrap' }}>
             网络策略
           </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', minWidth: 0 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', flex: '1 1 12rem', gap: '4px', minWidth: 0 }}>
             {NETWORK_POLICY_OPTIONS.map((option) => {
               const active = networkPolicy === option.id;
               return (
@@ -898,12 +911,12 @@ export function ConnectionsPage({
                     writeStoredNetworkPolicy(option.id);
                   }}
                   style={{
-                    height: '28px',
+                    ...homeAction,
+                    flex: '1 1 auto',
                     padding: '0 9px',
                     borderRadius: '8px',
                     fontSize: '11px',
                     fontWeight: active ? 850 : 700,
-                    whiteSpace: 'nowrap',
                     border: active ? '1px solid var(--zterm-panel-accent-border)' : '1px solid transparent',
                     background: active ? 'var(--zterm-panel-active)' : 'transparent',
                     color: active ? 'var(--zterm-panel-accent)' : mobileTheme.colors.lightMuted,
@@ -927,22 +940,20 @@ export function ConnectionsPage({
               border: '1px solid var(--zterm-panel-accent-border)',
               background: 'var(--zterm-panel-surface)',
               display: 'flex',
+              flexWrap: 'wrap',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: '8px',
               minWidth: 0,
               maxWidth: '100%',
               boxSizing: 'border-box',
-              overflow: 'hidden',
             }}
           >
-            <div style={{ minWidth: 0, flex: '1 1 auto' }}>
-              <div style={{ fontSize: '13px', fontWeight: 850, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {matchedLastStreamMachine.label} · {(lastSuccessfulApp && lastSuccessfulApp.appBundleId !== lastStreamSession.appBundleId
-                  ? lastSuccessfulApp.appBundleId : lastStreamSession.title).split(' - ')[0].slice(0, 18)}
-              </div>
+            <div style={{ ...homeTitle, minWidth: 0, flex: '1 1 10rem' }}>
+              {matchedLastStreamMachine.label} · {lastSuccessfulApp && lastSuccessfulApp.appBundleId !== lastStreamSession.appBundleId
+                ? lastSuccessfulApp.appBundleId : lastStreamSession.title}
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '6px' }}>
               <AmbientButton
                 type="button"
                 data-testid="auto-resume-last-stream-toggle"
@@ -954,13 +965,11 @@ export function ConnectionsPage({
                   writeAutoResumeStreamEnabled(next);
                 }}
                 style={{
-                  height: '32px',
+                  ...homeAction,
                   padding: '0 10px',
                   borderRadius: '9px',
                   fontSize: '12px',
                   fontWeight: 700,
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
                   border: autoResumeStream ? '1px solid var(--zterm-panel-accent-border)' : '1px solid var(--zterm-panel-border)',
                   background: autoResumeStream ? 'var(--zterm-panel-active)' : 'transparent',
                   color: autoResumeStream ? 'var(--zterm-panel-accent)' : mobileTheme.colors.lightMuted,
@@ -973,13 +982,11 @@ export function ConnectionsPage({
                 data-testid="resume-last-stream-button"
                 onClick={() => handleResumeLastStream(lastStreamSession)}
                 style={{
-                  height: '32px',
+                  ...homeAction,
                   padding: '0 14px',
                   borderRadius: '9px',
                   fontSize: '12px',
                   fontWeight: 800,
-                  whiteSpace: 'nowrap',
-                  flexShrink: 0,
                   border: '1px solid var(--zterm-panel-accent-border)',
                   background: 'var(--zterm-panel-active)',
                   color: 'var(--zterm-panel-accent)',
@@ -1008,7 +1015,7 @@ export function ConnectionsPage({
                   请先添加或连接一台 Mac 或桌面主机，再选择桌面或应用窗口进行串流。
                 </div>
                 <div>
-                  <AmbientButton type="button" variant="accent" onClick={dismissStreamCatalog}>
+                  <AmbientButton type="button" variant="accent-wide" style={homeAction} onClick={dismissStreamCatalog}>
                     返回终端列表
                   </AmbientButton>
                 </div>
@@ -1045,7 +1052,7 @@ export function ConnectionsPage({
                               );
                             }}
                             style={{
-                              height: '36px',
+                              ...homeAction,
                               padding: '0 12px',
                               borderRadius: '10px',
                               border: selected ? '1px solid var(--zterm-panel-accent-border)' : '1px solid var(--zterm-panel-border)',
@@ -1071,6 +1078,7 @@ export function ConnectionsPage({
                       border: '1px solid var(--zterm-panel-border)',
                       background: 'var(--zterm-panel-surface)',
                       display: 'flex',
+                      flexWrap: 'wrap',
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: '10px',
@@ -1084,7 +1092,7 @@ export function ConnectionsPage({
                           ? `连接 ${resolvedStreamMachine.label} 失败或已断开，请重试`
                           : `正在连接 ${resolvedStreamMachine.label}…`}
                     </span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                       <AmbientButton
                         type="button"
                         data-testid="stream-entry-diagnostics"
@@ -1098,7 +1106,7 @@ export function ConnectionsPage({
                           });
                           onOpenSettings();
                         }}
-                        style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800, whiteSpace: 'nowrap' }}
+                        style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
                       >
                         网络诊断
                       </AmbientButton>
@@ -1107,7 +1115,7 @@ export function ConnectionsPage({
                           type="button"
                           data-testid="stream-entry-retry-connect"
                           onClick={() => triggerPrepareStreamHost(resolvedStreamMachine)}
-                          style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800, whiteSpace: 'nowrap' }}
+                          style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
                         >
                           重试
                         </AmbientButton>
@@ -1117,8 +1125,8 @@ export function ConnectionsPage({
                 ) : null}
                 {resolvedStreamMachine ? (
                   <>
-                <div style={sectionHeaderStyle}>
-                  <h2 style={sectionTitleStyle}>
+                <div style={{ ...sectionHeaderStyle, flexWrap: 'wrap' }}>
+                  <h2 style={{ ...sectionTitleStyle, flex: '1 1 10rem' }}>
                     {resolvedStreamMachine ? `串流选项 · ${resolvedStreamMachine.label}` : '串流选项'}
                   </h2>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -1128,7 +1136,7 @@ export function ConnectionsPage({
                         data-testid="stream-entry-refresh-targets"
                         disabled={!streamCatalog.availableOperations.includes('readCatalog')}
                         onClick={() => { void loadStreamTargets(resolvedStreamSessionId); }}
-                        style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
+                        style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 800 }}
                       >
                         {streamCatalog.state === 'checking' ? '加载中…' : '刷新'}
                       </AmbientButton>
@@ -1136,7 +1144,7 @@ export function ConnectionsPage({
                     <AmbientButton
                       type="button"
                       onClick={dismissStreamCatalog}
-                      style={{ height: '30px', padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700 }}
+                      style={{ ...homeAction, padding: '0 10px', borderRadius: '8px', fontSize: '12px', fontWeight: 700 }}
                     >
                       收起
                     </AmbientButton>
@@ -1148,7 +1156,7 @@ export function ConnectionsPage({
                 {streamSelectionError ? (
                   <div role="alert" style={{ fontSize: '12px', color: 'var(--zterm-settings-danger)' }}>{streamSelectionError}</div>
                 ) : null}
-                <div data-testid="stream-entry-target-list" style={{ display: 'grid', gap: '8px' }}>
+                <div data-testid="stream-entry-target-list" style={homeCardGrid}>
                   {(streamCatalog.availableOperations.includes('startStream') ? currentStreamTargets ?? [] : []).map((target) => {
                     const isDesktop = target.videoTarget.windowId.startsWith('display:');
                     const title = formatRemoteWindowAppName(target);
@@ -1160,6 +1168,8 @@ export function ConnectionsPage({
                         data-testid="stream-entry-target-row"
                         onClick={() => resolvedStreamSessionId && launchStreamTarget(resolvedStreamSessionId, target)}
                         style={{
+                          ...homeAction,
+                          flexWrap: 'wrap',
                           width: '100%',
                           padding: '12px 14px',
                           borderRadius: '14px',
@@ -1173,8 +1183,8 @@ export function ConnectionsPage({
                           textAlign: 'left',
                         }}
                       >
-                        <span style={{ minWidth: 0, flex: 1 }}>
-                          <span style={{ display: 'block', fontSize: '14px', fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span style={{ minWidth: 0, flex: '1 1 8rem' }}>
+                          <span style={homeTitle}>
                             {title}
                           </span>
                           <span style={{ display: 'block', marginTop: '3px', fontSize: '12px', color: mobileTheme.colors.lightMuted }}>
@@ -1218,7 +1228,7 @@ export function ConnectionsPage({
                       {activeLiveStreams.length}
                     </span>
                   </div>
-                  <div style={{ display: 'grid', gap: '8px' }}>
+                  <div style={homeCardGrid}>
                     {activeLiveStreams.map(({ host, hostLabel, stream }) => (
                       <AmbientButton
                         key={`${host.id}:${stream.streamId}`}
@@ -1228,6 +1238,8 @@ export function ConnectionsPage({
                           handleSelectStreamServer(host, stream);
                         }}
                         style={{
+                          ...homeAction,
+                          flexWrap: 'wrap',
                           width: '100%',
                           padding: '10px 12px',
                           borderRadius: '12px',
@@ -1241,8 +1253,8 @@ export function ConnectionsPage({
                           textAlign: 'left',
                         }}
                       >
-                        <span style={{ minWidth: 0, flex: 1 }}>
-                          <span style={{ display: 'block', fontSize: '13px', fontWeight: 850, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <span style={{ minWidth: 0, flex: '1 1 8rem' }}>
+                          <span style={homeTitle}>
                             ▶ {hostLabel} · {stream.targetTitle}
                           </span>
                           <span style={{ display: 'block', marginTop: '2px', fontSize: '11px', color: mobileTheme.colors.lightMuted }}>
@@ -1280,7 +1292,7 @@ export function ConnectionsPage({
                           disabled={!findRecordedStreamMachine(record)}
                           onClick={() => handleResumeLastStream(record)}
                           style={{
-                            height: '32px',
+                            ...homeAction,
                             padding: '0 10px',
                             borderRadius: '10px',
                             border: '1px solid var(--zterm-panel-border)',
@@ -1308,7 +1320,7 @@ export function ConnectionsPage({
                 {orderedActiveSessions.length}
               </span>
             </div>
-            <div data-testid="active-session-list" style={{ display: 'grid', gap: '10px' }}>
+            <div data-testid="active-session-list" style={homeCardGrid}>
               {orderedActiveSessions.map((session) => {
                 const label = getSessionLabel(session);
                 const stateColor = getSessionStateColor(session.state);
@@ -1324,10 +1336,10 @@ export function ConnectionsPage({
                   >
                     <ServerGlyph label={label} active />
                     <span style={{ minWidth: 0 }}>
-                      <span style={{ display: 'block', fontSize: '15px', fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={homeTitle}>
                         {label}
                       </span>
-                      <span style={{ display: 'block', marginTop: '5px', color: mobileTheme.colors.lightMuted, fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={homeEndpoint}>
                         {session.connectionName} · {getSessionEndpoint(session)}
                       </span>
                     </span>
@@ -1378,6 +1390,7 @@ export function ConnectionsPage({
                 {visibleSavedConnections.length > 0 ? <AmbientButton
                   variant="accent"
                   aria-label="配置服务器"
+                  style={{ width: '44px', height: '44px' }}
                   title="配置服务器"
                   onClick={onAddConnection}
                   disabled={!onAddConnection}
@@ -1413,6 +1426,7 @@ export function ConnectionsPage({
               </div>
               <AmbientButton
                 variant="accent-wide"
+                style={homeAction}
                 aria-label="添加第一台服务器"
                 title="添加服务器"
                 onClick={onAddConnection}
@@ -1423,7 +1437,7 @@ export function ConnectionsPage({
               </AmbientButton>
             </div>
           ) : (
-            <div data-testid="saved-connection-list" style={{ display: 'grid', gap: '10px' }}>
+            <div data-testid="saved-connection-list" style={homeCardGrid}>
               {visibleSavedConnections.map((host) => {
                 const prefKey = getServerPrefKey(host);
                 const alias = serverAliases[prefKey];
@@ -1459,6 +1473,7 @@ export function ConnectionsPage({
                     data-testid="saved-connection-row"
                     style={{
                       width: '100%',
+                      boxSizing: 'border-box',
                       minWidth: 0,
                       minHeight: '82px',
                       color: mobileTheme.colors.lightText,
@@ -1466,85 +1481,57 @@ export function ConnectionsPage({
                       gridTemplateColumns: 'minmax(0, 1fr)',
                       alignItems: 'center',
                       textAlign: 'left',
-                      overflow: 'hidden',
+                      alignContent: 'start',
                     }}
                   >
-                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', minWidth: 0 }}>
-                      <AmbientButton
-                        variant="saved-open"
-                        data-testid="saved-connection-open"
-                        aria-label={`打开 ${displayName}`}
-                        onClick={() => handleOpenServerWithUsage(host)}
-                      >
-                        <ServerGlyph label={displayName} />
-                        <span style={{ minWidth: 0 }}>
-                          <span style={{ display: 'block', fontSize: '15px', fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {displayName}
-                          </span>
-                          <span style={{ display: 'block', marginTop: '5px', color: mobileTheme.colors.lightMuted, fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {alias ? `${rawLabel} · ${endpoint}` : endpoint}
-                          </span>
-                          <span style={{ marginTop: '8px', display: 'flex', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
-                            <HomeBadge>{hostBadge}</HomeBadge>
-                            {routeProbeLabel ? <HomeBadge>{routeProbeLabel}</HomeBadge> : (relayAvailable && hostBadge !== '自动线路' ? <HomeBadge>自动线路</HomeBadge> : null)}
-                            {serverStreamable ? <HomeBadge>可检查串流目标</HomeBadge> : null}
-                            {loadBadgeText ? <HomeBadge>{loadBadgeText}</HomeBadge> : null}
-                            {isFrequent ? <HomeBadge>{isPinned ? '常用' : `常用 · ${usage?.count ?? 0}次`}</HomeBadge> : null}
+                    <AmbientButton
+                      variant="saved-open"
+                      data-testid="saved-connection-open"
+                      aria-label={`打开 ${displayName}`}
+                      onClick={() => handleOpenServerWithUsage(host)}
+                    >
+                      <ServerGlyph label={displayName} />
+                      <span style={{ minWidth: 0 }}>
+                        <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 8px' }}>
+                          <span style={{ ...homeTitle, flex: '1 1 7em' }}>{displayName}</span>
+                          <span style={{ color: 'var(--zterm-panel-accent)', fontWeight: 800, fontSize: '13px' }}>
+                            打开终端 →
                           </span>
                         </span>
-                      </AmbientButton>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px', marginInlineStart: 'auto', padding: '4px 12px' }}>
-                        <AmbientButton
-                          type="button"
-                          aria-label={isPinned ? `取消常用 ${displayName}` : `设为常用 ${displayName}`}
-                          onClick={() => handleToggleServerFavorite(host)}
-                          style={{ minWidth: '30px', width: '30px', height: '30px', padding: 0, borderRadius: '10px', fontSize: '14px' }}
-                          title={isPinned ? '取消常用' : '设为常用'}
-                        >
-                          {isPinned ? '★' : '☆'}
-                        </AmbientButton>
-                        <AmbientButton
-                          type="button"
-                          aria-label={`设置 ${rawLabel} 别名`}
-                          onClick={() => {
-                            setEditingAliasKey(isEditingAlias ? null : prefKey);
-                            setAliasDraft(alias || '');
-                          }}
-                          style={{ minWidth: '30px', height: '30px', padding: '0 8px', borderRadius: '10px', fontSize: '11px' }}
-                          title="设置别名"
-                        >
-                          别名
-                        </AmbientButton>
+                        <span style={homeEndpoint}>{alias ? `${rawLabel} · ${endpoint}` : endpoint}</span>
+                        <span style={{ marginTop: '8px', display: 'flex', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
+                          <HomeBadge>{hostBadge}</HomeBadge>
+                          {routeProbeLabel ? <HomeBadge>{routeProbeLabel}</HomeBadge> : (relayAvailable && hostBadge !== '自动线路' ? <HomeBadge>自动线路</HomeBadge> : null)}
+                          {isFrequent ? <HomeBadge>{isPinned ? '常用' : `常用 · ${usage?.count ?? 0}次`}</HomeBadge> : null}
+                        </span>
+                        {loadBadgeText ? <span style={homeEndpoint}>{loadBadgeText}</span> : null}
                       </span>
-                    </div>
+                    </AmbientButton>
                     <div
                       data-testid="saved-connection-entry-actions"
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        padding: '0 14px 12px',
-                      }}
-                      onClick={(event) => event.stopPropagation()}
+                      style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', padding: '0 12px 12px' }}
                     >
                       <AmbientButton
                         type="button"
-                        data-testid="saved-connection-open-tui"
-                        aria-label={`终端 ${displayName}`}
-                        onClick={() => handleOpenServerWithUsage(host)}
-                        style={{
-                          flex: '1 1 0',
-                          minHeight: '34px',
-                          padding: '0 12px',
-                          borderRadius: '10px',
-                          fontSize: '13px',
-                          fontWeight: 850,
-                          border: '1px solid var(--zterm-panel-border)',
-                          background: 'var(--zterm-panel-active)',
-                          color: 'var(--zterm-panel-text)',
-                        }}
+                        aria-label={isPinned ? `取消常用 ${displayName}` : `设为常用 ${displayName}`}
+                        onClick={() => handleToggleServerFavorite(host)}
+                        style={{ ...homeAction, padding: 0, borderRadius: '10px', fontSize: '16px' }}
+                        title={isPinned ? '取消常用' : '设为常用'}
                       >
-                        TUI 终端
+                        {isPinned ? '★' : '☆'}
+                      </AmbientButton>
+                      <AmbientButton
+                        type="button"
+                        aria-label={`设置 ${rawLabel} 别名`}
+                        aria-expanded={isEditingAlias}
+                        onClick={() => {
+                          setEditingAliasKey(isEditingAlias ? null : prefKey);
+                          setAliasDraft(alias || '');
+                        }}
+                        style={{ ...homeAction, padding: '0 10px', borderRadius: '10px', fontSize: '13px' }}
+                        title="设置别名"
+                      >
+                        别名
                       </AmbientButton>
                       {serverStreamable ? (
                         <AmbientButton
@@ -1555,8 +1542,8 @@ export function ConnectionsPage({
                             handleSelectStreamServer(host);
                           }}
                           style={{
-                            flex: '1 1 0',
-                            minHeight: '34px',
+                            ...homeAction,
+                            flex: '1 1 7em',
                             padding: '0 12px',
                             borderRadius: '10px',
                             fontSize: '13px',
@@ -1591,7 +1578,7 @@ export function ConnectionsPage({
                             type="button"
                             onClick={() => handleSelectStreamServer(host, stream)}
                             style={{
-                              height: '24px',
+                              ...homeAction,
                               padding: '0 8px',
                               borderRadius: '7px',
                               border: '1px solid var(--zterm-panel-accent-border)',
@@ -1600,7 +1587,6 @@ export function ConnectionsPage({
                               fontSize: '11px',
                               fontWeight: 750,
                               cursor: 'pointer',
-                              whiteSpace: 'nowrap',
                             }}
                           >
                             {`${stream.targetTitle} · ${(stream.bitrateBps / 1_000_000).toFixed(1)}M`}
@@ -1623,7 +1609,7 @@ export function ConnectionsPage({
                         <AmbientButton
                           type="button"
                           onClick={() => handleSaveAlias(prefKey)}
-                          style={{ minHeight: '36px', padding: '0 12px', fontSize: '12px', fontWeight: 700 }}
+                          style={{ ...homeAction, padding: '0 12px', fontSize: '12px', fontWeight: 700 }}
                         >
                           确定
                         </AmbientButton>

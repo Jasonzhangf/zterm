@@ -18,6 +18,7 @@ import {
   type Host,
   type PanePlatform,
   DEFAULT_BRIDGE_PORT,
+  MAX_WORKSPACE_PANES,
 } from '@zterm/shared';
 import { loadWorkspaceProfile, saveWorkspaceProfile } from '@zterm/shared/workspace/workspace-profile';
 import { exportMacWorkbenchProfile, restoreMacWorkbenchProfile } from './workspace/workbench-profile';
@@ -386,7 +387,8 @@ export function MacAppShell(props: MacAppShellProps) {
   const [appPreferences, setAppPreferences] = useState<MacAppPreferences>(() => loadMacAppPreferences());
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
   const [workbench, setWorkbench] = useState<MacWorkbenchState>(() => {
-    const base = createInitialWorkbenchForWindow(windowId, hosts, props.__initialWorkbench);
+    const initial = createInitialWorkbenchForWindow(windowId, hosts, props.__initialWorkbench);
+    const base = { ...initial, ...ensureAppTabs(initial) };
     if (props.__initialWorkbench) return base;
     const profiles = loadMacLayoutProfiles();
     const prefs = loadMacAppPreferences();
@@ -400,6 +402,7 @@ export function MacAppShell(props: MacAppShellProps) {
     return {
       ...base,
       workspace: active.workspace,
+      paneTreeRoot: active.paneTreeRoot,
       appTabs: savedTabs.appTabs,
       activeAppTabId: active.id,
     };
@@ -429,6 +432,11 @@ export function MacAppShell(props: MacAppShellProps) {
     return shouldPromptStartupRestore(items, prefs) ? items : [];
   });
   const [fileBrowserOpen, setFileBrowserOpen] = useState(false);
+  const openFiles = () => setFileBrowserOpen(true);
+  const openLauncher = () => {
+    setFileBrowserOpen(false);
+    setWorkbench(current => setLauncherOpen(current, true));
+  };
   const [sharedWorkspaceStatus, setSharedWorkspaceStatus] = useState('');
   const [restoringSharedWorkspace, setRestoringSharedWorkspace] = useState(false);
   const workbenchRef = useRef(workbench);
@@ -462,6 +470,11 @@ export function MacAppShell(props: MacAppShellProps) {
 
   const activeTab = useMemo(() => resolveActiveTab(workbench), [workbench]);
   const appTabView = useMemo(() => ensureAppTabs(workbench), [workbench]);
+  const switchWindow = (id: string) => setWorkbench(current => activateAppTab(current, id));
+  const activeWindow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    activeWindow.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [appTabView.activeAppTabId]);
   const splitVisible = workbench.workspace.panes.length > 1;
   const platform: PanePlatform = 'desktop';
   const activeTarget = useMemo(() => resolveTabTarget(activeTab, hosts), [activeTab, hosts]);
@@ -1008,10 +1021,24 @@ export function MacAppShell(props: MacAppShellProps) {
           type="button"
           data-testid="mac-settings-button"
           title="项目设置、默认配置与布局 Profile"
-          onClick={() => setSettingsMenuOpen((v) => !v)}
-          style={settingsMenuOpen ? { background: 'rgba(59,130,246,0.22)', borderColor: 'rgba(59,130,246,0.55)' } : undefined}
+          aria-label="布局与设置"
+          aria-expanded={settingsMenuOpen}
+          onClick={() => {
+            setFileBrowserOpen(false);
+            setSettingsMenuOpen(v => !v);
+          }}
         >
-          <MinimalIcon name="settings" size={14} /> <span>设置</span>
+          <MinimalIcon name="settings" /><span className="mac-action-label">布局与设置</span>
+        </button>
+        <button
+          className="mac-secondary-button"
+          type="button"
+          onClick={() => setWorkbench(current => splitActivePaneRight(current))}
+          disabled={workbench.workspace.panes.length >= MAX_WORKSPACE_PANES}
+          aria-label="向右分屏"
+          title="Split pane right"
+        >
+          <MinimalIcon name="split" /><span className="mac-action-label">Split</span>
         </button>
         <div
           data-testid="mac-app-tab-bar"
@@ -1056,9 +1083,11 @@ export function MacAppShell(props: MacAppShellProps) {
             return (
               <div
                 key={appTab.id}
+                ref={isActive ? activeWindow : undefined}
+                className="mac-window-card"
                 data-testid={`mac-app-tab-${appTab.id}`}
                 data-active={isActive ? 'true' : 'false'}
-                onClick={() => setWorkbench((current) => activateAppTab(current, appTab.id))}
+                onClick={() => switchWindow(appTab.id)}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
                   setRenamingAppTabId(appTab.id);
@@ -1067,20 +1096,6 @@ export function MacAppShell(props: MacAppShellProps) {
                 onContextMenu={(e) => {
                   e.preventDefault();
                   setAppTabMenu({ appTabId: appTab.id, left: e.clientX, top: e.clientY });
-                }}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  padding: '4px 10px',
-                  borderRadius: 8,
-                  cursor: 'pointer',
-                  fontSize: 12,
-                  fontWeight: isActive ? 600 : 400,
-                  background: isActive ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
-                  border: isActive ? '1px solid currentColor' : '1px solid transparent',
-                  color: isActive ? 'var(--shell-panelActiveText)' : 'var(--shell-panelText)',
-                  whiteSpace: 'nowrap',
                 }}
               >
                 {renamingAppTabId === appTab.id ? (
@@ -1115,7 +1130,7 @@ export function MacAppShell(props: MacAppShellProps) {
                       width: Math.max(80, renamingAppTabTitle.length * 8 + 16),
                       background: 'var(--shell-panelSurface)',
                       color: 'var(--shell-panelText)',
-                      border: '1px solid rgba(59,130,246,0.75)',
+                      border: '1px solid currentColor',
                       borderRadius: 4,
                       padding: '1px 5px',
                       fontSize: 12,
@@ -1123,7 +1138,7 @@ export function MacAppShell(props: MacAppShellProps) {
                     }}
                   />
                 ) : (
-                  <span>{appTab.title}</span>
+                  <button type="button" title={appTab.title} aria-pressed={isActive}>{appTab.title}</button>
                 )}
                 {appTabView.appTabs.length > 1 ? (
                   <button
@@ -1149,27 +1164,84 @@ export function MacAppShell(props: MacAppShellProps) {
               </div>
             );
           })}
-          <button
-            className="mac-secondary-button"
-            type="button"
-            data-testid="mac-app-tab-add"
-            title="新建标签页 (Cmd+T)"
-            onClick={() => setWorkbench((current) => appendEmptyAppTab(current))}
-            style={{ padding: '3px 9px', fontSize: 14, fontWeight: 600 }}
-          >
-            +
-          </button>
         </div>
         <button
-          className={relayAccount ? 'mac-secondary-button' : 'mac-primary-button'}
+          className="mac-secondary-button"
           type="button"
-          data-testid="mac-account-button"
-          title={relayAccount ? `已登录 ZTerm 账号：${relayAccount.username}（点击管理或同步设备）` : '登录 ZTerm 账号同步全部设备'}
-          onClick={() => setRelayLoginOpen(true)}
-          style={{ whiteSpace: 'nowrap' }}
+          data-testid="mac-app-tab-add"
+          aria-label="新建标签页"
+          title="新建标签页 (Cmd+T)"
+          onClick={() => setWorkbench((current) => appendEmptyAppTab(current))}
         >
-          {relayAccount ? `👤 ${relayAccount.username}` : '👤 登录账号'}
+          +
         </button>
+        <select
+          className="mac-window-chooser"
+          aria-label="切换窗口"
+          title="切换窗口"
+          value={appTabView.activeAppTabId}
+          onChange={event => switchWindow(event.currentTarget.value)}
+        >
+          {appTabView.appTabs.map((tab, index) => (
+            <option key={tab.id} value={tab.id}>{index + 1} · {tab.title}</option>
+          ))}
+        </select>
+      </header>
+      <main className="mac-workspace-main">
+        <section className="mac-terminal-stage">
+          <MacPaneWorkbench
+            workbench={workbench}
+            setWorkbench={setWorkbench}
+            hosts={hosts}
+            preferredHost={(() => {
+              const onlineServer = serverDirectoryProjection.servers.find(
+                (s) => s.id === serverDirectoryProjection.selectedServerId,
+              ) ?? serverDirectoryProjection.servers.find((s) => s.sessions.length > 0)
+                ?? serverDirectoryProjection.servers[0];
+              if (!onlineServer) return hosts[0] ?? null;
+              return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === onlineServer.endpointLabel.split(':')[0]) ?? hosts[0] ?? null;
+            })()}
+            platform={platform}
+            splitVisible={splitVisible}
+            runtimeRegistry={runtimeRegistry}
+            bridgeSettings={bridgeSettings}
+            pausedTabIds={pausedTabIds}
+            onResumePausedTab={handleResumePausedTab}
+            onBindPaneHost={handleBindPaneHost}
+            onOpenFiles={openFiles}
+            onOpenConnectionLauncher={openLauncher}
+          />
+        </section>
+      </main>
+
+      <MacSettingsMenu
+        open={settingsMenuOpen}
+        onClose={() => setSettingsMenuOpen(false)}
+        profiles={layoutProfiles}
+        preferences={appPreferences}
+        relayUsername={relayAccount?.username ?? null}
+        onSaveProfile={handleSaveLayoutProfile}
+        onSharedWorkspace={handleSharedWorkspace}
+        sharedWorkspaceStatus={sharedWorkspaceStatus}
+        restoringSharedWorkspace={restoringSharedWorkspace}
+        onRestoreProfile={handleRestoreLayoutProfile}
+        onSetDefaultProfile={(profileId) => {
+          const next = setDefaultMacLayoutProfile(layoutProfiles, profileId);
+          setLayoutProfiles(next);
+          saveMacLayoutProfiles(next);
+          handleUpdatePreferences({ ...appPreferences, defaultProfileId: profileId });
+        }}
+        onDeleteProfile={(profileId) => {
+          const next = deleteMacLayoutProfile(layoutProfiles, profileId);
+          setLayoutProfiles(next);
+          saveMacLayoutProfiles(next);
+        }}
+        onUpdatePreferences={handleUpdatePreferences}
+        onOpenRelayLogin={() => setRelayLoginOpen(true)}
+        onOpenFiles={openFiles}
+        onNewWindow={handleCreateWindow}
+        onOpenConnectionLauncher={openLauncher}
+      >
         <button
           className="mac-secondary-button"
           type="button"
@@ -1184,7 +1256,7 @@ export function MacAppShell(props: MacAppShellProps) {
             handleSaveLayoutProfile(defaultProfile?.name || '默认布局');
           }}
         >
-          {layoutSavedToast ? '✓ 已保存' : '💾 保存布局'}
+          {layoutSavedToast ? '✓ 已保存' : '保存布局'}
         </button>
         {(() => {
           const otaView = projectOtaButtonView(macOtaMemory, macOtaProgressLabel);
@@ -1241,71 +1313,7 @@ export function MacAppShell(props: MacAppShellProps) {
             </button>
           );
         })()}
-        <button
-          className="mac-secondary-button"
-          type="button"
-          onClick={() => setWorkbench((current) => splitActivePaneRight(current))}
-          disabled={workbench.workspace.panes.length >= 4}
-          title="Split pane right"
-        >
-          ⎘ Split
-        </button>
-      </header>
-
-      <main className="mac-workspace-main">
-        <section className="mac-terminal-stage" style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-          <MacPaneWorkbench
-            workbench={workbench}
-            setWorkbench={setWorkbench}
-            hosts={hosts}
-            preferredHost={(() => {
-              const onlineServer = serverDirectoryProjection.servers.find(
-                (s) => s.id === serverDirectoryProjection.selectedServerId,
-              ) ?? serverDirectoryProjection.servers.find((s) => s.sessions.length > 0)
-                ?? serverDirectoryProjection.servers[0];
-              if (!onlineServer) return hosts[0] ?? null;
-              return hosts.find((h) => h.id === onlineServer.id || h.bridgeHost === onlineServer.endpointLabel.split(':')[0]) ?? hosts[0] ?? null;
-            })()}
-            platform={platform}
-            splitVisible={splitVisible}
-            runtimeRegistry={runtimeRegistry}
-            bridgeSettings={bridgeSettings}
-            pausedTabIds={pausedTabIds}
-            onResumePausedTab={handleResumePausedTab}
-            onBindPaneHost={handleBindPaneHost}
-            onOpenFiles={() => setFileBrowserOpen(true)}
-          />
-        </section>
-      </main>
-
-      <MacSettingsMenu
-        open={settingsMenuOpen}
-        onClose={() => setSettingsMenuOpen(false)}
-        profiles={layoutProfiles}
-        preferences={appPreferences}
-        relayUsername={relayAccount?.username ?? null}
-        onSaveProfile={handleSaveLayoutProfile}
-        onSharedWorkspace={handleSharedWorkspace}
-        sharedWorkspaceStatus={sharedWorkspaceStatus}
-        restoringSharedWorkspace={restoringSharedWorkspace}
-        onRestoreProfile={handleRestoreLayoutProfile}
-        onSetDefaultProfile={(profileId) => {
-          const next = setDefaultMacLayoutProfile(layoutProfiles, profileId);
-          setLayoutProfiles(next);
-          saveMacLayoutProfiles(next);
-          handleUpdatePreferences({ ...appPreferences, defaultProfileId: profileId });
-        }}
-        onDeleteProfile={(profileId) => {
-          const next = deleteMacLayoutProfile(layoutProfiles, profileId);
-          setLayoutProfiles(next);
-          saveMacLayoutProfiles(next);
-        }}
-        onUpdatePreferences={handleUpdatePreferences}
-        onOpenRelayLogin={() => setRelayLoginOpen(true)}
-        onOpenFiles={() => setFileBrowserOpen(true)}
-        onNewWindow={handleCreateWindow}
-        onOpenConnectionLauncher={() => setWorkbench((current) => setLauncherOpen(current, true))}
-      />
+      </MacSettingsMenu>
       <MacStartupRestoreModal
         items={startupRestoreItems}
         onConfirm={handleConfirmStartupRestore}
@@ -1368,7 +1376,10 @@ export function MacAppShell(props: MacAppShellProps) {
         <div
           className="mac-pane-context-menu"
           data-testid="mac-app-tab-context-menu"
-          style={{ left: appTabMenu.left, top: appTabMenu.top }}
+          style={{
+            left: `min(${appTabMenu.left}px, 100vw - var(--menu-width) - 4px)`,
+            top: `min(${appTabMenu.top}px, 100vh - 104px)`,
+          }}
           role="menu"
           onPointerDown={(e) => e.stopPropagation()}
         >

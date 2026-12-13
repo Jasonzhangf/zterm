@@ -95,7 +95,7 @@ export function WindowsConnectionStateIndicator({
   return (
     <div className={`connection-state connection-state--${status.state}`} data-status={status.state} data-testid="windows-connection-state">
       <span className="state-dot" />
-      {status.sessionName}
+      <span title={status.sessionName}>{status.sessionName}</span>
     </div>
   );
 }

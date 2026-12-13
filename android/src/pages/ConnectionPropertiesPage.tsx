@@ -7,6 +7,7 @@ import {
 } from '@zterm/shared';
 import { AppearanceSection } from '../components/connection-form/AppearanceSection';
 import { AmbientButton, AmbientTextarea } from '../components/ambient';
+import { settingsCardGrid, settingsViewportPadding } from '../components/settings/SettingsSection';
 import { AuthSection } from '../components/connection-form/AuthSection';
 import { ConnectionSection } from '../components/connection-form/ConnectionSection';
 import { ConnectionSectionFields } from '../components/connection-form/ConnectionSectionFields';
@@ -392,6 +393,9 @@ export function ConnectionPropertiesPage({
     <div
       data-testid="connection-properties-scroll"
       style={{
+        containerType: 'inline-size',
+        minWidth: 0,
+        overflowWrap: 'anywhere',
         minHeight: '100dvh',
         maxHeight: '100dvh',
         overflowY: 'auto',
@@ -407,52 +411,55 @@ export function ConnectionPropertiesPage({
           position: 'sticky',
           top: 0,
           zIndex: 10,
-          padding: `${mobileTheme.safeArea.top} 18px 18px`,
+          padding: `${mobileTheme.safeArea.top} ${settingsViewportPadding} 12px`,
           backgroundColor: 'color-mix(in srgb, var(--zterm-settings-background) 94%, transparent)',
           backdropFilter: 'blur(14px)',
           display: 'flex',
           alignItems: 'center',
           gap: '12px',
-            borderBottom: '1px solid var(--zterm-settings-border)',
+          borderBottom: '1px solid var(--zterm-settings-border)',
         }}
       >
         <AmbientButton
           variant="back"
+          style={{ width: '44px', height: '44px', flexShrink: 0 }}
           onClick={onCancel}
           aria-label="取消"
         >
           ×
         </AmbientButton>
-        <div style={{ flex: 1 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: '20px', fontWeight: 800 }}>{pageTitle}</div>
         </div>
         <AmbientButton
           variant="save"
+          style={{ minHeight: '44px', height: 'auto', padding: '6px 14px' }}
           onClick={handleSave}
         >
           Save
         </AmbientButton>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '18px 18px 32px' }}>
-        <GeneralSection
-          name={form.name}
-          onNameChange={(name) => setForm((current) => ({ ...current, name }))}
-          tagInput={tagInput}
-          onTagInputChange={setTagInput}
-          onAddTag={handleAddTag}
-          tags={form.tags}
-          onRemoveTag={(tag) => setForm((current) => ({ ...current, tags: current.tags.filter((item) => item !== tag) }))}
-        />
-
-        <ConnectionSectionFields
-          bridgeHost={form.bridgeHost}
-          onBridgeHostChange={handleBridgeHostChange}
-          bridgePort={form.bridgePort}
-          onBridgePortChange={(bridgePort) => setForm((current) => ({ ...current, bridgePort }))}
-          authToken={form.authToken}
-          onAuthTokenChange={(authToken) => setForm((current) => ({ ...current, authToken }))}
-        />
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', width: '100%', maxWidth: '60rem', margin: '0 auto', boxSizing: 'border-box', padding: `12px ${settingsViewportPadding} max(32px, ${mobileTheme.safeArea.bottom})` }}>
+        <div style={{ display: 'grid', ...settingsCardGrid }}>
+          <GeneralSection
+            name={form.name}
+            onNameChange={(name) => setForm((current) => ({ ...current, name }))}
+            tagInput={tagInput}
+            onTagInputChange={setTagInput}
+            onAddTag={handleAddTag}
+            tags={form.tags}
+            onRemoveTag={(tag) => setForm((current) => ({ ...current, tags: current.tags.filter((item) => item !== tag) }))}
+          />
+          <ConnectionSectionFields
+            bridgeHost={form.bridgeHost}
+            onBridgeHostChange={handleBridgeHostChange}
+            bridgePort={form.bridgePort}
+            onBridgePortChange={(bridgePort) => setForm((current) => ({ ...current, bridgePort }))}
+            authToken={form.authToken}
+            onAuthTokenChange={(authToken) => setForm((current) => ({ ...current, authToken }))}
+          />
+        </div>
 
         <AmbientButton
           type="button"

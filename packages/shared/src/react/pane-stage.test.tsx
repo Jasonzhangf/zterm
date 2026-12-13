@@ -6,7 +6,7 @@ import { PaneStage, type PaneSlotDefinition } from './pane-stage';
 import type { SplitTreeNode } from '../workspace/split-tree-workspace';
 
 const leaf = (id: string): SplitTreeNode => ({ type: 'leaf', id: `leaf-${id}`, pane: { id, tabs: [{ id }], activeTabId: id } });
-const tree: SplitTreeNode = { type: 'split', id: 'root', direction: 'row', ratio: .4, first: leaf('a'), second: { type: 'split', id: 'nested', direction: 'column', ratio: .6, first: leaf('b'), second: leaf('c') } };
+const tree = { type: 'split', id: 'root', direction: 'row', ratio: .4, first: leaf('a'), second: { type: 'split', id: 'nested', direction: 'column', ratio: .6, first: leaf('b'), second: leaf('c') } } satisfies SplitTreeNode;
 const slots: PaneSlotDefinition[] = ['a', 'b', 'c'].map(id => ({ id, title: id, size: 1 / 3, isActive: id === 'a', tabIds: [id], activeTabId: id, render: () => <input aria-label={`draft-${id}`} defaultValue={id} /> }));
 let width = 800;
 let height = 600;
@@ -79,6 +79,66 @@ describe('PaneStage public consumer', () => {
     expect(onSplitResize).not.toHaveBeenCalled();
     width = 800; height = 600; act(() => resize());
     expect(divider('root').getAttribute('aria-valuenow')).toBe('40');
+  });
+  it('reveals the focused pane on both axes after zoom, swaps and container changes without remounting', () => {
+    width = 320; height = 240;
+    const change = vi.fn();
+    const swapped: SplitTreeNode = {
+      ...tree, first: leaf('c'),
+      second: { ...tree.second, second: leaf('a') },
+    };
+    const stage = (active: string, layout: SplitTreeNode, zoomedPaneId?: string) => (
+      <PaneStage platform="phone" splitVisible splitTree={layout} zoomedPaneId={zoomedPaneId}
+        slots={slots.map(slot => ({ ...slot, isActive: slot.id === active }))} onSplitResize={change} />
+    );
+    const view = render(stage('a', tree));
+    const viewport = screen.getByTestId('pane-stage-split');
+    const draft = screen.getByLabelText('draft-c');
+    const offset = () => [viewport.scrollLeft, viewport.scrollTop];
+    expect(offset()).toEqual([0, 0]);
+    view.rerender(stage('b', tree));
+    expect(offset()).toEqual([44, 0]);
+    view.rerender(stage('c', tree));
+    expect(offset()).toEqual([44, 44]);
+    view.rerender(stage('c', tree, 'c'));
+    expect(offset()).toEqual([0, 0]);
+    view.rerender(stage('c', tree));
+    expect(offset()).toEqual([44, 44]);
+    view.rerender(stage('c', swapped));
+    expect(offset()).toEqual([0, 0]);
+    view.rerender(stage('c', tree));
+    expect(offset()).toEqual([44, 44]);
+    viewport.scrollLeft = 12;
+    view.rerender(stage('c', { ...tree }));
+    expect(offset()).toEqual([12, 44]);
+    for (const [w, h, x, y] of [[390, 360, 0, 0], [800, 600, 0, 0], [320, 240, 44, 44]]) {
+      width = w; height = h; act(() => resize());
+      expect(offset()).toEqual([x, y]);
+    }
+    expect(screen.getByLabelText('draft-c')).toBe(draft);
+    expect(change).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['root', 180, 80, 'ArrowLeft'],
+    ['nested', 260, 140, 'ArrowDown'],
+  ] as const)('keeps desired ratios until a double click equalizes only %s at minimum size', (id, x, y, key) => {
+    width = 320; height = 240;
+    const change = vi.fn();
+    render(<PaneStage platform="desktop" splitVisible slots={slots} splitTree={tree} onSplitResize={change} />);
+    const handle = divider(id);
+    for (let click = 0; click < 2; click++) {
+      pointer(handle, 'pointerdown', x, y);
+      pointer(handle, 'pointerup', x, y);
+      fireEvent.click(handle);
+    }
+    fireEvent.doubleClick(handle);
+    expect(change.mock.calls).toEqual([[id, .5]]);
+    change.mockClear();
+    fireEvent.keyDown(handle, { key });
+    pointer(handle, 'pointerdown', x, y);
+    pointer(handle, 'pointermove', x + 20, y + 20);
+    pointer(handle, 'pointerup', x + 20, y + 20);
+    expect(change).not.toHaveBeenCalled();
   });
   it('routes all four arrow keys by axis and double click equalizes only that branch', () => {
     const change = vi.fn();
@@ -160,6 +220,23 @@ describe('PaneStage public consumer', () => {
     pointer(handle, 'pointerdown', 320, 100); pointer(handle, 'pointermove', 420, 100);
     expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThan(40);
     pointer(handle, 'pointercancel', 420, 100);
+    expect(handle.getAttribute('aria-valuenow')).toBe('40');
+  });
+  it('retains the desired ratio when a drag returns to its constrained starting point', () => {
+    width = 390;
+    function Consumer() {
+      const [ratio, setRatio] = useState(tree.ratio);
+      return <PaneStage platform="phone" splitVisible slots={slots} splitTree={{ ...tree, ratio }}
+        onSplitResize={(_, next) => setRatio(next)} />;
+    }
+    render(<Consumer />);
+    const handle = divider('root');
+    expect(frame('a').style.width).toBe('160px');
+    pointer(handle, 'pointerdown', 180, 80);
+    pointer(handle, 'pointermove', 200, 80);
+    expect(parseFloat(frame('a').style.width)).toBeCloseTo(180);
+    pointer(handle, 'pointerup', 180, 80);
+    width = 800; act(() => resize());
     expect(handle.getAttribute('aria-valuenow')).toBe('40');
   });
   it('releases its capture and restores the original ratio if removed during a drag', () => {

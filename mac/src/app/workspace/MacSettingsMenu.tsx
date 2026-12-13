@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   readAutoRemoteAudioEnabled,
   readAutoVirtualMicEnabled,
@@ -18,6 +18,7 @@ import type {
 
 interface MacSettingsMenuProps {
   open: boolean;
+  children?: ReactNode;
   onClose: () => void;
   profiles: MacLayoutProfile[];
   preferences: MacAppPreferences;
@@ -38,6 +39,7 @@ interface MacSettingsMenuProps {
 
 export function MacSettingsMenu({
   open,
+  children,
   onClose,
   profiles,
   preferences,
@@ -85,19 +87,20 @@ export function MacSettingsMenu({
     >
       <div
         data-testid="mac-settings-menu"
+        className="mac-settings-card"
         onClick={(e) => e.stopPropagation()}
         style={{
           position: 'fixed',
           top: 44,
           left: 8,
-          width: 380,
+          width: 'min(380px, 100cqi - 16px)',
           maxHeight: 'calc(100vh - 60px)',
           overflowY: 'auto',
-          background: 'rgba(15, 23, 36, 0.98)',
+          background: 'var(--shell-panelSurface)',
           border: '1px solid rgba(148, 163, 184, 0.25)',
           borderRadius: 12,
           padding: 14,
-          color: '#f1f5f9',
+          color: 'var(--shell-panelText)',
           boxShadow: '0 20px 50px rgba(0,0,0,0.65)',
           display: 'flex',
           flexDirection: 'column',
@@ -114,11 +117,12 @@ export function MacSettingsMenu({
           </button>
         </div>
 
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{children}</div>
         {/* Section 0: ZTerm Relay Account */}
         <section style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={{ fontWeight: 600, color: '#93c5fd' }}>ZTerm 账号同步</span>
-            <span style={{ fontSize: 11, color: '#94a3b8' }}>
+          <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2, overflowWrap: 'anywhere' }}>
+            <span style={{ fontWeight: 600 }}>ZTerm 账号同步</span>
+            <span style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
               {relayUsername ? `已登录：${relayUsername}` : '未登录，登录后自动同步全部设备'}
             </span>
           </div>
@@ -135,7 +139,7 @@ export function MacSettingsMenu({
 
         {/* Section 1: Layout Profiles */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-          <span style={{ fontWeight: 600, color: '#93c5fd' }}>布局 Profile（多版本保存与恢复）</span>
+          <span style={{ fontWeight: 600 }}>布局 Profile（多版本保存与恢复）</span>
           {onSharedWorkspace && (
             <div>
               <button type="button" className="mac-secondary-button" disabled={restoringSharedWorkspace} onClick={() => onSharedWorkspace('save')}>保存当前标签页为共享工作台</button>
@@ -155,9 +159,10 @@ export function MacSettingsMenu({
               }}
               style={{
                 flex: 1,
-                background: '#1e293b',
-                color: '#f8fafc',
-                border: '1px solid #334155',
+                minWidth: 0,
+                background: 'var(--shell-panelBg)',
+                color: 'var(--shell-panelText)',
+                border: '1px solid var(--shell-panelMuted)',
                 borderRadius: 8,
                 padding: '5px 8px',
                 fontSize: 12,
@@ -174,7 +179,7 @@ export function MacSettingsMenu({
             </button>
           </div>
           {profiles.length === 0 ? (
-            <div style={{ color: '#94a3b8', fontSize: 12 }}>暂无保存的布局 Profile</div>
+            <div style={{ color: 'var(--shell-panelMuted)', fontSize: 12 }}>暂无保存的布局 Profile</div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {profiles.map((profile) => (
@@ -187,15 +192,16 @@ export function MacSettingsMenu({
                     gap: 6,
                     padding: '6px 8px',
                     borderRadius: 8,
-                    background: profile.isDefault ? 'rgba(59,130,246,0.14)' : 'rgba(255,255,255,0.04)',
-                    border: profile.isDefault ? '1px solid rgba(59,130,246,0.45)' : '1px solid rgba(255,255,255,0.08)',
+                    flexWrap: 'wrap',
+                    background: profile.isDefault ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
+                    border: profile.isDefault ? '1px solid currentColor' : '1px solid transparent',
                   }}
                 >
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ flex: '1 1 80px', minWidth: 0 }}>
                     <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {profile.name} {profile.isDefault ? '★' : ''}
                     </div>
-                    <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                    <div style={{ fontSize: 11, color: 'var(--shell-panelMuted)' }}>
                       {profile.appTabs.length} 个标签页
                     </div>
                   </div>
@@ -225,7 +231,7 @@ export function MacSettingsMenu({
                     type="button"
                     className="mac-secondary-button"
                     onClick={() => onDeleteProfile(profile.id)}
-                    style={{ minHeight: 26, padding: '0 7px', fontSize: 11, color: '#fca5a5' }}
+                    style={{ minHeight: 26, padding: '0 7px', fontSize: 11 }}
                   >
                     删
                   </button>
@@ -237,8 +243,8 @@ export function MacSettingsMenu({
 
         {/* Section 2: Startup Restore Preferences */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-          <span style={{ fontWeight: 600, color: '#93c5fd' }}>启动恢复策略</span>
-          <div style={{ display: 'flex', gap: 6 }}>
+          <span style={{ fontWeight: 600 }}>启动恢复策略</span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             {([
               ['prompt', '弹窗确认'],
               ['auto', '自动恢复'],
@@ -251,13 +257,11 @@ export function MacSettingsMenu({
                 data-testid={`mac-restore-mode-${mode}`}
                 onClick={() => setMode(mode)}
                 style={{
-                  flex: 1,
+                  flex: '1 1 76px',
                   minHeight: 28,
                   fontSize: 11,
-                  background: preferences.startupRestoreMode === mode ? 'rgba(226, 232, 240, 0.09)' : undefined,
-                  color: preferences.startupRestoreMode === mode ? '#f1f5f9' : undefined,
-                  borderColor: preferences.startupRestoreMode === mode ? 'rgba(226, 232, 240, 0.34)' : undefined,
                 }}
+                aria-pressed={preferences.startupRestoreMode === mode}
               >
                 {label}
               </button>
@@ -285,7 +289,7 @@ export function MacSettingsMenu({
               className="mac-secondary-button"
               data-testid="mac-reset-restore-memory-btn"
               onClick={() => onUpdatePreferences({ ...preferences, lastConfirmedLayoutSignature: null })}
-              style={{ minHeight: 28, fontSize: 11, color: '#fbbf24' }}
+              style={{ minHeight: 28, fontSize: 11 }}
             >
               取消自动恢复记忆（下次启动重新询问）
             </button>
@@ -294,7 +298,7 @@ export function MacSettingsMenu({
 
         {/* Section 3: Standard Quick Defaults */}
         <section style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
-          <span style={{ fontWeight: 600, color: '#93c5fd' }}>默认快捷配置</span>
+          <span style={{ fontWeight: 600 }}>默认快捷配置</span>
           <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span>串流后自动同步剪贴板</span>
             <input

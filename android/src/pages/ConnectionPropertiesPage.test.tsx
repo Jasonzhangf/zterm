@@ -126,6 +126,9 @@ describe('ConnectionPropertiesPage', () => {
     const bridgeHost = screen.getByPlaceholderText('100.127.23.27[:40807] 或 macstudio.tailnet');
     expect(name.closest('[hidden]')).toBeNull();
     expect(bridgeHost.closest('[hidden]')).toBeNull();
+    const fields = name.closest('section')!.parentElement!;
+    expect(fields).toBe(bridgeHost.closest('section')!.parentElement);
+    expect(fields.style.gridTemplateColumns).toContain('auto-fit');
     expect(name.compareDocumentPosition(bridgeHost) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(bridgeHost.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 

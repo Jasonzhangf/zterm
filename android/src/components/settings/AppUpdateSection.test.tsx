@@ -37,6 +37,8 @@ describe('AppUpdateSection', () => {
     const buttons = () => Array.from(screen.getByTestId('settings-update-machine-grid').querySelectorAll('button'));
     const order = () => buttons().map((button) => button.title);
     expect(order()).toEqual([air.label, studioA.label, studioB.label]);
+    expect(buttons()[0].style.height).toBe('auto');
+    expect(buttons()[0].querySelector('span')!.style.overflowWrap).toBe('anywhere');
 
     // Click a same-name server through the public button and apply its draft update.
     fireEvent.click(buttons()[2]);
