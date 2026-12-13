@@ -67,6 +67,7 @@ export interface PaneTabsProps {
 }
 
 const baseTabStyle = (header: PaneHeaderTokens, active: boolean): CSSProperties => ({
+  boxSizing: 'border-box',
   flexShrink: 0,
   width: '100%',
   minWidth: active ? header.tabMinWidthActive : header.tabMinWidthIdle,
@@ -74,9 +75,13 @@ const baseTabStyle = (header: PaneHeaderTokens, active: boolean): CSSProperties 
   minHeight: header.tabMinHeight,
   borderRadius: header.tabRadius,
   outline: 'none',
-  border: '1px solid rgba(255, 255, 255, 0.12)',
-  backgroundColor: active ? 'rgba(59, 122, 255, 0.18)' : 'rgba(255, 255, 255, 0.04)',
-  color: active ? '#cfe0ff' : 'rgba(231, 238, 252, 0.92)',
+  border: '1px solid var(--zterm-panel-border, rgba(255, 255, 255, 0.12))',
+  backgroundColor: active
+    ? 'var(--zterm-panel-active, rgba(59, 122, 255, 0.18))'
+    : 'var(--zterm-panel-surface, rgba(255, 255, 255, 0.04))',
+  color: active
+    ? 'var(--zterm-panel-active-text, #cfe0ff)'
+    : 'var(--zterm-panel-text, rgba(231, 238, 252, 0.92))',
   fontSize: header.tabFontSize,
   fontWeight: 700,
   padding: active ? header.tabActivePadding : header.tabIdlePadding,
@@ -398,6 +403,8 @@ function PaneTabButton({
         position: 'relative',
         flexShrink: 0,
         width: tab.isActive ? header.tabMaxWidthActive : header.tabMinWidthIdle,
+        minWidth: 0,
+        maxWidth: '100%',
       }}
     >
       <button

@@ -77,6 +77,36 @@ describe('shared PaneTabs in Android jsdom (red baseline)', () => {
     expect(container.querySelector('[data-testid="pane-tab-close-t1"]')).toBeTruthy();
   });
 
+  it('keeps the active tab within the scroll viewport and reserves its close control space', () => {
+    const profile = resolvePaneProfile({ platform: 'desktop', splitVisible: true, topInsetPx: 0 });
+    const { container } = render(
+      <PaneTabs
+        platform="desktop"
+        profile={profile}
+        paneId="p1"
+        paneIndex={0}
+        isActivePane
+        tabs={makeTabs({ id: 'active', title: 'A long active tab title', isActive: true }, { id: 'idle' })}
+        onSelectTab={vi.fn()}
+        onCloseTab={vi.fn()}
+        onActivatePane={vi.fn()}
+      />,
+    );
+    const close = container.querySelector('[data-testid="pane-tab-close-active"]') as HTMLElement;
+    const tabShell = close.parentElement as HTMLElement;
+    const scroller = tabShell.parentElement as HTMLElement;
+    const tab = container.querySelector('[data-tab-id="active"]') as HTMLElement;
+
+    expect(tabShell.style.maxWidth).toBe('100%');
+    expect(tabShell.style.minWidth).toBe('0px');
+    expect(tabShell.style.width).toBe(profile.header.tabMaxWidthActive);
+    expect(scroller.style.overflowX).toBe('auto');
+    expect(tab.style.boxSizing).toBe('border-box');
+    expect(Number.parseFloat(tab.style.paddingRight)).toBeGreaterThanOrEqual(24);
+    expect(tab.style.backgroundColor).toContain('var(--zterm-panel-active');
+    expect(tab.style.color).toContain('var(--zterm-panel-active-text');
+  });
+
   it('does NOT render right-click handler on phone', () => {
     const profile = resolvePaneProfile({ platform: 'phone', splitVisible: false, topInsetPx: 0 });
     const onContextMenu = vi.fn();
