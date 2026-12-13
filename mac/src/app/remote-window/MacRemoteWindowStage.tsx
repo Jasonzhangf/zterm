@@ -1065,14 +1065,14 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             gap: 8,
             padding: 12,
             borderRadius: 12,
-            background: '#151c28',
-            border: '1px solid rgba(180, 199, 228, 0.24)',
-            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.42)',
-            color: '#e6edf7',
+            background: 'var(--shell-panelSurface)',
+            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
+            boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
+            color: 'var(--shell-panelText)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#e6edf7' }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelText)' }}>
               选择显示器或窗口
             </div>
             <button
@@ -1106,9 +1106,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                     padding: '7px 10px',
                     fontSize: 12,
                     borderRadius: 8,
-                    background: selected ? 'rgba(56, 189, 248, 0.16)' : undefined,
-                    borderColor: selected ? 'rgba(56, 189, 248, 0.45)' : undefined,
-                    color: selected ? '#7dd3fc' : undefined,
+                    background: selected ? 'color-mix(in srgb, var(--shell-panelActive) 55%, transparent)' : undefined,
+                    borderColor: selected ? 'var(--shell-panelActive)' : undefined,
+                    color: selected ? 'var(--shell-panelActiveText)' : undefined,
                   }}
                 >
                   {display.videoTarget.title}
@@ -1393,9 +1393,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                         textAlign: 'left',
                         padding: '8px 12px',
                         borderRadius: 8,
-                        background: alreadyUsed ? 'rgba(56, 189, 248, 0.14)' : 'rgba(30, 41, 59, 0.65)',
-                        border: `1px solid ${alreadyUsed ? 'rgba(56, 189, 248, 0.45)' : 'rgba(148, 163, 184, 0.2)'}`,
-                        color: '#f1f5f9',
+                        background: alreadyUsed ? 'var(--shell-panelActive)' : 'var(--shell-panelBg)',
+                        border: `1px solid color-mix(in srgb, var(--shell-panelMuted) ${alreadyUsed ? '44%' : '24%'}, transparent)`,
+                        color: alreadyUsed ? 'var(--shell-panelActiveText)' : 'var(--shell-panelText)',
                         cursor: 'pointer',
                       }}
                     >
@@ -1404,12 +1404,12 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
                           {label}
                         </div>
                         {subTitle ? (
-                          <div style={{ fontSize: 10, color: '#94a3b8', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          <div style={{ fontSize: 10, color: 'var(--shell-panelMuted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {subTitle}
                           </div>
                         ) : null}
                       </div>
-                      <span style={{ fontSize: 11, color: alreadyUsed ? '#7dd3fc' : '#64748b', flexShrink: 0 }}>
+                      <span style={{ fontSize: 11, color: alreadyUsed ? 'var(--shell-panelActiveText)' : 'var(--shell-panelMuted)', flexShrink: 0 }}>
                         {alreadyUsed ? '已选' : '选择 →'}
                       </span>
                     </button>

@@ -133,8 +133,10 @@ it('keeps four collapsed corner entries and opens one complete, isolated menu at
   expect(queryByTestId('mac-stream-menu-layout')).toBeNull();
   const sourceMenu = getByTestId('mac-remote-window-apps-menu') as HTMLDivElement;
   expect(sourceMenu.getAttribute('data-expand-direction')).toBe('down');
-  expect(sourceMenu.style.background).toBe('rgb(21, 28, 40)');
-  expect(sourceMenu.style.color).toBe('rgb(230, 237, 247)');
+  expect(sourceMenu.style.background).toBe('var(--shell-panelSurface)');
+  expect(sourceMenu.style.color).toBe('var(--shell-panelText)');
+  expect(sourceMenu.style.border).toContain('var(--shell-panelMuted)');
+  expect(sourceMenu.querySelector(':scope > div > div')?.getAttribute('style')).toContain('var(--shell-panelText)');
   expect(sourceMenu.style.left).toBe('8px');
   expect(sourceMenu.style.width).toBe('304px');
   expect(sourceMenu.style.maxWidth).toBe('304px');
