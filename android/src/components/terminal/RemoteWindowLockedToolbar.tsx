@@ -82,7 +82,9 @@ export interface RemoteWindowLockedToolbarProps {
   virtualMicPending?: boolean;
   onToggleVirtualMic?: () => void;
   zoomScale?: number;
-  onToggleZoom?: () => void;
+  picture?: 'operate' | 'adjust' | 'unsupported';
+  deviceError: boolean;
+  onPictureAction: (action: 'adjust' | 'operate' | 'reset') => void;
   onCycleQualityDirection?: () => void;
   onSelectQualityDirection?: (tier: RemoteWindowBitrateTier) => void;
   streamDebugInfo?: RemoteWindowStreamDebugInfo | null;
@@ -133,7 +135,9 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   virtualMicPending = false,
   onToggleVirtualMic,
   zoomScale: _zoomScale = 1,
-  onToggleZoom: _onToggleZoom,
+  picture,
+  deviceError,
+  onPictureAction,
   onCycleQualityDirection,
   onSelectQualityDirection,
   passivePreview = false,
@@ -362,7 +366,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     </>
   );
   const [toolsCollapsed, setToolsCollapsed] = useState(false);
-  const toolsHidden = isCornerFullscreen && toolsCollapsed;
+  const adjusting = picture === 'adjust';
+  const toolsHidden = isCornerFullscreen && toolsCollapsed && !adjusting;
   const cornerPillStyle: CSSProperties = {
     pointerEvents: 'auto',
     borderRadius: 999,
@@ -453,7 +458,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           maxWidth: toolsInSheet ? 'calc(100% - 64px)' : '100%',
           overflow: 'hidden',
         }}>
-          {isCornerFullscreen ? (
+          {isCornerFullscreen && !adjusting ? (
             <AmbientButton variant="quickbar" type="button" data-no-drag="true" aria-expanded={!toolsHidden}
               aria-label={toolsHidden ? '展开顶部工具栏' : '收起顶部工具栏'}
               style={{ ...styles.headerIconButton, flexShrink: 0 }}
@@ -473,7 +478,17 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               >
                 {inputSupported ? '可操作' : '只读'}
               </span>
-              <AmbientButton variant="quickbar"
+              {picture && (
+                <AmbientButton variant="quickbar" type="button" data-no-drag="true"
+                  style={adjusting ? styles.headerModeButtonActive : styles.headerModeButton}
+                  onClick={() => onPictureAction(adjusting ? 'operate' : 'adjust')}>
+                  {adjusting ? '结束调整' : '调整画面'}
+                </AmbientButton>
+              )}
+              {adjusting ? (
+                <AmbientButton variant="quickbar" type="button" data-no-drag="true"
+                  style={styles.headerModeButton} onClick={() => onPictureAction('reset')}>还原画面</AmbientButton>
+              ) : <AmbientButton variant="quickbar"
                 type="button"
                 data-testid="remote-window-input-mode-toggle"
                 data-no-drag="true"
@@ -487,7 +502,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                 title="选择输入模式：鼠标 / 触控"
               >
                 {inputMode === 'touch' ? '触控' : '鼠标'}
-              </AmbientButton>
+              </AmbientButton>}
             </div>
             <div data-testid="remote-window-tool-group" style={styles.lockedControlGroup}>
               <AmbientButton variant="quickbar"
@@ -534,6 +549,14 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           </AmbientButton>
         </div>
       </div>
+      {deviceError || adjusting || picture === 'unsupported' ? (
+        <div role="status" style={{ ...cornerPillStyle, pointerEvents: 'none', alignSelf: 'center',
+          marginTop: 6, padding: '6px 12px', color: 'var(--zterm-panel-text)', fontSize: 13 }}>
+          {deviceError ? '无法识别设备类型，触控不可用' : adjusting
+            ? '仅调整本地画面，双指缩放，拖动平移'
+            : '远端暂不支持双指缩放，请点“调整画面”放大本地画面'}
+        </div>
+      ) : null}
       {mode === 'fullscreen' ? (
         <div data-testid="remote-window-toolbar-status" role="status" style={{ display: 'none' }}>
           <span>{streamStatusText}</span>

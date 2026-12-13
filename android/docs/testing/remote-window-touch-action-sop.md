@@ -3,8 +3,46 @@
 Feature: `desktop.remote_window_stream`
 
 This is the canonical touch/action gate for the Android remote-window overlay.
-The current contract is the 2026-10-04 superseding appendix in
-`docs/decisions/2026-10-02-stream-control-design.md`.
+See the gesture decisions in
+[`2026-10-02-stream-control-design.md`](../decisions/2026-10-02-stream-control-design.md).
+
+## Tablet fullscreen acceptance (2026-12-13)
+
+Use a dedicated window on a separate physical Mac. Record the device form
+factor, screen density, input preference, active pane and window. Test both a
+wide tablet and a tablet with a short edge below 600 dp. Verify that rotating
+the tablet or narrowing a pane does not turn a direct gesture into a local one.
+
+| Starting state | Action | Observable result |
+| --- | --- | --- |
+| New tablet, interactive fullscreen | Tap a known target and move one finger on a list | Direct input is selected. The target receives one click, then scroll events while the finger moves. |
+| Direct input, host lacks native magnification | Pinch over a document | The viewport stays fixed. No simulated zoom, accidental click or scroll reaches the host. The UI explains how to adjust the local view. |
+| Adjust picture | Pinch and pan, lift one finger, then tap or hold | Only the local viewport changes. No remote input, resize or stream restart occurs. Restore returns to fit. |
+| Adjust picture after a zoom and pan | Finish, then tap a visible landmark | The prior input choice returns. Check the host coordinates against that landmark on the transformed picture. Black bars stay inert. |
+| Active remote drag | Switch modes, lose focus or cancel the pointer | The host receives exactly one release. The next gesture starts cleanly. |
+
+Use the table above for tablet fullscreen touch in every section below.
+Scale-based gesture rules and double-tap zoom apply to classic phone touch.
+Test mouse selection separately. An embedded half-sheet preview must stay
+passive until it enters fullscreen.
+
+### Native Mac touch qualification
+
+Check the signed process on the target Mac before evaluating native gestures.
+If virtual HID creation fails, capture the creation result and the corresponding
+OS diagnostic. Stop the native test there. Do not change system permissions,
+send substitute input or advertise native support. With a properly provisioned
+test host, verify each boundary in order.
+
+1. Confirm the system enumerates the temporary touch device. Start with zero
+   contacts. Remove the device after the test and verify it disappears.
+2. In an isolated AppKit window, observe two direct contacts with independent
+   identities, opposite movement, one release while the other continues, then
+   cancellation. Verify that no held input remains.
+3. In an unmodified application, verify continuous zoom at the gesture center
+   and rotation on supported content. Record the change on the Mac while the
+   viewport and toolbar on the tablet stay fixed. A local transform, a shortcut
+   or a successful HID report alone cannot establish native touch support.
 
 ## Hard rules
 
@@ -32,7 +70,8 @@ The current contract is the 2026-10-04 superseding appendix in
    pointer's current coordinates; scale <= 1.01 restarts the remote pending
    baseline with tap suppression, and the second pointer's up never injects a
    click or a down.
-8. Double tap toggles 1x/2x. The remote window never shrinks below fit and no
+8. In classic phone touch, double tap toggles 1x/2x. In tablet direct mode,
+   double tap must preserve the local scale. The remote window never shrinks below fit and no
    minimap or viewport overlay is introduced.
 9. A five-second gesture remains valid. Reliable pointer-up and cancel-release
    are not subject to continuous-input age limits.
@@ -95,10 +134,12 @@ The current contract is the 2026-10-04 superseding appendix in
 
 - More than the active profile's bounded continuous action rate is observed.
 - Pointer-up replays a swipe after realtime one-finger scroll.
-- Scale > 1.01 single-finger movement emits remote input, or leaves the local
-  projection unchanged.
-- Two-finger parallel same-direction motion pans the local canvas instead of
-  emitting remote scroll.
+- Classic phone touch at scale > 1.01 emits remote input on a single-finger
+  pan or leaves the local projection unchanged.
+- A tablet in direct mode changes local scale on pinch, or stays in pan mode
+  after the user finishes adjusting the picture.
+- A tablet in adjustment mode emits any remote pointer or scroll action.
+- Two-finger parallel motion in direct or classic touch pans the local canvas.
 - Five-second drag or pointer-cancel omits the reliable release.
 - Letterbox input is clamped to a source edge.
 - Any minimap/viewport overlay rendered.

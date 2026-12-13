@@ -116,6 +116,7 @@ import { useRemoteWindowAutoReconnect } from './useRemoteWindowAutoReconnect';
 import { useRemoteWindowFocusSwitch } from './useRemoteWindowFocusSwitch';
 import { useRemoteWindowSelectionAdmission } from './useRemoteWindowSelectionAdmission';
 import { useRemoteWindowSurfaceInput } from './useRemoteWindowSurfaceInput';
+import { useRemoteWindowTouchMode } from './useRemoteWindowTouchMode';
 import { useRemoteWindowAutoRestore, useRemoteWindowBackNavigation, writeLastActiveRemoteStream } from './useRemoteWindowBackNavigation';
 export type { RemoteWindowViewportDebugSnapshot } from './useRemoteWindowViewport';
 export type {
@@ -268,6 +269,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const [touchScrollInverted] = useState(() => readRemoteWindowTouchScrollInverted());
   const [inputMode, setInputMode] = useState<RemoteWindowInputMode>(() => readRemoteWindowInputMode());
   const inputModeRef = useRef(inputMode);
+  const touch = useRemoteWindowTouchMode(inputMode, isRemoteWindowLockedInFullscreen(state),
+    state.phase === 'targetLocked' ? state.streamId ?? null : null);
   const [focusedWindowId, setFocusedWindowId] = useState<string | null>(null);
   const [canvasLayout, setCanvasLayout] = useState<RemoteWindowCanvasLayoutV1 | null>(null);
   const daemonStaticStageActiveRef = useRef<boolean>(false);
@@ -510,10 +513,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   } | null>(null);
   // The drawer owns embedded floating expansion. Only standalone floating and
   // embedded fullscreen run the remote-window input gesture arena.
-  const remoteWindowInteractionEnabled = !embedded
-    || state.phase === 'targetLocked';
-  const remoteWindowPublishesInput = !embedded
-    || (isRemoteWindowLockedInFullscreen(state));
+  const remoteWindowInteractionEnabled = !embedded || isRemoteWindowLockedInFullscreen(state);
   const showEmbeddedLockedToolbar = embedded
     && state.phase === 'targetLocked'
     && state.mode === 'floating';
@@ -597,7 +597,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const quickBarSuppressed = pipActive || (!embedded && bodySubscriptionSuppressed);
   // The embedded half-sheet preview is passive: it must never advertise a
   // remote-window paste/input target while it is still floating.
-  const inputContext = remoteWindowPublishesInput
+  const inputContext = remoteWindowInteractionEnabled
     && state.phase === 'targetLocked'
     && state.streamId
     && state.streamStatus !== 'error'
@@ -930,15 +930,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     handleDisplayModeChange(nextMode);
   }, [fullscreenDisplayModeRef, handleDisplayModeChange]);
 
-  const handleToggleInputMode = useCallback(() => {
+  const handleSelectInputMode = (next: RemoteWindowInputMode) => {
     if (!remoteWindowInteractionEnabled) return;
-    setInputMode((current) => {
-      const next: RemoteWindowInputMode = current === 'touch' ? 'mouse' : 'touch';
-      inputModeRef.current = next;
-      writeRemoteWindowInputMode(next);
-      return next;
-    });
-  }, [remoteWindowInteractionEnabled]);
+    settleGestureSequence();
+    touch.setPicture('operate');
+    inputModeRef.current = next;
+    setInputMode(next);
+    writeRemoteWindowInputMode(next);
+  };
   handleCanvasProjectionErrorRef.current = handleCanvasProjectionError;
 
   useRemoteWindowCompositeCanvas({
@@ -1074,6 +1073,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   } = useRemoteWindowSurfaceInput({
     state,
     remoteWindowInteractionEnabled,
+    touchMode: touch.mode,
+    touchReady: touch.device !== 'pending' && touch.device !== 'error',
+    setPicture: touch.setPicture,
     compositeLayout,
     focusedWindowSlot,
     focusedWindowSlotRef,
@@ -1326,7 +1328,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       desktopCandidatePreviewAll={desktopCandidate.previewAll}
       onSelectDesktopCandidate={desktopCandidate.handleSelectWithRemember}
       onDismissDesktopCandidate={() => desktopCandidate.setCandidateTarget(null)}
-      showVirtualMouseCursor={renderProjection.showVirtualMouseCursor}
+      showVirtualMouseCursor={renderProjection.showVirtualMouseCursor && touch.mode !== 'adjust'}
       virtualMousePos={virtualMousePos}
       showCompositeStrip={renderProjection.showCompositeStrip}
       compositeLayout={compositeLayout}
@@ -1411,7 +1413,19 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           appSwitchContent={lockedAppSwitchContent}
           appSwitchOpen={appSwitchOpen}
           dragHandleProps={{ onPointerDown: floatingDragHandlers.onPointerDown, onPointerMove: floatingDragHandlers.onPointerMove, onPointerUp: floatingDragHandlers.onPointerUp, onPointerCancel: floatingDragHandlers.onPointerCancel, onTouchStart: floatingDragHandlers.onTouchStart, onTouchMove: floatingDragHandlers.onTouchMove, onTouchEnd: floatingDragHandlers.onTouchEnd, onTouchCancel: floatingDragHandlers.onTouchCancel, style: { ...styles.lockedTopBar, cursor: state.mode === 'floating' ? 'move' : 'default', touchAction: 'none', userSelect: 'none' } }}
-          gestureGuide={inputMode === 'touch' ? '触控：拖动滚动，双指滚动或缩放' : '鼠标：移动指针，按住拖拽'}
+          gestureGuide={touch.mode === 'direct' ? '触控：拖动滚动，按住拖拽' : inputMode === 'touch' ? '触控：拖动滚动，双指滚动或缩放' : '鼠标：移动指针，按住拖拽'}
+          picture={touch.tablet ? touch.picture : undefined}
+          deviceError={touch.device === 'error'}
+          onPictureAction={(action) => {
+            settleGestureSequence();
+            if (action === 'reset') {
+              setFullscreenDisplayMode('fit');
+              resetFullscreenViewport();
+              return;
+            }
+            commitFullscreenViewport();
+            touch.setPicture(action);
+          }}
           inputMode={inputMode}
           inputSupported={isRemoteWindowInputSupported(state.target)}
           mode={state.mode}
@@ -1428,7 +1442,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           onScreenshot={handleRemoteWindowScreenshot}
           onShrink={handleShrink}
           onToggleAppSwitch={() => setAppSwitchOpen((current) => !current)}
-          onToggleInputMode={handleToggleInputMode}
+          onToggleInputMode={() => handleSelectInputMode(inputMode === 'touch' ? 'mouse' : 'touch')}
           isDesktopTarget={isDesktopDisplayTarget(state.target)}
           windowPreviewActive={Boolean(desktopCandidate.candidateTarget) || desktopCandidate.previewAll}
           displayOrientation={displayOrientation}
@@ -1442,18 +1456,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
             if (focusedTarget) desktopCandidate.handleSelectWithRemember(focusedTarget);
           }}
           onSwitchToDesktop={state.targets.some((t) => isDesktopDisplayTarget(t)) ? desktopCandidate.handleSwitchToDesktop : undefined}
-          onToggleOrientation={() => handleDisplayOrientationChange(displayOrientation === 'portrait' ? 'landscape' : displayOrientation === 'landscape' ? 'follow-device' : 'portrait')} fullscreenDisplayMode={fullscreenDisplayMode} onToggleDisplayMode={handleToggleFullscreenDisplayMode} onSelectDisplayMode={handleDisplayModeChange} resizePolicy={resizePolicy} onSelectResizePolicy={handleResizePolicyChange} onSelectInputMode={(nextMode) => { setInputMode(nextMode); inputModeRef.current = nextMode; writeRemoteWindowInputMode(nextMode); }}
+          onToggleOrientation={() => handleDisplayOrientationChange(displayOrientation === 'portrait' ? 'landscape' : displayOrientation === 'landscape' ? 'follow-device' : 'portrait')} fullscreenDisplayMode={fullscreenDisplayMode} onToggleDisplayMode={handleToggleFullscreenDisplayMode} onSelectDisplayMode={handleDisplayModeChange} resizePolicy={resizePolicy} onSelectResizePolicy={handleResizePolicyChange} onSelectInputMode={handleSelectInputMode}
           bitrateTier={bitrateTier}
           fontScalePreset={fontScalePreset}
           onSelectFontScalePreset={(next) => { setFontScalePreset(next); fontScalePresetRef.current = next; writeRemoteWindowFontScalePreset(next); if (activeSessionId && sendStageControl) { const raw = String(next); sendStageControl(activeSessionId, 'remote-window-stage-font-scale-request', { requestId: `android-stage-font-${Date.now()}`, tier: raw === 'extra-large' || raw === 'xlarge' ? 'xlarge' : raw === 'large' ? 'large' : 'standard' }); } }}
           virtualMicActive={virtualMicActive}
           virtualMicPending={virtualMicPending}
           onToggleVirtualMic={onToggleVirtualMic}
-          zoomScale={fullscreenViewport.scale} onToggleZoom={() => {
-            if (fullscreenViewportRef.current.scale > 1.01) { settleGestureSequence(); resetFullscreenViewport(); return; }
-            const rect = videoSurfaceRef.current?.getBoundingClientRect();
-            handleDoubleTapZoom(rect ? rect.left + rect.width / 2 : (typeof window !== 'undefined' ? window.innerWidth / 2 : 0), rect ? rect.top + rect.height / 2 : (typeof window !== 'undefined' ? window.innerHeight / 2 : 0));
-          }}
+          zoomScale={fullscreenViewport.scale}
           onSelectQualityDirection={(next) => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }}
           onToggleMore={() => setStreamStatusOpen((current) => !current)}
           streamDebugInfo={state.mode === 'fullscreen' ? { frameSize: receiverFrameSize, videoSize: liveDiag && liveDiag.videoWidth > 0 && liveDiag.videoHeight > 0 ? { width: liveDiag.videoWidth, height: liveDiag.videoHeight } : null, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, targetBps: lastAck?.profile.maxBitrateBps ?? null, sample: lastStatsSample } : null}
