@@ -780,7 +780,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const pendingIceTransportPolicyRef = useRef<'all' | 'relay' | undefined>(undefined);
   const startSelectedTargetRef = useRef<((target: RemoteWindowStreamTargetManifest, catalogTargets: RemoteWindowStreamTargetManifest[], streamRequestEpoch: number) => void) | null>(null);
   const { handleRetryFailedStream, reconnectStatusText, silentRetryActive } = useRemoteWindowAutoReconnect({
-    state, activeSessionId, sessionTransportReady,
+    state, activeSessionId, appForegroundActive, sessionTransportReady,
     receiverAttached: Boolean(receiverMediaStream), videoHasPlayed,
     onRetryTarget: (target, targets, opts) => {
       ephemeralRecoverySmoothRef.current = Boolean(opts?.ephemeralSmoothFallback);

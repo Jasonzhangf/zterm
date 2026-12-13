@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useRemoteWindowAutoReconnect } from './useRemoteWindowAutoReconnect';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
-import '../../lib/native-lifecycle-channel';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
@@ -36,17 +35,19 @@ it('recovers the failed locked target once on the native foreground resume signa
     phase: 'targetLocked', target, targets,
     streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
   } as unknown as RemoteWindowOverlayState;
-  renderHook(() => useRemoteWindowAutoReconnect({
+  const options = {
     state,
     activeSessionId: 'session',
     sessionTransportReady: true,
     receiverAttached: false,
     videoHasPlayed: false,
     onRetryTarget: retry,
-  }));
+  };
+  const { rerender } = renderHook((appForegroundActive: boolean) =>
+    useRemoteWindowAutoReconnect({ ...options, appForegroundActive }), { initialProps: false });
 
-  act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
-  act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+  rerender(true);
+  rerender(true);
 
   expect(retry).toHaveBeenCalledTimes(1);
   expect(retry).toHaveBeenCalledWith(target, targets, expect.any(Object));
@@ -58,12 +59,14 @@ it('does not retry a healthy receiver when native foreground resume repeats', ()
     phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
     streamStatus: 'streaming', streamId: 'live-stream', streamHandoff: null,
   } as unknown as RemoteWindowOverlayState;
-  renderHook(() => useRemoteWindowAutoReconnect({
+  const options = {
     state, activeSessionId: 'session', sessionTransportReady: true,
     receiverAttached: true, videoHasPlayed: true, onRetryTarget: retry,
-  }));
+  };
+  const { rerender } = renderHook((appForegroundActive: boolean) =>
+    useRemoteWindowAutoReconnect({ ...options, appForegroundActive }), { initialProps: false });
 
-  act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+  rerender(true);
 
   expect(retry).not.toHaveBeenCalled();
 });
@@ -74,12 +77,14 @@ it('does not resume the target when its owning session transport is unavailable'
     phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
     streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
   } as unknown as RemoteWindowOverlayState;
-  renderHook(() => useRemoteWindowAutoReconnect({
+  const options = {
     state, activeSessionId: 'session', sessionTransportReady: false,
     receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
-  }));
+  };
+  const { rerender } = renderHook((appForegroundActive: boolean) =>
+    useRemoteWindowAutoReconnect({ ...options, appForegroundActive }), { initialProps: false });
 
-  act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+  rerender(true);
 
   expect(retry).not.toHaveBeenCalled();
 });
@@ -112,24 +117,68 @@ it('allows a new foreground recovery after automatic attempts are exhausted', ()
     phase: 'targetLocked', target, targets,
     streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
   } as unknown as RemoteWindowOverlayState;
-  renderHook(() => useRemoteWindowAutoReconnect({
+  const options = {
     state,
     activeSessionId: 'session',
     sessionTransportReady: true,
     receiverAttached: false,
     videoHasPlayed: false,
     onRetryTarget: retry,
-  }));
+  };
+  const { rerender } = renderHook((appForegroundActive: boolean) =>
+    useRemoteWindowAutoReconnect({ ...options, appForegroundActive }), { initialProps: false });
 
   for (const delay of [100, 500, 1500, 3000, 5000]) {
     act(() => vi.advanceTimersByTime(delay));
   }
   expect(retry).toHaveBeenCalledTimes(5);
 
-  act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
-  act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+  rerender(true);
 
   expect(retry).toHaveBeenCalledTimes(6);
+});
+
+it('keeps the retry budget across an asynchronous starting to error cycle', () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const target = { streamTargetId: 'editor' } as RemoteWindowStreamTargetManifest;
+  const targets: RemoteWindowStreamTargetManifest[] = [];
+  const makeState = (streamStatus: string) => ({
+    phase: 'targetLocked', target, targets, streamStatus, streamId: 'failed-stream', streamHandoff: null,
+  }) as unknown as RemoteWindowOverlayState;
+  const { rerender } = renderHook(({ streamStatus }: { streamStatus: string }) => useRemoteWindowAutoReconnect({
+    state: makeState(streamStatus), activeSessionId: 'session', receiverAttached: false,
+    videoHasPlayed: false, onRetryTarget: retry,
+  }), { initialProps: { streamStatus: 'error' } });
+
+  act(() => vi.advanceTimersByTime(100));
+  rerender({ streamStatus: 'starting' });
+  rerender({ streamStatus: 'error' });
+  act(() => vi.advanceTimersByTime(499));
+  expect(retry).toHaveBeenCalledTimes(1);
+  act(() => vi.advanceTimersByTime(1));
+  expect(retry).toHaveBeenCalledTimes(2);
+});
+
+it('recovers once per Android foreground transition without recursively notifying lifecycle', () => {
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  const options = {
+    state, activeSessionId: 'session', sessionTransportReady: true,
+    receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
+  };
+  const { rerender } = renderHook((appForegroundActive: boolean) =>
+    useRemoteWindowAutoReconnect({ ...options, appForegroundActive }), { initialProps: false });
+
+  rerender(true);
+  rerender(true);
+  expect(retry).toHaveBeenCalledTimes(1);
+  rerender(false);
+  rerender(true);
+  expect(retry).toHaveBeenCalledTimes(2);
 });
 
 it('preserves occupied-stream suppression on native foreground resume', () => {
@@ -139,12 +188,14 @@ it('preserves occupied-stream suppression on native foreground resume', () => {
     streamStatus: 'error', streamErrorMessage: 'remote_window_stream_occupied',
     streamId: 'occupied-stream', streamHandoff: null,
   } as unknown as RemoteWindowOverlayState;
-  renderHook(() => useRemoteWindowAutoReconnect({
+  const options = {
     state, activeSessionId: 'session', sessionTransportReady: true,
     receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
-  }));
+  };
+  const { rerender } = renderHook((appForegroundActive: boolean) =>
+    useRemoteWindowAutoReconnect({ ...options, appForegroundActive }), { initialProps: false });
 
-  act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+  rerender(true);
 
   expect(retry).not.toHaveBeenCalled();
 });

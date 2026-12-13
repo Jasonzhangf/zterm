@@ -7,7 +7,6 @@ import {
 } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
-import { subscribeNativeForegroundResume } from '../../lib/native-lifecycle-channel';
 import {
   reduceRemoteWindowRecoveryDecision,
 } from './remote-window-recovery-state';
@@ -15,6 +14,7 @@ import {
 export interface UseRemoteWindowAutoReconnectOptions {
   state: RemoteWindowOverlayState;
   activeSessionId?: string | null;
+  appForegroundActive?: boolean;
   sessionTransportReady?: boolean;
   receiverAttached?: boolean;
   videoHasPlayed?: boolean;
@@ -28,6 +28,7 @@ export interface UseRemoteWindowAutoReconnectOptions {
 export function useRemoteWindowAutoReconnect({
   state,
   activeSessionId,
+  appForegroundActive = true,
   sessionTransportReady = true,
   receiverAttached = true,
   videoHasPlayed = true,
@@ -38,7 +39,7 @@ export function useRemoteWindowAutoReconnect({
   const reconnectTimerRef = useRef<number | null>(null);
   const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
-  const nativeResumeAttemptKeyRef = useRef<string | null>(null);
+  const prevAppForegroundActiveRef = useRef(appForegroundActive);
   const onRetryTargetRef = useRef(onRetryTarget);
   onRetryTargetRef.current = onRetryTarget;
 
@@ -77,37 +78,33 @@ export function useRemoteWindowAutoReconnect({
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
 
   useEffect(() => {
-    if (state.phase !== 'targetLocked' || state.streamStatus !== 'error' || state.streamHandoff !== null) {
-      nativeResumeAttemptKeyRef.current = null;
-      return;
-    }
-    const episodeKey = `${activeSessionId || ''}:${state.target.streamTargetId}:${state.streamId || ''}`;
-    return subscribeNativeForegroundResume(() => {
-      if (
-        nativeResumeAttemptKeyRef.current === episodeKey
-        || autoReconnectSuppressed
-        || state.streamHandoff !== null
-        || !activeSessionId?.trim()
-        || !sessionTransportReady
-        || (receiverAttached && videoHasPlayed)
-      ) return;
-      const decision = reduceRemoteWindowRecoveryDecision({
-        type: 'foreground-resume',
-        locked: true,
-        streamStatus: state.streamStatus,
-        hasSession: Boolean(activeSessionId?.trim()),
-        transportReady: sessionTransportReady,
-      });
-      if (!decision.retryNow) return;
-      nativeResumeAttemptKeyRef.current = episodeKey;
-      clearReconnectTimer();
-      if (decision.resetAttempt) {
-        setReconnectAttempt(0);
-        routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
-      }
-      handleRetryFailedStream(decision.fallbackToSmooth);
+    const becameForegroundActive = appForegroundActive && !prevAppForegroundActiveRef.current;
+    prevAppForegroundActiveRef.current = appForegroundActive;
+    if (
+      !becameForegroundActive
+      || autoReconnectSuppressed
+      || state.phase !== 'targetLocked'
+      || state.streamStatus !== 'error'
+      || state.streamHandoff !== null
+      || !activeSessionId?.trim()
+      || !sessionTransportReady
+      || (receiverAttached && videoHasPlayed)
+    ) return;
+    const decision = reduceRemoteWindowRecoveryDecision({
+      type: 'foreground-resume',
+      locked: true,
+      streamStatus: state.streamStatus,
+      hasSession: Boolean(activeSessionId?.trim()),
+      transportReady: sessionTransportReady,
     });
-  }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, receiverAttached, sessionTransportReady, state, videoHasPlayed]);
+    if (!decision.retryNow) return;
+    clearReconnectTimer();
+    if (decision.resetAttempt) {
+      setReconnectAttempt(0);
+      routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
+    }
+    handleRetryFailedStream(decision.fallbackToSmooth);
+  }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, receiverAttached, sessionTransportReady, state, videoHasPlayed]);
 
   useEffect(() => {
     clearReconnectTimer();
