@@ -221,9 +221,9 @@ export function RemoteWindowQuickBarBody({
           ...REMOTE_WINDOW_BUTTON_STYLE,
           ...(isRepeating
             ? {
-              background: 'rgba(245, 158, 11, 0.22)',
-              color: '#fde68a',
-              borderColor: 'rgba(245, 158, 11, 0.72)',
+              background: 'var(--zterm-settings-warning-soft)',
+              color: 'var(--zterm-settings-warning)',
+              borderColor: 'currentColor',
             }
             : {}),
         }}
@@ -388,9 +388,9 @@ export function RemoteWindowQuickBarBody({
             padding: '6px 8px',
             borderRadius: 12,
             border: '1px solid var(--zterm-panel-border)',
-            background: 'rgba(15, 23, 36, 0.92)',
-            backdropFilter: 'blur(12px)',
-            boxShadow: '0 6px 20px rgba(0,0,0,0.38)',
+            background: 'var(--zterm-panel-bg)',
+            color: 'var(--zterm-panel-text)',
+            boxShadow: 'var(--zterm-settings-shadow)',
           }}
         >
           {uploadPreviews.length > 0 ? (
@@ -406,6 +406,8 @@ export function RemoteWindowQuickBarBody({
               {uploadPreviews.map((item) => (
                 <div
                   key={item.id}
+                  className="stream-upload"
+                  data-status={item.status}
                   style={{
                     position: 'relative',
                     flex: '0 0 auto',
@@ -414,8 +416,6 @@ export function RemoteWindowQuickBarBody({
                     gap: 6,
                     padding: '3px 8px 3px 4px',
                     borderRadius: 10,
-                    background: item.status === 'error' ? 'rgba(220, 38, 38, 0.25)' : item.status === 'done' ? 'rgba(22, 163, 74, 0.22)' : 'rgba(59, 130, 246, 0.22)',
-                    border: item.status === 'error' ? '1px solid rgba(248, 113, 113, 0.55)' : item.status === 'done' ? '1px solid rgba(74, 222, 128, 0.5)' : '1px solid rgba(96, 165, 250, 0.5)',
                   }}
                 >
                   {item.url ? (
@@ -429,7 +429,7 @@ export function RemoteWindowQuickBarBody({
                     <span style={{ fontSize: 11, fontWeight: 700, maxWidth: 92, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.status === 'uploading' ? '传图中…' : item.status === 'done' ? '✓ 已粘贴' : '失败'}
                     </span>
-                    <span style={{ fontSize: 10, opacity: 0.75, maxWidth: 92, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <span style={{ fontSize: 10, maxWidth: 92, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {item.error || item.name}
                     </span>
                   </div>
@@ -440,7 +440,7 @@ export function RemoteWindowQuickBarBody({
                       try { URL.revokeObjectURL(item.url); } catch { /* ignore */ }
                       setUploadPreviews((prev) => prev.filter((p) => p.id !== item.id));
                     }}
-                    style={{ background: 'transparent', border: 'none', color: '#cbd5e1', fontSize: 12, padding: '0 2px', cursor: 'pointer' }}
+                    style={{ background: 'transparent', border: 'none', color: 'inherit', fontSize: 12, padding: '0 2px', cursor: 'pointer' }}
                   >
                     ×
                   </button>

@@ -168,11 +168,11 @@ export function RemoteWindowDesktopCandidatePill({
         maxWidth: 'calc(100% - 24px)',
         padding: '6px 10px',
         borderRadius: 999,
-        background: 'rgba(18, 26, 38, 0.94)',
-        border: '1px solid rgba(59, 130, 246, 0.65)',
-        boxShadow: '0 6px 20px rgba(0, 0, 0, 0.45)',
+        background: 'var(--zterm-panel-bg)',
+        border: '1px solid var(--zterm-panel-border)',
+        boxShadow: 'var(--zterm-settings-shadow)',
         pointerEvents: 'auto',
-        color: '#f3f6fb',
+        color: 'var(--zterm-panel-text)',
         fontSize: 12,
       }}
     >
@@ -189,17 +189,7 @@ export function RemoteWindowDesktopCandidatePill({
           e.stopPropagation();
           onSelectWindow(candidateTarget);
         }}
-        style={{
-          padding: '6px 12px',
-          borderRadius: 999,
-          border: 'none',
-          background: '#3b82f6',
-          color: '#fff',
-          fontSize: 12,
-          fontWeight: 700,
-          cursor: 'pointer',
-          flexShrink: 0,
-        }}
+        className="stream-action"
       >
         切为窗口
       </button>
@@ -216,7 +206,7 @@ export function RemoteWindowDesktopCandidatePill({
         style={{
           background: 'transparent',
           border: 'none',
-          color: '#94a3b8',
+          color: 'var(--zterm-panel-muted)',
           fontSize: 13,
           cursor: 'pointer',
           padding: '0 2px',
@@ -284,9 +274,9 @@ export function RemoteWindowDesktopCandidateLayer({
               top: `${topPct}%`,
               width: `${widthPct}%`,
               height: `${heightPct}%`,
-              border: '2px solid #3b82f6',
-              background: 'rgba(59, 130, 246, 0.10)',
-              boxShadow: '0 0 0 1px rgba(59, 130, 246, 0.45)',
+              border: '2px solid var(--zterm-panel-text)',
+              background: 'var(--zterm-settings-accent-soft)',
+              boxShadow: '0 0 0 1px var(--zterm-panel-bg)',
               borderRadius: 6,
               pointerEvents: previewAll ? 'auto' : 'none',
               zIndex: 6,
@@ -301,8 +291,8 @@ export function RemoteWindowDesktopCandidateLayer({
                 maxWidth: 'calc(100% - 8px)',
                 padding: '2px 6px',
                 borderRadius: 4,
-                background: 'rgba(24, 34, 48, 0.88)',
-                color: '#93c5fd',
+                background: 'var(--zterm-panel-bg)',
+                color: 'var(--zterm-panel-text)',
                 fontSize: 11,
                 fontWeight: 700,
                 whiteSpace: 'nowrap',

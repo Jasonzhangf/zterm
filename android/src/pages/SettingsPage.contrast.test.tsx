@@ -41,14 +41,21 @@ it.each(['light', 'black'])('keeps text readable on the actual %s shell and its 
     expect(value, key).toBe(document.documentElement.style.getPropertyValue(key));
     return value;
   };
-  function assertReadable(text: string, background: number[], label: string) {
-    const a = luminance(channels(token(text)));
+  function assertReadable(text: string, background: number[], label: string, foreground = token(text)) {
+    const a = luminance(channels(foreground));
     const b = luminance(background);
     expect((Math.max(a, b) + .05) / (Math.min(a, b) + .05), label).toBeGreaterThanOrEqual(4.5);
   }
   assertReadable('accent-text', channels(token('accent')), 'selected action');
-  for (const surface of ['background', 'surface', 'field']) {
-    const base = channels(token(surface));
+  const panel = (role: string) => document.documentElement.style.getPropertyValue('--' + skin + '-panel' + role);
+  for (const [text, surface] of [['Text', 'Bg'], ['Text', 'Surface'], ['Muted', 'Bg'], ['Muted', 'Surface'], ['ActiveText', 'Active']]) {
+    assertReadable(text, channels(panel(surface)), text + ' on panel ' + surface, panel(text));
+  }
+  const accent = channels(token('accent'));
+  const upload = channels(panel('Bg')).map((c, i) => .86 * c + .14 * accent[i]);
+  assertReadable('accent', upload, 'upload in progress');
+  for (const surface of ['background', 'surface', 'field', 'panel']) {
+    const base = channels(surface === 'panel' ? panel('Bg') : token(surface));
     for (const text of ['text', 'muted', 'accent', 'danger']) assertReadable(text, base, text + ' on ' + surface);
     for (const status of ['success', 'warning', 'danger']) {
       const tint = token(status + '-soft');

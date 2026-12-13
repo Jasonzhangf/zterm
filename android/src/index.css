@@ -167,6 +167,79 @@ label:focus {
 .zterm-settings-group[open] > summary { border-bottom: none; }
 .zterm-settings-group[open] > summary .zterm-settings-chevron { transform: rotate(90deg); }
 
+.stream-window-row,
+.stream-compose-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  gap: 6px;
+}
+.stream-window-row { overflow-x: auto; scrollbar-width: none; }
+.stream-compose-actions { flex-wrap: wrap; }
+.stream-compose-input::placeholder {
+  color: var(--zterm-panel-muted);
+  opacity: 1;
+}
+.stream-action,
+.stream-keyboard button {
+  background: var(--zterm-panel-surface);
+  color: var(--zterm-panel-text);
+  border: 1px solid var(--zterm-panel-border);
+  font: inherit;
+  cursor: pointer;
+}
+.stream-action {
+  flex: none;
+  padding: 0 9px;
+  min-height: 38px;
+  border-radius: 10px;
+  font-size: .8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.stream-window {
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 32px;
+  font-size: .75rem;
+}
+.stream-send { margin-inline-start: auto; padding-inline: 14px; }
+@media (hover:hover) {
+  :is(.stream-action,.stream-keyboard button):enabled:hover {
+    border-color: var(--zterm-panel-muted);
+  }
+}
+:is(.stream-action,.stream-keyboard button):is([aria-pressed="true"],:active,.stream-send) {
+  background: var(--zterm-panel-active);
+  color: var(--zterm-panel-active-text);
+  border-color: currentColor;
+}
+:is(.stream-action,.stream-keyboard button):disabled {
+  background: var(--zterm-panel-bg);
+  color: var(--zterm-panel-muted);
+  border-color: var(--zterm-panel-border);
+  cursor: default;
+}
+:is(.stream-action,.stream-keyboard button):focus-visible {
+  outline: 2px solid var(--zterm-panel-text);
+  outline-offset: -3px;
+}
+.stream-upload {
+  background: var(--zterm-settings-accent-soft);
+  color: var(--zterm-settings-accent);
+  border: 1px solid currentColor;
+}
+.stream-upload[data-status="done"] {
+  background: var(--zterm-settings-success-soft);
+  color: var(--zterm-settings-success);
+}
+.stream-upload[data-status="error"] {
+  background: var(--zterm-settings-danger-soft);
+  color: var(--zterm-settings-danger);
+}
+
 /* Shared tactile surface treatment for terminal chrome. Keep the terminal canvas
  * untouched so renderer colors and selection behavior remain authoritative. */
 .zterm-terminal-shell {
@@ -185,12 +258,12 @@ label:focus {
   --zterm-stage-bg: #f4f4f4;
   --zterm-stage-text: #1f2328;
   --zterm-stage-muted: #57606a;
-  --zterm-panel-bg: #f6f8fa;
-  --zterm-panel-surface: #eef1f4;
-  --zterm-panel-active: #ffffff;
-  --zterm-panel-text: #1f2328;
-  --zterm-panel-active-text: #111315;
-  --zterm-panel-muted: #57606a;
+  --zterm-panel-bg: var(--light-panelBg);
+  --zterm-panel-surface: var(--light-panelSurface);
+  --zterm-panel-active: var(--light-panelActive);
+  --zterm-panel-text: var(--light-panelText);
+  --zterm-panel-active-text: var(--light-panelActiveText);
+  --zterm-panel-muted: var(--light-panelMuted);
   --zterm-panel-border: rgba(31, 35, 40, 0.12);
   --zterm-panel-accent: #111315;
   --zterm-panel-accent-soft: rgba(17, 19, 21, 0.12);
@@ -258,12 +331,12 @@ label:focus {
   --zterm-stage-bg: #0e1116;
   --zterm-stage-text: #f2f5fa;
   --zterm-stage-muted: #a7afbc;
-  --zterm-panel-bg: #12151a;
-  --zterm-panel-surface: #191d24;
-  --zterm-panel-active: #232832;
-  --zterm-panel-text: #eef2f7;
-  --zterm-panel-active-text: #ffffff;
-  --zterm-panel-muted: #9aa3b1;
+  --zterm-panel-bg: var(--black-panelBg);
+  --zterm-panel-surface: var(--black-panelSurface);
+  --zterm-panel-active: var(--black-panelActive);
+  --zterm-panel-text: var(--black-panelText);
+  --zterm-panel-active-text: var(--black-panelActiveText);
+  --zterm-panel-muted: var(--black-panelMuted);
   --zterm-panel-border: rgba(245, 247, 251, 0.14);
   --zterm-panel-accent: #f2f5fa;
   --zterm-panel-accent-soft: rgba(242, 245, 250, 0.14);
