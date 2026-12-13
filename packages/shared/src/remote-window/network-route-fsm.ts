@@ -16,6 +16,8 @@ import {
   recordActivePathTelemetry,
   type PostSwitchGuardState,
 } from '../connection/traversal/multi-path-prober';
+import { resolveTraversalPathPriority } from '../connection/traversal/policy';
+import type { TraversalResolvedPath } from '../connection/traversal/types';
 import {
   evaluateEnabledOpsTable,
   evaluateFsmTable,
@@ -1075,40 +1077,17 @@ export function applyNetworkRouteEvent(
   return { memory: result.plan.nextMemory, plan: result.plan };
 }
 
-/**
- * Ranks available candidates by static priority (LAN > P2P > Tailscale > Relay)
- * adjusted by historical EWMA quality scores from NetworkRouteMemory.
- */
-export type TraversalCandidatePathKey =
-  | 'lan'
-  | 'rtc-direct'
-  | 'tailscale'
-  | 'ipv6'
-  | 'ipv4'
-  | 'rtc-relay';
+export type TraversalCandidatePathKey = TraversalResolvedPath;
 
 export type RouteProbeReachability = 'reachable' | 'unknown' | 'unreachable';
 
-/**
- * Single declarative route priority table shared by Mac, Android, and traversal planners.
- * Lower rank wins within the same reachability bucket:
- *   reachable (0) < unknown (1) < unreachable (2)
- *   lan (1) < rtc-direct/P2P (2) < tailscale (3) < ipv6 (4) < ipv4 (5) < rtc-relay (6)
- */
 export const ROUTE_REACHABILITY_PRIORITY_TABLE: Readonly<Record<RouteProbeReachability, number>> = {
   reachable: 0,
   unknown: 1,
   unreachable: 2,
 };
 
-export const TRAVERSAL_ROUTE_PRIORITY_TABLE: Readonly<Record<TraversalCandidatePathKey, number>> = {
-  lan: 1,
-  'rtc-direct': 2,
-  tailscale: 3,
-  ipv6: 4,
-  ipv4: 5,
-  'rtc-relay': 6,
-};
+export const TRAVERSAL_ROUTE_PRIORITY_TABLE = Object.freeze(resolveTraversalPathPriority().tiers);
 
 export interface RankableTraversalCandidate {
   id: string;
@@ -1125,20 +1104,18 @@ export interface RankableTraversalCandidate {
  */
 export function rankTraversalCandidates<T extends RankableTraversalCandidate>(
   candidates: readonly T[],
+  traversalPathPriority?: readonly TraversalResolvedPath[],
 ): T[] {
+  const { tiers, comparePeers } = resolveTraversalPathPriority(traversalPathPriority);
   return [...candidates].sort((a, b) => {
     const reachA = ROUTE_REACHABILITY_PRIORITY_TABLE[a.reachability ?? 'unknown'];
     const reachB = ROUTE_REACHABILITY_PRIORITY_TABLE[b.reachability ?? 'unknown'];
     if (reachA !== reachB) return reachA - reachB;
 
-    const prioA = TRAVERSAL_ROUTE_PRIORITY_TABLE[a.path] ?? 99;
-    const prioB = TRAVERSAL_ROUTE_PRIORITY_TABLE[b.path] ?? 99;
-    if (prioA !== prioB) return prioA - prioB;
+    const tierDelta = tiers[a.path] - tiers[b.path];
+    if (tierDelta !== 0) return tierDelta;
 
-    const rttA = typeof a.rttMs === 'number' && Number.isFinite(a.rttMs) ? a.rttMs : Number.POSITIVE_INFINITY;
-    const rttB = typeof b.rttMs === 'number' && Number.isFinite(b.rttMs) ? b.rttMs : Number.POSITIVE_INFINITY;
-    if (rttA !== rttB) return rttA - rttB;
-    return 0;
+    return comparePeers(a.path, b.path, a.rttMs, b.rttMs);
   });
 }
 

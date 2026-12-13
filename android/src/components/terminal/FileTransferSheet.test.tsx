@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   fireEvent,
   render as testingRender,
@@ -714,6 +715,7 @@ describe("FileTransferSheet", () => {
         dataBase64: "aW1h",
       },
     });
+    expect(await screen.findByText("3 B / 5 B")).toBeTruthy();
     handlerRef.current?.({
       type: "file-download-chunk",
       payload: {
@@ -832,6 +834,53 @@ describe("FileTransferSheet", () => {
 
   });
 
+  it.each(["read", "ack", "commit"])("stops the whole old upload batch on reopen during %s", async stage => {
+    const runtime = createTestFileTransferRuntime();
+    const sendJson = vi.fn();
+    const frames = (type: string) => sendJson.mock.calls.map(([frame]) => frame).filter(f => f.type === type);
+    vi.mocked(StoragePermissionPlugin.readdir).mockResolvedValue({
+      files: ["a.bin", "b.bin"].map(name => ({ name, type: "file", size: 1, modified: 1, uri: name })),
+    });
+    const chunk = { data: "YQ==", bytesRead: 1, eof: true };
+    let release!: () => void;
+    const pending = new Promise<typeof chunk>(resolve => { release = () => resolve(chunk); });
+    storagePermissionPluginMock.readFileChunk.mockResolvedValue(chunk);
+    if (stage === "read") storagePermissionPluginMock.readFileChunk.mockReturnValueOnce(pending);
+    const sheet = (path: string) => <FileTransferSheet open remoteCwd={path}
+      fileTransferRuntime={runtime} onClose={vi.fn()} sendJson={sendJson} />;
+    const view = render(sheet("/old"));
+    const select = async (names: string[]) => {
+      fireEvent.click(await screen.findByText("⬆ 上传到远程"));
+      for (const name of names) fireEvent.click(await screen.findByRole("button", { name: "选择本地 " + name }));
+      fireEvent.click(screen.getByText("上传 " + names.length + " 项"));
+    };
+    const acknowledge = async (requestId: string) => {
+      await act(async () => { await runtime.applyMessage({ type: "file-upload-progress",
+        payload: { requestId, chunkIndex: 1, totalChunks: 1 } }); });
+    };
+    await select(["a.bin", "b.bin"]);
+    await waitFor(() => expect(storagePermissionPluginMock.readFileChunk).toHaveBeenCalled());
+    if (stage !== "read") await waitFor(() => expect(frames("file-upload-chunk")).toHaveLength(1));
+    if (stage === "commit") {
+      await acknowledge(frames("file-upload-start")[0].payload.requestId);
+      await waitFor(() => expect(frames("file-upload-end")).toHaveLength(1));
+    }
+    view.rerender(sheet("/new"));
+    await act(async () => { release(); await pending; });
+    expect(frames("file-upload-chunk")).toHaveLength(stage === "read" ? 0 : 1);
+    expect(frames("file-upload-end")).toHaveLength(stage === "commit" ? 1 : 0);
+    expect(frames("file-upload-start")).toHaveLength(1);
+    await select(["b.bin"]);
+    await waitFor(() => expect(frames("file-upload-start")).toHaveLength(2));
+    const { requestId, targetDir } = frames("file-upload-start")[1].payload;
+    expect(targetDir).toBe("/new");
+    await acknowledge(requestId);
+    await waitFor(() => expect(frames("file-upload-end").at(-1)?.payload.requestId).toBe(requestId));
+    await act(async () => { await runtime.applyMessage({ type: "file-upload-complete",
+      payload: { requestId, filePath: "/new/b.bin", bytes: 1 } }); });
+    expect(runtime.getState().transfers[0]?.status).toBe("done");
+  });
+
   it("uploads local files by reading native file chunks without materializing the whole file in WebView", async () => {
     const sendJson = vi.fn();
     const handlerRef: { current: ((msg: any) => void) | null } = { current: null };
@@ -932,6 +981,7 @@ describe("FileTransferSheet", () => {
         totalChunks: 2,
       },
     });
+    await waitFor(() => expect(sendJson.mock.calls.some(([m]) => m.type === "file-upload-end")).toBe(true));
     handlerRef.current?.({
       type: "file-upload-complete",
       payload: {
@@ -939,12 +989,6 @@ describe("FileTransferSheet", () => {
         filePath: "/remote/home/large.bin",
         bytes: 16 * 1024 + 10,
       },
-    });
-
-    await waitFor(() => {
-      expect(
-        sendJson.mock.calls.some((call) => call[0]?.type === "file-upload-end"),
-      ).toBe(true);
     });
 
     const uploadChunks = sendJson.mock.calls
@@ -1027,6 +1071,7 @@ describe("FileTransferSheet", () => {
         totalChunks: 1,
       },
     });
+    await waitFor(() => expect(sendJson.mock.calls.some(([m]) => m.type === "file-upload-end")).toBe(true));
     handlerRef.current?.({
       type: "file-upload-complete",
       payload: {
@@ -1034,12 +1079,6 @@ describe("FileTransferSheet", () => {
         filePath: "/remote/home/wire.bin",
         bytes: 16 * 1024,
       },
-    });
-
-    await waitFor(() => {
-      expect(
-        sendJson.mock.calls.some((call) => call[0]?.type === "file-upload-end"),
-      ).toBe(true);
     });
 
     const uploadChunks = sendJson.mock.calls

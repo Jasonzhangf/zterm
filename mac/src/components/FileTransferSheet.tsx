@@ -3,6 +3,7 @@ import { MinimalIcon } from './MinimalIcon';
 import {
   computeTransferPercent,
   createFileDownloadRuntime,
+  createFileUploadRuntime,
   evaluateFrameDispatchTable,
   formatTransferBytes as formatBytes,
   projectTransferRowView,
@@ -16,6 +17,9 @@ import {
   type FileListRequestPayload,
   type FileListResponsePayload,
   type FileUploadChunkPayload,
+  type FileUploadCompletePayload,
+  type FileUploadErrorPayload,
+  type FileUploadProgressPayload,
   type FileUploadEndPayload,
   type FileUploadStartPayload,
   type FrameDispatchRow,
@@ -33,7 +37,7 @@ const MAC_TRANSFER_TONE_COLOR: Readonly<Record<UiTone, string>> = {
 
 interface MacFileTransferDispatchContext {
   readonly activeListRequestRef: React.MutableRefObject<string | null>;
-  readonly uploadChunksByIdRef: React.MutableRefObject<Map<string, string[]>>;
+  readonly upload: ReturnType<typeof createFileUploadRuntime>;
   readonly download: ReturnType<typeof createFileDownloadRuntime>;
   readonly remotePath: string;
   readonly showHiddenRemote: boolean;
@@ -106,32 +110,20 @@ const MAC_FILE_TRANSFER_FRAME_DISPATCH_TABLE: readonly FrameDispatchRow<
   {
     on: 'file-upload-progress',
     handle: ({ payload: raw }, ctx) => {
-      const p = raw as { requestId: string; chunkIndex: number; totalChunks?: number };
-      ctx.setTransfers((prev) => prev.map((t) =>
-        t.id === p.requestId
-          ? { ...t, completedChunks: Math.max(t.completedChunks, p.chunkIndex), totalChunks: p.totalChunks || t.totalChunks }
-          : t,
-      ));
+      ctx.upload.progress(raw as unknown as FileUploadProgressPayload);
     },
   },
   {
     on: 'file-upload-complete',
     handle: ({ payload: raw }, ctx) => {
-      const p = raw as { requestId: string };
-      ctx.uploadChunksByIdRef.current.delete(p.requestId);
-      ctx.setTransfers((prev) => prev.map((t) =>
-        t.id === p.requestId ? { ...t, completedChunks: t.totalChunks, status: 'done', error: undefined } : t,
-      ));
+      if (!ctx.upload.complete(raw as unknown as FileUploadCompletePayload)) return;
       ctx.requestRemoteList(ctx.remotePath, ctx.showHiddenRemote);
     },
   },
   {
     on: 'file-upload-error',
     handle: ({ payload: raw }, ctx) => {
-      const p = raw as { requestId: string; error: string };
-      ctx.setTransfers((prev) => prev.map((t) =>
-        t.id === p.requestId ? { ...t, status: 'error', error: p.error } : t,
-      ));
+      ctx.upload.fail(raw as unknown as FileUploadErrorPayload);
     },
   },
 ];
@@ -141,7 +133,7 @@ interface FileTransferSheetProps {
   docked?: boolean;
   remoteCwd: string;
   onClose: () => void;
-  sendJson: (msg: unknown) => void;
+  sendJson: (msg: unknown) => unknown;
   onFileTransferMessage?: (handler: (msg: unknown) => void) => () => void;
   onSendPathToAgent?: (fullPath: string) => void;
 }
@@ -194,8 +186,11 @@ export function FileTransferSheet({
   const [download] = useState(createFileDownloadRuntime);
 
   const activeListRequestRef = useRef<string | null>(null);
-  const uploadChunksByIdRef = useRef<Map<string, string[]>>(new Map());
-  const pausedIdsRef = useRef<Set<string>>(new Set());
+  const sheetGeneration = useRef(0);
+  const [upload] = useState(() => createFileUploadRuntime(row => {
+    setTransfers(prev => prev.some(t => t.id === row.id)
+      ? prev.map(t => t.id === row.id ? row : t) : [row, ...prev]);
+  }));
 
   const showToast = useCallback((msg: string) => {
     setNotice(msg);
@@ -276,8 +271,9 @@ export function FileTransferSheet({
   }, [open]);
 
   useEffect(() => {
-    if (open) return download.dispose;
-  }, [download, open]);
+    if (open) return () => { sheetGeneration.current++; download.dispose(); upload.dispose(); };
+    setTransfers([]);
+  }, [download, upload, open]);
 
   const showDownloadError = useCallback(({ id, error }: { id: string; error: string }) => {
     setTransfers((prev) => prev.map((t) => t.id === id ? { ...t, status: 'error', error } : t));
@@ -291,24 +287,23 @@ export function FileTransferSheet({
       return;
     }
     const { id, chunks, fileName, localDir } = result;
-    const { requestId } = payload;
     setTransfers((prev) => prev.map((t) => t.id === id ? { ...t, status: 'saving' } : t));
     try {
       const macFs = getMacFs();
       if (!macFs) throw new Error('本机文件系统桥接不可用');
       const combined = reassembleDownloadBase64(chunks);
       const targetDir = localDir || await macFs.getDownloadDir();
-      if (!download.isSaving(requestId)) return;
+      if (!result.isSaving()) return;
       const saved = await macFs.saveFile(targetDir, fileName, combined);
       if (!saved.ok) throw new Error(saved.error || '保存本地文件失败');
-      if (!download.saved(requestId)) return;
+      if (!result.saved()) return;
       setTransfers((prev) => prev.map((t) =>
         t.id === id ? { ...t, completedChunks: t.totalChunks, status: 'done', error: undefined } : t,
       ));
       if (!localPath || targetDir === localPath) void loadLocalDir(targetDir, showHiddenLocal);
       showToast(`已下载: ${fileName}`);
     } catch (err) {
-      const error = download.fail(requestId, err instanceof Error ? err.message : String(err), 'saving');
+      const error = result.fail(err instanceof Error ? err.message : String(err));
       if (error) showDownloadError(error);
     }
   }, [download, localPath, showHiddenLocal, loadLocalDir, showToast, showDownloadError]);
@@ -316,7 +311,7 @@ export function FileTransferSheet({
   useEffect(() => {
     if (!open || !onFileTransferMessage) return;
     const dispatchCtx: MacFileTransferDispatchContext = {
-      activeListRequestRef, uploadChunksByIdRef, download, remotePath, showHiddenRemote,
+      activeListRequestRef, upload, download, remotePath, showHiddenRemote,
       setRemotePath, setRemoteParentPath, setRemoteEntries, setRemoteError, setRemoteLoading,
       setTransfers, showDownloadError, finishDownload, requestRemoteList,
     };
@@ -329,42 +324,43 @@ export function FileTransferSheet({
         dispatchCtx,
       );
     });
-  }, [open, onFileTransferMessage, download, finishDownload, remotePath, showHiddenRemote, requestRemoteList, showDownloadError]);
+  }, [open, onFileTransferMessage, upload, download, finishDownload, remotePath, showHiddenRemote, requestRemoteList, showDownloadError]);
 
-  const pumpUploadChunks = useCallback(async (item: ResumableTransferItem, startChunkIndex: number) => {
-    const chunks = uploadChunksByIdRef.current.get(item.id);
-    if (!chunks) return;
-    pausedIdsRef.current.delete(item.id);
+  const pumpUploadChunks = useCallback(async (item: ResumableTransferItem, data?: string[]) => {
+    const attempt = upload.begin(item, data);
+    if (!attempt) return;
+    const { requestId, chunks, start: startChunkIndex } = attempt;
+    const send = (frame: unknown) => {
+      try {
+        if (sendJsonRef.current(frame) === false) throw new Error('上传消息未送达');
+      } catch (err) {
+        upload.fail({ requestId, error: err instanceof Error ? err.message : String(err) });
+      }
+    };
     const startPayload: FileUploadStartPayload = {
-      requestId: item.id,
+      requestId,
       targetDir: item.remotePath,
       fileName: item.fileName,
       fileSize: item.totalBytes,
       chunkCount: chunks.length,
       resume: startChunkIndex > 0,
     };
-    sendJsonRef.current({ type: 'file-upload-start', payload: startPayload });
+    send({ type: 'file-upload-start', payload: startPayload });
     for (let i = startChunkIndex; i < chunks.length; i += 1) {
-      if (pausedIdsRef.current.has(item.id)) {
-        setTransfers((prev) => prev.map((t) =>
-          t.id === item.id ? { ...t, completedChunks: i, status: 'paused' } : t,
-        ));
-        return;
-      }
-      sendJsonRef.current({
+      if (!attempt.current()) return;
+      send({
         type: 'file-upload-chunk',
-        payload: { requestId: item.id, chunkIndex: i, dataBase64: chunks[i]! } as FileUploadChunkPayload,
+        payload: { requestId, chunkIndex: i, dataBase64: chunks[i]! } as FileUploadChunkPayload,
       });
-      setTransfers((prev) => prev.map((t) =>
-        t.id === item.id ? { ...t, completedChunks: i + 1, status: 'transferring' } : t,
-      ));
       // Yield every 4 chunks so pause button remains responsive
       if (i % 4 === 3) {
         await new Promise((r) => window.setTimeout(r, 8));
       }
     }
-    sendJsonRef.current({ type: 'file-upload-end', payload: { requestId: item.id } as FileUploadEndPayload });
-  }, []);
+    if (!attempt.current()) return;
+    attempt.end();
+    send({ type: 'file-upload-end', payload: { requestId } as FileUploadEndPayload });
+  }, [upload]);
 
   const handleDownloadSelected = useCallback(() => {
     if (selectedRemote.size === 0) return;
@@ -399,17 +395,19 @@ export function FileTransferSheet({
       return;
     }
     const names = Array.from(selectedLocal);
+    const generation = sheetGeneration.current;
     setSelectedLocal(new Set());
     for (const name of names) {
+      if (generation !== sheetGeneration.current) return;
       const entry = localEntries.find((e) => e.name === name);
       if (!entry || entry.type !== 'file') continue;
       const requestId = `ful-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const fullLocalPath = localPath === '/' ? `/${name}` : `${localPath}/${name}`;
       try {
         const readResult = await macFs.readFile(fullLocalPath);
+        if (generation !== sheetGeneration.current) return;
         if (!readResult.ok) throw new Error(readResult.error || '读取本地文件失败');
         const chunks = sliceBase64UploadChunks(readResult.dataBase64);
-        uploadChunksByIdRef.current.set(requestId, chunks);
         const item: ResumableTransferItem = {
           id: requestId,
           fileName: name,
@@ -421,9 +419,9 @@ export function FileTransferSheet({
           completedChunks: 0,
           status: 'transferring',
         };
-        setTransfers((prev) => [item, ...prev]);
-        await pumpUploadChunks(item, 0);
+        await pumpUploadChunks(item, chunks);
       } catch (err) {
+        if (generation !== sheetGeneration.current) return;
         setTransfers((prev) => [{
           id: requestId,
           fileName: name,
@@ -444,16 +442,14 @@ export function FileTransferSheet({
     if (item.direction === 'download') {
       if (!download.pause(item.id)) return;
     } else {
-      pausedIdsRef.current.add(item.id);
+      return upload.pause(item.id);
     }
     setTransfers((prev) => prev.map((t) => (t.id === item.id ? { ...t, status: 'paused' } : t)));
-  }, [download]);
+  }, [download, upload]);
 
   const handleResumeTransfer = useCallback((item: ResumableTransferItem) => {
     if (item.direction === 'upload') {
-      pausedIdsRef.current.delete(item.id);
-      setTransfers((prev) => prev.map((t) => (t.id === item.id ? { ...t, status: 'transferring', error: undefined } : t)));
-      void pumpUploadChunks(item, item.completedChunks);
+      void pumpUploadChunks(item);
       return;
     }
     void download.resume(item.id).then((payload) => {

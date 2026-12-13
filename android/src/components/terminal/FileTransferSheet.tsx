@@ -45,6 +45,11 @@ import type { FileTransferSheetProps } from "../../lib/plugin-file-browser/file-
 export type { FileTransferSheetProps } from "../../lib/plugin-file-browser/file-browser-contract";
 
 const FILE_CHUNK_SIZE = FILE_TRANSFER_WIRE_CHUNK_BYTES; // must match daemon wire chunk
+// Upload flow control counts acknowledged chunks. Downloads already report bytes.
+const progressBytes = {
+  upload: (t: TransferProgress) => Math.min(t.totalBytes, t.transferredBytes * FILE_CHUNK_SIZE),
+  download: (t: TransferProgress) => t.transferredBytes,
+} satisfies Record<TransferProgress["direction"], (t: TransferProgress) => number>;
 const SHEET_TEXT = "var(--zterm-panel-text)";
 const SHEET_MUTED = "var(--zterm-panel-muted)";
 const SHEET_BORDER = "var(--zterm-panel-border)";
@@ -237,6 +242,7 @@ export function FileTransferSheet({
 
   // Remote state
   const fileTransferRuntimeRef = useRef(fileTransferRuntime);
+  const openSheetRef = useRef<AbortController | null>(null);
   fileTransferRuntimeRef.current = fileTransferRuntime;
   const [, forceRuntimeTick] = useState(0);
   const runtimeState = fileTransferRuntimeRef.current.getState();
@@ -340,6 +346,8 @@ export function FileTransferSheet({
     }
 
     const initialRemotePath = remoteCwd.trim();
+    const sheet = new AbortController();
+    openSheetRef.current = sheet;
     fileTransferRuntimeRef.current.open(initialRemotePath, daemonFileScopeId);
     setSelectedRemote(new Set());
     setSelectedLocal(new Set());
@@ -347,7 +355,8 @@ export function FileTransferSheet({
     setDirection("download");
     forceRuntimeTick((value) => value + 1);
     requestRemoteList(initialRemotePath);
-  }, [open, remoteCwd, resetScopeKey, requestRemoteList]);
+    return () => sheet.abort();
+  }, [open, remoteCwd, resetScopeKey, requestRemoteList, fileTransferRuntime]);
 
   const checkLocalStoragePermission = useCallback(async () => {
     try {
@@ -583,10 +592,16 @@ export function FileTransferSheet({
       setSelectedRemote(new Set());
     } else {
       // Upload selected local files
-      if (!(await checkLocalStoragePermission())) {
+      const runtime = fileTransferRuntimeRef.current;
+      const sheet = openSheetRef.current;
+      const generation = runtime.getCurrentDownloadGeneration();
+      const currentBatch = () => sheet?.signal.aborted === false && runtime === fileTransferRuntimeRef.current
+        && generation === runtime.getCurrentDownloadGeneration();
+      if (!(await checkLocalStoragePermission()) || !currentBatch()) {
         return;
       }
       for (const name of selectedLocal) {
+        if (!currentBatch()) return;
         const entry = localEntries.find((e) => e.name === name);
         if (!entry || entry.type !== "file") continue;
         let uploadRequest: ReturnType<FileTransferSessionRuntime["startUpload"]> | null = null;
@@ -597,7 +612,7 @@ export function FileTransferSheet({
           }
           const sourcePath = joinLocalDisplayPath(localPath, name);
           const chunkCount = Math.max(1, Math.ceil(entry.size / FILE_CHUNK_SIZE));
-          uploadRequest = fileTransferRuntimeRef.current.startUpload(
+          uploadRequest = runtime.startUpload(
             { name, size: entry.size },
             targetDir,
             chunkCount,
@@ -623,6 +638,7 @@ export function FileTransferSheet({
             sendJson?.(chunkMessage);
           };
           await sendBoundedFileUploadChunks({
+            isActive: () => currentBatch() && currentUploadRequest.isActive(),
             totalChunks: chunkCount,
             waitForProgress: currentUploadRequest.waitForProgress,
             resume: currentUploadRequest.resumePolicy,
@@ -637,25 +653,26 @@ export function FileTransferSheet({
                 offset,
                 length,
               });
-              if (length > 0 && readResult.bytesRead <= 0) {
-                throw new Error(`local upload chunk ${chunkIndex} returned no bytes`);
+              if (readResult.bytesRead !== length) {
+                throw new Error(`local upload chunk ${chunkIndex} returned ${readResult.bytesRead} of ${length} bytes`);
               }
               return typeof readResult.data === "string" ? readResult.data : "";
             },
             sendChunk: dispatchUploadChunk,
           });
-          sendJson?.(currentUploadRequest.endMessage);
+          if (!currentBatch()) return;
+          if (currentUploadRequest.isActive()) sendJson?.(currentUploadRequest.endMessage);
           await currentUploadRequest.waitForDone();
         } catch (err) {
+          if (!currentBatch()) return;
           if (uploadRequest) {
-            sendJson?.(uploadRequest.endMessage);
-            fileTransferRuntimeRef.current.markTransferError(
+            runtime.markTransferError(
               uploadRequest.requestId,
               err instanceof Error ? err.message : String(err),
             );
           } else {
             const requestId = `ful-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-            fileTransferRuntimeRef.current.appendTransferError({
+            runtime.appendTransferError({
               id: requestId,
               fileName: name,
               direction: "upload",
@@ -668,6 +685,7 @@ export function FileTransferSheet({
           forceRuntimeTick((value) => value + 1);
         }
       }
+      if (!currentBatch()) return;
       setSelectedLocal(new Set());
       // Refresh remote list
       requestRemoteList(remotePath);
@@ -1254,12 +1272,13 @@ export function FileTransferSheet({
               传输进度
             </div>
             {transfers.map((t) => {
+              const bytesTransferred = progressBytes[t.direction](t);
               const rowStatus = TRANSFER_ROW_STATUS_COERCE_TABLE[t.status] ?? "transferring";
               const view = projectTransferRowView({
                 id: t.id,
                 direction: t.direction,
                 totalBytes: t.totalBytes,
-                bytesTransferred: t.transferredBytes * FILE_CHUNK_SIZE,
+                bytesTransferred,
                 status: rowStatus,
                 error: t.error,
               });
@@ -1293,7 +1312,7 @@ export function FileTransferSheet({
                     ? `✓ ${view.statusLabel}`
                     : rowStatus === "error"
                       ? `✗ ${t.error || view.statusLabel}`
-                      : `${formatBytes(t.transferredBytes * FILE_CHUNK_SIZE)} / ${formatBytes(t.totalBytes)}`}
+                      : `${formatBytes(bytesTransferred)} / ${formatBytes(t.totalBytes)}`}
                 </span>
               </div>
               );

@@ -32,6 +32,89 @@ function createDownloadStore(overrides: Partial<Pick<
 }
 
 describe('file-transfer-session-runtime', () => {
+  const intent = { scopeId: '', downloadDir: '/local' };
+  const empty = { name: 'empty', size: 0 };
+
+  it('refuses missing chunks before saving and ignores later success', async () => {
+    const store = createDownloadStore();
+    const runtime = createFileTransferSessionRuntime({ downloadStore: store });
+    const { requestId, waitForDone } = runtime.startDownload({ name: 'a', size: 1 }, '/', intent);
+    await runtime.applyMessage({ type: 'file-download-chunk', payload: {
+      requestId, fileName: 'a', chunkIndex: 0, totalChunks: 2, dataBase64: 'YQ==',
+    } });
+    const complete = () => runtime.applyMessage({
+      type: 'file-download-complete', payload: { requestId, fileName: 'a', totalBytes: 1 },
+    });
+    await complete();
+    await expect(waitForDone()).rejects.toThrow(/every chunk/);
+    expect(await complete()).toBe(false);
+    expect(store.persist).not.toHaveBeenCalled();
+  });
+
+  it.each(['persist', 'complete'] as const)('keeps a local failure during %s terminal', async (phase) => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let started!: () => void;
+    const entered = new Promise<void>((resolve) => { started = resolve; });
+    const store = createDownloadStore({ [phase]: vi.fn(() => { started(); return gate; }) });
+    const runtime = createFileTransferSessionRuntime({ downloadStore: store });
+    const { requestId, waitForDone } = runtime.startDownload(empty, '/', intent);
+    const done = waitForDone().catch((error: Error) => error.message);
+    const save = runtime.applyMessage({
+      type: 'file-download-complete', payload: { requestId, fileName: empty.name, totalBytes: 0 },
+    });
+    await entered;
+    expect(store[phase]).toHaveBeenCalledOnce();
+    runtime.markTransferError(requestId, 'cancelled');
+    release();
+    await save;
+    expect(await done).toBe('cancelled');
+    expect(runtime.getState().transfers[0]).toMatchObject({ status: 'error', error: 'cancelled' });
+    if (phase === 'persist') expect(store.complete).not.toHaveBeenCalled();
+  });
+
+  it('does not publish a disposed empty download after its pending write', async () => {
+    let release!: () => void;
+    const store = createDownloadStore({ persist: () => new Promise<void>((resolve) => { release = resolve; }) });
+    const runtime = createFileTransferSessionRuntime({ downloadStore: store });
+    const { requestId } = runtime.startDownload(empty, '/', intent);
+    const save = runtime.applyMessage({
+      type: 'file-download-complete', payload: { requestId, fileName: empty.name, totalBytes: 0 },
+    });
+    await runtime.dispose();
+    release();
+    await save;
+    expect(store.complete).not.toHaveBeenCalled();
+    expect(runtime.getState().transfers[0]?.status).toBe('error');
+  });
+
+  it('ignores stale, wrong direction and repeated upload results', async () => {
+    const runtime = createFileTransferSessionRuntime({ now: () => 1, randomId: () => 'same' });
+    const complete = (requestId: string) => runtime.applyMessage({
+      type: 'file-upload-complete', payload: { requestId, bytes: 0, filePath: '/empty' },
+    });
+    const old = runtime.startUpload(empty, '/', 1);
+    runtime.open('/');
+    const upload = runtime.startUpload(empty, '/', 1);
+    expect(await complete(old.requestId)).toBe(false);
+    expect(await complete(runtime.startDownload(empty, '/', intent).requestId)).toBe(false);
+    expect(await complete(upload.requestId)).toBe(true);
+    expect(await complete(upload.requestId)).toBe(false);
+    expect(await runtime.applyMessage({ type: 'file-upload-progress',
+      payload: { requestId: upload.requestId, chunkIndex: 1, totalChunks: 1 } })).toBe(false);
+    runtime.markTransferError(upload.requestId, 'late');
+    expect(runtime.getState().transfers.map((item) => item.status)).toEqual(['done', 'transferring']);
+  });
+
+  it('fails a conflicting remote byte count even after all upload ACKs', async () => {
+    const runtime = createFileTransferSessionRuntime();
+    const { requestId, waitForDone } = runtime.startUpload({ name: 'x', size: 3 }, '/', 1);
+    await runtime.applyMessage({ type: 'file-upload-progress', payload: { requestId, chunkIndex: 1, totalChunks: 1 } });
+    await runtime.applyMessage({ type: 'file-upload-complete', payload: { requestId, bytes: 2, filePath: '/x' } });
+    await expect(waitForDone()).rejects.toThrow(/size mismatch/);
+    expect(await runtime.applyMessage({ type: 'file-upload-complete', payload: { requestId, bytes: 3, filePath: '/x' } })).toBe(false);
+  });
+
   it('owns remote list request/response truth', async () => {
     const runtime = createFileTransferSessionRuntime({
       now: () => 100,
@@ -354,6 +437,11 @@ describe('file-transfer-session-runtime', () => {
     );
     await Promise.resolve();
     expect(capturedSignal?.aborted).toBe(false);
+    expect(await runtime.applyMessage({
+      type: 'file-download-error',
+      payload: { requestId: download.requestId, error: 'late mux failure' },
+    })).toBe(false);
+    expect(abort).not.toHaveBeenCalled();
 
     await runtime.dispose();
 
@@ -684,6 +772,19 @@ describe('file-transfer-session-runtime', () => {
     });
   });
 
+  it('rejects invalid ACKs and never commits an upload without a byte receipt', async () => {
+    const runtime = createFileTransferSessionRuntime();
+    runtime.open('/');
+    const { requestId } = runtime.startUpload({ name: 'x', size: 3 }, '/', 2);
+    for (const [chunkIndex, totalChunks] of [[3, 2], [1, 5], [-1, 2], [0.5, 2]]) {
+      expect(await runtime.applyMessage({ type: 'file-upload-progress',
+        payload: { requestId, chunkIndex, totalChunks } })).toBe(false);
+    }
+    expect(runtime.getUploadResumeChunk(requestId)).toBe(0);
+    await runtime.applyMessage({ type: 'file-upload-complete', payload: { requestId } } as never);
+    expect(runtime.getState().transfers[0]?.status).toBe('error');
+  });
+
   it('owns upload runtime truth independently from component state', async () => {
     const runtime = createFileTransferSessionRuntime({
       now: () => 300,
@@ -693,7 +794,7 @@ describe('file-transfer-session-runtime', () => {
     runtime.open('/remote/home');
     const upload = runtime.startUpload({ name: 'c.txt', size: 8192 }, '/remote/home', 3);
 
-    expect(upload.startMessage.payload.requestId).toBe('ful-300-zzzz');
+    expect(upload.startMessage.payload.requestId).toBe('ful-300-zzzz-1');
     expect(runtime.getState().transfers[0]?.status).toBe('transferring');
 
     const firstProgress = upload.waitForProgress(1);
@@ -757,7 +858,7 @@ describe('file-transfer-session-runtime', () => {
 
     await runtime.applyMessage({
       type: 'file-upload-complete',
-      payload: { requestId: upload.requestId },
+      payload: { requestId: upload.requestId, bytes: 3072, filePath: '/remote/home/resume.bin' },
     });
     expect(runtime.getUploadResumeChunk(upload.requestId)).toBe(3);
     expect(upload.resumePolicy.getResumeChunkIndex()).toBe(3);

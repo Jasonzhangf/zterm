@@ -15,6 +15,7 @@ export interface UploadResumePolicy {
 }
 
 interface SendBoundedFileUploadChunksOptions<TChunk> {
+  isActive?: () => boolean;
   totalChunks: number;
   startChunkIndex?: number;
   readChunk: (chunkIndex: number) => Promise<TChunk>;
@@ -31,6 +32,9 @@ export async function sendBoundedFileUploadChunks<TChunk>(
   }
 
   let startChunkIndex = options.startChunkIndex ?? 0;
+  const requireActive = () => {
+    if (options.isActive && !options.isActive()) throw new Error("upload is no longer active");
+  };
   let resumeAttempts = 0;
   for (;;) {
     if (
@@ -48,13 +52,17 @@ export async function sendBoundedFileUploadChunks<TChunk>(
             chunkIndex - FILE_TRANSFER_UPLOAD_WINDOW_CHUNKS + 1,
           );
         }
+        requireActive();
         const chunk = await options.readChunk(chunkIndex);
+        requireActive();
         await options.sendChunk(chunkIndex, chunk);
       }
 
+      requireActive();
       await options.waitForProgress(options.totalChunks);
       return;
     } catch (error) {
+      requireActive();
       const resume = options.resume;
       if (!resume) {
         throw error;
@@ -64,6 +72,7 @@ export async function sendBoundedFileUploadChunks<TChunk>(
         throw new Error("upload resume window expired");
       }
       await new Promise((resolve) => setTimeout(resolve, resume.delayMs));
+      requireActive();
       const resumeChunkIndex = resume.getResumeChunkIndex();
       if (resumeChunkIndex === null) {
         throw new Error("upload can no longer be resumed");

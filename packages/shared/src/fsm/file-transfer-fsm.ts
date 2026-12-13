@@ -81,149 +81,68 @@ export const FILE_TRANSFER_ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<
   { op: 'cancel', allowedStates: ['TRANSFERRING', 'PAUSED', 'ERROR'], disabledReason: (m) => `cannot cancel in ${m.state}` },
 ];
 
-// @table:transitions object=FileTransferSession module=file-transfer-fsm initial=TRANSFER_IDLE terminal=TRANSFER_DONE,TRANSFER_CANCELLED
+// @table:transitions object=FileTransferSession module=file-transfer-fsm initial=IDLE terminal=DONE,CANCELLED
 export const FILE_TRANSFER_TRANSITION_SPEC = [
-  { from: 'TRANSFER_IDLE', op: 'START', guard: '-', to: 'TRANSFERRING', emit: 'pump_chunks' },
-  { from: 'TRANSFERRING', op: 'PAUSE', guard: '-', to: 'TRANSFER_PAUSED', emit: 'halt_chunks' },
-  { from: 'TRANSFER_PAUSED', op: 'RESUME', guard: '-', to: 'TRANSFERRING', emit: 'resume_chunks' },
-  { from: 'TRANSFERRING', op: 'BEGIN_SAVE', guard: '-', to: 'TRANSFER_SAVING', emit: 'commit_file' },
-  { from: 'TRANSFER_SAVING', op: 'COMPLETE', guard: '-', to: 'TRANSFER_DONE', emit: 'finalize_success' },
-  { from: 'TRANSFERRING', op: 'FAIL', guard: '-', to: 'TRANSFER_ERROR', emit: 'record_fault' },
-  { from: 'TRANSFER_SAVING', op: 'FAIL', guard: '-', to: 'TRANSFER_ERROR', emit: 'record_fault' },
-  { from: 'TRANSFER_ERROR', op: 'RETRY', guard: '-', to: 'TRANSFERRING', emit: 'retry_from_offset' },
-  { from: 'TRANSFERRING', op: 'CANCEL', guard: '-', to: 'TRANSFER_CANCELLED', emit: 'abort_cleanup' },
-  { from: 'TRANSFER_PAUSED', op: 'CANCEL', guard: '-', to: 'TRANSFER_CANCELLED', emit: 'abort_cleanup' },
-  { from: 'TRANSFER_ERROR', op: 'CANCEL', guard: '-', to: 'TRANSFER_CANCELLED', emit: 'abort_cleanup' },
+  { from: 'IDLE', op: 'START', guard: 'validSize', to: 'TRANSFERRING', emit: 'pump_chunks' },
+  { from: 'TRANSFERRING', op: 'CHUNK_PROGRESS', guard: 'validProgress', to: 'TRANSFERRING', emit: 'record_progress' },
+  { from: 'TRANSFERRING', op: 'PAUSE', guard: '-', to: 'PAUSED', emit: 'halt_chunks' },
+  { from: 'PAUSED', op: 'RESUME', guard: '-', to: 'TRANSFERRING', emit: 'resume_chunks' },
+  { from: 'TRANSFERRING', op: 'BEGIN_SAVE', guard: 'downloadReady', to: 'SAVING', emit: 'commit_file' },
+  { from: 'SAVING', op: 'COMPLETE', guard: 'downloadReady', to: 'DONE', emit: 'finalize_success' },
+  { from: 'TRANSFERRING', op: 'COMPLETE', guard: 'uploadReady', to: 'DONE', emit: 'finalize_success' },
+  { from: 'TRANSFERRING', op: 'FAIL', guard: '-', to: 'ERROR', emit: 'record_fault' },
+  { from: 'PAUSED', op: 'FAIL', guard: '-', to: 'ERROR', emit: 'record_fault' },
+  { from: 'SAVING', op: 'FAIL', guard: '-', to: 'ERROR', emit: 'record_fault' },
+  { from: 'ERROR', op: 'RETRY', guard: '-', to: 'TRANSFERRING', emit: 'retry_from_offset' },
+  { from: 'TRANSFERRING', op: 'CANCEL', guard: '-', to: 'CANCELLED', emit: 'abort_cleanup' },
+  { from: 'PAUSED', op: 'CANCEL', guard: '-', to: 'CANCELLED', emit: 'abort_cleanup' },
+  { from: 'ERROR', op: 'CANCEL', guard: '-', to: 'CANCELLED', emit: 'abort_cleanup' },
 ] as const;
 
-export const FILE_TRANSFER_TRANSITION_TABLE: readonly FsmTransitionRow<
-  FileTransferState,
-  FileTransferMemory,
-  FileTransferEvent,
-  FileTransferEvalContext,
-  FileTransferTableAction
->[] = [
-  {
-    from: 'IDLE',
-    on: 'START',
-    to: 'TRANSFERRING',
-    reduce: (m, e, ctx, to) => ({
-      ...m,
-      state: to,
-      totalBytes: e.type === 'START' ? Math.max(0, Math.round(e.totalBytes)) : m.totalBytes,
-      bytesTransferred: 0,
-      enteredStateAtMs: ctx.nowMs,
-      errorMessage: null,
-      lastTransitionReason: '开始文件传输',
-    }),
-    actions: [{ reason: '开始文件传输', shouldFinalizeHandle: false }],
-  },
-  {
-    from: 'TRANSFERRING',
-    on: 'CHUNK_PROGRESS',
-    to: 'TRANSFERRING',
-    reduce: (m, e) => ({
-      ...m,
-      bytesTransferred: e.type === 'CHUNK_PROGRESS'
-        ? Math.max(m.bytesTransferred, Math.round(e.bytesTransferred))
-        : m.bytesTransferred,
-      lastTransitionReason: '传输进度推进',
-    }),
-    actions: [{ reason: '传输进度推进', shouldFinalizeHandle: false }],
-  },
-  {
-    from: 'TRANSFERRING',
-    on: 'PAUSE',
-    to: 'PAUSED',
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      enteredStateAtMs: ctx.nowMs,
-      lastTransitionReason: '已暂停传输',
-    }),
-    actions: [{ reason: '已暂停传输', shouldFinalizeHandle: false }],
-  },
-  {
-    from: 'PAUSED',
-    on: 'RESUME',
-    to: 'TRANSFERRING',
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      enteredStateAtMs: ctx.nowMs,
-      errorMessage: null,
-      lastTransitionReason: '从暂停位置续传',
-    }),
-    actions: [{ reason: '从暂停位置续传', shouldFinalizeHandle: false }],
-  },
-  {
-    from: 'ERROR',
-    on: 'RETRY',
-    to: 'TRANSFERRING',
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      enteredStateAtMs: ctx.nowMs,
-      errorMessage: null,
-      lastTransitionReason: '从错误态断点重试',
-    }),
-    actions: [{ reason: '从错误态断点重试', shouldFinalizeHandle: false }],
-  },
-  {
-    from: 'TRANSFERRING',
-    on: 'BEGIN_SAVE',
-    to: 'SAVING',
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      enteredStateAtMs: ctx.nowMs,
-      lastTransitionReason: '传输完成，落盘校验中',
-    }),
-    actions: [{ reason: '传输完成，落盘校验中', shouldFinalizeHandle: false }],
-  },
-  {
-    from: ['TRANSFERRING', 'SAVING'],
-    on: 'COMPLETE',
-    to: 'DONE',
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      bytesTransferred: Math.max(m.bytesTransferred, m.totalBytes),
-      enteredStateAtMs: ctx.nowMs,
-      errorMessage: null,
-      lastTransitionReason: '文件传输完成',
-    }),
-    actions: [{ reason: '文件传输完成', shouldFinalizeHandle: true }],
-  },
-  {
-    from: ['TRANSFERRING', 'PAUSED', 'ERROR'],
-    on: 'CANCEL',
-    to: 'CANCELLED',
-    reduce: (m, _e, ctx, to) => ({
-      ...m,
-      state: to,
-      enteredStateAtMs: ctx.nowMs,
-      lastTransitionReason: '用户取消传输',
-    }),
-    actions: [{ reason: '用户取消传输', shouldFinalizeHandle: true }],
-  },
-  {
-    from: ['TRANSFERRING', 'SAVING'],
-    on: 'FAIL',
-    to: 'ERROR',
-    reduce: (m, e, ctx, to) => {
-      const msg = e.type === 'FAIL' ? e.message : 'transfer failed';
-      return {
+type TransferEdge = typeof FILE_TRANSFER_TRANSITION_SPEC[number];
+type TransferRow = FsmTransitionRow<
+  FileTransferState, FileTransferMemory, FileTransferEvent, FileTransferEvalContext, FileTransferTableAction
+>;
+
+const guards: Record<TransferEdge['guard'], TransferRow['guard']> = {
+  '-': undefined,
+  validSize: (_, e) => e.type === 'START' && Number.isSafeInteger(e.totalBytes) && e.totalBytes >= 0,
+  validProgress: (m, e) => e.type === 'CHUNK_PROGRESS' && Number.isSafeInteger(e.bytesTransferred)
+    && e.bytesTransferred >= 0 && e.bytesTransferred <= m.totalBytes,
+  downloadReady: m => m.direction === 'download' && m.bytesTransferred === m.totalBytes,
+  uploadReady: m => m.direction === 'upload' && m.bytesTransferred === m.totalBytes,
+};
+
+const effects: Record<TransferEdge['emit'], FileTransferTableAction> = {
+  pump_chunks: { reason: '开始文件传输', shouldFinalizeHandle: false },
+  record_progress: { reason: '传输进度推进', shouldFinalizeHandle: false },
+  halt_chunks: { reason: '已暂停传输', shouldFinalizeHandle: false },
+  resume_chunks: { reason: '从暂停位置续传', shouldFinalizeHandle: false },
+  retry_from_offset: { reason: '从错误态断点重试', shouldFinalizeHandle: false },
+  commit_file: { reason: '传输完成，落盘校验中', shouldFinalizeHandle: false },
+  finalize_success: { reason: '文件传输完成', shouldFinalizeHandle: true },
+  abort_cleanup: { reason: '用户取消传输', shouldFinalizeHandle: true },
+  record_fault: { reason: '文件传输失败', shouldFinalizeHandle: true },
+};
+
+export const FILE_TRANSFER_TRANSITION_TABLE: readonly TransferRow[] =
+  FILE_TRANSFER_TRANSITION_SPEC.map<TransferRow>(({ from, op, guard, to, emit }) => {
+    const action = effects[emit];
+    const reason = (event: FileTransferEvent) => event.type === 'FAIL' ? event.message : action.reason;
+    return {
+      from, on: op, guard: guards[guard], to,
+      reduce: (m, e, ctx) => ({
         ...m,
         state: to,
-        enteredStateAtMs: ctx.nowMs,
-        errorMessage: msg,
-        lastTransitionReason: msg,
-      };
-    },
-    actions: (_m, e) => [{ reason: e.type === 'FAIL' ? e.message : 'transfer failed', shouldFinalizeHandle: true }],
-  },
-];
+        totalBytes: e.type === 'START' ? e.totalBytes : m.totalBytes,
+        bytesTransferred: e.type === 'CHUNK_PROGRESS' ? Math.max(m.bytesTransferred, e.bytesTransferred) : m.bytesTransferred,
+        enteredStateAtMs: from === to ? m.enteredStateAtMs : ctx.nowMs,
+        errorMessage: e.type === 'FAIL' ? e.message : null,
+        lastTransitionReason: reason(e),
+      }),
+      actions: (_, e) => [{ ...action, reason: reason(e) }],
+    };
+  });
 
 export function createInitialFileTransferMemory(
   transferId: string,

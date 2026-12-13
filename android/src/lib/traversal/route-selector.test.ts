@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { rankTraversalCandidates } from '@zterm/shared';
 import { TraversalRouteHealthCache } from './route-health-cache';
 import { selectBestTraversalRoute } from './route-selector';
 import { DEFAULT_TRAVERSAL_PATH_PRIORITY } from '../bridge-settings';
-import type { TraversalPlanCandidate } from './types';
+import type { TraversalPlanCandidate, TraversalResolvedPath } from './types';
 
 const candidates = [
   {
@@ -47,6 +48,75 @@ const candidates = [
 ] satisfies TraversalPlanCandidate[];
 
 describe('selectBestTraversalRoute', () => {
+  const ipv6 = {
+    id: 'direct:ipv6',
+    kind: 'ws',
+    path: 'ipv6',
+    endpoint: '[2001:db8::1]:3333',
+    url: 'ws://[2001:db8::1]:3333',
+  } satisfies TraversalPlanCandidate;
+
+  it.each([
+    {
+      name: 'default full pool',
+      priority: undefined,
+      expected: ['lan', 'rtc-direct', 'tailscale', 'rtc-relay', 'ipv4', 'ipv6'],
+    },
+    {
+      name: 'partial priority with separated address families',
+      priority: ['ipv6', 'rtc-relay', 'ipv4', 'ipv6'],
+      expected: ['ipv6', 'ipv4', 'rtc-relay', 'lan', 'rtc-direct', 'tailscale'],
+    },
+  ] satisfies Array<{ name: string; priority?: TraversalResolvedPath[]; expected: TraversalResolvedPath[] }>)(
+    'ranks and selects the same unknown routes in order for $name',
+    ({ priority, expected }) => {
+      let pool = [ipv6, ...candidates];
+      const ranked = rankTraversalCandidates(pool, priority);
+      for (const path of expected) {
+        const { selected } = selectBestTraversalRoute({ candidates: pool, traversalPathPriority: priority });
+        expect(selected?.path).toBe(path);
+        pool = pool.filter((item) => item !== selected);
+      }
+      expect(ranked.map((item) => item.path)).toEqual(expected);
+    },
+  );
+
+  it.each([
+    [29, 21, 'ipv4', 'ipv6'], [1400, 1100, 'ipv4', 'ipv6'],
+    [20, 20, 'ipv6', 'ipv6'], [undefined, 22, 'ipv4', 'ipv6'], [21, 29, 'ipv6', 'ipv4'],
+  ] as const)('agrees on successful siblings %s / %s with %s first', (v4, v6, first, expected) => {
+    const cache = new TraversalRouteHealthCache({ now: () => 1000 });
+    const pool = [candidates[3]!, ipv6];
+    const scope = { daemonHostId: `rtt-${v4}-${v6}-${first}` };
+    cache.recordSuccess(scope, pool[0]!, v4);
+    cache.recordSuccess(scope, ipv6, v6);
+    const ranked = rankTraversalCandidates(pool.map(c => ({
+      ...c, reachability: 'reachable' as const, rttMs: c.path === 'ipv4' ? v4 : v6,
+    })), [first]);
+    expect(ranked[0]?.path).toBe(expected);
+    expect(selectBestTraversalRoute({ candidates: pool, traversalPathPriority: [first], healthCache: cache, scope }).selected?.path).toBe(expected);
+  });
+
+  it('uses one address tier and prefers a faster healthy sibling over the configured family', () => {
+    const cache = new TraversalRouteHealthCache({ now: () => 1000 });
+    const pool = [ipv6, candidates[3]!];
+    cache.recordSuccess({}, ipv6, 120);
+    cache.recordSuccess({}, candidates[3]!, 20);
+    const selection = selectBestTraversalRoute({
+      candidates: pool,
+      traversalPathPriority: ['ipv6'],
+      healthCache: cache,
+    });
+    expect(selection.diagnostics.map((item) => item.tierCost)).toEqual([0, 0]);
+    expect(selection.selected?.path).toBe('ipv4');
+  });
+
+  it('keeps a relay-only pool even when direct paths have higher priority', () => {
+    const relay = candidates[4]!;
+    expect(rankTraversalCandidates([relay])).toEqual([relay]);
+    expect(selectBestTraversalRoute({ candidates: [relay] }).selected).toBe(relay);
+  });
+
   it('orders default Auto route priority as LAN -> rtc-direct -> Tailscale -> rtc-relay -> IPv4 -> IPv6', () => {
     expect(DEFAULT_TRAVERSAL_PATH_PRIORITY).toEqual([
       'lan',
