@@ -95,10 +95,19 @@ it('keeps four collapsed corner entries and opens one complete, isolated menu at
   const { getByRole, getByTestId, queryByTestId } = render(<MacRemoteWindowStage open embedded transport={h.transport} onClose={onClose} />);
 
   const menuEntries = ['布局', '目标', '工具', '输入'].map((name) => getByRole('button', { name }));
+  expect(getByTestId('mac-stream-menu-entry-target')).toBe(menuEntries[1]);
   expect(menuEntries.every((entry) => entry.getAttribute('aria-expanded') === 'false')).toBe(true);
   const corners = Array.from(document.querySelectorAll('[data-testid^="mac-stream-corner-"]'));
   expect(corners).toHaveLength(4);
   expect(corners.every((corner) => corner.querySelectorAll(':scope > button').length === 1)).toBe(true);
+  expect(getByTestId('mac-stream-corner-top-left').getAttribute('aria-label')).toBe('布局');
+  expect(getByTestId('mac-stream-corner-top-right').getAttribute('aria-label')).toBe('目标');
+  expect(getByTestId('mac-stream-corner-bottom-left').getAttribute('aria-label')).toBe('工具');
+  expect(getByTestId('mac-stream-corner-bottom-right').getAttribute('aria-label')).toBe('输入');
+  expect(getByTestId('mac-stream-corner-top-left').getAttribute('data-expand-direction')).toBe('down');
+  expect(getByTestId('mac-stream-corner-top-right').getAttribute('data-expand-direction')).toBe('down');
+  expect(getByTestId('mac-stream-corner-bottom-left').getAttribute('data-expand-direction')).toBe('up');
+  expect(getByTestId('mac-stream-corner-bottom-right').getAttribute('data-expand-direction')).toBe('up');
   expect(queryByTestId('mac-stream-menu-layout')).toBeNull();
   expect(queryByTestId('mac-stream-menu-target')).toBeNull();
   expect(queryByTestId('mac-remote-window-apps-menu')).toBeNull();
@@ -123,6 +132,9 @@ it('keeps four collapsed corner entries and opens one complete, isolated menu at
   expect(queryByTestId('mac-remote-window-apps-menu')).not.toBeNull();
   expect(queryByTestId('mac-stream-menu-layout')).toBeNull();
   const sourceMenu = getByTestId('mac-remote-window-apps-menu') as HTMLDivElement;
+  expect(sourceMenu.getAttribute('data-expand-direction')).toBe('down');
+  expect(sourceMenu.style.background).toBe('rgb(21, 28, 40)');
+  expect(sourceMenu.style.color).toBe('rgb(230, 237, 247)');
   expect(sourceMenu.style.left).toBe('8px');
   expect(sourceMenu.style.width).toBe('304px');
   expect(sourceMenu.style.maxWidth).toBe('304px');

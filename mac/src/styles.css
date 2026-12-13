@@ -2727,6 +2727,10 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   align-items: center;
   max-width: calc(100% - 16px);
   pointer-events: auto;
+  --shell-panelSurface: #151c28;
+  --shell-panelText: #e6edf7;
+  --shell-panelMuted: #a8b3c5;
+  --shell-panelActive: #7db2ff;
 }
 
 .mac-remote-stage-corner :is(button, input, textarea, select):focus-visible {
@@ -2754,8 +2758,8 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   padding: 10px;
   border: 1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent);
   border-radius: 12px;
-  background: var(--shell-panelSurface);
-  color: var(--shell-panelText);
+  background: #151c28;
+  color: #e6edf7;
   box-shadow: 0 10px 28px color-mix(in srgb, var(--shell-panelText) 22%, transparent);
   backdrop-filter: blur(12px);
 }
@@ -2766,6 +2770,20 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
 
 .mac-remote-stage-menu--tools {
   align-items: flex-start;
+}
+
+.mac-remote-stage-menu .mac-secondary-button,
+.mac-remote-stage-menu .mac-primary-button {
+  color: #e6edf7;
+}
+
+.mac-remote-stage-menu .mac-secondary-button {
+  border-color: rgba(180, 199, 228, 0.24);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.mac-remote-stage-menu .mac-secondary-button:hover {
+  background: rgba(255, 255, 255, 0.13);
 }
 
 [data-testid="mac-stream-menu-input"] > [data-testid="mac-floating-quickbar"] {

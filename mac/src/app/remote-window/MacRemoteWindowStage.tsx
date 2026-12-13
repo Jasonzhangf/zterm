@@ -1042,6 +1042,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         <div
           id="mac-stream-menu-target"
           data-testid="mac-remote-window-apps-menu"
+          data-expand-direction="down"
           onPointerDown={(e) => e.stopPropagation()}
           onWheelCapture={(e) => e.stopPropagation()}
           onKeyDownCapture={(e) => e.stopPropagation()}
@@ -1064,14 +1065,14 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             gap: 8,
             padding: 12,
             borderRadius: 12,
-            background: 'var(--shell-panelSurface)',
-            border: '1px solid color-mix(in srgb, var(--shell-panelMuted) 32%, transparent)',
-            boxShadow: '0 14px 36px color-mix(in srgb, var(--shell-panelText) 24%, transparent)',
-            color: 'var(--shell-panelText)',
+            background: '#151c28',
+            border: '1px solid rgba(180, 199, 228, 0.24)',
+            boxShadow: '0 14px 36px rgba(0, 0, 0, 0.42)',
+            color: '#e6edf7',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--shell-panelText)' }}>
+            <div style={{ fontSize: 12, fontWeight: 700, color: '#e6edf7' }}>
               选择显示器或窗口
             </div>
             <button
@@ -1909,6 +1910,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         <div
           className="mac-remote-stage-corner mac-remote-stage-corner--bottom-right"
           data-testid="mac-stream-corner-bottom-right"
+          data-expand-direction="up"
           role="group"
           aria-label="输入"
         >
@@ -2090,6 +2092,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         <div
           className="mac-remote-stage-corner mac-remote-stage-corner--top-left"
           data-testid="mac-stream-corner-top-left"
+          data-expand-direction="down"
           role="group"
           aria-label="布局"
         >
@@ -2106,8 +2109,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           </div> : null}
         </div>
         <div
-          className="mac-remote-stage-corner mac-remote-stage-corner--bottom-left"
-          data-testid="mac-stream-corner-bottom-left"
+          className="mac-remote-stage-corner mac-remote-stage-corner--top-right"
+          data-testid="mac-stream-corner-top-right"
+          data-expand-direction="down"
           role="group"
           aria-label="目标"
         >
@@ -2143,7 +2147,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
               const minTop = containerTop + 8;
               const maxTop = Math.max(minTop, containerTop + containerHeight - maxHeight - 8);
               setTargetMenuPosition({
-                left: Math.max(minLeft, Math.min(rect.left, maxLeft)),
+                left: Math.max(minLeft, Math.min(rect.right - width, maxLeft)),
                 top: Math.max(minTop, Math.min(rect.bottom + 8, maxTop)),
                 width,
                 maxHeight,
@@ -2153,8 +2157,9 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           >目标</button>
         </div>
         <div
-          className="mac-remote-stage-corner mac-remote-stage-corner--top-right"
-          data-testid="mac-stream-corner-top-right"
+          className="mac-remote-stage-corner mac-remote-stage-corner--bottom-left"
+          data-testid="mac-stream-corner-bottom-left"
+          data-expand-direction="up"
           role="group"
           aria-label="工具"
         >
