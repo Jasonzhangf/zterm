@@ -1657,6 +1657,7 @@
         "src/components/terminal/useRemoteWindowCloseFlow.ts",
         "src/components/terminal/useRemoteWindowFloatingGeometry.ts",
         "src/components/terminal/useRemoteWindowSurfaceInput.ts",
+        "src/components/terminal/useRemoteWindowTouchMode.ts",
         "src/components/terminal/RemoteWindowBottomDocks.tsx",
         "src/components/terminal/useRemoteWindowFloatingDock.tsx",
         "src/components/terminal/draggable-bubble-shared.ts",

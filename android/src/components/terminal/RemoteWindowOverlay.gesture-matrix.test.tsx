@@ -3,9 +3,16 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowOverlay } from './RemoteWindowOverlay';
+import { isScreenOrientationSupported, ScreenOrientationPlugin } from '../../plugins/ScreenOrientationPlugin';
+import { REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY } from './remote-window-overlay-storage';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 const backListeners: Array<() => void> = [];
+
+vi.mock('../../plugins/ScreenOrientationPlugin', () => ({
+  isScreenOrientationSupported: vi.fn(() => false),
+  ScreenOrientationPlugin: { getDeviceFormFactor: vi.fn(async () => ({ formFactor: 'tablet' })) },
+}));
 
 vi.mock('@capacitor/app', () => ({
   App: {
@@ -127,8 +134,26 @@ async function openRemoteWindow(fullscreen: boolean) {
 type GestureDirection = 'up' | 'down';
 
 function projectionElement() {
-  return screen.queryByTestId('remote-window-video-projection')
-    ?? screen.getByTestId('remote-window-video-content');
+  const preview = screen.queryByTestId('remote-window-video-projection');
+  if (preview) return preview;
+  // jsdom does not lay out CSS transforms. Read the actual nested layers
+  // on every sample, including the zoom origin and the outer translation.
+  const base = screen.getByTestId('remote-window-video-content').style;
+  const zoom = screen.getByTestId('remote-window-zoom-layer').style;
+  const pan = screen.getByTestId('remote-window-pan-layer').style;
+  return {
+    get style() {
+      const scale = Number(/^scale\((.+)\)$/.exec(zoom.transform)?.[1]);
+      const offset = /^translate3d\(([^,]+),\s*([^,]+),/.exec(pan.transform);
+      const [x, y] = zoom.transformOrigin.split(' ').map(stylePx);
+      return {
+        width: String(stylePx(base.width) * scale),
+        height: String(stylePx(base.height) * scale),
+        left: String(stylePx(offset?.[1]) + x + (stylePx(base.left) - x) * scale),
+        top: String(stylePx(offset?.[2]) + y + (stylePx(base.top) - y) * scale),
+      };
+    },
+  };
 }
 
 let nextGesturePointerId = 500;
@@ -281,11 +306,137 @@ describe('RemoteWindowOverlay gesture matrix', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     cleanup();
     backListeners.splice(0, backListeners.length);
     window.localStorage.clear();
     Reflect.deleteProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback');
     Reflect.deleteProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback');
+  });
+
+  it('keeps a 576 dp Android tablet in direct control and explains unsupported pinch', async () => {
+    vi.stubGlobal('screen', { width: 576, height: 922 });
+    vi.mocked(isScreenOrientationSupported).mockReturnValueOnce(true);
+    const { surface, sendInput } = await openRemoteWindow(true);
+    expect(screen.getByTestId('remote-window-input-mode-toggle').textContent).toBe('触控');
+    const content = projectionElement();
+    const before = content.style;
+    const pinch = pinchMove(surface, 'out');
+    await releasePair(surface, pinch.firstPointerId, pinch.secondPointerId, pinch.firstEndX, pinch.secondEndX, pinch.y);
+    expect(content.style).toEqual(before);
+    expect(remotePayloads(sendInput)).toEqual([]);
+    expect(screen.getByText(/远端暂不支持.*缩放.*调整画面/).closest('[role=status]')).toBeTruthy();
+    expect(ScreenOrientationPlugin.getDeviceFormFactor).toHaveBeenCalled();
+    const scroll = twoFingerVerticalMove(surface, 'up');
+    await releasePair(surface, scroll.firstPointerId, scroll.secondPointerId, scroll.endFirstX, scroll.endSecondX, scroll.endClientY);
+    expectOnlyVerticalRemoteScrolls(sendInput);
+    expect(content.style).toEqual(before);
+  });
+
+  it('adjusts only the local picture, then maps direct input through the zoomed and panned view', async () => {
+    vi.stubGlobal('screen', { width: 800, height: 1280 });
+    const { surface, sendInput } = await openRemoteWindow(true);
+    const content = projectionElement();
+    const before = content.style;
+    fireEvent.click(screen.getByRole('button', { name: '调整画面' }));
+    vi.useFakeTimers();
+    const hold = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(hold, 100, 100, 0));
+    act(() => vi.advanceTimersByTime(600));
+    await releasePointer(surface, hold, 100, 100);
+    vi.useRealTimers();
+    fireEvent.wheel(surface, { clientX: 120, clientY: 100, deltaY: 10 });
+    const pinch = pinchMove(surface, 'out');
+    await releasePair(surface, pinch.firstPointerId, pinch.secondPointerId, pinch.firstEndX, pinch.secondEndX, pinch.y);
+    expect(stylePx(content.style.width)).toBeGreaterThan(stylePx(before.width));
+    const zoomTop = stylePx(content.style.top);
+    const pan = oneFingerVerticalMove(surface, 'up');
+    await releasePointer(surface, pan.pointerId, pan.endClientX, pan.endClientY);
+    const pannedTop = stylePx(content.style.top);
+    expect(pannedTop).toBeLessThan(zoomTop);
+    const pair = twoFingerVerticalMove(surface, 'down');
+    fireEvent.pointerMove(surface, touchOptions(pair.firstPointerId, pair.endFirstX, 145, 2080));
+    await releasePointer(surface, pair.firstPointerId, pair.endFirstX, 145);
+    const pairTop = stylePx(content.style.top);
+    expect(pairTop).toBeGreaterThan(pannedTop);
+    fireEvent.pointerMove(surface, touchOptions(pair.secondPointerId, pair.endSecondX, 110, 2100));
+    await releasePointer(surface, pair.secondPointerId, pair.endSecondX, 110);
+    expect(stylePx(content.style.top)).toBeCloseTo(pairTop - 20, 4);
+    expect(remotePayloads(sendInput)).toEqual([]);
+    const adjusted = content.style;
+    fireEvent.click(screen.getByRole('button', { name: '结束调整' }));
+    const tap = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(tap, 106, 120, 0));
+    await releasePointer(surface, tap, 106, 120);
+    expect(remotePayloads(sendInput)).toHaveLength(1);
+    const event = remotePayloads(sendInput)[0].event;
+    expect(event.kind).toBe('click');
+    expect(event.normalizedX).toBeCloseTo((106 - stylePx(adjusted.left)) / stylePx(adjusted.width), 4);
+    expect(event.normalizedY).toBeCloseTo((120 - stylePx(adjusted.top)) / stylePx(adjusted.height), 4);
+    sendInput.mockClear();
+    const scroll = oneFingerVerticalMove(surface, 'up');
+    await releasePointer(surface, scroll.pointerId, scroll.endClientX, scroll.endClientY);
+    expectOnlyVerticalRemoteScrolls(sendInput);
+    expect(content.style).toEqual(adjusted);
+    fireEvent.click(screen.getByRole('button', { name: '调整画面' }));
+    fireEvent.click(screen.getByRole('button', { name: '还原画面' }));
+    expect(content.style).toEqual(before);
+  });
+
+  it('keeps the saved tablet mouse preference across picture adjustment and settles active drag once', async () => {
+    vi.stubGlobal('screen', { width: 800, height: 1280 });
+    window.localStorage.setItem(REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY, 'mouse');
+    const { surface, sendInput } = await openRemoteWindow(true);
+    fireEvent.click(screen.getByRole('button', { name: '调整画面' }));
+    const finger = oneFingerVerticalMove(surface, 'up');
+    await releasePointer(surface, finger.pointerId, finger.endClientX, finger.endClientY);
+    fireEvent.click(screen.getByRole('button', { name: '结束调整' }));
+    expect(remotePayloads(sendInput)).toEqual([]);
+    expect(screen.getByTestId('remote-window-input-mode-toggle').textContent).toBe('鼠标');
+    expect(window.localStorage.getItem(REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY)).toBe('mouse');
+    fireEvent.click(screen.getByTestId('remote-window-input-mode-toggle'));
+    fireEvent.click(screen.getByTestId('remote-window-menu-option-touch'));
+    vi.useFakeTimers();
+    const id = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(id, 150, 120, 0));
+    act(() => vi.advanceTimersByTime(300));
+    fireEvent.pointerMove(surface, touchOptions(id, 150, 90, 0));
+    fireEvent.click(screen.getByRole('button', { name: '调整画面' }));
+    expect(remotePayloads(sendInput).map(({ event }) => event.phase)).toEqual(['down', 'move', 'up']);
+    const pinch = pinchMove(surface, 'out');
+    await releasePointer(surface, id, 150, 90);
+    fireEvent.lostPointerCapture(surface, { pointerId: id, pointerType: 'touch' });
+    await releasePair(surface, pinch.firstPointerId, pinch.secondPointerId, pinch.firstEndX, pinch.secondEndX, pinch.y);
+    expect(stylePx(projectionElement().style.width)).toBeGreaterThan(fitWidth());
+    expect(remotePayloads(sendInput)).toHaveLength(3);
+  });
+
+  it.each(['up', 'cancel'])('keeps an active drag with its first finger until %s when another finger lands', async (finish) => {
+    vi.stubGlobal('screen', { width: 800, height: 1280 });
+    const { surface, sendInput } = await openRemoteWindow(true);
+    vi.useFakeTimers();
+    const drag = nextPointerId();
+    const extra = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(drag, 150, 120, 0));
+    act(() => vi.advanceTimersByTime(300));
+    fireEvent.pointerMove(surface, touchOptions(drag, 150, 90, 300));
+    expect(remotePayloads(sendInput).map(({ event }) => event.phase)).toEqual(['down', 'move']);
+    fireEvent.pointerDown(surface, touchOptions(extra, 200, 90, 310));
+    fireEvent.pointerMove(surface, touchOptions(extra, 260, 90, 330));
+    fireEvent.pointerMove(surface, touchOptions(drag, 110, 90, 350));
+    if (finish === 'cancel') {
+      fireEvent.pointerCancel(surface, touchUpOptions(drag, 110, 90));
+    } else {
+      await releasePointer(surface, drag, 110, 90);
+    }
+    await releasePointer(surface, extra, 260, 90);
+    expect(remotePayloads(sendInput).map(({ event }) => [event.pointerId, event.phase])).toEqual([
+      [drag, 'down'], [drag, 'move'], [drag, 'move'], [drag, 'up'],
+    ]);
+    const tap = nextPointerId();
+    fireEvent.pointerDown(surface, touchOptions(tap, 100, 100, 400));
+    await releasePointer(surface, tap, 100, 100);
+    expect(remotePayloads(sendInput).slice(4).map(({ event }) => event.kind)).toEqual(['click']);
   });
 
   it('keeps the embedded half-sheet preview passive and enables gestures only after fullscreen', async () => {

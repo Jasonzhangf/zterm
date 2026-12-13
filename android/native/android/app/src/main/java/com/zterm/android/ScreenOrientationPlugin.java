@@ -1,6 +1,8 @@
 package com.zterm.android;
 
 import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.content.res.Resources;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -9,6 +11,16 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "ScreenOrientation")
 public class ScreenOrientationPlugin extends Plugin {
+    @PluginMethod
+    public void getDeviceFormFactor(PluginCall call) {
+        // System display class stays independent of the current split-screen pane.
+        Configuration display = Resources.getSystem().getConfiguration();
+        JSObject result = new JSObject();
+        result.put("formFactor", display.isLayoutSizeAtLeast(Configuration.SCREENLAYOUT_SIZE_LARGE)
+                ? "tablet" : "phone");
+        call.resolve(result);
+    }
+
     @PluginMethod
     public void setOrientation(PluginCall call) {
         String orientation = call.getString("orientation", "");

@@ -40,6 +40,7 @@ vi.mock("@capacitor/core", () => ({
     isNativePlatform: () => true,
   },
   registerPlugin: () => ({
+    getDeviceFormFactor: vi.fn(async () => ({ formFactor: "phone" })),
     sendInput: vi.fn(async () => ({ ok: true })),
     addListener: vi.fn(
       async (eventName: string, listener: (event: any) => void) => {
