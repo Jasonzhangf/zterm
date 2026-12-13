@@ -1029,14 +1029,15 @@ impl DesktopStageManager {
         layout: DesktopStageLayout,
         cell: StageSlotRect,
         observed: Option<(f64, f64, f64, f64)>,
-        explicit: bool,
+        key: (i32, u32),
+        requested: &[(i32, u32, String)],
         restore: impl FnOnce(StageSlotRect) -> Option<(f64, f64, f64, f64)>,
     ) -> Option<(f64, f64, f64, f64)> {
         let current = observed?;
         if Self::fits_cell(layout, cell, current) {
             return Some(current);
         }
-        if !explicit {
+        if !requested.iter().any(|&(pid, wid, _)| (pid, wid) == key) {
             return None;
         }
         restore(cell).filter(|bounds| Self::fits_cell(layout, cell, *bounds))
@@ -1104,8 +1105,7 @@ impl DesktopStageManager {
     ) -> Option<MultiStageResult> {
         #[cfg(not(target_os = "macos"))]
         {
-            let _ = requested;
-            self.stage_windows(windows, true)
+            self.stage_windows(windows, requested)
         }
         #[cfg(target_os = "macos")]
         {
@@ -1132,7 +1132,7 @@ impl DesktopStageManager {
                     self.app_registry.remove(&key);
                     zterm_input::get_window_owner_name(wid)?;
                 }
-                self.stage_windows(windows, true)
+                self.stage_windows(windows, requested)
             })();
             if result.is_some() {
                 if !self.reset_desktop {
@@ -1161,8 +1161,9 @@ impl DesktopStageManager {
     pub(crate) fn stage_windows(
         &mut self,
         windows: &[(i32, u32, String)],
-        explicit: bool,
+        requested: &[(i32, u32, String)],
     ) -> Option<MultiStageResult> {
+        let explicit = !requested.is_empty();
         let layout = self.layout?;
         let valid: Vec<_> = windows
             .iter()
@@ -1231,10 +1232,16 @@ impl DesktopStageManager {
                 layout,
                 cell,
                 zterm_input::get_window_bounds(*wid),
-                explicit,
+                (*pid, *wid),
+                requested,
                 |target| {
                     let key = (*pid, *wid);
-                    tracing::info!(pid, wid, ?target, "restoring displaced window to registered cell");
+                    tracing::info!(
+                        pid,
+                        wid,
+                        ?target,
+                        "restoring displaced window to registered cell"
+                    );
                     // Invalidate only this cached placement. Keep the original
                     // desktop snapshot and the existing slot registration.
                     self.applied.remove(&key);
@@ -1526,22 +1533,44 @@ mod tests {
         let cell = compute_slot_rect(layout, 7).unwrap();
         let good = (cell.x, cell.y, cell.w, cell.h);
         let drift = (cell.x - 120., cell.y, cell.w, cell.h);
-        for (observed, explicit, expected) in [
-            (Some(good), true, Some(good)),
-            (Some(drift), true, Some(good)),
-            (Some(drift), false, None),
-            (None, true, None),
+        let selected = [(12, 34, "ChatGPT".to_owned())];
+        for (observed, key, expected) in [
+            (Some(good), (12, 34), Some(good)),
+            (Some(drift), (12, 34), Some(good)),
+            (Some(drift), (12, 35), None),
+            (Some(drift), (13, 34), None),
+            (None, (12, 34), None),
         ] {
             let mut attempts = 0;
-            let result = DesktopStageManager::confirm_registered_bounds(layout, cell, observed, explicit, |target| {
-                attempts += 1;
-                assert_eq!(target, cell);
-                Some(good)
-            });
+            let result = DesktopStageManager::confirm_registered_bounds(
+                layout,
+                cell,
+                observed,
+                key,
+                &selected,
+                |target| {
+                    attempts += 1;
+                    assert_eq!(target, cell);
+                    Some(good)
+                },
+            );
             assert_eq!(result, expected);
-            assert_eq!(attempts, usize::from(explicit && observed == Some(drift)));
+            assert_eq!(
+                attempts,
+                usize::from(key == (12, 34) && observed == Some(drift))
+            );
         }
-        assert_eq!(DesktopStageManager::confirm_registered_bounds(layout, cell, Some(drift), true, |_| Some(drift)), None);
+        assert_eq!(
+            DesktopStageManager::confirm_registered_bounds(
+                layout,
+                cell,
+                Some(drift),
+                (12, 34),
+                &selected,
+                |_| Some(drift)
+            ),
+            None
+        );
     }
 
     #[test]
