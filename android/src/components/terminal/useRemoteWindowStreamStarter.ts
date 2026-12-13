@@ -277,9 +277,10 @@ export function useRemoteWindowStreamStarter({
     updateReceiverVideoVisibility(false);
     const selectedSettings = readRemoteWindowVideoQualitySettings(target);
     const effectivePreference = ephemeralRecoverySmoothRef.current ? 'smooth' : selectedSettings.preference;
-    const areaScaled = selectedSettings.maxBitrateCapMbps === null
+    const selectedCaptureProfile = resolutionScale === 'native' || selectedSettings.maxBitrateCapMbps === null
       ? resolveRemoteWindowAreaScaledProfile({ target: effectiveTarget, resolutionScale, bitrateTier, maxFrameRateFps: selectedSettings.maxFrameRateFps })
       : null;
+    const areaScaled = selectedSettings.maxBitrateCapMbps === null ? selectedCaptureProfile : null;
     const baseVideoProfile = applyRemoteWindowMaxFrameRate(
       resolveInitialRemoteWindowVideoProfile(
         ephemeralRecoverySmoothRef.current ? 'smooth' : (areaScaled ? areaScaled.preference : effectivePreference),
@@ -296,8 +297,12 @@ export function useRemoteWindowStreamStarter({
     );
     const videoProfile = applyNetworkPolicyToVideoProfile({
       ...(areaScaled ? { ...baseVideoProfile, maxBitrateBps: areaScaled.maxBitrateBps } : baseVideoProfile),
-      maxCaptureWidth: unifiedCanvas.canvasWidth,
-      maxCaptureHeight: unifiedCanvas.canvasHeight,
+      maxCaptureWidth: resolutionScale === 'native'
+        ? (selectedCaptureProfile?.maxCaptureWidth ?? unifiedCanvas.canvasWidth)
+        : unifiedCanvas.canvasWidth,
+      maxCaptureHeight: resolutionScale === 'native'
+        ? (selectedCaptureProfile?.maxCaptureHeight ?? unifiedCanvas.canvasHeight)
+        : unifiedCanvas.canvasHeight,
     }, readStoredNetworkPolicy());
 
     if (!startStream) {
