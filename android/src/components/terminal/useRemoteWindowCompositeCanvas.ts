@@ -27,6 +27,7 @@ export interface UseRemoteWindowCompositeCanvasOptions {
   overviewCanvasRef: RefObject<HTMLCanvasElement | null>;
   focusDisplayCanvasRef?: RefObject<HTMLCanvasElement | null>;
   pipActive?: boolean;
+  preserveSourceResolution?: boolean;
   thumbnailCanvasRefs: RefObject<Map<string, HTMLCanvasElement | null>>;
   subscribeDecodedFrame?: (callback: (frame: RemoteWindowDecodedFrame) => void) => () => void;
   onProjectionError?: (message: string) => void;
@@ -43,6 +44,7 @@ export function useRemoteWindowCompositeCanvas({
   overviewCanvasRef,
   focusDisplayCanvasRef,
   pipActive = false,
+  preserveSourceResolution = false,
   thumbnailCanvasRefs,
   subscribeDecodedFrame,
   onProjectionError,
@@ -85,6 +87,7 @@ export function useRemoteWindowCompositeCanvas({
         sourceW,
         sourceH,
         projection.pipActive,
+        preserveSourceResolution,
       );
       if (Math.abs(canvas.width - targetW) > 2 || Math.abs(canvas.height - targetH) > 2) {
         canvas.width = targetW;
@@ -157,7 +160,7 @@ export function useRemoteWindowCompositeCanvas({
       cancelled = true;
       unsubscribe();
     };
-  }, [focusDisplayCanvasRef, onProjectionError, receiverMediaStream, subscribeDecodedFrame, videoElementRef]);
+  }, [focusDisplayCanvasRef, onProjectionError, preserveSourceResolution, receiverMediaStream, subscribeDecodedFrame, videoElementRef]);
 
   useEffect(() => {
     if (!layout || !receiverMediaStream || !overviewMediaStream || !subscribeDecodedFrame) {

@@ -10,7 +10,22 @@ import {
   resolveRemoteWindowVideoProfile,
   resolveRenderedMediaContentRect,
   resolveAspectRect,
+  resolveRemoteWindowCanvasPixelSize,
 } from './remote-window-semantics';
+
+describe('remote window canvas source resolution', () => {
+  it('preserves native decoded pixels when the user selected native resolution', () => {
+    expect(resolveRemoteWindowCanvasPixelSize(3840, 2160, false, true)).toEqual({
+      width: 3840,
+      height: 2160,
+    });
+  });
+
+  it('keeps the existing bounded projection for scaled presets and picture-in-picture', () => {
+    expect(resolveRemoteWindowCanvasPixelSize(3840, 2160, false)).toEqual({ width: 1920, height: 1080 });
+    expect(resolveRemoteWindowCanvasPixelSize(3840, 2160, true, true)).toEqual({ width: 640, height: 360 });
+  });
+});
 
 describe('remote window actual source display', () => {
   it.each([[1280, 700, 800, 600], [300, 500, 800, 560], [1600, 300, 400, 800]])(

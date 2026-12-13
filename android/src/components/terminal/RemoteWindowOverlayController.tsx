@@ -950,6 +950,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     overviewCanvasRef: compositeOverviewCanvasRef,
     focusDisplayCanvasRef,
     pipActive,
+    preserveSourceResolution: resolutionScale === 'native',
     thumbnailCanvasRefs: compositeThumbCanvasRefs,
     subscribeDecodedFrame,
     onProjectionError: handleCanvasProjectionError,
