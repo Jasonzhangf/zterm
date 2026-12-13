@@ -59,6 +59,9 @@ export interface LiveTerminalConfigBinding {
   readonly themeOptions?: readonly { readonly id: string; readonly label: string }[];
   readonly onThemeIdChange?: (themeId: string) => void;
   readonly shellSkin?: string;
+  readonly raisedControls?: boolean;
+  readonly controlDepthOptions?: readonly { id: string; label: string; description: string }[];
+  readonly onRaisedControlsChange?: (raised: boolean) => void;
   readonly shellSkinOptions?: readonly { readonly id: string; readonly label: string }[];
   readonly onShellSkinChange?: (skin: string) => void;
   readonly orientationLock?: boolean;
@@ -301,6 +304,24 @@ export function ShellConfigSheet({
                 </div>
               </div>
 
+              {liveTerminalConfig?.controlDepthOptions && liveTerminalConfig.onRaisedControlsChange ? (
+                <div className="zshell-config-card">
+                  <div className="zshell-section-label">界面风格</div>
+                  <div className="zshell-chip-grid">
+                    {liveTerminalConfig.controlDepthOptions.map(({ id, label, description }) => {
+                      const raised = id === 'raised';
+                      const selected = Boolean(liveTerminalConfig.raisedControls) === raised;
+                      return (
+                        <button key={id} type="button" className="zshell-btn" title={description}
+                          aria-pressed={selected} data-active={selected}
+                          onClick={() => liveTerminalConfig.onRaisedControlsChange?.(raised)}>
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
               {liveTerminalConfig?.shellSkinOptions ? (
                 <div className="zshell-config-card">
                   <div className="zshell-section-label">终端外壳皮肤</div>

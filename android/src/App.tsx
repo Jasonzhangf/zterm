@@ -817,7 +817,7 @@ export function AppContent({
     if (host) rememberPlayingStream(host, target);
   }, [runtimeRefs.sessionsRef, homeSavedConnections]);
 
-  const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin);
+  const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin, bridgeSettings.raisedControls);
   const appRootStyle = useMemo(() => buildAppRootContainerStyle(appTheme), [appTheme]);
 
   return (
@@ -962,6 +962,9 @@ export function AppContent({
                 ...current,
                 terminalShellSkin: skin,
               }));
+            }}
+            onRaisedControlsChange={(raisedControls) => {
+              persistBridgeSettings((current) => ({ ...current, raisedControls }));
             }}
             renderSettingsUpdate={renderSettingsUpdate}
             onBack={handleSettingsBackToConnections}

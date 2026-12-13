@@ -5,6 +5,8 @@ import { ConnectionConfigSection } from './components/settings/ConnectionConfigS
 import { SessionProvider } from './contexts/SessionContext';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
+import { useAppThemeCssVars } from './pages/useAppThemeCssVars';
+import { CONTROL_DEPTH_OPTIONS } from './lib/terminal-shell-skin';
 import { useConfigExport } from './hooks/useConfigExport';
 import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
 import { useLiveStreamRuntimePort } from './LiveStreamRuntimeAdapter';
@@ -311,6 +313,11 @@ function LiveSessionModularShell({
         }));
       },
       shellSkin: bridgeSettings.terminalShellSkin,
+      raisedControls: bridgeSettings.raisedControls,
+      controlDepthOptions: CONTROL_DEPTH_OPTIONS,
+      onRaisedControlsChange: (raisedControls) => {
+        setBridgeSettings((current) => ({ ...current, raisedControls }));
+      },
       shellSkinOptions,
       onShellSkinChange: (skin) => {
         setBridgeSettings((current) => ({
@@ -386,6 +393,7 @@ function LiveSessionModularShell({
     [
       bridgeSettings.terminalFontSize,
       bridgeSettings.terminalShellSkin,
+      bridgeSettings.raisedControls,
       bridgeSettings.terminalThemeId,
       bridgeSettings.terminalWidthMode,
       checkForUpdates,
@@ -429,6 +437,7 @@ export function ModularShellHost({
   disableLiveProvider,
 }: ModularShellHostProps) {
   const { settings: bridgeSettings, setSettings: setBridgeSettings } = useBridgeSettingsStorage();
+  useAppThemeCssVars(bridgeSettings.terminalShellSkin, bridgeSettings.raisedControls);
   const latestSessionHostsRef = useRef<Host[] | undefined>(undefined);
 
   if (disableLiveProvider || tuiRuntimePortOverride) {

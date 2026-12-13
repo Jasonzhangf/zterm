@@ -70,7 +70,7 @@ export function QuickBarVirtualMicPttButton({
         alignItems: "center",
       }}
     >
-      <AmbientButton
+      <AmbientButton variant="quickbar" aria-pressed={pttActive}
         type="button"
         data-testid="virtual-mic-ptt-button"
         aria-label={`按住语音输入 (${selectedPttKeyMeta.shortLabel})`}
@@ -96,11 +96,6 @@ export function QuickBarVirtualMicPttButton({
           minHeight: "44px",
           padding: "2px",
           borderRadius: "10px",
-          border: pttActive
-            ? "1px solid #16a34a"
-            : "1px solid var(--amb-panel-border)",
-          background: pttActive ? "#22c55e" : "#ffffff",
-          color: pttActive ? "#ffffff" : "#111827",
           fontSize: "11px",
           fontWeight: 800,
           lineHeight: 1.1,
@@ -108,9 +103,7 @@ export function QuickBarVirtualMicPttButton({
           flexDirection: "column",
           alignItems: "center",
           justifyContent: "center",
-          boxShadow: "0 4px 12px var(--amb-panel-shadow)",
           cursor: supported ? "pointer" : "not-allowed",
-          opacity: supported ? 1 : 0.45,
           touchAction: "none",
           userSelect: "none",
           WebkitUserSelect: "none",

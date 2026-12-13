@@ -633,9 +633,7 @@ function TerminalQuickBarComponent({
     alignItems: "center",
     padding: `2px ${FIXED_CLUSTER_PADDING_X}px`,
     borderRadius: "12px",
-    backgroundColor: "var(--amb-panel-surface)",
-    border: "1px solid var(--amb-panel-border)",
-    boxShadow: "0 2px 5px var(--amb-panel-shadow)",
+    border: "1px solid var(--zterm-panel-border)",
     width: `${QUICK_BAR_FIXED_COLUMNS * FIXED_BUTTON_MIN_WIDTH + (QUICK_BAR_FIXED_COLUMNS - 1) * QUICK_BAR_ROW_GAP + FIXED_CLUSTER_PADDING_X * 2}px`,
   } as const;
 
@@ -860,7 +858,7 @@ function TerminalQuickBarComponent({
   return (
     <div
       ref={rootRef}
-      className="ambient ambient-control amb-surface zterm-neo-quickbar"
+      className="zterm-neo-quickbar"
       data-quickbar-surface={shellCollapsed || floatingMenuOpen ? "transparent" : "expanded"}
       onFocusCapture={(event) => {
         const target = event.target as HTMLElement | null;
@@ -925,13 +923,11 @@ function TerminalQuickBarComponent({
             : "8px 0 calc(env(safe-area-inset-bottom, 0px) + 6px)",
         position: "relative",
         backgroundColor:
-          shellCollapsed || floatingMenuOpen
-            ? "transparent"
-            : "var(--amb-panel-bg)",
+          shellCollapsed || floatingMenuOpen ? "transparent" : "var(--zterm-panel-bg)",
         borderTop:
           shellCollapsed || floatingMenuOpen
             ? "none"
-            : "1px solid var(--amb-panel-border)",
+            : "1px solid var(--zterm-panel-border)",
       }}
     >
       {remoteWindowMode ? (

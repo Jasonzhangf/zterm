@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { describe, expect, it } from 'vitest';
+import { SHELL_PALETTE } from '@zterm/shared/react/shell-palette';
 
 const root = process.cwd();
 
@@ -168,7 +169,7 @@ describe('ambient control ownership truth', () => {
     expect(owner).not.toContain("boxShadow: 'var(--amb-control-shadow)'");
   });
 
-  it('projects one terminal chrome material over header, drawer, and quickbar controls', () => {
+  it('separates the flat quickbar from header and drawer materials', () => {
     const indexCss = read('src/index.css');
     for (const selector of [
       '.zterm-neo-header',
@@ -179,6 +180,9 @@ describe('ambient control ownership truth', () => {
       '.zterm-neo-quickbar [data-quickbar-shell-row="true"] button',
     ]) {
       expect(indexCss).toContain(selector);
+    }
+    for (const rule of indexCss.matchAll(/([^{}]*\.zterm-neo-quickbar[^{}]*)\{([^{}]+)\}/g)) {
+      expect(rule[2]).not.toMatch(/shadow|gradient|skeu-|translateY/);
     }
     expect(indexCss).toContain('var(--zterm-skeu-material) !important');
     expect(indexCss).toContain('var(--zterm-skeu-inset-shadow) !important');
@@ -246,6 +250,11 @@ describe('ambient control ownership truth', () => {
     const blackBlock = indexCss.slice(blackStart, blackEnd);
 
     const tokenValue = (name: string) => {
+      const role = { 'zterm-panel-bg': 'panelBg', 'zterm-panel-surface': 'panelSurface', 'zterm-panel-active': 'panelActive' }[name] as keyof typeof SHELL_PALETTE.black | undefined;
+      if (role) {
+        expect(blackBlock).toContain(`--${name}: var(--black-${role});`);
+        return SHELL_PALETTE.black[role];
+      }
       const match = blackBlock.match(new RegExp(`--${name}: (#[0-9a-f]{6});`));
       expect(match, `missing --${name}`).not.toBeNull();
       return match?.[1] ?? '';
@@ -283,11 +292,11 @@ describe('ambient control ownership truth', () => {
 
   it('keeps quickbar and the floating panel on ambient tokens without local color literals', () => {
     const quickBar = read('src/components/terminal/TerminalQuickBar.tsx');
-    expect(quickBar).toContain('className="ambient ambient-control amb-surface zterm-neo-quickbar"');
-    expect(quickBar).toContain(
+    expect(quickBar).toContain('className="zterm-neo-quickbar"');
+    expect(read('src/components/terminal/FloatingQuickMenuOverlay.tsx')).toContain(
       'className="ambient ambient-control amb-surface zterm-quick-input-panel"',
     );
-    expect(quickBar).toContain('var(--amb-panel-bg)');
+    expect(quickBar).toContain('var(--zterm-panel-bg)');
     expect(quickBar).not.toContain('mobileTheme');
     expect(quickBar).not.toMatch(/\brgba\s*\(/);
   });

@@ -254,16 +254,16 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   const tools = (
     <>
       {mode === 'fullscreen' ? (
-        <AmbientButton type="button" data-testid="remote-window-floating-toggle" aria-label="打开浮窗" onClick={onShrink} style={styles.headerModeButton} title="打开浮窗（应用最小化时保持前台悬浮）">
+        <AmbientButton variant="quickbar" type="button" data-testid="remote-window-floating-toggle" aria-label="打开浮窗" onClick={onShrink} style={styles.headerModeButton} title="打开浮窗（应用最小化时保持前台悬浮）">
           浮窗
         </AmbientButton>
       ) : (
-        <AmbientButton type="button" data-testid="remote-window-floating-toggle" aria-label="关闭浮窗" onClick={onFullscreen} style={{ ...styles.headerModeButtonActive, gap: 4 }} title="放大回到全屏">
+        <AmbientButton variant="quickbar" type="button" data-testid="remote-window-floating-toggle" aria-label="关闭浮窗" onClick={onFullscreen} style={{ ...styles.headerModeButtonActive, gap: 4 }} title="放大回到全屏">
           <RemoteWindowIcon name="fullscreen" size={14} /> <span>放大</span>
         </AmbientButton>
       )}
       {mode === 'fullscreen' && isDesktopTarget && onToggleWindowPreview ? (
-        <AmbientButton
+        <AmbientButton variant="quickbar"
           type="button"
           data-no-drag="true"
           data-testid="remote-window-preview-windows-button"
@@ -294,7 +294,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
         </AmbientButton>
       ) : null}
       {mode === 'fullscreen' && onToggleVirtualMic ? (
-        <AmbientButton
+        <AmbientButton variant="quickbar"
           type="button"
           data-no-drag="true"
           data-testid="remote-window-virtual-mic-toggle"
@@ -309,7 +309,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
         </AmbientButton>
       ) : null}
       {mode === 'fullscreen' && (onSelectQualityDirection || onCycleQualityDirection) ? (
-        <AmbientButton
+        <AmbientButton variant="quickbar"
           type="button"
           data-no-drag="true"
           data-testid="remote-window-quality-direction-toggle"
@@ -326,7 +326,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
         </AmbientButton>
       ) : null}
       {mode === 'fullscreen' && onSelectFontScalePreset ? (
-        <AmbientButton
+        <AmbientButton variant="quickbar"
           type="button"
           data-no-drag="true"
           data-testid="remote-window-font-scale-toggle"
@@ -340,7 +340,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
         </AmbientButton>
       ) : null}
       {mode === 'fullscreen' && (onSelectDisplayMode || onToggleDisplayMode) ? (
-        <AmbientButton
+        <AmbientButton variant="quickbar"
           type="button"
           data-no-drag="true"
           data-testid="remote-window-display-mode-toggle"
@@ -370,12 +370,12 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     background: 'color-mix(in srgb, var(--zterm-panel-bg) 94%, transparent)',
     backdropFilter: 'blur(16px)',
     WebkitBackdropFilter: 'blur(16px)',
-    boxShadow: 'var(--zterm-settings-shadow)',
     padding: '3px 6px',
   };
   return (
     <div
       ref={setRootRef}
+      className="stream-toolbar"
       data-testid="remote-window-locked-toolbar"
       style={isCornerFullscreen ? {
         ...styles.lockedToolbar,
@@ -418,14 +418,14 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
         ) : null}
         <div style={isCornerFullscreen ? { ...styles.lockedTitle, ...cornerPillStyle, flex: '0 1 auto', maxWidth: '42%', boxSizing: 'border-box' } : styles.lockedTitle}>
           <span style={styles.activeAppSwitch}>
-            <AmbientButton
+            <AmbientButton variant="quickbar"
               type="button"
               data-testid="remote-window-active-app-switch-button"
               data-no-drag="true"
               aria-haspopup="listbox"
               aria-expanded={appSwitchOpen ? 'true' : 'false'}
               onClick={onToggleAppSwitch}
-              style={isCornerFullscreen ? { ...styles.activeAppSwitchButton, border: 'none', background: 'transparent', color: 'var(--zterm-panel-text)' } : styles.activeAppSwitchButton}
+              style={isCornerFullscreen ? { ...styles.activeAppSwitchButton, borderRadius: 999 } : styles.activeAppSwitchButton}
             >
               {isCornerFullscreen ? (
                 <span
@@ -437,7 +437,6 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                     borderRadius: '50%',
                     marginRight: 6,
                     background: streamStatusText.includes('已连接') ? '#38d47d' : '#f5a623',
-                    boxShadow: streamStatusText.includes('已连接') ? '0 0 8px #38d47d' : '0 0 8px #f5a623',
                   }}
                 />
               ) : null}
@@ -447,9 +446,15 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             </AmbientButton>
           </span>
         </div>
-        <div data-testid="remote-window-primary-actions" style={isCornerFullscreen ? { ...styles.lockedPrimaryActions, ...cornerPillStyle, minWidth: 0, maxWidth: '100%', overflow: 'hidden' } : { ...styles.lockedPrimaryActions, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
+        <div data-testid="remote-window-primary-actions" style={{
+          ...styles.lockedPrimaryActions,
+          ...(isCornerFullscreen ? cornerPillStyle : {}),
+          flexShrink: toolsInSheet ? 0 : 1,
+          maxWidth: toolsInSheet ? 'calc(100% - 64px)' : '100%',
+          overflow: 'hidden',
+        }}>
           {isCornerFullscreen ? (
-            <AmbientButton type="button" data-no-drag="true" aria-expanded={!toolsHidden}
+            <AmbientButton variant="quickbar" type="button" data-no-drag="true" aria-expanded={!toolsHidden}
               aria-label={toolsHidden ? '展开顶部工具栏' : '收起顶部工具栏'}
               style={{ ...styles.headerIconButton, flexShrink: 0 }}
               onClick={() => {
@@ -468,7 +473,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               >
                 {inputSupported ? '可操作' : '只读'}
               </span>
-              <AmbientButton
+              <AmbientButton variant="quickbar"
                 type="button"
                 data-testid="remote-window-input-mode-toggle"
                 data-no-drag="true"
@@ -485,7 +490,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               </AmbientButton>
             </div>
             <div data-testid="remote-window-tool-group" style={styles.lockedControlGroup}>
-              <AmbientButton
+              <AmbientButton variant="quickbar"
                 type="button"
                 data-no-drag="true"
                 aria-label="截屏远程窗口"
@@ -502,7 +507,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           {!toolsInSheet && tools}
           </div>
           {mode === 'fullscreen' ? (
-            <AmbientButton
+            <AmbientButton variant="quickbar"
               type="button"
               data-no-drag="true"
               data-testid="remote-window-more-toggle"
@@ -516,7 +521,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             </AmbientButton>
           ) : null}
           </div>
-          <AmbientButton
+          <AmbientButton variant="quickbar"
             type="button"
             data-no-drag="true"
             data-testid="remote-window-exit-stream"
@@ -602,7 +607,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                       { key: 'touch', label: '触控模式', active: inputMode === 'touch', onPick: () => onSelectInputMode?.('touch') },
                     ]
               ).map((item) => (
-                <AmbientButton
+                <AmbientButton variant="quickbar"
                   key={item.key}
                   type="button"
                   data-testid={`remote-window-menu-option-${item.key}`}

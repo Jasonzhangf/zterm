@@ -7,6 +7,7 @@ import {
 } from 'react';
 
 export type AmbientButtonVariant =
+  | 'quickbar'
   | 'settings'
   | 'settings-disclosure'
   | 'settings-back'
@@ -69,6 +70,7 @@ interface AmbientButtonVariantSpec {
 export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
   Record<AmbientButtonVariant, AmbientButtonVariantSpec>
 > = Object.freeze({
+  quickbar: { style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 } },
   settings: {
     style: {
       minWidth: '44px',
@@ -352,7 +354,7 @@ export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
         data-selected={selected ? 'true' : undefined}
         data-amb-flat={flatMaterial ? 'true' : undefined}
         data-amb-pressed={pressed && !flatMaterial ? 'true' : undefined}
-        className={ambientClass}
+        className={variant === 'quickbar' ? ['stream-action', className].filter(Boolean).join(' ') : ambientClass}
         onPointerDown={(event: PointerEvent<HTMLButtonElement>) => {
           if (!disabled && !flatMaterial) {
             setPressed(true);
@@ -376,7 +378,7 @@ export const AmbientButton = forwardRef<HTMLButtonElement, AmbientButtonProps>(
         }}
         onLostPointerCapture={() => setPressed(false)}
         style={{
-          ...commonButtonStyle,
+          ...(variant === 'quickbar' ? null : commonButtonStyle),
           ...resolveVariantStyle(variant, selected),
           ...geometryOverride,
           ...(variant === 'settings-save' && disabled ? { opacity: 0.72 } : null),

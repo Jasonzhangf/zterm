@@ -44,10 +44,7 @@ const REMOTE_WINDOW_BUTTON_STYLE = {
   minWidth: 'var(--rw-key-min, 42px)',
   height: 'var(--rw-key-height, 40px)',
   padding: '0 var(--rw-key-inset, 13px)',
-  border: '1px solid var(--zterm-settings-border)',
-  borderRadius: 10,
-  background: 'var(--zterm-settings-field)',
-  color: 'var(--zterm-settings-text)',
+  minHeight: 0,
   fontSize: 'var(--rw-key-font, 14px)',
   fontWeight: 700,
   whiteSpace: 'nowrap' as const,
@@ -180,7 +177,7 @@ export function RemoteWindowQuickBarBody({
   const renderShortcutBtn = (action: RemoteWindowShortcutAction) => {
     const isRepeating = repeatingId === action.id;
     return (
-      <AmbientButton
+      <AmbientButton variant="quickbar"
         key={action.id}
         type="button"
         data-testid={action.builtIn ? undefined : 'remote-window-quickbar-custom-shortcut'}
@@ -352,12 +349,12 @@ export function RemoteWindowQuickBarBody({
 
   if (collapsed) {
     return (
-      <AmbientButton
+      <AmbientButton variant="quickbar"
         type="button"
         data-testid="remote-window-quickbar-collapsed"
         aria-label="展开串流快捷栏"
         onClick={() => setCollapsed(false)}
-        style={{ ...REMOTE_WINDOW_BUTTON_STYLE, minWidth: 48, borderRadius: 999, background: 'var(--zterm-settings-surface)' }}
+        style={{ ...REMOTE_WINDOW_BUTTON_STYLE, minWidth: 48, borderRadius: 999 }}
       >
         ⌨
       </AmbientButton>
@@ -370,7 +367,7 @@ export function RemoteWindowQuickBarBody({
       ref={(node) => {
         if (node) onMeasuredHeightChange?.(node.getBoundingClientRect().height);
       }}
-      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 5, padding: '7px 8px', border: '1px solid var(--zterm-panel-border)', borderRadius: 14, background: 'var(--zterm-panel-bg)', boxShadow: 'var(--zterm-settings-shadow)', backdropFilter: 'blur(14px)', color: 'var(--zterm-settings-text)' }}
+      style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 5, padding: '7px 8px', border: '1px solid var(--zterm-panel-border)', borderRadius: 14, background: 'var(--zterm-panel-bg)', color: 'var(--zterm-panel-text)' }}
     >
       {!shortcutsOnly && (uploadPreviews.length > 0 || transferStatus) ? (
         <div
@@ -456,7 +453,7 @@ export function RemoteWindowQuickBarBody({
           <div data-testid="remote-window-quickbar-row-1" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div data-testid="remote-window-quickbar-fixed-row-1" style={{ flexShrink: 0, display: 'flex', gap: 5, paddingRight: 6, borderRight: '1px solid var(--zterm-settings-border)' }}>
               {onTogglePcKeyboard ? (
-                <AmbientButton
+                <AmbientButton variant="quickbar"
                   type="button"
                   data-testid="remote-window-pc-keyboard-pill"
                   aria-label="电脑键盘"
@@ -466,9 +463,6 @@ export function RemoteWindowQuickBarBody({
                   style={{
                     ...REMOTE_WINDOW_BUTTON_STYLE,
                     padding: '0 var(--rw-key-inset, 10px)',
-                    background: pcKeyboardOpen ? 'var(--zterm-skeu-material-active)' : REMOTE_WINDOW_BUTTON_STYLE.background,
-                    borderColor: pcKeyboardOpen ? 'var(--zterm-panel-accent-border)' : 'var(--zterm-settings-border)',
-                    color: pcKeyboardOpen ? 'var(--zterm-settings-accent)' : REMOTE_WINDOW_BUTTON_STYLE.color,
                   }}
                 >
                   键盘
@@ -476,7 +470,7 @@ export function RemoteWindowQuickBarBody({
               ) : null}
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-1" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 4, overflowX: 'auto', flexWrap: 'nowrap', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
-              <AmbientButton
+              <AmbientButton variant="quickbar"
                 type="button"
                 data-testid="remote-window-quickbar-direct-ime"
                 aria-label="直输模式"
@@ -486,30 +480,27 @@ export function RemoteWindowQuickBarBody({
                 style={{
                   ...REMOTE_WINDOW_BUTTON_STYLE,
                   padding: '0 var(--rw-key-inset, 10px)',
-                  background: directImeInput ? 'var(--zterm-skeu-material-active)' : REMOTE_WINDOW_BUTTON_STYLE.background,
-                  borderColor: directImeInput ? 'var(--zterm-panel-accent-border)' : 'var(--zterm-settings-border)',
-                  color: directImeInput ? 'var(--zterm-settings-accent)' : REMOTE_WINDOW_BUTTON_STYLE.color,
                 }}
               >
                 {directImeInput ? '直输✓' : '直输'}
               </AmbientButton>
-              <AmbientButton type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入" title="将手机剪贴板文本输入到远程窗口" onClick={() => onPastePhoneClipboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
-              <AmbientButton type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
-              <AmbientButton type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入" title="将手机剪贴板文本输入到远程窗口" onClick={() => onPastePhoneClipboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
               {streamSpecialKeyItems.map(renderShortcutBtn)}
             </div>
           </div>
           <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div data-testid="remote-window-quickbar-scroll-row-2" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, overflowX: 'auto', flexWrap: 'nowrap', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
               {streamTopComboItems.map(renderShortcutBtn)}
-              <AmbientButton type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件</AmbientButton>
-              <AmbientButton type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>写剪贴板</AmbientButton>
-              <AmbientButton
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>写剪贴板</AmbientButton>
+              <AmbientButton variant="quickbar"
                 type="button"
                 data-testid="remote-window-quickbar-shortcut-edit"
                 aria-label="编辑快捷键"
                 onClick={() => onOpenShortcutEditor?.()}
-                style={{ ...REMOTE_WINDOW_BUTTON_STYLE, color: 'var(--zterm-settings-accent)' }}
+                style={REMOTE_WINDOW_BUTTON_STYLE}
               >
                 + 快捷键
               </AmbientButton>
@@ -521,29 +512,29 @@ export function RemoteWindowQuickBarBody({
         <>
           <div data-testid="remote-window-quickbar-row-1" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div data-testid="remote-window-quickbar-fixed-row-1" style={{ flexShrink: 0, display: 'flex', gap: 5, paddingRight: 6, borderRight: '1px solid var(--zterm-settings-border)' }}>
-              <AmbientButton type="button" aria-label={keyboardVisible ? '隐藏键盘' : '显示键盘'} aria-pressed={keyboardVisible} onClick={() => onToggleKeyboard?.()} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, background: keyboardVisible ? 'var(--zterm-skeu-material-active)' : REMOTE_WINDOW_BUTTON_STYLE.background, color: keyboardVisible ? 'var(--zterm-settings-accent)' : REMOTE_WINDOW_BUTTON_STYLE.color }}>键盘</AmbientButton>
-              <AmbientButton type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入" title="将手机剪贴板文本输入到远程窗口" onClick={() => onPastePhoneClipboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" aria-label={keyboardVisible ? '隐藏键盘' : '显示键盘'} aria-pressed={keyboardVisible} onClick={() => onToggleKeyboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>键盘</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入" title="将手机剪贴板文本输入到远程窗口" onClick={() => onPastePhoneClipboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-1" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, overflowX: 'auto', flexWrap: 'nowrap', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
               {singleShortcutItems.map(renderShortcutBtn)}
             </div>
-            <AmbientButton type="button" aria-label="收起串流快捷栏" onClick={() => setCollapsed(true)} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, flexShrink: 0, minWidth: 32, width: 32, padding: 0 }}>−</AmbientButton>
+            <AmbientButton variant="quickbar" type="button" aria-label="收起串流快捷栏" onClick={() => setCollapsed(true)} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, flexShrink: 0, minWidth: 32, width: 32, padding: 0 }}>−</AmbientButton>
           </div>
           <div data-testid="remote-window-quickbar-row-2" style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
             <div data-testid="remote-window-quickbar-fixed-row-2" style={{ flexShrink: 0, display: 'flex', gap: 5, paddingRight: 6, borderRight: '1px solid var(--zterm-settings-border)' }}>
-              <AmbientButton type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
-              <AmbientButton type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-file" aria-label="文件" title="选择文件传输并粘贴路径" disabled={!fileTransferSupported} onClick={() => fileInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传文件</AmbientButton>
             </div>
             <div data-testid="remote-window-quickbar-scroll-row-2" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, overflowX: 'auto', flexWrap: 'nowrap', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
               {comboShortcutItems.map(renderShortcutBtn)}
-              <AmbientButton type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
-              <AmbientButton type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>写剪贴板</AmbientButton>
-              <AmbientButton
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-quickbar-clipboard" aria-label="剪贴板" title="选择图片写入远程剪贴板（不自动粘贴）" disabled={!imagePasteSupported} onClick={() => clipboardImageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>写剪贴板</AmbientButton>
+              <AmbientButton variant="quickbar"
                 type="button"
                 data-testid="remote-window-quickbar-shortcut-edit"
                 aria-label="编辑快捷键"
                 onClick={() => onOpenShortcutEditor?.()}
-                style={{ ...REMOTE_WINDOW_BUTTON_STYLE, color: 'var(--zterm-settings-accent)' }}
+                style={REMOTE_WINDOW_BUTTON_STYLE}
               >
                 + 快捷键
               </AmbientButton>
@@ -608,7 +599,7 @@ export function RemoteWindowQuickBarBody({
       {!shortcutsOnly ? (
         <div style={{ display: 'flex', gap: 6 }}>
           {inputFocused ? (
-            <AmbientButton type="button" aria-label="展开快捷按键" onPointerDown={(e) => e.preventDefault()} onClick={() => setInputFocused(false)} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, minWidth: 36, padding: '0 8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+            <AmbientButton variant="quickbar" type="button" aria-label="展开快捷按键" onPointerDown={(e) => e.preventDefault()} onClick={() => setInputFocused(false)} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, minWidth: 36, padding: '0 8px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ width: 16, height: 16 }}>
                 {MINIMAL_ICON_SPECS.keyboard.rects?.map((r, i) => <rect key={i} x={r.x} y={r.y} width={r.width} height={r.height} rx={r.rx} />)}
                 {MINIMAL_ICON_SPECS.keyboard.paths.map((d, i) => <path key={i} d={d} />)}
@@ -616,7 +607,7 @@ export function RemoteWindowQuickBarBody({
             </AmbientButton>
           ) : null}
           <AmbientInput ref={draftInputRef} aria-label="发送到串流窗口" value={draft} onFocus={() => setInputFocused(true)} onBlur={() => setInputFocused(false)} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); submitDraft(); } }} placeholder="输入并发送到远程窗口" style={{ flex: 1, minWidth: 0, height: 36, padding: '0 11px', border: '1px solid var(--zterm-settings-border)', borderRadius: 10, background: 'var(--zterm-settings-field)', color: 'inherit', outline: 'none' }} />
-          <AmbientButton type="button" aria-label="发送文本" onPointerDown={(event) => event.preventDefault()} onClick={submitDraft} style={{ ...REMOTE_WINDOW_BUTTON_STYLE, background: 'var(--zterm-skeu-material)', color: 'var(--zterm-settings-accent)' }}>发送</AmbientButton>
+          <AmbientButton variant="quickbar" className="stream-send" type="button" aria-label="发送文本" onPointerDown={(event) => event.preventDefault()} onClick={submitDraft} style={REMOTE_WINDOW_BUTTON_STYLE}>发送</AmbientButton>
         </div>
       ) : null}
       <span style={{ fontSize: 10, opacity: 0.45, textAlign: 'right', display: 'none' }}>inset {Math.round(keyboardInsetPx)}px</span>
