@@ -3,6 +3,11 @@ import type { TerminalShellSkin } from './bridge-settings';
 
 export type EffectiveTerminalShellSkin = 'light' | 'black';
 
+export const CONTROL_DEPTH_OPTIONS = [
+  { id: 'flat', label: '平面', description: '以边框和底色区分状态' },
+  { id: 'raised', label: '立体', description: '使用高光和按压阴影' },
+] as const;
+
 export function resolveEffectiveTerminalShellSkin(
   skin: TerminalShellSkin | undefined,
   date: Date = new Date(),

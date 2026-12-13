@@ -96,7 +96,6 @@ const pillBaseStyle = {
   border: '1px solid var(--zterm-panel-border)',
   background: 'var(--zterm-panel-bg)',
   color: 'var(--zterm-panel-text)',
-  boxShadow: 'var(--zterm-settings-shadow)',
   fontSize: 13,
   fontWeight: 600,
 };
@@ -605,6 +604,7 @@ export function RemoteWindowBottomDocks({
         ref={quickBarPillButtonRef}
         type="button"
         data-no-drag="true"
+        className="stream-entry"
         data-testid="remote-window-quickbar-toggle-pill"
         {...quickBarPillHandlers}
         onClick={() => {
@@ -636,6 +636,7 @@ export function RemoteWindowBottomDocks({
       <button
         type="button"
         data-no-drag="true"
+        className="stream-entry"
         data-testid="remote-window-net-stats-pill"
         onClick={() => setNetStatsOpen((v) => !v)}
         style={{
@@ -694,6 +695,7 @@ export function RemoteWindowBottomDocks({
       <button
         type="button"
         data-no-drag="true"
+        className="stream-entry"
         data-testid="remote-window-input-fav-toggle-pill"
         aria-label={inputDockExpanded ? '收起输入面板' : '输入与收藏'}
         aria-expanded={inputDockExpanded}
@@ -715,7 +717,6 @@ export function RemoteWindowBottomDocks({
             ? 'var(--zterm-panel-active)'
             : 'var(--zterm-panel-bg)',
           backdropFilter: 'blur(16px)',
-          boxShadow: 'var(--zterm-settings-shadow)',
           color: inputDockExpanded ? 'var(--zterm-settings-accent)' : 'var(--zterm-panel-text)',
           display: 'inline-flex',
           alignItems: 'center',

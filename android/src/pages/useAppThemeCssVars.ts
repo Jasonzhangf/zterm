@@ -11,7 +11,7 @@ const statusText = (dark: boolean) => dark
  * Single owner for deriving the active app theme from `terminalShellSkin`,
  * writing root CSS custom properties, and syncing Android system bar light mode.
  */
-export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveSettingsTheme>[0]) {
+export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveSettingsTheme>[0], raisedControls = false) {
   const appTheme = resolveSettingsTheme(useEffectiveTerminalShellSkin(terminalShellSkin));
 
   useLayoutEffect(() => {
@@ -81,13 +81,14 @@ export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveS
     }
     root.style.colorScheme = isBlack ? 'dark' : 'light';
     root.dataset.terminalShellSkin = isBlack ? 'black' : 'light';
+    root.dataset.controlDepth = raisedControls ? 'raised' : 'flat';
     try {
       (window as unknown as { ZTermSystemBars?: { setLight?: (light: boolean) => void } })
         .ZTermSystemBars?.setLight?.(!isBlack);
     } catch {
       // ignore outside Android WebView
     }
-  }, [appTheme]);
+  }, [appTheme, raisedControls]);
 
   return appTheme;
 }

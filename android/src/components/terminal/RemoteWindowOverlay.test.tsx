@@ -2971,6 +2971,8 @@ describe('RemoteWindowOverlay', () => {
       screen.getByTestId('remote-window-active-app-switch-button'),
     ] as HTMLElement[];
     for (const control of controls) {
+      expect(control.style.boxShadow).toBe('');
+      expect(control.closest('.stream-toolbar')).toBeTruthy();
       expect(Number.parseFloat(control.style.width || control.style.minWidth)).toBeGreaterThanOrEqual(34);
       expect(Number.parseFloat(control.style.height || control.style.minHeight)).toBeGreaterThanOrEqual(34);
       expect(control.querySelector('button')).toBeNull();

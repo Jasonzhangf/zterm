@@ -162,6 +162,11 @@ describe('UnifiedFourCornerShell (M1 interactive mock shell)', () => {
     fireEvent.click(screen.getByTestId('open-config-sheet-btn'));
     expect(screen.getByTestId('shell-config-sheet').getAttribute('data-layout')).toBe('tablet');
 
+    fireEvent.click(screen.getByTestId('config-tab-terminal'));
+    fireEvent.click(screen.getByRole('button', { name: '立体' }));
+    expect(document.documentElement.dataset.controlDepth).toBe('raised');
+    fireEvent.click(screen.getByRole('button', { name: '平面' }));
+    expect(document.documentElement.dataset.controlDepth).toBe('flat');
     fireEvent.click(screen.getByTestId('config-tab-monitor'));
     expect(screen.getByTestId('shell-config-sheet').textContent).toContain('OpenWrt');
 

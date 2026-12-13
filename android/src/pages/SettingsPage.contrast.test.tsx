@@ -3,9 +3,23 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildAppRootContainerStyle, useAppThemeCssVars } from './useAppThemeCssVars';
 
-function Shell({ skin }: { skin: string }) {
-  return <main style={buildAppRootContainerStyle(useAppThemeCssVars(skin))} />;
+function Shell({ skin, raised }: { skin: string; raised?: boolean }) {
+  return <main style={buildAppRootContainerStyle(useAppThemeCssVars(skin, raised))} />;
 }
+
+it('keeps depth independent of color changes across the app and portals', () => {
+  const view = render(<Shell skin="light" />);
+  const root = document.documentElement.dataset;
+  expect(root.controlDepth).toBe('flat');
+  view.rerender(<Shell skin="light" raised />);
+  expect(root.controlDepth).toBe('raised');
+  view.rerender(<Shell skin="black" raised />);
+  expect(root.controlDepth).toBe('raised');
+  expect(root.terminalShellSkin).toBe('black');
+  view.rerender(<Shell skin="black" raised={false} />);
+  expect(root.controlDepth).toBe('flat');
+  expect(root.terminalShellSkin).toBe('black');
+});
 
 function channels(hex: string) {
   if (!/^#[a-f0-9]{6}$/i.test(hex)) throw new Error('Expected opaque CSS palette color: ' + hex);

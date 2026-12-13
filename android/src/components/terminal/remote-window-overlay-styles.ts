@@ -146,7 +146,6 @@ export const styles: Record<string, CSSProperties> = {
     background: 'var(--zterm-panel-surface)',
     color: 'var(--zterm-panel-text)',
     fontWeight: 600,
-    boxShadow: 'none',
   },
   headerIconButtonDanger: {
     flex: '0 0 auto',
@@ -163,7 +162,6 @@ export const styles: Record<string, CSSProperties> = {
     background: 'var(--zterm-panel-danger-soft)',
     color: 'var(--zterm-panel-danger)',
     fontWeight: 700,
-    boxShadow: 'none',
   },
   headerIconButtonBusy: {
     flex: '0 0 auto',
@@ -180,7 +178,6 @@ export const styles: Record<string, CSSProperties> = {
     background: 'var(--zterm-skeu-material-active)',
     color: 'var(--zterm-settings-accent)',
     fontWeight: 700,
-    boxShadow: 'none',
   },
   headerModeButton: {
     flex: '0 0 auto',
@@ -198,7 +195,6 @@ export const styles: Record<string, CSSProperties> = {
     color: 'var(--zterm-panel-text)',
     fontSize: 12,
     fontWeight: 600,
-    boxShadow: 'none',
   },
   headerModeButtonActive: {
     flex: '0 0 auto',
@@ -216,7 +212,6 @@ export const styles: Record<string, CSSProperties> = {
     color: 'var(--zterm-panel-active-text)',
     fontSize: 12,
     fontWeight: 650,
-    boxShadow: 'none',
   },
   bitrateSelect: {
     flex: '0 0 auto',
@@ -539,7 +534,6 @@ export const styles: Record<string, CSSProperties> = {
     fontWeight: 700,
     lineHeight: 1,
     whiteSpace: 'nowrap',
-    boxShadow: 'none',
   },
   // Stream status and the gesture hint share one compact meta row so the
   // locked toolbar keeps its height for the video instead of stacking rows.
@@ -599,7 +593,6 @@ export const styles: Record<string, CSSProperties> = {
     fontSize: 12,
     fontWeight: 650,
     lineHeight: '32px',
-    boxShadow: 'none',
   },
   appSwitchPopover: {
     position: 'absolute',

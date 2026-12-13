@@ -1076,6 +1076,13 @@ describe("TerminalQuickBar", () => {
 
     const rows = screen.getAllByTestId(/quickbar-fixed-cluster-(top|bottom)/);
     expect(rows).toHaveLength(2);
+    for (const row of rows) expect(row.style.boxShadow).toBe("");
+    const keys = shellRows.querySelectorAll('[data-quickbar-shell-row] button');
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      expect(key.classList.contains('stream-action')).toBe(true);
+      expect(key.classList.contains('amb-button')).toBe(false);
+    }
     const topRowShell = rows[0].closest('[data-quickbar-shell-row="true"]') as
       | HTMLDivElement
       | null;

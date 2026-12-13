@@ -86,7 +86,7 @@ export function QuickBarBaseActionButton({
   const actionUsesSpaceBarVisual = isSpaceShortcutLabel(action.label);
 
   return (
-    <AmbientButton
+    <AmbientButton variant="quickbar"
       tabIndex={-1}
       disabled={disabled}
       onPointerDown={(event) => {
@@ -197,7 +197,14 @@ export function QuickBarBaseActionButton({
       }}
       onFocus={(event) => event.currentTarget.blur()}
       aria-label={ariaLabel ?? action.label}
-      aria-pressed={repeatActive || (action.id === 'tmux-copy' && copyModeActive)}
+      aria-pressed={repeatActive || ({
+        'tmux-copy': copyModeActive,
+        keyboard: keyboardVisible,
+        'debug-overlay': debugOverlayVisible,
+        'line-numbers': absoluteLineNumbersVisible,
+        'virtual-mic': virtualMicActive || virtualMicPending,
+        'remote-screenshot': remoteScreenshotStatus !== 'idle',
+      }[action.id] ?? false)}
       aria-disabled={disabled}
       style={{
         minHeight: compact ? '32px' : '34px',
@@ -210,49 +217,6 @@ export function QuickBarBaseActionButton({
               ? '48px'
               : '34px',
         padding: fixed ? '0 6px' : '0 10px',
-        border: 'none',
-        outline: 'none',
-        borderRadius: '10px',
-        backgroundColor: repeatActive
-          ? 'color-mix(in srgb, var(--amb-panel-accent) 28%, transparent)'
-          : disabled
-            ? 'var(--amb-panel-surface)'
-            : action.id === 'keyboard' && keyboardVisible
-              ? 'color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)'
-              : action.id === 'tmux-copy' && copyModeActive
-                ? 'color-mix(in srgb, var(--amb-panel-accent) 28%, transparent)'
-                : action.id === 'debug-overlay' && debugOverlayVisible
-                  ? 'color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)'
-                  : action.id === 'line-numbers' && absoluteLineNumbersVisible
-                    ? 'color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)'
-                    : action.id === 'virtual-mic' && (virtualMicActive || virtualMicPending)
-                      ? 'color-mix(in srgb, #22c55e 24%, transparent)'
-                      : action.id === 'virtual-mic' && !disabled
-                        ? 'color-mix(in srgb, #ef4444 22%, transparent)'
-                        : action.id === 'remote-screenshot' && remoteScreenshotStatus !== 'idle'
-                          ? 'color-mix(in srgb, var(--amb-panel-accent) 18%, transparent)'
-                          : fixed
-                            ? 'var(--amb-panel-surface)'
-                            : 'var(--amb-panel-bg)',
-        color: repeatActive
-          ? 'var(--amb-panel-accent)'
-          : disabled
-            ? 'var(--amb-panel-muted)'
-            : action.id === 'keyboard' && keyboardVisible
-              ? 'var(--amb-panel-accent)'
-              : action.id === 'tmux-copy' && copyModeActive
-                ? 'var(--amb-panel-accent)'
-                : action.id === 'debug-overlay' && debugOverlayVisible
-                  ? 'var(--amb-panel-accent)'
-                  : action.id === 'line-numbers' && absoluteLineNumbersVisible
-                    ? 'var(--amb-panel-accent)'
-                    : action.id === 'virtual-mic' && (virtualMicActive || virtualMicPending)
-                      ? '#22c55e'
-                      : action.id === 'virtual-mic' && !disabled
-                        ? '#ef4444'
-                        : action.id === 'remote-screenshot' && remoteScreenshotStatus !== 'idle'
-                          ? 'var(--amb-panel-accent)'
-                          : 'var(--amb-panel-text)',
         fontSize: fixed
           ? '13px'
           : action.id === 'continue'
@@ -269,14 +233,6 @@ export function QuickBarBaseActionButton({
         overflow: 'hidden',
         textOverflow: 'ellipsis',
         whiteSpace: 'nowrap',
-        opacity: disabled ? 0.58 : 1,
-        boxShadow: disabled
-          ? 'none'
-          : repeatActive
-            ? 'inset 0 0 0 1px color-mix(in srgb, var(--amb-panel-accent) 55%, transparent)'
-            : action.id === 'remote-screenshot' && remoteScreenshotStatus !== 'idle'
-              ? 'inset 0 0 0 1px color-mix(in srgb, var(--amb-panel-accent) 42%, transparent)'
-              : 'none',
       }}
     >
       {renderShortcutVisualNode(action.label, 'button')}
@@ -296,7 +252,7 @@ export function QuickBarTransferToolButton({
   const actionDisplayLabel = resolveShortcutVisualLabel(action.label);
   const disabled = action.supported === false;
   return (
-    <AmbientButton
+    <AmbientButton variant="quickbar"
       tabIndex={-1}
       disabled={disabled}
       onPointerDown={(event) => {
@@ -323,12 +279,6 @@ export function QuickBarTransferToolButton({
             : actionDisplayLabel.length > 1
               ? '48px'
               : '34px',
-        border: '1px solid var(--amb-panel-border)',
-        borderRadius: '12px',
-        backgroundColor: disabled
-          ? 'var(--amb-panel-bg)'
-          : 'var(--amb-panel-surface)',
-        color: disabled ? 'var(--amb-panel-muted)' : 'var(--amb-panel-text)',
         fontSize: compact ? '12px' : '13px',
         fontWeight: 800,
         cursor: disabled ? 'not-allowed' : 'pointer',
@@ -338,7 +288,6 @@ export function QuickBarTransferToolButton({
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: disabled ? 0.58 : 1,
       }}
     >
       {actionDisplayLabel}

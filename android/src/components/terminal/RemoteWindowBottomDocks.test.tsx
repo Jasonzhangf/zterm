@@ -138,6 +138,19 @@ describe('landscape floating docks through the public components', () => {
     });
   }
 
+  it('uses the same flat actions for streamed shortcuts and the composer', () => {
+    render(<RemoteWindowBottomDocks {...floatingProps()} />);
+    const bar = screen.getByTestId('remote-window-quickbar');
+    expect(bar.style.boxShadow).toBe('');
+    const keys = within(bar).getAllByRole('button');
+    expect(keys.length).toBeGreaterThan(1);
+    for (const key of keys) {
+      expect(key.classList.contains('stream-action')).toBe(true);
+      expect(key.classList.contains('amb-button')).toBe(false);
+      expect(key.style.boxShadow || key.style.textShadow).toBe('');
+    }
+  });
+
   it('reuses the window strip in a measured portrait composer and restores the quick bar', () => {
     const other = { ...activeTarget, streamTargetId: 'other', videoTarget: {
       ...activeTarget.videoTarget, pid: 77, appBundleId: 'org.example.Editor', title: 'Editor', windowId: '303',

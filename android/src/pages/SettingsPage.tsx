@@ -42,7 +42,7 @@ import {
   settingsSectionStyle,
 } from '../components/settings/SettingsSection';
 import { TerminalThemeSection } from '../components/settings/TerminalThemeSection';
-import { resolveTerminalRendererThemeForSkin, useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
+import { CONTROL_DEPTH_OPTIONS, resolveTerminalRendererThemeForSkin, useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
 import {
   REMOTE_WINDOW_VIDEO_PREFERENCES,
   readRemoteWindowVideoPreferenceGlobalDefault,
@@ -108,6 +108,7 @@ interface SettingsPageProps {
   configImporting?: boolean;
   onTerminalThemeChange?: (themeId: BridgeSettings['terminalThemeId']) => void;
   onTerminalShellSkinChange?: (skin: BridgeSettings['terminalShellSkin']) => void;
+  onRaisedControlsChange?: (raised: boolean) => void;
   renderSettingsUpdate?: SettingsUpdateUiSlot['render'];
   onBack: () => void;
 }
@@ -134,8 +135,9 @@ const SETTINGS_CATEGORIES: Array<{ id: SettingsCategoryId; label: string }> = [
 interface SettingsFormCtx {
   draft: BridgeSettings;
   setDraft: React.Dispatch<React.SetStateAction<BridgeSettings>>;
-  livePreviewPatchRef: React.MutableRefObject<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin'>> | null>;
+  livePreviewPatchRef: React.MutableRefObject<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin' | 'raisedControls'>> | null>;
   onTerminalShellSkinChange?: (skin: BridgeSettings['terminalShellSkin']) => void;
+  onRaisedControlsChange?: (raised: boolean) => void;
   remoteWindowVideoPreference: RemoteWindowVideoPreference;
   setRemoteWindowVideoPreference: React.Dispatch<React.SetStateAction<RemoteWindowVideoPreference>>;
   remoteScrollFraction: number;
@@ -155,7 +157,18 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
   { id: 'terminal-font-size', category: 'terminal', title: '终端字号', descriptionLines: ['选择终端正文显示字号，当前默认字号为最小。'],
     fields: [{ kind: 'select', id: 'terminalFontSize', ariaLabel: '终端字号', testId: 'settings-terminal-font-size', options: TERMINAL_FONT_SIZE_OPTIONS,
       getValue: (c) => c.draft.terminalFontSize ?? TERMINAL_FONT_SIZE_OPTIONS[0].id, onChange: (v, c) => c.setDraft((cur) => ({ ...cur, terminalFontSize: v as BridgeSettings['terminalFontSize'] })) }] },
-  { id: 'terminal-shell-skin', category: 'terminal', title: '终端外壳外观', descriptionLines: ['这里单独控制顶部栏、快捷栏和终端外壳，不改变终端 ANSI 颜色。默认跟主页保持白灰配色。'],
+  { id: 'control-depth', category: 'terminal', title: '界面风格',
+    descriptionLines: ['首页、设置、终端和串流共用，切换后立即生效。'],
+    fields: [{ kind: 'segment', id: 'raisedControls',
+      options: CONTROL_DEPTH_OPTIONS,
+      getValue: (c) => c.draft.raisedControls ? 'raised' : 'flat',
+      onChange: (value, c) => {
+        const raisedControls = value === 'raised';
+        if (c.onRaisedControlsChange) c.livePreviewPatchRef.current = { raisedControls };
+        c.setDraft((cur) => ({ ...cur, raisedControls }));
+        c.onRaisedControlsChange?.(raisedControls);
+      } }] },
+  { id: 'terminal-shell-skin', category: 'terminal', title: '终端外壳外观', descriptionLines: ['控制界面明暗，保留终端 ANSI 颜色。'],
     fields: [{ kind: 'skin-cards', id: 'terminalShellSkin', options: SKIN_FORM_OPTS, getValue: (c) => c.draft.terminalShellSkin ?? SKIN_FORM_OPTS[0].id,
       onChange: (v, c) => {
         const skin = v as BridgeSettings['terminalShellSkin'];
@@ -246,7 +259,7 @@ function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: Settin
     return (
       <div key={field.id} style={{ display: 'flex', gap: '10px' }}>
         {field.options.map((o) => (
-          <AmbientButton key={o.id} variant="settings-segment" selected={cur === o.id} title={o.description} onClick={() => field.onChange(o.id, ctx)}>{o.label}</AmbientButton>
+          <AmbientButton key={o.id} variant="settings-segment" selected={cur === o.id} aria-pressed={cur === o.id} title={o.description} onClick={() => field.onChange(o.id, ctx)}>{o.label}</AmbientButton>
         ))}
       </div>
     );
@@ -373,6 +386,7 @@ export function SettingsPage({
   configImporting = false,
   onTerminalThemeChange,
   onTerminalShellSkinChange,
+  onRaisedControlsChange,
   renderSettingsUpdate,
   onBack,
 }: SettingsPageProps) {
@@ -492,7 +506,7 @@ export function SettingsPage({
   ));
   const [remoteScrollFraction, setRemoteScrollFraction] = useState<number>(() => readRemoteWindowTouchScrollFraction());
   const [remoteScrollInverted, setRemoteScrollInverted] = useState<boolean>(() => readRemoteWindowTouchScrollInverted());
-  const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin'>> | null>(null);
+  const livePreviewPatchRef = useRef<Partial<Pick<BridgeSettings, 'terminalThemeId' | 'terminalShellSkin' | 'raisedControls'>> | null>(null);
   const updateDraftEditedRef = useRef(false);
   const [activeCategory, setActiveCategory] = useState<SettingsCategoryId>(() =>
     SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.consume(),
@@ -550,6 +564,7 @@ export function SettingsPage({
         ...current,
         terminalThemeId: settings.terminalThemeId,
         terminalShellSkin: settings.terminalShellSkin,
+        raisedControls: settings.raisedControls,
       }));
       return;
     }
@@ -583,7 +598,7 @@ export function SettingsPage({
   };
 
   const formCtx: SettingsFormCtx = {
-    draft, setDraft, livePreviewPatchRef, onTerminalShellSkinChange,
+    draft, setDraft, livePreviewPatchRef, onTerminalShellSkinChange, onRaisedControlsChange,
     remoteWindowVideoPreference, setRemoteWindowVideoPreference,
     remoteScrollFraction, setRemoteScrollFraction, remoteScrollInverted, setRemoteScrollInverted,
     runtimeDebugEnabled, setRuntimeDebugEnabledState,
