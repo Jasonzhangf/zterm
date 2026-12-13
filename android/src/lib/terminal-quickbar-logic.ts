@@ -14,8 +14,6 @@ import {
 
 export const FLOATING_BUBBLE_SIZE = 48;
 export const FLOATING_BUBBLE_MARGIN = 10;
-export const FLOATING_BUBBLE_TOP_GUARD_PX = 64;
-export const FLOATING_BUBBLE_DRAG_THRESHOLD_PX = 8;
 
 export type ShortcutToken = TerminalShortcutToken;
 export type ShortcutRow = 'top-scroll' | 'bottom-scroll';
@@ -317,22 +315,6 @@ export function blurCurrentTarget(target: EventTarget | null) {
   }
 }
 
-export function bubbleViewportRectWithInset(keyboardInsetPx: number) {
-  if (typeof window === 'undefined') {
-    return { width: FLOATING_BUBBLE_SIZE, height: FLOATING_BUBBLE_SIZE };
-  }
-  const metrics = resolveTerminalViewportMetrics();
-  const viewportWidth = Math.round(metrics.visualWidth || metrics.layoutWidth || FLOATING_BUBBLE_SIZE);
-  const viewportHeight = Math.round(
-    metrics.visualHeight
-    || Math.max(FLOATING_BUBBLE_SIZE, metrics.layoutHeight - Math.max(0, keyboardInsetPx)),
-  );
-  return {
-    width: Math.max(viewportWidth, FLOATING_BUBBLE_SIZE + FLOATING_BUBBLE_MARGIN * 2),
-    height: Math.max(viewportHeight, FLOATING_BUBBLE_SIZE + FLOATING_BUBBLE_MARGIN * 2),
-  };
-}
-
 export function resolveOverlayViewportMetrics(keyboardInsetPx: number) {
   if (typeof window === 'undefined') {
     return { sheetHeightPx: null as number | null, bottomInsetPx: Math.max(0, Math.round(keyboardInsetPx || 0)) };
@@ -555,30 +537,4 @@ export function resolvePresetShortcutTokens(label: string, sequence: string) {
 
 export function resolveShortcutComposerLabelFromSequence(sequence: string) {
   return resolveTerminalShortcutLabel('', sequence);
-}
-
-/**
- * Clamp the floating bubble position to the viewport (UI shell 几何纯函数)。
- */
-export function clampFloatingBubblePosition(
-  nextX: number,
-  nextY: number,
-  width: number,
-  height: number,
-  keyboardInsetPx: number,
-) {
-  const viewport = bubbleViewportRectWithInset(keyboardInsetPx);
-  const maxX = Math.max(
-    FLOATING_BUBBLE_MARGIN,
-    viewport.width - width - FLOATING_BUBBLE_MARGIN,
-  );
-  const maxY = Math.max(
-    FLOATING_BUBBLE_MARGIN,
-    viewport.height - height - FLOATING_BUBBLE_MARGIN,
-  );
-  const minY = Math.min(FLOATING_BUBBLE_TOP_GUARD_PX, maxY);
-  return {
-    x: Math.min(Math.max(FLOATING_BUBBLE_MARGIN, nextX), maxX),
-    y: Math.min(Math.max(minY, nextY), maxY),
-  };
 }

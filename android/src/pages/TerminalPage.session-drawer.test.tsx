@@ -121,6 +121,11 @@ function makeSession(id: string): Session {
   };
 }
 
+function openCornerAction(corner: string, action: string) {
+  fireEvent.click(screen.getByRole('button', { name: corner }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+}
+
 function makeRelayDevice(overrides: Partial<{
   deviceId: string;
   deviceName: string;
@@ -340,10 +345,9 @@ describe('TerminalPage portrait session drawer', () => {
 
     expect(screen.queryByTestId('terminal-header')).toBeNull();
     expect(screen.getByTestId('terminal-connection-status-strip')).toBeTruthy();
-    expect(screen.getByTestId('terminal-portrait-back-button')).toBeTruthy();
-    expect(screen.getByTestId('terminal-portrait-settings-button')).toBeTruthy();
+    expect(screen.getByTestId('terminal-corner-actions')).toBeTruthy();
     expect(screen.getByTestId('terminal-quickbar')).toBeTruthy();
-    expect(screen.getByTestId('terminal-portrait-session-drawer-button')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '窗口与目标' })).toBeTruthy();
 
     expect(screen.getByTestId('terminal-session-drawer').getAttribute('aria-hidden')).toBe('true');
 
@@ -361,8 +365,7 @@ describe('TerminalPage portrait session drawer', () => {
 
     expect(screen.getByTestId('terminal-session-drawer').getAttribute('aria-hidden')).toBe('false');
     expect(screen.queryByTestId('terminal-connection-status-strip')).toBeNull();
-    expect(screen.queryByTestId('terminal-portrait-back-button')).toBeNull();
-    expect(screen.queryByTestId('terminal-portrait-settings-button')).toBeNull();
+    expect(screen.queryByTestId('terminal-corner-actions')).toBeNull();
     expect(screen.queryByTestId('terminal-quickbar')).toBeNull();
 
     fireEvent.click(await screen.findByTestId(`terminal-session-drawer-select-${targetSessionId}`));
@@ -396,12 +399,12 @@ describe('TerminalPage portrait session drawer', () => {
     );
 
     expect(onAuditRemoteSessions).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByTestId('terminal-portrait-session-drawer-button'));
+    openCornerAction('窗口与目标', '会话与窗口');
     await waitFor(() => expect(onAuditRemoteSessions).toHaveBeenCalledWith('drawer-open'));
     expect(onAuditRemoteSessions).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByTestId('terminal-session-drawer-close'));
-    fireEvent.click(screen.getByTestId('terminal-portrait-session-drawer-button'));
+    openCornerAction('窗口与目标', '会话与窗口');
     await waitFor(() => expect(onAuditRemoteSessions).toHaveBeenCalledTimes(2));
   });
 
@@ -449,7 +452,7 @@ describe('TerminalPage portrait session drawer', () => {
       expect(screen.getByTestId('harness-session-group-count').textContent).toBe('42');
     });
 
-    fireEvent.click(screen.getByTestId('terminal-portrait-session-drawer-button'));
+    openCornerAction('窗口与目标', '会话与窗口');
 
     await waitFor(() => {
       expect(screen.getByTestId('harness-session-group-count').textContent).toBe('34');
@@ -492,7 +495,7 @@ describe('TerminalPage portrait session drawer', () => {
       expect(screen.getByTestId('harness-session-group-count').textContent).toBe('2');
     });
 
-    fireEvent.click(screen.getByTestId('terminal-portrait-session-drawer-button'));
+    openCornerAction('窗口与目标', '会话与窗口');
 
     await waitFor(() => {
       expect(screen.getByTestId('harness-audit-completion-count').textContent).toBe('1');
@@ -530,7 +533,7 @@ describe('TerminalPage portrait session drawer', () => {
       expect(screen.getByTestId('harness-session-group-count').textContent).toBe('2');
     });
 
-    fireEvent.click(screen.getByTestId('terminal-portrait-session-drawer-button'));
+    openCornerAction('窗口与目标', '会话与窗口');
 
     await waitFor(() => {
       expect(screen.getByTestId('harness-audit-completion-count').textContent).toBe('1');
@@ -602,12 +605,10 @@ describe('TerminalPage portrait session drawer', () => {
     );
 
     const status = screen.getByTestId('terminal-connection-status-strip');
-    const backButton = screen.getByTestId('terminal-portrait-back-button');
-    const settingsButton = screen.getByTestId('terminal-portrait-settings-button');
     const stage = screen.getByTestId('terminal-stage-shell');
-    expect(screen.getByTestId('terminal-portrait-session-drawer-button')).toBeTruthy();
-    expect(status.style.top).toBe(backButton.style.top);
-    expect(status.style.top).toBe(settingsButton.style.top);
+    expect(screen.getByTestId('terminal-corner-actions')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '窗口与目标' })).toBeTruthy();
+    expect(status.style.top).toBe('8px');
     expect(Number.parseInt(stage.style.top, 10)).toBeGreaterThan(Number.parseInt(status.style.top, 10) + 34);
   });
 
@@ -638,7 +639,7 @@ describe('TerminalPage portrait session drawer', () => {
     expect(screen.getByTestId('terminal-connection-status-backend').textContent).toBe('herdr');
   });
 
-  it('keeps the portrait drawer reachable by edge swipe after removing the button', () => {
+  it('keeps the portrait drawer reachable from the corner menu and edge swipe', () => {
     const session = makeSession('s1');
     render(
       <TerminalPage
@@ -667,7 +668,7 @@ describe('TerminalPage portrait session drawer', () => {
       />,
     );
 
-    expect(screen.getByTestId('terminal-portrait-session-drawer-button')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '窗口与目标' })).toBeTruthy();
     expect(screen.getByTestId('terminal-session-drawer').getAttribute('aria-hidden')).toBe('true');
     const swipeSurface = document.querySelector(
       '[data-testid^="terminal-swipe-surface-"][data-swipe-enabled="true"]',
@@ -711,7 +712,7 @@ describe('TerminalPage portrait session drawer', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '设置和升级' }));
+    openCornerAction('窗口与目标', '设置');
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
   });
 

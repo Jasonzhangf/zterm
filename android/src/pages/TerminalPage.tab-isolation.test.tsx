@@ -418,8 +418,9 @@ describe('TerminalPage tab isolation', () => {
     });
   });
 
-  it('reserves terminal shell bottom space from the measured quick bar height so input area is not occluded', async () => {
+  it('keeps the terminal and input active while the bottom-left tools panel is opened', async () => {
     const sessions = [makeSession('s1')];
+    const onTerminalInput = vi.fn();
 
     render(
       <TerminalPage
@@ -432,7 +433,7 @@ describe('TerminalPage tab isolation', () => {
         onOpenConnections={vi.fn()}
         onOpenQuickTabPicker={vi.fn()}
         onResize={vi.fn()}
-        onTerminalInput={vi.fn()}
+        onTerminalInput={onTerminalInput}
         onTerminalViewportChange={vi.fn()}
         quickActions={[]}
         shortcutActions={[]}
@@ -440,20 +441,26 @@ describe('TerminalPage tab isolation', () => {
       />,
     );
 
-    fireEvent.click(screen.getByText('measure-quickbar'));
+    const cornerActions = screen.getByTestId('terminal-corner-actions');
+    const collapsedTools = cornerActions.querySelector('[aria-label="工具面板"]');
+    expect(collapsedTools?.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByTestId('terminal-stage-shell').style.bottom).toBe('0px');
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    const tools = within(screen.getByRole('region', { name: '工具面板' }));
+    expect(screen.getByTestId('terminal-stage-shell').style.bottom).toBe('0px');
+    fireEvent.click(tools.getByText('measure-quickbar'));
 
-    await waitFor(() => {
-      const shell = screen.getByTestId('terminal-stage-shell').parentElement as HTMLElement | null;
-      expect(shell).toBeTruthy();
-      expect(shell?.getAttribute('style') || '').not.toContain('padding-bottom: 180px;');
-      expect(screen.getByTestId('terminal-stage-shell').getAttribute('style') || '').toContain('bottom: 180px;');
-    });
+    expect(screen.getByTestId('terminal-stage-shell').style.bottom).toBe('0px');
+    expect(screen.getByTestId('terminal-view-s1')).toBeTruthy();
 
-    fireEvent.click(screen.getByText('collapse-quickbar'));
+    fireEvent.click(screen.getByTestId('terminal-view-s1').querySelector('button')!);
+    expect(onTerminalInput).toHaveBeenCalledWith('s1', 'typed:s1');
+    expect(screen.getByTestId('terminal-view-s1')).toBeTruthy();
 
-    await waitFor(() => {
-      expect(screen.getByTestId('terminal-stage-shell').style.bottom).toBe('0px');
-    });
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    expect(cornerActions.querySelector('[aria-label="工具面板"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(screen.getByTestId('terminal-stage-shell').style.bottom).toBe('0px');
+    expect(screen.getByTestId('terminal-view-s1')).toBeTruthy();
   });
 
   it('keeps pane-target truth when applying an explicit non-P1 pane attach intent', async () => {

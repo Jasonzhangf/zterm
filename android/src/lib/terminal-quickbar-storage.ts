@@ -6,12 +6,6 @@ import { createStorageSchemaTable } from '@zterm/shared';
 
 export const CLIPBOARD_HISTORY_STORAGE_KEY = 'zterm:clipboard-history';
 export const MAX_CLIPBOARD_HISTORY = 100;
-export const FLOATING_BUBBLE_POSITION_STORAGE_KEY = 'zterm:floating-bubble-position';
-
-export interface FloatingBubblePosition {
-  x: number | null;
-  y: number | null;
-}
 
 export function normalizeClipboardHistory(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
@@ -30,23 +24,7 @@ const QUICKBAR_STORAGE_SCHEMA_TABLE = createStorageSchemaTable({
     parse: (raw) => (raw ? normalizeClipboardHistory(JSON.parse(raw)) : []),
     serialize: (items) => JSON.stringify(dedupeClipboardHistory(items)),
   },
-  bubblePosition: {
-    kind: 'custom',
-    key: FLOATING_BUBBLE_POSITION_STORAGE_KEY,
-    fallback: { x: null, y: null } as FloatingBubblePosition,
-    parse: (raw) => {
-      if (!raw) return { x: null, y: null };
-      const parsed = JSON.parse(raw) as Partial<{ x: number; y: number }>;
-      return {
-        x: typeof parsed.x === 'number' && Number.isFinite(parsed.x) ? parsed.x : null,
-        y: typeof parsed.y === 'number' && Number.isFinite(parsed.y) ? parsed.y : null,
-      };
-    },
-    serialize: (pos) => (pos.x === null || pos.y === null ? null : JSON.stringify(pos)),
-  },
 });
 
 export const readStoredClipboardHistory = () => QUICKBAR_STORAGE_SCHEMA_TABLE.clipboardHistory.read();
 export const writeStoredClipboardHistory = (items: string[]) => QUICKBAR_STORAGE_SCHEMA_TABLE.clipboardHistory.write(items);
-export const readStoredBubblePosition = () => QUICKBAR_STORAGE_SCHEMA_TABLE.bubblePosition.read();
-export const writeStoredBubblePosition = (pos: FloatingBubblePosition) => QUICKBAR_STORAGE_SCHEMA_TABLE.bubblePosition.write(pos);
