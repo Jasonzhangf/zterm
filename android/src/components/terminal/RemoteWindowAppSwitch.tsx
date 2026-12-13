@@ -33,7 +33,7 @@ export interface RemoteWindowLockedAppSwitchProps {
   onDismiss: () => void;
 }
 
-export function RemoteWindowLockedAppSwitch({
+export function RemoteWindowAppSwitchPanel({
   visible,
   targets,
   siblings,

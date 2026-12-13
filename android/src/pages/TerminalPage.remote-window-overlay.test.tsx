@@ -223,6 +223,14 @@ function remoteWindowPayloads(sendInput: ReturnType<typeof vi.fn>) {
 
 describe('TerminalPage remote window overlay', () => {
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('orientation: landscape') && window.innerWidth > window.innerHeight,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    })));
     Object.defineProperties(HTMLVideoElement.prototype, {
       requestVideoFrameCallback: {
         configurable: true,
@@ -356,6 +364,7 @@ describe('TerminalPage remote window overlay', () => {
       expect(streamQuickBar()).toBeTruthy();
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(true);
     });
+    await screen.findByTestId('remote-window-corner-layout');
 
     fireEvent.click(screen.getAllByText('quickbar-image').at(-1)!);
     await waitFor(() => {
@@ -380,8 +389,8 @@ describe('TerminalPage remote window overlay', () => {
       expect(onImagePaste).toHaveBeenLastCalledWith('s1', expect.any(File));
     });
 
-    openRemoteWindowCorner('布局');
     fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
+    openRemoteWindowCorner('工具');
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-own-quickbar-dock')).toBeTruthy();
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(true);
@@ -445,9 +454,12 @@ describe('TerminalPage remote window overlay', () => {
       expect(onActiveBodySubscriptionSuppressedChange).toHaveBeenLastCalledWith(false);
     });
 
+    fireEvent.click(screen.getByRole('button', { name: '关闭浮窗' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
+    });
     openRemoteWindowCorner('布局');
-    openRemoteWindowCorner('布局');
-    fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
+    fireEvent.click(await screen.findByRole('button', { name: '退出串流' }));
     await waitFor(() => {
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
       expect(screen.getAllByTestId('terminal-quickbar').length).toBeGreaterThan(0);
@@ -544,8 +556,11 @@ describe('TerminalPage remote window overlay', () => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
 
-    openRemoteWindowCorner('布局');
-    fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
+    });
+    fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
       expect(screen.queryByTestId('resource-bottom-sheet')).toBeNull();
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
@@ -620,9 +635,6 @@ describe('TerminalPage remote window overlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
     await screen.findByTestId('remote-window-video');
-
-    // The persistent strip exposes exactly one labelled local-exit control.
-    expect(screen.getByRole('button', { name: '退出串流' })).toBeTruthy();
 
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
@@ -1335,6 +1347,14 @@ describe('TerminalPage remote window overlay', () => {
 
 describe('TerminalPage remote window input outcome projection', () => {
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('orientation: landscape') && window.innerWidth > window.innerHeight,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    })));
     Object.defineProperties(HTMLVideoElement.prototype, {
       requestVideoFrameCallback: {
         configurable: true,

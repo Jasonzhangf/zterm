@@ -579,6 +579,7 @@ export function RemoteWindowBottomDocks({
   useEffect(() => {
     if (openCorner === 'input') {
       setInputDockExpanded(true);
+      setPcKeyboardOpen(false);
       return;
     }
     if (openCorner) {
@@ -660,6 +661,7 @@ export function RemoteWindowBottomDocks({
             const opening = openCorner !== 'input';
             onToggleCorner('input');
             setInputDockExpanded(opening);
+            setPcKeyboardOpen(false);
             if (opening) onRequestKeyboard();
             else void Keyboard.hide().catch(() => undefined);
             return;

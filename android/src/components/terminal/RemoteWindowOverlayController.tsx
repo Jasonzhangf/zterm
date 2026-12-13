@@ -100,7 +100,7 @@ import {
 } from './remote-window-canvas-profile';
 import { RemoteWindowLockedToolbar } from './RemoteWindowLockedToolbar';
 import { RemoteWindowTargetPicker } from './RemoteWindowTargetPicker';
-import { RemoteWindowLockedAppSwitch } from './RemoteWindowAppSwitch';
+import { RemoteWindowAppSwitchPanel } from './RemoteWindowAppSwitch';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
 import { RemoteWindowMorePanel } from './RemoteWindowMorePanel'; import { RemoteWindowNetworkHud } from './RemoteWindowNetworkHud';
 import type { VirtualMousePosition, VirtualMouseTouchGesture } from './remote-window-virtual-mouse';
@@ -348,8 +348,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     activeSessionId,
     requestScreenshot,
   });
-  const screenshotFeedback = screenshotController.feedback;
-  const screenshotBusy = screenshotController.busy;
+  const { feedback: screenshotFeedback, busy: screenshotBusy } = screenshotController;
   const {
     floatingOffset,
     setFloatingOffset,
@@ -701,7 +700,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setBrowserUserAgentError(null);
     resetCatalog();
     setItermPaneTargetsExpanded(false);
-    closeStreamStatus();
     closeCorner();
     resetRemoteCloseStateRef.current();
     clearFloatingResize();
@@ -800,17 +798,12 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     publishRemoteWindowInputContext();
     resetFullscreenViewport();
     closeCorner();
-    closeStreamStatus();
     setState((current) => enterRemoteWindowFullscreen(current));
   }, [publishRemoteWindowInputContext, resetFullscreenViewport, settleGestureSequence]);
   const handleShrink = useCallback(() => {
     settleGestureSequence();
     publishRemoteWindowInputContext();
     resetFullscreenViewport();
-    // The More sheet is portalled to the body and re-measured against the
-    // toolbar anchor; leaving it open across a mode transition would let the
-    // floating sheet survive (and re-anchor) into fullscreen or shrink.
-    closeStreamStatus();
     closeCorner();
     if (embedded) {
       embeddedFullscreenPromotionPendingRef.current = false;
@@ -1357,7 +1350,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const siblings = lockedAppWindowGroup?.targets;
   const windowIndex = siblings?.findIndex((target) => target.videoTarget.windowId === focusedWindowId) ?? -1;
   const lockedAppSwitchContent = (
-    <RemoteWindowLockedAppSwitch
+    <RemoteWindowAppSwitchPanel
       visible={state.phase === 'targetLocked'}
       targets={lockedSwitchTargets}
       siblings={siblings}
@@ -1443,10 +1436,10 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           targetKindLabel={formatTargetKind(state.target)}
            passivePreview={embedded && state.mode === 'floating'}
           onClose={handleExplicitClose}
-          onFullscreen={() => { closeCorner(); handleFullscreen(); }}
+          onFullscreen={handleFullscreen}
           onRequestKeyboard={handleRequestKeyboard}
           onScreenshot={handleRemoteWindowScreenshot}
-          onShrink={() => { closeCorner(); handleShrink(); }}
+          onShrink={handleShrink}
           onToggleAppSwitch={() => toggleCorner('target')}
           onToggleInputMode={() => handleSelectInputMode(inputMode === 'touch' ? 'mouse' : 'touch')}
           isDesktopTarget={isDesktopDisplayTarget(state.target)}
@@ -1471,7 +1464,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           onToggleVirtualMic={onToggleVirtualMic}
           zoomScale={fullscreenViewport.scale}
           onSelectQualityDirection={(next) => { setBitrateTier(next); writeRemoteWindowBitrateTier(next); setPlayoutPresetRef.current?.(mapRemoteWindowBitrateTierToQualityPreset(next)); commitQualitySettings({ preference: next === 'smooth' ? 'smooth' : 'quality', maxBitrateCapMbps: null, maxFrameRateFps: qualitySettings.maxFrameRateFps }); }}
-          onToggleMore={() => { openCornerPanel('tools'); toggleStreamStatus(); }}
+          onToggleMore={toggleStreamStatus}
           streamDebugInfo={state.mode === 'fullscreen' ? { frameSize: receiverFrameSize, videoSize: liveDiag && liveDiag.videoWidth > 0 && liveDiag.videoHeight > 0 ? { width: liveDiag.videoWidth, height: liveDiag.videoHeight } : null, fps: lastStatsSample?.framesPerSecond ?? null, uplinkBps: null, downlinkBps: lastStatsSample?.receivedBitrateBps ?? null, targetBps: lastAck?.profile.maxBitrateBps ?? null, sample: lastStatsSample } : null}
         /> : null}
       {lockedVideoGroupContent}
@@ -1490,7 +1483,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
           moreOpen={streamStatusOpen}
           onScreenshot={handleRemoteWindowScreenshot}
           screenshotBusy={screenshotBusy}
-          onToggleMore={() => { openCornerPanel('tools'); toggleStreamStatus(); }}
+          onToggleMore={toggleStreamStatus}
           landscapeFloating={landscapeFullscreen}
           activeSessionId={activeSessionId} streamId={state.streamId} activeTarget={state.target} targets={lockedSwitchTargets}
           imeOpen={imeOpenForAspectResize} bottomInsetPx={bottomInsetPx} bottomChromeInsetPx={bottomChromeInsetPx} pasteShortcut={pasteShortcut}

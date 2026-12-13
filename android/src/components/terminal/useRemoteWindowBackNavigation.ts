@@ -38,7 +38,14 @@ function focusLockedToolbarControl(
   lockedToolbarRef: RefObject<HTMLDivElement | null>,
   testId: string,
 ) {
-  lockedToolbarRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus?.();
+  const activeElement = document.activeElement as HTMLElement | null;
+  if (activeElement?.dataset.testid === testId) {
+    activeElement.focus();
+    return;
+  }
+  const control = lockedToolbarRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+    ?? document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  control?.focus?.();
 }
 
 export function useRemoteWindowBackNavigation({
@@ -61,14 +68,21 @@ export function useRemoteWindowBackNavigation({
   const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>(null);
   const [streamStatusOpen, setStreamStatusOpen] = useState(false);
   const appSwitchOpen = openCorner === 'target';
-  const closeCorner = useCallback(() => setOpenCorner(null), []);
-  const closeStreamStatus = useCallback(() => {
+  const closeStreamStatus = useCallback(() => setStreamStatusOpen(false), []);
+  const closeCorner = useCallback(() => {
     setStreamStatusOpen(false);
-    closeCorner();
-  }, [closeCorner]);
-  const toggleStreamStatus = useCallback(() => setStreamStatusOpen((current) => !current), []);
-  const openCornerPanel = useCallback((corner: RemoteWindowCorner) => setOpenCorner(corner), []);
+    setOpenCorner(null);
+  }, []);
+  const toggleStreamStatus = useCallback(() => {
+    setOpenCorner('tools');
+    setStreamStatusOpen((current) => !current);
+  }, []);
+  const openCornerPanel = useCallback((corner: RemoteWindowCorner) => {
+    setStreamStatusOpen(false);
+    setOpenCorner(corner);
+  }, []);
   const toggleCorner = useCallback((corner: RemoteWindowCorner) => {
+    setStreamStatusOpen(false);
     setOpenCorner((current) => current === corner ? null : corner);
   }, []);
   const handleBack = useCallback((): boolean => {
@@ -88,7 +102,10 @@ export function useRemoteWindowBackNavigation({
         },
       },
       {
-        when: openCorner !== null,
+        // Tools contains the More sheet. Closing More returns focus to its
+        // trigger and leaves the container open, so Back proceeds to the
+        // fullscreen mode action instead of requiring a redundant extra step.
+        when: openCorner !== null && (openCorner !== 'tools' || !fullscreen),
         run: closeCorner,
       },
       { when: fullscreen, run: shrinkFullscreen },
@@ -148,8 +165,7 @@ export function useRemoteWindowBackNavigation({
       if (!target || lockedToolbarRef.current?.contains(target) || target.closest?.(POPOVER_OUTSIDE_IGNORE_SELECTOR)) {
         return;
       }
-      if (streamStatusOpen) closeStreamStatus();
-      if (openCorner !== null) closeCorner();
+      closeCorner();
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);

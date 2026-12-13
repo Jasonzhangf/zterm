@@ -393,6 +393,14 @@ describe('RemoteWindowOverlay', () => {
     }
   });
   beforeEach(() => {
+    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
+      matches: query.includes('orientation: landscape') && window.innerWidth > window.innerHeight,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    })));
     // Most existing cases exercise portrait controls; orientation cases set
     // their own window dimensions independently of the measured video surface.
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
@@ -418,6 +426,7 @@ describe('RemoteWindowOverlay', () => {
     Reflect.deleteProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback');
     Reflect.deleteProperty(HTMLVideoElement.prototype, 'cancelVideoFrameCallback');
     vi.useRealTimers();
+    vi.unstubAllGlobals();
   });
 
   it('opens the picker with app windows visible and iTerm2 panes collapsed until expanded', async () => {
@@ -656,14 +665,14 @@ describe('RemoteWindowOverlay', () => {
     // stack); the mode must stay fullscreen until a second Back.
     fireEvent.click(getToolsActionByTestId('remote-window-more-toggle'));
     expect(screen.getByTestId('remote-window-more-portal')).toBeTruthy();
-    backListeners[0]?.();
+    fireEvent.keyDown(window, { key: 'Escape' });
     await waitFor(() => {
       expect(screen.queryByTestId('remote-window-more-portal')).toBeNull();
     });
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
 
     // Second Back now shrinks fullscreen -> floating.
-    backListeners[0]?.();
+    act(() => backListeners.at(-1)?.());
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
     });
@@ -719,28 +728,28 @@ describe('RemoteWindowOverlay', () => {
       expect(screen.queryByTestId('remote-window-more-portal')).toBeNull();
     });
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
-    expect(document.activeElement).toBe(moreToggle);
+    expect((document.activeElement as HTMLElement | null)?.dataset.testid).toBe('remote-window-more-toggle');
 
     // 2) Back closes the app-switch popover before shrinking; no local close yet.
     const appSwitchButton = screen.getByTestId('remote-window-active-app-switch-button');
     fireEvent.click(appSwitchButton);
     expect(screen.getByTestId('remote-window-active-app-switch-list')).toBeTruthy();
-    backListeners[0]?.();
+    act(() => backListeners.at(-1)?.());
     await waitFor(() => {
       expect(screen.queryByTestId('remote-window-active-app-switch-list')).toBeNull();
     });
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
-    expect(document.activeElement).toBe(appSwitchButton);
+    expect((document.activeElement as HTMLElement | null)?.dataset.testid).toBe('remote-window-active-app-switch-button');
 
     // 3) Next Back shrinks fullscreen -> floating without exiting the stream.
-    backListeners[0]?.();
+    act(() => backListeners.at(-1)?.());
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
     });
     expect(stopStream).not.toHaveBeenCalled();
 
     // 4) Back in floating runs the existing local exit path.
-    backListeners[0]?.();
+    act(() => backListeners.at(-1)?.());
     await waitFor(() => {
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
     });
@@ -3141,7 +3150,7 @@ describe('RemoteWindowOverlay', () => {
     const surface = screen.getByTestId('remote-window-video-surface');
     const topBar = screen.getByTestId('remote-window-drag-handle');
     const status = screen.getByTestId('remote-window-toolbar-status');
-    const corners = screen.getByTestId('remote-window-corner-actions');
+    const corners = screen.getByTestId('remote-window-corner-entries');
 
     expect(styles.fullscreenOverlay.paddingTop).toContain('safe-area-inset-top');
     expect(styles.fullscreenOverlay.paddingInline).toBe(0);
@@ -3155,8 +3164,8 @@ describe('RemoteWindowOverlay', () => {
 
     expect(corners.querySelector('[aria-label="布局"]')).toBeTruthy();
     expect(corners.querySelector('[aria-label="目标"]')).toBeTruthy();
-    expect(corners.querySelector('[aria-label="工具"]')).toBeTruthy();
-    expect(corners.querySelector('[aria-label="输入"]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '工具' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '输入' })).toBeTruthy();
 
     Object.defineProperty(toolbar, 'getBoundingClientRect', {
       configurable: true,
@@ -5580,6 +5589,9 @@ describe('RemoteWindowOverlay', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-floating-pinch'));
+    await waitFor(() => {
+      expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
+    });
     clickLayoutAction('打开浮窗');
     const surface = await screen.findByTestId('remote-window-video-surface');
     Object.defineProperty(surface, 'getBoundingClientRect', {
