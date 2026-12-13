@@ -4,7 +4,7 @@ use crate::media_bridge::{is_media_message, is_target_lane_media_reply, MediaBri
 use crate::protocol::{MuxConnectionState, OutboundFrame};
 use crate::pty::PtyManager;
 use crate::public_v1::{v1_router, PublicV1Runtime};
-use crate::remote_window_catalog::RemoteWindowCatalog;
+use crate::remote_window_catalog::{CatalogRequests, RemoteWindowCatalog};
 use crate::transfer::{
     options_cors_response, FileDownloadQuery, RemoteTransferQuery, RemoteTransferStatusQuery,
     TransferManager,
@@ -71,6 +71,15 @@ enum MediaReplyLane {
     Channel(String),
 }
 
+impl MediaReplyLane {
+    fn channel(self) -> Option<String> {
+        match self {
+            Self::Target => None,
+            Self::Channel(id) => Some(id),
+        }
+    }
+}
+
 /// Shared single-owner mux transport loop used by both direct WebSocket (`ws.rs`)
 /// and lightweight Relay WebSocket fallback (`relay.rs`, aligned with RustDesk `hbbr`).
 pub(crate) async fn run_relay_mux_peer(
@@ -92,6 +101,7 @@ pub(crate) async fn run_relay_mux_peer(
     let mut media_lane = MediaReplyLane::Target;
     let mut client_device_id: Option<String> = None;
 
+    let mut catalogs = CatalogRequests::default();
     let send_text = |text: String, tx: &tokio::sync::mpsc::Sender<(String, serde_json::Value)>, pid: &str| {
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) {
             tx.try_send((pid.to_string(), val)).is_ok()
@@ -102,6 +112,12 @@ pub(crate) async fn run_relay_mux_peer(
 
     loop {
         tokio::select! {
+            wrapped = catalogs.reply() => {
+                if signal_out_tx.send((peer_id.clone(), wrapped)).await.is_err() {
+                    media.close_transport(&mux.transport_id);
+                    return;
+                }
+            }
             incoming = inbound_rx.recv() => {
                 let Some(parsed) = incoming else {
                     media.close_transport(&mux.transport_id);
@@ -136,21 +152,7 @@ pub(crate) async fn run_relay_mux_peer(
                             .and_then(|p| p.get("requestId"))
                             .and_then(|v| v.as_str())
                             .unwrap_or("");
-                        let resp_payload = catalog.list_targets(req_id).await;
-                        let resp_msg = json!({
-                            "type": "remote-window-targets-response",
-                            "payload": resp_payload,
-                        });
-                        let wrapped = match &lane {
-                            MediaReplyLane::Target => json!({
-                                "type": "mux-target-message",
-                                "payload": { "message": resp_msg }
-                            }),
-                            MediaReplyLane::Channel(cid) => json!({
-                                "type": "mux-channel-message",
-                                "payload": { "channelId": cid, "message": resp_msg }
-                            }),
-                        };
+                        let Err(wrapped) = catalogs.submit(&catalog, req_id, lane.channel()) else { continue };
                         if signal_out_tx.send((peer_id.clone(), wrapped)).await.is_err() {
                             media.close_transport(&mux.transport_id);
                             return;
@@ -332,6 +334,7 @@ async fn handle_ws_socket(
     delivery: Arc<DeliveryManager>,
 ) {
     let (mut write, mut read) = socket.split();
+    let mut catalogs = CatalogRequests::default();
     let mut mux = MuxConnectionState::new(daemon_host_id, Arc::clone(&pty));
     let mut pty_rx = pty.subscribe();
     let (media_tx, mut media_rx) = tokio::sync::mpsc::channel::<serde_json::Value>(128);
@@ -343,6 +346,12 @@ async fn handle_ws_socket(
 
     loop {
         tokio::select! {
+            wrapped = catalogs.reply() => {
+                if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
+                    media.close_transport(&mux.transport_id);
+                    return;
+                }
+            }
             incoming = read.next() => {
                 match incoming {
                     Some(Ok(AxumWsMessage::Text(text))) => {
@@ -376,21 +385,7 @@ async fn handle_ws_socket(
                                         .and_then(|p| p.get("requestId"))
                                         .and_then(|v| v.as_str())
                                         .unwrap_or("");
-                                    let resp_payload = catalog.list_targets(req_id).await;
-                                    let resp_msg = json!({
-                                        "type": "remote-window-targets-response",
-                                        "payload": resp_payload,
-                                    });
-                                    let wrapped = match &lane {
-                                        MediaReplyLane::Target => json!({
-                                            "type": "mux-target-message",
-                                            "payload": { "message": resp_msg }
-                                        }),
-                                        MediaReplyLane::Channel(cid) => json!({
-                                            "type": "mux-channel-message",
-                                            "payload": { "channelId": cid, "message": resp_msg }
-                                        }),
-                                    };
+                                    let Err(wrapped) = catalogs.submit(&catalog, req_id, lane.channel()) else { continue };
                                     if write.send(AxumWsMessage::Text(wrapped.to_string())).await.is_err() {
                                         media.close_transport(&mux.transport_id);
                                         return;
@@ -623,6 +618,12 @@ async fn handle_root_or_ws(
 
 async fn handle_health(State(state): State<WsServerState>) -> Response {
     let media_status = state.media.fetch_status().await;
+    #[cfg(windows)]
+    let media_available = media_status.as_ref()
+        .and_then(|status| status.get("interactiveDisplayAvailable"))
+        .and_then(serde_json::Value::as_bool) == Some(true);
+    #[cfg(not(windows))]
+    let media_available = state.media.is_available();
     let active_encoders = media_status
         .as_ref()
         .and_then(|s| s.get("activeEncoders"))
@@ -659,7 +660,7 @@ async fn handle_health(State(state): State<WsServerState>) -> Response {
         "updatesDir": state.updates_dir.display().to_string(),
         "daemonHostId": state.daemon_host_id,
         "deviceId": state.device_id,
-        "mediaAvailable": state.media.is_available(),
+        "mediaAvailable": media_available,
         "mediaLoad": {
             "onlineClients": active_streams_count,
             "activeEncoders": active_encoders,

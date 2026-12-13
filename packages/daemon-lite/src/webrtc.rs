@@ -360,6 +360,7 @@ async fn run_peer_loop(
     let (transfer_tx, mut transfer_rx) = mpsc::channel::<OutboundFrame>(256);
     let mut delivery_push_rx = delivery.subscribe_push();
     let mut media_channel_id: Option<String> = None;
+    let mut catalogs = crate::remote_window_catalog::CatalogRequests::default();
     let mut last_channel_id: Option<String> = None;
     let mut client_device_id: Option<String> = None;
     let mut control_cid: Option<ChannelId> = None;
@@ -408,23 +409,9 @@ async fn run_peer_loop(
                                                 .and_then(|v| v.as_str())
                                                 .unwrap_or("")
                                                 .to_string();
-                                            let resp_payload = catalog.list_targets(&req_id).await;
-                                            let resp_msg = json!({
-                                                "type": "remote-window-targets-response",
-                                                "payload": resp_payload,
-                                            });
-                                            let wrapped = if let Some(ref cid) = ch_id {
-                                                json!({
-                                                    "type": "mux-channel-message",
-                                                    "payload": { "channelId": cid, "message": resp_msg }
-                                                })
-                                            } else {
-                                                json!({
-                                                    "type": "mux-target-message",
-                                                    "payload": { "message": resp_msg }
-                                                })
-                                            };
-                                            send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
+                                            if let Err(wrapped) = catalogs.submit(&catalog, &req_id, ch_id.clone()) {
+                                                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
+                                            }
                                             handled_by_media = true;
                                         } else if DeliveryManager::is_delivery_message(inner_type) {
                                             let inner_payload = inner.get("payload").cloned().unwrap_or(Value::Null);
@@ -496,6 +483,9 @@ async fn run_peer_loop(
             .min(Duration::from_millis(250));
 
         tokio::select! {
+            wrapped = catalogs.reply() => {
+                send_mux_frames(&mut rtc, control_cid, bulk_cid, vec![OutboundFrame { bulk: false, text: wrapped.to_string() }]);
+            }
             _ = tokio::time::sleep(sleep_dur) => {
                 let _ = rtc.handle_input(Input::Timeout(Instant::now()));
             }
