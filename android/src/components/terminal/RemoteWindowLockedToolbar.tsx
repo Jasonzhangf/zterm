@@ -378,6 +378,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     </>
   );
   const [toolsCollapsed, setToolsCollapsed] = useState(false);
+  const cornerTargetOpen = isCornerFullscreen ? openCorner === 'target' : appSwitchOpen;
   const adjusting = picture === 'adjust';
   const toolsHidden = isCornerFullscreen && toolsCollapsed && !adjusting;
   const cornerPillStyle: CSSProperties = {
@@ -440,15 +441,36 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, height: 48, flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', pointerEvents: 'auto' }}>
               <RemoteWindowIcon name="more" size={16} /> 布局
             </AmbientButton>
-            <AmbientButton variant="quickbar" type="button" data-testid="remote-window-active-app-switch-button" data-no-drag="true"
-              aria-label="目标" aria-haspopup="listbox" aria-expanded={appSwitchOpen ? 'true' : 'false'}
-              onClick={onToggleAppSwitch}
-              style={{ ...styles.headerButton, minHeight: 48, height: 48, minWidth: 48, maxWidth: 'min(40vw, 240px)', flex: '0 1 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'auto' }}
-              title={activeTitle}>
-              <RemoteWindowIcon name="display" size={16} />
-              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>目标 · {activeTitle}</span>
-              {windowCountLabel ? <span style={{ flex: '0 0 auto' }}>{windowCountLabel}</span> : null}
-            </AmbientButton>
+            <div
+              data-testid="remote-window-corner-target-card"
+              className="rw-corner-target-card"
+              style={{
+                alignSelf: 'flex-start',
+                marginLeft: 'auto',
+                width: cornerTargetOpen ? 'min(78vw, 340px)' : 'auto',
+                maxWidth: 'min(78vw, 340px)',
+                pointerEvents: 'auto',
+                ...(cornerTargetOpen ? {
+                  border: '1px solid var(--zterm-panel-border)',
+                  borderRadius: 10,
+                  overflow: 'hidden',
+                  background: 'var(--zterm-panel-bg)',
+                  boxShadow: 'var(--zterm-settings-shadow)',
+                } : {}),
+              }}
+            >
+              <AmbientButton variant="quickbar" type="button" data-testid="remote-window-active-app-switch-button" data-no-drag="true"
+                aria-label="目标" aria-haspopup="listbox" aria-expanded={cornerTargetOpen ? 'true' : 'false'}
+                onClick={onToggleAppSwitch}
+                style={{ ...styles.headerButton, minHeight: 48, height: 48, minWidth: 48, width: '100%', maxWidth: 'none', flex: '0 1 auto', display: 'inline-flex', alignItems: 'center', gap: 6, border: cornerTargetOpen ? 'none' : '1px solid var(--zterm-panel-border)', borderRadius: cornerTargetOpen ? 0 : 10, background: cornerTargetOpen ? 'var(--zterm-panel-bg)' : 'var(--zterm-panel-surface)', overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'auto' }}
+                title={activeTitle}>
+                <RemoteWindowIcon name="display" size={16} />
+                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>目标 · {activeTitle}</span>
+                {windowCountLabel ? <span style={{ flex: '0 0 auto' }}>{windowCountLabel}</span> : null}
+                {cornerTargetOpen ? <span aria-hidden="true" style={{ marginLeft: 'auto' }}>▴</span> : null}
+              </AmbientButton>
+              {cornerTargetOpen ? appSwitchContent : null}
+            </div>
           </div>
         ) : <div style={styles.lockedTitle}>
           <span style={styles.activeAppSwitch}>
@@ -594,6 +616,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
       }
       .rw-corner-layout-panel button { min-height: 44px !important; border-radius: 14px !important; }
       .rw-corner-layout-panel { border-radius: 16px !important; }
+      .rw-corner-target-card .rw-corner-target-list { position: static !important; inset: auto !important; width: 100% !important; max-height: min(52vh, 420px) !important; overflow-y: auto !important; gap: 6px !important; padding: 6px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
       @media (orientation: landscape) {
         [data-testid="remote-window-floating-drag-handle"] { display: none !important; }
       }`}</style>
@@ -612,7 +635,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           <span data-testid="remote-window-gesture-guide" data-mode={mode} style={styles.gestureGuideInline}>{gestureGuide}</span>
         </div>
       ) : null}
-      {appSwitchOpen && moreAnchor && typeof document !== 'undefined'
+      {!isCornerFullscreen && appSwitchOpen && moreAnchor && typeof document !== 'undefined'
         ? createPortal(
             <div
               data-testid="remote-window-app-switch-portal"
@@ -629,7 +652,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             </div>,
             document.body,
           )
-        : appSwitchOpen
+        : !isCornerFullscreen && appSwitchOpen
           ? appSwitchContent
           : null}
       {openMenu && typeof document !== 'undefined'

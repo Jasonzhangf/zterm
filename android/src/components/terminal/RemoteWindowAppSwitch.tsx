@@ -139,7 +139,7 @@ export function RemoteWindowAppSwitch({
   };
 
   return (
-    <div data-testid="remote-window-active-app-switch-list" data-no-drag="true" style={styles.appSwitchPopover}>
+    <div data-testid="remote-window-active-app-switch-list" data-no-drag="true" className="rw-corner-target-list" style={styles.appSwitchPopover}>
       {catalogSyncError ? (
         <div data-testid="remote-window-active-catalog-sync-error" style={styles.appSwitchError}>
           {catalogSyncError}
