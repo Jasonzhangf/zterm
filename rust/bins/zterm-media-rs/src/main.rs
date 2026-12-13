@@ -273,7 +273,7 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         .lock()
         .ok()
         .map(|g| g.snapshot_json());
-    Json(json!({
+    let snapshot = json!({
         "ok": true,
         "activeEncoders": active_encoders,
         "activeStreamsCount": active_streams.len(),
@@ -281,7 +281,15 @@ async fn status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         "maxUplinkMbps": max_uplink_mbps,
         "activeStreams": active_streams,
         "desktopStage": desktop_stage_json,
-    }))
+    });
+    #[cfg(windows)]
+    let snapshot = {
+        let mut snapshot = snapshot;
+        snapshot["interactiveDisplayAvailable"] =
+            json!(zterm_capture_vt::capture_display_bounds(1).is_some());
+        snapshot
+    };
+    Json(snapshot)
 }
 
 async fn ws_handler(
