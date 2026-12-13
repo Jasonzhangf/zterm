@@ -1230,7 +1230,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
         </div>
       ) : null}
 
-      <div className="mac-remote-stage-body" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <div className="mac-remote-stage-body" data-layout-contract="four-corners-by-container-width" style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative', containerType: 'inline-size' }}>
       <div
         ref={surfaceRef}
         className="mac-remote-stage-surface"
@@ -1891,10 +1891,17 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             </div>
           </div>
         ) : null}
+        <div
+          className="mac-remote-stage-corner mac-remote-stage-corner--bottom-right"
+          data-testid="mac-stream-corner-bottom-right"
+          role="group"
+          aria-label="Remote input shortcuts"
+        >
         <MacFloatingQuickBar
           micActive={micSnapshot.active}
           micPending={micSnapshot.pending}
           clipboardHistory={clipboardHistory}
+          cornerInputOnly
           fileTransferOpen={fileTransferOpen}
           onOpenWindowPicker={openAppPicker}
           onToggleFileTransfer={() => setFileTransferOpen((v) => !v)}
@@ -2040,6 +2047,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             }
           }}
         />
+        </div>
       </div>
       {fileTransferOpen && transport ? (
         <FileTransferSheet
@@ -2055,7 +2063,64 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           }}
         />
       ) : null}
+        <div
+          className="mac-remote-stage-corner mac-remote-stage-corner--top-left"
+          data-testid="mac-stream-corner-top-left"
+          role="group"
+          aria-label="Workspace and layout"
+        >
+          <button
+            type="button"
+            className="mac-secondary-button"
+            aria-label="返回串流工作区"
+            onClick={onClose}
+          >
+            返回
+          </button>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-rail-stage-relayout"
+            aria-label="恢复远端窗口布局"
+            title="按优先级与 10:12 比例恢复远端窗口布局"
+            onClick={() => void clientRef.current?.requestStageRelayout()}
+          >
+            恢复布局
+          </button>
+        </div>
+        <div
+          className="mac-remote-stage-corner mac-remote-stage-corner--bottom-left"
+          data-testid="mac-stream-corner-bottom-left"
+          role="group"
+          aria-label="Remote tools"
+        >
+          <button
+            type="button"
+            className="mac-secondary-button"
+            data-testid="mac-rail-file-transfer"
+            aria-label="打开文件传输"
+            onClick={() => setFileTransferOpen((value) => !value)}
+          >
+            文件传输
+          </button>
+          <button
+            type="button"
+            className="mac-secondary-button"
+            aria-label="语音虚拟麦克风"
+            aria-pressed={micSnapshot.active}
+            onClick={() => void micRef.current?.toggle()}
+          >
+            {micSnapshot.pending ? '麦克风…' : micSnapshot.active ? '麦克风开' : '语音麦克风'}
+          </button>
+        </div>
+        <div
+          className="mac-remote-stage-corner mac-remote-stage-corner--top-right"
+          data-testid="mac-stream-corner-top-right"
+          role="group"
+          aria-label="Window and stream targets"
+        >
         <MacRemoteRightUtilityRail
+          cornerLayout
           micActive={micSnapshot.active}
           appsMenuOpen={appsMenuOpen}
           selectedAppCount={snapshot.selectedTargets.length}
@@ -2103,6 +2168,7 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
             }
           }}
         />
+        </div>
       </div>
     </div>
   );

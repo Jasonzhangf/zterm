@@ -30,6 +30,7 @@ export interface MacRailAnchorRect {
 }
 
 export interface MacRemoteRightUtilityRailProps {
+  cornerLayout?: boolean;
   micActive: boolean;
   appsMenuOpen?: boolean;
   selectedAppCount?: number;
@@ -62,6 +63,7 @@ export interface MacRemoteRightUtilityRailProps {
 }
 
 export function MacRemoteRightUtilityRail({
+  cornerLayout = false,
   micActive,
   appsMenuOpen = false,
   selectedAppCount = 0,
@@ -163,8 +165,8 @@ export function MacRemoteRightUtilityRail({
         userSelect: 'none',
       }}
     >
-      <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>文件</div>
-      <button
+      {!cornerLayout ? <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>文件</div> : null}
+      {!cornerLayout ? <button
         type="button"
         className="mac-secondary-button"
         data-testid="mac-rail-file-transfer"
@@ -174,7 +176,7 @@ export function MacRemoteRightUtilityRail({
       >
         <MinimalIcon name="file-transfer" size={16} />
         <span>文件传输</span>
-      </button>
+      </button> : null}
 
       <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
       <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>视图</div>
@@ -208,7 +210,7 @@ export function MacRemoteRightUtilityRail({
           <span>{selectedAppCount >= 2 ? `拼图·${selectedAppCount}` : selectedAppCount === 1 ? '单应用' : '选择来源'}</span>
         </button>
       ) : null}
-      {onStageRelayout ? (
+      {!cornerLayout && onStageRelayout ? (
         <button
           type="button"
           className="mac-secondary-button"
@@ -240,7 +242,7 @@ export function MacRemoteRightUtilityRail({
 
       <div style={{ width: '80%', height: 1, background: 'rgba(255,255,255,0.1)', margin: '2px 0' }} />
       <div style={{ fontSize: 10, color: '#64748b', fontWeight: 700, letterSpacing: 0.5 }}>快捷区</div>
-      <button
+      {!cornerLayout ? <button
         type="button"
         className="mac-secondary-button"
         onClick={onToggleMic}
@@ -261,7 +263,7 @@ export function MacRemoteRightUtilityRail({
       >
         <MinimalIcon name="mic" size={15} />
         <span>{micActive ? '麦·开' : '语音麦'}</span>
-      </button>
+      </button> : null}
       <button
         type="button"
         className="mac-secondary-button"

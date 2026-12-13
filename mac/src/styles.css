@@ -2712,3 +2712,153 @@ html, body, #root, .mac-terminal-stage, .mac-empty-stage, .mac-terminal-empty {
   color: var(--shell-panelMuted);
   cursor: not-allowed;
 }
+
+/* Remote stream controls follow the available stage width, with one home per intent. */
+.mac-remote-stage-body[data-layout-contract="four-corners-by-container-width"] {
+  container-type: inline-size;
+  position: relative;
+}
+
+.mac-remote-stage-corner {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 24px);
+  padding: 6px;
+  border: 1px solid rgba(180, 199, 228, 0.16);
+  border-radius: 10px;
+  background: rgba(12, 17, 26, 0.88);
+  color: #edf2fa;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  pointer-events: auto;
+}
+
+.mac-remote-stage-corner :is(button, input, textarea, select):focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.mac-remote-stage-corner--top-left {
+  top: 12px;
+  left: 12px;
+}
+
+.mac-remote-stage-corner--top-right {
+  top: 12px;
+  right: 12px;
+  width: max-content;
+  max-width: min(650px, calc(100% - 230px));
+  max-height: 44%;
+  overflow: visible;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] {
+  width: max-content !important;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 1 auto;
+  flex-direction: row !important;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-height: 44vh;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  overflow-y: auto !important;
+  overflow-x: visible !important;
+}
+
+.mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] > button {
+  flex-shrink: 0;
+}
+
+.mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] > div[style*="height: 1px"] {
+  width: 1px !important;
+  height: 36px !important;
+  flex: 0 0 1px;
+  margin: 0 2px !important;
+}
+
+.mac-remote-stage-corner--bottom-left {
+  bottom: 12px;
+  left: 12px;
+}
+
+.mac-remote-stage-corner--bottom-right {
+  right: 12px;
+  bottom: 12px;
+  width: min(650px, calc(100% - 24px));
+  justify-content: flex-end;
+  overflow: visible;
+}
+
+.mac-remote-stage-corner--bottom-right > [data-testid="mac-floating-quickbar"] {
+  position: relative !important;
+  inset: auto !important;
+  left: auto !important;
+  bottom: auto !important;
+  width: max-content;
+  min-width: 0;
+  max-width: 100% !important;
+  transform: none !important;
+}
+
+.mac-remote-stage-corner--bottom-right [data-testid="mac-quickbar-row-1"],
+.mac-remote-stage-corner--bottom-right [data-testid="mac-quickbar-row-2"] {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+@container (max-width: 640px) {
+  .mac-remote-stage-corner--top-left {
+    top: 8px;
+    left: 8px;
+    max-width: calc(100% - 16px);
+  }
+
+  .mac-remote-stage-corner--top-right {
+    top: 58px;
+    right: 8px;
+    left: 8px;
+    width: auto;
+    max-width: none;
+    max-height: 132px;
+    justify-content: flex-start;
+    overflow: visible;
+  }
+
+  .mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] {
+    flex-wrap: wrap;
+    width: 100% !important;
+    max-width: 100%;
+    max-height: 132px;
+    overflow-y: auto !important;
+  }
+
+  .mac-remote-stage-corner--top-right > [data-testid="mac-remote-right-utility-rail"] > div {
+    flex: 0 0 auto;
+  }
+
+  .mac-remote-stage-corner--bottom-left {
+    bottom: 8px;
+    left: 8px;
+    max-width: 48%;
+    flex-wrap: wrap;
+  }
+
+  .mac-remote-stage-corner--bottom-right {
+    right: 8px;
+    bottom: 8px;
+    width: 48%;
+  }
+}

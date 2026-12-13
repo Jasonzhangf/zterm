@@ -89,6 +89,40 @@ it('starts the exact display or window chosen in the stream view menu', async ()
   expect(h.frames('remote-window-stream-start-v2-request').at(-1)?.payload.target).toEqual(otherWindow);
 });
 
+it('organizes the Mac stream workspace into four keyboard reachable corner groups', () => {
+  const h = harness();
+  render(<MacRemoteWindowStage open embedded transport={h.transport} onClose={() => {}} />);
+
+  const topLeft = document.querySelector('[data-testid="mac-stream-corner-top-left"]');
+  const topRight = document.querySelector('[data-testid="mac-stream-corner-top-right"]');
+  const bottomLeft = document.querySelector('[data-testid="mac-stream-corner-bottom-left"]');
+  const bottomRight = document.querySelector('[data-testid="mac-stream-corner-bottom-right"]');
+
+  expect(topLeft).not.toBeNull();
+  expect(topRight).not.toBeNull();
+  expect(bottomLeft).not.toBeNull();
+  expect(bottomRight).not.toBeNull();
+  expect(topLeft?.querySelector('[aria-label="返回串流工作区"]')).not.toBeNull();
+  expect(topLeft?.querySelector('[data-testid="mac-rail-stage-relayout"]')).not.toBeNull();
+  expect(topRight?.querySelector('[data-testid="mac-rail-apps-mode"]')).not.toBeNull();
+  expect(bottomLeft?.querySelector('[data-testid="mac-rail-file-transfer"]')).not.toBeNull();
+  expect(bottomLeft?.querySelector('[aria-label="语音虚拟麦克风"]')).not.toBeNull();
+  expect(bottomRight?.querySelector('[data-testid="mac-floating-quickbar"]')).not.toBeNull();
+  expect(bottomRight?.querySelector('[data-testid="mac-quickbar-row-1"]')).not.toBeNull();
+  expect(bottomRight?.querySelector('[data-testid="mac-quickbar-window-picker"]')).toBeNull();
+  expect(bottomRight?.querySelector('[data-testid="mac-quickbar-file-transfer-toggle"]')).toBeNull();
+  expect(bottomRight?.querySelector('[data-testid="mac-quickbar-drag-handle"]')).toBeNull();
+  expect(bottomRight?.querySelector('[data-testid="mac-quickbar-clipboard-dialog-toggle"]')).not.toBeNull();
+  expect(bottomRight?.querySelector('[data-testid="mac-quickbar-send-file-reveal"]')).not.toBeNull();
+  expect(document.querySelector('[data-layout-contract="four-corners-by-container-width"]')).not.toBeNull();
+  const cornerButtons = [topLeft, topRight, bottomLeft, bottomRight]
+    .flatMap((corner) => Array.from(corner?.querySelectorAll('button') ?? []));
+  expect(cornerButtons.length).toBeGreaterThan(0);
+  expect(cornerButtons.every((button) => button.tabIndex >= 0)).toBe(true);
+  expect(document.querySelectorAll('[data-testid="mac-rail-file-transfer"]')).toHaveLength(1);
+  expect(document.querySelectorAll('[aria-label="语音虚拟麦克风"]')).toHaveLength(1);
+});
+
 it('settles pointer and wheel input on its originating host when switching A to B and back', async () => {
   stubMacStreamPlayback();
   const a = harness();

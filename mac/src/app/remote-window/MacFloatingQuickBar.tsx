@@ -53,6 +53,7 @@ interface MacFloatingQuickBarProps {
   onPasteLocalClipboard?: () => void;
   onUploadImage?: (file: File) => void;
   onSendFileReveal?: (file: File) => void;
+  cornerInputOnly?: boolean;
 }
 
 const MAC_QUICKBAR_CONFIG = {
@@ -164,6 +165,7 @@ export function MacFloatingQuickBar({
   onPasteLocalClipboard,
   onUploadImage,
   onSendFileReveal,
+  cornerInputOnly = false,
 }: MacFloatingQuickBarProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [clipboardDialogOpen, setClipboardDialogOpen] = useState(false);
@@ -633,6 +635,8 @@ export function MacFloatingQuickBar({
 
       <div
         data-testid="mac-floating-quickbar"
+        role="toolbar"
+        aria-label="Remote input shortcuts"
         onPointerDown={(e) => e.stopPropagation()}
         style={{
           position: 'absolute',
@@ -653,7 +657,7 @@ export function MacFloatingQuickBar({
           userSelect: 'none',
         }}
       >
-        {collapsed ? (
+        {collapsed && !cornerInputOnly ? (
           <div
             data-testid="mac-quickbar-drag-handle"
             onPointerDown={handleDragPointerDown}
@@ -684,7 +688,7 @@ export function MacFloatingQuickBar({
                   borderRight: '1px solid rgba(255,255,255,0.14)',
                 }}
               >
-                <span
+                {!cornerInputOnly ? <span
                   data-testid="mac-quickbar-drag-handle"
                   onPointerDown={handleDragPointerDown}
                   onPointerMove={handleDragPointerMove}
@@ -693,8 +697,8 @@ export function MacFloatingQuickBar({
                   style={{ cursor: 'grab', padding: '2px 4px', opacity: 0.7, fontSize: 12 }}
                 >
                   ⠿
-                </span>
-                <button
+                </span> : null}
+                {!cornerInputOnly ? <button
                   type="button"
                   className="mac-secondary-button"
                   style={btnStyle}
@@ -702,7 +706,7 @@ export function MacFloatingQuickBar({
                   onClick={() => setCollapsed(true)}
                 >
                   −
-                </button>
+                </button> : null}
                 {onPasteLocalClipboard ? (
                   <button
                     type="button"
@@ -714,7 +718,7 @@ export function MacFloatingQuickBar({
                     贴入
                   </button>
                 ) : null}
-                <button
+                {!cornerInputOnly ? <button
                   type="button"
                   className="mac-secondary-button"
                   style={{
@@ -731,7 +735,7 @@ export function MacFloatingQuickBar({
                 >
                   <MinimalIcon name="mic" size={13} />
                   {micPending ? '…' : micActive ? '开' : null}
-                </button>
+                </button> : null}
               </div>
               <div
                 style={{
@@ -760,7 +764,7 @@ export function MacFloatingQuickBar({
                   borderRight: '1px solid rgba(255,255,255,0.14)',
                 }}
               >
-                {onOpenWindowPicker ? (
+                {!cornerInputOnly && onOpenWindowPicker ? (
                   <button
                     type="button"
                     className="mac-secondary-button"
@@ -795,7 +799,7 @@ export function MacFloatingQuickBar({
                     发文件
                   </button>
                 ) : null}
-                {onToggleFileTransfer ? (
+                {!cornerInputOnly && onToggleFileTransfer ? (
                   <button
                     type="button"
                     className="mac-secondary-button"
