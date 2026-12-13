@@ -1,4 +1,4 @@
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload } from '../../lib/types';
 import { resolveFreshRemoteWindowTarget, type RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 
@@ -25,24 +25,29 @@ export function useRemoteWindowSelectionAdmission({
   streamRequestEpochRef,
   onAdmitted,
 }: RemoteWindowSelectionAdmissionOptions) {
+  const onAdmittedRef = useRef(onAdmitted);
+  onAdmittedRef.current = onAdmitted;
+  const selectionEpochRef = useRef(0);
   return useCallback((selectedTarget: RemoteWindowStreamTargetManifest) => {
-    const streamRequestEpoch = ++streamRequestEpochRef.current;
+    // Catalog freshness does not supersede an already admitted stream operation.
+    const selectionEpoch = ++selectionEpochRef.current;
+    const streamRequestEpoch = streamRequestEpochRef.current;
     const catalogTargets = 'targets' in state ? state.targets : [];
     const targetSessionId = activeSessionId?.trim() || '';
     if (!streamEnabled || !targetSessionId) {
-      onAdmitted(selectedTarget, catalogTargets, streamRequestEpoch);
+      onAdmittedRef.current(selectedTarget, catalogTargets, streamRequestEpoch + 1);
       return;
     }
 
     // Admission re-reads the daemon-owned snapshot to confirm the selected
     // identity; it never asks the daemon to enumerate on the client's behalf.
     void requestFreshTargets(targetSessionId).then((payload) => {
-      if (streamRequestEpochRef.current !== streamRequestEpoch) {
+      if (selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch) {
         return;
       }
       const freshTarget = resolveFreshRemoteWindowTarget(selectedTarget, payload.targets);
       if (freshTarget) {
-        onAdmitted(freshTarget, payload.targets, streamRequestEpoch);
+        onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1);
         return;
       }
       const appIdentity = [
@@ -70,7 +75,7 @@ export function useRemoteWindowSelectionAdmission({
         return current;
       });
     }).catch((error: unknown) => {
-      if (streamRequestEpochRef.current !== streamRequestEpoch) {
+      if (selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch) {
         return;
       }
       const errMsg = `远程窗口刷新失败：${error instanceof Error ? error.message : String(error)}`;

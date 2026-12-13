@@ -1445,6 +1445,25 @@ describe('TerminalPage remote window input outcome projection', () => {
       const notice = screen.getByTestId('remote-window-input-notice');
       expect(notice.getAttribute('data-tone')).toBe('error');
       expect(notice.textContent).toContain('输入未送达');
+      expect(notice.textContent).toContain('尚未确认');
+    });
+
+    act(() => {
+      remoteWindowInputOutcomeHandler?.({
+        sequence: 'rw-permission',
+        streamId: payload.streamId,
+        targetId: payload.targetId,
+        status: 'failed',
+        source: 'daemon-ack',
+        execution: 'not-dispatched',
+        error: { code: 'remote_window_input_permission_denied', message: '请在 Mac 本机确认授权。' },
+      });
+    });
+    await waitFor(() => {
+      const notice = screen.getByTestId('remote-window-input-notice');
+      expect(notice.textContent).toContain('远端未授权输入');
+      expect(notice.textContent).toContain('请在 Mac 本机确认授权。');
+      expect(notice.textContent).not.toContain('尚未确认');
     });
 
     act(() => {

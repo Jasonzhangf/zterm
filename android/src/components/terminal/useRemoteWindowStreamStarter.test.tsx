@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { applyRemoteWindowStreamEvent, createInitialRemoteWindowStreamMemory } from '@zterm/shared';
+import { useState } from 'react';
+import { useRemoteWindowStreamStarter, type UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
+import { useRemoteWindowSelectionAdmission } from './useRemoteWindowSelectionAdmission';
+import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import type { RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload } from '../../lib/types';
+
+const target: RemoteWindowStreamTargetManifest = {
+  streamTargetId: 'target',
+  videoTarget: { kind: 'app-window', appBundleId: 'com.apple.TextEdit', pid: 123, windowId: 'window', title: 'test', windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 600 }, cropRectTopLeftPx: { x: 0, y: 0, width: 800, height: 600 } },
+  inputTarget: { kind: 'app-window' }, streamMode: 'interactive', focusPolicy: 'bring-to-focus', inputRoute: 'os-event',
+  capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px', scale: 1, createdAt: '2026-12-12' },
+};
+
+function harness(initial: RemoteWindowOverlayState) {
+  const ref = <T,>(current: T) => ({ current });
+  const effects = Object.fromEntries([
+    'stopStream', 'invalidatePlayback', 'restoreRetainedReceiverPlayback', 'updateReceiverVideoVisibility',
+    'resetCatalog', 'resetQualityApplyState', 'resetScreenshot', 'resetFullscreenViewport', 'setAppSwitchOpen',
+    'setFloatingOffset', 'setFloatingOverlayWidthPx', 'setFullscreenDisplayMode', 'setReceiverMediaStream',
+    'setOverviewMediaStream', 'setPlaybackBindingsByLane', 'setReceiverDecodedCommit', 'setReceiverFrameSize',
+    'setReceiverStartupTelemetry', 'setStreamCapability', 'setCanvasLayout',
+  ].map((key) => [key, vi.fn()]));
+  const startStream = vi.fn().mockResolvedValue({ streamId: 'committed' });
+  const requestFreshTargets = vi.fn().mockResolvedValue({ requestId: 'fresh', targets: [target] });
+  const options = {
+    ...effects, activeSessionId: 'session', embedded: false, embeddedFullscreen: false, browserPickerOpen: false,
+    quickBarExpanded: false, bottomDockOcclusionPx: 0, baseSurfaceSize: { width: 412, height: 800 },
+    networkQuality: null, qualitySettings: { preference: 'smooth', maxBitrateCapMbps: null, maxFrameRateFps: 30 },
+    resolutionScale: 'half', bitrateTier: 'smooth', fontScalePresetRef: ref('medium'),
+    handoffVideoVisibilityRef: ref(null), videoHasPlayedRef: ref(false), activeStreamIdRef: ref('old'),
+    activeCanvasStreamIdRef: ref(null), activeFocusStreamIdRef: ref(null), pendingFocusStreamIdRef: ref(null),
+    streamRequestEpochRef: ref(1), handoffEpochRef: ref(0), activeHandoffRef: ref(null),
+    handoffPreviousInvalidatedRef: ref(null), ephemeralRecoverySmoothRef: ref(false), collectStreamStatsRef: ref(null),
+    setPlayoutPresetRef: ref(null), startStream,
+  } as unknown as Omit<UseRemoteWindowStreamStarterOptions, 'state' | 'setState'>;
+  const hook = renderHook(() => {
+    const [state, setState] = useState(initial);
+    const start = useRemoteWindowStreamStarter({ ...options, state, setState });
+    const select = useRemoteWindowSelectionAdmission({
+      activeSessionId: options.activeSessionId, state, setState, requestFreshTargets,
+      streamEnabled: true, streamRequestEpochRef: options.streamRequestEpochRef, onAdmitted: start,
+    });
+    return { state, start, select };
+  });
+  return { ...hook, effects, startStream, options, requestFreshTargets };
+}
+
+function locked(state: 'IDLE' | 'CLEANUP_PENDING' | 'OCCUPIED'): RemoteWindowOverlayState {
+  let memory = createInitialRemoteWindowStreamMemory(0);
+  if (state !== 'IDLE') {
+    memory = applyRemoteWindowStreamEvent(memory, { type: 'START_STREAM', targetId: 'target', streamId: 'old' }, { nowMs: 0, hasTarget: true }).memory;
+    memory = applyRemoteWindowStreamEvent(memory, state === 'OCCUPIED' ? { type: 'STREAM_OCCUPIED' } : { type: 'STOP_REQUESTED', awaitCleanup: true }, { nowMs: 0, hasTarget: true }).memory;
+  }
+  return { phase: 'targetLocked', requestEpoch: 1, target, targets: [target], mode: 'fullscreen', streamStarted: false, streamStatus: state === 'OCCUPIED' ? 'error' : 'idle', streamId: 'old', errors: [], streamFsm: memory };
+}
+
+afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); });
+describe('remote window start admission', () => {
+  it.each([
+    ['missing', true], ['refused', true], ['refresh-error', true],
+    ['missing', false], ['refused', false], ['refresh-error', false],
+  ] as const)(
+    'settles the admitted A start after selecting a %s B (A succeeds: %s)',
+    async (outcome, succeeds) => {
+      const { result, startStream, options, effects, requestFreshTargets } = harness(locked('IDLE'));
+      const nextTarget = { ...target, streamTargetId: 'B', videoTarget: { ...target.videoTarget, pid: 234, appBundleId: 'com.example.B' } };
+      let resolveStart!: (value: { streamId: string }) => void;
+      let rejectStart!: (error: Error) => void;
+      startStream.mockImplementationOnce(() => new Promise((resolve, reject) => { resolveStart = resolve; rejectStart = reject; }));
+      await act(async () => { result.current.select(target); });
+      expect(result.current.state).toMatchObject({ target: { streamTargetId: 'target' }, streamStatus: 'starting', streamFsm: { state: 'CONNECTING' } });
+      const executionEpoch = options.streamRequestEpochRef.current;
+      const pendingStreamId = options.pendingFocusStreamIdRef.current;
+      for (const effect of Object.values(effects)) effect.mockClear();
+      if (outcome === 'refresh-error') requestFreshTargets.mockRejectedValueOnce(new Error('catalog unavailable'));
+      else requestFreshTargets.mockResolvedValueOnce({ requestId: 'B', targets: outcome === 'missing' ? [target] : [target, nextTarget] } satisfies RemoteWindowStreamTargetsResponsePayload);
+      await act(async () => { result.current.select(nextTarget); });
+      expect(options.pendingFocusStreamIdRef.current).toBe(pendingStreamId);
+      expect(startStream).toHaveBeenCalledTimes(1);
+      for (const effect of Object.values(effects)) expect(effect).not.toHaveBeenCalled();
+      await act(async () => {
+        if (succeeds) resolveStart({ streamId: 'A-committed' });
+        else rejectStart(new Error('A failed'));
+      });
+      expect(result.current.state).toMatchObject(succeeds
+        ? { target: { streamTargetId: 'target' }, streamId: 'A-committed', streamStatus: 'awaiting-first-data', streamFsm: { state: 'AWAITING_FIRST_FRAME', streamId: 'A-committed' } }
+        : { target: { streamTargetId: 'target' }, streamStatus: 'error', streamErrorMessage: 'A failed', streamFsm: { state: 'ERROR' } });
+      expect(options.streamRequestEpochRef.current).toBe(executionEpoch);
+      expect(options.pendingFocusStreamIdRef.current).toBeNull();
+      if (succeeds) expect(options.activeStreamIdRef.current).toBe('A-committed');
+      expect(effects.stopStream).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['CLEANUP_PENDING', 'OCCUPIED'] as const)('rejects %s before any effects and preserves the projection', (state) => {
+    const initial = locked(state);
+    const { result, effects, startStream } = harness(initial);
+    let response: unknown;
+    act(() => { response = result.current.start(target, [target], 1); });
+    expect(response).toEqual({ refusedReason: `START_STREAM invalid in ${state}` });
+    expect(result.current.state).toBe(initial);
+    expect(startStream).not.toHaveBeenCalled();
+    for (const effect of Object.values(effects)) expect(effect).not.toHaveBeenCalled();
+  });
+
+  it('starts once for an explicit takeover and passes its intent to the transport', async () => {
+    const { result, startStream } = harness(locked('OCCUPIED'));
+    await act(async () => { result.current.start(target, [target], 1, true); });
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(startStream.mock.calls[0][3]).toMatchObject({ takeover: true });
+    expect(result.current.state).toMatchObject({ streamId: 'committed', streamFsm: { streamId: 'committed', state: 'AWAITING_FIRST_FRAME' } });
+  });
+
+  it('starts an ordinary idle stream once and commits the returned stream identity', async () => {
+    const { result, startStream } = harness(locked('IDLE'));
+    await act(async () => { result.current.start(target, [target], 1); });
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(startStream.mock.calls[0][3].takeover).toBeUndefined();
+    expect(result.current.state).toMatchObject({ streamId: 'committed', streamStatus: 'awaiting-first-data', streamFsm: { streamId: 'committed', state: 'AWAITING_FIRST_FRAME' } });
+  });
+
+  it('consumes explicit takeover once even before React commits the new projection', async () => {
+    const { result, startStream } = harness(locked('OCCUPIED'));
+    await act(async () => {
+      result.current.start(target, [target], 1, true);
+      expect(result.current.start(target, [target], 1, true)).toEqual({ refusedReason: 'START_STREAM invalid in CONNECTING' });
+    });
+    expect(startStream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[false, false], [true, false], [true, true]])('waits for the target frame with previous video %s and sibling %s', async (visible, sibling) => {
+    const initial = locked('IDLE');
+    if (initial.phase !== 'targetLocked') throw new Error('expected locked');
+    const memory = applyRemoteWindowStreamEvent(initial.streamFsm!, { type: 'START_STREAM', targetId: 'target', streamId: 'old' }, { nowMs: 0, hasTarget: true }).memory;
+    const streaming = applyRemoteWindowStreamEvent(memory, { type: 'FIRST_FRAME_RENDERED' }, { nowMs: 0, hasTarget: true }).memory;
+    const { result, startStream, effects, options, rerender } = harness({ ...initial, streamStarted: true, streamStatus: 'streaming', streamFsm: streaming });
+    options.updateFocus = vi.fn();
+    options.videoHasPlayedRef.current = visible;
+    rerender();
+    const nextTarget = { ...target, streamTargetId: 'next', videoTarget: { ...target.videoTarget, windowId: 'next',
+      pid: sibling ? 123 : 234, appBundleId: sibling ? 'com.apple.TextEdit' : 'com.example.Other' } };
+    await act(async () => { result.current.start(nextTarget, [target, nextTarget], 1); });
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toMatchObject({ target: { streamTargetId: 'next' }, streamId: 'committed', streamHandoff: null, streamFsm: { state: 'AWAITING_FIRST_FRAME', streamId: 'committed' } });
+    expect(effects.stopStream).toHaveBeenCalledWith('session', 'old');
+  });
+
+  it('ignores an obsolete rejection before clearing current playback', async () => {
+    const { result, startStream, options, effects } = harness(locked('IDLE'));
+    let reject!: (error: Error) => void;
+    startStream.mockImplementationOnce(() => new Promise((_resolve, rejectPromise) => { reject = rejectPromise; }));
+    act(() => { result.current.start(target, [target], 1); });
+    const before = result.current.state;
+    for (const effect of Object.values(effects)) effect.mockClear();
+    options.streamRequestEpochRef.current += 1;
+    await act(async () => { reject(new Error('obsolete')); });
+    expect(result.current.state).toBe(before);
+    for (const effect of Object.values(effects)) expect(effect).not.toHaveBeenCalled();
+  });
+
+  it('reports occupied failure without scheduling an automatic takeover', async () => {
+    vi.useFakeTimers();
+    const { result, startStream } = harness(locked('IDLE'));
+    startStream.mockRejectedValue(Object.assign(new Error('busy'), { name: 'remote_window_stream_occupied' }));
+    await act(async () => { result.current.start(target, [target], 1); });
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(result.current.state).toMatchObject({ streamStatus: 'error', streamErrorMessage: 'busy', streamFsm: { state: 'OCCUPIED' } });
+  });
+});

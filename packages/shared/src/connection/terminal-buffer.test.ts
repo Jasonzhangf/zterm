@@ -5,7 +5,16 @@ import {
   cellsToLine,
   createSessionBufferState,
 } from './terminal-buffer';
+import { DEFAULT_TERMINAL_CACHE_LINES } from './mobile-config';
 import type { TerminalBufferPayload } from './types';
+
+it('retains the configured history independently of the default', () => {
+  const history = Array.from({ length: 6100 }, () => 'x');
+  for (const [cacheLines, expected] of [[DEFAULT_TERMINAL_CACHE_LINES, 3000], [500, 500], [6000, 6000]] as const) {
+    const buffer = createSessionBufferState({ lines: history, cacheLines, cols: 1, rows: 24 });
+    expect(buffer.lines).toHaveLength(expected);
+  }
+});
 
 function lines(startIndex: number, count: number, prefix: string) {
   return Array.from({ length: count }, (_, offset) => ({

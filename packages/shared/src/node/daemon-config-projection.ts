@@ -2,6 +2,7 @@ import {
   buildDaemonSessionName,
   DEFAULT_BRIDGE_PORT,
   DEFAULT_DAEMON_HOST,
+  DEFAULT_TERMINAL_CACHE_LINES,
 } from '../connection/mobile-config';
 import type { ConfigSnapshot, JsonObject, SharedConfigStore } from './shared-config';
 
@@ -31,8 +32,6 @@ export interface DaemonConfigProjection {
 }
 
 type DaemonEnvironment = Record<string, string | undefined>;
-
-const DEFAULT_DAEMON_CACHE_LINES = 3000;
 
 function isJsonObject(value: unknown): value is JsonObject {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -220,7 +219,7 @@ export function projectDaemonConfig(
       'mobile.daemon.terminalCacheLines',
     ) ??
     {
-      value: DEFAULT_DAEMON_CACHE_LINES,
+      value: DEFAULT_TERMINAL_CACHE_LINES,
       source: 'default' as const,
       sourceName: 'default',
     };

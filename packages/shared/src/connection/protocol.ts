@@ -196,7 +196,7 @@ export type BridgeServerControlMessage =
   | { type: 'schedule-event'; payload: ScheduleEventPayload }
   | { type: 'schedule-error'; payload: ScheduleErrorPayload }
   | { type: 'debug-control'; payload: { enabled: boolean; reason?: string } }
-  | { type: 'image-pasted'; payload: { name: string; mimeType: string; bytes: number } }
+  | { type: 'image-pasted'; payload: { requestId?: string; filePath?: string; name?: string; mimeType?: string; bytes: number } }
   | { type: 'file-attached'; payload: { name: string; path: string; bytes: number } }
   | { type: 'file-create-directory-complete'; payload: { requestId: string; path: string; name: string } }
   | { type: 'file-create-directory-error'; payload: { requestId: string; error: string } }
@@ -298,6 +298,21 @@ export const TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES = [
 export type TerminalMuxTargetClientMessageType =
   (typeof TERMINAL_MUX_TARGET_CLIENT_MESSAGE_TYPES)[number];
 
+// Uploads support both explicit target envelopes and existing terminal channels.
+const TARGET_TRANSFER_PAYLOAD_VALIDATORS = {
+  'file-upload-start': (payload: Record<string, unknown>) => Boolean(asNonEmptyString(payload.targetDir))
+    && Boolean(asNonEmptyString(payload.fileName))
+    && Number.isSafeInteger(payload.fileSize) && Number(payload.fileSize) > 0
+    && Number.isSafeInteger(payload.chunkCount) && Number(payload.chunkCount) > 0,
+  'file-upload-chunk': (payload: Record<string, unknown>) => Number.isSafeInteger(payload.chunkIndex)
+    && Number(payload.chunkIndex) >= 0 && typeof payload.dataBase64 === 'string',
+  'file-upload-end': (_payload: Record<string, unknown>) => true,
+  'paste-image-from-upload': (_payload: Record<string, unknown>) => true,
+} satisfies Partial<Record<BridgeClientMessage['type'], (payload: Record<string, unknown>) => boolean>>;
+type TerminalMuxTargetTransferMessage = Extract<BridgeClientMessage, {
+  type: keyof typeof TARGET_TRANSFER_PAYLOAD_VALIDATORS;
+}>;
+
 export const TERMINAL_MUX_LEGACY_CLIENT_MESSAGE_TYPES = [
   'session-open',
   'connect',
@@ -311,7 +326,7 @@ export type TerminalMuxLegacyClientMessageType =
 export type TerminalMuxTargetClientMessage = Extract<
   BridgeClientMessage,
   { type: TerminalMuxTargetClientMessageType }
->;
+> | TerminalMuxTargetTransferMessage;
 
 export type TerminalMuxLegacyClientMessage = Extract<
   BridgeClientMessage,
@@ -320,7 +335,7 @@ export type TerminalMuxLegacyClientMessage = Extract<
 
 export type TerminalMuxChannelClientMessage = Exclude<
   BridgeClientMessage,
-  TerminalMuxTargetClientMessage | TerminalMuxLegacyClientMessage
+  Extract<BridgeClientMessage, { type: TerminalMuxTargetClientMessageType }> | TerminalMuxLegacyClientMessage
 >;
 
 export type TerminalMuxTargetServerMessageType =
@@ -335,7 +350,11 @@ export type TerminalMuxTargetServerMessageType =
   | 'terminal-snapshot-result'
   | 'remote-window-shortcuts-state'
   | 'virtual-mic-state'
-  | 'remote-clipboard-data';
+  | 'remote-clipboard-data'
+  | 'file-upload-progress'
+  | 'file-upload-complete'
+  | 'file-upload-error'
+  | 'image-pasted';
 
 export type TerminalMuxTargetServerMessage = Extract<
   BridgeServerMessage,
@@ -425,6 +444,13 @@ function asNonEmptyString(value: unknown) {
 
 function hasFiniteNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isTargetTransferMessage(value: unknown): value is TerminalMuxTargetTransferMessage {
+  if (!isRecord(value) || typeof value.type !== 'string'
+    || !Object.prototype.hasOwnProperty.call(TARGET_TRANSFER_PAYLOAD_VALIDATORS, value.type)
+    || !isRecord(value.payload) || !asNonEmptyString(value.payload.requestId)) return false;
+  return TARGET_TRANSFER_PAYLOAD_VALIDATORS[value.type as TerminalMuxTargetTransferMessage['type']](value.payload);
 }
 
 export function isTerminalBackendKind(value: unknown): value is TerminalBackendKind {
@@ -564,7 +590,7 @@ export function classifyTerminalMuxClientFrameLane(
   if (frame.type === 'mux-channel-binary') {
     return 'bulk';
   }
-  if (frame.type === 'mux-channel-message') {
+  if (frame.type === 'mux-channel-message' || frame.type === 'mux-target-message') {
     const inner = (frame.payload as { message?: { type?: string } } | undefined)?.message;
     return inner && isTerminalMuxBulkMessageType(inner.type ?? '') ? 'bulk' : 'control';
   }
@@ -632,7 +658,7 @@ export function buildTerminalMuxTargetMessage(
   message: TerminalMuxTargetClientMessage,
   requestId?: string,
 ): TerminalMuxClientFrame {
-  if (classifyTerminalMuxClientMessage(message) !== 'target') {
+  if (classifyTerminalMuxClientMessage(message) !== 'target' && !isTargetTransferMessage(message)) {
     throw new Error(`terminal mux target message cannot carry ${message.type}`);
   }
   const normalizedRequestId = asNonEmptyString(requestId);
@@ -794,7 +820,7 @@ const RAW_TERMINAL_MUX_CLIENT_FRAME_VALIDATOR_TABLE: TerminalMuxClientFrameValid
   'mux-target-message': (payload) =>
     isRecord(payload.message)
     && typeof payload.message.type === 'string'
-    && isTerminalMuxTargetClientMessageType(payload.message.type)
+    && (isTerminalMuxTargetClientMessageType(payload.message.type) || isTargetTransferMessage(payload.message))
     && (
       payload.message.type !== 'terminal-snapshot-request'
       || isTerminalSnapshotRequestPayload(payload.message.payload)

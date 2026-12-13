@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Host } from '../lib/types';
+import type { Host, RemoteWindowStreamTargetManifest } from '../lib/types';
 import { ConnectionsPage, type ConnectionsHomeActiveSession } from './ConnectionsPage';
 
 function makeSavedHost(overrides: Partial<Host> = {}): Host {
@@ -425,5 +425,282 @@ describe('ConnectionsPage server home', () => {
     } finally {
       localStorage.removeItem('zterm:last-stream-session:v1');
     }
+  });
+});
+
+describe('ConnectionsPage active stream selection', () => {
+  const host = makeSavedHost();
+  const session = makeActiveSession();
+  const makeTarget = (id: string, windowId: string): RemoteWindowStreamTargetManifest => ({
+    streamTargetId: id,
+    streamMode: 'interactive', inputRoute: 'os-event', focusPolicy: 'bring-to-focus',
+    videoTarget: {
+      kind: 'app-window', windowId, pid: 42, appBundleId: 'app.editor', title: 'Same title',
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 600 },
+    },
+    inputTarget: { kind: 'app-window' },
+    capture: {
+      source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px', scale: 1, createdAt: '2026-12-12T00:00:00Z',
+      displayId: '1', displayBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 },
+    },
+  });
+  const first = makeTarget('app-window:42:101', '101');
+  const second = makeTarget('app-window:42:102', '102');
+  const streams = [first, second].map((target, index) => ({
+    streamId: `live-${index}`, targetId: target.streamTargetId,
+    targetPid: 42, targetWindowId: Number(target.videoTarget.windowId),
+    targetTitle: 'Same title', bitrateBps: 1_000_000, fps: 30,
+  }));
+  const mockHealth = (activeStreams: unknown[] = streams) => {
+    localStorage.clear();
+    localStorage.setItem('zterm:last-stream-target-by-host:v1', JSON.stringify({
+      'mac-studio': { streamTargetId: first.streamTargetId, updatedAtMs: Date.now() },
+    }));
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ daemonHostId: host.daemonHostId, mediaAvailable: true, mediaLoad: { activeStreams } }),
+    })));
+  };
+  const clickSecond = async (surface: string) => {
+    await screen.findAllByTestId('active-stream-row');
+    const rows = surface === 'activity'
+      ? screen.getAllByTestId('active-stream-row')
+      : within(screen.getByTestId('server-active-streams-strip')).getAllByRole('button');
+    fireEvent.click(rows[1]!);
+  };
+  afterEach(() => { cleanup(); vi.unstubAllGlobals(); localStorage.clear(); });
+
+  it.each(['activity', 'server-strip'])('opens only the second exact target from %s once, despite a remembered first target and identical titles', async (surface) => {
+    mockHealth();
+    const connect = vi.fn();
+    render(<ConnectionsPage savedConnections={[host]} streamControlSessions={[session]}
+      onRequestStreamTargets={async () => ({ requestId: 'catalog', targets: [first, second] })}
+      onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    await clickSecond(surface);
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect.mock.calls).toEqual([[session.id, second]]);
+    expect(screen.queryByText('接管 →')).toBeNull();
+    fireEvent.click(screen.getByTestId('stream-entry-refresh-targets'));
+    await act(async () => {});
+    expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['missing', [first]],
+    ['empty', []],
+    ['ambiguous', [first, second, { ...second }]],
+  ] as const)('does not launch a default for a %s active target', async (_reason, targets) => {
+    mockHealth();
+    const connect = vi.fn();
+    render(<ConnectionsPage savedConnections={[host]} streamControlSessions={[session]}
+      onRequestStreamTargets={async () => ({ requestId: 'catalog', targets: [...targets] })}
+      onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    await clickSecond('activity');
+    await screen.findByText(/活跃串流目标.*请.*选择/);
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('leaves old health rows without IDs in the catalog for manual selection', async () => {
+    mockHealth(streams.map(({ targetId: _id, ...stream }) => stream));
+    const connect = vi.fn();
+    render(<ConnectionsPage savedConnections={[host]} streamControlSessions={[session]}
+      onRequestStreamTargets={async () => ({ requestId: 'catalog', targets: [first, second] })}
+      onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    await clickSecond('server-strip');
+    const rows = await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect).not.toHaveBeenCalled();
+    fireEvent.click(rows[1]!);
+    expect(connect.mock.calls).toEqual([[session.id, second]]);
+  });
+
+  it('keeps the ordinary server entry on its successfully entered host App', async () => {
+    mockHealth();
+    localStorage.setItem('zterm:remote-window:host-apps-v1', JSON.stringify([
+      { hostId: host.daemonHostId, appBundleId: 'app.editor', streamTargetId: second.streamTargetId, active: true },
+    ]));
+    const connect = vi.fn();
+    render(<ConnectionsPage savedConnections={[host]} streamControlSessions={[session]}
+      onRequestStreamTargets={async () => ({ requestId: 'catalog', targets: [first, second] })}
+      onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('saved-connection-open-stream'));
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect.mock.calls).toEqual([[session.id, second]]);
+  });
+
+  it('keeps the saved legacy target when Antigravity is also available', async () => {
+    mockHealth();
+    const antigravity = { ...second, streamTargetId: 'antigravity', videoTarget: { ...second.videoTarget, appBundleId: 'com.google.antigravity' } };
+    const connect = vi.fn();
+    render(<ConnectionsPage savedConnections={[host]} streamControlSessions={[session]}
+      onRequestStreamTargets={async () => ({ requestId: 'catalog', targets: [first, antigravity] })}
+      onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    fireEvent.click(await screen.findByTestId('saved-connection-open-stream'));
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect.mock.calls).toEqual([[session.id, first]]);
+    expect(JSON.parse(localStorage.getItem('zterm:last-stream-target-by-host:v1')!)['mac-studio'].streamTargetId).toBe(first.streamTargetId);
+  });
+
+  it.each(['dismiss', 'ordinary-entry', 'new-active-intent'])('invalidates an outstanding active selection on %s', async (nextAction) => {
+    mockHealth();
+    let complete!: (value: { requestId: string; targets: RemoteWindowStreamTargetManifest[] }) => void;
+    const catalog = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }))
+      .mockResolvedValue({ requestId: 'new', targets: [first, second] });
+    const connect = vi.fn();
+    render(<ConnectionsPage savedConnections={[host]} streamControlSessions={[session]}
+      onRequestStreamTargets={catalog} onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    await clickSecond('activity');
+    if (nextAction === 'dismiss') fireEvent.click(screen.getByRole('button', { name: '收起' }));
+    if (nextAction === 'ordinary-entry') fireEvent.click(screen.getByTestId('saved-connection-open-stream'));
+    if (nextAction === 'new-active-intent') fireEvent.click(screen.getAllByTestId('active-stream-row')[0]!);
+    await act(async () => { complete({ requestId: 'old', targets: [first, second] }); });
+    expect(connect.mock.calls).toEqual(nextAction === 'dismiss' ? [] : [[session.id, first]]);
+  });
+
+  it('does not apply an old host selection to another host with the same target IDs', async () => {
+    mockHealth();
+    const otherHost = makeSavedHost({ id: 'host-b', daemonHostId: 'daemon-b', name: 'Other host' });
+    const otherSession = makeActiveSession({ id: 'session-b', daemonHostId: 'daemon-b' });
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, json: async () => ({ mediaAvailable: true, mediaLoad: { activeStreams: streams } }),
+    })));
+    let complete!: (value: { requestId: string; targets: RemoteWindowStreamTargetManifest[] }) => void;
+    const catalog = vi.fn().mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }))
+      .mockResolvedValue({ requestId: 'host-b', targets: [first, second] });
+    const connect = vi.fn();
+    render(<ConnectionsPage savedConnections={[host, otherHost]} streamControlSessions={[session, otherSession]}
+      onRequestStreamTargets={catalog} onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    await screen.findAllByTestId('active-stream-row');
+    const rows = screen.getAllByTestId('active-stream-row');
+    fireEvent.click(rows.filter((row) => row.textContent?.includes('Mac Studio Tailscale'))[1]!);
+    fireEvent.click(rows.find((row) => row.textContent?.includes('Other host'))!);
+    await act(async () => { complete({ requestId: 'old-host', targets: [first, second] }); });
+    expect(connect.mock.calls).toEqual([[otherSession.id, first]]);
+  });
+});
+
+describe('ConnectionsPage successful host app recovery', () => {
+  const host = makeSavedHost();
+  const session = makeActiveSession();
+  const target = (id: string, bundle: string): RemoteWindowStreamTargetManifest => ({
+    streamTargetId: id, streamMode: 'interactive', inputRoute: 'os-event', focusPolicy: 'bring-to-focus',
+    videoTarget: { kind: 'app-window', windowId: id, pid: 42, appBundleId: bundle, title: bundle,
+      windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 600 } },
+    inputTarget: { kind: 'app-window' },
+    capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px', scale: 1,
+      createdAt: '2026-12-12T00:00:00Z', displayId: '1',
+      displayBoundsTopLeftPx: { x: 0, y: 0, width: 1920, height: 1080 } },
+  });
+  const old = target('old', 'com.google.antigravity');
+  const success = target('new-window', 'app.success');
+  const seed = (active = false, hostId = 'mac-studio') => {
+    localStorage.setItem('zterm:last-stream-session:v1', JSON.stringify({
+      machineKey: 'mac-studio', machineLabel: host.name, hostId: host.id,
+      streamTargetId: old.streamTargetId, appBundleId: old.videoTarget.appBundleId, title: 'Old App', savedAt: 1,
+    }));
+    localStorage.setItem('zterm:remote-window:host-apps-v1', JSON.stringify([
+      { hostId, appBundleId: success.videoTarget.appBundleId, active },
+    ]));
+  };
+  const mount = (targets = [old, success], controlSession = session) => {
+    const connect = vi.fn();
+    const page = render(<ConnectionsPage savedConnections={[host]} streamControlSessions={[controlSession]}
+      onRequestStreamTargets={async () => ({ requestId: 'recovery', targets })}
+      onConnectStreamTarget={connect} onOpenSettings={vi.fn()} />);
+    return { ...page, connect };
+  };
+  afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals(); });
+
+  it('never launches another Mac’s global legacy App when this host has no history', async () => {
+    localStorage.clear();
+    localStorage.setItem('zterm:remote-window-last-target:v1', JSON.stringify({ appBundleId: old.videoTarget.appBundleId }));
+    const { connect } = mount();
+    fireEvent.click(await screen.findByTestId('saved-connection-open-stream'));
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it.each(['host', 'resume'])('reloads the component and opens the last successful App from %s even when inactive', async (entry) => {
+    seed();
+    mount().unmount();
+    const { connect } = mount();
+    fireEvent.click(await screen.findByTestId(entry === 'host' ? 'saved-connection-open-stream' : 'resume-last-stream-button'));
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect.mock.calls).toEqual([[session.id, success]]);
+  });
+
+  it.each(['host', 'resume'])('keeps the catalog when the successful App vanished from %s', async (entry) => {
+    seed();
+    const { connect } = mount([old]);
+    fireEvent.click(await screen.findByTestId(entry === 'host' ? 'saved-connection-open-stream' : 'resume-last-stream-button'));
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect).not.toHaveBeenCalled();
+    expect(screen.getByText(/上次成功串流的 App.*选择/)).toBeTruthy();
+  });
+
+  it('ignores success stored under the saved connection ID instead of the daemon identity', async () => {
+    seed(false, host.id);
+    const { connect } = mount();
+    fireEvent.click(await screen.findByTestId('resume-last-stream-button'));
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect.mock.calls).toEqual([[session.id, old]]);
+  });
+
+  it('does not replace successful memory or legacy recovery records on a launch intent', async () => {
+    seed();
+    const before = localStorage.getItem('zterm:last-stream-session:v1');
+    mount();
+    fireEvent.click(await screen.findByTestId('saved-connection-open-stream'));
+    const rows = await screen.findAllByTestId('stream-entry-target-row');
+    fireEvent.click(rows[0]!);
+    expect(localStorage.getItem('zterm:last-stream-session:v1')).toBe(before);
+    expect(JSON.parse(localStorage.getItem('zterm:remote-window:host-apps-v1')!)[0].appBundleId).toBe('app.success');
+  });
+
+  it('uses the TerminalPage session hostId when daemonHostId is absent', async () => {
+    seed(false, 'legacy-session-host');
+    const { connect } = mount([old, success], { ...session, daemonHostId: undefined, hostId: 'legacy-session-host' });
+    fireEvent.click(await screen.findByTestId('saved-connection-open-stream'));
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect.mock.calls).toEqual([[session.id, success]]);
+  });
+
+  it('keeps an explicit active stream ahead of the successful App', async () => {
+    seed();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({
+      daemonHostId: host.daemonHostId, mediaAvailable: true,
+      mediaLoad: { activeStreams: [{ streamId: 'live', targetId: old.streamTargetId,
+        targetTitle: 'Explicit active App', bitrateBps: 1_000_000, fps: 30 }] },
+    }) })));
+    const { connect } = mount();
+    fireEvent.click((await screen.findAllByTestId('active-stream-row'))[0]!);
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect.mock.calls).toEqual([[session.id, old]]);
+  });
+
+  it('shows the successful App on the recovery card', async () => {
+    seed(); mount();
+    const card = await screen.findByTestId('resume-last-stream-card');
+    expect(card.textContent).toContain('app.success');
+    expect(card.textContent).not.toContain('Old App');
+  });
+
+  it('does not auto-open an inactive successful App but still permits manual recovery', async () => {
+    seed(false);
+    localStorage.setItem('zterm:auto-resume-last-stream:v1', '1');
+    const { connect } = mount();
+    await act(async () => {});
+    expect(connect).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('stream-entry-target-row')).toBeNull();
+    fireEvent.click(await screen.findByTestId('resume-last-stream-button'));
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect.mock.calls).toEqual([[session.id, success]]);
+  });
+
+  it('uses the successful App on cold start', async () => {
+    seed(true);
+    localStorage.setItem('zterm:auto-resume-last-stream:v1', '1');
+    const { connect } = mount();
+    await screen.findAllByTestId('stream-entry-target-row');
+    expect(connect.mock.calls).toEqual([[session.id, success]]);
   });
 });

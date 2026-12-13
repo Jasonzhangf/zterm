@@ -1,10 +1,13 @@
 import type { CSSProperties } from 'react';
+import { resolveRemoteWindowRestoreApp, type RemoteWindowHostAppRecord } from '../components/terminal/remote-window-overlay-storage';
 import {
   DIRECT_ENDPOINT_ROUTE_RULE_TABLE,
   classifyDirectEndpointRouteKind,
   createStorageSchemaTable,
   isPrivateLanIpv4EndpointHost,
   isTailscaleEndpointHost,
+  matchSavedStreamSessionTarget,
+  readRemoteStreamHistory,
 } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
 import {
@@ -22,7 +25,7 @@ import { formatServerDisplayLabel } from '../lib/server-identity';
 
 export interface HostActiveStreamSummary {
   streamId: string;
-  targetId: string;
+  targetId?: string;
   targetTitle: string;
   tier: string;
   relayOnly: boolean;
@@ -101,7 +104,6 @@ export const NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: RemoteWindowNetworkPoli
 
 export const SERVER_ALIASES_STORAGE_KEY = 'zterm:server-aliases:v1';
 export const SERVER_USAGE_STORAGE_KEY = 'zterm:server-usage:v1';
-export const LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY = 'zterm:remote-window-last-target:v1';
 export const LAST_STREAM_SESSION_STORAGE_KEY = 'zterm:last-stream-session:v1';
 export const AUTO_RESUME_STREAM_STORAGE_KEY = 'zterm:auto-resume-last-stream:v1';
 
@@ -166,14 +168,6 @@ export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({
     trueLiteral: '1',
     falseLiteral: '0',
   },
-  rememberedTarget: {
-    kind: 'custom',
-    key: LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY,
-    fallback: null as { appBundleId?: string; title?: string } | null,
-    parse: (raw) => (raw ? (JSON.parse(raw) as { appBundleId?: string; title?: string }) : null),
-    serialize: (value: { appBundleId?: string; title?: string } | null) =>
-      value ? JSON.stringify(value) : null,
-  },
   serverAliases: {
     kind: 'custom',
     key: SERVER_ALIASES_STORAGE_KEY,
@@ -191,6 +185,14 @@ export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({
 });
 
 export function readLastStreamSession(): LastStreamSessionRecord | null {
+  const latest = readRemoteStreamHistory()[0];
+  if (latest?.targetId && latest.appBundleId) {
+    return {
+      machineKey: latest.hostKey, machineLabel: latest.hostLabel, hostId: latest.hostId,
+      streamTargetId: latest.targetId, title: latest.targetTitle,
+      appBundleId: latest.appBundleId, savedAt: latest.updatedAt,
+    };
+  }
   return CONNECTIONS_PAGE_STORAGE_TABLE.lastStreamSession.read();
 }
 
@@ -209,22 +211,8 @@ export function writeAutoResumeStreamEnabled(enabled: boolean): void {
 export function pickDefaultStreamTarget(
   targets: readonly RemoteWindowStreamTargetManifest[],
 ): RemoteWindowStreamTargetManifest | null {
-  if (targets.length === 0) return null;
-  const remembered = CONNECTIONS_PAGE_STORAGE_TABLE.rememberedTarget.read();
-  if (remembered?.appBundleId) {
-    const exact =
-      targets.find(
-        (t) =>
-          t.videoTarget.appBundleId === remembered.appBundleId
-          && (!remembered.title || t.videoTarget.title === remembered.title),
-      ) || targets.find((t) => t.videoTarget.appBundleId === remembered.appBundleId);
-    if (exact) return exact;
-  }
-  return (
-    targets.find((t) => t.streamTargetId === 'desktop' || t.videoTarget.appBundleId === 'com.apple.windowserver')
-    || targets[0]
-    || null
-  );
+  return targets.find((t) => t.streamTargetId === 'desktop'
+    || t.videoTarget.windowId.startsWith('display:') || t.videoTarget.appBundleId === 'com.apple.windowserver') ?? null;
 }
 
 export function getServerPrefKey(host: Host): string {
@@ -271,8 +259,31 @@ export type ConnectionsHomeActiveSession = Pick<
   | 'resolvedEndpoint'
   | 'resolvedPath'
 > & {
+  hostId?: string;
   error?: string;
 };
+
+// @table:decisions object=HomeStreamRecoverySource module=connections-page-helpers
+export const HOME_STREAM_RECOVERY_SOURCE_TABLE = Object.freeze([
+  { state: 'selecting', fact: 'hasSuccessfulApp', op: 'successful-app' },
+  { state: 'selecting', fact: 'hasLegacySession', op: 'legacy-session' },
+  { state: 'selecting', fact: 'ordinaryEntry', op: 'legacy-default' },
+] as const);
+
+export function resolveHomeStreamTarget(
+  targets: readonly RemoteWindowStreamTargetManifest[],
+  successfulApp: RemoteWindowHostAppRecord | null,
+  legacySession: LastStreamSessionRecord | null,
+  legacyDefault: () => RemoteWindowStreamTargetManifest | null,
+): RemoteWindowStreamTargetManifest | null {
+  const facts = { hasSuccessfulApp: Boolean(successfulApp), hasLegacySession: Boolean(legacySession), ordinaryEntry: true };
+  const source = HOME_STREAM_RECOVERY_SOURCE_TABLE.find((row) => facts[row.fact])!.op;
+  if (source === 'successful-app') {
+    return resolveRemoteWindowRestoreApp(targets, successfulApp);
+  }
+  if (source === 'legacy-session') return matchSavedStreamSessionTarget(targets, legacySession!);
+  return legacyDefault();
+}
 
 export const pageStyle: CSSProperties = {
   minHeight: '100dvh',
@@ -385,10 +396,11 @@ export function resolveStreamMachineActivationAction(
   return STREAM_MACHINE_ACTIVATION_TABLE.find((row) => facts[row.fact])?.op ?? 'noop';
 }
 
-export type StreamCatalogPostLoadLaunchMode = 'resume-saved' | 'auto-enter-default' | 'none';
+export type StreamCatalogPostLoadLaunchMode = 'open-active-target' | 'resume-saved' | 'auto-enter-default' | 'none';
 
 // @table:decisions object=StreamCatalogPostLoadPolicy module=connections-page-helpers
 export const STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE = Object.freeze([
+  { state: 'catalog_loaded', fact: 'hasPendingActiveTarget', op: 'open-active-target' },
   { state: 'catalog_loaded', fact: 'canResumeSaved', op: 'resume-saved' },
   { state: 'catalog_loaded', fact: 'canAutoEnterDefault', op: 'auto-enter-default' },
   { state: 'catalog_loaded', fact: 'stayInCatalog', op: 'none' },
@@ -398,13 +410,26 @@ export function resolveStreamCatalogPostLoadLaunchMode(ctx: {
   readonly canConnect: boolean;
   readonly hasPendingResume: boolean;
   readonly hasAutoEnter: boolean;
+  readonly hasPendingActiveTarget?: boolean;
 }): StreamCatalogPostLoadLaunchMode {
   const facts = {
+    hasPendingActiveTarget: Boolean(ctx.hasPendingActiveTarget),
     canResumeSaved: ctx.canConnect && ctx.hasPendingResume,
     canAutoEnterDefault: ctx.canConnect && ctx.hasAutoEnter,
     stayInCatalog: true,
   };
   return STREAM_CATALOG_POST_LOAD_LAUNCH_TABLE.find((row) => facts[row.fact])?.op ?? 'none';
+}
+
+// Active health targetId is the manifest streamTargetId, scoped to its host.
+// A title, remembered app, or encoder window is not an identity substitute.
+export function resolveActiveStreamTarget(
+  targets: readonly RemoteWindowStreamTargetManifest[],
+  targetId: string | undefined,
+): RemoteWindowStreamTargetManifest | null {
+  if (!targetId?.trim()) return null;
+  const matches = targets.filter((target) => target.streamTargetId === targetId);
+  return matches.length === 1 ? matches[0]! : null;
 }
 
 export function getHostEndpoint(

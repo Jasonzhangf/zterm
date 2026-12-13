@@ -1,6 +1,10 @@
-import { createStorageSchemaTable } from '@zterm/shared';
+import { createStorageSchemaTable, formatRemoteWindowAppName, recordRemoteStreamHistory } from '@zterm/shared';
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
+import { isDesktopDisplayTarget } from './remote-window-overlay-helpers';
+import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
+import { readRemoteWindowHostApp, writeRemoteWindowHostApp, resolveRemoteWindowRestoreApp } from './remote-window-overlay-storage';
 
 export interface UseRemoteWindowBackNavigationOptions {
   active: boolean;
@@ -132,6 +136,7 @@ const AUTO_RESTORE_ENABLED_KEY = 'zterm:android:rw-auto-restore:v1';
 interface LastActiveStreamRecord {
   active: boolean;
   sessionId: string;
+  hostId?: string;
   updatedAt: number;
 }
 
@@ -149,7 +154,7 @@ export const REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE = createStorageSchemaTable({
       if (!raw) return null;
       const parsed = JSON.parse(raw) as Partial<LastActiveStreamRecord>;
       return typeof parsed?.active === 'boolean' && typeof parsed?.sessionId === 'string'
-        ? { active: parsed.active, sessionId: parsed.sessionId, updatedAt: Number(parsed.updatedAt || 0) }
+        ? { active: parsed.active, sessionId: parsed.sessionId, hostId: typeof parsed.hostId === 'string' ? parsed.hostId : undefined, updatedAt: Number(parsed.updatedAt || 0) }
         : null;
     },
     serialize: (val) => (val ? JSON.stringify(val) : null),
@@ -159,39 +164,86 @@ export const REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE = createStorageSchemaTable({
 export const readAndroidAutoRestoreStreamEnabled = (): boolean =>
   REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.autoRestoreEnabled.read();
 
-export function writeLastActiveRemoteStream(sessionId: string | null | undefined, active: boolean): void {
+export function writeLastActiveRemoteStream(sessionId: string | null | undefined, active: boolean, hostId?: string | null): void {
   if (!sessionId) return;
+  if (hostId && !active) {
+    const last = readRemoteWindowHostApp(hostId);
+    if (last) writeRemoteWindowHostApp({ ...last, active: false });
+  }
   REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.lastActiveStream.write({
     active,
     sessionId,
+    ...(hostId ? { hostId } : {}),
     updatedAt: Date.now(),
   });
 }
 
 export function useRemoteWindowAutoRestore(options: {
   activeSessionId?: string | null;
+  hostId?: string | null;
+  state: RemoteWindowOverlayState;
+  explicitSelection?: boolean;
   phase: string;
-  streamStarted: boolean;
   embedded: boolean;
   onAutoRestore: () => void;
+  onRestoreTarget: (target: RemoteWindowStreamTargetManifest) => void;
 }) {
-  const { activeSessionId, phase, streamStarted, embedded, onAutoRestore } = options;
+  const { activeSessionId, hostId, state, explicitSelection, phase, embedded, onAutoRestore, onRestoreTarget } = options;
   const restoredForSessionRef = useRef<string | null>(null);
+  const pendingHostRef = useRef<string | null>(null);
+  const pickerHandled = useRef(false);
+  const lastSuccess = useRef<string | null>(null);
 
   useEffect(() => {
-    if (phase === 'targetLocked' && streamStarted && activeSessionId) {
-      writeLastActiveRemoteStream(activeSessionId, true);
+    if (state.phase === 'targetLocked' && state.streamStatus === 'streaming' && !state.streamHandoff && activeSessionId) {
+      const success = JSON.stringify([activeSessionId, hostId, state.streamId, state.target.streamTargetId]);
+      if (lastSuccess.current === success) return;
+      lastSuccess.current = success;
+      restoredForSessionRef.current = activeSessionId;
+      pendingHostRef.current = null;
+      writeLastActiveRemoteStream(activeSessionId, true, hostId);
+      const appBundleId = state.target.videoTarget.appBundleId?.trim();
+      if (hostId && state.target.videoTarget.kind === 'app-window' && appBundleId) {
+        writeRemoteWindowHostApp({ hostId, appBundleId, streamTargetId: state.target.streamTargetId, active: true });
+        recordRemoteStreamHistory({
+          hostKey: hostId, hostLabel: hostId, appBundleId,
+          targetId: state.target.streamTargetId, targetTitle: formatRemoteWindowAppName(state.target),
+          targetKind: state.target.videoTarget.windowId.startsWith('display:') ? 'desktop' : 'app-window',
+        });
+      }
     }
-  }, [activeSessionId, phase, streamStarted]);
+  }, [activeSessionId, hostId, state]);
 
   useEffect(() => {
-    if (embedded || !activeSessionId || phase !== 'idle') return;
+    if (state.phase !== 'pickerOpen') pickerHandled.current = false;
+    if (explicitSelection) {
+      pickerHandled.current = true;
+      pendingHostRef.current = null;
+      restoredForSessionRef.current = activeSessionId ?? null;
+      return;
+    }
+    if (embedded || !activeSessionId || !hostId) return;
+    if (state.phase === 'pickerOpen' && !pickerHandled.current && !state.errorMessage && state.targets.length) {
+      pickerHandled.current = true;
+      const restoring = pendingHostRef.current === hostId;
+      pendingHostRef.current = null;
+      const saved = readRemoteWindowHostApp(hostId);
+      const target = saved || restoring
+        ? resolveRemoteWindowRestoreApp(state.targets, saved)
+        : state.targets.find(isDesktopDisplayTarget);
+      if (target) onRestoreTarget(target);
+      return;
+    }
+    if (phase !== 'closed') return;
     if (restoredForSessionRef.current === activeSessionId) return;
     restoredForSessionRef.current = activeSessionId;
     if (!readAndroidAutoRestoreStreamEnabled()) return;
+    const remembered = readRemoteWindowHostApp(hostId);
     const last = REMOTE_WINDOW_BACK_NAV_STORAGE_TABLE.lastActiveStream.read();
-    if (!last?.active || last.sessionId !== activeSessionId) return;
-    if (Date.now() - last.updatedAt > 24 * 60 * 60 * 1000) return;
+    const legacyActive = last?.active && (!last.hostId || last.hostId === hostId) && last.sessionId === activeSessionId
+      && Date.now() - last.updatedAt <= 24 * 60 * 60 * 1000;
+    if (!(remembered ? remembered.active : legacyActive)) return;
+    pendingHostRef.current = hostId;
     onAutoRestore();
-  }, [activeSessionId, embedded, onAutoRestore, phase]);
+  }, [activeSessionId, hostId, embedded, explicitSelection, onAutoRestore, onRestoreTarget, phase, state]);
 }

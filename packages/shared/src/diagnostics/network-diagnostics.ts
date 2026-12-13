@@ -1,3 +1,5 @@
+import type { RelayPresence } from '../connection/relay-directory';
+
 export type DiagnosticLayerId = 'dns' | 'server' | 'channel' | 'application';
 
 export type DiagnosticCheckStatus = 'pass' | 'warn' | 'fail' | 'skipped';
@@ -291,13 +293,10 @@ interface RelayDeviceRaw {
   daemonLastSeenAt?: string;
   lastSeenAt?: string;
   daemonEndpoints?: RelayDeviceEndpointRaw[];
-  daemon?: {
+  daemon?: Partial<RelayPresence> & {
     hostId?: string;
     endpoints?: RelayDeviceEndpointRaw[];
-    presence?: {
-      connected?: boolean;
-      lastSeenAt?: string;
-    };
+    presence?: Partial<RelayPresence>;
   };
 }
 
@@ -308,10 +307,10 @@ function normalizeRelayDevice(raw: RelayDeviceRaw) {
     : Array.isArray(raw.daemonEndpoints)
       ? raw.daemonEndpoints
       : [];
-  const daemonConnected = raw.daemon?.presence?.connected !== undefined
-    ? Boolean(raw.daemon.presence.connected)
-    : Boolean(raw.daemonConnected);
-  const daemonLastSeenAt = raw.daemon?.presence?.lastSeenAt ?? raw.daemonLastSeenAt ?? raw.lastSeenAt ?? '';
+  // Directory presence, /api/devices snapshot, then legacy flat fields.
+  // Device-level online also includes client presence; it is not daemon truth.
+  const daemonConnected = raw.daemon?.presence?.connected ?? raw.daemon?.connected ?? raw.daemonConnected ?? false;
+  const daemonLastSeenAt = raw.daemon?.presence?.lastSeenAt ?? raw.daemon?.lastSeenAt ?? raw.daemonLastSeenAt ?? raw.lastSeenAt ?? '';
   return {
     deviceId: raw.deviceId,
     deviceName: raw.deviceName,

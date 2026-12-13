@@ -9,6 +9,9 @@ import type {
 } from '../lib/types';
 import {
   FILE_TRANSFER_WIRE_CHUNK_BYTES,
+  buildTerminalMuxTargetMessage,
+  type TerminalMuxTargetClientMessage,
+  type TerminalMuxTargetServerMessage,
 } from '@zterm/shared/protocol';
 import { sendBoundedFileUploadChunks } from '../lib/file-transfer-throughput-runtime';
 import type { BridgeTransportSocket } from '../lib/traversal/types';
@@ -33,6 +36,12 @@ interface RuntimeDebugFn {
 }
 
 const TRANSFER_BINARY_CHUNK_BYTES = 16 * 1024;
+
+// @table:decisions object=ImagePasteMuxSession module=android-session-transfer
+const IMAGE_PASTE_MUX_SESSION_POLICY = [
+  { state: 'non-terminal', fact: true, op: 'send_target_upload' },
+  { state: 'terminal', fact: false, op: 'send_channel_upload' },
+] as const;
 
 function createImageUploadAckRuntime(
   subscribe?: (handler: (message: FileTransferMessage) => void) => () => void,
@@ -62,7 +71,7 @@ function createImageUploadAckRuntime(
   }
 
   const unsubscribe = subscribe((message) => {
-    if (requestId && 'payload' in message && message.payload && 'requestId' in message.payload && message.payload.requestId !== requestId) {
+    if (!('requestId' in message.payload) || message.payload.requestId !== requestId) {
       return;
     }
     if (message.type === 'file-upload-progress') {
@@ -104,7 +113,13 @@ function createImageUploadAckRuntime(
     getAcknowledgedChunks: () => (error ? null : acknowledgedChunks),
     getError: () => error,
     isComplete: () => complete,
-    dispose: unsubscribe,
+    waitForComplete(timeoutMs: number) {
+      return this.waitForProgress(Number.POSITIVE_INFINITY, timeoutMs);
+    },
+    dispose() {
+      unsubscribe();
+      for (const waiter of Array.from(waiters)) settleWaiter(waiter, new Error('image upload disposed'));
+    },
   };
 }
 
@@ -139,6 +154,15 @@ export interface ImagePasteWaiterRuntime {
   resolve: (sessionId: string) => boolean;
   reject: (sessionId: string, message: string) => boolean;
   dispose: () => void;
+  beginTarget: (ws: BridgeTransportSocket, requestId: string, timeoutMs: number) => TargetImagePaste;
+  handleTargetReceipt: (ws: BridgeTransportSocket, message: TerminalMuxTargetServerMessage) => boolean;
+}
+
+interface TargetImagePaste {
+  result: Promise<void>;
+  assertActive: () => void;
+  markPasteSent: () => void;
+  dispose: () => void;
 }
 
 interface PendingImagePaste {
@@ -150,6 +174,13 @@ interface PendingImagePaste {
 export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
   const pendingBySession = new Map<string, PendingImagePaste>();
   const epochBySession = new Map<string, number>();
+  const targetPending = new Map<BridgeTransportSocket, {
+    requestId: string;
+    pasteSent: boolean;
+    settle: (error?: Error) => void;
+  }>();
+  // An uncorrelated late daemon error cannot safely be assigned after a timeout.
+  const uncertainTargets = new WeakSet<BridgeTransportSocket>();
 
   function rejectPending(sessionId: string, message: string) {
     const pending = pendingBySession.get(sessionId);
@@ -163,6 +194,63 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
   }
 
   return {
+    beginTarget(ws, requestId, timeoutMs) {
+      if (uncertainTargets.has(ws)) throw new Error('Previous image paste outcome is unknown; a new target connection is required');
+      if (targetPending.has(ws)) throw new Error('An image paste is already in progress on this target');
+      let failure: Error | undefined;
+      let settled = false;
+      let resolve!: () => void;
+      let reject!: (error: Error) => void;
+      const result = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+      result.catch(() => {});
+      const timer = setTimeout(() => {
+        uncertainTargets.add(ws);
+        pending.settle(new Error(`image paste result timeout after ${timeoutMs}ms`));
+      }, timeoutMs);
+      const pending = {
+        requestId,
+        pasteSent: false,
+        settle(error?: Error) {
+          if (settled) return;
+          settled = true;
+          failure = error;
+          clearTimeout(timer);
+          if (error) reject(error);
+          else resolve();
+        },
+      };
+      targetPending.set(ws, pending);
+      return {
+        result,
+        assertActive() {
+          if (failure) throw failure;
+          if (ws.readyState !== WebSocket.OPEN) throw new Error('Image paste target connection closed');
+        },
+        markPasteSent() { pending.pasteSent = true; },
+        dispose() {
+          if (!settled && pending.pasteSent) uncertainTargets.add(ws);
+          pending.settle(new Error('image paste disposed'));
+          targetPending.delete(ws);
+        },
+      };
+    },
+    handleTargetReceipt(ws, message) {
+      const pending = targetPending.get(ws);
+      if (!pending?.pasteSent) return false;
+      if (message.type === 'image-pasted') {
+        if (message.payload.requestId !== pending.requestId) return false;
+        pending.settle();
+        return true;
+      }
+      if (message.type === 'error') {
+        const payload = message.payload as { code?: string; message?: string; requestId?: string };
+        if (!['paste_image_failed', 'paste_image_no_pending', 'herdr_file_transfer_unsupported'].includes(payload.code || '')) return false;
+        if (payload.requestId && payload.requestId !== pending.requestId) return false;
+        pending.settle(new Error(payload.message || payload.code));
+        return true;
+      }
+      return false;
+    },
     wait(sessionId, timeoutMs = 30_000) {
       const epoch = (epochBySession.get(sessionId) || 0) + 1;
       epochBySession.set(sessionId, epoch);
@@ -217,6 +305,11 @@ export function createImagePasteWaiterRuntime(): ImagePasteWaiterRuntime {
     },
     reject: rejectPending,
     dispose() {
+      for (const [ws, pending] of targetPending) {
+        uncertainTargets.add(ws);
+        pending.settle(new Error('image paste runtime disposed'));
+      }
+      targetPending.clear();
       for (const sessionId of Array.from(pendingBySession.keys())) {
         rejectPending(sessionId, 'image paste runtime disposed');
       }
@@ -473,6 +566,18 @@ async function tryDirectHttpRemoteTransfer(options: {
 
     if (response.ok) {
       if (isFinal) {
+        const receipt = await response.json() as {
+          ok?: boolean;
+          complete?: boolean;
+          uploadId?: string;
+          bytes?: number;
+          filePath?: string;
+        };
+        if (receipt?.ok !== true || receipt.complete !== true
+          || receipt.uploadId !== uploadId || receipt.bytes !== totalBytes
+          || typeof receipt.filePath !== 'string' || !receipt.filePath.trim()) {
+          throw new Error('HTTP transfer returned an invalid completion receipt');
+        }
         return true;
       }
       offset = chunkEnd;
@@ -525,6 +630,7 @@ export async function sendImagePasteRuntime(options: {
   imagePasteWaiterRuntime: ImagePasteWaiterRuntime;
   imagePasteResultTimeoutMs?: number;
   ensureSessionReadyForPaste: (sessionId: string, timeoutMs?: number) => Promise<BridgeTransportSocket>;
+  readTargetSocket?: (sessionId: string) => BridgeTransportSocket;
   sendSocketPayload: (sessionId: string, ws: BridgeTransportSocket, data: string | ArrayBuffer) => void;
   subscribeFileTransferMessages: (
     handler: (message: FileTransferMessage) => void,
@@ -538,14 +644,6 @@ export async function sendImagePasteRuntime(options: {
     throw new Error('Image must contain at least 1 byte');
   }
   const targetSession = options.sessions?.find((item) => item.id === targetSessionId) || null;
-  if (await tryDirectHttpRemoteTransfer({
-    session: targetSession,
-    mode: options.clipboardOnly ? 'clipboard-image' : 'paste-image',
-    file: options.file,
-    pasteTarget: options.pasteTarget,
-  })) {
-    return;
-  }
   if (isDagpipeNativeCapable()) {
     const uploadGate = await runDagpipePhase3Upload({
       execution_id: 'client-image-paste-upload',
@@ -559,6 +657,17 @@ export async function sendImagePasteRuntime(options: {
       throw new Error(`DAGpipe image paste upload gate rejected: ${uploadGate.error}`);
     }
   }
+  if (await tryDirectHttpRemoteTransfer({
+    session: targetSession,
+    mode: options.clipboardOnly ? 'clipboard-image' : 'paste-image',
+    file: options.file,
+    pasteTarget: options.pasteTarget,
+  })) return;
+
+  const nonTerminal = targetSession?.sessionName === '__zterm_stream_control__'
+    || options.pasteTarget?.kind === 'remote-window' || options.clipboardOnly === true;
+  const targetLane = IMAGE_PASTE_MUX_SESSION_POLICY.find((row) => row.fact === nonTerminal)?.op === 'send_target_upload';
+  if (targetLane && !options.readTargetSocket) throw new Error('Image paste target connection accessor is unavailable');
 
   const requestId = `paste-image-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const metadata: PasteImageStartPayload = {
@@ -571,14 +680,32 @@ export async function sendImagePasteRuntime(options: {
       : { pasteSequence: '\x16' }),
   };
   const totalChunks = Math.max(1, Math.ceil(options.file.size / FILE_TRANSFER_WIRE_CHUNK_BYTES));
-  const acks = createImageUploadAckRuntime(options.subscribeFileTransferMessages, requestId);
   const preloadedBytes = typeof options.file.arrayBuffer === 'function'
     ? new Uint8Array(await options.file.arrayBuffer())
     : null;
+  const targetSocket = targetLane ? options.readTargetSocket!(targetSessionId) : null;
+  const targetPaste = targetSocket ? options.imagePasteWaiterRuntime.beginTarget(
+    targetSocket, requestId, options.imagePasteResultTimeoutMs ?? 30_000,
+  ) : null;
+  const readSocket = async () => {
+    if (!targetSocket) return options.ensureSessionReadyForPaste(targetSessionId);
+    targetPaste!.assertActive();
+    if (options.readTargetSocket!(targetSessionId) !== targetSocket) throw new Error('Image paste target connection changed');
+    return targetSocket;
+  };
+  const send = (ws: BridgeTransportSocket, message: TerminalMuxTargetClientMessage) => {
+    targetPaste?.assertActive();
+    options.sendSocketPayload(targetSessionId, ws, JSON.stringify(
+      targetSocket ? buildTerminalMuxTargetMessage(message) : message,
+    ));
+  };
+  let acks: ReturnType<typeof createImageUploadAckRuntime> | undefined;
 
   try {
-    let ws = await options.ensureSessionReadyForPaste(targetSessionId);
-    options.sendSocketPayload(targetSessionId, ws, JSON.stringify({
+    acks = createImageUploadAckRuntime(options.subscribeFileTransferMessages, requestId);
+    const uploadAcks = acks;
+    let ws = await readSocket();
+    send(ws, {
       type: 'file-upload-start',
       payload: {
         requestId,
@@ -588,7 +715,7 @@ export async function sendImagePasteRuntime(options: {
         chunkCount: totalChunks,
         pasteImage: metadata,
       },
-    } satisfies ClientMessage));
+    });
 
     await sendBoundedFileUploadChunks({
       totalChunks,
@@ -600,22 +727,25 @@ export async function sendImagePasteRuntime(options: {
         return readFileChunkBase64(options.file, offset, FILE_TRANSFER_WIRE_CHUNK_BYTES);
       },
       sendChunk: async (chunkIndex, dataBase64) => {
-        ws = await options.ensureSessionReadyForPaste(targetSessionId);
+        ws = await readSocket();
         let backpressureWaitMs = 0;
         while (typeof ws.bufferedAmount === 'number' && ws.bufferedAmount > 192 * 1024 && backpressureWaitMs < 400) {
           await new Promise((resolve) => window.setTimeout(resolve, 20));
           backpressureWaitMs += 20;
         }
-        options.sendSocketPayload(targetSessionId, ws, JSON.stringify({
+        ws = await readSocket();
+        send(ws, {
           type: 'file-upload-chunk',
           payload: { requestId, chunkIndex, dataBase64 },
-        } satisfies ClientMessage));
+        });
       },
-      waitForProgress: (minimum) => acks.waitForProgress(minimum, 20_000),
-      resume: {
+      waitForProgress: (minimum) => targetPaste
+        ? Promise.race([uploadAcks.waitForProgress(minimum, 20_000), targetPaste.result])
+        : uploadAcks.waitForProgress(minimum, 20_000),
+      resume: targetLane ? undefined : {
         maxAttempts: 8,
         delayMs: 3_000,
-        getResumeChunkIndex: () => acks.getAcknowledgedChunks(),
+        getResumeChunkIndex: () => uploadAcks.getAcknowledgedChunks(),
         onResume: async () => {
           ws = await options.ensureSessionReadyForPaste(targetSessionId);
           options.sendSocketPayload(targetSessionId, ws, JSON.stringify({
@@ -634,22 +764,26 @@ export async function sendImagePasteRuntime(options: {
       },
     });
 
-    ws = await options.ensureSessionReadyForPaste(targetSessionId);
-    options.sendSocketPayload(targetSessionId, ws, JSON.stringify({
+    ws = await readSocket();
+    send(ws, {
       type: 'file-upload-end',
       payload: { requestId },
-    } satisfies ClientMessage));
-    ws = await options.ensureSessionReadyForPaste(targetSessionId);
-    options.sendSocketPayload(targetSessionId, ws, JSON.stringify({
+    });
+    if (targetPaste) await Promise.race([uploadAcks.waitForComplete(20_000), targetPaste.result]);
+    ws = await readSocket();
+    // Register before sending: the daemon may answer synchronously.
+    const pasteResult = targetPaste?.result ?? options.imagePasteWaiterRuntime.wait(
+      targetSessionId, options.imagePasteResultTimeoutMs,
+    );
+    targetPaste?.markPasteSent();
+    send(ws, {
       type: 'paste-image-from-upload',
       payload: { requestId },
-    } satisfies ClientMessage));
-    await options.imagePasteWaiterRuntime.wait(
-      targetSessionId,
-      options.imagePasteResultTimeoutMs,
-    );
+    });
+    await pasteResult;
   } finally {
-    acks.dispose();
+    acks?.dispose();
+    targetPaste?.dispose();
   }
 }
 

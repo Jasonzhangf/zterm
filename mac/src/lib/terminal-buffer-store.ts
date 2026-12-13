@@ -1,14 +1,13 @@
 import {
   applyBufferSyncToSessionBuffer,
   createSessionBufferState,
+  DEFAULT_TERMINAL_CACHE_LINES,
   isBridgeBufferMessage,
   type BridgeBufferMessage,
   type BridgeServerMessage,
   type SessionBufferState,
   type TerminalRenderBufferProjection,
 } from '@zterm/shared';
-
-const DEFAULT_TERMINAL_CACHE_LINES = 1200;
 
 export interface TerminalBufferStoreSnapshot {
   canonicalBuffer: SessionBufferState;

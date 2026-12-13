@@ -247,7 +247,7 @@ describe('SettingsPage terminal theme selection', () => {
     }));
   });
 
-  it('persists terminal font size through settings save', () => {
+  it.each(['0', '-1', '199', '5000', '6000'])('persists terminal font size and normalized cache %s through settings save', (value) => {
     const onSave = vi.fn(successfulBridgeSettings);
     render(
       <SettingsPage
@@ -274,8 +274,17 @@ describe('SettingsPage terminal theme selection', () => {
     );
 
     fireEvent.change(screen.getByTestId('settings-terminal-font-size'), { target: { value: 'large' } });
+    const cache = screen.getByLabelText('缓存行数') as HTMLInputElement;
+    fireEvent.change(cache, { target: { value: '' } });
+    for (const digit of value.startsWith('-') ? [value] : value) {
+      fireEvent.change(cache, { target: { value: cache.value + digit } });
+    }
+    expect(cache.value).toBe(value);
+    fireEvent.blur(cache);
+    const expected = Math.max(200, Number(value));
+    expect(cache.value).toBe(String(expected));
     fireEvent.click(screen.getByRole('button', { name: '保存' }));
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ terminalFontSize: 'large' }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ terminalFontSize: 'large', terminalCacheLines: expected }));
   });
 
   it('persists terminal shell skin through settings save', () => {

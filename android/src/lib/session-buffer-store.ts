@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { DEFAULT_TERMINAL_CACHE_LINES } from './mobile-config';
 import type { SessionBufferState } from './types';
 import { createSessionBufferState, sessionBuffersEqual } from './terminal-buffer';
 
@@ -28,7 +29,7 @@ const EMPTY_BUFFER = createSessionBufferState({
   lines: [],
   cols: 80,
   rows: 24,
-  cacheLines: 1000,
+  cacheLines: DEFAULT_TERMINAL_CACHE_LINES,
 });
 
 const EMPTY_SNAPSHOT: SessionBufferStoreSnapshot = {

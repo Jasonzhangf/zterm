@@ -35,6 +35,33 @@ import {
   REMOTE_WINDOW_STREAM_ANSWER_CANCELLED_CODE,
 } from './protocol';
 
+describe('target image upload envelopes', () => {
+  const messages = [
+    { type: 'file-upload-start', payload: { requestId: 'upload-1', targetDir: 'zterm-paste-staging', fileName: 'upload.bin', fileSize: 4, chunkCount: 1 } },
+    { type: 'file-upload-chunk', payload: { requestId: 'upload-1', chunkIndex: 0, dataBase64: 'iVBORw==' } },
+    { type: 'file-upload-end', payload: { requestId: 'upload-1' } },
+    { type: 'paste-image-from-upload', payload: { requestId: 'upload-1' } },
+  ] satisfies TerminalMuxTargetClientMessage[];
+
+  it.each(messages)('accepts explicit target and existing terminal envelopes for $type', (message) => {
+    const target = buildTerminalMuxTargetMessage(message);
+    expect(isTerminalMuxClientFrame(target)).toBe(true);
+    expect(isTerminalMuxClientFrame(buildTerminalMuxChannelMessage('terminal-1', message))).toBe(true);
+    expect(classifyTerminalMuxClientMessage(message)).toBe('channel');
+    expect(classifyTerminalMuxClientFrameLane(target)).toBe(message.type === 'paste-image-from-upload' ? 'control' : 'bulk');
+    expect(isTerminalMuxClientFrame({ ...target, payload: { message: { ...message, payload: { ...message.payload, requestId: '' } } } })).toBe(false);
+  });
+
+  it('rejects malformed target chunks and terminal input in the target envelope', () => {
+    expect(isTerminalMuxClientFrame({ type: 'mux-target-message', payload: {
+      message: { type: 'file-upload-chunk', payload: { requestId: 'upload-1', chunkIndex: -1, dataBase64: 'abc' } },
+    } })).toBe(false);
+    expect(isTerminalMuxClientFrame({ type: 'mux-target-message', payload: {
+      message: { type: 'input', payload: { data: 'x' } },
+    } })).toBe(false);
+  });
+});
+
 describe('remote-window media plan contract', () => {
   it('defines versioned start-required lane roles for single and composite streams', () => {
     expect(getRemoteWindowMediaPlanContract('single-focus')).toEqual({

@@ -1125,6 +1125,7 @@ function TerminalPageComponent({
   const effectiveStreamSessionId = effectiveStreamSession?.id ?? uiSessionId;
   const sharedRemoteWindowSlotProps = {
     activeSessionId: effectiveStreamSessionId,
+    hostId: effectiveStreamSession?.daemonHostId || effectiveStreamSession?.hostId,
     appForegroundActive,
     streamInvalidation: remoteWindowStreamInvalidation,
     requestTargets: onRequestRemoteWindowTargets,

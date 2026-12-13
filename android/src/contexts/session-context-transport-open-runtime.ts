@@ -126,14 +126,21 @@ export function openSessionMuxChannelByIntentRuntime(options: {
   const { sessionId, host, debugScope, finalizeFailure } = options.intent;
   const currentTargetSocket = options.daemonConnection.readSessionTargetSocket?.(sessionId)
     || options.readSessionTargetTerminalSocket(sessionId);
-  const channel = options.ensureSessionTerminalChannel(sessionId, {
+  const channelOptions = {
     ...(currentTargetSocket && currentTargetSocket.transportOwnership !== 'service'
       && typeof host.expectedSessionIdentity === 'string'
       ? { channelId: buildSessionOpenRequestId(sessionId) } : {}),
     bodySubscribed: options.isSessionBodySubscribed
       ? options.isSessionBodySubscribed(sessionId)
       : true,
-  });
+  };
+  const existing = options.ensureSessionTerminalChannel(sessionId, channelOptions);
+  const channel = existing?.state === 'closed' && currentTargetSocket
+    && currentTargetSocket.transportOwnership !== 'service'
+    ? options.ensureSessionTerminalChannel(sessionId, {
+        ...channelOptions, channelId: buildSessionOpenRequestId(sessionId),
+      })
+    : existing;
   if (!channel) {
     finalizeFailure('terminal mux channel could not be created', true);
     return;
@@ -176,7 +183,7 @@ export function openSessionMuxChannelByIntentRuntime(options: {
     options.startHandshakeTimeout?.();
     if (options.isSessionTargetMuxReady(sessionId)) {
       if (channel.state === 'open' || options.intent.resolvedSessionName === '__zterm_stream_control__') {
-        options.updateSessionTerminalChannelState(sessionId, 'open');
+        if (channel.state !== 'open') options.updateSessionTerminalChannelState(sessionId, 'open');
         options.runtimeDebug(`session.mux.${debugScope}.channel-reuse`, {
           sessionId,
           channelId: channel.channelId,

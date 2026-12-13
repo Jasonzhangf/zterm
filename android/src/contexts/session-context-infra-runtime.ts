@@ -1,5 +1,5 @@
 import { buildEmptyScheduleState } from '@zterm/shared';
-import { DEFAULT_TERMINAL_CACHE_LINES, resolveTerminalRequestWindowLines } from '../lib/mobile-config';
+import { resolveTerminalRequestWindowLines } from '../lib/mobile-config';
 import type { BridgeSettings } from '../lib/bridge-settings';
 import { resolveTraversalConfigFromHost } from '../lib/traversal/config';
 import { createClientDaemonTraversalSocket } from '../lib/client-daemon-connection';
@@ -252,10 +252,7 @@ export function resolveSessionCacheLinesRuntime(options: {
   if (!Number.isFinite(options.terminalCacheLines) || options.terminalCacheLines <= 0) {
     return threeScreenLines;
   }
-  return Math.min(
-    DEFAULT_TERMINAL_CACHE_LINES,
-    Math.max(threeScreenLines, Math.floor(options.terminalCacheLines)),
-  );
+  return Math.max(threeScreenLines, Math.floor(options.terminalCacheLines));
 }
 
 export function getSessionRenderBufferSnapshotRuntime(options: {

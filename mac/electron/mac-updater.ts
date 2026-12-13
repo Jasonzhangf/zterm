@@ -180,6 +180,19 @@ export async function checkForMacUpdates(options: {
   timeoutMs?: number;
 } = {}): Promise<MacUpdateCheckResult> {
   const info = getMacAppVersionInfo();
+  const start = applyAppUpdateOtaEvent(
+    ensureMacOtaMemory(info.versionName), { type: 'CHECK_START' }, { nowMs: Date.now() },
+  );
+  if (start.refusedReason) {
+    return {
+      status: 'error',
+      currentVersionName: info.versionName,
+      currentVersionCode: info.versionCode,
+      error: start.refusedReason,
+    };
+  }
+  const checking = start.memory;
+  macOtaMemory = checking;
   const baseTimeout = options.timeoutMs ?? 6000;
   // Probe local loopback / public Relay / Tailscale studio in parallel; prefer higher versionCode,
   // and on equal versionCode prefer loopback (on host itself) > public Relay HTTPS > Tailscale fallback.
@@ -207,8 +220,7 @@ export async function checkForMacUpdates(options: {
   }
 
   if (valid.length === 0) {
-    const mem = ensureMacOtaMemory(info.versionName);
-    macOtaMemory = applyAppUpdateOtaEvent(mem, { type: 'FAIL', message: lastError }, { nowMs: Date.now() }).memory;
+    macOtaMemory = applyAppUpdateOtaEvent(checking, { type: 'FAIL', message: lastError }, { nowMs: Date.now() }).memory;
     return {
       status: 'error',
       currentVersionName: info.versionName,
@@ -224,10 +236,6 @@ export async function checkForMacUpdates(options: {
     return a.priority - b.priority;
   });
   const best = valid[0];
-  const mem = ensureMacOtaMemory(info.versionName);
-  const checking = mem.state === 'CHECKING'
-    ? mem
-    : applyAppUpdateOtaEvent(mem, { type: 'CHECK_START' }, { nowMs: Date.now() }).memory;
   if (best.manifest.versionCode > info.versionCode) {
     macOtaMemory = applyAppUpdateOtaEvent(
       checking,

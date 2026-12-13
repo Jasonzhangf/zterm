@@ -41,6 +41,12 @@ export interface UseRemoteWindowViewportOptions {
   onResetGestures: () => void;
 }
 
+// @table:decisions object=RemoteWindowOrientationProjection module=android-remote-window-viewport
+const ORIENTATION_DISPLAY_POLICY = [
+  { state: 'fullscreen', fact: 'portrait', op: 'restore_preference', mode: 'saved', edgeToEdge: false },
+  { state: 'fullscreen', fact: 'landscape', op: 'adapt_source', mode: 'fill', edgeToEdge: true },
+] as const;
+
 export function useRemoteWindowViewport({
   state,
   receiverFrameSize,
@@ -57,6 +63,7 @@ export function useRemoteWindowViewport({
 }: UseRemoteWindowViewportOptions) {
   const [surfaceSize, setSurfaceSize] = useState<SurfaceSize | null>(null);
   const [quickBarHeightPx, setQuickBarHeightPx] = useState(0);
+  const [landscapeFullscreen, setLandscapeFullscreen] = useState(false);
   const lockedBaseSurfaceSizeRef = useRef<SurfaceSize | null>(null);
   const lockedPaddingBottomRef = useRef<number>(0);
   const pipActiveRef = useRef(pipActive);
@@ -68,7 +75,7 @@ export function useRemoteWindowViewport({
   const imeLiftActive = Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx));
   if (!imeLiftActive && !pipActive && surfaceSize) {
     lockedBaseSurfaceSizeRef.current = surfaceSize;
-    lockedPaddingBottomRef.current = Math.max(0, Math.round(preImePaddingBottomPx));
+    lockedPaddingBottomRef.current = landscapeFullscreen ? 0 : Math.max(0, Math.round(preImePaddingBottomPx));
   }
   const baseSurfaceSize = imeLiftActive && lockedBaseSurfaceSizeRef.current
     ? lockedBaseSurfaceSizeRef.current
@@ -80,6 +87,8 @@ export function useRemoteWindowViewport({
   const [viewportDebugSnapshot, setViewportDebugSnapshot] = useState<RemoteWindowViewportDebugSnapshot | null>(null);
   const fullscreenViewportRef = useRef(fullscreenViewport);
   const fullscreenDisplayModeRef = useRef<FullscreenDisplayMode>(fullscreenDisplayMode);
+  const portraitDisplayModeRef = useRef(fullscreenDisplayMode);
+  const measuredOrientationRef = useRef<'portrait' | 'landscape'>('portrait');
   const lastAutoImePanRef = useRef<{ key: string; panY: number } | null>(null);
   const pendingViewportRef = useRef<FullscreenViewportState | null>(null);
   const pendingViewportFrameRef = useRef<number | null>(null);
@@ -178,6 +187,7 @@ export function useRemoteWindowViewport({
 
   const setFullscreenDisplayMode = useCallback((next: FullscreenDisplayMode) => {
     fullscreenDisplayModeRef.current = next;
+    portraitDisplayModeRef.current = next;
     setFullscreenDisplayModeState(next);
     writeRemoteWindowFullscreenDisplayMode(next);
   }, []);
@@ -236,6 +246,26 @@ export function useRemoteWindowViewport({
       const imeActiveNow = imeLiftActiveRef.current;
       if (!imeActiveNow) {
         lockedBaseSurfaceSizeRef.current = next;
+        // The window is the orientation fact; a short surface caused by docks
+        // or the keyboard is not a device rotation. ResizeObserver still owns
+        // the actual surface dimensions used by the shared aspect operator.
+        const orientation = window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
+        if (currentState.mode === 'fullscreen' && measuredOrientationRef.current !== orientation) {
+          measuredOrientationRef.current = orientation;
+          const policy = ORIENTATION_DISPLAY_POLICY.find((row) => row.fact === orientation)!;
+          const mode = policy.mode === 'saved' ? portraitDisplayModeRef.current : policy.mode;
+          setLandscapeFullscreen(policy.edgeToEdge);
+          fullscreenDisplayModeRef.current = mode;
+          setFullscreenDisplayModeState(mode);
+          if (pendingViewportFrameRef.current !== null) {
+            window.cancelAnimationFrame(pendingViewportFrameRef.current);
+            pendingViewportFrameRef.current = null;
+          }
+          pendingViewportRef.current = null;
+          // Rotation changes the base fit rectangle. Keep the user's zoom;
+          // the shared clamp below adjusts only the pan to the new bounds.
+          lastAutoImePanRef.current = null;
+        }
       }
       const effectiveBaseSurface = imeActiveNow && lockedBaseSurfaceSizeRef.current
         ? lockedBaseSurfaceSizeRef.current
@@ -245,7 +275,7 @@ export function useRemoteWindowViewport({
         receiverFrameSizeRef.current,
         focusedWindowSlotRef.current,
       );
-      const displayMode = currentState.mode === 'fullscreen' ? fullscreenDisplayMode : initialFullscreenDisplayMode;
+      const displayMode = currentState.mode === 'fullscreen' ? fullscreenDisplayModeRef.current : initialFullscreenDisplayMode;
       const clamped = clampFullscreenViewport(
         fullscreenViewportRef.current,
         effectiveBaseSurface,
@@ -368,7 +398,7 @@ export function useRemoteWindowViewport({
     // When IME is closed, fullscreenOverlay physical paddingBottom already
     // reserves exact space for the quickbar/input docks; applying quickBarHeightPx
     // here as a second panY lift causes a ~90px empty gap above the quickbar.
-    const safeQuickBarHeightPx = keyboardLiftPx > 0
+    const safeQuickBarHeightPx = keyboardLiftPx > 0 && !landscapeFullscreen
       ? Math.max(0, Math.round(quickBarHeightPx), Math.round(extraBottomDockHeightPx))
       : 0;
     const totalLiftPx = keyboardLiftPx + safeQuickBarHeightPx;
@@ -445,7 +475,7 @@ export function useRemoteWindowViewport({
     lastAutoImePanRef.current = { key: autoKey, panY: clamped.panY };
     fullscreenViewportRef.current = clamped;
     setFullscreenViewportState(clamped);
-  }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, quickBarHeightPx, receiverFrameSize, state, surfaceSize]);
+  }, [baseSurfaceSize, bottomChromeInsetPx, bottomInsetPx, extraBottomDockHeightPx, focusedWindowSlotRef, fullscreenDisplayMode, landscapeFullscreen, quickBarHeightPx, receiverFrameSize, state, surfaceSize]);
 
   return {
     commitFullscreenViewport,
@@ -458,6 +488,7 @@ export function useRemoteWindowViewport({
     setFullscreenDisplayMode,
     setFullscreenViewport,
     baseSurfaceSize,
+    landscapeFullscreen,
     surfaceSize,
     viewportDebugSnapshot,
   };

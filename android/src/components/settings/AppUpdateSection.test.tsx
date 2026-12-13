@@ -3,8 +3,77 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { AppUpdateSection } from './AppUpdateSection';
+import type { AppUpdateSectionProps } from './AppUpdateSection';
 
 describe('AppUpdateSection', () => {
+  it('keeps machine order and URL selection stable across refresh, latency and online changes', () => {
+    const machine = (id: string, label: string) => ({
+      id,
+      label,
+      manifestUrl: `https://${id}.example/updates/latest.json`,
+      manifestSource: 'server-connected' as const,
+    });
+    const air = machine('air', 'Air | 80ms');
+    const studioB = machine('studio-b', 'Studio (Tailscale) | 5ms');
+    const studioA = machine('studio-a', 'Studio | 200ms');
+    const props: AppUpdateSectionProps = {
+      currentVersionName: '0.1.6.3602',
+      currentVersionCode: 1100036020,
+      updateDraft: { manifestUrl: '', autoCheckOnLaunch: false, ignoreUntilManualCheck: false },
+      latestManifest: null,
+      updateChecking: false,
+      updateInstalling: false,
+      updateError: null,
+      hasNewVersion: false,
+      hasUpdateIgnorePolicy: false,
+      onUpdateDraftChange: vi.fn(),
+      onCheckForUpdate: vi.fn(),
+      onInstallUpdate: vi.fn(),
+      onResetUpdateIgnorePolicy: vi.fn(),
+    };
+    const candidates = [studioB, air, studioA];
+    Object.freeze(candidates);
+    const { rerender } = render(<AppUpdateSection {...props} manifestCandidates={candidates} />);
+    const buttons = () => Array.from(screen.getByTestId('settings-update-machine-grid').querySelectorAll('button'));
+    const order = () => buttons().map((button) => button.title);
+    expect(order()).toEqual([air.label, studioA.label, studioB.label]);
+
+    // Click a same-name server through the public button and apply its draft update.
+    fireEvent.click(buttons()[2]);
+    const change = vi.mocked(props.onUpdateDraftChange);
+    expect(change).toHaveBeenCalledTimes(1);
+    const selectedDraft = change.mock.calls[0][0](props.updateDraft);
+    expect(selectedDraft).toMatchObject({
+      manifestUrl: studioB.manifestUrl,
+      manifestSource: 'server-connected',
+      explicitlySelected: true,
+    });
+    const refreshedAir = { ...air, label: 'Air | 1ms' };
+    const refreshedB = { ...studioB, label: 'Studio (Tailscale) | 900ms' };
+    const refreshedA = { ...studioA, label: 'Studio | 2ms' };
+    const refresh = (manifestCandidates: AppUpdateSectionProps['manifestCandidates']) => rerender(
+      <AppUpdateSection {...props} updateDraft={selectedDraft} manifestCandidates={manifestCandidates} />,
+    );
+    refresh([refreshedB, refreshedA, refreshedAir]);
+    expect(order()).toEqual([refreshedAir.label, refreshedA.label, refreshedB.label]);
+    expect(buttons().map((button) => button.textContent)).toEqual(['○ Air', '○ Studio', '● Studio']);
+    const selectedNode = buttons()[2];
+
+    // An offline machine disappears; the remaining identities retain their order and selection.
+    refresh([refreshedB, refreshedAir]);
+    expect(order()).toEqual([refreshedAir.label, refreshedB.label]);
+    expect(buttons()[1]).toBe(selectedNode);
+    expect(buttons()[1].textContent).toBe('● Studio');
+    refresh([refreshedA, refreshedB, refreshedAir]);
+    expect(order()).toEqual([refreshedAir.label, refreshedA.label, refreshedB.label]);
+    expect(buttons()[2]).toBe(selectedNode);
+    expect(buttons()[2].textContent).toBe('● Studio');
+    expect(change).toHaveBeenCalledTimes(1);
+    fireEvent.click(buttons()[1]);
+    expect(change.mock.calls[1][0](selectedDraft).manifestUrl).toBe(studioA.manifestUrl);
+    expect(candidates.map((candidate) => candidate.id)).toEqual(['studio-b', 'air', 'studio-a']);
+  });
+
   it('shows current version before latest manifest info', () => {
     render(
       <AppUpdateSection
