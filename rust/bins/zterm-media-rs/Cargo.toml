@@ -1,5 +1,6 @@
 [package]
 name = "zterm-media-rs"
+build = "../../swift-runtime.rs"
 version.workspace = true
 edition.workspace = true
 
@@ -17,6 +18,6 @@ zterm-capture-vt = { path = "../../crates/zterm-capture-vt" }
 zterm-clipboard = { path = "../../crates/zterm-clipboard" }
 zterm-input = { path = "../../crates/zterm-input" }
 zterm-protocol = { path = "../../crates/zterm-protocol" }
-zterm-table-engine = { path = "../../crates/zterm-table-engine" }
+appsdk-table-engine.workspace = true
 zterm-virtual-mic = { path = "../../crates/zterm-virtual-mic" }
 zterm-webrtc = { path = "../../crates/zterm-webrtc" }

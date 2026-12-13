@@ -272,6 +272,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Exercise native streaming tables and their consumers
+        if: ${{ needs.detect-changes.outputs.rust == 'true' }}
+        run: cargo test --locked --manifest-path rust/Cargo.toml -p zterm-webrtc -p zterm-media-rs --lib --bins
+
       - name: Build desktop shared contracts
         run: |
           pnpm --dir packages/shared run build
