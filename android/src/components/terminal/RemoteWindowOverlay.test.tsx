@@ -393,14 +393,6 @@ describe('RemoteWindowOverlay', () => {
     }
   });
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
-      matches: query.includes('orientation: landscape') && window.innerWidth > window.innerHeight,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(() => true),
-    })));
     // Most existing cases exercise portrait controls; orientation cases set
     // their own window dimensions independently of the measured video surface.
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });

@@ -167,17 +167,12 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   useEffect(() => clearPreviewLongPress, [clearPreviewLongPress]);
   const [openMenu, setOpenMenu] = useState<{ kind: 'quality' | 'display' | 'font-scale' | 'input'; top: number; left: number } | null>(null);
   const isAndroidPlatform = Capacitor.getPlatform() === 'android';
-  const [isLandscapeViewport, setIsLandscapeViewport] = useState(() => typeof window !== 'undefined' && window.matchMedia('(orientation: landscape)').matches);
+  const [isLandscapeViewport, setIsLandscapeViewport] = useState(() => typeof window !== 'undefined' && window.innerWidth > window.innerHeight);
   useEffect(() => {
-    const media = window.matchMedia('(orientation: landscape)');
-    const sync = () => setIsLandscapeViewport(media.matches);
+    const sync = () => setIsLandscapeViewport(window.innerWidth > window.innerHeight);
     sync();
-    media.addEventListener?.('change', sync);
     window.addEventListener('resize', sync);
-    return () => {
-      media.removeEventListener?.('change', sync);
-      window.removeEventListener('resize', sync);
-    };
+    return () => window.removeEventListener('resize', sync);
   }, []);
   const [nativeSafeTopPx, setNativeSafeTopPx] = useState<number>(() => readRemoteWindowSafeTopPx(isAndroidPlatform));
   useEffect(() => {

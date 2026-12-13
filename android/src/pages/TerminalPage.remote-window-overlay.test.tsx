@@ -223,14 +223,6 @@ function remoteWindowPayloads(sendInput: ReturnType<typeof vi.fn>) {
 
 describe('TerminalPage remote window overlay', () => {
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
-      matches: query.includes('orientation: landscape') && window.innerWidth > window.innerHeight,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(() => true),
-    })));
     Object.defineProperties(HTMLVideoElement.prototype, {
       requestVideoFrameCallback: {
         configurable: true,
@@ -1347,14 +1339,6 @@ describe('TerminalPage remote window overlay', () => {
 
 describe('TerminalPage remote window input outcome projection', () => {
   beforeEach(() => {
-    vi.stubGlobal('matchMedia', vi.fn((query: string) => ({
-      matches: query.includes('orientation: landscape') && window.innerWidth > window.innerHeight,
-      media: query,
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(() => true),
-    })));
     Object.defineProperties(HTMLVideoElement.prototype, {
       requestVideoFrameCallback: {
         configurable: true,

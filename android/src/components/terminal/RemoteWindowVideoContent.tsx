@@ -1,10 +1,18 @@
-import { useRef, type CSSProperties, type RefObject } from 'react';
+import { useRef, type CSSProperties, type RefObject, type SyntheticEvent } from 'react';
 import type { VideoRenderPipelineMemory } from '@zterm/shared';
 import ztermRemoteWindowLogoUrl from '../../../../assets/logo_engraved.png';
 import { foldRemoteWindowVideoRenderSnapshot } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { formatRemoteWindowStageLabel, formatTargetSubtitle } from './remote-window-overlay-helpers';
 import { styles } from './remote-window-overlay-styles';
+
+// Keep local recovery actions out of the remote video surface's input handlers.
+const stopSurfaceInput = (event: SyntheticEvent) => event.stopPropagation();
+const localRecoveryEvents = {
+  onPointerDown: stopSurfaceInput, onPointerUp: stopSurfaceInput,
+  onPointerMove: stopSurfaceInput, onPointerCancel: stopSurfaceInput,
+  onKeyDown: stopSurfaceInput, onKeyUp: stopSurfaceInput, onDoubleClick: stopSurfaceInput,
+};
 
 export interface RemoteWindowVideoContentProps {
   streamStarted: boolean;
@@ -128,8 +136,10 @@ export function RemoteWindowVideoContent({
         {streamStatus === 'error' && !silentRetryActive ? (
           <div
             data-testid="remote-window-stream-error"
+            {...localRecoveryEvents}
             style={{
               ...styles.videoStatus,
+              pointerEvents: 'auto',
               position: 'absolute',
               zIndex: 4,
               display: 'flex',
@@ -210,7 +220,7 @@ export function RemoteWindowVideoContent({
   }
   if (streamStatus === 'error') {
     return (
-      <div data-testid="remote-window-stream-error" style={{ ...styles.videoFrame, ...styles.videoError }}>
+      <div data-testid="remote-window-stream-error" {...localRecoveryEvents} style={{ ...styles.videoFrame, ...styles.videoError, pointerEvents: 'auto' }}>
         {wallpaper}
         <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</div>
         <div style={styles.videoMeta}>{streamErrorMessage || 'remote window stream failed'}</div>

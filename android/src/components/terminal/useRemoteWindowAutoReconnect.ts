@@ -222,8 +222,7 @@ export function useRemoteWindowAutoReconnect({
     return () => window.removeEventListener('online', onOnline);
   }, [activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state]);
 
-  // Keep auto-reconnect silent so no blocking manual reconnect prompt pops up after 10s;
-  // user can always exit via the fixed top-right close button.
+  // Reveal the manual action once automatic attempts are exhausted.
   const silentRetryActive = isErrorOrWaiting && !retryExhausted;
 
   const reconnectStatusText = isErrorOrWaiting
