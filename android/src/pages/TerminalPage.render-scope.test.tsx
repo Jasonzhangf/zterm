@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import type { ComponentProps } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session, SessionGroupHistory } from '../lib/types';
 import { STORAGE_KEYS } from '../lib/types';
@@ -142,6 +142,15 @@ const renderQuickBar = (props: TerminalQuickBarProps) => (
     </button>
   </div>
 );
+
+function openTerminalTools() {
+  fireEvent.click(screen.getByRole('button', { name: '工具' }));
+  return within(screen.getByRole('region', { name: '工具面板' }));
+}
+
+function clickTerminalTool(name: '状态' | '行号') {
+  fireEvent.click(openTerminalTools().getByRole('button', { name }));
+}
 
 vi.mock('../components/TerminalView', () => ({
   TerminalView: ({
@@ -465,7 +474,8 @@ describe('TerminalPage renderer scope', () => {
     const session2 = makeSession('s2');
     const view = renderTerminalPage([session1, session2], session1);
 
-    fireEvent.click(screen.getByRole('button', { name: '状态' }));
+    const tools = openTerminalTools();
+    fireEvent.click(tools.getByRole('button', { name: '状态' }));
     expect(screen.getByText('渲染')).not.toBeNull();
     expect(screen.getByText('follow')).not.toBeNull();
     expect(screen.getByTestId('terminal-debug-active-flag').textContent).toBe('connected / waiting · A');
@@ -505,12 +515,13 @@ describe('TerminalPage renderer scope', () => {
     expect(screen.queryByText('渲染')).toBeNull();
     expect(screen.getByTestId('terminal-view-s1').getAttribute('data-show-line-numbers')).toBe('false');
 
-    fireEvent.click(screen.getByRole('button', { name: '状态' }));
+    const tools = openTerminalTools();
+    fireEvent.click(tools.getByRole('button', { name: '状态' }));
 
     expect(screen.getByText('渲染')).not.toBeNull();
     expect(screen.getByTestId('terminal-view-s1').getAttribute('data-show-line-numbers')).toBe('false');
 
-    fireEvent.click(screen.getByRole('button', { name: '状态' }));
+    fireEvent.click(tools.getByRole('button', { name: '状态' }));
 
     expect(screen.queryByText('渲染')).toBeNull();
     expect(screen.getByTestId('terminal-view-s1').getAttribute('data-show-line-numbers')).toBe('false');
@@ -558,7 +569,7 @@ describe('TerminalPage renderer scope', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '状态' }));
+    clickTerminalTool('状态');
 
     expect(screen.getByText('窗格')).not.toBeNull();
     expect(screen.getByText('x4')).not.toBeNull();
@@ -576,11 +587,12 @@ describe('TerminalPage renderer scope', () => {
     expect(screen.queryByText('渲染')).toBeNull();
     expect(screen.getByTestId('terminal-view-s1').getAttribute('data-show-line-numbers')).toBe('false');
 
-    fireEvent.click(screen.getByRole('button', { name: '行号' }));
+    const tools = openTerminalTools();
+    fireEvent.click(tools.getByRole('button', { name: '行号' }));
     expect(screen.getByTestId('terminal-view-s1').getAttribute('data-show-line-numbers')).toBe('true');
     expect(screen.queryByText('渲染')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '行号' }));
+    fireEvent.click(tools.getByRole('button', { name: '行号' }));
     expect(screen.getByTestId('terminal-view-s1').getAttribute('data-show-line-numbers')).toBe('false');
   });
 
