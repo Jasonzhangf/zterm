@@ -16,8 +16,20 @@ struct Rect {
     bottom: i32,
 }
 
+#[repr(C)]
+#[derive(Default)]
+struct UserObjectFlags {
+    inherit: i32,
+    reserved: i32,
+    flags: u32,
+}
+
 #[link(name = "user32")]
 extern "system" {
+    fn GetProcessWindowStation() -> isize;
+    fn GetUserObjectInformationW(
+        object: isize, index: i32, info: *mut UserObjectFlags, size: u32, needed: *mut u32,
+    ) -> i32;
     fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
     fn IsWindow(hwnd: isize) -> i32;
@@ -29,6 +41,22 @@ extern "system" {
 }
 
 pub fn capture_display_bounds(_display_id: u32) -> Option<(f64, f64, f64, f64)> {
+    // Non-interactive window stations also return synthetic screen metrics.
+    const UOI_FLAGS: i32 = 1;
+    const WSF_VISIBLE: u32 = 1;
+    let mut flags = UserObjectFlags::default();
+    let ok = unsafe {
+        GetUserObjectInformationW(
+            GetProcessWindowStation(),
+            UOI_FLAGS,
+            &mut flags,
+            std::mem::size_of::<UserObjectFlags>() as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 || flags.flags & WSF_VISIBLE == 0 {
+        return None;
+    }
     let w = unsafe { GetSystemMetrics(SM_CXSCREEN) };
     let h = unsafe { GetSystemMetrics(SM_CYSCREEN) };
     (w >= 320 && h >= 240).then_some((0.0, 0.0, f64::from(w), f64::from(h)))
@@ -93,8 +121,13 @@ extern "system" fn enum_window_target_cb(hwnd: isize, lparam: isize) -> i32 {
 }
 
 pub fn list_window_targets_json() -> String {
-    let screen_w = unsafe { GetSystemMetrics(SM_CXSCREEN) }.max(640);
-    let screen_h = unsafe { GetSystemMetrics(SM_CYSCREEN) }.max(480);
+    let Some((_, _, width, height)) = capture_display_bounds(1) else {
+        return serde_json::json!({
+            "windows": [], "error": "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE",
+            "message": "Windows 采集进程没有可用的交互桌面"
+        }).to_string();
+    };
+    let (screen_w, screen_h) = (width as i32, height as i32);
     let display_bounds = serde_json::json!({
         "x": 0,
         "y": 0,
@@ -390,6 +423,10 @@ fn run_capture_loop(inner: Arc<WindowsCaptureInner>) {
 
 impl CaptureVtSession {
     pub fn start(cfg: CaptureConfig) -> anyhow::Result<(Self, Arc<LatestFrameSlot>)> {
+        anyhow::ensure!(
+            capture_display_bounds(cfg.target_display_id).is_some(),
+            "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE"
+        );
         let slot = LatestFrameSlot::new();
         let inner = Arc::new(WindowsCaptureInner {
             cfg: Mutex::new(cfg),
@@ -539,4 +576,16 @@ impl Drop for CaptureVtSession {
             let _ = handle.join();
         }
     }
+}
+
+#[test]
+#[ignore = "run in a non-interactive Windows service session"]
+fn noninteractive_station_has_no_capture_target() {
+    let targets: serde_json::Value = serde_json::from_str(&list_window_targets_json()).unwrap();
+    assert_eq!(targets["windows"], serde_json::json!([]));
+    assert_eq!(targets["error"], "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE");
+    let error = CaptureVtSession::start(CaptureConfig::default())
+        .err()
+        .expect("a non-interactive station cannot start a desktop encoder");
+    assert_eq!(error.to_string(), "WINDOWS_INTERACTIVE_DISPLAY_UNAVAILABLE");
 }
