@@ -2620,7 +2620,7 @@ describe('RemoteWindowOverlay', () => {
       mediaStream,
     }));
 
-    render(
+    const view = render(
       <RemoteWindowOverlay
         activeSessionId="session-embedded-pointer"
         embedded
@@ -2657,6 +2657,13 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.pointerDown(surface, { pointerId: 11, clientX: 40, clientY: 90, pointerType: 'touch', isPrimary: true, buttons: 1 });
     fireEvent.pointerMove(surface, { pointerId: 11, clientX: 40, clientY: 40, pointerType: 'touch', isPrimary: true, buttons: 1 });
     fireEvent.pointerUp(surface, { pointerId: 11, clientX: 40, clientY: 40, pointerType: 'touch', isPrimary: true, buttons: 0 });
+    expect(sendInput).not.toHaveBeenCalled();
+    view.rerender(<RemoteWindowOverlay activeSessionId="session-embedded-pointer" embedded embeddedFullscreen
+      requestTargets={requestTargets} startStream={startStream} sendInput={sendInput} />);
+    await waitFor(() => expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen'));
+    fireEvent.pointerDown(surface, { pointerId: 12, clientX: 40, clientY: 90, pointerType: 'touch', buttons: 1 });
+    fireEvent.pointerMove(surface, { pointerId: 12, clientX: 40, clientY: 40, pointerType: 'touch', buttons: 1 });
+    fireEvent.pointerUp(surface, { pointerId: 12, clientX: 40, clientY: 40, pointerType: 'touch', buttons: 0 });
     expect(remoteInputPayloads(sendInput).length).toBeGreaterThan(0);
 
   });

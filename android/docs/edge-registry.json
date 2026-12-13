@@ -2831,6 +2831,16 @@
     },
     {
       "from_module": "client.remote_window_overlay",
+      "to_module": "client.input_runtime",
+      "status": "active"
+    },
+    {
+      "from_module": "client.remote_window_overlay",
+      "to_module": "client.shell_skeleton",
+      "status": "active"
+    },
+    {
+      "from_module": "client.remote_window_overlay",
       "to_module": "client.runtime",
       "status": "active"
     },
