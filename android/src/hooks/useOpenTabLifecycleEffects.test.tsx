@@ -212,8 +212,8 @@ describe('useOpenTabLifecycleEffects', () => {
       auditOpenTabsAgainstRemoteSessions={auditOpenTabsAgainstRemoteSessions}
     />);
 
-    window.dispatchEvent(new Event('zterm-native-foreground-resume'));
-    window.dispatchEvent(new Event('zterm-native-foreground-resume'));
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
 
     expect(onForegroundResume).toHaveBeenCalledTimes(1);
     expect(onForegroundResume).toHaveBeenCalledWith('resume');

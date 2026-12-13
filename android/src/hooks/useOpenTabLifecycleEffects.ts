@@ -5,6 +5,7 @@ import { shouldResumeForeground } from '@zterm/shared/terminal/foreground-resume
 import { subscribeSessionStatusSignal } from '../contexts/SessionContext';
 import { createForegroundRefreshRuntime, markForegroundRuntimeHidden } from '../lib/app-foreground-refresh';
 import { runtimeDebug } from '../lib/runtime-debug';
+import { subscribeNativeForegroundResume } from '../lib/native-lifecycle-channel';
 import type { Session } from '../lib/types';
 import { projectNetworkIdentitySnapshotError, type NetworkIdentityRuntime } from '../lib/network-identity';
 import type {
@@ -225,8 +226,7 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
   }, [maybeProjectForegroundResume]);
 
   useEffect(() => {
-    window.addEventListener('zterm-native-foreground-resume', onNativeForegroundResume);
-    return () => window.removeEventListener('zterm-native-foreground-resume', onNativeForegroundResume);
+    return subscribeNativeForegroundResume(onNativeForegroundResume);
   }, [onNativeForegroundResume]);
 
   useEffect(() => {

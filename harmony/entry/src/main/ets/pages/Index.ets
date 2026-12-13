@@ -23,7 +23,7 @@ if (location.origin === 'http://zterm.localhost' && window === window.top) {
 }
 `;
 const NATIVE_FOREGROUND_RESUME_SCRIPT =
-  "window.dispatchEvent(new CustomEvent('zterm-native-foreground-resume'))";
+  'window.ZTermNativeLifecycle.notifyForegroundResume()';
 const CONTENT_TYPES: Record<string, string> = {
   'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css', 'png': 'image/png',
   'svg': 'image/svg+xml', 'wasm': 'application/wasm', 'woff2': 'font/woff2'

@@ -71,7 +71,7 @@ test('native page show explicitly notifies the Web foreground recovery owner', (
   const js = method.replace('onPageShow(): void', 'onPageShow()').replace(/: Error/g, '');
   const page = vm.runInNewContext(`new (class Page { ${js} })()`, {
     NATIVE_FOREGROUND_RESUME_SCRIPT:
-      "window.dispatchEvent(new CustomEvent('zterm-native-foreground-resume'))",
+      'window.ZTermNativeLifecycle.notifyForegroundResume()',
   });
   const calls = [];
   page.controllerAttached = true;
@@ -84,9 +84,9 @@ test('native page show explicitly notifies the Web foreground recovery owner', (
 
   assert.deepEqual(calls, [
     'active',
-    "window.dispatchEvent(new CustomEvent('zterm-native-foreground-resume'))",
+    'window.ZTermNativeLifecycle.notifyForegroundResume()',
   ]);
-  assert.match(source, /NATIVE_FOREGROUND_RESUME_SCRIPT[\s\S]*zterm-native-foreground-resume/);
+  assert.match(source, /NATIVE_FOREGROUND_RESUME_SCRIPT[\s\S]*ZTermNativeLifecycle\.notifyForegroundResume/);
 });
 
 test('native window preserves SDK non-immersive layout without duplicate insets', () => {
