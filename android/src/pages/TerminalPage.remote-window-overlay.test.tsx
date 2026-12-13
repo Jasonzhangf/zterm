@@ -446,6 +446,7 @@ describe('TerminalPage remote window overlay', () => {
   });
 
   it('closes the embedded resource sheet when the fullscreen remote-window close button is pressed', async () => {
+    const onOpenConnections = vi.fn();
     const session = makeSession('s1');
     const mediaStream = { id: 'media-stream-embedded-close' } as MediaStream;
     const onRequestRemoteWindowTargets = vi.fn(async () => ({
@@ -498,7 +499,7 @@ describe('TerminalPage remote window overlay', () => {
         onMoveSession={vi.fn()}
         onRenameSession={vi.fn()}
         onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
+        onOpenConnections={onOpenConnections}
         onOpenQuickTabPicker={vi.fn()}
         onResize={vi.fn()}
         onTerminalInput={vi.fn()}
@@ -535,6 +536,7 @@ describe('TerminalPage remote window overlay', () => {
     });
 
     fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
+    expect(onOpenConnections.mock.calls).toEqual([['stream']]);
     await waitFor(() => {
       expect(screen.queryByTestId('resource-bottom-sheet')).toBeNull();
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
@@ -542,6 +544,9 @@ describe('TerminalPage remote window overlay', () => {
   });
 
   it('walks the page Back/Escape daisy chain from fullscreen shrink to the existing local exit path', async () => {
+    const onOpenConnections = vi.fn();
+    const setPipEligible = vi.fn(async (_input: { enabled: boolean }) => {});
+    vi.stubGlobal('Capacitor', { Plugins: { RemoteWindowPip: { setPipEligible } } });
     const session = makeSession('s1');
     const mediaStream = { id: 'media-stream-page-back' } as MediaStream;
     const onRequestRemoteWindowTargets = vi.fn(async () => ({
@@ -588,7 +593,7 @@ describe('TerminalPage remote window overlay', () => {
         onMoveSession={vi.fn()}
         onRenameSession={vi.fn()}
         onCloseSession={vi.fn()}
-        onOpenConnections={vi.fn()}
+        onOpenConnections={onOpenConnections}
         onOpenQuickTabPicker={vi.fn()}
         onResize={vi.fn()}
         onTerminalInput={vi.fn()}
@@ -606,11 +611,14 @@ describe('TerminalPage remote window overlay', () => {
       />,
     );
 
+    expect(setPipEligible.mock.calls.at(-1)?.[0].enabled).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
+    expect(setPipEligible.mock.calls.at(-1)?.[0].enabled).toBe(false);
     await screen.findByTestId('remote-window-video');
 
     // The persistent strip exposes exactly one labelled local-exit control.
+    expect(setPipEligible.mock.calls.at(-1)?.[0].enabled).toBe(false);
     expect(screen.getByRole('button', { name: '退出串流' })).toBeTruthy();
 
     await waitFor(() => {
@@ -620,10 +628,12 @@ describe('TerminalPage remote window overlay', () => {
     // Escape first shrinks fullscreen back to floating, then runs the existing
     // local exit path; it never touches host/capture identity.
     fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onOpenConnections).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('floating');
     });
     fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onOpenConnections.mock.calls).toEqual([['stream']]);
     await waitFor(() => {
       expect(screen.queryByTestId('remote-window-locked-overlay')).toBeNull();
     });

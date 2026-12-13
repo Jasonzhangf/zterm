@@ -19,6 +19,7 @@ export interface RemoteWindowVideoContentProps {
   receiverAttached: boolean;
   audioEnabled?: boolean;
   overviewCropVisible: boolean;
+  compositeSource?: boolean;
   videoHasPlayed: boolean;
   hasDecodedFrame?: boolean;
   focusedVideoStyle: CSSProperties | null;
@@ -42,6 +43,7 @@ export function RemoteWindowVideoContent({
   receiverAttached,
   audioEnabled = false,
   overviewCropVisible,
+  compositeSource = false,
   videoHasPlayed,
   hasDecodedFrame,
   focusedVideoStyle,
@@ -174,12 +176,9 @@ export function RemoteWindowVideoContent({
             ...focusedVideoStyle,
             objectFit: 'contain',
             objectPosition: '50% 50%',
-            // Android WebView hardware compositor does not render WebRTC
-            // MediaStream <video> to the screen even when readyState=4 and
-            // play() resolves. The focus display canvas draws the same frames
-            // via drawImage, so the source video is kept at opacity 0 as the
-            // decode surface only.
-            opacity: 0,
+            // A WebView can decode both layers but only composite one of them.
+            // Never expose an uncropped atlas underneath the selected window.
+            opacity: renderVisibility.showLiveVideo && !compositeSource ? 1 : 0,
             visibility: 'visible',
           }}
         />

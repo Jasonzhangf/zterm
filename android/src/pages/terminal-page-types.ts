@@ -89,7 +89,8 @@ export interface TerminalPageProps {
   openRemoteWindowInResourceDrawer?: boolean;
   renderQuickBar?: TerminalQuickBarSlot['render'];
   renderTerminalShell?: TerminalShellUiSlot['render'];
-  onOpenConnections: () => void;
+  onOpenConnections: (entryMode?: 'stream') => void;
+  pipBlocked?: boolean;
   onOpenQuickTabPicker: (paneId?: string, hostKey?: string, createOptions?: { sessionName?: string; cwd?: string; terminalBackend?: 'tmux' | 'herdr' }) => void;
   onOpenDrawerRemoteSession?: (target: DrawerRemoteSessionTarget, sessionName: string, options?: { activate?: boolean; navigate?: boolean }) => string | null | undefined | void;
   onRenameRemoteSession?: (sessionId: string, nextSessionName: string) => void | Promise<void>;
@@ -234,6 +235,7 @@ export function terminalPagePropsEqual(
     && prev.onUseAutoSession === next.onUseAutoSession
     && prev.onUseWebSocketSession === next.onUseWebSocketSession
     && prev.onOpenConnections === next.onOpenConnections
+    && prev.pipBlocked === next.pipBlocked
     && prev.onOpenQuickTabPicker === next.onOpenQuickTabPicker
     && prev.onOpenDrawerRemoteSession === next.onOpenDrawerRemoteSession
     && prev.onCloseDrawerRemoteSession === next.onCloseDrawerRemoteSession

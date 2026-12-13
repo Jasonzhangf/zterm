@@ -1,5 +1,6 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import { TerminalHeader } from '../components/terminal/TerminalHeader';
 import {
@@ -145,7 +146,8 @@ function TerminalPageComponent({
   openRemoteWindowInResourceDrawer = false,
   renderQuickBar,
   renderTerminalShell,
-  onOpenConnections,
+  onOpenConnections: openConnections,
+  pipBlocked = false,
   onOpenQuickTabPicker,
   onOpenDrawerRemoteSession,
   onCloseDrawerRemoteSession,
@@ -818,12 +820,8 @@ function TerminalPageComponent({
     onSwitchSession(targetSession.id);
   }, [findPaneForSession, getPaneSessionIds, onSwitchSession, sessionDrawerGestureEnabled, switchTabInPane]);
 
-  const launchedDirectStreamRef = useRef(false);
-  useEffect(() => {
-    if (pendingStreamLaunchIntent) {
-      launchedDirectStreamRef.current = true;
-    }
-  }, [pendingStreamLaunchIntent]);
+  const onOpenConnections = useCallback(() => openConnections(), [openConnections]);
+  const handleStreamExit = useCallback(() => openConnections('stream'), [openConnections]);
 
   const handleRemoteWindowOverlayOpenStateChange = useCallback((open: boolean) => {
     setRemoteWindowQuickBarSuppressed(open);
@@ -831,13 +829,6 @@ function TerminalPageComponent({
       hideTerminalInputForRemoteWindow();
     }
   }, [hideTerminalInputForRemoteWindow]);
-
-  const handleRemoteWindowExplicitClose = useCallback(() => {
-    if (launchedDirectStreamRef.current) {
-      launchedDirectStreamRef.current = false;
-      onOpenConnections?.();
-    }
-  }, [onOpenConnections]);
 
   const handleRemoteWindowBodySubscriptionSuppressedChange = useCallback((suppressed: boolean) => {
     onActiveBodySubscriptionSuppressedChange?.(suppressed);
@@ -1106,7 +1097,15 @@ function TerminalPageComponent({
 
   const effectiveStreamSession = streamSession ?? activeSession;
   const effectiveStreamSessionId = effectiveStreamSession?.id ?? uiSessionId;
+  const reportStreamSurface = useTerminalPipEligibility({
+    blocked: Boolean(pipBlocked || !renderTerminalShell || sessionPickerDebugMode || sessionDrawerOpen
+      || sessionPreviewOpen || tabManagerOpen || attachmentDrawerOpen || scheduleOpen || terminalDialog
+      || drawerCloseDialog || remoteScreenshotPreview || debugOverlayVisible),
+    tui: !fileTransferOpen && !streamSession && !pendingStreamLaunchIntent ? uiSession : null,
+  });
   const sharedRemoteWindowSlotProps = {
+    onPipSurfaceChange: reportStreamSurface,
+    onExplicitClose: handleStreamExit,
     activeSessionId: effectiveStreamSessionId,
     hostId: effectiveStreamSession?.daemonHostId || effectiveStreamSession?.hostId,
     appForegroundActive,
@@ -1370,7 +1369,7 @@ function TerminalPageComponent({
                   data-testid="remote-window-direct-launch-cancel"
                   onClick={() => {
                     onStreamLaunchIntentConsumed?.(pendingStreamLaunchIntent.nonce);
-                    onOpenConnections();
+                    handleStreamExit();
                   }}
                   style={{
                     padding: '6px 14px',
@@ -1395,7 +1394,6 @@ function TerminalPageComponent({
               onOpenResourceDrawer: openRemoteWindowInResourceDrawer && Boolean(fileBrowserSessionPort && renderFileBrowser)
                 ? handleOpenResourceDrawer
                 : undefined,
-              onExplicitClose: handleRemoteWindowExplicitClose,
               pendingStreamLaunchIntent,
               onStreamPlaying,
               onStreamLaunchIntentConsumed,

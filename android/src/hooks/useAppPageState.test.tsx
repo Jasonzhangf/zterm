@@ -93,6 +93,24 @@ describe('useAppPageState', () => {
     expect(appListenerMock.exitApp).not.toHaveBeenCalled();
   });
 
+  it('restores the stream host list without letting a late runtime session change the page', () => {
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'stream', streamSessionId: 'control' }));
+    const ensureTerminalPageVisible = vi.fn();
+    const { result, rerender } = renderHook((sessions: typeof sessionS1[]) => useAppPageState({
+      hosts: [], sessions, runtimeActiveSessionId: 's1',
+      addHost: vi.fn(), updateHost: vi.fn(), deleteHost: vi.fn(), ensureTerminalPageVisible,
+    }), { initialProps: [] as typeof sessionS1[] });
+    const home = { kind: 'connections', entryMode: 'stream' };
+    expect(result.current.pageState).toEqual(home);
+    act(() => result.current.handleOpenSettingsPage());
+    rerender([sessionS1]);
+    expect(result.current.pageState.kind).toBe('settings');
+    act(() => appListenerMock.backButton?.());
+    expect(result.current.pageState).toEqual(home);
+    expect(ensureTerminalPageVisible).not.toHaveBeenCalled();
+    expect(appListenerMock.exitApp).not.toHaveBeenCalled();
+  });
+
   it('preserves Android exit behavior when the current page does not own back navigation', async () => {
     renderHook(() => useAppPageState({
       hosts: [],

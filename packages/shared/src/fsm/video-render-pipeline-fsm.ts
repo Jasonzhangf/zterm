@@ -221,12 +221,13 @@ export interface VideoRenderVisibilityProjection {
   readonly showStageStatus: boolean;
   readonly focusCanvasOpacity: 0 | 1;
   readonly showOverviewCrop: boolean;
+  readonly showLiveVideo?: true;
 }
 
 export const VIDEO_RENDER_VISIBILITY_TABLE: Readonly<Record<VideoRenderPipelineState, VideoRenderVisibilityProjection>> = {
   IDLE: { showWallpaper: true, showStageStatus: true, focusCanvasOpacity: 0, showOverviewCrop: false },
   AWAITING_FIRST_FRAME: { showWallpaper: true, showStageStatus: true, focusCanvasOpacity: 0, showOverviewCrop: false },
-  RENDERING_LIVE_FOCUS: { showWallpaper: false, showStageStatus: false, focusCanvasOpacity: 1, showOverviewCrop: false },
+  RENDERING_LIVE_FOCUS: { showWallpaper: false, showStageStatus: false, focusCanvasOpacity: 1, showOverviewCrop: false, showLiveVideo: true },
   RENDERING_OVERVIEW_CROP: { showWallpaper: false, showStageStatus: false, focusCanvasOpacity: 0, showOverviewCrop: true },
   RENDERING_FROZEN_PLACEHOLDER: { showWallpaper: false, showStageStatus: false, focusCanvasOpacity: 1, showOverviewCrop: false },
   RENDER_ERROR: { showWallpaper: true, showStageStatus: false, focusCanvasOpacity: 0, showOverviewCrop: false },

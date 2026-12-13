@@ -745,6 +745,33 @@ describe('ConnectionsPage successful host app recovery', () => {
     expect(connect.mock.calls).toEqual([[session.id, success]]);
   });
 
+  it('shows streamable saved hosts on exit without automatically resuming on mount or foreground', async () => {
+    seed(true);
+    localStorage.setItem('zterm:auto-resume-last-stream:v1', '1');
+    const request = vi.fn(async () => ({ requestId: 'manual', targets: [success] }));
+    const settings = vi.fn();
+    render(<ConnectionsPage initialEntryMode="stream" savedConnections={[host]} streamControlSessions={[session]}
+      onRequestStreamTargets={request} onOpenSettings={settings} />);
+    const chip = await screen.findByTestId('stream-entry-machine-chip');
+    expect(chip.textContent).toContain('Mac Studio');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    try {
+      for (const value of ['hidden', 'visible'] as const) {
+        visibility.mockReturnValue(value);
+        fireEvent(document, new Event('visibilitychange'));
+      }
+      expect(request).not.toHaveBeenCalled();
+      expect(settings).not.toHaveBeenCalled();
+      expect(screen.getByTestId('auto-resume-last-stream-toggle').getAttribute('aria-pressed')).toBe('true');
+      fireEvent.click(chip);
+      await screen.findByTestId('stream-entry-target-row');
+      fireEvent.click(screen.getByRole('button', { name: '设置和升级' }));
+      expect(settings).toHaveBeenCalledTimes(1);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
   it('uses the successful App on cold start', async () => {
     seed(true);
     localStorage.setItem('zterm:auto-resume-last-stream:v1', '1');

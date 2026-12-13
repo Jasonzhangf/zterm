@@ -55,7 +55,7 @@ import {
 import { useFileBrowserSessionPortOwner } from './lib/plugin-file-browser/file-browser-session-port';
 import { buildAppUpdateManifestCandidates } from './lib/app-update-relay-manifest';
 import type { AppUpdateManifestCandidate, AppUpdateRouteSnapshot } from './lib/app-update';
-import { openConnectionsPage, openTerminalPage } from './lib/page-state';
+import { openConnectionsPage, openStreamPage, openTerminalPage } from './lib/page-state';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { ConnectionPropertiesPage } from './pages/ConnectionPropertiesPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -581,8 +581,8 @@ export function AppContent({
     availableManifest,
   });
 
-  const handleOpenConnectionsPageWithAudit = useCallback(() => {
-    handleOpenConnectionsPage();
+  const handleOpenConnectionsPageWithAudit = useCallback((entryMode?: 'stream') => {
+    handleOpenConnectionsPage(entryMode);
     void auditOpenTabsAgainstRemoteSessions('connections-page-open').catch((error) => {
       console.error('[App] Failed to audit remote session truth on connections page open:', error);
     });
@@ -780,10 +780,9 @@ export function AppContent({
     sessionId: string;
     target: import('./lib/types').RemoteWindowStreamTargetManifest;
   } | null>(null);
-  const [activeStreamSessionId, setActiveStreamSessionId] = useState<string | null>(null);
+  const activeStreamSessionId = pageState.kind === 'stream' ? pageState.streamSessionId : null;
 
   const handleResumeHomeSession = useCallback((sessionId: string) => {
-    setActiveStreamSessionId(null);
     setPendingStreamLaunchIntent(null);
     handleSwitchSessionWithHistory(sessionId);
     ensureTerminalPageVisible();
@@ -806,10 +805,9 @@ export function AppContent({
     sessionId: string,
     target: import('./lib/types').RemoteWindowStreamTargetManifest,
   ) => {
-    setActiveStreamSessionId(sessionId);
-    ensureTerminalPageVisible();
+    setPageState(openStreamPage(sessionId));
     setPendingStreamLaunchIntent({ nonce: Date.now(), sessionId, target });
-  }, [ensureTerminalPageVisible]);
+  }, [setPageState]);
 
   const handleStreamPlaying = useCallback((sessionId: string, target: import('./lib/types').RemoteWindowStreamTargetManifest) => {
     const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
@@ -825,6 +823,7 @@ export function AppContent({
       <div style={{ width: '100%', height: '100%', overflow: 'hidden' }}>
         {pageState.kind === 'connections' && (
           <ConnectionsPage
+            initialEntryMode={pageState.entryMode}
             savedConnections={homeSavedConnections}
             activeSessions={tuiHomeSessions}
             streamControlSessions={streamControlSessions}
@@ -971,8 +970,9 @@ export function AppContent({
           />
         )}
 
-        {pageState.kind === 'terminal' && (
+        {(pageState.kind === 'terminal' || pageState.kind === 'stream') && (
           <TerminalPage
+            pipBlocked={Boolean(pickerMode || appDialog || permissionChecklist.isOpen || availableManifest || readyUpdatePromptVisible)}
             appForegroundActive={appForegroundActive}
             sessions={terminalSessions}
             sessionGroups={sessionGroups}
@@ -988,10 +988,9 @@ export function AppContent({
             onForceRelaySession={handleForceRelaySession}
             onUseAutoSession={handleUseAutoSession}
             onUseWebSocketSession={handleUseWebSocketSession}
-            onOpenConnections={() => {
-              setActiveStreamSessionId(null);
+            onOpenConnections={(entryMode) => {
               setPendingStreamLaunchIntent(null);
-              handleOpenConnectionsPageWithAudit();
+              handleOpenConnectionsPageWithAudit(entryMode);
             }}
             onOpenQuickTabPicker={handleOpenQuickTabPicker}
             onOpenDrawerRemoteSession={handleOpenGroupSession}

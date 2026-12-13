@@ -1,12 +1,13 @@
 import { projectRemoteWindowLockedSlice } from './remote-window-overlay-projection';
 import {
-  memo, useCallback, useEffect, useMemo, useRef, useState,
+  memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useRemoteWindowFloatingGeometry } from './useRemoteWindowFloatingGeometry';
 import { stopRemoteWindowOverlayStreams, useRemoteWindowCloseFlow } from './useRemoteWindowCloseFlow';
 import { useRemoteWindowPipSync } from './useRemoteWindowPipSync';
+import type { StreamSurface } from '../../hooks/useTerminalPipEligibility';
 import { useRemoteWindowControlMessages, useRemoteWindowInputFeedback, type RemoteWindowInputContext, type SendDockInput } from './useRemoteWindowControlMessages';
 import { useRemoteWindowStreamStarter, type RemoteWindowStreamStartResult } from './useRemoteWindowStreamStarter';
 import { useRemoteWindowLifecycleEffects } from './useRemoteWindowLifecycleEffects';
@@ -189,6 +190,7 @@ export interface RemoteWindowOverlayProps {
   onOpenResourceDrawer?: (tab: 'web' | 'stream') => void;
   onOpenStateChange?: (open: boolean) => void;
   onExplicitClose?: () => void;
+  onPipSurfaceChange?: (surface: StreamSurface) => void;
   onBodySubscriptionSuppressedChange?: (suppressed: boolean) => void;
   onInputContextChange?: (context: RemoteWindowInputContext | null) => void;
   onRequestKeyboard?: () => void;
@@ -225,6 +227,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   onOpenResourceDrawer,
   onOpenStateChange,
   onExplicitClose,
+  onPipSurfaceChange,
   onBodySubscriptionSuppressedChange,
   onInputContextChange,
   onRequestKeyboard,
@@ -260,7 +263,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const [networkHudOpen, setNetworkHudOpen] = useState<boolean>(() => readRemoteWindowNetworkHudOpen());
   const [remoteTextInputFocusNonce, setRemoteTextInputFocusNonce] = useState(0);
   const [remoteTextInputBlurNonce, setRemoteTextInputBlurNonce] = useState(0);
-  const { pipActive, syncPipEligibility } = useRemoteWindowPipSync();
+  const pipActive = useRemoteWindowPipSync();
   const { displayOrientation, resizePolicy, setResizePolicy, audioEnabled, setAudioEnabled, qualitySettings, maxBitrateCapBps, setDisplayOrientation, commitQualitySettings } = useRemoteWindowDisplayQualityControls({ target: state.phase === 'targetLocked' ? state.target : null });
   const [virtualMousePos, setVirtualMousePos] = useState<VirtualMousePosition>({ normX: 0.5, normY: 0.5 });
   const virtualMousePosRef = useRef<VirtualMousePosition>(virtualMousePos);
@@ -815,8 +818,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const handleExplicitClose = useCallback(() => {
     writeLastActiveRemoteStream(activeSessionId, false, hostId);
     handleClose(true);
-    onExplicitClose?.();
-  }, [activeSessionId, hostId, handleClose, onExplicitClose]);
+    if (state.phase === 'targetLocked' && !browserOnly) onExplicitClose?.();
+  }, [activeSessionId, hostId, handleClose, onExplicitClose, state.phase, browserOnly]);
   const {
     remoteCloseState,
     resetRemoteCloseState,
@@ -1223,6 +1226,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       receiverAttached={Boolean(receiverMediaStream)}
       audioEnabled={audioEnabled}
       overviewCropVisible={overviewCropVisible}
+      compositeSource={Boolean(compositeLayout && !overviewMediaStream)}
       videoHasPlayed={videoHasPlayed}
       hasDecodedFrame={hasDecodedFrame}
       focusedVideoStyle={focusedVideoStyle}
@@ -1237,19 +1241,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     />
   ) : null;
 
-  useEffect(() => {
-    syncPipEligibility({
-      streamActive: state.phase === 'targetLocked' && state.streamStarted,
-      width: geometrySnapshot.pipAspectSize.width,
-      height: geometrySnapshot.pipAspectSize.height,
-    });
-  }, [
-    geometrySnapshot.pipAspectSize.height,
-    geometrySnapshot.pipAspectSize.width,
-    state.phase,
-    state.phase === 'targetLocked' ? state.streamStarted : false,
-    syncPipEligibility,
-  ]);
+  const playing = state.phase === 'targetLocked' && state.streamStatus === 'streaming'
+    && !browserOnly && !streamStatusOpen && !appSwitchOpen && remoteCloseState.phase === 'idle';
+  const { width: pipWidth, height: pipHeight } = geometrySnapshot.pipAspectSize;
+  useLayoutEffect(() => {
+    onPipSurfaceChange?.(state.phase === 'closed' ? 'closed'
+      : playing ? { width: pipWidth, height: pipHeight } : 'blocked');
+  }, [onPipSurfaceChange, state.phase, playing, pipWidth, pipHeight]);
+  useLayoutEffect(() => () => onPipSurfaceChange?.('closed'), [onPipSurfaceChange]);
   const lockedSwitchTargets = useMemo(() => {
     if (state.phase !== 'targetLocked') {
       return [] as RemoteWindowStreamTargetManifest[];

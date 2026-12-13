@@ -1,15 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
-
-export interface RemoteWindowPipEligibilityInput {
-  streamActive: boolean;
-  width: number;
-  height: number;
-}
+import { useEffect, useState } from 'react';
 
 /**
- * Single-entry/single-exit PiP state synchronization owner for RemoteWindowOverlay.
- * Keeps React `pipActive`, `window.__ztermPipActive`, `document.documentElement.dataset.ztermPip`,
- * and native `RemoteWindowPip.setPipEligible` converged through one owner.
+ * Only Android's actual mode change can switch the overlay into or out of PiP.
  */
 export function useRemoteWindowPipSync() {
   const [pipActive, setPipActive] = useState<boolean>(
@@ -34,35 +26,5 @@ export function useRemoteWindowPipSync() {
     return () => window.removeEventListener('zterm-pip-change', onPipChange);
   }, []);
 
-  const syncPipEligibility = useCallback(
-    ({ streamActive, width, height }: RemoteWindowPipEligibilityInput) => {
-      if (!streamActive) {
-        setPipActive((prev) => {
-          if (!prev) return prev;
-          if (typeof window !== 'undefined') {
-            (window as unknown as { __ztermPipActive?: boolean }).__ztermPipActive = false;
-          }
-          if (typeof document !== 'undefined') {
-            delete document.documentElement.dataset.ztermPip;
-          }
-          return false;
-        });
-      }
-      const pip = (window as unknown as {
-        Capacitor?: {
-          Plugins?: {
-            RemoteWindowPip?: {
-              setPipEligible?: (o: { enabled: boolean; width?: number; height?: number }) => Promise<void>;
-            };
-          };
-        };
-      }).Capacitor?.Plugins?.RemoteWindowPip;
-      if (pip?.setPipEligible) {
-        void pip.setPipEligible({ enabled: streamActive, width, height }).catch(() => {});
-      }
-    },
-    [],
-  );
-
-  return { pipActive, syncPipEligibility };
+  return pipActive;
 }

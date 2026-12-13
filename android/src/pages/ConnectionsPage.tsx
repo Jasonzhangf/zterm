@@ -91,6 +91,7 @@ const homeEndpoint = {
 };
 
 interface ConnectionsPageProps {
+  initialEntryMode?: 'tui' | 'stream';
   savedConnections?: Host[];
   activeSessions?: ConnectionsHomeActiveSession[];
   streamControlSessions?: ConnectionsHomeActiveSession[];
@@ -148,6 +149,7 @@ const STREAM_CATALOG_POST_LOAD_OPERATORS: Readonly<
 });
 
 export function ConnectionsPage({
+  initialEntryMode = 'tui',
   savedConnections = [],
   activeSessions = [],
   streamControlSessions = [],
@@ -168,7 +170,7 @@ export function ConnectionsPage({
   const [serverUsage, setServerUsage] = useState<Record<string, ServerUsageRecord>>(() => readServerUsage());
   const [editingAliasKey, setEditingAliasKey] = useState<string | null>(null);
   const [aliasDraft, setAliasDraft] = useState('');
-  const [entryMode, setEntryMode] = useState<'tui' | 'stream'>('tui');
+  const [entryMode, setEntryMode] = useState(initialEntryMode);
   const [selectedStreamTarget, setSelectedStreamTarget] = useState<{ key: string; label: string; host: Host | null; sessionId: string | null } | null>(null);
   const autoEnterStreamRef = useRef(false);
   const pendingActiveTargetRef = useRef<{ host: Host; targetId?: string } | null>(null);
@@ -533,17 +535,18 @@ export function ConnectionsPage({
     );
   };
 
+  const allowAutoResume = initialEntryMode !== 'stream' && autoResumeStream && lastSuccessfulApp?.active !== false;
   useEffect(() => {
-    if (coldStartAutoResumeConsumed || didAutoResumeOnMountRef.current || !autoResumeStream || !lastStreamSession || !matchedLastStreamMachine || lastSuccessfulApp?.active === false) {
+    if (coldStartAutoResumeConsumed || didAutoResumeOnMountRef.current || !allowAutoResume || !lastStreamSession || !matchedLastStreamMachine) {
       return;
     }
     coldStartAutoResumeConsumed = true;
     didAutoResumeOnMountRef.current = true;
     handleResumeLastStream(lastStreamSession);
-  }, [autoResumeStream, lastStreamSession, matchedLastStreamMachine, lastSuccessfulApp?.active]);
+  }, [allowAutoResume, lastStreamSession, matchedLastStreamMachine]);
 
   useEffect(() => {
-    if (typeof document === 'undefined' || !autoResumeStream || !lastStreamSession || !matchedLastStreamMachine || lastSuccessfulApp?.active === false) {
+    if (typeof document === 'undefined' || !allowAutoResume || !lastStreamSession || !matchedLastStreamMachine) {
       return undefined;
     }
     let wasHidden = document.visibilityState === 'hidden';
@@ -559,7 +562,7 @@ export function ConnectionsPage({
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, [autoResumeStream, lastStreamSession, matchedLastStreamMachine, lastSuccessfulApp?.active]);
+  }, [allowAutoResume, lastStreamSession, matchedLastStreamMachine]);
 
   useEffect(() => () => {
     currentCatalogSessionRef.current = null;
@@ -1000,7 +1003,7 @@ export function ConnectionsPage({
 
         {entryMode === 'stream' ? (
           <section aria-label="串流入口" data-testid="home-stream-entry-panel" style={{ display: 'grid', gap: '12px' }}>
-            {streamableMachines.length === 0 && orderedSavedConnections.length === 0 ? (
+            {streamableMachines.length === 0 ? (
               <div
                 className="zterm-skeu-card"
                 style={{
@@ -1022,7 +1025,7 @@ export function ConnectionsPage({
               </div>
             ) : (
               <>
-                {orderedSavedConnections.length === 0 && streamableMachines.length > 0 ? (
+                {initialEntryMode === 'stream' || orderedSavedConnections.length === 0 ? (
                   <>
                     <div style={sectionHeaderStyle}>
                       <h2 style={sectionTitleStyle}>可串流机器</h2>

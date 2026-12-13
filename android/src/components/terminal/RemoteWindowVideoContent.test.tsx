@@ -98,7 +98,12 @@ describe('RemoteWindowVideoContent view owner', () => {
     expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('0');
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed={false} frozenFrameAvailable />);
     expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+    expect(screen.getByTestId('remote-window-video').style.opacity).toBe('0');
     rerender(<RemoteWindowVideoContent {...common} videoHasPlayed frozenFrameAvailable={false} />);
+    expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
+    expect(screen.getByTestId('remote-window-video').style.opacity).toBe('1');
+    rerender(<RemoteWindowVideoContent {...common} videoHasPlayed compositeSource />);
+    expect(screen.getByTestId('remote-window-video').style.opacity).toBe('0');
     expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
   });
 
