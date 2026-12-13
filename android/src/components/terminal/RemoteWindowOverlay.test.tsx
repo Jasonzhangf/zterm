@@ -1961,6 +1961,10 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('reveals an attached receiver only after a real video frame callback', async () => {
+    const drawImage = vi.fn();
+    const getContextSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      drawImage,
+    } as unknown as CanvasRenderingContext2D);
     const playSpy = vi
       .spyOn(HTMLMediaElement.prototype, 'play')
       .mockImplementation(() => new Promise<void>(() => {}));
@@ -2013,6 +2017,7 @@ describe('RemoteWindowOverlay', () => {
       const video = await screen.findByTestId('remote-window-video');
       expect(screen.getByTestId('remote-window-video-wallpaper')).toBeTruthy();
       expect((video as HTMLVideoElement).style.visibility).toBe('visible');
+      expect(video.style.opacity).toBe('0');
       Object.defineProperties(video, {
         readyState: { configurable: true, value: 2 },
         videoWidth: { configurable: true, value: 1280 },
@@ -2026,8 +2031,12 @@ describe('RemoteWindowOverlay', () => {
       await waitFor(() => {
         expect(screen.getByTestId('remote-window-video-wallpaper').style.opacity).toBe('0');
       });
+      expect(video.style.opacity).toBe('1');
+      expect(drawImage).toHaveBeenCalledWith(video, 0, 0, 1280, 720);
+      expect(screen.getByTestId('remote-window-focus-display-canvas').style.opacity).toBe('1');
       expect((video as HTMLVideoElement).style.visibility).toBe('visible');
     } finally {
+      getContextSpy.mockRestore();
       playSpy.mockRestore();
       if (originalRequestVideoFrameCallback) {
         Object.defineProperty(HTMLVideoElement.prototype, 'requestVideoFrameCallback', {

@@ -175,6 +175,15 @@ export const VIDEO_RENDER_ACTIVE_FRAME_STEP_TABLE = Object.freeze([
       0,
     ).memory,
   },
+  {
+    // No overview, decoded frame or retained frame belongs to the new binding.
+    id: 'awaitingFirstFrame',
+    when: (input: VideoRenderProjectionInputLike, mem: VideoRenderPipelineMemory) =>
+      !input.frozenFrameAvailable && mem.state !== 'AWAITING_FIRST_FRAME',
+    apply: (mem: VideoRenderPipelineMemory) => applyVideoRenderPipelineEvent(
+      mem, { type: 'ATTACH_STREAM', hasFrozenFrame: false }, 0,
+    ).memory,
+  },
 ] as const);
 
 export const VIDEO_RENDER_PRIMARY_MODE_TABLE: Readonly<

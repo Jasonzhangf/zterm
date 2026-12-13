@@ -179,6 +179,7 @@ export function RemoteWindowVideoContent({
             // A WebView can decode both layers but only composite one of them.
             // Never expose an uncropped atlas underneath the selected window.
             opacity: renderVisibility.showLiveVideo && !compositeSource ? 1 : 0,
+            transition: 'none',
             visibility: 'visible',
           }}
         />
