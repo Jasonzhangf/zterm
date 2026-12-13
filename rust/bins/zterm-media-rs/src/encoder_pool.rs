@@ -226,53 +226,84 @@ pub(crate) fn allocate_uplink_budget(
     allocated
 }
 
+pub(crate) fn plan_demands(
+    rules: &[crate::encoder_fsm::EncoderTransitionRule],
+    streams: impl Iterator<Item = (u64, EncoderKey, EncodingDemand, bool)> + Clone,
+) -> Result<HashMap<EncoderKey, EncodingDemand>, &'static str> {
+    // Count active streams per client so ROI priority throttles unfocused/background
+    // panels (35% bitrate, <= 8fps, longer GOP) while keeping the focused App at full
+    // bitrate and full FPS.
+    let mut streams_per_conn: HashMap<u64, usize> = HashMap::new();
+    for (owner, ..) in streams.clone() {
+        *streams_per_conn.entry(owner).or_insert(0) += 1;
+    }
+    let mut grouped: HashMap<EncoderKey, Vec<EncodingDemand>> = HashMap::new();
+    for (owner, key, demand, is_focused) in streams {
+        let fsm_mem =
+            crate::encoder_fsm::EncoderMemory::initial(demand.bitrate_bps, demand.fps, demand.gop);
+        let plan = crate::encoder_fsm::apply_with(
+            rules,
+            fsm_mem,
+            crate::encoder_fsm::EncoderEvent::SubscriberAttached {
+                is_focused,
+                connection_streams: streams_per_conn[&owner],
+            },
+        )?;
+        grouped.entry(key).or_default().push(EncodingDemand {
+            bitrate_bps: plan.effective_bitrate_bps.max(MIN_ENCODER_BITRATE_BPS),
+            fps: plan.effective_fps,
+            gop: plan.effective_gop_sec,
+            shows_cursor: demand.shows_cursor,
+        });
+    }
+    Ok(grouped
+        .into_iter()
+        .filter_map(|(k, ds)| aggregate_encoding_demands(ds).map(|agg| (k, agg)))
+        .collect())
+}
+
 pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
-    let raw_by_key: HashMap<EncoderKey, EncodingDemand> = {
+    let raw_by_key = {
         let guard = state.active_streams.lock().await;
-        // Count active streams per client so ROI priority throttles unfocused/background
-        // panels (35% bitrate, <= 8fps, longer GOP) while keeping the focused App at full
-        // bitrate and full FPS.
-        let mut streams_per_conn: HashMap<u64, usize> = HashMap::new();
-        for active in guard.values() {
-            *streams_per_conn.entry(active.owner_conn_id).or_insert(0) += 1;
-        }
-        let mut grouped: HashMap<EncoderKey, Vec<EncodingDemand>> = HashMap::new();
-        for active in guard.values() {
-            let conn_streams = streams_per_conn.get(&active.owner_conn_id).copied().unwrap_or(1);
-            let is_focused_roi = !(conn_streams > 1 && !active.is_focused);
-            let fsm_mem = crate::encoder_fsm::EncoderMemory::initial(
-                active.demand.bitrate_bps,
-                active.demand.fps,
-                active.demand.gop,
-            );
-            let effective_demand = match crate::encoder_fsm::apply_encoder_event(
-                fsm_mem,
-                crate::encoder_fsm::EncoderEvent::SubscriberAttached {
-                    is_focused: is_focused_roi,
-                },
-            ) {
-                Ok(plan) => EncodingDemand {
-                    bitrate_bps: plan.effective_bitrate_bps.max(MIN_ENCODER_BITRATE_BPS),
-                    fps: plan.effective_fps,
-                    gop: plan.effective_gop_sec,
-                    shows_cursor: active.demand.shows_cursor,
-                },
-                Err(_) => active.demand,
-            };
-            grouped
-                .entry(active.encoder_key)
-                .or_default()
-                .push(effective_demand);
-        }
-        grouped
-            .into_iter()
-            .filter_map(|(k, ds)| aggregate_encoding_demands(ds).map(|agg| (k, agg)))
-            .collect()
+        let streams = guard
+            .values()
+            .map(|s| (s.owner_conn_id, s.encoder_key, s.demand, s.is_focused));
+        plan_demands(crate::encoder_fsm::ENCODER_TRANSITIONS, streams)
     };
-    let budgeted = allocate_uplink_budget(&raw_by_key, host_max_uplink_bps());
+    if let Err(reason) = publish_demands(
+        raw_by_key,
+        host_max_uplink_bps(),
+        &state.shared_encoder_applied,
+        &state.shared_encoders,
+        |cap, demand| {
+            cap.update_encoding(
+                demand.bitrate_bps,
+                demand.fps,
+                demand.gop,
+                demand.shows_cursor,
+            );
+        },
+    )
+    .await
+    {
+        tracing::error!(
+            reason,
+            "Encoder reconciliation rejected before applying demands"
+        );
+    }
+}
+
+pub(crate) async fn publish_demands<C: Clone>(
+    plans: Result<HashMap<EncoderKey, EncodingDemand>, &'static str>,
+    budget: u32,
+    applied: &Mutex<HashMap<EncoderKey, EncodingDemand>>,
+    encoders: &Mutex<HashMap<EncoderKey, C>>,
+    mut update: impl FnMut(C, EncodingDemand),
+) -> Result<(), &'static str> {
+    let budgeted = allocate_uplink_budget(&plans?, budget);
     let mut updates: Vec<(EncoderKey, EncodingDemand)> = Vec::new();
     {
-        let mut applied = state.shared_encoder_applied.lock().await;
+        let mut applied = applied.lock().await;
         for (key, target_demand) in budgeted {
             if applied.get(&key) != Some(&target_demand) {
                 applied.insert(key, target_demand);
@@ -281,23 +312,19 @@ pub(crate) async fn reconcile_all_encoders(state: &Arc<AppState>) {
         }
     }
     if updates.is_empty() {
-        return;
+        return Ok(());
     }
-    let caps: Vec<(Arc<CaptureVtSession>, EncodingDemand)> = {
-        let encoders = state.shared_encoders.lock().await;
+    let caps: Vec<_> = {
+        let encoders = encoders.lock().await;
         updates
             .into_iter()
             .filter_map(|(k, d)| encoders.get(&k).cloned().map(|c| (c, d)))
             .collect()
     };
     for (cap, target_demand) in caps {
-        cap.update_encoding(
-            target_demand.bitrate_bps,
-            target_demand.fps,
-            target_demand.gop,
-            target_demand.shows_cursor,
-        );
+        update(cap, target_demand);
     }
+    Ok(())
 }
 
 pub(crate) async fn reconcile_shared_encoder(_encoder_key: EncoderKey, state: &Arc<AppState>) {
@@ -306,7 +333,7 @@ pub(crate) async fn reconcile_shared_encoder(_encoder_key: EncoderKey, state: &A
 
 pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc<AppState>) {
     removed.webrtc.close().await;
-    let remaining_subs = {
+    let release = {
         let mut encoders = state.shared_encoders.lock().await;
         if let Some(cap) = encoders.get(&removed.encoder_key) {
             let count = cap.subscriber_count();
@@ -317,22 +344,20 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
             );
             detach_mem.state = crate::encoder_fsm::EncoderLifecycleState::ActiveFocused;
             detach_mem.subscriber_count = count.saturating_add(1);
-            let should_release = crate::encoder_fsm::apply_encoder_event(
+            let decision = crate::encoder_fsm::apply_encoder_event(
                 detach_mem,
                 crate::encoder_fsm::EncoderEvent::SubscriberDetached,
             )
-            .map(|plan| {
-                let release = plan.should_stop_capture;
-                if release {
-                    let _ = crate::encoder_fsm::apply_encoder_event(
+            .and_then(|plan| {
+                if plan.should_stop_capture {
+                    crate::encoder_fsm::apply_encoder_event(
                         plan.next_memory,
                         crate::encoder_fsm::EncoderEvent::ReleaseConfirmed,
-                    );
+                    )?;
                 }
-                release
-            })
-            .unwrap_or(count == 0);
-            if should_release {
+                Ok(plan.should_stop_capture)
+            });
+            if decision == Ok(true) {
                 encoders.remove(&removed.encoder_key);
                 state
                     .shared_encoder_applied
@@ -340,13 +365,16 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
                     .await
                     .remove(&removed.encoder_key);
             }
-            count
+            decision
         } else {
-            0
+            Ok(true)
         }
     };
-    reconcile_all_encoders(state).await;
-    if remaining_subs == 0 && removed.encoder_key.target_pid > 0 && removed.encoder_key.target_window_id > 0 {
+    match release {
+        Ok(_) => reconcile_all_encoders(state).await,
+        Err(reason) => tracing::error!(reason, "Encoder release rejected"),
+    }
+    if release == Ok(true) && removed.encoder_key.target_pid > 0 && removed.encoder_key.target_window_id > 0 {
         let win_key = (
             removed.encoder_key.target_pid,
             removed.encoder_key.target_window_id,

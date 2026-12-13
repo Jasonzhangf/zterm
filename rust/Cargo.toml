@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-  "crates/zterm-table-engine",
   "crates/zterm-protocol",
   "crates/zterm-capture-vt",
   "crates/zterm-input",
@@ -19,6 +18,7 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
+appsdk-table-engine = { git = "https://github.com/Jasonzhangf/routecodex.git", rev = "ae45194cbfd7a55b6878e9078e9730a4e0630902" }
 anyhow = "1.0"
 base64 = "0.22"
 bytes = "1.7"
