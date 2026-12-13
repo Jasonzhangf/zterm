@@ -556,8 +556,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     bottomInsetPx,
     bottomChromeInsetPx,
     quickBarDockRef,
-    extraBottomDockHeightPx: Math.max(0, Math.round(bottomInsetPx)) > Math.max(0, Math.round(bottomChromeInsetPx)) ? bottomDockOcclusionPx : 0,
-    preImePaddingBottomPx: bottomDockOcclusionPx,
+    extraBottomDockHeightPx: bottomDockOcclusionPx,
     pipActive,
     onResetGestures: resetSurfaceGestures,
   });
@@ -1279,10 +1278,9 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       };
   const embeddedOverlayStyle = { ...styles.floatingOverlay,
     position: 'relative' as const, inset: 'auto', right: 'auto', bottom: 'auto', width: '100%', maxWidth: 'none', maxHeight: 'none', height: '100%', flex: '1 1 auto', border: 0, borderRadius: 0, boxShadow: 'none', zIndex: 'auto' };
-  const overlayPaddingBottomPx = landscapeFullscreen ? 0 : Math.max(0, bottomDockOcclusionPx);
   const fullscreenOverlayStyle = imeOpenForAspectResize && unkeyboardedFullscreenHeightRef.current
-    ? { ...styles.fullscreenOverlay, top: 0, bottom: 'auto', height: `${unkeyboardedFullscreenHeightRef.current}px`, paddingBottom: `${overlayPaddingBottomPx}px` }
-    : { ...styles.fullscreenOverlay, paddingBottom: `${overlayPaddingBottomPx}px` };
+    ? { ...styles.fullscreenOverlay, top: 0, bottom: 'auto', height: `${unkeyboardedFullscreenHeightRef.current}px`, paddingBottom: 0 }
+    : { ...styles.fullscreenOverlay, paddingBottom: 0 };
   const renderProjection = resolveRemoteWindowRenderProjection({
     phase: state.phase,
     mode: state.phase === 'targetLocked' ? state.mode : 'floating',

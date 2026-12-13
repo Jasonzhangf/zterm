@@ -839,7 +839,8 @@ export function RemoteWindowBottomDocks({
           onPointerDown={(e) => e.stopPropagation()}
           style={{
             position: 'absolute',
-            left: layout.dockHorizontalInsetPx,
+            left: openCorner === 'input' ? 'auto' : layout.dockHorizontalInsetPx,
+            width: openCorner === 'input' ? 'min(calc(100% - 104px), 360px)' : undefined,
             right: layout.dockHorizontalInsetPx,
             bottom: (openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift,
             maxHeight: `calc(100% - ${(openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift + 8}px)`,
