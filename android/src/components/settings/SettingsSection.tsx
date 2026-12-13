@@ -1,8 +1,14 @@
 import type { CSSProperties, ReactNode } from 'react';
 
-export const settingsViewportPadding = 'clamp(12px, 2.8vw, 24px)';
-export const settingsCardPadding = 'clamp(12px, 3vw, 22px)';
-export const settingsInputPadding = '0 clamp(10px, 2.4vw, 16px)';
+export const settingsViewportPadding = 'clamp(12px, min(2.8vw, 2.8cqi), 24px)';
+export const settingsCardPadding = 'clamp(12px, min(3vw, 3cqi), 18px)';
+export const settingsInputPadding = '0 clamp(10px, 2.4cqi, 16px)';
+export const settingsCardGrid: CSSProperties = {
+  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))',
+  alignItems: 'start',
+  gap: '12px',
+  minWidth: 0,
+};
 
 export function settingsSectionStyle(): CSSProperties {
   return {
@@ -14,6 +20,7 @@ export function settingsSectionStyle(): CSSProperties {
     width: '100%',
     boxSizing: 'border-box',
     minWidth: 0,
+    overflowWrap: 'anywhere',
   };
 }
 
@@ -33,5 +40,5 @@ export function settingsInputStyle(): CSSProperties {
 }
 
 export function SettingsSectionTitle({ children }: { children: ReactNode }) {
-  return <div style={{ fontSize: '20px', fontWeight: 800 }}>{children}</div>;
+  return <div style={{ fontSize: '16px', fontWeight: 800 }}>{children}</div>;
 }

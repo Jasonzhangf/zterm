@@ -46,6 +46,22 @@ function makeActiveSession(overrides: Partial<ConnectionsHomeActiveSession> = {}
 describe('ConnectionsPage server home', () => {
   afterEach(cleanup);
 
+  it('offers one terminal action per server and wraps long names without hiding controls', () => {
+    const name = 'Workstation'.repeat(10);
+    const host = makeSavedHost({ name, id: 'long-label', daemonHostId: 'long-label' });
+    const onOpen = vi.fn();
+    render(<ConnectionsPage savedConnections={[host]} onOpenSavedConnection={onOpen} onOpenSettings={vi.fn()} />);
+
+    const card = within(screen.getByTestId('saved-connection-row'));
+    const primary = card.getByRole('button', { name: `打开 ${name}` });
+    expect(card.getAllByRole('button', { name: /^(打开|终端) / })).toHaveLength(1);
+    expect(primary.textContent).toContain('终端');
+    expect(card.getByText(name).style.overflowWrap).toBe('anywhere');
+    expect(screen.getByTestId('saved-connection-list').style.gridTemplateColumns).toContain('auto-fit');
+    fireEvent.click(primary);
+    expect(onOpen.mock.calls).toEqual([[host]]);
+  });
+
   it('shows configured servers and active sessions without embedding Relay login on Home', () => {
     const onResumeSession = vi.fn();
     const onOpenSavedConnection = vi.fn();
@@ -324,6 +340,8 @@ describe('ConnectionsPage server home', () => {
 
     const targetRow = await screen.findByTestId('stream-entry-target-row');
     expect(targetRow.textContent).toContain('Antigravity');
+    expect(targetRow.style.height).toBe('auto');
+    expect(within(targetRow).getByText('Antigravity').style.overflowWrap).toBe('anywhere');
     expect(onConnectStreamTarget).not.toHaveBeenCalled();
     fireEvent.click(targetRow);
     expect(screen.getAllByTestId('history-stream-chip')).toHaveLength(1);
