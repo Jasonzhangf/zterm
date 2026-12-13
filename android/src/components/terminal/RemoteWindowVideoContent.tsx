@@ -138,27 +138,17 @@ export function RemoteWindowVideoContent({
               gap: 8,
               padding: '12px 16px',
               borderRadius: 12,
-              background: 'rgba(15, 23, 36, 0.86)',
-              backdropFilter: 'blur(8px)',
+              border: '1px solid var(--zterm-panel-border)',
             }}
           >
             <span>{streamErrorMessage || reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</span>
-            {onTakeoverStream ? <button type="button" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream}>接管一次</button> : null}
+            {onTakeoverStream ? <button type="button" className="stream-action" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream}>接管一次</button> : null}
             {onRetryStream ? (
               <button
                 type="button"
                 data-testid="remote-window-retry-stream"
                 onClick={onRetryStream}
-                style={{
-                  padding: '6px 14px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(255,255,255,0.28)',
-                  background: 'rgba(24, 34, 48, 0.92)',
-                  color: '#f3f6fb',
-                  fontSize: 12,
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                }}
+                className="stream-action"
               >
                 立即重连
               </button>
@@ -224,25 +214,14 @@ export function RemoteWindowVideoContent({
         {wallpaper}
         <div style={styles.videoStatus}>{reconnectStatusText || formatRemoteWindowStageLabel(streamStatus)}</div>
         <div style={styles.videoMeta}>{streamErrorMessage || 'remote window stream failed'}</div>
-        {onTakeoverStream ? <button type="button" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream} style={{ position: 'relative', zIndex: 3 }}>接管一次</button> : null}
+        {onTakeoverStream ? <button type="button" className="stream-action" data-testid="remote-window-takeover-stream" onClick={onTakeoverStream} style={{ position: 'relative', zIndex: 3 }}>接管一次</button> : null}
         {onRetryStream && !silentRetryActive ? (
           <button
             type="button"
             data-testid="remote-window-retry-stream"
             onClick={onRetryStream}
-            style={{
-              marginTop: 8,
-              padding: '6px 14px',
-              borderRadius: 8,
-              border: '1px solid rgba(255,255,255,0.28)',
-              background: 'rgba(24, 34, 48, 0.92)',
-              color: '#f3f6fb',
-              fontSize: 12,
-              fontWeight: 700,
-              cursor: 'pointer',
-              position: 'relative',
-              zIndex: 3,
-            }}
+            className="stream-action"
+            style={{ marginTop: 8, position: 'relative', zIndex: 3 }}
           >
             立即重连
           </button>

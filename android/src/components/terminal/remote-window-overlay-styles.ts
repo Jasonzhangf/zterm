@@ -901,14 +901,17 @@ export const styles: Record<string, CSSProperties> = {
   },
   videoError: {
     borderColor: 'var(--zterm-panel-danger-border)',
-    background: 'color-mix(in srgb, var(--zterm-panel-danger-soft) 78%, #0c1117)',
+    background: 'var(--zterm-panel-bg)',
   },
   videoStatus: {
     position: 'relative',
     zIndex: 1,
     fontSize: 14,
     fontWeight: 900,
-    color: '#edf4ff',
+    background: 'var(--zterm-panel-bg)',
+    color: 'var(--zterm-panel-text)',
+    padding: '4px 8px',
+    borderRadius: 6,
   },
   videoMeta: {
     position: 'relative',
@@ -918,7 +921,10 @@ export const styles: Record<string, CSSProperties> = {
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
     fontSize: 11,
-    color: 'rgba(237,244,255,0.62)',
+    background: 'var(--zterm-panel-bg)',
+    color: 'var(--zterm-panel-muted)',
+    padding: '4px 8px',
+    borderRadius: 6,
   },
   videoWallpaper: {
     position: 'absolute',

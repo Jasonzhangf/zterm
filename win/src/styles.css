@@ -108,3 +108,14 @@ html, body, #root, .windows-shell { background: var(--shell-panelBg); color: var
   background-color: var(--shell-panelActive); color: var(--shell-panelActiveText);
 }
 .session-control-header, .file-browser-entry { color: var(--shell-panelText); }
+.windows-pane-toolbar, .windows-pane-context-menu, .connection-panel, .file-browser-preview,
+.title-command, .icon-button, .windows-pane-context-menu button, .terminal-empty {
+  background: var(--shell-panelSurface); color: var(--shell-panelText);
+}
+.connection-panel input, .file-browser-preview pre { background: var(--shell-panelBg); color: var(--shell-panelText); }
+.connection-panel label, .file-browser-confirm, .file-browser-kind, .workspace-toolbar-label,
+.windows-pane-context-menu button:disabled { color: var(--shell-panelMuted); }
+.title-command:hover, .icon-button:hover, .windows-pane-context-menu button:hover:not(:disabled),
+.terminal-empty:hover, .primary { background: var(--shell-panelActive); color: var(--shell-panelActiveText); }
+.windows-shell .primary { border: 1px solid currentColor; }
+.windows-shell :is(button, input):focus-visible { outline: 2px solid var(--shell-panelText); }

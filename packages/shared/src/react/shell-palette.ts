@@ -17,4 +17,16 @@ export const SHELL_PALETTE = {
   },
 } as const;
 
-export type ShellPalette = typeof SHELL_PALETTE;
+export function followSystemShellPalette(root: HTMLElement, media: MediaQueryList) {
+  const apply = () => {
+    const skin = media.matches ? 'light' : 'black';
+    root.dataset.shellTheme = skin;
+    root.style.colorScheme = media.matches ? 'light' : 'dark';
+    for (const [role, value] of Object.entries(SHELL_PALETTE[skin])) {
+      root.style.setProperty(`--shell-${role}`, value);
+    }
+  };
+  apply();
+  media.addEventListener('change', apply);
+  return () => media.removeEventListener('change', apply);
+}

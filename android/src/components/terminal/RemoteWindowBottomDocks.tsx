@@ -301,24 +301,7 @@ export function RemoteWindowBottomDocks({
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.autoCollapseAfterSend.read(),
   );
   const [favoriteApps, setFavoriteApps] = useState<Record<string, RemoteWindowFavoriteAppEntry>>(() => readRemoteWindowFavoriteApps());
-  const [orbPos, setOrbPos] = useState<{ x: number; y: number } | null>(() => {
-    if (typeof window === 'undefined') return null;
-    const saved = REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.inputOrbPos.read();
-    return saved
-      ? {
-          x: Math.max(8, Math.min(window.innerWidth - 58, saved.x)),
-          y: Math.max(64, Math.min(window.innerHeight - 64, saved.y)),
-        }
-      : null;
-  });
-  const orbDragRef = useRef<{
-    pointerId: number;
-    startClientX: number;
-    startClientY: number;
-    originX: number;
-    originY: number;
-    moved: boolean;
-  } | null>(null);
+  const showQuickBar = quickBarExpanded && (landscapeFloating || !inputDockExpanded);
   const inputDockRef = useRef<HTMLDivElement | null>(null);
   const pcKeyboardPanelRef = useRef<HTMLDivElement | null>(null);
   const floatingImeInsetPx = imeOpen ? Math.max(0, bottomInsetPx - bottomChromeInsetPx) : 0;
@@ -407,13 +390,13 @@ export function RemoteWindowBottomDocks({
         onBottomOcclusionChange?.(0);
         return;
       }
-      const quickH = quickBarExpanded ? (quickBarDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
+      const quickH = showQuickBar ? (quickBarDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const pcH = pcKeyboardOpen ? (pcKeyboardPanelRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const baseOcclusion = resolveRemoteWindowBottomOcclusionPx({
-        quickBarExpanded,
-        inputDockExpanded: false,
+        quickBarExpanded: showQuickBar,
+        inputDockExpanded,
         quickBarMeasuredHeightPx: quickH,
-        inputDockMeasuredHeightPx: 0,
+        inputDockMeasuredHeightPx: measuredInputDockHeightPx,
       });
       const pcOcclusion = pcH > 0 ? Math.ceil(pcH) : (pcKeyboardOpen ? 280 : 0);
       onBottomOcclusionChange?.(Math.max(baseOcclusion, pcOcclusion));
@@ -424,15 +407,15 @@ export function RemoteWindowBottomDocks({
     if (quickBarDockRef.current) observer.observe(quickBarDockRef.current);
     if (pcKeyboardPanelRef.current) observer.observe(pcKeyboardPanelRef.current);
     return () => observer.disconnect();
-  }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, quickBarExpanded]);
+  }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, inputDockExpanded, measuredInputDockHeightPx]);
 
   const layout = resolveRemoteWindowBottomDockLayout({
     imeOpen,
     bottomInsetPx,
     bottomChromeInsetPx,
-    quickBarExpanded,
-    inputDockExpanded: false,
-    inputDockMeasuredHeightPx: 0,
+    quickBarExpanded: showQuickBar,
+    inputDockExpanded: inputDockExpanded && !landscapeFloating,
+    inputDockMeasuredHeightPx: measuredInputDockHeightPx,
   });
   const { quickSlots, currentAppGroup } = resolveRemoteWindowFavoriteQuickSlots(targets, activeTarget, favoriteApps);
   const { bottomLeft } = REMOTE_WINDOW_FOUR_CORNER_CONFIG.corners;
@@ -591,7 +574,8 @@ export function RemoteWindowBottomDocks({
     }
   };
 
-  const toggleFloatingInputOrb = () => {
+  const toggleInputDock = () => {
+    if (!landscapeFloating) setPcKeyboardOpen(false);
     if (directImeInputRef.current) {
       setInputDockExpanded(false);
       setPcKeyboardOpen(false);
@@ -600,6 +584,20 @@ export function RemoteWindowBottomDocks({
       setInputDockExpanded((v) => !v);
     }
   };
+
+  const windowButtons = quickSlots.map((slot) => {
+    const target = slot.targets[0];
+    if (!target) return null;
+    const selected = slot.targets.some((item) => item.streamTargetId === activeTarget.streamTargetId);
+    return (
+      <button key={slot.groupId} type="button" className="stream-action stream-window"
+        data-testid={`remote-window-quickbar-slot-${target.streamTargetId}`}
+        aria-pressed={selected} title={slot.displayTitle}
+        onClick={() => { if (!selected) onSelectTarget(target); }}>
+        {slot.favorite ? `★ ${slot.displayTitle}` : slot.displayTitle}
+      </button>
+    );
+  });
 
   return (
     <>
@@ -610,7 +608,12 @@ export function RemoteWindowBottomDocks({
         data-testid="remote-window-quickbar-toggle-pill"
         {...quickBarPillHandlers}
         onClick={() => {
-          if (!suppressQuickBarPillClickRef.current) onToggleQuickBar();
+          if (suppressQuickBarPillClickRef.current) return;
+          if (!landscapeFloating && inputDockExpanded) {
+            setInputDockExpanded(false);
+            if (quickBarExpanded) return;
+          }
+          onToggleQuickBar();
         }}
         style={{
           ...pillBaseStyle,
@@ -618,9 +621,9 @@ export function RemoteWindowBottomDocks({
           ...(landscapeFloating ? { minHeight: 30, padding: '3px 9px', fontSize: 11 } : {}),
           bottom: layout.shortcutPillBottom,
           transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
-          background: quickBarExpanded ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
-          border: quickBarExpanded ? '1px solid var(--zterm-panel-accent-border)' : pillBaseStyle.border,
-          color: quickBarExpanded ? 'var(--zterm-panel-active-text)' : 'var(--zterm-panel-text)',
+          background: showQuickBar ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
+          border: showQuickBar ? '1px solid var(--zterm-panel-accent-border)' : pillBaseStyle.border,
+          color: showQuickBar ? 'var(--zterm-panel-active-text)' : 'var(--zterm-panel-text)',
           display: 'inline-flex',
           alignItems: 'center',
           gap: 5,
@@ -628,7 +631,7 @@ export function RemoteWindowBottomDocks({
         }}
       >
         <RemoteWindowIcon name="keyboard" size={14} />
-        <span>{landscapeFloating ? (quickBarExpanded ? '收起' : '快捷栏') : quickBarExpanded ? bottomLeft.expandedLabel.replace(/^⌨\s*/, '') : bottomLeft.collapsedLabel.replace(/^⌨\s*/, '')}</span>
+        <span>{landscapeFloating ? (showQuickBar ? '收起' : '快捷栏') : showQuickBar ? bottomLeft.expandedLabel.replace(/^⌨\s*/, '') : bottomLeft.collapsedLabel.replace(/^⌨\s*/, '')}</span>
       </button>
       <button
         type="button"
@@ -692,61 +695,17 @@ export function RemoteWindowBottomDocks({
         type="button"
         data-no-drag="true"
         data-testid="remote-window-input-fav-toggle-pill"
-        aria-label={inputDockExpanded ? '收起输入悬浮面板' : '展开悬浮输入球'}
-        onPointerDown={(e) => {
-          e.stopPropagation();
-          const rect = e.currentTarget.getBoundingClientRect();
-          orbDragRef.current = {
-            pointerId: e.pointerId,
-            startClientX: e.clientX,
-            startClientY: e.clientY,
-            originX: orbPos ? orbPos.x : rect.left,
-            originY: orbPos ? orbPos.y : rect.top,
-            moved: false,
-          };
-          try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* ignore */ }
-        }}
-        onPointerMove={(e) => {
-          const drag = orbDragRef.current;
-          if (!drag || drag.pointerId !== e.pointerId) return;
-          const dx = e.clientX - drag.startClientX;
-          const dy = e.clientY - drag.startClientY;
-          if (!drag.moved && Math.hypot(dx, dy) > 6) {
-            drag.moved = true;
-          }
-          if (drag.moved && typeof window !== 'undefined') {
-            const nextX = Math.max(8, Math.min(window.innerWidth - 66, Math.round(drag.originX + dx)));
-            const nextY = Math.max(64, Math.min(window.innerHeight - 66, Math.round(drag.originY + dy)));
-            setOrbPos({ x: nextX, y: nextY });
-          }
-        }}
-        onPointerUp={(e) => {
-          const drag = orbDragRef.current;
-          if (!drag || drag.pointerId !== e.pointerId) return;
-          orbDragRef.current = null;
-          try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* ignore */ }
-          if (drag.moved) {
-            if (typeof window !== 'undefined') {
-              const nextX = Math.max(8, Math.min(window.innerWidth - 66, Math.round(drag.originX + (e.clientX - drag.startClientX))));
-              const nextY = Math.max(64, Math.min(window.innerHeight - 66, Math.round(drag.originY + (e.clientY - drag.startClientY))));
-              REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.inputOrbPos.write({ x: nextX, y: nextY });
-            }
-          } else {
-            toggleFloatingInputOrb();
-          }
-        }}
-        onPointerCancel={() => { orbDragRef.current = null; }}
-        onClick={(e) => {
-          if (e.detail === 0) toggleFloatingInputOrb();
-        }}
+        aria-label={inputDockExpanded ? '收起输入面板' : '输入与收藏'}
+        aria-expanded={inputDockExpanded}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={toggleInputDock}
         style={{
-          position: 'fixed',
+          position: 'absolute',
           zIndex: 114,
-          ...(orbPos
-            ? { left: orbPos.x, top: orbPos.y }
-            : { right: layout.horizontalInsetPx, bottom: layout.inputPillBottom + (imeOpen ? layout.imeLift : 0) }),
-          width: 58,
-          height: 58,
+          right: layout.horizontalInsetPx,
+          bottom: layout.inputPillBottom + layout.imeLift,
+          width: 40,
+          height: 40,
           padding: 0,
           borderRadius: 999,
           border: inputDockExpanded
@@ -764,7 +723,7 @@ export function RemoteWindowBottomDocks({
           touchAction: 'none',
           userSelect: 'none',
         }}
-        title="点击展开半透明输入面板，拖动可悬浮在任意位置"
+        title="输入与收藏"
       >
         {inputDockExpanded ? (
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
@@ -779,7 +738,7 @@ export function RemoteWindowBottomDocks({
           </svg>
         )}
       </button>
-      {quickBarExpanded ? (
+      {showQuickBar ? (
         <div
           ref={quickBarDockRef}
           data-no-drag="true"
@@ -809,7 +768,7 @@ export function RemoteWindowBottomDocks({
             </div>
           ) : null}
           <div style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {quickSlots.length >= 2 ? (
+            {!inputDockExpanded && quickSlots.length >= 2 ? (
               <div
                 data-testid="remote-window-quickbar-window-strip"
                 style={{
@@ -826,38 +785,7 @@ export function RemoteWindowBottomDocks({
                 }}
               >
                 <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
-                {quickSlots.map((slot) => {
-                  const slotTarget = slot.targets[0];
-                  if (!slotTarget) return null;
-                  const isActive = slot.targets.some((t) => t.streamTargetId === activeTarget.streamTargetId);
-                  return (
-                    <button
-                      key={`qb-slot-${slot.groupId}`}
-                      type="button"
-                      data-testid={`remote-window-quickbar-slot-${slotTarget.streamTargetId}`}
-                      onClick={() => {
-                        if (!isActive) onSelectTarget(slotTarget);
-                      }}
-                      style={{
-                        flex: '0 0 auto',
-                        minHeight: 28,
-                        padding: landscapeFloating ? '2px 5px' : '3px 10px',
-                        borderRadius: 8,
-                        border: isActive ? '1px solid var(--zterm-settings-accent-border)' : '1px solid var(--zterm-settings-border)',
-                        background: isActive ? 'var(--zterm-skeu-material-active)' : 'var(--zterm-skeu-material)',
-                        color: isActive ? 'var(--zterm-settings-accent)' : 'var(--zterm-panel-text)',
-                        fontSize: 12,
-                        fontWeight: 600,
-                        maxWidth: 136,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {slot.favorite ? `★ ${slot.displayTitle}` : slot.displayTitle}
-                    </button>
-                  );
-                })}
+                {windowButtons}
               </div>
             ) : null}
             {renderStreamQuickBar({
@@ -875,45 +803,25 @@ export function RemoteWindowBottomDocks({
           </div>
         </div>
       ) : null}
-      {inputDockExpanded ? (() => {
-        const winW = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 412;
-        const winH = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 860;
-        const visibleH = Math.max(240, winH - (imeOpen ? layout.imeLift : 0));
-        const panelW = Math.max(300, Math.min(440, Math.round(winW - 16)));
-        const panelH = measuredInputDockHeightPx > 0 ? measuredInputDockHeightPx : 164;
-        const floatingPanelPositionStyle = orbPos
-          ? (() => {
-              const effectiveOrbY = Math.min(orbPos.y, Math.max(60, visibleH - 66));
-              const openBelow = effectiveOrbY < visibleH / 2;
-              const rawTop = openBelow ? effectiveOrbY + 64 : effectiveOrbY - panelH - 8;
-              const clampedTop = Math.max(58, Math.min(visibleH - panelH - 10, Math.round(rawTop)));
-              const rawLeft = orbPos.x + 29 - panelW / 2;
-              const clampedLeft = Math.max(8, Math.min(winW - panelW - 8, Math.round(rawLeft)));
-              return {
-                position: 'fixed' as const,
-                left: clampedLeft,
-                top: clampedTop,
-                width: panelW,
-              };
-            })()
-          : {
-              position: 'fixed' as const,
-              right: layout.horizontalInsetPx,
-              bottom: layout.inputPillBottom + 64 + (imeOpen ? layout.imeLift : 0),
-              width: panelW,
-            };
-        return (
+      {inputDockExpanded ? (
         <div
           ref={inputDockRef}
           data-no-drag="true"
           data-testid="remote-window-input-fav-dock"
           onPointerDown={(e) => e.stopPropagation()}
           style={{
-            ...floatingPanelPositionStyle,
+            position: 'absolute',
+            left: layout.dockHorizontalInsetPx,
+            right: layout.dockHorizontalInsetPx,
+            bottom: layout.inputDockBottom + layout.imeLift,
+            maxHeight: `calc(100% - ${layout.inputDockBottom + layout.imeLift + 8}px)`,
+            overflowY: 'auto',
+            boxSizing: 'border-box',
             zIndex: 113,
             padding: '10px 10px',
             borderRadius: 18,
-            background: 'color-mix(in srgb, var(--zterm-panel-bg) 94%, transparent)',
+            background: 'var(--zterm-panel-bg)',
+            color: 'var(--zterm-panel-text)',
             border: '1px solid var(--zterm-panel-border)',
             boxShadow: 'var(--zterm-settings-shadow)',
             backdropFilter: 'blur(20px)',
@@ -924,58 +832,14 @@ export function RemoteWindowBottomDocks({
           }}
         >
           {floatingComposer.handle}
-          <div data-testid="remote-window-favorite-slots" style={{ display: 'flex', alignItems: 'center', gap: 6, overflowX: 'auto', scrollbarWidth: 'none' }}>
-            {quickSlots.map((slot) => {
-              const slotTarget = slot.targets[0];
-              if (!slotTarget) return null;
-              const isActive = slot.targets.some((t) => t.streamTargetId === activeTarget.streamTargetId);
-              return (
-                <button
-                  key={slot.groupId}
-                  type="button"
-                  data-testid={`remote-window-fav-slot-${slotTarget.streamTargetId}`}
-                  onClick={() => {
-                    if (!isActive) onSelectTarget(slotTarget);
-                  }}
-                  style={{
-                    flex: '0 0 auto',
-                    minHeight: 34,
-                    padding: '6px 12px',
-                    borderRadius: 11,
-                    border: isActive ? '1px solid var(--zterm-settings-accent-border)' : '1px solid rgba(255,255,255,0.14)',
-                    background: isActive
-                      ? 'linear-gradient(180deg, color-mix(in srgb, var(--zterm-settings-accent) 22%, var(--zterm-skeu-material-active)) 0%, color-mix(in srgb, var(--zterm-settings-accent) 12%, var(--zterm-skeu-material)) 100%)'
-                      : 'linear-gradient(180deg, rgba(44, 52, 65, 0.85) 0%, rgba(28, 34, 44, 0.9) 100%)',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.32), inset 0 1px 0 rgba(255,255,255,0.14)',
-                    color: isActive ? 'var(--zterm-settings-accent)' : '#f3f6fb',
-                    fontSize: 13,
-                    fontWeight: 600,
-                    maxWidth: 150,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {slot.favorite ? `★ ${slot.displayTitle}` : slot.displayTitle}
-                </button>
-              );
-            })}
+          <div data-testid="remote-window-favorite-slots" className="stream-window-row">
+            {windowButtons}
             {!inputDockDraft && lastSentDraft ? (
               <button
                 type="button"
                 data-testid="remote-window-restore-last-draft"
                 onClick={() => setInputDockDraft(lastSentDraft)}
-                style={{
-                  flex: '0 0 auto',
-                  padding: '4px 8px',
-                  borderRadius: 8,
-                  border: '1px solid var(--zterm-settings-accent-border)',
-                  background: 'var(--zterm-settings-accent-soft)',
-                  color: 'var(--zterm-settings-accent)',
-                  fontSize: 11,
-                  fontWeight: 600,
-                  whiteSpace: 'nowrap',
-                }}
+                className="stream-action stream-window"
                 title="恢复刚才发送的文本到输入框，防止断网丢失"
               >
                 找回上次
@@ -986,17 +850,8 @@ export function RemoteWindowBottomDocks({
                 type="button"
                 data-testid="remote-window-fav-current-toggle"
                 onClick={() => setFavoriteApps((prev) => toggleRemoteWindowFavoriteApp(prev, currentAppGroup.favoriteKey, !currentAppGroup.favorite))}
-                style={{
-                  flex: '0 0 auto',
-                  marginLeft: 'auto',
-                  padding: '4px 8px',
-                  borderRadius: 8,
-                  border: '1px solid rgba(255,255,255,0.18)',
-                  background: 'rgba(24, 34, 48, 0.85)',
-                  color: currentAppGroup.favorite ? '#facc15' : '#cbd5e1',
-                  fontSize: 11,
-                  fontWeight: 600,
-                }}
+                aria-pressed={currentAppGroup.favorite}
+                className="stream-action stream-window"
               >
                 {currentAppGroup.favorite ? '★ 已收藏' : '☆ 收藏'}
               </button>
@@ -1006,11 +861,12 @@ export function RemoteWindowBottomDocks({
             <div
               data-testid="remote-window-dialog-upload-preview"
               style={{
+                flex: 'none',
                 display: 'flex',
                 flexDirection: 'column',
                 gap: 4,
                 paddingBottom: 4,
-                borderBottom: '1px solid rgba(255,255,255,0.1)',
+                borderBottom: '1px solid var(--zterm-panel-border)',
               }}
             >
               {dialogUploadPreviews.length > 0 ? (
@@ -1025,9 +881,8 @@ export function RemoteWindowBottomDocks({
                         gap: 5,
                         padding: '3px 6px 3px 3px',
                         borderRadius: 8,
-                        background: item.status === 'error' ? 'rgba(220, 38, 38, 0.28)' : item.status === 'done' ? 'rgba(22, 163, 74, 0.24)' : 'rgba(59, 130, 246, 0.24)',
-                        border: item.status === 'error' ? '1px solid rgba(248, 113, 113, 0.55)' : item.status === 'done' ? '1px solid rgba(74, 222, 128, 0.5)' : '1px solid rgba(96, 165, 250, 0.5)',
                       }}
+                      className="stream-upload" data-status={item.status}
                     >
                       {item.url ? (
                         <img
@@ -1038,7 +893,7 @@ export function RemoteWindowBottomDocks({
                       ) : item.kind === 'file' ? (
                         <span aria-hidden="true" style={{ fontSize: 14, paddingLeft: 4 }}>📄</span>
                       ) : null}
-                      <span style={{ fontSize: 11, fontWeight: 700, color: '#f8fafc', whiteSpace: 'nowrap', maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <span style={{ fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', maxWidth: 130, overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {item.kind === 'file'
                           ? (item.status === 'uploading' ? `${item.name}…` : item.status === 'done' ? `✓ ${item.name}` : `失败 ${item.name}`)
                           : (item.status === 'uploading' ? '传图中…' : item.status === 'done' ? '✓ 已粘贴' : '失败')}
@@ -1050,7 +905,7 @@ export function RemoteWindowBottomDocks({
                           try { URL.revokeObjectURL(item.url); } catch { /* ignore */ }
                           setDialogUploadPreviews((prev) => prev.filter((p) => p.id !== item.id));
                         }}
-                        style={{ background: 'transparent', border: 'none', color: '#cbd5e1', fontSize: 12, padding: '0 2px', cursor: 'pointer' }}
+                        style={{ background: 'transparent', border: 'none', color: 'inherit', fontSize: 16, padding: '0 5px', cursor: 'pointer' }}
                       >
                         ×
                       </button>
@@ -1065,7 +920,7 @@ export function RemoteWindowBottomDocks({
               ) : null}
             </div>
           ) : null}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 'none', gap: 8 }}>
             <input
               ref={dialogImageInputRef}
               type="file"
@@ -1135,7 +990,7 @@ export function RemoteWindowBottomDocks({
                 boxSizing: 'border-box',
               }}
             />
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div className="stream-compose-actions">
               {onImagePaste ? (
                 <button
                   type="button"
@@ -1146,18 +1001,7 @@ export function RemoteWindowBottomDocks({
                     suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
                     dialogImageInputRef.current?.click();
                   }}
-                  style={{
-                    flex: '0 0 auto',
-                    minHeight: 38,
-                    padding: '0 12px',
-                    borderRadius: 11,
-                    border: '1px solid rgba(255,255,255,0.16)',
-                    background: 'linear-gradient(180deg, rgba(46, 54, 68, 0.9) 0%, rgba(28, 34, 44, 0.94) 100%)',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.14)',
-                    color: '#f1f5f9',
-                    fontSize: 13,
-                    fontWeight: 600,
-                  }}
+                  className="stream-action"
                 >
                   传图
                 </button>
@@ -1172,18 +1016,7 @@ export function RemoteWindowBottomDocks({
                     suppressBackgroundCloseUntilRef.current = Date.now() + 120_000;
                     dialogFileInputRef.current?.click();
                   }}
-                  style={{
-                    flex: '0 0 auto',
-                    minHeight: 38,
-                    padding: '0 12px',
-                    borderRadius: 11,
-                    border: '1px solid rgba(255,255,255,0.16)',
-                    background: 'linear-gradient(180deg, rgba(46, 54, 68, 0.9) 0%, rgba(28, 34, 44, 0.94) 100%)',
-                    boxShadow: '0 2px 5px rgba(0,0,0,0.34), inset 0 1px 0 rgba(255,255,255,0.14)',
-                    color: '#f1f5f9',
-                    fontSize: 13,
-                    fontWeight: 600,
-                  }}
+                  className="stream-action"
                 >
                   文件
                 </button>
@@ -1192,7 +1025,7 @@ export function RemoteWindowBottomDocks({
                 type="button"
                 data-testid="remote-window-direct-ime-toggle"
                 aria-pressed={directImeInput}
-                title="开启后，隐藏悬浮输入框，点击直接弹出输入法直输远端"
+                title="开启后直接弹出输入法，向远端输入"
                 onClick={() => {
                   const next = !directImeInput;
                   setDirectImeInputPersisted(next);
@@ -1202,21 +1035,7 @@ export function RemoteWindowBottomDocks({
                     onRequestKeyboard();
                   }
                 }}
-                style={{
-                  flex: '0 0 auto',
-                  minHeight: 38,
-                  padding: '0 10px',
-                  borderRadius: 11,
-                  border: directImeInput
-                    ? '1px solid var(--zterm-settings-accent-border)'
-                    : '1px solid rgba(255,255,255,0.16)',
-                  background: directImeInput
-                    ? 'var(--zterm-settings-accent-soft)'
-                    : 'rgba(28, 34, 44, 0.72)',
-                  color: directImeInput ? 'var(--zterm-settings-accent)' : '#94a3b8',
-                  fontSize: 12,
-                  fontWeight: 600,
-                }}
+                className="stream-action"
               >
                 {directImeInput ? '直输✓' : '直输'}
               </button>
@@ -1232,21 +1051,7 @@ export function RemoteWindowBottomDocks({
                     return next;
                   });
                 }}
-                style={{
-                  flex: '0 0 auto',
-                  minHeight: 38,
-                  padding: '0 10px',
-                  borderRadius: 11,
-                  border: autoCollapseAfterSend
-                    ? '1px solid var(--zterm-settings-accent-border)'
-                    : '1px solid rgba(255,255,255,0.16)',
-                  background: autoCollapseAfterSend
-                    ? 'var(--zterm-settings-accent-soft)'
-                    : 'rgba(28, 34, 44, 0.72)',
-                  color: autoCollapseAfterSend ? 'var(--zterm-settings-accent)' : '#94a3b8',
-                  fontSize: 12,
-                  fontWeight: 600,
-                }}
+                className="stream-action"
               >
                 {autoCollapseAfterSend ? '发后收起✓' : '发后收起'}
               </button>
@@ -1258,27 +1063,14 @@ export function RemoteWindowBottomDocks({
                   const el = inputDockRef.current?.querySelector('textarea');
                   if (el) el.style.height = '62px';
                 }}
-                style={{
-                  flex: '0 0 auto',
-                  marginLeft: 'auto',
-                  minHeight: 38,
-                  padding: '0 18px',
-                  borderRadius: 11,
-                  border: '1px solid var(--zterm-settings-accent-border)',
-                  background: 'linear-gradient(180deg, color-mix(in srgb, var(--zterm-settings-accent) 24%, var(--zterm-skeu-material-active)) 0%, color-mix(in srgb, var(--zterm-settings-accent) 14%, var(--zterm-skeu-material)) 100%)',
-                  boxShadow: '0 2px 6px rgba(0,0,0,0.36), inset 0 1px 0 rgba(255,255,255,0.16)',
-                  color: 'var(--zterm-settings-accent)',
-                  fontSize: 14,
-                  fontWeight: 600,
-                }}
+                className="stream-action stream-send"
               >
                 发送
               </button>
             </div>
           </div>
         </div>
-        );
-      })() : null}
+      ) : null}
       {pcKeyboardOpen ? (() => {
         const isMacHost = pasteShortcut === 'cmd+v';
         const modLabel = isMacHost ? '⌘' : 'Ctrl';
@@ -1312,9 +1104,6 @@ export function RemoteWindowBottomDocks({
           minWidth: 0,
           height: 40,
           borderRadius: 7,
-          border: '1px solid rgba(255,255,255,0.1)',
-          background: 'rgba(38, 43, 52, 0.96)',
-          color: '#f1f5f9',
           fontSize: 13,
           fontWeight: 600,
           display: 'inline-flex',
@@ -1369,6 +1158,7 @@ export function RemoteWindowBottomDocks({
         return (
           <div
             ref={pcKeyboardPanelRef}
+            className="stream-keyboard"
             data-no-drag="true"
             data-testid="remote-window-pc-keyboard-panel"
             data-pc-keyboard-view={pcKeyboardView}
@@ -1391,19 +1181,19 @@ export function RemoteWindowBottomDocks({
               right: 0,
               bottom: 0,
               zIndex: 120,
-              background: 'rgba(20, 23, 29, 0.97)',
-              borderTop: '1px solid rgba(255,255,255,0.14)',
+              background: 'var(--zterm-panel-bg)',
+              borderTop: '1px solid var(--zterm-panel-border)',
               padding: '8px 8px calc(10px + env(safe-area-inset-bottom, 0px))',
               display: 'flex',
               flexDirection: 'column',
               gap: 6,
-              color: '#f1f5f9',
+              color: 'var(--zterm-panel-text)',
               touchAction: 'pan-y',
               ...floatingKeyboard.style,
             }}
           >
             {floatingKeyboard.handle}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 4, borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', paddingBottom: 4, borderBottom: '1px solid var(--zterm-panel-border)' }}>
               <div style={{ display: 'flex', gap: 14, paddingLeft: 8 }}>
                 {([
                   ['shortcuts', '快捷键'],
@@ -1412,13 +1202,14 @@ export function RemoteWindowBottomDocks({
                 ] as const).map(([viewKey, label]) => (
                   <button
                     key={viewKey}
+                    aria-pressed={pcKeyboardView === viewKey}
                     type="button"
                     onClick={() => setPcKeyboardView(viewKey)}
                     style={{
                       background: 'transparent',
                       border: 'none',
-                      borderBottom: pcKeyboardView === viewKey ? '2px solid var(--zterm-settings-accent)' : '2px solid transparent',
-                      color: pcKeyboardView === viewKey ? 'var(--zterm-settings-accent)' : '#cbd5e1',
+                      borderBottom: pcKeyboardView === viewKey ? '2px solid currentColor' : '2px solid transparent',
+                      color: pcKeyboardView === viewKey ? 'var(--zterm-panel-text)' : 'var(--zterm-panel-muted)',
                       fontSize: 13,
                       fontWeight: 700,
                       padding: '4px 2px',
@@ -1429,12 +1220,12 @@ export function RemoteWindowBottomDocks({
                 ))}
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span style={{ fontSize: 10, color: '#64748b' }}>左右滑动切换</span>
+                <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)' }}>左右滑动切换</span>
                 <button
                   type="button"
                   aria-label="关闭电脑键盘"
                   onClick={() => setPcKeyboardOpen(false)}
-                  style={{ width: 28, height: 28, borderRadius: 999, border: 'none', background: 'rgba(255,255,255,0.15)', color: '#fff', fontSize: 15, fontWeight: 700 }}
+                  className="stream-action" style={{ width: 36, borderRadius: 999, fontSize: 16 }}
                 >
                   ×
                 </button>
@@ -1450,9 +1241,6 @@ export function RemoteWindowBottomDocks({
                     style={{
                       height: 52,
                       borderRadius: 8,
-                      border: '1px solid rgba(255,255,255,0.1)',
-                      background: 'rgba(38, 43, 52, 0.96)',
-                      color: '#f1f5f9',
                       display: 'flex',
                       flexDirection: 'column',
                       alignItems: 'center',
@@ -1461,7 +1249,7 @@ export function RemoteWindowBottomDocks({
                     }}
                   >
                     <span style={{ fontSize: 12, fontWeight: 700 }}>{card.top}</span>
-                    <span style={{ fontSize: 11, color: '#94a3b8' }}>{card.bottom}</span>
+                    <span style={{ fontSize: 11, color: 'var(--zterm-panel-muted)' }}>{card.bottom}</span>
                   </button>
                 ))}
               </div>
@@ -1471,7 +1259,8 @@ export function RemoteWindowBottomDocks({
                   <button
                     type="button"
                     onClick={() => setPcComboMode((v) => !v)}
-                    style={{ ...keyBtnStyle, flex: '1.35 1 0', fontSize: 12, background: pcComboMode ? 'var(--zterm-settings-accent-soft)' : 'rgba(30, 35, 44, 0.96)', borderColor: pcComboMode ? 'var(--zterm-settings-accent-border)' : 'rgba(255,255,255,0.12)', color: pcComboMode ? 'var(--zterm-settings-accent)' : keyBtnStyle.color }}
+                    aria-pressed={pcComboMode}
+                    style={{ ...keyBtnStyle, flex: '1.35 1 0', fontSize: 12 }}
                   >
                     {pcComboMode ? '☑ 组合键' : '☐ 组合键'}
                   </button>
@@ -1480,12 +1269,8 @@ export function RemoteWindowBottomDocks({
                       key={mod}
                       type="button"
                       onClick={() => setPcMods((prev) => ({ ...prev, [mod]: !prev[mod] }))}
-                      style={{
-                        ...keyBtnStyle,
-                        background: pcMods[mod] ? 'var(--zterm-settings-accent-soft)' : keyBtnStyle.background,
-                        borderColor: pcMods[mod] ? 'var(--zterm-settings-accent-border)' : 'rgba(255,255,255,0.1)',
-                        color: pcMods[mod] ? 'var(--zterm-settings-accent)' : keyBtnStyle.color,
-                      }}
+                      aria-pressed={pcMods[mod]}
+                      style={keyBtnStyle}
                     >
                       {resolvePcModifierLabel(mod, isMacHost)}
                     </button>
@@ -1541,7 +1326,7 @@ export function RemoteWindowBottomDocks({
                     width: pcKeyboardView === viewKey ? 20 : 8,
                     height: 4,
                     borderRadius: 999,
-                    background: pcKeyboardView === viewKey ? 'var(--zterm-settings-accent)' : 'rgba(255,255,255,0.22)',
+                    background: pcKeyboardView === viewKey ? 'var(--zterm-panel-text)' : 'var(--zterm-panel-muted)',
                     transition: 'width 160ms ease',
                   }}
                 />
