@@ -3108,6 +3108,7 @@ describe('RemoteWindowOverlay', () => {
     expect(screen.queryByTestId('remote-window-control-strip')).toBeNull();
 
     fireEvent.click(layout);
+    expect(screen.getByTestId('remote-window-corner-panel-layout').contains(layout)).toBe(true);
     expect(screen.getByTestId('remote-window-corner-panel-layout').querySelector('[aria-label="打开浮窗"]')).toBeTruthy();
     fireEvent.click(targets);
     expect(screen.queryByTestId('remote-window-corner-panel-layout')).toBeNull();

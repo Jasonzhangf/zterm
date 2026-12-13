@@ -379,6 +379,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   );
   const [toolsCollapsed, setToolsCollapsed] = useState(false);
   const cornerTargetOpen = isCornerFullscreen ? openCorner === 'target' : appSwitchOpen;
+  const layoutOpen = openCorner === 'layout';
   const adjusting = picture === 'adjust';
   const toolsHidden = isCornerFullscreen && toolsCollapsed && !adjusting;
   const cornerPillStyle: CSSProperties = {
@@ -435,20 +436,37 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           </span>
         ) : null}
         {isCornerFullscreen ? (
-          <div data-testid="remote-window-corner-entries" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
+          <div data-testid="remote-window-corner-entries" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, width: '100%', minWidth: 0, flex: '1 1 auto' }}>
+            <div data-testid={layoutOpen ? 'remote-window-corner-panel-layout' : undefined}
+              className={layoutOpen ? 'rw-corner-layout-panel' : undefined} data-no-drag="true" style={{ pointerEvents: 'auto', flexShrink: 0 }}>
             <AmbientButton variant="quickbar" type="button" data-testid="remote-window-corner-layout"
               data-no-drag="true" aria-label="布局" aria-expanded={openCorner === 'layout'} onClick={() => onToggleCorner?.('layout')}
               style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, height: 48, flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', pointerEvents: 'auto' }}>
               <RemoteWindowIcon name="more" size={16} /> 布局
+              {layoutOpen ? <span aria-hidden="true" style={{ marginLeft: 'auto' }}>▴</span> : null}
             </AmbientButton>
+            {layoutOpen ? <div className="rw-layout-actions">
+                {tools}
+                {adjusting ? <AmbientButton variant="quickbar" type="button" onClick={() => onPictureAction('reset')} style={styles.headerModeButton}>还原画面</AmbientButton> : null}
+                <AmbientButton variant="quickbar" type="button" data-testid="remote-window-input-mode-toggle"
+                  aria-label={inputMode === 'touch' ? '选择输入模式（当前触控）' : '选择输入模式（当前鼠标）'}
+                  onClick={() => onToggleInputMode()} style={inputMode === 'touch' ? styles.headerModeButtonActive : styles.headerModeButton}>
+                  输入模式 · {inputMode === 'touch' ? '触控' : '鼠标'}
+                </AmbientButton>
+                <AmbientButton className="rw-corner-layout-exit" variant="quickbar" type="button" data-testid="remote-window-exit-stream" aria-label="退出串流" onClick={onClose} style={{ ...styles.exitStreamButton, minHeight: 44, minWidth: 0, width: '100%', flex: '0 0 auto', whiteSpace: 'nowrap' }}>
+                  × 关闭串流
+                </AmbientButton>
+            </div> : null}
+            </div>
             <div
               data-testid="remote-window-corner-target-card"
               className="rw-corner-target-card"
               style={{
                 alignSelf: 'flex-start',
                 marginLeft: 'auto',
-                width: cornerTargetOpen ? 'min(78vw, 340px)' : 'auto',
-                maxWidth: 'min(78vw, 340px)',
+                width: cornerTargetOpen ? 'min(68vw, 310px)' : 'auto',
+                minWidth: 48,
+                maxWidth: cornerTargetOpen ? 'min(68vw, 310px)' : 'min(48vw, 240px)',
                 pointerEvents: 'auto',
                 ...(cornerTargetOpen ? {
                   border: '1px solid var(--zterm-panel-border)',
@@ -586,36 +604,22 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           </AmbientButton>
         </div> : null}
       </div>
-      {isCornerFullscreen && openCorner === 'layout' ? (
-        <div className="rw-corner-layout-panel" data-testid="remote-window-corner-panel-layout" data-no-drag="true" onPointerDown={(event) => event.stopPropagation()}
-          style={{ position: 'absolute', top: 48, left: 0, zIndex: 420, display: 'flex', flexDirection: 'column', gap: 8,
-            width: 'min(320px, calc(100vw - 24px))', maxHeight: 'min(70vh, 520px)', overflowY: 'auto', padding: 10,
-            borderRadius: 14, border: '1px solid var(--zterm-panel-border)', background: 'var(--zterm-panel-bg)',
-            color: 'var(--zterm-panel-text)', boxShadow: 'var(--zterm-settings-shadow)', pointerEvents: 'auto' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <strong>布局</strong>
-            <AmbientButton variant="quickbar" type="button" aria-label="收起布局" onClick={() => onToggleCorner?.('layout')}
-              style={styles.headerIconButton}>×</AmbientButton>
-          </div>
-          {tools}
-          {adjusting ? <AmbientButton variant="quickbar" type="button" onClick={() => onPictureAction('reset')} style={styles.headerModeButton}>还原画面</AmbientButton> : null}
-          <AmbientButton variant="quickbar" type="button" data-testid="remote-window-input-mode-toggle"
-            aria-label={inputMode === 'touch' ? '选择输入模式（当前触控）' : '选择输入模式（当前鼠标）'}
-            onClick={() => onToggleInputMode()} style={inputMode === 'touch' ? styles.headerModeButtonActive : styles.headerModeButton}>
-            输入模式 · {inputMode === 'touch' ? '触控' : '鼠标'}
-          </AmbientButton>
-          <AmbientButton className="rw-corner-layout-exit" variant="quickbar" type="button" data-testid="remote-window-exit-stream" aria-label="退出串流" onClick={onClose} style={{ ...styles.exitStreamButton, minHeight: 44, minWidth: 0, width: '100%', flex: '0 0 auto', whiteSpace: 'nowrap' }}>
-            × 关闭串流
-          </AmbientButton>
-        </div>
-      ) : null}
-      <style>{`@media (orientation: landscape) and (max-height: 520px) {
-        .rw-corner-layout-panel { width: min(560px, calc(100vw - 24px)) !important; max-height: calc(100vh - 64px) !important; display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; overflow-y: auto; }
-        .rw-corner-layout-panel > :first-child, .rw-corner-layout-exit { grid-column: 1 / -1; }
-        .rw-corner-layout-exit { width: 100% !important; }
+      <style>{`
+      .rw-corner-layout-panel {
+        width: min(252px, 65vw); border: 1px solid var(--zterm-panel-border);
+        background: var(--zterm-panel-bg); border-radius: 10px; overflow: hidden;
+        box-shadow: var(--zterm-settings-shadow); color: var(--zterm-panel-text);
       }
-      .rw-corner-layout-panel button { min-height: 44px !important; border-radius: 14px !important; }
-      .rw-corner-layout-panel { border-radius: 16px !important; }
+      .rw-corner-layout-panel > button, .rw-corner-target-card > button[aria-expanded="true"] {
+        width: 100%; border: 0 !important; border-radius: 0 !important;
+        background: transparent !important; box-shadow: none !important;
+      }
+      .rw-layout-actions {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+        max-height: min(46dvh, calc(100dvh - 134px)); overflow-y: auto; gap: 5px; padding: 0 6px 6px;
+      }
+      .rw-layout-actions button { min-height: 44px; min-width: 0; border-radius: 9px; }
+      .rw-layout-actions [data-testid="remote-window-input-mode-toggle"], .rw-corner-layout-exit { grid-column: 1 / -1; }
       .rw-corner-target-card .rw-corner-target-list { position: static !important; inset: auto !important; width: 100% !important; max-height: min(52vh, 420px) !important; overflow-y: auto !important; gap: 6px !important; padding: 6px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
       @media (orientation: landscape) {
         [data-testid="remote-window-floating-drag-handle"] { display: none !important; }
