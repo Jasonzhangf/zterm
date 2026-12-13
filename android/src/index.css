@@ -177,6 +177,10 @@ label:focus {
 }
 .stream-window-row { overflow-x: auto; scrollbar-width: none; }
 .stream-compose-actions { flex-wrap: wrap; }
+.stream-compose-input::placeholder {
+  color: var(--zterm-panel-muted);
+  opacity: 1;
+}
 .stream-action,
 .stream-keyboard button {
   background: var(--zterm-panel-surface);

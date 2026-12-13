@@ -952,6 +952,7 @@ export function RemoteWindowBottomDocks({
             />
             <textarea
               rows={2}
+              className="stream-compose-input"
               data-testid="remote-window-standalone-input"
               value={inputDockDraft}
               onFocus={() => {
