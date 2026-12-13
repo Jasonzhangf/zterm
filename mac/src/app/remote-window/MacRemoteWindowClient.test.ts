@@ -244,6 +244,57 @@ describe('MacRemoteWindowClient', () => {
     client.dispose();
   });
 
+  it('keeps the replacement stream when the transport reconnects synchronously', () => {
+    let status = 'connected';
+    let notify = () => {};
+    const client = new MacRemoteWindowClient({
+      sendRawJson: () => true,
+      getState: () => ({ connection: { status } }),
+      subscribe: (fn) => { notify = fn; return () => {}; },
+      reconnect: () => { status = 'connected'; notify(); },
+    });
+    try {
+      client.startStream(makeTarget('display', 'desktop'), {width:1200,height:800});
+      const old = client.getSnapshot().streamId;
+      expect(old).toBeTruthy();
+      status = 'disconnected';
+      notify();
+      client.forceReconnectNow({width:1200,height:800});
+      expect(client.getSnapshot().streamId).toBeTruthy();
+      expect(client.getSnapshot().streamId).not.toBe(old);
+    } finally { client.dispose(); }
+  });
+
+  it.each(['connected','connecting','closed','failed'])('checks the actual %s peer after control returns', async (peerState) => {
+    let status = 'connected';
+    let notify = () => {};
+    let receive: (msg:BridgeServerMessage) => void = () => {};
+    let starts=0;
+    const peer = {
+      connectionState:peerState, close:vi.fn(), getTransceivers:()=>[],
+      setRemoteDescription:async()=>{}, createAnswer:async()=>({type:'answer',sdp:'ok'}),
+      setLocalDescription:async()=>{},
+    };
+    vi.stubGlobal('RTCPeerConnection', class { constructor(){ return peer; } });
+    const client = new MacRemoteWindowClient({
+      sendRawJson: (msg) => { if ((msg as {type:string}).type==='remote-window-stream-start-v2-request') starts++; return true; },
+      onServerMessage: (fn) => { receive=fn; return ()=>{}; },
+      getState: () => ({ connection: { status } }),
+      subscribe: (fn) => { notify = fn; return () => {}; },
+    });
+    try {
+      client.startStream(makeTarget('display', 'desktop'), {width:1200,height:800});
+      const streamId=client.getSnapshot().streamId;
+      receive({type:'remote-window-stream-offer-v2',payload:{streamId,offer:{type:'offer',sdp:'ok'}}} as unknown as BridgeServerMessage);
+      await vi.waitFor(()=>expect(peer).toHaveProperty('ontrack'));
+      status='disconnected'; notify();
+      status='connected'; notify(); notify();
+      const invalid=peerState==='failed'||peerState==='closed';
+      expect(starts).toBe(invalid ? 2 : 1);
+      expect(client.getSnapshot().streamId===streamId).toBe(!invalid);
+    } finally { client.dispose(); vi.unstubAllGlobals(); }
+  });
+
   it('waits for transport reconnect in forceReconnectNow and auto-recovers when transport reconnects', () => {
     let status: 'connected' | 'disconnected' | 'error' = 'connected';
     const subscribers = new Set<() => void>();
