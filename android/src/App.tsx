@@ -1,7 +1,9 @@
 import {
   canSessionSendConnectedControl,
+  sessionSemanticOwnersMatch,
   isSessionOpenRuntimeEntry,
 } from '@zterm/shared';
+import { rememberPlayingStream } from './pages/connections-page-helpers';
 /**
  * App - 主应用入口
  * 只负责页面级切换与跨页 orchestration。
@@ -322,7 +324,6 @@ export function AppContent({
     getSessionScheduleState,
     getSessionRenderBufferStore,
     getPendingAttachments,
-    recordBackgroundEnteredAt,
   } = useSession();
   useEffect(() => {
     if (!networkIdentity) {
@@ -519,7 +520,6 @@ export function AppContent({
     pruneSessionGroupSelectionToRemoteTruth,
     onForegroundActiveChange,
     onForegroundResume: handleForegroundResumeAfterControlRefresh,
-    recordBackgroundEnteredAt,
     networkIdentity,
     foregroundResamplesNetworkIdentity: !(
       Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android'
@@ -811,6 +811,12 @@ export function AppContent({
     setPendingStreamLaunchIntent({ nonce: Date.now(), sessionId, target });
   }, [ensureTerminalPageVisible]);
 
+  const handleStreamPlaying = useCallback((sessionId: string, target: import('./lib/types').RemoteWindowStreamTargetManifest) => {
+    const session = runtimeRefs.sessionsRef.current.find(candidate => candidate.id === sessionId);
+    const host = session && homeSavedConnections.find(candidate => sessionSemanticOwnersMatch(candidate, session));
+    if (host) rememberPlayingStream(host, target);
+  }, [runtimeRefs.sessionsRef, homeSavedConnections]);
+
   const appTheme = useAppThemeCssVars(bridgeSettings.terminalShellSkin);
   const appRootStyle = useMemo(() => buildAppRootContainerStyle(appTheme), [appTheme]);
 
@@ -994,6 +1000,7 @@ export function AppContent({
             sessionPickerDebugMode={pickerMode}
             pendingPaneAttachIntent={pendingPaneAttachIntent}
             pendingStreamLaunchIntent={pendingStreamLaunchIntent}
+            onStreamPlaying={handleStreamPlaying}
             onStreamLaunchIntentConsumed={(nonce) => {
               setPendingStreamLaunchIntent((current) => (current?.nonce === nonce ? null : current));
             }}

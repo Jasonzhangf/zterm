@@ -111,6 +111,25 @@ public final class AndroidConnectionServiceTransportTest {
     }
 
     @Test
+    public void resumeOnlyReplaysTheServiceSnapshotDuringHandshakeAndPlayback() throws Exception {
+        for (boolean ready : new boolean[]{false, true}) {
+            AndroidConnectionService service = new AndroidConnectionService();
+            Object runtime = newRuntime(service);
+            List<String> sent = new ArrayList<>();
+            WebSocket ws = fakeSocket(sent, true);
+            setField(runtime, "stateMachine", ready ? readyStateMachine() : connectingStateMachine(target()));
+            setField(runtime, "generation", "gen-1");
+            setField(runtime, "socket", ws);
+            Method resume = runtime.getClass().getDeclaredMethod("probeOnBindOrResume");
+            resume.setAccessible(true);
+            resume.invoke(runtime);
+            assertTrue(field(runtime, "socket") == ws);
+            assertEquals("gen-1", field(runtime, "generation"));
+            assertTrue(sent.isEmpty());
+        }
+    }
+
+    @Test
     public void channelMessageQueuesUntilTransportReadyThenPreservesWirePayload() throws Exception {
         AndroidConnectionService service = new AndroidConnectionService();
         Object runtime = newRuntime(service);

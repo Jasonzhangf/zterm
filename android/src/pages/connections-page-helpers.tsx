@@ -3,6 +3,10 @@ import {
   DIRECT_ENDPOINT_ROUTE_RULE_TABLE,
   classifyDirectEndpointRouteKind,
   createStorageSchemaTable,
+  formatRemoteWindowAppName,
+  isDesktopDisplayTarget,
+  recordRemoteStreamHistory,
+  writeRememberedStreamTarget,
   isPrivateLanIpv4EndpointHost,
   isTailscaleEndpointHost,
 } from '@zterm/shared';
@@ -101,7 +105,6 @@ export const NETWORK_POLICY_OPTIONS: ReadonlyArray<{ id: RemoteWindowNetworkPoli
 
 export const SERVER_ALIASES_STORAGE_KEY = 'zterm:server-aliases:v1';
 export const SERVER_USAGE_STORAGE_KEY = 'zterm:server-usage:v1';
-export const LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY = 'zterm:remote-window-last-target:v1';
 export const LAST_STREAM_SESSION_STORAGE_KEY = 'zterm:last-stream-session:v1';
 export const AUTO_RESUME_STREAM_STORAGE_KEY = 'zterm:auto-resume-last-stream:v1';
 
@@ -166,14 +169,6 @@ export const CONNECTIONS_PAGE_STORAGE_TABLE = createStorageSchemaTable({
     trueLiteral: '1',
     falseLiteral: '0',
   },
-  rememberedTarget: {
-    kind: 'custom',
-    key: LAST_REMOTE_WINDOW_TARGET_STORAGE_KEY,
-    fallback: null as { appBundleId?: string; title?: string } | null,
-    parse: (raw) => (raw ? (JSON.parse(raw) as { appBundleId?: string; title?: string }) : null),
-    serialize: (value: { appBundleId?: string; title?: string } | null) =>
-      value ? JSON.stringify(value) : null,
-  },
   serverAliases: {
     kind: 'custom',
     key: SERVER_ALIASES_STORAGE_KEY,
@@ -206,25 +201,22 @@ export function writeAutoResumeStreamEnabled(enabled: boolean): void {
   CONNECTIONS_PAGE_STORAGE_TABLE.autoResumeStream.write(enabled);
 }
 
-export function pickDefaultStreamTarget(
-  targets: readonly RemoteWindowStreamTargetManifest[],
-): RemoteWindowStreamTargetManifest | null {
-  if (targets.length === 0) return null;
-  const remembered = CONNECTIONS_PAGE_STORAGE_TABLE.rememberedTarget.read();
-  if (remembered?.appBundleId) {
-    const exact =
-      targets.find(
-        (t) =>
-          t.videoTarget.appBundleId === remembered.appBundleId
-          && (!remembered.title || t.videoTarget.title === remembered.title),
-      ) || targets.find((t) => t.videoTarget.appBundleId === remembered.appBundleId);
-    if (exact) return exact;
-  }
-  return (
-    targets.find((t) => t.streamTargetId === 'desktop' || t.videoTarget.appBundleId === 'com.apple.windowserver')
-    || targets[0]
-    || null
-  );
+export function rememberPlayingStream(host: Host, target: RemoteWindowStreamTargetManifest): void {
+  const machineKey = getServerPrefKey(host);
+  const machineLabel = readServerAliases()[machineKey] || formatServerDisplayLabel(host.name) || host.name;
+  const title = formatRemoteWindowAppName(target);
+  const savedAt = Date.now();
+  writeRememberedStreamTarget(machineKey, target);
+  writeLastStreamSession({
+    machineKey, machineLabel, hostId: host.id, streamTargetId: target.streamTargetId,
+    appBundleId: target.videoTarget.appBundleId || '', title, savedAt,
+  });
+  recordRemoteStreamHistory({
+    hostKey: machineKey, hostLabel: machineLabel, hostId: host.id,
+    targetId: target.streamTargetId, targetTitle: title, updatedAt: savedAt,
+    appBundleId: target.videoTarget.appBundleId, windowTitle: target.videoTarget.title,
+    targetKind: isDesktopDisplayTarget(target) ? 'desktop' : 'app-window',
+  });
 }
 
 export function getServerPrefKey(host: Host): string {

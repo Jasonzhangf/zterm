@@ -21,11 +21,10 @@ export interface ActiveSessionRefreshPlanOptions {
   keepaliveGraceActive?: boolean;
   transportStale: boolean;
   source: ActiveRefreshSource;
-  shouldSkipReconnectOnBackgroundResume?: boolean;
 }
 
 export type ActiveSessionRefreshPlan =
-  | { action: 'skip'; reason: 'inactive-or-missing-session' | 'tick-blocked-by-reconnect' | 'transport-unavailable' | 'transport-open-pending' | 'closed-session-requires-explicit-open' | 'keepalive-grace' | 'background-resume-grace' }
+  | { action: 'skip'; reason: 'inactive-or-missing-session' | 'tick-blocked-by-reconnect' | 'transport-unavailable' | 'transport-open-pending' | 'closed-session-requires-explicit-open' | 'keepalive-grace' }
   | { action: 'request-head'; resetPullBookkeeping: boolean }
   | { action: 'reconnect' };
 
@@ -519,7 +518,7 @@ export function buildActiveSessionRefreshPlan(options: ActiveSessionRefreshPlanO
     }
   }
 
-  if (transportOpen && !unavailableState) {
+  if (transportOpen) {
     if (options.source === 'active-tick') {
       return {
         action: 'request-head',
@@ -543,15 +542,6 @@ export function buildActiveSessionRefreshPlan(options: ActiveSessionRefreshPlanO
     // Keepalive grace only protects a still-reusable physical transport. If
     // the socket is already closed there is nothing to reuse, so reconnect.
     return { action: 'skip', reason: 'keepalive-grace' };
-  }
-
-  // Background resume: if socket is OPEN and we're within the grace window,
-  // don't reconnect - just request a fresh head
-  if (options.shouldSkipReconnectOnBackgroundResume && transportOpen) {
-    return {
-      action: 'request-head',
-      resetPullBookkeeping: true,
-    };
   }
 
   if (blocksPendingTransportOpen) {

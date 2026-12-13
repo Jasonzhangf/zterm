@@ -37,6 +37,7 @@ import {
   type Backend,
 } from './socket-helpers';
 import { WebRtcBackend, WebSocketBackend } from './socket-backends';
+import { monitorStandbyMux } from './standby-mux';
 
 export { classifyInitialFailure };
 
@@ -47,6 +48,8 @@ interface TraversalSocketCommonOptions {
   routeHealthScope?: TraversalRouteHealthScope;
   autoReconnect?: boolean;
   requireOpenConfirmation?: boolean;
+  monitorStandby?: boolean;
+  onConnectionLifetime?: (owner: object, required: boolean) => void;
 }
 
 export type TraversalSocketOptions =
@@ -71,6 +74,9 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   private readonly diagnostics: TraversalDiagnostics;
 
   private readonly candidates: TraversalPlanCandidate[];
+  private readonly standbyHostId?: string;
+  private readonly onConnectionLifetime?: TraversalSocketCommonOptions['onConnectionLifetime'];
+  private standby?: ReturnType<typeof monitorStandbyMux>;
 
 
   private readonly traversalPathPriority: TraversalPlanCandidate['path'][];
@@ -143,6 +149,9 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       candidateScope,
     );
     this.candidates = plan.candidates;
+    if (options.monitorStandby && options.requireOpenConfirmation && !this.boundInitial) {
+      this.standbyHostId = target.daemonHostId?.trim();
+    }
     this.traversalPathPriority = plan.candidates
       .map((candidate) => candidate.path)
       .filter((path, index, paths) => paths.indexOf(path) === index);
@@ -158,6 +167,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       stage: 'connecting',
       attempts: [],
     };
+    this.onConnectionLifetime = options.onConnectionLifetime;
+    this.onConnectionLifetime?.(this, true);
     queueMicrotask(() => this.connectNext());
   }
 
@@ -179,6 +190,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   public getDiagnostics() {
     return {
       ...this.diagnostics,
+      ...(this.standby ? { standby: this.standby.snapshot() } : {}),
       attempts: [...this.diagnostics.attempts],
     };
   }
@@ -225,6 +237,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   }
 
   private finishFailure(reason: string) {
+    if (!this.autoReconnect) this.onConnectionLifetime?.(this, false);
     this.diagnostics.stage = 'error';
     this.diagnostics.reason = reason;
     this.onclose?.({ code: 1006, reason });
@@ -590,6 +603,8 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
             return;
           }
           if (attempt.settled && !this.closedByClient) {
+            if (!this.autoReconnect) this.onConnectionLifetime?.(this, false);
+            this.stopStandby();
             const reason = event?.reason || `${attempt.candidate.kind} closed`;
             this.markAttempt(attempt.candidate, 'closed', true, reason, undefined, attempt.record.score, attempt.record);
             this.routeHealthCache.recordFailure(this.routeHealthScope, attempt.candidate, reason, {
@@ -1200,9 +1215,21 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     const settle = this.pendingSettle;
     this.pendingSettle = null;
     settle?.();
+    if (settle && this.standbyHostId && !this.closedByClient && this.diagnostics.stage === 'open') {
+      const routes = this.candidates.filter((route) => route.kind === 'ws')
+        .filter((route) => route.endpoint !== this.activeCandidate?.endpoint);
+      if (routes.length) this.standby = monitorStandbyMux(routes, this.platform, this.standbyHostId);
+    }
+  }
+
+  private stopStandby() {
+    this.standby?.stop();
+    this.standby = undefined;
   }
 
   public close(code?: number, reason?: string) {
+    this.onConnectionLifetime?.(this, false);
+    this.stopStandby();
     this.closedByClient = true;
     this.clearReconnectTimer();
     if (this.pendingConfirmationTimer !== null) {
@@ -1216,6 +1243,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   }
 
   public reportFailure(reason: string, options?: { authFailure?: boolean }) {
+    this.stopStandby();
     if (this.boundInitial) {
       return;
     }

@@ -1,5 +1,9 @@
 import { createStorageSchemaTable } from '@zterm/shared';
 
+export function terminalThemeLabel(theme: { id: string; name: string }) {
+  return theme.id === 'classic-dark' ? '跟随外观' : theme.name;
+}
+
 export const mobileTheme = {
   colors: {
     shell: 'var(--zterm-settings-background, #f0f2f4)',

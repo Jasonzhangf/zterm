@@ -101,6 +101,7 @@ export interface TerminalPageProps {
   onPaneAttachIntentApplied?: (intent: { sessionIds: string[]; paneId: string; nonce: number }) => void;
   pendingStreamLaunchIntent?: { nonce: number; sessionId: string; target: RemoteWindowStreamTargetManifest } | null;
   onStreamLaunchIntentConsumed?: (nonce: number) => void;
+  onStreamPlaying?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
   onResize?: TerminalResizeHandler;
   onTerminalInput?: (sessionId: string, data: string) => void;
   onTerminalViewportChange?: TerminalViewportChangeHandler;
@@ -306,6 +307,7 @@ export function terminalPagePropsEqual(
     && prev.shortcutFrequencyMap === next.shortcutFrequencyMap
     && prev.onShortcutUse === next.onShortcutUse
     && prev.pendingStreamLaunchIntent === next.pendingStreamLaunchIntent
+    && prev.onStreamPlaying === next.onStreamPlaying
     && prev.streamSession === next.streamSession
   );
 }

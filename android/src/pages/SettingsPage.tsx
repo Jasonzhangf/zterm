@@ -43,6 +43,7 @@ import {
   settingsSectionStyle,
 } from '../components/settings/SettingsSection';
 import { TerminalThemeSection } from '../components/settings/TerminalThemeSection';
+import { resolveTerminalRendererThemeForSkin, useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
 import {
   REMOTE_WINDOW_VIDEO_PREFERENCES,
   readRemoteWindowVideoPreferenceGlobalDefault,
@@ -483,7 +484,8 @@ export function SettingsPage({
     SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.consume(),
   );
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const settingsTheme = useMemo(() => resolveSettingsTheme(draft.terminalShellSkin), [draft.terminalShellSkin]);
+  const effectiveSkin = useEffectiveTerminalShellSkin(draft.terminalShellSkin);
+  const settingsTheme = resolveSettingsTheme(effectiveSkin);
   const saveResetTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (saveState !== 'saved') {
@@ -717,6 +719,7 @@ export function SettingsPage({
           forceOpen={activeCategory === 'terminal'}
         >
         <TerminalThemeSection
+          previewThemeId={id => resolveTerminalRendererThemeForSkin(id, effectiveSkin)}
           terminalThemeId={draft.terminalThemeId}
           onSelectTheme={(themeId) => {
             if (onTerminalThemeChange) {

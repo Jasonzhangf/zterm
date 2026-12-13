@@ -41,7 +41,6 @@ function createBaseOptions(overrides: Partial<Parameters<typeof ensureActiveSess
       tailRefreshStore: createSessionTailRefreshStore(),
       lastActiveReentryAtRef: { current: new Map<string, number>() },
       lastConnectedBaselineAtRef: { current: new Map<string, number>() },
-      lastBackgroundEnteredAtRef: { current: new Map<string, number>() },
       connectedBaselineBurstGuardRef: { current: new Set<string>() },
       heartbeatStore: createSessionHeartbeatStore(),
       lastHeadRequestAtRef: { current: new Map<string, number>() },

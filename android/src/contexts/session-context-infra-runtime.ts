@@ -439,6 +439,7 @@ export function buildTraversalSocketForHostRuntime(options: {
       overrideUrl,
       autoReconnect: false,
       requireMuxReadyConfirmation: true,
+      monitorStandby: options.transportRole !== 'control',
       routeHealthScope: {
         accountId: options.bridgeSettings.traversalRelay?.userId,
         daemonHostId: resolvedHost.daemonHostId?.trim() || resolvedHost.relayHostId?.trim(),

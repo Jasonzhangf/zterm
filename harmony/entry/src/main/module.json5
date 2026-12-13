@@ -9,6 +9,7 @@
     "pages": "$profile:main_pages",
     "abilities": [{
       "name": "EntryAbility",
+      "backgroundModes": ["multiDeviceConnection"],
       "srcEntry": "./ets/entryability/EntryAbility.ets",
       "icon": "$media:app_icon",
       "label": "$string:app_name",
@@ -17,6 +18,9 @@
       "exported": true,
       "skills": [{ "entities": ["entity.system.home"], "actions": ["ohos.want.action.home"] }]
     }],
-    "requestPermissions": [{ "name": "ohos.permission.INTERNET" }]
+    "requestPermissions": [
+      { "name": "ohos.permission.INTERNET" },
+      { "name": "ohos.permission.KEEP_BACKGROUND_RUNNING" }
+    ]
   }
 }

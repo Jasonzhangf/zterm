@@ -377,7 +377,6 @@ export function buildSessionContextValueRuntime(options: {
   renameRemoteSession: (id: string, name: string) => void;
   reconnectSession: (id: string) => void;
   reconnectAllSessions: () => void;
-  recordBackgroundEnteredAt: (sessionIds: string[], at: number) => void;
   setLiveSessionIds: (ids: string[]) => void;
   setActiveBodySubscriptionSuppressed: (suppressed: boolean) => void;
   resumeActiveSessionTransport: (id: string) => boolean;
@@ -487,7 +486,6 @@ export function buildSessionContextValueRuntime(options: {
     renameRemoteSession: options.renameRemoteSession,
     reconnectSession: options.reconnectSession,
     reconnectAllSessions: options.reconnectAllSessions,
-    recordBackgroundEnteredAt: options.recordBackgroundEnteredAt,
     setLiveSessionIds: options.setLiveSessionIds,
     setActiveBodySubscriptionSuppressed: options.setActiveBodySubscriptionSuppressed,
     resumeActiveSessionTransport: options.resumeActiveSessionTransport,

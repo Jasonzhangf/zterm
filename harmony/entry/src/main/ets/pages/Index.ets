@@ -1,6 +1,8 @@
 import { webview } from '@kit.ArkWeb';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { common, wantAgent } from '@kit.AbilityKit';
+import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
 import { SystemBarsBridge } from '../theme/SystemBarsBridge';
 
 // ArkWeb gives resource:// documents an opaque origin, so module scripts
@@ -45,11 +47,45 @@ function localResource(url: string): WebResourceResponse | null {
   return response;
 }
 
+class ConnectionTask {
+  private running: boolean = false;
+  private pending: Promise<void> = Promise.resolve();
+  private context: common.UIAbilityContext;
+
+  constructor(context: common.UIAbilityContext) {
+    this.context = context;
+  }
+
+  setRequired(required: boolean): void {
+    if (typeof required !== 'boolean') return;
+    this.pending = this.pending.then(async () => {
+      if (required === this.running) return;
+      if (required) {
+        const agent = await wantAgent.getWantAgent({
+          wants: [{ bundleName: this.context.abilityInfo.bundleName, abilityName: this.context.abilityInfo.name }],
+          operationType: wantAgent.OperationType.START_ABILITY,
+          requestCode: 0,
+          wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+        });
+        await backgroundTaskManager.startBackgroundRunning(this.context,
+          backgroundTaskManager.BackgroundMode.MULTI_DEVICE_CONNECTION, agent);
+      } else {
+        await backgroundTaskManager.stopBackgroundRunning(this.context);
+      }
+      this.running = required;
+      hilog.info(0x0000, 'ZTerm', 'Connection task active=%{public}s', String(required));
+    }).catch((error: Error) => {
+      hilog.error(0x0000, 'ZTerm', 'Connection task failed: %{public}s', error.message);
+    });
+  }
+}
+
 @Entry
 @Component
 struct Index {
   private controller: webview.WebviewController = new webview.WebviewController();
   private controllerAttached: boolean = false;
+  private connectionTask: ConnectionTask = new ConnectionTask(this.getUIContext().getHostContext() as common.UIAbilityContext);
   @State private themeBackground: string = 'transparent';
   private systemBars: SystemBarsBridge = new SystemBarsBridge(async (light: boolean, background: string, foreground: string) => {
     const name = this.getUIContext().getWindowName();
@@ -75,8 +111,18 @@ struct Index {
     hilog.error(0x0000, 'ZTerm', 'Cannot apply system bar theme: %{public}s', message);
   });
 
+  onPageShow(): void {
+    if (this.controllerAttached) this.controller.onActive();
+  }
+
+  onPageHide(): void {
+    if (this.controllerAttached) this.controller.onInactive();
+  }
+
   aboutToDisappear(): void {
     if (this.controllerAttached) {
+      this.connectionTask.setRequired(false);
+      this.controller.deleteJavaScriptRegister('ZTermConnectionTask');
       this.controller.deleteJavaScriptRegister('ZTermHarmonySystemBars');
       this.controllerAttached = false;
     }
@@ -99,13 +145,16 @@ struct Index {
         .onInterceptRequest((event) => localResource(event.request.getRequestUrl())!)
         .onControllerAttached(() => {
           this.controllerAttached = true;
+          this.controller.registerJavaScriptProxy(this.connectionTask, 'ZTermConnectionTask', ['setRequired'], [],
+            '{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"http","host":"zterm.localhost","port":"","path":"/index.html"}]}}');
         })
         .javaScriptProxy({
           object: this.systemBars,
           name: 'ZTermHarmonySystemBars',
           methodList: ['applyTheme'],
           controller: this.controller,
-          permission: '{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"http","host":"zterm.localhost","port":"80","path":"/index.html"}]}}'
+          // ArkWeb compares the canonical URL port. HTTP's default port is empty.
+          permission: '{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"http","host":"zterm.localhost","port":"","path":"/index.html"}]}}'
         })
         .javaScriptOnDocumentStart([{ script: SYSTEM_BARS_SCRIPT, scriptRules: ['http://zterm.localhost'] }])
         // This is ArkWeb's default: resize both viewports. The existing Web

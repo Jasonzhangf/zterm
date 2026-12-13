@@ -50,12 +50,14 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /\.onControllerAttached\(\(\) => \{\s*this\.controllerAttached = true;/);
   assert.match(source, /\.keyboardAvoidMode\(WebKeyboardAvoidMode\.RESIZE_CONTENT\)/);
   assert.doesNotMatch(source, /runJavaScript|requestFocus|loadUrl|loadData|expandSafeArea|keyboardHeight|translate\(/);
-  // The sole bridge is a restricted, one-way theme sink; input stays in Web.
+  assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\]/);
+  assert.match(source, /deleteJavaScriptRegister\('ZTermConnectionTask'\)/);
   assert.match(source, /name: 'ZTermHarmonySystemBars'/);
   assert.match(source, /methodList: \['applyTheme'\]/);
-  const permission = JSON.parse(source.match(/permission: '([^']+)'/)[1]);
-  assert.deepEqual(permission, { javascriptProxyPermission: { urlPermissionList: [
-    { scheme: 'http', host: 'zterm.localhost', port: '80', path: '/index.html' },
+  const permissions = Array.from(source.matchAll(/'(\{"javascriptProxyPermission":[^']+)'/g), (match) => JSON.parse(match[1]));
+  assert.equal(permissions.length, 2);
+  for (const permission of permissions) assert.deepEqual(permission, { javascriptProxyPermission: { urlPermissionList: [
+    { scheme: 'http', host: 'zterm.localhost', port: new URL('http://zterm.localhost/index.html').port, path: '/index.html' },
   ] } });
   assert.match(source, /deleteJavaScriptRegister\('ZTermHarmonySystemBars'\)/);
   assert.match(source, /javaScriptOnDocumentStart\(\[\{ script: SYSTEM_BARS_SCRIPT, scriptRules: \['http:\/\/zterm.localhost'\] \}\]\)/);

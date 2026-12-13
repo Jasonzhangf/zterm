@@ -110,12 +110,9 @@ interface UseOpenTabRuntimeOptions {
   networkIdentity?: NetworkIdentityRuntime;
   /** Native Android transport owner suppresses duplicate foreground resampling. */
   foregroundResamplesNetworkIdentity?: boolean;
-  /** SessionProvider facade: records background entry time into the session context's own ref. */
-  recordBackgroundEnteredAt?: (sessionIds: string[], at: number) => void;
 }
 
 export interface OpenTabRuntimeRefs {
-  lastBackgroundEnteredAtRef: MutableRefObject<Map<string, number>>;
   runtimeActiveSessionIdRef: MutableRefObject<string | null>;
   sessionsRef: MutableRefObject<Session[]>;
   hostsRef: MutableRefObject<Host[]>;
@@ -237,7 +234,6 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   const restoredTabsHandledRef = useRef(false);
   const foregroundRefreshRuntimeRef = useRef(createForegroundRefreshRuntime());
   const sessionsRef = useRef(sessions);
-  const lastBackgroundEnteredAtRef = useRef<Map<string, number>>(new Map());
   const runtimeActiveSessionIdRef = useRef<string | null>(runtimeActiveSessionId);
   const bridgeSettingsRef = useRef(bridgeSettings);
   const hostsRef = useRef(hosts);
@@ -554,12 +550,10 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
     foregroundRefreshRuntimeRef,
     onForegroundActiveChange,
     onForegroundResume,
-    recordBackgroundEnteredAt: options.recordBackgroundEnteredAt,
     auditOpenTabsAgainstRemoteSessions,
     notifyTargetNetworkSignal,
     reportTargetNetworkProbeError,
     bumpFollowResetEpoch,
-    lastBackgroundEnteredAtRef,
     networkIdentity,
     foregroundResamplesNetworkIdentity: options.foregroundResamplesNetworkIdentity,
   });
@@ -582,7 +576,6 @@ export function useOpenTabRuntime(options: UseOpenTabRuntimeOptions): OpenTabRun
   });
 
   const runtimeRefs = useMemo<OpenTabRuntimeRefs>(() => ({
-    lastBackgroundEnteredAtRef,
     runtimeActiveSessionIdRef,
     sessionsRef,
     hostsRef,

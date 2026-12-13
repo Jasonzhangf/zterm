@@ -215,7 +215,6 @@ export interface SessionContextValue {
   renameRemoteSession: (id: string, name: string) => void;
   reconnectSession: (id: string) => void;
   reconnectAllSessions: () => void;
-  recordBackgroundEnteredAt: (sessionIds: string[], at: number) => void;
   resumeActiveSessionTransport: (id: string) => boolean;
   notifyTargetNetworkSignal: (signal: SessionTargetNetworkSignal) => void;
   reportTargetNetworkProbeError: (failure: SessionTargetNetworkProbeFailure) => void;

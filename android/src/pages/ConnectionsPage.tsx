@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   formatRemoteWindowAppName,
+  isDesktopDisplayTarget,
   matchSavedStreamSessionTarget,
   projectHostStreamCatalog,
   readRememberedStreamTarget,
   resolveStreamTargetSelectionDecision,
   readRemoteStreamHistory,
-  recordRemoteStreamHistory,
   resolveHostStreamCapability,
   resolveSessionSemanticDaemonId,
   sessionSemanticOwnersMatch,
-  writeRememberedStreamTarget,
   type RemoteStreamHistoryEntry,
 } from '@zterm/shared';
 import { DEFAULT_BRIDGE_PORT } from '../lib/mobile-config';
@@ -52,7 +51,6 @@ import {
   isIpLikeServerLabel,
   isTransientStreamCatalogError,
   pageStyle,
-  pickDefaultStreamTarget,
   PlusGlyph,
   readAutoResumeStreamEnabled,
   readLastStreamSession,
@@ -64,7 +62,6 @@ import {
   ServerGlyph,
   SettingsGlyph,
   writeAutoResumeStreamEnabled,
-  writeLastStreamSession,
   writeServerAliases,
   writeServerUsage,
   type ConnectionsHomeActiveSession,
@@ -201,7 +198,7 @@ export function ConnectionsPage({
     () => [...streamControlSessions, ...orderedActiveSessions],
     [orderedActiveSessions, streamControlSessions],
   );
-  const [streamHistory, setStreamHistory] = useState<RemoteStreamHistoryEntry[]>(() => readRemoteStreamHistory());
+  const [streamHistory] = useState<RemoteStreamHistoryEntry[]>(() => readRemoteStreamHistory());
   const [hostHealthByKey, setHostHealthByKey] = useState<Record<string, HostHealthMediaLoad & { mediaAvailable?: boolean }>>({});
 
   const resolveHostCanStream = useCallback((host: Host | null, relayDevice?: TraversalRelayDeviceSnapshot | null): boolean => {
@@ -371,7 +368,7 @@ export function ConnectionsPage({
     }
   };
 
-  const [lastStreamSession, setLastStreamSession] = useState<LastStreamSessionRecord | null>(() => readLastStreamSession());
+  const [lastStreamSession] = useState<LastStreamSessionRecord | null>(() => readLastStreamSession());
   const [autoResumeStream, setAutoResumeStream] = useState<boolean>(() => readAutoResumeStreamEnabled());
   const [networkPolicy, setNetworkPolicy] = useState<RemoteWindowNetworkPolicy>(() => readStoredNetworkPolicy());
   const pendingResumeRecordRef = useRef<LastStreamSessionRecord | null>(null);
@@ -456,35 +453,8 @@ export function ConnectionsPage({
     };
   }, [savedConnections]);
 
-  const launchAndRememberStreamTarget = (
-    sessionId: string,
-    target: RemoteWindowStreamTargetManifest,
-    machine?: { key: string; label: string; host: Host | null } | null,
-  ) => {
+  const launchStreamTarget = (sessionId: string, target: RemoteWindowStreamTargetManifest) => {
     if (currentCatalogSessionRef.current !== sessionId) return;
-    const ownerMachine = machine ?? resolvedStreamMachine;
-    writeRememberedStreamTarget(ownerMachine?.key || sessionId, target);
-    if (ownerMachine) {
-      const record: LastStreamSessionRecord = {
-        machineKey: ownerMachine.key,
-        machineLabel: ownerMachine.label,
-        hostId: ownerMachine.host?.id,
-        streamTargetId: target.streamTargetId,
-        appBundleId: target.videoTarget.appBundleId || '',
-        title: formatRemoteWindowAppName(target),
-        savedAt: Date.now(),
-      };
-      writeLastStreamSession(record);
-      setLastStreamSession(record);
-      setStreamHistory(recordRemoteStreamHistory({
-        hostKey: ownerMachine.key,
-        hostId: ownerMachine.host?.id,
-        hostLabel: ownerMachine.label,
-        targetId: target.streamTargetId,
-        targetTitle: record.title,
-        targetKind: target.videoTarget.windowId.startsWith('display:') ? 'desktop' : 'app-window',
-      }));
-    }
     onConnectStreamTarget?.(sessionId, target);
   };
 
@@ -621,7 +591,7 @@ export function ConnectionsPage({
           if (!record) return;
           const matched = matchSavedStreamTarget(response.targets, record);
           if (matched) {
-            launchAndRememberStreamTarget(sessionId, matched, resolvedStreamMachine);
+            launchStreamTarget(sessionId, matched);
           }
         },
         autoEnterDefault: () => {
@@ -630,11 +600,9 @@ export function ConnectionsPage({
           const defaultTarget = resolveStreamTargetSelectionDecision({
             targets: response.targets,
             remembered: readRememberedStreamTarget(hostKey),
-            allowDefaultFallback: true,
-            pickDefaultTarget: (items) => pickDefaultStreamTarget([...items]) ?? null,
           });
-          if (defaultTarget) {
-            launchAndRememberStreamTarget(sessionId, defaultTarget, resolvedStreamMachine);
+          if (defaultTarget && !isDesktopDisplayTarget(defaultTarget)) {
+            launchStreamTarget(sessionId, defaultTarget);
           }
         },
       });
@@ -1149,7 +1117,7 @@ export function ConnectionsPage({
                         key={target.streamTargetId}
                         type="button"
                         data-testid="stream-entry-target-row"
-                        onClick={() => resolvedStreamSessionId && launchAndRememberStreamTarget(resolvedStreamSessionId, target, resolvedStreamMachine)}
+                        onClick={() => resolvedStreamSessionId && launchStreamTarget(resolvedStreamSessionId, target)}
                         style={{
                           width: '100%',
                           padding: '12px 14px',
@@ -1258,19 +1226,18 @@ export function ConnectionsPage({
                   </div>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     {streamHistory.slice(0, 5).map((entry) => {
-                      const matchedMachine = streamableMachines.find((m) => (
-                        m.key === entry.hostKey || (entry.hostId && m.host?.id === entry.hostId)
-                      ));
+                      const record: LastStreamSessionRecord = {
+                        machineKey: entry.hostKey, machineLabel: entry.hostLabel, hostId: entry.hostId,
+                        streamTargetId: entry.targetId ?? '', appBundleId: entry.appBundleId ?? '',
+                        title: entry.windowTitle ?? entry.targetTitle, savedAt: entry.updatedAt,
+                      };
                       return (
                         <AmbientButton
                           key={entry.id}
                           type="button"
                           data-testid="history-stream-chip"
-                          onClick={() => {
-                            if (matchedMachine?.host) {
-                              handleSelectStreamServer(matchedMachine.host);
-                            }
-                          }}
+                          disabled={!findRecordedStreamMachine(record)}
+                          onClick={() => handleResumeLastStream(record)}
                           style={{
                             height: '32px',
                             padding: '0 10px',

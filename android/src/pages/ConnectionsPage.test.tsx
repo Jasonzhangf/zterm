@@ -3,6 +3,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Host } from '../lib/types';
+import { recordRemoteStreamHistory } from '@zterm/shared';
 import { ConnectionsPage, type ConnectionsHomeActiveSession } from './ConnectionsPage';
 
 function makeSavedHost(overrides: Partial<Host> = {}): Host {
@@ -224,6 +225,15 @@ describe('ConnectionsPage server home', () => {
         createdAt: '2026-11-29T00:00:00.000Z',
       },
     };
+    const otherTarget = {
+      ...target, streamTargetId: 'app-chatgpt',
+      videoTarget: { ...target.videoTarget, appBundleId: 'com.openai.chat', ownerName: 'ChatGPT', title: 'ChatGPT', windowId: 'w-2' },
+      inputTarget: { ...target.inputTarget, windowId: 'w-2' },
+    };
+    recordRemoteStreamHistory({
+      hostKey: 'daemon-mac', hostId: 'host-mac', hostLabel: 'Mac Studio',
+      targetId: otherTarget.streamTargetId, targetTitle: 'ChatGPT', targetKind: 'app-window',
+    });
     const onRequestStreamTargets = vi.fn(async () => ({ requestId: 'req-1', targets: [target] }));
     const onConnectStreamTarget = vi.fn();
     const macHost = {
@@ -309,7 +319,9 @@ describe('ConnectionsPage server home', () => {
 
     const targetRow = await screen.findByTestId('stream-entry-target-row');
     expect(targetRow.textContent).toContain('Antigravity');
+    expect(onConnectStreamTarget).not.toHaveBeenCalled();
     fireEvent.click(targetRow);
+    expect(screen.getAllByTestId('history-stream-chip')).toHaveLength(1);
     expect(onRequestStreamTargets).toHaveBeenCalledTimes(1);
     expect(onRequestStreamTargets).toHaveBeenCalledWith('session-mac');
     expect(onConnectStreamTarget).toHaveBeenCalledWith('session-mac', target);
@@ -324,6 +336,17 @@ describe('ConnectionsPage server home', () => {
     fireEvent.click(screen.getByRole('button', { name: '收起' }));
     await act(async () => completeRequest({ requestId: 'late-response', targets: [target] }));
     expect(onConnectStreamTarget).not.toHaveBeenCalled();
+
+    // Picking history must override the host's more recent Antigravity selection.
+    onRequestStreamTargets.mockResolvedValueOnce({ requestId: 'history', targets: [target, otherTarget] });
+    const clickChat = () => fireEvent.click(screen.getAllByTestId('history-stream-chip')
+      .find(button => button.textContent?.includes('ChatGPT'))!);
+    await act(async () => { clickChat(); });
+    expect(onConnectStreamTarget.mock.calls).toEqual([['session-mac', otherTarget]]);
+    onConnectStreamTarget.mockClear();
+    await act(async () => { clickChat(); });
+    expect(onConnectStreamTarget).not.toHaveBeenCalled();
+    expect(screen.getByTestId('stream-entry-target-row').textContent).toContain('Antigravity');
   });
 
   it('offers a verified direct stream entry before a terminal or Relay session exists', async () => {
