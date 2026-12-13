@@ -439,21 +439,22 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           </span>
         ) : null}
         {isCornerFullscreen ? (
-          <>
+          <div data-testid="remote-window-corner-entries" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, width: '100%', minWidth: 0, flex: '1 1 auto', overflow: 'hidden' }}>
             <AmbientButton variant="quickbar" type="button" data-testid="remote-window-corner-layout"
               data-no-drag="true" aria-label="布局" aria-expanded={openCorner === 'layout'} onClick={() => onToggleCorner?.('layout')}
-              style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, pointerEvents: 'auto' }}>
+              style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, height: 48, flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', pointerEvents: 'auto' }}>
               <RemoteWindowIcon name="more" size={16} /> 布局
             </AmbientButton>
             <AmbientButton variant="quickbar" type="button" data-testid="remote-window-active-app-switch-button" data-no-drag="true"
               aria-label="目标" aria-haspopup="listbox" aria-expanded={appSwitchOpen ? 'true' : 'false'}
               onClick={onToggleAppSwitch}
-              style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, maxWidth: 'min(52vw, 240px)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', pointerEvents: 'auto' }}
+              style={{ ...styles.headerButton, minHeight: 48, height: 48, minWidth: 48, maxWidth: 'min(40vw, 240px)', flex: '0 1 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'auto' }}
               title={activeTitle}>
-              <RemoteWindowIcon name="display" size={16} /> 目标 · {activeTitle}
-              {windowCountLabel ? <span style={{ flexShrink: 0 }}>{windowCountLabel}</span> : null}
+              <RemoteWindowIcon name="display" size={16} />
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>目标 · {activeTitle}</span>
+              {windowCountLabel ? <span style={{ flex: '0 0 auto' }}>{windowCountLabel}</span> : null}
             </AmbientButton>
-          </>
+          </div>
         ) : <div style={styles.lockedTitle}>
           <span style={styles.activeAppSwitch}>
             <AmbientButton variant="quickbar"
@@ -561,7 +562,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             data-testid="remote-window-exit-stream"
             aria-label="退出串流"
             onClick={onClose}
-            style={{ ...styles.exitStreamButton, flexShrink: 0 }}
+            style={{ ...styles.exitStreamButton, flex: '0 0 auto' }}
             title="退出串流"
           >
             ×

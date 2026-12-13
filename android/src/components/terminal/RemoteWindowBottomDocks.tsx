@@ -629,13 +629,15 @@ export function RemoteWindowBottomDocks({
           ...pillBaseStyle,
           minWidth: 48,
           minHeight: 48,
+          height: 48,
           left: layout.horizontalInsetPx,
-          ...(landscapeFloating ? { minHeight: 30, padding: '3px 9px', fontSize: 11 } : {}),
+          padding: '0 12px',
+          borderRadius: 10,
+          background: 'var(--zterm-panel-surface)',
+          fontSize: 13,
           bottom: layout.shortcutPillBottom,
           transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
-          background: showQuickBar ? 'var(--zterm-panel-active)' : 'var(--zterm-panel-bg)',
-          border: showQuickBar ? '1px solid var(--zterm-panel-accent-border)' : pillBaseStyle.border,
-          color: showQuickBar ? 'var(--zterm-panel-active-text)' : 'var(--zterm-panel-text)',
+          color: 'var(--zterm-panel-text)',
           display: 'inline-flex',
           alignItems: 'center',
           gap: 5,
@@ -669,38 +671,40 @@ export function RemoteWindowBottomDocks({
           zIndex: 114,
           right: layout.horizontalInsetPx,
           bottom: layout.inputPillBottom + layout.imeLift,
-          width: 48,
+          minWidth: 48,
           height: 48,
-          padding: 0,
-          borderRadius: 999,
-          border: inputDockExpanded
-            ? '1px solid var(--zterm-settings-accent-border)'
-            : '1px solid var(--zterm-panel-border)',
-          background: inputDockExpanded
-            ? 'var(--zterm-panel-active)'
-            : 'var(--zterm-panel-bg)',
+          minHeight: 48,
+          padding: '0 12px',
+          borderRadius: 10,
+          border: '1px solid var(--zterm-panel-border)',
+          background: 'var(--zterm-panel-surface)',
           backdropFilter: 'blur(16px)',
-          color: inputDockExpanded ? 'var(--zterm-settings-accent)' : 'var(--zterm-panel-text)',
+          color: 'var(--zterm-panel-text)',
           display: 'inline-flex',
           alignItems: 'center',
           justifyContent: 'center',
+          gap: 6,
+          fontSize: 13,
+          fontWeight: 600,
+          whiteSpace: 'nowrap',
           touchAction: 'none',
           userSelect: 'none',
         }}
         title="输入"
       >
         {inputDockExpanded ? (
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M18 6 6 18" />
             <path d="m6 6 12 12" />
           </svg>
         ) : (
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
             <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
             <path d="M8 9h8" />
             <path d="M8 13h5" />
           </svg>
         )}
+        <span>{inputDockExpanded ? '收起' : '输入'}</span>
       </button>
       {showQuickBar ? (
         <div
