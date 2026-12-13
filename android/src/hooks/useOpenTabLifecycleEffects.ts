@@ -220,6 +220,15 @@ export function useOpenTabLifecycleEffects(options: UseOpenTabLifecycleEffectsOp
     });
   }, [foregroundRefreshRuntimeRef, openTabStateRef, sessionsRef, refreshNetworkIdentityForForeground]);
 
+  const onNativeForegroundResume = useCallback(() => {
+    maybeProjectForegroundResume('resume');
+  }, [maybeProjectForegroundResume]);
+
+  useEffect(() => {
+    window.addEventListener('zterm-native-foreground-resume', onNativeForegroundResume);
+    return () => window.removeEventListener('zterm-native-foreground-resume', onNativeForegroundResume);
+  }, [onNativeForegroundResume]);
+
   useEffect(() => {
     let foregroundProjectionActive = true;
 

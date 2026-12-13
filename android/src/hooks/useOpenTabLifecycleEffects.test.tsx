@@ -203,6 +203,23 @@ describe('useOpenTabLifecycleEffects', () => {
     expect(onForegroundResume).toHaveBeenCalled();
   });
 
+  it('routes a native page-show signal through the existing foreground recovery owner', () => {
+    vi.useFakeTimers();
+    const onForegroundResume = vi.fn();
+    const auditOpenTabsAgainstRemoteSessions = vi.fn(async () => undefined);
+    render(<LifecycleHarness
+      onForegroundResume={onForegroundResume}
+      auditOpenTabsAgainstRemoteSessions={auditOpenTabsAgainstRemoteSessions}
+    />);
+
+    window.dispatchEvent(new Event('zterm-native-foreground-resume'));
+    window.dispatchEvent(new Event('zterm-native-foreground-resume'));
+
+    expect(onForegroundResume).toHaveBeenCalledTimes(1);
+    expect(onForegroundResume).toHaveBeenCalledWith('resume');
+    expect(auditOpenTabsAgainstRemoteSessions).toHaveBeenCalledTimes(1);
+  });
+
   it('does not start native background execution when no retained session exists', async () => {
     const onForegroundActiveChange = vi.fn();
     render(<LifecycleHarness

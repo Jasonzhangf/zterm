@@ -49,7 +49,7 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /setResponseData\(\$rawfile\('web\/' \+ path\)\)/);
   assert.match(source, /\.onControllerAttached\(\(\) => \{\s*this\.controllerAttached = true;/);
   assert.match(source, /\.keyboardAvoidMode\(WebKeyboardAvoidMode\.RESIZE_CONTENT\)/);
-  assert.doesNotMatch(source, /runJavaScript|requestFocus|loadUrl|loadData|expandSafeArea|keyboardHeight|translate\(/);
+  assert.doesNotMatch(source, /requestFocus|loadUrl|loadData|expandSafeArea|keyboardHeight|translate\(/);
   assert.match(source, /registerJavaScriptProxy\(this.connectionTask, 'ZTermConnectionTask', \['setRequired'\]/);
   assert.match(source, /deleteJavaScriptRegister\('ZTermConnectionTask'\)/);
   assert.match(source, /name: 'ZTermHarmonySystemBars'/);
@@ -63,6 +63,30 @@ test('local entry keeps keyboard and focus ownership in ArkWeb/Web', () => {
   assert.match(source, /javaScriptOnDocumentStart\(\[\{ script: SYSTEM_BARS_SCRIPT, scriptRules: \['http:\/\/zterm.localhost'\] \}\]\)/);
   assert.match(source, /\.fileAccess\(false\)/);
   assert.match(source, /\.mixedMode\(MixedMode\.None\)/);
+});
+
+test('native page show explicitly notifies the Web foreground recovery owner', () => {
+  const method = source.match(/  onPageShow\(\): void \{[\s\S]*?\n  \}/)?.[0];
+  assert.ok(method, 'the entry page must handle native page show');
+  const js = method.replace('onPageShow(): void', 'onPageShow()').replace(/: Error/g, '');
+  const page = vm.runInNewContext(`new (class Page { ${js} })()`, {
+    NATIVE_FOREGROUND_RESUME_SCRIPT:
+      "window.dispatchEvent(new CustomEvent('zterm-native-foreground-resume'))",
+  });
+  const calls = [];
+  page.controllerAttached = true;
+  page.controller = {
+    onActive() { calls.push('active'); },
+    runJavaScript(script) { calls.push(script); return Promise.resolve(''); },
+  };
+
+  page.onPageShow();
+
+  assert.deepEqual(calls, [
+    'active',
+    "window.dispatchEvent(new CustomEvent('zterm-native-foreground-resume'))",
+  ]);
+  assert.match(source, /NATIVE_FOREGROUND_RESUME_SCRIPT[\s\S]*zterm-native-foreground-resume/);
 });
 
 test('native window preserves SDK non-immersive layout without duplicate insets', () => {

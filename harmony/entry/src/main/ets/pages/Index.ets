@@ -22,6 +22,8 @@ if (location.origin === 'http://zterm.localhost' && window === window.top) {
   };
 }
 `;
+const NATIVE_FOREGROUND_RESUME_SCRIPT =
+  "window.dispatchEvent(new CustomEvent('zterm-native-foreground-resume'))";
 const CONTENT_TYPES: Record<string, string> = {
   'html': 'text/html', 'js': 'text/javascript', 'css': 'text/css', 'png': 'image/png',
   'svg': 'image/svg+xml', 'wasm': 'application/wasm', 'woff2': 'font/woff2'
@@ -112,7 +114,11 @@ struct Index {
   });
 
   onPageShow(): void {
-    if (this.controllerAttached) this.controller.onActive();
+    if (!this.controllerAttached) return;
+    this.controller.onActive();
+    this.controller.runJavaScript(NATIVE_FOREGROUND_RESUME_SCRIPT).catch((error: Error) => {
+      hilog.error(0x0000, 'ZTerm', 'Cannot notify Web foreground recovery: %{public}s', error.message);
+    });
   }
 
   onPageHide(): void {
