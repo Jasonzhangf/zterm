@@ -62,6 +62,7 @@ export type SessionTargetNetworkProbeFailure =
   | TargetNetworkProbeError04NativeSnapshot;
 
 interface PendingSessionTargetNetworkProbe {
+  foreground: boolean;
   socket: BridgeTransportSocket;
   timeout: ReturnType<typeof setTimeout>;
   onFailure: (failure: SessionTargetNetworkProbeFailure) => void;
@@ -92,6 +93,7 @@ export function createSessionTargetNetworkProbeRuntime(options: {
   };
 
   const probe = (request: {
+    foreground?: boolean;
     targetKey: string;
     socket: BridgeTransportSocket;
     sendProbe: (socket: BridgeTransportSocket, sentAt: number) => void;
@@ -115,7 +117,9 @@ export function createSessionTargetNetworkProbeRuntime(options: {
     }
 
     const current = pendingByTarget.get(targetKey);
-    if (current?.socket === request.socket) {
+    // A background sample has an advisory timeout. A resume check needs
+    // its own full response budget and the recovery callback, once per socket.
+    if (current?.socket === request.socket && (!request.foreground || current.foreground)) {
       return 'deduped';
     }
     if (current) {
@@ -123,6 +127,7 @@ export function createSessionTargetNetworkProbeRuntime(options: {
     }
 
     const pending: PendingSessionTargetNetworkProbe = {
+      foreground: request.foreground === true,
       socket: request.socket,
       onFailure: request.onFailure,
       timeout: setTimeout(() => {

@@ -1459,48 +1459,45 @@ export function ConnectionsPage({
                     data-testid="saved-connection-row"
                     style={{
                       width: '100%',
+                      minWidth: 0,
                       minHeight: '82px',
                       color: mobileTheme.colors.lightText,
                       display: 'grid',
-                      gridTemplateColumns: '1fr',
+                      gridTemplateColumns: 'minmax(0, 1fr)',
                       alignItems: 'center',
                       textAlign: 'left',
                       overflow: 'hidden',
                     }}
                   >
-                    <AmbientButton
-                      variant="saved-open"
-                      data-testid="saved-connection-open"
-                      aria-label={`打开 ${displayName}`}
-                      onClick={() => handleOpenServerWithUsage(host)}
-                    >
-                      <ServerGlyph label={displayName} />
-                      <span style={{ minWidth: 0 }}>
-                        <span style={{ display: 'block', fontSize: '15px', fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {displayName}
-                        </span>
-                        <span style={{ display: 'block', marginTop: '5px', color: mobileTheme.colors.lightMuted, fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {alias ? `${rawLabel} · ${endpoint}` : endpoint}
-                        </span>
-                        <span style={{ marginTop: '8px', display: 'flex', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
-                          <HomeBadge>{hostBadge}</HomeBadge>
-                          {routeProbeLabel ? <HomeBadge>{routeProbeLabel}</HomeBadge> : (relayAvailable && hostBadge !== '自动线路' ? <HomeBadge>自动线路</HomeBadge> : null)}
-                          {serverStreamable ? <HomeBadge>可检查串流目标</HomeBadge> : null}
-                          {loadBadgeText ? <HomeBadge>{loadBadgeText}</HomeBadge> : null}
-                          {isFrequent ? <HomeBadge>{isPinned ? '常用' : `常用 · ${usage?.count ?? 0}次`}</HomeBadge> : null}
-                        </span>
-                      </span>
-                      <span
-                        style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-                        onClick={(event) => event.stopPropagation()}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', minWidth: 0 }}>
+                      <AmbientButton
+                        variant="saved-open"
+                        data-testid="saved-connection-open"
+                        aria-label={`打开 ${displayName}`}
+                        onClick={() => handleOpenServerWithUsage(host)}
                       >
+                        <ServerGlyph label={displayName} />
+                        <span style={{ minWidth: 0 }}>
+                          <span style={{ display: 'block', fontSize: '15px', fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {displayName}
+                          </span>
+                          <span style={{ display: 'block', marginTop: '5px', color: mobileTheme.colors.lightMuted, fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {alias ? `${rawLabel} · ${endpoint}` : endpoint}
+                          </span>
+                          <span style={{ marginTop: '8px', display: 'flex', gap: '6px', minWidth: 0, flexWrap: 'wrap' }}>
+                            <HomeBadge>{hostBadge}</HomeBadge>
+                            {routeProbeLabel ? <HomeBadge>{routeProbeLabel}</HomeBadge> : (relayAvailable && hostBadge !== '自动线路' ? <HomeBadge>自动线路</HomeBadge> : null)}
+                            {serverStreamable ? <HomeBadge>可检查串流目标</HomeBadge> : null}
+                            {loadBadgeText ? <HomeBadge>{loadBadgeText}</HomeBadge> : null}
+                            {isFrequent ? <HomeBadge>{isPinned ? '常用' : `常用 · ${usage?.count ?? 0}次`}</HomeBadge> : null}
+                          </span>
+                        </span>
+                      </AmbientButton>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: '6px', marginInlineStart: 'auto', padding: '4px 12px' }}>
                         <AmbientButton
                           type="button"
                           aria-label={isPinned ? `取消常用 ${displayName}` : `设为常用 ${displayName}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            handleToggleServerFavorite(host);
-                          }}
+                          onClick={() => handleToggleServerFavorite(host)}
                           style={{ minWidth: '30px', width: '30px', height: '30px', padding: 0, borderRadius: '10px', fontSize: '14px' }}
                           title={isPinned ? '取消常用' : '设为常用'}
                         >
@@ -1509,8 +1506,7 @@ export function ConnectionsPage({
                         <AmbientButton
                           type="button"
                           aria-label={`设置 ${rawLabel} 别名`}
-                          onClick={(event) => {
-                            event.stopPropagation();
+                          onClick={() => {
                             setEditingAliasKey(isEditingAlias ? null : prefKey);
                             setAliasDraft(alias || '');
                           }}
@@ -1520,7 +1516,7 @@ export function ConnectionsPage({
                           别名
                         </AmbientButton>
                       </span>
-                    </AmbientButton>
+                    </div>
                     <div
                       data-testid="saved-connection-entry-actions"
                       style={{

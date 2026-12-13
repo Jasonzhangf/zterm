@@ -86,6 +86,11 @@ describe('ConnectionsPage server home', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '恢复 zterm' }));
     expect(onResumeSession).toHaveBeenCalledWith(activeSession.id);
+    const row = screen.getByTestId('saved-connection-row');
+    expect(row.querySelector('button button')).toBeNull();
+    fireEvent.click(within(row).getByRole('button', { name: '设为常用 Mac Studio Tailscale' }));
+    expect(within(row).getByRole('button', { name: '取消常用 Mac Studio Tailscale' })).toBeTruthy();
+    expect(onOpenSavedConnection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: '打开 Mac Studio Tailscale' }));
     expect(onOpenSavedConnection).toHaveBeenCalledWith(savedHost);
     fireEvent.click(screen.getByRole('button', { name: '配置服务器' }));

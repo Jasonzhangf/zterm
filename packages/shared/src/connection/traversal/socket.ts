@@ -38,6 +38,7 @@ import {
 } from './socket-helpers';
 import { WebRtcBackend, WebSocketBackend } from './socket-backends';
 import { monitorStandbyMux } from './standby-mux';
+import { buildTerminalMuxHello, isTerminalMuxServerFrame } from '../protocol';
 
 export { classifyInitialFailure };
 
@@ -77,6 +78,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
   private readonly standbyHostId?: string;
   private readonly onConnectionLifetime?: TraversalSocketCommonOptions['onConnectionLifetime'];
   private standby?: ReturnType<typeof monitorStandbyMux>;
+  private raceHello?: string;
 
 
   private readonly traversalPathPriority: TraversalPlanCandidate['path'][];
@@ -314,16 +316,14 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     const pool = selectableDiagnostics.length > 0 ? selectableDiagnostics : selection.diagnostics;
     const poolIds = new Set(pool.map((item) => item.candidateId));
     const poolCandidates = remainingCandidates.filter((item) => poolIds.has(item.id));
-    // Tier-first: the parallel batch is limited to the selected tier. A lower
-    // tier (for example public WS/rtc-direct when Tailscale is selected) may
-    // not race a higher tier and steal the resolved path via first-onopen; it
-    // only enters after this batch fully fails and connectNext re-selects.
+    // Monitored sessions verify daemon identity before committing any path.
+    // Other consumers still require tier-first admission.
     const selectedDiagnostic = selection.diagnostics.find((item) =>
       item.candidateId === selected.id
       && item.path === selected.path
       && item.endpoint === selected.endpoint);
     const selectedTierCost = selectedDiagnostic?.tierCost;
-    const batch = selectedTierCost === undefined
+    const batch = this.standbyHostId ? poolCandidates : selectedTierCost === undefined
       ? poolCandidates.filter((item) => item.id === selected.id)
       : poolCandidates.filter((item) => {
           const diagnostic = selection.diagnostics.find((d) =>
@@ -370,6 +370,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       advanced: boolean;
       timer: TraversalTimerHandle | null;
       startedAt: number;
+      pathDiagnostic?: Pick<TraversalDiagnostics, 'resolvedPath' | 'resolvedRelayTransport' | 'selectedIcePair'>;
     }[] = batch.map((item) => {
       const diagnostic = selection.diagnostics.find((d) =>
         d.path === item.path && d.endpoint === item.endpoint && d.candidateId === item.id);
@@ -398,6 +399,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     });
 
     let winnerSettled = false;
+    this.raceHello = undefined;
 
     const releaseActiveBatch = () => {
       if (this.cancelActiveBatch === cancelBatch) {
@@ -529,6 +531,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.markAttempt(attempt.candidate, 'open', true, undefined, rttMs, attempt.record.score, attempt.record);
       this.diagnostics.stage = 'open';
       this.diagnostics.reason = undefined;
+      if (attempt.pathDiagnostic) Object.assign(this.diagnostics, attempt.pathDiagnostic);
       this.diagnostics.resolvedPath = this.diagnostics.resolvedPath || attempt.candidate.path;
       this.diagnostics.resolvedEndpoint = attempt.candidate.endpoint;
       if (!this.requireOpenConfirmation) {
@@ -545,6 +548,12 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       }, timeoutMs);
       attempt.backend.start({
         onopen: () => {
+          if (attempt.advanced || this.closedByClient) return;
+          if (this.raceHello) {
+            try { attempt.backend.send(this.raceHello); }
+            catch { failAttempt(attempt, 'mux-hello send failed', 'error'); }
+            return;
+          }
           if (!this.requireOpenConfirmation) {
             settleWinner(attempt);
             return;
@@ -564,6 +573,21 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           this.onopen?.();
         },
         onmessage: (event) => {
+          if ((attempt.advanced && !attempt.settled) || this.closedByClient) return;
+          if (this.raceHello && !attempt.settled) {
+            let frame: unknown;
+            try { frame = typeof event.data === 'string' ? JSON.parse(event.data) : null; }
+            catch { frame = null; }
+            if (!isTerminalMuxServerFrame(frame) || frame.type !== 'mux-ready'
+              || frame.payload.daemonHostId !== this.standbyHostId) {
+              failAttempt(attempt, 'invalid mux-ready or unexpected daemon', 'error');
+              return;
+            }
+            this.backend = attempt.backend;
+            this.activeCandidate = attempt.candidate;
+            provisionalAttempt = attempt;
+            this.pendingSettle = () => settleWinner(attempt);
+          }
           if (
             this.requireOpenConfirmation
             && !attempt.settled
@@ -627,6 +651,10 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
           this.onclose?.(event);
         },
         onpath: (path, relayTransport, selectedIcePair) => {
+          if (this.standbyHostId && !attempt.settled) {
+            attempt.pathDiagnostic = { resolvedPath: path, resolvedRelayTransport: relayTransport, selectedIcePair };
+            return;
+          }
           this.diagnostics.resolvedPath = path;
           this.diagnostics.resolvedRelayTransport = relayTransport;
           this.diagnostics.selectedIcePair = selectedIcePair;
@@ -1199,11 +1227,19 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
     return this.backend.enableBulkChannel();
   }
 
-  /**
-   * Upper layer confirms that mux handshake (or equivalent protocol-level
-   * readiness) has succeeded on the winning candidate. Only after this call
-   * does recordSuccess fire and runner-ups get closed.
-   */
+  public raceMuxHello(sessionId: string, deviceId?: string) {
+    if (!this.standbyHostId || !this.pendingSettle) return false;
+    this.raceHello = JSON.stringify(buildTerminalMuxHello(sessionId, deviceId));
+    this.send(this.raceHello);
+    return true;
+  }
+
+  public probeStandbyPaths() {
+    if (!this.standbyHostId || this.diagnostics.stage !== 'open') return false;
+    this.standby?.probeNow();
+    return true;
+  }
+
   public confirmTransportReady() {
     if (this.boundInitial) {
       return;
@@ -1213,6 +1249,7 @@ export class TraversalSocket implements BridgeTransportSocket, InitialAttemptCon
       this.pendingConfirmationTimer = null;
     }
     const settle = this.pendingSettle;
+    this.raceHello = undefined;
     this.pendingSettle = null;
     settle?.();
     if (settle && this.standbyHostId && !this.closedByClient && this.diagnostics.stage === 'open') {

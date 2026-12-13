@@ -1676,6 +1676,39 @@ describe('open confirmation policy', () => {
     socket.close();
   });
 
+  it('takes the first verified mux across tiers and refreshes the standby without waiting for its timer', async () => {
+    const socket = new TraversalSocket({
+      bridgeHost: '203.0.113.10', bridgePort: 3333, tailscaleHost: '100.66.1.82',
+      ipv4Host: '203.0.113.10', transportMode: 'websocket', daemonHostId: 'host-race',
+    }, settings, { requireOpenConfirmation: true, monitorStandby: true, routeHealthCache: new TraversalRouteHealthCache() });
+    const onReady = vi.fn(() => socket.confirmTransportReady());
+    socket.onopen = () => socket.raceMuxHello('session-a');
+    socket.onmessage = onReady;
+    const ready = JSON.stringify(buildTerminalMuxReady({ daemonHostId: 'host-race' }));
+    try {
+      await flushMicrotasks();
+      expect(MockWebSocket.instances).toHaveLength(2);
+      const [slow, fast] = MockWebSocket.instances;
+      slow.triggerOpen();
+      fast.triggerOpen();
+      for (const lane of [slow, fast]) expect(JSON.parse(String(lane.sent[0])).type).toBe('mux-hello');
+      fast.onmessage?.({ data: ready } as MessageEvent);
+      slow.onmessage?.({ data: ready } as MessageEvent);
+      expect(onReady).toHaveBeenCalledTimes(1);
+      expect(slow.readyState).toBe(MockWebSocket.CLOSED);
+      const standby = MockWebSocket.instances[2];
+      standby.triggerOpen();
+      standby.onmessage?.({ data: ready } as MessageEvent);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(socket.probeStandbyPaths()).toBe(true);
+      expect(JSON.parse(String(standby.sent[1])).type).toBe('mux-ping');
+      socket.send('active-channel-only');
+      expect(fast.sent[1]).toBe('active-channel-only');
+      expect(slow.sent).toHaveLength(1);
+      expect(fast.readyState).toBe(MockWebSocket.OPEN);
+    } finally { socket.close(); }
+  });
+
   it('keeps standby mux health separate from the confirmed session and retires its sockets', async () => {
     const socket = new TraversalSocket({
       bridgeHost: '203.0.113.10', bridgePort: 3333, ipv6Host: '240e:1234::10',
