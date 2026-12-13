@@ -226,6 +226,15 @@ export function resolveWrtcInstallation(
   return { wrtcEntry, nativePath, tuple };
 }
 
+export function resolveFixtureRuntime(env = process.env) {
+  const root = env.CLI_BLACKBOX_RUNTIME?.trim();
+  if (!root) throw new Error('CLI_BLACKBOX_RUNTIME must point to an extracted test runtime');
+  return {
+    daemonEntry: resolve(root, 'server.cjs'),
+    nativePath: resolve(root, 'dagpipe.node'),
+  };
+}
+
 export function resolveNodePtyInstallation(
   androidPackageJson,
   platform = process.platform,

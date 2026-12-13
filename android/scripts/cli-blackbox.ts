@@ -32,8 +32,7 @@ import {
 const scriptDir = dirname(fileURLToPath(import.meta.url));
 const androidDir = dirname(scriptDir);
 const repoRoot = dirname(androidDir);
-const fixtureRuntime = process.env.CLI_BLACKBOX_RUNTIME || join(homedir(), '.zterm', 'daemon-runtime');
-const defaultDaemonEntry = join(fixtureRuntime, 'server.cjs');
+const smokeHelper = pathToFileURL(join(repoRoot, 'packages', 'cli', 'scripts', 'platform-smoke-helper.mjs')).href;
 const defaultRelayEntry = join(androidDir, 'src', 'traversal-relay', 'server.ts');
 const cliPackageDir = join(repoRoot, 'packages', 'cli');
 const defaultCliBin = join(repoRoot, 'packages', 'cli', 'bin', 'zterm.mjs');
@@ -41,7 +40,6 @@ const defaultCliMain = join(repoRoot, 'packages', 'cli', 'src', 'main.ts');
 const tmuxWrapperPath = join(scriptDir, 'cli-blackbox-tmux-wrapper.mjs');
 const tsxPackagePath = join(androidDir, 'node_modules', 'tsx', 'package.json');
 const ephemeralHost = '127.0.0.1';
-const installedDagpipeNative = join(fixtureRuntime, 'dagpipe.node');
 const moduleRequire = createRequire(import.meta.url);
 
 type NodePtyModule = typeof import('node-pty');
@@ -515,29 +513,18 @@ function childEnv(
   };
 }
 
-async function prepareIsolatedNodePty(testPrefix: string): Promise<{
+async function prepareIsolatedNodePty(testPrefix: string, daemonEntry: string): Promise<{
   source: string;
   module: NodePtyModule;
   entry: string;
   helper: string | null;
   helperMode: string | null;
 }> {
-  const { resolveNodePtyInstallation } = await import(pathToFileURL(
-    join(repoRoot, 'packages', 'cli', 'scripts', 'platform-smoke-helper.mjs'),
-  ).href);
-  const installation = resolveNodePtyInstallation(join(androidDir, 'package.json'));
+  const { resolveNodePtyInstallation } = await import(smokeHelper);
+  const installation = resolveNodePtyInstallation(daemonEntry);
   const nodePtyPackageDir = installation.packageRoot as string;
   const isolatedDir = join(testPrefix, 'node-pty');
-  cpSync(
-    join(nodePtyPackageDir, 'lib'),
-    join(isolatedDir, 'lib'),
-    { recursive: true },
-  );
-  cpSync(
-    join(nodePtyPackageDir, dirname(installation.ptyNativeRelativePath)),
-    join(isolatedDir, dirname(installation.ptyNativeRelativePath)),
-    { recursive: true },
-  );
+  cpSync(nodePtyPackageDir, isolatedDir, { recursive: true, dereference: true });
   const helper = process.platform === 'darwin'
     ? join(isolatedDir, installation.spawnHelperRelativePath)
     : null;
@@ -1121,10 +1108,11 @@ export async function runCliBlackboxHarness(
   const startedAt = isoNow();
   const startedAtMs = Date.now();
   const timeoutMs = options.timeoutMs ?? 30_000;
-  const daemonEntry = resolve(options.daemonEntry || defaultDaemonEntry);
+  const { resolveFixtureRuntime } = await import(smokeHelper);
+  const daemonEntry = resolve(options.daemonEntry || resolveFixtureRuntime().daemonEntry);
   const relayEntry = resolve(options.relayEntry || defaultRelayEntry);
   const cliBin = resolve(options.cliBin || defaultCliBin);
-  const dagpipeNative = resolve(options.dagpipeNativePath || installedDagpipeNative);
+  const dagpipeNative = resolve(options.dagpipeNativePath || resolveFixtureRuntime().nativePath);
   const formalEntryExists = existsSync(defaultCliMain);
   const testPrefix = mkdtempSync(join(tmpdir(), 'zterm-cli-blackbox-'));
   const testHome = join(testPrefix, 'home');
@@ -1211,7 +1199,7 @@ export async function runCliBlackboxHarness(
     await runStage('preflight', async () => {
       const tmux = resolveTmuxBinary();
       tmuxBinary = tmux.binary;
-      const isolatedPty = await prepareIsolatedNodePty(testPrefix);
+      const isolatedPty = await prepareIsolatedNodePty(testPrefix, daemonEntry);
       ptyRuntime = isolatedPty.module;
       if (!existsSync(tsxPackagePath)) throw new Error(`tsx package missing: ${tsxPackagePath}`);
       if (!existsSync(tmuxWrapperPath)) throw new Error(`tmux wrapper missing: ${tmuxWrapperPath}`);

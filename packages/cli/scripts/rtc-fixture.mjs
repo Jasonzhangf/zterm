@@ -10,7 +10,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { resolveFixtureRuntime } from './platform-smoke-helper.mjs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -53,10 +53,7 @@ const cliDir = dirname(scriptDir);
 const repoRoot = dirname(dirname(cliDir));
 const androidDir = join(repoRoot, 'android');
 const relayEntry = join(androidDir, 'src', 'traversal-relay', 'server.ts');
-const fixtureRuntime = process.env.CLI_BLACKBOX_RUNTIME || join(homedir(), '.zterm', 'daemon-runtime');
-const daemonEntry = join(fixtureRuntime, 'server.cjs');
 const tmuxWrapper = join(androidDir, 'scripts', 'cli-blackbox-tmux-wrapper.mjs');
-const installedDagpipeNative = join(fixtureRuntime, 'dagpipe.node');
 const nodeExecutable = process.execPath;
 const defaultTimeoutMs = 60_000;
 
@@ -1293,6 +1290,7 @@ async function startRelayProcess(receipt, relayPort, turn) {
 }
 
 async function startDaemonProcess(receipt, daemonPort, options) {
+  const { daemonEntry } = options;
   const logPath = join(receipt.runtimeRoot, 'logs', 'daemon.log');
   const env = cleanEnvironment({
     HOME: receipt.homeDir,
@@ -1428,6 +1426,7 @@ function makeInitialReceipt(options) {
 }
 
 export async function startRtcFixture(options = {}) {
+  const runtime = resolveFixtureRuntime();
   const normalized = {
     evidenceDir: resolve(options.evidenceDir || 'rtc-fixture-evidence'),
     hold: options.hold === true,
@@ -1435,11 +1434,12 @@ export async function startRtcFixture(options = {}) {
     exposeRelay: options.exposeRelay === true,
     publicTurnBridge: options.publicTurnBridge === true,
     turnRequired: options.turnRequired === true,
-    nativePath: resolve(options.nativePath || installedDagpipeNative),
+    daemonEntry: runtime.daemonEntry,
+    nativePath: resolve(options.nativePath || runtime.nativePath),
     timeoutMs: positiveInteger(options.timeoutMs) || defaultTimeoutMs,
   };
   requireFile(relayEntry, 'relay entry');
-  requireFile(daemonEntry, 'daemon entry');
+  requireFile(normalized.daemonEntry, 'daemon entry');
   requireFile(tmuxWrapper, 'tmux wrapper');
   requireFile(normalized.nativePath, 'DAGpipe native');
   const tmuxBinary = executableInPath('tmux');
