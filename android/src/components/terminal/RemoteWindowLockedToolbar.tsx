@@ -40,6 +40,7 @@ export interface RemoteWindowStreamDebugInfo {
 
 export interface RemoteWindowLockedToolbarProps {
   activeTitle: string;
+  windowCountLabel?: string;
   appSwitchContent: ReactNode;
   appSwitchOpen: boolean;
   dragHandleProps: HTMLAttributes<HTMLDivElement>;
@@ -47,7 +48,7 @@ export interface RemoteWindowLockedToolbarProps {
   inputMode: 'touch' | 'mouse';
   inputSupported: boolean;
   mode: 'floating' | 'fullscreen';
-  moreContent: ReactNode;
+  moreContent: (tools: ReactNode) => ReactNode;
   moreOpen: boolean;
   screenshotBusy: boolean;
   screenshotButtonStyle: CSSProperties;
@@ -90,6 +91,7 @@ export interface RemoteWindowLockedToolbarProps {
 
 export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindowLockedToolbarProps>(function RemoteWindowLockedToolbar({
   activeTitle,
+  windowCountLabel,
   appSwitchContent,
   appSwitchOpen,
   dragHandleProps,
@@ -231,6 +233,134 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     };
   }, [appSwitchOpen, moreOpen, measureMoreAnchor]);
   const isCornerFullscreen = mode === 'fullscreen' && !passivePreview;
+  const [compact, setCompact] = useState(false);
+  useLayoutEffect(() => {
+    const node = rootRef.current;
+    if (!node || !isCornerFullscreen) return;
+    const measure = () => {
+      const width = node.getBoundingClientRect().width;
+      if (width > 0) setCompact(width < 600);
+    };
+    measure();
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(node);
+    window.addEventListener('resize', measure);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [isCornerFullscreen]);
+  const toolsInSheet = isCornerFullscreen && compact;
+  const tools = (
+    <>
+      {mode === 'fullscreen' ? (
+        <AmbientButton type="button" data-testid="remote-window-floating-toggle" aria-label="打开浮窗" onClick={onShrink} style={styles.headerModeButton} title="打开浮窗（应用最小化时保持前台悬浮）">
+          浮窗
+        </AmbientButton>
+      ) : (
+        <AmbientButton type="button" data-testid="remote-window-floating-toggle" aria-label="关闭浮窗" onClick={onFullscreen} style={{ ...styles.headerModeButtonActive, gap: 4 }} title="放大回到全屏">
+          <RemoteWindowIcon name="fullscreen" size={14} /> <span>放大</span>
+        </AmbientButton>
+      )}
+      {mode === 'fullscreen' && isDesktopTarget && onToggleWindowPreview ? (
+        <AmbientButton
+          type="button"
+          data-no-drag="true"
+          data-testid="remote-window-preview-windows-button"
+          aria-label="窗口框选预览"
+          onPointerDown={() => {
+            previewLongPressTriggeredRef.current = false;
+            clearPreviewLongPress();
+            if (!onLongPressWindowPreview) return;
+            previewLongPressTimerRef.current = window.setTimeout(() => {
+              previewLongPressTriggeredRef.current = true;
+              previewLongPressTimerRef.current = null;
+              onLongPressWindowPreview();
+            }, 450);
+          }}
+          onPointerUp={clearPreviewLongPress}
+          onPointerCancel={clearPreviewLongPress}
+          onClick={() => {
+            if (previewLongPressTriggeredRef.current) {
+              previewLongPressTriggeredRef.current = false;
+              return;
+            }
+            onToggleWindowPreview();
+          }}
+          style={windowPreviewActive ? styles.headerModeButtonActive : styles.headerModeButton}
+          title="单击框选焦点应用，长按直接切窗口"
+        >
+          框选
+        </AmbientButton>
+      ) : null}
+      {mode === 'fullscreen' && onToggleVirtualMic ? (
+        <AmbientButton
+          type="button"
+          data-no-drag="true"
+          data-testid="remote-window-virtual-mic-toggle"
+          aria-label={virtualMicActive ? '关闭麦克风' : '打开麦克风'}
+          aria-pressed={virtualMicActive}
+          disabled={virtualMicPending}
+          onClick={onToggleVirtualMic}
+          style={virtualMicActive ? styles.headerModeButtonActive : styles.headerModeButton}
+          title={virtualMicActive ? '点击关闭麦克风' : '点击打开麦克风'}
+        >
+          {virtualMicPending ? '麦·连' : virtualMicActive ? '麦·开' : '麦克风'}
+        </AmbientButton>
+      ) : null}
+      {mode === 'fullscreen' && (onSelectQualityDirection || onCycleQualityDirection) ? (
+        <AmbientButton
+          type="button"
+          data-no-drag="true"
+          data-testid="remote-window-quality-direction-toggle"
+          aria-label="选择画质优化方向"
+          aria-expanded={openMenu?.kind === 'quality' ? 'true' : undefined}
+          onClick={(e) => {
+            if (onSelectQualityDirection) toggleAnchoredMenu('quality', e.currentTarget);
+            else onCycleQualityDirection?.();
+          }}
+          style={bitrateTier === 'ultra-good' || bitrateTier === 'smooth' ? styles.headerModeButtonActive : styles.headerModeButton}
+          title="选择优化方向：最高质量 / 自适应 / 最快速度"
+        >
+          {bitrateTier === 'ultra-good' ? '最高质量' : bitrateTier === 'smooth' ? '最快速度' : '自适应'}
+        </AmbientButton>
+      ) : null}
+      {mode === 'fullscreen' && onSelectFontScalePreset ? (
+        <AmbientButton
+          type="button"
+          data-no-drag="true"
+          data-testid="remote-window-font-scale-toggle"
+          aria-label={`选择串流字号档位（当前${fontScalePreset === 'small' ? '小' : fontScalePreset === 'large' ? '大' : '中'}）`}
+          aria-expanded={openMenu?.kind === 'font-scale' ? 'true' : undefined}
+          onClick={(e) => toggleAnchoredMenu('font-scale', e.currentTarget)}
+          style={fontScalePreset !== 'medium' ? styles.headerModeButtonActive : styles.headerModeButton}
+          title="选择统一基准分辨率字号档位：小 / 中 / 大"
+        >
+          {`字号·${fontScalePreset === 'small' ? '小' : fontScalePreset === 'large' ? '大' : '中'}`}
+        </AmbientButton>
+      ) : null}
+      {mode === 'fullscreen' && (onSelectDisplayMode || onToggleDisplayMode) ? (
+        <AmbientButton
+          type="button"
+          data-no-drag="true"
+          data-testid="remote-window-display-mode-toggle"
+          aria-label={fullscreenDisplayMode === 'fill' ? '选择画面显示模式（当前铺满）' : '选择画面显示模式（当前适应）'}
+          aria-expanded={openMenu?.kind === 'display' ? 'true' : undefined}
+          onClick={(e) => {
+            if (onSelectDisplayMode) toggleAnchoredMenu('display', e.currentTarget);
+            else onToggleDisplayMode?.();
+          }}
+          style={fullscreenDisplayMode === 'fill' ? styles.headerModeButtonActive : styles.headerModeButton}
+          title={foldRemoteWindowViewportSnapshot({
+            displayMode: fullscreenDisplayMode,
+            scale: _zoomScale,
+          }).view.modeLabel}
+        >
+          {fullscreenDisplayMode === 'fill' ? '铺满' : '适应'}
+        </AmbientButton>
+      ) : null}
+    </>
+  );
   const cornerPillStyle: CSSProperties = {
     pointerEvents: 'auto',
     borderRadius: 999,
@@ -248,9 +378,9 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
       style={isCornerFullscreen ? {
         ...styles.lockedToolbar,
         position: 'absolute',
-        top: `calc(clamp(36px, max(${nativeSafeTopPx}px, var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)), 72px) + 8px)`,
-        left: 8,
-        right: 8,
+        top: `calc(max(${nativeSafeTopPx}px, var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 8px)`,
+        left: 'calc(8px + env(safe-area-inset-left, 0px))',
+        right: 'calc(8px + env(safe-area-inset-right, 0px))',
         background: 'transparent',
         borderBottom: 'none',
         pointerEvents: 'none',
@@ -284,7 +414,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             ⋮⋮
           </span>
         ) : null}
-        <div style={isCornerFullscreen ? { ...styles.lockedTitle, ...cornerPillStyle, flex: '0 1 auto', maxWidth: '42%' } : styles.lockedTitle}>
+        <div style={isCornerFullscreen ? { ...styles.lockedTitle, ...cornerPillStyle, flex: '0 1 auto', maxWidth: '42%', boxSizing: 'border-box' } : styles.lockedTitle}>
           <span style={styles.activeAppSwitch}>
             <AmbientButton
               type="button"
@@ -309,13 +439,15 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                   }}
                 />
               ) : null}
-              {activeTitle} ▾
+              <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{activeTitle}</span>
+              {windowCountLabel && <span style={{ flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>{windowCountLabel}</span>}
+              <span aria-hidden="true">▾</span>
             </AmbientButton>
           </span>
         </div>
         <div data-testid="remote-window-primary-actions" style={isCornerFullscreen ? { ...styles.lockedPrimaryActions, ...cornerPillStyle, minWidth: 0, maxWidth: '100%', overflow: 'hidden' } : { ...styles.lockedPrimaryActions, minWidth: 0, maxWidth: '100%', overflow: 'hidden' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flex: '1 1 auto', minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }}>
-          {mode === 'fullscreen' && !passivePreview ? <div data-testid="remote-window-control-strip" data-no-drag="true" style={styles.lockedControlStrip}>
+          {mode === 'fullscreen' && !passivePreview ? <div data-testid="remote-window-control-strip" data-no-drag="true" style={{ ...styles.lockedControlStrip, flexShrink: 0 }}>
             <div data-testid="remote-window-input-group" style={styles.lockedControlGroup}>
               <span
                 data-testid="remote-window-input-mode"
@@ -355,112 +487,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               </AmbientButton>
             </div>
           </div> : null}
-          {mode === 'fullscreen' ? (
-            <AmbientButton type="button" data-testid="remote-window-floating-toggle" aria-label="打开浮窗" onClick={onShrink} style={styles.headerModeButton} title="打开浮窗（应用最小化时保持前台悬浮）">
-              浮窗
-            </AmbientButton>
-          ) : (
-            <AmbientButton type="button" data-testid="remote-window-floating-toggle" aria-label="关闭浮窗" onClick={onFullscreen} style={{ ...styles.headerModeButtonActive, gap: 4 }} title="放大回到全屏">
-              <RemoteWindowIcon name="fullscreen" size={14} /> <span>放大</span>
-            </AmbientButton>
-          )}
-          {mode === 'fullscreen' && isDesktopTarget && onToggleWindowPreview ? (
-            <AmbientButton
-              type="button"
-              data-no-drag="true"
-              data-testid="remote-window-preview-windows-button"
-              aria-label="窗口框选预览"
-              onPointerDown={() => {
-                previewLongPressTriggeredRef.current = false;
-                clearPreviewLongPress();
-                if (!onLongPressWindowPreview) return;
-                previewLongPressTimerRef.current = window.setTimeout(() => {
-                  previewLongPressTriggeredRef.current = true;
-                  previewLongPressTimerRef.current = null;
-                  onLongPressWindowPreview();
-                }, 450);
-              }}
-              onPointerUp={clearPreviewLongPress}
-              onPointerCancel={clearPreviewLongPress}
-              onClick={() => {
-                if (previewLongPressTriggeredRef.current) {
-                  previewLongPressTriggeredRef.current = false;
-                  return;
-                }
-                onToggleWindowPreview();
-              }}
-              style={windowPreviewActive ? styles.headerModeButtonActive : styles.headerModeButton}
-              title="单击框选焦点应用，长按直接切窗口"
-            >
-              框选
-            </AmbientButton>
-          ) : null}
-          {mode === 'fullscreen' && onToggleVirtualMic ? (
-            <AmbientButton
-              type="button"
-              data-no-drag="true"
-              data-testid="remote-window-virtual-mic-toggle"
-              aria-label={virtualMicActive ? '关闭麦克风' : '打开麦克风'}
-              aria-pressed={virtualMicActive}
-              disabled={virtualMicPending}
-              onClick={onToggleVirtualMic}
-              style={virtualMicActive ? styles.headerModeButtonActive : styles.headerModeButton}
-              title={virtualMicActive ? '点击关闭麦克风' : '点击打开麦克风'}
-            >
-              {virtualMicPending ? '麦·连' : virtualMicActive ? '麦·开' : '麦克风'}
-            </AmbientButton>
-          ) : null}
-          {mode === 'fullscreen' && (onSelectQualityDirection || onCycleQualityDirection) ? (
-            <AmbientButton
-              type="button"
-              data-no-drag="true"
-              data-testid="remote-window-quality-direction-toggle"
-              aria-label="选择画质优化方向"
-              aria-expanded={openMenu?.kind === 'quality' ? 'true' : undefined}
-              onClick={(e) => {
-                if (onSelectQualityDirection) toggleAnchoredMenu('quality', e.currentTarget);
-                else onCycleQualityDirection?.();
-              }}
-              style={bitrateTier === 'ultra-good' || bitrateTier === 'smooth' ? styles.headerModeButtonActive : styles.headerModeButton}
-              title="选择优化方向：最高质量 / 自适应 / 最快速度"
-            >
-              {bitrateTier === 'ultra-good' ? '最高质量' : bitrateTier === 'smooth' ? '最快速度' : '自适应'}
-            </AmbientButton>
-          ) : null}
-          {mode === 'fullscreen' && onSelectFontScalePreset ? (
-            <AmbientButton
-              type="button"
-              data-no-drag="true"
-              data-testid="remote-window-font-scale-toggle"
-              aria-label={`选择串流字号档位（当前${fontScalePreset === 'small' ? '小' : fontScalePreset === 'large' ? '大' : '中'}）`}
-              aria-expanded={openMenu?.kind === 'font-scale' ? 'true' : undefined}
-              onClick={(e) => toggleAnchoredMenu('font-scale', e.currentTarget)}
-              style={fontScalePreset !== 'medium' ? styles.headerModeButtonActive : styles.headerModeButton}
-              title="选择统一基准分辨率字号档位：小 / 中 / 大"
-            >
-              {`字号·${fontScalePreset === 'small' ? '小' : fontScalePreset === 'large' ? '大' : '中'}`}
-            </AmbientButton>
-          ) : null}
-          {mode === 'fullscreen' && (onSelectDisplayMode || onToggleDisplayMode) ? (
-            <AmbientButton
-              type="button"
-              data-no-drag="true"
-              data-testid="remote-window-display-mode-toggle"
-              aria-label={fullscreenDisplayMode === 'fill' ? '选择画面显示模式（当前铺满）' : '选择画面显示模式（当前适应）'}
-              aria-expanded={openMenu?.kind === 'display' ? 'true' : undefined}
-              onClick={(e) => {
-                if (onSelectDisplayMode) toggleAnchoredMenu('display', e.currentTarget);
-                else onToggleDisplayMode?.();
-              }}
-              style={fullscreenDisplayMode === 'fill' ? styles.headerModeButtonActive : styles.headerModeButton}
-              title={foldRemoteWindowViewportSnapshot({
-                displayMode: fullscreenDisplayMode,
-                scale: _zoomScale,
-              }).view.modeLabel}
-            >
-              {fullscreenDisplayMode === 'fill' ? '铺满' : '适应'}
-            </AmbientButton>
-          ) : null}
+          {!toolsInSheet && tools}
+          </div>
           {mode === 'fullscreen' ? (
             <AmbientButton
               type="button"
@@ -475,7 +503,6 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               <RemoteWindowIcon name="more" />
             </AmbientButton>
           ) : null}
-          </div>
           <AmbientButton
             type="button"
             data-no-drag="true"
@@ -604,7 +631,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                 ['--zterm-remote-window-more-max-height' as string]: `calc(100dvh - ${moreAnchor.top + 8}px)`,
               } as CSSProperties}
             >
-              {moreContent}
+              {moreContent(toolsInSheet ? tools : null)}
             </div>,
             document.body,
           )

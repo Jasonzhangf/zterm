@@ -1,14 +1,12 @@
 import type { CSSProperties, KeyboardEvent, MutableRefObject, PointerEvent, ReactNode, RefObject, WheelEvent } from 'react';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { RemoteWindowDesktopCandidateLayer } from './RemoteWindowDesktopCandidateLayer';
-import { formatRemoteWindowAppName } from './remote-window-overlay-helpers';
 import {
   RemoteWindowCompositeStrip,
   findCompositeStripTarget,
   resolveCompositeStripWindowIds,
 } from './RemoteWindowCompositeStrip';
 import { VirtualMouseCursor, type VirtualMousePosition } from './remote-window-virtual-mouse';
-import { WindowGroupLayout } from './WindowGroupLayout';
 import { styles } from './remote-window-overlay-styles';
 
 export interface RemoteWindowScreenshotFeedbackView {
@@ -58,9 +56,6 @@ export interface RemoteWindowLockedVideoStageProps {
   }) => void;
   screenshotFeedback: RemoteWindowScreenshotFeedbackView | null;
   streamFeedback: RemoteWindowStreamFeedbackView | null;
-  showWindowGroupRail: boolean;
-  lockedAppWindowGroup: { targets: RemoteWindowStreamTargetManifest[] } | null;
-  floatingVideoHeightPx: number | null;
   onDoubleClickFullscreen?: () => void;
   onPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
   onPointerMove: (event: PointerEvent<HTMLDivElement>) => void;
@@ -74,8 +69,7 @@ export interface RemoteWindowLockedVideoStageProps {
 
 /**
  * Pure presentation stage for the locked remote-window video surface,
- * gesture/projection layers, composite strip, status toasts, and optional
- * same-app window group thumbnail rail.
+ * gesture/projection layers, composite strip and status toasts.
  */
 export function RemoteWindowLockedVideoStage({
   mode,
@@ -103,9 +97,6 @@ export function RemoteWindowLockedVideoStage({
   onSwitchFocusWindow,
   screenshotFeedback,
   streamFeedback,
-  showWindowGroupRail,
-  lockedAppWindowGroup,
-  floatingVideoHeightPx,
   onDoubleClickFullscreen,
   onPointerDown,
   onPointerMove,
@@ -229,67 +220,5 @@ export function RemoteWindowLockedVideoStage({
     </div>
   );
 
-  if (!showWindowGroupRail || !lockedAppWindowGroup) {
-    return videoSurfaceNode;
-  }
-
-  const items = lockedAppWindowGroup.targets.map((groupTarget) => {
-    const active = groupTarget.streamTargetId === target.streamTargetId;
-    const title = formatRemoteWindowAppName(groupTarget);
-    return {
-      id: groupTarget.streamTargetId,
-      testId: `remote-window-video-window-option-${groupTarget.streamTargetId}`,
-      roleLabel: `切换远程窗口 ${title}`,
-      onPress: active ? undefined : () => {
-        onSwitchFocusWindow({
-          target: groupTarget,
-          targetId: groupTarget.streamTargetId,
-          windowId: groupTarget.videoTarget.windowId,
-        });
-      },
-      node: active ? videoSurfaceNode : (
-        <div
-          data-remote-window-child-tile="true"
-          style={styles.videoWindowGroupTile}
-        >
-          <div style={styles.videoWindowGroupThumb}>
-            <canvas
-              ref={(node) => {
-                // The daemon canvas owner keys thumbnails by window id, so a
-                // stream-target key here left every sibling tile blank.
-                compositeThumbCanvasRefs.current.set(groupTarget.videoTarget.windowId, node);
-              }}
-              data-testid={`remote-window-video-window-thumbnail-${groupTarget.streamTargetId}`}
-              data-window-id={groupTarget.videoTarget.windowId}
-              width={160}
-              height={120}
-              style={styles.videoWindowGroupThumbImage}
-            />
-          </div>
-        </div>
-      ),
-    };
-  });
-
-  const groupStyle = mode === 'fullscreen'
-    ? styles.videoWindowGroupFullscreen
-    : {
-        ...styles.videoWindowGroupFloating,
-        ...(floatingVideoHeightPx ? { height: `${floatingVideoHeightPx}px` } : {}),
-      };
-
-  return (
-    <WindowGroupLayout
-      items={items}
-      landscape={false}
-      primaryItemId={target.streamTargetId}
-      secondaryPlacement="before"
-      secondaryWrap="nowrap"
-      secondaryItemFlex="0 0 min(28%, 112px)"
-      secondaryRailSize="0 0 104px"
-      secondaryOverflowX="auto"
-      testId="remote-window-video-window-switcher"
-      style={groupStyle}
-    />
-  );
+  return videoSurfaceNode;
 }

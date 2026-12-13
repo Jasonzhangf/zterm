@@ -1,6 +1,6 @@
 import { createDeadlineLeaseTable } from '@zterm/shared';
 import { useCallback, useEffect, useRef } from 'react';
-import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from 'react';
+import type { Dispatch, MutableRefObject, SetStateAction } from 'react';
 import {
   failRemoteWindowStream,
   type RemoteWindowOverlayState,
@@ -29,18 +29,15 @@ export interface UseRemoteWindowLifecycleEffectsParams<TInputContext = unknown> 
   pipActive: boolean;
   state: RemoteWindowOverlayState;
   setState: Dispatch<SetStateAction<RemoteWindowOverlayState>>;
-  lockedStreamStatus: string | null;
   currentLockedStreamId: string | null;
   streamInvalidation?: { streamId: string; message?: string } | null;
   stopStream?: (sessionId: string, streamId: string) => unknown;
   resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
   handleClose: (closeEmbedded?: boolean) => void;
-  handleRetryFailedStream: (userInitiated: boolean) => void;
   rearmBoundVideoPlayback: () => void;
   resetFullscreenViewport: () => void;
   resetQualityApplyState: () => void;
   clearSurfacePointerState: () => void;
-  receiverMediaStream: MediaStream | null;
   setReceiverMediaStream: Dispatch<SetStateAction<MediaStream | null>>;
   setOverviewMediaStream: Dispatch<SetStateAction<MediaStream | null>>;
   setReceiverStartupTelemetry: Dispatch<SetStateAction<RemoteWindowReceiverStartupTelemetry | null>>;
@@ -48,7 +45,6 @@ export interface UseRemoteWindowLifecycleEffectsParams<TInputContext = unknown> 
   canvasLayout?: RemoteWindowCanvasLayoutV1 | null;
   setCanvasLayout: Dispatch<SetStateAction<RemoteWindowCanvasLayoutV1 | null>>;
   daemonStaticStageActiveRef?: MutableRefObject<boolean>;
-  videoElementRef: RefObject<HTMLVideoElement | null>;
   fullscreenViewportRef: MutableRefObject<{ scale: number; panX: number; panY: number }>;
   activeStreamIdRef: MutableRefObject<string | null>;
   activeCanvasStreamIdRef: MutableRefObject<string | null>;
@@ -96,18 +92,15 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     pipActive,
     state,
     setState,
-    lockedStreamStatus,
     currentLockedStreamId,
     streamInvalidation,
     stopStream,
     resizeTargetWindow,
     handleClose,
-    handleRetryFailedStream,
     rearmBoundVideoPlayback,
     resetFullscreenViewport,
     resetQualityApplyState,
     clearSurfacePointerState,
-    receiverMediaStream,
     setReceiverMediaStream,
     setOverviewMediaStream,
     setReceiverStartupTelemetry,
@@ -115,7 +108,6 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     canvasLayout,
     setCanvasLayout,
     daemonStaticStageActiveRef,
-    videoElementRef,
     fullscreenViewportRef,
     activeStreamIdRef,
     activeCanvasStreamIdRef,
@@ -153,10 +145,9 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
 
   const wasBackgroundedForSuppressRef = useRef(false);
   const settledBackgroundStreamIdsRef = useRef<Set<string>>(new Set());
-  const backgroundLeaseTableRef = useRef<ReturnType<typeof createDeadlineLeaseTable<'background-stream-idle' | 'suppress-grace'>> | null>(null);
+  const backgroundLeaseTableRef = useRef<ReturnType<typeof createDeadlineLeaseTable<'suppress-grace'>> | null>(null);
   if (!backgroundLeaseTableRef.current) {
     backgroundLeaseTableRef.current = createDeadlineLeaseTable([
-      { key: 'background-stream-idle', durationMs: 300_000, mode: 'idempotent-per-identity' },
       { key: 'suppress-grace', durationMs: 3_000, mode: 'sliding' },
     ]);
   }
@@ -209,7 +200,6 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   useEffect(() => {
     const leases = backgroundLeaseTableRef.current!;
     if (appForegroundActive !== false) {
-      leases.cancel('background-stream-idle');
       if (wasBackgroundedForSuppressRef.current && suppressBackgroundCloseUntilRef.current > 0) {
         wasBackgroundedForSuppressRef.current = false;
         leases.arm('suppress-grace', 'foreground-return', () => {
@@ -220,39 +210,19 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     }
     wasBackgroundedForSuppressRef.current = true;
     if (Date.now() < suppressBackgroundCloseUntilRef.current) return undefined;
-    if (state.phase === 'targetLocked') {
-      if (!pipActive && activeSessionId && state.streamId && !settledBackgroundStreamIdsRef.current.has(state.streamId)) {
-        videoElementRef.current?.pause?.();
-        const sid = activeSessionId;
-        const stId = state.streamId;
-        leases.arm('background-stream-idle', `${sid}:${stId}`, () => {
-          if (activeStreamIdRef.current !== stId) return;
-          settleStreamOnce(sid, stId, new Error('远程窗口在后台空闲超时已释放'));
-        });
-      } else {
-        leases.cancel('background-stream-idle');
-      }
-      return undefined;
-    }
-    leases.cancel('background-stream-idle');
+    if (state.phase === 'targetLocked') return;
     if (state.phase === 'closed') return undefined;
     lastReportedBodySuppressionRef.current = false;
     onBodySubscriptionSuppressedChange?.(false);
     handleClose();
     return undefined;
   }, [
-    activeSessionId,
-    activeStreamIdRef,
     appForegroundActive,
     handleClose,
     lastReportedBodySuppressionRef,
     onBodySubscriptionSuppressedChange,
-    pipActive,
-    settleStreamLocalTeardown,
     state,
-    stopStream,
     suppressBackgroundCloseUntilRef,
-    videoElementRef,
   ]);
 
   useEffect(() => {
@@ -268,7 +238,6 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
       handoffPreviousInvalidatedRef.current = streamInvalidation.streamId;
       return;
     }
-    backgroundLeaseTableRef.current?.cancel('background-stream-idle');
     settleStreamOnce(
       activeSessionId,
       streamInvalidation.streamId,
@@ -299,44 +268,14 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     streamInvalidation,
   ]);
 
-  const wasFgOrPipRef = useRef({ fg: appForegroundActive !== false, pip: pipActive });
+  // The service owns both pending and established connections. Only rebind the view.
+  const visible = appForegroundActive !== false || pipActive;
+  const wasVisible = useRef(visible);
   useEffect(() => {
-    const fg = appForegroundActive !== false;
-    const becameFg = fg && !wasFgOrPipRef.current.fg;
-    const exitedPip = !pipActive && wasFgOrPipRef.current.pip;
-    wasFgOrPipRef.current = { fg, pip: pipActive };
-    if ((!becameFg && !exitedPip) || state.phase !== 'targetLocked') return;
-    // Always clear transient smooth downgrade, stale auto-resize key, and stale zoom/pan
-    // on foreground/PiP return so aspect ratio and resolution recover cleanly.
-    ephemeralRecoverySmoothRef.current = false;
-    lastAutoResizedKeyRef.current = null;
-    resetFullscreenViewport();
-    const videoEnded = !receiverMediaStream || (typeof receiverMediaStream.getVideoTracks === 'function' && receiverMediaStream.getVideoTracks().every((t) => t.readyState === 'ended'));
-    const pickerOverlayResume = Date.now() < suppressBackgroundCloseUntilRef.current;
-    // Normal `becameFg` recovery is owned by `useRemoteWindowAutoReconnect` (single deduplicated restart).
-    // Never re-arm the pre-background MediaStream on `becameFg` because that races with
-    // `invalidatePlayback()` from the foreground restart and revives a dead black video surface.
-    if ((exitedPip || (becameFg && videoEnded && !pickerOverlayResume)) && (lockedStreamStatus === 'error' || videoEnded) && !state.streamErrorMessage?.includes('其他设备')) {
-      handleRetryFailedStream(false);
-    } else if (exitedPip && lockedStreamStatus === 'streaming' && !videoEnded) {
-      rearmBoundVideoPlayback();
-      void videoElementRef.current?.play?.().catch(() => {});
-    }
-  }, [
-    appForegroundActive,
-    ephemeralRecoverySmoothRef,
-    handleRetryFailedStream,
-    lastAutoResizedKeyRef,
-    lockedStreamStatus,
-    pipActive,
-    rearmBoundVideoPlayback,
-    receiverMediaStream,
-    resetFullscreenViewport,
-    state.phase,
-    state.phase === 'targetLocked' ? state.streamErrorMessage : null,
-    suppressBackgroundCloseUntilRef,
-    videoElementRef,
-  ]);
+    const returning = visible && !wasVisible.current;
+    wasVisible.current = visible;
+    if (returning && state.phase === 'targetLocked') rearmBoundVideoPlayback();
+  }, [visible, state.phase, rearmBoundVideoPlayback]);
 
   const streamDisconnectedForResize = state.phase !== 'targetLocked' || !state.streamStarted || state.streamStatus === 'error' || state.streamStatus === 'idle';
   useEffect(() => {

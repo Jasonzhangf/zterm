@@ -51,6 +51,8 @@ export function RemoteWindowAppSwitch({
   }, []);
 
   const appGroups = sortRemoteWindowAppGroupsByFavorite(buildRemoteWindowAppTargetGroups(targets), favorites);
+  const activeGroup = appGroups.findIndex((group) => group.targets.some((target) => target.streamTargetId === activeTargetId));
+  if (activeGroup > 0) appGroups.unshift(...appGroups.splice(activeGroup, 1));
   const itermTargets = targets.filter((target) => target.videoTarget.kind === 'iterm2-pane');
   const renderTarget = (target: RemoteWindowStreamTargetManifest, favoriteKey?: string) => {
     const active = target.streamTargetId === activeTargetId;
@@ -91,7 +93,7 @@ export function RemoteWindowAppSwitch({
         style={active ? styles.appSwitchTargetRowActive : styles.appSwitchTargetRow}
       >
         <span style={styles.appSwitchTargetTitle}>
-          {formatRemoteWindowAppName(target)}
+          {target.videoTarget.title?.trim() || formatRemoteWindowAppName(target)}
         </span>
         <span style={styles.appSwitchTargetMeta}>{formatTargetSubtitle(target)}</span>
       </AmbientButton>

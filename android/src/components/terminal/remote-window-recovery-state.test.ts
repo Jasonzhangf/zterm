@@ -7,7 +7,6 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       type: 'sync',
       locked: false,
       streamStatus: 'error',
-      foregroundActive: true,
       hasSession: true,
       online: true,
       attempt: 2,
@@ -23,7 +22,6 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       type: 'sync',
       locked: true,
       streamStatus: 'streaming',
-      foregroundActive: true,
       hasSession: true,
       online: true,
       attempt: 3,
@@ -36,33 +34,10 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
     });
   });
 
-  it('schedules stuck-start recovery for starting and awaiting statuses up to 3 attempts', () => {
+  it.each(['starting', 'awaiting-first-data', 'awaiting-first-frame'])('keeps %s in flight', (streamStatus) => {
     expect(reduceRemoteWindowRecoveryDecision({
-      type: 'sync',
-      locked: true,
-      streamStatus: 'starting',
-      foregroundActive: true,
-      hasSession: true,
-      online: true,
-      attempt: 0,
-    })).toMatchObject({
-      phase: 'stuck-wait',
-      delayMs: 3_500,
-      fallbackToSmooth: true,
-    });
-
-    expect(reduceRemoteWindowRecoveryDecision({
-      type: 'sync',
-      locked: true,
-      streamStatus: 'awaiting-first-frame',
-      foregroundActive: true,
-      hasSession: true,
-      online: true,
-      attempt: 3,
-    })).toMatchObject({
-      phase: 'exhausted',
-      delayMs: null,
-    });
+      type: 'sync', locked: true, streamStatus, hasSession: true, online: true, attempt: 0,
+    })).toMatchObject({ phase: 'idle', delayMs: null, retryNow: false });
   });
 
   it('waits for network online when offline and retries immediately on online event', () => {
@@ -70,7 +45,6 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       type: 'sync',
       locked: true,
       streamStatus: 'error',
-      foregroundActive: true,
       hasSession: true,
       online: false,
       attempt: 1,
@@ -83,7 +57,6 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       type: 'online',
       locked: true,
       streamStatus: 'error',
-      foregroundActive: true,
       hasSession: true,
     })).toEqual({
       phase: 'idle',
@@ -99,7 +72,6 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       type: 'sync',
       locked: true,
       streamStatus: 'error',
-      foregroundActive: true,
       hasSession: true,
       online: true,
       attempt: 0,
@@ -113,7 +85,6 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       type: 'sync',
       locked: true,
       streamStatus: 'error',
-      foregroundActive: true,
       hasSession: true,
       online: true,
       attempt: 5,

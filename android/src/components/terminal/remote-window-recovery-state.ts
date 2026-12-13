@@ -1,7 +1,6 @@
 export type RemoteWindowRecoveryPhase =
   | 'idle'
   | 'awaiting-online'
-  | 'stuck-wait'
   | 'backoff-scheduled'
   | 'exhausted';
 
@@ -10,7 +9,6 @@ export type RemoteWindowRecoverySignal =
       type: 'sync';
       locked: boolean;
       streamStatus: string | null;
-      foregroundActive: boolean;
       hasSession: boolean;
       transportReady?: boolean;
       online: boolean;
@@ -20,7 +18,6 @@ export type RemoteWindowRecoverySignal =
       type: 'online' | 'transport-ready';
       locked: boolean;
       streamStatus: string | null;
-      foregroundActive: boolean;
       hasSession: boolean;
       transportReady?: boolean;
     };
@@ -34,19 +31,9 @@ export interface RemoteWindowRecoveryDecision {
 }
 
 export const REMOTE_WINDOW_RECOVERY_MAX_ERROR_ATTEMPTS = 5;
-export const REMOTE_WINDOW_RECOVERY_MAX_STUCK_ATTEMPTS = 3;
-export const REMOTE_WINDOW_RECOVERY_STUCK_TIMEOUT_MS = 3_500;
 export const REMOTE_WINDOW_SILENT_RETRY_ATTEMPTS = 3;
 export const REMOTE_WINDOW_SILENT_RETRY_GRACE_MS = 10_000;
 const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [100, 500, 1500, 3000, 5000] as const;
-
-export function isRemoteWindowStuckStartStatus(streamStatus: string | null): boolean {
-  return (
-    streamStatus === 'starting'
-    || streamStatus === 'awaiting-first-data'
-    || streamStatus === 'awaiting-first-frame'
-  );
-}
 
 /**
  * Pure message-driven state transition for remote-window stream recovery.
@@ -55,7 +42,7 @@ export function isRemoteWindowStuckStartStatus(streamStatus: string | null): boo
 export function reduceRemoteWindowRecoveryDecision(
   signal: RemoteWindowRecoverySignal,
 ): RemoteWindowRecoveryDecision {
-  if (!signal.locked || signal.streamStatus === 'streaming') {
+  if (!signal.locked || signal.streamStatus !== 'error') {
     return {
       phase: 'idle',
       delayMs: null,
@@ -67,9 +54,7 @@ export function reduceRemoteWindowRecoveryDecision(
 
   if (signal.type !== 'sync') {
     if (
-      (signal.streamStatus === 'error' || isRemoteWindowStuckStartStatus(signal.streamStatus))
-      && signal.foregroundActive
-      && signal.hasSession
+      signal.hasSession
       && signal.transportReady !== false
     ) {
       return {
@@ -88,8 +73,7 @@ export function reduceRemoteWindowRecoveryDecision(
       retryNow: false,
     };
   }
-
-  if (!signal.foregroundActive || !signal.hasSession) {
+  if (!signal.hasSession) {
     return {
       phase: 'idle',
       delayMs: null,
@@ -102,35 +86,6 @@ export function reduceRemoteWindowRecoveryDecision(
   if (signal.transportReady === false) {
     return {
       phase: 'awaiting-online',
-      delayMs: null,
-      fallbackToSmooth: false,
-      resetAttempt: false,
-      retryNow: false,
-    };
-  }
-
-  if (isRemoteWindowStuckStartStatus(signal.streamStatus)) {
-    if (signal.attempt >= REMOTE_WINDOW_RECOVERY_MAX_STUCK_ATTEMPTS) {
-      return {
-        phase: 'exhausted',
-        delayMs: null,
-        fallbackToSmooth: false,
-        resetAttempt: false,
-        retryNow: false,
-      };
-    }
-    return {
-      phase: 'stuck-wait',
-      delayMs: REMOTE_WINDOW_RECOVERY_STUCK_TIMEOUT_MS,
-      fallbackToSmooth: true,
-      resetAttempt: false,
-      retryNow: false,
-    };
-  }
-
-  if (signal.streamStatus !== 'error') {
-    return {
-      phase: 'idle',
       delayMs: null,
       fallbackToSmooth: false,
       resetAttempt: false,

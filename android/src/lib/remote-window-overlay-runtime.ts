@@ -774,7 +774,8 @@ export function applyRemoteWindowFirstDecodedFrame(
   if (state.phase !== 'targetLocked' || state.streamId !== streamId) {
     return state;
   }
-  if (state.streamStatus !== 'awaiting-first-frame') {
+  // The media lane can deliver a decoded frame before the capture notification.
+  if (state.streamStatus !== 'awaiting-first-frame' && state.streamStatus !== 'awaiting-first-data') {
     return state;
   }
   const nextFsm = applyRemoteWindowStreamEvent(

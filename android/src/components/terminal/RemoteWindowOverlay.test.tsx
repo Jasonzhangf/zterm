@@ -328,6 +328,29 @@ describe('RemoteWindowOverlay', () => {
     expect(requestTargets).toHaveBeenCalledTimes(4);
   });
 
+  it('starts a direct history selection once while CONNECTING and preserves a new window intent', async () => {
+    const first = makeTarget('app-first', 'ChatGPT', 'app-window');
+    const second = { ...first, streamTargetId: 'app-second', videoTarget: {
+      ...first.videoTarget, title: 'Gemini', windowId: 'window-2', appBundleId: 'com.example.gemini',
+    } };
+    const requestTargets = vi.fn(async () => ({ requestId: 'catalog', targets: [first, second] }));
+    const startStream = vi.fn((_sessionId: string, _target: RemoteWindowStreamTargetManifest) => new Promise<never>(() => {}));
+    const consumed = vi.fn();
+    const overlay = (nonce: number, target = first) => (
+      <RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} startStream={startStream}
+        pendingStreamLaunchIntent={{ nonce, target, sessionId: 'session-1' }}
+        onStreamLaunchIntentConsumed={consumed} />
+    );
+    const view = render(overlay(1));
+    await waitFor(() => expect(startStream).toHaveBeenCalled());
+    await act(async () => { view.rerender(overlay(1)); });
+    await act(async () => { view.rerender(overlay(2)); });
+    expect(startStream.mock.calls.map(call => call[1].streamTargetId)).toEqual(['app-first']);
+    await act(async () => { view.rerender(overlay(3, second)); });
+    expect(startStream.mock.calls.map(call => call[1].streamTargetId)).toEqual(['app-first', 'app-second']);
+    expect(consumed.mock.calls).toEqual([[1], [2], [3]]);
+  });
+
   it('keeps the picker open when a refreshed app identity has multiple window candidates', async () => {
     const staleTarget = {
       ...makeTarget('app-window:20594:3834', 'AgentBrowser', 'app-window'),
@@ -605,24 +628,12 @@ describe('RemoteWindowOverlay', () => {
     expect(screen.queryByTestId('remote-window-target-app-child')).toBeNull();
     fireEvent.click(group);
     expect(screen.queryByTestId('remote-window-picker')).toBeNull();
-    const videoGroup = screen.getByTestId('remote-window-video-window-switcher');
-    expect(videoGroup).toBeTruthy();
-    expect((videoGroup as HTMLElement).style.flex).toBe('1 1 0%');
-    expect(videoGroup.getAttribute('data-window-group-secondary-placement')).toBe('before');
-    expect(videoGroup.firstElementChild?.contains(screen.getByTestId('remote-window-video-window-option-app-child'))).toBe(true);
-    expect(videoGroup.lastElementChild?.contains(screen.getByTestId('remote-window-video-surface'))).toBe(true);
-    expect(videoGroup.contains(screen.getByTestId('remote-window-video-surface'))).toBe(true);
-    expect(screen.queryByTestId('remote-window-video-window-option-app-main')).toBeNull();
-    expect(screen.getByTestId('remote-window-video-window-option-app-child')).toBeTruthy();
-    expect(screen.getByTestId('remote-window-video-window-thumbnail-app-child')).toBeTruthy();
-    // The sibling rail is a bounded band, and its thumbnail canvas is keyed by
-    // the daemon window id so the composite canvas owner can actually draw it.
-    expect((videoGroup.firstElementChild as HTMLElement).style.flex).toBe('0 0 104px');
-    expect(screen.getByTestId('remote-window-video-window-thumbnail-app-child').getAttribute('data-window-id')).toBe('window-2');
-    // One switcher only: the overlay must not stack a second in-video strip.
+    expect(screen.queryByTestId('remote-window-video-window-switcher')).toBeNull();
     expect(screen.queryByTestId('remote-window-composite-strip')).toBeNull();
-
-    expect(screen.getByTestId('remote-window-video-window-option-app-child')).toBeTruthy();
+    const title = screen.getByTestId('remote-window-active-app-switch-button');
+    expect(title.textContent).toContain('1/2');
+    fireEvent.click(title);
+    expect(screen.getByTestId('remote-window-active-app-switch-target-app-child').textContent).toContain('WeChat Image');
   });
 
   it('persists display orientation and quality controls, keeps the remote target untouched, and switches sibling windows', async () => {
@@ -717,7 +728,8 @@ describe('RemoteWindowOverlay', () => {
     expect(window.localStorage.getItem('zterm:remote-window-video-quality-caps-v1')).toContain('3');
     expect(window.localStorage.getItem('zterm:remote-window:quality-max-frame-rate-v1')).toBe('60');
 
-    fireEvent.click(screen.getByTestId('remote-window-video-window-option-app-child'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-button'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-target-app-child'));
     await waitFor(() => expect(updateFocus).toHaveBeenCalledWith(
       'session-1',
       expect.any(String),
@@ -1070,7 +1082,8 @@ describe('RemoteWindowOverlay', () => {
     const focusStreamId = startStream.mock.calls[0]?.[2] as string;
     expect(updateFocus).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByTestId('remote-window-video-window-option-app-child'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-button'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-target-app-child'));
     await waitFor(() => expect(updateFocus).toHaveBeenCalledTimes(1));
     expect(startStream).toHaveBeenCalledTimes(1);
     expect(updateFocus).toHaveBeenNthCalledWith(1, 'session-1', focusStreamId, childWindow, 1);
@@ -1352,7 +1365,7 @@ describe('RemoteWindowOverlay', () => {
     expect(commitDecodedFrame.mock.calls.every((call) => call[0] != null)).toBe(true);
   });
 
-  it('keeps the confirmed capture stage through a second start response and reaches streaming on the first decoded frame', async () => {
+  it.each([true, false])('records the first decoded frame with prior capture notification = %s', async (captureNotified) => {
     // Controller-level regression for the stage contract. The daemon can send
     // capture-started before the startStream response resolves; the resolved
     // response re-begins the same stream before attaching the receiver. That
@@ -1365,6 +1378,7 @@ describe('RemoteWindowOverlay', () => {
       getVideoTracks: () => [focusTrack],
     } as unknown as MediaStream;
     const startResponse = createDeferred<{ streamId: string; mediaStream: MediaStream }>();
+    const onStreamPlaying = vi.fn();
     const requestTargets = vi.fn(async () => ({
       requestId: 'rw-capture-before-resolve',
       targets: [makeTarget('app-capture-before-resolve', 'TextEdit', 'app-window')],
@@ -1399,6 +1413,7 @@ describe('RemoteWindowOverlay', () => {
       render(
         <RemoteWindowOverlay
           activeSessionId="session-capture-before-resolve"
+          onStreamPlaying={onStreamPlaying}
           requestTargets={requestTargets}
           startStream={startStream}
           stopStream={stopStream}
@@ -1411,7 +1426,7 @@ describe('RemoteWindowOverlay', () => {
 
       // The promise is still pending: the daemon capture-started already arrived.
       const streamId = startStream.mock.calls[0]![2];
-      statusChannel.publishCaptureStarted(streamId);
+      if (captureNotified) statusChannel.publishCaptureStarted(streamId);
 
       // Resolve the start response: the second begin + attach must preserve
       // awaiting-first-frame, not reset it.
@@ -1420,13 +1435,14 @@ describe('RemoteWindowOverlay', () => {
       });
       const video = await screen.findByTestId('remote-window-video') as HTMLVideoElement;
       expect(video.srcObject).toBe(mediaStream);
-      expect(screen.getByTestId('remote-window-stage-status').textContent).toContain('正在接收');
+      expect(screen.getByTestId('remote-window-stage-status').textContent).toContain(captureNotified ? '正在接收' : '等待视频数据');
       Object.defineProperties(video, {
         readyState: { configurable: true, value: 4 },
         videoWidth: { configurable: true, value: 800 },
         videoHeight: { configurable: true, value: 600 },
       });
 
+      expect(onStreamPlaying).not.toHaveBeenCalled();
       // The single decoded-frame callback is the wire-truth event that closes the
       // stage; it must reach streaming even though the second setup ran.
       await waitFor(() => expect(frameCallbacks.some((frame) => frame.video === video)).toBe(true));
@@ -1446,6 +1462,8 @@ describe('RemoteWindowOverlay', () => {
           .toContain('串流：已连接');
       });
       expect(stopStream).not.toHaveBeenCalled();
+      expect(onStreamPlaying.mock.calls).toEqual([['session-capture-before-resolve',
+        expect.objectContaining({ streamTargetId: 'app-capture-before-resolve' })]]);
     } finally {
       getContextSpy.mockRestore();
     }
@@ -2685,6 +2703,30 @@ describe('RemoteWindowOverlay', () => {
     expect(screen.queryByLabelText('关闭子窗口')).toBeNull();
   });
 
+  it('pins More and exit while moving secondary controls into the same sheet on narrow panes', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+      return new DOMRect(0,0,this.dataset.testid === 'remote-window-locked-toolbar' ? 304 : 960,42);
+    });
+    try {
+      const target = makeTarget('compact', 'Editor', 'app-window');
+      render(<RemoteWindowOverlay activeSessionId="compact-session" requestTargets={async () => ({requestId:'compact',targets:[target]})} />);
+      fireEvent.click(screen.getByRole('button', {name:'打开远程窗口'}));
+      fireEvent.click(await screen.findByTestId('remote-window-target-compact'));
+      const primary = screen.getByTestId('remote-window-primary-actions');
+      const more = screen.getByTestId('remote-window-more-toggle');
+      expect(more.parentElement).toBe(primary);
+      expect(screen.getByTestId('remote-window-exit-stream').parentElement).toBe(primary);
+      expect(screen.queryByTestId('remote-window-floating-toggle')).toBeNull();
+      fireEvent.click(more);
+      const sheet = screen.getByTestId('remote-window-stream-status-panel');
+      expect(sheet.contains(screen.getByTestId('remote-window-floating-toggle'))).toBe(true);
+      expect(sheet.contains(screen.getByTestId('remote-window-quality-direction-toggle'))).toBe(true);
+      width.mockReturnValue(new DOMRect(0,0,960,42));
+      fireEvent(window,new Event('resize'));
+      expect(primary.contains(screen.getByTestId('remote-window-floating-toggle'))).toBe(true);
+    } finally { width.mockRestore(); }
+  });
+
   it('groups the persistent stream controls and keeps exactly one labelled local-exit control', async () => {
     const requestTargets = vi.fn(async () => ({
       requestId: 'rw-control-groups',
@@ -2761,8 +2803,9 @@ describe('RemoteWindowOverlay', () => {
     const primaryActions = screen.getByTestId('remote-window-primary-actions');
 
     expect(styles.fullscreenOverlay.paddingTop).toContain('safe-area-inset-top');
-    expect(styles.fullscreenOverlay.paddingLeft).toContain('safe-area-inset-left');
-    expect(styles.fullscreenOverlay.paddingRight).toContain('safe-area-inset-right');
+    expect(styles.fullscreenOverlay.paddingInline).toBe(0);
+    expect(toolbar.getAttribute('style')).toContain('safe-area-inset-left');
+    expect(toolbar.getAttribute('style')).toContain('safe-area-inset-right');
     expect(topBar.getAttribute('style')).not.toContain('safe-area-inset');
     expect(controlStrip.getAttribute('style')).not.toContain('safe-area-inset');
     expect(status.getAttribute('style')).not.toContain('safe-area-inset');
@@ -5839,7 +5882,8 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
     const video = await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByTestId('remote-window-video-window-option-app-child'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-button'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-target-app-child'));
 
     await waitFor(() => expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-dual-stream-phase')).toBe('overview-crop-visible'));
 
@@ -5883,7 +5927,8 @@ describe('RemoteWindowOverlay', () => {
     await flush();
     fireEvent.click(screen.getByTestId('remote-window-app-group-com-apple-TextEdit-123'));
     await flush();
-    fireEvent.click(screen.getByTestId('remote-window-video-window-option-app-child'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-button'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-target-app-child'));
     await flush();
 
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-dual-stream-phase')).toBe('overview-crop-visible');
@@ -5922,13 +5967,40 @@ describe('RemoteWindowOverlay', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
     fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
     await screen.findByTestId('remote-window-video');
-    fireEvent.click(screen.getByTestId('remote-window-video-window-option-app-child'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-button'));
+    fireEvent.click(screen.getByTestId('remote-window-active-app-switch-target-app-child'));
 
     await waitFor(() => expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-dual-stream-phase')).toBe('overview-crop-visible'));
 
     fireEvent.click(screen.getByRole('button', { name: '打开浮窗' }));
 
     expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-dual-stream-phase')).toBe('focus-committed');
+  });
+
+  it('retains the same stream across long background and foreground without frames', async () => {
+    const track = { readyState: 'live', kind: 'video' };
+    const mediaStream = { id: 'retained', getVideoTracks: () => [track], getTracks: () => [track] } as unknown as MediaStream;
+    const startStream = vi.fn(async () => ({ streamId: 'stream-1', mediaStream }));
+    const stopStream = vi.fn();
+    const requestTargets = vi.fn(async () => ({
+      requestId: 'retain', targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
+    }));
+    const view = (active: boolean) => <RemoteWindowOverlay activeSessionId="session-1"
+      appForegroundActive={active} {...{ requestTargets, startStream, stopStream }} />;
+    const { rerender } = render(view(true));
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
+    await waitFor(() => expect((screen.getByTestId('remote-window-video') as HTMLVideoElement).srcObject).toBe(mediaStream));
+    vi.useFakeTimers();
+    try {
+      rerender(view(false));
+      act(() => vi.advanceTimersByTime(301_000));
+      expect(stopStream).not.toHaveBeenCalled();
+      rerender(view(true));
+      act(() => vi.advanceTimersByTime(20_000));
+      expect(startStream).toHaveBeenCalledTimes(1);
+      expect(stopStream).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
   });
 
   it('auto-reconnects with fallback and recovers on online event when stream fails', async () => {

@@ -279,7 +279,8 @@ export function useRemoteWindowPlayback({
             // First real decoded frame is the only truth for the streaming
             // stage. Capture-started proves data left the Mac; this proves a
             // frame reached the screen surface.
-            onFirstDecodedFrame?.({ streamId: receiverPlaybackBinding?.streamId ?? '', width, height });
+            const decodedStreamId = receiverPlaybackBinding?.streamId ?? streamId;
+            if (decodedStreamId) onFirstDecodedFrame?.({ streamId: decodedStreamId, width, height });
           }
           if (!hasDecodedFrameRef.current) {
             hasDecodedFrameRef.current = true;
@@ -325,6 +326,7 @@ export function useRemoteWindowPlayback({
     onFirstDecodedFrame,
     commitDecodedFrame,
     receiverPlaybackBinding,
+    streamId,
     onProjectionError,
     publishDebugSnapshot,
     reveal,
@@ -586,7 +588,6 @@ export function useRemoteWindowPlayback({
     if (!waitingOrStreaming || !receiverMediaStream) {
       return;
     }
-    const FIRST_FRAME_STALL_TIMEOUT_MS = 10_000;
     const timer = window.setInterval(() => {
       const video = videoElementRef.current;
       const track = typeof receiverMediaStream.getTracks === 'function' ? receiverMediaStream.getTracks()[0] : undefined;
@@ -610,16 +611,6 @@ export function useRemoteWindowPlayback({
       if (track?.readyState === 'ended') {
         onProjectionError?.('remote window video track ended');
         return;
-      }
-      const hasRvfc = typeof (video as (HTMLVideoElement & { requestVideoFrameCallback?: unknown }) | null)?.requestVideoFrameCallback === 'function';
-      const attachedAt = playbackStatsRef.current.trackAttachedAt;
-      if (
-        hasRvfc
-        && playbackStatsRef.current.framesReceived === 0
-        && attachedAt !== null
-        && Date.now() - attachedAt >= FIRST_FRAME_STALL_TIMEOUT_MS
-      ) {
-        onProjectionError?.('remote window video stream stalled with 0 decoded frames');
       }
     }, 1000);
     return () => window.clearInterval(timer);
