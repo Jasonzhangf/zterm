@@ -41,14 +41,14 @@ export interface RemoteWindowQuickBarBodyProps {
 }
 
 const REMOTE_WINDOW_BUTTON_STYLE = {
-  minWidth: 42,
-  height: 40,
-  padding: '0 13px',
+  minWidth: 'var(--rw-key-min, 42px)',
+  height: 'var(--rw-key-height, 40px)',
+  padding: '0 var(--rw-key-inset, 13px)',
   border: '1px solid var(--zterm-settings-border)',
   borderRadius: 10,
   background: 'var(--zterm-settings-field)',
   color: 'var(--zterm-settings-text)',
-  fontSize: 14,
+  fontSize: 'var(--rw-key-font, 14px)',
   fontWeight: 700,
   whiteSpace: 'nowrap' as const,
   flexShrink: 0,
@@ -465,15 +465,17 @@ export function RemoteWindowQuickBarBody({
                   onClick={() => onTogglePcKeyboard()}
                   style={{
                     ...REMOTE_WINDOW_BUTTON_STYLE,
-                    padding: '0 10px',
+                    padding: '0 var(--rw-key-inset, 10px)',
                     background: pcKeyboardOpen ? 'var(--zterm-skeu-material-active)' : REMOTE_WINDOW_BUTTON_STYLE.background,
                     borderColor: pcKeyboardOpen ? 'var(--zterm-panel-accent-border)' : 'var(--zterm-settings-border)',
                     color: pcKeyboardOpen ? 'var(--zterm-settings-accent)' : REMOTE_WINDOW_BUTTON_STYLE.color,
                   }}
                 >
-                  电脑键盘
+                  键盘
                 </AmbientButton>
               ) : null}
+            </div>
+            <div data-testid="remote-window-quickbar-scroll-row-1" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 4, overflowX: 'auto', flexWrap: 'nowrap', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
               <AmbientButton
                 type="button"
                 data-testid="remote-window-quickbar-direct-ime"
@@ -483,7 +485,7 @@ export function RemoteWindowQuickBarBody({
                 onClick={handleToggleDirectIme}
                 style={{
                   ...REMOTE_WINDOW_BUTTON_STYLE,
-                  padding: '0 10px',
+                  padding: '0 var(--rw-key-inset, 10px)',
                   background: directImeInput ? 'var(--zterm-skeu-material-active)' : REMOTE_WINDOW_BUTTON_STYLE.background,
                   borderColor: directImeInput ? 'var(--zterm-panel-accent-border)' : 'var(--zterm-settings-border)',
                   color: directImeInput ? 'var(--zterm-settings-accent)' : REMOTE_WINDOW_BUTTON_STYLE.color,
@@ -494,8 +496,6 @@ export function RemoteWindowQuickBarBody({
               <AmbientButton type="button" data-testid="remote-window-quickbar-phone-paste" aria-label="手机贴入" title="将手机剪贴板文本输入到远程窗口" onClick={() => onPastePhoneClipboard?.()} style={REMOTE_WINDOW_BUTTON_STYLE}>贴入</AmbientButton>
               <AmbientButton type="button" data-testid="remote-window-quickbar-image" aria-label="图片" title="选择图片并粘贴到远程窗口" disabled={!imagePasteSupported} onClick={() => imageInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>传图</AmbientButton>
               <AmbientButton type="button" data-testid="remote-window-quickbar-send-file" aria-label="发文件并定位" title="传输文件到远端下载目录并弹窗定位" disabled={!fileTransferSupported} onClick={() => sendFileRevealInputRef.current?.click()} style={REMOTE_WINDOW_BUTTON_STYLE}>发文件</AmbientButton>
-            </div>
-            <div data-testid="remote-window-quickbar-scroll-row-1" style={{ flex: 1, minWidth: 0, display: 'flex', gap: 5, overflowX: 'auto', flexWrap: 'nowrap', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
               {streamSpecialKeyItems.map(renderShortcutBtn)}
             </div>
           </div>

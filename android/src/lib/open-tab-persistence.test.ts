@@ -171,6 +171,7 @@ describe('open-tab persistence truth', () => {
     Object.defineProperty(window, 'localStorage', {
       configurable: true,
       value: {
+        ...window.localStorage,
         removeItem: () => {
           throw new Error('migration remove blocked');
         },
@@ -246,6 +247,7 @@ describe('open-tab persistence truth', () => {
     Object.defineProperty(window, 'localStorage', {
       configurable: true,
       value: {
+        ...window.localStorage,
         getItem: () => {
           throw new Error('storage read blocked');
         },
@@ -264,6 +266,7 @@ describe('open-tab persistence truth', () => {
     Object.defineProperty(window, 'localStorage', {
       configurable: true,
       value: {
+        ...window.localStorage,
         getItem: () => {
           throw new Error('active read blocked');
         },
@@ -281,7 +284,7 @@ describe('open-tab persistence truth', () => {
     Object.defineProperty(window, 'localStorage', {
       configurable: true,
       value: {
-        getItem: () => null,
+        ...window.localStorage,
         setItem: () => {
           throw new Error('storage write blocked');
         },

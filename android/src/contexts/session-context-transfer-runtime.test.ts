@@ -34,7 +34,8 @@ function createUploadAckRuntime() {
     captureSentPayload(payload: unknown) {
       if (typeof payload !== 'string') return;
       try {
-        const parsed = JSON.parse(payload);
+        const frame = JSON.parse(payload);
+        const parsed = frame.type === 'mux-target-message' ? frame.payload.message : frame;
         if (parsed?.type === 'file-upload-start' && typeof parsed?.payload?.requestId === 'string') {
           latestRequestId = parsed.payload.requestId;
         }
@@ -244,13 +245,14 @@ describe('session-context-transfer-runtime', () => {
   it('serializes remote-window paste target without terminal Ctrl+V sequence', async () => {
     const ws = { readyState: WebSocket.OPEN } as any;
     const uploadAcks = createUploadAckRuntime();
-    const sendSocketPayload = vi.fn((_sid, _ws, data) => uploadAcks.captureSentPayload(data));
-    const imagePasteWaiterRuntime = {
-      wait: vi.fn(async () => undefined),
-      resolve: vi.fn(),
-      reject: vi.fn(),
-      dispose: vi.fn(),
-    } as any;
+    const imagePasteWaiterRuntime = createImagePasteWaiterRuntime();
+    const sendSocketPayload = vi.fn((_sid, _ws, data) => {
+      uploadAcks.captureSentPayload(data);
+      const message = JSON.parse(data).payload.message;
+      if (message.type === 'paste-image-from-upload') imagePasteWaiterRuntime.handleTargetReceipt(ws, {
+        type: 'image-pasted', payload: { requestId: message.payload.requestId, bytes: 4 },
+      });
+    });
     finishUploadSoon(uploadAcks);
 
     await sendImagePasteRuntime({
@@ -262,12 +264,13 @@ describe('session-context-transfer-runtime', () => {
         targetId: 'target-1',
       },
       imagePasteWaiterRuntime,
+      readTargetSocket: () => ws,
       ensureSessionReadyForPaste: vi.fn(async () => ws),
       subscribeFileTransferMessages: uploadAcks.subscribe,
       sendSocketPayload,
     });
 
-    const startFrame = JSON.parse(sendSocketPayload.mock.calls[0][2] as string);
+    const startFrame = JSON.parse(sendSocketPayload.mock.calls[0][2] as string).payload.message;
     expect(startFrame).toMatchObject({
       type: 'file-upload-start',
       payload: {
@@ -411,6 +414,7 @@ describe('session-context-transfer-runtime', () => {
       file: makeFile('clipboard.txt', 16, 'text/plain'),
       clipboardOnly: true,
       imagePasteWaiterRuntime,
+      readTargetSocket: () => ws,
       imagePasteResultTimeoutMs: 1000,
       ensureSessionReadyForPaste: vi.fn(async () => ws),
       subscribeFileTransferMessages: uploadAcks.subscribe,
@@ -418,9 +422,11 @@ describe('session-context-transfer-runtime', () => {
         uploadAcks.captureSentPayload(data);
         if (typeof data === 'string') {
           sentPayloads.push(data);
-          const parsed = JSON.parse(data);
+          const parsed = JSON.parse(data).payload.message;
           if (parsed.type === 'paste-image-from-upload') {
-            queueMicrotask(() => imagePasteWaiterRuntime.resolve('session-1'));
+            imagePasteWaiterRuntime.handleTargetReceipt(ws, {
+              type: 'image-pasted', payload: { requestId: parsed.payload.requestId, bytes: 16 },
+            });
           }
         }
       },
@@ -428,7 +434,7 @@ describe('session-context-transfer-runtime', () => {
     await pending;
 
     const startMsg = sentPayloads
-      .map((raw) => JSON.parse(raw))
+      .map((raw) => JSON.parse(raw).payload.message)
       .find((msg) => msg.type === 'file-upload-start');
     expect(startMsg?.payload?.pasteImage?.clipboardOnly).toBe(true);
     expect(startMsg?.payload?.pasteImage?.mimeType).toBe('text/plain');

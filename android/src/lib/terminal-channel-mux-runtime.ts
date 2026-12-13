@@ -190,6 +190,18 @@ export function getOpeningSessionTerminalChannelsForTarget(
   });
 }
 
+function startChannelOpening(target: TerminalChannelTargetRuntime, channelId: string, nowMs: number) {
+  const ctx = { nowMs, channelId };
+  const previous = target.muxFsm;
+  const retired = previous.channels[channelId]
+    ? applyClientTransportMuxEvent(previous, { type: 'CHANNEL_CLOSE', channelId }, ctx).memory
+    : previous;
+  const start = applyClientTransportMuxEvent(retired, { type: 'CHANNEL_OPEN_START', channelId }, ctx);
+  if (start.refusedReason) return false;
+  target.muxFsm = start.memory;
+  return true;
+}
+
 export function ensureSessionTerminalChannel(
   store: TerminalChannelMuxStore,
   sessionId: string,
@@ -216,7 +228,6 @@ export function ensureSessionTerminalChannel(
   if (sameId && sameId.sessionId !== normalizedSessionId) {
     throw new Error(`terminal channel ${channelId} is already bound to ${sameId.sessionId}`);
   }
-  if (existing) target.channels.delete(existing.channelId);
   const channel: SessionTerminalChannelRuntime = {
     channelId,
     sessionId: normalizedSessionId,
@@ -229,12 +240,9 @@ export function ensureSessionTerminalChannel(
     inputReadiness: options.inputReadiness,
     terminalConnected: false,
   };
+  if (!startChannelOpening(target, channelId, channel.openedAt)) return null;
+  if (existing) target.channels.delete(existing.channelId);
   target.channels.set(channelId, channel);
-  target.muxFsm = applyClientTransportMuxEvent(
-    target.muxFsm,
-    { type: 'CHANNEL_OPEN_START', channelId },
-    { nowMs: channel.openedAt, channelId },
-  ).memory;
   binding.channelId = channelId;
   return channel;
 }
@@ -271,12 +279,18 @@ export function updateSessionTerminalChannelState(
   const nowMs = Math.max(0, Math.floor(now || 0));
   const target = store.targets.get(channel.targetKey);
   if (target) {
-    if (state === 'open') {
-      target.muxFsm = applyClientTransportMuxEvent(
+    if (state === 'opening' && channel.state !== 'opening') {
+      if (!startChannelOpening(target, channel.channelId, nowMs)) return null;
+      channel.openedAt = nowMs;
+      channel.closedAt = null;
+    } else if (state === 'open') {
+      const applied = applyClientTransportMuxEvent(
         target.muxFsm,
         { type: 'CHANNEL_OPEN_ACK', generation: target.muxFsm.generation, channelId: channel.channelId },
         { nowMs, channelId: channel.channelId },
-      ).memory;
+      );
+      if (applied.refusedReason) return null;
+      target.muxFsm = applied.memory;
     } else if (state === 'closed') {
       target.muxFsm = applyClientTransportMuxEvent(
         target.muxFsm,
@@ -360,6 +374,9 @@ export function removeSessionTerminalChannel(
   }
   const target = store.targets.get(binding.targetKey) || null;
   const removed = target?.channels.get(binding.channelId) || null;
+  if (removed && removed.state !== 'closed') {
+    updateSessionTerminalChannelState(store, normalizedSessionId, 'closed');
+  }
   target?.channels.delete(binding.channelId);
   binding.channelId = null;
   pruneTerminalChannelTargetIfEmpty(store, binding.targetKey);

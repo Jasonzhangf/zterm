@@ -6,13 +6,14 @@ import { reduceSessionAction, type SessionManagerState } from './session-context
 import { createSessionBufferState } from '../lib/terminal-buffer';
 import { drainRuntimeDebugEntries } from '../lib/runtime-debug';
 import type { Host, Session, SessionScheduleState, ServerMessage } from '../lib/types';
-import type { ImagePasteWaiterRuntime } from './session-context-transfer-runtime';
+import { createImagePasteWaiterRuntime, type ImagePasteWaiterRuntime } from './session-context-transfer-runtime';
 
 function makeImagePasteWaiterMock(overrides?: {
   resolve?: ImagePasteWaiterRuntime['resolve'];
   reject?: ImagePasteWaiterRuntime['reject'];
 }): ImagePasteWaiterRuntime {
   return {
+    ...createImagePasteWaiterRuntime(),
     wait: vi.fn(async () => undefined) as unknown as ImagePasteWaiterRuntime['wait'],
     resolve: overrides?.resolve || (vi.fn(() => true) as unknown as ImagePasteWaiterRuntime['resolve']),
     reject: overrides?.reject || (vi.fn(() => true) as unknown as ImagePasteWaiterRuntime['reject']),

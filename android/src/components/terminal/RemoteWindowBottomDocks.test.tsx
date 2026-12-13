@@ -1,11 +1,13 @@
 import { remoteWindowDirectImeSignalChannel, remoteWindowInputAckSignalChannel } from '@zterm/shared';
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { createRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
+import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
+import { resolveRemoteWindowRenderProjection } from './remote-window-overlay-projection';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 vi.mock('@capacitor/keyboard', () => ({
@@ -83,13 +85,212 @@ function createProps(overrides: Partial<Parameters<typeof RemoteWindowBottomDock
 beforeEach(() => {
   vi.useFakeTimers();
   window.localStorage.clear();
-  vi.mocked(Keyboard.show).mockClear();
-  vi.mocked(Keyboard.hide).mockClear();
+  vi.mocked(Keyboard.show).mockReset().mockResolvedValue(undefined);
+  vi.mocked(Keyboard.hide).mockReset().mockResolvedValue(undefined);
+  vi.mocked(ImeAnchor.setEditorActive).mockReset().mockResolvedValue({});
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+describe('landscape floating docks through the public components', () => {
+  const sizes: Record<string, { width: number; height: number }> = {
+    'remote-window-own-quickbar-dock': { width: 440, height: 140 },
+    'remote-window-pc-keyboard-panel': { width: 560, height: 350 },
+    'remote-window-input-fav-dock': { width: 440, height: 240 },
+  };
+  beforeEach(() => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(600);
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const size = sizes[this.dataset.testid ?? ''];
+      const width = size ? Math.min(size.width, window.innerWidth - 16) : 0;
+      const height = size ? Math.min(size.height, window.innerHeight - 16) : 0;
+      const x = Number.parseFloat(this.style.left) || 0;
+      const y = Number.parseFloat(this.style.top) || 0;
+      return { x, y, left: x, top: y, right: x + width, bottom: y + height, width, height, toJSON() {} };
+    });
+  });
+
+  function pointer(node: HTMLElement, type: string, x: number, y: number, pointerId = 7) {
+    node.setPointerCapture = vi.fn();
+    node.hasPointerCapture = vi.fn().mockReturnValue(true);
+    node.releasePointerCapture = vi.fn();
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
+    Object.defineProperty(event, 'pointerId', { value: pointerId });
+    fireEvent(node, event);
+  }
+  function drag(node: HTMLElement, dx: number, dy: number) {
+    pointer(node, 'pointerdown', 20, 20);
+    pointer(node, 'pointermove', 20 + dx, 20 + dy);
+    pointer(node, 'pointerup', 20 + dx, 20 + dy);
+  }
+  function floatingProps() {
+    return createProps({
+      landscapeFloating: true,
+      quickBarExpanded: true,
+      onBottomOcclusionChange: vi.fn(),
+      renderStreamQuickBar: (props) => <RemoteWindowQuickBarBody {...props} shortcutsOnly />,
+    });
+  }
+
+  it('gives landscape video the whole surface and keeps a compact collapsible scroll lane', () => {
+    const projection = resolveRemoteWindowRenderProjection({
+      phase: 'targetLocked', mode: 'fullscreen', pipActive: false, landscapeFullscreen: true,
+      embedded: false, embeddedFullscreen: false, showEmbeddedLockedToolbar: false,
+      hasRenderStreamQuickBar: true, isDesktopTarget: true, networkHudOpen: false,
+      hasCompositeLayout: false, hasLockedAppWindowGroup: true, inputMode: 'touch',
+      fullscreenOverlayStyle: {}, floatingOverlayStyle: {}, embeddedOverlayStyle: {}, baseFullscreenOverlayStyle: {},
+    });
+    expect(projection).not.toHaveProperty('showWindowGroupRail');
+    expect(projection.showCompositeStrip).toBe(false);
+    expect(projection.showLockedToolbar).toBe(true);
+    const props = floatingProps();
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+    expect(within(screen.getByTestId('remote-window-quickbar-fixed-row-1')).getAllByRole('button')).toHaveLength(1);
+    expect(within(screen.getByTestId('remote-window-quickbar-scroll-row-1')).getByLabelText('图片')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '收拢浮动快捷栏' }));
+    expect(props.onToggleQuickBar).toHaveBeenCalledTimes(1);
+    rerender(<RemoteWindowBottomDocks {...props} quickBarExpanded={false} />);
+    expect(screen.queryByTestId('remote-window-own-quickbar-dock')).toBeNull();
+    fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
+    expect(props.onToggleQuickBar).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves the bar and app keyboard independently, leaves video space uncovered and sends keys after dragging', () => {
+    const props = floatingProps();
+    const videoTouch = vi.fn();
+    render(<div><button onPointerDown={videoTouch}>video surface</button><RemoteWindowBottomDocks {...props} /></div>);
+    fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
+    const quickbar = screen.getByTestId('remote-window-own-quickbar-dock');
+    const keyboard = screen.getByTestId('remote-window-pc-keyboard-panel');
+    const quickHandle = screen.getByRole('button', { name: '拖动快捷栏' });
+    const keyboardHandle = screen.getByRole('button', { name: '拖动电脑键盘' });
+    const originalKeyboard = [keyboard.style.left, keyboard.style.top];
+    const originalQuickbar = [quickbar.style.left, quickbar.style.top];
+    drag(quickHandle, 80, 70);
+    expect([quickbar.style.left, quickbar.style.top]).not.toEqual(originalQuickbar);
+    expect([keyboard.style.left, keyboard.style.top]).toEqual(originalKeyboard);
+    const movedQuickbar = [quickbar.style.left, quickbar.style.top];
+    drag(keyboardHandle, -100, -100);
+    expect([keyboard.style.left, keyboard.style.top]).not.toEqual(originalKeyboard);
+    expect([quickbar.style.left, quickbar.style.top]).toEqual(movedQuickbar);
+    expect(keyboard.dataset.pcKeyboardView).toBe('main');
+    expect(props.sendInput).not.toHaveBeenCalled();
+    const qKey = within(keyboard).getByRole('button', { name: 'Q' });
+    const keyPosition = [keyboard.style.left, keyboard.style.top];
+    pointer(qKey, 'pointerdown', 300, 300);
+    pointer(qKey, 'pointerup', 300, 300);
+    fireEvent.click(qKey);
+    expect([keyboard.style.left, keyboard.style.top]).toEqual(keyPosition);
+    expect(props.sendInput).toHaveBeenCalledTimes(2);
+    expect(props.sendInput).toHaveBeenNthCalledWith(1, 'session-1', expect.objectContaining({
+      streamId: 'stream-1', targetId: 'app-window:101', event: expect.objectContaining({ kind: 'key', key: 'q', phase: 'down' }),
+    }));
+    expect(props.sendInput).toHaveBeenNthCalledWith(2, 'session-1', expect.objectContaining({ event: expect.objectContaining({ key: 'q', phase: 'up' }) }));
+    expect(vi.mocked(props.onBottomOcclusionChange!).mock.calls.every(([height]) => height === 0)).toBe(true);
+    expect(quickbar.style.right).toBe('auto');
+    expect(keyboard.style.right).toBe('auto');
+    pointer(screen.getByRole('button', { name: 'video surface' }), 'pointerdown', 900, 40);
+    expect(videoTouch).toHaveBeenCalledTimes(1);
+  });
+
+  it('clamps each panel, ends cancelled drags and restores dock layout on portrait rotation', () => {
+    const props = floatingProps();
+    const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
+    const keyboard = screen.getByTestId('remote-window-pc-keyboard-panel');
+    const handle = screen.getByRole('button', { name: '拖动电脑键盘' });
+    drag(handle, 5000, 5000);
+    expect(Number.parseFloat(keyboard.style.left)).toBeLessThanOrEqual(1000 - 560 - 8);
+    expect(Number.parseFloat(keyboard.style.top)).toBeLessThanOrEqual(600 - 350 - 8);
+    pointer(handle, 'pointerdown', 20, 20);
+    pointer(handle, 'pointercancel', 20, 20);
+    const cancelledPosition = [keyboard.style.left, keyboard.style.top];
+    pointer(handle, 'pointermove', -500, -500);
+    expect([keyboard.style.left, keyboard.style.top]).toEqual(cancelledPosition);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(620);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(400);
+    fireEvent(window, new Event('resize'));
+    expect(Number.parseFloat(keyboard.style.left)).toBeLessThanOrEqual(52);
+    expect(Number.parseFloat(keyboard.style.top)).toBeLessThanOrEqual(42);
+    rerender(<RemoteWindowBottomDocks {...props} landscapeFloating={false} />);
+    expect(screen.queryByRole('button', { name: '拖动电脑键盘' })).toBeNull();
+    expect(keyboard.style.left).toBe('0px');
+    expect(keyboard.style.bottom).toBe('0px');
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(350);
+    rerender(<RemoteWindowBottomDocks {...props} />);
+    expect(screen.getByRole('button', { name: '拖动电脑键盘' })).toBeTruthy();
+    expect(Number.parseFloat(keyboard.style.top)).toBeGreaterThanOrEqual(8);
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(0);
+  });
+
+  it('moves the composer independently and preserves text entry without dragging the native IME', () => {
+    const props = floatingProps();
+    render(<RemoteWindowBottomDocks {...props} />);
+    fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
+    const composer = screen.getByTestId('remote-window-input-fav-dock');
+    const quickbar = screen.getByTestId('remote-window-own-quickbar-dock');
+    const barPosition = [quickbar.style.left, quickbar.style.top];
+    const original = [composer.style.left, composer.style.top];
+    drag(screen.getByRole('button', { name: '拖动输入面板' }), -60, 60);
+    expect([composer.style.left, composer.style.top]).not.toEqual(original);
+    expect([quickbar.style.left, quickbar.style.top]).toEqual(barPosition);
+    expect(props.sendInput).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByTestId('remote-window-standalone-input'), { target: { value: 'floating text' } });
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    expect(props.sendInput).toHaveBeenCalledWith('session-1', expect.objectContaining({ event: expect.objectContaining({ text: 'floating text' }) }));
+  });
+
+  it('reclamps for the IME and visual viewport, keeps the handle reachable, and releases observers and listeners', () => {
+    const visual = Object.assign(new EventTarget(), { offsetLeft: 0, offsetTop: 0, width: 1000, height: 600 });
+    vi.stubGlobal('visualViewport', visual);
+    const observed: Array<{ disconnect: ReturnType<typeof vi.fn> }> = [];
+    vi.stubGlobal('ResizeObserver', class {
+      disconnect = vi.fn();
+      observe = vi.fn();
+      constructor() { observed.push(this); }
+    });
+    const addWindow = vi.spyOn(window, 'addEventListener');
+    const removeWindow = vi.spyOn(window, 'removeEventListener');
+    const addVisual = vi.spyOn(visual, 'addEventListener');
+    const removeVisual = vi.spyOn(visual, 'removeEventListener');
+    const props = floatingProps();
+    const { rerender, unmount } = render(<RemoteWindowBottomDocks {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
+    const keyboard = screen.getByTestId('remote-window-pc-keyboard-panel');
+    const handle = screen.getByRole('button', { name: '拖动电脑键盘' });
+    drag(handle, 5000, 5000);
+    visual.height = 350;
+    rerender(<RemoteWindowBottomDocks {...props} imeOpen bottomInsetPx={250} />);
+    expect(keyboard.style.maxHeight).toBe('334px');
+    expect(keyboard.style.top).toBe('8px');
+    expect(handle.style.position).toBe('sticky');
+    expect(keyboard.style.overflow).toBe('auto');
+    expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(0);
+    visual.width = 600;
+    visual.offsetLeft = 10;
+    act(() => { visual.dispatchEvent(new Event('resize')); });
+    expect(Number.parseFloat(keyboard.style.left)).toBeLessThanOrEqual(42);
+    pointer(handle, 'pointerdown', 20, 20);
+    pointer(handle, 'pointermove', 80, 80, 99);
+    const beforeLost = [keyboard.style.left, keyboard.style.top];
+    pointer(handle, 'lostpointercapture', 20, 20);
+    pointer(handle, 'pointermove', 120, 120);
+    expect([keyboard.style.left, keyboard.style.top]).toEqual(beforeLost);
+    unmount();
+    expect(observed.every((observer) => observer.disconnect.mock.calls.length === 1)).toBe(true);
+    for (const [name, listener] of addWindow.mock.calls.filter(([name]) => name === 'resize')) {
+      expect(removeWindow).toHaveBeenCalledWith(name, listener);
+    }
+    for (const [name, listener] of addVisual.mock.calls) {
+      expect(removeVisual).toHaveBeenCalledWith(name, listener);
+    }
+  });
 });
 
 describe('RemoteWindowBottomDocks IME close on send', () => {

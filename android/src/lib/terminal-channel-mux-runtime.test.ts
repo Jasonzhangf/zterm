@@ -68,6 +68,12 @@ describe('terminal-channel-mux-runtime', () => {
     expect(closed?.state).toBe('closed');
     expect(closed?.closedAt).toBe(60);
     expect(getSessionTerminalChannel(store, 'session-1')).toBe(closed);
+    expect(updateSessionTerminalChannelState(store, 'session-1', 'open', 61)).toBeNull();
+    expect(updateSessionTerminalChannelState(store, 'session-1', 'opening', 62))
+      .toMatchObject({ state: 'opening', closedAt: null, openedAt: 62 });
+    expect(updateSessionTerminalChannelState(store, 'session-1', 'open', 63)?.state).toBe('open');
+    removeSessionTerminalChannel(store, 'session-1');
+    expect(store.targets.get('target-a')?.muxFsm.channels['chan-1']).toBeUndefined();
   });
 
   it('demuxes channels by target and replays opening channels with active priority', () => {

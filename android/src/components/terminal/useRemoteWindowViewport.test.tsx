@@ -11,7 +11,12 @@ import {
 } from '../../lib/remote-window-overlay-runtime';
 import { useRemoteWindowViewport } from './useRemoteWindowViewport';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.localStorage.clear();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const target: RemoteWindowStreamTargetManifest = {
   streamTargetId: 'target',
@@ -46,6 +51,83 @@ function lockedState(fullscreen = false) {
 }
 
 describe('useRemoteWindowViewport geometry owner', () => {
+  it.each(['ime', 'pip', 'portrait-docks'] as const)('does not treat %s surface changes as rotation and applies the actual orientation after release', async (reason) => {
+    window.localStorage.setItem('zterm:remote-window:fullscreen-display-mode-v2', 'fit');
+    vi.stubGlobal('innerWidth', 800);
+    vi.stubGlobal('innerHeight', 1280);
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => ({
+      x: 0, y: 0, left: 0, top: 0, right: 800, bottom: 400, width: 800, height: 400, toJSON: () => ({}),
+    });
+    const options = {
+      state: lockedState(true), receiverFrameSize: { width: 800, height: 600 },
+      focusedWindowSlotRef: { current: null }, videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null }, bottomChromeInsetPx: 0, onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(({ blocked }) => useRemoteWindowViewport({
+      ...options, bottomInsetPx: blocked && reason === 'ime' ? 600 : 0,
+      pipActive: blocked && reason === 'pip',
+    }), { initialProps: { blocked: true } });
+    if (reason !== 'portrait-docks') {
+      vi.stubGlobal('innerWidth', 1280);
+      vi.stubGlobal('innerHeight', 800);
+    }
+    act(() => window.dispatchEvent(new Event('resize')));
+    await waitFor(() => expect(result.current.viewportDebugSnapshot?.window).toBe(reason === 'portrait-docks' ? '800x1280' : '1280x800'));
+    expect(result.current.fullscreenDisplayMode).toBe('fit');
+    expect(result.current.landscapeFullscreen).toBe(false);
+    rerender({ blocked: false });
+    vi.stubGlobal('innerWidth', 1280);
+    vi.stubGlobal('innerHeight', 800);
+    act(() => window.dispatchEvent(new Event('resize')));
+    await waitFor(() => expect(result.current.landscapeFullscreen).toBe(true));
+    expect(result.current.fullscreenDisplayMode).toBe('fill');
+    expect(window.localStorage.getItem('zterm:remote-window:fullscreen-display-mode-v2')).toBe('fit');
+    act(() => result.current.setFullscreenDisplayMode('fit'));
+    act(() => window.dispatchEvent(new Event('resize')));
+    await waitFor(() => expect(result.current.viewportDebugSnapshot?.event).toContain('resize'));
+    expect(result.current.fullscreenDisplayMode).toBe('fit');
+  });
+
+  it('preserves explicit zoom through rotation and IME without changing the saved display preference', async () => {
+    vi.stubGlobal('innerWidth', 800);
+    vi.stubGlobal('innerHeight', 1280);
+    const surface = document.createElement('div');
+    let width = 800;
+    let height = 1100;
+    surface.getBoundingClientRect = () => ({ x: 0, y: 0, left: 0, top: 0, right: width, bottom: height, width, height, toJSON: () => ({}) });
+    const options = {
+      state: lockedState(true), receiverFrameSize: { width: 800, height: 600 },
+      focusedWindowSlotRef: { current: null }, videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null }, bottomChromeInsetPx: 0, onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(({ inset }) => useRemoteWindowViewport({ ...options, bottomInsetPx: inset }), { initialProps: { inset: 0 } });
+    act(() => {
+      result.current.setFullscreenViewport({ scale: 2, panX: 0, panY: 0 });
+      result.current.commitFullscreenViewport();
+    });
+    expect(result.current.fullscreenViewport.scale).toBe(2);
+    width = 1280;
+    height = 700;
+    vi.stubGlobal('innerWidth', 1280);
+    vi.stubGlobal('innerHeight', 800);
+    act(() => window.dispatchEvent(new Event('resize')));
+    await waitFor(() => expect(result.current.surfaceSize?.width).toBe(1280));
+    expect(result.current.fullscreenViewport.scale).toBe(2);
+    rerender({ inset: 300 });
+    expect(result.current.fullscreenViewport.scale).toBe(2);
+    expect(result.current.baseSurfaceSize).toEqual({ width: 1280, height: 700 });
+    rerender({ inset: 0 });
+    expect(result.current.fullscreenViewport.scale).toBe(2);
+    width = 800;
+    height = 1100;
+    vi.stubGlobal('innerWidth', 800);
+    vi.stubGlobal('innerHeight', 1280);
+    act(() => window.dispatchEvent(new Event('resize')));
+    await waitFor(() => expect(result.current.surfaceSize?.width).toBe(800));
+    expect(result.current.fullscreenViewport.scale).toBe(2);
+  });
+
   it('measures the surface and owns deterministic double-tap/reset state', async () => {
     const surface = document.createElement('div');
     surface.getBoundingClientRect = vi.fn(() => ({

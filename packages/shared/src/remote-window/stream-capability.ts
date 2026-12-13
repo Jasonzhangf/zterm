@@ -105,11 +105,11 @@ export function projectHostStreamCatalog(observation: StreamCatalogObservation) 
 export interface RemoteStreamHistoryEntry {
   id: string;
   hostKey: string;
+  appBundleId?: string;
   hostId?: string;
   hostLabel: string;
   targetId?: string;
   targetTitle: string;
-  appBundleId?: string;
   windowTitle?: string;
   targetKind?: 'desktop' | 'app-window' | 'browser';
   updatedAt: number;

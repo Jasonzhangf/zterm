@@ -236,18 +236,18 @@ export function computeRemoteWindowAspectResizeSize(options: {
   if (resizePolicy === 'preserve-remote') {
     return null;
   }
-  if (target.videoTarget.kind !== 'app-window') {
+  if (target.geometryPolicy !== 'adapt' || target.streamMode !== 'interactive'
+    || target.videoTarget.kind !== 'app-window' || target.videoTarget.pid <= 0
+    || target.videoTarget.windowId.startsWith('display:')) {
     return null;
   }
-  if (!surfaceSize || surfaceSize.width <= 0 || surfaceSize.height <= 0) {
+  if (!surfaceSize || !Number.isFinite(surfaceSize.width) || !Number.isFinite(surfaceSize.height)
+    || surfaceSize.width <= 0 || surfaceSize.height <= 0) {
     return null;
   }
-  const rawAspect = Math.max(0.35, Math.min(2.8, surfaceSize.width / surfaceSize.height));
-  const targetAspect = displayOrientation === 'landscape'
-    ? Math.max(rawAspect, 1 / rawAspect, 1.35)
-    : displayOrientation === 'portrait'
-      ? Math.min(rawAspect, 1 / rawAspect, 0.75)
-      : rawAspect;
+  // Orientation preferences cannot substitute for the measured, stable target.
+  void displayOrientation;
+  const targetAspect = surfaceSize.width / surfaceSize.height;
   const currentBounds = target.videoTarget.windowBoundsTopLeftPx;
   const currentAspect = currentBounds.width / Math.max(1, currentBounds.height);
   if (!force && Math.abs(currentAspect - targetAspect) / targetAspect < 0.04) {
@@ -280,15 +280,15 @@ export function computeRemoteWindowAspectResizeSize(options: {
   let width = resizePolicy === 'resize-remote-ppi'
     ? ppiTargetWidth
     : Math.max(360, Math.round(currentBounds.width));
-  let height = Math.max(320, Math.round(width / targetAspect));
+  let height = Math.max(1, Math.round(width / targetAspect));
   const display = target.capture.displayBoundsTopLeftPx;
   if (display && display.width > 0 && display.height > 0) {
     const safeMaxWidth = Math.max(120, Math.floor(display.width));
     const safeMaxHeight = Math.max(120, Math.floor(display.height >= 400 ? display.height - 64 : display.height));
     const scale = Math.min(1, safeMaxWidth / width, safeMaxHeight / height);
     if (scale < 1) {
-      width = Math.max(120, Math.round(width * scale));
-      height = Math.max(120, Math.round(height * scale));
+      width = Math.max(1, Math.round(width * scale));
+      height = Math.max(1, Math.round(height * scale));
     }
   }
   return { width, height };
@@ -302,22 +302,23 @@ export function dispatchRemoteWindowAspectResize(options: {
   displayOrientation?: RemoteWindowOrientationPolicy;
   resizePolicy?: RemoteWindowResizePolicy;
   lastKeyRef: { current: string | null };
-  resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => string;
+  resizeTargetWindow?: (sessionId: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => unknown;
 }): void {
   const { state, activeSessionId, surfaceSize, force, displayOrientation, resizePolicy = 'resize-remote', lastKeyRef, resizeTargetWindow } = options;
   if (state.phase !== 'targetLocked' || !state.streamStarted || !state.streamId || !activeSessionId || !resizeTargetWindow) return;
   if (state.target.videoTarget.kind !== 'app-window' || state.target.videoTarget.pid <= 0) return;
   const nextSize = computeRemoteWindowAspectResizeSize({ target: state.target, surfaceSize, force, displayOrientation, resizePolicy });
   if (!nextSize) return;
-  const surfaceBucket = surfaceSize ? `${Math.round(surfaceSize.width / 20)}x${Math.round(surfaceSize.height / 20)}` : 'none';
-  const resizeKey = `${state.streamId}:${state.target.streamTargetId}:${state.mode}:${resizePolicy}:${displayOrientation ?? 'follow-device'}:${surfaceBucket}`;
-  if (!force && lastKeyRef.current === resizeKey) return;
-  lastKeyRef.current = resizeKey;
+  // Key the desired stable target, not ACK bounds: a constrained source must
+  // not create a resize feedback loop by changing the computed request size.
+  const resizeKey = `${activeSessionId}:${state.streamId}:${state.target.streamTargetId}:${resizePolicy}:${surfaceSize!.width}x${surfaceSize!.height}`;
+  if (lastKeyRef.current === resizeKey) return;
   resizeTargetWindow(activeSessionId, {
     streamId: state.streamId,
     targetId: state.target.streamTargetId,
     event: { kind: 'window-resize', width: nextSize.width, height: nextSize.height },
   });
+  lastKeyRef.current = resizeKey;
 }
 
 export const readRemoteWindowPasteShortcut = (): RemoteWindowPasteShortcut =>
@@ -661,6 +662,7 @@ export function resolveRemoteWindowRenderProjection(options: {
   phase: 'closed' | 'targetEnumerating' | 'pickerOpen' | 'targetLocked';
   mode: 'floating' | 'fullscreen';
   pipActive: boolean;
+  landscapeFullscreen?: boolean;
   embedded: boolean;
   embeddedFullscreen: boolean;
   showEmbeddedLockedToolbar: boolean;
@@ -755,7 +757,9 @@ export function resolveRemoteWindowRenderProjection(options: {
     showCompositeStrip: hasCompositeLayout && !hasLockedAppWindowGroup,
     showVirtualMouseCursor: inputMode === 'mouse',
     overlayContainerStyle: mode === 'fullscreen'
-      ? fullscreenOverlayStyle
+      ? options.landscapeFullscreen
+        ? { ...fullscreenOverlayStyle, paddingTop: 0, paddingLeft: 0, paddingRight: 0, paddingBottom: 0 }
+        : fullscreenOverlayStyle
       : embedded
         ? embeddedOverlayStyle
         : floatingOverlayStyle,

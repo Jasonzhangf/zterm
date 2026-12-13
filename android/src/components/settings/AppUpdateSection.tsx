@@ -42,7 +42,11 @@ export function AppUpdateSection({
   rollbackToPreviousEntry,
   onRollbackToPrevious,
 }: SettingsUpdateUiProps) {
-  const routeCandidates = manifestCandidates || [];
+  // Display order uses stable machine identity, independent of route priority or live status.
+  const routeCandidates = [...(manifestCandidates || [])].sort((left, right) => (
+    formatCompactMachineName(left.label).localeCompare(formatCompactMachineName(right.label))
+    || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+  ));
   const installDisabled = otaButtonView
     ? (otaButtonView.action !== 'downloadAndInstall' || otaButtonView.disabled || updateInstalling)
     : (!hasNewVersion || !latestManifest?.apkUrl || updateInstalling);

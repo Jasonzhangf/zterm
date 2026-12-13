@@ -30,7 +30,7 @@ import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 function appTarget(appBundleId: string): RemoteWindowStreamTargetManifest {
   return {
-    streamTargetId: `app:${appBundleId}`,
+    streamTargetId: `app:${appBundleId}`, geometryPolicy: 'adapt',
     videoTarget: { kind: 'app-window', appBundleId, pid: 1, windowId: '1', title: 'Chrome', windowBoundsTopLeftPx: { x: 0, y: 0, width: 800, height: 600 } },
     inputTarget: { kind: 'app-window' }, streamMode: 'interactive', focusPolicy: 'bring-to-focus', inputRoute: 'os-event',
     capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px', scale: 1, createdAt: 'now' },
@@ -198,13 +198,13 @@ describe('remote-window-overlay-helpers', () => {
     })).toBeNull();
   });
 
-  it('fills fullscreen geometry while preserving fit geometry', () => {
+  it('keeps all four edges visible in fill until actual source aspect matches', () => {
     const rect = resolveAspectRect(
       { width: 100, height: 100 },
       { width: 200, height: 100 },
       'fill',
     );
-    expect(rect).toMatchObject({ width: 200, height: 100, left: -50, top: 0 });
+    expect(rect).toMatchObject({ width: 100, height: 50, left: 0, top: 25 });
     const clamped = clampFullscreenViewport(
       { scale: 2, panX: 0, panY: 0 },
       { width: 100, height: 100 },
@@ -456,9 +456,11 @@ describe('remote-window-overlay-helpers', () => {
     })).toEqual({ width: 536, height: 1072 });
   });
 
-  it('dispatches auto aspect resize once per stream/target/mode/policy even if surfaceSize jitters', () => {
+  it('deduplicates repeated resize requests for the same stream and stable target dimensions', () => {
     const target = {
       streamTargetId: 'app-1',
+      geometryPolicy: 'adapt',
+      streamMode: 'interactive',
       inputTarget: { kind: 'macos-window', targetId: 'app-1' },
       inputRoute: 'os-event',
       focusPolicy: 'bring-to-focus',
@@ -492,17 +494,44 @@ describe('remote-window-overlay-helpers', () => {
       lastKeyRef,
       resizeTargetWindow,
     });
-    // Subsequent surface jitter or ACK bounds change must NOT trigger a second resize
+    // A repeated projection must not dispatch the same source dimensions again.
     dispatchRemoteWindowAspectResize({
       state,
       activeSessionId: 'sess-1',
-      surfaceSize: { width: 412, height: 828 },
-      force: false,
+      surfaceSize: { width: 412, height: 824 },
+      force: true,
       resizePolicy: 'resize-remote-ppi',
       lastKeyRef,
       resizeTargetWindow,
     });
     expect(resizeTargetWindow).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['preserve', 'unknown', 'view', 'pane', 'desktop', 'preserve-policy', 'no-sender'] as const)(
+    'does not resize a source with %s', (reason) => {
+      const target = appTarget('com.apple.TextEdit');
+      if (reason === 'preserve') target.geometryPolicy = 'preserve';
+      if (reason === 'unknown') delete target.geometryPolicy;
+      if (reason === 'view') target.streamMode = 'view';
+      if (reason === 'pane') target.videoTarget.kind = 'iterm2-pane';
+      if (reason === 'desktop') target.videoTarget.pid = 0;
+      const sender = vi.fn();
+      const lastKeyRef = { current: null as string | null };
+      dispatchRemoteWindowAspectResize({
+        state: { phase: 'targetLocked', mode: 'fullscreen', streamStarted: true, streamId: 'stream', target } as any,
+        activeSessionId: 'session', surfaceSize: { width: 1280, height: 700 }, force: true,
+        resizePolicy: reason === 'preserve-policy' ? 'preserve-remote' : 'resize-remote',
+        lastKeyRef, resizeTargetWindow: reason === 'no-sender' ? undefined : sender,
+      });
+      expect(sender).not.toHaveBeenCalled();
+      expect(lastKeyRef.current).toBeNull();
+    },
+  );
+
+  it.each([[1600, 300], [300, 1600]])('uses the true stable %sx%s target aspect without orientation clamps', (width, height) => {
+    const target = appTarget('com.apple.TextEdit');
+    const size = computeRemoteWindowAspectResizeSize({ target, surfaceSize: { width, height }, force: true, displayOrientation: 'portrait' })!;
+    expect(size.height).toBe(Math.round(size.width / (width / height)));
   });
 
   it('computes 4-corner bottom dock layout with mutual avoidance and IME lift', () => {

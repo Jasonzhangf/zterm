@@ -21,6 +21,7 @@ import {
   type EnabledViewportZoomPanOp,
   type RemoteWindowCanvasLayoutV1,
   type RemoteWindowStreamMemory,
+  type RemoteWindowStreamEvent,
   type RemoteWindowStreamState,
   type StreamLifecycleView,
   type VideoRenderPipelineMemory,
@@ -82,10 +83,9 @@ function foldOverlayStateIntoStreamFsm(state: RemoteWindowOverlayState): RemoteW
   }
   if (state.streamStatus === 'error') {
     const errMsg = state.streamErrorMessage || 'remote window stream failed';
-    const isOccupied = errMsg.includes('占用') || errMsg.includes('接替') || errMsg.includes('takeover');
     return applyRemoteWindowStreamEvent(
       mem,
-      isOccupied ? { type: 'STREAM_OCCUPIED', message: errMsg } : { type: 'STREAM_ERROR', message: errMsg },
+      { type: 'STREAM_ERROR', message: errMsg },
       { nowMs: 0, hasTarget: true },
     ).memory;
   }
@@ -483,7 +483,10 @@ export function selectRemoteWindowTarget(
   const effectiveTarget = shouldAutoCompositeRemoteWindowTarget(target)
     ? attachSameAppCompositeWindows(target, state.targets)
     : target;
-  const resetFsm: RemoteWindowStreamMemory = {
+  const currentFsm = foldOverlayStateIntoStreamFsm(state);
+  const resetFsm: RemoteWindowStreamMemory = isFsmOpEnabled(
+    enabledRemoteWindowStreamOperations(currentFsm, { nowMs: 0, hasTarget: true }), 'confirmCleanup',
+  ) ? currentFsm : {
     ...createInitialRemoteWindowStreamMemory(0),
     activeTargetId: effectiveTarget.streamTargetId,
   };
@@ -637,9 +640,22 @@ export function attachSameAppCompositeWindows(
   return target;
 }
 
+export function admitRemoteWindowStreamStart(
+  state: RemoteWindowOverlayState,
+  event: Extract<RemoteWindowStreamEvent, { type: 'START_STREAM' | 'SWITCH_TARGET' }>,
+) {
+  return applyRemoteWindowStreamEvent(
+    foldOverlayStateIntoStreamFsm(state),
+    event,
+    { nowMs: 0, hasTarget: state.phase === 'targetLocked' || state.phase === 'pickerOpen' },
+  );
+}
+
 export function beginRemoteWindowStreamSetup(
   state: RemoteWindowOverlayState,
   streamId: string,
+  takeover = false,
+  admittedMemory?: RemoteWindowStreamMemory,
 ): RemoteWindowOverlayState {
   if (state.phase !== 'targetLocked') {
     return state;
@@ -667,20 +683,17 @@ export function beginRemoteWindowStreamSetup(
   if (state.streamId === normalizedStreamId && state.streamStatus !== 'error') {
     return state;
   }
-  const baseFsm = foldOverlayStateIntoStreamFsm(state);
-  const startBase = ['IDLE', 'LOADING_TARGETS', 'ERROR', 'OCCUPIED'].includes(baseFsm.state)
-    ? baseFsm
-    : applyRemoteWindowStreamEvent(baseFsm, { type: 'STOP_REQUESTED' }, { nowMs: 0, hasTarget: true }).memory;
-  const nextFsm = applyRemoteWindowStreamEvent(
-    startBase,
+  const result = admittedMemory ? { memory: admittedMemory, refusedReason: undefined } : admitRemoteWindowStreamStart(
+    state,
     {
       type: 'START_STREAM',
       targetId: state.target.streamTargetId,
       streamId: normalizedStreamId,
-      takeover: startBase.state === 'OCCUPIED',
+      takeover,
     },
-    { nowMs: 0, hasTarget: true },
-  ).memory;
+  );
+  if (result.refusedReason) return state;
+  const nextFsm = result.memory;
   return {
     ...state,
     streamId: normalizedStreamId,
@@ -699,6 +712,7 @@ export function beginRemoteWindowStreamSetup(
 export function beginRemoteWindowStreamHandoff(
   state: RemoteWindowOverlayState,
   handoff: RemoteWindowStreamHandoffState,
+  admittedMemory?: RemoteWindowStreamMemory,
 ): RemoteWindowOverlayState {
   if (
     state.phase !== 'targetLocked'
@@ -707,11 +721,13 @@ export function beginRemoteWindowStreamHandoff(
   ) {
     return state;
   }
-  const nextFsm = applyRemoteWindowStreamEvent(
+  const result = admittedMemory ? { memory: admittedMemory, refusedReason: undefined } : applyRemoteWindowStreamEvent(
     foldOverlayStateIntoStreamFsm(state),
     { type: 'SWITCH_TARGET', targetId: handoff.targetId, streamId: handoff.pendingStreamId },
     { nowMs: 0, hasTarget: true },
-  ).memory;
+  );
+  if (result.refusedReason) return state;
+  const nextFsm = result.memory;
   return {
     ...state,
     streamHandoff: handoff,
@@ -810,6 +826,7 @@ export function commitRemoteWindowStreamHandoff(
   committedStreamId: string,
   committedTarget?: RemoteWindowStreamTargetManifest,
   committedTargets?: RemoteWindowStreamTargetManifest[],
+  admittedMemory?: RemoteWindowStreamMemory,
 ): RemoteWindowOverlayState {
   const acceptedStreamIds = handoff.acceptedStreamIds && handoff.acceptedStreamIds.length > 0
     ? handoff.acceptedStreamIds
@@ -836,6 +853,8 @@ export function commitRemoteWindowStreamHandoff(
     beginRemoteWindowStreamSetup(
       selectedState,
       committedStreamId,
+      false,
+      admittedMemory ? { ...admittedMemory, streamId: committedStreamId } : undefined,
     ),
     committedStreamId,
   );
@@ -932,7 +951,7 @@ export function failRemoteWindowStream(
       { nowMs: 0, hasTarget: true },
     ).memory
     : base;
-  const isOccupied = message.includes('占用') || message.includes('接替') || message.includes('takeover');
+  const isOccupied = error instanceof Error && error.name === 'remote_window_stream_occupied';
   const nextFsm = applyRemoteWindowStreamEvent(
     activeBase,
     isOccupied ? { type: 'STREAM_OCCUPIED', message } : { type: 'STREAM_ERROR', message },
@@ -970,14 +989,26 @@ export function shrinkRemoteWindowOverlay(state: RemoteWindowOverlayState): Remo
   };
 }
 
-export function closeRemoteWindowOverlay(state: RemoteWindowOverlayState): RemoteWindowOverlayState {
+export function closeRemoteWindowOverlay(state: RemoteWindowOverlayState, awaitCleanup = false): RemoteWindowOverlayState {
   const base = foldOverlayStateIntoStreamFsm(state);
   const nextFsm = base.state === 'IDLE'
     ? base
-    : applyRemoteWindowStreamEvent(base, { type: 'STOP_REQUESTED' }, { nowMs: 0, hasTarget: false }).memory;
+    : applyRemoteWindowStreamEvent(base, { type: 'STOP_REQUESTED', awaitCleanup }, { nowMs: 0, hasTarget: false }).memory;
   return {
     phase: 'closed',
     requestEpoch: state.requestEpoch + 1,
     streamFsm: nextFsm,
   };
+}
+
+export function settleRemoteWindowOverlayStop(
+  state: RemoteWindowOverlayState,
+  stoppingMemory: RemoteWindowStreamMemory,
+  confirmed: boolean,
+): RemoteWindowOverlayState {
+  if (state.streamFsm !== stoppingMemory) return state;
+  const result = applyRemoteWindowStreamEvent(stoppingMemory, {
+    type: confirmed ? 'CLEANUP_CONFIRMED' : 'CLEANUP_TIMEOUT',
+  }, { nowMs: 0, hasTarget: state.phase === 'targetLocked' });
+  return result.plan ? { ...state, streamFsm: result.memory } : state;
 }

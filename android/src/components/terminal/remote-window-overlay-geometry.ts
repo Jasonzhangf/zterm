@@ -229,9 +229,7 @@ function resolveVisibleFullscreenViewportRect(
   source: { width: number; height: number },
   displayMode: FullscreenDisplayMode,
 ): SurfaceRect {
-  return displayMode === 'fill'
-    ? { left: 0, top: 0, width: Math.max(1, surface.width), height: Math.max(1, surface.height) }
-    : resolveFullscreenViewportRect(surface, source, displayMode);
+  return resolveFullscreenViewportRect(surface, source, displayMode);
 }
 
 export function clampFullscreenViewport(
@@ -250,11 +248,11 @@ export function clampFullscreenViewport(
     return { scale, panX: 0, panY: 0 };
   }
   const base = resolveAspectRect(surface, source, displayMode);
-  const viewportRect = keyboardPanAllowancePx > 0 || displayMode === 'fill'
+  const viewportRect = keyboardPanAllowancePx > 0
     ? { left: 0, top: 0, width: Math.max(1, surface.width), height: Math.max(1, surface.height) }
     : resolveFullscreenViewportRect(surface, source, displayMode);
-  const maxPanX = Math.max(0, Math.abs(base.width * scale - viewportRect.width) / 2);
-  const maxPanY = Math.max(0, Math.abs(base.height * scale - viewportRect.height) / 2)
+  const maxPanX = Math.max(0, (base.width * scale - viewportRect.width) / 2);
+  const maxPanY = Math.max(0, (base.height * scale - viewportRect.height) / 2)
     + Math.max(0, keyboardPanAllowancePx);
   return {
     scale,

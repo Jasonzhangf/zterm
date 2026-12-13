@@ -1,10 +1,15 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowOverlay } from './RemoteWindowOverlay';
 import type { RemoteWindowQualityUpdater } from './useRemoteWindowQuality';
 import { styles } from './remote-window-overlay-styles';
+import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
+import { createRemoteWindowMessageRuntime } from '../../lib/remote-window-message-runtime';
+import { writeRemoteWindowHostApp } from './remote-window-overlay-storage';
+import { sendRemoteWindowInputRuntime } from '../../contexts/session-context-remote-window-runtime';
 import type {
   RemoteWindowInputEventPayload,
   RemoteWindowStreamQualityRequestPayload,
@@ -225,7 +230,146 @@ function createCapabilityStatusChannel() {
 }
 
 describe('RemoteWindowOverlay', () => {
+  it('restores a host App through the public overlay and rejects its disappearance during admission', async () => {
+    writeRemoteWindowHostApp({ hostId: 'resume-host', appBundleId: 'com.apple.TextEdit', active: true });
+    const remembered = makeTarget('resume-editor', 'TextEdit', 'app-window');
+    const antigravity = makeTarget('resume-ag', 'Antigravity', 'app-window');
+    antigravity.videoTarget.appBundleId = 'com.google.antigravity';
+    const requestTargets = vi.fn()
+      .mockResolvedValueOnce({ requestId: 'catalog', targets: [antigravity, remembered] })
+      .mockResolvedValue({ requestId: 'admission', targets: [antigravity] });
+    const startStream = vi.fn();
+    render(<RemoteWindowOverlay activeSessionId="new-resume-session" hostId="resume-host"
+      requestTargets={requestTargets} startStream={startStream} />);
+    await waitFor(() => expect(screen.getByTestId('remote-window-picker-error').textContent).toContain('未找到唯一匹配窗口'));
+    expect(startStream).not.toHaveBeenCalled();
+    expect(requestTargets).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: '重试' })).toBeTruthy();
+  });
+
+  it('leaves the picker open when the host App is gone even if Antigravity is available', async () => {
+    writeRemoteWindowHostApp({ hostId: 'resume-host', appBundleId: 'com.missing.App', active: true });
+    const editor = makeTarget('resume-editor', 'TextEdit', 'app-window');
+    const antigravity = makeTarget('resume-ag', 'Antigravity', 'app-window');
+    antigravity.videoTarget.appBundleId = 'com.google.antigravity';
+    const desktop = makeTarget('display-main', 'Desktop', 'app-window');
+    desktop.videoTarget.windowId = 'display:1';
+    desktop.videoTarget.appBundleId = 'com.zterm.desktop';
+    localStorage.setItem('zterm:remote-window-last-target:v1', JSON.stringify({ appBundleId: 'com.google.antigravity' }));
+    const requestTargets = vi.fn().mockResolvedValue({ requestId: 'catalog', targets: [editor, antigravity, desktop] });
+    const startStream = vi.fn(async (_sessionId: string, target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, started: makeStartedPayload(streamId, target.streamTargetId, 800, 600),
+    }));
+    render(<RemoteWindowOverlay activeSessionId="new-resume-session" hostId="resume-host"
+      requestTargets={requestTargets} startStream={startStream} />);
+    expect(await screen.findByTestId('remote-window-target-resume-ag')).toBeTruthy();
+    expect(requestTargets).toHaveBeenCalledTimes(1);
+    expect(startStream).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['composer', 'remote'], ['pc', 'remote'], ['composer', 'local'], ['pc', 'local'],
+    ['composer', 'accepted'], ['pc', 'accepted'],
+  ] as const)('settles desktop input through the %s keyboard with a %s result and preserves the stream', async (keyboard, failure) => {
+    const target = makeTarget('display:1', 'Synthetic desktop', 'app-window');
+    target.videoTarget.windowId = 'display:1';
+    target.videoTarget.appBundleId = 'com.zterm.desktop';
+    target.videoTarget.pid = 0;
+    const sessionId = 'control-only';
+    const wire: any[] = [];
+    const socket = { readyState: 1 } as any;
+    const runtime = createRemoteWindowMessageRuntime();
+    const onInputContextChange = vi.fn();
+    const startStream = vi.fn(async (_session: string, _target: unknown, streamId: string) => ({
+      streamId, mediaStream: { id: 'synthetic-desktop' } as MediaStream,
+    }));
+    const sendInput = (sid: string, payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => {
+      if (failure === 'local') throw new Error('synthetic control connection unavailable');
+      return sendRemoteWindowInputRuntime({
+      sessionId: sid, payload,
+      sessions: [{ id: sessionId, sessionName: '__zterm_stream_control__', state: 'connected' } as any],
+      daemonConnection: { readOpenTargetSocket: () => socket } as any,
+      remoteWindowMessageRuntime: runtime,
+      sendSocketPayload: (_sid, _ws, data) => { wire.push(JSON.parse(data as string)); },
+      });
+    };
+    try {
+      render(<RemoteWindowOverlay activeSessionId={sessionId}
+        requestTargets={async () => ({ requestId: 'synthetic-catalog', targets: [target] })}
+        startStream={startStream} sendInput={sendInput} onInputContextChange={onInputContextChange}
+        onRemoteWindowMessage={(handler) => runtime.subscribe(handler)}
+        renderStreamQuickBar={(props) => <RemoteWindowQuickBarBody {...props} shortcutsOnly />} />);
+      fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+      await screen.findByTestId('remote-window-video');
+      expect(screen.getByTestId('remote-window-input-mode').textContent).not.toContain('只读');
+      expect(onInputContextChange).toHaveBeenCalledWith(expect.objectContaining({ sessionId, targetId: target.streamTargetId, inputRoute: 'os-event' }));
+      if (keyboard === 'composer') {
+        fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
+        fireEvent.change(screen.getByTestId('remote-window-standalone-input'), { target: { value: 'zterm synthetic 482' } });
+        fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+      } else {
+        fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
+        fireEvent.click(screen.getByRole('button', { name: /^Q$/ }));
+      }
+      if (failure === 'local') {
+        expect(wire).toHaveLength(0);
+        expect(screen.getByRole('alert').textContent).toContain('synthetic control connection unavailable');
+        expect(screen.getByTestId('remote-window-video')).toBeTruthy();
+        if (keyboard === 'composer') expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBe('zterm synthetic 482');
+        return;
+      }
+      // The reliable lane writes one event and waits for its ACK before key-up.
+      expect(wire).toHaveLength(1);
+      const messages = wire.map((frame) => {
+        expect(frame.type).toBe('mux-target-message');
+        expect(frame.payload.message.type).toBe('remote-window-input');
+        expect(frame.payload.message.payload).toMatchObject({ streamId: startStream.mock.calls[0][2], targetId: 'display:1' });
+        return frame.payload.message;
+      });
+      expect(messages[0].payload.event).toMatchObject(keyboard === 'composer'
+        ? { kind: 'key', text: 'zterm synthetic 482' }
+        : { kind: 'key', key: 'q', phase: 'down' });
+      if (failure === 'accepted') {
+        act(() => runtime.dispatch({
+          type: 'remote-window-input-ack',
+          control: { version: 1, sequence: messages[0].control.sequence, accepted: true, retryable: false, duplicate: false, receivedAtMs: 1 },
+          payload: { streamId: messages[0].payload.streamId, targetId: 'display:1' },
+        }));
+        expect(screen.queryByRole('alert')).toBeNull();
+        expect(wire).toHaveLength(2);
+        expect(wire[1].payload.message.payload).toMatchObject({ streamId: messages[0].payload.streamId, targetId: 'display:1' });
+        if (keyboard === 'composer') expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBeNull();
+        return;
+      }
+      const rejection = {
+        type: 'remote-window-input-ack',
+        control: { version: 1, sequence: messages[0].control.sequence, accepted: false, retryable: false, duplicate: false, receivedAtMs: 1, error: { code: 'remote_window_input_not_enqueued', message: 'synthetic input permission denied' } },
+        payload: { streamId: messages[0].payload.streamId, targetId: 'display:1' },
+      } as const;
+      act(() => runtime.dispatch({ ...rejection, payload: { ...rejection.payload, streamId: 'old-stream' } }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      act(() => runtime.dispatch({ ...rejection, payload: { ...rejection.payload, targetId: 'other-display' } }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      act(() => runtime.dispatch(rejection));
+      expect(screen.getByRole('alert').textContent).toContain('synthetic input permission denied');
+      act(() => runtime.dispatch({
+        type: 'remote-window-input-ack',
+        control: { version: 1, sequence: 'next-input', accepted: true, retryable: false, duplicate: false, receivedAtMs: 2 },
+        payload: rejection.payload,
+      }));
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByTestId('remote-window-video')).toBeTruthy();
+      if (keyboard === 'composer') expect(window.localStorage.getItem('zterm:remote-window-active-draft:v1')).toBe('zterm synthetic 482');
+    } finally {
+      cleanup();
+      runtime.dispose();
+    }
+  });
   beforeEach(() => {
+    // Most existing cases exercise portrait controls; orientation cases set
+    // their own window dimensions independently of the measured video surface.
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1280 });
     Object.defineProperties(HTMLVideoElement.prototype, {
       requestVideoFrameCallback: {
         configurable: true,
@@ -403,6 +547,11 @@ describe('RemoteWindowOverlay', () => {
     });
     fireEvent.click(screen.getByTestId('remote-window-target-app-status'));
 
+    fireEvent.click(screen.getByRole('button', { name: '收起顶部工具栏' }));
+    expect(screen.getByTestId('remote-window-more-toggle').parentElement?.style.display).toBe('none');
+    expect(screen.getByTestId('remote-window-exit-stream')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '展开顶部工具栏' }));
+    expect(screen.getByTestId('remote-window-more-toggle').parentElement?.style.display).toBe('flex');
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
     const panel = screen.getByTestId('remote-window-stream-status-panel');
     fireEvent.click(screen.getByText('开发诊断'));
@@ -592,6 +741,132 @@ describe('RemoteWindowOverlay', () => {
     window.dispatchEvent(new Event('orientationchange'));
     window.dispatchEvent(new Event('resize'));
     expect(screen.getByTestId('remote-window-more-toggle')).toBeTruthy();
+  });
+
+  it.each([
+    ['portrait', 'fit', 800, 600], ['landscape', 'fit', 800, 600],
+    ['portrait', 'fill', 1800, 600], ['landscape', 'fill', 1800, 600],
+  ] as const)('shows the entire source after %s opening and restores %s preference (%sx%s)', async (initialOrientation, preference, sourceWidth, sourceHeight) => {
+    const preferenceKey = 'zterm:remote-window:fullscreen-display-mode-v2';
+    window.localStorage.setItem(preferenceKey, preference);
+    let landscape = initialOrientation === 'landscape';
+    const setWindowSize = () => {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: landscape ? 1280 : 800 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: landscape ? 800 : 1280 });
+    };
+    setWindowSize();
+    const target = makeTarget('tablet-rotation', 'Tablet rotation', 'app-window');
+    target.geometryPolicy = 'adapt';
+    target.videoTarget.windowBoundsTopLeftPx = { x: 0, y: 0, width: sourceWidth, height: sourceHeight };
+    target.videoTarget.cropRectTopLeftPx = { x: 0, y: 0, width: sourceWidth, height: sourceHeight };
+    const sendInput = vi.fn();
+    const resizeTargetWindow = vi.fn();
+    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, mediaStream: { id: streamId } as MediaStream,
+    }));
+    let keyboardOpen = false;
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function () {
+      const width = landscape ? 1280 : 800;
+      const height = landscape ? (keyboardOpen ? 400 : 700) : 1100;
+      return { x: 0, y: 0, left: 0, top: 0, right: width, bottom: height, width, height, toJSON: () => ({}) };
+    });
+    try {
+      const props = {
+        activeSessionId: 'tablet-session',
+        requestTargets: async () => ({ requestId: 'tablet-targets', targets: [target] }),
+        startStream, sendInput, resizeTargetWindow,
+        renderStreamQuickBar: () => <div style={{ height: 80 }}>Shortcuts</div>,
+      };
+      const { rerender } = render(<RemoteWindowOverlay {...props} />);
+      fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+      fireEvent.click(await screen.findByTestId('remote-window-target-tablet-rotation'));
+      await screen.findByTestId('remote-window-video');
+      const overlay = screen.getByTestId('remote-window-locked-overlay');
+      const surface = screen.getByTestId('remote-window-video-surface');
+      const content = screen.getByTestId('remote-window-video-content');
+      if (!landscape) {
+        await waitFor(() => expect(overlay.dataset.displayMode).toBe(preference));
+        landscape = true;
+        setWindowSize();
+        fireEvent(window, new Event('orientationchange'));
+        fireEvent(window, new Event('resize'));
+      }
+      await waitFor(() => {
+        expect(overlay.dataset.displayMode).toBe('fill');
+        const scale = Math.min(1280 / sourceWidth, 700 / sourceHeight);
+        expect(Number.parseFloat(content.style.width)).toBeCloseTo(sourceWidth * scale);
+        expect(Number.parseFloat(content.style.height)).toBeCloseTo(sourceHeight * scale);
+        expect(Number.parseFloat(content.style.left)).toBeCloseTo((1280 - sourceWidth * scale) / 2);
+        expect(Number.parseFloat(content.style.top)).toBeCloseTo((700 - sourceHeight * scale) / 2);
+        expect(overlay.style.paddingTop).toBe('0px');
+        expect(overlay.style.paddingLeft).toBe('0px');
+        expect(overlay.style.paddingRight).toBe('0px');
+        expect(overlay.style.paddingBottom).toBe('0px');
+      });
+      expect(window.localStorage.getItem(preferenceKey)).toBe(preference);
+      await waitFor(() => expect(resizeTargetWindow).toHaveBeenCalled());
+      const landscapeRequest = resizeTargetWindow.mock.calls.at(-1)![1].event;
+      expect(landscapeRequest.width / landscapeRequest.height).toBeCloseTo(1280 / 700, 2);
+      fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
+      await waitFor(() => expect(overlay.style.paddingBottom).toBe('0px'));
+      expect(Number.parseFloat(content.style.width)).toBeCloseTo(sourceWidth * Math.min(1280 / sourceWidth, 700 / sourceHeight));
+      // jsdom has no layout. Derive the visible canvas DOM rect from the real
+      // projected parent styles, rather than installing the expected fit rect.
+      const canvas = screen.getByTestId('remote-window-focus-display-canvas') as HTMLCanvasElement;
+      canvas.width = sourceWidth;
+      canvas.height = sourceHeight;
+      expect(canvas.style.objectFit).toBe('contain');
+      expect(content.contains(canvas)).toBe(true);
+      Object.defineProperty(canvas, 'getBoundingClientRect', { configurable: true, value: () => {
+        const left = Number.parseFloat(content.style.left);
+        const top = Number.parseFloat(content.style.top);
+        const width = Number.parseFloat(content.style.width);
+        const height = Number.parseFloat(content.style.height);
+        return { x: left, y: top, left, top, right: left + width, bottom: top + height, width, height, toJSON: () => ({}) };
+      } });
+      const mediaRect = canvas.getBoundingClientRect();
+      expect(mediaRect.left).toBeGreaterThanOrEqual(0);
+      expect(mediaRect.top).toBeGreaterThanOrEqual(0);
+      expect(mediaRect.right).toBeLessThanOrEqual(1280);
+      expect(mediaRect.bottom).toBeLessThanOrEqual(700);
+      for (const [index, [x, y]] of [[0.001, 0.001], [0.999, 0.001], [0.001, 0.999], [0.999, 0.999]].entries()) {
+        const clientX = mediaRect.left + x * mediaRect.width;
+        const clientY = mediaRect.top + y * mediaRect.height;
+        const callOffset = sendInput.mock.calls.length;
+        fireEvent.pointerDown(surface, { pointerId: 81 + index, pointerType: 'touch', clientX, clientY, button: 0, buttons: 1 });
+        fireEvent.pointerUp(surface, { pointerId: 81 + index, pointerType: 'touch', clientX, clientY, button: 0, buttons: 0 });
+        await waitFor(() => expect(sendInput.mock.calls.length).toBeGreaterThan(callOffset));
+        const event = sendInput.mock.calls[callOffset][1].event;
+        expect(event.normalizedX).toBeCloseTo(x, 3);
+        expect(event.normalizedY).toBeCloseTo(y, 3);
+      }
+      const beforeIme = { width: content.style.width, height: content.style.height };
+      const beforeImeRequests = resizeTargetWindow.mock.calls.length;
+      keyboardOpen = true;
+      rerender(<RemoteWindowOverlay {...props} bottomInsetPx={300} bottomChromeInsetPx={0} />);
+      await flushRemoteWindowSurfaceLayout();
+      expect({ width: content.style.width, height: content.style.height }).toEqual(beforeIme);
+      expect(resizeTargetWindow).toHaveBeenCalledTimes(beforeImeRequests);
+      keyboardOpen = false;
+      rerender(<RemoteWindowOverlay {...props} bottomInsetPx={0} bottomChromeInsetPx={0} />);
+      await flushRemoteWindowSurfaceLayout();
+      expect({ width: content.style.width, height: content.style.height }).toEqual(beforeIme);
+      landscape = false;
+      setWindowSize();
+      fireEvent(window, new Event('resize'));
+      await waitFor(() => {
+        expect(overlay.dataset.displayMode).toBe(preference);
+        const scale = Math.min(800 / sourceWidth, 1100 / sourceHeight);
+        expect(Number.parseFloat(content.style.width)).toBeCloseTo(sourceWidth * scale);
+        expect(Number.parseFloat(content.style.height)).toBeCloseTo(sourceHeight * scale);
+      });
+      expect(window.localStorage.getItem(preferenceKey)).toBe(preference);
+      expect(startStream).toHaveBeenCalledTimes(1);
+      expect(resizeTargetWindow.mock.calls.every((call) => call[1].event.kind === 'window-resize')).toBe(true);
+    } finally {
+      cleanup();
+      rectSpy.mockRestore();
+    }
   });
 
   it('lists an app group as one picker row and switches sibling windows inside the video surface', async () => {
@@ -2714,7 +2989,9 @@ describe('RemoteWindowOverlay', () => {
       fireEvent.click(await screen.findByTestId('remote-window-target-compact'));
       const primary = screen.getByTestId('remote-window-primary-actions');
       const more = screen.getByTestId('remote-window-more-toggle');
-      expect(more.parentElement).toBe(primary);
+      expect(more.parentElement?.parentElement).toBe(primary);
+      expect(more.parentElement?.style.overflowX).not.toBe('auto');
+      expect(more.previousElementSibling).toHaveProperty('style.overflowX', 'auto');
       expect(screen.getByTestId('remote-window-exit-stream').parentElement).toBe(primary);
       expect(screen.queryByTestId('remote-window-floating-toggle')).toBeNull();
       fireEvent.click(more);
@@ -2772,7 +3049,8 @@ describe('RemoteWindowOverlay', () => {
     expect(screen.getByTestId('remote-window-display-mode-toggle')).toBeTruthy();
     expect(screen.getByTestId('remote-window-font-scale-toggle')).toBeTruthy();
     expect(screen.queryByTestId('remote-window-zoom-toggle')).toBeNull();
-    expect(primary.querySelectorAll('button')).toHaveLength(8);
+    expect(primary.querySelectorAll('button[aria-label="收起顶部工具栏"]')).toHaveLength(1);
+    expect(primary.querySelectorAll('button:not([aria-label="收起顶部工具栏"])')).toHaveLength(8);
 
     // The existing destructive close intent stays reachable inside More.
     fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
@@ -3753,7 +4031,7 @@ describe('RemoteWindowOverlay', () => {
     expect(screen.getByTestId('remote-window-fullscreen-display-toggle')).toBeTruthy();
   });
 
-  it('keeps a wide fullscreen projection purely local and never resizes the remote target', async () => {
+  it('adapts an authorized source only after the explicit fullscreen fill intent', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
     Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
     Object.defineProperty(window, 'visualViewport', {
@@ -3764,6 +4042,7 @@ describe('RemoteWindowOverlay', () => {
     target.videoTarget.cropRectTopLeftPx = { x: 10, y: 40, width: 800, height: 600 };
     const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const resizeTargetWindow = vi.fn((_sessionId: string, _payload: unknown) => 'resize-fullscreen');
+    target.geometryPolicy = 'adapt';
     const requestTargets = vi.fn(async () => ({
       requestId: 'rw-1',
       targets: [target],
@@ -3837,6 +4116,8 @@ describe('RemoteWindowOverlay', () => {
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-mode')).toBe('fullscreen');
     });
+    fireEvent.click(screen.getByTestId('remote-window-more-toggle'));
+    fireEvent.change(screen.getByTestId('remote-window-display-mode-select'), { target: { value: 'fill' } });
     await waitFor(() => {
       expect(resizeTargetWindow).toHaveBeenCalledWith('session-1', expect.objectContaining({
         targetId: 'app-1',
@@ -6003,6 +6284,90 @@ describe('RemoteWindowOverlay', () => {
     } finally { vi.useRealTimers(); }
   });
 
+  it('rejects a home launch during pending stop and allows a new explicit launch after settlement', async () => {
+    const target = makeTarget('home-stop-pending', 'TextEdit', 'app-window');
+    const stopped = createDeferred<{ localStopped: boolean; cleanup: { status: 'released'; remainingResources: string[]; errors: [] } }>();
+    const catalog = createDeferred<RemoteWindowStreamTargetsResponsePayload>();
+    let delayCatalog = false;
+    const requestTargets = vi.fn(() => delayCatalog ? catalog.promise : Promise.resolve({ requestId: 'initial', targets: [target] }));
+    const startStream = vi.fn(async (_s: string, _t: RemoteWindowStreamTargetManifest, streamId: string) => ({ streamId }));
+    const stopStream = vi.fn(() => stopped.promise);
+    const consumed = vi.fn();
+    let launch!: (nonce: number) => void;
+    function Home() {
+      const [intent, setIntent] = useState<{ nonce: number; sessionId: string; target: RemoteWindowStreamTargetManifest } | null>(null);
+      launch = (nonce) => setIntent({ nonce, sessionId: 'session-1', target });
+      return <RemoteWindowOverlay activeSessionId="session-1" requestTargets={requestTargets} startStream={startStream} stopStream={stopStream} pendingStreamLaunchIntent={intent} onStreamLaunchIntentConsumed={(nonce) => { consumed(nonce); setIntent(null); }} />;
+    }
+    render(<Home />);
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-home-stop-pending'));
+    await waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
+    await waitFor(() => expect(stopStream).toHaveBeenCalledTimes(1));
+    delayCatalog = true;
+    act(() => launch(1));
+    await waitFor(() => expect(consumed).toHaveBeenCalledWith(1));
+    await act(async () => { catalog.resolve({ requestId: 'home', targets: [target] }); });
+    expect(await screen.findByTestId('remote-window-start-refused')).toBeTruthy();
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(stopStream).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: '接管一次' })).toBeNull();
+    await act(async () => { stopped.resolve({ localStopped: true, cleanup: { status: 'released', remainingResources: [], errors: [] } }); });
+    expect(startStream).toHaveBeenCalledTimes(1);
+    act(() => launch(2));
+    await waitFor(() => expect(startStream).toHaveBeenCalledTimes(2));
+    expect(stopStream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['confirmed', 'failed'] as const)('blocks reopening during normal close cleanup until stop is %s', async (outcome) => {
+    const target = makeTarget('app-stop-pending', 'TextEdit', 'app-window');
+    const stopped = createDeferred<void>();
+    const startStream = vi.fn(async (_s: string, _t: RemoteWindowStreamTargetManifest, streamId: string, _options: { takeover?: boolean }) => ({ streamId }));
+    const stopStream = vi.fn(() => stopped.promise);
+    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={vi.fn(async () => ({ requestId: 'stop-pending', targets: [target] }))} startStream={startStream} stopStream={stopStream} />);
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-app-stop-pending'));
+    await waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: '退出串流' }));
+    await waitFor(() => expect(stopStream).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-app-stop-pending'));
+    expect(await screen.findByTestId('remote-window-start-refused')).toBeTruthy();
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(stopStream).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: '接管一次' })).toBeNull();
+    await act(async () => {
+      if (outcome === 'confirmed') stopped.resolve();
+      else stopped.reject(new Error('stop confirmation timed out'));
+    });
+    expect(startStream).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('remote-window-target-app-stop-pending'));
+    await waitFor(() => expect(startStream).toHaveBeenCalledTimes(2));
+    expect(startStream.mock.calls[1][3]?.takeover).not.toBe(true);
+    expect(stopStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires an explicit takeover click after occupied refusal and keeps ordinary retry harmless', async () => {
+    const target = makeTarget('app-1', 'TextEdit', 'app-window');
+    const startStream = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('已被其他设备占用'), { name: 'remote_window_stream_occupied' }))
+      .mockImplementation(async (_s, _t, streamId) => ({ streamId }));
+    const stopStream = vi.fn();
+    render(<RemoteWindowOverlay activeSessionId="session-1" requestTargets={vi.fn(async () => ({ requestId: 'occupied', targets: [target] }))} startStream={startStream} stopStream={stopStream} />);
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-app-1'));
+    const takeover = await screen.findByRole('button', { name: '接管一次' });
+    fireEvent.click(screen.getByTestId('remote-window-retry-stream'));
+    expect(await screen.findByTestId('remote-window-start-refused')).toBeTruthy();
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(stopStream).not.toHaveBeenCalled();
+    fireEvent.click(takeover);
+    await waitFor(() => expect(startStream).toHaveBeenCalledTimes(2));
+    expect(startStream.mock.calls[1][3]).toMatchObject({ takeover: true });
+    expect(screen.queryByRole('button', { name: '接管一次' })).toBeNull();
+  });
+
   it('auto-reconnects with fallback and recovers on online event when stream fails', async () => {
     const mediaStream1 = { id: 'media-stream-1' } as MediaStream;
     const mediaStream2 = { id: 'media-stream-2' } as MediaStream;
@@ -6044,6 +6409,14 @@ describe('RemoteWindowOverlay', () => {
   });
 
   it('switches between fit and fill display modes while keeping base container size decoupled from pan and IME lift', async () => {
+    const target = makeTarget('app-1', 'TextEdit', 'app-window');
+    target.geometryPolicy = 'adapt';
+    const resizeTargetWindow = vi.fn((_sessionId: string, _payload: Omit<RemoteWindowInputEventPayload, 'requestId'>) => 'aspect-request');
+    let remoteMessage: ((message: any) => void) | null = null;
+    const onRemoteWindowMessage = (handler: (message: any) => void) => {
+      remoteMessage = handler;
+      return () => { remoteMessage = null; };
+    };
     const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const startStream = vi.fn(async (_s: string, _t: RemoteWindowStreamTargetManifest, streamId: string) => ({
       streamId,
@@ -6051,7 +6424,7 @@ describe('RemoteWindowOverlay', () => {
     }));
     const requestTargets = vi.fn(async () => ({
       requestId: 'rw-display',
-      targets: [makeTarget('app-1', 'TextEdit', 'app-window')],
+      targets: [target],
     }));
 
     const { rerender } = render(
@@ -6059,6 +6432,8 @@ describe('RemoteWindowOverlay', () => {
         activeSessionId="session-1"
         bottomInsetPx={0}
         bottomChromeInsetPx={40}
+        resizeTargetWindow={resizeTargetWindow}
+        onRemoteWindowMessage={onRemoteWindowMessage}
         requestTargets={requestTargets}
         startStream={startStream}
       />,
@@ -6088,9 +6463,17 @@ describe('RemoteWindowOverlay', () => {
 
     await waitFor(() => {
       expect(screen.getByTestId('remote-window-locked-overlay').getAttribute('data-display-mode')).toBe('fill');
-      expect(Number.parseFloat(content.style.height || '0')).toBeCloseTo(500, 1);
-      expect(Number.parseFloat(content.style.width || '0')).toBeGreaterThan(fitWidth);
+      expect(Number.parseFloat(content.style.height || '0')).toBeCloseTo(210, 1);
+      expect(Number.parseFloat(content.style.width || '0')).toBeCloseTo(fitWidth);
+      expect(Number.parseFloat(content.style.left)).toBeGreaterThanOrEqual(0);
+      expect(Number.parseFloat(content.style.top)).toBeGreaterThanOrEqual(0);
     });
+    await waitFor(() => expect(resizeTargetWindow).toHaveBeenCalledTimes(1));
+    const requested = resizeTargetWindow.mock.calls[0][1].event;
+    if (requested.kind !== 'window-resize') throw new Error('expected source resize request');
+    expect(requested.width / requested.height).toBeCloseTo(300 / 500, 2);
+    fireEvent.change(select, { target: { value: 'fill' } });
+    expect(resizeTargetWindow).toHaveBeenCalledTimes(1);
     const fillWidth = Number.parseFloat(content.style.width || '0');
     const fillHeight = Number.parseFloat(content.style.height || '0');
 
@@ -6100,6 +6483,8 @@ describe('RemoteWindowOverlay', () => {
         activeSessionId="session-1"
         bottomInsetPx={260}
         bottomChromeInsetPx={40}
+        resizeTargetWindow={resizeTargetWindow}
+        onRemoteWindowMessage={onRemoteWindowMessage}
         requestTargets={requestTargets}
         startStream={startStream}
       />,
@@ -6110,6 +6495,36 @@ describe('RemoteWindowOverlay', () => {
       expect(Number.parseFloat(content.style.width || '0')).toBeCloseTo(fillWidth, 1);
       expect(Number.parseFloat(content.style.height || '0')).toBeCloseTo(fillHeight, 1);
     });
+    const streamId = startStream.mock.calls[0][2];
+    act(() => remoteMessage?.({
+      type: 'remote-window-input-ack',
+      control: { version: 1, sequence: 'aspect-request', accepted: false, retryable: false, duplicate: false, receivedAtMs: 1 },
+      payload: { streamId, targetId: target.streamTargetId },
+    }));
+    expect(Number.parseFloat(content.style.height)).toBeCloseTo(fillHeight);
+    // Close IME. A constrained ACK changes actual geometry, never the desired
+    // target; then a matching frame may finally occupy the whole surface.
+    rerender(<RemoteWindowOverlay activeSessionId="session-1" bottomInsetPx={0} bottomChromeInsetPx={40}
+      requestTargets={requestTargets} startStream={startStream} resizeTargetWindow={resizeTargetWindow}
+      onRemoteWindowMessage={onRemoteWindowMessage} />);
+    for (const [width, height] of [[640, 400], [300, 500]]) {
+      act(() => remoteMessage?.({
+        type: 'remote-window-input-ack',
+        control: { version: 1, sequence: 'aspect-request', accepted: true, retryable: false, duplicate: false, receivedAtMs: 2 },
+        payload: {
+          streamId, targetId: target.streamTargetId,
+          target: { ...target, videoTarget: { ...target.videoTarget,
+            windowBoundsTopLeftPx: { x: 0, y: 0, width, height }, cropRectTopLeftPx: { x: 0, y: 0, width, height } } },
+          capture: { source: 'ScreenCaptureKit', frameWidth: width, frameHeight: height, frameRate: 30, targetKind: 'app-window' },
+        },
+      }));
+      await waitFor(() => {
+        const scale = Math.min(300 / width, 500 / height);
+        expect(Number.parseFloat(content.style.width)).toBeCloseTo(width * scale);
+        expect(Number.parseFloat(content.style.height)).toBeCloseTo(height * scale);
+      });
+    }
+    expect(resizeTargetWindow).toHaveBeenCalledTimes(1);
   });
 
   it('defaults to desktop stream when no last window is remembered and supports blue-box preview and switching back to desktop', async () => {

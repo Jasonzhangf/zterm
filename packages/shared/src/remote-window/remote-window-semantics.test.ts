@@ -9,7 +9,21 @@ import {
   resolveRemoteWindowNormalizedPoint,
   resolveRemoteWindowVideoProfile,
   resolveRenderedMediaContentRect,
+  resolveAspectRect,
 } from './remote-window-semantics';
+
+describe('remote window actual source display', () => {
+  it.each([[1280, 700, 800, 600], [300, 500, 800, 560], [1600, 300, 400, 800]])(
+    'keeps four source edges inside %sx%s for source %sx%s in fill', (width, height, sourceWidth, sourceHeight) => {
+      const rect = resolveAspectRect({ width, height }, { width: sourceWidth, height: sourceHeight }, 'fill');
+      expect(rect.left).toBeGreaterThanOrEqual(0);
+      expect(rect.top).toBeGreaterThanOrEqual(0);
+      expect(rect.left + rect.width).toBeLessThanOrEqual(width);
+      expect(rect.top + rect.height).toBeLessThanOrEqual(height);
+      expect(rect.width / rect.height).toBeCloseTo(sourceWidth / sourceHeight, 6);
+    },
+  );
+});
 
 function makeTarget(
   id: string,

@@ -1,11 +1,43 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import {
+  closeRemoteWindowOverlay,
+  settleRemoteWindowOverlayStop,
+  type RemoteWindowOverlayState,
+} from '../../lib/remote-window-overlay-runtime';
 import type {
+  RemoteWindowStopOutcome,
   RemoteWindowStreamTargetManifest,
 } from '../../lib/types';
 import {
   resolveRemoteWindowCloseResult,
   type RemoteWindowClosePhase,
 } from './remote-window-overlay-helpers';
+
+export function stopRemoteWindowOverlayStreams(
+  state: RemoteWindowOverlayState,
+  setState: Dispatch<SetStateAction<RemoteWindowOverlayState>>,
+  sessionId: string | null | undefined,
+  streamIds: ReadonlySet<string>,
+  stopStream?: (sessionId: string, streamId: string) => unknown,
+) {
+  const closed = closeRemoteWindowOverlay(state, Boolean(sessionId && stopStream && streamIds.size));
+  setState(closed);
+  if (!sessionId || !stopStream || !streamIds.size) return;
+  const stoppingMemory = closed.streamFsm!;
+  void Promise.allSettled(Array.from(streamIds, async (streamId) => {
+    const result = await stopStream(sessionId, streamId) as RemoteWindowStopOutcome | undefined;
+    return result?.cleanup?.status === 'released';
+  })).then((outcomes) => {
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') {
+        console.error('[RemoteWindowOverlay] remote stream stop failed:', outcome.reason);
+      }
+    }
+    setState((current) => settleRemoteWindowOverlayStop(
+      current, stoppingMemory, outcomes.every((outcome) => outcome.status === 'fulfilled' && outcome.value),
+    ));
+  });
+}
 
 export interface UseRemoteWindowCloseFlowOptions {
   phase: string;

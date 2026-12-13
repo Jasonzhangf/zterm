@@ -9,7 +9,6 @@ import {
   type BridgeSettings,
 } from '../lib/bridge-settings';
 import { type AppUpdateManifest, type AppUpdatePreferences, type AppUpdateRollbackBackup } from '../lib/app-update';
-import { DEFAULT_TERMINAL_CACHE_LINES } from '../lib/mobile-config';
 import { isRuntimeDebugEnabled, setRuntimeDebugEnabled } from '../lib/runtime-debug';
 import { SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE, mobileTheme, resolveSettingsTheme } from '../lib/mobile-ui';
 import {
@@ -61,6 +60,7 @@ import type { RemoteWindowVideoPreference, TraversalRelayDeviceSnapshot } from '
 import { buildAppUpdateManifestCandidates, pickPreferredTailscaleManifestCandidate } from '../lib/app-update-relay-manifest';
 import {
   clampConfigFormNumber,
+  MIN_TERMINAL_CACHE_LINES,
   evaluateVisibleFormSections,
   runFourLayerNetworkDiagnostics,
   uploadFourLayerDiagnosticsReport,
@@ -172,7 +172,7 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
       getValue: (c) => normalizeTerminalSessionGroupLayoutMode(c.draft.terminalSessionGroupLayoutMode),
       onChange: (v, c) => c.setDraft((cur) => ({ ...cur, terminalSessionGroupLayoutMode: v as BridgeSettings['terminalSessionGroupLayoutMode'] })) }] },
   { id: 'terminal-cache', category: 'terminal', title: '终端缓存',
-    fields: [{ kind: 'number', id: 'terminalCacheLines', inputId: 'settings-terminal-cache-lines', label: '缓存行数', min: 200, max: DEFAULT_TERMINAL_CACHE_LINES,
+    fields: [{ kind: 'number', id: 'terminalCacheLines', inputId: 'settings-terminal-cache-lines', label: '缓存行数', min: MIN_TERMINAL_CACHE_LINES,
       getValue: (c) => c.draft.terminalCacheLines, onChange: (clamped, c) => c.setDraft((cur) => ({ ...cur, terminalCacheLines: clamped })) }] },
   { id: 'voice-ptt-key', category: 'input', title: '语音输入快捷键', descriptionLines: ['长按快捷栏上方的「按住语音输入」按钮时，在远端电脑同时按住该快捷键以触发系统/输入法语音听写。'],
     fields: [{ kind: 'select', id: 'virtualMicPttKey', ariaLabel: '语音输入快捷键', options: VIRTUAL_MIC_PTT_KEY_OPTIONS,
@@ -196,6 +196,22 @@ const SETTINGS_FORM_SCHEMA_TABLE: readonly ConfigFormSectionRow<SettingsCategory
       formatLabel: (chk) => `调试日志（daemon）${chk ? '已开启' : '已关闭'}`,
       onToggle: (next, c) => { setRuntimeDebugEnabled(next); c.setRuntimeDebugEnabledState(next); } }] },
 ];
+
+function SettingsNumberInput({ field, ctx }: {
+  field: Extract<ConfigFormFieldRow<SettingsFormCtx>, { kind: 'number' }>;
+  ctx: SettingsFormCtx;
+}) {
+  const [editing, setEditing] = useState<string | null>(null);
+  const current = field.getValue(ctx);
+  return <AmbientInput id={field.inputId} type="number" min={field.min} max={field.max}
+    value={editing ?? current}
+    onChange={(event) => {
+      const raw = event.currentTarget.value;
+      setEditing(raw);
+      field.onChange(clampConfigFormNumber(raw, current, field.min, field.max), ctx);
+    }}
+    onBlur={() => setEditing(null)} />;
+}
 
 function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: SettingsFormCtx, muted: string) {
   const heading = 'fieldHeading' in field && field.fieldHeading
@@ -236,12 +252,10 @@ function renderFormField(field: ConfigFormFieldRow<SettingsFormCtx>, ctx: Settin
     );
   }
   if (field.kind === 'number') {
-    const cur = field.getValue(ctx);
     return (
       <div key={field.id}>
         <label htmlFor={field.inputId} style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 700 }}>{field.label}</label>
-        <AmbientInput id={field.inputId} type="number" min={field.min} max={field.max} value={cur}
-          onChange={(e) => field.onChange(clampConfigFormNumber(e.target.value, cur, field.min, field.max), ctx)} />
+        <SettingsNumberInput field={field} ctx={ctx} />
       </div>
     );
   }

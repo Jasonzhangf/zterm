@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload } from '../../lib/types';
-import { resolveFreshRemoteWindowTarget, type RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import { applyRemoteWindowTargetCatalog, beginRemoteWindowTargetEnumeration, resolveFreshRemoteWindowTarget, type RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 
 interface RemoteWindowSelectionAdmissionOptions {
   onStreamPlaying?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
@@ -16,6 +16,7 @@ interface RemoteWindowSelectionAdmissionOptions {
     target: RemoteWindowStreamTargetManifest,
     catalogTargets: RemoteWindowStreamTargetManifest[],
     streamRequestEpoch: number,
+    intent?: 'direct-launch',
   ) => void;
 }
 
@@ -29,27 +30,31 @@ export function useRemoteWindowSelectionAdmission({
   streamRequestEpochRef,
   onAdmitted,
 }: RemoteWindowSelectionAdmissionOptions) {
-  const handleSelectTarget = useCallback((selectedTarget: RemoteWindowStreamTargetManifest) => {
-    // A repeated selection must not invalidate the offer still owned by this target.
+  const onAdmittedRef = useRef(onAdmitted);
+  onAdmittedRef.current = onAdmitted;
+  const selectionEpochRef = useRef(0);
+  const handleSelectTarget = useCallback((selectedTarget: RemoteWindowStreamTargetManifest, intent?: 'direct-launch') => {
+    const selectionEpoch = ++selectionEpochRef.current;
     if (state.phase === 'targetLocked' && state.streamStatus === 'starting'
       && state.target.streamTargetId === selectedTarget.streamTargetId && !state.streamHandoff) return;
-    const streamRequestEpoch = ++streamRequestEpochRef.current;
+    const streamRequestEpoch = streamRequestEpochRef.current;
     const catalogTargets = 'targets' in state ? state.targets : [];
     const targetSessionId = activeSessionId?.trim() || '';
     if (!streamEnabled || !targetSessionId) {
-      onAdmitted(selectedTarget, catalogTargets, streamRequestEpoch);
+      onAdmittedRef.current(selectedTarget, catalogTargets, streamRequestEpoch + 1);
       return;
     }
 
     // Admission re-reads the daemon-owned snapshot to confirm the selected
     // identity; it never asks the daemon to enumerate on the client's behalf.
     void requestFreshTargets(targetSessionId).then((payload) => {
-      if (streamRequestEpochRef.current !== streamRequestEpoch) {
+      if (selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch) {
         return;
       }
       const freshTarget = resolveFreshRemoteWindowTarget(selectedTarget, payload.targets);
       if (freshTarget) {
-        onAdmitted(freshTarget, payload.targets, streamRequestEpoch);
+        if (intent === 'direct-launch') onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1, intent);
+        else onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1);
         return;
       }
       const appIdentity = [
@@ -77,7 +82,7 @@ export function useRemoteWindowSelectionAdmission({
         return current;
       });
     }).catch((error: unknown) => {
-      if (streamRequestEpochRef.current !== streamRequestEpoch) {
+      if (selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch) {
         return;
       }
       const errMsg = `远程窗口刷新失败：${error instanceof Error ? error.message : String(error)}`;
@@ -99,10 +104,12 @@ export function useRemoteWindowSelectionAdmission({
     const { sessionId, nonce, target } = pendingStreamLaunchIntent;
     if (lastDirectLaunch.current?.sessionId === sessionId && lastDirectLaunch.current.nonce === nonce) return;
     lastDirectLaunch.current = { sessionId, nonce };
-    setState(current => current.phase === 'closed'
-      ? { phase: 'pickerOpen', requestEpoch: current.requestEpoch + 1, targets: [target], errors: [] }
-      : current);
-    handleSelectTarget(target);
+    setState(current => {
+      if (current.phase !== 'closed') return current;
+      const picker = beginRemoteWindowTargetEnumeration(current);
+      return applyRemoteWindowTargetCatalog(picker.state, picker.requestEpoch, { requestId: `direct-launch-${nonce}`, targets: [target] });
+    });
+    handleSelectTarget(target, 'direct-launch');
     onStreamLaunchIntentConsumed?.(nonce);
   }, [activeSessionId, handleSelectTarget, onStreamLaunchIntentConsumed, pendingStreamLaunchIntent, setState]);
   const lastPlayback = useRef<{ session: string; stream: string; target: string } | null>(null);

@@ -2362,9 +2362,8 @@ public class AndroidConnectionService extends Service {
                             return;
                         }
                         workerHandler.removeCallbacks(deadline);
-                        long now = System.currentTimeMillis();
-                        routeProfileStore.recordSuccess(target.targetKey, route.path, endpointFor(route),
-                            Math.max(0L, now - sentAt), networkEpoch, now);
+                        // Standby readiness belongs to this lane. Only the active transport
+                        // may replace the persisted last successful route.
                     } catch (JSONException invalidFrame) {
                         retire();
                     }
