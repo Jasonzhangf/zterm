@@ -88,6 +88,7 @@ export function ConnectionPropertiesPage({
   const [sessionDiscoveryState, setSessionDiscoveryState] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
   const [sessionDiscoveryError, setSessionDiscoveryError] = useState('');
   const [connectionImportInput, setConnectionImportInput] = useState('');
+  const [toolsExpanded, setToolsExpanded] = useState(false);
   const [connectionImportStatus, setConnectionImportStatus] = useState('');
   const [shareScope, setShareScope] = useState<ShareScope>('all');
   const [selectedShareHostId, setSelectedShareHostId] = useState('');
@@ -113,7 +114,7 @@ export function ConnectionPropertiesPage({
     setSessionDiscoveryError('');
   }, [form.bridgeHost, form.bridgePort, form.authToken, form.daemonHostId, form.relayHostId, form.relayDeviceId]);
 
-  const pageTitle = useMemo(() => (host ? 'Edit Connection' : 'New Connection'), [host]);
+  const pageTitle = useMemo(() => (host ? '编辑连接' : '新建连接'), [host]);
   const selectedShareHost = useMemo(
     () => shareableHosts.find((candidate) => candidate.id === selectedShareHostId),
     [selectedShareHostId, shareableHosts],
@@ -424,9 +425,6 @@ export function ConnectionPropertiesPage({
         </AmbientButton>
         <div style={{ flex: 1 }}>
           <div style={{ fontSize: '20px', fontWeight: 800 }}>{pageTitle}</div>
-          <div style={{ marginTop: '4px', fontSize: '13px', color: mobileTheme.colors.lightMuted }}>
-            先从历史/tmux 预填，再在这里做最后确认。
-          </div>
         </div>
         <AmbientButton
           variant="save"
@@ -437,6 +435,35 @@ export function ConnectionPropertiesPage({
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', padding: '18px 18px 32px' }}>
+        <GeneralSection
+          name={form.name}
+          onNameChange={(name) => setForm((current) => ({ ...current, name }))}
+          tagInput={tagInput}
+          onTagInputChange={setTagInput}
+          onAddTag={handleAddTag}
+          tags={form.tags}
+          onRemoveTag={(tag) => setForm((current) => ({ ...current, tags: current.tags.filter((item) => item !== tag) }))}
+        />
+
+        <ConnectionSectionFields
+          bridgeHost={form.bridgeHost}
+          onBridgeHostChange={handleBridgeHostChange}
+          bridgePort={form.bridgePort}
+          onBridgePortChange={(bridgePort) => setForm((current) => ({ ...current, bridgePort }))}
+          authToken={form.authToken}
+          onAuthTokenChange={(authToken) => setForm((current) => ({ ...current, authToken }))}
+        />
+
+        <AmbientButton
+          type="button"
+          variant="outline"
+          aria-expanded={toolsExpanded}
+          aria-controls="connection-import-share-tools"
+          onClick={() => setToolsExpanded((expanded) => !expanded)}
+        >
+          导入与分享
+        </AmbientButton>
+        <div id="connection-import-share-tools" hidden={!toolsExpanded}>
         {!host && (
           <ConnectionSection
             title="Import / Share Existing"
@@ -532,15 +559,103 @@ export function ConnectionPropertiesPage({
           </ConnectionSection>
         )}
 
-        <GeneralSection
-          name={form.name}
-          onNameChange={(name) => setForm((current) => ({ ...current, name }))}
-          tagInput={tagInput}
-          onTagInputChange={setTagInput}
-          onAddTag={handleAddTag}
-          tags={form.tags}
-          onRemoveTag={(tag) => setForm((current) => ({ ...current, tags: current.tags.filter((item) => item !== tag) }))}
-        />
+        {shareLink && (
+          <ConnectionSection
+            title="Share Connection"
+            description={host
+              ? '生成当前连接的分享链接；二维码只是这条链接的投影，不包含密码或私钥。'
+              : '默认生成全部已保存连接和快捷指令配置的分享链接；二维码只是这条链接的投影，不包含密码或私钥。'}
+          >
+            <div style={{ display: 'grid', gap: '14px' }}>
+              <div style={{ fontSize: '15px', fontWeight: 900, color: mobileTheme.colors.lightText }}>
+                {shareTitle}
+              </div>
+              {shareQrSvg ? (
+                <div
+                  data-testid="connection-share-qr"
+                  aria-label="Connection share QR code"
+                  style={{
+                    width: '216px',
+                    minHeight: '216px',
+                    borderRadius: '24px',
+                    backgroundColor: 'var(--zterm-settings-surface)',
+                    boxShadow: mobileTheme.shadow.soft,
+                    border: '1px solid var(--zterm-settings-accent-border)',
+                    display: 'grid',
+                    placeItems: 'center',
+                    padding: '12px',
+                    overflow: 'hidden',
+                  }}
+                  dangerouslySetInnerHTML={{ __html: shareQrSvg }}
+                />
+              ) : (
+                <div
+                  data-testid="connection-share-qr"
+                  aria-label="Connection share QR code"
+                  style={{
+                    width: '216px',
+                    minHeight: '216px',
+                    borderRadius: '24px',
+                    backgroundColor: 'var(--zterm-settings-surface)',
+                    boxShadow: mobileTheme.shadow.soft,
+                    border: `1px solid ${mobileTheme.colors.lightBorder}`,
+                    display: 'grid',
+                    placeItems: 'center',
+                    padding: '12px',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <span style={{ color: 'var(--zterm-settings-muted)', fontSize: '12px' }}>
+                    QR building...
+                  </span>
+                </div>
+              )}
+              <AmbientTextarea
+                data-testid="connection-share-link"
+                readOnly
+                value={shareLink}
+                rows={4}
+                style={{
+                  width: '100%',
+                  border: '1px solid var(--zterm-settings-border)',
+                  borderRadius: '18px',
+                  padding: '12px 14px',
+                  backgroundColor: 'var(--zterm-settings-field)',
+                  color: 'var(--zterm-settings-text)',
+                  fontSize: '12px',
+                  lineHeight: 1.5,
+                  resize: 'vertical',
+                  boxSizing: 'border-box',
+                }}
+              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                {!host && shareScope === 'single' && shareableHosts.length > 1 && (
+                  <AmbientButton
+                    variant="outline"
+                    onClick={() => setShareScope('all')}
+                  >
+                    Share All Connections
+                  </AmbientButton>
+                )}
+                <AmbientButton
+                  variant="compact-accent-shadow"
+                  onClick={() => void handleCopyShareLink()}
+                >
+                  Copy Link
+                </AmbientButton>
+                {shareState === 'copied' && (
+                  <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '13px' }}>Copied</span>
+                )}
+                {shareState === 'error' && (
+                  <span style={{ color: mobileTheme.colors.danger, fontSize: '13px' }}>
+                    {shareError || 'Share link failed'}
+                  </span>
+                )}
+              </div>
+            </div>
+          </ConnectionSection>
+        )}
+        </div>
 
         <AuthSection
           sessionName={form.sessionName}
@@ -588,14 +703,6 @@ export function ConnectionPropertiesPage({
           </ConnectionSection>
         )}
 
-        <ConnectionSectionFields
-          bridgeHost={form.bridgeHost}
-          onBridgeHostChange={handleBridgeHostChange}
-          bridgePort={form.bridgePort}
-          onBridgePortChange={(bridgePort) => setForm((current) => ({ ...current, bridgePort }))}
-          authToken={form.authToken}
-          onAuthTokenChange={(authToken) => setForm((current) => ({ ...current, authToken }))}
-        />
 
         {selectedDaemonHostId ? (
           <ConnectionSection
@@ -702,102 +809,6 @@ export function ConnectionPropertiesPage({
           onPinnedChange={(pinned) => setForm((current) => ({ ...current, pinned }))}
         />
 
-        {shareLink && (
-          <ConnectionSection
-            title="Share Connection"
-            description={host
-              ? '生成当前连接的分享链接；二维码只是这条链接的投影，不包含密码或私钥。'
-              : '默认生成全部已保存连接和快捷指令配置的分享链接；二维码只是这条链接的投影，不包含密码或私钥。'}
-          >
-            <div style={{ display: 'grid', gap: '14px' }}>
-              <div style={{ fontSize: '15px', fontWeight: 900, color: mobileTheme.colors.lightText }}>
-                {shareTitle}
-              </div>
-              {shareQrSvg ? (
-                <div
-                  data-testid="connection-share-qr"
-                  aria-label="Connection share QR code"
-                  style={{
-                    width: '216px',
-                    minHeight: '216px',
-                    borderRadius: '24px',
-                    backgroundColor: 'var(--zterm-settings-surface)',
-                    boxShadow: mobileTheme.shadow.soft,
-                    border: '1px solid var(--zterm-settings-accent-border)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    padding: '12px',
-                    overflow: 'hidden',
-                  }}
-                  dangerouslySetInnerHTML={{ __html: shareQrSvg }}
-                />
-              ) : (
-                <div
-                  data-testid="connection-share-qr"
-                  aria-label="Connection share QR code"
-                  style={{
-                    width: '216px',
-                    minHeight: '216px',
-                    borderRadius: '24px',
-                    backgroundColor: 'var(--zterm-settings-surface)',
-                    boxShadow: mobileTheme.shadow.soft,
-                    border: `1px solid ${mobileTheme.colors.lightBorder}`,
-                    display: 'grid',
-                    placeItems: 'center',
-                    padding: '12px',
-                    overflow: 'hidden',
-                  }}
-                >
-                  <span style={{ color: 'var(--zterm-settings-muted)', fontSize: '12px' }}>
-                    QR building...
-                  </span>
-                </div>
-              )}
-              <AmbientTextarea
-                data-testid="connection-share-link"
-                readOnly
-                value={shareLink}
-                rows={4}
-                style={{
-                  width: '100%',
-                  border: '1px solid var(--zterm-settings-border)',
-                  borderRadius: '18px',
-                  padding: '12px 14px',
-                  backgroundColor: 'var(--zterm-settings-field)',
-                  color: 'var(--zterm-settings-text)',
-                  fontSize: '12px',
-                  lineHeight: 1.5,
-                  resize: 'vertical',
-                  boxSizing: 'border-box',
-                }}
-              />
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-                {!host && shareScope === 'single' && shareableHosts.length > 1 && (
-                  <AmbientButton
-                    variant="outline"
-                    onClick={() => setShareScope('all')}
-                  >
-                    Share All Connections
-                  </AmbientButton>
-                )}
-                <AmbientButton
-                  variant="compact-accent-shadow"
-                  onClick={() => void handleCopyShareLink()}
-                >
-                  Copy Link
-                </AmbientButton>
-                {shareState === 'copied' && (
-                  <span style={{ color: mobileTheme.colors.lightMuted, fontSize: '13px' }}>Copied</span>
-                )}
-                {shareState === 'error' && (
-                  <span style={{ color: mobileTheme.colors.danger, fontSize: '13px' }}>
-                    {shareError || 'Share link failed'}
-                  </span>
-                )}
-              </div>
-            </div>
-          </ConnectionSection>
-        )}
       </div>
     </div>
     <ZtermDialog

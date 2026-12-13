@@ -42,6 +42,7 @@ import {
   settingsSectionStyle,
 } from '../components/settings/SettingsSection';
 import { TerminalThemeSection } from '../components/settings/TerminalThemeSection';
+import { resolveTerminalRendererThemeForSkin, useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
 import {
   REMOTE_WINDOW_VIDEO_PREFERENCES,
   readRemoteWindowVideoPreferenceGlobalDefault,
@@ -313,20 +314,21 @@ function SettingsGroup({
       className="zterm-settings-group"
       data-testid="settings-group"
       data-state={isOpen ? 'open' : 'closed'}
+      style={{ minWidth: 0 }}
       open={isOpen}
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
-      <summary>
+      <summary style={{ minWidth: 0, width: '100%', boxSizing: 'border-box' }}>
         <span style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
-          <span style={{ fontSize: '15px', fontWeight: 750 }}>{title}</span>
+          <span style={{ fontSize: '15px', fontWeight: 750, overflowWrap: 'anywhere' }}>{title}</span>
           {subtitle ? (
-            <span style={{ fontSize: '12px', fontWeight: 400, opacity: 0.72, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <span style={{ fontSize: '12px', fontWeight: 400, opacity: 0.72, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
               {subtitle}
             </span>
           ) : null}
         </span>
         {badge ? (
-          <span style={{ fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)', color: 'var(--zterm-settings-accent)', whiteSpace: 'nowrap', marginRight: '6px' }}>
+          <span style={{ flexShrink: 0, fontSize: '11px', fontWeight: 700, padding: '2px 8px', borderRadius: '999px', background: 'color-mix(in srgb, var(--zterm-settings-accent) 18%, transparent)', color: 'var(--zterm-settings-accent)', whiteSpace: 'nowrap', marginRight: '6px' }}>
             {badge}
           </span>
         ) : null}
@@ -496,7 +498,8 @@ export function SettingsPage({
     SETTINGS_NAVIGATION_HANDOFF_SESSION_TABLE.initialCategory.consume(),
   );
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const settingsTheme = useMemo(() => resolveSettingsTheme(draft.terminalShellSkin), [draft.terminalShellSkin]);
+  const effectiveSkin = useEffectiveTerminalShellSkin(draft.terminalShellSkin);
+  const settingsTheme = resolveSettingsTheme(effectiveSkin);
   const saveResetTimerRef = useRef<number | null>(null);
   useEffect(() => {
     if (saveState !== 'saved') {
@@ -654,7 +657,7 @@ export function SettingsPage({
       </div>
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', padding: `12px ${settingsViewportPadding} 32px`, width: '100%', boxSizing: 'border-box', minWidth: 0 }}>
-        <nav aria-label="设置分类" style={{ display: 'flex', gap: '8px', overflowX: 'auto', paddingBottom: '2px', scrollbarWidth: 'none' }}>
+        <nav aria-label="设置分类" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', minWidth: 0, paddingBottom: '2px' }}>
           {SETTINGS_CATEGORIES.map((category) => {
             const selected = activeCategory === category.id;
             return (
@@ -730,6 +733,7 @@ export function SettingsPage({
           forceOpen={activeCategory === 'terminal'}
         >
         <TerminalThemeSection
+          previewThemeId={id => resolveTerminalRendererThemeForSkin(id, effectiveSkin)}
           terminalThemeId={draft.terminalThemeId}
           onSelectTheme={(themeId) => {
             if (onTerminalThemeChange) {

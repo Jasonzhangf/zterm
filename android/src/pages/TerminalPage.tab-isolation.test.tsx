@@ -171,6 +171,7 @@ function makeSession(id: string): Session {
 
 describe('TerminalPage tab isolation', () => {
   beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
     const storageBacking = new Map<string, string>();
     const storageShim = {
       get length() {
@@ -207,7 +208,40 @@ describe('TerminalPage tab isolation', () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
     localStorage.clear();
+  });
+
+  it('splits from the real phone pane header and cancels layout controls without closing sessions or changing the draft target', () => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 });
+    const heightDescriptor = Object.getOwnPropertyDescriptor(document.documentElement, 'clientHeight');
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 844 });
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: { width: 320, height: 844, addEventListener: vi.fn(), removeEventListener: vi.fn() } });
+    const sessions = [makeSession('s1')];
+    const onCloseSession = vi.fn();
+    const onSwitchSession = vi.fn();
+    try {
+      render(<TerminalPage sessions={sessions} activeSession={sessions[0]} onSwitchSession={onSwitchSession}
+        onMoveSession={vi.fn()} onRenameSession={vi.fn()} onCloseSession={onCloseSession}
+        onOpenConnections={vi.fn()} onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()}
+        onTerminalInput={vi.fn()} onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]}
+        sessionDraft="keep this draft" terminalWidthMode="adaptive-phone" />);
+      const terminal = screen.getByTestId('terminal-view-s1');
+      fireEvent.click(screen.getByRole('button', { name: '拆分窗格' }));
+      fireEvent.click(screen.getByRole('button', { name: '返回收起' }));
+      expect(screen.getByTestId('terminal-view-s1')).toBe(terminal);
+      expect(screen.getByTestId('terminal-quickbar').getAttribute('data-session-draft')).toBe('keep this draft');
+      fireEvent.click(screen.getByRole('button', { name: '拆分窗格' }));
+      fireEvent.click(screen.getByRole('button', { name: '向下拆分' }));
+      expect(screen.getByTestId('terminal-quickbar').getAttribute('data-split-visible')).toBe('true');
+      expect(screen.getByTestId('terminal-view-s1').getAttribute('data-has-oninput')).toBe('true');
+      expect(screen.getByRole('button', { name: '选择 Pane 2 的 session' })).toBeTruthy();
+      expect(onCloseSession).not.toHaveBeenCalled();
+      expect(onSwitchSession).not.toHaveBeenCalled();
+    } finally {
+      if (heightDescriptor) Object.defineProperty(document.documentElement, 'clientHeight', heightDescriptor);
+      else Reflect.deleteProperty(document.documentElement, 'clientHeight');
+    }
   });
 
   it('renders only the active tab view when split is disabled and switches body with active session', () => {
@@ -794,7 +828,7 @@ describe('TerminalPage tab isolation', () => {
     expect(screen.getByTestId('terminal-session-drawer').getAttribute('aria-hidden')).toBe('false');
   });
 
-  it('auto closes split when width shrinks back from wide profile to single-column', async () => {
+  it('preserves manual split when width shrinks back from wide profile to a narrow phone', async () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1200 });
     Object.defineProperty(window, 'visualViewport', {
       configurable: true,
@@ -840,7 +874,7 @@ describe('TerminalPage tab isolation', () => {
     fireEvent(window, new Event('resize'));
 
     await waitFor(() => {
-      expect(screen.getByTestId('terminal-quickbar').getAttribute('data-split-visible')).toBe('false');
+      expect(screen.getByTestId('terminal-quickbar').getAttribute('data-split-visible')).toBe('true');
     });
   });
 

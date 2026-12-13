@@ -1,12 +1,14 @@
 import {
-  addPaneToWorkspace,
-  createDefaultWorkspaceState,
-  createWorkspacePane,
+  createSplitTreeWorkspace,
+  closeSplitTreePane,
+  findSplitTreeLeaf,
+  resizeSplitTreeNode,
+  splitTreePane,
   generateWorkspaceId,
-  removePaneFromWorkspace,
-  resizePaneRatio,
-  setActivePane,
-  updateWorkspacePane,
+  type SplitTreeWorkspace,
+  type SplitTreeNode,
+  type SplitTreePlacement,
+  type WorkspacePane,
   type WorkspaceState,
 } from '@zterm/shared';
 import type { WindowsTerminalTarget } from './windows-terminal-session';
@@ -17,14 +19,64 @@ export interface WindowsWorkspaceTab {
   target: WindowsTerminalTarget | null;
 }
 
-export type WindowsWorkspaceState = WorkspaceState<WindowsWorkspaceTab>;
+export interface WindowsWorkspaceState extends SplitTreeWorkspace<WindowsWorkspaceTab> {
+  readonly panes: WorkspaceState<WindowsWorkspaceTab>['panes'];
+  zoomedPaneId: string | null;
+}
+
+// The pane list is a read projection. All pane and tab writes commit to the tree.
+function projectWorkspace(current: SplitTreeWorkspace<WindowsWorkspaceTab>, zoomedPaneId: string | null = null): WindowsWorkspaceState {
+  return {
+    ...current,
+    zoomedPaneId: zoomedPaneId && findSplitTreeLeaf(current.tree, zoomedPaneId) ? zoomedPaneId : null,
+    get panes() {
+      const project = (node: SplitTreeNode<WindowsWorkspaceTab>, size: number): WorkspacePane<WindowsWorkspaceTab>[] =>
+        node.type === 'leaf' ? [{ ...node.pane, size }]
+          : [...project(node.first, size * node.ratio), ...project(node.second, size * (1 - node.ratio))];
+      return project(this.tree, 1);
+    },
+  };
+}
+
+function updateWorkspacePane(current: WindowsWorkspaceState, paneId: string, updater: (pane: WorkspacePane<WindowsWorkspaceTab>) => WorkspacePane<WindowsWorkspaceTab>): WindowsWorkspaceState {
+  if (!findSplitTreeLeaf(current.tree, paneId)) return current;
+  const update = (node: SplitTreeNode<WindowsWorkspaceTab>): SplitTreeNode<WindowsWorkspaceTab> => {
+    if (node.type !== 'leaf') return { ...node, first: update(node.first), second: update(node.second) };
+    if (node.pane.id !== paneId) return node;
+    const { size: _size, ...pane } = updater({ ...node.pane, size: 1 });
+    return { ...node, pane };
+  };
+  return projectWorkspace({ tree: update(current.tree), activePaneId: current.activePaneId }, current.zoomedPaneId);
+}
+
+function setActivePane(current: WindowsWorkspaceState, paneId: string): WindowsWorkspaceState {
+  if (current.activePaneId === paneId || !findSplitTreeLeaf(current.tree, paneId)) return current;
+  return projectWorkspace({ tree: current.tree, activePaneId: paneId }, current.zoomedPaneId ? paneId : null);
+}
+
+export function closeWindowsWorkspacePane(current: WindowsWorkspaceState, paneId: string): WindowsWorkspaceState {
+  const pane = findSplitTreeLeaf(current.tree, paneId)?.pane;
+  if (!pane) return current;
+  if (current.tree.type === 'leaf') {
+    const empty = createWindowsEmptyTab();
+    return projectWorkspace({ tree: { ...current.tree, pane: { ...pane, tabs: [empty], activeTabId: empty.id } }, activePaneId: pane.id });
+  }
+  const index = current.panes.findIndex((pane) => pane.id === paneId);
+  const fallbackPaneId = current.panes[Math.max(0, index - 1)]?.id;
+  return projectWorkspace(closeSplitTreePane(current, paneId, { fallbackPaneId }), current.zoomedPaneId);
+}
+
+export function zoomWindowsWorkspacePane(current: WindowsWorkspaceState, paneId: string | null): WindowsWorkspaceState {
+  if (paneId && !findSplitTreeLeaf(current.tree, paneId)) return current;
+  return projectWorkspace({ tree: current.tree, activePaneId: paneId ?? current.activePaneId }, paneId);
+}
 
 export function createWindowsEmptyTab(): WindowsWorkspaceTab {
   return { id: generateWorkspaceId('win-tab'), title: 'New terminal', target: null };
 }
 
 export function createWindowsWorkspaceState(): WindowsWorkspaceState {
-  return createDefaultWorkspaceState(createWindowsEmptyTab());
+  return projectWorkspace(createSplitTreeWorkspace(createWindowsEmptyTab()));
 }
 
 export function createWindowsTargetTab(target: WindowsTerminalTarget): WindowsWorkspaceTab {
@@ -53,12 +105,18 @@ export function openWindowsWorkspaceTab(
 export function splitWindowsWorkspace(
   workspace: WindowsWorkspaceState,
   target: WindowsTerminalTarget,
+  placement: SplitTreePlacement = 'right',
+  paneId = workspace.activePaneId,
 ): WindowsWorkspaceState {
-  return addPaneToWorkspace(workspace, createWorkspacePane(createWindowsTargetTab(target)));
+  const next = splitTreePane(workspace, paneId, placement, createWindowsTargetTab(target));
+  if (next === workspace) return workspace;
+  return projectWorkspace(next, workspace.zoomedPaneId ? next.activePaneId : null);
 }
 
-export function splitWindowsWorkspaceEmpty(workspace: WindowsWorkspaceState): WindowsWorkspaceState {
-  return addPaneToWorkspace(workspace, createWorkspacePane(createWindowsEmptyTab()));
+export function splitWindowsWorkspaceEmpty(workspace: WindowsWorkspaceState, placement: SplitTreePlacement = 'right'): WindowsWorkspaceState {
+  const next = splitTreePane(workspace, workspace.activePaneId, placement, createWindowsEmptyTab());
+  if (next === workspace) return workspace;
+  return projectWorkspace(next, workspace.zoomedPaneId ? next.activePaneId : null);
 }
 
 export function openWindowsWorkspaceTabInPane(
@@ -153,11 +211,7 @@ export function closeWindowsWorkspaceTab(
   const pane = workspace.panes.find((candidate) => candidate.id === paneId);
   if (!pane?.tabs.some((tab) => tab.id === tabId)) return workspace;
   if (pane.tabs.length === 1) {
-    if (workspace.panes.length > 1) return removePaneFromWorkspace(workspace, paneId);
-    return updateWorkspacePane(workspace, paneId, (current) => {
-      const empty = createWindowsEmptyTab();
-      return { ...current, tabs: [empty], activeTabId: empty.id };
-    });
+    return closeWindowsWorkspacePane(workspace, paneId);
   }
   return updateWorkspacePane(workspace, paneId, (current) => {
     const index = current.tabs.findIndex((tab) => tab.id === tabId);
@@ -186,13 +240,8 @@ export function closeWindowsWorkspaceTarget(
   );
 }
 
-export function resizeWindowsWorkspacePanes(
-  workspace: WindowsWorkspaceState,
-  sourcePaneId: string,
-  targetPaneId: string,
-  ratio: number,
-) {
-  return resizePaneRatio(workspace, sourcePaneId, targetPaneId, ratio);
+export function resizeWindowsWorkspaceSplit(workspace: WindowsWorkspaceState, splitNodeId: string, ratio: number): WindowsWorkspaceState {
+  return projectWorkspace(resizeSplitTreeNode(workspace, splitNodeId, ratio), workspace.zoomedPaneId);
 }
 
 export function listWindowsWorkspaceRuntimeTabs(workspace: WindowsWorkspaceState) {

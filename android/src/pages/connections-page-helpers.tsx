@@ -4,6 +4,10 @@ import {
   DIRECT_ENDPOINT_ROUTE_RULE_TABLE,
   classifyDirectEndpointRouteKind,
   createStorageSchemaTable,
+  formatRemoteWindowAppName,
+  isDesktopDisplayTarget,
+  recordRemoteStreamHistory,
+  writeRememberedStreamTarget,
   isPrivateLanIpv4EndpointHost,
   isTailscaleEndpointHost,
   matchSavedStreamSessionTarget,
@@ -208,11 +212,22 @@ export function writeAutoResumeStreamEnabled(enabled: boolean): void {
   CONNECTIONS_PAGE_STORAGE_TABLE.autoResumeStream.write(enabled);
 }
 
-export function pickDefaultStreamTarget(
-  targets: readonly RemoteWindowStreamTargetManifest[],
-): RemoteWindowStreamTargetManifest | null {
-  return targets.find((t) => t.streamTargetId === 'desktop'
-    || t.videoTarget.windowId.startsWith('display:') || t.videoTarget.appBundleId === 'com.apple.windowserver') ?? null;
+export function rememberPlayingStream(host: Host, target: RemoteWindowStreamTargetManifest): void {
+  const machineKey = getServerPrefKey(host);
+  const machineLabel = readServerAliases()[machineKey] || formatServerDisplayLabel(host.name) || host.name;
+  const title = formatRemoteWindowAppName(target);
+  const savedAt = Date.now();
+  writeRememberedStreamTarget(machineKey, target);
+  writeLastStreamSession({
+    machineKey, machineLabel, hostId: host.id, streamTargetId: target.streamTargetId,
+    appBundleId: target.videoTarget.appBundleId || '', title, savedAt,
+  });
+  recordRemoteStreamHistory({
+    hostKey: machineKey, hostLabel: machineLabel, hostId: host.id,
+    targetId: target.streamTargetId, targetTitle: title, updatedAt: savedAt,
+    appBundleId: target.videoTarget.appBundleId, windowTitle: target.videoTarget.title,
+    targetKind: isDesktopDisplayTarget(target) ? 'desktop' : 'app-window',
+  });
 }
 
 export function getServerPrefKey(host: Host): string {

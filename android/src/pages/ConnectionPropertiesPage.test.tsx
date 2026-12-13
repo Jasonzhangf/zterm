@@ -112,6 +112,38 @@ describe('ConnectionPropertiesPage', () => {
     vi.restoreAllMocks();
   });
 
+  it('starts with required fields and keeps drafts when import/share tools are toggled', () => {
+    const onSave = vi.fn();
+    render(<ConnectionPropertiesPage bridgeSettings={bridgeSettings} onSave={onSave} onCancel={vi.fn()} />);
+
+    expect(screen.getByText('新建连接')).toBeTruthy();
+    const toggle = screen.getByRole('button', { name: '导入与分享' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const tools = document.getElementById(toggle.getAttribute('aria-controls')!);
+    expect(tools?.hidden).toBe(true);
+    expect(screen.queryByRole('textbox', { name: 'Connection share link' })).toBeNull();
+    const name = screen.getByPlaceholderText('例如：MacStudio');
+    const bridgeHost = screen.getByPlaceholderText('100.127.23.27[:40807] 或 macstudio.tailnet');
+    expect(name.closest('[hidden]')).toBeNull();
+    expect(bridgeHost.closest('[hidden]')).toBeNull();
+    expect(name.compareDocumentPosition(bridgeHost) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bridgeHost.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.change(name, { target: { value: 'Draft Mac' } });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(tools?.hidden).toBe(false);
+    expect(screen.getByRole('textbox', { name: 'Connection share link' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Connection share link'), { target: { value: 'draft-link' } });
+    fireEvent.click(toggle);
+    expect(tools?.hidden).toBe(true);
+    fireEvent.click(toggle);
+    expect((screen.getByLabelText('Connection share link') as HTMLTextAreaElement).value).toBe('draft-link');
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByText('Save'));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ name: 'Draft Mac' }));
+  });
+
   it('covers the normal create flow: apply remembered server, discover tmux session, and save the connection', async () => {
     const onSave = vi.fn();
     tmuxSessionMocks.fetchTmuxSessions.mockResolvedValueOnce(['main']);
@@ -646,6 +678,8 @@ describe('ConnectionPropertiesPage', () => {
       />,
     );
 
+    expect(screen.getByText('编辑连接')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '导入与分享' }));
     const link = screen.getByTestId('connection-share-link') as HTMLTextAreaElement;
     expect(link.value.startsWith('zterm://connection/import?payload=')).toBe(true);
     const parsed = parseConnectionConfigShareLink(link.value);
@@ -685,6 +719,7 @@ describe('ConnectionPropertiesPage', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: '导入与分享' }));
     fireEvent.change(screen.getByLabelText('Connection share link'), {
       target: { value: 'zterm://connection/import?payload=abc' },
     });
@@ -707,6 +742,7 @@ describe('ConnectionPropertiesPage', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: '导入与分享' }));
     fireEvent.change(screen.getByLabelText('Connection share link'), {
       target: { value: 'bad-link' },
     });
@@ -747,6 +783,7 @@ describe('ConnectionPropertiesPage', () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole('button', { name: '导入与分享' }));
     const link = screen.getByTestId('connection-share-link') as HTMLTextAreaElement;
     const parsed = parseConnectionConfigShareLink(link.value);
     expect(screen.getByText('Share All Connections: 2')).toBeTruthy();

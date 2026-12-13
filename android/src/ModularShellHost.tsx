@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactElement } from 'react';
 import { TERMINAL_THEME_OPTIONS } from '@zterm/shared/terminal/theme';
+import { terminalThemeLabel } from './lib/mobile-ui';
 import { ConnectionConfigSection } from './components/settings/ConnectionConfigSection';
 import { SessionProvider } from './contexts/SessionContext';
 import { useAppUpdate } from './hooks/useAppUpdate';
@@ -272,7 +273,7 @@ function LiveSessionModularShell({
     [],
   );
   const themeOptions = useMemo(
-    () => TERMINAL_THEME_OPTIONS.map((t) => ({ id: t.id, label: t.name })),
+    () => TERMINAL_THEME_OPTIONS.map((t) => ({ id: t.id, label: terminalThemeLabel(t) })),
     [],
   );
   const shellSkinOptions = useMemo(

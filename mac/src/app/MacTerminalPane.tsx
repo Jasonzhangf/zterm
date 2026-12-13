@@ -76,6 +76,8 @@ export function MacTerminalPane({
   onEmptyPaneClick,
   onSelectPaneContent,
   onSplitPane,
+  onTogglePaneZoom,
+  zoomed = false,
   onOpenFiles,
   pausedTabIds,
   onResumePausedTab,
@@ -114,6 +116,8 @@ export function MacTerminalPane({
   onEmptyPaneClick: (paneId: string) => void;
   onSelectPaneContent: (paneId: string, kind: 'tui' | 'remote-stream' | 'web' | 'local-shell') => void;
   onSplitPane: (paneId: string, direction: MacPaneSplitDirection) => void;
+  onTogglePaneZoom?: (paneId: string) => void;
+  zoomed?: boolean;
   onOpenFiles?: () => void;
   pausedTabIds?: ReadonlySet<string>;
   onResumePausedTab?: (tabId: string) => void;
@@ -410,6 +414,22 @@ export function MacTerminalPane({
             </span>
           </div>
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+            {onTogglePaneZoom ? (
+              <button
+                type="button"
+                aria-label={zoomed ? '还原面板' : '放大面板'}
+                title={zoomed ? '还原面板 (Esc)' : '放大面板'}
+                aria-pressed={zoomed}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onTogglePaneZoom(pane.id);
+                }}
+                style={{ background: 'transparent', border: 'none', color: '#94a3b8', cursor: 'pointer', padding: '2px 5px', borderRadius: 4 }}
+              >
+                {zoomed ? '⊡' : '□'}
+              </button>
+            ) : null}
             <button
               type="button"
               title="向右分屏"

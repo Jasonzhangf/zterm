@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TraversalSocket } from './socket';
+import { buildTerminalMuxReady } from '@zterm/shared/protocol';
 import { buildTraversalPlan, clearTraversalPlanCache } from './config';
 import type { TraversalPath } from '../bridge-settings';
 import { defaultTraversalRouteHealthCache, TraversalRouteHealthCache } from './route-health-cache';
@@ -1673,6 +1674,42 @@ describe('open confirmation policy', () => {
 
     expect(onopen).toHaveBeenCalledTimes(1);
     socket.close();
+  });
+
+  it('keeps standby mux health separate from the confirmed session and retires its sockets', async () => {
+    const socket = new TraversalSocket({
+      bridgeHost: '203.0.113.10', bridgePort: 3333, ipv6Host: '240e:1234::10',
+      ipv4Host: '203.0.113.10', transportMode: 'websocket', daemonHostId: 'host-a',
+    }, settings, { requireOpenConfirmation: true, monitorStandby: true });
+    try {
+      await flushMicrotasks();
+      const active = MockWebSocket.instances[0];
+      active.triggerOpen();
+      await flushMicrotasks();
+      const initial = MockWebSocket.instances.length;
+      socket.confirmTransportReady();
+      await flushMicrotasks();
+      expect(MockWebSocket.instances).toHaveLength(initial + 1);
+      const standby = MockWebSocket.instances[initial];
+      standby.triggerOpen();
+      expect(JSON.parse(String(standby.sent[0])).type).toBe('mux-hello');
+      expect(socket.getDiagnostics().standby?.[0].muxReady).toBe(false);
+      const reply = (type: string, payload: object) =>
+        standby.onmessage?.({ data: JSON.stringify({ type, payload }) } as MessageEvent);
+      reply('mux-ready', buildTerminalMuxReady({ daemonHostId: 'host-a' }).payload);
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(JSON.parse(String(standby.sent[1])).type).toBe('mux-ping');
+      reply('mux-pong', { ...JSON.parse(String(standby.sent[1])).payload, receivedAt: Date.now() });
+      await flushMicrotasks();
+      expect(socket.getDiagnostics().standby?.[0]).toMatchObject({ webSocketOpen: true, muxReady: true });
+      standby.triggerClose();
+      expect(socket.getDiagnostics().standby?.[0].muxReady).toBe(false);
+      expect(active.readyState).toBe(MockWebSocket.OPEN);
+      expect(active.sent).toEqual([]);
+      await vi.advanceTimersByTimeAsync(8000);
+      expect(MockWebSocket.instances).toHaveLength(initial + 2);
+    } finally { socket.close(); }
+    expect(MockWebSocket.instances.every((ws) => ws.readyState === MockWebSocket.CLOSED)).toBe(true);
   });
 
   it('notifies the upper layer on raw open but settles only after confirmTransportReady', async () => {

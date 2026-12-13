@@ -329,7 +329,7 @@ const MAC_STREAM_PHASE_TO_FSM_SYNC_TABLE: Readonly<
 };
 
 const MAC_TRANSPORT_ON_CONNECTED_RECOVERY_TABLE: ReadonlyArray<{
-  readonly matches: (phase: MacRemoteWindowSessionSnapshot['phase'], hasActiveTarget: boolean, hasPc: boolean) => boolean;
+  readonly matches: (phase: MacRemoteWindowSessionSnapshot['phase'], hasActiveTarget: boolean, peer: RTCPeerConnection | null) => boolean;
   readonly action: 'request-targets' | 'restart-stream';
 }> = [
   {
@@ -337,7 +337,10 @@ const MAC_TRANSPORT_ON_CONNECTED_RECOVERY_TABLE: ReadonlyArray<{
     action: 'request-targets',
   },
   {
-    matches: (phase, hasActiveTarget, hasPc) => Boolean(hasActiveTarget && (phase === 'error' || (phase === 'connecting' && !hasPc))),
+    matches: (phase, hasActiveTarget, peer) => hasActiveTarget
+      && (phase === 'error' || phase === 'connecting' || phase === 'streaming')
+      && (!peer || peer.connectionState === 'failed' || peer.connectionState === 'closed'
+        || peer.iceConnectionState === 'failed' || peer.iceConnectionState === 'closed'),
     action: 'restart-stream',
   },
 ];
@@ -644,7 +647,7 @@ export class MacRemoteWindowClient {
           }
           const { phase, activeTarget } = this.snapshot;
           const rule = MAC_TRANSPORT_ON_CONNECTED_RECOVERY_TABLE.find((r) =>
-            r.matches(phase, Boolean(activeTarget), Boolean(this.pc)),
+            r.matches(phase, Boolean(activeTarget), this.pc),
           );
           if (rule?.action === 'request-targets') {
             this.requestTargets();
@@ -658,7 +661,7 @@ export class MacRemoteWindowClient {
         },
         error: () => {
           const err = this.transport.getState?.().connection?.error || '主机连接失败';
-          if (this.snapshot.phase !== 'streaming' && !this.userStopped) {
+          if (!this.pc && this.snapshot.phase !== 'streaming' && !this.userStopped) {
             this.setSnapshot({ phase: 'error', error: err });
           }
         },
@@ -1459,6 +1462,7 @@ export class MacRemoteWindowClient {
             });
           };
           pc.ontrack = (ev) => {
+            if (this.pc !== pc || this.snapshot.streamId !== streamId) return;
             applyVideoReceiverPlayoutBuffer(ev.receiver, this.snapshot.qualityPreset);
             const stream = ev.streams[0] ?? new MediaStream([ev.track]);
             const pathLabel = this.lastPathLabel || (deriveIceTransportPolicy(this.routeMemory) === 'relay' ? 'Relay TURN' : 'WebRTC Direct');
@@ -1507,6 +1511,7 @@ export class MacRemoteWindowClient {
             preferredCodec: this.snapshot.preferredCodec ?? 'auto',
             pendingRemoteIceCandidates: this.pendingRemoteIceCandidates,
           });
+          if (this.pc !== pc || this.snapshot.streamId !== streamId) return;
           const answerPayload: RemoteWindowStreamAnswerV2Payload = {
             requestId: offerRequestId || `mac-rw-ans-${Date.now()}`,
             streamId,
@@ -1515,6 +1520,7 @@ export class MacRemoteWindowClient {
           };
           this.transport.sendRawJson({ type: 'remote-window-stream-answer-v2', payload: answerPayload });
         } catch (err) {
+          if (this.snapshot.streamId !== streamId) return;
           this.setSnapshot({ phase: 'error', error: err instanceof Error ? err.message : 'WebRTC answer failed' });
         }
       },
@@ -1605,7 +1611,6 @@ export class MacRemoteWindowClient {
     this.recordHistory('mode', '用户手动触发立即重连');
     const connStatus = this.transport.getState?.().connection.status;
     if (connStatus && connStatus !== 'connected') {
-      this.transport.reconnect?.();
       this.setSnapshot({
         phase: this.snapshot.activeTarget ? 'connecting' : 'loading-targets',
         streamId: null,
@@ -1623,6 +1628,7 @@ export class MacRemoteWindowClient {
           });
         }
       }, 10_000);
+      this.transport.reconnect?.();
       return;
     }
     if (this.snapshot.activeTarget) {
@@ -1648,7 +1654,6 @@ export class MacRemoteWindowClient {
     const connStatus = this.transport.getState?.().connection.status;
     if (connStatus && connStatus !== 'connected') {
       this.dispatchRouteEvent({ type: 'CONTROL_DROP', reason });
-      this.transport.reconnect?.();
       this.setSnapshot({
         phase: target ? 'connecting' : 'loading-targets',
         streamId: null,
@@ -1656,6 +1661,7 @@ export class MacRemoteWindowClient {
         occupied: false,
         error: '',
       });
+      if (connStatus !== 'connecting') this.transport.reconnect?.();
       return;
     }
     const fsmEvent: NetworkRouteEvent = {

@@ -73,6 +73,79 @@ vi.mock('../components/TerminalView', () => ({
 }));
 
 describe('TerminalStageShell shared PaneStage integration (red baseline)', () => {
+  it('keeps the real portrait single-pane split entry reachable and cancels a full-pane menu without changing input focus', async () => {
+    const { TerminalStageShell } = await import('./TerminalPageStageShell');
+    const session = { id: 's1', state: 'connected', sessionName: 'main' } as any;
+    const onSplitPane = vi.fn();
+    const onActivatePane = vi.fn();
+    const onInput = vi.fn();
+    const pane = { id: 'real-pane', size: 1, tabs: [{ id: 'tab-s1', sessionId: 's1' }], activeTabId: 'tab-s1' };
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+    const heightDescriptor = Object.getOwnPropertyDescriptor(document.documentElement, 'clientHeight');
+    Object.defineProperty(document.documentElement, 'clientHeight', { configurable: true, value: 844 });
+    const input = document.createElement('textarea');
+    input.value = 'unsent draft';
+    document.body.append(input);
+    input.focus();
+    try {
+      render(<TerminalStageShell interactiveSession={session} renderedPaneSessions={[session]}
+        sessionGroupViewport={{ slots: { top: null, center: session, bottom: null }, visible: { top: false, bottom: false } }}
+        visiblePaneEntries={[{ pane, paneIndex: 0, session }]} splitVisible={false}
+        splitTree={{ type: 'leaf', id: 'leaf-real', pane }}
+        activePaneId="real-pane" terminalChromeBottomPx={0} terminalKeyboardRequested isAndroid
+        onSplitPane={onSplitPane} canSplitPane={false} onTogglePaneZoom={vi.fn()} onActivatePane={onActivatePane} onTerminalInput={onInput}
+        handleTerminalViewportChange={vi.fn()} handleSwipeTab={vi.fn()} handleActiveTerminalActivateInput={vi.fn()}
+        focusNonce={0} terminalFontSize={14} terminalWidthMode="adaptive-phone" absoluteLineNumbersVisible={false}
+        copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }} onLongPressRow={vi.fn()} />);
+      expect(screen.getByTestId('terminal-session-group-center')).toBeTruthy();
+      const terminal = screen.getByTestId('terminal-view-s1');
+      const split = screen.getByRole('button', { name: '拆分窗格' });
+      fireEvent.pointerDown(split);
+      fireEvent.click(split);
+      expect(screen.getByRole('status').textContent).toContain('已满');
+      for (const label of ['向左拆分', '向右拆分', '向上拆分', '向下拆分']) {
+        expect((screen.getByRole('button', { name: label }) as HTMLButtonElement).disabled).toBe(true);
+      }
+      fireEvent.pointerDown(screen.getByRole('button', { name: '返回收起' }));
+      fireEvent.click(screen.getByRole('button', { name: '返回收起' }));
+      expect(screen.queryByRole('group', { name: '选择拆分方向' })).toBeNull();
+      expect(screen.getByTestId('terminal-view-s1')).toBe(terminal);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe('unsent draft');
+      expect(onSplitPane).not.toHaveBeenCalled();
+      expect(onActivatePane).not.toHaveBeenCalled();
+      expect(onInput).not.toHaveBeenCalled();
+    } finally {
+      input.remove();
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1024 });
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: 768 });
+      if (heightDescriptor) Object.defineProperty(document.documentElement, 'clientHeight', heightDescriptor);
+      else Reflect.deleteProperty(document.documentElement, 'clientHeight');
+    }
+  });
+  it('routes narrow pane controls to the existing owner and gives input only to the focused pane', async () => {
+    const { TerminalStageShell } = await import('./TerminalPageStageShell');
+    const session = { id: 's1', state: 'connected', sessionName: 'main' } as any;
+    const onSplitPane = vi.fn();
+    const onTogglePaneZoom = vi.fn();
+    const onTerminalInput = vi.fn();
+    const pane = (id: string) => ({ id, size: 0.5, tabs: [{ id: 'tab-s1', sessionId: 's1' }], activeTabId: 'tab-s1' });
+    render(<TerminalStageShell interactiveSession={session} renderedPaneSessions={[session]}
+      visiblePaneEntries={[{ pane: pane('p1'), paneIndex: 0, session }, { pane: pane('p2'), paneIndex: 1, session }]}
+      splitVisible activePaneId="p1" terminalChromeBottomPx={0} terminalKeyboardRequested={false} isAndroid
+      onSplitPane={onSplitPane} onTogglePaneZoom={onTogglePaneZoom} onTerminalInput={onTerminalInput}
+      handleTerminalViewportChange={vi.fn()} handleSwipeTab={vi.fn()} handleActiveTerminalActivateInput={vi.fn()}
+      focusNonce={0} terminalFontSize={14} terminalWidthMode="adaptive-phone" absoluteLineNumbersVisible={false}
+      copySelection={{ active: false, sessionId: null, startRowIndex: null, endRowIndex: null, menu: null }} onLongPressRow={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: '向下拆分' })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: '拆分窗格' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: '向下拆分' }));
+    expect(onSplitPane).toHaveBeenCalledWith('p1', 'down');
+    fireEvent.click(screen.getAllByRole('button', { name: '放大窗格' })[0]);
+    expect(onTogglePaneZoom).toHaveBeenCalledWith('p1');
+    expect(terminalViewSpy.mock.calls.slice(-2).map(([props]) => props.onInput)).toEqual([onTerminalInput, undefined]);
+  });
   it('renders single-pane mode via shared PaneStage when splitVisible=false', async () => {
     const { TerminalStageShell } = await import('./TerminalPageStageShell');
     const { container } = render(

@@ -1,0 +1,16 @@
+/entry/src/main/resources/rawfile/web/
+/.idea/
+/build-profile.json5
+.hvigor/
+build/
+oh_modules/
+node_modules/
+local.properties
+oh-package-lock.json5
+*.hap
+*.app
+*.p12
+*.p7b
+*.cer
+*.csr
+*.keystore

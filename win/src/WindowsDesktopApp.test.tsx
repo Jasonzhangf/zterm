@@ -53,6 +53,7 @@ vi.mock('./windows-terminal-session', async () => {
 });
 
 beforeEach(() => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   window.localStorage.clear();
   (window as any).ztermWindows = { platform: 'test' };
   ensureMock.mockClear();
@@ -72,8 +73,28 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   window.localStorage.clear();
   delete (window as any).ztermWindows;
+});
+
+it('splits the active pane in either axis and restores zoom without closing sessions', () => {
+  const { container } = render(<WindowsDesktopApp />);
+  fireEvent.click(screen.getByRole('button', { name: 'alpha' }));
+  fireEvent.click(screen.getByLabelText('Split direction'));
+  fireEvent.change(screen.getByLabelText('Split direction'), { target: { value: 'down' } });
+  fireEvent.click(screen.getByTestId('windows-split-current-tab'));
+  fireEvent.change(screen.getByLabelText('Split direction'), { target: { value: 'right' } });
+  fireEvent.click(screen.getByTestId('windows-split-current-tab'));
+  expect(container.querySelectorAll('[data-testid="pane-stage-frame"]')).toHaveLength(3);
+  fireEvent.click(screen.getByRole('button', { name: 'Maximize active pane' }));
+  expect(screen.getByRole('button', { name: 'Restore pane layout' })).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.getByRole('button', { name: 'Maximize active pane' })).toBeInTheDocument();
+  expect(container.querySelectorAll('[data-testid="pane-stage-frame"]')).toHaveLength(3);
+  fireEvent.click(screen.getByRole('button', { name: 'Close active pane' }));
+  expect(container.querySelectorAll('[data-testid="pane-stage-frame"]')).toHaveLength(2);
+  expect(closeMock).not.toHaveBeenCalled();
 });
 
 type WindowsSessionStatus = 'idle' | 'connecting' | 'connected' | 'error';

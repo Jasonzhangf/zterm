@@ -350,6 +350,7 @@ const TERMINAL_THEME_PRESET_LIST: TerminalThemePreset[] = [
     cursor: '#57606a',
     cursorAccent: '#eaeef2',
     selection: 'rgba(0, 0, 0, 0.1)',
+    selectionForeground: '#24292f',
     colors: [
       '#57606a', '#970b16', '#07962a', '#a27a00',
       '#003e8a', '#e94691', '#89d1ec', '#ffffff',
@@ -621,7 +622,11 @@ const TERMINAL_THEME_PRESETS = Object.freeze(
 );
 
 export const DEFAULT_TERMINAL_THEME_ID: TerminalThemeId = 'classic-dark';
-export const TERMINAL_THEME_OPTIONS = TERMINAL_THEME_PRESET_LIST.map((preset) => TERMINAL_THEME_PRESETS[preset.id]);
+export const TERMINAL_THEME_OPTIONS = [
+  TERMINAL_THEME_PRESETS['classic-dark'],
+  TERMINAL_THEME_PRESETS['tabby-github-light'],
+  TERMINAL_THEME_PRESETS['tabby-cobalt2'],
+] as const;
 
 export function isTerminalThemeId(input: unknown): input is TerminalThemeId {
   return typeof input === 'string' && input in TERMINAL_THEME_PRESETS;

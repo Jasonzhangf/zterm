@@ -60,6 +60,12 @@ The remote session close slice has unit coverage for inline confirm/cancel, one 
 
 ## Desktop shell initialization
 
+`windows.workspace.compose` owns one shared `SplitTreeWorkspace` per Windows work area. Its `panes` property is a read projection of tree leaves, including area weights for existing status/tab consumers. Pane and tab writes update tree leaves. Shared `splitTreePane`, `resizeSplitTreeNode`, and `closeSplitTreePane` own topology changes. Windows does not keep a second flat layout state or apply the old flat pane cap.
+
+`WindowsWorkspaceStage` projects that tree through shared `PaneStage` using `splitTree`, `onSplitResize`, and `zoomedPaneId`. Split direction selection, current-session split, empty split, close, maximize, restore, and Escape update only local workspace state. Closing the last view retains its pane ID with an empty chooser. Removing a focused pane preserves the prior left-neighbor focus policy. Zoom keeps tree and tab identity, and clears when the zoomed pane closes. Session termination remains the separate confirmed sidebar action; runtime identity remains the tab ID in `WindowsTerminalRegistry`.
+
+The shared recursive PaneStage interface is implemented by the stage owner. Windows consumes its agreed props without providing another layout renderer. Integration must verify nested rendering, divider dragging/cancel/keyboard input, and keeping mounted content through zoom in the actual Windows client.
+
 - DAGPipe graph: `android/docs/dagpipe/windows-remote-access-client.graph.json`
 - Test design: `win/docs/testing/windows-desktop-shell-test-design.md`
 - Electron main, CommonJS preload artifact, renderer, shell, profile/session sidebar, workspace, shared transport binding, shared renderer, and status bar bindings are anchored in the DAGPipe graph above.

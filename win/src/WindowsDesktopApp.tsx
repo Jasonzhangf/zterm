@@ -7,6 +7,7 @@ import {
   type PaneSlotDefinition,
   type PaneTabDescriptor,
   type WorkspacePane,
+  type SplitTreePlacement,
 } from '@zterm/shared';
 import {
   createWindowsSessionControl,
@@ -23,12 +24,14 @@ import {
   changeWindowsWorkspaceTabSession,
   closeWindowsWorkspaceTarget,
   closeWindowsWorkspaceTab,
+  closeWindowsWorkspacePane,
   createWindowsWorkspaceState,
   listWindowsWorkspaceRuntimeTabs,
   moveWindowsWorkspaceTab,
   openWindowsWorkspaceTab,
   openWindowsWorkspaceTabInPane,
-  resizeWindowsWorkspacePanes,
+  resizeWindowsWorkspaceSplit,
+  zoomWindowsWorkspacePane,
   splitWindowsWorkspace,
   splitWindowsWorkspaceEmpty,
   type WindowsWorkspaceState,
@@ -43,6 +46,13 @@ interface WindowsPaneContextMenuState {
   left: number;
   top: number;
 }
+
+const SPLIT_DIRECTIONS: ReadonlyArray<{ value: SplitTreePlacement; label: string }> = [
+  { value: 'right', label: 'Right' },
+  { value: 'left', label: 'Left' },
+  { value: 'down', label: 'Down' },
+  { value: 'up', label: 'Up' },
+];
 
 function hasWindowsWorkspaceTab(
   workspace: WindowsWorkspaceState,
@@ -235,10 +245,19 @@ export function WindowsWorkspaceStage({
   onChange: (next: WindowsWorkspaceState) => void;
   onEmptyPaneSelect: (paneId: string) => void;
   onTabContextMenu: (paneId: string, tabId: string, anchor: { left: number; top: number }) => void;
-  onSplitCurrentTab: (paneId: string, tabId: string) => void;
-  onSplitNewSession: () => void;
+  onSplitCurrentTab: (paneId: string, tabId: string, placement: SplitTreePlacement) => void;
+  onSplitNewSession: (placement: SplitTreePlacement) => void;
   onNewPaneTab: (paneId: string) => void;
 }) {
+  const [splitDirection, setSplitDirection] = useState<SplitTreePlacement>('right');
+  useEffect(() => {
+    if (!workspace.zoomedPaneId) return;
+    const restore = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onChange(zoomWindowsWorkspacePane(workspace, null));
+    };
+    window.addEventListener('keydown', restore);
+    return () => window.removeEventListener('keydown', restore);
+  }, [workspace, onChange]);
   const slots: PaneSlotDefinition[] = workspace.panes.map((pane, paneIndex) => {
     const activeTab = pane.tabs.find((tab) => tab.id === pane.activeTabId) ?? pane.tabs[0]!;
     return {
@@ -270,17 +289,23 @@ export function WindowsWorkspaceStage({
       <div className="windows-pane-toolbar">
         <span className="workspace-toolbar-label">Panes</span>
         <div className="workspace-toolbar-actions">
-          <button type="button" className="secondary small" data-testid="windows-split-current-tab" title="Split current session into a new pane" aria-label="Split current session into a new pane" disabled={!workspace.panes.some((pane) => pane.id === workspace.activePaneId && pane.tabs.some((tab) => tab.id === pane.activeTabId && tab.target))} onClick={() => { const pane = workspace.panes.find((candidate) => candidate.id === workspace.activePaneId)!; const tab = pane.tabs.find((candidate) => candidate.id === pane.activeTabId && candidate.target); if (tab) onSplitCurrentTab(pane.id, tab.id); }}>分屏当前 Session</button>
-          <button type="button" className="secondary small" data-testid="windows-split-new-session" title="Open a new empty pane and choose a session" aria-label="Open a new empty pane and choose a session" onClick={onSplitNewSession}>新建分屏</button>
+          <select aria-label="Split direction" value={splitDirection} onChange={(event) => setSplitDirection(event.target.value as SplitTreePlacement)}>
+            {SPLIT_DIRECTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          <button type="button" className="secondary small" data-testid="windows-split-current-tab" title="Split current session into a new pane" aria-label="Split current session into a new pane" disabled={!workspace.panes.some((pane) => pane.id === workspace.activePaneId && pane.tabs.some((tab) => tab.id === pane.activeTabId && tab.target))} onClick={() => { const pane = workspace.panes.find((candidate) => candidate.id === workspace.activePaneId)!; const tab = pane.tabs.find((candidate) => candidate.id === pane.activeTabId && candidate.target); if (tab) onSplitCurrentTab(pane.id, tab.id, splitDirection); }}>分屏当前 Session</button>
+          <button type="button" className="secondary small" data-testid="windows-split-new-session" title="Open a new empty pane and choose a session" aria-label="Open a new empty pane and choose a session" onClick={() => onSplitNewSession(splitDirection)}>新建分屏</button>
+          <button type="button" className="secondary small" aria-label={workspace.zoomedPaneId ? 'Restore pane layout' : 'Maximize active pane'} onClick={() => onChange(zoomWindowsWorkspacePane(workspace, workspace.zoomedPaneId ? null : workspace.activePaneId))}>{workspace.zoomedPaneId ? '还原' : '放大'}</button>
+          <button type="button" className="secondary small" aria-label="Close active pane" onClick={() => onChange(closeWindowsWorkspacePane(workspace, workspace.activePaneId))}>关闭窗格</button>
         </div>
       </div>
       <PaneStage
         platform="desktop"
         splitVisible={workspace.panes.length > 1}
         slots={slots}
+        splitTree={workspace.tree}
+        zoomedPaneId={workspace.zoomedPaneId}
+        onSplitResize={(splitNodeId, ratio) => onChange(resizeWindowsWorkspaceSplit(workspace, splitNodeId, ratio))}
         onActivatePane={(paneId) => onChange(activateWindowsWorkspacePane(workspace, paneId))}
-        onPaneRatioChange={({ sourcePaneId, targetPaneId, ratio }) =>
-          onChange(resizeWindowsWorkspacePanes(workspace, sourcePaneId, targetPaneId, ratio))}
       />
     </section>
   );
@@ -474,17 +499,17 @@ export function WindowsDesktopApp() {
         onChange={setWorkspace}
         onEmptyPaneSelect={handleEmptyPaneSelect}
         onTabContextMenu={(paneId, tabId, anchor) => setContextMenu({ paneId, tabId, left: anchor.left, top: anchor.top })}
-        onSplitCurrentTab={(paneId, tabId) => {
+        onSplitCurrentTab={(paneId, tabId, placement) => {
           const pane = workspace.panes.find((candidate) => candidate.id === paneId);
           const tab = pane?.tabs.find((candidate) => candidate.id === tabId);
           const target = tab?.target;
           if (pane && target) {
-            setWorkspace((current) => splitWindowsWorkspace(current, target));
+            setWorkspace((current) => splitWindowsWorkspace(current, target, placement, paneId));
           }
         }}
-        onSplitNewSession={() => {
+        onSplitNewSession={(placement) => {
           setPendingSessionReplacement(null);
-          setWorkspace((current) => splitWindowsWorkspaceEmpty(current));
+          setWorkspace((current) => splitWindowsWorkspaceEmpty(current, placement));
         }}
         onNewPaneTab={(paneId) => {
           setPendingSessionReplacement(null);

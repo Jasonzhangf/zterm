@@ -3,13 +3,15 @@ import {
   activateWindowsWorkspaceTab,
   changeWindowsWorkspaceTabSession,
   closeWindowsWorkspaceTab,
+  closeWindowsWorkspacePane,
   closeWindowsWorkspaceTarget,
   createWindowsWorkspaceState,
   listWindowsWorkspaceRuntimeTabs,
   moveWindowsWorkspaceTab,
   openWindowsWorkspaceTab,
   openWindowsWorkspaceTabInPane,
-  resizeWindowsWorkspacePanes,
+  resizeWindowsWorkspaceSplit,
+  zoomWindowsWorkspacePane,
   splitWindowsWorkspace,
   splitWindowsWorkspaceEmpty,
 } from './windows-workspace';
@@ -17,6 +19,49 @@ import {
 const target = (sessionName: string) => ({ bridgeHost: '127.0.0.1', bridgePort: 3333, sessionName });
 
 describe('windows workspace shared composition', () => {
+  it('retains nested topology, independent ratios, tabs and focus across zoom and close', () => {
+    let workspace = openWindowsWorkspaceTab(createWindowsWorkspaceState(), target('alpha'));
+    const originalPaneId = workspace.activePaneId;
+    const originalTabId = workspace.panes[0]!.activeTabId;
+    workspace = splitWindowsWorkspace(workspace, target('beta'), 'down');
+    const betaPaneId = workspace.activePaneId;
+    workspace = splitWindowsWorkspace(workspace, target('gamma'), 'left');
+    const gammaPaneId = workspace.activePaneId;
+    if (workspace.tree.type !== 'split' || workspace.tree.second.type !== 'split') throw new Error('Expected nested split');
+    const rootId = workspace.tree.id;
+    const nestedId = workspace.tree.second.id;
+    expect(workspace.tree.direction).toBe('column');
+    expect(workspace.tree.second.direction).toBe('row');
+    workspace = resizeWindowsWorkspaceSplit(workspace, rootId, 0.65);
+    workspace = resizeWindowsWorkspaceSplit(workspace, nestedId, 0.3);
+    const treeBeforeZoom = workspace.tree;
+    workspace = zoomWindowsWorkspacePane(workspace, betaPaneId);
+    expect(workspace.tree).toBe(treeBeforeZoom);
+    expect(workspace.activePaneId).toBe(betaPaneId);
+    workspace = zoomWindowsWorkspacePane(workspace, null);
+    expect(workspace.tree).toBe(treeBeforeZoom);
+    workspace = zoomWindowsWorkspacePane(workspace, gammaPaneId);
+    workspace = closeWindowsWorkspacePane(workspace, gammaPaneId);
+    expect(workspace.zoomedPaneId).toBeNull();
+    expect(workspace.tree).toMatchObject({ id: rootId, ratio: 0.65, second: { type: 'leaf', pane: { id: betaPaneId } } });
+    expect(workspace.panes.find((pane) => pane.id === originalPaneId)?.activeTabId).toBe(originalTabId);
+    expect(listWindowsWorkspaceRuntimeTabs(workspace).map((tab) => tab.title)).toEqual(['alpha', 'beta']);
+  });
+
+  it('splits empty panes without a flat pane cap and clears zoom on the last view close', () => {
+    let workspace = createWindowsWorkspaceState();
+    for (let index = 0; index < 5; index++) workspace = splitWindowsWorkspaceEmpty(workspace, 'down');
+    expect(workspace.panes).toHaveLength(6);
+    expect(listWindowsWorkspaceRuntimeTabs(workspace)).toEqual([]);
+    for (const pane of workspace.panes.slice(1)) workspace = closeWindowsWorkspacePane(workspace, pane.id);
+    const paneId = workspace.activePaneId;
+    workspace = zoomWindowsWorkspacePane(workspace, paneId);
+    workspace = closeWindowsWorkspaceTab(workspace, paneId, workspace.panes[0]!.activeTabId);
+    expect(workspace.zoomedPaneId).toBeNull();
+    expect(workspace.panes[0]!.id).toBe(paneId);
+    expect(workspace.panes[0]!.tabs[0]!.target).toBeNull();
+  });
+
   it('opens tabs, splits panes, activates and resizes through shared workspace identity', () => {
     let workspace = openWindowsWorkspaceTab(createWindowsWorkspaceState(), target('alpha'));
     workspace = openWindowsWorkspaceTab(workspace, target('beta'));
@@ -31,8 +76,8 @@ describe('windows workspace shared composition', () => {
     expect(workspace.activePaneId).toBe(firstPane.id);
     expect(workspace.panes[0]!.activeTabId).toBe(firstPane.tabs[0]!.id);
 
-    const secondPane = workspace.panes[1]!;
-    workspace = resizeWindowsWorkspacePanes(workspace, firstPane.id, secondPane.id, 0.7);
+    if (workspace.tree.type !== 'split') throw new Error('Expected split');
+    workspace = resizeWindowsWorkspaceSplit(workspace, workspace.tree.id, 0.7);
     expect(workspace.panes[0]!.size).toBeCloseTo(0.7);
     expect(workspace.panes[1]!.size).toBeCloseTo(0.3);
   });

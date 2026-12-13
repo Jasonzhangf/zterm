@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   formatRemoteWindowAppName,
+  isDesktopDisplayTarget,
   projectHostStreamCatalog,
   readRememberedStreamTarget,
   resolveStreamTargetSelectionDecision,
@@ -52,7 +53,6 @@ import {
   isIpLikeServerLabel,
   isTransientStreamCatalogError,
   pageStyle,
-  pickDefaultStreamTarget,
   PlusGlyph,
   readAutoResumeStreamEnabled,
   readLastStreamSession,
@@ -87,6 +87,7 @@ interface ConnectionsPageProps {
   onConnectStreamTarget?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
   onPrepareStreamHost?: (host: Host) => string | void;
   onOpenSettings: () => void;
+  onAddConnection?: () => void;
   focusSettingsButtonNonce?: number;
   onFocusSettingsButtonConsumed?: () => void;
 }
@@ -143,6 +144,7 @@ export function ConnectionsPage({
   onConnectStreamTarget,
   onPrepareStreamHost,
   onOpenSettings,
+  onAddConnection,
   focusSettingsButtonNonce = 0,
   onFocusSettingsButtonConsumed,
 }: ConnectionsPageProps) {
@@ -459,10 +461,7 @@ export function ConnectionsPage({
     };
   }, [savedConnections]);
 
-  const launchStreamTarget = (
-    sessionId: string,
-    target: RemoteWindowStreamTargetManifest,
-  ) => {
+  const launchStreamTarget = (sessionId: string, target: RemoteWindowStreamTargetManifest) => {
     if (currentCatalogSessionRef.current !== sessionId) return;
     onConnectStreamTarget?.(sessionId, target);
   };
@@ -631,12 +630,10 @@ export function ConnectionsPage({
           const defaultTarget = resolveHomeStreamTarget(response.targets, successfulApp, null, () => resolveStreamTargetSelectionDecision({
             targets: response.targets,
             remembered: readRememberedStreamTarget(hostKey),
-            allowDefaultFallback: true,
-            pickDefaultTarget: (items) => pickDefaultStreamTarget([...items]) ?? null,
           }));
-          if (defaultTarget) {
+          if (defaultTarget && !isDesktopDisplayTarget(defaultTarget)) {
             launchStreamTarget(sessionId, defaultTarget);
-          } else if (successfulApp) {
+          } else if (successfulApp && !defaultTarget) {
             setStreamSelectionError('上次成功串流的 App 已消失或窗口不唯一，请从目录重新选择');
           }
         },
@@ -1270,19 +1267,18 @@ export function ConnectionsPage({
                   </div>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     {streamHistory.slice(0, 5).map((entry) => {
-                      const matchedMachine = streamableMachines.find((m) => (
-                        m.key === entry.hostKey || (entry.hostId && m.host?.id === entry.hostId)
-                      ));
+                      const record: LastStreamSessionRecord = {
+                        machineKey: entry.hostKey, machineLabel: entry.hostLabel, hostId: entry.hostId,
+                        streamTargetId: entry.targetId ?? '', appBundleId: entry.appBundleId ?? '',
+                        title: entry.windowTitle ?? entry.targetTitle, savedAt: entry.updatedAt,
+                      };
                       return (
                         <AmbientButton
                           key={entry.id}
                           type="button"
                           data-testid="history-stream-chip"
-                          onClick={() => {
-                            if (matchedMachine?.host) {
-                              handleSelectStreamServer(matchedMachine.host);
-                            }
-                          }}
+                          disabled={!findRecordedStreamMachine(record)}
+                          onClick={() => handleResumeLastStream(record)}
                           style={{
                             height: '32px',
                             padding: '0 10px',
@@ -1379,14 +1375,15 @@ export function ConnectionsPage({
                     {visibleSavedConnections.length}
                   </span>
                 </div>
-                <AmbientButton
+                {visibleSavedConnections.length > 0 ? <AmbientButton
                   variant="accent"
                   aria-label="配置服务器"
                   title="配置服务器"
-                  onClick={onOpenSettings}
+                  onClick={onAddConnection}
+                  disabled={!onAddConnection}
                 >
                   <PlusGlyph />
-                </AmbientButton>
+                </AmbientButton> : null}
               </div>
               {visibleSavedConnections.length === 0 ? (
             <div
@@ -1418,7 +1415,8 @@ export function ConnectionsPage({
                 variant="accent-wide"
                 aria-label="添加第一台服务器"
                 title="添加服务器"
-                onClick={onOpenSettings}
+                onClick={onAddConnection}
+                disabled={!onAddConnection}
               >
                 <PlusGlyph />
                 添加服务器

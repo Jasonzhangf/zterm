@@ -29,6 +29,7 @@ import { AmbientButton, AmbientInput, AmbientSelect } from '../ambient';
 import type { RemoteWindowOrientationPolicy, RemoteWindowResizePolicy } from './remote-window-overlay-helpers';
 
 export interface RemoteWindowMorePanelProps {
+  quickTools?: ReactNode;
   fullscreen: boolean;
   streamStatusText: string;
   networkStatusText: string;
@@ -67,6 +68,7 @@ export interface RemoteWindowMorePanelProps {
 }
 
 export function RemoteWindowMorePanel({
+  quickTools,
   fullscreen,
   streamStatusText,
   networkStatusText,
@@ -169,6 +171,11 @@ export function RemoteWindowMorePanel({
           收起
         </AmbientButton>
       </div>
+      {quickTools && (
+        <div role="group" aria-label="串流快捷操作" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, paddingBlock: 6 }}>
+          {quickTools}
+        </div>
+      )}
       {fullscreen ? (
         <AmbientButton
           type="button"

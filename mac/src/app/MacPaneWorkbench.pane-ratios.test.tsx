@@ -12,7 +12,7 @@
  */
 
 import { cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MacPaneWorkbench } from './MacPaneWorkbench';
 import {
   createInitialWorkbenchState,
@@ -76,8 +76,12 @@ function makeBridgeSettings(): BridgeSettings {
   } as any;
 }
 
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 600));
+});
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
 
 describe('MacPaneWorkbench pane ratio (drag-resize)', () => {
@@ -96,31 +100,11 @@ describe('MacPaneWorkbench pane ratio (drag-resize)', () => {
         bridgeSettings={makeBridgeSettings()}
       />,
     );
-    const divider = container.querySelector('[data-testid^="mac-pane-divider-"]') as HTMLElement | null;
+    const divider = container.querySelector('[role="separator"]') as HTMLElement | null;
     expect(divider).toBeTruthy();
     // pointerdown 不应抛错
     fireEvent.pointerDown(divider!, { clientX: 100, clientY: 200, button: 0 });
   });
-
-  it('setWorkbench 在 pointerdown + window pointermove 之后被调用（drag-resize 路径）', () => {
-    let workbench: MacWorkbenchState = createInitialWorkbenchState();
-    workbench = openConnectionInWorkbench(workbench, makeTarget('a'));
-    workbench = splitActivePaneRight(workbench);
-    const setWorkbench = vi.fn();
-    const { container } = render(
-      <MacPaneWorkbench
-        workbench={workbench}
-        setWorkbench={setWorkbench}
-        hosts={[]}
-        platform="desktop"
-        splitVisible
-        runtimeRegistry={makeRuntimeRegistryStub()}
-        bridgeSettings={makeBridgeSettings()}
-      />,
-    );
-    // jsdom 缺真实 layout，真实计算应取 stage 宽度而不是 divider wrapper。
-    const bcr = { width: 1000, height: 600, left: 0, top: 0, right: 1000, bottom: 600, x: 0, y: 0, toJSON: () => ({}) };
-    }); /* removed legacy test block */
 
   it('drag-resize in tree mode fires onPaneRatioChange', () => {
     let workbench: MacWorkbenchState = createInitialWorkbenchState();
@@ -138,18 +122,11 @@ describe('MacPaneWorkbench pane ratio (drag-resize)', () => {
         bridgeSettings={makeBridgeSettings()}
       />,
     );
-    // In tree mode, the MacPaneTreeNode ref is the split-row/col div itself.
-    // Mock all divs to return the split container dimensions.
-    container.querySelectorAll('div').forEach((el) => {
-      (el as HTMLElement).getBoundingClientRect = () =>
-        ({ width: 1000, height: 600, left: 0, top: 0, right: 1000, bottom: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
-    });
-    const divider = container.querySelector('[data-testid^="mac-pane-divider-"]') as HTMLElement | null;
+    const divider = container.querySelector('[role="separator"]') as HTMLElement | null;
     expect(divider).toBeTruthy();
-    // Drag from clientX=100 to clientX=350; splitRow width=1000, left=0 → ratio=0.35 (valid)
-    fireEvent.pointerDown(divider!, { clientX: 100, clientY: 200, button: 0 });
-    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 350, clientY: 200, bubbles: true } as any));
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 350, clientY: 200, bubbles: true } as any));
+    fireEvent.pointerDown(divider!, { pointerId: 1, clientX: 500, clientY: 200, button: 0 });
+    fireEvent.pointerMove(divider!, { pointerId: 1, clientX: 350, clientY: 200 });
+    fireEvent.pointerUp(divider!, { pointerId: 1, clientX: 350, clientY: 200 });
     expect(setWorkbench).toHaveBeenCalled();
   });
 
@@ -176,17 +153,14 @@ describe('MacPaneWorkbench pane ratio (drag-resize)', () => {
         bridgeSettings={makeBridgeSettings()}
       />,
     );
-    container.querySelectorAll('div').forEach((el) => {
-      (el as HTMLElement).getBoundingClientRect = () => ({ width: 1000, height: 600, left: 0, top: 0, right: 1000, bottom: 600, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
-    });
-    const divider = container.querySelector('[data-testid^="mac-pane-divider-"]') as HTMLElement | null;
-    fireEvent.pointerDown(divider!, { clientX: 100, clientY: 200, button: 0 });
-    window.dispatchEvent(new PointerEvent('pointermove', { clientX: 350, clientY: 200, bubbles: true } as any));
-    window.dispatchEvent(new PointerEvent('pointerup', { clientX: 350, clientY: 200, bubbles: true } as any));
-    // drag 后 pane size 被 shared resizePaneRatio normalize 过
-    const newSize = finalWorkbench.workspace.panes[0].size;
-    expect(Number.isFinite(newSize)).toBe(true);
-    expect(newSize).toBeGreaterThan(0);
-    expect(newSize).toBeLessThanOrEqual(1);
+    const divider = container.querySelector('[role="separator"]') as HTMLElement | null;
+    fireEvent.pointerDown(divider!, { pointerId: 1, clientX: 500, clientY: 200, button: 0 });
+    fireEvent.pointerMove(divider!, { pointerId: 1, clientX: 350, clientY: 200 });
+    fireEvent.pointerUp(divider!, { pointerId: 1, clientX: 350, clientY: 200 });
+    // Shared stage emits the split identity; only the tree ratio changes.
+    expect(finalWorkbench.paneTreeRoot?.type).toBe('split');
+    if (finalWorkbench.paneTreeRoot?.type !== 'split') throw new Error('Expected split tree');
+    expect(finalWorkbench.paneTreeRoot.ratio).toBeCloseTo(0.35, 1);
+    expect(finalWorkbench.workspace).toBe(workbench.workspace);
   });
 });

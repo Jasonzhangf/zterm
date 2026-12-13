@@ -93,7 +93,7 @@ public class AndroidConnectionService extends Service {
     private static final long HEARTBEAT_WAKELOCK_LEASE_MS = 3_500L;
     private static final long ROUTE_PROBE_FOREGROUND_INTERVAL_MS = 45_000L;
     private static final long ROUTE_PROBE_BACKGROUND_INTERVAL_MS = 120_000L;
-    private static final long ROUTE_PROBE_HTTP_TIMEOUT_MS = 1_500L;
+    private static final long STANDBY_REPLY_TIMEOUT_MS = 3_000L;
     private static final int HEARTBEAT_MISSES_BEFORE_RECONNECT = 2;
     private static final long INITIAL_BACKOFF_MS = 1_000L;
     private static final long MAX_BACKOFF_MS = 30_000L;
@@ -146,7 +146,6 @@ public class AndroidConnectionService extends Service {
                         listener.onEvent(AndroidConnectionServiceEventEnvelope.stateChanged(snap));
                     }
                 }
-                runtime.probeOnBindOrResume();
             }
         });
     }
@@ -414,30 +413,6 @@ public class AndroidConnectionService extends Service {
             }
         }
         return false;
-    }
-
-    static int routeBandwidthRank(String path) {
-        return AndroidRouteDecisionEngine.routeBandwidthRank(path);
-    }
-
-    @Nullable
-    static String buildHealthProbeUrl(String wsUrl) {
-        if (wsUrl == null || wsUrl.trim().isEmpty()) {
-            return null;
-        }
-        try {
-            URI uri = new URI(wsUrl.trim());
-            String scheme = "wss".equalsIgnoreCase(uri.getScheme()) ? "https" : "http";
-            String host = uri.getHost();
-            if (host == null || host.trim().isEmpty()) {
-                return null;
-            }
-            int port = uri.getPort();
-            String authority = port > 0 ? (host.contains(":") ? "[" + host + "]:" + port : host + ":" + port) : host;
-            return scheme + "://" + authority + "/health";
-        } catch (URISyntaxException ignored) {
-            return null;
-        }
     }
 
     /**
@@ -1155,7 +1130,7 @@ public class AndroidConnectionService extends Service {
         volatile long lastPingAt;
         volatile long lastPingIntervalMs = HEARTBEAT_INTERVAL_MS;
         volatile long lastMuxRttMs = -1L;
-        volatile boolean routeProbeInFlight;
+        private final Map<String, StandbyMux> standby = new LinkedHashMap<>();
         volatile long transportNetworkGeneration;
         /**
          * Target-scoped network epoch. Only a retirement that affects this target
@@ -1239,58 +1214,9 @@ public class AndroidConnectionService extends Service {
         }
 
         void probeOnBindOrResume() {
-            if (stopped) {
-                return;
-            }
-            AndroidConnectionServiceSnapshot.State state = stateMachine == null
-                ? null : stateMachine.readSnapshot().state;
-            if (state != null && isConnectedState(state)) {
-                if ((socket == null && rtcBackend == null) || transportNetworkGeneration != networkEpoch) {
-                    transportFailure("stale-connected-transport",
-                        "connected state missing live transport or stale network epoch on resume");
-                    return;
-                }
-                // Re-publish current Service-owned snapshot immediately so a resumed or
-                // recreated Activity/WebView synchronizes to the live generation right away.
-                publishSnapshot(stateMachine.readSnapshot());
-                long now = System.currentTimeMillis();
-                final String expectedGeneration = generation;
-                final long probeSentAt = now;
-                JSONObject payload = new JSONObject();
-                try {
-                    payload.put("sentAt", probeSentAt);
-                } catch (JSONException ignored) {
-                }
-                JSONObject frame = new JSONObject();
-                try {
-                    frame.put("type", "mux-ping");
-                    frame.put("payload", payload);
-                    send(frame);
-                    workerHandler.postDelayed(() -> {
-                        if (stopped || expectedGeneration == null
-                            || !expectedGeneration.equals(generation)
-                            || (socket == null && rtcBackend == null)) {
-                            return;
-                        }
-                        if (lastActivityAt < probeSentAt) {
-                            transportFailure("foreground-probe-timeout",
-                                "mux socket unresponsive after resume probe");
-                        }
-                    }, 1_200L);
-                } catch (JSONException ignored) {
-                }
-                return;
-            }
-            // Any non-connected state on foreground resume (including stuck TRANSPORT_OPENING,
-            // MUX_HANDSHAKING, BACKOFF_RECONNECT, or TERMINAL_FAILURE) must discard zombie
-            // half-open candidates and start a clean fresh attempt — matching manual re-entry.
-            if (state != AndroidConnectionServiceSnapshot.State.AUTHENTICATION_ERROR) {
-                closeCurrent("foreground-resume");
-                resetAttemptState();
-                startAttempt();
-                return;
-            }
-            startOrContinue();
+            // Binding is an observer operation. Opening, heartbeat, failure and
+            // backoff all continue on their original service generation.
+            if (!stopped && stateMachine != null) publishSnapshot(stateMachine.readSnapshot());
         }
 
         void setRoutePolicy(AndroidConnectionServiceRoutePolicy policy) {
@@ -2355,97 +2281,106 @@ public class AndroidConnectionService extends Service {
         }
 
         private void routeOptimizationProbeTick(final String expectedGeneration) {
-            if (stopped || !expectedGeneration.equals(generation)) {
-                return;
-            }
+            if (stopped || !expectedGeneration.equals(generation) || !isMuxReady()) return;
             scheduleRouteOptimizationProbe();
-            if (routeProbeInFlight || httpClient == null || routePolicy == null
-                || routePolicy.mode != AndroidConnectionServiceRoutePolicy.Mode.AUTO
-                || committedCandidate == null || committedCandidate.candidate == null) {
-                return;
-            }
-            AndroidConnectionServiceSnapshot.State currentState = stateMachine == null
-                ? null : stateMachine.readSnapshot().state;
-            if (currentState == null || !isConnectedState(currentState)) {
-                return;
-            }
-            final String currentPath = committedCandidate.candidate.path;
-            final long probeNowMs = System.currentTimeMillis();
-            List<RouteCandidate> betterDirectCandidates = new ArrayList<>();
+            if (httpClient == null || routePolicy.mode != AndroidConnectionServiceRoutePolicy.Mode.AUTO
+                || committedCandidate == null || !nonEmpty(target.daemonHostId)) return;
+            Set<String> eligible = new HashSet<>();
             for (RouteCandidate candidate : buildCandidates()) {
-                if (candidate == null || candidate.rtc || candidate.path == null) {
-                    continue;
-                }
-                if (AndroidRouteDecisionEngine.shouldProbeUpgrade(
-                        currentPath, lastMuxRttMs, candidate.path,
-                        routeProfileStore, target.targetKey, networkEpoch, probeNowMs)
-                    && buildHealthProbeUrl(candidate.url) != null) {
-                    betterDirectCandidates.add(candidate);
-                }
+                if (candidate.rtc || Objects.equals(candidate.url, committedCandidate.candidate.url)) continue;
+                eligible.add(candidate.url);
+                standby.computeIfAbsent(candidate.url, ignored -> new StandbyMux(candidate)).check();
             }
-            if (betterDirectCandidates.isEmpty()) {
-                return;
+            for (StandbyMux lane : new ArrayList<>(standby.values())) {
+                if (!eligible.contains(lane.route.url)) lane.retire();
             }
-            routeProbeInFlight = true;
-            final java.util.concurrent.atomic.AtomicInteger remaining =
-                new java.util.concurrent.atomic.AtomicInteger(betterDirectCandidates.size());
-            final java.util.concurrent.atomic.AtomicBoolean upgraded =
-                new java.util.concurrent.atomic.AtomicBoolean(false);
-            OkHttpClient probeClient = httpClient.newBuilder()
-                .connectTimeout(ROUTE_PROBE_HTTP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                .readTimeout(ROUTE_PROBE_HTTP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                .callTimeout(ROUTE_PROBE_HTTP_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-                .build();
-            for (final RouteCandidate candidate : betterDirectCandidates) {
-                final String probeUrl = buildHealthProbeUrl(candidate.url);
-                if (probeUrl == null) {
-                    if (remaining.decrementAndGet() == 0) {
-                        routeProbeInFlight = false;
-                    }
-                    continue;
-                }
-                final long probeStartedAt = System.currentTimeMillis();
-                Request req = new Request.Builder().url(probeUrl).get().build();
-                probeClient.newCall(req).enqueue(new okhttp3.Callback() {
-                    @Override
-                    public void onFailure(okhttp3.Call call, java.io.IOException e) {
-                        if (remaining.decrementAndGet() == 0) {
-                            postToWorker(() -> routeProbeInFlight = false);
-                        }
-                    }
+        }
 
-                    @Override
-                    public void onResponse(okhttp3.Call call, Response response) {
-                        boolean ok = response.isSuccessful();
-                        long rttMs = Math.max(0L, System.currentTimeMillis() - probeStartedAt);
-                        response.close();
-                        postToWorker(() -> {
-                            if (remaining.decrementAndGet() == 0) {
-                                routeProbeInFlight = false;
-                            }
-                            if (!ok || stopped || !expectedGeneration.equals(generation)
-                                || routePolicy == null
-                                || routePolicy.mode != AndroidConnectionServiceRoutePolicy.Mode.AUTO) {
+        private void stopStandby() {
+            for (StandbyMux lane : new ArrayList<>(standby.values())) lane.retire();
+        }
+
+        // All state changes run on the service worker. A standby has its own
+        // handshake and heartbeat, never a terminal channel or media session.
+        private final class StandbyMux extends WebSocketListener {
+            final RouteCandidate route;
+            final Runnable deadline = this::retire;
+            WebSocket peer;
+            boolean ready;
+            long sentAt;
+
+            StandbyMux(RouteCandidate route) { this.route = route; }
+
+            void check() {
+                sentAt = System.currentTimeMillis();
+                workerHandler.postDelayed(deadline, STANDBY_REPLY_TIMEOUT_MS);
+                if (peer == null) {
+                    try {
+                        peer = httpClient.newWebSocket(new Request.Builder().url(route.url).build(), this);
+                    } catch (IllegalArgumentException invalidRoute) {
+                        retire();
+                    }
+                } else if (ready) {
+                    sendProbe("mux-ping");
+                }
+            }
+
+            void sendProbe(String type) {
+                try {
+                    JSONObject payload = ready ? new JSONObject().put("sentAt", sentAt)
+                        : new JSONObject().put("version", MUX_PROTOCOL_VERSION)
+                            .put("clientInstanceId", UUID.randomUUID().toString());
+                    if (!peer.send(new JSONObject().put("type", type).put("payload", payload).toString())) retire();
+                } catch (JSONException error) {
+                    retire();
+                }
+            }
+
+            @Override public void onOpen(WebSocket ws, Response response) {
+                postToWorker(() -> { if (peer == ws) sendProbe("mux-hello"); });
+            }
+            @Override public void onMessage(WebSocket ws, String text) {
+                postToWorker(() -> {
+                    if (peer != ws) return;
+                    try {
+                        JSONObject frame = new JSONObject(text);
+                        JSONObject payload = frame.getJSONObject("payload");
+                        String type = frame.getString("type");
+                        if (!ready && "mux-ready".equals(type)) {
+                            JSONObject caps = payload.getJSONObject("capabilities");
+                            if (payload.getInt("version") != MUX_PROTOCOL_VERSION
+                                || !target.daemonHostId.equals(payload.optString("daemonHostId"))
+                                || !caps.optBoolean("channelEnvelope") || !caps.optBoolean("targetMessages")) {
+                                retire();
                                 return;
                             }
-                            int liveRank = committedCandidate != null && committedCandidate.candidate != null
-                                ? routeBandwidthRank(committedCandidate.candidate.path) : 0;
-                            int candRank = routeBandwidthRank(candidate.path);
-                            boolean betterBandwidthAndLatency = (candRank > liveRank
-                                && (rttMs < 150L || (lastMuxRttMs > 0L && rttMs + 20L < lastMuxRttMs)))
-                                || (candRank == liveRank
-                                && lastMuxRttMs > 0L && rttMs + 20L < lastMuxRttMs);
-                            if (betterBandwidthAndLatency && upgraded.compareAndSet(false, true)) {
-                                Log.i(TAG, "periodic route probe upgrading " + currentPath
-                                    + " (rtt=" + lastMuxRttMs + "ms) -> " + candidate.path
-                                    + " (probeRtt=" + rttMs + "ms)");
-                                closeCurrent("route-upgrade-" + candidate.path);
-                                resetAttemptState();
-                                startAttempt();
-                            }
-                        });
+                            ready = true;
+                        } else if ("mux-error".equals(type)) {
+                            retire();
+                            return;
+                        } else if (!ready || !"mux-pong".equals(type) || payload.optLong("sentAt") != sentAt) {
+                            return;
+                        }
+                        workerHandler.removeCallbacks(deadline);
+                        // Standby readiness belongs to this lane. Only the active transport
+                        // may replace the persisted last successful route.
+                    } catch (JSONException invalidFrame) {
+                        retire();
                     }
                 });
+            }
+            @Override public void onFailure(WebSocket ws, Throwable error, @Nullable Response response) {
+                postToWorker(this::retire);
+            }
+            @Override public void onClosing(WebSocket ws, int code, String reason) {
+                postToWorker(this::retire);
+            }
+            void retire() {
+                if (!standby.remove(route.url, this)) return;
+                workerHandler.removeCallbacks(deadline);
+                ready = false;
+                if (peer != null) peer.cancel();
+                peer = null;
             }
         }
 
@@ -3891,6 +3826,7 @@ public class AndroidConnectionService extends Service {
             if (physicalErrorFirstAtMillis == 0L) {
                 physicalErrorFirstAtMillis = nowMillis;
             }
+            stopStandby();
             closeQuietly(socket);
             socket = null;
             closeRtcQuietly();
@@ -4004,6 +3940,7 @@ public class AndroidConnectionService extends Service {
             if (stopped || generation == null) {
                 return;
             }
+            stopStandby();
             closeQuietly(socket);
             socket = null;
             closeRtcQuietly();
@@ -4022,6 +3959,7 @@ public class AndroidConnectionService extends Service {
             if (stopped || generation == null) {
                 return;
             }
+            stopStandby();
             closeQuietly(socket);
             socket = null;
             closeRtcQuietly();
@@ -4069,6 +4007,7 @@ public class AndroidConnectionService extends Service {
 
         void close(String reason) {
             stopped = true;
+            stopStandby();
             backoffPending = false;
             backoffTimerGeneration += 1;
             closeUncommittedCandidates("service-close",
@@ -4095,6 +4034,7 @@ public class AndroidConnectionService extends Service {
         }
 
         private void closeCurrent(String reason) {
+            stopStandby();
             closeUncommittedCandidates(reason,
                 committedCandidate == null ? null : committedCandidate.candidateId);
             WebSocket current = socket;

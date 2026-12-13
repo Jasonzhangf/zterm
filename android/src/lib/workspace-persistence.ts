@@ -1,6 +1,7 @@
 import {
   createDefaultWorkspaceState,
   distributeEvenPaneSizes,
+  type SplitTreeNode,
 } from '@zterm/shared';
 import {
   STORAGE_KEYS,
@@ -75,7 +76,28 @@ export function normalizeAndroidWorkspaceState(input: unknown): AndroidWorkspace
     && normalizedPanes.some((pane) => pane.id === candidate.activePaneId)
     ? candidate.activePaneId
     : normalizedPanes[0].id;
-  return { panes: normalizedPanes, activePaneId };
+  if (candidate.splitTree === undefined) return { panes: normalizedPanes, activePaneId };
+  const seen = new Set<string>();
+  const nodes = new Set<string>();
+  const readTree = (value: unknown): SplitTreeNode<AndroidWorkspaceTab> => {
+    if (!value || typeof value !== 'object') throw new Error('workspace split tree requires a node');
+    const node = value as SplitTreeNode<AndroidWorkspaceTab>;
+    if (typeof node.id !== 'string' || !node.id || nodes.has(node.id)) throw new Error('workspace split tree requires unique node ids');
+    nodes.add(node.id);
+    if (node.type === 'leaf') {
+      const pane = normalizedPanes.find((p) => p.id === node.pane?.id);
+      if (!pane || seen.has(pane.id)) throw new Error('workspace split tree requires unique declared panes');
+      seen.add(pane.id);
+      return { id: node.id, type: 'leaf', pane };
+    }
+    if (node.type !== 'split' || !['row', 'column'].includes(node.direction)
+      || !Number.isFinite(node.ratio) || node.ratio <= 0 || node.ratio >= 1) throw new Error('invalid workspace split branch');
+    return { id: node.id, type: 'split', direction: node.direction, ratio: node.ratio,
+      first: readTree(node.first), second: readTree(node.second) };
+  };
+  const splitTree = readTree(candidate.splitTree);
+  if (seen.size !== normalizedPanes.length) throw new Error('workspace split tree must cover every pane');
+  return { panes: normalizedPanes, activePaneId, splitTree };
 }
 
 function normalizeLegacyTerminalLayout(input: unknown): TerminalLayoutState | null {

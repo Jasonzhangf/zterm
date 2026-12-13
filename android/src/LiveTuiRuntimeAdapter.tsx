@@ -199,7 +199,6 @@ export function useLiveTuiRuntimePort({
     ensureTerminalPageVisible,
     setPageState,
     pruneSessionGroupSelectionToRemoteTruth,
-    recordBackgroundEnteredAt: sessionCtx.recordBackgroundEnteredAt,
   });
 
   const fileBrowserSessionPortOwner = useFileBrowserSessionPortOwner({

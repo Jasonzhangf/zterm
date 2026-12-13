@@ -1,4 +1,5 @@
 import type { BridgeSettings } from './bridge-settings';
+import { setConnectionTaskRequired } from './connection-task';
 import type { ClientMessage, Host } from './types';
 import type { TerminalMuxTargetClientMessage, TerminalSessionCatalog } from '@zterm/shared/protocol';
 import type { SessionTransportResource } from './session-transport-runtime';
@@ -12,6 +13,7 @@ export interface ClientDaemonConnectionSocketFactoryOptions {
   autoReconnect?: boolean;
   /** Defer route-health success until the upper layer confirms mux-ready. */
   requireMuxReadyConfirmation?: boolean;
+  monitorStandby?: boolean;
   /** Route-health isolation scope. Passing the client network generation here
    *  keeps WiFi/cellular/Tailscale route truth in separate buckets. */
   routeHealthScope?: TraversalRouteHealthScope;
@@ -41,6 +43,8 @@ export function createClientDaemonTraversalSocket(
     overrideUrl: options.overrideUrl,
     autoReconnect: options.autoReconnect === true,
     requireOpenConfirmation: options.requireMuxReadyConfirmation === true,
+    monitorStandby: options.monitorStandby,
+    onConnectionLifetime: options.monitorStandby ? setConnectionTaskRequired : undefined,
     routeHealthScope: options.routeHealthScope,
   });
 }

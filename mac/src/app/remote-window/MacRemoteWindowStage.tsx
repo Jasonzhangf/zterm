@@ -423,8 +423,8 @@ export function MacRemoteWindowStage({ open, active = true, embedded = false, pe
           transport.getIceServers?.(routePolicy)
           ?? buildIceServersFromBridgeSettings(bridgeSettingsRef.current, routePolicy),
         reconnect: () => {
-          transport.reconnect?.();
-          onReconnectTransportRef.current?.();
+          if (transport.reconnect) transport.reconnect();
+          else onReconnectTransportRef.current?.();
         },
       };
       client = new MacRemoteWindowClient(transportWithIce, !embedded, thumbHostKey || persistKey || 'default');

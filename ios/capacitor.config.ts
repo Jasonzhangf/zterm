@@ -5,6 +5,7 @@ const config: CapacitorConfig = {
   appName: 'zterm',
   webDir: '../android/dist',
   ios: {
+    path: '.',
     contentInset: 'automatic',
   },
 };

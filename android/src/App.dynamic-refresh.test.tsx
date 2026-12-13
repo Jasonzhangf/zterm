@@ -654,12 +654,20 @@ vi.mock('./components/tmux/TmuxSessionPickerSheet', () => ({
 vi.mock('./pages/ConnectionsPage', () => ({
   ConnectionsPage: (props: any) => {
     connectionsPageHarness.setProps(props);
-    return null;
+    return <button onClick={props.onAddConnection}>新建连接</button>;
   },
 }));
 
 vi.mock('./pages/ConnectionPropertiesPage', () => ({
-  ConnectionPropertiesPage: () => null,
+  ConnectionPropertiesPage: (props: any) => (
+    <div data-testid="connection-properties" data-host-id={props.host?.id ?? ''}>
+      <button onClick={props.onCancel}>取消新建连接</button>
+      <button onClick={() => props.onSave({
+        name: 'New host', bridgeHost: '192.0.2.1', bridgePort: 3333,
+        sessionName: 'new', authType: 'password', tags: [], pinned: false,
+      })}>保存新建连接</button>
+    </div>
+  ),
 }));
 
 vi.mock('./pages/SettingsPage', () => ({
@@ -945,6 +953,31 @@ describe('App dynamic refresh matrix', () => {
     if (originalVisibilityState) {
       Object.defineProperty(document, 'visibilityState', originalVisibilityState);
     }
+  });
+
+  it('opens a new connection from home and returns home on cancel and save', async () => {
+    const setBridgeSettings = makeBridgeSettingsSetter();
+    render(<AppContent bridgeSettings={{ servers: [] } as any} setBridgeSettings={setBridgeSettings} />);
+
+    fireEvent.click(screen.getByTestId('open-connections'));
+    fireEvent.click(await screen.findByRole('button', { name: '新建连接' }));
+    expect(screen.getByTestId('connection-properties').getAttribute('data-host-id')).toBe('');
+    expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE) || '{}')).toEqual({
+      kind: 'connection-properties',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '取消新建连接' }));
+    expect(screen.queryByTestId('connection-properties')).toBeNull();
+    expect(setBridgeSettings).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '新建连接' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存新建连接' }));
+    expect(screen.queryByTestId('connection-properties')).toBeNull();
+    expect(screen.getByRole('button', { name: '新建连接' })).toBeTruthy();
+    const settings = readBridgeSettingsUpdater(setBridgeSettings)({ servers: [] });
+    expect(settings.servers).toEqual([expect.objectContaining({
+      name: 'New host', targetHost: '192.0.2.1', targetPort: 3333,
+    })]);
   });
 
   it('pins the app surface to the native content bounds during first paint', () => {

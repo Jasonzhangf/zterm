@@ -25,6 +25,14 @@ function createMemoryStorage(): Storage {
 
 const memoryStorage = createMemoryStorage();
 
+if (typeof window !== 'undefined' && typeof ResizeObserver === 'undefined') {
+  globalThis.ResizeObserver = class implements ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 if (typeof globalThis.WebSocket === 'undefined') {
   Object.defineProperty(globalThis, 'WebSocket', {
     configurable: true,

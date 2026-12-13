@@ -1,0 +1,174 @@
+// @vitest-environment jsdom
+import React, { useEffect, useState } from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PaneStage, type PaneSlotDefinition } from './pane-stage';
+import type { SplitTreeNode } from '../workspace/split-tree-workspace';
+
+const leaf = (id: string): SplitTreeNode => ({ type: 'leaf', id: `leaf-${id}`, pane: { id, tabs: [{ id }], activeTabId: id } });
+const tree: SplitTreeNode = { type: 'split', id: 'root', direction: 'row', ratio: .4, first: leaf('a'), second: { type: 'split', id: 'nested', direction: 'column', ratio: .6, first: leaf('b'), second: leaf('c') } };
+const slots: PaneSlotDefinition[] = ['a', 'b', 'c'].map(id => ({ id, title: id, size: 1 / 3, isActive: id === 'a', tabIds: [id], activeTabId: id, render: () => <input aria-label={`draft-${id}`} defaultValue={id} /> }));
+let width = 800;
+let height = 600;
+let resize: () => void;
+const capture = vi.fn();
+const release = vi.fn();
+const rect = () => ({ x: 0, y: 0, left: 0, top: 0, width, height, right: width, bottom: height, toJSON() {} });
+function divider(id: string) { return screen.getAllByRole('separator').find(el => el.dataset.splitNodeId === id)!; }
+function frame(id: string) { return screen.getAllByTestId('pane-stage-frame').find(el => el.dataset.paneId === id)!; }
+function pointer(target: Element, type: string, x: number, y: number, pointerId = 1) {
+  const event = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 });
+  Object.defineProperty(event, 'pointerId', { value: pointerId });
+  fireEvent(target, event);
+}
+beforeEach(() => {
+  width = 800; height = 600;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(rect);
+  vi.stubGlobal('ResizeObserver', class { constructor(cb: () => void) { resize = cb; } observe() {} disconnect() {} });
+  HTMLElement.prototype.setPointerCapture = capture;
+  HTMLElement.prototype.releasePointerCapture = release;
+  HTMLElement.prototype.hasPointerCapture = () => true;
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
+
+describe('PaneStage public consumer', () => {
+  it.each([[800, 600], [320, 240], [740, 360]])('uses the same reserved touch-safe divider and geometry across profiles at %s × %s', (w, h) => {
+    width = w; height = h;
+    const view = render(<PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} />);
+    const geometry = () => [...screen.getAllByTestId('pane-stage-frame'), ...screen.getAllByRole('separator'), screen.getByTestId('pane-stage-canvas')]
+      .map(el => [el.style.left, el.style.top, el.style.width, el.style.height]);
+    const expected = geometry();
+    for (const platform of ['tablet', 'desktop', 'phone'] as const) {
+      view.rerender(<PaneStage platform={platform} splitVisible slots={slots} splitTree={tree} />);
+      expect(geometry()).toEqual(expected);
+      expect(divider('root').style.width).toBe('44px');
+      expect(divider('nested').style.height).toBe('44px');
+      // Hit regions occupy reserved space, never the neighbouring pane controls.
+      expect(parseFloat(frame('a').style.width)).toBeCloseTo(parseFloat(divider('root').style.left));
+      expect(parseFloat(frame('b').style.left)).toBeCloseTo(parseFloat(divider('root').style.left) + 44);
+      expect(parseFloat(frame('b').style.height)).toBeCloseTo(parseFloat(divider('nested').style.top));
+      expect(parseFloat(frame('c').style.top)).toBeCloseTo(parseFloat(divider('nested').style.top) + 44);
+    }
+  });
+  it.each(['phone', 'tablet', 'desktop'] as const)('preserves both subtree minima during touch dragging on %s', platform => {
+    const change = vi.fn();
+    render(<PaneStage platform={platform} splitVisible slots={slots} splitTree={tree} onSplitResize={change} />);
+    for (const [id, x, y, key] of [['root', 320, 100, 'width'], ['nested', 500, 360, 'height']] as const) {
+      const handle = divider(id);
+      pointer(handle, 'pointerdown', x, y);
+      pointer(handle, 'pointermove', -1000, -1000);
+      expect(parseFloat(frame(id === 'root' ? 'a' : 'b').style[key])).toBeGreaterThanOrEqual(key === 'width' ? 160 : 120);
+      pointer(handle, 'pointermove', 2000, 2000);
+      expect(parseFloat(frame('c').style[key])).toBeGreaterThanOrEqual(key === 'width' ? 160 : 120);
+      pointer(handle, 'pointerup', 2000, 2000);
+      expect(release).toHaveBeenCalledWith(1);
+    }
+    expect(change).toHaveBeenCalled();
+  });
+  it('projects a mixed nested tree and retains expected ratios after container resizing', () => {
+    const onSplitResize = vi.fn();
+    render(<PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} onSplitResize={onSplitResize} />);
+    expect(divider('root').getAttribute('aria-orientation')).toBe('vertical');
+    expect(divider('nested').getAttribute('aria-orientation')).toBe('horizontal');
+    expect(parseFloat(frame('b').style.top)).toBe(0);
+    expect(parseFloat(frame('c').style.top)).toBeGreaterThan(120);
+    width = 320; height = 360; act(() => resize());
+    expect(screen.getByTestId('pane-stage-split').style.overflow).toBe('auto');
+    expect(parseFloat(screen.getByTestId('pane-stage-canvas').style.width)).toBeGreaterThan(320);
+    expect(parseFloat(frame('a').style.width)).toBeGreaterThanOrEqual(160);
+    expect(onSplitResize).not.toHaveBeenCalled();
+    width = 800; height = 600; act(() => resize());
+    expect(divider('root').getAttribute('aria-valuenow')).toBe('40');
+  });
+  it('routes all four arrow keys by axis and double click equalizes only that branch', () => {
+    const change = vi.fn();
+    render(<PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} onSplitResize={change} />);
+    for (const [id, key, ratio] of [['root', 'ArrowLeft', .35], ['root', 'ArrowRight', .45], ['nested', 'ArrowUp', .55], ['nested', 'ArrowDown', .65]] as const) {
+      fireEvent.keyDown(divider(id), { key });
+      expect(change.mock.lastCall?.[0]).toBe(id);
+      expect(change.mock.lastCall?.[1]).toBeCloseTo(ratio);
+    }
+    fireEvent.doubleClick(divider('nested'));
+    expect(change).toHaveBeenLastCalledWith('nested', .5);
+    change.mockClear(); fireEvent.keyDown(divider('root'), { key: 'ArrowDown' });
+    expect(change).not.toHaveBeenCalled();
+  });
+  it.each(['pointercancel', 'lostpointercapture', 'Escape'])('cancels dragging with %s and releases capture', (end) => {
+    const change = vi.fn(); const parentPointer = vi.fn();
+    render(<div onPointerDown={parentPointer} onPointerMove={parentPointer}><PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} onSplitResize={change} /></div>);
+    const handle = divider('root');
+    pointer(handle, 'pointerdown', 320, 100);
+    expect(capture).toHaveBeenCalledWith(1);
+    pointer(handle, 'pointermove', 420, 100, 2); expect(change).not.toHaveBeenCalled();
+    pointer(handle, 'pointermove', 420, 100);
+    expect(change.mock.lastCall?.[1]).toBeGreaterThan(.4);
+    if (end === 'Escape') fireEvent.keyDown(handle, { key: end });
+    else pointer(handle, end, 420, 100);
+    expect(change).toHaveBeenLastCalledWith('root', .4);
+    expect(release).toHaveBeenCalledWith(1);
+    expect(parentPointer).not.toHaveBeenCalled();
+    change.mockClear(); pointer(handle, 'pointermove', 500, 100); expect(change).not.toHaveBeenCalled();
+  });
+  it('clamps a vertical drag to subtree minimum and commits on pointerup', () => {
+    const change = vi.fn();
+    render(<PaneStage platform="desktop" splitVisible slots={slots} splitTree={tree} onSplitResize={change} />);
+    const handle = divider('nested');
+    pointer(handle, 'pointerdown', 500, 360); pointer(handle, 'pointermove', 500, 1000);
+    expect(parseFloat(frame('c').style.height)).toBeGreaterThanOrEqual(120);
+    const lastRatio = change.mock.lastCall?.[1]; expect(lastRatio).toBeLessThan(1);
+    pointer(handle, 'pointerup', 500, 1000);
+    expect(change.mock.lastCall?.[1]).toBe(lastRatio); expect(release).toHaveBeenCalledWith(1);
+  });
+  it('keeps mounted drafts during zoom, tree updates, restore and missing zoom target', () => {
+    const mounts = vi.fn(); const unmounts = vi.fn();
+    function Content({ id }: { id: string }) { const [value, setValue] = useState(id); useEffect(() => { mounts(id); return () => unmounts(id); }, [id]); return <input aria-label={`draft-${id}`} value={value} onChange={e => setValue(e.target.value)} />; }
+    const live = slots.map(slot => ({ ...slot, render: () => <Content id={slot.id} /> }));
+    const view = render(<PaneStage platform="desktop" splitVisible slots={live} splitTree={tree} />);
+    const draft = screen.getByLabelText('draft-b'); fireEvent.change(draft, { target: { value: 'kept' } });
+    view.rerender(<PaneStage platform="desktop" splitVisible slots={live} splitTree={tree} zoomedPaneId="b" />);
+    expect(screen.getByLabelText('draft-b')).toBe(draft); expect(frame('a').hidden).toBe(true);
+    expect(screen.queryAllByRole('separator')).toHaveLength(0);
+    const updated = { ...tree, ratio: .7 };
+    view.rerender(<PaneStage platform="phone" splitVisible slots={live} splitTree={updated} zoomedPaneId="b" />);
+    view.rerender(<PaneStage platform="phone" splitVisible slots={live} splitTree={updated} zoomedPaneId="gone" />);
+    expect(frame('a').hidden).toBe(false); expect(divider('root').getAttribute('aria-valuenow')).toBe('70');
+    expect((screen.getByLabelText('draft-b') as HTMLInputElement).value).toBe('kept');
+    expect(mounts).toHaveBeenCalledTimes(3); expect(unmounts).not.toHaveBeenCalled();
+  });
+  it('keeps the legacy no-tree single and flat split interfaces', () => {
+    const view = render(<PaneStage platform="phone" splitVisible={false} slots={slots} />);
+    expect(screen.getAllByTestId('pane-stage-frame')).toHaveLength(1);
+    view.rerender(<PaneStage platform="desktop" splitVisible slots={slots} />);
+    expect(screen.getAllByTestId('pane-stage-frame')).toHaveLength(3);
+    expect(screen.getAllByRole('separator')).toHaveLength(2);
+  });
+  it('preserves an existing leaf DOM when that leaf is split and the slots reorder', () => {
+    const view = render(<PaneStage platform="phone" splitVisible slots={slots.slice(0, 1)} splitTree={leaf('a')} />);
+    const draft = screen.getByLabelText('draft-a');
+    fireEvent.change(draft, { target: { value: 'before split' } });
+    view.rerender(<PaneStage platform="phone" splitVisible slots={[slots[2], slots[0], slots[1]]} splitTree={tree} />);
+    expect(screen.getByLabelText('draft-a')).toBe(draft);
+    expect((draft as HTMLInputElement).value).toBe('before split');
+  });
+  it('restores a controlled tree after live resize cancellation', () => {
+    function Consumer() {
+      const [current, setCurrent] = useState(tree);
+      return <PaneStage platform="desktop" splitVisible slots={slots} splitTree={current} onSplitResize={(id, ratio) => { if (id === current.id && current.type === 'split') setCurrent({ ...current, ratio }); }} />;
+    }
+    render(<Consumer />);
+    const handle = divider('root');
+    pointer(handle, 'pointerdown', 320, 100); pointer(handle, 'pointermove', 420, 100);
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThan(40);
+    pointer(handle, 'pointercancel', 420, 100);
+    expect(handle.getAttribute('aria-valuenow')).toBe('40');
+  });
+  it('releases its capture and restores the original ratio if removed during a drag', () => {
+    const change = vi.fn();
+    const view = render(<PaneStage platform="desktop" splitVisible slots={slots} splitTree={tree} onSplitResize={change} />);
+    pointer(divider('root'), 'pointerdown', 320, 100);
+    pointer(divider('root'), 'pointermove', 420, 100);
+    view.unmount();
+    expect(release).toHaveBeenCalledWith(1);
+    expect(change).toHaveBeenLastCalledWith('root', .4);
+  });
+});

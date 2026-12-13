@@ -41,8 +41,8 @@ describe('MacPaneWorkbench pointer drag & final merged layout preview', () => {
     const { container } = render(<Harness initial={initial} />);
 
     // Starts as horizontal row split
-    expect(container.querySelector('[data-testid="mac-pane-split-row"]')).toBeTruthy();
-    expect(container.querySelector('[data-testid="mac-pane-split-col"]')).toBeNull();
+    expect(container.querySelector('[role="separator"][aria-orientation="vertical"]')).toBeTruthy();
+    expect(container.querySelector('[role="separator"][aria-orientation="horizontal"]')).toBeNull();
 
     // Stub bounding rects for pane roots (non-pane-stage-frame)
     const pane1El = Array.from(container.querySelectorAll<HTMLElement>(`[data-pane-id="${p1}"][data-pane-active]`))
@@ -84,8 +84,8 @@ describe('MacPaneWorkbench pointer drag & final merged layout preview', () => {
       window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 750, clientY: 540 }));
     });
     expect(container.querySelector('[data-testid="mac-pane-layout-preview-overlay"]')).toBeNull();
-    expect(container.querySelector('[data-testid="mac-pane-split-col"]')).toBeTruthy();
-    expect(container.querySelector('[data-testid="mac-pane-split-row"]')).toBeNull();
+    expect(container.querySelector('[role="separator"][aria-orientation="horizontal"]')).toBeTruthy();
+    expect(container.querySelector('[role="separator"][aria-orientation="vertical"]')).toBeNull();
   });
 
   it('omits irrelevant Promote-to-Tab and New-Window items from panel context menu', () => {

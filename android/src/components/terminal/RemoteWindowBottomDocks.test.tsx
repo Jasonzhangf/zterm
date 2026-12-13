@@ -146,7 +146,8 @@ describe('landscape floating docks through the public components', () => {
       hasCompositeLayout: false, hasLockedAppWindowGroup: true, inputMode: 'touch',
       fullscreenOverlayStyle: {}, floatingOverlayStyle: {}, embeddedOverlayStyle: {}, baseFullscreenOverlayStyle: {},
     });
-    expect(projection.showWindowGroupRail).toBe(false);
+    expect(projection).not.toHaveProperty('showWindowGroupRail');
+    expect(projection.showCompositeStrip).toBe(false);
     expect(projection.showLockedToolbar).toBe(true);
     const props = floatingProps();
     const { rerender } = render(<RemoteWindowBottomDocks {...props} />);

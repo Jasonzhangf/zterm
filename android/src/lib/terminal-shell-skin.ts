@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import type { TerminalShellSkin } from './bridge-settings';
 
 export type EffectiveTerminalShellSkin = 'light' | 'black';
@@ -29,6 +30,27 @@ export function resolveNextTerminalShellBoundaryDelayMs(date: Date = new Date())
     nextBoundary.setHours(6, 0, 0, 0);
   }
   return Math.max(1, nextBoundary.getTime() - date.getTime());
+}
+
+export function useEffectiveTerminalShellSkin(skin: string | undefined): EffectiveTerminalShellSkin {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    if (skin !== 'auto' && skin !== undefined) return;
+    let timer: number;
+    const refresh = () => {
+      window.clearTimeout(timer);
+      const current = new Date();
+      setNow(current);
+      timer = window.setTimeout(refresh, resolveNextTerminalShellBoundaryDelayMs(current) + 50);
+    };
+    refresh();
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [skin]);
+  return resolveEffectiveTerminalShellSkin(skin as TerminalShellSkin | undefined, now);
 }
 
 export function resolveTerminalRendererThemeForSkin(

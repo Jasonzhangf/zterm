@@ -233,7 +233,6 @@ vi.mock('./contexts/SessionContext', async () => {
       runScheduleJobNow: vi.fn(),
       getSessionScheduleState: vi.fn(),
       getSessionRenderBufferStore: vi.fn(() => ({ get: vi.fn(), set: vi.fn(), subscribe: vi.fn() })),
-      recordBackgroundEnteredAt: vi.fn(),
     }),
     SessionProvider: ({ children }: { children: React.ReactNode }) => {
       mockSessionProvider(children);
@@ -277,7 +276,8 @@ vi.mock('./hooks/useTerminalShellActions', () => ({
 vi.mock('./lib/terminal-width-mode-manager', () => ({
   updateBridgeSettingsTerminalWidthMode: vi.fn(),
 }));
-vi.mock('./lib/page-state', () => ({
+vi.mock('./lib/page-state', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./lib/page-state')>(),
   openTerminalPage: vi.fn(() => ({ kind: 'terminal' })),
 }));
 vi.mock('./lib/tmux-sessions', () => ({

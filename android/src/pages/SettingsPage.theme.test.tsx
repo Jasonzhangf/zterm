@@ -121,8 +121,8 @@ describe('SettingsPage terminal theme selection', () => {
     expect(updateError.style.fontSize).toBe('12px');
   });
 
-  it('renders the expanded built-in theme catalog', () => {
-    render(
+  it('renders exactly the three public terminal themes', () => {
+    const { container } = render(
       <SettingsPage
         settings={baseSettings}
         currentVersionName="0.1.1.1590"
@@ -152,28 +152,22 @@ describe('SettingsPage terminal theme selection', () => {
       />,
     );
 
-    // 主题收拢为入口：先点击展开主题卡目录
     fireEvent.click(screen.getByText(/展开 ▾/));
-    expect(screen.getByText('Dracula')).toBeTruthy();
-    expect(screen.getByText('ENCOM')).toBeTruthy();
-    expect(screen.getByText('Homebrew')).toBeTruthy();
-    expect(screen.getByText('Cobalt2')).toBeTruthy();
-    expect(screen.getByText('GitHub Light')).toBeTruthy();
-    expect(screen.getByText('Light Owl')).toBeTruthy();
-    expect(screen.getByText('Solarized Dark')).toBeTruthy();
-    expect(screen.getByText('Solarized Light')).toBeTruthy();
-    expect(screen.getByText('Tokyo Night Storm')).toBeTruthy();
-    expect(screen.getByText('Monokai')).toBeTruthy();
-    expect(screen.getByText('Night Owl')).toBeTruthy();
-    expect(screen.getByText('Kanagawa Wave')).toBeTruthy();
-    expect(screen.getByText('Rose Pine Moon')).toBeTruthy();
-    expect(screen.getByText('连接配置')).toBeTruthy();
+    const publicThemeNames = ['跟随外观', 'GitHub Light', 'Cobalt2'];
+    const themeCards = Array.from(container.querySelectorAll('button[aria-pressed]')).filter(
+      (button) => publicThemeNames.some((name) => button.textContent?.includes(name)),
+    );
+
+    expect(themeCards).toHaveLength(3);
+    expect(themeCards.map((button) => button.getAttribute('aria-pressed'))).toEqual(['true', 'false', 'false']);
+    expect(screen.queryByText('Dracula')).toBeNull();
+    expect(screen.queryByText('Homebrew')).toBeNull();
   });
 
   it('persists terminal theme immediately when a theme card is selected', () => {
     const onTerminalThemeChange = vi.fn();
 
-    render(
+    const { container } = render(
       <SettingsPage
         settings={baseSettings}
         currentVersionName="0.1.1.1590"
@@ -203,8 +197,63 @@ describe('SettingsPage terminal theme selection', () => {
     );
 
     fireEvent.click(screen.getByText(/展开 ▾/));
-    fireEvent.click(screen.getByText('Cobalt2'));
+    const cobalt2 = Array.from(container.querySelectorAll('button[aria-pressed]')).find(
+      (button) => button.textContent?.includes('Cobalt2'),
+    );
+    expect(cobalt2).toBeTruthy();
+    fireEvent.click(cobalt2!);
     expect(onTerminalThemeChange).toHaveBeenCalledWith('tabby-cobalt2');
+    expect(onTerminalThemeChange).toHaveBeenCalledTimes(1);
+
+    const selected = Array.from(container.querySelectorAll('button[data-theme-id][aria-pressed="true"]'));
+    expect(selected.map((button) => button.textContent)).toEqual([
+      expect.stringContaining('Cobalt2'),
+    ]);
+  });
+
+  it('keeps a saved legacy theme readable without rewriting it', () => {
+    const onTerminalThemeChange = vi.fn();
+    const onSave = vi.fn(successfulBridgeSettings);
+
+    const { container } = render(
+      <SettingsPage
+        settings={{ ...baseSettings, terminalThemeId: 'dracula' }}
+        currentVersionName="0.1.1.1590"
+        currentVersionCode={1011590}
+        updatePreferences={{
+          manifestUrl: '',
+          autoCheckOnLaunch: false,
+          skippedVersionCode: undefined,
+          ignoreUntilManualCheck: false,
+          lastCheckedAt: undefined,
+          lastSeenVersionCode: undefined,
+        }}
+        latestManifest={null}
+        updateChecking={false}
+        updateInstalling={false}
+        updateError={null}
+        hasNewVersion={false}
+        hasUpdateIgnorePolicy={false}
+        onSave={onSave}
+        onUpdatePreferencesChange={vi.fn(successfulUpdatePreferences)}
+        onCheckForUpdate={vi.fn()}
+        onInstallUpdate={vi.fn()}
+        onResetUpdateIgnorePolicy={vi.fn()}
+        onTerminalThemeChange={onTerminalThemeChange}
+        onBack={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByText(/展开 ▾/));
+    expect(screen.getByText(/Dracula/)).toBeTruthy();
+
+    const publicThemeCards = Array.from(container.querySelectorAll('button[aria-pressed]')).filter(
+      (button) => ['跟随外观', 'GitHub Light', 'Cobalt2'].some((name) => button.textContent?.includes(name)),
+    );
+    expect(publicThemeCards).toHaveLength(3);
+    expect(publicThemeCards.every((button) => button.getAttribute('aria-pressed') === 'false')).toBe(true);
+    expect(onTerminalThemeChange).not.toHaveBeenCalled();
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('persists terminal width mode through settings save', () => {

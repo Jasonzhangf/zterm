@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
 import {
   cloneWorkspaceState,
   createWorkspacePane,
@@ -11,8 +11,12 @@ import {
   resolveActiveTab,
   resolveStaticPaneLayout,
   updateWorkspacePane,
+  splitTreePane,
+  resizeSplitTreeNode,
+  type SplitTreePlacement,
 } from '@zterm/shared';
 import { persistWorkspace, readPersistedWorkspace } from '../lib/workspace-persistence';
+import { reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import type {
   AndroidWorkspacePane,
   AndroidWorkspaceState,
@@ -290,10 +294,13 @@ export interface UseTerminalWorkspaceResult {
   activatePaneAndSession: (paneId: string) => void;
   closeTabInPane: (paneId: string, tabId: string) => void;
   cycleTabInPane: (paneId: string, direction: 'next' | 'previous') => void;
+  splitPane: (paneId: string, placement: SplitTreePlacement) => void;
+  resizeSplit: (splitNodeId: string, ratio: number) => void;
+  zoomedPaneId: string | null;
+  togglePaneZoom: (paneId: string) => void;
 }
 
 const MOBILE_SPLIT_TARGET_PHONE_WIDTH_HEIGHT_RATIO = 0.42;
-const MOBILE_SPLIT_CONTROL_MIN_WIDTH_HEIGHT_RATIO = 0.7;
 
 function createWorkspaceFromNoSessions(): AndroidWorkspaceState {
   return {
@@ -316,11 +323,18 @@ export function useTerminalWorkspace({
   onActivatePaneSession,
 }: UseTerminalWorkspaceOptions): UseTerminalWorkspaceResult {
   const sessionIds = sessions.map((session) => session.id);
-  const [workspace, setWorkspace] = useState<AndroidWorkspaceState>(() => (
+  const [workspace, writeWorkspace] = useState<AndroidWorkspaceState>(() => reconcileWorkspaceSplitTree(
     sessionIds.length > 0
       ? readPersistedWorkspace(sessionIds, activeSessionId)
       : createWorkspaceFromNoSessions()
   ));
+  const setWorkspace = useCallback((action: SetStateAction<AndroidWorkspaceState>) => {
+    writeWorkspace((current) => {
+      const next = typeof action === 'function' ? action(current) : action;
+      return next === current ? current : reconcileWorkspaceSplitTree(next, current.splitTree);
+    });
+  }, []);
+  const [zoomedPaneId, setZoomedPaneId] = useState<string | null>(null);
   const layoutSnapshotRef = useRef(resolveStaticPaneLayout({
     viewportWidth,
     viewportHeight: viewportHeight ?? (typeof window !== 'undefined' ? window.innerHeight : 800),
@@ -329,7 +343,7 @@ export function useTerminalWorkspace({
     paneCount: workspace.panes.length,
   }));
   const [layoutSnapshot, setLayoutSnapshot] = useState(layoutSnapshotRef.current);
-  const currentMaxSplitCount = layoutSnapshot.maxSplitCount;
+  const currentMaxSplitCount = Math.max(1, maxSplitCount);
 
   useLayoutEffect(() => {
     setWorkspace((current) => syncWorkspaceWithSessions(current, sessions, activeSessionId));
@@ -356,43 +370,10 @@ export function useTerminalWorkspace({
   }, [maxSplitCount, viewportHeight, viewportWidth, workspace.panes.length]);
 
   useEffect(() => {
-    if (workspace.panes.length <= currentMaxSplitCount) {
-      return;
-    }
-    setWorkspace((current) => {
-      const safeCount = Math.max(1, currentMaxSplitCount);
-      if (current.panes.length <= safeCount) {
-        return current;
-      }
-      if (safeCount === 1) {
-        return collapseWorkspaceToFirstPane(current);
-      }
-      let next = cloneWorkspaceState(current);
-      while (next.panes.length > safeCount) {
-        const removedPane = next.panes[next.panes.length - 1];
-        const keptPane = next.panes[next.panes.length - 2];
-        next = {
-          panes: [
-            ...next.panes.slice(0, -2),
-            {
-              ...keptPane,
-              tabs: [...keptPane.tabs, ...removedPane.tabs],
-            },
-          ],
-          activePaneId: next.activePaneId === removedPane.id ? keptPane.id : next.activePaneId,
-        };
-      }
-      return {
-        panes: distributeEvenPaneSizes(next.panes).map((pane, index) => ({
-          ...pane,
-          size: layoutSnapshotRef.current.paneRatios[index] ?? pane.size,
-        })),
-        activePaneId: next.activePaneId,
-      };
-    });
-  }, [currentMaxSplitCount, layoutSnapshot.paneRatios, workspace.panes.length]);
+    if (zoomedPaneId && (workspace.activePaneId !== zoomedPaneId || !workspace.panes.some((pane) => pane.id === zoomedPaneId))) setZoomedPaneId(null);
+  }, [workspace.activePaneId, workspace.panes, zoomedPaneId]);
 
-  const splitAvailable = sessions.length > 0 && viewportWidth > (layoutSnapshot.baselineHeightPx * MOBILE_SPLIT_CONTROL_MIN_WIDTH_HEIGHT_RATIO);
+  const splitAvailable = sessions.length > 0;
   const splitVisible = workspace.panes.length >= 2;
   const activePane = resolveActivePane(workspace) as AndroidWorkspacePane | null;
   const activeTab = resolveActiveTab(workspace) as AndroidWorkspaceTab | null;
@@ -683,7 +664,40 @@ export function useTerminalWorkspace({
     });
   }, []);
 
+  const splitPane = useCallback((paneId: string, placement: SplitTreePlacement) => {
+    if (workspace.panes.length >= currentMaxSplitCount || !workspace.panes.some((pane) => pane.id === paneId)) return;
+    setZoomedPaneId(null);
+    setWorkspace((current) => {
+      const source = current.panes.find((pane) => pane.id === paneId);
+      if (!source || current.panes.length >= currentMaxSplitCount || !current.splitTree) return current;
+      const movable = [...source.tabs].reverse().find((tab) => tab.id !== source.activeTabId);
+      const newPane = movable ? createWorkspacePane(movable, 1) : createEmptyWorkspacePane();
+      // Shared split currently requires a real tab. Reconciliation below projects
+      // the authoritative empty pane; never invent a session identity.
+      const structuralTab = movable ?? current.panes.flatMap((pane) => pane.tabs)[0];
+      if (!structuralTab) throw new Error('Cannot split a workspace without an attached session');
+      const panes = [...current.panes.map((pane) => pane.id === paneId && movable
+        ? { ...pane, tabs: pane.tabs.filter((tab) => tab.id !== movable.id) } : pane), newPane];
+      const split = splitTreePane({ tree: current.splitTree, activePaneId: current.activePaneId }, paneId,
+        placement, structuralTab, newPane.id);
+      return { ...current, panes: distributeEvenPaneSizes(panes), splitTree: split.tree };
+    });
+  }, [currentMaxSplitCount, setWorkspace, workspace.panes]);
+  const resizeSplit = useCallback((splitNodeId: string, ratio: number) => {
+    setWorkspace((current) => current.splitTree ? {
+      ...current,
+      splitTree: resizeSplitTreeNode({ tree: current.splitTree, activePaneId: current.activePaneId }, splitNodeId, ratio).tree,
+    } : current);
+  }, [setWorkspace]);
+  const togglePaneZoom = useCallback((paneId: string) => {
+    if (workspace.panes.some((pane) => pane.id === paneId)) setZoomedPaneId((current) => current === paneId ? null : paneId);
+  }, [workspace.panes]);
+
   return {
+    splitPane,
+    resizeSplit,
+    zoomedPaneId,
+    togglePaneZoom,
     workspace,
     splitVisible,
     splitAvailable,

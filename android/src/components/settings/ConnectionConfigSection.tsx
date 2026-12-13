@@ -241,29 +241,20 @@ export function ConnectionConfigSection({
   return (
     <div style={settingsSectionStyle()}>
       <AmbientButton
+        variant="settings-disclosure"
         type="button"
         data-testid="settings-connection-config-expand"
+        aria-expanded={expanded}
         onClick={() => setExpanded((current) => !current)}
         style={{
-          width: '100%',
           border: '1px solid var(--zterm-settings-border)',
-          borderRadius: '12px',
-          padding: '10px 12px',
-          backgroundColor: 'var(--zterm-settings-surface)',
-          color: 'var(--zterm-settings-text)',
-          cursor: 'pointer',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '12px',
-          textAlign: 'left',
         }}
       >
-        <div style={{ minWidth: 0 }}>
+        <div style={{ minWidth: 0, flex: '1 1 160px' }}>
           <div style={{ fontSize: '15px', fontWeight: 900 }}>连接配置</div>
           <div
             data-testid="settings-connection-config-summary"
-            style={{ marginTop: '5px', fontSize: '12px', color: mobileTheme.colors.lightMuted, lineHeight: 1.45 }}
+            style={{ marginTop: '5px', fontSize: '12px', color: 'var(--zterm-settings-muted)', lineHeight: 1.45 }}
           >
             {connectionSummary}
           </div>

@@ -67,8 +67,7 @@ import {
 } from './terminal-page-types';
 import { resolveTerminalFontSizePx } from '../lib/bridge-settings';
 import {
-  resolveEffectiveTerminalShellSkin,
-  resolveNextTerminalShellBoundaryDelayMs,
+  useEffectiveTerminalShellSkin,
   resolveTerminalRendererThemeForSkin,
 } from '../lib/terminal-shell-skin';
 import { runtimeDebug } from '../lib/runtime-debug';
@@ -157,6 +156,7 @@ function TerminalPageComponent({
   onPaneAttachIntentApplied,
   pendingStreamLaunchIntent = null,
   onStreamLaunchIntentConsumed,
+  onStreamPlaying,
   onResize,
   onTerminalInput,
   onTerminalViewportChange,
@@ -218,32 +218,11 @@ function TerminalPageComponent({
   onSessionDrawerFilterConfigChange,
 }: TerminalPageProps) {
   const isAndroid = Capacitor.getPlatform() === 'android';
-  const [terminalShellNow, setTerminalShellNow] = useState(() => new Date());
-  const effectiveTerminalShellSkin = resolveEffectiveTerminalShellSkin(terminalShellSkin, terminalShellNow);
+  const effectiveTerminalShellSkin = useEffectiveTerminalShellSkin(terminalShellSkin);
   const effectiveTerminalThemeId = resolveTerminalRendererThemeForSkin(
     terminalThemeId,
     effectiveTerminalShellSkin,
   );
-  useEffect(() => {
-    if (terminalShellSkin && terminalShellSkin !== 'auto') {
-      return;
-    }
-    let boundaryTimer: number | null = null;
-    const scheduleBoundary = () => {
-      const now = new Date();
-      setTerminalShellNow(now);
-      boundaryTimer = window.setTimeout(
-        scheduleBoundary,
-        resolveNextTerminalShellBoundaryDelayMs(now) + 50,
-      );
-    };
-    scheduleBoundary();
-    return () => {
-      if (boundaryTimer !== null) {
-        window.clearTimeout(boundaryTimer);
-      }
-    };
-  }, [terminalShellSkin]);
   const terminalFontSize = resolveTerminalFontSizePx(terminalFontSizeSetting);
   const [quickBarHeight, setQuickBarHeight] = useState(0);
   const [quickBarCollapsed, setQuickBarCollapsed] = useState(false);
@@ -373,6 +352,10 @@ function TerminalPageComponent({
     findPaneForSession,
     getPaneSessionIds,
     setSplitCount,
+    splitPane,
+    resizeSplit,
+    zoomedPaneId,
+    togglePaneZoom,
     assignSessionToPane,
     attachSessionsToPane,
     setActivePane,
@@ -1299,6 +1282,12 @@ function TerminalPageComponent({
           sessionGroupLayoutAxis,
           visiblePaneEntries,
           splitVisible,
+          splitTree: workspace.splitTree,
+          onSplitResize: resizeSplit,
+          zoomedPaneId,
+          onSplitPane: splitPane,
+          canSplitPane: splitAvailable && workspace.panes.length < currentMaxSplitCount,
+          onTogglePaneZoom: togglePaneZoom,
           activePaneId: workspace.activePaneId,
           terminalChromeTopPx: terminalStageTopPx,
           terminalChromeBottomPx: terminalStageBottomPx,
@@ -1408,6 +1397,7 @@ function TerminalPageComponent({
                 : undefined,
               onExplicitClose: handleRemoteWindowExplicitClose,
               pendingStreamLaunchIntent,
+              onStreamPlaying,
               onStreamLaunchIntentConsumed,
             }) : null}
           </>

@@ -205,11 +205,14 @@ export function useRemoteWindowStreamStarter({
     catalogTargets: RemoteWindowStreamTargetManifest[],
     _selectionRequestEpoch: number,
     takeover = false,
+    directLaunch = false,
   ) => {
     const state = stateRef.current;
     const focusStreamId = `rw-stream-focus-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const hasPreviousStream = state.phase === 'targetLocked' && state.streamStarted && Boolean(state.streamId);
-    const admission = admitRemoteWindowStreamStart(state, hasPreviousStream && !takeover
+    const switchPendingTarget = directLaunch && state.phase === 'targetLocked'
+      && state.streamFsm?.state === 'CONNECTING' && state.target.streamTargetId !== target.streamTargetId;
+    const admission = admitRemoteWindowStreamStart(state, (hasPreviousStream || switchPendingTarget) && !takeover
       ? { type: 'SWITCH_TARGET', targetId: target.streamTargetId, streamId: focusStreamId }
       : { type: 'START_STREAM', targetId: target.streamTargetId, streamId: focusStreamId, takeover });
     if (admission.refusedReason) return { refusedReason: admission.refusedReason };

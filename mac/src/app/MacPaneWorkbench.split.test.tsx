@@ -88,7 +88,7 @@ afterEach(() => {
 });
 
 describe('MacPaneWorkbench split behavior (red baseline)', () => {
-  it('keeps both panes while narrowing to one visible terminal and widening again', () => {
+  it('keeps the manual tree and both mounted panes while narrowing and widening again', () => {
     const first = openConnectionInWorkbench(createInitialWorkbenchState(), makeTarget('pane-a'));
     const split = splitActivePaneRight(first);
     const initial = openConnectionInWorkbench(split, makeTarget('pane-b'));
@@ -108,10 +108,10 @@ describe('MacPaneWorkbench split behavior (red baseline)', () => {
     window.innerWidth = 900;
     fireEvent(window, new Event('resize'));
     expect(frameFor(secondPaneId)).toBe(secondFrame);
-    expect(frameFor(firstPaneId)?.closest('[hidden]')).toBeTruthy();
-    fireEvent.click(view.getByTestId(`mac-narrow-pane-${firstPaneId}`));
     expect(frameFor(firstPaneId)?.closest('[hidden]')).toBeNull();
-    expect(frameFor(secondPaneId)?.closest('[hidden]')).toBeTruthy();
+    fireEvent.pointerDown(frameFor(firstPaneId)!);
+    expect(frameFor(firstPaneId)?.closest('[hidden]')).toBeNull();
+    expect(frameFor(secondPaneId)?.closest('[hidden]')).toBeNull();
 
     window.innerWidth = 1200;
     fireEvent(window, new Event('resize'));
@@ -152,7 +152,7 @@ describe('MacPaneWorkbench split behavior (red baseline)', () => {
         bridgeSettings={makeBridgeSettings()}
       />,
     );
-    expect(container.querySelectorAll('[data-testid^="mac-pane-divider-"]').length).toBe(1);
+    expect(container.querySelectorAll('[role="separator"]').length).toBe(1);
   });
 
   it('marks active pane with data-pane-active=true and inactive with false', () => {
@@ -203,7 +203,7 @@ describe('MacPaneWorkbench split behavior (red baseline)', () => {
       />,
     );
     // 模拟 desktop drag-resize：dispatch pointerdown on divider
-    const divider = container.querySelector('[data-testid^="mac-pane-divider-"]') as HTMLElement | null;
+    const divider = container.querySelector('[role="separator"]') as HTMLElement | null;
     expect(divider).toBeTruthy();
     // PaneStage divider pointerdown 后会监听 pointermove + pointerup
     fireEvent.pointerDown(divider!, { clientX: 100, clientY: 200, button: 0 });
@@ -252,7 +252,7 @@ describe('MacPaneWorkbench split behavior (red baseline)', () => {
     // CSS handles backgroundColor/outline via [data-pane-active] attribute selectors;
     // inline style is empty string since styling is via className/CSS rules.
     // The key invariant is the attribute value, which drives CSS :has() selectors.
-    expect(activeFrame?.style.outline).toBe('');
+    expect(activeFrame?.style.outline).toBe('none');
     // mac-terminal-surface for active pane has box-shadow via CSS
     const activeSurface = activeFrame?.querySelector('.mac-terminal-surface');
     expect(activeSurface).toBeTruthy();

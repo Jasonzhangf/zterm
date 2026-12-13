@@ -110,6 +110,7 @@ export interface RemoteStreamHistoryEntry {
   hostLabel: string;
   targetId?: string;
   targetTitle: string;
+  windowTitle?: string;
   targetKind?: 'desktop' | 'app-window' | 'browser';
   updatedAt: number;
 }
@@ -124,6 +125,8 @@ const isRemoteStreamHistoryEntry = (item: unknown): item is RemoteStreamHistoryE
   && typeof (item as RemoteStreamHistoryEntry).hostKey === 'string'
   && typeof (item as RemoteStreamHistoryEntry).hostLabel === 'string'
   && typeof (item as RemoteStreamHistoryEntry).targetTitle === 'string'
+  && ['targetId', 'appBundleId', 'windowTitle'].every(key =>
+    !(key in item!) || typeof (item as Record<string, unknown>)[key] === 'string')
   && typeof (item as RemoteStreamHistoryEntry).updatedAt === 'number'
 );
 

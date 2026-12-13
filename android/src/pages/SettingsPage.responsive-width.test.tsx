@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SettingsPage } from './SettingsPage';
 import { AppUpdateSection } from '../components/settings/AppUpdateSection';
@@ -100,7 +100,7 @@ describe('SettingsPage responsive width', () => {
     });
     Object.defineProperty(window, 'innerWidth', {
       configurable: true,
-      value: 411,
+      value: 320,
     });
   });
 
@@ -129,5 +129,29 @@ describe('SettingsPage responsive width', () => {
     expect(settingsSectionStyle().padding).toBe(settingsCardPadding);
     expect(settingsSectionStyle().minWidth).toBe(0);
     expect(settingsInputStyle().padding).toContain('clamp(');
+  });
+
+  it('keeps every category visible through wrapping and opens the selected group', () => {
+    renderSettings();
+    const navigation = screen.getByRole('navigation', { name: '设置分类' });
+    expect(navigation.style.flexWrap).toBe('wrap');
+    const system = within(navigation).getByRole('button', { name: '系统诊断' });
+    fireEvent.click(system);
+    expect(system.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getAllByTestId('settings-group')).toHaveLength(1);
+    expect(screen.getByTestId('settings-group').hasAttribute('open')).toBe(true);
+    expect(screen.getByRole('button', { name: '返回连接列表' })).toBeTruthy();
+  });
+
+  it('bounds group summaries and wraps complete subtitles at narrow widths', () => {
+    renderSettings();
+    const group = screen.getAllByTestId('settings-group')[0]!;
+    expect(group.style.minWidth).toBe('0px');
+    const summary = group.querySelector('summary')!;
+    expect(summary.style.minWidth).toBe('0px');
+    expect(summary.style.boxSizing).toBe('border-box');
+    const subtitle = within(summary).getByText(/台服务器 · 版本/);
+    expect(subtitle.style.whiteSpace).toBe('normal');
+    expect(subtitle.style.overflowWrap).toBe('anywhere');
   });
 });

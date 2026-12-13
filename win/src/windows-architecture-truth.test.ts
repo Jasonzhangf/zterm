@@ -13,7 +13,7 @@ describe('windows desktop shell architecture truth', () => {
     expect(read('src/main.tsx')).toContain('<WindowsDesktopApp />');
     expect(read('src/WindowsDesktopApp.tsx')).toContain('MacTerminalView');
     expect(read('src/windows-terminal-session.ts')).toContain('applyBufferSyncToSessionBuffer');
-    expect(read('src/windows-workspace.ts')).toContain('addPaneToWorkspace');
+    expect(read('src/windows-workspace.ts')).toContain('splitTreePane');
     expect(read('src/windows-terminal-registry.ts')).toContain('createWindowsTerminalRegistry');
     expect(read('electron/windows-file-system.ts')).toContain('registerWindowsFileSystemIpcHandlers');
     expect(read('src/WindowsFileBrowserPanel.tsx')).toContain('decideFileBrowserPreview');

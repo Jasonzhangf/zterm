@@ -48,6 +48,7 @@ export interface AppPageStateResult {
   setPageState: Dispatch<SetStateAction<AppPageState>>;
   editingHost: Host | undefined;
   editingDraft: Partial<Omit<Host, 'id' | 'createdAt'>> | undefined;
+  handleAddConnection: () => void;
   handleEdit: (host: Host) => void;
   handleSaveHost: (hostData: Omit<Host, 'id' | 'createdAt'>) => void;
   handleCancelHostForm: () => void;
@@ -158,6 +159,10 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     [pageState],
   );
 
+  const handleAddConnection = useCallback(() => {
+    dispatchNavEvent({ type: 'OPEN_HOST_PROPS', hostId: null });
+  }, [dispatchNavEvent]);
+
   const handleEdit = useCallback((host: Host) => {
     setPageState((current) => {
       const home =
@@ -211,6 +216,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     setPageState,
     editingHost,
     editingDraft,
+    handleAddConnection,
     handleEdit,
     handleSaveHost,
     handleCancelHostForm,

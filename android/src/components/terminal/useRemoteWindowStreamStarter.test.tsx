@@ -42,7 +42,8 @@ function harness(initial: RemoteWindowOverlayState) {
     const start = useRemoteWindowStreamStarter({ ...options, state, setState });
     const select = useRemoteWindowSelectionAdmission({
       activeSessionId: options.activeSessionId, state, setState, requestFreshTargets,
-      streamEnabled: true, streamRequestEpochRef: options.streamRequestEpochRef, onAdmitted: start,
+      streamEnabled: true, streamRequestEpochRef: options.streamRequestEpochRef,
+      onAdmitted: (selected, targets, epoch, intent) => start(selected, targets, epoch, false, intent === 'direct-launch'),
     });
     return { state, start, select };
   });

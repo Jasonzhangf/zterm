@@ -1,3 +1,4 @@
+import { setConnectionTaskRequired } from './connection-task';
 import type {
   RemoteWindowStreamIceCandidatePayload,
   RemoteWindowStreamPurpose,
@@ -335,6 +336,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
     }
     entry.cleanupDone = true;
     activeStreams.delete(entry.streamId);
+    setConnectionTaskRequired(entry, false);
     for (const timeoutId of entry.trackTimeoutIds.values()) {
       clearTimeoutFn(timeoutId);
     }
@@ -631,6 +633,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
         statsBaselines: new Map(),
       };
       activeStreams.set(streamId, entry);
+      setConnectionTaskRequired(entry, true);
 
       try {
         // 双流：组合 target 协商两个 video transceiver（focus + overview）

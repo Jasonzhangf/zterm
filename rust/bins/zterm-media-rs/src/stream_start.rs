@@ -274,11 +274,6 @@ pub(crate) async fn handle_start_v2(
         Vec::new()
     };
 
-    // Explicit display capture does not own the stage or cancel its restoration.
-    if target_display_id == 0 {
-        state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
-    }
-
     // Unified Stage Atlas: all APP streams on the desktop stage share 1 single Push encoder
     // Per-transmission-page StageAtlas key:
     // - Single-app page (1..=N windows of the same `pid`): `(STAGE_ATLAS_PID, primary_pid as u32)`
@@ -410,56 +405,16 @@ pub(crate) async fn handle_start_v2(
     // Only same-key requests wait here. Other streams can open, update or close.
     let _opening = opening.lock().await;
 
-    // Collect all currently active streamed windows so we keep every streamed APP visible
-    // (or all desktop apps visible if any full-desktop stream is active) while minimizing
-    // unrelated desktop apps after layout to eliminate visual noise.
-    let (has_active_desktop_stream, mut keep_visible_windows): (bool, Vec<(i32, u32)>) = {
-        let guard = state.active_streams.lock().await;
-        let mut desktop_active = effective_stage_targets.is_empty();
-        let mut kept: Vec<(i32, u32)> = Vec::new();
-        for s in guard.values() {
-            if s.focused_pid <= 0 || s.focused_window_id == 0 {
-                desktop_active = true;
-            } else if !s.staged_slots.is_empty() {
-                for slot in &s.staged_slots {
-                    kept.push((slot.pid, slot.window_id));
-                }
-            } else {
-                kept.push((s.focused_pid, s.focused_window_id));
-            }
-        }
-        (desktop_active, kept)
-    };
-    for &(pid, wid, _) in &effective_stage_targets {
-        keep_visible_windows.push((pid, wid));
-    }
-    if has_active_desktop_stream {
-        keep_visible_windows.clear();
-    }
-
-    // Daemon-owned Global 10:12 Desktop Stage:
-    // 1. Discover visible desktop apps and fill only empty slots up to max_capacity (overflow stays unstaged).
-    // 2. Stage selected APPs in their fixed slots or via LRU eviction when full.
-    // 3. Minimize unrelated apps when streaming specific APPs; keep all visible for full-desktop.
+    // Desktop viewers never participate in app placement.
+    let transition = if enc_pid == STAGE_ATLAS_PID {
+        Some(state.stage_transition.lock().await)
+    } else { None };
+    let keep_visible_windows: Vec<_> = state.active_streams.lock().await.values()
+        .flat_map(ActiveStreamOwner::stage_keys).collect();
     let mut staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = Vec::new();
     let mut tiled_layout: Option<zterm_protocol::RemoteWindowTiledLayout> = None;
     let crop_rect: Option<(f64, f64, f64, f64)> = if target_display_id == 0 && DesktopStageManager::is_enabled() {
         if effective_stage_targets.is_empty() {
-            // Full-desktop stream: keep static window layout untouched (never auto-relayout
-            // unstaged windows behind the user's back); only unminimize previously isolated noise.
-            let ds_bg = Arc::clone(&state.desktop_stage);
-            tokio::task::spawn_blocking(move || {
-                let min_ops = {
-                    let Ok(mut guard) = ds_bg.lock() else {
-                        return;
-                    };
-                    if guard.ensure_stage().is_none() {
-                        return;
-                    }
-                    guard.plan_sync_minimized_noise(&[])
-                };
-                DesktopStageManager::apply_minimized_ops(&min_ops);
-            });
             None
         } else {
             // Transmission-page scoped Stage Atlas target merge:
@@ -477,26 +432,16 @@ pub(crate) async fn handle_start_v2(
                 if !atlas_targets.iter().any(|(p, w, _)| *p == pid && *w == wid) {
                     atlas_targets.push((pid, wid, tid.clone()));
                 }
-                let mut same_app_count = atlas_targets.iter().filter(|(p, _, _)| *p == pid).count();
                 for &(sp, sw) in &visible_siblings {
                     if sp == pid
                         && sw > 0
-                        && same_app_count < 4
                         && !atlas_targets.iter().any(|(p, w, _)| *p == sp && *w == sw)
                     {
                         atlas_targets.push((sp, sw, format!("app-window:{sp}:{sw}")));
-                        same_app_count += 1;
                     }
                 }
             }
-            for &(pid, wid, _) in &atlas_targets {
-                if !keep_visible_windows.contains(&(pid, wid)) {
-                    keep_visible_windows.push((pid, wid));
-                }
-            }
-            if has_active_desktop_stream {
-                keep_visible_windows.clear();
-            }
+            state.stage_release_gen.fetch_add(1, Ordering::SeqCst);
             {
                 let guard = state.active_streams.lock().await;
                 for active in guard.values() {
@@ -520,25 +465,17 @@ pub(crate) async fn handle_start_v2(
             }
             let ds = Arc::clone(&state.desktop_stage);
             let targets_for_stage = atlas_targets;
+            let protected = keep_visible_windows.iter().copied().collect();
             let multi_opt = tokio::task::spawn_blocking(move || {
                 let mut guard = ds.lock().ok()?;
                 guard.ensure_stage()?;
-                guard.stage_selected_windows(&targets_for_stage)
+                guard.protect_streams(protected);
+                guard.observe_visible(&visible_siblings);
+                guard.stage_selected_windows(&targets_for_stage, &effective_stage_targets)
             })
             .await
             .ok()
             .flatten();
-            let ds_bg = Arc::clone(&state.desktop_stage);
-            let keep_bg = keep_visible_windows.clone();
-            tokio::task::spawn_blocking(move || {
-                let min_ops = {
-                    let Ok(mut guard) = ds_bg.lock() else {
-                        return;
-                    };
-                    guard.plan_sync_minimized_noise(&keep_bg)
-                };
-                DesktopStageManager::apply_minimized_ops(&min_ops);
-            });
             if let Some(multi) = multi_opt {
                 staged_slots = multi
                     .slots
@@ -586,7 +523,9 @@ pub(crate) async fn handle_start_v2(
                 };
                 Some(multi.union_rect)
             } else {
-                None
+                schedule_desktop_stage_release_if_unused(state).await;
+                reject_unavailable_source(&req, out_tx, "无法安全排入固定格位，请检查窗口最小尺寸和可用格位");
+                return;
             }
         }
     } else {
@@ -877,6 +816,7 @@ pub(crate) async fn handle_start_v2(
             },
         );
     }
+    drop(transition);
     reconcile_shared_encoder(encoder_key, state).await;
     let lane_role = match req.purpose.as_deref() {
         Some("overview") => "overview".to_string(),

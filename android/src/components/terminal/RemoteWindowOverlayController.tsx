@@ -127,6 +127,7 @@ import type { RemoteWindowScreenshotSaveResult } from './useRemoteWindowScreensh
 
 
 export interface RemoteWindowOverlayProps {
+  onStreamPlaying?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
   browserOnly?: boolean; browserEntryEnabled?: boolean;
   activeSessionId?: string | null;
   /** Stable host identity supplied by the session owner; never a transport/session ID. */
@@ -233,7 +234,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   virtualMicActive = false,
   virtualMicPending = false,
   onToggleVirtualMic,
-  renderStreamQuickBar, pendingStreamLaunchIntent = null, onStreamLaunchIntentConsumed,
+  renderStreamQuickBar, pendingStreamLaunchIntent = null, onStreamLaunchIntentConsumed, onStreamPlaying,
   browserEntryEnabled = true, browserOnly = false,
 }: RemoteWindowOverlayProps) {
   const [state, setState] = useState<RemoteWindowOverlayState>(() => {
@@ -300,7 +301,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     }, REMOTE_WINDOW_DUAL_STREAM_SWITCH_TIMEOUT_MS);
     return () => window.clearTimeout(timer);
   }, [dualStreamSwitch.phase]);
-  const { compositeLayout, effectiveFocusedId, focusedWindowSlot } = projectRemoteWindowCompositeFocus(state, canvasLayout, focusedWindowId);
+  const { compositeLayout, focusedWindowSlot } = projectRemoteWindowCompositeFocus(state, canvasLayout, focusedWindowId);
   const focusedWindowSlotRef = useRef(focusedWindowSlot);
   focusedWindowSlotRef.current = focusedWindowSlot;
   const lastTapRef = useRef<{
@@ -778,10 +779,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const ephemeralRecoverySmoothRef = useRef(false);
   const pendingIceTransportPolicyRef = useRef<'all' | 'relay' | undefined>(undefined);
   const startSelectedTargetRef = useRef<((target: RemoteWindowStreamTargetManifest, catalogTargets: RemoteWindowStreamTargetManifest[], streamRequestEpoch: number) => void) | null>(null);
-  const { handleRetryFailedStream, reconnectStatusText, silentRetryActive, recoveringForeground } = useRemoteWindowAutoReconnect({
-    state, activeSessionId, sessionTransportReady, appForegroundActive: appForegroundActive !== false || pipActive,
-    videoHasPlayed: hasDecodedFrame,
-    suppressForegroundRestartUntilRef: suppressBackgroundCloseUntilRef,
+  const { handleRetryFailedStream, reconnectStatusText, silentRetryActive } = useRemoteWindowAutoReconnect({
+    state, activeSessionId, sessionTransportReady,
     onRetryTarget: (target, targets, opts) => {
       ephemeralRecoverySmoothRef.current = Boolean(opts?.ephemeralSmoothFallback);
       pendingIceTransportPolicyRef.current = opts?.iceTransportPolicy;
@@ -871,18 +870,15 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     pipActive,
     state,
     setState,
-    lockedStreamStatus,
     currentLockedStreamId,
     streamInvalidation,
     stopStream,
     resizeTargetWindow,
     handleClose,
-    handleRetryFailedStream,
     rearmBoundVideoPlayback,
     resetFullscreenViewport,
     resetQualityApplyState,
     clearSurfacePointerState,
-    receiverMediaStream,
     setReceiverMediaStream,
     setOverviewMediaStream,
     setReceiverStartupTelemetry,
@@ -890,7 +886,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     canvasLayout,
     setCanvasLayout,
     daemonStaticStageActiveRef,
-    videoElementRef,
     fullscreenViewportRef,
     activeStreamIdRef,
     activeCanvasStreamIdRef,
@@ -1041,8 +1036,8 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     setStreamCapability,
     setCanvasLayout,
   });
-  const requestSelectedTarget = useCallback((target: RemoteWindowStreamTargetManifest, targets: RemoteWindowStreamTargetManifest[], epoch: number, takeover = false) => {
-    const result = startSelectedTarget(target, targets, epoch, takeover);
+  const requestSelectedTarget = useCallback((target: RemoteWindowStreamTargetManifest, targets: RemoteWindowStreamTargetManifest[], epoch: number, intent?: 'direct-launch' | 'takeover') => {
+    const result = startSelectedTarget(target, targets, epoch, intent === 'takeover', intent === 'direct-launch');
     setStartRefusedReason(result?.refusedReason ?? null);
   }, [startSelectedTarget]);
   startSelectedTargetRef.current = requestSelectedTarget;
@@ -1050,6 +1045,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const handleSelectTarget = useRemoteWindowSelectionAdmission({
     activeSessionId, state, setState, requestFreshTargets, streamEnabled: Boolean(startStream),
     streamRequestEpochRef, onAdmitted: requestSelectedTarget,
+    pendingStreamLaunchIntent, onStreamLaunchIntentConsumed, onStreamPlaying,
   });
   useRemoteWindowAutoRestore({
     activeSessionId, hostId, state, phase: state.phase,
@@ -1059,14 +1055,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   });
   const desktopCandidate = useRemoteWindowDesktopCandidate({ state, allowLegacyAutoPick: !hostId && !browserOnly, onSelectTarget: handleSelectTarget, onRequestRefresh: () => { if (activeSessionId) void refreshActiveCatalog(activeSessionId); } });
   desktopCandidateTapRef.current = desktopCandidate.handleDesktopNormalizedTap;
-  useEffect(() => {
-    if (!pendingStreamLaunchIntent || pendingStreamLaunchIntent.sessionId !== activeSessionId) return;
-    setState((current) => {
-      if (current.phase !== 'closed') return current;
-      const picker = beginRemoteWindowTargetEnumeration(current); return applyRemoteWindowTargetCatalog(picker.state, picker.requestEpoch, { requestId: `direct-launch-${pendingStreamLaunchIntent.nonce}`, targets: [pendingStreamLaunchIntent.target] });
-    });
-    handleSelectTarget(pendingStreamLaunchIntent.target); onStreamLaunchIntentConsumed?.(pendingStreamLaunchIntent.nonce);
-  }, [activeSessionId, handleSelectTarget, onStreamLaunchIntentConsumed, pendingStreamLaunchIntent]);
 
   const handleRemoteWindowScreenshot = useCallback(() => {
     if (state.phase !== 'targetLocked') {
@@ -1224,22 +1212,11 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
   const lockedVideoContent = state.phase === 'targetLocked' ? (
     <RemoteWindowVideoContent
       streamStarted={state.streamStarted} streamStatus={state.streamStatus} streamErrorMessage={state.streamErrorMessage}
-      reconnectStatusText={reconnectStatusText} frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive} recoveringForeground={recoveringForeground}
+      reconnectStatusText={reconnectStatusText} frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive}
       onRetryStream={() => handleRetryFailedStream(true)}
       onTakeoverStream={projectRemoteWindowOverlayStreamView(state).showTakeoverButton ? () => {
-        requestSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, true);
+        requestSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, 'takeover');
       } : undefined}
-      atlasCompositeLayout={compositeLayout} atlasTargets={state.targets} atlasActiveWindowId={focusedWindowSlot?.windowId ?? effectiveFocusedId} onSelectAtlasWindow={(selectedId) => {
-        setFocusedWindowId(selectedId);
-        if (state.phase === 'targetLocked' && activeSessionId && state.streamId && updateFocus) {
-          const matched = state.targets.find(
-            (t) => t.streamTargetId === selectedId || t.videoTarget.windowId === selectedId,
-          );
-          if (matched) {
-            updateFocus(activeSessionId, state.streamId, matched);
-          }
-        }
-      }}
       target={state.target}
       receiverAttached={Boolean(receiverMediaStream)}
       audioEnabled={audioEnabled}
@@ -1358,9 +1335,6 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       onSwitchFocusWindow={switchRemoteWindowFocus}
       screenshotFeedback={screenshotFeedback}
       streamFeedback={streamFeedback}
-      showWindowGroupRail={renderProjection.showWindowGroupRail}
-      lockedAppWindowGroup={lockedAppWindowGroup}
-      floatingVideoHeightPx={floatingVideoHeightPx}
       onDoubleClickFullscreen={handleFullscreen}
       onPointerDown={handleVideoSurfacePointerDown}
       onPointerMove={handleVideoSurfacePointerMove}
@@ -1372,18 +1346,27 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       onKeyUp={(event) => handleVideoSurfaceKey(event, 'up')}
     />
   ) : null;
+  const siblings = lockedAppWindowGroup?.targets;
+  const activeWindow = siblings?.find((target) => target.videoTarget.windowId === focusedWindowId) ?? currentLockedTarget;
+  const windowIndex = siblings?.findIndex((target) => target.streamTargetId === activeWindow?.streamTargetId) ?? -1;
   const lockedAppSwitchContent = state.phase === 'targetLocked' ? (
     <RemoteWindowAppSwitch
       targets={lockedSwitchTargets}
-      activeTargetId={state.target.streamTargetId}
+      activeTargetId={activeWindow?.streamTargetId ?? state.target.streamTargetId}
       catalogSyncError={activeCatalogSyncError}
-      onSelectTarget={handleSelectTarget}
+      onSelectTarget={(target) => {
+        setAppSwitchOpen(false);
+        if (siblings?.some((item) => item.streamTargetId === target.streamTargetId)) {
+          switchRemoteWindowFocus({ target, targetId: target.streamTargetId, windowId: target.videoTarget.windowId });
+        } else handleSelectTarget(target);
+      }}
       onDismiss={() => setAppSwitchOpen(false)}
     />
   ) : null;
 
-  const lockedMoreContent = state.phase === 'targetLocked' ? (
+  const lockedMoreContent = (tools: ReactNode) => state.phase === 'targetLocked' ? (
     <RemoteWindowMorePanel
+      quickTools={tools}
       fullscreen={state.mode === 'fullscreen'}
       displayOrientation={displayOrientation}
       onDisplayOrientationChange={handleDisplayOrientationChange}
@@ -1424,6 +1407,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       {renderProjection.showLockedToolbar ? <RemoteWindowLockedToolbar
           ref={lockedToolbarRef}
           activeTitle={formatRemoteWindowAppName(state.target)}
+          windowCountLabel={siblings && windowIndex >= 0 ? `${windowIndex + 1}/${siblings.length}` : undefined}
           appSwitchContent={lockedAppSwitchContent}
           appSwitchOpen={appSwitchOpen}
           dragHandleProps={{ onPointerDown: floatingDragHandlers.onPointerDown, onPointerMove: floatingDragHandlers.onPointerMove, onPointerUp: floatingDragHandlers.onPointerUp, onPointerCancel: floatingDragHandlers.onPointerCancel, onTouchStart: floatingDragHandlers.onTouchStart, onTouchMove: floatingDragHandlers.onTouchMove, onTouchEnd: floatingDragHandlers.onTouchEnd, onTouchCancel: floatingDragHandlers.onTouchCancel, style: { ...styles.lockedTopBar, cursor: state.mode === 'floating' ? 'move' : 'default', touchAction: 'none', userSelect: 'none' } }}

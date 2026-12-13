@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { TERMINAL_THEME_OPTIONS, getTerminalThemePreset } from '@zterm/shared';
-import { mobileTheme } from '../../lib/mobile-ui';
 import type { BridgeSettings } from '../../lib/bridge-settings';
+import { terminalThemeLabel } from '../../lib/mobile-ui';
 import { SettingsSectionTitle, settingsSectionStyle } from './SettingsSection';
 import { AmbientButton } from '../ambient';
 
 interface TerminalThemeSectionProps {
+  previewThemeId: (id: BridgeSettings['terminalThemeId']) => string;
   terminalThemeId: BridgeSettings['terminalThemeId'];
   onSelectTheme: (themeId: BridgeSettings['terminalThemeId']) => void;
 }
 
 export function TerminalThemeSection({
+  previewThemeId,
   terminalThemeId,
   onSelectTheme,
 }: TerminalThemeSectionProps) {
@@ -18,108 +20,121 @@ export function TerminalThemeSection({
   const selectedTerminalTheme = getTerminalThemePreset(terminalThemeId);
 
   return (
-    <div style={settingsSectionStyle()}>
+    <div style={settingsSectionStyle()} data-testid="terminal-theme-section">
       <AmbientButton
+        variant="settings-disclosure"
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((current) => !current)}
-        style={{
-          width: '100%',
-          border: 'none',
-          background: 'transparent',
-          padding: 0,
-          margin: 0,
-          cursor: 'pointer',
-          textAlign: 'left',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-        }}
       >
-        <SettingsSectionTitle>Terminal Theme</SettingsSectionTitle>
-        <span style={{ fontSize: '13px', color: mobileTheme.colors.lightMuted, fontWeight: 700, flexShrink: 0 }}>
-          {expanded ? '收起 ▴' : `${selectedTerminalTheme.name} · 展开 ▾`}
+        <SettingsSectionTitle>终端配色</SettingsSectionTitle>
+        <span
+          data-testid="terminal-theme-summary"
+          style={{
+            minWidth: 0,
+            fontSize: '13px',
+            color: 'var(--zterm-settings-muted)',
+            fontWeight: 700,
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {terminalThemeLabel(selectedTerminalTheme)} · {expanded ? '收起 ▴' : '展开 ▾'}
         </span>
       </AmbientButton>
       {expanded ? (
-        <>
-          <div style={{ fontSize: '13px', lineHeight: 1.6, color: mobileTheme.colors.lightMuted }}>
-            这里会改终端 ANSI 16 色映射和默认前景/背景色。当前：{selectedTerminalTheme.name}。点主题卡会即时生效并持久化。
-          </div>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '12px' }}>
-            {TERMINAL_THEME_OPTIONS.map((theme) => {
-              const active = terminalThemeId === theme.id;
-              return (
-                <AmbientButton
-                  key={theme.id}
-                  type="button"
-                  onClick={() => onSelectTheme(theme.id)}
+        <div
+          data-testid="terminal-theme-grid"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))',
+            gap: '10px',
+          }}
+        >
+          {TERMINAL_THEME_OPTIONS.map((theme) => {
+            const active = terminalThemeId === theme.id;
+            const preview = getTerminalThemePreset(previewThemeId(theme.id));
+            return (
+              <AmbientButton
+                key={theme.id}
+                type="button"
+                aria-pressed={active}
+                data-theme-id={theme.id}
+                data-testid={`terminal-theme-card-${theme.id}`}
+                onClick={() => onSelectTheme(theme.id)}
+                style={{
+                  width: '100%',
+                  height: 'auto',
+                  minWidth: 0,
+                  minHeight: '44px',
+                  boxSizing: 'border-box',
+                  display: 'block',
+                  padding: '10px 12px',
+                  borderRadius: '14px',
+                  border: active
+                    ? '2px solid var(--zterm-settings-accent)'
+                    : '1px solid var(--zterm-settings-border)',
+                  backgroundColor: active
+                    ? 'color-mix(in srgb, var(--zterm-settings-accent) 10%, var(--zterm-settings-surface))'
+                    : 'var(--zterm-settings-surface)',
+                  color: 'var(--zterm-settings-text)',
+                  textShadow: 'none',
+                  textAlign: 'left',
+                  whiteSpace: 'normal',
+                  overflowWrap: 'anywhere',
+                }}
+              >
+                <div
+                  data-testid={`terminal-theme-card-header-${theme.id}`}
                   style={{
-                    borderRadius: '20px',
-                    border: active ? `2px solid ${mobileTheme.colors.accent}` : `1px solid ${mobileTheme.colors.lightBorder}`,
-                    backgroundColor: 'var(--zterm-settings-surface, #ffffff)',
-                    color: 'var(--zterm-settings-text)',
-                    padding: '14px',
-                    cursor: 'pointer',
-                    boxShadow: active ? 'var(--zterm-settings-shadow)' : mobileTheme.shadow.soft,
-                    textAlign: 'left',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '4px 8px',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', alignItems: 'center' }}>
-                    <div>
-                      <div style={{ fontSize: '16px', fontWeight: 800 }}>{theme.name}</div>
-                      <div style={{ marginTop: '4px', fontSize: '11px', color: mobileTheme.colors.lightMuted }}>{theme.family}</div>
-                    </div>
-                    <div style={{ fontSize: '11px', color: active ? mobileTheme.colors.accent : mobileTheme.colors.lightMuted, fontWeight: 800 }}>
-                      {active ? 'ACTIVE' : 'USE'}
-                    </div>
-                  </div>
+                  <span style={{ minWidth: 0, fontSize: '14px', fontWeight: 800 }}>{terminalThemeLabel(theme)}</span>
+                  {active ? (
+                    <span style={{ fontSize: '12px', fontWeight: 800, color: 'var(--zterm-settings-accent)' }}>
+                      已选中
+                    </span>
+                  ) : null}
+                </div>
 
-                  <div
-                    style={{
-                      marginTop: '12px',
-                      borderRadius: '14px',
-                      overflow: 'hidden',
-                      border: `1px solid ${mobileTheme.colors.lightBorder}`,
-                      backgroundColor: theme.background,
-                    }}
-                  >
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))' }}>
-                  {theme.colors.map((color, index) => (
-                    <div
-                      key={`${theme.id}-${index}`}
-                      style={{
-                        height: '16px',
-                        backgroundColor: color,
-                      }}
-                    />
+                <div
+                  data-testid={`terminal-theme-colors-${theme.id}`}
+                  style={{
+                    marginTop: '8px',
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(8, minmax(0, 1fr))',
+                    overflow: 'hidden',
+                    borderRadius: '6px',
+                  }}
+                >
+                  {preview.colors.map((color, index) => (
+                    <div key={`${theme.id}-${index}`} style={{ height: '8px', backgroundColor: color }} />
                   ))}
                 </div>
                 <div
+                  data-testid={`terminal-theme-sample-${theme.id}`}
                   style={{
-                    padding: '10px 12px',
+                    marginTop: '6px',
+                    padding: '6px 8px',
+                    borderRadius: '6px',
                     fontSize: '12px',
-                    lineHeight: 1.5,
-                    color: theme.foreground,
-                    backgroundColor: theme.background,
+                    lineHeight: 1.4,
+                    color: preview.foreground,
+                    backgroundColor: preview.background,
+                    whiteSpace: 'normal',
+                    overflowWrap: 'anywhere',
                   }}
                 >
-                  <span style={{ color: theme.colors[2] }}>ls</span>
-                  <span> </span>
-                  <span style={{ color: theme.colors[4] }}>~/workspace</span>
-                  <span style={{ color: theme.colors[3] }}> $</span>
+                  ls ~/workspace$
                 </div>
-              </div>
-
-              <div style={{ marginTop: '10px', fontSize: '12px', lineHeight: 1.6, color: mobileTheme.colors.lightMuted }}>
-                {theme.description}
-              </div>
-            </AmbientButton>
-          );
-        })}
-          </div>
-        </>
+              </AmbientButton>
+            );
+          })}
+        </div>
       ) : null}
     </div>
   );

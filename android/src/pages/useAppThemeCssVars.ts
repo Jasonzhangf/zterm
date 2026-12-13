@@ -1,15 +1,17 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
+import { useEffectiveTerminalShellSkin } from '../lib/terminal-shell-skin';
 import { resolveSettingsTheme } from '../lib/mobile-ui';
+
+const statusText = (dark: boolean) => dark
+  ? { success: '#d9f0e4', warning: '#ffb454' }
+  : { success: '#116337', warning: '#784b00' };
 
 /**
  * Single owner for deriving the active app theme from `terminalShellSkin`,
  * writing root CSS custom properties, and syncing Android system bar light mode.
  */
 export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveSettingsTheme>[0]) {
-  const appTheme = useMemo(
-    () => resolveSettingsTheme(terminalShellSkin),
-    [terminalShellSkin],
-  );
+  const appTheme = resolveSettingsTheme(useEffectiveTerminalShellSkin(terminalShellSkin));
 
   useEffect(() => {
     const root = document.documentElement;
@@ -25,11 +27,11 @@ export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveS
       '--zterm-settings-accent-text': appTheme.accentText,
       '--zterm-settings-accent-soft': `color-mix(in srgb, ${appTheme.accent} 14%, transparent)`,
       '--zterm-settings-accent-border': `color-mix(in srgb, ${appTheme.accent} 38%, transparent)`,
-      '--zterm-settings-success': isBlack ? '#d9f0e4' : '#1f8f55',
+      '--zterm-settings-success': statusText(isBlack).success,
       '--zterm-settings-success-soft': isBlack
         ? 'rgba(217,240,228,0.14)'
         : 'rgba(31,143,85,0.12)',
-      '--zterm-settings-warning': isBlack ? '#ffb454' : '#8f5b00',
+      '--zterm-settings-warning': statusText(isBlack).warning,
       '--zterm-settings-warning-soft': isBlack
         ? 'rgba(255,180,84,0.14)'
         : 'rgba(143,91,0,0.12)',
@@ -45,14 +47,14 @@ export function useAppThemeCssVars(terminalShellSkin: Parameters<typeof resolveS
       '--zterm-dialog-info': appTheme.accent,
       '--zterm-dialog-info-soft': `color-mix(in srgb, ${appTheme.accent} 14%, transparent)`,
       '--zterm-dialog-info-border': `color-mix(in srgb, ${appTheme.accent} 38%, transparent)`,
-      '--zterm-dialog-success': isBlack ? '#d9f0e4' : '#1f8f55',
+      '--zterm-dialog-success': statusText(isBlack).success,
       '--zterm-dialog-success-soft': isBlack
         ? 'rgba(217,240,228,0.14)'
         : 'rgba(31,143,85,0.12)',
       '--zterm-dialog-success-border': isBlack
         ? 'rgba(217,240,228,0.38)'
         : 'rgba(31,143,85,0.30)',
-      '--zterm-dialog-warning': isBlack ? '#ffb454' : '#8f5b00',
+      '--zterm-dialog-warning': statusText(isBlack).warning,
       '--zterm-dialog-warning-soft': isBlack
         ? 'rgba(255,180,84,0.14)'
         : 'rgba(143,91,0,0.12)',
@@ -102,11 +104,11 @@ export function buildAppRootContainerStyle(
     '--zterm-settings-accent-text': appTheme.accentText,
     '--zterm-settings-accent-soft': `color-mix(in srgb, ${appTheme.accent} 14%, transparent)`,
     '--zterm-settings-accent-border': `color-mix(in srgb, ${appTheme.accent} 38%, transparent)`,
-    '--zterm-settings-success': appTheme.isDark ? '#d9f0e4' : '#1f8f55',
+    '--zterm-settings-success': statusText(appTheme.isDark).success,
     '--zterm-settings-success-soft': appTheme.isDark
       ? 'rgba(217,240,228,0.14)'
       : 'rgba(31,143,85,0.12)',
-    '--zterm-settings-warning': appTheme.isDark ? '#ffb454' : '#8f5b00',
+    '--zterm-settings-warning': statusText(appTheme.isDark).warning,
     '--zterm-settings-warning-soft': appTheme.isDark
       ? 'rgba(255,180,84,0.14)'
       : 'rgba(143,91,0,0.12)',

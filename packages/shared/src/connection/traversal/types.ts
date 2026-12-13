@@ -92,6 +92,7 @@ export interface TraversalSelectedIcePairDiagnostic {
 }
 
 export interface TraversalDiagnostics {
+  standby?: Array<{ path: WebSocketTraversalCandidate['path']; endpoint: string; webSocketOpen: boolean; muxReady: boolean; lastReplyAt: number | null }>;
   mode: TraversalTransportMode;
   resolvedPath?: TraversalResolvedPath;
   resolvedEndpoint?: string;

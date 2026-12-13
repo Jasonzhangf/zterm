@@ -649,7 +649,6 @@ export interface RemoteWindowRenderProjection {
   quickBarSuppressed: boolean;
   showLockedToolbar: boolean;
   showBottomDock: boolean;
-  showWindowGroupRail: boolean;
   showFloatingResizeHandles: boolean;
   showDesktopCandidatePill: boolean;
   showDesktopCandidateLayer: boolean;
@@ -718,7 +717,6 @@ export function resolveRemoteWindowRenderProjection(options: {
       quickBarSuppressed: true,
       showLockedToolbar: false,
       showBottomDock: false,
-      showWindowGroupRail: false,
       showFloatingResizeHandles: false,
       showDesktopCandidatePill: false,
       showDesktopCandidateLayer: false,
@@ -752,8 +750,6 @@ export function resolveRemoteWindowRenderProjection(options: {
     quickBarSuppressed,
     showLockedToolbar: !embedded || mode === 'fullscreen' || showEmbeddedLockedToolbar,
     showBottomDock: mode === 'fullscreen' && (!embedded || embeddedFullscreen) && hasRenderStreamQuickBar,
-    showWindowGroupRail: locked && hasLockedAppWindowGroup
-      && !(mode === 'fullscreen' && (options.landscapeFullscreen || isDesktopTarget)),
     showFloatingResizeHandles: mode === 'floating',
     showDesktopCandidatePill: locked && isDesktopTarget,
     showDesktopCandidateLayer: locked && isDesktopTarget,

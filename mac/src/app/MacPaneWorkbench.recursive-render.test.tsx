@@ -119,8 +119,8 @@ describe('MacPaneWorkbench recursive paneTree rendering (red baseline)', () => {
     );
     // Expect recursive structure: outer row split, inner column split
     // mac-pane-split-row contains 2 children; mac-pane-split-column contains 2 children
-    const rowSplits = container.querySelectorAll('[data-testid="mac-pane-split-row"]');
-    const colSplits = container.querySelectorAll('[data-testid="mac-pane-split-col"]');
+    const rowSplits = container.querySelectorAll('[role="separator"][aria-orientation="vertical"]');
+    const colSplits = container.querySelectorAll('[role="separator"][aria-orientation="horizontal"]');
     expect(rowSplits.length).toBeGreaterThanOrEqual(1);
     expect(colSplits.length).toBeGreaterThanOrEqual(1);
     // total pane frames = 3
@@ -155,15 +155,15 @@ describe('MacPaneWorkbench recursive paneTree rendering (red baseline)', () => {
       <MacPaneWorkbench workbench={workbench} setWorkbench={vi.fn()} hosts={[]} platform="desktop" splitVisible runtimeRegistry={makeRuntimeRegistryStub()} bridgeSettings={makeBridgeSettings()} />,
     );
     // Right split → row split
-    expect(r.querySelectorAll('[data-testid="mac-pane-split-row"]').length).toBe(1);
-    expect(r.querySelectorAll('[data-testid="mac-pane-split-col"]').length).toBe(0);
+    expect(r.querySelectorAll('[role="separator"][aria-orientation="vertical"]').length).toBe(1);
+    expect(r.querySelectorAll('[role="separator"][aria-orientation="horizontal"]').length).toBe(0);
 
     // Down split → column split
     workbench = splitActivePaneDown(workbench);
     const { container: c } = render(
       <MacPaneWorkbench workbench={workbench} setWorkbench={vi.fn()} hosts={[]} platform="desktop" splitVisible runtimeRegistry={makeRuntimeRegistryStub()} bridgeSettings={makeBridgeSettings()} />,
     );
-    expect(c.querySelectorAll('[data-testid="mac-pane-split-col"]').length).toBeGreaterThanOrEqual(1);
+    expect(c.querySelectorAll('[role="separator"][aria-orientation="horizontal"]').length).toBeGreaterThanOrEqual(1);
   });
 
   it('closing a pane collapses parent and re-numbers remaining panes with DFS order', () => {

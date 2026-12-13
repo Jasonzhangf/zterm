@@ -1,0 +1,13 @@
+{
+  "extends": "../../../android/tsconfig.json",
+  "compilerOptions": {
+    "noUnusedLocals": false,
+    "noUnusedParameters": false,
+    "paths": {
+      "@/*": ["src/*"],
+      "react/jsx-runtime": ["node_modules/@types/react/jsx-runtime.d.ts"]
+    }
+  },
+  "include": ["../../scripts/harmony-update.ts", "../../scripts/harmony-update-section.tsx", "../../scripts/harmony-permissions.ts", "../../entry/src/main/ets/theme/SystemBarsBridge.ts", "./theme-bridge.test.tsx", "../../../android/src/global.d.ts"],
+  "exclude": []
+}
