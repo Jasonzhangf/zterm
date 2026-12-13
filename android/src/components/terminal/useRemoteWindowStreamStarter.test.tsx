@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { applyRemoteWindowStreamEvent, createInitialRemoteWindowStreamMemory } from '@zterm/shared';
 import { useState } from 'react';
 import { useRemoteWindowStreamStarter, type UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
@@ -61,6 +63,14 @@ function locked(state: 'IDLE' | 'CLEANUP_PENDING' | 'OCCUPIED'): RemoteWindowOve
 
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); });
 describe('remote window start admission', () => {
+  it('passes retry intent to the admission owner without advancing its epoch in the controller', () => {
+    const controllerSource = readFileSync(resolve(process.cwd(), 'src/components/terminal/RemoteWindowOverlayController.tsx'), 'utf8');
+    expect(controllerSource).toContain('startSelectedTargetRef.current?.(target, targets, streamRequestEpochRef.current);');
+    expect(controllerSource).not.toContain('startSelectedTargetRef.current?.(target, targets, ++streamRequestEpochRef.current);');
+    expect(controllerSource).toContain("requestSelectedTarget(state.target, state.targets, streamRequestEpochRef.current, 'takeover');");
+    expect(controllerSource).not.toContain("requestSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, 'takeover');");
+  });
+
   it.each([
     ['missing', true], ['refused', true], ['refresh-error', true],
     ['missing', false], ['refused', false], ['refresh-error', false],
@@ -129,6 +139,26 @@ describe('remote window start admission', () => {
     await act(async () => {
       result.current.start(target, [target], 1, true);
       expect(result.current.start(target, [target], 1, true)).toEqual({ refusedReason: 'START_STREAM invalid in CONNECTING' });
+    });
+    expect(startStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an admitted start current when an overlapping duplicate is refused', async () => {
+    const { result, startStream, options } = harness(locked('IDLE'));
+    let resolveStart!: (value: { streamId: string }) => void;
+    startStream.mockImplementationOnce(() => new Promise((resolve) => { resolveStart = resolve; }));
+    act(() => {
+      result.current.start(target, [target], options.streamRequestEpochRef.current);
+      expect(result.current.start(target, [target], options.streamRequestEpochRef.current)).toEqual({
+        refusedReason: 'START_STREAM invalid in CONNECTING',
+      });
+    });
+    const admittedEpoch = options.streamRequestEpochRef.current;
+    expect(admittedEpoch).toBe(2);
+    await act(async () => { resolveStart({ streamId: 'admitted' }); });
+    expect(options.streamRequestEpochRef.current).toBe(admittedEpoch);
+    expect(result.current.state).toMatchObject({
+      streamId: 'admitted', streamStatus: 'awaiting-first-data', streamFsm: { state: 'AWAITING_FIRST_FRAME' },
     });
     expect(startStream).toHaveBeenCalledTimes(1);
   });

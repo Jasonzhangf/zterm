@@ -785,7 +785,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     onRetryTarget: (target, targets, opts) => {
       ephemeralRecoverySmoothRef.current = Boolean(opts?.ephemeralSmoothFallback);
       pendingIceTransportPolicyRef.current = opts?.iceTransportPolicy;
-      startSelectedTargetRef.current?.(target, targets, ++streamRequestEpochRef.current);
+      startSelectedTargetRef.current?.(target, targets, streamRequestEpochRef.current);
     },
   });
   const publishRemoteWindowInputContext = useCallback(() => {
@@ -1223,7 +1223,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
       reconnectStatusText={reconnectStatusText} frozenFrameAvailable={frozenFrameAvailable} silentRetryActive={silentRetryActive}
       onRetryStream={() => handleRetryFailedStream(true)}
       onTakeoverStream={projectRemoteWindowOverlayStreamView(state).showTakeoverButton ? () => {
-        requestSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, 'takeover');
+        requestSelectedTarget(state.target, state.targets, streamRequestEpochRef.current, 'takeover');
       } : undefined}
       target={state.target}
       receiverAttached={Boolean(receiverMediaStream)}
