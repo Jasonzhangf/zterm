@@ -1180,7 +1180,7 @@ describe('TerminalPage remote window overlay', () => {
     expect(onSendRemoteWindowInput).not.toHaveBeenCalled();
   });
 
-  it('projects same-app child thumbnails from the live composite canvas', async () => {
+  it('switches same-app windows from the title without a persistent thumbnail strip', async () => {
     const session = makeSession('s1');
     const mainTarget = makeTarget();
     const childTarget: RemoteWindowStreamTargetManifest = {
@@ -1226,10 +1226,14 @@ describe('TerminalPage remote window overlay', () => {
     await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123');
     fireEvent.click(screen.getByTestId('remote-window-app-group-com-apple-TextEdit-123'));
 
-    const thumbnail = await screen.findByTestId('remote-window-video-window-thumbnail-app-child');
-    expect(thumbnail.tagName).toBe('CANVAS');
-    expect(thumbnail.getAttribute('width')).toBe('160');
-    expect(thumbnail.getAttribute('height')).toBe('120');
+    const title = await screen.findByTestId('remote-window-active-app-switch-button');
+    expect(title.textContent).toContain('1/2');
+    expect(screen.queryByTestId('remote-window-video-window-thumbnail-app-child')).toBeNull();
+    fireEvent.click(title);
+    const child = screen.getByTestId('remote-window-active-app-switch-target-app-child');
+    expect(child.textContent).toContain('TextEdit Preview');
+    fireEvent.click(child);
+    await waitFor(() => expect(screen.getByTestId('remote-window-active-app-switch-button').textContent).toContain('2/2'));
     expect(Filesystem.writeFile).not.toHaveBeenCalled();
   });
 
