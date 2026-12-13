@@ -499,9 +499,8 @@ export function notifyTargetNetworkSignalRuntime(options: {
   runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
 }) {
   const outcomes: TargetNetworkProbeOutcome[] = [];
-  const { signal } = options;
-  const foreground = signal.source === 'foreground-resume';
-  const shouldWakeReconnects = !foreground && signal.connected === true;
+  const foreground = options.signal.source === 'foreground-resume';
+  const shouldWakeReconnects = 'connected' in options.signal && options.signal.connected === true;
   if (shouldWakeReconnects) {
     options.wakeScheduledReconnects?.();
   }
@@ -580,8 +579,10 @@ export function notifyTargetNetworkSignalRuntime(options: {
     outcomes.push(outcome);
     const signalMetadata = {
       source: options.signal.source,
-      connected: foreground ? undefined : signal.connected,
-      connectionType: foreground ? undefined : signal.connectionType,
+      ...('connected' in options.signal ? {
+        connected: options.signal.connected,
+        connectionType: options.signal.connectionType,
+      } : {}),
     };
     options.runtimeDebug('session.target-network-probe.signal', {
       ...outcome,

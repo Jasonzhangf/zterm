@@ -4,11 +4,11 @@ import { expect, it, vi } from 'vitest';
 import { monitorStandbyMux } from '@zterm/shared/connection/traversal/standby-mux';
 import { buildTerminalMuxReady } from '@zterm/shared/protocol';
 import { createBrowserTraversalPlatform } from './browser-platform';
-import { TraversalSocket } from '../../../../packages/shared/src/connection/traversal/socket';
+import { createClientDaemonTraversalSocket } from '../client-daemon-connection';
 
 it('uses a confirmed route while a higher tier is still waiting for mux-ready', async () => {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
-  let socket: TraversalSocket | undefined;
+  let socket: ReturnType<typeof createClientDaemonTraversalSocket> | undefined;
   try {
     await once(server, 'listening');
     const address = server.address();
@@ -27,15 +27,17 @@ it('uses a confirmed route while a higher tier is still waiting for mux-ready', 
         }
       });
     });
-    const platform = createBrowserTraversalPlatform();
-    const open = platform.createWebSocket;
-    vi.stubGlobal('WebSocket', WebSocket);
-    platform.createWebSocket = (url) => open(`ws://127.0.0.1:${address.port}/${new URL(url).hostname === '100.66.1.82' ? 'slow' : 'fast'}`);
-    socket = new TraversalSocket({
+    const endpoint = `ws://127.0.0.1:${address.port}`;
+    vi.stubGlobal('WebSocket', class extends WebSocket {
+      constructor(url: string) {
+        super(`${endpoint}/${new URL(url).hostname === '100.66.1.82' ? 'slow' : 'fast'}`);
+      }
+    });
+    socket = createClientDaemonTraversalSocket({
       bridgeHost: '203.0.113.10', bridgePort: 3333, tailscaleHost: '100.66.1.82',
       ipv4Host: '203.0.113.10', transportMode: 'websocket', daemonHostId: 'loopback',
     }, { signalUrl: '', turnServerUrl: '', turnUsername: '', turnCredential: '', transportMode: 'websocket' },
-    { platform, requireOpenConfirmation: true, monitorStandby: true });
+    { requireMuxReadyConfirmation: true, monitorStandby: true });
     socket.onopen = () => socket!.raceMuxHello('loopback-session');
     socket.onmessage = () => socket!.confirmTransportReady();
     await vi.waitFor(() => expect(socket!.getDiagnostics().resolvedPath).toBe('ipv4'));
