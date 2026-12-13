@@ -82,7 +82,6 @@ export function useRemoteWindowPlayback({
   const [videoDebugSnapshot, setVideoDebugSnapshot] = useState<RemoteWindowVideoDebugSnapshot | null>(null);
   const frameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
   const overviewFrameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
-  const resumeFrameWatchdogRef = useRef<number | null>(null);
   const decodedFrameSubscribersRef = useRef(new Set<(frame: RemoteWindowDecodedFrame) => void>());
   const decodedFrameIdRef = useRef(0);
   const playbackEpochRef = useRef(0);
@@ -269,10 +268,6 @@ export function useRemoteWindowPlayback({
           }
         }
         if (decodedFrameValid) {
-          if (resumeFrameWatchdogRef.current !== null) {
-            window.clearTimeout(resumeFrameWatchdogRef.current);
-            resumeFrameWatchdogRef.current = null;
-          }
           const presentedFrames = typeof metadata === 'object' && metadata !== null
             && 'presentedFrames' in metadata && typeof metadata.presentedFrames === 'number'
             ? metadata.presentedFrames
@@ -483,25 +478,6 @@ export function useRemoteWindowPlayback({
         wasVisible = true;
         if (playbackBindingRef.current && playbackBindingRef.current.stream === receiverMediaStream) {
           rearmBoundPlayback();
-          const resumedBinding = playbackBindingRef.current;
-          const resumedFrames = playbackStatsRef.current.framesReceived;
-          if (resumeFrameWatchdogRef.current !== null) window.clearTimeout(resumeFrameWatchdogRef.current);
-          resumeFrameWatchdogRef.current = window.setTimeout(() => {
-            resumeFrameWatchdogRef.current = null;
-            const currentBinding = playbackBindingRef.current;
-            const pendingOrStreaming = streamStatus === 'streaming'
-              || streamStatus === 'awaiting-first-data'
-              || streamStatus === 'awaiting-first-frame';
-            if (
-              pendingOrStreaming
-              && currentBinding === resumedBinding
-              && currentBinding?.stream === receiverMediaStream
-              && playbackStatsRef.current.framesReceived === resumedFrames
-              && streamId === (receiverPlaybackBinding?.streamId ?? receiverMediaStream.id)
-            ) {
-              onProjectionError?.('remote window resumed without a fresh decoded frame');
-            }
-          }, 1_800);
         }
       }, 0);
     };
@@ -525,12 +501,8 @@ export function useRemoteWindowPlayback({
         window.clearTimeout(resumeRearmTimerRef.current);
         resumeRearmTimerRef.current = null;
       }
-      if (resumeFrameWatchdogRef.current !== null) {
-        window.clearTimeout(resumeFrameWatchdogRef.current);
-        resumeFrameWatchdogRef.current = null;
-      }
     };
-  }, [onProjectionError, receiverMediaStream, receiverPlaybackBinding, rearmBoundPlayback, streamId, streamStatus]);
+  }, [receiverMediaStream, rearmBoundPlayback]);
 
   const restoreRetainedPlayback = useCallback((visible: boolean) => {
     const epoch = playbackEpochRef.current;

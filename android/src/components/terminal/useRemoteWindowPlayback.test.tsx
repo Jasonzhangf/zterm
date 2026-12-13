@@ -69,7 +69,7 @@ describe('useRemoteWindowPlayback owner', () => {
     expect(video.play).toHaveBeenCalledTimes(2);
   });
 
-  it('fails the current stream only when no decoded frame arrives after resume', async () => {
+  it('does not classify a quiet desktop as a failed stream after resume', async () => {
     vi.useFakeTimers();
     const video = document.createElement('video') as HTMLVideoElement & {
       requestVideoFrameCallback: (callback: () => void) => number;
@@ -92,10 +92,8 @@ describe('useRemoteWindowPlayback owner', () => {
     }));
 
     act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
-    act(() => { vi.advanceTimersByTime(1); });
+    act(() => { vi.advanceTimersByTime(10_000); });
     expect(onProjectionError).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(1_800); });
-    expect(onProjectionError).toHaveBeenCalledWith('remote window resumed without a fresh decoded frame');
   });
 
   it('reports track attach, decoded first frame, and playing as separate telemetry facts', async () => {
