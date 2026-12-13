@@ -326,6 +326,10 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   ]);
 
   useEffect(() => {
+    if (!onOpenStateChange) {
+      lastReportedQuickBarSuppressionRef.current = null;
+      return;
+    }
     if (lastReportedQuickBarSuppressionRef.current === quickBarSuppressed) {
       return;
     }
@@ -334,6 +338,10 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   }, [lastReportedQuickBarSuppressionRef, onOpenStateChange, quickBarSuppressed]);
 
   useEffect(() => {
+    if (!onBodySubscriptionSuppressedChange) {
+      lastReportedBodySuppressionRef.current = null;
+      return;
+    }
     if (lastReportedBodySuppressionRef.current === bodySubscriptionSuppressed) {
       return;
     }
@@ -342,6 +350,10 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
   }, [bodySubscriptionSuppressed, lastReportedBodySuppressionRef, onBodySubscriptionSuppressedChange]);
 
   useEffect(() => {
+    if (!onInputContextChange) {
+      lastReportedInputContextKeyRef.current = null;
+      return;
+    }
     if (lastReportedInputContextKeyRef.current === inputContextKey) {
       return;
     }

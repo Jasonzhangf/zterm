@@ -1,4 +1,5 @@
 import type { SessionRenderBufferStore } from '../lib/session-render-buffer-store';
+import type { ReactNode } from 'react';
 import type { RemoteWindowShortcutAction } from '../lib/remote-window-shortcut-actions';
 import {
   resolveSessionInputEpoch,
@@ -43,6 +44,7 @@ import type {
   TerminalWidthMode,
   TraversalRelayDeviceSnapshot,
 } from '../lib/types';
+import type { AndroidWorkspaceState } from '../lib/types';
 import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
 import type { TraversalDiagnostics } from '../lib/traversal/types';
 import type {
@@ -65,6 +67,22 @@ export type DrawerRemoteSessionTarget = {
 };
 
 export interface TerminalPageProps {
+  workspacePickerContent?: ReactNode;
+  workspacePickerPaneId?: string;
+  workspaceHosts?: Host[];
+  workspaceControls?: Session[];
+  onPrepareStreamHost?: (host: Host) => string | void;
+  workspaceAutoRestore?: boolean;
+  onWorkspaceAutoRestore?: (enabled: boolean) => void;
+  onWorkspaceClose?: (id: string) => void;
+  onWorkspaceStreamPlaying?: (workspaceId: string, paneId: string, tabId: string, targetId: string) => void;
+  workspaceId?: string;
+  workspaceLayout?: AndroidWorkspaceState;
+  workspaceTabs?: Array<{ id: string; title: string; active: boolean }>;
+  onWorkspaceLayoutChange?: (layout: AndroidWorkspaceState) => void;
+  onWorkspaceSelect?: (id: string) => void;
+  onWorkspaceAdd?: () => void;
+  onAddWorkspaceContent?: (paneId: string) => void;
   appForegroundActive?: boolean;
   sessions: Session[];
   sessionGroups?: SessionGroupHistory[];
@@ -138,7 +156,7 @@ export interface TerminalPageProps {
     sessionId: string,
     target: RemoteWindowStreamTargetManifest,
     streamId: string,
-    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay' },
+    options: { videoProfile: RemoteWindowVideoProfile; purpose?: RemoteWindowStreamPurpose; takeover?: boolean; iceTransportPolicy?: 'all' | 'relay'; workspaceSlotId?: string; evictStreamId?: string },
   ) => Promise<RemoteWindowReceiverStartResult>;
   onUpdateRemoteWindowStreamQuality?: (
     sessionId: string,
@@ -219,6 +237,18 @@ export function terminalPagePropsEqual(
 ) {
   return (
     prev.appForegroundActive === next.appForegroundActive
+    && prev.workspaceId === next.workspaceId
+    && prev.workspacePickerContent === next.workspacePickerContent
+    && prev.workspacePickerPaneId === next.workspacePickerPaneId
+    && prev.workspaceHosts === next.workspaceHosts
+    && prev.workspaceControls === next.workspaceControls
+    && prev.workspaceAutoRestore === next.workspaceAutoRestore
+    && prev.workspaceLayout === next.workspaceLayout
+    && prev.workspaceTabs === next.workspaceTabs
+    && prev.onWorkspaceLayoutChange === next.onWorkspaceLayoutChange
+    && prev.onWorkspaceSelect === next.onWorkspaceSelect
+    && prev.onWorkspaceAdd === next.onWorkspaceAdd
+    && prev.onAddWorkspaceContent === next.onAddWorkspaceContent
     && terminalPageHeaderSessionsUiKey(prev.sessions) === terminalPageHeaderSessionsUiKey(next.sessions)
     && terminalPageActiveRuntimeStatusKey(prev.activeSession)
       === terminalPageActiveRuntimeStatusKey(next.activeSession)

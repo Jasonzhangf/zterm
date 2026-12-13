@@ -22,10 +22,8 @@ export function reconcileWorkspaceSplitTree(
   for (const pane of next.panes) {
     if (listSplitTreeLeaves(tree).some((leaf) => leaf.pane.id === pane.id)) continue;
     const target: SplitTreeLeafNode<AndroidWorkspaceTab> = listSplitTreeLeaves(tree).at(-1)!;
-    const structuralTab = pane.tabs[0] ?? next.panes.flatMap((candidate) => candidate.tabs)[0];
-    if (!structuralTab) throw new Error('Cannot expand workspace tree without an attached session');
     tree = splitTreePane({ tree, activePaneId: next.activePaneId }, target.pane.id, 'right',
-      structuralTab, pane.id).tree;
+      pane.tabs[0] ?? null, pane.id).tree;
   }
   const project = (node: SplitTreeNode<AndroidWorkspaceTab>): SplitTreeNode<AndroidWorkspaceTab> => {
     if (node.type === 'leaf') {

@@ -39,6 +39,8 @@ export interface RemoteWindowStreamDebugInfo {
 }
 
 export interface RemoteWindowLockedToolbarProps {
+  workspaceTabs?: ReactNode;
+  webpageZoomEnabled?: boolean;
   activeTitle: string;
   windowCountLabel?: string;
   appSwitchContent: ReactNode;
@@ -141,6 +143,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   onCycleQualityDirection,
   onSelectQualityDirection,
   passivePreview = false,
+  workspaceTabs,
+  webpageZoomEnabled = false,
 }, ref) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const setRootRef = useCallback((node: HTMLDivElement | null) => {
@@ -451,6 +455,12 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             </AmbientButton>
           </span>
         </div>
+        {workspaceTabs ? <div data-testid="remote-window-workspace-tabs" data-no-drag="true"
+          onPointerDown={event => event.stopPropagation()} onTouchStart={event => event.stopPropagation()}
+          style={{ ...styles.workspaceTabs, ...(isCornerFullscreen ? cornerPillStyle : {}),
+            flex: '1 1 155px', minWidth: 88, maxWidth: 360, overflow: 'hidden', pointerEvents: 'auto' }}>
+          {workspaceTabs}
+        </div> : null}
         <div data-testid="remote-window-primary-actions" style={{
           ...styles.lockedPrimaryActions,
           ...(isCornerFullscreen ? cornerPillStyle : {}),
@@ -549,12 +559,12 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           </AmbientButton>
         </div>
       </div>
-      {deviceError || adjusting || picture === 'unsupported' ? (
+      {deviceError || adjusting || picture === 'unsupported' || (webpageZoomEnabled && moreOpen) ? (
         <div role="status" style={{ ...cornerPillStyle, pointerEvents: 'none', alignSelf: 'center',
           marginTop: 6, padding: '6px 12px', color: 'var(--zterm-panel-text)', fontSize: 13 }}>
           {deviceError ? '无法识别设备类型，触控不可用' : adjusting
             ? '仅调整本地画面，双指缩放，拖动平移'
-            : '远端暂不支持双指缩放，请点“调整画面”放大本地画面'}
+            : webpageZoomEnabled ? '双指缩放网页' : '远端暂不支持双指缩放，请点“调整画面”放大本地画面'}
         </div>
       ) : null}
       {mode === 'fullscreen' ? (

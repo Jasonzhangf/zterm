@@ -9,8 +9,76 @@ import {
   type AndroidWorkspaceState,
   type AndroidWorkspaceTab,
   type TerminalLayoutState,
+  type WorkspaceBook,
+  type WorkspaceContent,
 } from './types';
 import { getBrowserStorage } from './browser-storage';
+
+const WORKSPACE_BOOK_STORAGE_KEY = 'zterm:workspace-book';
+
+function normalizeWorkspaceContent(input: unknown): WorkspaceContent {
+  if (!input || typeof input !== 'object') throw new Error('workspace content must be an object');
+  const value = input as Partial<WorkspaceContent>;
+  if (value.kind === 'tui' && typeof value.sessionId === 'string' && value.sessionId.trim()) {
+    return { kind: 'tui', sessionId: value.sessionId.trim(), ...(typeof value.connectionRef === 'string' ? { connectionRef: value.connectionRef } : {}) };
+  }
+  if ((value.kind === 'stream' || value.kind === 'host-browser')
+    && typeof value.connectionRef === 'string' && value.connectionRef.trim()
+    && typeof value.targetRef === 'string' && value.targetRef.trim()) {
+    return { kind: value.kind, connectionRef: value.connectionRef.trim(), targetRef: value.targetRef.trim() };
+  }
+  throw new Error('workspace content has an invalid kind or stable reference');
+}
+
+export function normalizeWorkspaceBook(input: unknown): WorkspaceBook {
+  if (!input || typeof input !== 'object') throw new Error('workspace book must be an object');
+  const candidate = input as Partial<WorkspaceBook>;
+  if (candidate.version !== 1 || !Array.isArray(candidate.pages) || candidate.pages.length === 0) {
+    throw new Error('workspace book must declare version 1 and at least one page');
+  }
+  const ids = new Set<string>();
+  const pages = candidate.pages.map((page, index) => {
+    if (!page || typeof page !== 'object' || typeof page.id !== 'string' || !page.id.trim() || ids.has(page.id)) {
+      throw new Error(`workspace book page ${index} requires a unique id`);
+    }
+    ids.add(page.id);
+    const layout = normalizeAndroidWorkspaceState(page.layout);
+    for (const pane of layout.panes) {
+      for (const tab of pane.tabs) tab.content ??= { kind: 'tui', sessionId: tab.sessionId };
+    }
+    return { id: page.id, title: typeof page.title === 'string' ? page.title : page.id, layout };
+  });
+  const activeWorkspaceId = typeof candidate.activeWorkspaceId === 'string' && ids.has(candidate.activeWorkspaceId)
+    ? candidate.activeWorkspaceId : pages[0]!.id;
+  return { version: 1, activeWorkspaceId, autoRestore: candidate.autoRestore !== false, pages };
+}
+
+export function readPersistedWorkspaceBook(): WorkspaceBook | null {
+  const raw = getBrowserStorage()?.getItem(WORKSPACE_BOOK_STORAGE_KEY);
+  if (raw === null || raw === undefined) return null;
+  return normalizeWorkspaceBook(JSON.parse(raw));
+}
+
+export function persistWorkspaceBook(book: WorkspaceBook): void {
+  const storage = getBrowserStorage();
+  if (!storage) return;
+  storage.setItem(WORKSPACE_BOOK_STORAGE_KEY, JSON.stringify(normalizeWorkspaceBook(book)));
+}
+
+export function createEmptyWorkspaceBook(): WorkspaceBook {
+  const pageId = 'workspace-1';
+  const paneId = 'pane-workspace-1';
+  return {
+    version: 1,
+    activeWorkspaceId: pageId,
+    autoRestore: true,
+    pages: [{
+      id: pageId,
+      title: '工作区 1',
+      layout: { panes: [{ id: paneId, size: 1, tabs: [], activeTabId: '' }], activePaneId: paneId },
+    }],
+  };
+}
 
 function normalizeAndroidWorkspaceTab(input: unknown, paneIndex: number, tabIndex: number): AndroidWorkspaceTab {
   if (!input || typeof input !== 'object') {
@@ -24,7 +92,8 @@ function normalizeAndroidWorkspaceTab(input: unknown, paneIndex: number, tabInde
   if (!id || !sessionId) {
     throw new Error(`workspace pane ${paneIndex} tab ${tabIndex} must declare explicit id and sessionId`);
   }
-  return { id, sessionId };
+  const content = candidate.content === undefined ? undefined : normalizeWorkspaceContent(candidate.content);
+  return { id, sessionId, ...(content ? { content } : {}) };
 }
 
 function normalizeAndroidWorkspacePane(input: unknown, index: number): AndroidWorkspacePane {

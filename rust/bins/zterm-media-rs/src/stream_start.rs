@@ -21,15 +21,22 @@ use zterm_protocol::{
 };
 use zterm_webrtc::{has_udp_media_turn, RTCPeerConnectionState, WebRtcEvent, WebRtcStreamSession};
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CaptureSource {
     Desktop,
     Display(u32),
+    VirtualDisplay(u32, u32),
     Window { pid: i32, id: u32 },
 }
 
 // The catalog publishes display:<id> or an app's numeric window ID.
 fn capture_source(target: &RemoteWindowVideoTarget) -> Option<CaptureSource> {
+    if target.window_id.starts_with("display:virtual:") {
+        if target.pid != 0 || target.app_bundle_id.as_deref() != Some("com.zterm.virtual-display") {
+            return None;
+        }
+        return parse_virtual_display_id(&target.window_id).map(|(w, h)| CaptureSource::VirtualDisplay(w, h));
+    }
     if let Some(id) = target.window_id.strip_prefix("display:") {
         return match (target.pid, id.parse::<u32>()) {
             (0, Ok(id)) if id != 0 => Some(CaptureSource::Display(id)),
@@ -44,9 +51,20 @@ fn capture_source(target: &RemoteWindowVideoTarget) -> Option<CaptureSource> {
     }
 }
 
+use crate::virtual_display::{create as create_virtual_display, parse_virtual_display_id};
+
+fn virtual_stream_admission(source: Option<CaptureSource>, selected_target_count: usize) -> Result<(), &'static str> {
+    match source {
+        Some(CaptureSource::VirtualDisplay(_, _)) if selected_target_count != 0 => Err("触控扩展屏仅支持单一交互目标，不能同时选择其他窗口。"),
+        None => Err("来源 ID 无效。请刷新来源列表。"),
+        _ => Ok(()),
+    }
+}
+
 #[cfg(test)]
 mod source_tests {
     use super::*;
+    use crate::virtual_display::valid_virtual_display_size;
 
     #[test]
     fn resolves_catalog_sources_without_aliasing_displays_and_windows() {
@@ -55,20 +73,36 @@ mod source_tests {
             (0, "1", Some(CaptureSource::Desktop)),
             (0, "display:2", Some(CaptureSource::Display(2))),
             (0, "display:3", Some(CaptureSource::Display(3))),
+            (0, "display:virtual:1280x800", Some(CaptureSource::VirtualDisplay(1280, 800))),
             (81, "2", Some(CaptureSource::Window { pid: 81, id: 2 })),
             (0, "display:0", None),
             (0, "display:expired", None),
             (81, "display:2", None),
+            (0, "display:virtual:321x800", None),
+            (0, "display:virtual:4096x2050", None),
             (81, "", None),
         ];
         for (pid, id, expected) in cases {
             let target = RemoteWindowVideoTarget {
                 pid,
                 window_id: id.to_string(),
+                app_bundle_id: if id.starts_with("display:virtual:") { Some("com.zterm.virtual-display".into()) } else { None },
                 ..Default::default()
             };
             assert_eq!(capture_source(&target), expected, "pid={pid}, id={id}");
         }
+        let mismatched = RemoteWindowVideoTarget { window_id: "display:virtual:1280x800".into(), ..Default::default() };
+        assert_eq!(capture_source(&mismatched), None);
+    }
+
+    #[test]
+    fn virtual_display_admission_is_one_interactive_target_only() {
+        let source = Some(CaptureSource::VirtualDisplay(1280, 800));
+        assert_eq!(virtual_stream_admission(source, 0), Ok(()));
+        assert!(virtual_stream_admission(source, 1).is_err());
+        assert!(virtual_stream_admission(source, 2).is_err());
+        assert_eq!(virtual_stream_admission(Some(CaptureSource::Display(2)), 2), Ok(()));
+        assert!(valid_virtual_display_size(1280, 800));
     }
 }
 
@@ -95,6 +129,14 @@ pub(crate) async fn handle_start_v2(
     out_tx: &mpsc::UnboundedSender<Value>,
 ) {
     let source = capture_source(&req.target.video_target);
+    if req.selected_targets.iter().any(|target| target.video_target.window_id.starts_with("display:virtual:")) {
+        reject_unavailable_source(&req, out_tx, "触控扩展屏不能作为组合窗口。");
+        return;
+    }
+    if let Err(message) = virtual_stream_admission(source, req.selected_targets.len()) {
+        reject_unavailable_source(&req, out_tx, message);
+        return;
+    }
     if !APP_WINDOW_CAPTURE_AVAILABLE
         && (matches!(source, Some(CaptureSource::Window { .. }))
             || req.selected_targets.iter().any(|target| {
@@ -104,59 +146,6 @@ pub(crate) async fn handle_start_v2(
         reject_unavailable_source(&req, out_tx, "此主机暂不支持应用窗口采集。");
         return;
     }
-    let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
-        Some(CaptureSource::Display(id)) => {
-            if zterm_capture_vt::is_display_asleep(id) {
-                zterm_capture_vt::wake_display_now();
-            }
-            let mut resolved_bounds = capture_display_bounds(id);
-            if resolved_bounds.is_none() || zterm_capture_vt::is_display_asleep(id) {
-                for _ in 0..10 {
-                    zterm_capture_vt::wake_display_now();
-                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                    resolved_bounds = capture_display_bounds(id);
-                    if resolved_bounds.is_some() && !zterm_capture_vt::is_display_asleep(id) {
-                        break;
-                    }
-                }
-            }
-            match resolved_bounds {
-                Some(bounds) => (0, 0, id, Some(bounds)),
-                None => {
-                    reject_unavailable_source(&req, out_tx, "所选显示器已断开。请刷新来源列表。");
-                    return;
-                }
-            }
-        }
-        Some(CaptureSource::Window { pid, id }) => {
-            if zterm_capture_vt::is_display_asleep(0) {
-                for _ in 0..8 {
-                    zterm_capture_vt::wake_display_now();
-                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                    if !zterm_capture_vt::is_display_asleep(0) {
-                        break;
-                    }
-                }
-            }
-            (pid, id, 0, None)
-        }
-        Some(CaptureSource::Desktop) => {
-            if zterm_capture_vt::is_display_asleep(0) {
-                for _ in 0..8 {
-                    zterm_capture_vt::wake_display_now();
-                    tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                    if !zterm_capture_vt::is_display_asleep(0) {
-                        break;
-                    }
-                }
-            }
-            (0, 0, 0, None)
-        }
-        None => {
-            reject_unavailable_source(&req, out_tx, "来源 ID 无效。请刷新来源列表。");
-            return;
-        }
-    };
     let relay_only = req.ice_transport_policy.as_deref() == Some("relay");
     if relay_only && !has_udp_media_turn(&req.ice_servers) {
         let _ = out_tx.send(json!({
@@ -191,7 +180,61 @@ pub(crate) async fn handle_start_v2(
     for old in prev_owned {
         release_stream_owner(old, state).await;
     }
-
+    if !matches!(source, Some(CaptureSource::Display(_))) && zterm_capture_vt::is_display_asleep(0) {
+        for _ in 0..8 {
+            zterm_capture_vt::wake_display_now();
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            if !zterm_capture_vt::is_display_asleep(0) {
+                break;
+            }
+        }
+    }
+    let mut virtual_display = None;
+    let (target_pid, target_window_id, target_display_id, display_bounds) = match source {
+        Some(CaptureSource::Display(id)) => {
+            if zterm_capture_vt::is_display_asleep(id) { zterm_capture_vt::wake_display_now(); }
+            let mut bounds = capture_display_bounds(id);
+            if bounds.is_none() || zterm_capture_vt::is_display_asleep(id) {
+                for _ in 0..10 {
+                    zterm_capture_vt::wake_display_now();
+                    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    bounds = capture_display_bounds(id);
+                    if bounds.is_some() && !zterm_capture_vt::is_display_asleep(id) { break; }
+                }
+            }
+            match bounds {
+                Some(bounds) => (0, 0, id, Some(bounds)),
+                None => { reject_unavailable_source(&req, out_tx, "所选显示器已断开。请刷新来源列表。"); return; }
+            }
+        }
+        Some(CaptureSource::VirtualDisplay(width, height)) => {
+            let Some(permit) = state.virtual_display_admission.reserve() else {
+                reject_unavailable_source(&req, out_tx, "触控扩展屏正在使用中，请先停止该串流。");
+                return;
+            };
+            let result = tokio::task::spawn_blocking(move || {
+                create_virtual_display(width, height).map(|display| (display, permit))
+            }).await;
+            let owned = match result {
+                Ok(Ok(owned)) => owned,
+                Ok(Err(message)) => {
+                    reject_unavailable_source(&req, out_tx, message);
+                    return;
+                }
+                Err(error) => {
+                    tracing::error!(%error, "virtual display creation task failed");
+                    reject_unavailable_source(&req, out_tx, "扩展屏创建任务中断。");
+                    return;
+                }
+            };
+            let resolved = (0, 0, owned.0.display_id, Some(owned.0.bounds));
+            virtual_display = Some(owned);
+            resolved
+        }
+        Some(CaptureSource::Window { pid, id }) => (pid, id, 0, None),
+        Some(CaptureSource::Desktop) => (0, 0, 0, None),
+        None => { reject_unavailable_source(&req, out_tx, "来源 ID 无效。请刷新来源列表。"); return; }
+    };
     // Explicit user-confirmed eviction: release the chosen active stream before
     // checking encoder budget so the freed encoder slot can be reused immediately.
     if let Some(evict_id) = req
@@ -813,6 +856,7 @@ pub(crate) async fn handle_start_v2(
                 webrtc: Arc::clone(&webrtc),
                 out_tx: out_tx.clone(),
                 remote_audio_enabled: Arc::clone(&remote_audio_enabled),
+                _virtual_display: virtual_display,
             },
         );
     }

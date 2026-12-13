@@ -3,6 +3,7 @@ import type { RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsRespons
 import { applyRemoteWindowTargetCatalog, beginRemoteWindowTargetEnumeration, resolveFreshRemoteWindowTarget, type RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 
 interface RemoteWindowSelectionAdmissionOptions {
+  resolveLaunchTarget?: typeof resolveFreshRemoteWindowTarget;
   onStreamPlaying?: (sessionId: string, target: RemoteWindowStreamTargetManifest) => void;
   pendingStreamLaunchIntent?: { sessionId: string; nonce: number; target: RemoteWindowStreamTargetManifest } | null;
   onStreamLaunchIntentConsumed?: (nonce: number) => void;
@@ -21,6 +22,7 @@ interface RemoteWindowSelectionAdmissionOptions {
 }
 
 export function useRemoteWindowSelectionAdmission({
+  resolveLaunchTarget = resolveFreshRemoteWindowTarget,
   pendingStreamLaunchIntent, onStreamLaunchIntentConsumed, onStreamPlaying,
   activeSessionId,
   state,
@@ -51,7 +53,7 @@ export function useRemoteWindowSelectionAdmission({
       if (selectionEpochRef.current !== selectionEpoch || streamRequestEpochRef.current !== streamRequestEpoch) {
         return;
       }
-      const freshTarget = resolveFreshRemoteWindowTarget(selectedTarget, payload.targets);
+      const freshTarget = resolveLaunchTarget(selectedTarget, payload.targets);
       if (freshTarget) {
         if (intent === 'direct-launch') onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1, intent);
         else onAdmittedRef.current(freshTarget, payload.targets, streamRequestEpoch + 1);
@@ -96,7 +98,7 @@ export function useRemoteWindowSelectionAdmission({
         return current;
       });
     });
-  }, [activeSessionId, onAdmitted, requestFreshTargets, setState, state, streamEnabled, streamRequestEpochRef]);
+  }, [activeSessionId, onAdmitted, requestFreshTargets, resolveLaunchTarget, setState, state, streamEnabled, streamRequestEpochRef]);
 
   const lastDirectLaunch = useRef<{ sessionId: string; nonce: number } | null>(null);
   useEffect(() => {

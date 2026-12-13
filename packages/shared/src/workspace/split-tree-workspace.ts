@@ -45,7 +45,7 @@ function generateSplitTreeId(prefix: string) {
 }
 
 export function createSplitTreeLeaf<TTab extends SplitTreeTab>(
-  tab: TTab,
+  tab: TTab | null,
   paneId = generateSplitTreeId('pane'),
 ): SplitTreeLeafNode<TTab> {
   return {
@@ -53,8 +53,8 @@ export function createSplitTreeLeaf<TTab extends SplitTreeTab>(
     type: 'leaf',
     pane: {
       id: paneId,
-      tabs: [tab],
-      activeTabId: tab.id,
+      tabs: tab ? [tab] : [],
+      activeTabId: tab?.id ?? '',
     },
   };
 }
@@ -94,7 +94,7 @@ function splitNode<TTab extends SplitTreeTab>(
   node: SplitTreeNode<TTab>,
   paneId: string,
   placement: SplitTreePlacement,
-  newTab: TTab,
+  newTab: TTab | null,
   newPaneId?: string,
 ): { node: SplitTreeNode<TTab>; newPaneId: string | null; changed: boolean } {
   if (node.type === 'leaf') {
@@ -127,7 +127,7 @@ export function splitTreePane<TTab extends SplitTreeTab>(
   current: SplitTreeWorkspace<TTab>,
   paneId: string,
   placement: SplitTreePlacement,
-  newTab: TTab,
+  newTab: TTab | null,
   newPaneId?: string,
 ): SplitTreeWorkspace<TTab> {
   const result = splitNode(current.tree, paneId, placement, newTab, newPaneId);

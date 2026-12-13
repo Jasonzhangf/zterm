@@ -4,6 +4,7 @@ mod input_dispatch;
 mod stage_fsm;
 mod stream_start;
 mod virtual_stage;
+mod virtual_display;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
@@ -80,6 +81,7 @@ async fn main() -> anyhow::Result<()> {
         last_written_clipboard_sig: std::sync::Mutex::new(None),
         last_written_clipboard_change_count: std::sync::Mutex::new(None),
         targets_cache: std::sync::Mutex::new(None),
+        virtual_display_admission: Default::default(),
         input: InputExecutor::spawn(),
         vmic: VirtualMicManager::new(),
     });
@@ -93,6 +95,7 @@ async fn main() -> anyhow::Result<()> {
                 .await
                 .unwrap_or_else(|_| r#"{"windows":[]}"#.to_string());
             let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({ "windows": [] }));
+            let parsed = with_virtual_display_target(parsed);
             if let Ok(mut guard) = warm_state.targets_cache.lock() {
                 *guard = Some((std::time::Instant::now(), parsed));
             }
@@ -208,10 +211,44 @@ async fn targets(State(state): State<Arc<AppState>>) -> impl IntoResponse {
         .await
         .unwrap_or_else(|_| r#"{"windows":[]}"#.to_string());
     let parsed: Value = serde_json::from_str(&raw).unwrap_or_else(|_| json!({ "windows": [] }));
+    let parsed = with_virtual_display_target(parsed);
     if let Ok(mut guard) = state.targets_cache.lock() {
         *guard = Some((std::time::Instant::now(), parsed.clone()));
     }
     Json(parsed)
+}
+
+fn with_virtual_display_target(mut catalog: Value) -> Value {
+    if !cfg!(target_os = "macos") {
+        return catalog;
+    }
+    if let Some(windows) = catalog.get_mut("windows").and_then(Value::as_array_mut) {
+        windows.retain(|target| target.get("appBundleId").and_then(Value::as_str) != Some("com.zterm.virtual-display"));
+        windows.push(virtual_display::default_target());
+    }
+    catalog
+}
+
+#[cfg(test)]
+mod target_catalog_tests {
+    use super::*;
+
+    #[test]
+    fn target_catalog_preserves_physical_rows_and_publishes_one_virtual_template() {
+        let catalog = json!({ "windows": [
+            { "pid": 0, "windowId": "display:17", "appBundleId": "com.zterm.desktop" },
+            { "pid": 0, "windowId": "display:virtual:999x999", "appBundleId": "com.zterm.virtual-display" }
+        ]});
+        let merged = with_virtual_display_target(catalog);
+        let windows = merged["windows"].as_array().unwrap();
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0]["windowId"], "display:17");
+        assert_eq!(windows[1]["windowId"], if cfg!(target_os = "macos") {
+            "display:virtual:1280x800"
+        } else {
+            "display:virtual:999x999"
+        });
+    }
 }
 
 #[cfg(target_os = "macos")]

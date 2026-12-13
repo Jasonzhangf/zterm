@@ -978,7 +978,11 @@ private func ztermCatalogBestDisplay(for frame: CGRect, displays: [CGDirectDispl
 
 @_cdecl("zterm_list_window_targets_json")
 public func zterm_list_window_targets_json() -> UnsafeMutablePointer<CChar>? {
-    let displays = ztermCatalogOnlineDisplays()
+    // Stream-owned displays are resolved by their owner, never advertised
+    // as a second physical desktop while the stream is alive.
+    let displays = ztermCatalogOnlineDisplays().filter {
+        !(CGDisplayVendorNumber($0) == 0x5A54 && CGDisplayModelNumber($0) == 1)
+    }
     // Use `.optionAll` instead of `.optionOnScreenOnly` so minimized apps (including
     // unrelated apps minimized by desktop stage noise reduction) remain enumerable
     // on phones and can be selected and un-minimized on demand.

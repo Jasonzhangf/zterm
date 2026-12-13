@@ -1516,12 +1516,19 @@ describe('TerminalPage portrait session drawer', () => {
     directSession.daemonHostId = undefined;
     directSession.sessionName = 'rcc';
     directSession.title = 'rcc';
-    const onOpenDrawerRemoteSession = vi.fn();
+    const onOpenDrawerRemoteSession = vi.fn(() => 'runtime-freehand');
+    const onWorkspaceLayoutChange = vi.fn();
 
     render(
       <TerminalPage
         sessions={[directSession]}
         activeSession={directSession}
+        workspaceId="drawer-page"
+        workspaceLayout={{ activePaneId: 'drawer-pane', panes: [{
+          id: 'drawer-pane', size: 1, activeTabId: 'tab-direct-rcc',
+          tabs: [{ id: 'tab-direct-rcc', sessionId: directSession.id }],
+        }] }}
+        onWorkspaceLayoutChange={onWorkspaceLayoutChange}
         sessionGroups={[{
           id: 'group-direct-mac-studio',
           name: '100.66.1.82',
@@ -1566,6 +1573,9 @@ describe('TerminalPage portrait session drawer', () => {
 
     fireEvent.click(await screen.findByTestId('terminal-session-drawer-select-remote:daemon:mac-studio::session:freehand'));
 
+    expect(onWorkspaceLayoutChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      panes: [expect.objectContaining({ id: 'drawer-pane', activeTabId: 'tab-runtime-freehand' })],
+    }));
     expect(onOpenDrawerRemoteSession).toHaveBeenCalledWith(
       expect.objectContaining({
         bridgeHost: '100.66.1.82',

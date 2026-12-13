@@ -53,6 +53,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
+name = "appsdk-table-engine"
+version = "0.1.0"
+source = "git+https://github.com/Jasonzhangf/routecodex.git?rev=ae45194cbfd7a55b6878e9078e9730a4e0630902#ae45194cbfd7a55b6878e9078e9730a4e0630902"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2681,6 +2690,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zterm-core"
+version = "0.1.0"
+dependencies = [
+ "appsdk-table-engine",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "zterm-hotkey-tap"
 version = "0.1.0"
 
@@ -2710,6 +2728,7 @@ dependencies = [
  "tracing-subscriber",
  "zterm-capture-vt",
  "zterm-clipboard",
+ "zterm-core",
  "zterm-input",
  "zterm-protocol",
  "zterm-table-engine",

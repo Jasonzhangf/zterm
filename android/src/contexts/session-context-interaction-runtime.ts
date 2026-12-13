@@ -236,6 +236,8 @@ export function createSessionInteractionRuntime(options: {
       purpose?: RemoteWindowStreamPurpose;
       takeover?: boolean;
       iceTransportPolicy?: 'all' | 'relay';
+      workspaceSlotId?: string;
+      evictStreamId?: string;
     },
   ) => {
     if (isDagpipeNativeCapable()) {
@@ -273,6 +275,8 @@ export function createSessionInteractionRuntime(options: {
       streamId,
       ...(startOptions.takeover ? { takeover: true } : {}),
       ...(startOptions.iceTransportPolicy ? { iceTransportPolicy: startOptions.iceTransportPolicy } : {}),
+      ...(startOptions.workspaceSlotId ? { workspaceSlotId: startOptions.workspaceSlotId } : {}),
+      ...(startOptions.evictStreamId ? { evictStreamId: startOptions.evictStreamId } : {}),
       purpose: startOptions.purpose,
       target,
       videoProfile: startOptions.videoProfile,

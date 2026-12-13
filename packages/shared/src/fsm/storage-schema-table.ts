@@ -260,6 +260,7 @@ export interface SessionStatusSignalPayload {
 }
 
 export interface EncoderBudgetConflictSignalPayload {
+  readonly failedStreamId: string;
   readonly maxEncoders: number;
   readonly activeStreams: ReadonlyArray<{
     streamId: string;

@@ -1,0 +1,78 @@
+import { useEffect, useRef, useState } from 'react';
+import { sessionSemanticOwnersMatch } from '@zterm/shared';
+import type { RemoteWindowOverlayProps } from '../lib/plugin-remote-window/remote-window-contract';
+import type { WorkspaceContent } from '../lib/types';
+import type { TerminalPageProps } from './terminal-page-types';
+import { resolveWorkspaceStreamTarget } from './workspace-stream-target';
+
+type Launch = NonNullable<TerminalPageProps['pendingStreamLaunchIntent']>;
+type Props = Pick<TerminalPageProps, 'workspaceControls' | 'workspaceHosts' | 'onPrepareStreamHost' |
+  'renderRemoteWindow' | 'onRequestRemoteWindowStreamStart' | 'onStreamLaunchIntentConsumed'> & {
+  slot: string;
+  content: Exclude<WorkspaceContent, { kind: 'tui' }>;
+  overlay: RemoteWindowOverlayProps;
+  select: () => void;
+};
+
+export function WorkspaceStreamPane({ slot, content, overlay, workspaceControls = [], workspaceHosts = [],
+  onPrepareStreamHost, renderRemoteWindow, onRequestRemoteWindowStreamStart, onStreamLaunchIntentConsumed, select }: Props) {
+  const host = workspaceHosts.find(item => item.id === content.connectionRef);
+  const controls = workspaceControls.filter(item => host && sessionSemanticOwnersMatch(host, item));
+  const incoming = overlay.pendingStreamLaunchIntent;
+  const [launch, setLaunch] = useState<Launch | null>(() => incoming && incoming.target.streamTargetId === content.targetRef
+    && controls.some(item => item.id === incoming.sessionId) ? incoming : null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  const session = controls.find(item => item.id === (launch?.sessionId ?? pendingId))
+    ?? (!pendingId && !launch ? controls.find(item => item.state === 'connected') : undefined);
+  const connectedId = session?.state === 'connected' ? session.id : null;
+  const requested = useRef<string | null>(null);
+  const requestTargets = overlay.requestTargets;
+  useEffect(() => {
+    if (launch || connectedId || !host || error) return;
+    try {
+      const id = requested.current ?? onPrepareStreamHost?.(host);
+      if (!id) throw new Error('无法建立主机连接');
+      requested.current = id;
+      setPendingId(id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '无法连接主机');
+    }
+  }, [host, connectedId, launch, error, onPrepareStreamHost]);
+  useEffect(() => {
+    if (!pendingId || launch || connectedId) return;
+    const timer = window.setTimeout(() => setError('连接主机超时'), 12000);
+    return () => window.clearTimeout(timer);
+  }, [pendingId, launch, connectedId]);
+  useEffect(() => {
+    if (launch || !connectedId || error || !requestTargets) return;
+    let current = true;
+    void requestTargets(connectedId).then(({ targets }) => {
+      if (!current) return;
+      const target = resolveWorkspaceStreamTarget(targets, content.targetRef, content.kind);
+      if (!target) { setError('上次的窗口已关闭或无法唯一识别'); return; }
+      setLaunch({ nonce: Date.now(), sessionId: connectedId, target });
+    }, cause => {
+      if (current) setError(cause instanceof Error ? cause.message : '无法读取主机窗口');
+    });
+    return () => { current = false; };
+  }, [connectedId, content.kind, content.targetRef, error, launch, requestTargets]);
+  const message = !host ? '找不到上次连接的主机' : !requestTargets || !renderRemoteWindow || !onRequestRemoteWindowStreamStart
+    ? '当前版本不支持串流' : error || (!launch && session?.lastError);
+  if (message || !launch || !renderRemoteWindow || !onRequestRemoteWindowStreamStart) {
+    return <div className="workspace-empty">
+      {overlay.workspaceTabs}
+      <span role={message ? 'alert' : 'status'}>{message || '正在恢复串流…'}</span>
+      <button type="button" onClick={select}>重新选择</button>
+    </div>;
+  }
+  return renderRemoteWindow({
+    ...overlay, workspacePane: true, activeSessionId: launch.sessionId,
+    resolveLaunchTarget: (selected, targets) => resolveWorkspaceStreamTarget(targets, selected.streamTargetId, content.kind),
+    hostId: host?.daemonHostId || content.connectionRef, browserOnly: content.kind === 'host-browser',
+    pendingStreamLaunchIntent: launch, onStreamLaunchIntentConsumed,
+    sessionTransportReady: Boolean(connectedId),
+    startStream: (id, target, streamId, options) =>
+      onRequestRemoteWindowStreamStart(id, target, streamId, { ...options, workspaceSlotId: slot }),
+  });
+}

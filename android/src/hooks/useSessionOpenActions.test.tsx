@@ -687,6 +687,28 @@ describe('useSessionOpenActions explicit-open truth', () => {
     });
   });
 
+  it('drops a delayed create result after the originating pane selects another content type', async () => {
+    const harness = createOptions();
+    const { result } = renderHook(() => useSessionOpenActions(harness.options as any));
+    const host = {
+      id: 'test-server', name: 'test', bridgeHost: '192.0.2.1', bridgePort: 3333,
+      sessionName: 'existing', createdAt: 1, authToken: '', tags: [], authType: 'password' as const, pinned: false,
+    };
+    let finish!: (names: string[]) => void;
+    const pending = new Promise<string[]>(resolve => { finish = resolve; });
+    createTmuxSessionMock.mockReturnValueOnce(pending);
+    let current = true;
+    const opened = vi.fn();
+    act(() => { result.current.handleOpenSavedConnection(host, {
+      current: () => current, opened, selection: { create: true },
+    }); });
+    expect(createTmuxSessionMock).toHaveBeenCalledTimes(1);
+    current = false;
+    await act(async () => { finish(['new']); await pending; });
+    expect(harness.spies.createSession).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+  });
+
   it('opens the first remote tmux session for a Home server row without saved session history', async () => {
     const harness = createOptions();
     fetchTmuxSessionsMock.mockResolvedValueOnce(['zterm', 'agentpi']);

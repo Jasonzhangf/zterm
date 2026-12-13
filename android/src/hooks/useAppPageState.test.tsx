@@ -50,6 +50,16 @@ describe('useAppPageState', () => {
     createdAt: 1,
   } as any;
 
+  it('opens the create form from the picker in a restored workspace', () => {
+    const { result } = renderHook(() => useAppPageState({
+      hosts: [], sessions: [], runtimeActiveSessionId: null, restoreWorkspaceOnLaunch: true,
+      addHost: vi.fn(), updateHost: vi.fn(), deleteHost: vi.fn(), ensureTerminalPageVisible: vi.fn(),
+    }));
+    expect(result.current.pageState.kind).toBe('terminal');
+    act(() => result.current.handleAddConnection());
+    expect(result.current.pageState.kind).toBe('connection-properties');
+  });
+
   it('opens a blank create form after editing and cancels without saving', () => {
     const host = { id: 'existing-host', name: 'Existing', createdAt: 1 } as any;
     const addHost = vi.fn();

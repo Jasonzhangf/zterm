@@ -1,6 +1,5 @@
 import { encoderBudgetConflictSignalChannel } from '@zterm/shared';
 import { useEffect, useState } from 'react';
-import { setPendingRemoteWindowEvictStreamId } from '../../lib/remote-window-message-runtime';
 
 export interface RemoteWindowActiveEncoderStreamSummary {
   streamId: string;
@@ -13,27 +12,39 @@ export interface RemoteWindowActiveEncoderStreamSummary {
 }
 
 export interface EncoderBudgetConflictDetail {
+  failedStreamId: string;
   maxEncoders: number;
   activeStreams: RemoteWindowActiveEncoderStreamSummary[];
   message: string;
 }
 
 export interface RemoteWindowEncoderEvictDialogProps {
-  onRetryAfterEvict: () => void;
+  pendingStreamId?: { readonly current: string | null };
+  failedStreamId: string | null;
+  onRetryAfterEvict: (failedStreamId: string, evictStreamId: string) => void;
 }
 
 export function RemoteWindowEncoderEvictDialog({
+  pendingStreamId,
+  failedStreamId,
   onRetryAfterEvict,
 }: RemoteWindowEncoderEvictDialogProps) {
   const [conflict, setConflict] = useState<EncoderBudgetConflictDetail | null>(null);
+  const [dismissedFailedStreamId, setDismissedFailedStreamId] = useState<string | null>(null);
 
-  useEffect(() => encoderBudgetConflictSignalChannel.subscribe((detail) => {
-    if (detail && Array.isArray(detail.activeStreams)) {
-      setConflict(detail as EncoderBudgetConflictDetail);
-    }
-  }), []);
+  useEffect(() => {
+    const unsubscribe = encoderBudgetConflictSignalChannel.subscribe((detail) => {
+      if (!detail || !Array.isArray(detail.activeStreams)) return;
+      if (detail.failedStreamId === (pendingStreamId?.current ?? failedStreamId)) {
+        setConflict(detail as EncoderBudgetConflictDetail);
+      }
+    });
+    return () => {
+      unsubscribe();
+    };
+  }, [failedStreamId, pendingStreamId]);
 
-  if (!conflict) return null;
+  if (!conflict || conflict.failedStreamId !== failedStreamId || conflict.failedStreamId === dismissedFailedStreamId) return null;
 
   return (
     <div
@@ -77,9 +88,9 @@ export function RemoteWindowEncoderEvictDialog({
               type="button"
               data-testid={`evict-stream-${stream.streamId}`}
               onClick={() => {
-                setPendingRemoteWindowEvictStreamId(stream.streamId);
-                setConflict(null);
-                onRetryAfterEvict();
+                const retryStreamId = conflict.failedStreamId;
+                setDismissedFailedStreamId(retryStreamId);
+                onRetryAfterEvict(retryStreamId, stream.streamId);
               }}
               style={{
                 width: '100%',
@@ -110,7 +121,7 @@ export function RemoteWindowEncoderEvictDialog({
         </div>
         <button
           type="button"
-          onClick={() => setConflict(null)}
+          onClick={() => setDismissedFailedStreamId(conflict.failedStreamId)}
           style={{
             width: '100%',
             padding: '8px 12px',

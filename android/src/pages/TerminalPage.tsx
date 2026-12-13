@@ -67,6 +67,9 @@ import {
   type TerminalPageProps,
 } from './terminal-page-types';
 import { resolveTerminalFontSizePx } from '../lib/bridge-settings';
+import { WorkspaceTabStrip } from './WorkspaceTabStrip';
+import { WorkspaceStreamPane } from './WorkspaceStreamPane';
+import { reconcileWorkspaceSplitTree } from '../lib/workspace-split-tree';
 import {
   useEffectiveTerminalShellSkin,
   resolveTerminalRendererThemeForSkin,
@@ -143,6 +146,15 @@ function TerminalPageComponent({
   renderSessionDrawer,
   renderFileBrowser,
   renderRemoteWindow,
+  workspacePickerContent,
+  workspacePickerPaneId,
+  workspaceHosts,
+  workspaceControls,
+  onPrepareStreamHost,
+  workspaceAutoRestore,
+  onWorkspaceAutoRestore,
+  onWorkspaceClose,
+  onWorkspaceStreamPlaying,
   openRemoteWindowInResourceDrawer = false,
   renderQuickBar,
   renderTerminalShell,
@@ -218,6 +230,13 @@ function TerminalPageComponent({
   onShortcutUse,
   sessionDrawerFilterConfig,
   onSessionDrawerFilterConfigChange,
+  workspaceId,
+  workspaceLayout,
+  workspaceTabs,
+  onWorkspaceLayoutChange,
+  onWorkspaceSelect,
+  onWorkspaceAdd,
+  onAddWorkspaceContent,
 }: TerminalPageProps) {
   const isAndroid = Capacitor.getPlatform() === 'android';
   const effectiveTerminalShellSkin = useEffectiveTerminalShellSkin(terminalShellSkin);
@@ -344,6 +363,7 @@ function TerminalPageComponent({
     mode: terminalSessionGroupLayoutMode,
   });
 
+  const controlledWorkspace = useMemo(() => workspaceLayout && reconcileWorkspaceSplitTree(workspaceLayout), [workspaceLayout]);
   const {
     workspace,
     splitAvailable,
@@ -367,6 +387,8 @@ function TerminalPageComponent({
     viewportWidth,
     viewportHeight: shellHeight,
     maxSplitCount: 4,
+    controlledWorkspace,
+    onWorkspaceChange: onWorkspaceLayoutChange,
   });
   const availableSplitCount = splitAvailable
     ? Math.max(1, currentMaxSplitCount)
@@ -390,7 +412,7 @@ function TerminalPageComponent({
     activeSessionId: pane.tabs.find((tab) => tab.id === pane.activeTabId)?.sessionId || null,
     isActivePane: pane.id === workspace.activePaneId,
   }));
-  const visiblePaneEntries = splitVisible
+  const visiblePaneEntries = splitVisible || workspaceLayout
     ? workspacePanes.map((pane, paneIndex) => {
           const sessionId = pane.tabs.find((tab) => tab.id === pane.activeTabId)?.sessionId || null;
           const session = sessionId ? sessions.find((candidate) => candidate.id === sessionId) || null : null;
@@ -400,13 +422,21 @@ function TerminalPageComponent({
   const activePaneGroup = splitVisible
     ? paneGroups.find((group) => group.paneId === workspace.activePaneId) || null
     : null;
-  const interactiveSessionId = splitVisible
+  const interactiveSessionId = workspaceLayout ? activePaneSessionId : splitVisible
     ? (activePaneGroup?.activeSessionId || null)
     : (activeSession?.id || activePaneSessionId);
   const interactiveSession = interactiveSessionId
     ? sessions.find((session) => session.id === interactiveSessionId) || null
     : null;
-  const uiSession = splitVisible ? interactiveSession : (interactiveSession || activeSession || null);
+  const uiSession = splitVisible || workspaceLayout ? interactiveSession : (interactiveSession || activeSession || null);
+  // Pages remount on selection. Runtime sessions can arrive after the saved layout.
+  const restoredWorkspaceRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (!workspaceId || restoredWorkspaceRef.current === workspaceId || workspacePickerPaneId) return;
+    if (activePaneSessionId && !interactiveSession) return;
+    restoredWorkspaceRef.current = workspaceId;
+    if (interactiveSession && activeSession?.id !== interactiveSession.id) onSwitchSession(interactiveSession.id);
+  }, [activePaneSessionId, activeSession?.id, interactiveSession, onSwitchSession, workspaceId, workspacePickerPaneId]);
 
   const handleCopyRuntimeSwitchSession = useCallback((sessionId: string) => {
     onSwitchSession?.(sessionId);
@@ -482,7 +512,10 @@ function TerminalPageComponent({
   ), [interactiveSession, splitVisible, visiblePaneEntries]);
   const headerSessionsUiKey = useMemo(() => terminalPageHeaderSessionsUiKey(sessions), [sessions]);
   const activeHeaderSessionUiKey = useMemo(() => terminalPageHeaderSessionUiKey(interactiveSession), [interactiveSession]);
-  const chromeSessions = useMemo(() => sessions.map(toTerminalTabChromeItem), [headerSessionsUiKey]);
+  const chromeSessions = useMemo(() => {
+    const ids = workspaceLayout && new Set(workspaceLayout.panes.flatMap(pane => pane.tabs.map(tab => tab.sessionId)));
+    return sessions.filter(session => !ids || ids.has(session.id)).map(toTerminalTabChromeItem);
+  }, [headerSessionsUiKey, workspaceLayout]);
   const activeChromeSession = useMemo(() => (
     interactiveSession ? toTerminalTabChromeItem(interactiveSession) : null
   ), [activeHeaderSessionUiKey, interactiveSession]);
@@ -795,7 +828,7 @@ function TerminalPageComponent({
       setSessionDrawerOpen(true);
       return;
     }
-    const currentSplitVisible = splitVisibleRef.current;
+    const currentSplitVisible = splitVisibleRef.current || Boolean(workspaceLayout);
     const currentSessions = sessionsRef.current;
     const currentActivePaneId = activePaneIdRef.current;
     const paneScopedSessions = currentSplitVisible
@@ -817,7 +850,7 @@ function TerminalPageComponent({
       switchTabInPane(targetPane.id, `tab-${targetSession.id}`);
     }
     onSwitchSession(targetSession.id);
-  }, [findPaneForSession, getPaneSessionIds, onSwitchSession, sessionDrawerGestureEnabled, switchTabInPane]);
+  }, [findPaneForSession, getPaneSessionIds, onSwitchSession, sessionDrawerGestureEnabled, switchTabInPane, workspaceLayout]);
 
   const onOpenConnections = useCallback(() => openConnections(), [openConnections]);
   const handleStreamExit = useCallback(() => openConnections('stream'), [openConnections]);
@@ -840,6 +873,12 @@ function TerminalPageComponent({
     };
     setRemoteWindowInputContext(context);
   }, []);
+
+  useLayoutEffect(() => {
+    if (!workspaceId) return;
+    handleRemoteWindowInputContextChange(null);
+    handleRemoteWindowBodySubscriptionSuppressedChange(false);
+  }, [workspaceId, workspace.activePaneId, workspacePickerPaneId, handleRemoteWindowInputContextChange, handleRemoteWindowBodySubscriptionSuppressedChange]);
 
   const handleTerminalFocusOwnerActivate = useCallback(() => {
     remoteWindowInputContextRef.current = null;
@@ -943,6 +982,7 @@ function TerminalPageComponent({
     handleTerminalViewportChange,
   } = useTerminalPagePaneAndDrawerActions({
     splitVisible,
+    attachWorkspaceSessions: workspaceLayout ? attachSessionsToPane : undefined,
     splitVisibleRef,
     workspace,
     setSplitCount,
@@ -1158,6 +1198,66 @@ function TerminalPageComponent({
     }) : undefined,
   };
 
+  const closePane = (id: string) => {
+    const panes = workspace.panes.length === 1
+      ? workspace.panes.map(pane => ({ ...pane, tabs: [], activeTabId: '' }))
+      : workspace.panes.filter(pane => pane.id !== id);
+    const next = panes.find(pane => pane.id === workspace.activePaneId) ?? panes[0]!;
+    onWorkspaceLayoutChange?.(reconcileWorkspaceSplitTree({ ...workspace, panes, activePaneId: next.id }));
+    const tab = next.tabs.find(item => item.id === next.activeTabId);
+    if (tab && (!tab.content || tab.content.kind === 'tui') && tab.sessionId !== activeSession?.id
+      && sessions.some(session => session.id === tab.sessionId)) onSwitchSession(tab.sessionId);
+  };
+  const tabs = workspaceTabs && onWorkspaceSelect && onWorkspaceAdd && workspaceId && onAddWorkspaceContent
+    ? <WorkspaceTabStrip tabs={workspaceTabs} onSelect={onWorkspaceSelect} onAdd={onWorkspaceAdd} actions={<>
+      <button type="button" onClick={() => onAddWorkspaceContent(workspace.activePaneId)}>选择面板内容</button>
+      {workspace.panes.length < currentMaxSplitCount && <>
+        <button type="button" onClick={() => splitPane(workspace.activePaneId, 'right')}>左右分屏</button>
+        <button type="button" onClick={() => splitPane(workspace.activePaneId, 'down')}>上下分屏</button>
+      </>}
+      {splitVisible && <button type="button" onClick={() => closePane(workspace.activePaneId)}>关闭当前面板</button>}
+      {workspaceTabs.length > 1 && <button type="button" onClick={() => onWorkspaceClose?.(workspaceId)}>关闭当前标签</button>}
+      <label><input type="checkbox" checked={Boolean(workspaceAutoRestore)}
+        onChange={event => onWorkspaceAutoRestore?.(event.currentTarget.checked)} /> 启动时恢复上次布局</label>
+      <button type="button" onClick={onOpenSettings}>设置和升级</button>
+    </>}/> : null;
+  let tabsInStream = false;
+  const stageEntries = !workspaceLayout ? visiblePaneEntries : visiblePaneEntries.map(entry => {
+    const { pane, session } = entry;
+    const focused = pane.id === workspace.activePaneId;
+    const tab = pane.tabs.find(item => item.id === pane.activeTabId);
+    const binding = tab?.content;
+    const select = () => { setActivePane(pane.id); onAddWorkspaceContent?.(pane.id); };
+    const picker = workspacePickerPaneId === pane.id ? workspacePickerContent : null;
+    if (session && !picker) return entry;
+    const stream = binding && binding.kind !== 'tui' ? binding : null;
+    if (stream && focused && !picker) tabsInStream = true;
+    const slot = `${workspaceId}/${pane.id}`;
+    return { ...entry, content: <div className="workspace-pane" data-workspace-pane={pane.id}
+      onPointerDownCapture={() => { if (!focused) setActivePane(pane.id); }}>
+      {picker || (stream ? <WorkspaceStreamPane key={tab!.id}
+        slot={slot} content={stream} workspaceControls={workspaceControls} workspaceHosts={workspaceHosts}
+        onPrepareStreamHost={onPrepareStreamHost} renderRemoteWindow={renderRemoteWindow}
+        onRequestRemoteWindowStreamStart={onRequestRemoteWindowStreamStart}
+        onStreamLaunchIntentConsumed={onStreamLaunchIntentConsumed} select={select}
+        overlay={{ ...sharedRemoteWindowSlotProps, workspaceFocused: focused, workspaceTabs: focused ? tabs : null,
+          pendingStreamLaunchIntent: focused ? pendingStreamLaunchIntent : null,
+          onStreamPlaying: (sessionId, target) => {
+            if (workspaceId) onWorkspaceStreamPlaying?.(workspaceId, pane.id, tab!.id, target.streamTargetId);
+            onStreamPlaying?.(sessionId, target);
+          },
+          onExplicitClose: () => closePane(pane.id),
+          onInputContextChange: focused ? handleRemoteWindowInputContextChange : undefined,
+          onPipSurfaceChange: focused ? reportStreamSurface : undefined,
+          onOpenStateChange: focused ? handleRemoteWindowOverlayOpenStateChange : undefined,
+          onBodySubscriptionSuppressedChange: focused ? handleRemoteWindowBodySubscriptionSuppressedChange : undefined,
+        }} /> : <div className="workspace-empty">
+          {tab && <span role="status">上次的终端会话暂不可用</span>}
+          <button type="button" className="workspace-primary" onClick={select}>＋ 添加内容</button>
+        </div>)}
+    </div> };
+  });
+
   return (
     <div
       style={{
@@ -1170,7 +1270,9 @@ function TerminalPageComponent({
       }}
       className="zterm-terminal-shell"
       data-terminal-shell-skin={effectiveTerminalShellSkin}
+      data-workspace-id={workspaceId}
     >
+      {tabs && !tabsInStream ? <div className="workspace-header">{tabs}</div> : null}
       {remoteWindowInputNotice ? (
         <RemoteWindowInputNoticeBanner
           notice={remoteWindowInputNotice}
@@ -1178,7 +1280,7 @@ function TerminalPageComponent({
           hasRemoteWindowInputContext={Boolean(remoteWindowInputContext)}
         />
       ) : null}
-      {!portraitSessionDrawerEnabled ? (
+      {!portraitSessionDrawerEnabled && (!workspaceLayout || uiSession) ? (
         <div>
           <TerminalHeader
             sessions={chromeSessions}
@@ -1217,7 +1319,7 @@ function TerminalPageComponent({
           onOpenConnections,
         },
         topProjection: {
-          statusStrip: portraitSessionDrawerEnabled && !sessionDrawerOpen
+          statusStrip: portraitSessionDrawerEnabled && !sessionDrawerOpen && (!workspaceLayout || uiSession)
             ? {
                 session: uiSession,
                 getSessionDebugMetrics,
@@ -1230,7 +1332,7 @@ function TerminalPageComponent({
             : null,
           controls: (
             <>
-              {!sessionDrawerOpen ? (
+              {!sessionDrawerOpen && (!workspaceLayout || (uiSession && !workspacePickerContent)) ? (
                 <TerminalCornerActions
                   bottomOffsetPx={terminalStageBottomPx}
                   splitCountOptions={splitCountOptions}
@@ -1288,9 +1390,9 @@ function TerminalPageComponent({
           interactiveSession,
           sessionBufferStore,
           renderedPaneSessions,
-          sessionGroupViewport: sessionGroupViewportSlotSessions,
+          sessionGroupViewport: workspaceLayout && !interactiveSession ? undefined : sessionGroupViewportSlotSessions,
           sessionGroupLayoutAxis,
-          visiblePaneEntries,
+          visiblePaneEntries: stageEntries,
           splitVisible,
           splitTree: workspace.splitTree,
           onSplitResize: resizeSplit,
@@ -1299,8 +1401,8 @@ function TerminalPageComponent({
           canSplitPane: splitAvailable && workspace.panes.length < currentMaxSplitCount,
           onTogglePaneZoom: togglePaneZoom,
           activePaneId: workspace.activePaneId,
-          terminalChromeTopPx: terminalStageTopPx,
-          terminalChromeBottomPx: terminalStageBottomPx,
+          terminalChromeTopPx: workspaceLayout && !uiSession ? 0 : terminalStageTopPx,
+          terminalChromeBottomPx: workspaceLayout && !uiSession ? 0 : terminalStageBottomPx,
           inputResetEpochBySession,
           followResetEpoch,
           inputIntentFollowResetEpoch,
@@ -1321,7 +1423,7 @@ function TerminalPageComponent({
           terminalThemeId: effectiveTerminalThemeId,
           terminalShellSkin: effectiveTerminalShellSkin,
           terminalWidthMode,
-          allowSessionDrawerSwipe: portraitSessionDrawerEnabled,
+          allowSessionDrawerSwipe: portraitSessionDrawerEnabled && (!workspaceLayout || Boolean(uiSession)),
           absoluteLineNumbersVisible,
           copySelection,
           onLongPressRow: handleLongPressCopyRow,
@@ -1398,7 +1500,7 @@ function TerminalPageComponent({
               </div>
             ) : null}
             {!sessionDrawerOpen && renderDebugConsole ? renderDebugConsole(debugOverlayProps) : null}
-            {!fileTransferOpen && renderRemoteWindow ? renderRemoteWindow({
+            {!workspaceLayout && !fileTransferOpen && renderRemoteWindow ? renderRemoteWindow({
               ...sharedRemoteWindowSlotProps,
               sessionTransportReady: effectiveStreamSession?.state === 'connected',
               routeLatencyFacts: uiSessionRouteLatencyFacts,

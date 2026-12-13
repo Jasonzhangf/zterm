@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RemoteWindowOverlay } from './RemoteWindowOverlay';
+import { resolveWorkspaceStreamTarget } from '../../pages/workspace-stream-target';
 import type { RemoteWindowQualityUpdater } from './useRemoteWindowQuality';
 import { styles } from './remote-window-overlay-styles';
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
@@ -78,6 +79,25 @@ function makeTarget(id: string, title: string, kind: 'app-window' | 'iterm2-pane
       createdAt: '2026-07-19T00:00:00.000Z',
     },
   };
+}
+
+function pinchMove(surface: HTMLElement, direction: 'in' | 'out') {
+  const [firstPointerId, secondPointerId] = [7101, 7102];
+  const startX = direction === 'out' ? 100 : 110;
+  const startX2 = direction === 'out' ? 200 : 190;
+  const endX = direction === 'out' ? 70 : 145;
+  const endX2 = direction === 'out' ? 260 : 155;
+  fireEvent.pointerDown(surface, { pointerId: firstPointerId, pointerType: 'touch', clientX: startX, clientY: 100, button: 0, buttons: 1 });
+  fireEvent.pointerDown(surface, { pointerId: secondPointerId, pointerType: 'touch', clientX: startX2, clientY: 100, button: 0, buttons: 1 });
+  fireEvent.pointerMove(surface, { pointerId: firstPointerId, pointerType: 'touch', clientX: endX, clientY: 100, button: 0, buttons: 1 });
+  fireEvent.pointerMove(surface, { pointerId: secondPointerId, pointerType: 'touch', clientX: endX2, clientY: 100, button: 0, buttons: 1 });
+  return { firstPointerId, secondPointerId, firstEndX: endX, secondEndX: endX2, y: 100 };
+}
+
+async function releasePair(surface: HTMLElement, first: number, second: number, x1: number, x2: number, y: number) {
+  fireEvent.pointerUp(surface, { pointerId: first, pointerType: 'touch', clientX: x1, clientY: y, button: 0, buttons: 0 });
+  fireEvent.pointerUp(surface, { pointerId: second, pointerType: 'touch', clientX: x2, clientY: y, button: 0, buttons: 0 });
+  await act(async () => {});
 }
 
 function makeStartedPayload(
@@ -5517,6 +5537,123 @@ describe('RemoteWindowOverlay', () => {
         deltaY: 56,
       }),
     ]);
+  });
+
+  it('keeps the requested virtual resolution through final catalog admission and never starts after leaving', async () => {
+    const template = makeTarget('app-window:0:display:virtual:1280x800', '触控扩展屏', 'app-window');
+    Object.assign(template.videoTarget, { pid: 0, appBundleId: 'com.zterm.virtual-display', windowId: 'display:virtual:1280x800' });
+    const target = resolveWorkspaceStreamTarget([template], 'app-window:0:display:virtual:800x1280', 'stream')!;
+    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, mediaStream: { id: 'virtual' } as MediaStream,
+    }));
+    const props = { workspacePane: true, activeSessionId: 'virtual', startStream,
+      resolveLaunchTarget: (selection: RemoteWindowStreamTargetManifest, targets: RemoteWindowStreamTargetManifest[]) =>
+        resolveWorkspaceStreamTarget(targets, selection.streamTargetId, 'stream'),
+      pendingStreamLaunchIntent: { nonce: 1, sessionId: 'virtual', target } };
+    const snapshot = { requestId: 'virtual', targets: [template] };
+    const first = render(<RemoteWindowOverlay {...props} requestTargets={async () => snapshot} />);
+    await waitFor(() => expect(startStream).toHaveBeenCalledTimes(1));
+    expect(startStream.mock.calls[0]![1].videoTarget.windowId).toBe('display:virtual:800x1280');
+    first.unmount();
+    let release!: (next: typeof snapshot) => void;
+    const pending = new Promise<typeof snapshot>(resolve => { release = resolve; });
+    const requestTargets = vi.fn(() => pending);
+    const second = render(<RemoteWindowOverlay {...props} requestTargets={requestTargets} />);
+    await waitFor(() => expect(requestTargets).toHaveBeenCalled());
+    second.unmount();
+    await act(async () => { release(snapshot); await pending; });
+    expect(startStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders workspace tabs between the target name and primary actions without hiding the add control', async () => {
+    const workspaceTabs = <button type="button" aria-label="新增工作区标签">+</button>;
+    const requestTargets = vi.fn(async () => ({
+      requestId: 'rw-workspace-toolbar',
+      targets: [makeTarget('workspace-toolbar-app', 'Chrome', 'app-window')],
+    }));
+    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId,
+      mediaStream: { id: 'workspace-toolbar-stream' } as MediaStream,
+    }));
+
+    render(<RemoteWindowOverlay activeSessionId="workspace-toolbar-session" workspaceTabs={workspaceTabs} requestTargets={requestTargets} startStream={startStream} />);
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-workspace-toolbar-app'));
+    await screen.findByTestId('remote-window-locked-toolbar');
+
+    const targetName = screen.getByTestId('remote-window-active-app-switch-button');
+    const tabs = screen.getByRole('button', { name: '新增工作区标签' });
+    const actions = screen.getByTestId('remote-window-primary-actions');
+    expect(targetName.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tabs.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tabs.closest('[data-testid="remote-window-workspace-tabs"]')).toBeTruthy();
+  });
+
+  it('routes browser pinch as one explicit remote webpage zoom command and leaves ordinary app pinch local', async () => {
+    vi.stubGlobal('screen', { width: 390, height: 844 });
+    const browser = makeTarget('workspace-browser', 'Safari', 'app-window');
+    browser.videoTarget.appBundleId = 'com.apple.Safari';
+    const mediaStream = { id: 'workspace-browser-stream' } as MediaStream;
+    const sendInput = vi.fn();
+    const requestTargets = vi.fn(async () => ({ requestId: 'rw-browser-zoom', targets: [browser] }));
+    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({ streamId, mediaStream }));
+
+    render(<RemoteWindowOverlay activeSessionId="workspace-browser-session" browserOnly workspacePane
+      pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'workspace-browser-session', target: browser }}
+      requestTargets={requestTargets} startStream={startStream} sendInput={sendInput} />);
+    await waitFor(() => expect(startStream).toHaveBeenCalled());
+    const surface = await screen.findByTestId('remote-window-video-surface');
+    Object.defineProperty(surface, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ x: 0, y: 0, left: 0, top: 0, right: 300, bottom: 200, width: 300, height: 200, toJSON: () => ({}) }),
+    });
+    await flushRemoteWindowSurfaceLayout();
+    const layer = screen.getByTestId('remote-window-zoom-layer');
+    const before = layer.style.transform || 'scale(1)';
+    for (const [direction, key] of [['out', '+'], ['in', '-']] as const) {
+      sendInput.mockClear();
+      const pair = pinchMove(surface, direction);
+      await releasePair(surface, pair.firstPointerId, pair.secondPointerId, pair.firstEndX, pair.secondEndX, pair.y);
+      expect(actionRemoteInputPayloads(sendInput).map(p => p.event)).toMatchObject([
+        { kind: 'key', metaKey: true, key, phase: 'down' },
+        { kind: 'key', metaKey: true, key, phase: 'up' },
+      ]);
+      expect(layer.style.transform || 'scale(1)').toBe(before);
+    }
+
+    cleanup();
+    sendInput.mockClear();
+    const app = makeTarget('workspace-ordinary-app', 'TextEdit', 'app-window');
+    const appRequestTargets = vi.fn(async () => ({ requestId: 'rw-app-pinch', targets: [app] }));
+    render(<RemoteWindowOverlay activeSessionId="workspace-app-session" requestTargets={appRequestTargets} startStream={startStream} sendInput={sendInput} />);
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-target-workspace-ordinary-app'));
+    fireEvent.click(await screen.findByRole('button', { name: '打开浮窗' }));
+    fireEvent.click(await screen.findByRole('button', { name: '关闭浮窗' }));
+    const appSurface = await screen.findByTestId('remote-window-video-surface');
+    Object.defineProperty(appSurface, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ x: 0, y: 0, left: 0, top: 0, right: 300, bottom: 200, width: 300, height: 200, toJSON: () => ({}) }),
+    });
+    await flushRemoteWindowSurfaceLayout();
+    const appPinch = pinchMove(appSurface, 'out');
+    await releasePair(appSurface, appPinch.firstPointerId, appPinch.secondPointerId, appPinch.firstEndX, appPinch.secondEndX, appPinch.y);
+    expect(actionRemoteInputPayloads(sendInput)).toEqual([]);
+    await waitFor(() => expect(Number(/scale\(([^)]+)\)/.exec(screen.getByTestId('remote-window-zoom-layer').style.transform)?.[1])).toBeGreaterThan(1));
+    vi.unstubAllGlobals();
+  });
+
+  it('does not accept input or show workspace controls from an unfocused pane', async () => {
+    const tabs = <button type="button" aria-label="不应显示的标签">+ 标签</button>;
+    const mediaStream = { id: 'workspace-unfocused-stream' } as MediaStream;
+    const sendInput = vi.fn();
+    const requestTargets = vi.fn(async () => ({ requestId: 'rw-unfocused', targets: [makeTarget('workspace-unfocused-app', 'TextEdit', 'app-window')] }));
+    const startStream = vi.fn(async (_sessionId: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({ streamId, mediaStream }));
+
+    render(<RemoteWindowOverlay activeSessionId="workspace-unfocused-session" pendingStreamLaunchIntent={{ nonce: 1, sessionId: 'workspace-unfocused-session', target: makeTarget('workspace-unfocused-app', 'TextEdit', 'app-window') }} workspaceTabs={tabs} workspacePane workspaceFocused={false} requestTargets={requestTargets} startStream={startStream} sendInput={sendInput} />);
+    expect(screen.queryByRole('button', { name: '打开远程窗口' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '不应显示的标签' })).toBeNull();
+    expect(screen.queryByTestId('remote-window-locked-toolbar')).toBeNull();
   });
 
   it('keeps a floating pinch and double tap in floating mode until drawer promotion', async () => {

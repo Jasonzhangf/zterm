@@ -564,6 +564,8 @@ describe('session context remote window runtime', () => {
       sessionId: ' session-1 ',
       streamId: 'stream-1',
       purpose: 'focus',
+      workspaceSlotId: 'workspace-a/pane-left/content-1',
+      evictStreamId: 'evict-old-stream',
       target,
       videoProfile: qualityVideoProfile,
       sessions: [baseSession],
@@ -607,7 +609,7 @@ describe('session context remote window runtime', () => {
     expect(requestStreamStart).toHaveBeenCalledWith('session-1', {
       ws,
       streamId: 'stream-1',
-      clientInstanceId: 'android-session-1-focus',
+      clientInstanceId: 'android-session-1-focus-workspace-a/pane-left/content-1',
       purpose: 'focus',
       mediaPlan: 'single-focus' as const,
       mediaPlanVersion: 2 as const,
@@ -615,6 +617,7 @@ describe('session context remote window runtime', () => {
       iceServers: undefined,
       iceTransportPolicy: 'all',
       videoProfile: qualityVideoProfile,
+      evictStreamId: 'evict-old-stream',
       sendSocketPayload: expect.any(Function),
     });
   });

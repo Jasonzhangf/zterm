@@ -43,6 +43,7 @@ interface UseAppPageStateOptions {
   deleteHost: (id: string) => void;
   ensureTerminalPageVisible: () => void;
   syncSavedHostToServerPreset?: (host: Omit<Host, 'id' | 'createdAt'>) => void;
+  restoreWorkspaceOnLaunch?: boolean;
 }
 
 export interface AppPageStateResult {
@@ -70,11 +71,12 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     deleteHost,
     ensureTerminalPageVisible,
     syncSavedHostToServerPreset,
+    restoreWorkspaceOnLaunch,
   } = options;
 
   const initialPersistedTerminalPageRef = useRef<boolean | null>(null);
   if (initialPersistedTerminalPageRef.current === null) {
-    initialPersistedTerminalPageRef.current =
+    initialPersistedTerminalPageRef.current = restoreWorkspaceOnLaunch !== false &&
       APP_PAGE_STATE_STORAGE_TABLE.activePage.read()?.kind === 'terminal';
   }
   const activeSession = useMemo(
@@ -84,7 +86,9 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
   );
   const initialActiveSessionOwnsTerminal = Boolean(activeSession);
   const [pageState, setPageState] = useState<AppPageState>(() =>
-    readPersistedPageState({ allowTerminal: initialActiveSessionOwnsTerminal }),
+    restoreWorkspaceOnLaunch
+      ? openTerminalPage()
+      : readPersistedPageState({ allowTerminal: restoreWorkspaceOnLaunch !== false && initialActiveSessionOwnsTerminal }),
   );
   const navMemoryRef = useRef<AppPageNavMemory>(
     deriveAppPageNavMemory(pageState, initialActiveSessionOwnsTerminal ? runtimeActiveSessionId : null),
@@ -162,11 +166,7 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
     [pageState],
   );
 
-  const handleAddConnection = useCallback(() => {
-    dispatchNavEvent({ type: 'OPEN_HOST_PROPS', hostId: null });
-  }, [dispatchNavEvent]);
-
-  const handleEdit = useCallback((host: Host) => {
+  const handleEdit = useCallback((host?: Host) => {
     setPageState((current) => {
       const home =
         current.kind === 'connections'
@@ -174,12 +174,14 @@ export function useAppPageState(options: UseAppPageStateOptions): AppPageStateRe
           : transitionAppPageState(current, navMemoryRef.current, { type: 'BACK_TO_HOME' });
       const next = transitionAppPageState(home.pageState, home.memory, {
         type: 'OPEN_HOST_PROPS',
-        hostId: host.id,
+        hostId: host?.id ?? null,
       });
       navMemoryRef.current = next.memory;
       return next.pageState;
     });
   }, []);
+
+  const handleAddConnection = useCallback(() => handleEdit(), [handleEdit]);
 
   const handleSaveHost = useCallback(
     (hostData: Omit<Host, 'id' | 'createdAt'>) => {

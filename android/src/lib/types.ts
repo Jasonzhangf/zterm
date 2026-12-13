@@ -173,8 +173,30 @@ export interface SessionBufferState extends Omit<SharedSessionBufferState, 'curs
 export type TerminalViewportMode = 'follow' | 'reading';
 export type TerminalSplitPaneId = 'primary' | 'secondary';
 
+export type WorkspaceContent =
+  | { kind: 'tui'; sessionId: string; connectionRef?: string }
+  | { kind: 'stream' | 'host-browser'; connectionRef: string; targetRef: string };
+
 export interface AndroidWorkspaceTab extends WorkspaceTab {
   sessionId: string;
+  content?: WorkspaceContent;
+}
+
+export interface WorkspaceBookTab extends WorkspaceTab {
+  content: WorkspaceContent;
+}
+
+export interface WorkspaceBookPage {
+  id: string;
+  title: string;
+  layout: AndroidWorkspaceState;
+}
+
+export interface WorkspaceBook {
+  version: 1;
+  activeWorkspaceId: string;
+  autoRestore: boolean;
+  pages: WorkspaceBookPage[];
 }
 
 export type AndroidWorkspacePane = WorkspacePane<AndroidWorkspaceTab>;

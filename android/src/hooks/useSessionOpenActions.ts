@@ -786,8 +786,24 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     });
   }, [openSessionPicker]);
 
-  const handleOpenSavedConnection = useCallback((host: Host) => {
+  const handleOpenSavedConnection = useCallback<SessionOpenActionsResult['handleOpenSavedConnection']>((host, destination) => {
     const target = buildBridgeTargetFromHost(host);
+    const selection = destination?.selection;
+    if (selection) {
+      void (async () => {
+        if (!destination.current()) return;
+        const name = 'name' in selection ? selection.name : buildGeneratedSessionName();
+        if ('create' in selection) {
+          if (target.terminalBackend === 'rex') throw new Error('Rex 不支持创建终端会话');
+          await manageTmuxSessionsForTarget(target, { type: 'tmux-create-session', payload: { sessionName: name } });
+          if (!destination.current()) return;
+        }
+        destination.opened(handleOpenGroupSession(target, name));
+      })().catch(error => {
+        if (destination.current()) onError?.(error instanceof Error ? error.message : String(error));
+      });
+      return;
+    }
     const existingSessionName = host.sessionName.trim();
     const historyGroup = resolveSessionGroupForTarget(
       sessionGroupsRef.current,
@@ -867,6 +883,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
         relayEndpointCandidates: target.relayEndpointCandidates || [],
       }, reusableSession.sessionName);
       ensureTerminalPageVisible();
+      destination?.opened(reusableSession.id);
     };
 
     if (preferredExistingSessionName) {
@@ -893,9 +910,10 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
           return true;
         }
         const draft = buildDraftFromTmuxSession(hosts, bridgeSettingsRef.current.servers, target, existingSessionName);
-        handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId, {
+        const openedId = handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId, {
           savedHost: host,
         });
+        destination?.opened(openedId);
         return true;
       } catch (error) {
         onError?.(error instanceof Error ? error.message : String(error));
@@ -945,6 +963,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
             }
           }
         }
+        if (destination && !destination.current()) return;
         const remoteSessionNames = normalizeRemoteTmuxSessionNames(listedSessionNames ?? []);
         handleRemoteSessionsRefreshed(target, remoteSessionNames ?? [], remoteCatalog);
         const remoteSessionNameSet = new Set(remoteSessionNames);
@@ -973,6 +992,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
             type: 'tmux-create-session',
             payload: { sessionName },
           });
+          if (destination && !destination.current()) return;
         }
         const reusableSession = resolveReusableOpenSessionForTarget(
           sessionsRef.current,
@@ -997,12 +1017,14 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
             }
           : target;
         const draft = buildDraftFromTmuxSession(hosts, bridgeSettingsRef.current.servers, draftTarget, sessionName);
-        handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId);
+        const openedId = handleQuickConnectDraft(draft, host.name || target.bridgeHost || target.daemonHostId || target.relayHostId);
+        destination?.opened(openedId);
       } catch (error) {
+        if (destination && !destination.current()) return;
         onError?.(error instanceof Error ? error.message : String(error));
       }
     })();
-  }, [applyOpenTabState, bridgeSettingsRef, closedOpenTabReuseKeysRef, closedOpenTabSessionIdsRef, createSession, ensureTerminalPageVisible, handleQuickConnectDraft, handleRemoteSessionsRefreshed, hosts, manageTmuxSessionsForTarget, manageTmuxSessionsOnOpenTransport, markSessionGroupEntered, openTabStateRef, pendingMaterializedOpenTabSessionIdsRef, queryTerminalSessionCatalogOnOpenTransport, runtimeActiveSessionId, sessionsRef, terminalActiveSessionIdRef]);
+  }, [applyOpenTabState, bridgeSettingsRef, closedOpenTabReuseKeysRef, closedOpenTabSessionIdsRef, createSession, ensureTerminalPageVisible, handleOpenGroupSession, handleQuickConnectDraft, handleRemoteSessionsRefreshed, hosts, manageTmuxSessionsForTarget, manageTmuxSessionsOnOpenTransport, markSessionGroupEntered, onError, openTabStateRef, pendingMaterializedOpenTabSessionIdsRef, queryTerminalSessionCatalogOnOpenTransport, runtimeActiveSessionId, sessionsRef, terminalActiveSessionIdRef]);
 
   const enrichTargetFromSavedHosts = useCallback((target: BridgeTarget) => {
     const daemonHostId = (target.daemonHostId || target.relayHostId || '').trim();
@@ -1217,6 +1239,9 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
     pickerInitialSessions,
     pickerScopePaneId,
     handleAddNew,
+    listWorkspaceSessions: async host => normalizeRemoteTmuxSessionNames(
+      await manageTmuxSessionsForTarget(buildBridgeTargetFromHost(host), { type: 'list-sessions' }),
+    ),
     handleOpenSavedConnection,
     handleOpenQuickTabPicker,
     handleOpenSingleTmuxSession,

@@ -172,4 +172,38 @@ describe('workspace-persistence', () => {
     persistWorkspace(workspace);
     expect(errorSpy).not.toHaveBeenCalled();
   });
+
+  it('round trips a workspace book without pruning unresolved pane references', async () => {
+    const { persistWorkspaceBook, readPersistedWorkspaceBook } = await import('./workspace-persistence');
+    const book = {
+      version: 1 as const,
+      activeWorkspaceId: 'work-b',
+      autoRestore: true,
+      pages: [
+        {
+          id: 'work-a',
+          title: 'A',
+          layout: {
+            panes: [{ id: 'pane-a', size: 1, tabs: [{ id: 'tab-old', sessionId: 'offline-session' }], activeTabId: 'tab-old' }],
+            activePaneId: 'pane-a',
+          },
+        },
+        {
+          id: 'work-b',
+          title: 'B',
+          layout: {
+            panes: [
+              { id: 'pane-b1', size: 0.5, tabs: [{ id: 'tab-live', sessionId: 'live-session' }], activeTabId: 'tab-live' },
+              { id: 'pane-b2', size: 0.5, tabs: [], activeTabId: '' },
+            ],
+            activePaneId: 'pane-b2',
+          },
+        },
+      ],
+    };
+
+    persistWorkspaceBook(book);
+
+    expect(readPersistedWorkspaceBook()).toMatchObject(book);
+  });
 });
