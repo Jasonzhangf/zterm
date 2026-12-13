@@ -10,7 +10,8 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { TerminalTabWizardAction as TabAction, TerminalTabWizardStep as TabStep, stepWorkspaceNewTab } from '@zterm/shared/workspace/terminal-tab-wizard';
-import { DEFAULT_BRIDGE_PORT, PaneStage, resolveLayoutProfile, resolvePaneProfile, resizePaneRatio } from '@zterm/shared';
+import { DEFAULT_BRIDGE_PORT, PaneStage, resolvePaneProfile, resizePaneRatio, setActivePane } from '@zterm/shared';
+import { MinimalIcon } from '../components/MinimalIcon';
 import type {
   BridgeSettings,
   Host,
@@ -69,6 +70,7 @@ interface MacPaneWorkbenchProps {
   onBindPaneHost?: (paneId: string, host: Host, mode: 'tui' | 'remote-stream' | 'web') => boolean | void;
   onAutoTitleTab?: (paneId: string, tabId: string, title: string) => void;
   onOpenFiles?: () => void;
+  onOpenConnectionLauncher?: () => void;
 }
 
 
@@ -92,6 +94,7 @@ export function MacPaneWorkbench({
   onResumePausedTab,
   onBindPaneHost,
   onOpenFiles,
+  onOpenConnectionLauncher,
 }: MacPaneWorkbenchProps) {
   const retainedStreamScopes = useRef(new Set<string>());
   useLayoutEffect(() => {
@@ -105,18 +108,31 @@ export function MacPaneWorkbench({
     for (const scope of retainedStreamScopes.current) releaseMacRemoteStreamScope(scope);
     retainedStreamScopes.current.clear();
   }, []);
-  const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
-  const compact = splitVisible && !workbench.paneTreeRoot && resolveLayoutProfile({ width: windowWidth }).columns === 1;
-  const profile = resolvePaneProfile({ platform, splitVisible: splitVisible && !compact });
+  const profile = resolvePaneProfile({ platform, splitVisible });
+  const { activePaneId, panes } = workbench.workspace;
+  const recentPanes = useRef<string[]>([]);
+  const activeShortcut = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    recentPanes.current = [activePaneId, ...recentPanes.current.filter(
+      id => id !== activePaneId && panes.some(pane => pane.id === id),
+    )];
+    activeShortcut.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activePaneId, panes]);
+  const handleActivatePane = useCallback((paneId: string) => {
+    setWorkbench(prev => {
+      const workspace = setActivePane(prev.workspace, paneId);
+      return workspace === prev.workspace ? prev : { ...prev, workspace };
+    });
+  }, [setWorkbench]);
   const [requestedZoomedPaneId, setZoomedPaneId] = useState<string | null>(null);
-  const zoomedPaneId = workbench.workspace.panes.some((pane) => pane.id === requestedZoomedPaneId)
-    ? requestedZoomedPaneId : null;
+  const zoomedPaneId = requestedZoomedPaneId === activePaneId ? activePaneId : null;
   useEffect(() => {
     if (requestedZoomedPaneId !== zoomedPaneId) setZoomedPaneId(null);
   }, [requestedZoomedPaneId, zoomedPaneId]);
   const handleTogglePaneZoom = useCallback((paneId: string) => {
+    handleActivatePane(paneId);
     setZoomedPaneId((current) => current === paneId ? null : paneId);
-  }, []);
+  }, [handleActivatePane]);
   useEffect(() => {
     if (!zoomedPaneId) return;
     const restoreOnEscape = (event: KeyboardEvent) => {
@@ -125,11 +141,6 @@ export function MacPaneWorkbench({
     window.addEventListener('keydown', restoreOnEscape);
     return () => window.removeEventListener('keydown', restoreOnEscape);
   }, [zoomedPaneId]);
-  useEffect(() => {
-    const updateWidth = () => setWindowWidth(window.innerWidth);
-    window.addEventListener('resize', updateWidth);
-    return () => window.removeEventListener('resize', updateWidth);
-  }, []);
   const [contextMenu, setContextMenu] = useState<MacPaneContextMenuState | null>(null);
   const [dragSession, setDragSession] = useState<{ sourcePaneId: string; sourceTabId: string } | null>(null);
   const [dropPreview, setDropPreview] = useState<{ targetPaneId: string; zone: PaneDropZone } | null>(null);
@@ -218,13 +229,6 @@ export function MacPaneWorkbench({
       }
       return closeTab(prev, tabId);
     });
-  }, [setWorkbench]);
-
-  const handleActivatePane = useCallback((paneId: string) => {
-    setWorkbench((prev) => ({
-      ...prev,
-      workspace: { ...prev.workspace, activePaneId: paneId },
-    }));
   }, [setWorkbench]);
 
   const handleContextMenuTab = useCallback((paneId: string, tabId: string, anchor: { left: number; top: number }) => {
@@ -543,30 +547,16 @@ export function MacPaneWorkbench({
 
   return (
     <>
-      {compact && (
-        <nav className="mac-compact-panes" aria-label="Workspace panes">
-          {workbench.workspace.panes.map((pane, index) => (
-            <button
-              key={pane.id}
-              className="mac-secondary-button"
-              type="button"
-              data-testid={`mac-narrow-pane-${pane.id}`}
-              aria-pressed={pane.id === workbench.workspace.activePaneId}
-              onClick={() => handleActivatePane(pane.id)}
-            >
-              P{paneIndexLookup.get(pane.id) ?? index + 1} · {pane.tabs.find((tab) => tab.id === pane.activeTabId)?.title ?? 'New tab'}
-            </button>
-          ))}
-        </nav>
-      )}
       <div
         data-testid="mac-pane-workbench-surface"
+        className={splitVisible && !workbench.paneTreeRoot ? 'mac-flat-stage' : undefined}
+        data-zoomed={Boolean(zoomedPaneId)}
         style={{ position: 'relative', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, minWidth: 0, width: '100%', height: '100%' }}
       >
         <PaneStage
           platform={platform}
-          splitVisible={splitVisible && !compact}
-          slots={compact ? slots.filter((slot) => slot.isActive) : slots}
+          splitVisible={splitVisible}
+          slots={slots}
           splitTree={splitVisible ? workbench.paneTreeRoot ?? undefined : undefined}
           onSplitResize={handleTreePaneRatioChange}
           zoomedPaneId={zoomedPaneId}
@@ -658,12 +648,50 @@ export function MacPaneWorkbench({
           </div>
         ) : null}
       </div>
+      <footer className="mac-workspace-dock" aria-label="窗格操作">
+        {onOpenFiles && (
+          <button className="mac-secondary-button" type="button" aria-label="文件浏览" title="文件浏览" onClick={onOpenFiles}>
+            <MinimalIcon name="folder" /><span className="mac-action-label">文件</span>
+          </button>
+        )}
+        <nav className="mac-compact-panes" aria-label="Workspace panes">
+          {panes.map((pane, index) => {
+            const active = pane.id === activePaneId;
+            const tab = pane.tabs.find(tab => tab.id === pane.activeTabId);
+            const title = tab?.remoteStreamSlot?.title || tab?.title || 'New Tab';
+            return (
+              <button
+                key={pane.id}
+                ref={active ? activeShortcut : undefined}
+                className="mac-secondary-button"
+                type="button"
+                title={title}
+                data-testid={`mac-narrow-pane-${pane.id}`}
+                aria-pressed={active}
+                onClick={() => handleActivatePane(active ? recentPanes.current[1] ?? pane.id : pane.id)}
+              >
+                P{paneIndexLookup.get(pane.id) ?? index + 1}
+                <span>{title}</span>
+              </button>
+            );
+          })}
+        </nav>
+        {onOpenConnectionLauncher && (
+          <button className="mac-primary-button" type="button" aria-label="打开连接" title="打开连接"
+            onClick={onOpenConnectionLauncher}>
+            <MinimalIcon name="terminal" /><span className="mac-action-label">连接</span>
+          </button>
+        )}
+      </footer>
       {contextMenu ? (
         <div
           ref={contextMenuRef}
           className="mac-pane-context-menu"
           data-testid="mac-pane-context-menu"
-          style={{ left: contextMenu.left, top: contextMenu.top }}
+          style={{
+            left: `min(${contextMenu.left}px, 100vw - var(--menu-width) - 4px)`,
+            top: `min(${contextMenu.top}px, 100vh - var(--menu-height) - 4px)`,
+          }}
           role="menu"
         >
           <button type="button" role="menuitem" data-testid="mac-pane-split-up" onClick={() => handleSplitContextPane('up')}>
