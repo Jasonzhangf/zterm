@@ -355,8 +355,20 @@ describe('notifyTargetNetworkSignalRuntime', () => {
       runtime.recordTargetActivity('host', socket);
       await vi.advanceTimersByTimeAsync(3000);
       expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+      notifyTargetNetworkSignalRuntime({
+        signal: { source: 'window-online', connected: true, connectionType: 'unknown' },
+        targetRuntimes: [{ key: 'host', sessionIds: ['one'], terminalTransport: socket }],
+        targetNetworkProbeRuntime: runtime, sendTargetProbe, submitTargetSocketFailure,
+        submitTargetNetworkProbeError: vi.fn(), runtimeDebug: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(2400);
       resume();
-      await vi.advanceTimersByTimeAsync(2500);
+      await vi.advanceTimersByTimeAsync(100);
+      resume();
+      await vi.advanceTimersByTimeAsync(2399);
+      expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(submitTargetSocketFailure).toHaveBeenCalledTimes(1);
       expect(submitTargetSocketFailure).toHaveBeenCalledWith('host', socket, expect.stringContaining('timeout'));
     } finally { runtime.dispose(); vi.useRealTimers(); }
   });

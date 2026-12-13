@@ -547,6 +547,7 @@ export function notifyTargetNetworkSignalRuntime(options: {
     // Only a confirmed, client-owned mux admits a foreground liveness check.
     if (foreground && (socket.readyState !== WebSocket.OPEN || !socket.probeStandbyPaths?.())) continue;
     const result = options.targetNetworkProbeRuntime.probe({
+      foreground,
       targetKey: targetRuntime.key,
       socket,
       sendProbe: (probeSocket, sentAt) => {

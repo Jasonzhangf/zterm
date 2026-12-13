@@ -4,6 +4,49 @@ import { expect, it, vi } from 'vitest';
 import { monitorStandbyMux } from '@zterm/shared/connection/traversal/standby-mux';
 import { buildTerminalMuxReady } from '@zterm/shared/protocol';
 import { createBrowserTraversalPlatform } from './browser-platform';
+import { TraversalSocket } from '../../../../packages/shared/src/connection/traversal/socket';
+
+it('uses a confirmed route while a higher tier is still waiting for mux-ready', async () => {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  let socket: TraversalSocket | undefined;
+  try {
+    await once(server, 'listening');
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('missing loopback listener');
+    const requests = new Set<string>();
+    const clients = new Map<string, WebSocket>();
+    server.on('connection', (peer, request) => {
+      const path = request.url!;
+      clients.set(path, peer);
+      peer.on('message', (message) => {
+        if (JSON.parse(message.toString()).type !== 'mux-hello') return;
+        requests.add(path);
+        if (requests.size === 2 && clients.get('/fast')?.readyState === WebSocket.OPEN) {
+          clients.get('/fast')!.send(JSON.stringify(buildTerminalMuxReady({ daemonHostId: 'loopback' })));
+          clients.delete('/fast');
+        }
+      });
+    });
+    const platform = createBrowserTraversalPlatform();
+    const open = platform.createWebSocket;
+    vi.stubGlobal('WebSocket', WebSocket);
+    platform.createWebSocket = (url) => open(`ws://127.0.0.1:${address.port}/${new URL(url).hostname === '100.66.1.82' ? 'slow' : 'fast'}`);
+    socket = new TraversalSocket({
+      bridgeHost: '203.0.113.10', bridgePort: 3333, tailscaleHost: '100.66.1.82',
+      ipv4Host: '203.0.113.10', transportMode: 'websocket', daemonHostId: 'loopback',
+    }, { signalUrl: '', turnServerUrl: '', turnUsername: '', turnCredential: '', transportMode: 'websocket' },
+    { platform, requireOpenConfirmation: true, monitorStandby: true });
+    socket.onopen = () => socket!.raceMuxHello('loopback-session');
+    socket.onmessage = () => socket!.confirmTransportReady();
+    await vi.waitFor(() => expect(socket!.getDiagnostics().resolvedPath).toBe('ipv4'));
+    expect(requests).toEqual(new Set(['/slow', '/fast']));
+  } finally {
+    socket?.close();
+    vi.unstubAllGlobals();
+    server.clients.forEach((peer) => peer.terminate());
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
 
 it('validates daemon identity on loopback without opening a terminal or sending media', async () => {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
