@@ -159,6 +159,10 @@ function TerminalPage(props: ComponentProps<typeof TerminalPageBase>) {
   );
 }
 
+function openTerminalTools() {
+  fireEvent.click(screen.getByRole("button", { name: "工具" }));
+}
+
 vi.mock("../components/TerminalView", () => ({
   TerminalView: ({
     sessionId,
@@ -473,7 +477,7 @@ describe("TerminalPage Android IME bridge", () => {
     await waitFor(() => {
       expect(onRequestRemoteWindowStreamStart).toHaveBeenCalled();
     });
-    fireEvent.click(await screen.findByText("toggle-keyboard"));
+    fireEvent.click(screen.getByRole("button", { name: "输入" }));
     expect(imeListeners.has("input")).toBe(true);
     expect(imeListeners.has("backspace")).toBe(true);
     expect(imeListeners.has("key")).toBe(true);
@@ -958,13 +962,14 @@ describe("TerminalPage Android IME bridge", () => {
 
     await waitFor(() => expect(imeListeners.has("input")).toBe(true));
 
+    openTerminalTools();
     fireEvent.click(screen.getByText("focus-quick-editor"));
     expect(vi.mocked(ImeAnchor.setEditorActive)).toHaveBeenCalledWith({
       active: true,
     });
 
     vi.mocked(ImeAnchor.show).mockClear();
-    fireEvent.click(screen.getByText("toggle-keyboard"));
+    fireEvent.click(screen.getByRole("button", { name: "输入" }));
     await flushAndroidImeFocusTimer();
 
     await waitFor(() => {
@@ -1003,7 +1008,7 @@ describe("TerminalPage Android IME bridge", () => {
         .getAttribute("data-follow-reset-epoch") || "0",
     );
     vi.mocked(ImeAnchor.show).mockClear();
-    fireEvent.click(screen.getByText("toggle-keyboard"));
+    fireEvent.click(screen.getByRole("button", { name: "输入" }));
 
     await waitFor(() => {
       expect(
@@ -1063,7 +1068,7 @@ describe("TerminalPage Android IME bridge", () => {
       return {};
     });
 
-    fireEvent.click(screen.getByText("toggle-keyboard"));
+    fireEvent.click(screen.getByRole("button", { name: "输入" }));
     await flushAndroidImeFocusTimer();
 
     expect(focusOrder).toEqual(["blur", "show-blurred"]);
@@ -1108,6 +1113,7 @@ describe("TerminalPage Android IME bridge", () => {
     );
 
     vi.mocked(ImeAnchor.show).mockClear();
+    openTerminalTools();
     fireEvent.click(screen.getByText("toggle-keyboard"));
     const editor = screen.getByRole("textbox", { name: "quickbar-editor" });
     editor.focus();
@@ -1148,7 +1154,7 @@ describe("TerminalPage Android IME bridge", () => {
     await waitFor(() => {
       expect(imeListeners.has("keyboardState")).toBe(true);
     });
-    fireEvent.click(screen.getByText("toggle-keyboard"));
+    fireEvent.click(screen.getByRole("button", { name: "输入" }));
 
     await waitFor(() => {
       expect(
@@ -1208,7 +1214,7 @@ describe("TerminalPage Android IME bridge", () => {
       keyboardVisible: false,
       keyboardHeight: 0,
     });
-    fireEvent.click(screen.getByText("toggle-keyboard"));
+    fireEvent.click(screen.getByRole("button", { name: "输入" }));
 
     await waitFor(() => {
       expect(vi.mocked(ImeAnchor.getState)).toHaveBeenCalled();
@@ -1262,7 +1268,7 @@ describe("TerminalPage Android IME bridge", () => {
     });
     vi.mocked(ImeAnchor.hide).mockClear();
     vi.mocked(ImeAnchor.show).mockClear();
-    fireEvent.click(screen.getByText("toggle-keyboard"));
+    fireEvent.click(screen.getByRole("button", { name: "输入" }));
 
     await waitFor(() => {
       expect(vi.mocked(ImeAnchor.getState)).toHaveBeenCalled();
@@ -1510,7 +1516,7 @@ describe("TerminalPage Android IME bridge", () => {
     }
   });
 
-  it("keeps the terminal stage container stable while lifting quickbar above the IME", async () => {
+  it("keeps the terminal stage and corner controls aligned above the IME", async () => {
     const originalInnerHeight = window.innerHeight;
     const originalInnerWidth = window.innerWidth;
     const originalDocumentClientHeight = document.documentElement.clientHeight;
@@ -1571,6 +1577,7 @@ describe("TerminalPage Android IME bridge", () => {
         expect(imeListeners.has("keyboardState")).toBe(true);
       });
 
+      openTerminalTools();
       fireEvent.click(screen.getByText("measure-quickbar"));
       imeListeners.get("keyboardState")?.({ visible: true, height: 320 });
 
@@ -1578,8 +1585,8 @@ describe("TerminalPage Android IME bridge", () => {
         expect(screen.getByTestId("terminal-quickbar").getAttribute("data-keyboard-inset")).toBe("300");
       });
 
-      expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("484px");
-      expect(screen.getByTestId("terminal-quickbar-shell").style.bottom).toBe("300px");
+      expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("300px");
+      expect(screen.getByTestId("terminal-corner-actions").style.bottom).toBe("300px");
     } finally {
       Object.defineProperty(window, "innerHeight", {
         configurable: true,
@@ -1604,7 +1611,7 @@ describe("TerminalPage Android IME bridge", () => {
     }
   });
 
-  it("adds foldable portrait bottom chrome lift to both stage and quickbar shell", async () => {
+  it("adds foldable portrait bottom chrome lift to the stage and corner controls", async () => {
     const originalInnerHeight = window.innerHeight;
     const originalInnerWidth = window.innerWidth;
     const originalDocumentClientHeight = document.documentElement.clientHeight;
@@ -1660,11 +1667,12 @@ describe("TerminalPage Android IME bridge", () => {
         />,
       );
 
+      openTerminalTools();
       fireEvent.click(screen.getByText("measure-quickbar"));
 
       await waitFor(() => {
-        expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("198px");
-        expect(screen.getByTestId("terminal-quickbar-shell").style.bottom).toBe("14px");
+        expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("14px");
+        expect(screen.getByTestId("terminal-corner-actions").style.bottom).toBe("14px");
       });
       expect(screen.getByTestId("terminal-view-s1").getAttribute("data-has-onresize")).toBe("false");
       expect(screen.getByTestId("terminal-view-s1").getAttribute("data-has-onwidthmodechange")).toBe("false");
@@ -1748,11 +1756,12 @@ describe("TerminalPage Android IME bridge", () => {
         />,
       );
 
+      openTerminalTools();
       fireEvent.click(screen.getByText("measure-quickbar"));
 
       await waitFor(() => {
-        expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("194px");
-        expect(screen.getByTestId("terminal-quickbar-shell").style.bottom).toBe("10px");
+        expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("10px");
+        expect(screen.getByTestId("terminal-corner-actions").style.bottom).toBe("10px");
       });
       expect(screen.getByTestId("terminal-view-s1").getAttribute("data-has-onresize")).toBe("false");
       expect(screen.getByTestId("terminal-view-s1").getAttribute("data-has-onwidthmodechange")).toBe("false");
@@ -1836,6 +1845,7 @@ describe("TerminalPage Android IME bridge", () => {
         />,
       );
 
+      openTerminalTools();
       fireEvent.click(screen.getByText("measure-quickbar"));
 
       Object.defineProperty(window, "innerHeight", {
@@ -1864,7 +1874,7 @@ describe("TerminalPage Android IME bridge", () => {
         expect(screen.getByTestId("terminal-quickbar").getAttribute("data-keyboard-inset")).toBe("0");
       });
 
-      expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("184px");
+      expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("0px");
     } finally {
       Object.defineProperty(window, "innerHeight", {
         configurable: true,
@@ -1940,6 +1950,7 @@ describe("TerminalPage Android IME bridge", () => {
         expect(imeListeners.has("keyboardState")).toBe(true);
         expect(visualViewportResizeListener).not.toBeNull();
       });
+      openTerminalTools();
       fireEvent.click(screen.getByText("measure-quickbar"));
       act(() => {
         imeListeners.get("keyboardState")?.({ visible: true, height: 320 });
@@ -1961,7 +1972,7 @@ describe("TerminalPage Android IME bridge", () => {
 
       await waitFor(() => {
         expect(screen.getByTestId("terminal-quickbar").getAttribute("data-keyboard-inset")).toBe("0");
-        expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("184px");
+        expect(screen.getByTestId("terminal-stage-shell").style.bottom).toBe("0px");
       });
     } finally {
       Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight });
@@ -2086,6 +2097,7 @@ describe("TerminalPage Android IME bridge", () => {
       expect(imeListeners.has("input")).toBe(true);
     });
 
+    openTerminalTools();
     fireEvent.click(screen.getByRole("button", { name: "focus-quick-editor" }));
 
     await waitFor(() => {
@@ -2148,6 +2160,7 @@ describe("TerminalPage Android IME bridge", () => {
     const stage = screen.getByTestId("terminal-stage-shell");
     expect(stage.getAttribute("style") || "").toContain("bottom: 0px;");
 
+    openTerminalTools();
     fireEvent.click(screen.getByRole("button", { name: "focus-quick-editor" }));
 
     await waitFor(() => {
@@ -2166,7 +2179,7 @@ describe("TerminalPage Android IME bridge", () => {
       const stable = stage.getAttribute("style") || "";
       expect(stable).toContain("bottom: 280px;");
       expect(stable).not.toContain("transform: translateY");
-      expect(screen.getByTestId("terminal-quickbar-shell").getAttribute("style") || "").toContain("bottom: 280px;");
+      expect(screen.getByTestId("terminal-corner-actions").getAttribute("style") || "").toContain("bottom: 280px;");
     });
   });
 
@@ -2197,6 +2210,7 @@ describe("TerminalPage Android IME bridge", () => {
     });
 
     keyboardListeners.get("keyboardDidShow")?.({ keyboardHeight: 280 });
+    openTerminalTools();
     fireEvent.click(screen.getByRole("button", { name: "focus-quick-editor" }));
 
     await waitFor(() => {
@@ -2236,6 +2250,7 @@ describe("TerminalPage Android IME bridge", () => {
       />,
     );
 
+    openTerminalTools();
     fireEvent.click(screen.getByRole("button", { name: "focus-quick-editor" }));
     fireEvent.click(screen.getByRole("button", { name: "blur-quick-editor" }));
 
@@ -2286,7 +2301,7 @@ describe("TerminalPage Android IME bridge", () => {
         keyboardVisible: true,
         keyboardHeight: 320,
       });
-      fireEvent.click(screen.getByRole("button", { name: "toggle-keyboard" }));
+      fireEvent.click(screen.getByRole("button", { name: "输入" }));
 
       await flushAndroidImeFocusTimer();
 
@@ -2555,7 +2570,7 @@ describe("TerminalPage Android IME bridge", () => {
       expect(imeListeners.has("keyboardState")).toBe(true);
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "toggle-keyboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "输入" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -2619,7 +2634,7 @@ describe("TerminalPage Android IME bridge", () => {
     });
   });
 
-  it("keeps terminal stage content geometry stable while only the quick bar moves when keyboard is visible", async () => {
+  it("keeps terminal stage geometry free of translate while corner controls follow the keyboard", async () => {
     const session = makeSession("s1");
 
     render(
@@ -2642,20 +2657,20 @@ describe("TerminalPage Android IME bridge", () => {
     );
 
     const terminalStage = screen.getByTestId("terminal-stage-shell");
-    const quickBarShell = screen.getByTestId("terminal-quickbar-shell");
+    const cornerActions = screen.getByTestId("terminal-corner-actions");
     expect(terminalStage.getAttribute("style") || "").toContain(
       "bottom: 0px;",
     );
     expect(terminalStage.getAttribute("style") || "").not.toContain(
       "transform: translateY",
     );
-    expect(quickBarShell.getAttribute("style") || "").toContain("bottom: 0px;");
+    expect(cornerActions.getAttribute("style") || "").toContain("bottom: 0px;");
 
     await waitFor(() => {
       expect(imeListeners.has("keyboardState")).toBe(true);
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "toggle-keyboard" }));
+    fireEvent.click(screen.getByRole("button", { name: "输入" }));
     await act(async () => {
       await Promise.resolve();
     });
@@ -2667,7 +2682,7 @@ describe("TerminalPage Android IME bridge", () => {
       const style = terminalStage.getAttribute("style") || "";
       expect(style).toContain("bottom: 320px;");
       expect(style).not.toContain("transform: translateY");
-      expect(quickBarShell.getAttribute("style") || "").toContain(
+      expect(cornerActions.getAttribute("style") || "").toContain(
         "bottom: 320px;",
       );
     });

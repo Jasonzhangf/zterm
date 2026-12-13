@@ -4,7 +4,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildVisibleShortcutRowActions,
-  clampFloatingBubblePosition,
   inferShortcutRow,
   moveShortcutActionWithinRow,
   normalizeSequenceForImmediateSend,
@@ -59,12 +58,6 @@ describe('terminal-quickbar-logic', () => {
   it('builds visible row actions with sequence dedupe', () => {
     const visible = buildVisibleShortcutRowActions('top-scroll', [action('a', 'top-scroll', 0, 'x'), action('b', 'top-scroll', 1, 'x'), action('c', 'top-scroll', 2, 'y')]);
     expect(visible.map((v) => v.id)).toEqual(['a', 'c']);
-  });
-
-  it('clamps bubble position within the viewport', () => {
-    const pos = clampFloatingBubblePosition(0, 0, 48, 48, 0);
-    expect(pos.x).toBeGreaterThanOrEqual(0);
-    expect(pos.y).toBeGreaterThanOrEqual(0);
   });
 
   it('resolves overlay viewport metrics without a DOM', () => {

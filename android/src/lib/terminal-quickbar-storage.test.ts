@@ -6,13 +6,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   CLIPBOARD_HISTORY_STORAGE_KEY,
-  FLOATING_BUBBLE_POSITION_STORAGE_KEY,
   MAX_CLIPBOARD_HISTORY,
   dedupeClipboardHistory,
   normalizeClipboardHistory,
-  readStoredBubblePosition,
   readStoredClipboardHistory,
-  writeStoredBubblePosition,
   writeStoredClipboardHistory,
 } from './terminal-quickbar-storage';
 
@@ -42,15 +39,5 @@ describe('terminal-quickbar-storage', () => {
     expect(readStoredClipboardHistory()).toEqual(['a', 'b']);
     window.localStorage.setItem(CLIPBOARD_HISTORY_STORAGE_KEY, '{corrupt');
     expect(readStoredClipboardHistory()).toEqual([]);
-  });
-
-  it('round-trips the floating bubble position and removes on null', () => {
-    expect(readStoredBubblePosition()).toEqual({ x: null, y: null });
-    writeStoredBubblePosition({ x: 10, y: 20 });
-    expect(readStoredBubblePosition()).toEqual({ x: 10, y: 20 });
-    writeStoredBubblePosition({ x: null, y: null });
-    expect(window.localStorage.getItem(FLOATING_BUBBLE_POSITION_STORAGE_KEY)).toBeNull();
-    window.localStorage.setItem(FLOATING_BUBBLE_POSITION_STORAGE_KEY, '{corrupt');
-    expect(readStoredBubblePosition()).toEqual({ x: null, y: null });
   });
 });

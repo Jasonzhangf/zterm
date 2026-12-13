@@ -10,7 +10,6 @@ import {
   QuickBarTransferToolButton,
 } from "./QuickBarActionButtons";
 import { QuickBarClipboardAndUploadOverlays } from "./QuickBarClipboardAndUploadOverlays";
-import { QuickBarFileBrowserBubble } from "./QuickBarFileBrowserBubble";
 import { QuickBarVirtualMicPttButton } from "./QuickBarVirtualMicPttButton";
 import {
   QuickActionEditorOverlay,
@@ -54,6 +53,8 @@ export interface TerminalQuickBarProps {
   remoteWindowMode?: boolean;
   /** Hides the inline draft input and collapse button when hosted inside the 4-corner bottom-left dock. */
   shortcutsOnly?: boolean;
+  /** Rehomes terminal tools in the shell's bottom-left corner and removes overlapping floating entries. */
+  cornerDocked?: boolean;
   pcKeyboardOpen?: boolean;
   onTogglePcKeyboard?: () => void;
   activeSessionId?: string | null;
@@ -159,6 +160,7 @@ export const REMOTE_SCREENSHOT_STATUS_LABEL_TABLE: Readonly<Record<string, strin
 function TerminalQuickBarComponent({
   remoteWindowMode = false,
   shortcutsOnly = false,
+  cornerDocked = false,
   pcKeyboardOpen = false,
   onTogglePcKeyboard,
   activeSessionId,
@@ -546,6 +548,9 @@ function TerminalQuickBarComponent({
     [screenshotToolLabel, virtualMicToolLabel],
   );
   const splitToolActions = useMemo(() => {
+    if (cornerDocked) {
+      return [];
+    }
     if (!splitAvailable) {
       return [];
     }
@@ -565,6 +570,7 @@ function TerminalQuickBarComponent({
       },
     ];
   }, [
+    cornerDocked,
     currentSplitCount,
     normalizedSplitCountOptions,
     splitAvailable,
@@ -787,7 +793,7 @@ function TerminalQuickBarComponent({
   );
 
   const shellCollapsed =
-    (shellMode === "floating-collapsed" || collapsed) &&
+    !cornerDocked && (shellMode === "floating-collapsed" || collapsed) &&
     !floatingMenuOpen &&
     !editorOpen &&
     !shortcutEditorOpen;
@@ -850,7 +856,7 @@ function TerminalQuickBarComponent({
     resetCollapsedRevealGesture,
   } = useQuickBarSwipeGesture({
     rootRef,
-    collapseAvailable,
+    collapseAvailable: cornerDocked ? false : collapseAvailable,
     collapsed,
     onCollapsedChange,
   });
@@ -1085,17 +1091,6 @@ function TerminalQuickBarComponent({
         onCycleSplitPane={onCycleSplitPane}
         onOpenScheduleComposer={onOpenScheduleComposer}
       />
-      <QuickBarFileBrowserBubble
-        visible={!editorOpen && !shortcutEditorOpen}
-        collapsed={collapsed}
-        keyboardInsetPx={keyboardInsetPx}
-        fileTransferSupported={fileTransferSupported}
-        onOpenFileBrowser={() => {
-          setFloatingMenuOpen(false);
-          onOpenFileTransfer?.("browser");
-        }}
-      />
-
       {shellMode === "inline" && !shellCollapsed && !floatingMenuOpen && (
         <div
           data-testid="terminal-quickbar-shell-rows"
@@ -1131,7 +1126,7 @@ function TerminalQuickBarComponent({
                   data-quickbar-fixed-cluster="true"
                   style={fixedClusterStyle}
                 >
-                  {topFixedActions.map((action) =>
+                  {topFixedActions.filter((action) => !cornerDocked || action.id !== 'keyboard').map((action) =>
                     renderBaseActionButton(action, {
                       fixed: true,
                       compact: true,
@@ -1230,7 +1225,7 @@ function TerminalQuickBarComponent({
                   data-quickbar-fixed-cluster="true"
                   style={fixedClusterStyle}
                 >
-                  {topFixedActions.map((action) =>
+                  {topFixedActions.filter((action) => !cornerDocked || action.id !== 'keyboard').map((action) =>
                     renderBaseActionButton(action, {
                       fixed: true,
                       compact: true,
