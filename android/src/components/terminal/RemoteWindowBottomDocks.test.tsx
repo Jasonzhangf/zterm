@@ -312,7 +312,10 @@ describe('RemoteWindow four-corner dock access', () => {
             openCorner,
             onToggleCorner: (corner) => setOpenCorner((current) => current === corner ? null : corner),
             renderStreamQuickBar: ({ onTogglePcKeyboard }) => (
-              <button type="button" onClick={onTogglePcKeyboard}>电脑键盘</button>
+              <>
+                <RemoteWindowQuickBarBody shortcutsOnly />
+                <button type="button" onClick={onTogglePcKeyboard}>电脑键盘</button>
+              </>
             ),
           })}
         />
@@ -321,15 +324,34 @@ describe('RemoteWindow four-corner dock access', () => {
 
     render(<CornerDockHarness />);
     fireEvent.click(screen.getByRole('button', { name: '工具' }));
-    expect(screen.getByTestId('remote-window-corner-panel-tools')).toBeTruthy();
+    const toolsPanel = screen.getByTestId('remote-window-corner-panel-tools');
+    expect(toolsPanel.closest('[data-testid="remote-window-own-quickbar-dock"]')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-own-quickbar-dock').style.right).toBe('auto');
+    expect(screen.queryByTestId('remote-window-quickbar-toggle-pill')).toBeNull();
+    expect(within(toolsPanel).getByRole('button', { name: '工具' }).getAttribute('aria-expanded')).toBe('true');
+    const toolStrip = within(toolsPanel).getByTestId('remote-window-tool-action-strip');
+    expect(toolStrip.style.overflowX).toBe('auto');
+    expect(toolStrip.style.flexWrap).toBe('nowrap');
+    const quickBar = within(toolsPanel).getByTestId('remote-window-quickbar');
+    expect(getComputedStyle(quickBar).overflowX).toBe('auto');
+    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).display).toBe('contents');
+    fireEvent.click(within(toolsPanel).getByRole('button', { name: '工具' }));
+    expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
+    fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
     fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
     expect(screen.getByTestId('remote-window-pc-keyboard-panel')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '输入' }));
-    expect(screen.getByTestId('remote-window-input-fav-dock')).toBeTruthy();
+    const inputPanel = screen.getByTestId('remote-window-input-fav-dock');
+    expect(screen.queryByTestId('remote-window-input-fav-toggle-pill')).toBeNull();
+    expect(within(inputPanel).getByRole('button', { name: '输入' })).toBeTruthy();
+    expect(inputPanel.style.bottom).toBe('10px');
     expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
     expect(screen.queryByTestId('remote-window-pc-keyboard-panel')).toBeNull();
-    expect(screen.getByRole('button', { name: '输入' }).getAttribute('aria-expanded')).toBe('true');
+    expect(within(inputPanel).getByRole('button', { name: '输入' }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(within(inputPanel).getByRole('button', { name: '输入' }));
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+    expect(screen.getByTestId('remote-window-input-fav-toggle-pill')).toBeTruthy();
   });
 });
 

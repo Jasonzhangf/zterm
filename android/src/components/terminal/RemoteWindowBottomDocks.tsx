@@ -604,8 +604,44 @@ export function RemoteWindowBottomDocks({
 
   return (
     <>
-      <style>{`.rw-tool-card [data-testid="remote-window-quickbar"] { background: transparent !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; }`}</style>
-      <button
+      <style>{`
+        .rw-tool-card [data-testid="remote-window-quickbar-window-strip"],
+        .rw-tool-card [data-testid="remote-window-quickbar-row-1"],
+        .rw-tool-card [data-testid="remote-window-quickbar-row-2"],
+        .rw-tool-card [data-testid="remote-window-quickbar-fixed-row-1"],
+        .rw-tool-card [data-testid="remote-window-quickbar-scroll-row-1"],
+        .rw-tool-card [data-testid="remote-window-quickbar-scroll-row-2"] { display: contents !important; }
+        .rw-tool-card [data-testid="remote-window-quickbar"] {
+          display: flex !important;
+          flex-direction: row !important;
+          align-items: center;
+          flex: 0 0 auto;
+          max-width: 100%;
+          overflow-x: auto;
+          scrollbar-width: none;
+          position: static !important;
+          background: transparent !important;
+          border: 0 !important;
+          padding: 0 !important;
+          box-shadow: none !important;
+        }
+        .rw-tool-card [data-testid="remote-window-quickbar-window-strip"] {
+          flex: 0 0 auto;
+          max-width: min(34vw, 220px);
+          overflow-x: auto;
+          padding: 0 !important;
+          border: 0 !important;
+          background: transparent !important;
+        }
+        .rw-tool-card [data-testid="remote-window-quickbar-window-strip"] > span { display: none; }
+        .rw-tool-card [data-testid="remote-window-tool-action-strip"] > button,
+        .rw-tool-card [data-testid="remote-window-tool-action-strip"] .stream-window {
+          flex: 0 0 auto !important;
+          width: auto !important;
+          white-space: nowrap;
+        }
+      `}</style>
+      {openCorner !== 'tools' ? <button
         ref={quickBarPillButtonRef}
         type="button"
         data-no-drag="true"
@@ -647,8 +683,8 @@ export function RemoteWindowBottomDocks({
       >
         <RemoteWindowIcon name="more" size={16} />
         <span>工具</span>
-      </button>
-      <button
+      </button> : null}
+      {openCorner !== 'input' ? <button
         type="button"
         data-no-drag="true"
         className="stream-entry"
@@ -707,7 +743,7 @@ export function RemoteWindowBottomDocks({
           </svg>
         )}
         <span>{inputDockExpanded ? '收起' : '输入'}</span>
-      </button>
+      </button> : null}
       {showQuickBar ? (
         <div
           ref={quickBarDockRef}
@@ -722,8 +758,9 @@ export function RemoteWindowBottomDocks({
           style={{
             position: 'absolute',
             left: layout.dockHorizontalInsetPx,
-            right: layout.dockHorizontalInsetPx,
-            bottom: openCorner === 'tools' ? layout.quickBarBottom + 56 : layout.quickBarBottom,
+            right: openCorner === 'tools' ? 'auto' : layout.dockHorizontalInsetPx,
+            width: openCorner === 'tools' ? 'min(calc(100vw - 110px), 360px)' : undefined,
+            bottom: openCorner === 'tools' ? layout.shortcutPillBottom : layout.quickBarBottom,
             transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
             pointerEvents: 'none',
             zIndex: 110,
@@ -731,21 +768,28 @@ export function RemoteWindowBottomDocks({
         >
           <div className={openCorner === 'tools' ? 'rw-tool-card' : undefined} data-testid={openCorner === 'tools' ? 'remote-window-corner-panel-tools' : undefined}
             style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0,
-              padding: openCorner === 'tools' ? 8 : 0, border: openCorner === 'tools' ? '1px solid var(--zterm-panel-border)' : 'none',
+              maxHeight: openCorner === 'tools' ? 150 : undefined, overflow: openCorner === 'tools' ? 'hidden' : undefined,
+              padding: openCorner === 'tools' ? 7 : 0, border: openCorner === 'tools' ? '1px solid var(--zterm-panel-border)' : 'none',
               borderRadius: 16, background: openCorner === 'tools' ? 'var(--zterm-panel-bg)' : 'transparent',
               color: 'var(--zterm-panel-text)', boxShadow: openCorner === 'tools' ? 'var(--zterm-settings-shadow)' : 'none', boxSizing: 'border-box' }}>
-            {openCorner === 'tools' ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {openCorner === 'tools' ? <div data-testid="remote-window-tool-action-strip" style={{ display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: 5, minWidth: 0, overflowX: 'auto', scrollbarWidth: 'none' }}>
               <button type="button" aria-label="截屏远程窗口" aria-busy={screenshotBusy} data-no-drag="true" disabled={screenshotBusy} onClick={onScreenshot}
-                style={{ ...pillBaseStyle, position: 'static', minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
+                style={{ ...pillBaseStyle, position: 'static', minHeight: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
                 <RemoteWindowIcon name="screenshot" size={16} /> 截图
               </button>
               <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
                 aria-expanded={moreOpen} onClick={onToggleMore}
-                style={{ ...pillBaseStyle, position: 'static', minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer' }}>
+                style={{ ...pillBaseStyle, position: 'static', minHeight: 36, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer' }}>
                 <RemoteWindowIcon name="more" size={16} /> 更多
               </button>
+              {!inputDockExpanded && quickSlots.length >= 2 ? (
+                <div data-testid="remote-window-quickbar-window-strip" style={{ display: 'contents' }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--zterm-panel-muted)', flexShrink: 0 }}>窗口</span>
+                  {windowButtons}
+                </div>
+              ) : null}
             </div> : null}
-            {!inputDockExpanded && quickSlots.length >= 2 ? (
+            {openCorner !== 'tools' && !inputDockExpanded && quickSlots.length >= 2 ? (
               <div
                 data-testid="remote-window-quickbar-window-strip"
                 style={{
@@ -777,6 +821,13 @@ export function RemoteWindowBottomDocks({
                 ? { pasteTarget: opts.pasteTarget }
                 : (streamId ? { pasteTarget: { kind: 'remote-window', streamId, targetId: activeTarget.streamTargetId } } : {})),
             })}
+            {openCorner === 'tools' ? (
+              <button type="button" data-testid="remote-window-tools-collapse-bar" aria-label="工具" aria-expanded="true"
+                onClick={() => onToggleCorner?.('tools')}
+                style={{ flex: '0 0 auto', alignSelf: 'stretch', minHeight: 30, border: 0, borderTop: '1px solid var(--zterm-panel-border)', borderRadius: 0, background: 'transparent', color: 'var(--zterm-panel-muted)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+                收起工具
+              </button>
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -790,8 +841,8 @@ export function RemoteWindowBottomDocks({
             position: 'absolute',
             left: layout.dockHorizontalInsetPx,
             right: layout.dockHorizontalInsetPx,
-            bottom: layout.inputDockBottom + layout.imeLift,
-            maxHeight: `calc(100% - ${layout.inputDockBottom + layout.imeLift + 8}px)`,
+            bottom: (openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift,
+            maxHeight: `calc(100% - ${(openCorner !== undefined ? layout.inputPillBottom : layout.inputDockBottom) + layout.imeLift + 8}px)`,
             overflowY: 'auto',
             boxSizing: 'border-box',
             zIndex: 113,
@@ -1045,6 +1096,17 @@ export function RemoteWindowBottomDocks({
               </button>
             </div>
           </div>
+          {openCorner === 'input' ? (
+            <button type="button" data-testid="remote-window-input-collapse-bar" aria-label="输入" aria-expanded="true"
+              onClick={() => {
+                onToggleCorner?.('input');
+                setInputDockExpanded(false);
+                void Keyboard.hide().catch(() => undefined);
+              }}
+              style={{ flex: '0 0 auto', alignSelf: 'stretch', minHeight: 34, border: 0, borderTop: '1px solid var(--zterm-panel-border)', borderRadius: 0, background: 'transparent', color: 'var(--zterm-panel-muted)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+              收起输入
+            </button>
+          ) : null}
         </div>
       ) : null}
       {pcKeyboardOpen ? (() => {
