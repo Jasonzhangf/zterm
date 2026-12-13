@@ -2522,3 +2522,18 @@ textarea:focus-visible {
   border-color: rgba(125, 211, 252, 0.55);
   background: rgba(14, 116, 144, 0.18);
 }
+
+/* Workspace shell roles follow the system appearance; terminal and video colors stay renderer-owned. */
+:root { color-scheme: light dark; }
+html, body, #root { background: var(--shell-panelBg); color: var(--shell-panelText); }
+.shell-topbar, .shell-profile-menu, .shell-pane, .shell-empty-pane, .shell-quick-tabs,
+.shell-pane-tabs, .shell-pane-tablist { background-color: var(--shell-panelSurface); color: var(--shell-panelText); }
+.shell-search-input, .input-control, .shell-pane-tab, .shell-pane-text-button,
+.shell-action-button, .shell-pane-icon-button { background-color: var(--shell-panelSurface); }
+.shell-topbar-title span, .shell-profile-menu-item.profile span:last-child,
+.shell-profile-menu-empty, .shell-pane-number { color: var(--shell-panelMuted); }
+.shell-action-button, .shell-pane-icon-button, .ghost-button, .danger-button,
+.shell-pane-text-button, .shell-profile-menu-item, .shell-profile-menu-empty,
+.shell-pane-tab > button { color: var(--shell-panelText); }
+.shell-pane.active, .shell-pane-tab.active, .shell-quick-tabs button.active,
+.shell-profile-menu-item:hover { background-color: var(--shell-panelActive); color: var(--shell-panelActiveText); }
