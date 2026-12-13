@@ -82,6 +82,7 @@ export function useRemoteWindowPlayback({
   const [videoDebugSnapshot, setVideoDebugSnapshot] = useState<RemoteWindowVideoDebugSnapshot | null>(null);
   const frameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
   const overviewFrameCallbackRef = useRef<{ video: HTMLVideoElement; callbackId: number } | null>(null);
+  const resumeFrameWatchdogRef = useRef<number | null>(null);
   const decodedFrameSubscribersRef = useRef(new Set<(frame: RemoteWindowDecodedFrame) => void>());
   const decodedFrameIdRef = useRef(0);
   const playbackEpochRef = useRef(0);
@@ -108,6 +109,7 @@ export function useRemoteWindowPlayback({
     decodedFirstFrameAt: null as number | null,
     playingAt: null as number | null,
   });
+  const resumeRearmTimerRef = useRef<number | null>(null);
 
   const updateVisibility = useCallback((visible: boolean) => {
     videoHasPlayedRef.current = visible;
@@ -267,6 +269,10 @@ export function useRemoteWindowPlayback({
           }
         }
         if (decodedFrameValid) {
+          if (resumeFrameWatchdogRef.current !== null) {
+            window.clearTimeout(resumeFrameWatchdogRef.current);
+            resumeFrameWatchdogRef.current = null;
+          }
           const presentedFrames = typeof metadata === 'object' && metadata !== null
             && 'presentedFrames' in metadata && typeof metadata.presentedFrames === 'number'
             ? metadata.presentedFrames
@@ -461,6 +467,70 @@ export function useRemoteWindowPlayback({
     requestOverviewPlayback,
     requestPlayback,
   ]);
+
+  useEffect(() => {
+    let wasVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    const scheduleRearm = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (wasVisible) {
+        // pageshow can arrive without a preceding visibility transition on
+        // WebViews. Treat it as a foreground edge once per event turn.
+        wasVisible = false;
+      }
+      if (resumeRearmTimerRef.current !== null) return;
+      resumeRearmTimerRef.current = window.setTimeout(() => {
+        resumeRearmTimerRef.current = null;
+        wasVisible = true;
+        if (playbackBindingRef.current && playbackBindingRef.current.stream === receiverMediaStream) {
+          rearmBoundPlayback();
+          const resumedBinding = playbackBindingRef.current;
+          const resumedFrames = playbackStatsRef.current.framesReceived;
+          if (resumeFrameWatchdogRef.current !== null) window.clearTimeout(resumeFrameWatchdogRef.current);
+          resumeFrameWatchdogRef.current = window.setTimeout(() => {
+            resumeFrameWatchdogRef.current = null;
+            const currentBinding = playbackBindingRef.current;
+            const pendingOrStreaming = streamStatus === 'streaming'
+              || streamStatus === 'awaiting-first-data'
+              || streamStatus === 'awaiting-first-frame';
+            if (
+              pendingOrStreaming
+              && currentBinding === resumedBinding
+              && currentBinding?.stream === receiverMediaStream
+              && playbackStatsRef.current.framesReceived === resumedFrames
+              && streamId === (receiverPlaybackBinding?.streamId ?? receiverMediaStream.id)
+            ) {
+              onProjectionError?.('remote window resumed without a fresh decoded frame');
+            }
+          }, 1_800);
+        }
+      }, 0);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        wasVisible = false;
+        return;
+      }
+      if (!wasVisible) scheduleRearm();
+    };
+    const onPageShow = () => scheduleRearm();
+    const onFocus = () => scheduleRearm();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('focus', onFocus);
+      if (resumeRearmTimerRef.current !== null) {
+        window.clearTimeout(resumeRearmTimerRef.current);
+        resumeRearmTimerRef.current = null;
+      }
+      if (resumeFrameWatchdogRef.current !== null) {
+        window.clearTimeout(resumeFrameWatchdogRef.current);
+        resumeFrameWatchdogRef.current = null;
+      }
+    };
+  }, [onProjectionError, receiverMediaStream, receiverPlaybackBinding, rearmBoundPlayback, streamId, streamStatus]);
 
   const restoreRetainedPlayback = useCallback((visible: boolean) => {
     const epoch = playbackEpochRef.current;
