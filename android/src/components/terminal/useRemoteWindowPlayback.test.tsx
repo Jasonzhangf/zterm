@@ -6,7 +6,12 @@ import { useRemoteWindowPlayback } from './useRemoteWindowPlayback';
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 function stream(id: string, trackId = `${id}-track`): MediaStream {
-  const track = { id: trackId, kind: 'video', readyState: 'live', muted: false };
+  const track = Object.assign(new EventTarget(), {
+    id: trackId,
+    kind: 'video',
+    readyState: 'live',
+    muted: false,
+  });
   return {
     id,
     getTracks: () => [track],
@@ -130,6 +135,36 @@ describe('useRemoteWindowPlayback owner', () => {
     expect(onProjectionError).not.toHaveBeenCalled();
   });
 
+  it('reports a receiver track that remains muted during bounded foreground health observation', async () => {
+    vi.useFakeTimers();
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: () => void) => number;
+    };
+    video.requestVideoFrameCallback = vi.fn(() => 1);
+    video.cancelVideoFrameCallback = vi.fn();
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('resume-muted');
+    const track = receiver.getVideoTracks()[0] as MediaStreamTrack & { muted: boolean };
+    track.muted = true;
+    const onProjectionError = vi.fn();
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+      onProjectionError,
+    }));
+
+    act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
+    act(() => { vi.advanceTimersByTime(3_000); });
+    expect(onProjectionError).toHaveBeenCalledTimes(1);
+    expect(onProjectionError).toHaveBeenCalledWith('remote window video track remained muted after foreground resume');
+  });
+
   it('reports an explicitly ended media track without waiting for frame inactivity', async () => {
     vi.useFakeTimers();
     const video = document.createElement('video');
@@ -151,7 +186,7 @@ describe('useRemoteWindowPlayback owner', () => {
 
     await act(async () => { await Promise.resolve(); });
     track.readyState = 'ended';
-    act(() => { vi.advanceTimersByTime(1_000); });
+    act(() => { track.dispatchEvent(new Event('ended')); });
     expect(onProjectionError).toHaveBeenCalledWith('remote window video track ended');
   });
 

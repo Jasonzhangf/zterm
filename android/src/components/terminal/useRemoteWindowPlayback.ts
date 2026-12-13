@@ -110,6 +110,7 @@ export function useRemoteWindowPlayback({
     playingAt: null as number | null,
   });
   const resumeRearmTimerRef = useRef<number | null>(null);
+  const resumeHealth = useRef<{ remaining: number; muted: number } | null>(null);
   const streamStatusRef = useRef(streamStatus);
   streamStatusRef.current = streamStatus;
 
@@ -538,12 +539,16 @@ export function useRemoteWindowPlayback({
         if (
           (status === 'streaming' || status === 'awaiting-first-data' || status === 'awaiting-first-frame')
           && playbackBindingRef.current?.stream === receiverMediaStream
-        ) rearmBoundPlayback();
+        ) {
+          resumeHealth.current = { remaining: 5, muted: 0 };
+          rearmBoundPlayback();
+        }
       }, 0);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
         wasVisible = false;
+        resumeHealth.current = null;
         return;
       }
       if (!wasVisible) scheduleRearm();
@@ -569,6 +574,7 @@ export function useRemoteWindowPlayback({
       }
       cancelPlaybackFrameCallback();
       unsubscribeNativeResume();
+      resumeHealth.current = null;
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('pageshow', onPageShow);
       window.removeEventListener('focus', onFocus);
@@ -629,9 +635,11 @@ export function useRemoteWindowPlayback({
     if (!waitingOrStreaming || !receiverMediaStream) {
       return;
     }
+    const track = receiverMediaStream.getVideoTracks?.()[0];
+    const onEnded = () => onProjectionError?.('remote window video track ended');
+    track?.addEventListener?.('ended', onEnded);
     const timer = window.setInterval(() => {
       const video = videoElementRef.current;
-      const track = typeof receiverMediaStream.getTracks === 'function' ? receiverMediaStream.getTracks()[0] : undefined;
       if (video && video.paused && !video.ended && video.srcObject === receiverMediaStream && typeof video.play === 'function') {
         void Promise.resolve(video.play()).catch(() => undefined);
       }
@@ -649,12 +657,19 @@ export function useRemoteWindowPlayback({
         streamId,
       };
       setLiveDiagnostics(next);
-      if (track?.readyState === 'ended') {
-        onProjectionError?.('remote window video track ended');
-        return;
-      }
+      const health = resumeHealth.current;
+      if (!health || playbackBindingRef.current?.stream !== receiverMediaStream) return;
+      health.muted = track?.muted ? health.muted + 1 : 0;
+      health.remaining -= 1;
+      if (health.remaining === 0 || health.muted >= 3 || video?.error || track?.readyState === 'ended') resumeHealth.current = null;
+      if (track?.readyState === 'ended') onEnded();
+      else if (video?.error) onProjectionError?.(`remote window video element failed: ${video.error.message || video.error.code}`);
+      else if (health.muted >= 3) onProjectionError?.('remote window video track remained muted after foreground resume');
     }, 1000);
-    return () => window.clearInterval(timer);
+    return () => {
+      track?.removeEventListener?.('ended', onEnded);
+      window.clearInterval(timer);
+    };
   }, [onProjectionError, receiverMediaStream, streamId, streamStatus, videoElementRef]);
 
   const subscribeDecodedFrame = useCallback((callback: (frame: RemoteWindowDecodedFrame) => void) => {
