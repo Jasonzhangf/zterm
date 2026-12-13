@@ -1364,13 +1364,16 @@ impl DesktopStageManager {
 
     pub(crate) fn unminimize_background_noise_only(&mut self) {
         #[cfg(target_os = "macos")]
-        for key in self.originally_minimized.drain() {
-            if !self.minimized_windows.remove(&key)
-                && zterm_input::get_window_bounds(key.1).is_some()
-            {
-                zterm_input::set_window_minimized(key.0, key.1, true);
+        for (pid, wid) in self.minimized_windows.drain() {
+            // CG bounds are only readable while visible. Leave Dock-only
+            // windows alone unless staging actually changed their geometry.
+            let key = (pid, wid);
+            if !self.originally_minimized.contains(&key) || self.desktop_before.contains_key(&key) {
+                zterm_input::set_window_minimized(pid, wid, false);
             }
         }
+        #[cfg(not(target_os = "macos"))]
+        self.minimized_windows.clear();
         for ((pid, wid), (x, y, w, h)) in self.desktop_before.drain() {
             if zterm_input::get_window_bounds(wid).is_some() {
                 Self::apply_bounds_os_if_needed(
@@ -1391,12 +1394,11 @@ impl DesktopStageManager {
         self.applied.clear();
         self.protected.clear();
         self.reset_desktop = false;
-        let minimized: Vec<(i32, u32)> = self.minimized_windows.drain().collect();
-        for (pid, wid) in minimized {
-            #[cfg(target_os = "macos")]
-            let _ = zterm_input::set_window_minimized(pid, wid, false);
-            #[cfg(not(target_os = "macos"))]
-            let _ = (pid, wid);
+        #[cfg(target_os = "macos")]
+        for (pid, wid) in self.originally_minimized.drain() {
+            if zterm_input::get_window_bounds(wid).is_some() {
+                zterm_input::set_window_minimized(pid, wid, true);
+            }
         }
     }
 }
@@ -1410,6 +1412,55 @@ impl Drop for DesktopStageManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires a disposable visible macOS test window"]
+    fn restore_geometry_across_dock_transitions() {
+        let pid = std::env::var("ZTERM_QA_PID")
+            .unwrap()
+            .parse::<i32>()
+            .unwrap();
+        let wid = std::env::var("ZTERM_QA_WID")
+            .unwrap()
+            .parse::<u32>()
+            .unwrap();
+        let layout = compute_stage_layout(0., 0., 3840., 2160., 900., 1000.);
+        let original = zterm_input::get_window_bounds(wid).unwrap();
+        let expect_bounds = |expected| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while zterm_input::get_window_bounds(wid) != Some(expected) {
+                if std::time::Instant::now() >= deadline {
+                    panic!(
+                        "expected {expected:?}, got {:?}",
+                        zterm_input::get_window_bounds(wid)
+                    );
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        for from_dock in [true, false] {
+            let mut mgr = DesktopStageManager::with_test_layout(layout, Default::default());
+            if from_dock {
+                mgr.originally_minimized.insert((pid, wid));
+            }
+            let slot = compute_slot_rect(layout, 0).unwrap();
+            assert!(mgr.place_once((pid, wid), slot));
+            let mut assigned = [((pid, wid, String::new()), slot)];
+            mgr.settle_assigned_os_bounds(&mut assigned);
+            assert_ne!(zterm_input::get_window_bounds(wid).unwrap(), original);
+            if !from_dock {
+                assert!(zterm_input::set_window_minimized(pid, wid, true));
+                mgr.minimized_windows.insert((pid, wid));
+            }
+            mgr.unminimize_background_noise_only();
+            assert_eq!(zterm_input::get_window_bounds(wid).is_none(), from_dock);
+            if from_dock {
+                assert!(zterm_input::set_window_minimized(pid, wid, false));
+            }
+            expect_bounds(original);
+        }
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
