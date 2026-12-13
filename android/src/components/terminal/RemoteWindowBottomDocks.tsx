@@ -648,7 +648,7 @@ export function RemoteWindowBottomDocks({
         className="stream-entry"
         data-testid="remote-window-quickbar-toggle-pill"
         aria-label="工具"
-        aria-expanded={openCorner !== undefined ? openCorner === 'tools' : quickBarExpanded}
+        aria-expanded={openCorner === undefined && quickBarExpanded}
         {...quickBarPillHandlers}
         onClick={() => {
           if (suppressQuickBarPillClickRef.current) return;
@@ -690,16 +690,14 @@ export function RemoteWindowBottomDocks({
         className="stream-entry"
         data-testid="remote-window-input-fav-toggle-pill"
         aria-label="输入"
-        aria-expanded={openCorner !== undefined ? openCorner === 'input' : inputDockExpanded}
+        aria-expanded={openCorner === undefined && inputDockExpanded}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={() => {
           if (onToggleCorner) {
-            const opening = openCorner !== 'input';
             onToggleCorner('input');
-            setInputDockExpanded(opening);
+            setInputDockExpanded(true);
             setPcKeyboardOpen(false);
-            if (opening) onRequestKeyboard();
-            else void Keyboard.hide().catch(() => undefined);
+            onRequestKeyboard();
             return;
           }
           toggleInputDock();
