@@ -1025,6 +1025,23 @@ impl DesktopStageManager {
             && y + h <= bottom
     }
 
+    fn confirm_registered_bounds(
+        layout: DesktopStageLayout,
+        cell: StageSlotRect,
+        observed: Option<(f64, f64, f64, f64)>,
+        explicit: bool,
+        restore: impl FnOnce(StageSlotRect) -> Option<(f64, f64, f64, f64)>,
+    ) -> Option<(f64, f64, f64, f64)> {
+        let current = observed?;
+        if Self::fits_cell(layout, cell, current) {
+            return Some(current);
+        }
+        if !explicit {
+            return None;
+        }
+        restore(cell).filter(|bounds| Self::fits_cell(layout, cell, *bounds))
+    }
+
     /// Stages 1..=N selected APP windows on the daemon's unified 10:12 grid using
     /// fixed-slot preservation + LRU eviction when full, then reads back settled bounds.
     fn settle_assigned_os_bounds(&mut self, assigned: &mut [((i32, u32, String), StageSlotRect)]) {
@@ -1208,11 +1225,27 @@ impl DesktopStageManager {
             }
         }
         #[cfg(target_os = "macos")]
-        for ((pid, wid, _), actual) in &assigned {
+        for ((pid, wid, _), actual) in &mut assigned {
             let cell = compute_slot_rect(layout, actual.row * layout.cols_per_row + actual.col)?;
-            if !zterm_input::get_window_bounds(*wid)
-                .is_some_and(|b| Self::fits_cell(layout, cell, b))
-            {
+            let bounds = Self::confirm_registered_bounds(
+                layout,
+                cell,
+                zterm_input::get_window_bounds(*wid),
+                explicit,
+                |target| {
+                    let key = (*pid, *wid);
+                    tracing::info!(pid, wid, ?target, "restoring displaced window to registered cell");
+                    // Invalidate only this cached placement. Keep the original
+                    // desktop snapshot and the existing slot registration.
+                    self.applied.remove(&key);
+                    self.place_once(key, target);
+                    self.settle_assigned_os_bounds(&mut [((*pid, *wid, String::new()), target)]);
+                    zterm_input::get_window_bounds(*wid)
+                },
+            );
+            if let Some(bounds) = bounds {
+                (actual.x, actual.y, actual.w, actual.h) = bounds;
+            } else {
                 if explicit {
                     tracing::warn!(
                         pid,
@@ -1485,6 +1518,30 @@ mod tests {
             .is_some_and(|name| mgr.registry.apps.contains_key(&name)));
         mgr.unminimize_background_noise_only();
         assert!(zterm_input::get_window_bounds(wid).is_none());
+    }
+
+    #[test]
+    fn recover_only_displaced_selection_in_registered_last_cell() {
+        let layout = compute_stage_layout(0., 0., 3840., 2160., 900., 1000.);
+        let cell = compute_slot_rect(layout, 7).unwrap();
+        let good = (cell.x, cell.y, cell.w, cell.h);
+        let drift = (cell.x - 120., cell.y, cell.w, cell.h);
+        for (observed, explicit, expected) in [
+            (Some(good), true, Some(good)),
+            (Some(drift), true, Some(good)),
+            (Some(drift), false, None),
+            (None, true, None),
+        ] {
+            let mut attempts = 0;
+            let result = DesktopStageManager::confirm_registered_bounds(layout, cell, observed, explicit, |target| {
+                attempts += 1;
+                assert_eq!(target, cell);
+                Some(good)
+            });
+            assert_eq!(result, expected);
+            assert_eq!(attempts, usize::from(explicit && observed == Some(drift)));
+        }
+        assert_eq!(DesktopStageManager::confirm_registered_bounds(layout, cell, Some(drift), true, |_| Some(drift)), None);
     }
 
     #[test]
