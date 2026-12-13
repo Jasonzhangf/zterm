@@ -1514,6 +1514,33 @@ mod tests {
             }
             expect_bounds(original);
         }
+
+        // The last placement is cached, but the window was moved independently.
+        let mut mgr = DesktopStageManager::with_test_layout(layout, Default::default());
+        let name = zterm_input::get_window_owner_name(wid).unwrap();
+        mgr.registry.apps.insert(
+            name.clone(),
+            crate::stage_fsm::Registration {
+                slot: 7,
+                uses: 1,
+                last_use: 1,
+            },
+        );
+        let remembered = compute_slot_rect(layout, 7).unwrap();
+        mgr.applied.insert((pid, wid), remembered);
+        let captured = mgr.stage_and_focus_window(pid, wid).unwrap_or_else(|| {
+            panic!(
+                "failed to restore {remembered:?}, registry {:?}, observed {:?}",
+                mgr.registry,
+                mgr.app_registry[&(pid, wid)]
+            );
+        });
+        assert_eq!(mgr.registry.apps[&name].slot, 7);
+        assert_eq!(mgr.registry.apps[&name].uses, 2);
+        expect_bounds((remembered.x, remembered.y, remembered.w, remembered.h));
+        assert_eq!(captured, remembered);
+        mgr.unminimize_background_noise_only();
+        expect_bounds(original);
     }
 
     #[cfg(target_os = "macos")]
