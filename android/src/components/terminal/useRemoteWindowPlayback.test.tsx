@@ -69,6 +69,40 @@ describe('useRemoteWindowPlayback owner', () => {
     expect(video.play).toHaveBeenCalledTimes(2);
   });
 
+  it('rearms an active receiver on native resume when ArkWeb keeps visibility hidden', async () => {
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: () => void) => number;
+    };
+    const callbacks: Array<() => void> = [];
+    video.requestVideoFrameCallback = vi.fn((callback: () => void) => {
+      callbacks.push(callback);
+      return callbacks.length;
+    });
+    video.cancelVideoFrameCallback = vi.fn();
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('native-resume-live');
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    renderHook(() => useRemoteWindowPlayback({
+      receiverMediaStream: receiver,
+      overviewMediaStream: null,
+      streamStatus: 'streaming',
+      streamId: receiver.id,
+      videoElementRef,
+      overviewVideoElementRef,
+    }));
+
+    await waitFor(() => expect(callbacks.length).toBeGreaterThan(0));
+    const callbackCount = callbacks.length;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+
+    await waitFor(() => expect(callbacks.length).toBeGreaterThan(callbackCount));
+    expect(video.srcObject).toBe(receiver);
+    expect(video.play).toHaveBeenCalledTimes(2);
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+  });
+
   it('does not classify a quiet desktop as a failed stream after resume', async () => {
     vi.useFakeTimers();
     const video = document.createElement('video') as HTMLVideoElement & {
@@ -94,6 +128,34 @@ describe('useRemoteWindowPlayback owner', () => {
     act(() => window.dispatchEvent(new PageTransitionEvent('pageshow')));
     act(() => { vi.advanceTimersByTime(10_000); });
     expect(onProjectionError).not.toHaveBeenCalled();
+  });
+
+  it('does not rearm a receiver after its stream has failed', async () => {
+    const video = document.createElement('video') as HTMLVideoElement & {
+      requestVideoFrameCallback: (callback: () => void) => number;
+    };
+    video.requestVideoFrameCallback = vi.fn(() => 1);
+    video.cancelVideoFrameCallback = vi.fn();
+    video.play = vi.fn(() => Promise.resolve());
+    const receiver = stream('native-resume-failed');
+    const videoElementRef = { current: video };
+    const overviewVideoElementRef = { current: null };
+    const { rerender } = renderHook(
+      ({ streamStatus }) => useRemoteWindowPlayback({
+        receiverMediaStream: receiver,
+        overviewMediaStream: null,
+        streamStatus,
+        streamId: receiver.id,
+        videoElementRef,
+        overviewVideoElementRef,
+      }),
+      { initialProps: { streamStatus: 'streaming' } },
+    );
+    await waitFor(() => expect(video.play).toHaveBeenCalledTimes(1));
+    rerender({ streamStatus: 'error' });
+    act(() => window.ZTermNativeLifecycle?.notifyForegroundResume());
+    await new Promise((resolve) => window.setTimeout(resolve, 5));
+    expect(video.play).toHaveBeenCalledTimes(1);
   });
 
   it('reports track attach, decoded first frame, and playing as separate telemetry facts', async () => {

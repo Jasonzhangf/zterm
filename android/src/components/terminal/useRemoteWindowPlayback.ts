@@ -3,6 +3,7 @@ import type {
   DecodedFrameCommit,
   RemoteWindowPlaybackBinding,
 } from '../../lib/remote-window-receiver-runtime';
+import { subscribeNativeForegroundResume } from '../../lib/native-lifecycle-channel';
 
 export interface RemoteWindowVideoDebugSnapshot {
   attached: boolean;
@@ -109,6 +110,8 @@ export function useRemoteWindowPlayback({
     playingAt: null as number | null,
   });
   const resumeRearmTimerRef = useRef<number | null>(null);
+  const streamStatusRef = useRef(streamStatus);
+  streamStatusRef.current = streamStatus;
 
   const updateVisibility = useCallback((visible: boolean) => {
     videoHasPlayedRef.current = visible;
@@ -463,47 +466,6 @@ export function useRemoteWindowPlayback({
     requestPlayback,
   ]);
 
-  useEffect(() => {
-    let wasVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
-    const scheduleRearm = () => {
-      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      if (wasVisible) {
-        // pageshow can arrive without a preceding visibility transition on
-        // WebViews. Treat it as a foreground edge once per event turn.
-        wasVisible = false;
-      }
-      if (resumeRearmTimerRef.current !== null) return;
-      resumeRearmTimerRef.current = window.setTimeout(() => {
-        resumeRearmTimerRef.current = null;
-        wasVisible = true;
-        if (playbackBindingRef.current && playbackBindingRef.current.stream === receiverMediaStream) {
-          rearmBoundPlayback();
-        }
-      }, 0);
-    };
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        wasVisible = false;
-        return;
-      }
-      if (!wasVisible) scheduleRearm();
-    };
-    const onPageShow = () => scheduleRearm();
-    const onFocus = () => scheduleRearm();
-    document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('pageshow', onPageShow);
-    window.addEventListener('focus', onFocus);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('pageshow', onPageShow);
-      window.removeEventListener('focus', onFocus);
-      if (resumeRearmTimerRef.current !== null) {
-        window.clearTimeout(resumeRearmTimerRef.current);
-        resumeRearmTimerRef.current = null;
-      }
-    };
-  }, [receiverMediaStream, rearmBoundPlayback]);
-
   const restoreRetainedPlayback = useCallback((visible: boolean) => {
     const epoch = playbackEpochRef.current;
     playbackBindingRef.current = receiverMediaStream ? {
@@ -565,6 +527,35 @@ export function useRemoteWindowPlayback({
       trackId: track?.id || null,
     };
     requestPlayback(receiverMediaStream, epoch, track);
+    let wasVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    const scheduleRearm = (nativeResume = false) => {
+      if (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (resumeRearmTimerRef.current !== null) return;
+      resumeRearmTimerRef.current = window.setTimeout(() => {
+        resumeRearmTimerRef.current = null;
+        wasVisible = true;
+        const status = streamStatusRef.current;
+        if (
+          (status === 'streaming' || status === 'awaiting-first-data' || status === 'awaiting-first-frame')
+          && playbackBindingRef.current?.stream === receiverMediaStream
+        ) rearmBoundPlayback();
+      }, 0);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        wasVisible = false;
+        return;
+      }
+      if (!wasVisible) scheduleRearm();
+    };
+    const onPageShow = () => scheduleRearm();
+    const onFocus = () => scheduleRearm();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', onFocus);
+    // Subscribe only while this hook owns a receiver binding, so a resume
+    // cannot rearm a stream before playback has been attached.
+    const unsubscribeNativeResume = subscribeNativeForegroundResume(() => scheduleRearm(true));
     const pollTimer = window.setInterval(() => {
       if (videoElementRef.current?.srcObject === receiverMediaStream) {
         publishDebugSnapshot('play-poll');
@@ -577,10 +568,18 @@ export function useRemoteWindowPlayback({
         playbackBindingRef.current = null;
       }
       cancelPlaybackFrameCallback();
+      unsubscribeNativeResume();
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('focus', onFocus);
+      if (resumeRearmTimerRef.current !== null) {
+        window.clearTimeout(resumeRearmTimerRef.current);
+        resumeRearmTimerRef.current = null;
+      }
       window.clearInterval(pollTimer);
       window.clearTimeout(stopTimer);
     };
-  }, [cancelPlaybackFrameCallback, publishDebugSnapshot, receiverMediaStream, requestPlayback, updateVisibility, videoElementRef]);
+  }, [cancelPlaybackFrameCallback, publishDebugSnapshot, receiverMediaStream, rearmBoundPlayback, requestPlayback, updateVisibility, videoElementRef]);
 
   // Self-heal if <video> mounts or remounts on a later commit after receiverMediaStream was already set
   // (for example across foreground resume or portal remounts), so video.srcObject is never left null.
