@@ -946,6 +946,7 @@
         "src/contexts/session-transport-open-helpers.ts",
         "src/contexts/session-wire-helpers.ts",
         "src/lib/client-daemon-connection.ts",
+        "src/lib/connection-task.ts",
         "src/lib/network-identity.ts",
         "src/lib/session-heartbeat-store.ts",
         "src/lib/session-reconnect-store.ts",
