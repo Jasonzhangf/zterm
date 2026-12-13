@@ -218,7 +218,7 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
   },
   'saved-open': {
     style: {
-      width: '100%',
+      flex: '1 1 12rem',
       minHeight: '72px',
       padding: '10px 12px',
       border: '1px solid transparent',
@@ -226,7 +226,7 @@ export const AMBIENT_BUTTON_VARIANT_SPEC_TABLE: Readonly<
       color: 'inherit',
       boxShadow: 'none',
       display: 'grid',
-      gridTemplateColumns: 'auto 1fr auto',
+      gridTemplateColumns: 'auto minmax(0, 1fr)',
       alignItems: 'center',
       gap: '12px',
       textAlign: 'left',
