@@ -124,6 +124,27 @@ it('stops automatic retry after the configured bounded attempts', () => {
   expect(retry).toHaveBeenCalledTimes(5);
 });
 
+it('projects exhausted automatic retries as a manual recovery state', () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  const { result } = renderHook(() => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session', sessionTransportReady: true,
+    receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
+  }));
+
+  for (const delay of [100, 500, 1500, 3000, 5000]) {
+    act(() => vi.advanceTimersByTime(delay));
+  }
+
+  expect(retry).toHaveBeenCalledTimes(5);
+  expect(result.current.silentRetryActive).toBe(false);
+  expect(result.current.reconnectStatusText).toBe('自动重连已停止，可手动重试');
+});
+
 it('allows a new foreground recovery after automatic attempts are exhausted', () => {
   vi.useFakeTimers();
   const retry = vi.fn();

@@ -78,6 +78,16 @@ export function useRemoteWindowAutoReconnect({
       || state.streamErrorMessage?.includes('remote_window_encoder_budget_exceeded'),
     );
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
+  const recoveryDecision = reduceRemoteWindowRecoveryDecision({
+    type: 'sync',
+    locked: state.phase === 'targetLocked',
+    streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
+    hasSession: Boolean(activeSessionId?.trim()),
+    transportReady: sessionTransportReady,
+    online: typeof navigator === 'undefined' || navigator.onLine !== false,
+    attempt: reconnectAttempt,
+  });
+  const retryExhausted = isErrorOrWaiting && recoveryDecision.phase === 'exhausted';
 
   const resumeFailedTarget = useCallback(() => {
     if (
@@ -214,10 +224,12 @@ export function useRemoteWindowAutoReconnect({
 
   // Keep auto-reconnect silent so no blocking manual reconnect prompt pops up after 10s;
   // user can always exit via the fixed top-right close button.
-  const silentRetryActive = isErrorOrWaiting;
+  const silentRetryActive = isErrorOrWaiting && !retryExhausted;
 
   const reconnectStatusText = isErrorOrWaiting
-    ? waitingForNetworkOnline
+    ? retryExhausted
+      ? '自动重连已停止，可手动重试'
+      : waitingForNetworkOnline
       ? '网络已断开，等待网络恢复后自动重连...'
       : `正在自动重连 (${reconnectAttempt + 1})...`
     : null;
