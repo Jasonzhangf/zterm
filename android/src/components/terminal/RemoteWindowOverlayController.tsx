@@ -1348,14 +1348,14 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     />
   ) : null;
   const siblings = lockedAppWindowGroup?.targets;
-  const windowIndex = siblings?.findIndex((target) => target.videoTarget.windowId === focusedWindowId) ?? -1;
+  const activeWindow = siblings?.find((target) => target.videoTarget.windowId === focusedWindowId) ?? currentLockedTarget;
+  const windowIndex = siblings?.findIndex((target) => target.streamTargetId === activeWindow?.streamTargetId) ?? -1;
   const lockedAppSwitchContent = (
     <RemoteWindowAppSwitchPanel
       visible={state.phase === 'targetLocked'}
       targets={lockedSwitchTargets}
       siblings={siblings}
-      focusedWindowId={focusedWindowId}
-      currentTarget={currentLockedTarget}
+      currentTarget={activeWindow}
       catalogSyncError={activeCatalogSyncError}
       onSwitchFocus={(target) => switchRemoteWindowFocus({ target, targetId: target.streamTargetId, windowId: target.videoTarget.windowId })}
       onSelectTarget={handleSelectTarget}

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
+import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { resolveRemoteWindowRenderProjection } from './remote-window-overlay-projection';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
@@ -123,11 +124,6 @@ describe('landscape floating docks through the public components', () => {
     const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 });
     Object.defineProperty(event, 'pointerId', { value: pointerId });
     fireEvent(node, event);
-  }
-  function drag(node: HTMLElement, dx: number, dy: number) {
-    pointer(node, 'pointerdown', 20, 20);
-    pointer(node, 'pointermove', 20 + dx, 20 + dy);
-    pointer(node, 'pointerup', 20 + dx, 20 + dy);
   }
   function floatingProps() {
     return createProps({
@@ -309,7 +305,7 @@ describe('landscape floating docks through the public components', () => {
 describe('RemoteWindow four-corner dock access', () => {
   it('opens Tools from its corner, then replaces Tools and the PC keyboard with Input', () => {
     function CornerDockHarness() {
-      const [openCorner, setOpenCorner] = useState<'tools' | 'input' | null>(null);
+      const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>(null);
       return (
         <RemoteWindowBottomDocks
           {...createProps({

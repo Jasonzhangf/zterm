@@ -25,7 +25,6 @@ export interface RemoteWindowLockedAppSwitchProps {
   visible: boolean;
   targets: RemoteWindowStreamTargetManifest[];
   siblings?: RemoteWindowStreamTargetManifest[];
-  focusedWindowId?: string | null;
   currentTarget: RemoteWindowStreamTargetManifest | null;
   catalogSyncError: string | null;
   onSwitchFocus: (target: RemoteWindowStreamTargetManifest) => void;
@@ -37,7 +36,6 @@ export function RemoteWindowAppSwitchPanel({
   visible,
   targets,
   siblings,
-  focusedWindowId,
   currentTarget,
   catalogSyncError,
   onSwitchFocus,
@@ -46,11 +44,10 @@ export function RemoteWindowAppSwitchPanel({
 }: RemoteWindowLockedAppSwitchProps) {
   if (!visible) return null;
   if (!currentTarget) throw new Error('Remote window target-locked app switch requires a current target');
-  const activeTarget = siblings?.find((target) => target.videoTarget.windowId === focusedWindowId) ?? currentTarget;
   return (
     <RemoteWindowAppSwitch
       targets={targets}
-      activeTargetId={activeTarget.streamTargetId}
+      activeTargetId={currentTarget.streamTargetId}
       catalogSyncError={catalogSyncError}
       onSelectTarget={(target) => {
         onDismiss();

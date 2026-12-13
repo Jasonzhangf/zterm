@@ -53,6 +53,22 @@ it('recovers the failed locked target once on the native foreground resume signa
   expect(retry).toHaveBeenCalledWith(target, targets, expect.any(Object));
 });
 
+it('handles ArkWeb resume without a DOM visibility edge and folds a duplicate notification', () => {
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  renderHook(() => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session', receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
+  }));
+  act(() => {
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
+  });
+  expect(retry).toHaveBeenCalledTimes(1);
+});
+
 it('does not retry a healthy receiver when native foreground resume repeats', () => {
   const retry = vi.fn();
   const state = {

@@ -6,6 +6,7 @@ import {
   type NetworkRouteMemory,
 } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import { subscribeNativeForegroundResume } from '../../lib/native-lifecycle-channel';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
   reduceRemoteWindowRecoveryDecision,
@@ -40,6 +41,7 @@ export function useRemoteWindowAutoReconnect({
   const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
   const prevAppForegroundActiveRef = useRef(appForegroundActive);
+  const resumedFailureRef = useRef<RemoteWindowOverlayState | null>(null);
   const onRetryTargetRef = useRef(onRetryTarget);
   onRetryTargetRef.current = onRetryTarget;
 
@@ -77,11 +79,9 @@ export function useRemoteWindowAutoReconnect({
     );
   const isErrorOrWaiting = state.phase === 'targetLocked' && state.streamStatus === 'error' && !autoReconnectSuppressed;
 
-  useEffect(() => {
-    const becameForegroundActive = appForegroundActive && !prevAppForegroundActiveRef.current;
-    prevAppForegroundActiveRef.current = appForegroundActive;
+  const resumeFailedTarget = useCallback(() => {
     if (
-      !becameForegroundActive
+      resumedFailureRef.current === state
       || autoReconnectSuppressed
       || state.phase !== 'targetLocked'
       || state.streamStatus !== 'error'
@@ -98,13 +98,24 @@ export function useRemoteWindowAutoReconnect({
       transportReady: sessionTransportReady,
     });
     if (!decision.retryNow) return;
+    resumedFailureRef.current = state;
     clearReconnectTimer();
     if (decision.resetAttempt) {
       setReconnectAttempt(0);
       routeMemoryRef.current = createInitialNetworkRouteMemory('auto', Date.now());
     }
     handleRetryFailedStream(decision.fallbackToSmooth);
-  }, [activeSessionId, appForegroundActive, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, receiverAttached, sessionTransportReady, state, videoHasPlayed]);
+  }, [activeSessionId, autoReconnectSuppressed, clearReconnectTimer, handleRetryFailedStream, receiverAttached, sessionTransportReady, state, videoHasPlayed]);
+
+  useEffect(() => {
+    const returning = appForegroundActive && !prevAppForegroundActiveRef.current;
+    prevAppForegroundActiveRef.current = appForegroundActive;
+    if (!isErrorOrWaiting || !appForegroundActive) resumedFailureRef.current = null;
+    if (!isErrorOrWaiting) return;
+    if (returning) resumeFailedTarget();
+    // ArkWeb can resume without ever reporting a DOM visibility transition.
+    return subscribeNativeForegroundResume(resumeFailedTarget);
+  }, [appForegroundActive, isErrorOrWaiting, resumeFailedTarget]);
 
   useEffect(() => {
     clearReconnectTimer();
