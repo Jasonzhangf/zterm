@@ -95,9 +95,8 @@ struct Index {
       throw new Error('Theme update requires the current ArkUI window');
     }
     const target = window.findWindow(name);
-    // Non-immersive layout keeps the system's insets. Paint the underlying
-    // window too, so the bottom avoid area never retains a white background.
-    target.setWindowBackgroundColor(background);
+    // Non-immersive layout keeps the system's insets. Apply the system bars
+    // first, then paint the window behind the bottom navigation indicator.
     await target.setWindowSystemBarProperties({
       statusBarColor: background,
       navigationBarColor: background,
@@ -108,6 +107,7 @@ struct Index {
       enableStatusBarAnimation: false,
       enableNavigationBarAnimation: false
     });
+    target.setWindowBackgroundColor(background);
     this.themeBackground = background;
   }, (message: string) => {
     hilog.error(0x0000, 'ZTerm', 'Cannot apply system bar theme: %{public}s', message);
