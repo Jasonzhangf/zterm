@@ -611,11 +611,13 @@ export function bindTargetMuxTransportSocketLifecycleRuntime(options: {
       });
       return;
     }
-    options.sendSocketPayload(
-      options.sessionId,
-      options.ws,
-      JSON.stringify(buildTerminalMuxHello(options.sessionId, options.clientDeviceId)),
-    );
+    if (!options.ws.raceMuxHello?.(options.sessionId, options.clientDeviceId)) {
+      options.sendSocketPayload(
+        options.sessionId,
+        options.ws,
+        JSON.stringify(buildTerminalMuxHello(options.sessionId, options.clientDeviceId)),
+      );
+    }
     options.runtimeDebug(`session.mux.${options.debugScope}.hello-sent`, {
       sessionId: options.sessionId,
     });

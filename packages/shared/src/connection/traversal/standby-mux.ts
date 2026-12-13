@@ -70,6 +70,7 @@ export function monitorStandbyMux(routes: WebSocketTraversalCandidate[], platfor
   service.start();
   return {
     snapshot: () => lanes.map((lane) => lane.snapshot()),
+    probeNow() { void service.probeOnce(true); },
     stop() { service.stop(); lanes.forEach((lane) => lane.dispose()); },
   };
 }

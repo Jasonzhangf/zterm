@@ -336,7 +336,32 @@ describe('notifyTargetNetworkSignalRuntime', () => {
     targetNetworkProbeRuntime.dispose();
   });
 
-  it('never probes a non-service transport from a foreground-resume projection', () => {
+  it('checks retained paths together and only reports an unresponsive active mux', async () => {
+    vi.useFakeTimers();
+    const socket = Object.assign(makeFailedSocket(WebSocket.OPEN), { probeStandbyPaths: vi.fn(() => true) });
+    const runtime = createSessionTargetNetworkProbeRuntime({ probeTimeoutMs: 2500, now: Date.now });
+    const sendTargetProbe = vi.fn();
+    const submitTargetSocketFailure = vi.fn();
+    const resume = () => notifyTargetNetworkSignalRuntime({
+      signal: { source: 'foreground-resume' },
+      targetRuntimes: [{ key: 'host', sessionIds: ['one', 'two'], terminalTransport: socket }],
+      targetNetworkProbeRuntime: runtime, sendTargetProbe, submitTargetSocketFailure,
+      submitTargetNetworkProbeError: vi.fn(), runtimeDebug: vi.fn(),
+    });
+    try {
+      resume();
+      expect(socket.probeStandbyPaths).toHaveBeenCalledOnce();
+      expect(sendTargetProbe).toHaveBeenCalledOnce();
+      runtime.recordTargetActivity('host', socket);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(submitTargetSocketFailure).not.toHaveBeenCalled();
+      resume();
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(submitTargetSocketFailure).toHaveBeenCalledWith('host', socket, expect.stringContaining('timeout'));
+    } finally { runtime.dispose(); vi.useRealTimers(); }
+  });
+
+  it('leaves transports without managed path probes alone on foreground resume', () => {
     const socket = Object.assign(makeFailedSocket(WebSocket.OPEN), {
       transportOwnership: 'client' as const,
     });

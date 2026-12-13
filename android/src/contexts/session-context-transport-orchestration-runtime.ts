@@ -499,18 +499,9 @@ export function notifyTargetNetworkSignalRuntime(options: {
   runtimeDebug: (event: string, payload?: Record<string, unknown>) => void;
 }) {
   const outcomes: TargetNetworkProbeOutcome[] = [];
-  if (options.signal.source === 'foreground-resume') {
-    // Foreground resume is a data-refresh projection. It must not probe,
-    // retire a physical transport, or wake a scheduled reconnect; recovery is
-    // owned by the Android connection service / DAGpipe reconnect owner.
-    options.runtimeDebug('session.target-network-probe.signal', {
-      source: options.signal.source,
-      mode: 'data-refresh-only',
-    });
-    return outcomes;
-  }
-  // Only a real network-recovery signal may wake a scheduled reconnect.
-  const shouldWakeReconnects = options.signal.connected === true;
+  const { signal } = options;
+  const foreground = signal.source === 'foreground-resume';
+  const shouldWakeReconnects = !foreground && signal.connected === true;
   if (shouldWakeReconnects) {
     options.wakeScheduledReconnects?.();
   }
@@ -521,7 +512,7 @@ export function notifyTargetNetworkSignalRuntime(options: {
   // owner instead of waiting for a bounded probe that is only meaningful
   // within one generation. Same-generation signals keep the conservative
   // probe path below.
-  if (options.signal.fingerprintChanged === true) {
+  if (!foreground && options.signal.fingerprintChanged === true) {
     const message = `client network generation changed to ${options.signal.networkGeneration ?? 'unknown'}`;
     for (const targetRuntime of options.targetRuntimes) {
       const socket = targetRuntime.terminalTransport;
@@ -553,6 +544,8 @@ export function notifyTargetNetworkSignalRuntime(options: {
     if (socket.transportOwnership === 'service') {
       continue;
     }
+    // Only a confirmed, client-owned mux admits a foreground liveness check.
+    if (foreground && (socket.readyState !== WebSocket.OPEN || !socket.probeStandbyPaths?.())) continue;
     const result = options.targetNetworkProbeRuntime.probe({
       targetKey: targetRuntime.key,
       socket,
@@ -560,7 +553,7 @@ export function notifyTargetNetworkSignalRuntime(options: {
         options.sendTargetProbe(targetRuntime.key, probeSocket, sentAt);
       },
       onFailure: (failure) => {
-        if (failure.type === 'TargetNetworkProbeError01GenerationTimeout') {
+        if (!foreground && failure.type === 'TargetNetworkProbeError01GenerationTimeout') {
           options.runtimeDebug('session.mux.target-network-probe.inconclusive', {
             targetKey: failure.targetKey,
             source: options.signal.source,
@@ -586,8 +579,8 @@ export function notifyTargetNetworkSignalRuntime(options: {
     outcomes.push(outcome);
     const signalMetadata = {
       source: options.signal.source,
-      connected: options.signal.connected,
-      connectionType: options.signal.connectionType,
+      connected: foreground ? undefined : signal.connected,
+      connectionType: foreground ? undefined : signal.connectionType,
     };
     options.runtimeDebug('session.target-network-probe.signal', {
       ...outcome,

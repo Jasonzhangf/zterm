@@ -140,6 +140,14 @@ export class ClientControlPlaneTransport implements BridgeTransportSocket {
     this.inner?.close(code, reason);
   }
 
+  public raceMuxHello(sessionId: string, deviceId?: string) {
+    return this.inner?.raceMuxHello?.(sessionId, deviceId) ?? false;
+  }
+
+  public probeStandbyPaths() {
+    return this.inner?.probeStandbyPaths?.() ?? false;
+  }
+
   public confirmTransportReady() {
     this.inner?.confirmTransportReady?.();
   }

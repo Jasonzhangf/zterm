@@ -198,6 +198,8 @@ export interface BridgeTransportSocket {
   send(data: string | ArrayBuffer, lane?: string): void;
   close(code?: number, reason?: string): void;
   confirmTransportReady?(): void;
+  raceMuxHello?(sessionId: string, deviceId?: string): boolean;
+  probeStandbyPaths?(): boolean;
   enableBulkChannel?(): boolean;
   reportFailure(reason: string, options?: { authFailure?: boolean }): void;
   getDiagnostics(): TraversalDiagnostics;
