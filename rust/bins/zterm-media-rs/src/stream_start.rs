@@ -471,7 +471,7 @@ pub(crate) async fn handle_start_v2(
                 guard.ensure_stage()?;
                 guard.protect_streams(protected);
                 guard.observe_visible(&visible_siblings);
-                guard.stage_selected_windows(&targets_for_stage)
+                guard.stage_selected_windows(&targets_for_stage, &effective_stage_targets)
             })
             .await
             .ok()

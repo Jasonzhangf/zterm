@@ -211,9 +211,7 @@ fn ax_element_window_id(el: *const c_void) -> Option<u32> {
     }
 }
 
-/// Sets `AXMinimized` on the exact window `(pid, window_id)` (or the app's main
-/// window if `window_id` is already minimized and no longer in on-screen CGWindowList)
-/// without moving the window off-screen.
+/// Wait for the exact AX window and its WindowServer surface to finish the Dock transition.
 pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {
     if pid <= 0 {
         return false;
@@ -265,9 +263,16 @@ pub fn set_window_minimized(pid: i32, window_id: u32, minimized: bool) -> bool {
             ok = if before == Some(false) && !minimized {
                 true
             } else {
-                before == Some(!minimized)
-                    && AXUIElementSetAttributeValue(chosen, attr_min, val) == 0
-                    && read_state() == Some(minimized)
+                if before == Some(!minimized) && AXUIElementSetAttributeValue(chosen, attr_min, val) == 0 {
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1200);
+                    loop {
+                        if read_state() == Some(minimized)
+                            && (window_id == 0 || get_window_bounds(window_id).is_none() == minimized)
+                        { break true; }
+                        if std::time::Instant::now() >= deadline { break false; }
+                        std::thread::sleep(std::time::Duration::from_millis(20));
+                    }
+                } else { false }
             };
             CFRelease(attr_min);
         }

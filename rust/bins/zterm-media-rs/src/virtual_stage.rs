@@ -451,6 +451,7 @@ pub(crate) struct DesktopStageManager {
     protected: HashSet<(i32, u32)>,
     persist_history: bool,
     minimized_windows: HashSet<(i32, u32)>,
+    originally_minimized: HashSet<(i32, u32)>,
     applied: HashMap<(i32, u32), StageSlotRect>,
 }
 
@@ -528,6 +529,7 @@ impl DesktopStageManager {
 
     pub(crate) fn reset_manual_positions(&mut self) {
         self.desktop_before.clear();
+        self.originally_minimized.clear();
         self.reset_desktop = true;
     }
 
@@ -546,6 +548,7 @@ impl DesktopStageManager {
             protected: HashSet::new(),
             persist_history: true,
             minimized_windows: HashSet::new(),
+            originally_minimized: HashSet::new(),
             applied: HashMap::new(),
         }
     }
@@ -565,6 +568,7 @@ impl DesktopStageManager {
             protected: HashSet::new(),
             persist_history: false,
             minimized_windows: HashSet::new(),
+            originally_minimized: HashSet::new(),
             applied: HashMap::new(),
         }
     }
@@ -800,7 +804,8 @@ impl DesktopStageManager {
     }
 
     pub(crate) fn stage_and_focus_window(&mut self, pid: i32, wid: u32) -> Option<StageSlotRect> {
-        self.stage_selected_windows(&[(pid, wid, String::new())])?
+        let target = [(pid, wid, String::new())];
+        self.stage_selected_windows(&target, &target)?
             .slots
             .first()
             .map(|s| s.slot)
@@ -1078,8 +1083,62 @@ impl DesktopStageManager {
     pub(crate) fn stage_selected_windows(
         &mut self,
         windows: &[(i32, u32, String)],
+        requested: &[(i32, u32, String)],
     ) -> Option<MultiStageResult> {
-        self.stage_windows(windows, true)
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = requested;
+            self.stage_windows(windows, true)
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let hidden_before = self.minimized_windows.clone();
+            let mut revealed = HashSet::new();
+            let result = (|| {
+                // Only explicit selections may wake a Dock window. A minimized
+                // surface has no CG owner or bounds until the animation finishes.
+                for &(pid, wid, _) in requested {
+                    if pid <= 0 || wid == 0 {
+                        return None;
+                    }
+                    if zterm_input::get_window_bounds(wid).is_some() {
+                        continue;
+                    }
+                    if !zterm_input::set_window_minimized(pid, wid, false) {
+                        tracing::warn!(pid, wid, "selected window did not leave Dock");
+                        return None;
+                    }
+                    let key = (pid, wid);
+                    revealed.insert(key);
+                    self.minimized_windows.remove(&key);
+                    self.applied.remove(&key);
+                    self.app_registry.remove(&key);
+                    zterm_input::get_window_owner_name(wid)?;
+                }
+                self.stage_windows(windows, true)
+            })();
+            if result.is_some() {
+                if !self.reset_desktop {
+                    self.originally_minimized
+                        .extend(revealed.difference(&hidden_before).copied());
+                }
+            } else {
+                for &(p, w) in &revealed {
+                    if zterm_input::get_window_bounds(w).is_some() {
+                        zterm_input::set_window_minimized(p, w, true);
+                    }
+                    self.applied.remove(&(p, w));
+                    self.app_registry.remove(&(p, w));
+                }
+                for &(p, w) in self.minimized_windows.difference(&hidden_before) {
+                    if !revealed.contains(&(p, w)) {
+                        zterm_input::set_window_minimized(p, w, false);
+                    }
+                }
+                self.minimized_windows = hidden_before;
+            }
+            result
+        }
     }
 
     pub(crate) fn stage_windows(
@@ -1304,6 +1363,14 @@ impl DesktopStageManager {
     }
 
     pub(crate) fn unminimize_background_noise_only(&mut self) {
+        #[cfg(target_os = "macos")]
+        for key in self.originally_minimized.drain() {
+            if !self.minimized_windows.remove(&key)
+                && zterm_input::get_window_bounds(key.1).is_some()
+            {
+                zterm_input::set_window_minimized(key.0, key.1, true);
+            }
+        }
         for ((pid, wid), (x, y, w, h)) in self.desktop_before.drain() {
             if zterm_input::get_window_bounds(wid).is_some() {
                 Self::apply_bounds_os_if_needed(
@@ -1343,6 +1410,31 @@ impl Drop for DesktopStageManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires an explicitly selected minimized macOS test window"]
+    fn explicit_minimized_window_enters_free_cell_and_returns_to_dock() {
+        let pid = std::env::var("ZTERM_QA_PID")
+            .unwrap()
+            .parse::<i32>()
+            .unwrap();
+        let wid = std::env::var("ZTERM_QA_WID")
+            .unwrap()
+            .parse::<u32>()
+            .unwrap();
+        assert!(zterm_input::get_window_bounds(wid).is_none());
+        let layout = compute_stage_layout(0., 0., 3840., 2160., 900., 1000.);
+        let mut mgr = DesktopStageManager::with_test_layout(layout, Default::default());
+        let slot = mgr
+            .stage_and_focus_window(pid, wid)
+            .expect("minimized target must become visible");
+        assert_eq!((slot.x, slot.y), (0., 38.));
+        assert!(zterm_input::get_window_owner_name(wid)
+            .is_some_and(|name| mgr.registry.apps.contains_key(&name)));
+        mgr.unminimize_background_noise_only();
+        assert!(zterm_input::get_window_bounds(wid).is_none());
+    }
 
     #[test]
     fn settled_window_must_stay_in_its_own_cell() {
