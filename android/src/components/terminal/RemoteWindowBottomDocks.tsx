@@ -7,7 +7,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefO
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowIcon } from './remote-window-icons';
-import { useRemoteWindowFloatingDock } from './useRemoteWindowFloatingDock';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
 import type { RemoteWindowCorner } from './remote-window-overlay-constants';
@@ -315,10 +314,6 @@ export function RemoteWindowBottomDocks({
     : quickBarExpanded && (landscapeFloating || !inputDockExpanded);
   const inputDockRef = useRef<HTMLDivElement | null>(null);
   const pcKeyboardPanelRef = useRef<HTMLDivElement | null>(null);
-  const floatingImeInsetPx = imeOpen ? Math.max(0, bottomInsetPx - bottomChromeInsetPx) : 0;
-  const floatingQuickbar = useRemoteWindowFloatingDock('quickbar', landscapeFloating, quickBarExpanded, quickBarDockRef, floatingImeInsetPx);
-  const floatingKeyboard = useRemoteWindowFloatingDock('keyboard', landscapeFloating, pcKeyboardOpen, pcKeyboardPanelRef, floatingImeInsetPx);
-  const floatingComposer = useRemoteWindowFloatingDock('composer', landscapeFloating, inputDockExpanded, inputDockRef, floatingImeInsetPx);
   const pcSwipeRef = useRef<{ startX: number; startY: number; handled: boolean } | null>(null);
   const pcSwipeConsumedAtRef = useRef(0);
   const pendingEnterTimerRef = useRef<number | null>(null);
@@ -608,6 +603,7 @@ export function RemoteWindowBottomDocks({
 
   return (
     <>
+      <style>{`.rw-tool-card [data-testid="remote-window-quickbar"] { background: transparent !important; border: 0 !important; padding: 0 !important; box-shadow: none !important; }`}</style>
       <button
         ref={quickBarPillButtonRef}
         type="button"
@@ -706,23 +702,6 @@ export function RemoteWindowBottomDocks({
           </svg>
         )}
       </button>
-      {openCorner === 'tools' ? (
-        <div data-testid="remote-window-corner-panel-tools" style={{
-          position: 'absolute', zIndex: 116, left: layout.horizontalInsetPx, bottom: layout.inputPillBottom + layout.imeLift + 48,
-          display: 'flex', gap: 8, padding: 6, borderRadius: 12, border: '1px solid var(--zterm-panel-border)',
-          background: 'var(--zterm-panel-bg)', boxShadow: 'var(--zterm-settings-shadow)', pointerEvents: 'auto',
-        }}>
-          <button type="button" aria-label="截屏远程窗口" aria-busy={screenshotBusy} data-no-drag="true" disabled={screenshotBusy} onClick={onScreenshot}
-            style={{ ...pillBaseStyle, position: 'static', minHeight: 48, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
-            <RemoteWindowIcon name="screenshot" size={16} /> 截图
-          </button>
-          <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
-            aria-expanded={moreOpen} onClick={onToggleMore}
-            style={{ ...pillBaseStyle, position: 'static', minHeight: 48, cursor: 'pointer' }}>
-            <RemoteWindowIcon name="more" size={16} /> 更多
-          </button>
-        </div>
-      ) : null}
       {showQuickBar ? (
         <div
           ref={quickBarDockRef}
@@ -738,21 +717,28 @@ export function RemoteWindowBottomDocks({
             position: 'absolute',
             left: layout.dockHorizontalInsetPx,
             right: layout.dockHorizontalInsetPx,
-            bottom: layout.quickBarBottom,
+            bottom: openCorner === 'tools' ? layout.quickBarBottom + 56 : layout.quickBarBottom,
             transform: imeOpen ? `translate3d(0, -${layout.imeLift}px, 0)` : undefined,
             pointerEvents: 'none',
             zIndex: 110,
-            ...floatingQuickbar.style,
           }}
         >
-          {landscapeFloating ? (
-            <div style={{ display: 'flex', gap: 3, position: 'sticky', top: 0, zIndex: 2, pointerEvents: 'auto' }}>
-              {floatingQuickbar.handle}
-              <button type="button" aria-label="收拢浮动快捷栏" onClick={onToggleQuickBar}
-                style={{ flex: '0 0 36px', borderRadius: 9, border: '1px solid var(--zterm-panel-border)', color: 'var(--zterm-panel-text)', background: 'var(--zterm-panel-bg)', fontSize: 18 }}>−</button>
-            </div>
-          ) : null}
-          <div style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div className={openCorner === 'tools' ? 'rw-tool-card' : undefined} data-testid={openCorner === 'tools' ? 'remote-window-corner-panel-tools' : undefined}
+            style={{ pointerEvents: 'auto', display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0,
+              padding: openCorner === 'tools' ? 8 : 0, border: openCorner === 'tools' ? '1px solid var(--zterm-panel-border)' : 'none',
+              borderRadius: 16, background: openCorner === 'tools' ? 'var(--zterm-panel-bg)' : 'transparent',
+              color: 'var(--zterm-panel-text)', boxShadow: openCorner === 'tools' ? 'var(--zterm-settings-shadow)' : 'none', boxSizing: 'border-box' }}>
+            {openCorner === 'tools' ? <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <button type="button" aria-label="截屏远程窗口" aria-busy={screenshotBusy} data-no-drag="true" disabled={screenshotBusy} onClick={onScreenshot}
+                style={{ ...pillBaseStyle, position: 'static', minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: screenshotBusy ? 'wait' : 'pointer' }}>
+                <RemoteWindowIcon name="screenshot" size={16} /> 截图
+              </button>
+              <button type="button" aria-label="更多远程窗口控制" data-testid="remote-window-more-toggle" data-no-drag="true"
+                aria-expanded={moreOpen} onClick={onToggleMore}
+                style={{ ...pillBaseStyle, position: 'static', minHeight: 44, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, cursor: 'pointer' }}>
+                <RemoteWindowIcon name="more" size={16} /> 更多
+              </button>
+            </div> : null}
             {!inputDockExpanded && quickSlots.length >= 2 ? (
               <div
                 data-testid="remote-window-quickbar-window-strip"
@@ -762,7 +748,7 @@ export function RemoteWindowBottomDocks({
                   gap: 6,
                   overflowX: 'auto',
                   scrollbarWidth: 'none',
-                  padding: landscapeFloating ? '1px 4px' : '4px 8px',
+                  padding: '4px 8px',
                   borderRadius: 12,
                   background: 'color-mix(in srgb, var(--zterm-panel-bg) 90%, transparent)',
                   border: '1px solid var(--zterm-panel-border)',
@@ -804,7 +790,7 @@ export function RemoteWindowBottomDocks({
             boxSizing: 'border-box',
             zIndex: 113,
             padding: '10px 10px',
-            borderRadius: 18,
+            borderRadius: 16,
             background: 'var(--zterm-panel-bg)',
             color: 'var(--zterm-panel-text)',
             border: '1px solid var(--zterm-panel-border)',
@@ -813,10 +799,8 @@ export function RemoteWindowBottomDocks({
             display: 'flex',
             flexDirection: 'column',
             gap: 8,
-            ...floatingComposer.style,
           }}
         >
-          {floatingComposer.handle}
           <div data-testid="remote-window-favorite-slots" className="stream-window-row">
             {windowButtons}
             {!inputDockDraft && lastSentDraft ? (
@@ -1175,10 +1159,8 @@ export function RemoteWindowBottomDocks({
               gap: 6,
               color: 'var(--zterm-panel-text)',
               touchAction: 'pan-y',
-              ...floatingKeyboard.style,
             }}
           >
-            {floatingKeyboard.handle}
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', paddingBottom: 4, borderBottom: '1px solid var(--zterm-panel-border)' }}>
               <div style={{ display: 'flex', gap: 14, paddingLeft: 8 }}>
                 {([
