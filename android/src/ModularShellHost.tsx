@@ -6,6 +6,7 @@ import { SessionProvider } from './contexts/SessionContext';
 import { useAppUpdate } from './hooks/useAppUpdate';
 import { useBridgeSettingsStorage } from './hooks/useBridgeSettingsStorage';
 import { useAppThemeCssVars } from './pages/useAppThemeCssVars';
+import { CONTROL_DEPTH_OPTIONS } from './lib/terminal-shell-skin';
 import { useConfigExport } from './hooks/useConfigExport';
 import { useScreenOrientationLock } from './hooks/useScreenOrientationLock';
 import { useLiveStreamRuntimePort } from './LiveStreamRuntimeAdapter';
@@ -313,6 +314,7 @@ function LiveSessionModularShell({
       },
       shellSkin: bridgeSettings.terminalShellSkin,
       raisedControls: bridgeSettings.raisedControls,
+      controlDepthOptions: CONTROL_DEPTH_OPTIONS,
       onRaisedControlsChange: (raisedControls) => {
         setBridgeSettings((current) => ({ ...current, raisedControls }));
       },

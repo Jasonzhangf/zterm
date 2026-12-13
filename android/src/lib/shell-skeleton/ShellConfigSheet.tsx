@@ -1,7 +1,6 @@
 import { useState, type ReactElement } from 'react';
 import type { ShellViewportProfile } from './viewport-profile';
 import type { ShellThemeMode } from './workspace-operator';
-import { CONTROL_DEPTH_OPTIONS } from '../terminal-shell-skin';
 
 export type ConfigSectionId =
   | 'connection'
@@ -61,6 +60,7 @@ export interface LiveTerminalConfigBinding {
   readonly onThemeIdChange?: (themeId: string) => void;
   readonly shellSkin?: string;
   readonly raisedControls?: boolean;
+  readonly controlDepthOptions?: readonly { id: string; label: string; description: string }[];
   readonly onRaisedControlsChange?: (raised: boolean) => void;
   readonly shellSkinOptions?: readonly { readonly id: string; readonly label: string }[];
   readonly onShellSkinChange?: (skin: string) => void;
@@ -304,11 +304,11 @@ export function ShellConfigSheet({
                 </div>
               </div>
 
-              {liveTerminalConfig?.onRaisedControlsChange ? (
+              {liveTerminalConfig?.controlDepthOptions && liveTerminalConfig.onRaisedControlsChange ? (
                 <div className="zshell-config-card">
                   <div className="zshell-section-label">界面风格</div>
                   <div className="zshell-chip-grid">
-                    {CONTROL_DEPTH_OPTIONS.map(({ id, label, description }) => {
+                    {liveTerminalConfig.controlDepthOptions.map(({ id, label, description }) => {
                       const raised = id === 'raised';
                       const selected = Boolean(liveTerminalConfig.raisedControls) === raised;
                       return (
