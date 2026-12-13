@@ -12,7 +12,7 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use axum::{Json, Router};
 use encoder_pool::{
-    reconcile_shared_encoder, release_desktop_stage_immediately_if_unused, release_stream_owner,
+    reconcile_shared_encoder, schedule_desktop_stage_release_if_unused, release_stream_owner,
     ActiveStreamOwner, AppState, EncodingDemand,
 };
 use futures_util::{SinkExt, StreamExt};
@@ -75,6 +75,7 @@ async fn main() -> anyhow::Result<()> {
         shared_encoder_applied: Mutex::new(HashMap::new()),
         original_window_bounds: Mutex::new(HashMap::new()),
         desktop_stage: Arc::new(std::sync::Mutex::new(DesktopStageManager::new())),
+        stage_transition: Mutex::new(()),
         stage_release_gen: AtomicU64::new(0),
         last_written_clipboard_sig: std::sync::Mutex::new(None),
         last_written_clipboard_change_count: std::sync::Mutex::new(None),
@@ -108,7 +109,7 @@ async fn main() -> anyhow::Result<()> {
         .route("/", get(ws_handler))
         .with_state(state);
 
-    // Spawn daemon-side continuous bounds monitor (500ms) + new-window streaming-safe relayout (2s)
+    // Monitor geometry and membership on the same tick while a stage is active.
     // so any window move/resize updates encoder sourceRects, and newly opened windows relayout
     // non-streaming windows contiguously while keeping currently streaming windows pinned in place.
     {
@@ -116,10 +117,11 @@ async fn main() -> anyhow::Result<()> {
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(std::time::Duration::from_millis(500));
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            let mut tick_count: u64 = 0;
             loop {
                 tick.tick().await;
-                tick_count = tick_count.wrapping_add(1);
+                if monitor_state.active_streams.lock().await.is_empty() {
+                    continue;
+                }
                 let ds = Arc::clone(&monitor_state.desktop_stage);
                 let changed = tokio::task::spawn_blocking(move || {
                     let Ok(mut guard) = ds.lock() else {
@@ -135,13 +137,11 @@ async fn main() -> anyhow::Result<()> {
                 if !changed.is_empty() {
                     sync_stage_bounds_to_active_streams(&monitor_state, &changed).await;
                 }
-                // Every 2s: detect newly popped-up (or closed) sibling windows belonging to an
+                // Detect newly popped-up (or closed) sibling windows belonging to an
                 // actively streamed application on the main transmission display, arrange them
                 // adjacently (or into a stacked max single rect if non-overlap is impossible),
                 // and push updated StageAtlas bounds + tiledLayout to subscribers.
-                if tick_count % 4 == 0 {
-                    sync_new_same_app_popups_to_active_streams(&monitor_state).await;
-                }
+                sync_new_same_app_popups_to_active_streams(&monitor_state).await;
             }
         });
     }
@@ -454,7 +454,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             })
                     })
                     .unwrap_or(0) as u32;
-                let roi_priority = payload.get("roiPriority").and_then(|v| v.as_bool()).unwrap_or(false);
                 let is_display_target = payload
                     .pointer("/target/videoTarget/windowId")
                     .and_then(Value::as_str)
@@ -469,15 +468,16 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     guard
                         .get(&stream_id)
                         .filter(|a| a.owner_conn_id == conn_id)
-                        .map(|a| (a.encoder_key, a.canvas_width, a.canvas_height, !a.staged_slots.is_empty()))
+                        .map(|a| (a.encoder_key,
+                            a.staged_slots.iter().any(|s| s.pid == target_pid && s.window_id == target_window_id)))
                 };
 
-                if let Some((old_key, canvas_w, canvas_h, is_multi_tiled)) = stream_snapshot {
+                if let Some((old_key, already_in_capture)) = stream_snapshot {
                     if !zterm_capture_vt::APP_WINDOW_CAPTURE_AVAILABLE && target_window_id > 0 {
                         reason = "app_window_capture_unavailable";
                     } else if old_key.target_display_id != 0 || is_display_target {
                         reason = "display_switch_requires_start_v2";
-                    } else if (roi_priority || is_multi_tiled) && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
+                    } else if already_in_capture && msg_type == "remote-window-stream-update-focus" && target_pid > 0 && target_window_id > 0 {
                         // Raise the exact target CGWindowID (`AXMain + AXFocused + AXRaise`) so switching
                         // between adjacent or stacked same-app windows brings the selected window to Z-top.
                         let _ = tokio::task::spawn_blocking(move || {
@@ -508,27 +508,43 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         switched = true;
                         reason = "ok_roi_focus";
                     } else if DesktopStageManager::is_enabled() && target_pid > 0 && target_window_id > 0 {
+                        let _transition = state.stage_transition.lock().await;
                         // Fast Main-Desktop 2-Row Tiled Stage switch (works from Desktop OR another App):
                         // update SCStreamConfiguration.sourceRect to the target app's
                         // tiled slot coordinates + focus it (~10-20ms, zero SCShareableContent
                         // scan, zero updateContentFilter rebuild).
                         let t0 = std::time::Instant::now();
                         let ds = Arc::clone(&state.desktop_stage);
+                        let new_key = encoder_pool::EncoderKey {
+                            target_pid: encoder_pool::STAGE_ATLAS_PID,
+                            target_window_id: target_pid as u32,
+                            target_display_id: 0,
+                            codec_id: old_key.codec_id,
+                        };
+                        let available = {
+                            let pool = state.shared_encoders.lock().await;
+                            pool.get(&old_key).is_some_and(|c| c.subscriber_count() <= 1)
+                                && (old_key == new_key || !pool.get(&new_key).is_some_and(|c| c.subscriber_count() > 0))
+                        };
+                        let protected = state.active_streams.lock().await.iter()
+                            .filter(|(sid,_)| *sid != &stream_id)
+                            .flat_map(|(_,s)| s.stage_keys())
+                            .collect();
+                        let switch_state = Arc::clone(&state);
                         let next_slot = tokio::task::spawn_blocking(move || {
+                            if !available { return None; }
                             let mut guard = ds.lock().ok()?;
                             guard.ensure_stage()?;
+                            switch_state.stage_release_gen.fetch_add(1, Ordering::SeqCst);
+                            guard.protect_streams(protected);
+                            #[cfg(target_os="macos")]
+                            guard.observe_visible(&zterm_input::list_visible_app_windows());
                             guard.stage_and_focus_window(target_pid, target_window_id)
                         })
                         .await
                         .ok()
                         .flatten();
                         if let Some(slot) = next_slot {
-                            let new_key = encoder_pool::EncoderKey {
-                                target_pid,
-                                target_window_id,
-                                target_display_id: 0,
-                                codec_id: old_key.codec_id,
-                            };
                             let cap_opt = {
                                 let mut encoders = state.shared_encoders.lock().await;
                                 if old_key != new_key {
@@ -551,8 +567,10 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                             applied.insert(new_key, d);
                                         }
                                         Some((cap, new_key))
-                                    } else {
+                                    } else if old_key == new_key {
                                         Some((cap, old_key))
+                                    } else {
+                                        None
                                     }
                                 } else {
                                     None
@@ -560,12 +578,16 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             };
                             if let Some((cap, effective_key)) = cap_opt {
                                 cap.set_source_rect(slot.x, slot.y, slot.w, slot.h);
+                                cap.force_keyframe();
                                 {
                                     let mut guard = state.active_streams.lock().await;
                                     if let Some(active) = guard.get_mut(&stream_id) {
                                         active.encoder_key = effective_key;
                                         active.crop_rect = Some((slot.x, slot.y, slot.w, slot.h));
-                                        active.staged_slots.clear();
+                                        active.staged_slots = vec![encoder_pool::ActiveStagedSlot {
+                                            pid: target_pid, window_id: target_window_id, target_id: target_id.clone(),
+                                            x: slot.x, y: slot.y, w: slot.w, h: slot.h,
+                                        }];
                                         active.focused_pid = target_pid;
                                         active.focused_window_id = target_window_id;
                                         if !target_id.is_empty() {
@@ -591,9 +613,11 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 reason = "shared_encoder_busy_or_missing";
                             }
                         } else {
-                            reason = "stage_slot_unavailable";
+                            schedule_desktop_stage_release_if_unused(&state).await;
+                            reason = if available { "stage_slot_unavailable" } else { "shared_encoder_busy_or_missing" };
                         }
                     } else if target_pid == 0 && target_window_id == 0 {
+                        let _transition = state.stage_transition.lock().await;
                         // Fast switch back to full desktop: clear SCStreamConfiguration.sourceRect (~10ms)
                         let new_key = encoder_pool::EncoderKey {
                             target_pid: 0,
@@ -636,6 +660,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                     }
                                 }
                             }
+                            schedule_desktop_stage_release_if_unused(&state).await;
                             switched = true;
                             reason = "ok";
                         } else {
@@ -955,6 +980,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let state_clone = Arc::clone(&state);
                 let out_clone = out_tx.clone();
                 tokio::spawn(async move {
+                    let _transition = state_clone.stage_transition.lock().await;
                     let pinned_streaming: std::collections::HashSet<(i32, u32)> = {
                         let guard = state_clone.active_streams.lock().await;
                         guard
@@ -968,8 +994,14 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         let Ok(mut guard) = ds.lock() else {
                             return (Vec::new(), json!(null));
                         };
-                        let _ = guard.ensure_stage();
-                        let changed = guard.relayout_by_priority_with_pinned(&pinned_streaming);
+                        if guard.ensure_stage().is_none() {
+                            return (Vec::new(), json!(null));
+                        }
+                        guard.protect_streams(pinned_streaming);
+                        #[cfg(target_os="macos")]
+                        guard.observe_visible(&zterm_input::list_visible_app_windows());
+                        guard.reset_manual_positions();
+                        let changed = guard.relayout_by_priority();
                         let snap = guard.snapshot_json();
                         (changed, snap)
                     })
@@ -1349,7 +1381,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
     for removed in owned {
         release_stream_owner(removed, &state).await;
     }
-    release_desktop_stage_immediately_if_unused(&state).await;
     writer.abort();
 }
 
@@ -1411,7 +1442,10 @@ async fn sync_stage_bounds_to_active_streams(
                                 .collect(),
                             mask_rects: Vec::new(),
                         };
-                        encoder_updates.push((s.encoder_key, u, Some((s.out_tx.clone(), tl))));
+                        // Stacked siblings share one surface. Sending overlapping tiles
+                        // would make clients crop a second layout over that same surface.
+                        let stacked = s.staged_slots.len() > 1 && s.staged_slots.iter().all(|slot| slot.pid == pid);
+                        encoder_updates.push((s.encoder_key, u, (!stacked).then(|| (s.out_tx.clone(), tl))));
                     }
                 } else if s.encoder_key.target_pid == pid && s.encoder_key.target_window_id == wid {
                     let u = (rx, ry, rw, rh);
@@ -1445,6 +1479,7 @@ async fn sync_stage_bounds_to_active_streams(
 /// re-stages and broadcasts an updated `remote-window-atlas-layout` when the app's on-page window
 /// set actually changed — keeping static desktop layouts untouched otherwise.
 async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
+    let Ok(_transition) = state.stage_transition.try_lock() else { return };
     if !DesktopStageManager::is_enabled() {
         return;
     }
@@ -1483,12 +1518,25 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
             .map(|(k, (pid, fwid, slots))| (k, pid, fwid, slots))
             .collect()
     };
-    if candidate_pages.is_empty() {
+    let active = {
+        let streams = state.active_streams.lock().await;
+        streams.values().flat_map(ActiveStreamOwner::stage_keys).collect::<Vec<_>>()
+    };
+    if candidate_pages.is_empty() && active.is_empty() {
         return;
     }
 
     #[cfg(target_os = "macos")]
-    let visible = tokio::task::spawn_blocking(zterm_input::list_visible_app_windows)
+    let visible = tokio::task::spawn_blocking({
+        let stage = Arc::clone(&state.desktop_stage);
+        move || {
+            let visible = zterm_input::list_visible_app_windows();
+            if let Ok(mut guard) = stage.lock() {
+                guard.sync_visible_windows(&visible, &active);
+            }
+            visible
+        }
+    })
         .await
         .unwrap_or_default();
     #[cfg(not(target_os = "macos"))]
@@ -1502,7 +1550,6 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
             .iter()
             .filter(|&&(p, w)| p == app_pid && w > 0)
             .map(|&(_, w)| w)
-            .take(4)
             .collect();
         if visible_wids.is_empty() {
             continue;
@@ -1545,7 +1592,7 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         let staged_opt = tokio::task::spawn_blocking(move || {
             let mut guard = ds.lock().ok()?;
             guard.ensure_stage()?;
-            guard.stage_selected_windows(&targets_for_stage)
+            guard.stage_windows(&targets_for_stage, false)
         })
         .await
         .ok()

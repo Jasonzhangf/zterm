@@ -151,6 +151,13 @@ pub(crate) struct ActiveStreamOwner {
     pub remote_audio_enabled: Arc<AtomicBool>,
 }
 
+impl ActiveStreamOwner {
+    pub(crate) fn stage_keys(&self) -> impl Iterator<Item = (i32,u32)> + '_ {
+        self.staged_slots.iter().map(|s| (s.pid,s.window_id))
+            .filter(|&(p,w)| p > 0 && w > 0)
+    }
+}
+
 pub(crate) struct AppState {
     pub next_conn_id: AtomicU64,
     pub next_epoch: AtomicU64,
@@ -164,6 +171,8 @@ pub(crate) struct AppState {
     /// keyed by (pid, window_id). Restored when the last subscriber leaves.
     pub original_window_bounds: Mutex<HashMap<(i32, u32), (f64, f64)>>,
     pub desktop_stage: Arc<std::sync::Mutex<DesktopStageManager>>,
+    // A staged open owns the desktop until its encoder publishes the new subscriber.
+    pub stage_transition: Mutex<()>,
     pub stage_release_gen: AtomicU64,
     pub last_written_clipboard_sig: std::sync::Mutex<Option<String>>,
     pub last_written_clipboard_change_count: std::sync::Mutex<Option<i64>>,
@@ -347,51 +356,38 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
     if state.active_streams.lock().await.is_empty() {
         state.input.release_all();
     }
-    schedule_desktop_stage_release_if_unused(state).await;
+    if removed.stage_keys().next().is_some() {
+        schedule_desktop_stage_release_if_unused(state).await;
+    }
 }
 
 pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppState>) {
-    if state.active_streams.lock().await.values().any(|stream| stream.encoder_key.target_display_id == 0) {
+    if state.active_streams.lock().await.values().flat_map(ActiveStreamOwner::stage_keys).next().is_some() {
         return;
     }
     let gen = state.stage_release_gen.fetch_add(1, Ordering::Relaxed) + 1;
     let state_clone = Arc::clone(state);
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let _transition = state_clone.stage_transition.lock().await;
         if state_clone.stage_release_gen.load(Ordering::Relaxed) != gen {
             return;
         }
-        let still_unused = !state_clone.active_streams.lock().await.values()
-            .any(|stream| stream.encoder_key.target_display_id == 0);
+        let still_unused = state_clone.active_streams.lock().await.values()
+            .flat_map(ActiveStreamOwner::stage_keys).next().is_none();
         if still_unused {
             let ds = Arc::clone(&state_clone.desktop_stage);
+            let release_state = Arc::clone(&state_clone);
             let _ = tokio::task::spawn_blocking(move || {
                 if let Ok(mut guard) = ds.lock() {
-                    guard.unminimize_background_noise_only();
+                    if release_state.stage_release_gen.load(Ordering::SeqCst) == gen {
+                        guard.unminimize_background_noise_only();
+                    }
                 }
             })
             .await;
         }
     });
-}
-
-pub(crate) async fn release_desktop_stage_immediately_if_unused(state: &Arc<AppState>) {
-    let any_staged_remaining = state
-        .active_streams
-        .lock()
-        .await
-        .values()
-        .any(|a| a.crop_rect.is_some());
-    if !any_staged_remaining {
-        state.stage_release_gen.fetch_add(1, Ordering::Relaxed);
-        let ds = Arc::clone(&state.desktop_stage);
-        let _ = tokio::task::spawn_blocking(move || {
-            if let Ok(mut guard) = ds.lock() {
-                guard.unminimize_background_noise_only();
-            }
-        })
-        .await;
-    }
 }
 
 #[cfg(test)]
