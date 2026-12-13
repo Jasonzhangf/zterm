@@ -1,5 +1,6 @@
 [package]
 name = "zterm-media-rs"
+build = "../../swift-runtime.rs"
 version.workspace = true
 edition.workspace = true
 
