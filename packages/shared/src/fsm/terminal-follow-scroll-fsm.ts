@@ -162,7 +162,8 @@ export function applyTerminalFollowScrollEvent(
   event: TerminalFollowScrollEvent,
   nowMs = Date.now(),
 ): { memory: TerminalFollowScrollMemory; refusedReason?: string } {
-  const result = evaluateFsmTable(TERMINAL_FOLLOW_SCROLL_TRANSITION_TABLE, memory, event, nowMs);
+  // The follow guard precedes the ordinary output update.
+  const result = evaluateFsmTable(TERMINAL_FOLLOW_SCROLL_TRANSITION_TABLE, memory, event, nowMs, undefined, 'ordered');
   return result.refusedReason !== undefined
     ? { memory: result.memory, refusedReason: result.refusedReason }
     : { memory: result.memory };

@@ -1,3 +1,5 @@
+import { decideRow } from '../fsm/table-engine';
+
 export const BRIDGE_AUTH_CLOSE_CODE_TABLE = Object.freeze([
   4001,
   4003,
@@ -100,16 +102,10 @@ export function isLoopbackEndpointHost(raw: string | null | undefined): boolean 
 export type DirectEndpointRouteKind = 'tailscale' | 'lan' | 'public';
 export type DirectTraversalHostPath = 'tailscale' | 'lan' | 'ipv4';
 
-export interface DirectEndpointRouteRuleRow {
-  readonly kind: 'tailscale' | 'lan';
-  readonly matches: (rawHost: string | null | undefined) => boolean;
-}
-
 // @table:decisions object=DirectEndpointRoutePolicy module=bridge-route-auth-table
-export const DIRECT_ENDPOINT_ROUTE_DECISION_SPEC = [
-  { state: 'host_classified', fact: 'isEmptyHost', op: 'public' },
+export const DIRECT_ENDPOINT_ROUTE_RULE_TABLE = [
   { state: 'host_classified', fact: 'isTailscaleHost', op: 'tailscale' },
-  { state: 'host_classified', fact: 'isLoopbackOrPrivateLan', op: 'lan' },
+  { state: 'host_classified', fact: 'isPrivateLan', op: 'lan' },
   { state: 'host_classified', fact: 'defaultHost', op: 'public' },
 ] as const;
 
@@ -120,20 +116,15 @@ export const ROUTE_KIND_TRAVERSAL_PROTOCOL_SPEC = [
   { wireKey: 'public', canonical: 'direct-ipv6', targetOp: 'select_public_path' },
 ] as const;
 
-export const DIRECT_ENDPOINT_ROUTE_RULE_TABLE: readonly DirectEndpointRouteRuleRow[] = Object.freeze([
-  { kind: 'tailscale', matches: isTailscaleEndpointHost },
-  { kind: 'lan', matches: isPrivateLanIpv4EndpointHost },
-]);
-
 export function classifyDirectEndpointRouteKind(
   rawHost: string | null | undefined,
 ): DirectEndpointRouteKind {
-  for (const row of DIRECT_ENDPOINT_ROUTE_RULE_TABLE) {
-    if (row.matches(rawHost)) {
-      return row.kind;
-    }
-  }
-  return 'public';
+  const facts = {
+    isTailscaleHost: isTailscaleEndpointHost(rawHost),
+    isPrivateLan: isPrivateLanIpv4EndpointHost(rawHost),
+    defaultHost: true,
+  };
+  return decideRow(DIRECT_ENDPOINT_ROUTE_RULE_TABLE, row => facts[row.fact], 'ordered').op;
 }
 
 const ROUTE_KIND_TO_TRAVERSAL_PATH_TABLE: Readonly<Record<DirectEndpointRouteKind, DirectTraversalHostPath>> = Object.freeze({

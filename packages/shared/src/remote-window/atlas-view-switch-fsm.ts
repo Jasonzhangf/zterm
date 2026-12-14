@@ -131,185 +131,118 @@ export function createInitialAtlasViewMemory(): AtlasViewMemory {
   };
 }
 
-// @table:transitions object=AtlasViewSwitch module=atlas-view-switch-fsm initial=Unbound
-export const ATLAS_VIEW_SWITCH_TRANSITION_SPEC = [
-  { from: 'Unbound', op: 'STREAM_STARTED', guard: 'has_target', to: 'CroppedAppView', emit: 'commit-layout-crop' },
-  { from: 'Unbound', op: 'STREAM_STARTED', guard: 'multi_grid', to: 'FullAtlasGridView', emit: 'clear-crop-grid' },
-  { from: 'CroppedAppView', op: 'SELECT_APP', guard: 'in_atlas', to: 'CroppedAppView', emit: 'local-crop-switch' },
-  { from: 'CroppedAppView', op: 'SELECT_APP', guard: 'needs_slot_swap', to: 'AwaitingSlotSwap', emit: 'request-slot-swap' },
-  { from: 'CroppedAppView', op: 'ATLAS_EXPANDING', guard: '-', to: 'ReauthorizingPrimary', emit: 'hold-primary-frame' },
-  { from: 'ReauthorizingPrimary', op: 'ATLAS_LAYOUT_COMMITTED', guard: '-', to: 'CroppedAppView', emit: 'commit-layout-crop' },
-  { from: 'AwaitingSlotSwap', op: 'ATLAS_LAYOUT_COMMITTED', guard: '-', to: 'CroppedAppView', emit: 'commit-layout-crop' },
-  { from: 'AwaitingSlotSwap', op: 'SWAP_TIMEOUT_OR_ERROR', guard: '-', to: 'CroppedAppView', emit: 'restore_previous_crop' },
-  { from: 'CroppedAppView', op: 'SELECT_MULTI_APP', guard: '-', to: 'FullAtlasGridView', emit: 'clear-crop-grid' },
-  { from: 'FullAtlasGridView', op: 'SELECT_APP', guard: '-', to: 'CroppedAppView', emit: 'local-crop-switch' },
-  { from: 'CroppedAppView', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
-  { from: 'FullAtlasGridView', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
-  { from: 'ReauthorizingPrimary', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
-  { from: 'AwaitingSlotSwap', op: 'STREAM_STOPPED', guard: '-', to: 'Unbound', emit: 'reset_atlas' },
-] as const;
+type AtlasRow = FsmTransitionRow<AtlasViewState, AtlasViewMemory, AtlasViewEvent, undefined, AtlasViewAction>;
+type AtlasRule = Omit<AtlasRow, 'on'> & { op: AtlasViewEvent['type'] };
 
-export const ATLAS_VIEW_SWITCH_TRANSITIONS: readonly FsmTransitionRow<
-  AtlasViewState,
-  AtlasViewMemory,
-  AtlasViewEvent,
-  undefined,
-  AtlasViewAction
->[] = [
-  // STREAM_STOPPED from any state -> Unbound
+const inAtlas = (m: AtlasViewMemory, e: AtlasViewEvent) =>
+  e.type === 'SELECT_APP' && isTargetInAtlasLayout(m.atlasLayout, e.targetId);
+const needsSwap = (m: AtlasViewMemory, e: AtlasViewEvent) =>
+  e.type === 'SELECT_APP' && !isTargetInAtlasLayout(m.atlasLayout, e.targetId);
+const resetAtlas: AtlasRow['reduce'] = (_m, _e, _ctx, state) => ({ ...createInitialAtlasViewMemory(), state });
+const commitHasTarget = (m: AtlasViewMemory, e: Extract<AtlasViewEvent, {type: 'ATLAS_LAYOUT_COMMITTED'}>) => {
+  const targetId = m.pendingTargetId ?? m.activeTargetId;
+  return Boolean(targetId && isTargetInAtlasLayout(e.layout, targetId));
+};
+const commitLayout: AtlasRow['reduce'] = (m, e, _ctx, state) => {
+  if (e.type !== 'ATLAS_LAYOUT_COMMITTED') return m;
+  const nextTarget = m.pendingTargetId && isTargetInAtlasLayout(e.layout, m.pendingTargetId)
+    ? m.pendingTargetId : m.activeTargetId;
+  return {
+    state, layoutRev: e.layoutRev, pendingLayoutRev: null, activeTargetId: nextTarget,
+    pendingTargetId: null, atlasLayout: e.layout, inputProjectionPaused: false,
+  };
+};
+const commitActions: AtlasRow['actions'] = (m, e, _ctx, state) => e.type === 'ATLAS_LAYOUT_COMMITTED'
+  ? [{ kind: 'commit-layout-crop', layoutRev: e.layoutRev, targetId: state === 'CroppedAppView' ? m.activeTargetId : null }]
+  : [];
+
+// @table:transitions object=AtlasViewSwitch module=atlas-view-switch-fsm initial=Unbound
+const atlasRules: readonly AtlasRule[] = [
+  { from: 'Unbound', op: 'STREAM_STOPPED', to: 'Unbound', reduce: resetAtlas },
+  { from: 'CroppedAppView', op: 'STREAM_STOPPED', to: 'Unbound', reduce: resetAtlas },
+  { from: 'FullAtlasGridView', op: 'STREAM_STOPPED', to: 'Unbound', reduce: resetAtlas },
+  { from: 'AwaitingSlotSwap', op: 'STREAM_STOPPED', to: 'Unbound', reduce: resetAtlas },
+  { from: 'ReauthorizingPrimary', op: 'STREAM_STOPPED', to: 'Unbound', reduce: resetAtlas },
   {
-    from: '*',
-    on: 'STREAM_STOPPED',
-    to: 'Unbound',
-    reduce: () => createInitialAtlasViewMemory(),
-  },
-  // STREAM_STARTED -> CroppedAppView (or FullAtlasGridView if no single target)
-  {
-    from: '*',
-    on: 'STREAM_STARTED',
-    to: (_m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'STREAM_STARTED' }>;
-      return ev.activeTargetId ? 'CroppedAppView' : 'FullAtlasGridView';
-    },
-    reduce: (_m, e, _ctx, nextState) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'STREAM_STARTED' }>;
+    from: '*', op: 'STREAM_STARTED', to: 'CroppedAppView',
+    guard: (_m, e) => e.type === 'STREAM_STARTED' && Boolean(e.activeTargetId) && isTargetInAtlasLayout(e.layout, e.activeTargetId),
+    reduce: (m, e, _ctx, state) => {
+      if (e.type !== 'STREAM_STARTED') return m;
       return {
-        state: nextState,
-        layoutRev: ev.layoutRev,
-        pendingLayoutRev: null,
-        activeTargetId: ev.activeTargetId,
-        pendingTargetId: null,
-        atlasLayout: ev.layout,
-        inputProjectionPaused: false,
+        state, layoutRev: e.layoutRev, pendingLayoutRev: null, activeTargetId: e.activeTargetId,
+        pendingTargetId: null, atlasLayout: e.layout, inputProjectionPaused: false,
       };
     },
+    actions: (_m, e) => e.type === 'STREAM_STARTED' && e.activeTargetId
+      ? [{ kind: 'commit-layout-crop', layoutRev: e.layoutRev, targetId: e.activeTargetId }] : [],
   },
-  // SELECT_APP [target already inside atlasLayout.slots] -> 0ms local crop switch!
   {
-    from: ['CroppedAppView', 'FullAtlasGridView', 'AwaitingSlotSwap'],
-    on: 'SELECT_APP',
-    guard: (m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'SELECT_APP' }>;
-      return isTargetInAtlasLayout(m.atlasLayout, ev.targetId);
-    },
-    to: 'CroppedAppView',
-    reduce: (m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'SELECT_APP' }>;
+    from: '*', op: 'STREAM_STARTED', to: 'FullAtlasGridView',
+    guard: (_m, e) => e.type === 'STREAM_STARTED' && (!e.activeTargetId || !isTargetInAtlasLayout(e.layout, e.activeTargetId)),
+    reduce: (m, e, _ctx, state) => {
+      if (e.type !== 'STREAM_STARTED') return m;
       return {
-        ...m,
-        state: 'CroppedAppView',
-        activeTargetId: ev.targetId,
-        pendingTargetId: null,
-        inputProjectionPaused: false,
+        state, layoutRev: e.layoutRev, pendingLayoutRev: null, activeTargetId: e.activeTargetId,
+        pendingTargetId: null, atlasLayout: e.layout, inputProjectionPaused: false,
       };
     },
-    actions: (_m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'SELECT_APP' }>;
-      return [{ kind: 'local-crop-switch', targetId: ev.targetId }];
-    },
-  },
-  // SELECT_APP [overflow / not in atlasLayout] -> AwaitingSlotSwap (daemon LRU slot swap, no WebRTC tear-down)
-  {
-    from: ['CroppedAppView', 'FullAtlasGridView'],
-    on: 'SELECT_APP',
-    guard: (m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'SELECT_APP' }>;
-      return !isTargetInAtlasLayout(m.atlasLayout, ev.targetId);
-    },
-    to: 'AwaitingSlotSwap',
-    reduce: (m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'SELECT_APP' }>;
-      return {
-        ...m,
-        state: 'AwaitingSlotSwap',
-        pendingTargetId: ev.targetId,
-      };
-    },
-    actions: (_m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'SELECT_APP' }>;
-      return [{ kind: 'request-slot-swap', targetId: ev.targetId }];
-    },
-  },
-  // Phase 1 smooth expansion: ATLAS_EXPANDING -> ReauthorizingPrimary (hold primary frame, pause stale crop input)
-  {
-    from: ['CroppedAppView', 'FullAtlasGridView', 'AwaitingSlotSwap', 'ReauthorizingPrimary'],
-    on: 'ATLAS_EXPANDING',
-    to: 'ReauthorizingPrimary',
-    reduce: (m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'ATLAS_EXPANDING' }>;
-      return {
-        ...m,
-        state: 'ReauthorizingPrimary',
-        pendingLayoutRev: ev.nextLayoutRev,
-        inputProjectionPaused: true,
-      };
-    },
-    actions: (_m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'ATLAS_EXPANDING' }>;
-      return [{ kind: 'hold-primary-frame', nextLayoutRev: ev.nextLayoutRev }];
-    },
-  },
-  // Phase 2/3 commit: ATLAS_LAYOUT_COMMITTED -> atomically cut to target cropRect with new layoutRev
-  {
-    from: ['CroppedAppView', 'FullAtlasGridView', 'AwaitingSlotSwap', 'ReauthorizingPrimary'],
-    on: 'ATLAS_LAYOUT_COMMITTED',
-    guard: (m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'ATLAS_LAYOUT_COMMITTED' }>;
-      return ev.layoutRev >= m.layoutRev;
-    },
-    to: (m, e) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'ATLAS_LAYOUT_COMMITTED' }>;
-      const targetId = m.pendingTargetId ?? m.activeTargetId;
-      return targetId && isTargetInAtlasLayout(ev.layout, targetId)
-        ? 'CroppedAppView'
-        : 'FullAtlasGridView';
-    },
-    reduce: (m, e, _ctx, nextState) => {
-      const ev = e as Extract<AtlasViewEvent, { type: 'ATLAS_LAYOUT_COMMITTED' }>;
-      const nextTarget = m.pendingTargetId && isTargetInAtlasLayout(ev.layout, m.pendingTargetId)
-        ? m.pendingTargetId
-        : m.activeTargetId;
-      return {
-        state: nextState,
-        layoutRev: ev.layoutRev,
-        pendingLayoutRev: null,
-        activeTargetId: nextTarget,
-        pendingTargetId: null,
-        atlasLayout: ev.layout,
-        inputProjectionPaused: false,
-      };
-    },
-    actions: (next) => [
-      { kind: 'commit-layout-crop', layoutRev: next.layoutRev, targetId: next.activeTargetId },
-    ],
-  },
-  // SELECT_MULTI_APP -> FullAtlasGridView
-  {
-    from: ['CroppedAppView', 'AwaitingSlotSwap'],
-    on: 'SELECT_MULTI_APP',
-    to: 'FullAtlasGridView',
-    reduce: (m) => ({
-      ...m,
-      state: 'FullAtlasGridView',
-      pendingTargetId: null,
-      inputProjectionPaused: false,
-    }),
     actions: [{ kind: 'clear-crop-grid' }],
   },
-  // SWAP_TIMEOUT_OR_ERROR -> safely revert to previous CroppedAppView
   {
-    from: ['AwaitingSlotSwap', 'ReauthorizingPrimary'],
-    on: 'SWAP_TIMEOUT_OR_ERROR',
+    from: ['CroppedAppView', 'FullAtlasGridView', 'AwaitingSlotSwap'], op: 'SELECT_APP', guard: inAtlas,
     to: 'CroppedAppView',
-    reduce: (m) => ({
-      ...m,
-      state: 'CroppedAppView',
-      pendingTargetId: null,
-      pendingLayoutRev: null,
-      inputProjectionPaused: false,
+    reduce: (m, e, _ctx, state) => ({
+      ...m, state, activeTargetId: e.type === 'SELECT_APP' ? e.targetId : m.activeTargetId,
+      pendingTargetId: null, inputProjectionPaused: false,
+    }),
+    actions: (_m, e) => e.type === 'SELECT_APP' ? [{ kind: 'local-crop-switch', targetId: e.targetId }] : [],
+  },
+  {
+    from: ['CroppedAppView', 'FullAtlasGridView'], op: 'SELECT_APP', guard: needsSwap,
+    to: 'AwaitingSlotSwap',
+    reduce: (m, e, _ctx, state) => ({
+      ...m, state, pendingTargetId: e.type === 'SELECT_APP' ? e.targetId : null,
+    }),
+    actions: (_m, e) => e.type === 'SELECT_APP' ? [{ kind: 'request-slot-swap', targetId: e.targetId }] : [],
+  },
+  {
+    from: ['CroppedAppView', 'FullAtlasGridView', 'AwaitingSlotSwap', 'ReauthorizingPrimary'],
+    op: 'ATLAS_EXPANDING', to: 'ReauthorizingPrimary',
+    reduce: (m, e, _ctx, state) => ({
+      ...m, state, pendingLayoutRev: e.type === 'ATLAS_EXPANDING' ? e.nextLayoutRev : null,
+      inputProjectionPaused: true,
+    }),
+    actions: (_m, e) => e.type === 'ATLAS_EXPANDING'
+      ? [{ kind: 'hold-primary-frame', nextLayoutRev: e.nextLayoutRev }] : [],
+  },
+  {
+    from: ['CroppedAppView', 'FullAtlasGridView', 'AwaitingSlotSwap', 'ReauthorizingPrimary'],
+    op: 'ATLAS_LAYOUT_COMMITTED', to: 'CroppedAppView',
+    guard: (m, e) => e.type === 'ATLAS_LAYOUT_COMMITTED' && e.layoutRev >= m.layoutRev && commitHasTarget(m, e),
+    reduce: commitLayout, actions: commitActions,
+  },
+  {
+    from: ['CroppedAppView', 'FullAtlasGridView', 'AwaitingSlotSwap', 'ReauthorizingPrimary'],
+    op: 'ATLAS_LAYOUT_COMMITTED', to: 'FullAtlasGridView',
+    guard: (m, e) => e.type === 'ATLAS_LAYOUT_COMMITTED' && e.layoutRev >= m.layoutRev && !commitHasTarget(m, e),
+    reduce: commitLayout, actions: commitActions,
+  },
+  {
+    from: ['CroppedAppView', 'AwaitingSlotSwap'], op: 'SELECT_MULTI_APP', to: 'FullAtlasGridView',
+    reduce: (m, _e, _ctx, state) => ({ ...m, state, pendingTargetId: null, inputProjectionPaused: false }),
+    actions: [{ kind: 'clear-crop-grid' }],
+  },
+  {
+    from: ['AwaitingSlotSwap', 'ReauthorizingPrimary'], op: 'SWAP_TIMEOUT_OR_ERROR', to: 'CroppedAppView',
+    reduce: (m, _e, _ctx, state) => ({
+      ...m, state, pendingTargetId: null, pendingLayoutRev: null, inputProjectionPaused: false,
     }),
   },
 ];
+
+export const ATLAS_VIEW_SWITCH_TRANSITIONS: readonly AtlasRow[] = atlasRules.map(
+  ({ op, ...row }) => ({ ...row, on: op }),
+);
 
 export function applyAtlasViewSwitchEvent(
   memory: AtlasViewMemory,

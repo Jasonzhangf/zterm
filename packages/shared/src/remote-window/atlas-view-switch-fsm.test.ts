@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ATLAS_VIEW_SWITCH_TRANSITIONS,
   applyAtlasViewSwitchEvent,
   createInitialAtlasViewMemory,
   projectAtlasInputPoint,
@@ -27,6 +28,18 @@ const FOUR_SLOT_LAYOUT: RemoteWindowTiledLayout = {
 };
 
 describe('atlas-view-switch-fsm & near-square packing', () => {
+  it('uses the stop destination when resetting the atlas', () => {
+    const row = ATLAS_VIEW_SWITCH_TRANSITIONS.find(r => r.from === 'Unbound' && r.on === 'STREAM_STOPPED')!;
+    const original = row.to;
+    try {
+      Object.assign(row, { to: 'FullAtlasGridView' });
+      expect(applyAtlasViewSwitchEvent(createInitialAtlasViewMemory(), { type: 'STREAM_STOPPED' }).memory.state)
+        .toBe('FullAtlasGridView');
+    } finally {
+      Object.assign(row, { to: original });
+    }
+  });
+
   it('selects near-square compact grids for 1-6 windows', () => {
     expect(resolveNearSquareGrid(1)).toEqual({ cols: 1, rows: 1 });
     expect(resolveNearSquareGrid(2)).toEqual({ cols: 2, rows: 1 });

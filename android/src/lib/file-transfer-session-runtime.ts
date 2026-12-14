@@ -239,9 +239,13 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
     expectedChunks: number | null;
     receivedBytes: number;
     completionStarted: boolean;
-    status: 'receiving' | 'persisting' | 'done' | 'error';
-    error?: string;
   }>();
+  // Only the active assembly can accept a frame. The visible transfer owns
+  // the result, including disposal while native persistence is awaiting IO.
+  function receiving(requestId: string) {
+    const assembly = sessionDownloads.get(requestId);
+    return disposed || assembly?.completionStarted ? undefined : assembly;
+  }
   let openDownloadGeneration = 0;
   let disposing = false;
   const activeBinaryDownloadControllers = new Map<string, AbortController>();
@@ -515,7 +519,6 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
         expectedChunks: entry.size === 0 ? 0 : null,
         receivedBytes: 0,
         completionStarted: false,
-        status: 'receiving',
       });
       state = {
         ...state,
@@ -864,8 +867,8 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             previewChunks.set(msg.payload.chunkIndex, msg.payload.dataBase64);
             return true;
           }
-          const chunkDownload = sessionDownloads.get(msg.payload.requestId);
-          if (!chunkDownload || chunkDownload.status !== 'receiving') {
+          const chunkDownload = receiving(msg.payload.requestId);
+          if (!chunkDownload) {
             return false;
           }
           if (
@@ -944,15 +947,13 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             clearPreviewAssembly();
             return true;
           }
-          const completeDownload = sessionDownloads.get(msg.payload.requestId);
-          if (!completeDownload || completeDownload.status !== 'receiving') {
-            return false;
-          }
-          if (completeDownload.completionStarted) {
+          const completeDownload = receiving(msg.payload.requestId);
+          if (!completeDownload) {
             return false;
           }
           completeDownload.completionStarted = true;
-          completeDownload.status = 'persisting';
+          // Reopening the view keeps the previous request's waiter alive.
+          // Only disposal cancels an in-flight persistence operation.
           const requestScopeId = completeDownload.scopeId;
           const requestDestination = completeDownload.destination;
           const expectedChunks = completeDownload.expectedChunks;
@@ -993,6 +994,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
               chunksBase64: orderedChunks as string[],
               destination: requestDestination,
             });
+            if (disposed) return false;
             completionOwnedCleanup = true;
             await deps.downloadStore.complete({
               destination: requestDestination,
@@ -1001,6 +1003,7 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           } catch (error) {
             failure = error instanceof Error ? error : new Error(String(error));
           }
+          if (disposed) return false;
           if (failure && !completionOwnedCleanup && requestDestination && deps?.downloadStore) {
             try {
               await deps.downloadStore.abort({ destination: requestDestination });
@@ -1012,9 +1015,8 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
               );
             }
           }
+          if (disposed) return false;
           if (failure) {
-            completeDownload.status = 'error';
-            completeDownload.error = failure.message;
             state = {
               ...state,
               transfers: updateTransfer(state.transfers, requestPayload.requestId, (current) => ({
@@ -1026,7 +1028,6 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
             settleTransferWaiter(requestPayload.requestId, failure, 'download');
             clearDownloadAssembly(requestPayload.requestId, completeDownload);
           } else {
-            completeDownload.status = 'done';
             state = {
               ...state,
               transfers: updateTransfer(state.transfers, requestPayload.requestId, (current) => ({
@@ -1051,14 +1052,13 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           if (activePreviewRequestId === msg.payload.requestId) {
             return failPreview(msg.payload.requestId, state.preview.fileName, msg.payload.error);
           }
-          const failedDownload = sessionDownloads.get(msg.payload.requestId);
-          if (!failedDownload || failedDownload.status !== 'receiving') {
+          const failedDownload = receiving(msg.payload.requestId);
+          if (!failedDownload) {
             return false;
           }
           const failedDownloadDestination = failedDownload.destination;
           const originalError = new Error(msg.payload.error);
-          failedDownload.status = 'error';
-          failedDownload.error = originalError.message;
+          failedDownload.completionStarted = true;
           if (failedDownloadDestination && deps?.downloadStore) {
             return (async () => {
               try {
@@ -1256,18 +1256,17 @@ export function createFileTransferSessionRuntime(deps?: FileTransferSessionRunti
           controller.abort();
         }
         activeBinaryDownloadControllers.delete(requestId);
-        download.status = 'error';
-        download.error = disposeError.message;
+        let failure = disposeError;
         if (download.destination && deps?.downloadStore) {
           try {
             await deps.downloadStore.abort({ destination: download.destination });
           } catch (cleanupError) {
-            download.error = `${disposeError.message}; cleanup failed: ${
+            failure = new Error(`${disposeError.message}; cleanup failed: ${
               cleanupError instanceof Error ? cleanupError.message : String(cleanupError)
-            }`;
+            }`);
           }
         }
-        settleTransferWaiter(requestId, new Error(download.error));
+        settleTransferWaiter(requestId, failure);
         clearDownloadAssembly(requestId, download);
       }
       state = {

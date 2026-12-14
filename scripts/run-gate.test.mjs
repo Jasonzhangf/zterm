@@ -1,11 +1,58 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { constants as osConstants } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 
 const script = resolve(dirname(fileURLToPath(import.meta.url)), "run-gate.mjs");
+
+// Run isolated edits in memory, preserving the CLI's argv and real engine.
+function probe(from, to, severity = "warn") {
+  const source = readFileSync(script, "utf8").replace(from, to);
+  return spawnSync(process.execPath, [
+    "--input-type=module", "-e", source, "--", script,
+    "--severity", severity, "--name", "probe", "--",
+    process.execPath, "-e", "console.log('ran'); process.exitCode = 7",
+  ], { encoding: "utf8" });
+}
+
+test("changing only the warn plan changes the output stream and exit code", () => {
+  const result = probe('op: "ignore", stream: "stderr"', 'op: "propagate", stream: "stdout"');
+  assert.equal(result.status, 7, result.stderr);
+  assert.equal(result.stdout, "ran\n[WARN] probe: exit 7\n");
+  assert.equal(result.stderr, "");
+});
+
+test("overlapping severity rows prevent command execution", () => {
+  const result = probe('fact: "info"', 'fact: "warn"');
+  assert.equal(result.stdout, "");
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /TABLE_RULE_AMBIGUOUS/);
+});
+
+test("missing engine prevents command execution even for warn", () => {
+  const result = probe('"appsdk-table-engine"', '"appsdk-table-engine-missing"');
+  assert.equal(result.stdout, "");
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /ENOENT/);
+});
+
+test("unknown severity is a usage error before command execution", () => {
+  const result = probe("", "", "unknown");
+  assert.equal(result.stdout, "");
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /invalid severity unknown/);
+});
+
+test("block reports a command that could not be started", () => {
+  const result = spawnSync(process.execPath, [
+    script, "--severity", "block", "--name", "missing", "--", resolve(script, "absent"),
+  ], { encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /\[BLOCK\] missing: .*ENOTDIR|\[BLOCK\] missing: .*ENOENT/);
+});
 
 function run(severity, exitCode) {
   return spawnSync(process.execPath, [

@@ -1,13 +1,64 @@
-/**
- * Generic zero-IO declarative FSM table engine for zterm.
- *
- * Every domain object declares:
- * 1. A static `TRANSITION_TABLE: readonly FsmTransitionRow<...>[]`
- * 2. A static `ENABLED_OPS_TABLE: readonly FsmEnabledOpRow<...>[]`
- *
- * This eliminates hand-written procedural `switch/if` drift across backend,
- * shared domain, and UI projection layers.
- */
+import { wasm } from './table-binding.generated.js';
+
+interface Facts {
+  state(index: number): boolean;
+  event(index: number): boolean;
+  guard(index: number): boolean;
+  operation(index: number, requested: number): boolean;
+}
+interface Binding extends WebAssembly.Exports {
+  select_rule(count: number, ordered: boolean): number;
+  enabled(count: number, requested: number): number;
+}
+
+// Keep the hot path synchronous in WebViews and the Node updater. Nested
+// evaluations restore the caller's fact providers even if a guard throws.
+let active: Facts;
+let binding: Binding | undefined;
+function withFacts<T>(facts: Facts, run: (engine: Binding) => T): T {
+  const previous = active;
+  active = facts;
+  try {
+    binding ??= new WebAssembly.Instance(
+      new WebAssembly.Module(Uint8Array.from(atob(wasm), c => c.charCodeAt(0))),
+      { facts: {
+        state: (i: number) => active.state(i),
+        event: (i: number) => active.event(i),
+        guard: (i: number) => active.guard(i),
+        operation: (i: number, j: number) => active.operation(i, j),
+      } },
+    ).exports as Binding;
+    return run(binding);
+  } catch (error) {
+    binding = undefined;
+    throw error;
+  } finally {
+    active = previous;
+  }
+}
+
+function checked(result: number): number {
+  if (result === -2) throw new Error('TABLE_RULE_AMBIGUOUS');
+  return result;
+}
+
+export function lookupRow<R>(
+  rows: readonly R[], predicate: (row: R) => boolean, mode: 'unique' | 'ordered' = 'unique',
+): R | undefined {
+  const index = withFacts({
+    state: () => true, event: () => true, operation: () => false,
+    guard: i => predicate(rows[i]),
+  }, engine => engine.select_rule(rows.length, mode === 'ordered'));
+  return index === -1 ? undefined : rows[checked(index)];
+}
+
+export function decideRow<R>(
+  rows: readonly R[], predicate: (row: R) => boolean, mode: 'unique' | 'ordered' = 'unique',
+): R {
+  const row = lookupRow(rows, predicate, mode);
+  if (row === undefined) throw new Error('TABLE_NO_MATCH');
+  return row;
+}
 
 export interface FsmTableEnabledOp<TOp extends string = string> {
   op: TOp;
@@ -26,7 +77,7 @@ export interface FsmTransitionRow<
   readonly from: TState | readonly TState[] | '*';
   /** Event type or list of event types handled by this row. */
   readonly on: TEvent['type'] | readonly TEvent['type'][];
-  /** Optional pure guard predicate; first matching row whose guard returns true wins. */
+  /** Pure predicate called by AppSDK after matching state and event. */
   readonly guard?: (memory: TMemory, event: TEvent, ctx: TCtx) => boolean;
   /** Target state (static or pure derivation). Ignored if `refuse` is set. */
   readonly to?: TState | ((memory: TMemory, event: TEvent, ctx: TCtx) => TState);
@@ -92,11 +143,16 @@ export function evaluateFsmTable<
   event: TEvent,
   ctx: TCtx,
   defaultRefuseReason?: (memory: TMemory, event: TEvent) => string,
+  mode: 'unique' | 'ordered' = 'unique',
 ): FsmTableEvalResult<TState, TMemory, TAction> {
-  for (const row of table) {
-    if (!matchesFrom(row.from, memory.state)) continue;
-    if (!matchesOn(row.on, event.type)) continue;
-    if (row.guard && !row.guard(memory, event, ctx)) continue;
+  const index = withFacts({
+    state: i => matchesFrom(table[i].from, memory.state),
+    event: i => matchesOn(table[i].on, event.type),
+    guard: i => table[i].guard?.(memory, event, ctx) ?? true,
+    operation: () => false,
+  }, engine => engine.select_rule(table.length, mode === 'ordered'));
+  const row = table[checked(index)];
+  if (row) {
 
     if (row.refuse !== undefined) {
       const reason = typeof row.refuse === 'function' ? row.refuse(memory, event, ctx) : row.refuse;
@@ -151,10 +207,14 @@ export function evaluateEnabledOpsTable<
   memory: TMemory,
   ctx: TCtx,
 ): FsmTableEnabledOp<TOp>[] {
-  return table.map((row) => {
-    const stateOk = row.allowedStates === '*' || row.allowedStates.includes(memory.state);
-    const guardOk = !row.guard || row.guard(memory, ctx);
-    const enabled = stateOk && guardOk;
+  const permissions = withFacts({
+    operation: (i, j) => table[i].op === table[j].op,
+    state: i => matchesFrom(table[i].allowedStates, memory.state),
+    guard: i => table[i].guard?.(memory, ctx) ?? true,
+    event: () => true,
+  }, engine => table.map((_, i) => checked(engine.enabled(table.length, i))));
+  return table.map((row, i) => {
+    const enabled = permissions[i] === 1;
     if (enabled) {
       return { op: row.op, enabled: true };
     }

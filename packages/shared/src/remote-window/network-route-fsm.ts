@@ -1030,7 +1030,8 @@ export function evaluateNetworkRouteTransition(
   event: NetworkRouteEvent,
   ctx: NetworkRouteEvalContext,
 ): NetworkRouteTransitionResult {
-  const result = evaluateFsmTable(NETWORK_ROUTE_TRANSITION_TABLE, memory, event, ctx);
+  // Specific route changes precede the generic telemetry update.
+  const result = evaluateFsmTable(NETWORK_ROUTE_TRANSITION_TABLE, memory, event, ctx, undefined, 'ordered');
   if (!result.matched || result.refusedReason !== undefined) {
     return {
       ok: false,

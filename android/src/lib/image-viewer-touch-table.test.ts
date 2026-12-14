@@ -27,7 +27,8 @@ describe('image-viewer-touch-table', () => {
   });
 
   it('classifies attachment batch download action via ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE', () => {
-    expect(ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE).toHaveLength(2);
+    expect(ATTACHMENT_BATCH_DOWNLOAD_ACTION_TABLE.map(row => row.op)).toEqual(['saveReady', 'fetchOriginal', 'skip']);
+    expect(resolveAttachmentBatchDownloadAction({ hasOriginalUrl: true, canFetch: false })).toBe('saveReady');
     expect(resolveAttachmentBatchDownloadAction({ hasOriginalUrl: true, canFetch: true })).toBe('saveReady');
     expect(resolveAttachmentBatchDownloadAction({ hasOriginalUrl: false, canFetch: true })).toBe('fetchOriginal');
     expect(resolveAttachmentBatchDownloadAction({ hasOriginalUrl: false, canFetch: false })).toBe('skip');

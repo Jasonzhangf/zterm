@@ -1,13 +1,24 @@
 #!/usr/bin/env node
 
 import { spawnSync } from "node:child_process";
-import { constants as osConstants } from "node:os";
+import { constants as osConstants, homedir } from "node:os";
+import { join } from "node:path";
 
-const severities = new Set(["block", "warn", "info"]);
+// @table:decisions object=Gate module=governance
+const gates = [
+  { state: "command", fact: "block", op: "propagate", stream: "stderr" },
+  { state: "command", fact: "warn", op: "ignore", stream: "stderr" },
+  { state: "command", fact: "info", op: "ignore", stream: "stdout" },
+];
+const rules = gates.map(({ state, fact, op, stream }) => ({
+  when: { state, severity: fact }, plan: { exit: op, stream },
+}));
+const exits = { propagate: code => code, ignore: () => 0 };
 
 function usage(message) {
   if (message) console.error(`run-gate: ${message}`);
-  console.error("usage: run-gate.mjs --severity <block|warn|info> --name <gate> -- <command> [args...]");
+  const levels = rules.map(row => row.when.severity).join("|");
+  console.error(`usage: run-gate.mjs --severity <${levels}> --name <gate> -- <command> [args...]`);
   process.exit(2);
 }
 
@@ -31,7 +42,21 @@ for (let index = 0; index < options.length; index += 1) {
   }
 }
 
-if (!severities.has(severity)) usage(`invalid severity ${severity ?? "<missing>"}`);
+const decision = spawnSync(join(homedir(), ".cargo", "bin", "appsdk-table-engine"), [], {
+  input: JSON.stringify({ facts: { state: "command", severity: severity ?? null }, rules }),
+  encoding: "utf8",
+});
+if (decision.status !== 0 || decision.error) {
+  const reason = decision.error?.message ?? (decision.stderr.trim() || decision.signal || `exit ${decision.status}`);
+  if (reason === "TABLE_NO_MATCH") usage(`invalid severity ${severity ?? "<missing>"}`);
+  console.error(`run-gate: appsdk-table-engine: ${reason}`);
+  process.exit(2);
+}
+const plan = JSON.parse(decision.stdout);
+if (!["stdout", "stderr"].includes(plan?.stream) || !Object.hasOwn(exits, plan.exit)) {
+  console.error("run-gate: invalid engine plan");
+  process.exit(2);
+}
 if (!name) usage("missing gate name");
 if (command.length === 0) usage("missing command");
 
@@ -47,10 +72,5 @@ const detail = result.error
     ? `signal ${result.signal} (exit ${exitCode})`
     : `exit ${exitCode}`;
 const line = `[${label}] ${name}: ${detail}\n`;
-if (severity === "info") {
-  process.stdout.write(line);
-} else {
-  process.stderr.write(line);
-}
-
-process.exit(severity === "block" ? exitCode : 0);
+process[plan.stream].write(line);
+process.exitCode = exits[plan.exit](exitCode);

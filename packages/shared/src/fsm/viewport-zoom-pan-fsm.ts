@@ -231,7 +231,8 @@ export function applyViewportZoomPanEvent(
   event: ViewportZoomPanEvent,
   nowMs = Date.now(),
 ): { memory: ViewportZoomPanMemory; refusedReason?: string } {
-  const result = evaluateFsmTable(VIEWPORT_ZOOM_PAN_TRANSITION_TABLE, memory, event, nowMs);
+  // Refusal rows precede general pan and PiP actions.
+  const result = evaluateFsmTable(VIEWPORT_ZOOM_PAN_TRANSITION_TABLE, memory, event, nowMs, undefined, 'ordered');
   return result.refusedReason !== undefined
     ? { memory: result.memory, refusedReason: result.refusedReason }
     : { memory: result.memory };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   TERMINAL_BUFFER_UPDATE_KIND_TABLE,
-  TERMINAL_CACHE_TRIM_ANCHOR_TABLE,
+  TERMINAL_BUFFER_WINDOW_DECISION_SPEC,
   TERMINAL_LOCAL_WINDOW_ALIGNMENT_TABLE,
   resolveTerminalBufferUpdateKind,
   resolveTerminalCacheTrimBounds,
@@ -10,7 +10,7 @@ import {
 
 describe('terminal-buffer-window-table', () => {
   it('trims cache bounds by preferredStart, preferredEnd, or tail default', () => {
-    expect(TERMINAL_CACHE_TRIM_ANCHOR_TABLE).toHaveLength(2);
+    expect(TERMINAL_BUFFER_WINDOW_DECISION_SPEC.map(row => row.op)).toEqual(['preferredStart', 'preferredEnd', 'tail']);
     expect(resolveTerminalCacheTrimBounds({ safeStartIndex: 0, safeEndIndex: 100, safeCacheLines: 30 })).toEqual({
       startIndex: 70,
       endIndex: 100,
@@ -29,6 +29,7 @@ describe('terminal-buffer-window-table', () => {
       'preserveCurrentWindow',
       'advanceToSparseEnd',
       'rewindToSparseStart',
+      'keepAligned',
     ]);
     expect(
       resolveUnclampedDesiredLocalWindow({
@@ -43,7 +44,7 @@ describe('terminal-buffer-window-table', () => {
   });
 
   it('classifies buffer update kind via TERMINAL_BUFFER_UPDATE_KIND_TABLE', () => {
-    expect(TERMINAL_BUFFER_UPDATE_KIND_TABLE).toHaveLength(3);
+    expect(TERMINAL_BUFFER_UPDATE_KIND_TABLE.map(row => row.kind)).toEqual(['replace', 'append', 'prepend', 'patch']);
     expect(resolveTerminalBufferUpdateKind(undefined, { startIndex: 0, endIndex: 10 })).toBe('replace');
     expect(resolveTerminalBufferUpdateKind({ startIndex: 0, endIndex: 10 }, { startIndex: 10, endIndex: 15 })).toBe('append');
     expect(resolveTerminalBufferUpdateKind({ startIndex: 10, endIndex: 20 }, { startIndex: 0, endIndex: 10 })).toBe('prepend');

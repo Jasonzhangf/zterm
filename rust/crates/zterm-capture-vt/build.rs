@@ -7,6 +7,7 @@ fn main() {
         return;
     }
     println!("cargo:rerun-if-changed=native/capture_vt.swift");
+    println!("cargo:rerun-if-changed=native/wake_policy.h");
     println!("cargo:rerun-if-changed=native/virtual_display.m");
 
     let out_dir = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR"));
@@ -37,6 +38,8 @@ fn main() {
         .args([
             "-O",
             "-parse-as-library",
+            "-import-objc-header",
+            "native/wake_policy.h",
             "-emit-library",
             "-static",
             "-module-name",

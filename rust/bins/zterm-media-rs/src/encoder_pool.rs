@@ -26,14 +26,41 @@ pub(crate) fn host_max_encoders() -> usize {
         .unwrap_or(DEFAULT_HOST_MAX_ENCODERS)
 }
 
-/// Returns `true` if `requested` can be admitted under `max_encoders`.
-/// Reusing an already-active `EncoderKey` (same APP/desktop + tier) is always free.
-pub(crate) fn can_admit_encoder(
+#[derive(Clone, Copy)]
+struct EncoderRule<F, O> {
+    state: bool,
+    fact: F,
+    op: O,
+}
+type AdmissionRule = EncoderRule<bool, bool>;
+// (key already active, capacity available) -> admit
+// @table:decisions object=EncoderAdmission module=encoder_pool
+const ADMISSION: &[AdmissionRule] = &[
+    AdmissionRule { state: true, fact: true, op: true },
+    AdmissionRule { state: true, fact: false, op: true },
+    AdmissionRule { state: false, fact: true, op: true },
+    AdmissionRule { state: false, fact: false, op: false },
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ReservationError {
+    Capacity(usize),
+    Policy(&'static str),
+}
+
+fn can_admit_encoder(
+    rules: &[AdmissionRule],
     active_keys: &[EncoderKey],
     requested: EncoderKey,
     max_encoders: usize,
-) -> bool {
-    active_keys.contains(&requested) || active_keys.len() < max_encoders.max(1)
+) -> Result<bool, &'static str> {
+    let facts = (active_keys.contains(&requested), active_keys.len() < max_encoders.max(1));
+    appsdk_table_engine::decide(
+        rules,
+        appsdk_table_engine::Mode::Unique,
+        |row| (row.state, row.fact) == facts,
+        |row| Ok(row.op),
+    ).map(|plan| plan[0])
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -53,14 +80,27 @@ impl EncodingTier {
     }
 }
 
+type TierRule = EncoderRule<std::ops::RangeInclusive<u32>, EncodingTier>;
+// (relay only, requested bits per second) -> encoder tier
+// @table:decisions object=EncodingTier module=encoder_pool
+const TIERS: &[TierRule] = &[
+    TierRule { state: true, fact: 0..=u32::MAX, op: EncodingTier::Low },
+    TierRule { state: false, fact: 0..=3_000_000, op: EncodingTier::Low },
+    TierRule { state: false, fact: 3_000_001..=8_000_000, op: EncodingTier::Mid },
+    TierRule { state: false, fact: 8_000_001..=u32::MAX, op: EncodingTier::High },
+];
+
 pub(crate) fn classify_encoding_tier(bitrate_bps: u32, relay_only: bool) -> EncodingTier {
-    if relay_only || bitrate_bps <= 3_000_000 {
-        EncodingTier::Low
-    } else if bitrate_bps <= 8_000_000 {
-        EncodingTier::Mid
-    } else {
-        EncodingTier::High
-    }
+    classify_with(TIERS, bitrate_bps, relay_only).expect("one tier per route and bitrate")
+}
+
+fn classify_with(rules: &[TierRule], bitrate_bps: u32, relay_only: bool) -> Result<EncodingTier, &'static str> {
+    appsdk_table_engine::decide(
+        rules,
+        appsdk_table_engine::Mode::Unique,
+        |row| row.state == relay_only && row.fact.contains(&bitrate_bps),
+        |row| Ok(row.op),
+    ).map(|plan| plan[0])
 }
 
 pub(crate) fn host_max_uplink_mbps() -> u32 {
@@ -89,19 +129,31 @@ pub(crate) struct EncoderStarts(HashMap<EncoderKey, Weak<Mutex<()>>>);
 impl EncoderStarts {
     pub(crate) fn reserve(
         &mut self,
+        published_keys: Vec<EncoderKey>,
+        requested: EncoderKey,
+        max_encoders: usize,
+    ) -> Result<Arc<Mutex<()>>, ReservationError> {
+        self.reserve_with(ADMISSION, published_keys, requested, max_encoders)
+    }
+
+    fn reserve_with(
+        &mut self,
+        rules: &[AdmissionRule],
         mut published_keys: Vec<EncoderKey>,
         requested: EncoderKey,
         max_encoders: usize,
-    ) -> Result<Arc<Mutex<()>>, usize> {
-        self.0.retain(|_, opening| opening.strong_count() != 0);
-        for key in self.0.keys() {
-            if !published_keys.contains(key) {
+    ) -> Result<Arc<Mutex<()>>, ReservationError> {
+        for (key, opening) in &self.0 {
+            if opening.strong_count() != 0 && !published_keys.contains(key) {
                 published_keys.push(*key);
             }
         }
-        if !can_admit_encoder(&published_keys, requested, max_encoders) {
-            return Err(published_keys.len());
+        match can_admit_encoder(rules, &published_keys, requested, max_encoders) {
+            Ok(true) => {}
+            Ok(false) => return Err(ReservationError::Capacity(published_keys.len())),
+            Err(error) => return Err(ReservationError::Policy(error)),
         }
+        self.0.retain(|_, opening| opening.strong_count() != 0);
         if let Some(opening) = self.0.get(&requested).and_then(Weak::upgrade) {
             return Ok(opening);
         }
@@ -450,7 +502,7 @@ mod tests {
         let external = starts.reserve(vec![display(1)], display(3), 2).unwrap();
         assert_eq!(
             starts.reserve(vec![display(1)], display(4), 2).unwrap_err(),
-            2
+            ReservationError::Capacity(2)
         );
         let same_external = starts.reserve(vec![display(1)], display(3), 2).unwrap();
         assert!(Arc::ptr_eq(&external, &same_external));
@@ -486,11 +538,61 @@ mod tests {
     }
 
     #[test]
+    fn rejected_reservation_does_not_prune_or_insert() {
+        let key = |id| EncoderKey {
+            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0,
+        };
+        let mut starts = EncoderStarts::default();
+        drop(starts.reserve(vec![], key(1), 0).unwrap());
+        assert_eq!(starts.reserve(vec![key(2)], key(3), 1).unwrap_err(), ReservationError::Capacity(1));
+        assert!(starts.0.contains_key(&key(1)));
+        assert_eq!(starts.0.len(), 1);
+    }
+
+    #[test]
+    fn conflicting_admission_rules_do_not_mutate_reservations() {
+        let key = |id| EncoderKey {
+            target_pid: 0, target_window_id: 0, target_display_id: id, codec_id: 0,
+        };
+        let mut starts = EncoderStarts::default();
+        let _opening = starts.reserve(vec![], key(1), 2).unwrap();
+        let mut rules = ADMISSION.to_vec();
+        rules[2].op = false;
+        assert_eq!(
+            starts.reserve_with(&rules, vec![], key(2), 2).unwrap_err(),
+            ReservationError::Capacity(1)
+        );
+        rules.push(ADMISSION[2]);
+        assert_eq!(
+            starts.reserve_with(&rules, vec![], key(2), 2).unwrap_err(),
+            ReservationError::Policy("TABLE_RULE_AMBIGUOUS")
+        );
+        assert!(starts.0.contains_key(&key(1)));
+        assert_eq!(starts.0.len(), 1);
+    }
+
+    #[test]
     fn classifies_encoding_tiers_and_isolates_relay_clients() {
+        assert_eq!(classify_encoding_tier(3_000_000, false), EncodingTier::Low);
+        assert_eq!(classify_encoding_tier(3_000_001, false), EncodingTier::Mid);
+        assert_eq!(classify_encoding_tier(8_000_000, false), EncodingTier::Mid);
+        assert_eq!(classify_encoding_tier(8_000_001, false), EncodingTier::High);
         assert_eq!(classify_encoding_tier(22_000_000, false), EncodingTier::High);
         assert_eq!(classify_encoding_tier(6_000_000, false), EncodingTier::Mid);
         assert_eq!(classify_encoding_tier(2_500_000, false), EncodingTier::Low);
         assert_eq!(classify_encoding_tier(12_000_000, true), EncodingTier::Low);
+    }
+
+    #[test]
+    fn changing_or_conflicting_tier_rules_changes_resolution() {
+        let mut rules = TIERS.to_vec();
+        rules[1].op = EncodingTier::High;
+        assert_eq!(classify_with(&rules, 2_500_000, false), Ok(EncodingTier::High));
+        rules[1].fact = 0..=2_000_000;
+        assert_eq!(classify_with(&rules, 2_500_000, false), Err("TABLE_NO_MATCH"));
+        rules.push(TIERS[1].clone());
+        rules.push(TierRule { state: false, fact: 2_000_001..=3_000_000, op: EncodingTier::High });
+        assert_eq!(classify_with(&rules, 2_500_000, false), Err("TABLE_RULE_AMBIGUOUS"));
     }
 
     #[test]
@@ -558,12 +660,12 @@ mod tests {
         // 1x 4K desktop + 1x APP A active (2/2 budget used):
         let active = vec![desktop_key, app_a];
         // Another phone joining APP A shares the same encoder -> allowed!
-        assert!(can_admit_encoder(&active, app_a, 2));
+        assert_eq!(can_admit_encoder(ADMISSION, &active, app_a, 2), Ok(true));
         let secondary_display = EncoderKey { target_display_id: 2, ..desktop_key };
-        assert!(!can_admit_encoder(&active, secondary_display, 2));
+        assert_eq!(can_admit_encoder(ADMISSION, &active, secondary_display, 2), Ok(false));
         // A new distinct APP B exceeds 2/2 budget -> blocked for user eviction choice!
-        assert!(!can_admit_encoder(&active, app_b, 2));
+        assert_eq!(can_admit_encoder(ADMISSION, &active, app_b, 2), Ok(false));
         // Once APP A or desktop is evicted -> admitted!
-        assert!(can_admit_encoder(&[desktop_key], app_b, 2));
+        assert_eq!(can_admit_encoder(ADMISSION, &[desktop_key], app_b, 2), Ok(true));
     }
 }

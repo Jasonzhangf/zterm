@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
+  APP_UPDATE_OTA_TRANSITION_TABLE,
   applyAppUpdateOtaEvent,
   createInitialAppUpdateOtaMemory,
   enabledAppUpdateOtaOperations,
 } from './app-update-ota-fsm';
 
 describe('app-update-ota-fsm', () => {
+  it('projects the progress row destination into the update plan', () => {
+    const row = APP_UPDATE_OTA_TRANSITION_TABLE.find(r => r.on === 'DOWNLOAD_PROGRESS')!;
+    const original = row.to;
+    const memory = { ...createInitialAppUpdateOtaMemory('1', 0), state: 'DOWNLOADING' as const };
+    try {
+      Object.assign(row, { to: 'ERROR' });
+      expect(applyAppUpdateOtaEvent(memory, { type: 'DOWNLOAD_PROGRESS', percent: 20 }, { nowMs: 1 }).plan?.nextState)
+        .toBe('ERROR');
+    } finally {
+      Object.assign(row, { to: original });
+    }
+  });
+
   it('enforces linear OTA flow through RESTARTING and blocks concurrent re-entry', () => {
     let mem = createInitialAppUpdateOtaMemory('0.1.0.49', 100);
     mem = applyAppUpdateOtaEvent(mem, { type: 'CHECK_START' }, { nowMs: 200 }).memory;

@@ -6,6 +6,7 @@ license = "MIT"
 
 [dependencies]
 anyhow = "1"
+appsdk-table-engine = { git = "https://github.com/Jasonzhangf/routecodex.git", rev = "ae45194cbfd7a55b6878e9078e9730a4e0630902" }
 axum = { version = "0.7", features = ["ws"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive"] }

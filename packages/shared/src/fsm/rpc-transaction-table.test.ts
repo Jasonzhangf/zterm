@@ -96,6 +96,9 @@ describe('rpc-transaction-table', () => {
     expect(known.has('ping')).toBe(true);
     expect(known.has('unknown')).toBe(false);
     const ctx = { acc: [] as string[] };
+    expect(() => evaluateFrameDispatchTable([...dispatchRows, dispatchRows[0]], { type: 'pong' }, ctx))
+      .toThrow('TABLE_RULE_AMBIGUOUS');
+    expect(ctx.acc).toEqual([]);
     expect(evaluateFrameDispatchTable(dispatchRows, { type: 'pong' }, ctx)).toBe(true);
     expect(evaluateFrameDispatchTable(dispatchRows, { type: 'data', v: 42 }, ctx)).toBe(true);
     expect(ctx.acc).toEqual(['pong', '42']);

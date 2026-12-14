@@ -96,6 +96,10 @@ jobs:
           test "$(node -p 'process.arch')" = "${{ matrix.arch }}"
           node -e 'if (Number(process.versions.node.split(".")[0]) !== 22) process.exit(1)'
 
+      - &table-toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
@@ -244,6 +248,7 @@ jobs:
           test "$(node -p 'process.arch')" = "x64"
           node -e 'if (Number(process.versions.node.split(".")[0]) !== 22) process.exit(1)'
 
+      - *table-toolchain
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
@@ -342,6 +347,7 @@ jobs:
           test "$(node -p 'process.arch')" = "${{ matrix.arch }}"
           node -e 'if (Number(process.versions.node.split(".")[0]) !== 22) process.exit(1)'
 
+      - *table-toolchain
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 

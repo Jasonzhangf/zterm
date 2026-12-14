@@ -1,7 +1,25 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { createSessionTailRefreshStore } from './session-tail-refresh-store';
+import { createSessionTailRefreshStore, VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC } from './session-tail-refresh-store';
 
 describe('session tail refresh store', () => {
+  it('takes dispatch and supersession from the ledger and commits neither on conflict', () => {
+    const store = createSessionTailRefreshStore();
+    const first = { requestedAt: 1, requestStartIndex: 0, requestEndIndex: 1, tailEndIndex: 4, targetRevision: 1 };
+    const next = { ...first, requestStartIndex: 1, requestEndIndex: 2 };
+    const rules = [...VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC];
+    const dispatch = rules.find(r => r.op === 'recordDispatch')!;
+    const supersede = rules.find(r => r.op === 'supersede' && r.from === dispatch.to)!;
+    try {
+      store.recordVisibleNonGapRepairRequest('s', first);
+      const before = store.listVisibleNonGapRepairs('s');
+      Reflect.apply(Array.prototype.push, VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC, [supersede]);
+      expect(() => store.recordVisibleNonGapRepairRequest('s', next)).toThrow('TABLE_RULE_AMBIGUOUS');
+      expect(store.listVisibleNonGapRepairs('s')).toEqual(before);
+    } finally {
+      Reflect.set(VISIBLE_NON_GAP_REPAIR_TRANSITION_SPEC, 'length', rules.length);
+    }
+  });
+
   afterEach(() => {
     vi.useRealTimers();
   });

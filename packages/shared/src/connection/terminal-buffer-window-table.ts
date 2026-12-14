@@ -1,3 +1,5 @@
+import { decideRow } from '../fsm/table-engine';
+
 export interface TerminalCacheTrimInput {
   readonly safeStartIndex: number;
   readonly safeEndIndex: number;
@@ -13,19 +15,13 @@ export interface TerminalWindowBounds {
 
 // @table:decisions object=TerminalBufferWindowPolicy module=terminal-buffer-window-table
 export const TERMINAL_BUFFER_WINDOW_DECISION_SPEC = [
-  { state: 'cache_trim', fact: 'hasPreferredStartIndex', op: 'anchor_preferred_start' },
-  { state: 'cache_trim', fact: 'hasPreferredEndIndex', op: 'anchor_preferred_end' },
-  { state: 'cache_trim', fact: 'defaultTailWindow', op: 'anchor_tail_window' },
-  { state: 'buffer_update', fact: 'isAuthoritativeReset', op: 'replace_window' },
-  { state: 'buffer_update', fact: 'isContiguousAppend', op: 'append_tail' },
-  { state: 'buffer_update', fact: 'isDisjointRange', op: 'merge_sparse_range' },
+  { state: 'cache_trim', fact: 'hasStart', op: 'preferredStart' },
+  { state: 'cache_trim', fact: 'hasEnd', op: 'preferredEnd' },
+  { state: 'cache_trim', fact: 'otherwise', op: 'tail' },
 ] as const;
 
-export const TERMINAL_CACHE_TRIM_ANCHOR_TABLE = Object.freeze([
-  {
-    id: 'preferredStart',
-    when: (c: TerminalCacheTrimInput) => Number.isFinite(c.preferredStartIndex),
-    resolve: (c: TerminalCacheTrimInput): TerminalWindowBounds => {
+const trim = {
+    preferredStart: (c: TerminalCacheTrimInput): TerminalWindowBounds => {
       const candidateStartIndex = Math.max(
         c.safeStartIndex,
         Math.min(Math.floor(c.preferredStartIndex!), Math.max(c.safeStartIndex, c.safeEndIndex - c.safeCacheLines)),
@@ -35,11 +31,7 @@ export const TERMINAL_CACHE_TRIM_ANCHOR_TABLE = Object.freeze([
         endIndex: Math.min(c.safeEndIndex, candidateStartIndex + c.safeCacheLines),
       };
     },
-  },
-  {
-    id: 'preferredEnd',
-    when: (c: TerminalCacheTrimInput) => Number.isFinite(c.preferredEndIndex),
-    resolve: (c: TerminalCacheTrimInput): TerminalWindowBounds => {
+    preferredEnd: (c: TerminalCacheTrimInput): TerminalWindowBounds => {
       const candidateEndIndex = Math.min(
         c.safeEndIndex,
         Math.max(Math.floor(c.preferredEndIndex!), Math.min(c.safeEndIndex, c.safeStartIndex + c.safeCacheLines)),
@@ -49,17 +41,16 @@ export const TERMINAL_CACHE_TRIM_ANCHOR_TABLE = Object.freeze([
         endIndex: candidateEndIndex,
       };
     },
-  },
-] as const);
+    tail: (c: TerminalCacheTrimInput): TerminalWindowBounds => ({
+      startIndex: Math.max(c.safeStartIndex, c.safeEndIndex - c.safeCacheLines),
+      endIndex: c.safeEndIndex,
+    }),
+};
 
 export function resolveTerminalCacheTrimBounds(input: TerminalCacheTrimInput): TerminalWindowBounds {
-  for (const row of TERMINAL_CACHE_TRIM_ANCHOR_TABLE) {
-    if (row.when(input)) return row.resolve(input);
-  }
-  return {
-    startIndex: Math.max(input.safeStartIndex, input.safeEndIndex - input.safeCacheLines),
-    endIndex: input.safeEndIndex,
-  };
+  const facts = { hasStart: Number.isFinite(input.preferredStartIndex), hasEnd: Number.isFinite(input.preferredEndIndex), otherwise: true };
+  const plan = decideRow(TERMINAL_BUFFER_WINDOW_DECISION_SPEC, row => facts[row.fact], 'ordered');
+  return trim[plan.op](input);
 }
 
 export interface DesiredLocalWindowRuleContext {
@@ -106,16 +97,15 @@ export const TERMINAL_LOCAL_WINDOW_ALIGNMENT_TABLE = Object.freeze([
       endIndex: c.sparseWindow.startIndex + c.safeCacheLines,
     }),
   },
+  {
+    id: 'keepAligned',
+    when: () => true,
+    resolve: (c: DesiredLocalWindowRuleContext) => ({ ...c.current! }),
+  },
 ] as const);
 
 export function resolveUnclampedDesiredLocalWindow(ctx: DesiredLocalWindowRuleContext): TerminalWindowBounds {
-  for (const row of TERMINAL_LOCAL_WINDOW_ALIGNMENT_TABLE) {
-    if (row.when(ctx)) return row.resolve(ctx);
-  }
-  return {
-    startIndex: ctx.current!.startIndex,
-    endIndex: ctx.current!.endIndex,
-  };
+  return decideRow(TERMINAL_LOCAL_WINDOW_ALIGNMENT_TABLE, row => row.when(ctx), 'ordered').resolve(ctx);
 }
 
 export type TerminalBufferUpdateKind = 'replace' | 'append' | 'prepend' | 'patch';
@@ -135,14 +125,12 @@ export const TERMINAL_BUFFER_UPDATE_KIND_TABLE = Object.freeze([
     when: (current: TerminalWindowBounds | undefined, next: TerminalWindowBounds) =>
       Boolean(current && next.endIndex <= current.startIndex),
   },
+  { kind: 'patch', when: () => true },
 ] as const);
 
 export function resolveTerminalBufferUpdateKind(
   current: TerminalWindowBounds | undefined,
   next: TerminalWindowBounds,
 ): TerminalBufferUpdateKind {
-  for (const row of TERMINAL_BUFFER_UPDATE_KIND_TABLE) {
-    if (row.when(current, next)) return row.kind;
-  }
-  return 'patch';
+  return decideRow(TERMINAL_BUFFER_UPDATE_KIND_TABLE, row => row.when(current, next), 'ordered').kind;
 }

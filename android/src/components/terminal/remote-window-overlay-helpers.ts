@@ -1,4 +1,5 @@
 import type { RemoteWindowCanvasLayoutV1 } from '../../lib/types';
+import { decideRow } from '@zterm/shared';
 /**
  * Remote window overlay 纯函数/类型子模块（client.remote_window_overlay）。
  * 唯一对外重导出入口，聚合几何、投影与目标元数据/网络/指针纯算子。
@@ -335,28 +336,25 @@ export const REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE = [
   { state: 'any', fact: 'default', op: 'unlocked' },
 ] as const;
 
-export function isRemoteWindowLockedInFullscreen(state: {
+function lockedMode(state: {
   readonly phase: string;
   readonly mode?: string;
-}): boolean {
+}) {
   const facts = {
-    isFullscreenMode: state.phase === 'targetLocked' && state.mode === 'fullscreen',
-    isFloatingMode: false,
+    isFullscreenMode: state.mode === 'fullscreen',
+    isFloatingMode: state.mode === 'floating',
     default: true,
   };
-  return REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE.find((r) => facts[r.fact])?.op === 'locked_fullscreen';
+  return decideRow(REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE,
+    row => (row.state === 'any' || row.state === state.phase) && facts[row.fact], 'ordered').op;
 }
 
-export function isRemoteWindowLockedInFloating(state: {
-  readonly phase: string;
-  readonly mode?: string;
-}): boolean {
-  const facts = {
-    isFullscreenMode: false,
-    isFloatingMode: state.phase === 'targetLocked' && state.mode === 'floating',
-    default: true,
-  };
-  return REMOTE_WINDOW_LOCKED_MODE_POLICY_TABLE.find((r) => facts[r.fact])?.op === 'locked_floating';
+export function isRemoteWindowLockedInFullscreen(state: Parameters<typeof lockedMode>[0]): boolean {
+  return lockedMode(state) === 'locked_fullscreen';
+}
+
+export function isRemoteWindowLockedInFloating(state: Parameters<typeof lockedMode>[0]): boolean {
+  return lockedMode(state) === 'locked_floating';
 }
 
 export function formatRemoteWindowQualityProfile(

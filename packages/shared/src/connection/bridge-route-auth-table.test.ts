@@ -34,7 +34,8 @@ describe('bridge-route-auth-table', () => {
   });
 
   it('evaluates DIRECT_ENDPOINT_ROUTE_RULE_TABLE across Tailscale, LAN, loopback, and public hosts', () => {
-    expect(DIRECT_ENDPOINT_ROUTE_RULE_TABLE.map((r) => r.kind)).toEqual(['tailscale', 'lan']);
+    expect(DIRECT_ENDPOINT_ROUTE_RULE_TABLE.map((r) => r.op)).toEqual(['tailscale', 'lan', 'public']);
+    expect(classifyDirectEndpointRouteKind('localhost')).toBe('public');
     expect(isTailscaleEndpointHost('100.64.0.1:8765')).toBe(true);
     expect(isTailscaleEndpointHost('100.127.255.1')).toBe(true);
     expect(isTailscaleEndpointHost('100.63.255.1')).toBe(false);

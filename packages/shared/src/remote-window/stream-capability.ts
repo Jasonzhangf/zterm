@@ -1,6 +1,6 @@
 import type { RelayRegisteredApp } from '../connection/relay-directory';
 import { createStorageSchemaTable, type StorageLike } from '../fsm/storage-schema-table';
-import { evaluateEnabledOpsTable, evaluateFsmTable, type FsmEnabledOpRow, type FsmTransitionRow } from '../fsm/table-engine';
+import { decideRow, evaluateEnabledOpsTable, type FsmEnabledOpRow } from '../fsm/table-engine';
 
 export interface HostStreamCapabilityInput {
   platform?: string | null;
@@ -45,7 +45,7 @@ export function resolveHostStreamCapability(input: HostStreamCapabilityInput): b
     legacyDesktop: !version.startsWith('lite-') && (platform === 'darwin' || platform === 'win32'),
     noMediaEvidence: true,
   };
-  return HOST_STREAM_CAPABILITY.find((row) => facts[row.fact])?.op === 'enable';
+  return decideRow(HOST_STREAM_CAPABILITY, row => facts[row.fact], 'ordered').op === 'enable';
 }
 
 type StreamCatalogState = 'unavailable' | 'discoverable' | 'checking' | 'failed' | 'empty' | 'ready';
@@ -69,11 +69,6 @@ const STREAM_CATALOG_TRANSITIONS = [
   { from: 'discoverable', op: 'targetsObserved', to: 'ready' },
   { from: 'discoverable', op: 'catalogUnrequested', to: 'discoverable' },
 ] as const;
-type StreamCatalogEvent = { type: (typeof STREAM_CATALOG_TRANSITIONS)[number]['op'] };
-
-const STREAM_CATALOG_ENGINE_ROWS: readonly FsmTransitionRow<
-  StreamCatalogState, StreamCatalogMemory, StreamCatalogEvent
->[] = STREAM_CATALOG_TRANSITIONS.map(({ from, op, to }) => ({ from, on: op, to }));
 
 const STREAM_CATALOG_OPERATIONS: readonly FsmEnabledOpRow<
   StreamCatalogState, StreamCatalogMemory, StreamCatalogOp
@@ -91,11 +86,9 @@ export function projectHostStreamCatalog(observation: StreamCatalogObservation) 
     targetsObserved: (observation.targetCount ?? 0) > 0,
     catalogUnrequested: observation.targetCount === undefined,
   };
-  const event = STREAM_CATALOG_TRANSITIONS.find((row) => facts[row.op]);
-  const initial: StreamCatalogMemory = { state: 'discoverable' };
-  const memory = event
-    ? evaluateFsmTable(STREAM_CATALOG_ENGINE_ROWS, initial, { type: event.op }, undefined).memory
-    : { state: 'unavailable' } as const;
+  const memory: StreamCatalogMemory = {
+    state: decideRow(STREAM_CATALOG_TRANSITIONS, row => facts[row.op], 'ordered').to,
+  };
   const availableOperations = evaluateEnabledOpsTable(STREAM_CATALOG_OPERATIONS, memory, undefined)
     .filter((operation) => operation.enabled)
     .map((operation) => operation.op);

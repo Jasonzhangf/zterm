@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { decideRow } from '@zterm/shared';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import { REMOTE_WINDOW_FULLSCREEN_MAX_SCALE } from './remote-window-overlay-constants';
 import {
@@ -247,8 +248,8 @@ export function useRemoteWindowViewport({
         // the actual surface dimensions used by the shared aspect operator.
         const orientation = window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
         if (currentState.mode === 'fullscreen' && measuredOrientationRef.current !== orientation) {
+          const policy = decideRow(ORIENTATION_DISPLAY_POLICY, row => row.fact === orientation);
           measuredOrientationRef.current = orientation;
-          const policy = ORIENTATION_DISPLAY_POLICY.find((row) => row.fact === orientation)!;
           const mode = policy.mode === 'saved' ? portraitDisplayModeRef.current : policy.mode;
           setLandscapeFullscreen(policy.edgeToEdge);
           fullscreenDisplayModeRef.current = mode;
