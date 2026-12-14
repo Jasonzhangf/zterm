@@ -461,10 +461,12 @@ pub(crate) async fn handle_start_v2(
             None
         } else {
             // Transmission-page scoped Stage Atlas target merge:
-            // 1) Include open on-display sibling windows of the SAME application (`pid`, up to 4).
+            // 1) Only single-app pages have a popup membership monitor.
             // 2) Only merge `staged_slots` from subscribers sharing the EXACT same `(enc_pid, enc_wid)`
             //    so windows from other apps/streams never leak onto this transmission page.
             let mut atlas_targets: Vec<(i32, u32, String)> = Vec::new();
+            let mut shared_anchors = Vec::new();
+            let single_app_page = enc_wid & 0x8000_0000 == 0;
             #[cfg(target_os = "macos")]
             let visible_siblings: Vec<(i32, u32)> = tokio::task::spawn_blocking(zterm_input::list_visible_app_windows)
                 .await
@@ -474,6 +476,9 @@ pub(crate) async fn handle_start_v2(
             for &(pid, wid, ref tid) in &effective_stage_targets {
                 if !atlas_targets.iter().any(|(p, w, _)| *p == pid && *w == wid) {
                     atlas_targets.push((pid, wid, tid.clone()));
+                }
+                if !single_app_page {
+                    continue;
                 }
                 for &(sp, sw) in &visible_siblings {
                     if sp == pid
@@ -496,6 +501,10 @@ pub(crate) async fn handle_start_v2(
                         && active.encoder_key.target_display_id == target_display_id
                     {
                         for slot in &active.staged_slots {
+                            if !slot.anchor {
+                                continue;
+                            }
+                            shared_anchors.push((slot.pid, slot.window_id, slot.target_id.clone()));
                             if slot.pid > 0
                                 && slot.window_id > 0
                                 && !atlas_targets.iter().any(|(p, w, _)| *p == slot.pid && *w == slot.window_id)
@@ -512,9 +521,7 @@ pub(crate) async fn handle_start_v2(
             let multi_opt = tokio::task::spawn_blocking(move || {
                 let mut guard = ds.lock().ok()?;
                 guard.ensure_stage()?;
-                guard.protect_streams(protected);
-                guard.observe_visible(&visible_siblings);
-                guard.stage_selected_windows(&targets_for_stage, &effective_stage_targets)
+                guard.select_on_desktop(&targets_for_stage, &effective_stage_targets, &shared_anchors, &visible_siblings, protected)
             })
             .await
             .ok()
@@ -524,6 +531,7 @@ pub(crate) async fn handle_start_v2(
                     .slots
                     .iter()
                     .map(|s| crate::encoder_pool::ActiveStagedSlot {
+                        anchor: s.anchor,
                         pid: s.pid,
                         window_id: s.window_id,
                         target_id: s.target_id.clone(),

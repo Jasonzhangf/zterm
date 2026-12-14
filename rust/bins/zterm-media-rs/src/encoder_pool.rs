@@ -121,6 +121,7 @@ pub(crate) struct EncodingDemand {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ActiveStagedSlot {
+    pub anchor: bool,
     pub pid: i32,
     pub window_id: u32,
     pub target_id: String,
@@ -413,7 +414,7 @@ pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppStat
             let _ = tokio::task::spawn_blocking(move || {
                 if let Ok(mut guard) = ds.lock() {
                     if release_state.stage_release_gen.load(Ordering::SeqCst) == gen {
-                        guard.unminimize_background_noise_only();
+                        guard.finish_stream_session();
                     }
                 }
             })

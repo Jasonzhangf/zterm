@@ -113,8 +113,7 @@ async fn main() -> anyhow::Result<()> {
         .with_state(state);
 
     // Monitor geometry and membership on the same tick while a stage is active.
-    // so any window move/resize updates encoder sourceRects, and newly opened windows relayout
-    // non-streaming windows contiguously while keeping currently streaming windows pinned in place.
+    // Follow manual moves without arranging the desktop.
     {
         let monitor_state = Arc::clone(&shutdown_state);
         tokio::spawn(async move {
@@ -140,10 +139,7 @@ async fn main() -> anyhow::Result<()> {
                 if !changed.is_empty() {
                     sync_stage_bounds_to_active_streams(&monitor_state, &changed).await;
                 }
-                // Detect newly popped-up (or closed) sibling windows belonging to an
-                // actively streamed application on the main transmission display, arrange them
-                // adjacently (or into a stacked max single rect if non-overlap is impossible),
-                // and push updated StageAtlas bounds + tiledLayout to subscribers.
+                // Discover same-app popups inside the selected surface.
                 sync_new_same_app_popups_to_active_streams(&monitor_state).await;
             }
         });
@@ -156,11 +152,11 @@ async fn main() -> anyhow::Result<()> {
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
-    // Unminimize any isolated background windows on exit while keeping static desktop layout intact.
+    // Release only windows explicitly borrowed from the Dock.
     let ds = Arc::clone(&shutdown_state.desktop_stage);
     let _ = tokio::task::spawn_blocking(move || {
         if let Ok(mut guard) = ds.lock() {
-            guard.unminimize_background_noise_only();
+            guard.finish_stream_session();
         }
     })
     .await;
@@ -581,10 +577,12 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             let mut guard = ds.lock().ok()?;
                             guard.ensure_stage()?;
                             switch_state.stage_release_gen.fetch_add(1, Ordering::SeqCst);
-                            guard.protect_streams(protected);
                             #[cfg(target_os="macos")]
-                            guard.observe_visible(&zterm_input::list_visible_app_windows());
-                            guard.stage_and_focus_window(target_pid, target_window_id)
+                            let visible = zterm_input::list_visible_app_windows();
+                            #[cfg(not(target_os="macos"))]
+                            let visible = Vec::new();
+                            let target = [(target_pid, target_window_id, String::new())];
+                            guard.select_on_desktop(&target, &target, &[], &visible, protected)?.slots.first().map(|s| s.slot)
                         })
                         .await
                         .ok()
@@ -630,6 +628,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                         active.encoder_key = effective_key;
                                         active.crop_rect = Some((slot.x, slot.y, slot.w, slot.h));
                                         active.staged_slots = vec![encoder_pool::ActiveStagedSlot {
+                                            anchor: true,
                                             pid: target_pid, window_id: target_window_id, target_id: target_id.clone(),
                                             x: slot.x, y: slot.y, w: slot.w, h: slot.h,
                                         }];
@@ -1042,10 +1041,13 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         if guard.ensure_stage().is_none() {
                             return (Vec::new(), json!(null));
                         }
-                        guard.protect_streams(pinned_streaming);
                         #[cfg(target_os="macos")]
-                        guard.observe_visible(&zterm_input::list_visible_app_windows());
-                        guard.reset_manual_positions();
+                        let visible = zterm_input::list_visible_app_windows();
+                        #[cfg(not(target_os="macos"))]
+                        let visible = Vec::new();
+                        if !guard.observe_visible(&visible, pinned_streaming) {
+                            return (Vec::new(), json!(null));
+                        }
                         let changed = guard.relayout_by_priority();
                         let snap = guard.snapshot_json();
                         (changed, snap)
@@ -1458,7 +1460,9 @@ async fn sync_stage_bounds_to_active_streams(
                     let mut min_y = f64::INFINITY;
                     let mut max_x = f64::NEG_INFINITY;
                     let mut max_y = f64::NEG_INFINITY;
-                    for slot in &s.staged_slots {
+                    // Only selected windows define encoder geometry. Popup membership
+                    // is rechecked against these bounds on the same monitor tick.
+                    for slot in s.staged_slots.iter().filter(|slot| slot.anchor) {
                         min_x = min_x.min(slot.x);
                         min_y = min_y.min(slot.y);
                         max_x = max_x.max(slot.x + slot.w);
@@ -1532,12 +1536,12 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         crate::encoder_pool::EncoderKey,
         i32,
         u32,
-        Vec<(i32, u32, String)>,
+        Vec<crate::encoder_pool::ActiveStagedSlot>,
     )> = {
         let guard = state.active_streams.lock().await;
         let mut by_key: std::collections::HashMap<
             crate::encoder_pool::EncoderKey,
-            (i32, u32, Vec<(i32, u32, String)>),
+            (i32, u32, Vec<crate::encoder_pool::ActiveStagedSlot>),
         > = std::collections::HashMap::new();
         for active in guard.values() {
             let k = active.encoder_key;
@@ -1547,11 +1551,11 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
                 && (k.target_window_id & 0x8000_0000) == 0
             {
                 let app_pid = k.target_window_id as i32;
-                let slots: Vec<(i32, u32, String)> = active
+                let slots = active
                     .staged_slots
                     .iter()
                     .filter(|s| s.pid == app_pid && s.window_id > 0)
-                    .map(|s| (s.pid, s.window_id, s.target_id.clone()))
+                    .cloned()
                     .collect();
                 by_key
                     .entry(k)
@@ -1577,7 +1581,9 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         move || {
             let visible = zterm_input::list_visible_app_windows();
             if let Ok(mut guard) = stage.lock() {
-                guard.sync_visible_windows(&visible, &active);
+                if !guard.sync_visible_windows(&visible, &active) {
+                    return Vec::new();
+                }
             }
             visible
         }
@@ -1599,19 +1605,19 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         if visible_wids.is_empty() {
             continue;
         }
-        let mut prev_set: Vec<u32> = existing_slots.iter().map(|&(_, w, _)| w).collect();
+        let anchors: Vec<_> = existing_slots.iter().filter(|s| s.anchor)
+            .map(|s| (s.pid,s.window_id,s.target_id.clone())).collect();
+        let mut prev_set: Vec<u32> = existing_slots.iter().map(|s| s.window_id).collect();
         prev_set.sort_unstable();
         prev_set.dedup();
         let mut next_set = visible_wids.clone();
         next_set.sort_unstable();
         next_set.dedup();
-        if prev_set == next_set {
+        if prev_set == next_set && prev_set.len() == anchors.len() {
             continue;
         }
 
-        // Preserve existing targetIds where known; place newly opened popup first in focus order
-        // if one appeared so `stage_selected_windows` raises the new popup cleanly, while keeping
-        // slot ordering deterministic.
+        // Observe popups without raising or moving them.
         let newly_opened_wid = next_set
             .iter()
             .copied()
@@ -1621,8 +1627,8 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         for &wid in &visible_wids {
             let tid = existing_slots
                 .iter()
-                .find(|&&(_, w, _)| w == wid)
-                .map(|(_, _, t)| t.clone())
+                .find(|s| s.window_id == wid)
+                .map(|s| s.target_id.clone())
                 .unwrap_or_else(|| format!("app-window:{app_pid}:{wid}"));
             targets_for_stage.push((app_pid, wid, tid));
         }
@@ -1637,7 +1643,7 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         let staged_opt = tokio::task::spawn_blocking(move || {
             let mut guard = ds.lock().ok()?;
             guard.ensure_stage()?;
-            guard.stage_windows(&targets_for_stage, &[])
+            guard.observe_page(&targets_for_stage, &anchors)
         })
         .await
         .ok()
@@ -1646,11 +1652,18 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         let Some(multi) = staged_opt else {
             continue;
         };
+        let mut included: Vec<_> = multi.slots.iter().map(|s| s.window_id).collect();
+        included.sort_unstable();
+        if included == prev_set {
+            continue;
+        }
+        let newly_opened_wid = newly_opened_wid.filter(|w| included.contains(w));
         let (rx, ry, rw, rh) = multi.union_rect;
         let new_staged_slots: Vec<crate::encoder_pool::ActiveStagedSlot> = multi
             .slots
             .iter()
             .map(|s| crate::encoder_pool::ActiveStagedSlot {
+                anchor: s.anchor,
                 pid: s.pid,
                 window_id: s.window_id,
                 target_id: s.target_id.clone(),
@@ -1712,7 +1725,9 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
                     }
                     active.crop_rect = Some((rx, ry, rw, rh));
                     active.staged_slots = new_staged_slots.clone();
-                    if let Some(new_wid) = newly_opened_wid {
+                    if let Some(new_wid) = newly_opened_wid.or_else(|| {
+                        (!included.contains(&active.focused_window_id)).then(|| new_staged_slots.iter().find(|s| s.anchor).map(|s| s.window_id)).flatten()
+                    }) {
                         active.focused_pid = app_pid;
                         active.focused_window_id = new_wid;
                     }
