@@ -473,30 +473,68 @@ const WINDOW_RULES: &[WindowRule] = &[
     },
 ];
 
+#[cfg(target_os = "macos")]
+pub(crate) fn requested_surface_lost(
+    requested: &[(i32, u32, String)],
+    visible: &[(i32, u32)],
+) -> Option<bool> {
+    // A sibling or another viewer's window cannot keep this subscription alive.
+    let present = requested
+        .iter()
+        .any(|&(pid, wid, _)| visible.contains(&(pid, wid)));
+    appsdk_table_engine::find_rule(SURFACE_RULES, |r| {
+        r.state == !requested.is_empty() && r.fact == present
+    })
+    .and_then(|row| row.ok_or("TABLE_NO_MATCH"))
+    .map_err(|reason| tracing::error!(reason, "surface availability plan rejected"))
+    .ok()
+    .map(|r| r.op)
+}
+
+#[cfg(target_os = "macos")]
+// @table:decisions object=RequestedSurface module=virtual_stage
+const SURFACE_RULES: &[BooleanRule] = &[
+    BooleanRule {
+        state: false,
+        fact: false,
+        op: false,
+    },
+    BooleanRule {
+        state: true,
+        fact: true,
+        op: false,
+    },
+    BooleanRule {
+        state: true,
+        fact: false,
+        op: true,
+    },
+];
+
 #[derive(Clone, Copy)]
-struct CellRule {
+struct BooleanRule {
     state: bool,
     fact: bool,
     op: bool,
 }
 // @table:decisions object=LiveCell module=virtual_stage
-const CELL_RULES: &[CellRule] = &[
-    CellRule {
+const CELL_RULES: &[BooleanRule] = &[
+    BooleanRule {
         state: false,
         fact: false,
         op: true,
     },
-    CellRule {
+    BooleanRule {
         state: false,
         fact: true,
         op: false,
     },
-    CellRule {
+    BooleanRule {
         state: true,
         fact: false,
         op: false,
     },
-    CellRule {
+    BooleanRule {
         state: true,
         fact: true,
         op: false,
@@ -978,7 +1016,7 @@ impl DesktopStageManager {
         &mut self,
         visible: &[(i32, u32)],
         protected: HashSet<(i32, u32)>,
-        rules: &[CellRule],
+        rules: &[BooleanRule],
     ) -> Option<()> {
         // Resolve the complete boolean domain before touching window or slot state.
         let mut claims = [[false; 2]; 2];
@@ -1622,6 +1660,21 @@ impl Drop for DesktopStageManager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_the_subscribers_own_target_keeps_its_surface_live() {
+        let targets = [(10, 11, String::new()), (10, 12, String::new())];
+        assert_eq!(
+            requested_surface_lost(&targets[..1], &[(10, 12)]),
+            Some(true)
+        );
+        assert_eq!(
+            requested_surface_lost(&targets[1..], &[(10, 12)]),
+            Some(false)
+        );
+        assert_eq!(requested_surface_lost(&targets, &[]), Some(true));
+    }
 
     #[cfg(target_os = "macos")]
     #[test]

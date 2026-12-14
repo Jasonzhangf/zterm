@@ -339,6 +339,13 @@ pub(crate) async fn reconcile_shared_encoder(_encoder_key: EncoderKey, state: &A
 }
 
 pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc<AppState>) {
+    if release_stream_resources(removed, state).await {
+        crate::sync_new_same_app_popups_to_active_streams(state).await;
+    }
+}
+
+/// Return whether a shared page still needs its membership refreshed.
+pub(crate) async fn release_stream_resources(removed: ActiveStreamOwner, state: &Arc<AppState>) -> bool {
     removed.webrtc.close().await;
     let release = {
         let mut encoders = state.shared_encoders.lock().await;
@@ -392,11 +399,10 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
         state.input.release_all();
     }
     if removed.stage_keys().next().is_some() {
-        if release == Ok(false) {
-            crate::sync_new_same_app_popups_to_active_streams(state).await;
-        }
         schedule_desktop_stage_release_if_unused(state).await;
+        return release == Ok(false);
     }
+    false
 }
 
 pub(crate) async fn schedule_desktop_stage_release_if_unused(state: &Arc<AppState>) {

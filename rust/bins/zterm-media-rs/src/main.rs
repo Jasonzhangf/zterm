@@ -1525,6 +1525,36 @@ async fn sync_stage_bounds_to_active_streams(
     }
 }
 
+#[cfg(target_os = "macos")]
+async fn end_unavailable_window_streams(state: &Arc<AppState>, visible: &[(i32,u32)]) -> bool {
+    let removed = {
+        let mut streams = state.active_streams.lock().await;
+        let mut expired = Vec::new();
+        for (id, owner) in streams.iter() {
+            let key = owner.encoder_key;
+            if key.target_pid != encoder_pool::STAGE_ATLAS_PID || key.target_window_id & 0x8000_0000 != 0 {
+                continue;
+            }
+            let Some(end) = virtual_stage::requested_surface_lost(&owner.requested_windows, visible) else {
+                return false;
+            };
+            if end {
+                expired.push(id.clone());
+            }
+        }
+        expired.into_iter().filter_map(|id| streams.remove(&id).map(|owner| (id,owner))).collect::<Vec<_>>()
+    };
+    for (stream_id, owner) in removed {
+        let out = owner.out_tx.clone();
+        encoder_pool::release_stream_resources(owner, state).await;
+        let _ = out.send(json!({
+            "type":"remote-window-stream-status",
+            "payload":{"streamId":stream_id,"phase":"stopped","reason":"remote_window_source_unavailable"}
+        }));
+    }
+    true
+}
+
 /// Periodically checks whether an actively streamed single-app StageAtlas page has opened a new
 /// popup/sibling window (or closed a popup window) on the active transmission display. Only
 /// re-stages and broadcasts an updated `remote-window-atlas-layout` when the app's on-page window
@@ -1534,6 +1564,28 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
     if !DesktopStageManager::is_enabled() {
         return;
     }
+    let active = {
+        let streams = state.active_streams.lock().await;
+        streams.values().flat_map(ActiveStreamOwner::stage_keys).collect::<Vec<_>>()
+    };
+    if active.is_empty() {
+        return;
+    }
+    #[cfg(target_os = "macos")]
+    let Ok(Some(visible)) = tokio::task::spawn_blocking({
+        let stage = Arc::clone(&state.desktop_stage);
+        move || {
+            let visible = zterm_input::list_visible_app_windows();
+            let mut guard = stage.lock().ok()?;
+            guard.sync_visible_windows(&visible, &active).then_some(visible)
+        }
+    }).await else { return };
+    #[cfg(target_os = "macos")]
+    if !end_unavailable_window_streams(state, &visible).await {
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let visible: Vec<(i32, u32)> = Vec::new();
     let candidate_pages: Vec<(
         crate::encoder_pool::EncoderKey,
         i32,
@@ -1571,34 +1623,6 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
             .map(|(k, (pid, fwid, slots, anchors))| (k, pid, fwid, slots, anchors))
             .collect()
     };
-    let active = {
-        let streams = state.active_streams.lock().await;
-        streams.values().flat_map(ActiveStreamOwner::stage_keys).collect::<Vec<_>>()
-    };
-    if candidate_pages.is_empty() && active.is_empty() {
-        return;
-    }
-
-    #[cfg(target_os = "macos")]
-    let visible = tokio::task::spawn_blocking({
-        let stage = Arc::clone(&state.desktop_stage);
-        move || {
-            let visible = zterm_input::list_visible_app_windows();
-            if let Ok(mut guard) = stage.lock() {
-                if !guard.sync_visible_windows(&visible, &active) {
-                    return Vec::new();
-                }
-            }
-            visible
-        }
-    })
-        .await
-        .unwrap_or_default();
-    #[cfg(not(target_os = "macos"))]
-    let visible: Vec<(i32, u32)> = Vec::new();
-    if visible.is_empty() {
-        return;
-    }
 
     for (enc_key, app_pid, focused_wid, existing_slots, anchors) in candidate_pages {
         let visible_wids: Vec<u32> = visible
