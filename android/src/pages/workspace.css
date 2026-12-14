@@ -24,10 +24,9 @@
 }
 .workspace-header {
   display: flex;
-  padding: calc(max(var(--workspace-status-height, 0px), var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 4px) 8px 4px;
+  padding: calc(max(var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 4px) 8px 4px;
   background: var(--zterm-shell-bg);
 }
-.workspace-header[data-edge-to-edge="true"] { --workspace-status-height: 24px; }
 .workspace-empty, .workspace-menu {
   display: flex;
   flex-direction: column;
