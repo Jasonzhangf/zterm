@@ -311,6 +311,30 @@ describe('RemoteWindow four-corner dock access', () => {
     return { openCorner, onToggleCorner: toggleCorner, onInputExpandedChange: setInputExpanded };
   }
 
+  it.each(['corner', 'remote'] as const)('focuses the composer immediately from %s and refocuses on a new remote tap', (entry) => {
+    function Harness({ focus }: { focus: number }) {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(), remoteTextInputFocusNonce: focus,
+      })} />;
+    }
+    const { rerender } = render(<Harness focus={0} />);
+    if (entry === 'corner') {
+      const button = screen.getByRole('button', { name: '输入' });
+      fireEvent.pointerDown(button, { pointerType: 'touch' });
+      fireEvent.pointerUp(button, { pointerType: 'touch' });
+      fireEvent.click(button);
+    } else {
+      rerender(<Harness focus={1} />);
+    }
+    const editor = screen.getByRole('textbox');
+    expect(document.activeElement === editor).toBe(true);
+    expect(Keyboard.show).toHaveBeenCalledTimes(1);
+    editor.blur();
+    rerender(<Harness focus={2} />);
+    expect(document.activeElement === editor).toBe(true);
+    expect(Keyboard.show).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps remote focus, send and collapse on one input card', () => {
     const sendInput = vi.fn().mockReturnValue(true);
     function Harness({ focus }: { focus: number }) {

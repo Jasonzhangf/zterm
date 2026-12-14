@@ -178,7 +178,7 @@ describe('useRemoteWindowPlayback owner', () => {
     expect(video.srcObject).toBe(receiver);
   });
 
-  it.each([0, 1200])('reports confirmed zero receive activity with a %d ms first read', async (delay) => {
+  it.each([[0, false], [1200, false], [0, true]] as const)('reports stalled receive after a %d ms first read, initial burst %s', async (delay, burst) => {
     vi.useFakeTimers();
     const video = document.createElement('video');
     video.play = vi.fn(() => Promise.resolve());
@@ -190,7 +190,7 @@ describe('useRemoteWindowPlayback owner', () => {
         lane: 'focus' as const,
         mediaEpoch: 0,
         trackId: 'resume-no-receive-track',
-        bytesReceived: 100,
+        bytesReceived: burst && Date.now() >= firstPacketAt ? 200 : 100,
         sampledAtMs: Date.now(),
       })),
     };
@@ -207,6 +207,7 @@ describe('useRemoteWindowPlayback owner', () => {
       readMediaActivityRef,
     }));
 
+    const firstPacketAt = Date.now() + 2000;
     if (delay) {
       const sample = await readMediaActivityRef.current();
       readMediaActivityRef.current.mockClear().mockImplementationOnce(
@@ -221,7 +222,7 @@ describe('useRemoteWindowPlayback owner', () => {
         await Promise.resolve();
       });
     }
-    expect(readMediaActivityRef.current).toHaveBeenCalledTimes(6);
+    expect(readMediaActivityRef.current).toHaveBeenCalledTimes(burst ? 7 : 6);
     expect(onProjectionError).toHaveBeenCalledTimes(1);
     expect(onProjectionError).toHaveBeenCalledWith('remote window video receive stopped after foreground resume');
     expect(video.srcObject).toBe(receiver);

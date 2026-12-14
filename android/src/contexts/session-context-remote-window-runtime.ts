@@ -130,6 +130,7 @@ interface RemoteWindowReceiverRuntimeLike {
     startRemote: (offer: { type: 'offer'; sdp: string }) => Promise<RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload>;
     protocolVersion?: 1 | 2;
     sendAnswer?: (answer: RemoteWindowStreamAnswerV2Payload) => void | Promise<void>;
+    stopRemote?: (streamId: string) => Promise<void>;
   }) => Promise<RemoteWindowReceiverStartResult>;
   stopStream: (streamId: string) => boolean;
   sendStreamInput?: (
@@ -484,6 +485,11 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
     iceServers,
     iceTransportPolicy,
     protocolVersion: 2,
+    stopRemote: async (failedStreamId) => {
+      await options.remoteWindowMessageRuntime.stopStream(targetSessionId, {
+        ws: readLiveWs(), streamId: failedStreamId, purpose: options.purpose, sendSocketPayload: sendTargetPayload,
+      });
+    },
     sendIceCandidate: (candidate, requestId) => {
       options.remoteWindowMessageRuntime.sendStreamIceCandidate(targetSessionId, {
         ws: readLiveWs(),

@@ -7,6 +7,44 @@ import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
+it('does not start twice when a suspended retry timer runs before the resume callback', () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  renderHook(() => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session', receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
+  }));
+  act(() => {
+    vi.advanceTimersByTime(100);
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
+  });
+  expect(retry).toHaveBeenCalledTimes(1);
+});
+
+it('coalesces transport, ArkWeb and online recovery of the same failed stream before React commits', () => {
+  vi.useFakeTimers();
+  const retry = vi.fn();
+  const state = {
+    phase: 'targetLocked', target: { streamTargetId: 'editor' }, targets: [],
+    streamStatus: 'error', streamId: 'failed-stream', streamHandoff: null,
+  } as unknown as RemoteWindowOverlayState;
+  const { rerender } = renderHook((ready: boolean) => useRemoteWindowAutoReconnect({
+    state, activeSessionId: 'session', appForegroundActive: ready, sessionTransportReady: ready,
+    receiverAttached: false, videoHasPlayed: false, onRetryTarget: retry,
+  }), { initialProps: false });
+  act(() => vi.advanceTimersByTime(86_400_000));
+  expect(retry).not.toHaveBeenCalled();
+  rerender(true);
+  act(() => {
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
+    window.dispatchEvent(new Event('online'));
+  });
+  expect(retry).toHaveBeenCalledTimes(1);
+});
+
 it.each(['starting', 'awaiting-first-data', 'awaiting-first-frame', 'streaming'])('retains %s through online and transport changes', (streamStatus) => {
   vi.useFakeTimers();
   const retry = vi.fn();

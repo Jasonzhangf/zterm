@@ -87,6 +87,7 @@ export interface RemoteWindowReceiverStartupTelemetry {
 }
 
 export const REMOTE_WINDOW_RECEIVER_TRACK_TIMEOUT_MS = 25_000;
+const RTC_NEGOTIATION_STEP_TIMEOUT_MS = 5_000;
 
 type RemoteWindowVideoLane = 'focus' | 'overview';
 
@@ -144,6 +145,8 @@ interface ActiveRemoteWindowReceiverStream {
   overviewTrackAttachedAt: number | null;
   trackTimeoutIds: Map<'focus' | 'overview', ReturnType<typeof setTimeout>>;
   disconnectTimerId: ReturnType<typeof setTimeout> | null;
+  cancelNegotiation?: (reason: Error) => void;
+  stopPendingRemote?: (streamId: string) => Promise<void>;
   trackWaitStartedAt: number | null;
   resolveTrack: ((result: { mediaStream: MediaStream; overviewMediaStream: MediaStream | null }) => void) | null;
   rejectTrack: ((error: Error) => void) | null;
@@ -350,6 +353,13 @@ export function createRemoteWindowReceiverRuntime(input?: {
       return false;
     }
     entry.cleanupDone = true;
+    entry.cancelNegotiation?.(new Error(reason));
+    if (entry.stopPendingRemote) {
+      void entry.stopPendingRemote(entry.streamId).catch(cleanupError => {
+        console.warn('Remote window failed startup cleanup', entry.streamId, cleanupError);
+      });
+      entry.stopPendingRemote = undefined;
+    }
     activeStreams.delete(entry.streamId);
     setConnectionTaskRequired(entry, false);
     for (const timeoutId of entry.trackTimeoutIds.values()) {
@@ -580,6 +590,30 @@ export function createRemoteWindowReceiverRuntime(input?: {
     }
   };
 
+  // Native RTC promises can remain pending after ArkWeb suspends the peer.
+  // Bound only local setup operations. Signalling and track arrival own their
+  // own deadlines, and established receivers never run this timer.
+  function awaitNegotiation<T>(entry: ActiveRemoteWindowReceiverStream, step: Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const timer = globalThis.setTimeout(() => {
+        cancel(new Error('Remote window WebRTC negotiation timed out'));
+      }, RTC_NEGOTIATION_STEP_TIMEOUT_MS);
+      const clear = () => {
+        globalThis.clearTimeout(timer);
+        entry.cancelNegotiation = undefined;
+      };
+      const cancel = (error: Error) => {
+        clear();
+        reject(error);
+      };
+      entry.cancelNegotiation = cancel;
+      step.then(value => {
+        clear();
+        resolve(value);
+      }, cancel);
+    });
+  }
+
   const runtime = {
     async startStream(options: {
       streamId: string;
@@ -591,6 +625,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
       startRemote: (offer: RemoteWindowStreamRtcDescription) => Promise<RemoteWindowStreamStartedPayload | RemoteWindowStreamStartedOfferV2Payload>;
       protocolVersion?: 1 | 2;
       sendAnswer?: (answer: RemoteWindowStreamAnswerV2Payload) => void | Promise<void>;
+      stopRemote?: (streamId: string) => Promise<void>;
     }): Promise<RemoteWindowReceiverStartResult> {
       const streamId = options.streamId.trim();
       if (!streamId) {
@@ -733,8 +768,9 @@ export function createRemoteWindowReceiverRuntime(input?: {
         if (options.protocolVersion === 2) {
           startedPromise = options.startRemote(undefined as unknown as RemoteWindowStreamRtcDescription);
         } else {
-          const offer = await peerConnection.createOffer();
-          await peerConnection.setLocalDescription(offer);
+          const offer = await awaitNegotiation(entry, peerConnection.createOffer());
+          assertCurrent(entry);
+          await awaitNegotiation(entry, peerConnection.setLocalDescription(offer));
           assertCurrent(entry);
           const localOffer = normalizeRtcDescription(peerConnection.localDescription || offer, 'offer');
           startedPromise = options.startRemote(localOffer);
@@ -742,11 +778,12 @@ export function createRemoteWindowReceiverRuntime(input?: {
         entry.remoteStartDispatched = true;
         const started = await startedPromise;
         assertCurrent(entry);
-        entry.remoteRequestId = started.requestId;
         entry.captureStartedAt = Date.now();
         if (started.streamId !== streamId) {
           throw new Error(`Remote window stream id mismatch: expected ${streamId}, got ${started.streamId}`);
         }
+        entry.remoteRequestId = started.requestId;
+        entry.stopPendingRemote = options.stopRemote;
         if (started.targetId !== options.target.streamTargetId) {
           throw new Error(`Remote window target mismatch: expected ${options.target.streamTargetId}, got ${started.targetId}`);
         }
@@ -790,10 +827,11 @@ export function createRemoteWindowReceiverRuntime(input?: {
           }
           entry.mediaBindings = started.mediaBindings.map((binding) => Object.freeze({ ...binding }));
           const offer = normalizeRtcDescription(started.offer, 'offer');
-          const localAnswer = await negotiateRemoteWindowReceiverOffer(peerConnection, offer, {
+          const localAnswer = await awaitNegotiation(entry, negotiateRemoteWindowReceiverOffer(peerConnection, offer, {
             preferredCodec: readRemoteWindowVideoCodec(),
             hardwareFirst: true,
-          });
+          }));
+          assertCurrent(entry);
           const normalizedAnswer = normalizeRtcDescription(localAnswer, 'answer');
           if (!options.sendAnswer) {
             throw new Error('Remote window v2 receiver requires an answer sender');
@@ -806,16 +844,18 @@ export function createRemoteWindowReceiverRuntime(input?: {
           });
         } else {
           const answer = normalizeRtcDescription((started as RemoteWindowStreamStartedPayload).answer, 'answer');
-          await peerConnection.setRemoteDescription(answer);
+          await awaitNegotiation(entry, peerConnection.setRemoteDescription(answer));
         }
+        assertCurrent(entry);
         entry.answerAppliedAt = Date.now();
         entry.remoteDescriptionApplied = true;
-        for (const candidate of entry.pendingIceCandidates.splice(0)) {
-          try {
-            await peerConnection.addIceCandidate(candidate);
-          } catch {
-            // Ignore individual incompatible remote ICE candidates (e.g. mDNS/IPv6 in WebView).
-          }
+        const queuedIce = entry.pendingIceCandidates.splice(0);
+        if (queuedIce.length) {
+          // Individual mDNS/IPv6 candidates may be incompatible. Bound the
+          // entire queue so a blocked native call cannot hold up track setup.
+          await awaitNegotiation(entry, Promise.allSettled(
+            queuedIce.map(candidate => peerConnection.addIceCandidate(candidate)),
+          ));
         }
         assertCurrent(entry);
         armTrackTimeouts(entry);
@@ -920,6 +960,8 @@ export function createRemoteWindowReceiverRuntime(input?: {
           });
           return true;
         };
+        // The returned receiver now owns normal shutdown.
+        entry.stopPendingRemote = undefined;
         return {
           streamId,
           ...(options.purpose ? { purpose: options.purpose } : {}),
@@ -987,6 +1029,8 @@ export function createRemoteWindowReceiverRuntime(input?: {
       if (!entry) {
         return false;
       }
+      // Explicit stops are already sent or confirmed by the session owner.
+      entry.stopPendingRemote = undefined;
       return cleanupEntry(entry, 'Remote window stream stopped');
     },
 

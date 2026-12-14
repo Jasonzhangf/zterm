@@ -41,7 +41,7 @@ export function useRemoteWindowAutoReconnect({
   const routeMemoryRef = useRef<NetworkRouteMemory>(createInitialNetworkRouteMemory('auto'));
   const prevTransportReadyRef = useRef(sessionTransportReady);
   const prevAppForegroundActiveRef = useRef(appForegroundActive);
-  const resumedFailureRef = useRef<RemoteWindowOverlayState | null>(null);
+  const resumedFailureRef = useRef<{ state: RemoteWindowOverlayState; attempt?: number } | null>(null);
   const onRetryTargetRef = useRef(onRetryTarget);
   onRetryTargetRef.current = onRetryTarget;
 
@@ -55,9 +55,15 @@ export function useRemoteWindowAutoReconnect({
   const handleRetryFailedStream = useCallback((
     fallbackToSmooth = false,
     iceTransportPolicy?: 'all' | 'relay',
+    scheduledAttempt?: number,
   ) => {
     if (state.phase !== 'targetLocked' || !activeSessionId?.trim()) {
       return;
+    }
+    // A suspended backoff may fire before ArkWeb delivers its resume event.
+    // Claim this turn synchronously, before the starter changes its FSM.
+    if (state.streamStatus === 'error') {
+      resumedFailureRef.current = { state, attempt: scheduledAttempt };
     }
     clearReconnectTimer();
     setWaitingForNetworkOnline(false);
@@ -89,26 +95,25 @@ export function useRemoteWindowAutoReconnect({
   });
   const retryExhausted = isErrorOrWaiting && recoveryDecision.phase === 'exhausted';
 
-  const resumeFailedTarget = useCallback(() => {
+  const resumeFailedTarget = useCallback((type: 'foreground-resume' | 'transport-ready' | 'online' = 'foreground-resume') => {
     if (
-      resumedFailureRef.current === state
+      resumedFailureRef.current?.state === state
       || autoReconnectSuppressed
       || state.phase !== 'targetLocked'
       || state.streamStatus !== 'error'
       || state.streamHandoff !== null
       || !activeSessionId?.trim()
       || !sessionTransportReady
-      || (receiverAttached && videoHasPlayed)
+      || (type === 'foreground-resume' && receiverAttached && videoHasPlayed)
     ) return;
     const decision = reduceRemoteWindowRecoveryDecision({
-      type: 'foreground-resume',
+      type,
       locked: true,
       streamStatus: state.streamStatus,
       hasSession: Boolean(activeSessionId?.trim()),
       transportReady: sessionTransportReady,
     });
     if (!decision.retryNow) return;
-    resumedFailureRef.current = state;
     clearReconnectTimer();
     if (decision.resetAttempt) {
       setReconnectAttempt(0);
@@ -120,16 +125,18 @@ export function useRemoteWindowAutoReconnect({
   useEffect(() => {
     const returning = appForegroundActive && !prevAppForegroundActiveRef.current;
     prevAppForegroundActiveRef.current = appForegroundActive;
-    if (!isErrorOrWaiting || !appForegroundActive) resumedFailureRef.current = null;
+    if (!isErrorOrWaiting || !appForegroundActive || (resumedFailureRef.current?.attempt ?? 0) < reconnectAttempt) {
+      resumedFailureRef.current = null;
+    }
     if (!isErrorOrWaiting) return;
     if (returning) resumeFailedTarget();
     // ArkWeb can resume without ever reporting a DOM visibility transition.
     return subscribeNativeForegroundResume(resumeFailedTarget);
-  }, [appForegroundActive, isErrorOrWaiting, resumeFailedTarget]);
+  }, [appForegroundActive, isErrorOrWaiting, reconnectAttempt, resumeFailedTarget]);
 
   useEffect(() => {
     clearReconnectTimer();
-    if (autoReconnectSuppressed || (state.phase === 'targetLocked' && state.streamHandoff !== null)) {
+    if (resumedFailureRef.current?.state === state || autoReconnectSuppressed || (state.phase === 'targetLocked' && state.streamHandoff !== null)) {
       setWaitingForNetworkOnline(false);
       return undefined;
     }
@@ -172,6 +179,7 @@ export function useRemoteWindowAutoReconnect({
       handleRetryFailedStream(
         decision.fallbackToSmooth || decision.phase === 'exhausted',
         nextIcePolicy,
+        reconnectAttempt,
       );
     }, delayMs);
     return () => clearReconnectTimer();
@@ -179,48 +187,14 @@ export function useRemoteWindowAutoReconnect({
   useEffect(() => {
     const becameReady = sessionTransportReady && !prevTransportReadyRef.current;
     prevTransportReadyRef.current = sessionTransportReady;
-    if (!becameReady || autoReconnectSuppressed) return;
-    const decision = reduceRemoteWindowRecoveryDecision({
-      type: 'transport-ready',
-      locked: state.phase === 'targetLocked',
-      streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
-      hasSession: Boolean(activeSessionId?.trim()),
-      transportReady: sessionTransportReady,
-    });
-    if (!decision.retryNow) return;
-    setWaitingForNetworkOnline(false);
-    if (decision.resetAttempt) {
-      setReconnectAttempt(0);
-    }
-    handleRetryFailedStream(decision.fallbackToSmooth);
-  }, [activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state]);
+    if (becameReady) resumeFailedTarget('transport-ready');
+  }, [resumeFailedTarget, sessionTransportReady]);
 
   useEffect(() => {
-    const onOnline = () => {
-      if (autoReconnectSuppressed) {
-        return;
-      }
-      // Keep-alive first: if the WebRTC stream is already 'streaming', do not tear it down
-      // on transient browser `online` events (e.g. Wi-Fi/5G/VPN handoff).
-      const decision = reduceRemoteWindowRecoveryDecision({
-        type: 'online',
-        locked: state.phase === 'targetLocked',
-        streamStatus: state.phase === 'targetLocked' ? state.streamStatus : null,
-        hasSession: Boolean(activeSessionId?.trim()),
-        transportReady: sessionTransportReady,
-      });
-      if (!decision.retryNow) {
-        return;
-      }
-      setWaitingForNetworkOnline(false);
-      if (decision.resetAttempt) {
-        setReconnectAttempt(0);
-      }
-      handleRetryFailedStream(decision.fallbackToSmooth);
-    };
+    const onOnline = () => resumeFailedTarget('online');
     window.addEventListener('online', onOnline);
     return () => window.removeEventListener('online', onOnline);
-  }, [activeSessionId, autoReconnectSuppressed, handleRetryFailedStream, sessionTransportReady, state]);
+  }, [resumeFailedTarget]);
 
   // Reveal the manual action once automatic attempts are exhausted.
   const silentRetryActive = isErrorOrWaiting && !retryExhausted;
