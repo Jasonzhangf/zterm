@@ -7,7 +7,7 @@ test('Harmony updater refuses explicit APK operations without IO', () => {
   const result = spawnSync(fileURLToPath(new URL('../../../android/node_modules/.bin/tsx', import.meta.url)), ['--eval', `
     import assert from 'node:assert/strict';
     (async () => {
-      Object.assign(globalThis, { __APP_VERSION__: '0.1.0', __APP_BASE_VERSION__: '0.1.0', __APP_BUILD_NUMBER__: '1', __APP_VERSION_CODE__: '1', __APP_PACKAGE_NAME__: 'com.zterm.harmony' });
+      Object.assign(globalThis, { __APP_VERSION__: '0.1.0', __APP_BASE_VERSION__: '0.1.0', __APP_BUILD_NUMBER__: '1', __APP_VERSION_CODE__: '1', __APP_PACKAGE_NAME__: 'com.zterm.mobile' });
       let effects = 0;
       globalThis.fetch = async () => { effects++; throw new Error('network forbidden'); };
       Object.defineProperty(globalThis, 'localStorage', { get() { effects++; throw new Error('storage forbidden'); } });

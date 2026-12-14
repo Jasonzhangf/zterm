@@ -2,7 +2,7 @@
 # Run only on an unlocked test device with the signed app installed.
 set -eu
 target=${1:?Pass a connected HDC target}
-app=com.zterm.harmony
+app=$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1], 'utf8')).app.bundleName" "$(dirname "$0")/../AppScope/app.json5")
 layout=/data/local/tmp/zterm-launch-$$.json
 device() { "${HDC:-hdc}" -t "$target" shell "$@"; }
 trap 'device rm -f "$layout" >/dev/null' EXIT
