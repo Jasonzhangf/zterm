@@ -548,8 +548,10 @@ export function notifyTargetNetworkSignalRuntime(options: {
     if (socket.transportOwnership === 'service') {
       continue;
     }
-    // Only a confirmed, client-owned mux admits a foreground liveness check.
-    if (foreground && (socket.readyState !== WebSocket.OPEN || !socket.probeStandbyPaths?.())) continue;
+    // A closed managed mux is already conclusive. Only OPEN sockets need
+    // handshake confirmation before sending the active and standby probes.
+    if (foreground && (!socket.probeStandbyPaths || socket.readyState === WebSocket.CONNECTING
+      || (socket.readyState === WebSocket.OPEN && !socket.probeStandbyPaths()))) continue;
     const result = options.targetNetworkProbeRuntime.probe({
       foreground,
       targetKey: targetRuntime.key,

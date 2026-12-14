@@ -1676,6 +1676,30 @@ describe('open confirmation policy', () => {
     socket.close();
   });
 
+  it('lets a late Tailscale open finish its mux handshake while the first path stalls', async () => {
+    const socket = new TraversalSocket({
+      bridgeHost: '203.0.113.10', bridgePort: 3333, tailscaleHost: '100.66.1.82',
+      ipv4Host: '203.0.113.10', transportMode: 'websocket', daemonHostId: 'host-race',
+    }, settings, { requireOpenConfirmation: true, monitorStandby: true, routeHealthCache: new TraversalRouteHealthCache() });
+    socket.onopen = () => socket.raceMuxHello('session-a');
+    const ready = vi.fn(() => socket.confirmTransportReady());
+    socket.onmessage = ready;
+    try {
+      await flushMicrotasks();
+      const tail = MockWebSocket.instances.find(ws => ws.url.includes('100.66.1.82'))!;
+      const stalled = MockWebSocket.instances.find(ws => ws !== tail)!;
+      stalled.triggerOpen();
+      await vi.advanceTimersByTimeAsync(1850);
+      tail.triggerOpen();
+      expect(JSON.parse(String(tail.sent[0])).type).toBe('mux-hello');
+      await vi.advanceTimersByTimeAsync(350);
+      expect(tail.readyState).toBe(MockWebSocket.OPEN);
+      tail.onmessage?.({ data: JSON.stringify(buildTerminalMuxReady({ daemonHostId: 'host-race' })) } as MessageEvent);
+      expect(ready).toHaveBeenCalledOnce();
+      expect(socket.getDiagnostics().resolvedPath).toBe('tailscale');
+    } finally { socket.close(); }
+  });
+
   it('takes the first verified mux across tiers and refreshes the standby without waiting for its timer', async () => {
     const socket = new TraversalSocket({
       bridgeHost: '203.0.113.10', bridgePort: 3333, tailscaleHost: '100.66.1.82',
