@@ -1276,7 +1276,7 @@ function TerminalPageComponent({
       data-terminal-shell-skin={effectiveTerminalShellSkin}
       data-workspace-id={workspaceId}
     >
-      {tabs && !tabsInStream ? <div className="workspace-header">{tabs}</div> : null}
+      {tabs && !tabsInStream ? <div className="workspace-header" data-edge-to-edge={isAndroid}>{tabs}</div> : null}
       {remoteWindowInputNotice ? (
         <RemoteWindowInputNoticeBanner
           notice={remoteWindowInputNotice}
