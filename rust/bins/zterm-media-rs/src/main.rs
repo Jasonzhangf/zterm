@@ -1637,7 +1637,7 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         let staged_opt = tokio::task::spawn_blocking(move || {
             let mut guard = ds.lock().ok()?;
             guard.ensure_stage()?;
-            guard.stage_windows(&targets_for_stage, false)
+            guard.stage_windows(&targets_for_stage, &[])
         })
         .await
         .ok()

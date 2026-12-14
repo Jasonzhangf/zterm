@@ -9,6 +9,16 @@ import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 
 const backListeners: Array<() => void> = [];
 
+function openLayout() {
+  const layout = screen.getByRole('button', { name: '布局' });
+  if (layout.getAttribute('aria-expanded') !== 'true') fireEvent.click(layout);
+}
+
+function clickPictureAction(name: string) {
+  openLayout();
+  fireEvent.click(screen.getByRole('button', { name }));
+}
+
 vi.mock('../../plugins/ScreenOrientationPlugin', () => ({
   isScreenOrientationSupported: vi.fn(() => false),
   ScreenOrientationPlugin: { getDeviceFormFactor: vi.fn(async () => ({ formFactor: 'tablet' })) },
@@ -318,7 +328,9 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     vi.stubGlobal('screen', { width: 576, height: 922 });
     vi.mocked(isScreenOrientationSupported).mockReturnValueOnce(true);
     const { surface, sendInput } = await openRemoteWindow(true);
-    expect(screen.getByTestId('remote-window-input-mode-toggle').textContent).toBe('触控');
+    openLayout();
+    expect(screen.getByTestId('remote-window-input-mode-toggle').textContent).toBe('输入模式 · 触控');
+    fireEvent.click(screen.getByRole('button', { name: '布局' }));
     const content = projectionElement();
     const before = content.style;
     const pinch = pinchMove(surface, 'out');
@@ -338,7 +350,7 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     const { surface, sendInput } = await openRemoteWindow(true);
     const content = projectionElement();
     const before = content.style;
-    fireEvent.click(screen.getByRole('button', { name: '调整画面' }));
+    clickPictureAction('调整画面');
     vi.useFakeTimers();
     const hold = nextPointerId();
     fireEvent.pointerDown(surface, touchOptions(hold, 100, 100, 0));
@@ -364,7 +376,7 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     expect(stylePx(content.style.top)).toBeCloseTo(pairTop - 20, 4);
     expect(remotePayloads(sendInput)).toEqual([]);
     const adjusted = content.style;
-    fireEvent.click(screen.getByRole('button', { name: '结束调整' }));
+    clickPictureAction('结束调整');
     const tap = nextPointerId();
     fireEvent.pointerDown(surface, touchOptions(tap, 106, 120, 0));
     await releasePointer(surface, tap, 106, 120);
@@ -378,8 +390,8 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     await releasePointer(surface, scroll.pointerId, scroll.endClientX, scroll.endClientY);
     expectOnlyVerticalRemoteScrolls(sendInput);
     expect(content.style).toEqual(adjusted);
-    fireEvent.click(screen.getByRole('button', { name: '调整画面' }));
-    fireEvent.click(screen.getByRole('button', { name: '还原画面' }));
+    clickPictureAction('调整画面');
+    clickPictureAction('还原画面');
     expect(content.style).toEqual(before);
   });
 
@@ -387,21 +399,22 @@ describe('RemoteWindowOverlay gesture matrix', () => {
     vi.stubGlobal('screen', { width: 800, height: 1280 });
     window.localStorage.setItem(REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY, 'mouse');
     const { surface, sendInput } = await openRemoteWindow(true);
-    fireEvent.click(screen.getByRole('button', { name: '调整画面' }));
+    clickPictureAction('调整画面');
     const finger = oneFingerVerticalMove(surface, 'up');
     await releasePointer(surface, finger.pointerId, finger.endClientX, finger.endClientY);
-    fireEvent.click(screen.getByRole('button', { name: '结束调整' }));
+    clickPictureAction('结束调整');
     expect(remotePayloads(sendInput)).toEqual([]);
-    expect(screen.getByTestId('remote-window-input-mode-toggle').textContent).toBe('鼠标');
+    openLayout();
+    expect(screen.getByTestId('remote-window-input-mode-toggle').textContent).toBe('输入模式 · 鼠标');
     expect(window.localStorage.getItem(REMOTE_WINDOW_INPUT_MODE_STORAGE_KEY)).toBe('mouse');
     fireEvent.click(screen.getByTestId('remote-window-input-mode-toggle'));
-    fireEvent.click(screen.getByTestId('remote-window-menu-option-touch'));
+    expect(screen.getByTestId('remote-window-input-mode-toggle').textContent).toBe('输入模式 · 触控');
     vi.useFakeTimers();
     const id = nextPointerId();
     fireEvent.pointerDown(surface, touchOptions(id, 150, 120, 0));
     act(() => vi.advanceTimersByTime(300));
     fireEvent.pointerMove(surface, touchOptions(id, 150, 90, 0));
-    fireEvent.click(screen.getByRole('button', { name: '调整画面' }));
+    clickPictureAction('调整画面');
     expect(remotePayloads(sendInput).map(({ event }) => event.phase)).toEqual(['down', 'move', 'up']);
     const pinch = pinchMove(surface, 'out');
     await releasePointer(surface, id, 150, 90);

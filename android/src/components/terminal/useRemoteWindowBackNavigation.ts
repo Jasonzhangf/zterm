@@ -1,19 +1,16 @@
 import { createStorageSchemaTable, formatRemoteWindowAppName, recordRemoteStreamHistory } from '@zterm/shared';
-import { useCallback, useEffect, useRef, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { isDesktopDisplayTarget } from './remote-window-overlay-helpers';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
+import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { readRemoteWindowHostApp, writeRemoteWindowHostApp, resolveRemoteWindowRestoreApp } from './remote-window-overlay-storage';
 
 export interface UseRemoteWindowBackNavigationOptions {
   active: boolean;
   lockedToolbarRef: RefObject<HTMLDivElement | null>;
-  streamStatusOpen: boolean;
-  appSwitchOpen: boolean;
   fullscreen: boolean;
-  closeStreamStatus: () => void;
-  closeAppSwitch: () => void;
   shrinkFullscreen: () => void;
   exitLocalStream: () => void;
 }
@@ -28,26 +25,66 @@ const POPOVER_OUTSIDE_IGNORE_SELECTOR = [
   '[data-testid="remote-window-toolbar-dropdown"]',
   '[data-testid="remote-window-settings-menu"]',
   '[data-testid="remote-window-target-picker"]',
+  '[data-testid="remote-window-corner-panel-layout"]',
+  '[data-testid="remote-window-corner-panel-tools"]',
+  '[data-testid="remote-window-input-fav-dock"]',
+  '[data-testid="remote-window-corner-layout"]',
+  '[data-testid="remote-window-active-app-switch-button"]',
+  '[data-testid="remote-window-quickbar-toggle-pill"]',
+  '[data-testid="remote-window-input-fav-toggle-pill"]',
 ].join(',');
 
 function focusLockedToolbarControl(
   lockedToolbarRef: RefObject<HTMLDivElement | null>,
   testId: string,
 ) {
-  lockedToolbarRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)?.focus?.();
+  const activeElement = document.activeElement as HTMLElement | null;
+  if (activeElement?.dataset.testid === testId) {
+    activeElement.focus();
+    return;
+  }
+  const control = lockedToolbarRef.current?.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
+    ?? document.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  control?.focus?.();
 }
 
 export function useRemoteWindowBackNavigation({
   active,
   lockedToolbarRef,
-  streamStatusOpen,
-  appSwitchOpen,
   fullscreen,
-  closeStreamStatus,
-  closeAppSwitch,
   shrinkFullscreen,
   exitLocalStream,
-}: UseRemoteWindowBackNavigationOptions): () => boolean {
+}: UseRemoteWindowBackNavigationOptions): {
+  openCorner: RemoteWindowCorner | null;
+  streamStatusOpen: boolean;
+  appSwitchOpen: boolean;
+  toggleCorner: (corner: RemoteWindowCorner) => void;
+  openCornerPanel: (corner: RemoteWindowCorner) => void;
+  closeCorner: () => void;
+  closeStreamStatus: () => void;
+  toggleStreamStatus: () => void;
+  handleBack: () => boolean;
+} {
+  const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>(null);
+  const [streamStatusOpen, setStreamStatusOpen] = useState(false);
+  const appSwitchOpen = openCorner === 'target';
+  const closeStreamStatus = useCallback(() => setStreamStatusOpen(false), []);
+  const closeCorner = useCallback(() => {
+    setStreamStatusOpen(false);
+    setOpenCorner(null);
+  }, []);
+  const toggleStreamStatus = useCallback(() => {
+    setOpenCorner('tools');
+    setStreamStatusOpen((current) => !current);
+  }, []);
+  const openCornerPanel = useCallback((corner: RemoteWindowCorner) => {
+    setStreamStatusOpen(false);
+    setOpenCorner(corner);
+  }, []);
+  const toggleCorner = useCallback((corner: RemoteWindowCorner) => {
+    setStreamStatusOpen(false);
+    setOpenCorner((current) => current === corner ? null : corner);
+  }, []);
   const handleBack = useCallback((): boolean => {
     const backSteps: ReadonlyArray<{ readonly when: boolean; readonly run: () => void }> = [
       {
@@ -60,9 +97,16 @@ export function useRemoteWindowBackNavigation({
       {
         when: appSwitchOpen,
         run: () => {
-          closeAppSwitch();
+          closeCorner();
           focusLockedToolbarControl(lockedToolbarRef, 'remote-window-active-app-switch-button');
         },
+      },
+      {
+        // Tools contains the More sheet. Closing More returns focus to its
+        // trigger and leaves the container open, so Back proceeds to the
+        // fullscreen mode action instead of requiring a redundant extra step.
+        when: openCorner !== null && (openCorner !== 'tools' || !fullscreen),
+        run: closeCorner,
       },
       { when: fullscreen, run: shrinkFullscreen },
       { when: true, run: exitLocalStream },
@@ -71,10 +115,11 @@ export function useRemoteWindowBackNavigation({
     return true;
   }, [
     appSwitchOpen,
-    closeAppSwitch,
+    closeCorner,
     closeStreamStatus,
     exitLocalStream,
     fullscreen,
+    openCorner,
     lockedToolbarRef,
     shrinkFullscreen,
     streamStatusOpen,
@@ -114,20 +159,19 @@ export function useRemoteWindowBackNavigation({
   }, [active, handleBack]);
 
   useEffect(() => {
-    if (!active || (!streamStatusOpen && !appSwitchOpen)) return undefined;
+    if (!active || (!streamStatusOpen && !appSwitchOpen && openCorner === null)) return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
       if (!target || lockedToolbarRef.current?.contains(target) || target.closest?.(POPOVER_OUTSIDE_IGNORE_SELECTOR)) {
         return;
       }
-      if (streamStatusOpen) closeStreamStatus();
-      if (appSwitchOpen) closeAppSwitch();
+      closeCorner();
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-  }, [active, appSwitchOpen, closeAppSwitch, closeStreamStatus, lockedToolbarRef, streamStatusOpen]);
+  }, [active, appSwitchOpen, closeCorner, closeStreamStatus, lockedToolbarRef, openCorner, streamStatusOpen]);
 
-  return handleBack;
+  return { openCorner, streamStatusOpen, appSwitchOpen, toggleCorner, openCornerPanel, closeCorner, closeStreamStatus, toggleStreamStatus, handleBack };
 }
 
 const LAST_ACTIVE_STREAM_KEY = 'zterm:android:rw-last-active-session:v1';

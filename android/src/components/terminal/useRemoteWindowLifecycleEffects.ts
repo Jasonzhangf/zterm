@@ -49,6 +49,7 @@ export interface UseRemoteWindowLifecycleEffectsParams<TInputContext = unknown> 
   activeFocusStreamIdRef: MutableRefObject<string | null>;
   pendingFocusStreamIdRef: MutableRefObject<string | null>;
   collectStreamStatsRef: MutableRefObject<(() => Promise<unknown>) | null>;
+  readMediaActivityRef?: MutableRefObject<(() => Promise<unknown>) | null>;
   activeHandoffRef: MutableRefObject<{ previousStreamId: string } | null>;
   handoffPreviousInvalidatedRef: MutableRefObject<string | null>;
   suppressBackgroundCloseUntilRef: MutableRefObject<number>;
@@ -113,6 +114,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     activeFocusStreamIdRef,
     pendingFocusStreamIdRef,
     collectStreamStatsRef,
+    readMediaActivityRef,
     activeHandoffRef,
     handoffPreviousInvalidatedRef,
     suppressBackgroundCloseUntilRef,
@@ -160,6 +162,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     if (activeFocusStreamIdRef.current === targetStreamId) activeFocusStreamIdRef.current = null;
     if (pendingFocusStreamIdRef.current === targetStreamId) pendingFocusStreamIdRef.current = null;
     collectStreamStatsRef.current = null;
+    if (readMediaActivityRef) readMediaActivityRef.current = null;
     lastAutoResizedKeyRef.current = null;
     ephemeralRecoverySmoothRef.current = false;
     resetQualityApplyState();
@@ -178,6 +181,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     activeStreamIdRef,
     clearSurfacePointerState,
     collectStreamStatsRef,
+    readMediaActivityRef,
     ephemeralRecoverySmoothRef,
     lastAutoResizedKeyRef,
     pendingFocusStreamIdRef,
@@ -422,6 +426,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     activeFocusStreamIdRef.current = null;
     pendingFocusStreamIdRef.current = null;
     collectStreamStatsRef.current = null;
+    if (readMediaActivityRef) readMediaActivityRef.current = null;
     lastAutoResizedKeyRef.current = null;
     resetQualityApplyState();
     setReceiverMediaStream(null);
@@ -449,6 +454,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     activeSessionId,
     activeStreamIdRef,
     collectStreamStatsRef,
+    readMediaActivityRef,
     lastAutoResizedKeyRef,
     pendingFocusStreamIdRef,
     resetQualityApplyState,

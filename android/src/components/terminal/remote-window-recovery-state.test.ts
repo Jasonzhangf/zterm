@@ -37,7 +37,19 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
   it.each(['starting', 'awaiting-first-data', 'awaiting-first-frame'])('keeps %s in flight', (streamStatus) => {
     expect(reduceRemoteWindowRecoveryDecision({
       type: 'sync', locked: true, streamStatus, hasSession: true, online: true, attempt: 0,
-    })).toMatchObject({ phase: 'idle', delayMs: null, retryNow: false });
+    })).toMatchObject({ phase: 'idle', delayMs: null, retryNow: false, resetAttempt: false });
+  });
+
+  it('preserves the attempt budget through starting and resets only after verified streaming', () => {
+    expect(reduceRemoteWindowRecoveryDecision({
+      type: 'sync', locked: true, streamStatus: 'starting', hasSession: true, online: true, attempt: 3,
+    })).toMatchObject({ phase: 'idle', resetAttempt: false });
+    expect(reduceRemoteWindowRecoveryDecision({
+      type: 'sync', locked: true, streamStatus: 'error', hasSession: true, online: true, attempt: 3,
+    })).toMatchObject({ phase: 'backoff-scheduled', delayMs: 3000, resetAttempt: false });
+    expect(reduceRemoteWindowRecoveryDecision({
+      type: 'sync', locked: true, streamStatus: 'streaming', hasSession: true, online: true, attempt: 3,
+    })).toMatchObject({ phase: 'idle', resetAttempt: true });
   });
 
   it('waits for network online when offline and retries immediately on online event', () => {
@@ -65,6 +77,29 @@ describe('reduceRemoteWindowRecoveryDecision', () => {
       resetAttempt: true,
       retryNow: true,
     });
+  });
+
+  it('routes foreground resume through the bounded error recovery decision', () => {
+    expect(reduceRemoteWindowRecoveryDecision({
+      type: 'foreground-resume',
+      locked: true,
+      streamStatus: 'error',
+      hasSession: true,
+      transportReady: true,
+    })).toEqual({
+      phase: 'idle',
+      delayMs: null,
+      fallbackToSmooth: true,
+      resetAttempt: true,
+      retryNow: true,
+    });
+    expect(reduceRemoteWindowRecoveryDecision({
+      type: 'foreground-resume',
+      locked: true,
+      streamStatus: 'error',
+      hasSession: true,
+      transportReady: false,
+    })).toMatchObject({ retryNow: false });
   });
 
   it('applies bounded exponential backoff on error and stops at max attempts', () => {

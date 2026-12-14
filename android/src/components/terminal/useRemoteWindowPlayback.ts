@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type {
   DecodedFrameCommit,
+  RemoteWindowMediaActivitySample,
   RemoteWindowPlaybackBinding,
 } from '../../lib/remote-window-receiver-runtime';
+import { subscribeNativeForegroundResume } from '../../lib/native-lifecycle-channel';
 
 export interface RemoteWindowVideoDebugSnapshot {
   attached: boolean;
@@ -57,7 +59,23 @@ export interface UseRemoteWindowPlaybackOptions {
   onFirstDecodedFrame?: (info: { streamId: string; width: number; height: number }) => void;
   onProjectionError?: (message: string) => void;
   commitDecodedFrame?: (commit: DecodedFrameCommit) => boolean;
+  readMediaActivityRef?: RefObject<(() => Promise<RemoteWindowMediaActivitySample | null>) | null>;
 }
+
+type ForegroundMediaHealthAction = 'healthy' | 'count-no-receive' | 'hold';
+type ForegroundMediaHealthInput = 'bytes-advanced' | 'bytes-unchanged' | 'invalid-sample';
+
+// @table:decision object=ForegroundMediaHealth module=remote_window_playback
+const FOREGROUND_MEDIA_HEALTH_ROWS = Object.freeze([
+  { state: 'foreground-resume', fact: 'bytes-advanced', op: 'healthy' },
+  { state: 'foreground-resume', fact: 'bytes-unchanged', op: 'count-no-receive' },
+  { state: 'foreground-resume', fact: 'invalid-sample', op: 'hold' },
+] as const satisfies readonly { state: string; fact: ForegroundMediaHealthInput; op: ForegroundMediaHealthAction }[]);
+const FOREGROUND_MEDIA_HEALTH_TABLE = Object.freeze(Object.fromEntries(
+  FOREGROUND_MEDIA_HEALTH_ROWS.map((row) => [row.fact, row.op]),
+) as Record<ForegroundMediaHealthInput, ForegroundMediaHealthAction>);
+
+const FOREGROUND_NO_RECEIVE_INTERVALS = 5;
 
 export function useRemoteWindowPlayback({
   receiverMediaStream,
@@ -73,6 +91,7 @@ export function useRemoteWindowPlayback({
   onFirstDecodedFrame,
   onProjectionError,
   commitDecodedFrame,
+  readMediaActivityRef,
 }: UseRemoteWindowPlaybackOptions) {
   const [videoHasPlayed, setVideoHasPlayed] = useState(false);
   const videoHasPlayedRef = useRef(false);
@@ -108,6 +127,17 @@ export function useRemoteWindowPlayback({
     decodedFirstFrameAt: null as number | null,
     playingAt: null as number | null,
   });
+  const resumeRearmTimerRef = useRef<number | null>(null);
+  const resumeHealth = useRef<{
+    deadline: number;
+    baselineFrames: number;
+    muted: number;
+    noReceiveIntervals: number;
+    previousActivity: RemoteWindowMediaActivitySample | null;
+    readingActivity: boolean;
+  } | null>(null);
+  const streamStatusRef = useRef(streamStatus);
+  streamStatusRef.current = streamStatus;
 
   const updateVisibility = useCallback((visible: boolean) => {
     videoHasPlayedRef.current = visible;
@@ -523,6 +553,43 @@ export function useRemoteWindowPlayback({
       trackId: track?.id || null,
     };
     requestPlayback(receiverMediaStream, epoch, track);
+    let wasVisible = typeof document === 'undefined' || document.visibilityState !== 'hidden';
+    const scheduleRearm = (nativeResume = false) => {
+      if (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (resumeRearmTimerRef.current !== null) return;
+      resumeRearmTimerRef.current = window.setTimeout(() => {
+        resumeRearmTimerRef.current = null;
+        wasVisible = true;
+        const status = streamStatusRef.current;
+        if (
+          (status === 'streaming' || status === 'awaiting-first-data' || status === 'awaiting-first-frame')
+          && playbackBindingRef.current?.stream === receiverMediaStream
+        ) {
+          resumeHealth.current = {
+            deadline: Date.now() + 12_000,
+            baselineFrames: playbackStatsRef.current.framesReceived,
+            muted: 0, noReceiveIntervals: 0, previousActivity: null, readingActivity: false,
+          };
+          rearmBoundPlayback();
+        }
+      }, 0);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        wasVisible = false;
+        resumeHealth.current = null;
+        return;
+      }
+      if (!wasVisible) scheduleRearm();
+    };
+    const onPageShow = () => scheduleRearm();
+    const onFocus = () => scheduleRearm();
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', onFocus);
+    // Subscribe only while this hook owns a receiver binding, so a resume
+    // cannot rearm a stream before playback has been attached.
+    const unsubscribeNativeResume = subscribeNativeForegroundResume(() => scheduleRearm(true));
     const pollTimer = window.setInterval(() => {
       if (videoElementRef.current?.srcObject === receiverMediaStream) {
         publishDebugSnapshot('play-poll');
@@ -535,10 +602,19 @@ export function useRemoteWindowPlayback({
         playbackBindingRef.current = null;
       }
       cancelPlaybackFrameCallback();
+      unsubscribeNativeResume();
+      resumeHealth.current = null;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('focus', onFocus);
+      if (resumeRearmTimerRef.current !== null) {
+        window.clearTimeout(resumeRearmTimerRef.current);
+        resumeRearmTimerRef.current = null;
+      }
       window.clearInterval(pollTimer);
       window.clearTimeout(stopTimer);
     };
-  }, [cancelPlaybackFrameCallback, publishDebugSnapshot, receiverMediaStream, requestPlayback, updateVisibility, videoElementRef]);
+  }, [cancelPlaybackFrameCallback, publishDebugSnapshot, receiverMediaStream, rearmBoundPlayback, requestPlayback, updateVisibility, videoElementRef]);
 
   // Self-heal if <video> mounts or remounts on a later commit after receiverMediaStream was already set
   // (for example across foreground resume or portal remounts), so video.srcObject is never left null.
@@ -588,9 +664,11 @@ export function useRemoteWindowPlayback({
     if (!waitingOrStreaming || !receiverMediaStream) {
       return;
     }
+    const track = receiverMediaStream.getVideoTracks?.()[0];
+    const onEnded = () => onProjectionError?.('remote window video track ended');
+    track?.addEventListener?.('ended', onEnded);
     const timer = window.setInterval(() => {
       const video = videoElementRef.current;
-      const track = typeof receiverMediaStream.getTracks === 'function' ? receiverMediaStream.getTracks()[0] : undefined;
       if (video && video.paused && !video.ended && video.srcObject === receiverMediaStream && typeof video.play === 'function') {
         void Promise.resolve(video.play()).catch(() => undefined);
       }
@@ -608,13 +686,73 @@ export function useRemoteWindowPlayback({
         streamId,
       };
       setLiveDiagnostics(next);
-      if (track?.readyState === 'ended') {
-        onProjectionError?.('remote window video track ended');
-        return;
+      const health = resumeHealth.current;
+      if (!health || playbackBindingRef.current?.stream !== receiverMediaStream) return;
+      health.muted = track?.muted ? health.muted + 1 : 0;
+      const expired = Date.now() >= health.deadline;
+      if (expired || health.muted >= 3 || video?.error || track?.readyState === 'ended') resumeHealth.current = null;
+      if (track?.readyState === 'ended') onEnded();
+      else if (video?.error) onProjectionError?.(`remote window video element failed: ${video.error.message || video.error.code}`);
+      else if (health.muted >= 3) onProjectionError?.('remote window video track remained muted after foreground resume');
+      else if (expired) {
+        // A stats timeout alone says nothing about transport liveness.
+        // Re-arm only the local projection if neither source made progress.
+        if (next.framesReceived === health.baselineFrames) {
+          publishDebugSnapshot('foreground-media-health-unconfirmed');
+          rearmBoundPlayback();
+        }
+      } else if (!health.readingActivity) {
+        const readActivity = readMediaActivityRef?.current;
+        if (readActivity) {
+          health.readingActivity = true;
+          void readActivity().then((sample) => {
+            if (resumeHealth.current !== health || playbackBindingRef.current?.stream !== receiverMediaStream) return;
+            const previous = health.previousActivity;
+            const sameIdentity = sample?.streamId === streamId
+              && sample.lane === 'focus'
+              && (!receiverPlaybackBinding || sample.mediaEpoch === receiverPlaybackBinding.mediaEpoch)
+              && sample.trackId === (receiverPlaybackBinding?.trackId ?? playbackBindingRef.current?.trackId)
+              && previous?.streamId === sample.streamId
+              && previous.mediaEpoch === sample.mediaEpoch
+              && previous.trackId === sample.trackId;
+            const input: ForegroundMediaHealthInput = !sample || !previous || !sameIdentity
+              ? 'invalid-sample'
+              : sample.bytesReceived > previous.bytesReceived
+                ? 'bytes-advanced'
+                : sample.bytesReceived === previous.bytesReceived
+                  ? 'bytes-unchanged'
+                  : 'invalid-sample';
+            const action = FOREGROUND_MEDIA_HEALTH_TABLE[input];
+            health.previousActivity = sample;
+            if (input === 'invalid-sample') health.noReceiveIntervals = 0;
+            if (action === 'healthy') {
+              resumeHealth.current = null;
+            } else if (action === 'count-no-receive') {
+              health.noReceiveIntervals += 1;
+              if (health.noReceiveIntervals >= FOREGROUND_NO_RECEIVE_INTERVALS) {
+                resumeHealth.current = null;
+                onProjectionError?.('remote window video receive stopped after foreground resume');
+              }
+            }
+            health.readingActivity = false;
+          }).catch((error) => {
+            if (resumeHealth.current === health) {
+              health.readingActivity = false;
+              health.previousActivity = null;
+              health.noReceiveIntervals = 0;
+              publishDebugSnapshot('foreground-media-health-sample-failed', {
+                error: error instanceof Error ? error.message : String(error),
+              });
+            }
+          });
+        }
       }
     }, 1000);
-    return () => window.clearInterval(timer);
-  }, [onProjectionError, receiverMediaStream, streamId, streamStatus, videoElementRef]);
+    return () => {
+      track?.removeEventListener?.('ended', onEnded);
+      window.clearInterval(timer);
+    };
+  }, [onProjectionError, publishDebugSnapshot, readMediaActivityRef, rearmBoundPlayback, receiverMediaStream, receiverPlaybackBinding, streamId, streamStatus, videoElementRef]);
 
   const subscribeDecodedFrame = useCallback((callback: (frame: RemoteWindowDecodedFrame) => void) => {
     decodedFrameSubscribersRef.current.add(callback);

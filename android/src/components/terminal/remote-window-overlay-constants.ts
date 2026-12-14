@@ -25,4 +25,6 @@ export const REMOTE_WINDOW_DOUBLE_TAP_SLOP_PX = 8;
 
 export type RemoteWindowInputMode = 'touch' | 'mouse';
 
+export type RemoteWindowCorner = 'layout' | 'target' | 'tools' | 'input';
+
 export type FloatingResizeAnchor = 'left-bottom' | 'right-bottom';

@@ -21,6 +21,44 @@ export interface RemoteWindowAppSwitchProps {
   onDismiss: () => void;
 }
 
+export interface RemoteWindowLockedAppSwitchProps {
+  visible: boolean;
+  targets: RemoteWindowStreamTargetManifest[];
+  siblings?: RemoteWindowStreamTargetManifest[];
+  currentTarget: RemoteWindowStreamTargetManifest | null;
+  catalogSyncError: string | null;
+  onSwitchFocus: (target: RemoteWindowStreamTargetManifest) => void;
+  onSelectTarget: (target: RemoteWindowStreamTargetManifest) => void;
+  onDismiss: () => void;
+}
+
+export function RemoteWindowAppSwitchPanel({
+  visible,
+  targets,
+  siblings,
+  currentTarget,
+  catalogSyncError,
+  onSwitchFocus,
+  onSelectTarget,
+  onDismiss,
+}: RemoteWindowLockedAppSwitchProps) {
+  if (!visible) return null;
+  if (!currentTarget) throw new Error('Remote window target-locked app switch requires a current target');
+  return (
+    <RemoteWindowAppSwitch
+      targets={targets}
+      activeTargetId={currentTarget.streamTargetId}
+      catalogSyncError={catalogSyncError}
+      onSelectTarget={(target) => {
+        onDismiss();
+        if (siblings?.some((item) => item.streamTargetId === target.streamTargetId)) onSwitchFocus(target);
+        else onSelectTarget(target);
+      }}
+      onDismiss={onDismiss}
+    />
+  );
+}
+
 export function RemoteWindowAppSwitch({
   targets,
   activeTargetId,
@@ -101,7 +139,7 @@ export function RemoteWindowAppSwitch({
   };
 
   return (
-    <div data-testid="remote-window-active-app-switch-list" data-no-drag="true" style={styles.appSwitchPopover}>
+    <div data-testid="remote-window-active-app-switch-list" data-no-drag="true" className="rw-corner-target-list" style={styles.appSwitchPopover}>
       {catalogSyncError ? (
         <div data-testid="remote-window-active-catalog-sync-error" style={styles.appSwitchError}>
           {catalogSyncError}

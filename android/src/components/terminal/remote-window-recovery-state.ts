@@ -15,7 +15,7 @@ export type RemoteWindowRecoverySignal =
       attempt: number;
     }
   | {
-      type: 'online' | 'transport-ready';
+      type: 'online' | 'transport-ready' | 'foreground-resume';
       locked: boolean;
       streamStatus: string | null;
       hasSession: boolean;
@@ -42,12 +42,22 @@ const REMOTE_WINDOW_RECOVERY_BACKOFF_DELAYS_MS = [100, 500, 1500, 3000, 5000] as
 export function reduceRemoteWindowRecoveryDecision(
   signal: RemoteWindowRecoverySignal,
 ): RemoteWindowRecoveryDecision {
-  if (!signal.locked || signal.streamStatus !== 'error') {
+  if (!signal.locked || signal.streamStatus === 'streaming') {
     return {
       phase: 'idle',
       delayMs: null,
       fallbackToSmooth: false,
       resetAttempt: true,
+      retryNow: false,
+    };
+  }
+
+  if (signal.streamStatus !== 'error') {
+    return {
+      phase: 'idle',
+      delayMs: null,
+      fallbackToSmooth: false,
+      resetAttempt: false,
       retryNow: false,
     };
   }

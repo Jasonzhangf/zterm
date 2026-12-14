@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { applyRemoteWindowStreamEvent, createInitialRemoteWindowStreamMemory } from '@zterm/shared';
 import { useState } from 'react';
 import { useRemoteWindowStreamStarter, type UseRemoteWindowStreamStarterOptions } from './useRemoteWindowStreamStarter';
 import { useRemoteWindowSelectionAdmission } from './useRemoteWindowSelectionAdmission';
+import { resolveUnifiedStreamCanvasProfile } from './remote-window-canvas-profile';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
 import type { RemoteWindowStreamTargetManifest, RemoteWindowStreamTargetsResponsePayload } from '../../lib/types';
 
@@ -15,7 +18,10 @@ const target: RemoteWindowStreamTargetManifest = {
   capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px', scale: 1, createdAt: '2026-12-12' },
 };
 
-function harness(initial: RemoteWindowOverlayState) {
+function harness(
+  initial: RemoteWindowOverlayState,
+  overrides: { resolutionScale?: 'native' | '2160p' | '1080p' | '720p' | 'half' } = {},
+) {
   const ref = <T,>(current: T) => ({ current });
   const effects = Object.fromEntries([
     'stopStream', 'invalidatePlayback', 'restoreRetainedReceiverPlayback', 'updateReceiverVideoVisibility',
@@ -30,11 +36,12 @@ function harness(initial: RemoteWindowOverlayState) {
     ...effects, activeSessionId: 'session', embedded: false, embeddedFullscreen: false, browserPickerOpen: false,
     quickBarExpanded: false, bottomDockOcclusionPx: 0, baseSurfaceSize: { width: 412, height: 800 },
     networkQuality: null, qualitySettings: { preference: 'smooth', maxBitrateCapMbps: null, maxFrameRateFps: 30 },
-    resolutionScale: 'half', bitrateTier: 'smooth', fontScalePresetRef: ref('medium'),
+    resolutionScale: overrides.resolutionScale ?? 'half', bitrateTier: 'smooth', fontScalePresetRef: ref('medium'),
     handoffVideoVisibilityRef: ref(null), videoHasPlayedRef: ref(false), activeStreamIdRef: ref('old'),
     activeCanvasStreamIdRef: ref(null), activeFocusStreamIdRef: ref(null), pendingFocusStreamIdRef: ref(null),
     streamRequestEpochRef: ref(1), handoffEpochRef: ref(0), activeHandoffRef: ref(null),
     handoffPreviousInvalidatedRef: ref(null), ephemeralRecoverySmoothRef: ref(false), collectStreamStatsRef: ref(null),
+    readMediaActivityRef: ref(null),
     setPlayoutPresetRef: ref(null), startStream,
   } as unknown as Omit<UseRemoteWindowStreamStarterOptions, 'state' | 'setState'>;
   const hook = renderHook(() => {
@@ -61,6 +68,49 @@ function locked(state: 'IDLE' | 'CLEANUP_PENDING' | 'OCCUPIED'): RemoteWindowOve
 
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear(); });
 describe('remote window start admission', () => {
+  it.each([
+    [900, 1000],
+    [640, 480],
+  ])('requests native capture pixels for a %sx%s target without upscaling', async (width, height) => {
+    const sourceTarget = {
+      ...target,
+      videoTarget: {
+        ...target.videoTarget,
+        windowBoundsTopLeftPx: { x: 0, y: 0, width, height },
+        cropRectTopLeftPx: { x: 0, y: 0, width, height },
+      },
+    } satisfies RemoteWindowStreamTargetManifest;
+    const { result, startStream } = harness(locked('IDLE'), { resolutionScale: 'native' });
+    await act(async () => { result.current.start(sourceTarget, [sourceTarget], 1); });
+    expect(startStream.mock.calls[0][3].videoProfile).toMatchObject({
+      maxCaptureWidth: width,
+      maxCaptureHeight: height,
+    });
+  });
+
+  it('keeps unified canvas sizing for a non-native resolution selection', async () => {
+    const { result, startStream } = harness(locked('IDLE'), { resolutionScale: 'half' });
+    await act(async () => { result.current.start(target, [target], 1); });
+    const unifiedCanvas = resolveUnifiedStreamCanvasProfile({
+      viewportWidthCss: 412,
+      viewportHeightCss: 800,
+      preset: 'medium',
+      displayBounds: null,
+    });
+    expect(startStream.mock.calls[0][3].videoProfile).toMatchObject({
+      maxCaptureWidth: unifiedCanvas.canvasWidth,
+      maxCaptureHeight: unifiedCanvas.canvasHeight,
+    });
+  });
+
+  it('passes retry intent to the admission owner without advancing its epoch in the controller', () => {
+    const controllerSource = readFileSync(resolve(process.cwd(), 'src/components/terminal/RemoteWindowOverlayController.tsx'), 'utf8');
+    expect(controllerSource).toContain('startSelectedTargetRef.current?.(target, targets, streamRequestEpochRef.current);');
+    expect(controllerSource).not.toContain('startSelectedTargetRef.current?.(target, targets, ++streamRequestEpochRef.current);');
+    expect(controllerSource).toContain("requestSelectedTarget(state.target, state.targets, streamRequestEpochRef.current, 'takeover');");
+    expect(controllerSource).not.toContain("requestSelectedTarget(state.target, state.targets, ++streamRequestEpochRef.current, 'takeover');");
+  });
+
   it.each([
     ['missing', true], ['refused', true], ['refresh-error', true],
     ['missing', false], ['refused', false], ['refresh-error', false],
@@ -124,11 +174,41 @@ describe('remote window start admission', () => {
     expect(result.current.state).toMatchObject({ streamId: 'committed', streamStatus: 'awaiting-first-data', streamFsm: { streamId: 'committed', state: 'AWAITING_FIRST_FRAME' } });
   });
 
+  it('forwards the committed receiver media activity reader to playback health observation', async () => {
+    const readMediaActivity = vi.fn(async () => null);
+    const { result, startStream, options } = harness(locked('IDLE'));
+    startStream.mockResolvedValue({ streamId: 'committed', readMediaActivity });
+
+    await act(async () => { result.current.start(target, [target], 1); });
+
+    expect(options.readMediaActivityRef?.current).toBe(readMediaActivity);
+  });
+
   it('consumes explicit takeover once even before React commits the new projection', async () => {
     const { result, startStream } = harness(locked('OCCUPIED'));
     await act(async () => {
       result.current.start(target, [target], 1, true);
       expect(result.current.start(target, [target], 1, true)).toEqual({ refusedReason: 'START_STREAM invalid in CONNECTING' });
+    });
+    expect(startStream).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an admitted start current when an overlapping duplicate is refused', async () => {
+    const { result, startStream, options } = harness(locked('IDLE'));
+    let resolveStart!: (value: { streamId: string }) => void;
+    startStream.mockImplementationOnce(() => new Promise((resolve) => { resolveStart = resolve; }));
+    act(() => {
+      result.current.start(target, [target], options.streamRequestEpochRef.current);
+      expect(result.current.start(target, [target], options.streamRequestEpochRef.current)).toEqual({
+        refusedReason: 'START_STREAM invalid in CONNECTING',
+      });
+    });
+    const admittedEpoch = options.streamRequestEpochRef.current;
+    expect(admittedEpoch).toBe(2);
+    await act(async () => { resolveStart({ streamId: 'admitted' }); });
+    expect(options.streamRequestEpochRef.current).toBe(admittedEpoch);
+    expect(result.current.state).toMatchObject({
+      streamId: 'admitted', streamStatus: 'awaiting-first-data', streamFsm: { state: 'AWAITING_FIRST_FRAME' },
     });
     expect(startStream).toHaveBeenCalledTimes(1);
   });

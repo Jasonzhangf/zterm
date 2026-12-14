@@ -203,6 +203,29 @@ describe('useOpenTabLifecycleEffects', () => {
     expect(onForegroundResume).toHaveBeenCalled();
   });
 
+  it('routes a native page-show signal through the existing foreground recovery owner', () => {
+    vi.useFakeTimers();
+    const onForegroundResume = vi.fn();
+    const onForegroundActiveChange = vi.fn();
+    const auditOpenTabsAgainstRemoteSessions = vi.fn(async () => undefined);
+    render(<LifecycleHarness
+      onForegroundResume={onForegroundResume}
+      onForegroundActiveChange={onForegroundActiveChange}
+      auditOpenTabsAgainstRemoteSessions={auditOpenTabsAgainstRemoteSessions}
+    />);
+
+    capacitorAppHarness.emit('appStateChange', { isActive: false });
+    onForegroundActiveChange.mockClear();
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
+    window.ZTermNativeLifecycle?.notifyForegroundResume();
+
+    expect(onForegroundResume).toHaveBeenCalledTimes(1);
+    expect(onForegroundResume).toHaveBeenCalledWith('resume');
+    expect(auditOpenTabsAgainstRemoteSessions).toHaveBeenCalledTimes(1);
+    expect(onForegroundActiveChange).toHaveBeenCalledTimes(1);
+    expect(onForegroundActiveChange).toHaveBeenCalledWith(true);
+  });
+
   it('does not start native background execution when no retained session exists', async () => {
     const onForegroundActiveChange = vi.fn();
     render(<LifecycleHarness

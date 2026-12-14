@@ -1,20 +1,26 @@
 # ZTerm for HarmonyOS
 
 The Stage application uses ArkWeb to render the same React entry, terminal and
-session logic as the Android application. The Harmony build reads its identity
-from AppScope/app.json5. It excludes Android APK installation, automatic update
-checks and the Android permission checklist. Use a signed HAP for upgrades.
+session logic as the Android application. Harmony app identity comes from the
+Android package version and `.build-meta.json`, using Android's shared
+`app-version.mjs` rules. The supported build entry synchronizes `AppScope` and
+the Web Settings identity on every build. It excludes Android APK installation,
+automatic update checks and the Android permission checklist. Use a signed HAP
+for upgrades.
 
 ## Build on macOS
 
 Install the workspace's pnpm version, Node, Rust with wasm32-unknown-unknown,
-and DevEco Studio 6.1.1 with the HarmonyOS API 24 SDK. From the repository root
-run the following commands.
+and DevEco Studio 6.1.1 with the HarmonyOS API 24 SDK. From any directory in
+this worktree, run the following commands. The first command is the complete
+real HAP build entry: it reads the current Android version/build number,
+synchronizes Harmony AppScope, builds the Settings/Web assets with the same
+version values, then packages the HAP.
 
 ```sh
 pnpm install --frozen-lockfile
 cp -n harmony/build-profile.example.json5 harmony/build-profile.json5
-pnpm --dir android exec vite build --config ../harmony/scripts/vite.config.ts
+./harmony/scripts/build-hap.sh
 node --test harmony/tests/web/*.test.mjs harmony/tests/input/*.test.mjs
 pnpm --dir android exec vitest run --config ../harmony/tests/web/vitest.config.ts ../harmony/tests/web/theme-bridge.test.tsx
 pnpm --dir android exec tsc --noEmit -p ../harmony/tests/web/tsconfig.json
@@ -32,14 +38,21 @@ the generated signing configuration. Keep build-profile.json5 local. It can
 contain signing credentials. The checked-in example must remain unsigned.
 
 ```sh
-cd harmony
 export DEVECO_STUDIO_HOME=/Applications/DevEco-Studio.app/Contents
-export JAVA_HOME="$DEVECO_STUDIO_HOME/jbr/Contents/Home"
-export DEVECO_NODE_HOME="$DEVECO_STUDIO_HOME/tools/node"
-export DEVECO_SDK_HOME="$DEVECO_STUDIO_HOME/sdk"
-export PATH="$JAVA_HOME/bin:$DEVECO_NODE_HOME/bin:$DEVECO_STUDIO_HOME/tools/hvigor/bin:$DEVECO_SDK_HOME/default/openharmony/toolchains:$PATH"
-hvigorw assembleHap --mode module -p module=entry@default -p product=default -p buildMode=debug --no-daemon
+./harmony/scripts/build-hap.sh
+./harmony/scripts/build-hap.sh release
 ```
+
+The optional mode is `debug` or `release`; it defaults to `debug`.
+
+The entry reads the current `android/.build-meta.json`; it does not allocate or
+change an Android build number. The resulting `AppScope/app.json5` carries
+`versionName = <android package version>.<buildNumber>` and Android's normal
+`versionCode` formula. The Settings page receives those exact `versionName`,
+`buildNumber` and `versionCode` values. Direct Vite/Hvigor packaging commands
+bypass this synchronization and are not supported build entries. Harmony has
+no in-app upgrade path; HAP installation and signing remain separate release
+steps.
 
 ## Device regression
 

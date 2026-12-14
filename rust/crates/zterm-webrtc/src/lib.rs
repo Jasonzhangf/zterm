@@ -191,7 +191,7 @@ impl WebRtcStreamSession {
 
                 while let Ok((packets, _)) = rtp_sender.read_rtcp().await {
                     // 1. Single-owner VideoQoS controller (RustDesk video_qos.rs model):
-                    //    packet-loss congestion detection + 2-sample confirmation + AIMD + restore guard.
+                    //    packet-loss congestion detection + sustained confirmation + AIMD + restore guard.
                     let mut sample: Option<(u8, u32)> = None;
                     for pkt in &packets {
                         if let Some(rr) = pkt.as_any().downcast_ref::<webrtc::rtcp::receiver_report::ReceiverReport>() {
@@ -526,7 +526,7 @@ fn compute_stream_pacer_bps(encoder_bitrate_bps: u32, relay_only: bool) -> u64 {
 /// Single-owner adaptive VBR QoS controller aligned with RustDesk `video_qos.rs`:
 /// - Uses actual RTCP packet loss (`fraction_lost`) for congestion detection (NOT VFR
 ///   interarrival jitter, which spikes on ScreenCaptureKit static-screen pauses even on 0%-loss LAN).
-/// - Requires 2 consecutive moderate loss samples to avoid single-packet oscillation.
+/// - Requires sustained moderate loss before reducing bitrate.
 /// - Applies immediate multiplicative decrease on severe packet loss (>= 8%).
 /// - Guards bitrate restoration against rapid re-congestion oscillation.
 struct VideoQosController {
@@ -586,6 +586,27 @@ impl VideoQosController {
         ceiling_fps: u32,
         now: Instant,
     ) -> Option<(u32, u32, &'static str)> {
+        self.apply_rtcp(qos_fsm::VIDEO_QOS_TRANSITION_SPEC, fraction_lost, jitter_ms, ceiling_bps, ceiling_fps, now)
+            .unwrap_or_else(|reason| {
+                tracing::error!(reason, "VideoQoS rejected RTCP sample");
+                None
+            })
+    }
+
+    fn apply_rtcp(
+        &mut self,
+        rows: &[qos_fsm::VideoQosTransitionSpecRow],
+        fraction_lost: u8,
+        jitter_ms: u32,
+        ceiling_bps: u32,
+        ceiling_fps: u32,
+        now: Instant,
+    ) -> Result<Option<(u32, u32, &'static str)>, &'static str> {
+        let plan = qos_fsm::evaluate_sample(rows, self.fsm_memory, qos_fsm::VideoQosSample {
+            loss_pct: ((fraction_lost as u32 * 100) / 255) as u8,
+            jitter_ms,
+            now_ms: now.saturating_duration_since(self.epoch).as_millis() as u64,
+        })?;
         let floor = Self::FLOOR_BPS.min(ceiling_bps.max(500_000));
         let ceiling = ceiling_bps.max(floor);
         let fps_cap = ceiling_fps.clamp(Self::FPS_LADDER[0], 60);
@@ -596,19 +617,10 @@ impl VideoQosController {
             self.current_fps = fps_cap;
         }
 
-        let loss_pct = (((fraction_lost as u32) * 100) / 255).min(100) as u8;
-        let now_ms = now.saturating_duration_since(self.epoch).as_millis() as u64;
-        let plan = qos_fsm::apply_qos_sample(
-            self.fsm_memory,
-            qos_fsm::VideoQosSample {
-                loss_pct,
-                jitter_ms,
-                now_ms,
-            },
-        );
         self.fsm_memory = plan.next_memory;
 
-        let (next_bps, next_fps) = match plan.action? {
+        let Some(action) = plan.action else { return Ok(None) };
+        let (next_bps, next_fps) = match action {
             qos_fsm::VideoQosOp::CutSevere => (
                 ((self.current_bitrate_bps as u64 * 75) / 100).max(floor as u64) as u32,
                 Self::step_down_fps(self.current_fps, 1),
@@ -625,15 +637,36 @@ impl VideoQosController {
         if next_bps != self.current_bitrate_bps || next_fps != self.current_fps {
             self.current_bitrate_bps = next_bps;
             self.current_fps = next_fps;
-            return Some((next_bps, next_fps, plan.reason));
+            return Ok(Some((next_bps, next_fps, plan.reason)));
         }
-        None
+        Ok(None)
     }
 }
 
 #[cfg(test)]
 mod qos_tests {
     use super::*;
+
+    #[test]
+    fn rtcp_uses_the_supplied_table_before_mutating_any_controller_state() {
+        use qos_fsm::{VideoQosOp, VIDEO_QOS_TRANSITION_SPEC};
+        let mut qos = VideoQosController::new(4_000_000, 30);
+        let now = Instant::now();
+        let before = qos.fsm_memory;
+        let mut rows = VIDEO_QOS_TRANSITION_SPEC.to_vec();
+        let severe = rows.iter_mut().find(|row| row.op == Some(VideoQosOp::CutSevere)).unwrap();
+        severe.op = Some(VideoQosOp::TrimModerate);
+        severe.to = qos_fsm::VideoQosState::ModerateTrimmed;
+        severe.emit = "changed-by-table";
+        let duplicate = *severe;
+        rows.push(duplicate);
+        assert_eq!(qos.apply_rtcp(&rows, 25, 5, 2_000_000, 15, now), Err("TABLE_RULE_AMBIGUOUS"));
+        assert_eq!((qos.fsm_memory, qos.current_bitrate_bps, qos.current_fps), (before, 4_000_000, 30));
+        rows.pop();
+        rows.reverse();
+        assert_eq!(qos.apply_rtcp(&rows, 25, 5, 4_000_000, 30, now), Ok(Some((3_400_000, 24, "changed-by-table"))));
+        assert_eq!(qos.fsm_memory.state, qos_fsm::VideoQosState::ModerateTrimmed);
+    }
 
     #[test]
     fn moderate_congestion_requires_three_sustained_samples() {

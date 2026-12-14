@@ -302,6 +302,17 @@ describe('architecture boundary truth gate', () => {
     }
   });
 
+  it('routes Harmony foreground lifecycle through the typed native lifecycle channel', () => {
+    const channelSource = stripComments(read('src/lib/native-lifecycle-channel.ts'));
+    const lifecycleSource = stripComments(read('src/hooks/useOpenTabLifecycleEffects.ts'));
+    expect(channelSource).toContain('export interface NativeLifecycleChannel');
+    expect(channelSource).toContain('notifyForegroundResume(): void');
+    expect(channelSource).toContain('export function subscribeNativeForegroundResume');
+    expect(channelSource).toContain('window.ZTermNativeLifecycle = channel');
+    expect(lifecycleSource).toContain('subscribeNativeForegroundResume(onNativeForegroundResume)');
+    expect(lifecycleSource).not.toContain('zterm-native-foreground-resume');
+  });
+
   it('keeps cross-platform remote-window geometry, target grouping, and codec atoms single-owned in @zterm/shared', () => {
     const androidHelpers = stripComments(read('src/components/terminal/remote-window-overlay-helpers.ts'));
     const androidReceiver = stripComments(read('src/lib/remote-window-receiver-runtime.ts'));

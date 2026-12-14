@@ -1,11 +1,12 @@
 import { remoteWindowDirectImeSignalChannel, remoteWindowInputAckSignalChannel } from '@zterm/shared';
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowBottomDocks } from './RemoteWindowBottomDocks';
+import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import { RemoteWindowQuickBarBody } from './RemoteWindowQuickBarBody';
 import { resolveRemoteWindowRenderProjection } from './remote-window-overlay-projection';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
@@ -124,11 +125,6 @@ describe('landscape floating docks through the public components', () => {
     Object.defineProperty(event, 'pointerId', { value: pointerId });
     fireEvent(node, event);
   }
-  function drag(node: HTMLElement, dx: number, dy: number) {
-    pointer(node, 'pointerdown', 20, 20);
-    pointer(node, 'pointermove', 20 + dx, 20 + dy);
-    pointer(node, 'pointerup', 20 + dx, 20 + dy);
-  }
   function floatingProps() {
     return createProps({
       landscapeFloating: true,
@@ -192,7 +188,7 @@ describe('landscape floating docks through the public components', () => {
     const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
     expect(within(screen.getByTestId('remote-window-quickbar-fixed-row-1')).getAllByRole('button')).toHaveLength(1);
     expect(within(screen.getByTestId('remote-window-quickbar-scroll-row-1')).getByLabelText('图片')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '收拢浮动快捷栏' }));
+    fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
     expect(props.onToggleQuickBar).toHaveBeenCalledTimes(1);
     rerender(<RemoteWindowBottomDocks {...props} quickBarExpanded={false} />);
     expect(screen.queryByTestId('remote-window-own-quickbar-dock')).toBeNull();
@@ -207,17 +203,8 @@ describe('landscape floating docks through the public components', () => {
     fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
     const quickbar = screen.getByTestId('remote-window-own-quickbar-dock');
     const keyboard = screen.getByTestId('remote-window-pc-keyboard-panel');
-    const quickHandle = screen.getByRole('button', { name: '拖动快捷栏' });
-    const keyboardHandle = screen.getByRole('button', { name: '拖动电脑键盘' });
-    const originalKeyboard = [keyboard.style.left, keyboard.style.top];
-    const originalQuickbar = [quickbar.style.left, quickbar.style.top];
-    drag(quickHandle, 80, 70);
-    expect([quickbar.style.left, quickbar.style.top]).not.toEqual(originalQuickbar);
-    expect([keyboard.style.left, keyboard.style.top]).toEqual(originalKeyboard);
-    const movedQuickbar = [quickbar.style.left, quickbar.style.top];
-    drag(keyboardHandle, -100, -100);
-    expect([keyboard.style.left, keyboard.style.top]).not.toEqual(originalKeyboard);
-    expect([quickbar.style.left, quickbar.style.top]).toEqual(movedQuickbar);
+    expect(quickbar).toBeTruthy();
+    expect(keyboard).toBeTruthy();
     expect(keyboard.dataset.pcKeyboardView).toBe('main');
     expect(props.sendInput).not.toHaveBeenCalled();
     const qKey = within(keyboard).getByRole('button', { name: 'Q' });
@@ -234,8 +221,8 @@ describe('landscape floating docks through the public components', () => {
     }));
     expect(props.sendInput).toHaveBeenNthCalledWith(2, 'session-1', expect.objectContaining({ event: expect.objectContaining({ key: 'q', phase: 'up' }) }));
     expect(vi.mocked(props.onBottomOcclusionChange!).mock.calls.every(([height]) => height === 0)).toBe(true);
-    expect(quickbar.style.right).toBe('auto');
-    expect(keyboard.style.right).toBe('auto');
+    expect(quickbar.style.right).toBe('10px');
+    expect(keyboard.style.right).toBe('0px');
     pointer(screen.getByRole('button', { name: 'video surface' }), 'pointerdown', 900, 40);
     expect(videoTouch).toHaveBeenCalledTimes(1);
   });
@@ -245,42 +232,31 @@ describe('landscape floating docks through the public components', () => {
     const { rerender } = render(<RemoteWindowBottomDocks {...props} />);
     fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
     const keyboard = screen.getByTestId('remote-window-pc-keyboard-panel');
-    const handle = screen.getByRole('button', { name: '拖动电脑键盘' });
-    drag(handle, 5000, 5000);
-    expect(Number.parseFloat(keyboard.style.left)).toBeLessThanOrEqual(1000 - 560 - 8);
-    expect(Number.parseFloat(keyboard.style.top)).toBeLessThanOrEqual(600 - 350 - 8);
-    pointer(handle, 'pointerdown', 20, 20);
-    pointer(handle, 'pointercancel', 20, 20);
-    const cancelledPosition = [keyboard.style.left, keyboard.style.top];
-    pointer(handle, 'pointermove', -500, -500);
-    expect([keyboard.style.left, keyboard.style.top]).toEqual(cancelledPosition);
+    expect(keyboard.style.position).toBe('fixed');
+    expect(keyboard.style.left).toBe('0px');
+    expect(keyboard.style.right).toBe('0px');
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(620);
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(400);
     fireEvent(window, new Event('resize'));
-    expect(Number.parseFloat(keyboard.style.left)).toBeLessThanOrEqual(52);
-    expect(Number.parseFloat(keyboard.style.top)).toBeLessThanOrEqual(42);
+    expect(keyboard.style.left).toBe('0px');
     rerender(<RemoteWindowBottomDocks {...props} landscapeFloating={false} />);
-    expect(screen.queryByRole('button', { name: '拖动电脑键盘' })).toBeNull();
+    expect(screen.getByRole('button', { name: '关闭电脑键盘' })).toBeTruthy();
     expect(keyboard.style.left).toBe('0px');
     expect(keyboard.style.bottom).toBe('0px');
     expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(350);
     rerender(<RemoteWindowBottomDocks {...props} />);
-    expect(screen.getByRole('button', { name: '拖动电脑键盘' })).toBeTruthy();
-    expect(Number.parseFloat(keyboard.style.top)).toBeGreaterThanOrEqual(8);
+    expect(screen.getByRole('button', { name: '关闭电脑键盘' })).toBeTruthy();
     expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(0);
   });
 
-  it('moves the composer independently and preserves text entry without dragging the native IME', () => {
+  it('keeps text entry available without dragging the native IME', () => {
     const props = floatingProps();
     render(<RemoteWindowBottomDocks {...props} />);
     fireEvent.click(screen.getByTestId('remote-window-input-fav-toggle-pill'));
     const composer = screen.getByTestId('remote-window-input-fav-dock');
     const quickbar = screen.getByTestId('remote-window-own-quickbar-dock');
-    const barPosition = [quickbar.style.left, quickbar.style.top];
-    const original = [composer.style.left, composer.style.top];
-    drag(screen.getByRole('button', { name: '拖动输入面板' }), -60, 60);
-    expect([composer.style.left, composer.style.top]).not.toEqual(original);
-    expect([quickbar.style.left, quickbar.style.top]).toEqual(barPosition);
+    expect(composer).toBeTruthy();
+    expect(quickbar).toBeTruthy();
     expect(props.sendInput).not.toHaveBeenCalled();
     fireEvent.change(screen.getByTestId('remote-window-standalone-input'), { target: { value: 'floating text' } });
     fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
@@ -304,25 +280,17 @@ describe('landscape floating docks through the public components', () => {
     const { rerender, unmount } = render(<RemoteWindowBottomDocks {...props} />);
     fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
     const keyboard = screen.getByTestId('remote-window-pc-keyboard-panel');
-    const handle = screen.getByRole('button', { name: '拖动电脑键盘' });
-    drag(handle, 5000, 5000);
     visual.height = 350;
     rerender(<RemoteWindowBottomDocks {...props} imeOpen bottomInsetPx={250} />);
-    expect(keyboard.style.maxHeight).toBe('334px');
-    expect(keyboard.style.top).toBe('8px');
-    expect(handle.style.position).toBe('sticky');
-    expect(keyboard.style.overflow).toBe('auto');
+    expect(keyboard.style.display).toBe('flex');
+    expect(keyboard.style.bottom).toBe('0px');
+    expect(screen.getByRole('button', { name: '关闭电脑键盘' })).toBeTruthy();
+    expect(within(keyboard).getByRole('button', { name: 'Q' })).toBeTruthy();
     expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(0);
     visual.width = 600;
     visual.offsetLeft = 10;
     act(() => { visual.dispatchEvent(new Event('resize')); });
-    expect(Number.parseFloat(keyboard.style.left)).toBeLessThanOrEqual(42);
-    pointer(handle, 'pointerdown', 20, 20);
-    pointer(handle, 'pointermove', 80, 80, 99);
-    const beforeLost = [keyboard.style.left, keyboard.style.top];
-    pointer(handle, 'lostpointercapture', 20, 20);
-    pointer(handle, 'pointermove', 120, 120);
-    expect([keyboard.style.left, keyboard.style.top]).toEqual(beforeLost);
+    expect(keyboard.style.left).toBe('0px');
     unmount();
     expect(observed.every((observer) => observer.disconnect.mock.calls.length === 1)).toBe(true);
     for (const [name, listener] of addWindow.mock.calls.filter(([name]) => name === 'resize')) {
@@ -331,6 +299,59 @@ describe('landscape floating docks through the public components', () => {
     for (const [name, listener] of addVisual.mock.calls) {
       expect(removeVisual).toHaveBeenCalledWith(name, listener);
     }
+  });
+});
+
+describe('RemoteWindow four-corner dock access', () => {
+  it('opens Tools from its corner, then replaces Tools and the PC keyboard with Input', () => {
+    function CornerDockHarness() {
+      const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>(null);
+      return (
+        <RemoteWindowBottomDocks
+          {...createProps({
+            openCorner,
+            onToggleCorner: (corner) => setOpenCorner((current) => current === corner ? null : corner),
+            renderStreamQuickBar: ({ onTogglePcKeyboard }) => (
+              <>
+                <RemoteWindowQuickBarBody shortcutsOnly />
+                <button type="button" onClick={onTogglePcKeyboard}>电脑键盘</button>
+              </>
+            ),
+          })}
+        />
+      );
+    }
+
+    render(<CornerDockHarness />);
+    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    const toolsPanel = screen.getByTestId('remote-window-corner-panel-tools');
+    expect(toolsPanel.closest('[data-testid="remote-window-own-quickbar-dock"]')).toBeTruthy();
+    expect(screen.getByTestId('remote-window-own-quickbar-dock').style.right).toBe('auto');
+    expect(screen.queryByTestId('remote-window-quickbar-toggle-pill')).toBeNull();
+    expect(within(toolsPanel).getByRole('button', { name: '工具' }).getAttribute('aria-expanded')).toBe('true');
+    const toolStrip = within(toolsPanel).getByTestId('remote-window-tool-action-strip');
+    expect(toolStrip.style.overflowX).toBe('auto');
+    expect(toolStrip.style.flexWrap).toBe('nowrap');
+    const quickBar = within(toolsPanel).getByTestId('remote-window-quickbar');
+    expect(getComputedStyle(quickBar).overflowX).toBe('auto');
+    expect(getComputedStyle(within(quickBar).getByTestId('remote-window-quickbar-row-1')).display).toBe('contents');
+    fireEvent.click(within(toolsPanel).getByRole('button', { name: '工具' }));
+    expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
+    fireEvent.click(screen.getByTestId('remote-window-quickbar-toggle-pill'));
+    fireEvent.click(screen.getByRole('button', { name: '电脑键盘' }));
+    expect(screen.getByTestId('remote-window-pc-keyboard-panel')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '输入' }));
+    const inputPanel = screen.getByTestId('remote-window-input-fav-dock');
+    expect(screen.queryByTestId('remote-window-input-fav-toggle-pill')).toBeNull();
+    expect(within(inputPanel).getByRole('button', { name: '输入' })).toBeTruthy();
+    expect(inputPanel.style.bottom).toBe('10px');
+    expect(screen.queryByTestId('remote-window-corner-panel-tools')).toBeNull();
+    expect(screen.queryByTestId('remote-window-pc-keyboard-panel')).toBeNull();
+    expect(within(inputPanel).getByRole('button', { name: '输入' }).getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(within(inputPanel).getByRole('button', { name: '输入' }));
+    expect(screen.queryByTestId('remote-window-input-fav-dock')).toBeNull();
+    expect(screen.getByTestId('remote-window-input-fav-toggle-pill')).toBeTruthy();
   });
 });
 

@@ -132,6 +132,32 @@ describe('RemoteWindowVideoContent view owner', () => {
     expect(screen.getByText('等待视频流')).toBeTruthy();
   });
 
+  it.each([
+    { label: 'attached frozen media', streamStarted: true, receiverAttached: true },
+    { label: 'unattached media', streamStarted: false, receiverAttached: false },
+  ])('exposes a working manual retry after automatic retry exhaustion for $label', ({ streamStarted, receiverAttached }) => {
+    const onRetryStream = vi.fn();
+    render(<RemoteWindowVideoContent
+      streamStarted={streamStarted}
+      streamStatus="error"
+      reconnectStatusText="自动重连已停止，可手动重试"
+      silentRetryActive={false}
+      onRetryStream={onRetryStream}
+      target={target}
+      receiverAttached={receiverAttached}
+      overviewCropVisible={false}
+      videoHasPlayed={false}
+      focusedVideoStyle={null}
+      {...refs}
+      onVideoLifecycle={vi.fn()}
+    />);
+
+    const retry = screen.getByTestId('remote-window-retry-stream');
+    expect(retry.textContent).toBe('立即重连');
+    fireEvent.click(retry);
+    expect(onRetryStream).toHaveBeenCalledTimes(1);
+  });
+
   it('names the post-connect gap instead of reusing the idle text', () => {
     const common = {
       target,

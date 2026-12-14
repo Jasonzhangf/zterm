@@ -79,14 +79,85 @@ it('starts the exact display or window chosen in the stream view menu', async ()
   await act(async () => { await vi.advanceTimersByTimeAsync(200); });
   h.emit({ type: 'remote-window-targets-response', payload: { targets: [primary, secondary, target, otherWindow] } });
   expect(h.frames('remote-window-stream-start-v2-request')).toHaveLength(0);
-  fireEvent.click(getByTestId('mac-stream-source-picker'));
+  fireEvent.click(getByRole('button', { name: '目标' }));
   fireEvent.click(getByRole('button', { name: /显示器 2/ }));
   expect(h.frames('remote-window-stream-start-v2-request').at(-1)?.payload.target).toEqual(secondary);
   expect(h.frames('remote-window-stream-switch-target')).toHaveLength(0);
   await acceptOffer();
-  fireEvent.click(getByTestId('mac-rail-apps-mode'));
+  fireEvent.click(getByRole('button', { name: '目标' }));
   fireEvent.click(getByRole('button', { name: '另一个窗口' }));
   expect(h.frames('remote-window-stream-start-v2-request').at(-1)?.payload.target).toEqual(otherWindow);
+});
+
+it('keeps four collapsed corner entries and opens one complete, isolated menu at a time', () => {
+  const h = harness();
+  const onClose = vi.fn();
+  const { getByRole, getByTestId, queryByTestId } = render(<MacRemoteWindowStage open embedded transport={h.transport} onClose={onClose} />);
+
+  const menuEntries = ['布局', '目标', '工具', '输入'].map((name) => getByRole('button', { name }));
+  expect(getByTestId('mac-stream-menu-entry-target')).toBe(menuEntries[1]);
+  expect(menuEntries.every((entry) => entry.getAttribute('aria-expanded') === 'false')).toBe(true);
+  const corners = Array.from(document.querySelectorAll('[data-testid^="mac-stream-corner-"]'));
+  expect(corners).toHaveLength(4);
+  expect(corners.every((corner) => corner.querySelectorAll(':scope > button').length === 1)).toBe(true);
+  expect(getByTestId('mac-stream-corner-top-left').getAttribute('aria-label')).toBe('布局');
+  expect(getByTestId('mac-stream-corner-top-right').getAttribute('aria-label')).toBe('目标');
+  expect(getByTestId('mac-stream-corner-bottom-left').getAttribute('aria-label')).toBe('工具');
+  expect(getByTestId('mac-stream-corner-bottom-right').getAttribute('aria-label')).toBe('输入');
+  expect(getByTestId('mac-stream-corner-top-left').getAttribute('data-expand-direction')).toBe('down');
+  expect(getByTestId('mac-stream-corner-top-right').getAttribute('data-expand-direction')).toBe('down');
+  expect(getByTestId('mac-stream-corner-bottom-left').getAttribute('data-expand-direction')).toBe('up');
+  expect(getByTestId('mac-stream-corner-bottom-right').getAttribute('data-expand-direction')).toBe('up');
+  expect(queryByTestId('mac-stream-menu-layout')).toBeNull();
+  expect(queryByTestId('mac-stream-menu-target')).toBeNull();
+  expect(queryByTestId('mac-remote-window-apps-menu')).toBeNull();
+  expect(queryByTestId('mac-stream-menu-tools')).toBeNull();
+  expect((getByTestId('mac-stream-menu-input') as HTMLDivElement).hidden).toBe(true);
+  expect((getByTestId('mac-floating-quickbar') as HTMLDivElement).closest('[hidden]')).not.toBeNull();
+
+  fireEvent.click(menuEntries[0]);
+  expect(queryByTestId('mac-stream-menu-layout')).not.toBeNull();
+  expect(getByRole('button', { name: '关闭串流标签' })).toBeTruthy();
+  fireEvent.click(getByRole('button', { name: '恢复远端窗口布局' }));
+  expect(h.frames('remote-window-stage-relayout-request')).toHaveLength(1);
+  fireEvent.click(getByRole('button', { name: '关闭串流标签' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+
+  const originalInnerWidth = window.innerWidth;
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: 320 });
+  Object.defineProperty(menuEntries[1], 'getBoundingClientRect', { configurable: true, value: () => ({ top: 0, bottom: 28, left: 0, right: 56, width: 56, height: 28, x: 0, y: 0, toJSON: () => ({}) }) });
+  const stageBody = document.querySelector('[data-layout-contract="four-corners-by-container-width"]')!;
+  Object.defineProperty(stageBody, 'getBoundingClientRect', { configurable: true, value: () => ({ top: 0, bottom: 400, left: 0, right: 320, width: 320, height: 400, x: 0, y: 0, toJSON: () => ({}) }) });
+  fireEvent.click(menuEntries[1]);
+  expect(queryByTestId('mac-remote-window-apps-menu')).not.toBeNull();
+  expect(queryByTestId('mac-stream-menu-layout')).toBeNull();
+  const sourceMenu = getByTestId('mac-remote-window-apps-menu') as HTMLDivElement;
+  expect(sourceMenu.getAttribute('data-expand-direction')).toBe('down');
+  expect(sourceMenu.style.background).toBe('var(--shell-panelSurface)');
+  expect(sourceMenu.style.color).toBe('var(--shell-panelText)');
+  expect(sourceMenu.style.border).toContain('var(--shell-panelMuted)');
+  expect(sourceMenu.querySelector(':scope > div > div')?.getAttribute('style')).toContain('var(--shell-panelText)');
+  expect(sourceMenu.style.left).toBe('8px');
+  expect(sourceMenu.style.width).toBe('304px');
+  expect(sourceMenu.style.maxWidth).toBe('304px');
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalInnerWidth });
+
+  fireEvent.click(menuEntries[2]);
+  expect(queryByTestId('mac-stream-menu-tools')).not.toBeNull();
+  expect(getByRole('button', { name: '打开文件传输' })).toBeTruthy();
+  expect(getByRole('button', { name: '语音虚拟麦克风' })).toBeTruthy();
+  expect(queryByTestId('mac-stream-menu-target')).toBeNull();
+
+  fireEvent.click(menuEntries[3]);
+  const quickbar = getByRole('toolbar', { name: 'Remote input shortcuts' });
+  expect(quickbar.querySelector('[data-testid="mac-quickbar-row-1"]')).not.toBeNull();
+  expect(quickbar.querySelector('[data-testid="mac-quickbar-clipboard-dialog-toggle"]')).not.toBeNull();
+  expect(quickbar.querySelector('[data-testid="mac-quickbar-send-file-reveal"]')).not.toBeNull();
+  expect(queryByTestId('mac-stream-menu-tools')).toBeNull();
+
+  fireEvent.keyDown(menuEntries[3], { key: 'Enter', code: 'Enter' });
+  fireEvent.wheel(quickbar, { deltaY: 40 });
+  expect(h.frames('remote-window-input')).toHaveLength(0);
 });
 
 it('settles pointer and wheel input on its originating host when switching A to B and back', async () => {
@@ -100,7 +171,7 @@ it('settles pointer and wheel input on its originating host when switching A to 
   const stage = (h: typeof a, id: string) => (
     <MacRemoteWindowStage open transport={h.transport} persistKey={id} onClose={() => {}} />
   );
-  const { container, rerender } = render(stage(a, 'host-a-input-test'));
+  const { container, rerender, getByRole } = render(stage(a, 'host-a-input-test'));
   const connect = async (h: typeof a, selected: RemoteWindowStreamTargetManifest) => {
     await act(async () => { await vi.advanceTimersByTimeAsync(200); });
     h.emit({ type: 'remote-window-targets-response', payload: { targets: [selected] } });
@@ -121,6 +192,19 @@ it('settles pointer and wheel input on its originating host when switching A to 
   const events = (h: typeof a) => h.frames('remote-window-input').map(frame => frame.payload.event);
 
   const surfaceA = await connect(a, target);
+  const inputEntry = getByRole('button', { name: '输入' });
+  fireEvent.pointerDown(inputEntry, { pointerId: 2, clientX: 10, clientY: 10, buttons: 1 });
+  fireEvent.click(inputEntry);
+  const inputToolbar = container.querySelector('[data-testid="mac-floating-quickbar"]')!;
+  const escapeShortcut = Array.from(inputToolbar.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Esc')!;
+  fireEvent.wheel(inputToolbar, { clientX: 10, clientY: 10, deltaY: 20 });
+  fireEvent.keyDown(escapeShortcut, { key: 'Tab', code: 'Tab' });
+  fireEvent.keyUp(escapeShortcut, { key: 'Tab', code: 'Tab' });
+  expect(events(a).some((event) => event.kind === 'scroll' || (event.kind === 'key' && event.key === 'Tab'))).toBe(false);
+  fireEvent.click(escapeShortcut);
+  expect(events(a)).toContainEqual(expect.objectContaining({ kind: 'key', phase: 'down', key: 'Escape' }));
+  fireEvent.click(inputEntry);
+  expect(container.querySelector('[data-testid="mac-stream-menu-input"]')?.hasAttribute('hidden')).toBe(true);
   fireEvent.pointerDown(surfaceA, { pointerId: 7, clientX: 100, clientY: 50, buttons: 1 });
   fireEvent.wheel(surfaceA, { clientX: 100, clientY: 50, deltaY: 10 });
   rerender(stage(b, 'host-b-input-test'));
