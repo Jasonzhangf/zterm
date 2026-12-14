@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { STORAGE_KEYS, type ServerMessage } from './lib/types';
@@ -404,7 +404,9 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
 
     render(<App />);
 
-    await waitFor(() => expect(screen.getByTestId('connections-page')).toBeTruthy());
+    expect(await screen.findByTestId('workspace-home')).toBeTruthy();
+    expect(screen.queryByTestId('connections-page')).toBeNull();
+    expect(screen.getByRole('button', { name: '＋ 新建标签' })).toBeTruthy();
     expect(screen.queryByTestId('terminal-header')).toBeNull();
     expect(screen.queryByTestId('terminal-stage-shell')).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBeNull();
@@ -413,12 +415,13 @@ describe('App first paint regression with real TerminalPage/TerminalView', () =>
     expect(MockWebSocket.instances).toHaveLength(0);
   });
 
-  it('routes stale ACTIVE_PAGE focus to connections without reviving a terminal shell', async () => {
+  it('routes stale ACTIVE_PAGE focus to the workspace home without reviving a terminal shell', async () => {
     localStorage.setItem(STORAGE_KEYS.ACTIVE_PAGE, JSON.stringify({ kind: 'terminal', sessionId: 'session-2' }));
 
     render(<App />);
 
-    await waitFor(() => expect(screen.getByTestId('connections-page')).toBeTruthy());
+    expect(await screen.findByTestId('workspace-home')).toBeTruthy();
+    expect(screen.queryByTestId('connections-page')).toBeNull();
     expect(screen.queryByTestId('terminal-stage-shell')).toBeNull();
     expect(screen.queryByTestId('terminal-header')).toBeNull();
     expect(screen.queryByText('switch-session-2')).toBeNull();

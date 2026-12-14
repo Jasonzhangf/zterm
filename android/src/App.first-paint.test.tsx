@@ -337,7 +337,8 @@ describe('App first paint regression', () => {
 
     await act(async () => { render(<App />); });
 
-    await waitFor(() => expect(screen.getByTestId('connections-page')).toBeTruthy());
+    expect(await screen.findByTestId('workspace-home')).toBeTruthy();
+    expect(screen.queryByTestId('connections-page')).toBeNull();
     expect(screen.queryByText('应用初始化失败')).toBeNull();
     expect(dagpipePlugin.runPhase6Composition).not.toHaveBeenCalled();
     await act(async () => cleanup());
@@ -355,11 +356,12 @@ describe('App first paint regression', () => {
 
     await waitFor(() => expect(screen.getByText('应用初始化失败')).toBeTruthy());
     expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByTestId('workspace-home')).toBeNull();
     expect(screen.queryByTestId('connections-page')).toBeNull();
     expect(dagpipePlugin.runPhase6Composition).toHaveBeenCalledTimes(1);
   });
 
-  it('cold start drops current-process tab keys while routing stale page focus to connections', async () => {
+  it('cold start drops current-process tab keys while routing stale page focus to the workspace home', async () => {
     localStorage.setItem(STORAGE_KEYS.OPEN_TABS, JSON.stringify([
       {
         sessionId: 'session-1',
@@ -377,7 +379,8 @@ describe('App first paint regression', () => {
 
     render(<App />);
 
-    await waitFor(() => expect(screen.getByTestId('connections-page')).toBeTruthy());
+    expect(await screen.findByTestId('workspace-home')).toBeTruthy();
+    expect(screen.queryByTestId('connections-page')).toBeNull();
     expect(screen.queryByTestId('terminal-page')).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBeNull();
@@ -390,7 +393,8 @@ describe('App first paint regression', () => {
 
     render(<App />);
 
-    await waitFor(() => expect(screen.getByTestId('connections-page')).toBeTruthy());
+    expect(await screen.findByTestId('workspace-home')).toBeTruthy();
+    expect(screen.queryByTestId('connections-page')).toBeNull();
     expect(screen.queryByTestId('terminal-page')).toBeNull();
     expect(MockWebSocket.instances).toHaveLength(0);
     expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).toBeNull();
