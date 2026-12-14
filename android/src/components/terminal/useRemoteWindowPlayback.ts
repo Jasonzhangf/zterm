@@ -722,15 +722,16 @@ export function useRemoteWindowPlayback({
                   : 'invalid-sample';
             const action = decideRow(FOREGROUND_MEDIA_HEALTH_ROWS, row => row.fact === input).op;
             health.previousActivity = sample;
-            if (action === 'hold') health.noReceiveIntervals = 0;
-            if (action === 'healthy') {
-              resumeHealth.current = null;
-            } else if (action === 'count-no-receive') {
+            // ArkWeb can deliver buffered packets immediately after resume.
+            // Reset the silence count but keep observing through the window.
+            if (action === 'count-no-receive') {
               health.noReceiveIntervals += 1;
               if (health.noReceiveIntervals >= FOREGROUND_NO_RECEIVE_INTERVALS) {
                 resumeHealth.current = null;
                 onProjectionError?.('remote window video receive stopped after foreground resume');
               }
+            } else {
+              health.noReceiveIntervals = 0;
             }
             health.readingActivity = false;
           }).catch((error) => {

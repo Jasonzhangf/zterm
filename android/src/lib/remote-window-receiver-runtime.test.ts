@@ -196,6 +196,29 @@ function inboundStatsReport(
 }
 
 describe('remote window receiver runtime', () => {
+  it('releases a hung native offer and ignores its late completion', async () => {
+    vi.useFakeTimers();
+    let complete!: (offer: { type: 'offer'; sdp: string }) => void;
+    const offer = vi.spyOn(MockRTCPeerConnection.prototype, 'createOffer')
+      .mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    try {
+      const runtime = createRuntime();
+      const startRemote = vi.fn();
+      const pending = runtime.startStream({
+        streamId: 'frozen', target: makeTarget(), sendIceCandidate: vi.fn(), startRemote,
+      });
+      const rejected = expect(pending).rejects.toThrow(/negotiation timed out/);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(MockRTCPeerConnection.instances[0]!.close).toHaveBeenCalledOnce();
+      await rejected;
+      complete({ type: 'offer', sdp: 'late' });
+      await flushMicrotasks();
+      expect(startRemote).not.toHaveBeenCalled();
+    } finally {
+      offer.mockRestore();
+      vi.useRealTimers();
+    }
+  });
   it('creates a recvonly video offer, waits for a real video track, and returns the receiver stream', async () => {
     const runtime = createRuntime();
     const sendIceCandidate = vi.fn();
@@ -246,9 +269,8 @@ describe('remote window receiver runtime', () => {
     });
   });
 
-  it('commits decoded frames monotonically and retires the prior lane binding exactly once', async () => {
-    const runtime = createRuntime();
-    const offer: RemoteWindowStreamStartedOfferV2Payload = {
+  function singleFocusOffer(): RemoteWindowStreamStartedOfferV2Payload {
+    return {
       requestId: 'rw-v2-replace',
       streamId: 'stream-v2-replace',
       targetId: 'pane-1',
@@ -270,6 +292,42 @@ describe('remote window receiver runtime', () => {
       },
       transport: { kind: 'webrtc-video' },
     };
+  }
+
+  it.each(['answer', 'ice'])('releases only the accepted V2 stream when %s hangs', async (stage) => {
+    vi.useFakeTimers();
+    const runtime = createRuntime();
+    const offer = singleFocusOffer();
+    const stopRemote = vi.fn(async () => {});
+    const answer = vi.spyOn(MockRTCPeerConnection.prototype, 'createAnswer');
+    try {
+      if (stage === 'answer') answer.mockImplementationOnce(() => new Promise(() => {}));
+      const pending = runtime.startStream({
+        streamId: offer.streamId, target: makeTarget(), protocolVersion: 2,
+        sendIceCandidate: vi.fn(), sendAnswer: vi.fn(), startRemote: async () => offer, stopRemote,
+      });
+      const peer = MockRTCPeerConnection.instances[0]!;
+      if (stage === 'ice') {
+        peer.addIceCandidate.mockImplementationOnce(() => new Promise(() => {}));
+        await runtime.addIceCandidate({
+          streamId: offer.streamId, requestId: offer.requestId, candidate: { candidate: 'candidate:1' },
+        });
+      }
+      const failure = expect(pending).rejects.toThrow(/negotiation timed out/);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(stopRemote).toHaveBeenCalledWith(offer.streamId);
+      expect(stopRemote).toHaveBeenCalledTimes(1);
+      await failure;
+      expect(runtime.getActiveStreamIds()).toEqual([]);
+    } finally {
+      answer.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('commits decoded frames monotonically and retires the prior lane binding exactly once', async () => {
+    const runtime = createRuntime();
+    const offer = singleFocusOffer();
     const sendAnswer = vi.fn();
     const pending = runtime.startStream({
       streamId: offer.streamId,
@@ -389,6 +447,7 @@ describe('remote window receiver runtime', () => {
 
   it('fails explicitly when a v2 track has no registered transceiver lane', async () => {
     const runtime = createRuntime();
+    const stopRemote = vi.fn(async () => {});
     const offer: RemoteWindowStreamStartedOfferV2Payload = {
       requestId: 'rw-v2-missing-mid',
       streamId: 'stream-v2-missing-mid',
@@ -413,6 +472,7 @@ describe('remote window receiver runtime', () => {
     };
     const started = runtime.startStream({
       streamId: offer.streamId,
+      stopRemote,
       target: makeTarget(),
       protocolVersion: 2,
       sendIceCandidate: vi.fn(),
@@ -429,6 +489,8 @@ describe('remote window receiver runtime', () => {
     } as unknown as RTCTrackEvent);
 
     await expect(started).rejects.toThrow('without registered transceiver lane');
+    expect(stopRemote).toHaveBeenCalledOnce();
+    expect(stopRemote).toHaveBeenCalledWith(offer.streamId);
     expect(track.stop).toHaveBeenCalledTimes(1);
     expect(peer.close).toHaveBeenCalledTimes(1);
   });
@@ -1913,8 +1975,8 @@ describe('remote window receiver runtime', () => {
       })),
     });
 
-    await flushMicrotasks();
-    timeoutHandlers[0]?.();
+    await vi.waitFor(() => expect(timeoutHandlers).toHaveLength(1));
+    timeoutHandlers[0]!();
 
     await expect(pending).rejects.toThrow('Remote window receiver timed out waiting for required lane: focus');
     expect(MockRTCPeerConnection.instances[0]!.close).toHaveBeenCalledTimes(1);

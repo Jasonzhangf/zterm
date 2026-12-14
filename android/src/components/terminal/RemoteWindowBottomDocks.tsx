@@ -178,18 +178,8 @@ export function RemoteWindowBottomDocks({
   const showInputCard = inputDockExpanded && !!onInputExpandedChange;
   const lastRemoteTextInputFocusNonceRef = useRef(remoteTextInputFocusNonce);
   const lastRemoteTextInputBlurNonceRef = useRef(remoteTextInputBlurNonce);
-  const pendingFocusRafRef = useRef<number | null>(null);
-  const pendingFocusTimerRef = useRef<number | null>(null);
-  const cancelPendingAutoFocusTimers = () => {
-    if (pendingFocusRafRef.current !== null) {
-      window.cancelAnimationFrame(pendingFocusRafRef.current);
-      pendingFocusRafRef.current = null;
-    }
-    if (pendingFocusTimerRef.current !== null) {
-      window.clearTimeout(pendingFocusTimerRef.current);
-      pendingFocusTimerRef.current = null;
-    }
-  };
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const focusComposerOnOpen = useRef(false);
   const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.directIme.read(),
   );
@@ -213,7 +203,7 @@ export function RemoteWindowBottomDocks({
     });
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!inputDockExpanded) {
       return undefined;
     }
@@ -223,7 +213,7 @@ export function RemoteWindowBottomDocks({
     };
   }, [inputDockExpanded]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (remoteTextInputFocusNonce <= 0 || remoteTextInputFocusNonce === lastRemoteTextInputFocusNonceRef.current) {
       return undefined;
     }
@@ -235,35 +225,27 @@ export function RemoteWindowBottomDocks({
       void Keyboard.show().catch(() => undefined);
       return undefined;
     }
+    focusComposerOnOpen.current = true;
     setInputDockExpanded(true);
-    void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
-    cancelPendingAutoFocusTimers();
-    const focusStandaloneInput = () => {
-      const el = inputDockRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-testid="remote-window-standalone-input"]');
-      if (el) {
-        el.focus();
-      }
-      void Keyboard.show().catch(() => undefined);
-    };
-    pendingFocusRafRef.current = window.requestAnimationFrame(() => {
-      pendingFocusRafRef.current = null;
-      focusStandaloneInput();
-    });
-    pendingFocusTimerRef.current = window.setTimeout(() => {
-      pendingFocusTimerRef.current = null;
-      focusStandaloneInput();
-    }, 65);
-    return cancelPendingAutoFocusTimers;
   }, [onRequestKeyboard, remoteTextInputFocusNonce]);
+
+  // ArkWeb needs the actual editor focused at commit. Upload previews also
+  // expand this dock, but must not summon the keyboard.
+  useLayoutEffect(() => {
+    if (!focusComposerOnOpen.current || !composerRef.current) return;
+    focusComposerOnOpen.current = false;
+    composerRef.current.focus({ preventScroll: true });
+    void Keyboard.show().catch(() => undefined);
+  }, [inputDockExpanded, remoteTextInputFocusNonce]);
 
   useEffect(() => {
     if (remoteTextInputBlurNonce <= 0 || remoteTextInputBlurNonce === lastRemoteTextInputBlurNonceRef.current) {
       return undefined;
     }
     lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
-    cancelPendingAutoFocusTimers();
+    focusComposerOnOpen.current = false;
     setInputDockExpanded(false);
-    const el = inputDockRef.current?.querySelector<HTMLTextAreaElement>('textarea[data-testid="remote-window-standalone-input"]');
+    const el = composerRef.current;
     if (el && document.activeElement === el) {
       el.blur();
     }
@@ -485,10 +467,7 @@ export function RemoteWindowBottomDocks({
     scheduleRetry();
 
     if (autoCollapseAfterSend) {
-      cancelPendingAutoFocusTimers();
-      const standaloneTextarea = inputDockRef.current?.querySelector<HTMLTextAreaElement>(
-        'textarea[data-testid="remote-window-standalone-input"]',
-      );
+      const standaloneTextarea = composerRef.current;
       standaloneTextarea?.blur();
       const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
       if (activeEl && activeEl !== standaloneTextarea && typeof activeEl.blur === 'function') {
@@ -577,6 +556,7 @@ export function RemoteWindowBottomDocks({
       setPcKeyboardOpen(false);
       onRequestKeyboard();
     } else {
+      focusComposerOnOpen.current = !inputDockExpanded;
       setInputDockExpanded(!inputDockExpanded);
     }
   };
@@ -691,6 +671,7 @@ export function RemoteWindowBottomDocks({
         onPointerDown={(event) => event.stopPropagation()}
         onClick={() => {
           if (onToggleCorner) {
+            focusComposerOnOpen.current = true;
             onToggleCorner('input');
             setPcKeyboardOpen(false);
             onRequestKeyboard();
@@ -972,6 +953,7 @@ export function RemoteWindowBottomDocks({
               }}
             />
             <textarea
+              ref={composerRef}
               rows={2}
               className="stream-compose-input"
               data-testid="remote-window-standalone-input"
