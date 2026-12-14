@@ -1206,7 +1206,7 @@ export function useSessionOpenActions(options: UseSessionOpenActionsOptions): Se
       // keep the previous host settings after the user edits the connection.
       closeSession(existing.id);
     } else if (existing) {
-      if (existing.state !== 'connected') {
+      if (existing.state === 'disconnected' || existing.state === 'idle' || existing.state === 'closed') {
         reconnectSession(existing.id);
       }
       return existing.id;

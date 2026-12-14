@@ -1,5 +1,6 @@
 import { memo as ReactMemo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
+import { formatRemoteWindowAppName } from '@zterm/shared';
 import { useTerminalPipEligibility } from '../hooks/useTerminalPipEligibility';
 import { createSessionViewportModeStore } from '../lib/session-viewport-mode-store';
 import { TerminalHeader } from '../components/terminal/TerminalHeader';
@@ -1243,7 +1244,10 @@ function TerminalPageComponent({
         overlay={{ ...sharedRemoteWindowSlotProps, workspaceFocused: focused, workspaceTabs: focused ? tabs : null,
           pendingStreamLaunchIntent: focused ? pendingStreamLaunchIntent : null,
           onStreamPlaying: (sessionId, target) => {
-            if (workspaceId) onWorkspaceStreamPlaying?.(workspaceId, pane.id, tab!.id, target.streamTargetId);
+            const app = formatRemoteWindowAppName(target);
+            const title = target.videoTarget.title?.trim();
+            if (workspaceId) onWorkspaceStreamPlaying?.(workspaceId, pane.id, tab!.id, target.streamTargetId,
+              title && title !== app ? `${app} · ${title}` : app);
             onStreamPlaying?.(sessionId, target);
           },
           onExplicitClose: () => closePane(pane.id),

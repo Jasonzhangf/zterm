@@ -271,6 +271,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     };
   }, [isCornerFullscreen]);
   const toolsInSheet = isCornerFullscreen && compact;
+  const iconCorners = toolsInSheet && Boolean(workspaceTabs);
+  const iconStyle = iconCorners ? { minWidth: 36, width: 36, padding: 0, justifyContent: 'center' } : {};
   const tools = (
     <>
       {mode === 'fullscreen' ? (
@@ -393,7 +395,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
     background: 'color-mix(in srgb, var(--zterm-panel-bg) 94%, transparent)',
     backdropFilter: 'blur(16px)',
     WebkitBackdropFilter: 'blur(16px)',
-    padding: '3px 6px',
+    padding: iconCorners ? '3px 0' : '3px 6px',
   };
   const tabStrip = workspaceTabs ? (
     <div data-testid="remote-window-workspace-tabs" data-no-drag="true"
@@ -448,13 +450,13 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
           </span>
         ) : null}
         {isCornerFullscreen ? (
-          <div data-testid="remote-window-corner-entries" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8, width: '100%', minWidth: 0, flex: '1 1 auto' }}>
+          <div data-testid="remote-window-corner-entries" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: iconCorners ? 3 : 8, width: '100%', minWidth: 0, flex: '1 1 auto' }}>
             <div data-testid={layoutOpen ? 'remote-window-corner-panel-layout' : undefined}
               className={layoutOpen ? 'rw-corner-layout-panel' : undefined} data-no-drag="true" style={{ pointerEvents: 'auto', flexShrink: 0 }}>
             <AmbientButton variant="quickbar" type="button" data-testid="remote-window-corner-layout"
               data-no-drag="true" aria-label="布局" aria-expanded={openCorner === 'layout'} onClick={() => onToggleCorner?.('layout')}
-              style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, height: 48, flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', pointerEvents: 'auto' }}>
-              <RemoteWindowIcon name="more" size={16} /> 布局
+              style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, height: 48, flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', pointerEvents: 'auto', ...(!layoutOpen && iconStyle) }}>
+              <RemoteWindowIcon name="more" size={16} /> {(!iconCorners || layoutOpen) && '布局'}
               {layoutOpen ? <span aria-hidden="true" style={{ marginLeft: 'auto' }}>▴</span> : null}
             </AmbientButton>
             {layoutOpen ? <div className="rw-layout-actions">
@@ -477,7 +479,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                 </AmbientButton>
             </div> : null}
             </div>
-            {tabStrip}
+            {!layoutOpen && !cornerTargetOpen && tabStrip}
             <div
               data-testid="remote-window-corner-target-card"
               className="rw-corner-target-card"
@@ -487,6 +489,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
                 width: cornerTargetOpen ? 'min(68vw, 310px)' : 'auto',
                 minWidth: 48,
                 maxWidth: cornerTargetOpen ? 'min(68vw, 310px)' : 'min(48vw, 240px)',
+                ...(!cornerTargetOpen && iconStyle),
                 pointerEvents: 'auto',
                 ...(cornerTargetOpen ? {
                   border: '1px solid var(--zterm-panel-border)',
@@ -500,11 +503,11 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-active-app-switch-button" data-no-drag="true"
                 aria-label="目标" aria-haspopup="listbox" aria-expanded={cornerTargetOpen ? 'true' : 'false'}
                 onClick={onToggleAppSwitch}
-                style={{ ...styles.headerButton, minHeight: 48, height: 48, minWidth: 48, width: '100%', maxWidth: 'none', flex: '0 1 auto', display: 'inline-flex', alignItems: 'center', gap: 6, border: cornerTargetOpen ? 'none' : '1px solid var(--zterm-panel-border)', borderRadius: cornerTargetOpen ? 0 : 10, background: cornerTargetOpen ? 'var(--zterm-panel-bg)' : 'var(--zterm-panel-surface)', overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'auto' }}
+                style={{ ...styles.headerButton, minHeight: 48, height: 48, minWidth: 48, width: '100%', maxWidth: 'none', flex: '0 1 auto', display: 'inline-flex', alignItems: 'center', gap: 6, border: cornerTargetOpen ? 'none' : '1px solid var(--zterm-panel-border)', borderRadius: cornerTargetOpen ? 0 : 10, background: cornerTargetOpen ? 'var(--zterm-panel-bg)' : 'var(--zterm-panel-surface)', overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'auto', ...(!cornerTargetOpen && iconStyle) }}
                 title={activeTitle}>
                 <RemoteWindowIcon name="display" size={16} />
-                <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>目标 · {activeTitle}</span>
-                {windowCountLabel ? <span style={{ flex: '0 0 auto' }}>{windowCountLabel}</span> : null}
+                {(!iconCorners || cornerTargetOpen) && <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>目标 · {activeTitle}</span>}
+                {!workspaceTabs && windowCountLabel ? <span style={{ flex: '0 0 auto' }}>{windowCountLabel}</span> : null}
                 {cornerTargetOpen ? <span aria-hidden="true" style={{ marginLeft: 'auto' }}>▴</span> : null}
               </AmbientButton>
               {cornerTargetOpen ? appSwitchContent : null}

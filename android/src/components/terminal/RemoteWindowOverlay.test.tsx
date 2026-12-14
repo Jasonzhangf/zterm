@@ -1380,6 +1380,53 @@ describe('RemoteWindowOverlay', () => {
     expect(screen.queryByTestId('remote-window-stream-error')).toBeNull();
   });
 
+  it('routes deck previews and numbered choices by ID without forwarding remote input', async () => {
+    const targets = ['a', 'b', 'c', 'd', 'e'].map(id => {
+      const target = makeTarget(id, 'Same title', 'app-window');
+      target.videoTarget.windowId = 'native-' + id;
+      return target;
+    });
+    const updateFocus = vi.fn();
+    const sendInput = vi.fn();
+    const startStream = vi.fn(async (_session: string, _target: RemoteWindowStreamTargetManifest, streamId: string) =>
+      ({ streamId, mediaStream: { id: 'deck' } as MediaStream }));
+    let publish: (event: any) => void = () => {};
+    render(<RemoteWindowOverlay activeSessionId="deck" requestTargets={async () => ({ requestId: 'deck', targets })}
+      onRemoteWindowMessage={handler => { publish = handler; return () => {}; }}
+      startStream={startStream} updateFocus={updateFocus} sendInput={sendInput} />);
+    fireEvent.click(screen.getByRole('button', { name: '打开远程窗口' }));
+    fireEvent.click(await screen.findByTestId('remote-window-app-group-com-apple-TextEdit-123'));
+    await screen.findByTestId('remote-window-video');
+    const network = screen.getByTestId('remote-window-deck-network');
+    expect(network.textContent).toContain('RTT');
+    fireEvent.click(network);
+    expect(screen.getByTestId('remote-window-network-hud')).toBeTruthy();
+    fireEvent.click(network);
+    expect(screen.queryByTestId('remote-window-network-hud')).toBeNull();
+    const right = screen.getByTestId('remote-window-deck-right');
+    fireEvent.pointerDown(right, { pointerId: 7 });
+    fireEvent.pointerUp(right, { pointerId: 7 });
+    fireEvent.click(right);
+    expect(updateFocus).toHaveBeenCalledWith('deck', startStream.mock.calls[0][2], targets[1], 1);
+    fireEvent.click(screen.getByTestId('remote-window-deck-count'));
+    fireEvent.click(screen.getByTestId('remote-window-deck-choice-e'));
+    expect(updateFocus).toHaveBeenLastCalledWith('deck', startStream.mock.calls[0][2], targets[4], 2);
+    const ready = (targetId: string, revision: number) => act(() => publish({
+      type: 'remote-window-stream-focus-result',
+      payload: { targetId, revision, streamId: startStream.mock.calls[0][2], phase: 'ready' },
+    }));
+    ready('b', 1);
+    expect(screen.getByTestId('remote-window-deck-count').textContent).toBe('1/5');
+    ready('e', 2);
+    expect(screen.getByTestId('remote-window-deck-count').textContent).toBe('5/5');
+    expect(screen.getByTestId('remote-window-deck-right').textContent).toContain('1 ·');
+    expect(screen.getByTestId('remote-window-deck-left').textContent).toContain('4 ·');
+    expect(screen.getByTestId('remote-window-deck-bottom').textContent).toContain('2 ·');
+    expect(screen.queryByTestId('remote-window-composite-strip')).toBeNull();
+    expect(startStream).toHaveBeenCalledTimes(1);
+    expect(sendInput).not.toHaveBeenCalled();
+  });
+
   it('switches sibling windows through the existing focus stream', async () => {
     const mediaStream = { id: 'media-stream-1' } as MediaStream;
     const mainWindow = makeTarget('app-main', 'WeChat', 'app-window');

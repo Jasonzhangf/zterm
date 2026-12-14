@@ -39,7 +39,7 @@ export interface WorkspaceBookController {
   setLayout: (id: string, layout: AndroidWorkspaceState) => void;
   setAutoRestore: (enabled: boolean) => void;
   attachContent: (workspaceId: string, paneId: string, sessionId: string, content: WorkspaceContent) => void;
-  confirmTarget: (workspaceId: string, paneId: string, tabId: string, targetId: string) => void;
+  confirmTarget: (workspaceId: string, paneId: string, tabId: string, targetId: string, title?: string) => void;
 }
 
 export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: string | null = null): WorkspaceBookController {
@@ -90,13 +90,14 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
     });
     return { ...current, pages: current.pages.map(item => item === page ? { ...page, layout } : item) };
   }), []);
-  const confirmTarget = useCallback((workspaceId: string, paneId: string, tabId: string, targetId: string) => setBook(current => {
+  const confirmTarget = useCallback((workspaceId: string, paneId: string, tabId: string, targetId: string, title?: string) => setBook(current => {
     if (current.activeWorkspaceId !== workspaceId) return current;
     const page = current.pages.find(item => item.id === workspaceId);
     const pane = page?.layout.panes.find(item => item.id === paneId && item.activeTabId === tabId);
     const tab = pane?.tabs.find(item => item.id === tabId);
-    if (!page || !pane || !tab?.content || tab.content.kind === 'tui' || tab.content.targetRef === targetId) return current;
-    const updated = { ...tab, content: { ...tab.content, targetRef: targetId } };
+    if (!page || !pane || !tab?.content || tab.content.kind === 'tui') return current;
+    if (tab.content.targetRef === targetId && tab.content.title === title) return current;
+    const updated = { ...tab, content: { ...tab.content, targetRef: targetId, title } };
     const layout = reconcileWorkspaceSplitTree({ ...page.layout, panes: page.layout.panes.map(item => item !== pane
       ? item : { ...pane, tabs: pane.tabs.map(t => t === tab ? updated : t) }) });
     return { ...current, pages: current.pages.map(item => item === page ? { ...page, layout } : item) };
