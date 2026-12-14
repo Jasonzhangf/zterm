@@ -494,6 +494,26 @@ describe('ConnectionsPage workspace picker', () => {
       displayBoundsTopLeftPx: { x: 0, y: 0, width: 3024, height: 1964 } },
   });
 
+  it('resumes the saved target when a retrying control session connects before its deadline', async () => {
+    const saved = target('app');
+    const requestTargets = vi.fn(async () => ({ targets: [saved] }));
+    const renderRemoteWindow = vi.fn(() => null);
+    const props = {
+      slot: 'left', workspaceHosts: [host], onPrepareStreamHost: () => session.id, select: vi.fn(),
+      content: { kind: 'stream', connectionRef: host.id, targetRef: 'app' },
+      overlay: { requestTargets }, renderRemoteWindow, onRequestRemoteWindowStreamStart: vi.fn(),
+    } as unknown as React.ComponentProps<typeof WorkspaceStreamPane>;
+    const waiting = { ...session, state: 'reconnecting', lastError: 'waiting for handshake' } as import('../lib/types').Session;
+    const pane = render(<WorkspaceStreamPane {...props} workspaceControls={[waiting]} />);
+    expect(requestTargets).not.toHaveBeenCalled();
+    await act(async () => pane.rerender(<WorkspaceStreamPane {...props}
+      workspaceControls={[{ ...waiting, state: 'connected', lastError: undefined }]} />));
+    expect(requestTargets).toHaveBeenCalledWith(session.id);
+    expect(renderRemoteWindow).toHaveBeenCalledWith(expect.objectContaining({
+      pendingStreamLaunchIntent: expect.objectContaining({ sessionId: session.id, target: saved }),
+    }));
+  });
+
   it('keeps a restored control refusal past the deadline and times out only the pending pane', () => {
     vi.useFakeTimers();
     try {

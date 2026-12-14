@@ -26,7 +26,8 @@ export function WorkspaceStreamPane({ slot, content, overlay, workspaceControls 
   const session = controls.find(item => item.id === (launch?.sessionId ?? pendingId))
     ?? (!pendingId && !launch ? controls.find(item => item.state === 'connected') : undefined);
   const connectedId = session?.state === 'connected' ? session.id : null;
-  const pendingError = !connectedId && !launch && session?.lastError?.trim();
+  const pendingError = !launch && (session?.state === 'error' || session?.state === 'disconnected')
+    && session.lastError?.trim();
   const requested = useRef<string | null>(null);
   const requestTargets = overlay.requestTargets;
   useEffect(() => {
