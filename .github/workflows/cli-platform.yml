@@ -97,9 +97,7 @@ jobs:
           node -e 'if (Number(process.versions.node.split(".")[0]) !== 22) process.exit(1)'
 
       - &table-toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+        uses: ./.github/actions/table-toolchain
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 

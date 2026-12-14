@@ -32,9 +32,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - &table-toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
+        uses: ./.github/actions/table-toolchain
 
       - uses: pnpm/action-setup@v4
 
