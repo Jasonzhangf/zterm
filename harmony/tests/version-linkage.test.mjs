@@ -14,7 +14,7 @@ async function fixture() {
   await writeFile(join(root, 'android-package.json'), JSON.stringify({ version: '0.1.6' }));
   await writeFile(join(root, 'build-meta.json'), JSON.stringify({ buildNumber: 3611 }));
   await writeFile(join(root, 'app.json5'), JSON.stringify({ app: {
-    bundleName: 'com.zterm.harmony', versionName: '0.1.0', versionCode: 1, label: '$string:app_name',
+    bundleName: 'com.zterm.mobile', versionName: '0.1.0', versionCode: 1, label: '$string:app_name',
   } }));
   return root;
 }
