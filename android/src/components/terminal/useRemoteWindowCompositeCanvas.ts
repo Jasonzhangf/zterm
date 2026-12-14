@@ -2,6 +2,11 @@ import { useEffect, useRef, type RefObject } from 'react';
 import type { RemoteWindowDecodedFrame } from './useRemoteWindowPlayback';
 import { resolveRemoteWindowCanvasPixelSize } from './remote-window-overlay-helpers';
 
+function publishSourceAspect(canvas: HTMLCanvasElement, width: number, height: number) {
+  const aspect = String(width / height);
+  if (canvas.dataset.paneSourceAspect !== aspect) canvas.dataset.paneSourceAspect = aspect;
+}
+
 export interface RemoteWindowCompositeCanvasSlot {
   windowId: string;
   offsetX: number;
@@ -124,6 +129,7 @@ export function useRemoteWindowCompositeCanvas({
             canvas.width,
             canvas.height,
           );
+          publishSourceAspect(canvas, sourceW, sourceH);
           for (const windowSlot of cropLayout.windows) {
             const suffixId = windowSlot.windowId.includes(':')
               ? (windowSlot.windowId.split(':').pop() ?? '')
@@ -170,12 +176,14 @@ export function useRemoteWindowCompositeCanvas({
               drawW,
               drawH,
             );
-            if (workspaceAtlasPreviews && !thumbnail.hasAttribute('data-preview-ready')) {
-              thumbnail.setAttribute('data-preview-ready', '');
+            if (workspaceAtlasPreviews) {
+              publishSourceAspect(thumbnail, sourceW, sourceH);
+              if (!thumbnail.hasAttribute('data-preview-ready')) thumbnail.setAttribute('data-preview-ready', '');
             }
           }
         } else {
           cachedContext.drawImage(video, 0, 0, canvas.width, canvas.height);
+          publishSourceAspect(canvas, sourceW, sourceH);
         }
         lastPresentedFrames = presentedFrames;
       } catch (error) {

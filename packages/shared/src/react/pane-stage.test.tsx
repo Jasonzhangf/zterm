@@ -32,16 +32,28 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
 
 describe('PaneStage public consumer', () => {
-  it('leaves room for a full 9:10 stream below three compact portrait previews', () => {
+  it('sizes previews from decoded frames and preserves the full primary stream when possible', async () => {
     width = 516; height = 741;
-    const four = [...slots, { ...slots[2]!, id: 'd', render: () => 'd' }];
+    const four = ['a', 'b', 'c', 'd'].map(id => ({
+      ...slots[0]!, id, isActive: id === 'a', render: () => <canvas data-pane-source-aspect={id === 'a' ? 0.9 : 2} />,
+    }));
     render(<PaneStage platform="phone" splitVisible quadLayout="bottom" slots={four} />);
-    const top = parseFloat(frame('a').style.top);
-    const available = parseFloat(frame('a').style.height);
-    expect(available).toBeGreaterThanOrEqual(width * 10 / 9);
-    expect(available + top).toBeCloseTo(height);
-    expect(parseFloat(frame('b').style.height)).toBeCloseTo(parseFloat(frame('b').style.width) * 9 / 16);
-    expect(parseFloat(frame('b').style.height)).toBeLessThan(top);
+    const rail = () => parseFloat(frame('b').style.height);
+    const cell = parseFloat(frame('b').style.width);
+    const change = async (id: string, ratio: number) => {
+      await act(async () => { frame(id).querySelector('canvas')!.dataset.paneSourceAspect = String(ratio); });
+    };
+    expect(rail()).toBeCloseTo(cell / 2);
+    await change('c', 1.5);
+    expect(rail()).toBeCloseTo(cell / 1.5);
+    await change('d', 0.9);
+    expect(rail()).toBeCloseTo(height * .2);
+    await change('a', 0.8);
+    expect(parseFloat(frame('a').style.height)).toBeCloseTo(width / .8);
+    expect(rail()).toBeLessThan(parseFloat(frame('a').style.top));
+    await change('a', 0.4);
+    expect(rail()).toBe(44);
+    expect(parseFloat(frame('a').style.height) + parseFloat(frame('a').style.top)).toBeCloseTo(height);
   });
   it('promotes one of four fixed cells without dividers or replacing the original view', () => {
     const four = [...slots, { ...slots[2]!, id: 'd', render: () => 'd' }];

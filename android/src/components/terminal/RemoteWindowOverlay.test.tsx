@@ -886,12 +886,15 @@ describe('RemoteWindowOverlay', () => {
     const ws = { readyState: 1 } as any;
     const wire = createRemoteWindowMessageRuntime();
     const commands: any[] = [];
+    const previews = new Map<string, HTMLCanvasElement>();
+    const drawImage = vi.fn();
     const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
-      .mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+      .mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
     let frame!: VideoFrameRequestCallback;
     vi.mocked(HTMLVideoElement.prototype.requestVideoFrameCallback).mockImplementation(callback => { frame = callback; return 1; });
     const view = (index: number) => <WorkspaceControlsProvider blocked={false} onLayout={vi.fn()}>
       <RemoteWindowOverlay workspacePane workspaceSplit workspaceFocused workspaceSlotId="book/group" activeSessionId="host"
+        workspaceAtlasPreviews={previews}
         workspaceAtlasTargets={targets} workspaceAtlasFocus={targets[index].streamTargetId} pendingStreamLaunchIntent={launch}
         startStream={startStream} sendInput={sendInput} requestTargets={async () => ({ requestId: 'catalog', targets })}
         onRemoteWindowMessage={handler => wire.subscribe(handler)}
@@ -919,6 +922,17 @@ describe('RemoteWindowOverlay', () => {
       await act(async () => frame(0, { presentedFrames: 1 } as VideoFrameCallbackMetadata));
       expect(commands).toHaveLength(1);
       await acknowledge(0);
+      const canvas = screen.getByTestId('remote-window-focus-display-canvas');
+      drawImage.mockClear();
+      for (let i = 2; i <= 61; i++) {
+        if (i % 15 === 0) rerender(view(initial));
+        await act(async () => frame(i, { presentedFrames: i } as VideoFrameCallbackMetadata));
+        expect(canvas.isConnected).toBe(true);
+        expect(canvas.style.opacity).toBe('1');
+        expect(video.style.opacity).toBe('0');
+      }
+      expect(drawImage).toHaveBeenCalledTimes(60);
+      expect(commands).toHaveLength(1);
       fireEvent.keyDown(surface, { key: 'a', code: 'KeyA' });
       expect(sendInput.mock.calls.at(-1)?.[1].targetId).toBe(targets[initial].streamTargetId);
       rerender(view(1));

@@ -43,10 +43,27 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
     expect(thumb.width).toBe(213);
     expect(thumb.height).toBe(120);
     expect(thumb.hasAttribute('data-preview-ready')).toBe(true);
+    expect(thumb.dataset.paneSourceAspect).toBe(String(960 / 540));
+    expect(focus.dataset.paneSourceAspect).toBe(String(960 / 540));
+    const writes = new MutationObserver(() => {});
+    writes.observe(thumb, { attributes: true });
+    writes.observe(focus, { attributes: true });
+    act(() => {
+      for (let i = 1; i <= 30; i++) draw({ video, lane: 'focus', presentedFrames: i });
+    });
+    expect(writes.takeRecords()).toHaveLength(0);
+    writes.disconnect();
+    expect(main.drawImage).toHaveBeenCalledTimes(30);
+    expect(small.drawImage).toHaveBeenCalledTimes(30);
+    expect(small.clearRect).not.toHaveBeenCalled();
     rerender(1);
     expect(main.drawImage).toHaveBeenLastCalledWith(video, 960, 0, 960, 540, 0, 0, 960, 540);
     rerender(0);
     expect(main.drawImage).toHaveBeenLastCalledWith(video, 0, 0, 960, 540, 0, 0, 960, 540);
+    windows[1] = { ...windows[1], width: 2500 };
+    rerender(1);
+    expect(thumb.dataset.paneSourceAspect).toBe(String(480 / 540));
+    expect(focus.dataset.paneSourceAspect).toBe(String(480 / 540));
     expect(options.subscribeDecodedFrame).toHaveBeenCalledTimes(1);
   });
 
@@ -86,6 +103,7 @@ describe('useRemoteWindowCompositeCanvas projection owner', () => {
 
     expect(focus.width).toBe(3840);
     expect(focus.height).toBe(2160);
+    expect(focus.dataset.paneSourceAspect).toBe(String(3840 / 2160));
     expect(context.drawImage).toHaveBeenCalledWith(video, 0, 0, 3840, 2160);
   });
 

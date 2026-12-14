@@ -97,6 +97,27 @@
 }
 .workspace-pane-actions button:active { background: color-mix(in srgb, currentColor 14%, transparent); }
 .workspace-pane-actions button[aria-pressed=true] { color: var(--zterm-settings-accent-text); background: var(--zterm-settings-accent); }
+/* The primary close target remains 32px square. Only its visible badge is small. */
+[data-pane-active=true] .workspace-pane-actions:has(> button:only-child) {
+  top: 0;
+  right: 0;
+  background: transparent;
+  box-shadow: none;
+}
+[data-pane-active=true] .workspace-pane-actions > button:only-child {
+  place-items: start end;
+  padding: 2px;
+  font-size: 0;
+}
+[data-pane-active=true] .workspace-pane-actions > button:only-child::before {
+  content: '×';
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  font: 13px/16px system-ui;
+  background: color-mix(in srgb, var(--zterm-panel-bg) 92%, transparent);
+  box-shadow: inset 0 0 0 1px var(--zterm-panel-border);
+}
 .workspace-preview {
   position: absolute;
   inset: 0;
@@ -114,9 +135,9 @@
   background: var(--zterm-panel-surface);
   color: var(--zterm-panel-text);
 }
-.workspace-preview canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.workspace-preview canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .workspace-preview canvas[data-preview-ready] + span { display: none; }
-/* An independent preview uses the same crop as an atlas thumbnail. Leave
+/* An independent preview shows the complete frame like an atlas thumbnail. Leave
    the primary pane's pan, zoom and full-resolution display untouched. */
 .workspace-pane[data-preview] :is([data-testid="remote-window-pan-layer"], [data-testid="remote-window-zoom-layer"]) {
   transform: none !important;
@@ -127,7 +148,7 @@
   height: 100% !important;
 }
 .workspace-pane[data-preview] [data-testid="remote-window-video-content"] > :is(canvas, video) {
-  object-fit: cover !important;
+  object-fit: contain !important;
 }
 .workspace-promote {
   position: absolute;

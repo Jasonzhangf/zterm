@@ -136,16 +136,36 @@ function TreeDivider({ split, onChange, onPreview }: {
   );
 }
 
-function projectQuad(mode: 'left' | 'bottom', slots: PaneSlotDefinition[], size: Size, panes: Map<string, Rect>) {
+type SourceRatios = { primary: number; tallestPreview: number };
+const noSources: SourceRatios = { primary: 0, tallestPreview: 0 };
+
+// Height per unit of width comes from the decoded source, never from a
+// displayed pixel size that changes as a consequence of this calculation.
+function readSourceRatios(stage: HTMLElement): SourceRatios {
+  let primary = 0;
+  let tallestPreview = 0;
+  for (const source of stage.querySelectorAll<HTMLElement>('[data-pane-source-aspect]')) {
+    const aspect = Number(source.dataset.paneSourceAspect);
+    if (!Number.isFinite(aspect) || aspect <= 0) continue;
+    const frame = source.closest<HTMLElement>('[data-pane-active]');
+    if (frame?.dataset.paneActive === 'true') primary = 1 / aspect;
+    if (frame?.dataset.paneActive === 'false') tallestPreview = Math.max(tallestPreview, 1 / aspect);
+  }
+  return { primary, tallestPreview };
+}
+
+function projectQuad(mode: 'left' | 'bottom', slots: PaneSlotDefinition[], size: Size, panes: Map<string, Rect>, ratios: SourceRatios) {
   const main = slots.find(slot => slot.isActive);
   if (!main || slots.length !== 4) throw new Error('A four-pane layout requires one active pane and three previews');
   const { width, height } = size;
   const gap = Math.min(4, width / 8, height / 8);
   const step = ((mode === 'left' ? height : width) + gap) / 3;
-  // Each top preview is a landscape thumbnail. Keep the main stream tall
-  // and preserve a touchable row on short displays.
+  // The tallest of the equal-width previews determines the row. Keep a
+  // touchable minimum, and fit the primary at full width whenever possible.
+  const previewHeight = (step - gap) * ratios.tallestPreview;
+  const availableHeight = height - gap - width * ratios.primary;
   const rail = mode === 'left' ? Math.min(width * .28, height * .45)
-    : Math.min(height / 2, Math.max(44, Math.min(height * .2, (step - gap) * 9 / 16)));
+    : Math.min(height / 2, Math.max(44, Math.min(height * .2, availableHeight, previewHeight)));
   panes.set(main.id, mode === 'left'
     ? { top: 0, left: 0, width: width - rail - gap, height }
     : { top: rail + gap, left: 0, width, height: height - rail - gap });
@@ -168,6 +188,19 @@ export function PaneTreeStage<TTabId extends string>({ tree, quadLayout, profile
   const container = useRef<HTMLElement>(null);
   const [size, setSize] = useState<Size>({ width: 0, height: 0 });
   const [preview, setPreview] = useState<Preview>(null);
+  const [ratios, setRatios] = useState(noSources);
+  useLayoutEffect(() => {
+    const stage = container.current;
+    if (!stage || quadLayout !== 'bottom') return;
+    const measure = () => {
+      const next = readSourceRatios(stage);
+      setRatios(old => old.primary === next.primary && old.tallestPreview === next.tallestPreview ? old : next);
+    };
+    measure();
+    const observer = new MutationObserver(measure);
+    observer.observe(stage, { subtree: true, attributeFilter: ['data-pane-source-aspect', 'data-pane-active'] });
+    return () => observer.disconnect();
+  }, [quadLayout, slots]);
   useLayoutEffect(() => {
     const element = container.current!;
     const update = () => {
@@ -185,7 +218,7 @@ export function PaneTreeStage<TTabId extends string>({ tree, quadLayout, profile
   const canvas = { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) };
   const panes = new Map<string, Rect>();
   const splits: SplitRect[] = [];
-  if (quadLayout) projectQuad(quadLayout, slots, canvas, panes);
+  if (quadLayout) projectQuad(quadLayout, slots, canvas, panes, ratios);
   else if (tree) projectTree(tree, { left: 0, top: 0, ...canvas }, divider, minima, preview, panes, splits);
   const slotIds = new Set(slots.map(slot => slot.id));
   for (const id of panes.keys()) if (!slotIds.has(id)) throw new Error(`PaneStage: missing slot for pane ${id}`);
