@@ -1466,6 +1466,10 @@ describe('RemoteWindowOverlay', () => {
       if (scenario === 'retry-accepted') {
         fireEvent.click(screen.getByRole('button', { name: '等待窗口确认，重试' }));
         expect(updateFocus.mock.calls[1]?.[3]).toBe(revision + 1);
+        await act(() => vi.advanceTimersByTimeAsync(3_500));
+        fireEvent.keyDown(surface, { key: 'x', code: 'KeyX' });
+        expect(input.mock.calls.at(-1)?.[0]).toBeNull();
+        expect(sendInput).not.toHaveBeenCalled();
       }
       reply('ready');
       if (scenario === 'retry-accepted') {

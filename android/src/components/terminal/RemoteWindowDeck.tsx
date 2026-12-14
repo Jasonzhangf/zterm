@@ -61,7 +61,7 @@ export function useDeckWindows(
 export function isWindowFocusPending(state: RemoteWindowOverlayState, focus: RemoteWindowDualStreamState) {
   if (state.phase !== 'targetLocked' || !state.streamId || state.streamId !== focus.focusStreamId) return false;
   if (focus.phase === 'focus-committed') return Boolean(focus.activeTargetId && focus.activeTargetId !== state.target.streamTargetId);
-  return focus.phase !== 'error' && Boolean(focus.pendingTargetId);
+  return (focus.phase !== 'error' || focus.unresolvedAcceptance === true) && Boolean(focus.pendingTargetId);
 }
 
 const edges = [

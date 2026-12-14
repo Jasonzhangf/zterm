@@ -715,7 +715,7 @@ export const RemoteWindowOverlayController = memo(function RemoteWindowOverlayCo
     // Keep persisted fullscreenDisplayMode across close/reopen instead of resetting to initialFullscreenDisplayMode.
     // daemon stream may outlive the overlay; keep focusRevision across close so the next switch isn't rejected as stale.
     setDualStreamSwitch((current) => ({
-      ...resetRemoteWindowDualStreamSwitch(current),
+      ...resetRemoteWindowDualStreamSwitch({ ...current, unresolvedAcceptance: false }),
       activeTargetId: null,
       pendingTargetId: null,
       focusStreamId: null,
