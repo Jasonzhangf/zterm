@@ -13,6 +13,31 @@ describe('useWorkspaceBook', () => {
     });
   });
 
+  it('forgets only explicitly closed TUI bindings across pages and keeps empty split leaves after restart', () => {
+    const { result, unmount } = renderHook(() => useWorkspaceBook());
+    const first = result.current.activePage.id;
+    const a = { id: 'tab-a', sessionId: 'a' };
+    const b = { id: 'tab-b', sessionId: 'b', content: { kind: 'tui' as const, sessionId: 'b' } };
+    const stream = { id: 'video', sessionId: 'video', content: { kind: 'stream' as const, connectionRef: 'mac', targetRef: 'app' } };
+    act(() => result.current.setLayout(first, { activePaneId: 'left', panes: [
+      { id: 'left', size: 0.6, tabs: [a, b], activeTabId: b.id },
+      { id: 'right', size: 0.4, tabs: [stream], activeTabId: stream.id },
+    ] }));
+    act(() => { result.current.createWorkspace(); });
+    const second = result.current.activePage;
+    act(() => result.current.attachContent(second.id, second.layout.activePaneId, 'b', b.content));
+    act(() => result.current.selectWorkspace(first));
+    act(() => result.current.closeTui('b'));
+    expect(result.current.activePage.layout.panes[0]?.activeTabId).toBe(a.id);
+    act(() => result.current.closeTui('a'));
+    unmount();
+    const restored = renderHook(() => useWorkspaceBook()).result.current;
+    expect(restored.activePage.layout.panes).toMatchObject([
+      { id: 'left', tabs: [], activeTabId: '' }, { id: 'right', tabs: [stream] },
+    ]);
+    expect(restored.book.pages[1]?.layout.panes[0]?.tabs).toEqual([]);
+  });
+
   it('keeps independently selected workspace layouts', () => {
     const { result } = renderHook(() => useWorkspaceBook());
     const firstId = result.current.activePage.id;

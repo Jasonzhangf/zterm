@@ -6,6 +6,7 @@ import type { Host, RemoteWindowStreamTargetManifest } from '../lib/types';
 import { recordRemoteStreamHistory } from '@zterm/shared';
 import { ConnectionsPage, type ConnectionsHomeActiveSession } from './ConnectionsPage';
 import { resolveWorkspaceStreamTarget } from './workspace-stream-target';
+import { WorkspaceStreamPane } from './WorkspaceStreamPane';
 
 function makeSavedHost(overrides: Partial<Host> = {}): Host {
   return {
@@ -491,6 +492,28 @@ describe('ConnectionsPage workspace picker', () => {
     capture: { source: 'ScreenCaptureKit', coordinateSpace: 'macos-top-left-px', scale: 2,
       createdAt: '2026-12-12T00:00:00Z', displayId: '1',
       displayBoundsTopLeftPx: { x: 0, y: 0, width: 3024, height: 1964 } },
+  });
+
+  it('keeps a restored control refusal past the deadline and times out only the pending pane', () => {
+    vi.useFakeTimers();
+    try {
+      const prepare = vi.fn(() => session.id);
+      const props = {
+        slot: 'left', workspaceHosts: [host], onPrepareStreamHost: prepare, select: vi.fn(),
+        content: { kind: 'stream', connectionRef: host.id, targetRef: 'app' },
+        overlay: { requestTargets: vi.fn() }, renderRemoteWindow: vi.fn(), onRequestRemoteWindowStreamStart: vi.fn(),
+      } as unknown as React.ComponentProps<typeof WorkspaceStreamPane>;
+      const left = render(<WorkspaceStreamPane {...props} />);
+      render(<WorkspaceStreamPane {...props} slot="right" />);
+      const refused = { ...session, state: 'error', lastError: '401 Unauthorized' } as import('../lib/types').Session;
+      left.rerender(<WorkspaceStreamPane {...props} workspaceControls={[refused]} />);
+      act(() => vi.advanceTimersByTime(13000));
+      expect(within(left.container).getByRole('alert').textContent).toBe(refused.lastError);
+      expect(screen.getByText('连接主机超时')).toBeTruthy();
+      expect(prepare).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports the control session failure in the originating picker without waiting for a generic timeout', async () => {

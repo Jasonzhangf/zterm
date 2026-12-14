@@ -35,6 +35,7 @@ export interface WorkspaceBookController {
   createWorkspace: () => string;
   selectWorkspace: (id: string) => void;
   closeWorkspace: (id: string) => void;
+  closeTui: (sessionId: string) => void;
   setLayout: (id: string, layout: AndroidWorkspaceState) => void;
   setAutoRestore: (enabled: boolean) => void;
   attachContent: (workspaceId: string, paneId: string, sessionId: string, content: WorkspaceContent) => void;
@@ -61,6 +62,19 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
     const pages = current.pages.filter((page) => page.id !== id);
     return { ...current, pages, activeWorkspaceId: current.activeWorkspaceId === id ? pages[0]!.id : current.activeWorkspaceId };
   }), []);
+  const closeTui = useCallback((sessionId: string) => setBook(current => ({
+    ...current,
+    pages: current.pages.map(page => {
+      const panes = page.layout.panes.map(pane => {
+        const tabs = pane.tabs.filter(tab => tab.sessionId !== sessionId || (tab.content && tab.content.kind !== 'tui'));
+        if (tabs.length === pane.tabs.length) return pane;
+        const activeTabId = tabs.find(tab => tab.id === pane.activeTabId)?.id ?? tabs[0]?.id ?? '';
+        return { ...pane, tabs, activeTabId };
+      });
+      if (panes.every((pane, index) => pane === page.layout.panes[index])) return page;
+      return { ...page, layout: reconcileWorkspaceSplitTree({ ...page.layout, panes }) };
+    }),
+  })), []);
   const setLayout = useCallback((id: string, layout: AndroidWorkspaceState) => setBook((current) => ({ ...current, pages: current.pages.map((page) => page.id === id ? { ...page, layout } : page) })), []);
   const setAutoRestore = useCallback((enabled: boolean) => setBook((current) => ({ ...current, autoRestore: enabled })), []);
   const attachContent = useCallback((workspaceId: string, paneId: string, sessionId: string, content: WorkspaceContent) => setBook(current => {
@@ -88,5 +102,5 @@ export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: str
     return { ...current, pages: current.pages.map(item => item === page ? { ...page, layout } : item) };
   }), []);
   const activePage = book.pages.find((page) => page.id === book.activeWorkspaceId) ?? book.pages[0]!;
-  return { book, activePage, createWorkspace, selectWorkspace, closeWorkspace, setLayout, setAutoRestore, attachContent, confirmTarget };
+  return { book, activePage, createWorkspace, selectWorkspace, closeWorkspace, closeTui, setLayout, setAutoRestore, attachContent, confirmTarget };
 }

@@ -430,11 +430,13 @@ function TerminalPageComponent({
     : null;
   const uiSession = splitVisible || workspaceLayout ? interactiveSession : (interactiveSession || activeSession || null);
   // Pages remount on selection. Runtime sessions can arrive after the saved layout.
-  const restoredWorkspaceRef = useRef<string | null>(null);
+  const restoredWorkspaceRef = useRef<{ workspaceId: string; sessionId: string | null } | null>(null);
   useLayoutEffect(() => {
-    if (!workspaceId || restoredWorkspaceRef.current === workspaceId || workspacePickerPaneId) return;
+    if (!workspaceId || workspacePickerPaneId) return;
+    const restored = restoredWorkspaceRef.current;
+    if (restored?.workspaceId === workspaceId && restored.sessionId === activePaneSessionId) return;
     if (activePaneSessionId && !interactiveSession) return;
-    restoredWorkspaceRef.current = workspaceId;
+    restoredWorkspaceRef.current = { workspaceId, sessionId: activePaneSessionId };
     if (interactiveSession && activeSession?.id !== interactiveSession.id) onSwitchSession(interactiveSession.id);
   }, [activePaneSessionId, activeSession?.id, interactiveSession, onSwitchSession, workspaceId, workspacePickerPaneId]);
 

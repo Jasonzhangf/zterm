@@ -26,6 +26,7 @@ export function WorkspaceStreamPane({ slot, content, overlay, workspaceControls 
   const session = controls.find(item => item.id === (launch?.sessionId ?? pendingId))
     ?? (!pendingId && !launch ? controls.find(item => item.state === 'connected') : undefined);
   const connectedId = session?.state === 'connected' ? session.id : null;
+  const pendingError = !connectedId && !launch && session?.lastError?.trim();
   const requested = useRef<string | null>(null);
   const requestTargets = overlay.requestTargets;
   useEffect(() => {
@@ -41,9 +42,13 @@ export function WorkspaceStreamPane({ slot, content, overlay, workspaceControls 
   }, [host, connectedId, launch, error, onPrepareStreamHost]);
   useEffect(() => {
     if (!pendingId || launch || connectedId) return;
+    if (pendingError) {
+      setError(pendingError);
+      return;
+    }
     const timer = window.setTimeout(() => setError('连接主机超时'), 12000);
     return () => window.clearTimeout(timer);
-  }, [pendingId, launch, connectedId]);
+  }, [pendingId, launch, connectedId, pendingError]);
   useEffect(() => {
     if (launch || !connectedId || error || !requestTargets) return;
     let current = true;
@@ -58,7 +63,7 @@ export function WorkspaceStreamPane({ slot, content, overlay, workspaceControls 
     return () => { current = false; };
   }, [connectedId, content.kind, content.targetRef, error, launch, requestTargets]);
   const message = !host ? '找不到上次连接的主机' : !requestTargets || !renderRemoteWindow || !onRequestRemoteWindowStreamStart
-    ? '当前版本不支持串流' : error || (!launch && session?.lastError);
+    ? '当前版本不支持串流' : pendingError || error;
   if (message || !launch || !renderRemoteWindow || !onRequestRemoteWindowStreamStart) {
     return <div className="workspace-empty">
       {overlay.workspaceTabs}

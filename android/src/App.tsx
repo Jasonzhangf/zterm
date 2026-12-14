@@ -505,7 +505,7 @@ export function AppContent({
     handleSwitchSession,
     handleMoveSession,
     handleRenameSession,
-    handleCloseSession,
+    handleCloseSession: closeRuntimeTab,
     auditOpenTabsAgainstRemoteSessions,
   } = useOpenTabRuntime({
     bridgeSettings,
@@ -571,6 +571,11 @@ export function AppContent({
       authToken: session.authToken,
     }, session.sessionName);
   }, [markSessionGroupEntered, runtimeRefs.sessionsRef]);
+
+  const handleCloseSession = useCallback((sessionId: string, source?: string) => {
+    closeRuntimeTab(sessionId, source);
+    workspaceBook.closeTui(sessionId);
+  }, [closeRuntimeTab, workspaceBook.closeTui]);
 
   const handleSwitchSessionWithHistory = useCallback((sessionId: string) => {
     markRuntimeSessionEntered(sessionId);
