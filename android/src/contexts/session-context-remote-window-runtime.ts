@@ -22,7 +22,7 @@ import type { BridgeSettings } from '../lib/bridge-settings';
 import { buildDirectIceServers, buildTurnIceServers } from '../lib/traversal/config';
 import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
 import type { ClientDaemonConnection } from '../lib/client-daemon-connection';
-import { projectRemoteWindowCleanupResult } from '../lib/remote-window-message-runtime';
+import { projectRemoteWindowCleanupResult, type WorkspacePreparation } from '../lib/remote-window-message-runtime';
 
 interface RemoteWindowCatalogMessageRuntimeLike {
   requestTargets: (
@@ -420,6 +420,9 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
   sessionId: string;
   streamId: string;
   workspaceSlotId?: string;
+  selectedTargets?: RemoteWindowStreamTargetManifest[];
+  workspaceAtlasSlots?: number[];
+  workspacePreparation?: WorkspacePreparation;
   evictStreamId?: string;
   takeover?: boolean;
   purpose?: RemoteWindowStreamPurpose;
@@ -511,6 +514,8 @@ export async function requestRemoteWindowStreamStartRuntime(options: {
       mediaPlan,
       mediaPlanVersion: 2,
       target: options.target,
+      ...(options.selectedTargets ? { selectedTargets: options.selectedTargets, workspaceAtlas: true, workspaceAtlasSlots: options.workspaceAtlasSlots } : {}),
+      ...(options.workspacePreparation ? { workspacePreparation: options.workspacePreparation, workspaceSocket: readLiveWs } : {}),
       iceServers: iceServers?.map((server) => ({ ...server })) as Array<Record<string, unknown>> | undefined,
       iceTransportPolicy,
       videoProfile: options.videoProfile,

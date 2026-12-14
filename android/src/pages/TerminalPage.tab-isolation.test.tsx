@@ -262,6 +262,71 @@ describe('TerminalPage tab isolation', () => {
     await waitFor(() => expect(onSwitchSession).toHaveBeenCalledWith('s2'));
   });
 
+  it('promotes each preview, opens an empty slot and restores the remaining stream', () => {
+    const change = vi.fn();
+    const pick = vi.fn();
+    const panes = ['A', 'B', 'C', 'D'].map(id => ({ id, size: 0.25, activeTabId: id,
+      tabs: [{ id, sessionId: '', content: { kind: 'stream' as const, connectionRef: 'host', targetRef: id } }] }));
+    const page = (layout: import('../lib/types').AndroidWorkspaceState) =>
+      <TerminalPage sessions={[]} activeSession={null} onSwitchSession={vi.fn()}
+        workspaceId="work" workspaceTabs={[{ id: 'work', title: 'Work', active: true }]}
+        onWorkspaceLayoutChange={change} onWorkspaceAdd={vi.fn()} onWorkspaceSelect={vi.fn()}
+        onAddWorkspaceContent={pick} workspaceLayout={layout}
+        onMoveSession={vi.fn()} onRenameSession={vi.fn()} onCloseSession={vi.fn()}
+        onOpenConnections={vi.fn()} onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()}
+        onTerminalInput={vi.fn()} onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]}
+        sessionDraft="" terminalWidthMode="adaptive-phone" />;
+    const view = render(page({ quadLayout: 'left', activePaneId: 'A', panes }));
+    const click = (name: string) => {
+      const button = screen.getByRole('button', { name });
+      fireEvent.pointerDown(button);
+      fireEvent.click(button);
+      const next = change.mock.calls.at(-1)![0];
+      view.rerender(page(next));
+      return next;
+    };
+    for (const id of ['B', 'C', 'D', 'A']) {
+      expect(click('切换到' + id).activePaneId).toBe(id);
+      expect(screen.getAllByRole('button', { name: /^切换到/ })).toHaveLength(3);
+    }
+    click('关闭面板 4');
+    const count = change.mock.calls.length;
+    expect(click('添加内容').activePaneId).toBe('A');
+    expect(change).toHaveBeenCalledTimes(count);
+    expect(pick).toHaveBeenCalledWith('D');
+    click('切换到B');
+    click('关闭面板 3');
+    const single = click('关闭面板 2');
+    expect(single.quadLayout).toBeUndefined();
+    expect(single.panes).toEqual([{ ...panes[0], size: 1 }]);
+  });
+
+  it('opens one workspace editor without applying a split and restores the original leaf on close', () => {
+    const edit = vi.fn();
+    const onWorkspaceLayoutChange = vi.fn();
+    const panes = ['first', 'new'].map(id => ({ id, size: 0.5, activeTabId: '', tabs: [] }));
+    render(<TerminalPage sessions={[]} activeSession={null} onSwitchSession={vi.fn()}
+      workspaceId="work" workspaceTabs={[{ id: 'work', title: 'Work', active: true }]}
+      onWorkspaceLayoutChange={onWorkspaceLayoutChange} onWorkspaceAdd={vi.fn()}
+      onWorkspaceSelect={vi.fn()} onAddWorkspaceContent={vi.fn()}
+      workspaceLayout={{ activePaneId: 'new', panes }}
+      onEditWorkspace={edit}
+      onMoveSession={vi.fn()} onRenameSession={vi.fn()} onCloseSession={vi.fn()}
+      onOpenConnections={vi.fn()} onOpenQuickTabPicker={vi.fn()} onResize={vi.fn()}
+      onTerminalInput={vi.fn()} onTerminalViewportChange={vi.fn()} quickActions={[]} shortcutActions={[]}
+      sessionDraft="" terminalWidthMode="adaptive-phone" />);
+    expect(screen.queryByRole('button', { name: '上下分屏' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '左右分屏' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '工作区菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '分区布局' }));
+    expect(edit).toHaveBeenCalledOnce();
+    expect(onWorkspaceLayoutChange).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '关闭面板 2' }));
+    expect(onWorkspaceLayoutChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      activePaneId: 'first', panes: [{ ...panes[0], size: 1 }], splitTree: expect.objectContaining({ type: 'leaf' }),
+    }));
+  });
+
   it('transfers runtime ownership when closing the focused TUI pane', () => {
     const sessions = [makeSession('s1'), makeSession('s2')];
     const onSwitchSession = vi.fn();

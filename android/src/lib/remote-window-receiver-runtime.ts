@@ -56,6 +56,10 @@ export interface RemoteWindowMediaActivitySample {
   mediaEpoch: number;
   trackId: string;
   bytesReceived: number;
+  framesDecoded?: number;
+  framesSent?: number;
+  packetsSent?: number;
+  requestKeyframe?: () => void;
   sampledAtMs: number;
 }
 
@@ -119,6 +123,7 @@ interface ActiveRemoteWindowReceiverStream {
   purpose?: RemoteWindowStreamPurpose;
   peerConnection: RTCPeerConnection;
   inputChannel: RTCDataChannel | null;
+  framesSent?: number;
   fastInputChannel: RTCDataChannel | null;
   mediaStream: MediaStream;
   overviewMediaStream: MediaStream | null;
@@ -614,6 +619,18 @@ export function createRemoteWindowReceiverRuntime(input?: {
     });
   }
 
+  // The peer advertises support on its own reliable data channel. Older
+  // senders must never receive a media request as a keyboard event.
+  function requestMediaActivity(entry: ActiveRemoteWindowReceiverStream, operation: 'sample' | 'keyframe') {
+    const channel = entry.inputChannel;
+    if (entry.framesSent === undefined || channel?.readyState !== 'open' || channel.bufferedAmount > 0) return;
+    try {
+      channel.send(`zterm-media-v1:${operation}`);
+    } catch (error) {
+      console.warn('Remote window media request failed', entry.streamId, error);
+    }
+  }
+
   const runtime = {
     async startStream(options: {
       streamId: string;
@@ -713,7 +730,16 @@ export function createRemoteWindowReceiverRuntime(input?: {
         peerConnection.ondatachannel = (event) => {
           if (!isCurrent(entry)) return;
           const role = resolveWebRtcDataChannelRole(event.channel?.label);
-          if (role?.slot === 'reliableInput') entry.inputChannel = event.channel;
+          if (role?.slot === 'reliableInput') {
+            const channel = event.channel;
+            entry.inputChannel = channel;
+            entry.framesSent = undefined;
+            channel.onmessage = ({ data }) => {
+              if (!isCurrent(entry) || channel !== entry.inputChannel || typeof data !== 'string') return;
+              const match = /^zterm-media-v1:(\d+)$/.exec(data);
+              if (match && Number.isSafeInteger(Number(match[1]))) entry.framesSent = Number(match[1]);
+            };
+          }
           if (role?.slot === 'fastInput') entry.fastInputChannel = event.channel;
         };
         peerConnection.oniceconnectionstatechange = () => {
@@ -1052,6 +1078,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
         return null;
       }
       const report = await entry.peerConnection.getStats();
+      if (!isCurrent(entry) || binding !== entry.playbackBindings.get(lane)) return null;
       const items: Array<RTCStats & Record<string, unknown>> = [];
       report.forEach((item: RTCStats & Record<string, unknown>) => items.push(item));
       const extracted = extractWebRtcStatsSnapshot(
@@ -1145,6 +1172,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
         decodeStallIntervals = receiveProgressed && decodeStopped && elapsedMs > 0
           ? previous.decodeStallIntervals + 1
           : 0;
+        if (decodeStallIntervals === 1) requestMediaActivity(entry, 'keyframe');
         mediaStallReported = decodeStallIntervals >= 2;
         if (rawBytesReceived !== null && previous.bytesReceived !== null && elapsedMs > 0) {
           sample.receivedBitrateBps = Math.max(
@@ -1218,6 +1246,7 @@ export function createRemoteWindowReceiverRuntime(input?: {
       const binding = entry?.playbackBindings.get('focus');
       if (!entry || entry.cleanupDone || !binding || typeof entry.peerConnection.getStats !== 'function') return null;
       const report = await entry.peerConnection.getStats();
+      if (!isCurrent(entry) || binding !== entry.playbackBindings.get('focus')) return null;
       const extracted = extractWebRtcStatsSnapshot(
         report as unknown as { forEach: (cb: (r: Record<string, unknown>) => void) => void },
       );
@@ -1227,12 +1256,33 @@ export function createRemoteWindowReceiverRuntime(input?: {
         ? inbound.bytesReceived
         : null;
       if (bytesReceived === null) return null;
+      // Legacy senders expose progress via RTCP sender reports. Only the
+      // outbound report paired with this inbound video SSRC is evidence.
+      let packetsSent: number | undefined;
+      if (entry.framesSent === undefined && typeof inbound?.ssrc === 'number') {
+        report.forEach(item => {
+          const remote = item as RTCStats & Record<string, unknown>;
+          if (remote.type === 'remote-outbound-rtp' && remote.ssrc === inbound.ssrc
+            && (remote.kind === undefined || remote.kind === 'video')
+            && typeof remote.packetsSent === 'number' && Number.isSafeInteger(remote.packetsSent)) {
+            packetsSent = remote.packetsSent;
+          }
+        });
+      }
+      requestMediaActivity(entry, 'sample');
       return {
         streamId: entry.streamId,
         lane: 'focus',
         mediaEpoch: binding.mediaEpoch,
         trackId: binding.trackId,
         bytesReceived,
+        framesDecoded: typeof inbound?.framesDecoded === 'number' && Number.isFinite(inbound.framesDecoded)
+          ? inbound.framesDecoded : undefined,
+        framesSent: entry.framesSent,
+        packetsSent,
+        requestKeyframe: () => {
+          if (isCurrent(entry) && binding === entry.playbackBindings.get('focus')) requestMediaActivity(entry, 'keyframe');
+        },
         sampledAtMs: nowMs(),
       };
     },

@@ -17,7 +17,9 @@ export function WorkspaceTabStrip({ tabs, onSelect, onAdd, onSplit, actions }: {
   useEffect(() => { active.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [current?.id, current?.title]);
   useEffect(() => {
     if (!open) return;
-    const dismiss = () => setOpen(null);
+    const dismiss = () => {
+      if (!document.querySelector('[data-workspace-library-open]')) setOpen(null);
+    };
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape') dismiss(); };
     window.addEventListener('keydown', key);
     window.addEventListener('resize', dismiss);

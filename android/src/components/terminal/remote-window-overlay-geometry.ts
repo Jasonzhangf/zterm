@@ -43,6 +43,16 @@ export interface FloatingOverlayOffset {
 export interface SurfaceSize {
   width: number;
   height: number;
+  /** Physical clip height when a width-fitted pane extends below its visible box. */
+  clipHeight?: number;
+}
+
+export function resolveSplitProjectionSurface(surface: SurfaceSize | null, source: SurfaceSize | null): SurfaceSize | null {
+  if (!surface || !source || source.width <= 0 || source.height <= 0) return surface;
+  const height = surface.width * source.height / source.width;
+  return height > surface.height
+    ? { width: surface.width, height, clipHeight: surface.height }
+    : surface;
 }
 
 export interface SurfaceRect {
@@ -254,10 +264,11 @@ export function clampFullscreenViewport(
   const maxPanX = Math.max(0, (base.width * scale - viewportRect.width) / 2);
   const maxPanY = Math.max(0, (base.height * scale - viewportRect.height) / 2)
     + Math.max(0, keyboardPanAllowancePx);
+  const overflow = surface.height - (surface.clipHeight ?? surface.height);
   return {
     scale,
     panX: clampNumber(viewport.panX, -maxPanX, maxPanX),
-    panY: clampNumber(viewport.panY, -maxPanY, maxPanY),
+    panY: clampNumber(viewport.panY, 0 - maxPanY - overflow, maxPanY),
   };
 }
 

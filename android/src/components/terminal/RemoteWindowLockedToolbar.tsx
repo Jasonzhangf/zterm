@@ -7,6 +7,7 @@ import { styles } from './remote-window-overlay-styles';
 import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import type { RemoteWindowBitrateTier, RemoteWindowVideoStatsSample } from '../../lib/remote-window-video-quality';
 import { AmbientButton } from '../ambient';
+import { useStreamCornerDrag } from './useStreamCornerDrag';
 
 function readRemoteWindowSafeTopPx(isAndroid: boolean): number {
   if (typeof window === 'undefined') return isAndroid ? 16 : 0;
@@ -386,6 +387,8 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
   const [toolsCollapsed, setToolsCollapsed] = useState(false);
   const cornerTargetOpen = isCornerFullscreen ? openCorner === 'target' : appSwitchOpen;
   const layoutOpen = openCorner === 'layout';
+  const layoutDrag = useStreamCornerDrag('top', layoutOpen || !isCornerFullscreen);
+  const targetDrag = useStreamCornerDrag('top', cornerTargetOpen || !isCornerFullscreen);
   const adjusting = picture === 'adjust';
   const toolsHidden = isCornerFullscreen && toolsCollapsed && !adjusting;
   const cornerPillStyle: CSSProperties = {
@@ -415,7 +418,7 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
         position: 'absolute',
         top: `calc(max(${nativeSafeTopPx}px, var(--zterm-native-safe-top, 0px), env(safe-area-inset-top, 0px)) + 8px)`,
         left: 'calc(8px + env(safe-area-inset-left, 0px))',
-        right: 'calc(8px + env(safe-area-inset-right, 0px))',
+        right: 'calc(8px + env(safe-area-inset-right, 0px) + var(--workspace-pane-close-space, 0px))',
         background: 'transparent',
         borderBottom: 'none',
         pointerEvents: 'none',
@@ -454,8 +457,9 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
             <div data-testid={layoutOpen ? 'remote-window-corner-panel-layout' : undefined}
               className={layoutOpen ? 'rw-corner-layout-panel' : undefined} data-no-drag="true" style={{ pointerEvents: 'auto', flexShrink: 0 }}>
             <AmbientButton variant="quickbar" type="button" data-testid="remote-window-corner-layout"
+              {...layoutDrag.handlers}
               data-no-drag="true" aria-label="布局" aria-expanded={openCorner === 'layout'} onClick={() => onToggleCorner?.('layout')}
-              style={{ ...styles.headerButton, minWidth: 48, minHeight: 48, height: 48, flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', pointerEvents: 'auto', ...(!layoutOpen && iconStyle) }}>
+              style={{ ...styles.headerButton, ...layoutDrag.style, minWidth: 48, minHeight: 48, height: 48, flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', gap: 6, borderRadius: 10, background: 'var(--zterm-panel-surface)', pointerEvents: 'auto', ...(!layoutOpen && iconStyle) }}>
               <RemoteWindowIcon name="more" size={16} /> {(!iconCorners || layoutOpen) && '布局'}
               {layoutOpen ? <span aria-hidden="true" style={{ marginLeft: 'auto' }}>▴</span> : null}
             </AmbientButton>
@@ -501,9 +505,10 @@ export const RemoteWindowLockedToolbar = forwardRef<HTMLDivElement, RemoteWindow
               }}
             >
               <AmbientButton variant="quickbar" type="button" data-testid="remote-window-active-app-switch-button" data-no-drag="true"
+                {...targetDrag.handlers}
                 aria-label="目标" aria-haspopup="listbox" aria-expanded={cornerTargetOpen ? 'true' : 'false'}
                 onClick={onToggleAppSwitch}
-                style={{ ...styles.headerButton, minHeight: 48, height: 48, minWidth: 48, width: '100%', maxWidth: 'none', flex: '0 1 auto', display: 'inline-flex', alignItems: 'center', gap: 6, border: cornerTargetOpen ? 'none' : '1px solid var(--zterm-panel-border)', borderRadius: cornerTargetOpen ? 0 : 10, background: cornerTargetOpen ? 'var(--zterm-panel-bg)' : 'var(--zterm-panel-surface)', overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'auto', ...(!cornerTargetOpen && iconStyle) }}
+                style={{ ...styles.headerButton, ...targetDrag.style, minHeight: 48, height: 48, minWidth: 48, width: '100%', maxWidth: 'none', flex: '0 1 auto', display: 'inline-flex', alignItems: 'center', gap: 6, border: cornerTargetOpen ? 'none' : '1px solid var(--zterm-panel-border)', borderRadius: cornerTargetOpen ? 0 : 10, background: cornerTargetOpen ? 'var(--zterm-panel-bg)' : 'var(--zterm-panel-surface)', overflow: 'hidden', whiteSpace: 'nowrap', pointerEvents: 'auto', ...(!cornerTargetOpen && iconStyle) }}
                 title={activeTitle}>
                 <RemoteWindowIcon name="display" size={16} />
                 {(!iconCorners || cornerTargetOpen) && <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>目标 · {activeTitle}</span>}

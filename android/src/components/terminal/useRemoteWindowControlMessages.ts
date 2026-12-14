@@ -1,5 +1,5 @@
 import { remoteWindowInputAckSignalChannel } from '@zterm/shared';
-import { useCallback, useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowPasteShortcut } from './remote-window-overlay-helpers';
 import type { RemoteWindowInputEventPayload } from '../../lib/types';
 
@@ -59,6 +59,8 @@ import type { SurfaceSize } from './remote-window-overlay-helpers';
 
 export interface UseRemoteWindowControlMessagesOptions {
   activeSessionId?: string | null;
+  workspaceAtlasTargetIds?: readonly string[];
+  inputActive?: boolean;
   onRemoteWindowMessage?: (handler: (msg: RemoteWindowControlMessage) => void) => () => void;
   activeStreamIdRef: MutableRefObject<string | null>;
   activeCanvasStreamIdRef: MutableRefObject<string | null>;
@@ -90,6 +92,8 @@ export interface UseRemoteWindowControlMessagesOptions {
  */
 export function useRemoteWindowControlMessages({
   activeSessionId,
+  workspaceAtlasTargetIds,
+  inputActive = true,
   onRemoteWindowMessage,
   activeStreamIdRef,
   activeCanvasStreamIdRef,
@@ -114,6 +118,9 @@ export function useRemoteWindowControlMessages({
   setInputError,
 }: UseRemoteWindowControlMessagesOptions): void {
   const atlasTrackerRef = useRef<ReturnType<typeof createRemoteWindowAtlasViewTracker> | null>(null);
+  // Permission changes must not replace the transport listener during a handoff.
+  const inputActiveRef = useRef(inputActive);
+  useLayoutEffect(() => { inputActiveRef.current = inputActive; }, [inputActive]);
   if (!atlasTrackerRef.current) {
     atlasTrackerRef.current = createRemoteWindowAtlasViewTracker();
   }
@@ -201,6 +208,7 @@ export function useRemoteWindowControlMessages({
           msg.payload.atlasBounds,
           {
             focusTargetId: lockedTarget?.streamTargetId ?? null,
+            allowedTargetIds: workspaceAtlasTargetIds,
             activePid: lockedTarget && lockedTarget.videoTarget.pid > 0 ? lockedTarget.videoTarget.pid : null,
           },
         );
@@ -267,7 +275,7 @@ export function useRemoteWindowControlMessages({
         }
         return;
       }
-      if (msg.type !== 'remote-window-input-ack') {
+      if (msg.type !== 'remote-window-input-ack' || !inputActiveRef.current) {
         return;
       }
       if (msg.payload.streamId !== activeStreamIdRef.current) {
@@ -318,6 +326,7 @@ export function useRemoteWindowControlMessages({
     activeCanvasStreamIdRef,
     activeFocusStreamIdRef,
     activeSessionId,
+    workspaceAtlasTargetIds,
     activeStreamIdRef,
     clearSurfacePointerState,
     collectStreamStatsRef,

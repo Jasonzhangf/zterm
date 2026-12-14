@@ -10,6 +10,7 @@ import type { TerminalLayoutProfile } from '../lib/terminal-layout-profile';
 import type { Session } from '../lib/types';
 
 export interface UseTerminalPageDebugSnapshotParams {
+  workspaceCandidate?: boolean;
   uiSessionId: string | null;
   uiSession: Session | null;
   interactiveSession: Session | null;
@@ -148,10 +149,12 @@ export function useTerminalPageDebugSnapshot(
     widthMode: terminalWidthMode,
   });
 
-  useEffect(() => registerClientDebugSnapshotSource(
-    'terminal-page',
-    () => terminalPageSnapshotProducerRef.current(),
-  ), []);
+  // A hidden candidate coexists with the live page until all hosts acknowledge.
+  // React releases the previous owner before promoting the retained candidate.
+  useEffect(() => {
+    if (params.workspaceCandidate) return;
+    return registerClientDebugSnapshotSource('terminal-page', () => terminalPageSnapshotProducerRef.current());
+  }, [params.workspaceCandidate]);
 
   return {
     visible: debugOverlayVisible,

@@ -184,6 +184,7 @@ function normalizeReportedKeyboardInsetCssPx(
 export function resolveKeyboardLiftPx(
   reportedKeyboardInset: number,
   layoutViewportHeightOverride?: number,
+  viewportAlreadyResized?: boolean,
 ) {
   const safeReportedInset = Math.max(0, Math.round(reportedKeyboardInset || 0));
   if (safeReportedInset <= 0 || typeof window === "undefined") {
@@ -230,7 +231,7 @@ export function resolveKeyboardLiftPx(
   // Resize-mode truth: on some Android devices the WebView already shrinks the
   // whole layout viewport above the IME (adjustResize-like behavior). In this
   // mode, applying an extra lift causes double-count over-lift for quickbar.
-  if (isKeyboardViewportAlreadyResized(safeCappedInset, layoutViewportHeight)) {
+  if (viewportAlreadyResized ?? isKeyboardViewportAlreadyResized(safeCappedInset, layoutViewportHeight)) {
     return 0;
   }
   const occludedBottom = Math.max(0, layoutViewportHeight - visualViewportBottom);

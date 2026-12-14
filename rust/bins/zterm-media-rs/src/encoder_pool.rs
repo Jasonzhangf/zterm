@@ -184,6 +184,13 @@ pub(crate) struct ActiveStagedSlot {
 }
 
 pub(crate) struct ActiveStreamOwner {
+    // The exact capture instance. Encoder keys may be reused by replacements.
+    #[cfg(target_os = "macos")]
+    pub source_slot: Weak<zterm_capture_vt::LatestFrameSlot>,
+    pub overview: bool,
+    pub workspace_attempt: Option<crate::workspace_attempt::Attempt>,
+    pub workspace_atlas: Option<zterm_protocol::RemoteWindowTiledLayout>,
+    pub adapt_geometry: bool,
     pub owner_conn_id: u64,
     pub slot_key: String,
     pub epoch: u64,
@@ -397,7 +404,9 @@ pub(crate) async fn release_stream_owner(removed: ActiveStreamOwner, state: &Arc
 }
 
 /// Return whether a shared page still needs its membership refreshed.
-pub(crate) async fn release_stream_resources(removed: ActiveStreamOwner, state: &Arc<AppState>) -> bool {
+pub(crate) async fn release_stream_resources(mut removed: ActiveStreamOwner, state: &Arc<AppState>) -> bool {
+    // Restore an unconfirmed candidate before the first asynchronous close.
+    drop(removed.workspace_attempt.take());
     removed.webrtc.close().await;
     let release = {
         let mut encoders = state.shared_encoders.lock().await;

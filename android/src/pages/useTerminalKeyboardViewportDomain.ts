@@ -117,11 +117,8 @@ export function useTerminalKeyboardViewportDomain({
       keyboardInset,
       stableLayoutViewportHeightRef.current,
     );
-  const keyboardViewportFreezeActive =
-    isAndroid &&
-    (terminalKeyboardRequested || keyboardInset > 0) &&
-    !keyboardViewportAlreadyResized;
-  const shellHeight = keyboardViewportFreezeActive
+  const keepPreImeHeight = isAndroid && (terminalKeyboardRequested || keyboardInset > 0);
+  const shellHeight = keepPreImeHeight && !keyboardViewportAlreadyResized
     ? Math.max(rawShellHeight, stableLayoutViewportHeightRef.current)
     : Math.max(rawShellHeight, resolveCurrentLayoutViewportHeight());
 
@@ -130,13 +127,15 @@ export function useTerminalKeyboardViewportDomain({
       stableLayoutViewportHeightRef.current = rawShellHeight;
       return;
     }
-    if (keyboardViewportFreezeActive) {
+    // adjustResize shrinks the shell, but the next render still needs the
+    // pre-keyboard reference to distinguish a resize from an overlay.
+    if (keepPreImeHeight) {
       return;
     }
     if (rawShellHeight > 0) {
       stableLayoutViewportHeightRef.current = rawShellHeight;
     }
-  }, [isAndroid, keyboardViewportFreezeActive, rawShellHeight]);
+  }, [isAndroid, keepPreImeHeight, rawShellHeight]);
 
   const updateTerminalKeyboardRequested = useCallback((next: boolean) => {
     terminalKeyboardRequestedRef.current = next;
@@ -433,7 +432,8 @@ export function useTerminalKeyboardViewportDomain({
     updateTerminalKeyboardRequested,
   ]);
 
-  const handleRemoteWindowRequestKeyboard = useCallback(() => {
+  const handleRemoteWindowRequestKeyboard = useCallback((owner?: 'composer') => {
+    if (owner === 'composer') return;
     if (quickBarEditorFocusedRef.current && typeof document !== 'undefined') {
       const activeElement = document.activeElement;
       if (activeElement instanceof HTMLElement) {

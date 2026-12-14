@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { RemoteWindowOverlay } from './RemoteWindowOverlay';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import {
@@ -10,6 +11,7 @@ import {
   selectRemoteWindowTarget,
 } from '../../lib/remote-window-overlay-runtime';
 import { useRemoteWindowViewport } from './useRemoteWindowViewport';
+import { resolveZoomedContentRect } from './remote-window-overlay-geometry';
 
 afterEach(() => {
   cleanup();
@@ -51,6 +53,85 @@ function lockedState(fullscreen = false) {
 }
 
 describe('useRemoteWindowViewport geometry owner', () => {
+  it('scrolls a split stream locally, maps the tap to the revealed content and removes local scroll on unsplit', async () => {
+    const sendInput = vi.fn();
+    const startStream = vi.fn(async (_session: string, _target: RemoteWindowStreamTargetManifest, streamId: string) => ({
+      streamId, mediaStream: { id: streamId } as MediaStream,
+    }));
+    const launch = { nonce: 1, sessionId: 'panel', target };
+    const panel = (split: boolean) => <RemoteWindowOverlay workspacePane workspaceSlotId="book/panel" workspaceFocused workspaceSplit={split}
+      activeSessionId="panel" sendInput={sendInput} startStream={startStream} pendingStreamLaunchIntent={launch}
+      requestTargets={async () => ({ requestId: 'panel', targets: [target] })} />;
+    const { rerender } = render(panel(true));
+    const video = await screen.findByTestId('remote-window-video');
+    const surface = screen.getByTestId('remote-window-video-surface');
+    const content = screen.getByTestId('remote-window-video-content');
+    const pan = screen.getByTestId('remote-window-pan-layer');
+    vi.spyOn(surface, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 200));
+    act(() => window.dispatchEvent(new Event('resize')));
+    await waitFor(() => expect(content.style.width).toBe('400px'));
+    expect(content.style.height).toBe('300px');
+    const touch = { pointerId: 1, pointerType: 'touch', clientX: 200, clientY: 160, button: 0, buttons: 1 };
+    fireEvent.pointerDown(surface, touch);
+    fireEvent.pointerMove(surface, { ...touch, clientY: 10 });
+    fireEvent.pointerUp(surface, { ...touch, clientY: 10, buttons: 0 });
+    await waitFor(() => expect(pan.style.transform).toContain('-100px'));
+    expect(sendInput).not.toHaveBeenCalled();
+    fireEvent.pointerDown(surface, touch);
+    fireEvent.pointerUp(surface, { ...touch, buttons: 0 });
+    await waitFor(() => expect(sendInput).toHaveBeenCalled());
+    const click = sendInput.mock.calls.find(([, payload]) => payload.event.kind === 'click');
+    expect(click?.[1].event.normalizedY).toBeCloseTo(260 / 300, 3);
+    rerender(panel(false));
+    await waitFor(() => expect(content.style.height).toBe('200px'));
+    expect(parseFloat(content.style.width)).toBeCloseTo(800 / 3, 2);
+    expect(pan.style.transform).toBe('translate3d(0px, 0px, 0)');
+    expect(screen.getByTestId('remote-window-video')).toBe(video);
+    expect(startStream).toHaveBeenCalledOnce();
+  });
+
+  it('fits split panes by width and pans to both exact vertical limits without changing the measured pane', () => {
+    const surface = document.createElement('div');
+    surface.getBoundingClientRect = () => new DOMRect(0, 0, 400, 200);
+    const source = { width: 600, height: 900 };
+    const options = {
+      state: lockedState(true), receiverFrameSize: source,
+      focusedWindowSlotRef: { current: null }, videoSurfaceRef: { current: surface },
+      floatingOverlayRef: { current: null }, bottomChromeInsetPx: 0, bottomInsetPx: 0, onResetGestures: vi.fn(),
+    };
+    const { result, rerender } = renderHook(({ split, frame }) => useRemoteWindowViewport({
+      ...options, receiverFrameSize: frame, workspaceSplit: split,
+    }), { initialProps: { split: true, frame: source } });
+    const content = () => resolveZoomedContentRect(result.current.baseSurfaceSize!, source, result.current.fullscreenViewport).content;
+    const pan = (panY: number, scale = 1) => act(() => {
+      result.current.setFullscreenViewport({ scale, panX: 0, panY });
+      result.current.commitFullscreenViewport();
+    });
+    expect(result.current.surfaceSize).toEqual({ width: 400, height: 200 });
+    expect(content()).toEqual({ left: 0, top: 0, width: 400, height: 600 });
+    pan(-1000);
+    expect(content().top).toBe(-400);
+    pan(1000);
+    expect(content().top).toBe(0);
+    pan(-1000, 2);
+    expect(content().top + content().height).toBe(200);
+    pan(-1000);
+    rerender({ split: false, frame: source });
+    expect(content().height).toBe(200);
+    expect(content().top).toBe(0);
+    rerender({ split: true, frame: { width: 1600, height: 600 } });
+    pan(-1000);
+    expect(result.current.fullscreenViewport.panY).toBe(0);
+    expect(result.current.baseSurfaceSize).toEqual(result.current.surfaceSize);
+    rerender({ split: false, frame: source });
+    pan(-20, 2);
+    rerender({ split: true, frame: source });
+    expect(result.current.fullscreenViewport).toEqual({ scale: 1, panX: 0, panY: 0 });
+    pan(-500, 3);
+    rerender({ split: false, frame: source });
+    expect(result.current.fullscreenViewport).toEqual({ scale: 2, panX: 0, panY: -20 });
+  });
+
   it.each(['ime', 'pip', 'portrait-docks'] as const)('does not treat %s surface changes as rotation and applies the actual orientation after release', async (reason) => {
     window.localStorage.setItem('zterm:remote-window:fullscreen-display-mode-v2', 'fit');
     vi.stubGlobal('innerWidth', 800);
@@ -77,6 +158,9 @@ describe('useRemoteWindowViewport geometry owner', () => {
     expect(result.current.fullscreenDisplayMode).toBe('fit');
     expect(result.current.landscapeFullscreen).toBe(false);
     rerender({ blocked: false });
+    if (reason !== 'portrait-docks') {
+      expect(result.current.landscapeFullscreen).toBe(true);
+    }
     vi.stubGlobal('innerWidth', 1280);
     vi.stubGlobal('innerHeight', 800);
     act(() => window.dispatchEvent(new Event('resize')));

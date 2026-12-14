@@ -51,6 +51,12 @@ export interface RemoteWindowStreamTargetManifest {
   // Host product policy, separate from native resize capability. Older hosts
   // omit this field; clients must not automatically resize unknown targets.
   geometryPolicy?: 'adapt' | 'preserve';
+  /** The host can isolate this exact window in a selected-targets workspace stream. */
+  workspaceAtlas?: boolean;
+  /** This window supports fixed slots including holes in a 2x2 workspace. */
+  workspaceAtlasSlots?: boolean;
+  /** Host can hold placement changes pending client commit/cancel. */
+  workspaceTransactions?: boolean;
   videoTarget: {
     kind: 'app-window' | 'iterm2-pane';
     appBundleId: string;
@@ -303,6 +309,12 @@ export interface RemoteWindowStreamStartRequestV2Payload {
   mediaPlanVersion: 2;
   target: RemoteWindowStreamTargetManifest;
   selectedTargets?: RemoteWindowStreamTargetManifest[];
+  /** Opt into the workspace tile layout, independent of ordinary selectedTargets requests. */
+  workspaceAtlas?: boolean;
+  /** One-based fixed positions in selectedTargets order. */
+  workspaceAtlasSlots?: number[];
+  /** A prepared stream keeps host placement reversible until the client decides. */
+  workspaceAttemptId?: string;
   fullscreenApp?: boolean;
   iceServers?: Array<Record<string, unknown>>;
   iceTransportPolicy?: 'all' | 'relay';
@@ -453,6 +465,10 @@ export interface RemoteWindowStreamStartedOfferV2Payload {
   };
   canvasLayout?: RemoteWindowCanvasLayoutV1;
   tiledLayout?: RemoteWindowTiledLayout;
+  /** One-based positions in tiledLayout.slots order, which can differ from request order. */
+  workspaceAtlasSlots?: number[];
+  workspaceAttemptId?: string;
+  workspaceEpoch?: string;
   transport: {
     kind: 'webrtc-video';
     selectedRoute?: string;
@@ -639,7 +655,14 @@ export interface RemoteWindowCloseResultPayload {
   error?: string;
 }
 
-export interface RemoteWindowStreamQualityRequestPayload {
+interface WorkspaceDecisionFields {
+  workspaceAction?: 'commit' | 'cancel';
+  workspaceRequestId?: string;
+  workspaceAttemptId?: string;
+  workspaceEpoch?: string;
+}
+
+export interface RemoteWindowStreamQualityRequestPayload extends WorkspaceDecisionFields {
   requestId: string;
   streamId: string;
   streamGroupId: string;
@@ -652,7 +675,9 @@ export interface RemoteWindowStreamQualityRequestPayload {
   audioEnabled?: boolean;
 }
 
-export interface RemoteWindowStreamQualityResultPayload {
+export interface RemoteWindowStreamQualityResultPayload extends WorkspaceDecisionFields {
+  accepted?: boolean;
+  reason?: string;
   requestId: string;
   streamId: string;
   streamGroupId: string;

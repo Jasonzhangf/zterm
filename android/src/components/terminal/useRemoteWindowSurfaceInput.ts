@@ -45,7 +45,6 @@ import {
   type RemoteWindowInputMode,
 } from './remote-window-overlay-constants';
 import {
-  clampFullscreenViewport,
   clampNumber,
   initialFullscreenDisplayMode,
   pointerSampleFromReactEvent,
@@ -193,8 +192,9 @@ export function useRemoteWindowSurfaceInput({
   handleDoubleTapZoom,
 }: UseRemoteWindowSurfaceInputParams) {
   const adjusting = touchMode === 'adjust';
-  const localPan = useCallback(() => adjusting || (touchMode !== 'direct' && fullscreenViewportRef.current.scale > 1.01),
-    [adjusting, touchMode, fullscreenViewportRef]);
+  const splitScrollSurface = baseSurfaceSize?.clipHeight !== undefined ? baseSurfaceSize : null;
+  const localPan = useCallback(() => adjusting || !!splitScrollSurface || (touchMode !== 'direct' && fullscreenViewportRef.current.scale > 1.01),
+    [adjusting, touchMode, fullscreenViewportRef, splitScrollSurface]);
   const resolveSurfaceInputGeometry = useCallback((): RemoteWindowTouchSurfaceGeometry | null => {
     if (state.phase !== 'targetLocked') {
       return null;
@@ -356,22 +356,7 @@ export function useRemoteWindowSurfaceInput({
         const start = surfaceLocalPanStartRef.current;
         if (!start || start.pointerId !== eff.pointerId) return;
         start.moved = true;
-        const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
-        if (state.phase === 'targetLocked' && surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0) {
-          const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
-          setFullscreenViewport((current) => clampFullscreenViewport(
-            {
-              scale: current.scale,
-              panX: start.startPanX + eff.deltaX,
-              panY: start.startPanY + eff.deltaY,
-            },
-            { width: surfaceRect.width, height: surfaceRect.height },
-            displaySourceSize,
-            fullscreenDisplayModeRef.current,
-            Math.max(0, bottomInsetPx),
-          ));
-          return;
-        }
+        // The viewport owner clamps once against the rendered projection.
         setFullscreenViewport({
           scale: fullscreenViewportRef.current.scale,
           panX: start.startPanX + eff.deltaX,
@@ -433,7 +418,7 @@ export function useRemoteWindowSurfaceInput({
         ) {
           const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
           setFullscreenViewport((current) => resolveAnchoredFullscreenViewportScale({
-            surface: { width: surfaceRect.width, height: surfaceRect.height },
+            surface: splitScrollSurface ?? { width: surfaceRect.width, height: surfaceRect.height },
             source: displaySourceSize,
             current,
             nextScale,
@@ -442,7 +427,7 @@ export function useRemoteWindowSurfaceInput({
             surfaceLeft: surfaceRect.left,
             surfaceTop: surfaceRect.top,
             displayMode: fullscreenDisplayModeRef.current,
-            keyboardPanAllowancePx: Math.max(0, bottomInsetPx),
+            keyboardPanAllowancePx: splitScrollSurface ? 0 : Math.max(0, bottomInsetPx),
           }));
           return;
         }
@@ -458,6 +443,7 @@ export function useRemoteWindowSurfaceInput({
     handler(effect);
   }, [
     bottomInsetPx,
+    splitScrollSurface,
     browserPageZoomEnabled,
     webpageZoomUnavailable,
     adjusting,
@@ -803,27 +789,11 @@ export function useRemoteWindowSurfaceInput({
       if (Math.hypot(deltaX, deltaY) > REMOTE_WINDOW_FULLSCREEN_PAN_TAP_THRESHOLD_PX) {
         gesture.moved = true;
       }
-      const surfaceRect = videoSurfaceRef.current?.getBoundingClientRect();
-      if (surfaceRect && surfaceRect.width > 0 && surfaceRect.height > 0) {
-        const displaySourceSize = resolveRemoteWindowDisplaySourceSize(state.target, receiverFrameSize, focusedWindowSlotRef.current);
-        setFullscreenViewport((current) => clampFullscreenViewport(
-          {
-            scale: current.scale,
-            panX: gesture.startPanX + deltaX,
-            panY: gesture.startPanY + deltaY,
-          },
-          { width: surfaceRect.width, height: surfaceRect.height },
-          displaySourceSize,
-          fullscreenDisplayModeRef.current,
-          Math.max(0, bottomInsetPx),
-        ));
-      } else {
-        setFullscreenViewport({
-          scale: fullscreenViewportRef.current.scale,
-          panX: gesture.startPanX + deltaX,
-          panY: gesture.startPanY + deltaY,
-        });
-      }
+      setFullscreenViewport({
+        scale: fullscreenViewportRef.current.scale,
+        panX: gesture.startPanX + deltaX,
+        panY: gesture.startPanY + deltaY,
+      });
       event.preventDefault();
       event.stopPropagation();
       return;
@@ -832,14 +802,10 @@ export function useRemoteWindowSurfaceInput({
     adjusting,
     applyRemoteWindowTouchLocalEffect,
     applyRemoteWindowTouchPointerResult,
-    bottomInsetPx,
     clearLongPressTimer,
     dispatchRemoteWindowInputEvents,
-    focusedWindowSlotRef,
-    fullscreenDisplayModeRef,
     fullscreenViewportRef,
     inputModeRef,
-    receiverFrameSize,
     remoteWindowInteractionEnabled,
     resolveSurfaceInputGeometry,
     setFullscreenViewport,
@@ -1184,6 +1150,14 @@ export function useRemoteWindowSurfaceInput({
     if (!remoteWindowInteractionEnabled || adjusting) {
       return;
     }
+    if (splitScrollSurface && event.deltaY !== 0 && !event.ctrlKey) {
+      const unit = event.deltaMode === 2 ? splitScrollSurface.clipHeight! : event.deltaMode === 1 ? 16 : 1;
+      const delta = event.deltaY * unit;
+      setFullscreenViewport(current => ({ ...current, panY: current.panY - delta }));
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     publishRemoteWindowInputContext();
     const scrollPayload = resolveScrollInputEvent(
       event.clientX,
@@ -1203,6 +1177,8 @@ export function useRemoteWindowSurfaceInput({
     publishRemoteWindowInputContext,
     remoteWindowInteractionEnabled,
     resolveScrollInputEvent,
+    setFullscreenViewport,
+    splitScrollSurface,
   ]);
 
   const handleVideoSurfaceKey = useCallback((

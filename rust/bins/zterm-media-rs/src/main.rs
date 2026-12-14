@@ -5,6 +5,9 @@ mod stage_fsm;
 mod stream_start;
 mod virtual_stage;
 mod virtual_display;
+mod workspace_atlas;
+mod workspace_attempt;
+mod workspace_access;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
@@ -215,12 +218,19 @@ async fn targets(State(state): State<Arc<AppState>>) -> impl IntoResponse {
 }
 
 fn with_virtual_display_target(mut catalog: Value) -> Value {
-    if !cfg!(target_os = "macos") {
-        return catalog;
-    }
     if let Some(windows) = catalog.get_mut("windows").and_then(Value::as_array_mut) {
-        windows.retain(|target| target.get("appBundleId").and_then(Value::as_str) != Some("com.zterm.virtual-display"));
-        windows.push(virtual_display::default_target());
+        if cfg!(target_os = "macos") {
+            windows.retain(|target| target.get("appBundleId").and_then(Value::as_str) != Some("com.zterm.virtual-display"));
+            windows.push(virtual_display::default_target());
+        }
+        for row in windows.iter_mut().filter(|row| row.is_object()) {
+            row["workspaceTransactions"] = json!(true);
+            if !cfg!(target_os = "macos") { continue; }
+            let eligible = workspace_atlas::catalog_grant(row, DesktopStageManager::is_enabled());
+            row["geometryPolicy"] = json!(if eligible { "adapt" } else { "preserve" });
+            row["workspaceAtlas"] = json!(eligible);
+            row["workspaceAtlasSlots"] = json!(eligible);
+        }
     }
     catalog
 }
@@ -228,6 +238,23 @@ fn with_virtual_display_target(mut catalog: Value) -> Value {
 #[cfg(test)]
 mod target_catalog_tests {
     use super::*;
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn transfer_catalog_only_offers_app_geometry() {
+        let catalog = with_virtual_display_target(json!({"windows":[
+            {"pid":7,"windowId":"12","appBundleId":"com.example.app"},
+            {"pid":7,"windowId":"13","appBundleId":"com.googlecode.iterm2"},
+            {"pid":0,"windowId":"display:17","appBundleId":"com.zterm.desktop"}
+        ]}));
+        assert_eq!(catalog["windows"][0]["geometryPolicy"], "adapt");
+        assert_eq!(catalog["windows"][0]["workspaceAtlas"], true);
+        assert!(catalog["windows"].as_array().unwrap().iter().all(|row| row["workspaceTransactions"] == true));
+        for row in &catalog["windows"].as_array().unwrap()[1..] {
+            assert_ne!(row["workspaceAtlas"], true);
+            assert_eq!(row["geometryPolicy"], "preserve");
+        }
+    }
 
     #[test]
     fn target_catalog_preserves_physical_rows_and_publishes_one_virtual_template() {
@@ -381,8 +408,16 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
 
         match msg_type {
             "remote-window-stream-start-v2-request" => {
+                let adapt_geometry = payload["target"]["geometryPolicy"] == "adapt";
+                let attempt = payload.get("workspaceAttemptId").cloned();
+                let atlas = match (&payload["workspaceAtlas"], &payload["workspaceAtlasSlots"]) {
+                    (Value::Null | Value::Bool(false), Value::Null) => Ok(None),
+                    (Value::Bool(true), slots) => serde_json::from_value::<Vec<u8>>(slots.clone())
+                        .map(Some).map_err(|_| "组合串流缺少有效的固定格号。"),
+                    _ => Err("组合串流标记和格号不匹配。"),
+                };
                 match serde_json::from_value::<RemoteWindowStreamStartRequestV2Payload>(payload) {
-                    Ok(req) => handle_start_v2(conn_id, req, &state, &out_tx).await,
+                    Ok(req) => handle_start_v2(conn_id, req, adapt_geometry, atlas, attempt, &state, &out_tx).await,
                     Err(err) => {
                         tracing::error!(%err, "failed to deserialize start-v2 payload");
                     }
@@ -392,10 +427,21 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 match serde_json::from_value::<RemoteWindowStreamAnswerV2Payload>(payload) {
                     Ok(ans) => {
                         tracing::info!(stream_id = %ans.stream_id, "received answer-v2");
-                        let guard = state.active_streams.lock().await;
-                        if let Some(active) = guard.get(&ans.stream_id) {
+                        let mut guard = state.active_streams.lock().await;
+                        if let Some(active) = guard.get(&ans.stream_id).filter(|s| s.owner_conn_id == conn_id) {
                             if let Err(err) = active.webrtc.set_answer(&ans.answer.sdp).await {
                                 tracing::warn!(%err, "set_answer failed");
+                                if active.workspace_attempt.as_ref().is_some_and(|a| a.pending()) {
+                                    let removed = guard.remove(&ans.stream_id);
+                                    drop(guard);
+                                    if let Some(owner) = removed {
+                                        release_stream_owner(owner, &state).await;
+                                    }
+                                    let _ = out_tx.send(json!({"type":"remote-window-error","payload":{
+                                        "streamId":ans.stream_id,"code":"workspace_answer_failed",
+                                        "message":"候选串流协商失败，布局未提交。"
+                                    }}));
+                                }
                             } else {
                                 tracing::info!(stream_id = %ans.stream_id, "set_answer ok");
                             }
@@ -407,12 +453,17 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
             "remote-window-stream-ice-candidate" => {
                 if let Ok(cand) = serde_json::from_value::<RemoteWindowStreamIceCandidatePayload>(payload) {
                     let guard = state.active_streams.lock().await;
-                    if let Some(active) = guard.get(&cand.stream_id) {
+                    if let Some(active) = guard.get(&cand.stream_id).filter(|s| s.owner_conn_id == conn_id) {
                         let _ = active.webrtc.add_ice_candidate(cand.candidate).await;
                     }
                 }
             }
             "remote-window-stream-quality-request" => {
+                if payload.get("workspaceAction").is_some() {
+                    let ack = workspace_attempt::resolve(&state, conn_id, &payload).await;
+                    let _ = out_tx.send(ack);
+                    continue;
+                }
                 if let Ok(q) = serde_json::from_value::<RemoteWindowStreamQualityRequestPayload>(payload) {
                     let encoder_key = {
                         let mut guard = state.active_streams.lock().await;
@@ -502,20 +553,34 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 let logical_w = payload.get("logicalWidth").and_then(|v| v.as_f64());
                 let logical_h = payload.get("logicalHeight").and_then(|v| v.as_f64());
 
+                let _transition = state.stage_transition.lock().await;
                 let mut switched = false;
                 let mut reason = "stream_not_found";
                 let stream_snapshot = {
                     let guard = state.active_streams.lock().await;
                     guard
                         .get(&stream_id)
-                        .filter(|a| a.owner_conn_id == conn_id)
-                        .map(|a| (a.encoder_key,
-                            a.requested_windows.iter().any(|&(p,w,_)| p == target_pid && w == target_window_id)
+                        .map(|a| (a.encoder_key, workspace_access::Session::active(conn_id, a),
+                            a.requested_windows.iter().any(|(p,w,id)| *p == target_pid && *w == target_window_id
+                                && (a.workspace_atlas.is_none() || id == &target_id))
                             && a.staged_slots.iter().any(|s| s.pid == target_pid && s.window_id == target_window_id)))
                 };
 
-                if let Some((old_key, already_in_capture)) = stream_snapshot {
-                    if !zterm_capture_vt::APP_WINDOW_CAPTURE_AVAILABLE && target_window_id > 0 {
+                if let Some((old_key, session, already_in_capture)) = stream_snapshot {
+                    use workspace_access::{Action, Resource};
+                    let window = Resource::Window(target_pid, target_window_id);
+                    let permission = session.check(Action::Focus, window).and_then(|()| {
+                        if already_in_capture && msg_type == "remote-window-stream-update-focus" {
+                            return Ok(());
+                        }
+                        session.check(Action::CaptureWindow, window)?;
+                        session.check(Action::Place, window)
+                    });
+                    if let Err(denied) = permission {
+                        reason = denied;
+                    } else if state.desktop_stage.lock().map_or(true, |stage| stage.has_pending_workspace()) {
+                        reason = "workspace_placement_pending";
+                    } else if !zterm_capture_vt::APP_WINDOW_CAPTURE_AVAILABLE && target_window_id > 0 {
                         reason = "app_window_capture_unavailable";
                     } else if old_key.target_display_id != 0 || is_display_target {
                         reason = "display_switch_requires_start_v2";
@@ -543,14 +608,18 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             }
                         }
                         reconcile_shared_encoder(old_key, &state).await;
-                        if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
-                            cap.refresh_capture_region();
-                            cap.force_keyframe();
+                        // The client already has every workspace tile in the same frame.
+                        if old_key.target_pid != workspace_atlas::ATLAS_PID {
+                            if let Some(cap) = state.shared_encoders.lock().await.get(&old_key).cloned() {
+                                cap.refresh_capture_region();
+                                cap.force_keyframe();
+                            }
                         }
                         switched = true;
                         reason = "ok_roi_focus";
+                    } else if matches!(old_key.target_pid, workspace_atlas::ATLAS_PID | workspace_attempt::WINDOW_PID) {
+                        reason = "workspace_membership_requires_start_v2";
                     } else if DesktopStageManager::is_enabled() && target_pid > 0 && target_window_id > 0 {
-                        let _transition = state.stage_transition.lock().await;
                         // Fast Main-Desktop 2-Row Tiled Stage switch (works from Desktop OR another App):
                         // update SCStreamConfiguration.sourceRect to the target app's
                         // tiled slot coordinates + focus it (~10-20ms, zero SCShareableContent
@@ -627,6 +696,8 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                     let mut guard = state.active_streams.lock().await;
                                     if let Some(active) = guard.get_mut(&stream_id) {
                                         active.encoder_key = effective_key;
+                                        active.adapt_geometry = payload["target"]["geometryPolicy"] == "adapt";
+                                        (active.canvas_width, active.canvas_height) = cap.dimensions();
                                         active.requested_windows = vec![(target_pid, target_window_id, target_id.clone())];
                                         active.crop_rect = Some((slot.x, slot.y, slot.w, slot.h));
                                         active.staged_slots = vec![encoder_pool::ActiveStagedSlot {
@@ -663,7 +734,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                             reason = if available { "stage_slot_unavailable" } else { "shared_encoder_busy_or_missing" };
                         }
                     } else if target_pid == 0 && target_window_id == 0 {
-                        let _transition = state.stage_transition.lock().await;
                         // Fast switch back to full desktop: clear SCStreamConfiguration.sourceRect (~10ms)
                         let new_key = encoder_pool::EncoderKey {
                             target_pid: 0,
@@ -697,6 +767,8 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                                 let mut guard = state.active_streams.lock().await;
                                 if let Some(active) = guard.get_mut(&stream_id) {
                                     active.encoder_key = effective_key;
+                                    active.adapt_geometry = false;
+                                    (active.canvas_width, active.canvas_height) = cap.dimensions();
                                     active.crop_rect = None;
                                     active.staged_slots.clear();
                                     active.focused_pid = 0;
@@ -1040,7 +1112,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         let Ok(mut guard) = ds.lock() else {
                             return (Vec::new(), json!(null));
                         };
-                        if guard.ensure_stage().is_none() {
+                        if guard.has_pending_workspace() || guard.ensure_stage().is_none() {
                             return (Vec::new(), json!(null));
                         }
                         #[cfg(target_os="macos")]
@@ -1097,6 +1169,9 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         let Ok(mut guard) = ds.lock() else {
                             return (Vec::new(), json!(null));
                         };
+                        if guard.has_pending_workspace() {
+                            return (Vec::new(), json!(null));
+                        }
                         let changed = guard.update_font_tier_config(tier, xlarge, large, standard);
                         let snap = guard.snapshot_json();
                         (changed, snap)
@@ -1202,11 +1277,8 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         .and_then(|c| c.get("sequence"))
                         .and_then(|s| s.as_str())
                         .map(|s| s.to_string());
-                    let state_for_input = Arc::clone(&state);
-                    let out_for_input = out_tx.clone();
-                    tokio::spawn(async move {
-                        handle_remote_input_envelope(&state_for_input, &out_for_input, input_payload, seq).await;
-                    });
+                    // Preserve wire order relative to focus and resize commands.
+                    handle_remote_input_envelope(conn_id, None, &state, &out_tx, input_payload, seq).await;
                 }
             }
             "remote-clipboard-set" => {
@@ -1460,6 +1532,13 @@ async fn sync_stage_bounds_to_active_streams(
                             slot.h = rh;
                         }
                     }
+                    if s.encoder_key.target_pid == workspace_attempt::WINDOW_PID {
+                        s.crop_rect = Some((rx,ry,rw,rh));
+                        continue;
+                    }
+                    if s.workspace_atlas.is_some() {
+                        continue;
+                    }
                     let mut min_x = f64::INFINITY;
                     let mut min_y = f64::INFINITY;
                     let mut max_x = f64::NEG_INFINITY;
@@ -1511,6 +1590,12 @@ async fn sync_stage_bounds_to_active_streams(
             let cap_opt = state.shared_encoders.lock().await.get(&enc_key).cloned();
             if let Some(cap) = cap_opt {
                 cap.set_source_rect(ux, uy, uw, uh);
+                let dimensions = cap.dimensions();
+                for active in state.active_streams.lock().await.values_mut().filter(|s| {
+                    s.encoder_key == enc_key && s.crop_rect == Some((ux, uy, uw, uh))
+                }) {
+                    (active.canvas_width, active.canvas_height) = dimensions;
+                }
             }
             if let Some((tx, tl)) = notify_opt {
                 let rev = state.atlas_layout_rev.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
@@ -1587,6 +1672,7 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
         move || {
             let visible = virtual_stage::visible_windows().ok()?;
             let mut guard = stage.lock().ok()?;
+            if guard.has_pending_workspace() { return Some(visible); }
             guard.sync_visible_windows(&visible, &active).then_some(visible)
         }
     }).await else { return };
@@ -1594,6 +1680,7 @@ async fn sync_new_same_app_popups_to_active_streams(state: &Arc<AppState>) {
     if !end_unavailable_window_streams(state, &visible, &sampled).await {
         return;
     }
+    if state.desktop_stage.lock().map_or(true, |s| s.has_pending_workspace()) { return; }
     #[cfg(not(target_os = "macos"))]
     let visible: Vec<(i32, u32)> = Vec::new();
     let candidate_pages: Vec<(

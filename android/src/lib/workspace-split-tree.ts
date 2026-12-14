@@ -1,5 +1,48 @@
-import { closeSplitTreePane, listSplitTreeLeaves, splitTreePane, type SplitTreeNode, type SplitTreeWorkspace, type SplitTreeLeafNode } from '@zterm/shared';
+import { closeSplitTreePane, decideRow, distributeEvenPaneSizes, generateWorkspaceId, listSplitTreeLeaves, splitTreePane, type SplitTreeNode, type SplitTreeWorkspace, type SplitTreeLeafNode } from '@zterm/shared';
 import type { AndroidWorkspaceState, AndroidWorkspaceTab } from './types';
+
+export const QUAD_PANE_COUNT = 4;
+
+export function setQuadLayout(
+  layout: AndroidWorkspaceState, mode: NonNullable<AndroidWorkspaceState['quadLayout']>,
+): AndroidWorkspaceState {
+  if (!layout.panes.length || layout.panes.length > QUAD_PANE_COUNT) throw new Error('四格布局仅支持一至四个面板');
+  if (layout.quadLayout && layout.panes.length === QUAD_PANE_COUNT) {
+    return layout.quadLayout === mode ? layout : { ...layout, quadLayout: mode };
+  }
+  const panes = [...layout.panes];
+  while (panes.length < QUAD_PANE_COUNT) {
+    panes.push({ id: generateWorkspaceId('pane'), size: 1, tabs: [], activeTabId: '' });
+  }
+  return { quadLayout: mode, panes: distributeEvenPaneSizes(panes), activePaneId: layout.activePaneId };
+}
+
+// @table:decision object=QuadPane module=workspace_split_tree
+const CLOSE_QUAD_ROWS = [
+  { remaining: [0], op: 'empty' },
+  { remaining: [1], op: 'maximize' },
+  { remaining: [2, 3], op: 'retain-grid' },
+] as const;
+
+export function closeQuadPane(layout: AndroidWorkspaceState, id: string, draft = false): AndroidWorkspaceState {
+  const closed = layout.panes.find(pane => pane.id === id);
+  if ((!layout.quadLayout && !draft) || !closed) return layout;
+  const emptied = { ...closed, tabs: [], activeTabId: '' };
+  const panes = layout.panes.map(pane => pane === closed ? emptied : pane);
+  const remaining = layout.panes.filter(pane => pane !== closed && pane.tabs.length);
+  const plan = decideRow(CLOSE_QUAD_ROWS, row => row.remaining.some(count => count === remaining.length));
+  switch (plan.op) {
+    case 'empty':
+    case 'maximize': {
+      const [only] = remaining;
+      const pane = only ?? emptied;
+      if (draft) return { ...layout, panes, activePaneId: pane.id };
+      return { panes: [{ ...pane, size: 1 }], activePaneId: pane.id };
+    }
+    case 'retain-grid':
+      return { ...layout, panes };
+  }
+}
 
 /** Existing flat consumers are a projection of the same owner's tree leaves. */
 export function reconcileWorkspaceSplitTree(
@@ -7,6 +50,9 @@ export function reconcileWorkspaceSplitTree(
   previousTree?: SplitTreeNode<AndroidWorkspaceTab>,
 ): AndroidWorkspaceState {
   if (!next.panes.length) throw new Error('workspace tree requires at least one pane');
+  // Quad slots are stable. The primary position follows activePaneId without
+  // mutating the slots or manufacturing draggable split edges.
+  if (next.quadLayout) return setQuadLayout(next, next.quadLayout);
   let tree = next.splitTree ?? previousTree;
   if (tree) {
     for (const leaf of listSplitTreeLeaves(tree)) {

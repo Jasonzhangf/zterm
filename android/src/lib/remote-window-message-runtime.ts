@@ -35,6 +35,11 @@ import type {
 } from './types';
 import type { BridgeTransportSocket } from './traversal/types';
 
+export type WorkspacePreparation = (control: {
+  commit: () => Promise<void>;
+  cancel: () => Promise<void>;
+}) => void;
+
 export type RemoteWindowControlMessage = Extract<
   ServerMessage,
   | { type: 'remote-window-targets-response' }
@@ -793,6 +798,11 @@ export function createRemoteWindowMessageRuntime(input?: {
       takeover?: boolean;
       revision?: number;
       target: RemoteWindowStreamTargetManifest;
+      selectedTargets?: RemoteWindowStreamTargetManifest[];
+      workspaceAtlas?: boolean;
+      workspaceAtlasSlots?: number[];
+      workspacePreparation?: WorkspacePreparation;
+      workspaceSocket?: () => BridgeTransportSocket;
       purpose?: RemoteWindowStreamPurpose;
       mediaPlan: RemoteWindowStreamStartRequestV2Payload['mediaPlan'];
       mediaPlanVersion: 2;
@@ -812,24 +822,74 @@ export function createRemoteWindowMessageRuntime(input?: {
       }
       const requestId = `rw-start-${now()}-${Math.random().toString(36).slice(2, 8)}`;
       const evictStreamId = options.evictStreamId?.trim();
+      let epoch: string | undefined;
+      let cancelled = false;
+      const decide = async (action: 'commit' | 'cancel') => {
+        if (action === 'commit' && (!epoch || cancelled)) throw new Error('候选分区尚未准备好或已取消');
+        if (action === 'cancel') cancelled = true;
+        const expectedEpoch = epoch;
+        const ack = await runtime.sendStreamQuality(targetSessionId, {
+          ws: options.workspaceSocket?.() ?? options.ws, sendSocketPayload: options.sendSocketPayload,
+          payload: {
+            streamId, streamGroupId: streamId, targetId: options.target.streamTargetId,
+            mediaPlan: options.mediaPlan, mediaPlanVersion: 2, revision: 1,
+            videoProfile: options.videoProfile, purpose: options.purpose,
+            workspaceAction: action, workspaceRequestId: requestId, workspaceAttemptId: streamId,
+            workspaceEpoch: expectedEpoch,
+          },
+        });
+        if (ack.status !== 'applied' || ack.accepted !== true || ack.workspaceAction !== action
+          || ack.workspaceRequestId !== requestId || ack.workspaceAttemptId !== streamId
+          || ack.targetId !== options.target.streamTargetId || (expectedEpoch && ack.workspaceEpoch !== expectedEpoch)) {
+          throw new Error(ack.reason || '主机未确认本次分区操作');
+        }
+      };
       return rpcTable.begin('stream-start', requestId, { sessionId: targetSessionId, streamId }, () => {
+        options.workspacePreparation?.({ commit: () => decide('commit'), cancel: () => decide('cancel') });
         sendClientMessage(targetSessionId, options.ws, options.sendSocketPayload, {
           type: 'remote-window-stream-start-v2-request',
           payload: {
             requestId,
             streamId,
             clientInstanceId: options.clientInstanceId ?? resolveDefaultRemoteWindowClientInstanceId(),
+            ...(options.workspacePreparation ? { workspaceAttemptId: streamId } : {}),
             ...(options.takeover ? { takeover: true } : {}),
             ...(options.purpose ? { purpose: options.purpose } : {}),
             mediaPlan: options.mediaPlan,
             mediaPlanVersion: 2,
             target: options.target,
+            ...(options.selectedTargets ? { selectedTargets: options.selectedTargets } : {}),
+            ...(options.workspaceAtlas ? { workspaceAtlas: true, workspaceAtlasSlots: options.workspaceAtlasSlots } : {}),
             ...(options.iceServers ? { iceServers: options.iceServers } : {}),
             ...(options.iceTransportPolicy ? { iceTransportPolicy: options.iceTransportPolicy } : {}),
             ...(evictStreamId ? { evictStreamId } : {}),
             videoProfile: options.videoProfile,
           } satisfies RemoteWindowStreamStartRequestV2Payload,
         });
+      }).then(reply => {
+        if (options.workspacePreparation) {
+          if (cancelled) throw new Error('候选分区已取消');
+          if (!('workspaceAttemptId' in reply) || reply.workspaceAttemptId !== streamId
+            || typeof reply.workspaceEpoch !== 'string' || !reply.workspaceEpoch.trim()) {
+            throw new Error('主机未返回本次候选分区的确认版本');
+          }
+          epoch = reply.workspaceEpoch;
+        }
+        if (!options.workspaceAtlas) return reply;
+        const requested = options.selectedTargets;
+        const positions = options.workspaceAtlasSlots;
+        const layout = 'tiledLayout' in reply ? reply.tiledLayout : undefined;
+        const confirmed = 'workspaceAtlasSlots' in reply ? reply.workspaceAtlasSlots : undefined;
+        if (!requested || !positions || !layout || !Array.isArray(confirmed)
+          || layout.cols !== 2 || layout.rows !== 2 || !Array.isArray(layout.slots)
+          || layout.slots.length !== requested.length || confirmed.length !== requested.length
+          || new Set(confirmed).size !== requested.length
+          || layout.slots.some((tile, index) => {
+            const member = requested[positions.indexOf(confirmed[index])];
+            return !member || tile?.targetId !== member.streamTargetId || tile.pid !== member.videoTarget.pid
+              || tile.windowId !== Number(member.videoTarget.windowId);
+          })) throw new Error('主机确认的分区与请求的窗口或格号不一致');
+        return reply;
       });
     },
 

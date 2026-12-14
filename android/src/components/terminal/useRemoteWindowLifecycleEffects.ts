@@ -14,7 +14,6 @@ import type {
 } from '../../lib/types';
 import type { RemoteWindowReceiverStartupTelemetry } from '../../lib/remote-window-receiver-runtime';
 import {
-  isDesktopDisplayTarget,
   isRemoteWindowChromeTarget,
   triggerAutoMobileBrowserUa,
 } from './remote-window-overlay-helpers';
@@ -107,7 +106,6 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     setStreamCapability,
     canvasLayout,
     setCanvasLayout,
-    daemonStaticStageActiveRef,
     fullscreenViewportRef,
     activeStreamIdRef,
     activeCanvasStreamIdRef,
@@ -290,24 +288,31 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     ? `${state.streamId}:${state.mode}:${state.target.streamTargetId}:font-${fontScalePreset}`
     : '';
 
+  const previousSurfaceRef = useRef<{ key: string; width: number; height: number } | null>(null);
   useEffect(() => {
-    if (pipActive || fullscreenDisplayMode !== 'fill' || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') {
+    if (pipActive || !aspectResizeKey || !baseSurfaceSize || imeOpenForAspectResize || resizePolicy === 'preserve-remote') {
       return undefined;
     }
     if (state.phase !== 'targetLocked' || !state.streamId || !activeSessionId || !resizeTargetWindow) {
       return undefined;
     }
-    if (state.target.videoTarget.kind !== 'app-window' || isDesktopDisplayTarget(state.target)) {
+    // A full-frame single-app stage projects to null. A cropped canvas
+    // must identify the locked target alone before it may drive a resize.
+    if (canvasLayout && (canvasLayout.windows.length !== 1
+      || canvasLayout.focusTargetId !== state.target.streamTargetId
+      || (canvasLayout.windows[0].windowId !== state.target.streamTargetId
+        && canvasLayout.windows[0].windowId !== state.target.videoTarget.windowId))) {
       return undefined;
     }
-    if (
-      daemonStaticStageActiveRef?.current
-      || canvasLayout != null
-      || (state.target.compositeWindows?.length ?? 0) > 0
-    ) {
+    const previous = previousSurfaceRef.current;
+    const surface = { key: aspectResizeKey, ...baseSurfaceSize };
+    if (fullscreenDisplayMode === 'fit' && (previous?.key !== aspectResizeKey
+      || (previous.width === surface.width && previous.height === surface.height))) {
+      previousSurfaceRef.current = surface;
       return undefined;
     }
     const t = window.setTimeout(() => {
+      previousSurfaceRef.current = surface;
       dispatchRemoteWindowAspectResize({
         state, activeSessionId, surfaceSize: baseSurfaceSize, force: true,
         resizePolicy, lastKeyRef: lastAutoResizedKeyRef, resizeTargetWindow,
@@ -318,6 +323,7 @@ export function useRemoteWindowLifecycleEffects<TInputContext = unknown>(
     activeSessionId,
     aspectResizeKey,
     baseSurfaceSize,
+    canvasLayout,
     fontScalePreset,
     fontScalePresetRef,
     imeOpenForAspectResize,

@@ -32,6 +32,23 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); capture.mockClear(); release.mockClear(); });
 
 describe('PaneStage public consumer', () => {
+  it('promotes one of four fixed cells without dividers or replacing the original view', () => {
+    const four = [...slots, { ...slots[2]!, id: 'd', render: () => 'd' }];
+    const view = render(<PaneStage platform="phone" splitVisible={false} splitTree={leaf('a')} slots={slots.slice(0, 1)} />);
+    const original = frame('a');
+    view.rerender(<PaneStage platform="phone" splitVisible quadLayout="left" slots={four} />);
+    expect(frame('a')).toBe(original);
+    expect(parseFloat(frame('a').style.width)).toBeGreaterThan(500);
+    expect(parseFloat(frame('b').style.left)).toBeGreaterThan(500);
+    expect(screen.queryByRole('separator')).toBeNull();
+    view.rerender(<PaneStage platform="phone" splitVisible quadLayout="bottom"
+      slots={four.map(slot => ({ ...slot, isActive: slot.id === 'b' }))} />);
+    expect(parseFloat(frame('b').style.height)).toBeGreaterThan(400);
+    expect(frame('a').style.top).toBe('0px');
+    view.rerender(<PaneStage platform="phone" splitVisible={false} splitTree={leaf('a')} slots={slots.slice(0, 1)} />);
+    expect(frame('a')).toBe(original);
+    expect(frame('a').style.width).toBe('800px');
+  });
   it.each([[800, 600], [320, 240], [740, 360]])('uses the same reserved touch-safe divider and geometry across profiles at %s × %s', (w, h) => {
     width = w; height = h;
     const view = render(<PaneStage platform="phone" splitVisible slots={slots} splitTree={tree} />);

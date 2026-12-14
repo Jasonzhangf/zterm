@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { persistWorkspace, readPersistedWorkspace } from './workspace-persistence';
+import { listWorkspaceLayouts, loadWorkspaceLayout, persistWorkspace, readPersistedWorkspace, saveWorkspaceLayout } from './workspace-persistence';
 import { STORAGE_KEYS } from './types';
 
 describe('workspace-persistence', () => {
@@ -35,6 +35,22 @@ describe('workspace-persistence', () => {
     if (typeof localStorage?.clear === 'function') {
       localStorage.clear();
     }
+  });
+
+  it('whitelists stable layout fields and keeps a valid snapshot after an invalid overwrite', () => {
+    const content = { kind: 'stream' as const, connectionRef: 'host', targetRef: 'app', password: 'secret', socket: 'live' };
+    const tab = { id: 'slot', sessionId: 'runtime-only', content };
+    const layout = { activePaneId: 'p', panes: [{ id: 'p', size: 1, activeTabId: tab.id, tabs: [tab] }] };
+    expect(loadWorkspaceLayout('unknown')).toBeNull();
+    expect(() => saveWorkspaceLayout(' ', layout)).toThrow();
+    saveWorkspaceLayout('__proto__', layout);
+    saveWorkspaceLayout('__proto__', layout);
+    expect(listWorkspaceLayouts()).toEqual(['__proto__']);
+    expect(() => saveWorkspaceLayout('__proto__', { ...layout, panes: [] })).toThrow();
+    expect(loadWorkspaceLayout('__proto__')?.panes[0]?.tabs[0]).toEqual({
+      id: 'slot', sessionId: 'slot', content: { kind: 'stream', connectionRef: 'host', targetRef: 'app' },
+    });
+    expect(localStorage.getItem(localStorage.key(0)!)).not.toMatch(/runtime-only|secret|live/);
   });
 
   it('treats pane count as the only split width truth and redistributes persisted pane sizes evenly', () => {

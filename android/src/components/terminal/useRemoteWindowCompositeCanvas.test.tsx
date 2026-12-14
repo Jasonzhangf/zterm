@@ -10,6 +10,42 @@ afterEach(() => {
 });
 
 describe('useRemoteWindowCompositeCanvas projection owner', () => {
+  it('reprojects a static workspace atlas at decoded resolution and contains previews', () => {
+    const receiver = {} as MediaStream;
+    const video = document.createElement('video');
+    Object.defineProperties(video, {
+      readyState: { value: 2 }, videoWidth: { value: 1920 }, videoHeight: { value: 1080 },
+    });
+    video.srcObject = receiver;
+    const focus = document.createElement('canvas');
+    const thumb = document.createElement('canvas');
+    Object.defineProperties(thumb, { clientWidth: { value: 160 }, clientHeight: { value: 120 } });
+    const main = { drawImage: vi.fn() };
+    const small = { clearRect: vi.fn(), drawImage: vi.fn() };
+    focus.getContext = vi.fn(() => main) as unknown as HTMLCanvasElement['getContext'];
+    thumb.getContext = vi.fn(() => small) as unknown as HTMLCanvasElement['getContext'];
+    const windows = ['app-window:123:11', 'app-window:123:12'].map((windowId, i) => ({
+      windowId, offsetX: 5000 * i, offsetY: 0, width: 5000, height: 5000,
+    }));
+    let draw!: (frame: RemoteWindowDecodedFrame) => void;
+    const options = {
+      layout: { windows, canvasWidth: 10000, canvasHeight: 10000 },
+      overviewCropVisible: false, receiverMediaStream: receiver, overviewMediaStream: null,
+      videoElementRef: { current: video }, overviewVideoElementRef: { current: null },
+      overviewCanvasRef: { current: null }, focusDisplayCanvasRef: { current: focus },
+      thumbnailCanvasRefs: { current: new Map() }, workspaceAtlasPreviews: new Map([['app-window:123:12', thumb]]),
+      subscribeDecodedFrame: vi.fn((callback: typeof draw) => { draw = callback; return () => {}; }),
+    };
+    const { rerender } = renderHook((i) => useRemoteWindowCompositeCanvas({ ...options, focusedWindow: windows[i] }), { initialProps: 0 });
+    act(() => draw({ video, lane: 'focus', presentedFrames: 1 }));
+    expect(small.drawImage).toHaveBeenCalledWith(video, 960, 0, 960, 540, 0, 15, 160, 90);
+    rerender(1);
+    expect(main.drawImage).toHaveBeenLastCalledWith(video, 960, 0, 960, 540, 0, 0, 960, 540);
+    rerender(0);
+    expect(main.drawImage).toHaveBeenLastCalledWith(video, 0, 0, 960, 540, 0, 0, 960, 540);
+    expect(options.subscribeDecodedFrame).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the selected native resolution through the decoded focus canvas', () => {
     const receiver = { getTracks: () => [] } as unknown as MediaStream;
     const video = document.createElement('video');

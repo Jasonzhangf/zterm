@@ -1,4 +1,5 @@
 import { projectTiledLayoutToCanvasLayout } from '@zterm/shared';
+import { acceptWorkspaceStreamFocus, type RemoteWindowDualStreamState } from '../../lib/remote-window-dual-stream-runtime';
 import { useCallback, useRef, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
 import type { RemoteWindowQualityPreset } from '@zterm/shared';
 import type {
@@ -75,6 +76,9 @@ export interface RemoteWindowStreamStartResult {
 
 export interface UseRemoteWindowStreamStarterOptions {
   activeSessionId?: string | null;
+  workspaceAtlasTargetIds?: readonly string[];
+  workspaceSlotId?: string;
+  setDualStreamSwitch?: Dispatch<SetStateAction<RemoteWindowDualStreamState>>;
   embedded: boolean;
   embeddedFullscreen: boolean;
   browserPickerOpen: boolean;
@@ -152,6 +156,9 @@ export interface UseRemoteWindowStreamStarterOptions {
  */
 export function useRemoteWindowStreamStarter({
   activeSessionId,
+  workspaceAtlasTargetIds,
+  workspaceSlotId,
+  setDualStreamSwitch,
   embedded,
   embeddedFullscreen,
   browserPickerOpen,
@@ -230,7 +237,7 @@ export function useRemoteWindowStreamStarter({
     if (pendingIceTransportPolicyRef) {
       pendingIceTransportPolicyRef.current = undefined;
     }
-    const effectiveTarget = updateFocus && shouldAutoCompositeRemoteWindowTarget(target)
+    const effectiveTarget = !workspaceAtlasTargetIds && updateFocus && shouldAutoCompositeRemoteWindowTarget(target)
       ? attachSameAppCompositeWindows(target, catalogTargets)
       : target;
     const previousStreamId = state.phase === 'targetLocked' && state.streamStarted ? state.streamId || null : null;
@@ -456,6 +463,14 @@ export function useRemoteWindowStreamStarter({
           });
         }
         if (activeStreamIdRef.current === committedStreamId) {
+          if (workspaceSlotId) {
+            setDualStreamSwitch?.(current => acceptWorkspaceStreamFocus(current, {
+              slotId: workspaceSlotId, sessionId: targetSessionId, streamId: focusStreamId, targetId: effectiveTarget.streamTargetId,
+              returnedStreamId: committedStreamId, returnedTargetId: committedResult.started?.targetId,
+              returnedOfferStreamId: committedResult.started?.streamId,
+              atlas: Boolean(workspaceAtlasTargetIds), receiverAttached: Boolean(committedResult.mediaStream),
+            }));
+          }
           // 同一批次同步隐藏 video：srcObject 切换瞬间 video 内容会清空，
           // 不等 useEffect 再隐藏（否则有一帧 video 空白露出来 = 黑屏闪一下）
           updateReceiverVideoVisibility(false);
@@ -472,7 +487,8 @@ export function useRemoteWindowStreamStarter({
               ? committedResult.commitDecodedFrame
               : null
           ));
-          setReceiverFrameSize(resolveStartedCaptureFrameSize(committedResult.started));
+          const captureSize = resolveStartedCaptureFrameSize(committedResult.started);
+          setReceiverFrameSize(captureSize);
           setReceiverStartupTelemetry(committedResult.startupTelemetry ?? null);
           const startedTiledLayout = (committedResult.started as { tiledLayout?: import('@zterm/shared').RemoteWindowTiledLayout } | undefined)?.tiledLayout;
           if (daemonStaticStageActiveRef) {
@@ -486,6 +502,8 @@ export function useRemoteWindowStreamStarter({
               startedTiledLayout,
               {
                 focusTargetId: target.streamTargetId,
+                allowedTargetIds: workspaceAtlasTargetIds,
+                atlasBounds: workspaceAtlasTargetIds && captureSize ? { w: captureSize.width, h: captureSize.height } : undefined,
                 activePid: target.videoTarget.pid > 0 ? target.videoTarget.pid : null,
               },
             );
@@ -573,6 +591,9 @@ export function useRemoteWindowStreamStarter({
     activeFocusStreamIdRef,
     activeHandoffRef,
     activeSessionId,
+    workspaceAtlasTargetIds,
+    workspaceSlotId,
+    setDualStreamSwitch,
     activeStreamIdRef,
     baseSurfaceSize,
     bitrateTier,

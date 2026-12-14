@@ -7,6 +7,27 @@ use std::time::Duration;
 mod tests {
     use super::*;
 
+    #[test]
+    fn catalog_request_checks_mux_scope_before_queueing_http() {
+        let catalog = RemoteWindowCatalog::new(0);
+        let mut requests = CatalogRequests::default();
+        let grant = (true, true, None);
+        for (rules, facts) in [
+            (CATALOG_READ, (true, false, None)),
+            (CATALOG_READ, (false, true, None)),
+            (CATALOG_READ, (true, true, Some(false))),
+            (&[][..], grant),
+            (&[grant, grant][..], grant),
+        ] {
+            let error = requests.submit_with(&catalog, "r1", None, rules, facts).unwrap_err();
+            assert_eq!(error["payload"]["message"]["payload"]["requestId"], "r1");
+            assert!(requests.0.is_empty());
+        }
+        requests.submit_with(&catalog, "r2", None, CATALOG_READ, grant).unwrap();
+        requests.submit_with(&catalog, "r3", Some("a".into()), CATALOG_READ, (true, true, Some(true))).unwrap();
+        assert_eq!(requests.0.len(), 2);
+    }
+
     #[cfg(windows)]
     #[tokio::test]
     async fn relay_serves_control_while_catalog_is_pending_and_cancels_on_close() {
@@ -58,6 +79,28 @@ mod tests {
         .await;
         std::fs::remove_dir_all(root).unwrap();
         result.expect("relay control was blocked by the catalog");
+    }
+
+    #[test]
+    fn manifest_projects_only_declared_geometry_policies() {
+        let mut row = json!({"windowId":"12","pid":7,
+            "frame":{"x":0,"y":0,"width":300,"height":200}});
+        assert!(build_manifest_from_window(&row, "now")
+            .unwrap()
+            .get("geometryPolicy")
+            .is_none());
+        for policy in ["adapt", "preserve"] {
+            row["workspaceTransactions"] = json!(true);
+            row["workspaceAtlas"] = json!(policy == "adapt");
+            row["workspaceAtlasSlots"] = json!(policy == "adapt");
+            row["geometryPolicy"] = json!(policy);
+            let target = build_manifest_from_window(&row, "now").unwrap();
+            assert_eq!(target["workspaceAtlas"] == true, policy == "adapt");
+            assert_eq!(target["workspaceAtlasSlots"] == true, policy == "adapt");
+            assert_eq!(target["workspaceTransactions"], true);
+            assert_eq!(target["geometryPolicy"], policy);
+            assert_eq!(target["streamTargetId"], "app-window:7:12");
+        }
     }
 
     #[tokio::test]
@@ -117,12 +160,35 @@ pub struct RemoteWindowCatalog {
 #[derive(Default)]
 pub struct CatalogRequests(FuturesOrdered<BoxFuture<'static, Value>>);
 
+// Admitted transport identity, completed mux hello and (on the channel
+// lane only) membership in this connection's current channel map.
+type CatalogScope = (bool, bool, Option<bool>);
+// @table:decision object=CatalogRead module=remote_window_catalog
+const CATALOG_READ: &[CatalogScope] = &[(true, true, None), (true, true, Some(true))];
+
 impl CatalogRequests {
     pub fn submit(
+        &mut self,
+        mux: &crate::protocol::MuxConnectionState,
+        catalog: &Arc<RemoteWindowCatalog>,
+        request_id: &str,
+        channel: Option<String>,
+    ) -> Result<(), Value> {
+        let facts = (
+            !mux.transport_id.is_empty(),
+            mux.hello_seen,
+            channel.as_ref().map(|id| mux.channels.contains_key(id)),
+        );
+        self.submit_with(catalog, request_id, channel, CATALOG_READ, facts)
+    }
+
+    fn submit_with(
         &mut self,
         catalog: &Arc<RemoteWindowCatalog>,
         request_id: &str,
         channel: Option<String>,
+        rules: &[CatalogScope],
+        facts: CatalogScope,
     ) -> Result<(), Value> {
         let wrap = move |message: Value| match channel {
             Some(id) => {
@@ -130,6 +196,13 @@ impl CatalogRequests {
             }
             None => json!({"type":"mux-target-message","payload":{"message":message}}),
         };
+        if let Err(code) = appsdk_table_engine::authorize(
+            rules, |row| *row == facts, |_| true, "catalog_scope_denied", |_| Ok(()),
+        ) {
+            return Err(wrap(json!({"type":"remote-window-error","payload":{
+                "requestId":request_id,"code":code,"message":"当前会话未获准读取主机窗口目录。"
+            }})));
+        }
         if self.0.len() >= 8 {
             return Err(wrap(json!({"type":"remote-window-error","payload":{
                 "requestId":request_id,"code":"remote_window_catalog_busy","message":"主机窗口列表请求过多"
@@ -163,7 +236,7 @@ impl RemoteWindowCatalog {
         })
     }
 
-    pub async fn list_targets(&self, request_id: &str) -> Value {
+    async fn list_targets(&self, request_id: &str) -> Value {
         // The media process owns the snapshot and its lifetime.
         let error = |code: &str, message: &str| {
             json!({
@@ -261,7 +334,7 @@ fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
     if !owner_name.is_empty() {
         video_target["ownerName"] = json!(owner_name);
     }
-    Some(json!({
+    let mut manifest = json!({
         "streamTargetId": format!("app-window:{pid}:{window_id}"),
         "videoTarget": video_target,
         "inputTarget": { "kind": "app-window" },
@@ -269,5 +342,18 @@ fn build_manifest_from_window(w: &Value, now: &str) -> Option<Value> {
         "focusPolicy": "bring-to-focus",
         "inputRoute": "os-event",
         "capture": capture,
-    }))
+    });
+    if let Some(policy @ ("adapt" | "preserve")) = w.get("geometryPolicy").and_then(Value::as_str) {
+        manifest["geometryPolicy"] = json!(policy);
+    }
+    if w["workspaceAtlas"] == true {
+        manifest["workspaceAtlas"] = json!(true);
+    }
+    if w["workspaceAtlasSlots"] == true {
+        manifest["workspaceAtlasSlots"] = json!(true);
+    }
+    if w["workspaceTransactions"] == true {
+        manifest["workspaceTransactions"] = json!(true);
+    }
+    Some(manifest)
 }

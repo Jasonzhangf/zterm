@@ -136,8 +136,26 @@ function TreeDivider({ split, onChange, onPreview }: {
   );
 }
 
-export function PaneTreeStage<TTabId extends string>({ tree, profile, slots, zoomedPaneId, onSplitResize, renderFrame }: {
-  tree: SplitTreeNode;
+function projectQuad(mode: 'left' | 'bottom', slots: PaneSlotDefinition[], size: Size, panes: Map<string, Rect>) {
+  const main = slots.find(slot => slot.isActive);
+  if (!main || slots.length !== 4) throw new Error('A four-pane layout requires one active pane and three previews');
+  const { width, height } = size;
+  const gap = Math.min(4, width / 8, height / 8);
+  const rail = mode === 'left' ? Math.min(width * .28, height * .45) : Math.min(height * .24, width * .34);
+  const step = ((mode === 'left' ? height : width) + gap) / 3;
+  panes.set(main.id, mode === 'left'
+    ? { top: 0, left: 0, width: width - rail - gap, height }
+    : { top: rail + gap, left: 0, width, height: height - rail - gap });
+  slots.filter(slot => slot !== main).forEach((slot, index) => {
+    panes.set(slot.id, mode === 'left'
+      ? { left: width - rail, top: step * index, width: rail, height: step - gap }
+      : { left: step * index, top: 0, width: step - gap, height: rail });
+  });
+}
+
+export function PaneTreeStage<TTabId extends string>({ tree, quadLayout, profile, slots, zoomedPaneId, onSplitResize, renderFrame }: {
+  tree?: SplitTreeNode;
+  quadLayout?: 'left' | 'bottom';
   profile: PaneProfile;
   slots: PaneSlotDefinition<TTabId>[];
   zoomedPaneId?: string | null;
@@ -160,11 +178,12 @@ export function PaneTreeStage<TTabId extends string>({ tree, profile, slots, zoo
   }, []);
   const divider = PANE_TREE_LAYOUT.dividerPx;
   const minima = new Map<string, Size>();
-  const min = measureTree(tree, divider, minima);
+  const min = tree && !quadLayout ? measureTree(tree, divider, minima) : size;
   const canvas = { width: Math.max(size.width, min.width), height: Math.max(size.height, min.height) };
   const panes = new Map<string, Rect>();
   const splits: SplitRect[] = [];
-  projectTree(tree, { left: 0, top: 0, ...canvas }, divider, minima, preview, panes, splits);
+  if (quadLayout) projectQuad(quadLayout, slots, canvas, panes);
+  else if (tree) projectTree(tree, { left: 0, top: 0, ...canvas }, divider, minima, preview, panes, splits);
   const slotIds = new Set(slots.map(slot => slot.id));
   for (const id of panes.keys()) if (!slotIds.has(id)) throw new Error(`PaneStage: missing slot for pane ${id}`);
   const zoom = zoomedPaneId && panes.has(zoomedPaneId) ? zoomedPaneId : null;
@@ -183,7 +202,7 @@ export function PaneTreeStage<TTabId extends string>({ tree, profile, slots, zoo
     <main ref={container} data-testid="pane-stage-split" data-stage-mode={profile.mode} data-pane-tree="true" style={{ flex: 1, minWidth: 0, minHeight: 0, position: 'relative', overflow: 'auto', margin: profile.stage.outerMargin }}>
       <div data-testid="pane-stage-canvas" style={{ position: 'relative', ...(zoom ? { width: zoomRect.width, height: zoomRect.height } : canvas) }}>
         {slots.filter(slot => panes.has(slot.id)).map(slot => (
-          <Fragment key={slot.id}>{renderFrame(slot, { position: 'absolute', ...(zoom === slot.id ? zoomRect : panes.get(slot.id)!) }, Boolean(zoom && zoom !== slot.id))}</Fragment>
+          <Fragment key={slot.mountKey ?? slot.id}>{renderFrame(slot, { position: 'absolute', ...(zoom === slot.id ? zoomRect : panes.get(slot.id)!) }, Boolean(zoom && zoom !== slot.id))}</Fragment>
         ))}
         {!zoom && splits.map(split => <TreeDivider key={split.id} split={split} onChange={onSplitResize} onPreview={setPreview} />)}
       </div>

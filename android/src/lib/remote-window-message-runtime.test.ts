@@ -285,6 +285,68 @@ describe('remote window message runtime', () => {
     } as ServerMessage)).toBe(false);
   });
 
+  it.each(['valid', 'wrong-slot', 'wrong-window', 'missing'])('checks %s atlas replies against the requested windows and slots', async mode => {
+    const sendSocketPayload = vi.fn();
+    const runtime = createRemoteWindowMessageRuntime();
+    const selectedTargets = [101, 102].map(pid => ({
+      ...makeTarget(String(pid)), workspaceAtlas: true, workspaceAtlasSlots: true,
+      videoTarget: { ...makeTarget().videoTarget, kind: 'app-window' as const, pid, windowId: String(pid + 1) },
+    }));
+    const request = runtime.requestStreamStart('ctl', {
+      ws: makeSocket(), streamId: 'group', mediaPlan: 'single-focus', mediaPlanVersion: 2,
+      target: selectedTargets[0], workspaceAtlas: true, selectedTargets, workspaceAtlasSlots: [4, 2],
+      videoProfile: qualityVideoProfile, sendSocketPayload,
+    });
+    const { requestId } = JSON.parse(sendSocketPayload.mock.calls[0][2]).payload;
+    const offer = {
+      requestId, streamId: 'group', targetId: '101',
+      workspaceAtlasSlots: mode === 'missing' ? undefined : mode === 'wrong-slot' ? [4, 1] : [2, 4],
+      tiledLayout: { cols: 2, rows: 2, slots: [
+        { targetId: '102', pid: 102, windowId: mode === 'wrong-window' ? 1 : 103 },
+        { targetId: '101', pid: 101, windowId: 102 },
+      ] },
+    } as Parameters<typeof runtime.handleStreamOfferV2>[0];
+    expect(runtime.handleStreamOfferV2({ ...offer, requestId: 'old' })).toBe(false);
+    expect(runtime.handleStreamOfferV2(offer)).toBe(true);
+    if (mode === 'valid') await expect(request).resolves.toBe(offer);
+    else await expect(request).rejects.toThrow('分区');
+  });
+
+  it.each(['commit', 'cancel', 'stale', 'refused'])('waits for the host workspace %s reply to the original start', async mode => {
+    const sendSocketPayload = vi.fn();
+    const runtime = createRemoteWindowMessageRuntime();
+    const prepared = vi.fn();
+    const request = runtime.requestStreamStart('ctl', {
+      ws: makeSocket(), streamId: 'candidate', mediaPlan: 'single-focus', mediaPlanVersion: 2,
+      target: makeTarget(), videoProfile: qualityVideoProfile, sendSocketPayload, workspacePreparation: prepared,
+    });
+    const start = JSON.parse(sendSocketPayload.mock.calls[0][2]).payload;
+    expect(start.workspaceAttemptId).toBe('candidate');
+    const control = prepared.mock.calls[0][0];
+    const offer = { requestId: start.requestId, streamId: 'candidate', workspaceAttemptId: 'candidate',
+      workspaceEpoch: 'epoch' } as Parameters<typeof runtime.handleStreamOfferV2>[0];
+    if (mode !== 'cancel') {
+      runtime.handleStreamOfferV2(offer);
+      await request;
+    }
+    const result = mode === 'cancel' ? control.cancel() : control.commit();
+    const command = JSON.parse(sendSocketPayload.mock.calls[1][2]);
+    expect(command.type).toBe('remote-window-stream-quality-request');
+    expect(command.payload).toMatchObject({ workspaceAction: mode === 'cancel' ? 'cancel' : 'commit',
+      workspaceAttemptId: 'candidate', workspaceRequestId: start.requestId, streamId: 'candidate' });
+    if (mode !== 'cancel') expect(command.payload.workspaceEpoch).toBe('epoch');
+    runtime.dispatch({ type: 'remote-window-stream-quality-result', payload: {
+      ...command.payload, status: 'applied', accepted: mode !== 'refused',
+      workspaceRequestId: mode === 'stale' ? 'old' : start.requestId,
+    } });
+    if (mode === 'stale' || mode === 'refused') await expect(result).rejects.toThrow();
+    else await expect(result).resolves.toBeUndefined();
+    if (mode === 'cancel') {
+      runtime.handleStreamOfferV2(offer);
+      await expect(request).rejects.toThrow();
+    }
+  });
+
   it('sends a stream start request with the selected manifest and resolves the matching answer', async () => {
     const sendSocketPayload = vi.fn();
     const runtime = createRemoteWindowMessageRuntime({
@@ -319,6 +381,8 @@ describe('remote window message runtime', () => {
       },
     });
     expect(sent.payload).not.toHaveProperty('workspaceSlotId');
+    expect(sent.payload).not.toHaveProperty('workspaceAtlas');
+    expect(sent.payload).not.toHaveProperty('selectedTargets');
 
     runtime.handleStreamOfferV2({
       requestId: sent.payload.requestId,

@@ -3,6 +3,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAppPageState } from './useAppPageState';
+import { useWorkspaceEditorBack } from './useWorkspaceEditorBack';
 import { openTerminalPage } from '../lib/page-state';
 import { STORAGE_KEYS } from '../lib/types';
 
@@ -122,6 +123,8 @@ describe('useAppPageState', () => {
   });
 
   it('preserves Android exit behavior when the current page does not own back navigation', async () => {
+    const back = vi.fn();
+    const editor = renderHook(() => useWorkspaceEditorBack(true, false, back));
     renderHook(() => useAppPageState({
       hosts: [],
       sessions: [],
@@ -134,7 +137,10 @@ describe('useAppPageState', () => {
 
     await waitFor(() => expect(appListenerMock.backButton).not.toBeNull());
     act(() => appListenerMock.backButton?.());
-
+    expect(back).toHaveBeenCalledTimes(1);
+    expect(appListenerMock.exitApp).not.toHaveBeenCalled();
+    editor.unmount();
+    act(() => appListenerMock.backButton?.());
     expect(appListenerMock.exitApp).toHaveBeenCalledTimes(1);
   });
 

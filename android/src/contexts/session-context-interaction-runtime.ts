@@ -41,6 +41,7 @@ import type {
   Session,
 } from '../lib/types';
 import type { RemoteWindowReceiverStartResult } from '../lib/remote-window-receiver-runtime';
+import type { WorkspacePreparation } from '../lib/remote-window-message-runtime';
 import { isDagpipeNativeCapable, runDagpipePhase4RemoteWindow } from '../lib/dagpipe-native-client';
 
 interface StateRefLike {
@@ -237,6 +238,9 @@ export function createSessionInteractionRuntime(options: {
       takeover?: boolean;
       iceTransportPolicy?: 'all' | 'relay';
       workspaceSlotId?: string;
+      selectedTargets?: RemoteWindowStreamTargetManifest[];
+      workspaceAtlasSlots?: number[];
+      workspacePreparation?: WorkspacePreparation;
       evictStreamId?: string;
     },
   ) => {
@@ -248,7 +252,7 @@ export function createSessionInteractionRuntime(options: {
           'arc.stream_start_intent': { requestId: streamId, targetId: target.streamTargetId },
           'arc.catalog_request': {
             requestId: streamId,
-            windows: [{ id: target.streamTargetId }],
+            windows: (startOptions.selectedTargets ?? [target]).map(item => ({ id: item.streamTargetId })),
           },
           'arc.stream_policy': {
             allowStream: true,
@@ -276,6 +280,8 @@ export function createSessionInteractionRuntime(options: {
       ...(startOptions.takeover ? { takeover: true } : {}),
       ...(startOptions.iceTransportPolicy ? { iceTransportPolicy: startOptions.iceTransportPolicy } : {}),
       ...(startOptions.workspaceSlotId ? { workspaceSlotId: startOptions.workspaceSlotId } : {}),
+      ...(startOptions.workspacePreparation ? { workspacePreparation: startOptions.workspacePreparation } : {}),
+      ...(startOptions.selectedTargets ? { selectedTargets: startOptions.selectedTargets, workspaceAtlasSlots: startOptions.workspaceAtlasSlots } : {}),
       ...(startOptions.evictStreamId ? { evictStreamId: startOptions.evictStreamId } : {}),
       purpose: startOptions.purpose,
       target,

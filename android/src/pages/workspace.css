@@ -49,6 +49,83 @@
 .workspace-backdrop { position: fixed; inset: 0; z-index: 20000; display: grid; place-items: center; background: #0008; }
 .workspace-menu { width: min(340px, 94vw); height: auto; max-height: 85dvh; border-radius: 20px; gap: 8px; }
 .workspace-pane { position: relative; overflow: hidden; width: 100%; height: 100%; min-width: 0; min-height: 0; contain: layout paint; }
+.zterm-terminal-shell[data-workspace-id] { position: relative; }
+[data-workspace-controls] { position: absolute; inset: 0; pointer-events: none; z-index: 140; }
+[data-workspace-controls] > * { pointer-events: auto; }
+[data-workspace-id] [data-pane-tree] { margin: 0 !important; }
+[data-workspace-id] [data-testid="pane-stage-frame"] {
+  container-type: inline-size;
+  background: var(--zterm-shell-bg) !important;
+  --workspace-pane-close-space: 68px;
+}
+[data-workspace-id] [data-testid="pane-stage-frame"]:has(.workspace-pane-actions button:nth-child(3)) {
+  --workspace-pane-close-space: 100px;
+}
+.workspace-pane-actions {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 121;
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--zterm-panel-bg) 92%, transparent);
+  color: var(--zterm-panel-text);
+  box-shadow: inset 0 0 0 1px var(--zterm-panel-border);
+}
+.workspace-pane-actions button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: 18px/1 system-ui;
+  touch-action: manipulation;
+}
+.workspace-pane-actions button:active { background: color-mix(in srgb, currentColor 14%, transparent); }
+.workspace-pane-actions button[aria-pressed=true] { color: var(--zterm-settings-accent-text); background: var(--zterm-settings-accent); }
+.workspace-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--zterm-panel-border);
+  border-radius: 9px;
+  background: var(--zterm-panel-surface);
+  color: var(--zterm-panel-text);
+}
+.workspace-preview canvas { width: 100%; height: 100%; display: block; }
+.workspace-preview span {
+  position: absolute;
+  inset: auto 0 0;
+  text-align: start;
+  padding: 5px;
+  font: 12px/1.25 system-ui;
+  background: color-mix(in srgb, var(--zterm-panel-bg) 88%, transparent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-pane[data-preview] .workspace-empty { padding: 0; }
+.workspace-pane[data-preview] .workspace-empty .workspace-primary {
+  width: 100%; height: 100%; padding: 0;
+  background: var(--zterm-panel-surface); color: var(--zterm-panel-text);
+  font-size: 22px;
+}
+.workspace-pane[data-preview] + .workspace-pane-actions button { width: 27px; height: 27px; }
+.workspace-pane .rw-deck-bar { padding-right: var(--workspace-pane-close-space); }
+[data-workspace-controls] .stream-toolbar {
+  top: calc(var(--workspace-header-edge, 0px) + 8px) !important;
+}
+[data-workspace-controls]:has(~ div [data-workspace-id] .workspace-pane-actions button) .stream-toolbar {
+  --workspace-pane-close-space: 36px;
+}
 .workspace-strip { container-type: inline-size; }
 .workspace-strip svg { vertical-align: middle; }
 .workspace-split-label { margin-inline-start: 5px; }

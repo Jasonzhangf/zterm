@@ -14,6 +14,7 @@ export function useDeckWindows(
   focus: RemoteWindowDualStreamState,
   surface: RefObject<HTMLDivElement | null>,
   setFocusedWindowId: Dispatch<SetStateAction<string | null>>,
+  workspaceAtlasTargets?: Target[],
 ) {
   const target = state.phase === 'targetLocked' ? state.target : null;
   const catalog = state.phase === 'targetLocked' ? state.targets : null;
@@ -42,7 +43,7 @@ export function useDeckWindows(
     if (focus.phase !== 'focus-committed') return;
     // A catalog refresh may already have removed the old window. The
     // confirmed target belongs to the stream, not the visible preview list.
-    const next = state.targets.find(item => item.streamTargetId === focus.activeTargetId);
+    const next = (workspaceAtlasTargets ?? state.targets).find(item => item.streamTargetId === focus.activeTargetId);
     if (!next) return;
     setFocusedWindowId(next.videoTarget.windowId);
     if (next.streamTargetId === state.target.streamTargetId) return;
@@ -54,14 +55,8 @@ export function useDeckWindows(
       const transform = offset === 1 ? 'translateX(16px)' : offset === windows.length - 1 ? 'translateX(-16px)' : 'translateY(16px)';
       surface.current?.animate?.([{ transform, opacity: .6 }, { transform: 'none', opacity: 1 }], { duration: 170, easing: 'ease-out' });
     }
-  }, [state, focus, windows, setState, surface, setFocusedWindowId]);
+  }, [state, focus, windows, setState, surface, setFocusedWindowId, workspaceAtlasTargets]);
   return windows.length > 1 ? windows : undefined;
-}
-
-export function isWindowFocusPending(state: RemoteWindowOverlayState, focus: RemoteWindowDualStreamState) {
-  if (state.phase !== 'targetLocked' || !state.streamId || state.streamId !== focus.focusStreamId) return false;
-  if (focus.phase === 'focus-committed') return Boolean(focus.activeTargetId && focus.activeTargetId !== state.target.streamTargetId);
-  return (focus.phase !== 'error' || focus.unresolvedAcceptance === true) && Boolean(focus.pendingTargetId);
 }
 
 const edges = [

@@ -1,14 +1,17 @@
 import {
+  decideRow,
   remoteWindowDirectImeSignalChannel,
   remoteWindowFavoritesSignalChannel,
   remoteWindowInputAckSignalChannel,
 } from '@zterm/shared';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { flushSync } from 'react-dom';
 import { Keyboard } from '@capacitor/keyboard';
 import { ImeAnchor } from '../../plugins/ImeAnchorPlugin';
 import { RemoteWindowIcon } from './remote-window-icons';
 import type { RemoteWindowInputEventPayload, RemoteWindowStreamTargetManifest } from '../../lib/types';
 import type { SharedDragHandlers } from './draggable-bubble-shared';
+import { useStreamCornerDrag } from './useStreamCornerDrag';
 import type { RemoteWindowCorner } from './remote-window-overlay-constants';
 import {
   REMOTE_WINDOW_FOUR_CORNER_CONFIG,
@@ -24,7 +27,26 @@ import {
   type RemoteWindowPasteShortcut,
 } from './remote-window-overlay-helpers';
 
+// @table:decision object=RemoteWindowComposer module=remote_window_composer
+const COMPOSER_IME_ROWS = [
+  { editable: false, harmony: null, action: 'none' },
+  { editable: true, harmony: true, action: 'arkweb' },
+  { editable: true, harmony: false, action: 'capacitor' },
+] as const;
+
+function focusComposer(editor: HTMLTextAreaElement) {
+  const bridge = (window as Window & { ZTermHarmonyKeyboard?: { show(): void } }).ZTermHarmonyKeyboard;
+  const { action } = decideRow(COMPOSER_IME_ROWS, row => row.editable === !editor.readOnly
+    && (row.harmony === null || row.harmony === (typeof bridge?.show === 'function')));
+  if (action === 'none') return;
+  editor.focus({ preventScroll: true });
+  if (document.activeElement !== editor) return;
+  if (action === 'arkweb') bridge!.show();
+  else void Keyboard.show().catch(() => undefined);
+}
+
 export interface RemoteWindowBottomDocksProps {
+  workspace?: boolean;
   openCorner?: RemoteWindowCorner | null;
   onToggleCorner?: (corner: RemoteWindowCorner) => void;
   onInputExpandedChange?: (expanded: boolean) => void;
@@ -48,7 +70,7 @@ export interface RemoteWindowBottomDocksProps {
   suppressQuickBarPillClickRef: RefObject<boolean>;
   quickBarDockRef: RefObject<HTMLDivElement | null>;
   suppressBackgroundCloseUntilRef: RefObject<number>;
-  onRequestKeyboard: () => void;
+  onRequestKeyboard: (owner?: 'composer') => void;
   remoteTextInputFocusNonce?: number;
   remoteTextInputBlurNonce?: number;
   onSelectTarget: (target: RemoteWindowStreamTargetManifest) => void;
@@ -139,6 +161,7 @@ const PC_KEYBOARD_LAYOUT_TABLE = {
 } as const;
 
 export function RemoteWindowBottomDocks({
+  workspace = false,
   openCorner,
   onToggleCorner,
   onInputExpandedChange,
@@ -176,8 +199,18 @@ export function RemoteWindowBottomDocks({
   const inputDockExpanded = onInputExpandedChange ? openCorner === 'input' : localInputExpanded;
   const setInputDockExpanded = onInputExpandedChange ?? setLocalInputExpanded;
   const showInputCard = inputDockExpanded && !!onInputExpandedChange;
+  const toolsDrag = useStreamCornerDrag('bottom', openCorner === 'tools' || imeOpen);
+  const inputDrag = useStreamCornerDrag('bottom', showInputCard || imeOpen);
   const lastRemoteTextInputFocusNonceRef = useRef(remoteTextInputFocusNonce);
   const lastRemoteTextInputBlurNonceRef = useRef(remoteTextInputBlurNonce);
+  const draftKey = workspace ? JSON.stringify([activeSessionId, activeTarget.streamTargetId]) : null;
+  const inputOwner = useRef({ draftKey, streamId });
+  useLayoutEffect(() => {
+    if (!workspace || (inputOwner.current.draftKey === draftKey && inputOwner.current.streamId === streamId)) return;
+    inputOwner.current = { draftKey, streamId };
+    lastRemoteTextInputFocusNonceRef.current = remoteTextInputFocusNonce;
+    lastRemoteTextInputBlurNonceRef.current = remoteTextInputBlurNonce;
+  }, [workspace, draftKey, streamId, remoteTextInputFocusNonce, remoteTextInputBlurNonce]);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const focusComposerOnOpen = useRef(false);
   const [directImeInput, setDirectImeInput] = useState<boolean>(() =>
@@ -201,7 +234,7 @@ export function RemoteWindowBottomDocks({
         void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
       }
     });
-  }, []);
+  }, [setInputDockExpanded]);
 
   useLayoutEffect(() => {
     if (!inputDockExpanded) {
@@ -234,8 +267,7 @@ export function RemoteWindowBottomDocks({
   useLayoutEffect(() => {
     if (!focusComposerOnOpen.current || !composerRef.current) return;
     focusComposerOnOpen.current = false;
-    composerRef.current.focus({ preventScroll: true });
-    void Keyboard.show().catch(() => undefined);
+    focusComposer(composerRef.current);
   }, [inputDockExpanded, remoteTextInputFocusNonce]);
 
   useEffect(() => {
@@ -263,14 +295,25 @@ export function RemoteWindowBottomDocks({
     meta: false,
   });
   const [measuredInputDockHeightPx, setMeasuredInputDockHeightPx] = useState(0);
-  const [inputDockDraft, setInputDockDraft] = useState<string>(() =>
+  const [drafts, setDrafts] = useState(() => new Map<string, string>());
+  const [standaloneDraft, setStandaloneDraft] = useState<string>(() =>
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.read(),
   );
+  const inputDockDraft = draftKey ? drafts.get(draftKey) ?? '' : standaloneDraft;
+  const setInputDockDraft = (text: string) => {
+    if (!draftKey) return setStandaloneDraft(text);
+    setDrafts(previous => {
+      const next = new Map(previous);
+      if (text) next.set(draftKey, text);
+      else next.delete(draftKey);
+      return next;
+    });
+  };
   const inputDockDraftRef = useRef(inputDockDraft);
   inputDockDraftRef.current = inputDockDraft;
   useEffect(() => {
-    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(inputDockDraft);
-  }, [inputDockDraft]);
+    if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(inputDockDraft);
+  }, [workspace, inputDockDraft]);
   const pendingDraftSendRef = useRef<{
     text: string;
     sequence: string;
@@ -305,7 +348,7 @@ export function RemoteWindowBottomDocks({
   const pcSwipeConsumedAtRef = useRef(0);
   const pendingEnterTimerRef = useRef<number | null>(null);
 
-  useEffect(() => () => {
+  useLayoutEffect(() => () => {
     if (pendingEnterTimerRef.current !== null) {
       window.clearTimeout(pendingEnterTimerRef.current);
       pendingEnterTimerRef.current = null;
@@ -314,14 +357,16 @@ export function RemoteWindowBottomDocks({
       window.clearTimeout(pendingDraftSendRef.current.retryTimerId);
       pendingDraftSendRef.current.retryTimerId = null;
     }
-  }, []);
+    pendingDraftSendRef.current = null;
+  }, [draftKey, streamId, Boolean(sendInput)]);
 
   // Only clear persisted draft once daemon confirms receipt via remote-window-input-ack.
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const onInputAck = (detail: { sequence?: string; streamId?: string; targetId?: string }) => {
       const pending = pendingDraftSendRef.current;
-      if (!pending || !detail?.sequence || detail.sequence !== pending.sequence) {
+      if (!pending || !detail?.sequence || detail.sequence !== pending.sequence
+        || (workspace && (detail.streamId !== streamId || detail.targetId !== pending.targetId))) {
         return;
       }
       if (pending.retryTimerId !== null) {
@@ -329,7 +374,7 @@ export function RemoteWindowBottomDocks({
       }
       pendingDraftSendRef.current = null;
       if (inputDockDraftRef.current === pending.text) {
-        REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.clear();
+        if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.clear();
         setInputDockDraft('');
       }
       setDialogTransferStatus(null);
@@ -345,7 +390,7 @@ export function RemoteWindowBottomDocks({
       }
     };
     return remoteWindowInputAckSignalChannel.subscribe(onInputAck);
-  }, [activeSessionId, sendInput, streamId]);
+  }, [activeSessionId, sendInput, streamId, draftKey]);
 
   useEffect(() => {
     return remoteWindowFavoritesSignalChannel.subscribe(() => setFavoriteApps(readRemoteWindowFavoriteApps()));
@@ -373,7 +418,7 @@ export function RemoteWindowBottomDocks({
       const quickH = showQuickBar ? (quickBarDockRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const pcH = pcKeyboardOpen ? (pcKeyboardPanelRef.current?.getBoundingClientRect().height ?? 0) : 0;
       const baseOcclusion = resolveRemoteWindowBottomOcclusionPx({
-        quickBarExpanded: showQuickBar,
+        quickBarExpanded: openCorner === undefined && showQuickBar,
         inputDockExpanded,
         quickBarMeasuredHeightPx: quickH,
         inputDockMeasuredHeightPx: measuredInputDockHeightPx,
@@ -387,7 +432,7 @@ export function RemoteWindowBottomDocks({
     if (quickBarDockRef.current) observer.observe(quickBarDockRef.current);
     if (pcKeyboardPanelRef.current) observer.observe(pcKeyboardPanelRef.current);
     return () => observer.disconnect();
-  }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, inputDockExpanded, measuredInputDockHeightPx]);
+  }, [landscapeFloating, onBottomOcclusionChange, pcKeyboardOpen, pcKeyboardView, quickBarDockRef, showQuickBar, openCorner, inputDockExpanded, measuredInputDockHeightPx]);
 
   const layout = resolveRemoteWindowBottomDockLayout({
     imeOpen,
@@ -400,11 +445,12 @@ export function RemoteWindowBottomDocks({
   const { quickSlots, currentAppGroup } = resolveRemoteWindowFavoriteQuickSlots(targets, activeTarget, favoriteApps);
 
   const submitStandaloneText = () => {
+    if (workspace && !sendInput) return;
     const text = inputDockDraft;
     if (!text.trim()) return;
     setLastSentDraft(text);
     REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.lastSentDraft.write(text);
-    REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(text);
+    if (!workspace) REMOTE_WINDOW_OVERLAY_PREFS_STORAGE_TABLE.activeDraft.write(text);
 
     const prevPending = pendingDraftSendRef.current;
     if (prevPending?.retryTimerId != null) {
@@ -626,7 +672,7 @@ export function RemoteWindowBottomDocks({
         data-testid="remote-window-quickbar-toggle-pill"
         aria-label="工具"
         aria-expanded={openCorner === undefined && quickBarExpanded}
-        {...quickBarPillHandlers}
+        {...(openCorner === undefined ? quickBarPillHandlers : toolsDrag.handlers)}
         onClick={() => {
           if (suppressQuickBarPillClickRef.current) return;
           if (onToggleCorner) {
@@ -655,7 +701,7 @@ export function RemoteWindowBottomDocks({
           display: 'inline-flex',
           alignItems: 'center',
           gap: 5,
-          touchAction: 'none',
+          ...toolsDrag.style,
         }}
       >
         <RemoteWindowIcon name="more" size={16} />
@@ -668,13 +714,18 @@ export function RemoteWindowBottomDocks({
         data-testid="remote-window-input-fav-toggle-pill"
         aria-label="输入"
         aria-expanded={openCorner === undefined && inputDockExpanded}
-        onPointerDown={(event) => event.stopPropagation()}
+        {...inputDrag.handlers}
         onClick={() => {
           if (onToggleCorner) {
             focusComposerOnOpen.current = true;
-            onToggleCorner('input');
-            setPcKeyboardOpen(false);
-            onRequestKeyboard();
+            // Commit before the trusted tap returns. onRequestKeyboard targets
+            // the terminal's direct IME anchor and would steal composer focus.
+            flushSync(() => {
+              onToggleCorner('input');
+              setPcKeyboardOpen(false);
+            });
+            // Standalone hosts also use this notification to publish the input context.
+            if (!workspace && composerRef.current === document.activeElement) onRequestKeyboard('composer');
             return;
           }
           toggleInputDock();
@@ -700,7 +751,7 @@ export function RemoteWindowBottomDocks({
           fontSize: 13,
           fontWeight: 600,
           whiteSpace: 'nowrap',
-          touchAction: 'none',
+          ...inputDrag.style,
           userSelect: 'none',
         }}
         title="输入"
@@ -957,7 +1008,9 @@ export function RemoteWindowBottomDocks({
               rows={2}
               className="stream-compose-input"
               data-testid="remote-window-standalone-input"
+              readOnly={workspace && !sendInput}
               value={inputDockDraft}
+              onClick={event => focusComposer(event.currentTarget)}
               onFocus={() => {
                 void ImeAnchor?.setEditorActive?.({ active: true })?.catch?.(() => undefined);
               }}
@@ -1062,6 +1115,7 @@ export function RemoteWindowBottomDocks({
               <button
                 type="button"
                 data-testid="remote-window-standalone-send"
+                disabled={workspace && !sendInput}
                 onClick={() => {
                   submitStandaloneText();
                   const el = inputDockRef.current?.querySelector('textarea');

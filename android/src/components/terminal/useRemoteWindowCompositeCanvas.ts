@@ -29,6 +29,7 @@ export interface UseRemoteWindowCompositeCanvasOptions {
   pipActive?: boolean;
   preserveSourceResolution?: boolean;
   thumbnailCanvasRefs: RefObject<Map<string, HTMLCanvasElement | null>>;
+  workspaceAtlasPreviews?: Map<string, HTMLCanvasElement>;
   subscribeDecodedFrame?: (callback: (frame: RemoteWindowDecodedFrame) => void) => () => void;
   onProjectionError?: (message: string) => void;
 }
@@ -46,11 +47,18 @@ export function useRemoteWindowCompositeCanvas({
   pipActive = false,
   preserveSourceResolution = false,
   thumbnailCanvasRefs,
+  workspaceAtlasPreviews,
   subscribeDecodedFrame,
   onProjectionError,
 }: UseRemoteWindowCompositeCanvasOptions) {
   const focusProjectionRef = useRef({ layout, focusedWindow, overviewMediaStream, pipActive });
   focusProjectionRef.current = { layout, focusedWindow, overviewMediaStream, pipActive };
+  const redrawDecodedFrame = useRef<(() => void) | null>(null);
+  // Preview refs may be attached by siblings after the main canvas layout effect.
+  useEffect(() => {
+    if (workspaceAtlasPreviews && focusedWindow) redrawDecodedFrame.current?.();
+  }, [workspaceAtlasPreviews, focusedWindow?.windowId, focusedWindow?.offsetX, focusedWindow?.offsetY,
+    focusedWindow?.width, focusedWindow?.height, layout?.canvasWidth, layout?.canvasHeight]);
 
   useEffect(() => {
     if (!receiverMediaStream || !focusDisplayCanvasRef || !subscribeDecodedFrame) {
@@ -81,8 +89,11 @@ export function useRemoteWindowCompositeCanvas({
       const cropLayout = projection.layout;
       const cropWindow = projection.focusedWindow;
       const cropFocus = Boolean(cropLayout && cropWindow && !projection.overviewMediaStream);
-      const sourceW = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.width)) : video.videoWidth;
-      const sourceH = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.height)) : video.videoHeight;
+      if (workspaceAtlasPreviews && !cropFocus) return;
+      const scaleX = video.videoWidth / Math.max(1, cropLayout?.canvasWidth ?? video.videoWidth);
+      const scaleY = video.videoHeight / Math.max(1, cropLayout?.canvasHeight ?? video.videoHeight);
+      const sourceW = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.width * scaleX)) : video.videoWidth;
+      const sourceH = cropFocus && cropWindow ? Math.max(1, Math.round(cropWindow.height * scaleY)) : video.videoHeight;
       const { width: targetW, height: targetH } = resolveRemoteWindowCanvasPixelSize(
         sourceW,
         sourceH,
@@ -103,8 +114,6 @@ export function useRemoteWindowCompositeCanvas({
       }
       try {
         if (cropFocus && cropLayout && cropWindow) {
-          const scaleX = video.videoWidth / Math.max(1, cropLayout.canvasWidth);
-          const scaleY = video.videoHeight / Math.max(1, cropLayout.canvasHeight);
           cachedContext.drawImage(
             video,
             cropWindow.offsetX * scaleX,
@@ -120,8 +129,17 @@ export function useRemoteWindowCompositeCanvas({
             const suffixId = windowSlot.windowId.includes(':')
               ? (windowSlot.windowId.split(':').pop() ?? '')
               : '';
-            const thumbnail = thumbnailCanvasRefs.current.get(windowSlot.windowId)
-              ?? (suffixId ? thumbnailCanvasRefs.current.get(suffixId) : null);
+            const thumbnail = workspaceAtlasPreviews
+              ? workspaceAtlasPreviews.get(windowSlot.windowId)
+              : thumbnailCanvasRefs.current.get(windowSlot.windowId) ?? (suffixId ? thumbnailCanvasRefs.current.get(suffixId) : null);
+            if (thumbnail && workspaceAtlasPreviews) {
+              const ratio = window.devicePixelRatio || 1;
+              const w = Math.round(thumbnail.clientWidth * ratio);
+              const h = Math.round(thumbnail.clientHeight * ratio);
+              if (!w || !h) continue;
+              if (thumbnail.width !== w) thumbnail.width = w;
+              if (thumbnail.height !== h) thumbnail.height = h;
+            }
             if (!thumbnail || thumbnail.width <= 0 || thumbnail.height <= 0) {
               continue;
             }
@@ -129,11 +147,11 @@ export function useRemoteWindowCompositeCanvas({
             if (!thumbCtx) continue;
             thumbCtx.clearRect(0, 0, thumbnail.width, thumbnail.height);
             const fitScale = Math.min(
-              thumbnail.width / Math.max(1, windowSlot.width),
-              thumbnail.height / Math.max(1, windowSlot.height),
+              thumbnail.width / Math.max(1, windowSlot.width * scaleX),
+              thumbnail.height / Math.max(1, windowSlot.height * scaleY),
             );
-            const drawW = windowSlot.width * fitScale;
-            const drawH = windowSlot.height * fitScale;
+            const drawW = windowSlot.width * scaleX * fitScale;
+            const drawH = windowSlot.height * scaleY * fitScale;
             thumbCtx.drawImage(
               video,
               windowSlot.offsetX * scaleX,
@@ -156,11 +174,16 @@ export function useRemoteWindowCompositeCanvas({
       }
     };
     const unsubscribe = subscribeDecodedFrame(drawFocus);
+    redrawDecodedFrame.current = () => {
+      const video = videoElementRef.current;
+      if (video) drawFocus({ video, lane: 'focus' });
+    };
     return () => {
+      redrawDecodedFrame.current = null;
       cancelled = true;
       unsubscribe();
     };
-  }, [focusDisplayCanvasRef, onProjectionError, preserveSourceResolution, receiverMediaStream, subscribeDecodedFrame, videoElementRef]);
+  }, [focusDisplayCanvasRef, onProjectionError, preserveSourceResolution, receiverMediaStream, subscribeDecodedFrame, videoElementRef, workspaceAtlasPreviews]);
 
   useEffect(() => {
     if (!layout || !receiverMediaStream || !overviewMediaStream || !subscribeDecodedFrame) {

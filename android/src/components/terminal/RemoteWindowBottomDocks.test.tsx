@@ -134,6 +134,32 @@ describe('landscape floating docks through the public components', () => {
     });
   }
 
+  it.each(['工具', '输入'])('keeps %s vertical drag local, suppresses its release click and restores the corner', label => {
+    const props = createProps({ openCorner: null, onToggleCorner: vi.fn(), onInputExpandedChange: vi.fn(), onBottomOcclusionChange: vi.fn() });
+    const panel = (openCorner: 'tools' | 'input' | null) => <div data-workspace-controls="">
+      <RemoteWindowBottomDocks {...props} openCorner={openCorner} />
+    </div>;
+    const { rerender, container } = render(panel(null));
+    const pill = screen.getByRole('button', { name: label });
+    vi.spyOn(container.firstElementChild!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 350, 400));
+    vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 440, 64, 48));
+    pointer(pill, 'pointerdown', 20, 450);
+    pointer(pill, 'pointermove', 150, 380);
+    pointer(pill, 'pointerup', 150, 380);
+    fireEvent.click(pill);
+    expect(props.onToggleCorner).not.toHaveBeenCalled();
+    expect(pill.style.translate).toBe('0 -70px');
+    pointer(pill, 'pointerdown', 20, 380);
+    pointer(pill, 'pointerup', 20, 380);
+    fireEvent.click(pill);
+    const open = label === '工具' ? 'tools' : 'input';
+    expect(props.onToggleCorner).toHaveBeenCalledWith(open);
+    rerender(panel(open));
+    if (open === 'tools') expect(props.onBottomOcclusionChange).toHaveBeenLastCalledWith(0);
+    rerender(panel(null));
+    expect(screen.getByRole('button', { name: label }).style.translate).toBe('');
+  });
+
   it('uses the same flat actions for streamed shortcuts and the composer', () => {
     render(<RemoteWindowBottomDocks {...floatingProps()} />);
     const bar = screen.getByTestId('remote-window-quickbar');
@@ -310,6 +336,47 @@ describe('RemoteWindow four-corner dock access', () => {
     });
     return { openCorner, onToggleCorner: toggleCorner, onInputExpandedChange: setInputExpanded };
   }
+
+  it.each(['harmony', 'capacitor'])('routes the first tap and repeated editor taps only to the focused composer on %s', platform => {
+    const show = vi.fn(() => document.activeElement);
+    if (platform === 'harmony') vi.stubGlobal('ZTermHarmonyKeyboard', { show });
+    const terminal = vi.fn();
+    function Harness() {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(), workspace: true, onRequestKeyboard: terminal,
+      })} />;
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '输入' }));
+    const editor = screen.getByRole('textbox');
+    expect(document.activeElement).toBe(editor);
+    expect(terminal).not.toHaveBeenCalled();
+    const request = platform === 'harmony' ? show : Keyboard.show;
+    expect(request).toHaveBeenCalledTimes(1);
+    fireEvent.click(editor);
+    expect(request).toHaveBeenCalledTimes(2);
+    editor.blur();
+    fireEvent.click(editor);
+    expect(document.activeElement).toBe(editor);
+    expect(request).toHaveBeenCalledTimes(3);
+    if (platform === 'harmony') {
+      expect(show.mock.results.map(result => result.value)).toEqual([editor, editor, editor]);
+      expect(Keyboard.show).not.toHaveBeenCalled();
+    }
+  });
+
+  it('does not request a keyboard while the workspace input is read-only', () => {
+    function Harness() {
+      return <RemoteWindowBottomDocks {...createProps({
+        ...useCornerProps(), workspace: true, sendInput: undefined,
+      })} />;
+    }
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: '输入' }));
+    const editor = screen.getByRole('textbox');
+    fireEvent.click(editor);
+    expect(Keyboard.show).not.toHaveBeenCalled();
+  });
 
   it.each(['corner', 'remote'] as const)('focuses the composer immediately from %s and refocuses on a new remote tap', (entry) => {
     function Harness({ focus }: { focus: number }) {
@@ -513,6 +580,41 @@ describe('RemoteWindowBottomDocks IME close on send', () => {
     expect(ImeAnchor.setEditorActive).toHaveBeenCalledWith({ active: true });
     fireEvent.change(restoredTextarea, { target: { value: 'after direct ime' } });
     expect(restoredTextarea.value).toBe('after direct ime');
+  });
+
+  it('keeps workspace drafts scoped and cancels a retry or delayed Enter across focus changes', () => {
+    const sendInput = vi.fn().mockReturnValue(true);
+    const props = createProps({ sendInput });
+    const other = { ...activeTarget, streamTargetId: 'app-window:102' };
+    const view = (target: typeof activeTarget) => <RemoteWindowBottomDocks {...props} workspace
+      activeTarget={target} openCorner="input" onInputExpandedChange={vi.fn()} />;
+    const { rerender } = render(view(activeTarget));
+    const input = screen.getByTestId('remote-window-standalone-input') as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: 'draft A' } });
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    const first = sendInput.mock.calls[0][1];
+    rerender(view(other));
+    expect(input.value).toBe('');
+    act(() => vi.advanceTimersByTime(3000));
+    expect(sendInput.mock.calls.map(([, payload]) => payload.event.phase)).toEqual(['down', 'up']);
+    fireEvent.change(input, { target: { value: 'draft B' } });
+    fireEvent.click(screen.getByTestId('remote-window-standalone-send'));
+    const second = sendInput.mock.calls[2][1];
+    const ack = (sequence: string, targetId: string) => act(() => remoteWindowInputAckSignalChannel.publish({
+      sequence, streamId: 'stream-1', targetId, duplicate: false,
+    }));
+    ack(first.requestId, activeTarget.streamTargetId);
+    ack(second.requestId, activeTarget.streamTargetId);
+    expect(input.value).toBe('draft B');
+    ack(second.requestId, other.streamTargetId);
+    expect(input.value).toBe('');
+    rerender(view(activeTarget));
+    act(() => vi.advanceTimersByTime(3000));
+    expect(sendInput.mock.calls.map(([, payload]) => [payload.targetId, payload.event.phase])).toEqual([
+      [activeTarget.streamTargetId, 'down'], [activeTarget.streamTargetId, 'up'],
+      [other.streamTargetId, 'down'], [other.streamTargetId, 'up'],
+    ]);
+    expect(input.value).toBe('draft A');
   });
 
   it('persists unsent draft across unmount/remount, retries with same idempotency key, and clears only on ACK', () => {

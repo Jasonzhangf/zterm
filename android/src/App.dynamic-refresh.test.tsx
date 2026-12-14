@@ -973,6 +973,7 @@ describe('App dynamic refresh matrix', () => {
     expect(screen.queryByRole('button', { name: '新建连接' })).toBeNull();
     fireEvent.click(screen.getByText('＋ 新建标签'));
     const mountedWorkspace = screen.getByTestId('terminal-shell-slot');
+    fireEvent.click(screen.getByRole('button', { name: '添加到第 1 格' }));
     fireEvent.click(await screen.findByRole('button', { name: '新建连接' }));
     expect(screen.getByTestId('terminal-shell-slot')).toBe(mountedWorkspace);
     expect(screen.getByTestId('connection-properties').getAttribute('data-host-id')).toBe('');
@@ -1200,6 +1201,8 @@ describe('App dynamic refresh matrix', () => {
     expect(JSON.parse(localStorage.getItem(STORAGE_KEYS.ACTIVE_PAGE)!)).toEqual({ kind: 'connections', entryMode: 'stream' });
     expect(connectionsPageHarness.readProps()).toBeNull();
     fireEvent.click(screen.getByText('＋ 新建标签'));
+    expect(connectionsPageHarness.readProps()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '添加到第 1 格' }));
     expect(connectionsPageHarness.readProps().workspacePicker).toBe(true);
     expect(connectionsPageHarness.readProps().activeSessions.map((s: { id: string }) => s.id)).toContain('s1');
     expect(settingsPageHarness.readProps()).toBeNull();
@@ -1485,9 +1488,13 @@ describe('App dynamic refresh matrix', () => {
     expect(localStorage.getItem(STORAGE_KEYS.OPEN_TABS)).not.toBeNull();
     expect(localStorage.getItem(STORAGE_KEYS.ACTIVE_SESSION)).toBe('s1');
 
+    const before = localStorage.getItem('zterm:workspace-book');
     act(() => {
       props.onResumeSession('s2');
     });
+    expect(localStorage.getItem('zterm:workspace-book')).toBe(before);
+    expect(sessionHarness.switchSession).not.toHaveBeenCalledWith('s2', { refreshSource: 'explicit-resume' });
+    fireEvent.click(screen.getByRole('button', { name: '应用' }));
     expect(sessionHarness.switchSession).toHaveBeenCalledWith('s2', { refreshSource: 'explicit-resume' });
     expect(openTerminalPageSpy).not.toHaveBeenCalled();
     expect(screen.queryByText('新建连接')).toBeNull();

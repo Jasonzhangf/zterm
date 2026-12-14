@@ -1,4 +1,5 @@
 import { webview } from '@kit.ArkWeb';
+import { inputMethod } from '@kit.IMEKit';
 import { window } from '@kit.ArkUI';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { common, wantAgent } from '@kit.AbilityKit';
@@ -8,6 +9,9 @@ import { SystemBarsBridge } from '../theme/SystemBarsBridge';
 // ArkWeb gives resource:// documents an opaque origin, so module scripts
 // cannot load. Serve only the bundled Vite files under one local origin.
 const APP_ORIGIN = 'http://zterm.localhost/';
+// ArkWeb compares the canonical URL port. HTTP's default port is empty.
+const LOCAL_APP_PERMISSION =
+  '{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"http","host":"zterm.localhost","port":"","path":"/index.html"}]}}';
 // Adapt the existing Web notification, after its owner has written the CSS
 // palette. This is a production bridge, not a second theme or storage owner.
 const SYSTEM_BARS_SCRIPT = `
@@ -49,6 +53,20 @@ function localResource(url: string): WebResourceResponse | null {
   return response;
 }
 
+// ArkWeb owns the focused editor, composition and keyboard avoidance. A tap
+// on an already focused editor can arrive without another DOM focus event.
+class KeyboardBridge {
+  show(): void {
+    this.showForEditor().catch((error: Error) => {
+      hilog.error(0x0000, 'ZTerm', 'Cannot show ArkWeb keyboard: %{public}s', error.message);
+    });
+  }
+
+  private async showForEditor(): Promise<void> {
+    await inputMethod.getController().showTextInput(inputMethod.RequestKeyboardReason.TOUCH);
+  }
+}
+
 class ConnectionTask {
   private running: boolean = false;
   private pending: Promise<void> = Promise.resolve();
@@ -87,6 +105,7 @@ class ConnectionTask {
 struct Index {
   private controller: webview.WebviewController = new webview.WebviewController();
   private controllerAttached: boolean = false;
+  private keyboard: KeyboardBridge = new KeyboardBridge();
   private connectionTask: ConnectionTask = new ConnectionTask(this.getUIContext().getHostContext() as common.UIAbilityContext);
   @State private themeBackground: string = 'transparent';
   private systemBars: SystemBarsBridge = new SystemBarsBridge(async (light: boolean, background: string, foreground: string) => {
@@ -129,6 +148,7 @@ struct Index {
     if (this.controllerAttached) {
       this.connectionTask.setRequired(false);
       this.controller.deleteJavaScriptRegister('ZTermConnectionTask');
+      this.controller.deleteJavaScriptRegister('ZTermHarmonyKeyboard');
       this.controller.deleteJavaScriptRegister('ZTermHarmonySystemBars');
       this.controllerAttached = false;
     }
@@ -151,16 +171,15 @@ struct Index {
         .onInterceptRequest((event) => localResource(event.request.getRequestUrl())!)
         .onControllerAttached(() => {
           this.controllerAttached = true;
-          this.controller.registerJavaScriptProxy(this.connectionTask, 'ZTermConnectionTask', ['setRequired'], [],
-            '{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"http","host":"zterm.localhost","port":"","path":"/index.html"}]}}');
+          this.controller.registerJavaScriptProxy(this.connectionTask, 'ZTermConnectionTask', ['setRequired'], [], LOCAL_APP_PERMISSION);
+          this.controller.registerJavaScriptProxy(this.keyboard, 'ZTermHarmonyKeyboard', ['show'], [], LOCAL_APP_PERMISSION);
         })
         .javaScriptProxy({
           object: this.systemBars,
           name: 'ZTermHarmonySystemBars',
           methodList: ['applyTheme'],
           controller: this.controller,
-          // ArkWeb compares the canonical URL port. HTTP's default port is empty.
-          permission: '{"javascriptProxyPermission":{"urlPermissionList":[{"scheme":"http","host":"zterm.localhost","port":"","path":"/index.html"}]}}'
+          permission: LOCAL_APP_PERMISSION
         })
         .javaScriptOnDocumentStart([{ script: SYSTEM_BARS_SCRIPT, scriptRules: ['http://zterm.localhost'] }])
         // This is ArkWeb's default: resize both viewports. The existing Web

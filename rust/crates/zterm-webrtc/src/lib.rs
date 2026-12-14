@@ -54,6 +54,16 @@ pub enum WebRtcEvent {
     AudioPcm { sample_rate: u32, pcm16le: Vec<u8> },
 }
 
+// A versioned control frame on the per-peer reliable channel. Normal input
+// envelopes are JSON and remain untouched.
+fn media_request(data: &[u8]) -> Option<bool> {
+    match data {
+        b"zterm-media-v1:sample" => Some(false),
+        b"zterm-media-v1:keyframe" => Some(true),
+        _ => None,
+    }
+}
+
 pub struct WebRtcStreamSession {
     pc: Arc<RTCPeerConnection>,
     capture: Mutex<Option<Arc<CaptureVtSession>>>,
@@ -278,9 +288,39 @@ impl WebRtcStreamSession {
         }
 
         let dc = pc.create_data_channel("zterm-input", None).await?;
+        let sent = Arc::new(AtomicU64::new(0));
+        let progress = Arc::clone(&sent);
+        let weak_dc = Arc::downgrade(&dc);
+        dc.on_open(Box::new(move || Box::pin(async move {
+            if let Some(channel) = weak_dc.upgrade() {
+                let message = format!("zterm-media-v1:{}", progress.load(Ordering::Relaxed));
+                if let Err(error) = channel.send_text(message).await {
+                    tracing::warn!(%error, "cannot advertise media activity");
+                }
+            }
+        })));
+        let weak_dc = Arc::downgrade(&dc);
+        let progress = Arc::clone(&sent);
+        let source = shared_capture.as_ref().or(owned_capture.as_ref()).map(Arc::downgrade);
         let dc_tx = event_tx.clone();
         dc.on_message(Box::new(move |msg: DataChannelMessage| {
             let tx = dc_tx.clone();
+            if let Some(keyframe) = media_request(&msg.data) {
+                if keyframe {
+                    if let Some(capture) = source.as_ref().and_then(|weak| weak.upgrade()) {
+                        capture.force_keyframe();
+                    }
+                }
+                let channel = weak_dc.upgrade();
+                let message = format!("zterm-media-v1:{}", progress.load(Ordering::Relaxed));
+                return Box::pin(async move {
+                    if let Some(channel) = channel {
+                        if let Err(error) = channel.send_text(message).await {
+                            tracing::warn!(%error, "cannot send media activity");
+                        }
+                    }
+                });
+            }
             Box::pin(async move {
                 let _ = tx.send(WebRtcEvent::DataChannelInput(msg.data));
             })
@@ -419,6 +459,7 @@ impl WebRtcStreamSession {
                     match rt_handle.block_on(track_clone.write_sample(&sample)) {
                         Ok(_) => {
                             sent_frames += 1;
+                            sent.store(sent_frames, Ordering::Relaxed);
                             if sent_frames <= 3 || sent_frames % 120 == 0 {
                                 tracing::info!(sent_frames, bytes = len, keyframe = kf, "webrtc write_sample ok");
                             }
@@ -646,6 +687,14 @@ impl VideoQosController {
 #[cfg(test)]
 mod qos_tests {
     use super::*;
+
+    #[test]
+    fn media_commands_are_distinct_from_remote_input() {
+        assert_eq!(media_request(b"zterm-media-v1:sample"), Some(false));
+        assert_eq!(media_request(b"zterm-media-v1:keyframe"), Some(true));
+        assert_eq!(media_request(br#"{"text":"zterm-media-v1:keyframe"}"#), None);
+        assert_eq!(media_request(b"zterm-media-v1:unknown"), None);
+    }
 
     #[test]
     fn rtcp_uses_the_supplied_table_before_mutating_any_controller_state() {

@@ -1,5 +1,5 @@
 import { createStorageSchemaTable, formatRemoteWindowAppName, recordRemoteStreamHistory } from '@zterm/shared';
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { isDesktopDisplayTarget } from './remote-window-overlay-helpers';
 import type { RemoteWindowOverlayState } from '../../lib/remote-window-overlay-runtime';
@@ -8,6 +8,7 @@ import type { RemoteWindowStreamTargetManifest } from '../../lib/types';
 import { readRemoteWindowHostApp, writeRemoteWindowHostApp, resolveRemoteWindowRestoreApp } from './remote-window-overlay-storage';
 
 export interface UseRemoteWindowBackNavigationOptions {
+  workspaceCorner?: [RemoteWindowCorner | null, Dispatch<SetStateAction<RemoteWindowCorner | null>>];
   active: boolean;
   lockedToolbarRef: RefObject<HTMLDivElement | null>;
   fullscreen: boolean;
@@ -49,6 +50,7 @@ function focusLockedToolbarControl(
 }
 
 export function useRemoteWindowBackNavigation({
+  workspaceCorner,
   active,
   lockedToolbarRef,
   fullscreen,
@@ -66,30 +68,31 @@ export function useRemoteWindowBackNavigation({
   toggleStreamStatus: () => void;
   handleBack: () => boolean;
 } {
-  const [openCorner, setOpenCorner] = useState<RemoteWindowCorner | null>(null);
+  const localCorner = useState<RemoteWindowCorner | null>(null);
+  const [openCorner, setOpenCorner] = workspaceCorner ?? localCorner;
   const [streamStatusOpen, setStreamStatusOpen] = useState(false);
   const appSwitchOpen = openCorner === 'target';
   const closeStreamStatus = useCallback(() => setStreamStatusOpen(false), []);
   const closeCorner = useCallback(() => {
     setStreamStatusOpen(false);
     setOpenCorner(null);
-  }, []);
+  }, [setOpenCorner]);
   const toggleStreamStatus = useCallback(() => {
     setOpenCorner('tools');
     setStreamStatusOpen((current) => !current);
-  }, []);
+  }, [setOpenCorner]);
   const openCornerPanel = useCallback((corner: RemoteWindowCorner) => {
     setStreamStatusOpen(false);
     setOpenCorner(corner);
-  }, []);
+  }, [setOpenCorner]);
   const toggleCorner = useCallback((corner: RemoteWindowCorner) => {
     setStreamStatusOpen(false);
     setOpenCorner((current) => current === corner ? null : corner);
-  }, []);
+  }, [setOpenCorner]);
   const setInputExpanded = useCallback((expanded: boolean) => {
     if (expanded) openCornerPanel('input');
     else setOpenCorner(current => current === 'input' ? null : current);
-  }, [openCornerPanel]);
+  }, [openCornerPanel, setOpenCorner]);
   const handleBack = useCallback((): boolean => {
     const backSteps: ReadonlyArray<{ readonly when: boolean; readonly run: () => void }> = [
       {
@@ -167,6 +170,7 @@ export function useRemoteWindowBackNavigation({
     if (!active || (!streamStatusOpen && !appSwitchOpen && openCorner === null)) return undefined;
     const onPointerDownOutside = (event: PointerEvent) => {
       const target = event.target as HTMLElement | null;
+      if (workspaceCorner && openCorner === 'input' && target?.closest?.('.workspace-preview, .workspace-tabs, [data-workspace-pane][data-preview]')) return;
       if (!target || lockedToolbarRef.current?.contains(target) || target.closest?.(POPOVER_OUTSIDE_IGNORE_SELECTOR)) {
         return;
       }
@@ -174,7 +178,7 @@ export function useRemoteWindowBackNavigation({
     };
     window.addEventListener('pointerdown', onPointerDownOutside, true);
     return () => window.removeEventListener('pointerdown', onPointerDownOutside, true);
-  }, [active, appSwitchOpen, closeCorner, closeStreamStatus, lockedToolbarRef, openCorner, streamStatusOpen]);
+  }, [active, appSwitchOpen, closeCorner, closeStreamStatus, lockedToolbarRef, openCorner, streamStatusOpen, workspaceCorner]);
 
   return { openCorner, streamStatusOpen, appSwitchOpen, toggleCorner, setInputExpanded, openCornerPanel, closeCorner, closeStreamStatus, toggleStreamStatus, handleBack };
 }

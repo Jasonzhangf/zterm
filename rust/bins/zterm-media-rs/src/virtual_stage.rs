@@ -575,11 +575,135 @@ pub(crate) struct DesktopStageManager {
     desktop_before: HashMap<(i32, u32), (f64, f64, f64, f64)>,
     protected: HashSet<(i32, u32)>,
     persist_history: bool,
+    pending_workspace: bool,
     originally_minimized: HashSet<(i32, u32)>,
+    failed_restores: HashSet<(i32, u32)>,
     applied: HashMap<(i32, u32), StageSlotRect>,
 }
 
+// Acquired under stage_transition. A pending candidate owns the undo record
+// until explicit client commit, cancellation or stream teardown.
+pub(crate) struct WorkspacePlacement {
+    stage: std::sync::Arc<std::sync::Mutex<DesktopStageManager>>,
+    registry: crate::stage_fsm::StageMemory,
+    minimized: HashSet<(i32,u32)>,
+    persist: bool,
+    finished: bool,
+}
+
+impl WorkspacePlacement {
+    pub(crate) fn begin(stage: &std::sync::Arc<std::sync::Mutex<DesktopStageManager>>) -> Option<Self> {
+        let mut manager = stage.lock().ok()?;
+        if manager.pending_workspace { return None; }
+        manager.pending_workspace = true;
+        let persist = std::mem::replace(&mut manager.persist_history, false);
+        Some(Self {
+            stage: stage.clone(), registry: manager.registry.clone(),
+            minimized: manager.originally_minimized.clone(), persist, finished:false,
+        })
+    }
+
+    pub(crate) fn commit(&mut self) -> Result<(), &'static str> {
+        let mut manager = self.stage.lock().map_err(|_| "stage_unavailable")?;
+        if !manager.failed_restores.is_subset(&self.minimized) { return Err("workspace_restore_failed"); }
+        if self.persist && manager.registry.apps != self.registry.apps {
+            manager.persist_slot_history().map_err(|_| "stage_write_failed")?;
+        }
+        manager.pending_workspace = false;
+        manager.persist_history = self.persist;
+        self.finished = true;
+        Ok(())
+    }
+
+    pub(crate) fn rollback(&mut self) -> Result<(), &'static str> {
+        self.rollback_with(DesktopStageManager::restore_revealed)
+    }
+
+    fn rollback_with(&mut self, mut restore: impl FnMut(&mut DesktopStageManager, (i32,u32)) -> Result<(), &'static str>)
+        -> Result<(), &'static str> {
+        if self.finished { return Ok(()); }
+        let mut manager = self.stage.lock().map_err(|_| "stage_unavailable")?;
+        // Visible windows use CaptureHere. Only windows revealed from the Dock
+        // can have been moved, and their pre-move geometry belongs to this attempt.
+        let revealed: Vec<_> = manager.originally_minimized.difference(&self.minimized).copied().collect();
+        let mut result = Ok(());
+        for key in revealed {
+            result = result.and(restore(&mut manager, key));
+        }
+        result?;
+        manager.registry = std::mem::take(&mut self.registry);
+        manager.relayout_registry_in_memory();
+        manager.pending_workspace = false;
+        manager.persist_history = self.persist;
+        self.finished = true;
+        Ok(())
+    }
+}
+
+impl Drop for WorkspacePlacement {
+    fn drop(&mut self) {
+        if let Err(reason) = self.rollback() {
+            tracing::error!(reason, "workspace rollback failed");
+            if let Ok(mut manager) = self.stage.lock() {
+                manager.registry = std::mem::take(&mut self.registry);
+                manager.relayout_registry_in_memory();
+                manager.pending_workspace = false;
+                manager.persist_history = self.persist;
+            }
+        }
+    }
+}
+
 impl DesktopStageManager {
+    pub(crate) fn has_pending_workspace(&self) -> bool { self.pending_workspace }
+    pub(crate) fn has_failed_restore(&self) -> bool { !self.failed_restores.is_empty() }
+
+    fn restore_revealed(&mut self, key: (i32,u32)) -> Result<(), &'static str> {
+        #[cfg(target_os = "macos")]
+        {
+            let (pid,wid) = key;
+            self.restore_with(key, || zterm_input::get_window_bounds(wid),
+                |(x,y,w,h)| Self::apply_bounds_os(pid,wid,StageSlotRect {x,y,w,h,row:0,col:0}),
+                // set_window_minimized verifies both AXMinimized on this exact window
+                // and disappearance of its WindowServer surface before returning true.
+                || zterm_input::set_window_minimized(pid,wid,true),
+                std::time::Duration::from_millis(300))
+        }
+        #[cfg(not(target_os = "macos"))]
+        { let _ = key; Err("unsupported_dock_restore") }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn restore_with(
+        &mut self,
+        key: (i32,u32),
+        mut read: impl FnMut() -> Option<(f64,f64,f64,f64)>,
+        write: impl FnOnce((f64,f64,f64,f64)) -> bool,
+        minimize: impl FnOnce() -> bool,
+        timeout: std::time::Duration,
+    ) -> Result<(), &'static str> {
+        // AX can return success if only one of move and resize succeeded. Keep
+        // the window visible for verification and retries until both match.
+        self.originally_minimized.insert(key);
+        self.failed_restores.insert(key);
+        let failure = "workspace_restore_failed";
+        let original = self.desktop_before.get(&key).copied().ok_or(failure)?;
+        if read().ok_or(failure)? != original {
+            if !write(original) { return Err(failure); }
+            let deadline = std::time::Instant::now() + timeout;
+            while read().ok_or(failure)? != original {
+                if std::time::Instant::now() >= deadline { return Err(failure); }
+                std::thread::sleep(std::time::Duration::from_millis(16));
+            }
+        }
+        if !minimize() { return Err(failure); }
+        self.desktop_before.remove(&key);
+        self.originally_minimized.remove(&key);
+        self.failed_restores.remove(&key);
+        self.applied.remove(&key);
+        self.app_registry.remove(&key);
+        Ok(())
+    }
     fn slot_history_path() -> Option<std::path::PathBuf> {
         let home = std::env::var_os("HOME")?;
         Some(
@@ -615,9 +739,13 @@ impl DesktopStageManager {
         if !self.persist_history {
             return;
         }
-        let Some(path) = Self::slot_history_path() else {
-            return;
-        };
+        if let Err(e) = self.persist_slot_history() {
+            tracing::error!(%e, "cannot persist stage registrations");
+        }
+    }
+
+    fn persist_slot_history(&self) -> std::io::Result<()> {
+        let path = Self::slot_history_path().ok_or_else(|| std::io::Error::other("missing home for stage registrations"))?;
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
         let save = || -> std::io::Result<()> {
             if let Some(parent) = path.parent() {
@@ -626,9 +754,7 @@ impl DesktopStageManager {
             std::fs::write(&tmp, serde_json::to_vec(&self.registry)?)?;
             std::fs::rename(&tmp, &path)
         };
-        if let Err(e) = save() {
-            tracing::error!(%e, "cannot persist stage registrations");
-        }
+        save()
     }
 
     fn resolve_app_name(window_id: u32) -> String {
@@ -652,8 +778,8 @@ impl DesktopStageManager {
     }
 
     pub(crate) fn reset_manual_positions(&mut self) {
-        self.desktop_before.clear();
-        self.originally_minimized.clear();
+        self.desktop_before.retain(|key,_| self.failed_restores.contains(key));
+        self.originally_minimized.retain(|key| self.failed_restores.contains(key));
     }
 
     pub(crate) fn new() -> Self {
@@ -665,6 +791,8 @@ impl DesktopStageManager {
             desktop_before: HashMap::new(),
             protected: HashSet::new(),
             persist_history: true,
+            pending_workspace: false,
+            failed_restores: HashSet::new(),
             originally_minimized: HashSet::new(),
             applied: HashMap::new(),
         }
@@ -683,6 +811,8 @@ impl DesktopStageManager {
             desktop_before: HashMap::new(),
             protected: HashSet::new(),
             persist_history: false,
+            pending_workspace: false,
+            failed_restores: HashSet::new(),
             originally_minimized: HashSet::new(),
             applied: HashMap::new(),
         }
@@ -774,13 +904,13 @@ impl DesktopStageManager {
         self.relayout_by_priority()
     }
 
-    fn apply_bounds_os(pid: i32, window_id: u32, rect: StageSlotRect) {
+    fn apply_bounds_os(pid: i32, window_id: u32, rect: StageSlotRect) -> bool {
         #[cfg(target_os = "macos")]
-        let _ = zterm_input::set_window_bounds_for_window(
+        return zterm_input::set_window_bounds_for_window(
             pid, window_id, rect.x, rect.y, rect.w, rect.h,
         );
         #[cfg(not(target_os = "macos"))]
-        let _ = zterm_input::set_window_bounds(pid, rect.x, rect.y, rect.w, rect.h);
+        return zterm_input::set_window_bounds(pid, rect.x, rect.y, rect.w, rect.h);
     }
 
     fn apply_bounds_os_if_needed(pid: i32, window_id: u32, rect: StageSlotRect) -> bool {
@@ -793,8 +923,7 @@ impl DesktopStageManager {
                 return false;
             }
         }
-        Self::apply_bounds_os(pid, window_id, rect);
-        true
+        Self::apply_bounds_os(pid, window_id, rect)
     }
 
     /// Registers `(pid, window_id)` if unknown without laying it out yet.
@@ -1147,12 +1276,7 @@ impl DesktopStageManager {
         self.applied.insert(key, rect) != Some(rect)
     }
 
-    fn fits_cell(
-        layout: DesktopStageLayout,
-        cell: StageSlotRect,
-        actual: (f64, f64, f64, f64),
-    ) -> bool {
-        let (x, y, w, h) = actual;
+    fn cell_limits(layout: DesktopStageLayout, cell: StageSlotRect) -> (f64, f64) {
         let right = if cell.col + 1 == layout.cols_per_row {
             layout.main_x + layout.main_w
         } else {
@@ -1163,6 +1287,60 @@ impl DesktopStageManager {
         } else {
             cell.y + cell.h + TILE_GAP / 2.
         };
+        (right, bottom)
+    }
+
+    fn fit_transfer(
+        layout: DesktopStageLayout, cell: StageSlotRect,
+        current: (f64, f64, f64, f64), width: f64, height: f64,
+    ) -> Option<(f64, f64, f64, f64)> {
+        let (x, y, _, _) = current;
+        let (right, bottom) = Self::cell_limits(layout, cell);
+        if !Self::fits_cell(layout, cell, current) || width <= 0. || height <= 0. {
+            return None;
+        }
+        let scale = ((right - x) / width).min((bottom - y) / height);
+        let rect = (x, y, (width * scale).floor(), (height * scale).floor());
+        Self::fits_cell(layout, cell, rect).then_some(rect)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn resize_registered(
+        &self, key: (i32, u32), width: f64, height: f64,
+    ) -> Option<(f64, f64, f64, f64)> {
+        let layout = self.layout?;
+        let entry = self.app_registry.get(&key)?;
+        if matches!(entry.app_name.as_str(), "" | "iTerm" | "iTerm2") {
+            return None;
+        }
+        let registration = self.registry.apps.get(&Self::app_key(entry))?;
+        let cell = compute_slot_rect(layout, registration.slot)?;
+        let before = zterm_input::get_window_bounds(key.1)?;
+        let (x, y, w, h) = Self::fit_transfer(layout, cell, before, width, height)?;
+        if before == (x, y, w, h) {
+            return Some(before);
+        }
+        if !zterm_input::set_window_bounds_for_window(key.0, key.1, x, y, w, h) {
+            return None;
+        }
+        let actual = zterm_input::get_window_bounds(key.1)?;
+        if !Self::fits_cell(layout, cell, actual) || actual.0 != x || actual.1 != y
+            || (actual.2 - w).abs() > 1. || (actual.3 - h).abs() > 1. {
+            if actual != before {
+                zterm_input::set_window_bounds_for_window(key.0, key.1, x, y, before.2, before.3);
+            }
+            return None;
+        }
+        Some(actual)
+    }
+
+    fn fits_cell(
+        layout: DesktopStageLayout,
+        cell: StageSlotRect,
+        actual: (f64, f64, f64, f64),
+    ) -> bool {
+        let (x, y, w, h) = actual;
+        let (right, bottom) = Self::cell_limits(layout, cell);
         (x - cell.x).abs() <= 4.
             && (y - cell.y).abs() <= 4.
             && w >= MIN_WINDOW_SIZE
@@ -1183,14 +1361,16 @@ impl DesktopStageManager {
         requested: &[(i32, u32, String)],
         restore: impl FnOnce(StageSlotRect) -> Option<(f64, f64, f64, f64)>,
     ) -> Option<(f64, f64, f64, f64)> {
-        let current = observed?;
-        if Self::fits_cell(layout, cell, current) {
-            return Some(current);
-        }
-        if !Self::is_requested(key, requested) {
-            return None;
-        }
-        restore(cell).filter(|bounds| Self::fits_cell(layout, cell, *bounds))
+        // (registered bounds observed, explicitly selected, apply one correction)
+        const CONFIRM: &[(bool,bool,bool)] = &[
+            (true,true,false), (true,false,false), (false,true,true)
+        ];
+        let fits = Self::fits_cell(layout,cell,observed?);
+        let selected = Self::is_requested(key,requested);
+        let rule = appsdk_table_engine::find_rule(CONFIRM, |r| (r.0,r.1) == (fits,selected)).ok()??;
+        if rule.2 {
+            restore(cell).filter(|bounds| Self::fits_cell(layout, cell, *bounds))
+        } else { observed }
     }
 
     /// Stages 1..=N selected APP windows on the daemon's unified 10:12 grid using
@@ -1291,6 +1471,10 @@ impl DesktopStageManager {
         rules: &[WindowRule],
     ) -> Option<MultiStageResult> {
         self.layout?;
+        if requested.iter().any(|(pid,wid,_)| self.failed_restores.contains(&(*pid,*wid))) {
+            tracing::warn!("requested window still has an incomplete restoration");
+            return None;
+        }
         let valid: Vec<_> = windows
             .iter()
             .filter(|(p, w, _)| *p > 0 && *w != 0)
@@ -1339,6 +1523,8 @@ impl DesktopStageManager {
                     }
                     let key = (pid, wid);
                     revealed.insert(key);
+                    let before = zterm_input::get_window_bounds(wid)?;
+                    self.desktop_before.entry(key).or_insert(before);
                     self.applied.remove(&key);
                     self.app_registry.remove(&key);
                     zterm_input::get_window_owner_name(wid)?;
@@ -1348,12 +1534,10 @@ impl DesktopStageManager {
             if result.is_some() {
                 self.originally_minimized.extend(revealed);
             } else {
-                for &(p, w) in &revealed {
-                    if zterm_input::get_window_bounds(w).is_some() {
-                        zterm_input::set_window_minimized(p, w, true);
+                for &key in &revealed {
+                    if let Err(reason) = self.restore_revealed(key) {
+                        tracing::warn!(?key, reason, "could not restore revealed window");
                     }
-                    self.applied.remove(&(p, w));
-                    self.app_registry.remove(&(p, w));
                 }
             }
             result
@@ -1517,7 +1701,9 @@ impl DesktopStageManager {
             if self.registry.apps != before.apps {
                 self.save_slot_history();
             }
-            let _ = zterm_input::focus_specific_window(*first_pid, *first_wid);
+            if !self.pending_workspace {
+                let _ = zterm_input::focus_specific_window(*first_pid, *first_wid);
+            }
         }
 
         let mut min_x = f64::INFINITY;
@@ -1642,7 +1828,16 @@ impl DesktopStageManager {
     }
 
     pub(crate) fn finish_stream_session(&mut self) {
-        for ((pid, wid), (x, y, w, h)) in self.desktop_before.drain() {
+        #[cfg(target_os = "macos")]
+        for key in self.originally_minimized.clone() {
+            if let Err(reason) = self.restore_revealed(key) {
+                tracing::warn!(?key, reason, "retaining incomplete Dock restoration");
+            }
+        }
+        let visible: Vec<_> = self.desktop_before.keys().copied()
+            .filter(|key| !self.failed_restores.contains(key)).collect();
+        for (pid,wid) in visible {
+            let Some((x,y,w,h)) = self.desktop_before.remove(&(pid,wid)) else { continue };
             if zterm_input::get_window_bounds(wid).is_some() {
                 Self::apply_bounds_os_if_needed(
                     pid,
@@ -1661,12 +1856,6 @@ impl DesktopStageManager {
         self.app_registry.clear();
         self.applied.clear();
         self.protected.clear();
-        #[cfg(target_os = "macos")]
-        for (pid, wid) in self.originally_minimized.drain() {
-            if zterm_input::get_window_bounds(wid).is_some() {
-                zterm_input::set_window_minimized(pid, wid, true);
-            }
-        }
     }
 }
 
@@ -1958,6 +2147,108 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn cancel_verifies_geometry_and_dock_before_erasing_undo() {
+        let layout = compute_stage_layout(0.,0.,3840.,2160.,900.,1000.);
+        let stage = std::sync::Arc::new(std::sync::Mutex::new(
+            DesktopStageManager::with_test_layout(layout, Default::default())));
+        let before = (10.,20.,600.,800.);
+        let moved = (90.,90.,900.,900.);
+        let key = (-1,0);
+        for (write, readback, dock, expect_dock) in [
+            (false,Some(before),true,false),
+            (true,Some((11.,20.,600.,800.)),true,false),
+            (true,Some((10.,20.,599.,800.)),true,false),
+            (true,Some((10.,20.,600.,799.)),true,false),
+            (true,None,true,false),
+            (true,Some(before),false,true),
+        ] {
+            let mut pending = WorkspacePlacement::begin(&stage).unwrap();
+            {
+                let mut m = stage.lock().unwrap();
+                m.originally_minimized.insert(key);
+                m.desktop_before.insert(key,before);
+            }
+            let mut dock_called = false;
+            let result = pending.rollback_with(|manager,k| {
+                let mut first=true;
+                manager.restore_with(k,|| if std::mem::take(&mut first) {Some(moved)} else {readback},
+                    |rect| {assert_eq!(rect,before);write},
+                    || {dock_called = true; dock},std::time::Duration::ZERO)
+            });
+            assert_eq!(result,Err("workspace_restore_failed"));
+            let request = json!({"workspaceAction":"cancel","requestId":"cancel-b","streamId":"b"});
+            let ack = crate::workspace_attempt::decision_reply(&request,result.map(|_|"cancelled"));
+            assert_eq!(ack["payload"]["accepted"], false);
+            assert_eq!(ack["payload"]["status"], "rejected");
+            assert_eq!(ack["payload"]["error"]["code"], "workspace_restore_failed");
+            assert_eq!(ack["payload"]["requestId"], "cancel-b");
+            assert_eq!(dock_called,expect_dock);
+            {
+                let m=stage.lock().unwrap();
+                assert_eq!(m.desktop_before.get(&key),Some(&before));
+                assert!(m.originally_minimized.contains(&key));
+                assert!(m.has_failed_restore() && m.has_pending_workspace());
+            }
+            assert!(pending.commit().is_err());
+            pending.rollback_with(|manager,k| manager.restore_with(k,||Some(before),
+                |_| panic!("already restored"),||true,std::time::Duration::ZERO)).unwrap();
+            let m=stage.lock().unwrap();
+            assert!(m.desktop_before.is_empty() && m.originally_minimized.is_empty());
+            assert!(!m.has_failed_restore() && !m.has_pending_workspace());
+        }
+    }
+
+    #[test]
+    fn pending_stream_owns_rollback_until_confirmed_or_dropped() {
+        use crate::workspace_attempt::Attempt;
+        let layout = compute_stage_layout(0.,0.,3840.,2160.,900.,1000.);
+        let stage = std::sync::Arc::new(std::sync::Mutex::new(
+            DesktopStageManager::with_test_layout(layout,Default::default())));
+        stage.lock().unwrap().registry.sequence = 7;
+        let placement = WorkspacePlacement::begin(&stage).unwrap();
+        let candidate = Attempt::new("b","start-b",Some(placement));
+        stage.lock().unwrap().registry.sequence = 8;
+        assert!(candidate.pending());
+        assert!(stage.lock().unwrap().has_pending_workspace());
+        assert!(WorkspacePlacement::begin(&stage).is_none());
+        drop(candidate);
+        let manager = stage.lock().unwrap();
+        assert!(!manager.has_pending_workspace());
+        assert_eq!(manager.registry.sequence,7);
+    }
+
+    #[test]
+    fn workspace_rollback_preserves_old_registry_and_commits_only_after_confirmation() {
+        let layout = compute_stage_layout(0.,0.,3840.,2160.,900.,1000.);
+        let stage = std::sync::Arc::new(std::sync::Mutex::new(
+            DesktopStageManager::with_test_layout(layout,Default::default())));
+        stage.lock().unwrap().registry.sequence = 9;
+        {
+            let _preview = WorkspacePlacement::begin(&stage).unwrap();
+            stage.lock().unwrap().registry.sequence = 11;
+        }
+        assert_eq!(stage.lock().unwrap().registry.sequence,9);
+        let mut preview = WorkspacePlacement::begin(&stage).unwrap();
+        stage.lock().unwrap().registry.sequence = 12;
+        preview.commit().unwrap();
+        assert_eq!(stage.lock().unwrap().registry.sequence,12);
+    }
+
+    #[test]
+    fn transfer_fit_uses_remaining_space_at_fixed_origin() {
+        let layout = compute_stage_layout(0., 0., 3840., 2160., 900., 1000.);
+        let cell = compute_slot_rect(layout, layout.max_capacity()-1).unwrap();
+        let origin = (cell.x+2., cell.y+1., 400., 500.);
+        let (x,y,w,h) = DesktopStageManager::fit_transfer(layout,cell,origin,4.,3.).unwrap();
+        assert_eq!((x,y),(origin.0,origin.1));
+        assert_eq!(x+w,3840.);
+        assert!((h-w*0.75).abs()<=1.);
+        assert!(DesktopStageManager::fit_transfer(layout,cell,origin,0.,3.).is_none());
+        assert!(DesktopStageManager::fit_transfer(layout,cell,(0.,38.,400.,500.),4.,3.).is_none());
     }
 
     #[test]

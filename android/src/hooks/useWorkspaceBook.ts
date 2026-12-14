@@ -32,7 +32,7 @@ function createInitialBook(sessionIds: string[], activeSessionId: string | null)
 export interface WorkspaceBookController {
   book: WorkspaceBook;
   activePage: WorkspaceBookPage;
-  createWorkspace: () => string;
+  createWorkspace: (draft?: Pick<WorkspaceBookPage, 'id' | 'layout'>) => string;
   selectWorkspace: (id: string) => void;
   closeWorkspace: (id: string) => void;
   closeTui: (sessionId: string) => void;
@@ -45,10 +45,10 @@ export interface WorkspaceBookController {
 export function useWorkspaceBook(sessionIds: string[] = [], activeSessionId: string | null = null): WorkspaceBookController {
   const [book, setBook] = useState(() => createInitialBook(sessionIds, activeSessionId));
   useEffect(() => { persistWorkspaceBook(book); }, [book]);
-  const createWorkspace = useCallback(() => {
-    const id = `workspace-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const createWorkspace = useCallback((draft?: Pick<WorkspaceBookPage, 'id' | 'layout'>) => {
+    const id = draft?.id ?? generateWorkspaceId('workspace');
     setBook((current) => {
-      const layout: AndroidWorkspaceState = { panes: [{ id: `pane-${id}`, size: 1, tabs: [], activeTabId: '' }], activePaneId: `pane-${id}` };
+      const layout: AndroidWorkspaceState = draft?.layout ?? { panes: [{ id: `pane-${id}`, size: 1, tabs: [], activeTabId: '' }], activePaneId: `pane-${id}` };
       const titles = new Set(current.pages.map(page => page.title));
       let number = 1;
       while (titles.has(`工作区 ${number}`)) number++;
